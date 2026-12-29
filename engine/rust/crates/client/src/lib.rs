@@ -88,18 +88,27 @@ impl Engine {
     /// `None`: they are not there yet, `data` is needed.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn in_folder(folder: &std::path::Path, release: u64, data: Option<&[u8]>) -> Result<Option<Engine>> {
-        let file = folder.join("base.kept");
-        let base = match (base::kept::read(&file, release), data) {
-            (Ok(b), _) => b,
-            (Err(_), None) => return Ok(None),
-            // (a full disk only means that all of it is in memory)
-            (Err(_), Some(data)) => match base::kept::write(&file, release, data) {
-                Ok(b) => b,
-                Err(_) => base::read_of(data, release)?,
-            },
+        let (file, aside) = (folder.join("base.kept"), Aside::new(Some(folder)));
+        // What has pointers in it (stops, stations, names) lies in a file too.
+        let kept = || {
+            kante_core::flat::apart(&aside, || {
+                let base = base::kept::read(&file, release).ok()?;
+                Some(Self::of(release, base))
+            })
         };
-        let mut e = Self::of(release, base)?;
-        (e.folder, e.aside) = (Some(folder.to_owned()), Aside::new(Some(folder)));
+        let mut e = match (kept(), data) {
+            (Some(e), _) => e?,
+            (None, None) => return Ok(None),
+            (None, Some(data)) => {
+                let made = base::kept::write(&file, release, data).map(drop);
+                match made.ok().and_then(|()| kept()) {
+                    Some(e) => e?,
+                    // (a full disk only means that all of it is in memory)
+                    None => Self::of(release, base::read_of(data, release)?)?,
+                }
+            }
+        };
+        (e.folder, e.aside) = (Some(folder.to_owned()), aside);
         kante_core::pool::released();
         Ok(Some(e))
     }

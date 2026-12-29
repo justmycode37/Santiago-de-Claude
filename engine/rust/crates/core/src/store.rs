@@ -353,7 +353,7 @@ pub mod flat {
             self.0.is_none()
         }
         /// (nobody else can open it once it has no name)
-        fn file(&self) -> std::io::Result<std::fs::File> {
+        pub(crate) fn file(&self) -> std::io::Result<std::fs::File> {
             use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
             static N: AtomicU32 = AtomicU32::new(0);
             let folder = self.0.as_ref().ok_or(std::io::ErrorKind::NotFound)?;
@@ -429,7 +429,7 @@ pub mod flat {
         }
     }
     /// Its whole length on the disk: to write into a mapping for which there is no more room would end the program.
-    fn full(mut file: &std::fs::File, bytes: usize) -> std::io::Result<()> {
+    pub(crate) fn full(mut file: &std::fs::File, bytes: usize) -> std::io::Result<()> {
         use std::io::Write;
         let none = vec![0u8; bytes.min(256 << 10)];
         let mut left = bytes;
@@ -439,6 +439,13 @@ pub mod flat {
             left -= n;
         }
         Ok(())
+    }
+
+    #[cfg(unix)]
+    pub use crate::large::apart;
+    #[cfg(not(unix))]
+    pub fn apart<T>(_: &Aside, f: impl FnOnce() -> T) -> T {
+        f()
     }
 
     pub struct Pour<T: Flat> {
@@ -1160,6 +1167,15 @@ pub mod mem {
     static LIVE: AtomicUsize = AtomicUsize::new(0);
     static PEAK: AtomicUsize = AtomicUsize::new(0);
 
+    /// An allocator that can say which of its blocks are the program's own memory: the others are not counted.
+    pub trait Gives: GlobalAlloc {
+        #[inline]
+        fn is_own(&self, _: *mut u8) -> bool {
+            true
+        }
+    }
+    impl Gives for System {}
+
     /// Counts what `A` gives.
     pub struct Counting<A>(pub A);
     pub type CountingAlloc = Counting<System>;
@@ -1175,11 +1191,11 @@ pub mod mem {
     }
 
     // SAFETY: delegates directly to `A` while tracking live/peak byte counters.
-    unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+    unsafe impl<A: Gives> GlobalAlloc for Counting<A> {
         #[inline]
         unsafe fn alloc(&self, l: Layout) -> *mut u8 {
             let p = self.0.alloc(l);
-            if !p.is_null() {
+            if !p.is_null() && self.0.is_own(p) {
                 grew(l.size());
             }
             p
@@ -1187,24 +1203,28 @@ pub mod mem {
         #[inline]
         unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
             let p = self.0.alloc_zeroed(l);
-            if !p.is_null() {
+            if !p.is_null() && self.0.is_own(p) {
                 grew(l.size());
             }
             p
         }
         #[inline]
         unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+            if self.0.is_own(p) {
+                LIVE.fetch_sub(l.size(), Relaxed);
+            }
             self.0.dealloc(p, l);
-            LIVE.fetch_sub(l.size(), Relaxed);
         }
         #[inline]
         unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+            let had = if self.0.is_own(p) { l.size() } else { 0 };
             let q = self.0.realloc(p, l, new);
             if !q.is_null() {
-                if new >= l.size() {
-                    grew(new - l.size());
+                let new = if self.0.is_own(q) { new } else { 0 };
+                if new >= had {
+                    grew(new - had);
                 } else {
-                    LIVE.fetch_sub(l.size() - new, Relaxed);
+                    LIVE.fetch_sub(had - new, Relaxed);
                 }
             }
             q
