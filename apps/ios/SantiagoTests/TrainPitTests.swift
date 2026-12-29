@@ -151,10 +151,13 @@ import Testing
                     roster: { fleet },
                     files: { $0 == file && !door.isOpen.withLock { $0 } ? nil : VehicleRosterTests.file($0) }
                 )
+            // (on land: without any the world draws nothing at all, and leaves the vehicles to the map)
             let made = await WorldPicture(feed: TileFeed(folder: URL.temporaryDirectory.appending(path: "no-world"))) {
+                $0.add(GridPart(here, height: 540))
                 $0.add(trains)
             }
-            let p = try #require(made), camera = p.camera(here.latitude, here.longitude, 19, 50)
+            // (from where all of them have the simpler shape: none is between that and the finer one at the end)
+            let p = try #require(made), camera = p.camera(here.latitude, here.longitude, 17.6, 50)
             trains.blend = { 1 }
             trains.models.again = 0
             // (its last cars are in the middle of the picture: those of the file that is missing, and the one before them)
