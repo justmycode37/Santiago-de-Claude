@@ -80,7 +80,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.omniroute.santiago.journeys.badgeEdgeColor
 import app.omniroute.santiago.journeys.lineColors
+import app.omniroute.santiago.journeys.showChainModeIcon
 import app.omniroute.santiago.ui.SantiagoMotion
 import app.omniroute.santiago.ui.rememberReducedMotion
 import app.omniroute.santiago.ui.tr
@@ -268,7 +270,7 @@ internal fun badgeStyleFor(line: Line?, headsign: String = ""): BadgeStyle {
         BadgeStyle(
             container = parseHexColor(colors.bg),
             content = parseHexColor(colors.fg),
-            border = boardBadgeEdgeColor(colors, isDark),
+            border = badgeEdgeColor(colors, isDark),
         )
     }
 }
@@ -291,7 +293,7 @@ internal fun LineBadge(
     val label = formatLineLabel(line, fallbackNumber).ifEmpty { "—" }
     val style = badgeStyleFor(line, headsign)
     val shape = RoundedCornerShape(if (large) 6.dp else 4.dp)
-    val drawIcon = showModeIcon && line != null && showBoardModeIcon(line, label)
+    val drawIcon = showModeIcon && line != null && showChainModeIcon(line, label)
     Row(
         modifier =
             modifier
@@ -308,7 +310,7 @@ internal fun LineBadge(
     ) {
         if (drawIcon) {
             Icon(
-                imageVector = BoardIcons.forMode(line?.mode),
+                imageVector = BoardIcons.forMode(line.mode),
                 contentDescription = null,
                 tint = style.content,
                 modifier = Modifier.size(if (large) 15.dp else 13.dp),
