@@ -254,8 +254,7 @@ import Testing
             r.models = [model.key: model]
             r.motion = { await walk.reading($0, $1) }
             r.climbs = { await walk.session.climbs(at: $0, now: $1) }
-            // (up on the platform, but the station still has them on the stairs for some seconds)
-        }, open: [.hurryThere])
+        })
     }
 
     /// They get off a stop too soon and walk the rest.
