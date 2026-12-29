@@ -9,12 +9,11 @@ struct TripStepsPage: View {
     @State private var isAsking = false
 
     var body: some View {
-        // (its times are by the timetable's clock)
-        let off = model.store.clockError
         ScrollViewReader { scroll in
             ScrollView {
-                Ticking(turns: journey.rides.flatMap { [$0.dep - off, $0.arr - off] }) { now in
-                    let steps = WatchStep.all(journey, now: now + off), current = WatchStep.current(steps)
+                // (its times are by the timetable's clock)
+                Ticking(turns: journey.rides.flatMap { [$0.dep, $0.arr] }, error: model.clockError) { now in
+                    let steps = WatchStep.all(journey, now: now), current = WatchStep.current(steps)
                     StepsList(steps: steps, words: model.words)
                         // (it opens at the present step, and goes on with the trip)
                         .onChange(of: current, initial: true) { if let current, current > 0 { scroll.scrollTo(

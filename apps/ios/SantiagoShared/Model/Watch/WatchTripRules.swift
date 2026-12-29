@@ -140,7 +140,7 @@ nonisolated enum WatchTripRules {
             if limit > now { return (i, off, now) }
             if lost == i { return (i, off, limit - 1) }
         }
-        for i in j.rides.indices.dropFirst() where j.rides[i].dep < j.rides[i - 1].arr {
+        for i in j.rides.indices.dropFirst() where j.isMissed(i) {
             let off = OutsideJourney.Off.missed(i)
             guard matters(off) else { continue }
             return (i, off, j.rides[i].dep > now ? now : j.rides[i].dep - 1)
@@ -389,8 +389,19 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
         ended = Ended(destination: dest, at: max(now, since))
         return true
     }
-    /// A trip that is over goes by itself.
+    /// A trip that is over goes by itself. And nothing is of later than now: where the clock was ahead and has been put right, no answer would be newer than those before.
     mutating func tidy(now: Double) {
+        func past(_ t: Double?) -> Double? {
+            t.map { min($0, now) }
+        }
+        if let o = own {
+            own!.journey.asOf = past(o.journey.asOf)
+            (own!.last, own!.started) = (past(o.last), min(o.started, now))
+        }
+        if let p = phones {
+            phones!.journey?.asOf = past(p.journey?.asOf)
+            phones!.last = past(p.last)
+        }
         if let o = own, now >= Self.gone(o.journey) { (own, told, seen) = (nil, nil, nil) }
         if let p = phones, now >= Self.gone(p) { phones = nil }
     }

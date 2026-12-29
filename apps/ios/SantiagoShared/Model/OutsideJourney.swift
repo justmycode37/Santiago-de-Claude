@@ -420,6 +420,13 @@ nonisolated extension OutsideJourney {
             (r.label, r.from, r.to, r.ask) = (rides[i].label, rides[i].from, rides[i].to, rides[i].ask)
             j.rides[i] = r
         }
+        // (what is heard of a ride says nothing of the change to it: that stays missed until there is a minute more for it than when the engine said so)
+        for i in rides.indices.dropFirst() where rides[i].isMissed == true {
+            func room(_ j: OutsideJourney) -> Double {
+                j.rides[i].dep - j.rides[i - 1].arr
+            }
+            j.rides[i].isMissed = room(j) < room(self) + 60 ? true : nil
+        }
         return j
     }
 }

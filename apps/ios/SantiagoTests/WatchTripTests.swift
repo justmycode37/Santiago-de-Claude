@@ -408,6 +408,41 @@ struct WatchTripTests {
 
     // MARK: Late, cancelled, missed
 
+    @Test func aChangeIsMissedWhereTheEngineSaysSo() throws {
+        // Nine minutes by the two times, and the way there takes longer: the title, what is told and the steps say the same.
+        func isMissed(_ t: WatchTrips, _ m: Double) -> Bool {
+            now(t, m)?.tone == .trouble
+        }
+        var t = own(journey({ _ in }, { $0.isMissed = true }))
+        let n = try #require(now(t, 5)), j = try #require(t.own?.journey)
+        #expect(n.tone == .trouble && n.title == OutsideWords.fill(texts.words.noTime, "Bern"))
+        #expect(t.notices(texts, now: at(5)).map(\.id) == ["trip.trouble", "trip.off.0"])
+        #expect(WatchStep.all(j, now: at(5)).map(\.kind).contains(.change(9, isMissed: true, at: "Bern")))
+        // The rides are heard of one by one: that says nothing of the change, until there is more time for it.
+        #expect(t.took(heard(journey(), 6)) == true)
+        #expect(isMissed(t, 6))
+        #expect(t.took(heard(journey({ _ in }, { $0.dep += 30 }), 7)) == true)
+        #expect(isMissed(t, 7))
+        #expect(t.took(heard(journey({ _ in }, { $0.dep += 5 * 60 }), 8)) == true)
+        #expect(!isMissed(t, 8))
+    }
+
+    @Test func answersCountAgainOnceAClockThatWasAheadIsRight() {
+        // Asked at what was held for 12:20; it is 12:05.
+        var t = own(m: 20)
+        #expect(t.took(heard(journey({ $0.late = 1 }), 20)) == true)
+        t.tidy(now: at(5))
+        #expect(t.own?.journey.asOf == at(5) && t.own?.started == at(5))
+        #expect(t.took(heard(journey({ $0.late = 2 }), 6)) == true)
+        #expect(t.own?.journey.rides[0].late == 2)
+        // The iPhone's trip too.
+        var its = phones(word(1), m: 1)
+        #expect(its.took(heard(journey({ $0.late = 1 }), 20)) == true)
+        its.tidy(now: at(5))
+        #expect(its.took(heard(journey({ $0.late = 2 }), 6)) == true)
+        #expect(its.phones?.journey?.rides[0].late == 2 && its.phones?.journey?.asOf == at(6))
+    }
+
     @Test func aLateTrainMovesWhatIsTold() throws {
         var t = own()
         _ = t.sync(texts, now: at(0))

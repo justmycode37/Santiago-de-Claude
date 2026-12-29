@@ -46,13 +46,12 @@ nonisolated enum WatchPage: Hashable, Sendable {
     @ObservationIgnored private var inbox: WatchInbox
 
     init(store: OutsideStore = .shared, own: UserDefaults = .standard) {
-        WatchLine.open()
         self.store = store
         inbox = WatchInbox(store: store, own: own)
         (ways, boards, heard) = (WaysStore(store: store, own: own), BoardStore(store: store), HeardStore(store: store))
         phone = PhoneLink(store: store)
         trip = TripStore(store: store, phone: phone)
-        trip.send = WatchLine.send
+        WatchLine.open(store) { [trip] in Task { @MainActor in trip.look() } }
         trip.notices.opened = { [weak self] in self?.path = [.trip] }
         trip.isOnPage = { [weak self] in self?.isOnShow(.trip) == true }
         phone.heard = { [weak self] in self?.take($0, asked: $1) }
