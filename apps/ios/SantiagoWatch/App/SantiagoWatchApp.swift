@@ -1,15 +1,22 @@
 import SwiftUI
+import WidgetKit
 
 /// Santiago on the wrist (docs/watch.md): the trip, the next departures, the ways to the saved places. It asks the engine itself and works without the
 /// iPhone near.
 @main
 struct SantiagoWatchApp: App {
-    #if DEBUG
-        @State private var model = WatchScene.model()
-    #else
-        @State private var model = WatchModel()
-    #endif
+    @State private var model: WatchModel
     @Environment(\.scenePhase) private var phase
+
+    init() {
+        #if DEBUG
+            let model = WatchScene.model()
+        #else
+            let model = WatchModel()
+        #endif
+        _model = State(initialValue: model)
+        OutsideActions.open = { model.open($0) }
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -18,8 +25,12 @@ struct SantiagoWatchApp: App {
                 .environment(\.layoutDirection, model.state.isRightToLeft ? .rightToLeft : .leftToRight)
                 .tint(Palette.accent)
                 .onOpenURL { model.open($0) }
+                .onContinueUserActivity(NSUserActivityTypeLiveActivity) { _ in
+                    model.open(.journey(OutsideJourney.followed))
+                }
             #if DEBUG
                 .task { WatchScene.run(model) }
+                .overlay { FaceSceneHost() }
             #endif
         }
         .onChange(of: phase, initial: true) { _, now in
@@ -54,7 +65,15 @@ struct WatchRoot: View {
                     .sceneLooks()
                 }
         }
-        .onChange(of: model.needsPosition, initial: true) { _, needs in model.position.want(needs) }
+        .task(id: model.needsPosition) {
+            let needs = model.needsPosition
+            model.position.want(needs)
+            // (a page looked at for long: it looks again once what is known is old, and is content at once where it is not)
+            while needs, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                if !Task.isCancelled { model.position.want(true) }
+            }
+        }
         .onChange(of: model.isUnderWay, initial: true) { _, isUnderWay in if isUnderWay, model.path.isEmpty { model.path = [.trip] } }
         // (back after a while, the page opened then is no longer what they look for)
         .onChange(of: model.isInFront) { _, isInFront in

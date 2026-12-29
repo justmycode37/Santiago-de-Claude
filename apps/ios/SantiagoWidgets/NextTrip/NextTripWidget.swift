@@ -1,3 +1,6 @@
+#if os(watchOS)
+    import RelevanceKit
+#endif
 import SwiftUI
 import WidgetKit
 
@@ -41,6 +44,9 @@ struct NextTripEntry: TimelineEntry {
     var shown: TripShown
     /// The iPhone has not been unlocked since its restart: grey bars, not "nothing saved".
     var isLocked = false
+    #if os(watchOS)
+        var relevance: TimelineEntryRelevance?
+    #endif
 }
 
 struct NextTripTimeline: TimelineProvider {
@@ -54,12 +60,29 @@ struct NextTripTimeline: TimelineProvider {
         isLast: Bool = false,
         isLocked: Bool = false
     ) -> NextTripEntry {
-        NextTripEntry(
-            date: Date(timeIntervalSince1970: now - store.clockError),
-            now: Date(timeIntervalSince1970: now),
-            shown: TripShown(all, words: state.words, isRightToLeft: state.isRightToLeft, now: now, isLast: isLast),
-            isLocked: isLocked
-        )
+        #if os(watchOS)
+            let score = WatchRelevance.tripScore(
+                of: all,
+                watchTrips: store.watchTrips,
+                now: now,
+                isLast: isLast,
+                isLocked: isLocked
+            )
+            return NextTripEntry(
+                date: Date(timeIntervalSince1970: now - store.clockError),
+                now: Date(timeIntervalSince1970: now),
+                shown: TripShown(all, words: state.words, isRightToLeft: state.isRightToLeft, now: now, isLast: isLast),
+                isLocked: isLocked,
+                relevance: score.map { TimelineEntryRelevance(score: $0.score, duration: $0.duration) }
+            )
+        #else
+            return NextTripEntry(
+                date: Date(timeIntervalSince1970: now - store.clockError),
+                now: Date(timeIntervalSince1970: now),
+                shown: TripShown(all, words: state.words, isRightToLeft: state.isRightToLeft, now: now, isLast: isLast),
+                isLocked: isLocked
+            )
+        #endif
     }
     private func sample(isLocked: Bool = false) -> NextTripEntry {
         let now = now
@@ -96,6 +119,30 @@ struct NextTripTimeline: TimelineProvider {
             ))
         }
     }
+
+    #if os(watchOS)
+        /// Surfaces Next trip in the Smart Stack from before leaving until arrival, followed trip first.
+        func relevance() async -> WidgetRelevance<Void> {
+            guard store.isOpen else { return WidgetRelevance([]) }
+            let heard = store.heard
+            let all = store.journeys.map { $0.with(heard[$0.id]) }
+            let windows = WatchRelevance.tripWindows(
+                of: all,
+                watchTrips: store.watchTrips,
+                now: now,
+                clockError: store.clockError
+            )
+            let attributes = windows.map { w in
+                WidgetRelevanceAttribute(
+                    context: .date(
+                        range: Date(timeIntervalSince1970: w.start) ... Date(timeIntervalSince1970: w.end),
+                        kind: .scheduled
+                    )
+                )
+            }
+            return WidgetRelevance(attributes)
+        }
+    #endif
 }
 
 struct NextTripView: View {
@@ -105,18 +152,24 @@ struct NextTripView: View {
     var body: some View {
         let shown = entry.shown
         Group {
-            switch family {
-            case .accessoryInline: NextTripLine(shown: shown)
-            case .accessoryCircular: NextTripCircle(shown: shown)
-                .background { AccessoryWidgetBackground().clipShape(Circle()) }
-            case .accessoryRectangular: NextTripRectangle(shown: shown)
             #if os(watchOS)
-                default: NextTripCircle(shown: shown)
+                switch family {
+                case .accessoryInline: WatchTripLine(shown: shown)
+                case .accessoryCircular: WatchTripCircle(shown: shown)
+                    .background { AccessoryWidgetBackground().clipShape(Circle()) }
+                case .accessoryCorner: WatchTripCorner(shown: shown)
+                default: WatchTripRectangle(shown: shown)
+                }
             #else
+                switch family {
+                case .accessoryInline: NextTripLine(shown: shown)
+                case .accessoryCircular: NextTripCircle(shown: shown)
+                    .background { AccessoryWidgetBackground().clipShape(Circle()) }
+                case .accessoryRectangular: NextTripRectangle(shown: shown)
                 case .systemSmall: NextTripSmall(shown: shown)
                 default: NextTripWide(shown: shown)
+                }
             #endif
-            }
         }
         .outside(at: entry.now, isLocked: entry.isLocked, isRightToLeft: shown.isRightToLeft)
         .widgetURL(shown.link?.url)
@@ -136,7 +189,9 @@ private func example(_ ahead: Double) -> NextTripEntry {
     )
 }
 #if !os(watchOS)
-#Preview("Small", as: .systemSmall) { NextTripWidget() } timeline: { example(1440); example(-2700) }
-#Preview("Medium", as: .systemMedium) { NextTripWidget() } timeline: { example(1440); example(-1620); example(-2700) }
+    #Preview("Small", as: .systemSmall) { NextTripWidget() } timeline: { example(1440); example(-2700) }
+    #Preview("Medium", as: .systemMedium) { NextTripWidget() } timeline: {
+        example(1440); example(-1620); example(-2700)
+    }
 #endif
 #Preview("Lock Screen", as: .accessoryRectangular) { NextTripWidget() } timeline: { example(1440); example(-2700) }

@@ -1,4 +1,8 @@
 import AppIntents
+#if os(watchOS)
+    import CoreLocation
+    import RelevanceKit
+#endif
 import SwiftUI
 import WidgetKit
 
@@ -49,14 +53,50 @@ struct DeparturesEntry: TimelineEntry {
     var shown: BoardShown
     /// The iPhone has not been unlocked since its restart: grey bars, as before the first picture.
     var isLocked = false
+    #if os(watchOS)
+        var relevance: TimelineEntryRelevance?
+    #endif
 }
 
 struct DeparturesTimeline: AppIntentTimelineProvider {
     #if os(watchOS)
-        /// What the watch offers beside choosing a stop: the stops known from the iPhone.
+        /// Ready-made choices on the watch: dynamic last stop first, then starred stops from `OutsideStore`.
         func recommendations() -> [AppIntentRecommendation<DeparturesSettings>] {
-            let state = OutsideStore.shared.state
-            return [AppIntentRecommendation(intent: DeparturesSettings(), description: Text(verbatim: state.words.departures))]
+            let store = OutsideStore.shared
+            let choices = WatchRecommendations.departures(
+                stops: store.starredStops,
+                lastStop: store.lastStop,
+                words: store.state.words
+            )
+            return choices.map { choice in
+                let intent = DeparturesSettings()
+                intent.stop = choice.stop.map(StopEntity.init)
+                return AppIntentRecommendation(intent: intent, description: Text(verbatim: choice.title))
+            }
+        }
+
+        /// Surfaces Departures in the Smart Stack near starred stops (without loading `PlatformStore`) and while commuting.
+        func relevance() async -> WidgetRelevance<DeparturesSettings> {
+            let store = OutsideStore.shared
+            guard store.isOpen else { return WidgetRelevance([]) }
+            var attributes: [WidgetRelevanceAttribute<DeparturesSettings>] = []
+            for pin in WatchRelevance.departuresPins(pins: store.stopPins) {
+                let intent = DeparturesSettings()
+                intent.stop = StopEntity(stop: pin.stop)
+                let region = CLCircularRegion(
+                    center: CLLocationCoordinate2D(latitude: pin.latitude, longitude: pin.longitude),
+                    radius: WatchRelevance.stopRadiusM,
+                    identifier: "stop.\(pin.stop.uic)"
+                )
+                attributes.append(WidgetRelevanceAttribute(configuration: intent, context: .location(region)))
+            }
+            if store.lastStop != nil || !store.starredStops.isEmpty {
+                attributes.append(WidgetRelevanceAttribute(
+                    configuration: DeparturesSettings(),
+                    context: .location(inferred: .commute)
+                ))
+            }
+            return WidgetRelevance(attributes)
         }
     #endif
 
@@ -86,18 +126,25 @@ struct DeparturesTimeline: AppIntentTimelineProvider {
         _ state: OutsideState,
         _ at: KeptBoard.Picture
     ) -> DeparturesEntry {
-        DeparturesEntry(
-            date: at.at,
+        let shown = BoardShown(
+            stop: stop(settings),
+            board: board,
+            words: state.words,
             now: at.now,
-            shown: BoardShown(
-                stop: stop(settings),
-                board: board,
-                words: state.words,
-                now: at.now,
-                isPrivate: settings.stop == nil,
-                isRightToLeft: state.isRightToLeft
-            )
+            isPrivate: settings.stop == nil,
+            isRightToLeft: state.isRightToLeft
         )
+        #if os(watchOS)
+            let score = WatchRelevance.boardScore(of: board, now: at.now, isLocked: false)
+            return DeparturesEntry(
+                date: at.at,
+                now: at.now,
+                shown: shown,
+                relevance: score.map { TimelineEntryRelevance(score: $0.score, duration: $0.duration) }
+            )
+        #else
+            return DeparturesEntry(date: at.at, now: at.now, shown: shown)
+        #endif
     }
     private func moment(_ error: Double) -> KeptBoard.Picture {
         let phone = Date.now
@@ -162,18 +209,24 @@ struct DeparturesView: View {
     var body: some View {
         let shown = entry.shown
         Group {
-            switch family {
-            case .accessoryInline: BoardLine(shown: shown)
-            case .accessoryCircular: BoardCircle(shown: shown)
-                .background { AccessoryWidgetBackground().clipShape(Circle()) }
-            case .accessoryRectangular: BoardRectangle(shown: shown)
             #if os(watchOS)
-                default: BoardCircle(shown: shown)
+                switch family {
+                case .accessoryInline: WatchBoardLine(shown: shown)
+                case .accessoryCircular: WatchBoardCircle(shown: shown)
+                    .background { AccessoryWidgetBackground().clipShape(Circle()) }
+                case .accessoryCorner: WatchBoardCorner(shown: shown)
+                default: WatchBoardRectangle(shown: shown)
+                }
             #else
+                switch family {
+                case .accessoryInline: BoardLine(shown: shown)
+                case .accessoryCircular: BoardCircle(shown: shown)
+                    .background { AccessoryWidgetBackground().clipShape(Circle()) }
+                case .accessoryRectangular: BoardRectangle(shown: shown)
                 case .systemSmall: BoardSmall(shown: shown)
                 default: BoardWide(shown: shown, most: BoardShown.mostRows)
+                }
             #endif
-            }
         }
         .outside(at: entry.now, isLocked: entry.isLocked, isRightToLeft: shown.isRightToLeft)
         .widgetURL(shown.link?.url)
@@ -183,29 +236,34 @@ struct DeparturesView: View {
 extension View {
     /// What all of them have in common: the inks, the ground, grey bars before the first unlock, and which way it is read.
     func outside(at: Date, isLocked: Bool, isRightToLeft: Bool) -> some View {
-        widgetInk(at: at, error: OutsideStore.shared.clockError)
+        #if os(watchOS)
+            let ground = Color.black
+        #else
+            let ground = Palette.card
+        #endif
+        return widgetInk(at: at, error: OutsideStore.shared.clockError)
             .redacted(reason: isLocked ? .placeholder : [])
             .environment(\.layoutDirection, isRightToLeft ? .rightToLeft : .leftToRight)
-            .containerBackground(Palette.card, for: .widget)
+            .containerBackground(ground, for: .widget)
     }
 }
 
 #if !os(watchOS)
-#Preview("Small", as: .systemSmall) { DeparturesWidget() } timeline: { DeparturesEntry(
-    date: .now,
-    now: .now,
-    shown: .sample(now: .now, words: .own)
-) }
-#Preview("Medium", as: .systemMedium) { DeparturesWidget() } timeline: { DeparturesEntry(
-    date: .now,
-    now: .now,
-    shown: .sample(now: .now, words: .own, isOffline: true)
-) }
-#Preview("Large", as: .systemLarge) { DeparturesWidget() } timeline: { DeparturesEntry(
-    date: .now,
-    now: .now,
-    shown: .sample(now: .now, words: .own)
-) }
+    #Preview("Small", as: .systemSmall) { DeparturesWidget() } timeline: { DeparturesEntry(
+        date: .now,
+        now: .now,
+        shown: .sample(now: .now, words: .own)
+    ) }
+    #Preview("Medium", as: .systemMedium) { DeparturesWidget() } timeline: { DeparturesEntry(
+        date: .now,
+        now: .now,
+        shown: .sample(now: .now, words: .own, isOffline: true)
+    ) }
+    #Preview("Large", as: .systemLarge) { DeparturesWidget() } timeline: { DeparturesEntry(
+        date: .now,
+        now: .now,
+        shown: .sample(now: .now, words: .own)
+    ) }
 #endif
 #Preview("Lock Screen", as: .accessoryRectangular) { DeparturesWidget() } timeline: { DeparturesEntry(
     date: .now,

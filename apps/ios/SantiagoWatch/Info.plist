@@ -25,5 +25,7 @@
 	<string>app.omniroute.santiago</string>
 	<key>WKRunsIndependentlyOfCompanionApp</key>
 	<true/>
+	<key>WKSupportsLiveActivityLaunchAttributeTypes</key>
+	<array/>
 </dict>
 </plist>

@@ -134,7 +134,7 @@ case "$cmd" in
   check)
     both=(); sources
     app_files=(); while IFS= read -r f; do app_files+=("$f"); done < <(find "$here/SantiagoWatch" -name '*.swift')
-    widget_files=("$here"/SantiagoWidgets/{NextTrip,Departures}/*.swift); while IFS= read -r f; do widget_files+=("$f"); done < <(find "$here/SantiagoWatchWidgets" -name '*.swift')
+    widget_files=("$here"/SantiagoWidgets/{NextTrip,Departures,Places,Controls}/*.swift); while IFS= read -r f; do widget_files+=("$f"); done < <(find "$here/SantiagoWatchWidgets" -name '*.swift')
     found="$( (check SantiagoWatch "${app_files[@]}") & (check SantiagoWatchWidgets "${widget_files[@]}") & wait)"
     [ -z "$found" ] && echo "types are right" || { echo "$found" | sort -u; exit 1; }
     ;;

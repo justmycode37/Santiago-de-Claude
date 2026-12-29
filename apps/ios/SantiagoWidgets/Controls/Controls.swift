@@ -4,19 +4,21 @@ import WidgetKit
 
 // The controls for Control Center, the Lock Screen and the Action button: each opens the app.
 
-struct SearchControl: ControlWidget {
-    var body: some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind: "app.omniroute.santiago.control.search") {
-            ControlWidgetButton(action: SearchIntent()) {
-                Label { Text(verbatim: OutsideStore.shared.state.words.search) } icon: {
-                    Image(systemName: "magnifyingglass")
+#if !os(watchOS)
+    struct SearchControl: ControlWidget {
+        var body: some ControlWidgetConfiguration {
+            StaticControlConfiguration(kind: "app.omniroute.santiago.control.search") {
+                ControlWidgetButton(action: SearchIntent()) {
+                    Label { Text(verbatim: OutsideStore.shared.state.words.search) } icon: {
+                        Image(systemName: "magnifyingglass")
+                    }
                 }
             }
+            .displayName("Search")
+            .description("Opens the search of Santiago.")
         }
-        .displayName("Search")
-        .description("Opens the search of Santiago.")
     }
-}
+#endif
 
 struct TripHomeControl: ControlWidget {
     var body: some ControlWidgetConfiguration {

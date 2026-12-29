@@ -44,6 +44,7 @@
 
         static func run(_ model: WatchModel) {
             guard let scene = asked else { return }
+            if scene.hasPrefix("faces:") { return FaceScenes.show(String(scene.dropFirst(6))) }
             let now = Date.now.timeIntervalSince1970, words = model.words
             let parts = scene.split(separator: "-").map(String.init), page = parts[0], state = parts.dropFirst().first ?? ""
             model.made.isDimmed = parts.contains("dim")

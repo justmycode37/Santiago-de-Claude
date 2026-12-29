@@ -23,9 +23,17 @@ private struct WidgetInk: ViewModifier {
     let at: Date, error: Double
     @Environment(\.widgetRenderingMode) private var mode
     @Environment(\.redactionReasons) private var reasons
+    #if os(watchOS)
+        @Environment(\.isLuminanceReduced) private var isDimmed
+    #endif
     func body(content: Content) -> some View {
+        #if os(watchOS)
+            let isPlain = mode != .fullColor || reasons.contains(.placeholder) || isDimmed
+        #else
+            let isPlain = mode != .fullColor || reasons.contains(.placeholder)
+        #endif
         // (grey bars in place of words are grey altogether: no red platform that nobody knows of yet)
-        content.environment(\.tripInk, TripInk(isPlain: mode != .fullColor || reasons.contains(.placeholder)))
+        content.environment(\.tripInk, TripInk(isPlain: isPlain))
             .environment(
                 \.shownAt,
                 at
