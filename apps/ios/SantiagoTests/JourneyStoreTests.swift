@@ -2574,7 +2574,7 @@ final class JourneyStoreTests: XCTestCase {
         engine.isOnline = false
         let link = store.share(store.selected!)
         XCTAssertEqual(
-            link?.link?.absoluteString.hasPrefix(SharedJourney.webApp + "#j1."),
+            link?.link?.absoluteString.hasPrefix(OwnServer.address + "/j/"),
             true,
             "no network is needed"
         )

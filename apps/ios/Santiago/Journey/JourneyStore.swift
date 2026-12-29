@@ -1789,14 +1789,14 @@ final class JourneyStore {
     }
     /// - Parameter followed: the trip it is for, where it is the one under way
     func share(_ t: JourneyTimeline, of followed: FollowedTrip? = nil) -> ShareItems {
-        share(t.forAll(shown(t, of: followed)), with: t.journey.api.legs.compactMap(\.rideLeg).map(SentRide.init))
+        share(t.forAll(shown(t, of: followed)))
     }
     /// The same for the journey of the link that was opened, when it is not offered any more.
     func shareShared() -> ShareItems? {
-        shared.map { share($0.namedForAll(), with: sent) }
+        shared.map { share($0.namedForAll()) }
     }
-    private func share(_ s: SharedJourney, with rides: [SentRide]) -> ShareItems {
-        ShareItems(text: s.shareText(now: now()), link: s.link(with: rides))
+    private func share(_ s: SharedJourney) -> ShareItems {
+        ShareItems(text: s.shareText(now: now()), link: s.link())
     }
 
     /// Asks for the standard fare of a journey, once a plan: `fares` has it where it is certain. Where the network failed it is asked for again the next

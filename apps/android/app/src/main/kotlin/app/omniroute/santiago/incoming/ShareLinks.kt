@@ -1,5 +1,6 @@
 package app.omniroute.santiago.incoming
 
+import app.omniroute.santiago.BuildConfig
 import app.omniroute.santiago.SITE
 import app.omniroute.santiago.compat.ClassicHandoff
 import java.math.BigDecimal
@@ -66,6 +67,16 @@ internal fun String.stripTrailingPunctuation() = trimEnd('.', ',', ';', ':', '!'
 /** What comes after the "#" of a link may be a trip (docs/shared-trips.md): letters and digits, but no word we know. */
 internal fun isJourney(fragment: String) = tripLink.matches(fragment) && ClassicHandoff.screen(fragment) == null
 
+private val preview =
+    Regex(Regex.escape(BuildConfig.SHARE_SERVER) + "/j/([0-9A-Za-z]{6,})(?:[?][^#]*)?(?:#([0-9A-Za-z]{6,}))?")
+
+/** A complete key in the fragment includes points that stay out of the public path. */
+internal fun previewKey(url: String): String? {
+    if (url.length > MAX_PAGE) return null
+    val match = preview.matchEntire(url) ?: return null
+    return match.groupValues[2].ifEmpty { match.groupValues[1] }
+}
+
 /**
  * URI parsing and authority checks only. Never ask a browser or a resolver to open an intent. Validate the same
  * authority OkHttp will see, with no user info, escapes or alternate ports.
@@ -110,7 +121,9 @@ fun sharedInApprovedLink(link: String): SharedFields? {
  */
 internal fun containsJourney(text: String): Boolean {
     for (token in httpsToken.findAll(text)) {
-        val link = approvedHttps(token.value.stripTrailingPunctuation()) ?: continue
+        val raw = token.value.stripTrailingPunctuation()
+        if (previewKey(raw) != null) return true
+        val link = approvedHttps(raw) ?: continue
         if (link.publishedSite() && isJourney(link.rawFragment.orEmpty())) return true
     }
     return false

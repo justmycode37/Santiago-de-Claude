@@ -43,6 +43,8 @@ android {
         versionCode = buildNumber
         versionName = "0.3.${buildNumber}-${revision}"
         asks(it, server)
+        buildConfigField 'String', 'SHARE_SERVER', '"' + server + '"'
+        manifestPlaceholders = [shareHost: new URI(server).host, sharePort: new URI(server).port.toString()]
         testApplicationId = 'app.omniroute.santiago.androidtest'
         testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
         externalNativeBuild {

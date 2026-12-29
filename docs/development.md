@@ -276,7 +276,7 @@ should work elsewhere, but no iPhone or desktop browser has been tried. They are
 - ↖ beside a search suggestion, which puts its name in the box to type on ([search-history.md](search-history.md)).
 - Two fingers: a pinch zooms without turning the map, a deliberate twist turns it, and Settings › Map and display ›
   *Turn the map with two fingers* switches turning off ([journeys.md](journeys.md)).
-- `appUrl` in `config.js`, the address shared journeys point to when the page itself runs elsewhere (an app wrapper
+- `appUrl` in `config.js`, the website for fragment-only links when the page itself runs elsewhere (an app wrapper
   at `https://localhost`).
 - The phone fixes in *On a phone* above: 44 px tap areas, no text selection by a long press, the closed menu
   hidden from TalkBack, the trip card's chips wrapping, sheets measured once a drag.

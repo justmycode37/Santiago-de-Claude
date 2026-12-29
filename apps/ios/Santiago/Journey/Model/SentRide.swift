@@ -7,10 +7,6 @@ nonisolated struct SentRide: Codable, Hashable, Sendable {
         /// Latitude and longitude, in 1e-5 degrees.
         var pos: [Int]?
 
-        init(_ c: Kante_V1_StopCall) {
-            (name, platform) = (c.stopName, c.hasPlannedLabel ? c.plannedLabel : c.quay.label)
-            pos = c.quay.hasPos ? [c.quay.pos.latE7, c.quay.pos.lonE7].map { Int((Double($0) / 100).rounded()) } : nil
-        }
         /// "Platform 7", "Bay B"; "" where it has none.
         var at: String {
             guard let first = platform.first else { return "" }
@@ -20,11 +16,6 @@ nonisolated struct SentRide: Codable, Hashable, Sendable {
     var from: Stop, to: Stop
     var dep: UInt32, arr: UInt32
     var line: String, towards: String, stay: Bool
-
-    init(_ r: Kante_V1_RideLeg) {
-        (from, to, dep, arr) = (Stop(r.from), Stop(r.to), r.from.aimedDep, r.to.aimedArr)
-        (line, towards, stay) = (r.line.name.isEmpty ? r.line.category : r.line.name, r.headsign, r.stayOnBoard)
-    }
 
     /// Those in a link; none in a short one.
     static func all(in link: URL) -> [SentRide] {

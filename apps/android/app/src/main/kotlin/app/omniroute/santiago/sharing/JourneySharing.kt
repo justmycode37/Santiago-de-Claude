@@ -1,5 +1,6 @@
 package app.omniroute.santiago.sharing
 
+import app.omniroute.santiago.BuildConfig
 import app.omniroute.santiago.SITE
 import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.shownArr
@@ -29,7 +30,6 @@ import kante.v1.RideLeg
 import kante.v1.StopCall
 import kante.v1.Via
 import kante.v1.WalkKind
-import kotlin.math.roundToInt
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -246,17 +246,14 @@ internal fun sentTrip(trip: SharedTrip, journey: Journey): SentTrip {
     val goal = last?.unlessVia(legs.takeLastWhile { it.hasWalk() })
     val sent = trip.copy(from = start?.station() ?: trip.from, to = goal?.station() ?: trip.to, at = journey.dep)
     val arr = if (goal == null) journey.shownArr else if (goal.hasArr()) goal.arr else goal.aimedArr
-    return SentTrip(describe(journey, start?.departure ?: journey.dep, arr), sent.link(journey)?.let { "$SITE#$it" })
+    return SentTrip(describe(journey, start?.departure ?: journey.dep, arr), sent.link())
 }
 
 private fun StopCall.station(): Place =
     Place.newBuilder().setId(quay.stationId).setName(quay.stationName).setPos(quay.pos).build()
 
-/**
- * What stands after the "#" of a link to this trip: with the timetable of [journey]'s rides in it, or without where
- * that cannot be said, as on foot.
- */
-private fun SharedTrip.link(journey: Journey): String? {
+/** Only the public stations go to the preview server when a link is opened. */
+private fun SharedTrip.link(): String? {
     fun end(id: String, pos: Coord) =
         if (id.startsWith("st:")) JSONObject().put("id", id) else JSONObject().put("lat", pos.lat).put("lon", pos.lon)
     val trip =
@@ -266,34 +263,8 @@ private fun SharedTrip.link(journey: Journey): String? {
             .put("via", JSONArray(vias.map { end(it.place.id, it.place.pos).put("stay", it.stayS) }))
             .put("rides", rides)
             .put("at", Integer.toUnsignedLong(at))
-    fun ask(how: String, what: JSONObject) = Rules.ask("share", JSONObject().put(how, what)) as? String
-    val timetable = JSONArray(journey.ridesToFind().map { it.said() })
-    val schedule = JSONObject().put("from", from.sentName()).put("to", to.sentName()).put("rides", timetable)
-    return ask("pack", JSONObject().put("trip", trip).put("schedule", schedule))
-        ?: ask("write", JSONObject().put("trip", trip))
-}
-
-/** (the sender's, not the one's who opens it) */
-private fun Place.sentName() = if (isSenders()) "Dropped pin" else name
-
-private fun RideLeg.said(): JSONObject {
-    fun StopCall.said() =
-        JSONObject()
-            .put("name", quay.stationName)
-            .put("platform", if (hasPlannedLabel()) plannedLabel else quay.label)
-            .put(
-                "pos",
-                if (!quay.hasPos()) null
-                else JSONArray(listOf(quay.pos.latE7, quay.pos.lonE7).map { (it / 100.0).roundToInt() }),
-            )
-    return JSONObject()
-        .put("from", from.said())
-        .put("to", to.said())
-        .put("dep", Integer.toUnsignedLong(from.aimedDep))
-        .put("arr", Integer.toUnsignedLong(to.aimedArr))
-        .put("line", line.name.ifEmpty { line.category })
-        .put("towards", headsign)
-        .put("stay", stayOnBoard)
+    val path = Rules.ask("share", JSONObject().put("send", JSONObject().put("trip", trip))) as? String ?: return null
+    return (if (path.startsWith("/")) BuildConfig.SHARE_SERVER else SITE) + path
 }
 
 /**

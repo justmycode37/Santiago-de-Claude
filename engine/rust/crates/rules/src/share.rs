@@ -9,6 +9,7 @@ use serde_json::Value;
 #[serde(rename_all = "kebab-case")]
 pub enum Question {
     Write { trip: Trip },
+    Send { trip: Trip },
     Pack { trip: Trip, schedule: snapshot::Schedule },
     Open { link: String },
     Read { link: String, now: u32 },
@@ -16,6 +17,7 @@ pub enum Question {
 
 pub fn answer(question: Question) -> Value {
     match question {
+        Question::Send { trip } => json(kante_share::send(&trip)),
         Question::Write { trip } => json(write(&trip)),
         Question::Pack { trip, schedule } => json(snapshot::pack(&trip, &schedule)),
         Question::Open { link } => json(snapshot::open(&link)),

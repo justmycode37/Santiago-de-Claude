@@ -223,22 +223,25 @@ nonisolated struct SharedJourney: Hashable, Sendable {
 
     static let webApp = "https://justmycode37.github.io/Santiago-de-Claude/"
 
-    /// Whether an address of the app may be a shared journey, readable or not (a damaged one is said to be): six letters and digits or more, or a link
-    /// of before December 2026 (`isLink` of apps/web/src/shared-journey.ts).
-    static func isLink(_ url: URL) -> Bool {
-        url.fragment(percentEncoded: true)?.wholeMatch(of: #/j1[.].*|r=.*|(?!settings$)[0-9A-Za-z]{6,}/#) != nil
+    /// A preview path only on our engine. A fragment carries the complete trip when there are points on the map.
+    static func previewKey(_ url: URL) -> String? {
+        guard url.absoluteString.hasPrefix(OwnServer.address + "/j/"),
+              let path = url.path(percentEncoded: true).wholeMatch(of: #//j/([0-9A-Za-z]{6,})/#) else { return nil }
+        if let key = url.fragment(percentEncoded: true), !key.isEmpty {
+            return key.wholeMatch(of: #/[0-9A-Za-z]{6,}/#) == nil ? nil : key
+        }
+        return String(path.1)
     }
 
-    /// The link, which says all of it; nil where one cannot say it (a place outside of the area).
-    /// - Parameter rides: with their timetable in it, for whoever has no way to look them up; the short link where that cannot be said
-    func link(with rides: [SentRide] = []) -> URL? {
-        struct Schedule: Encodable { var from: String, to: String, rides: [SentRide] }
-        struct Pack: Encodable { var trip: LinkTrip, schedule: Schedule }
-        let trip = LinkTrip(self), schedule = Schedule(from: from.title, to: to.title, rides: rides)
-        let long = rides.isEmpty ? nil
-            : Rules.ask("share", ["pack": Pack(trip: trip, schedule: schedule)], as: String.self)
-        return (long ?? Rules.ask("share", ["write": ["trip": trip]], as: String.self))
-            .flatMap { URL(string: Self.webApp + "#" + $0) }
+    static func isLink(_ url: URL) -> Bool {
+        previewKey(url) != nil ||
+            url.fragment(percentEncoded: true)?.wholeMatch(of: #/j1[.].*|r=.*|(?!settings$)[0-9A-Za-z]{6,}/#) != nil
+    }
+
+    /// The short link, made on this device. A walk between pins stays in the website's fragment.
+    func link() -> URL? {
+        Rules.ask("share", ["send": ["trip": LinkTrip(self)]], as: String.self)
+            .flatMap { URL(string: ($0.hasPrefix("/") ? OwnServer.address : Self.webApp) + $0) }
     }
 }
 
@@ -267,7 +270,7 @@ nonisolated struct LinkTrip: Codable, Hashable, Sendable {
     /// nil where it cannot be read.
     init?(link url: URL, now: Date) {
         struct Read: Encodable { var link: String, now: UInt32 }
-        guard let link = url.fragment(percentEncoded: true), let trip = Rules.ask(
+        guard let link = SharedJourney.previewKey(url) ?? url.fragment(percentEncoded: true), let trip = Rules.ask(
             "share",
             ["read": Read(link: link, now: now.kanteSeconds)],
             as: LinkTrip.self

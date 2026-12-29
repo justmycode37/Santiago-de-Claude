@@ -68,7 +68,10 @@ final class SharedJourneyTests: XCTestCase {
         for (n, link) in Self.golden.enumerated() {
             let last = [218, 7000, 8590][n], rides = Self.rides.prefix(n + 1)
             let s = with(full) { $0.to = Self.end(last); $0.rides = rides.joined(separator: " ") }
-            XCTAssertEqual(s.link(), url(link), "written without asking anybody")
+            let preview = try XCTUnwrap(URL(string: OwnServer.address + "/j/" + link))
+            XCTAssertEqual(s.link(), preview, "written without asking anybody")
+            XCTAssertEqual(AppLink(preview), .journey(preview))
+            XCTAssertEqual(LinkTrip(link: preview, now: Self.now), LinkTrip(link: url(link), now: Self.now))
             let trip = try XCTUnwrap(LinkTrip(link: url(link), now: Self.now)), places = Places()
             XCTAssertEqual(trip.at, Self.dep - 60)
             let read = try await trip.journey(places.answer), found = try XCTUnwrap(read)
@@ -78,7 +81,7 @@ final class SharedJourneyTests: XCTestCase {
                 found.rideKeys.map { $0.split(separator: "|").prefix(3) },
                 rides.map { $0.split(separator: "|").prefix(3) }
             )
-            XCTAssertEqual(found.link(), url(link), "and written again as it was")
+            XCTAssertEqual(found.link(), preview, "and written again as it was")
         }
     }
 
@@ -105,9 +108,7 @@ final class SharedJourneyTests: XCTestCase {
         let s = with(full) {
             ($0.from.title, $0.to, $0.rides) = ("Zürich HB", Self.end(218), Self.rides[0]); $0.to.title = "Olten"
         }
-        XCTAssertEqual(s.link(with: sent), link, "and it is written the same again")
-        let other = with(s) { $0.rides = Self.rides[1] }
-        XCTAssertEqual(other.link(with: sent), other.link(), "a timetable of other rides stays out")
+        XCTAssertEqual(s.link()?.absoluteString, OwnServer.address + "/j/" + Self.golden[0])
         XCTAssertEqual(SentRide.all(in: url(Self.golden[0])), [])
     }
 
@@ -119,6 +120,8 @@ final class SharedJourneyTests: XCTestCase {
         }
         let places = Places(), link = try XCTUnwrap(s.link())
         XCTAssertFalse(link.absoluteString.contains("Home"))
+        XCTAssertEqual(link.path(), "/j/" + Self.golden[2])
+        XCTAssertNotNil(link.fragment())
         let read = try await LinkTrip(link: link, now: Self.now)?.journey(places.answer), found = try XCTUnwrap(read)
         XCTAssertEqual(found.from.title, "Kramgasse 12")
         XCTAssertTrue(found.from.isNear(s.from))

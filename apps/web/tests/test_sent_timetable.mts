@@ -2,8 +2,39 @@
 import type { End } from '../../../tools/example-trips/shown.mts';
 import { SRC_URL, loadMod, assert, eq, deepEq, withRules } from './test-util.mts';
 import { rideName } from '../src/ride-name.ts';
-import { chainVias, isLink } from '../src/shared-journey.ts';
-import { timetableIn, timetableLink } from '../src/sent-timetable.ts';
+import { chainVias, isLink, linkTrip, type SharedJourney } from '../src/shared-journey.ts';
+import { timetableIn, type SentRide, type SentTimetable } from '../src/sent-timetable.ts';
+import type { Leg, StopCall } from '../src/kante-api.ts';
+import { rulesNow } from '../src/rules.ts';
+
+// Produce legacy snapshots only here, to check old links against the example trips.
+type SentStop = SentRide['from'];
+const stop = ({ quay: q, plannedLabel }: StopCall): SentStop => ({
+  name: q?.stationName || '',
+  platform: plannedLabel ?? q?.label ?? '',
+  pos: q?.pos ? [Math.round(q.pos.latE7 / 100), Math.round(q.pos.lonE7 / 100)] : null,
+});
+/** What stands after the "#" of it. Null: there are no rides to say, or it cannot be said. */
+function timetableLink(s: SharedJourney, legs: readonly Leg[]): string | null {
+  const rides = legs.flatMap(({ kind }): SentRide[] => {
+    const r = kind.case === 'ride' ? kind.value : null;
+    if (!r?.from || !r.to) return [];
+    return [
+      {
+        from: stop(r.from),
+        to: stop(r.to),
+        dep: r.from.aimedDep ?? 0,
+        arr: r.to.aimedArr ?? 0,
+        line: r.line?.name || r.line?.category || '',
+        towards: r.headsign,
+        stay: r.stayOnBoard,
+      },
+    ];
+  });
+  if (!rides.length) return null;
+  const schedule: SentTimetable['schedule'] = { from: s.from.title, to: s.to.title, rides };
+  return rulesNow()?.<string | null>('share', { pack: { trip: linkTrip(s), schedule } }) ?? null;
+}
 
 withRules();
 const { loadRules } = await loadMod('rules.ts', SRC_URL);

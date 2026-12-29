@@ -600,6 +600,8 @@ public class WebActivity extends BridgeActivity {
      */
     static String appLink(Uri u) {
         if (u == null || u.getHost() == null) return null;
+        String key = ShareLinksKt.previewKey(u.toString());
+        if (key != null) return LOCAL + "#" + key;
         String host = u.getHost(), path = u.getPath() == null ? "" : u.getPath();
         if (host.equals("justmycode37.github.io") && path.startsWith("/Santiago-de-Claude")) {
             String frag = u.getEncodedFragment();
