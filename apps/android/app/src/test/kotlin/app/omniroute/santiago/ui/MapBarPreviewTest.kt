@@ -1,6 +1,5 @@
 package app.omniroute.santiago.ui
 
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,10 +10,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import org.junit.After
@@ -23,23 +22,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /** Which map view the bar asks for under a finger. Every change of it loads a map style, so each one is counted. */
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class MapBarPreviewTest {
-    @get:Rule val ui = createEmptyComposeRule()
-
-    private lateinit var host: ActivityController<ComponentActivity>
+class MapBarPreviewTest : ComposeActivityTest() {
     private lateinit var model: Planner
     private val peek = SettingsPeekState()
     private var preview: Boolean? = null
@@ -53,7 +43,6 @@ class MapBarPreviewTest {
 
     @Before
     fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = host.get()
         activity.getSharedPreferences("santiago.shared", 0).edit().clear().commit()
         model = Planner(activity.application)
@@ -66,7 +55,6 @@ class MapBarPreviewTest {
     fun tearDown() {
         ui.mainClock.autoAdvance = true
         if (::model.isInitialized) model.home()
-        if (::host.isInitialized) host.pause().stop().destroy()
     }
 
     private fun mount(satelliteView: Boolean) {

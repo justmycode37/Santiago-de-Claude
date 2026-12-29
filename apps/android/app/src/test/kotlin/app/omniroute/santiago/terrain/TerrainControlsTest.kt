@@ -1,6 +1,5 @@
 package app.omniroute.santiago.terrain
 
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,7 +18,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -27,30 +25,20 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.ui.LocalReducedMotion
 import app.omniroute.santiago.ui.MapSystemBars
 import app.omniroute.santiago.ui.SantiagoTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class TerrainControlsTest {
-    @get:Rule val ui = createEmptyComposeRule()
-    private lateinit var host: ActivityController<ComponentActivity>
-
+class TerrainControlsTest : ComposeActivityTest() {
     private val defaultCamera =
         TerrainCamera(
             targetX = 0.0,
@@ -80,16 +68,6 @@ class TerrainControlsTest {
             satellite = satellite,
             attribution = defaultCredit,
         )
-
-    @Before
-    fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-    }
-
-    @After
-    fun tearDown() {
-        if (::host.isInitialized) host.pause().stop().destroy()
-    }
 
     @Test
     fun cameraMotionPlansShortFluidGlidesWithShortestBearingAndReducedMotion() {

@@ -10,7 +10,6 @@ import android.view.ViewGroup
 import android.view.ViewParent
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -40,6 +38,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
@@ -63,12 +62,8 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -76,13 +71,9 @@ import org.robolectric.annotation.GraphicsMode
  * Counts recompositions (via [Recomposer.runningRecomposers]), root draw passes, and [GlassRegistry] notifications
  * across real frame-driven gestures for Compose performance verification.
  */
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class ComposePerformanceTest {
-    @get:Rule val ui = createEmptyComposeRule()
-
-    private lateinit var host: ActivityController<ComponentActivity>
+class ComposePerformanceTest : ComposeActivityTest() {
     private lateinit var model: Planner
     private var registry: GlassRegistry? = null
     private var drawCount = 0
@@ -90,7 +81,6 @@ class ComposePerformanceTest {
 
     @Before
     fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = host.get()
         for (name in listOf("santiago.shared", PrefsValues.FILE, "santiago.i18n")) {
             activity.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
@@ -111,15 +101,14 @@ class ComposePerformanceTest {
     fun tearDown() {
         ui.mainClock.autoAdvance = true
         drawListener?.let { listener ->
-            if (::host.isInitialized) {
+            if (hasHost) {
                 val observer = host.get().window.decorView.viewTreeObserver
                 if (observer.isAlive) observer.removeOnDrawListener(listener)
             }
         }
         if (::model.isInitialized) model.home()
-        if (::host.isInitialized) {
+        if (hasHost) {
             AppLocalization.setLanguage(host.get(), "en")
-            host.pause().stop().destroy()
         }
     }
 

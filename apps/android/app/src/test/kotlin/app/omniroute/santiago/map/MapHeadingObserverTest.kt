@@ -1,6 +1,5 @@
 package app.omniroute.santiago.map
 
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
@@ -12,37 +11,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import org.junit.After
+import app.omniroute.santiago.ComposeActivityTest
 import org.junit.Assert.assertEquals
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
-class MapHeadingObserverTest {
-    @get:Rule val ui = createEmptyComposeRule()
-
-    private lateinit var host: ActivityController<ComponentActivity>
-
-    @Before
-    fun setUp() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-    }
-
-    @After
-    fun tearDown() {
-        if (::host.isInitialized) {
-            host.pause().stop().destroy()
-        }
-    }
-
+class MapHeadingObserverTest : ComposeActivityTest() {
     @Test
     fun mapHeadingObserverDeliversHeadingChangesWithoutRecomposingParentSubtree() {
         val state = HeadingProbeState()

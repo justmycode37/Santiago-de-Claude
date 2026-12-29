@@ -1,6 +1,5 @@
 package app.omniroute.santiago.ui
 
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
@@ -13,26 +12,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.ui.glass.GlassEntry
 import app.omniroute.santiago.ui.glass.GlassHost
 import app.omniroute.santiago.ui.glass.GlassRegistry
 import app.omniroute.santiago.ui.glass.LocalGlassExitGroup
 import app.omniroute.santiago.ui.glass.LocalGlassRegistry
 import kotlinx.coroutines.CoroutineScope
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -40,13 +33,9 @@ import org.robolectric.annotation.GraphicsMode
  * The results' card over glass that the map is slow to take away. The test is the map ([GlassEntry.hold] and
  * [GlassEntry.release]) and decides what is in the card. One pixel is one dp.
  */
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class SearchPaneGlassTest {
-    @get:Rule val ui = createEmptyComposeRule()
-
-    private lateinit var host: ActivityController<ComponentActivity>
+class SearchPaneGlassTest : ComposeActivityTest() {
     private lateinit var glass: GlassRegistry
     private lateinit var shell: SearchShellState
     private lateinit var scope: CoroutineScope
@@ -58,7 +47,6 @@ class SearchPaneGlassTest {
 
     @Before
     fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         host.get().setContent {
             CompositionLocalProvider(LocalInspectionMode provides true, LocalLiquidGlassEnabled provides true) {
                 GlassHost {
@@ -78,11 +66,6 @@ class SearchPaneGlassTest {
             }
         }
         ui.waitForIdle()
-    }
-
-    @After
-    fun tearDown() {
-        host.pause().stop().destroy()
     }
 
     private val height: Float

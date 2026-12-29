@@ -1,6 +1,5 @@
 package app.omniroute.santiago.ui
 
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,13 +13,13 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import org.junit.After
@@ -30,21 +29,14 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class PinDragTest {
-    @get:Rule val ui = createEmptyComposeRule()
-    private lateinit var host: ActivityController<ComponentActivity>
+class PinDragTest : ComposeActivityTest() {
     private lateinit var model: Planner
 
     private val destPinDesc = "Destination pin: drag it onto the map, or tap it and then tap the map"
@@ -52,7 +44,6 @@ class PinDragTest {
 
     @Before
     fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         model = Planner(host.get().application)
         model.ready = true
         model.settings.completeIntro()
@@ -61,7 +52,6 @@ class PinDragTest {
     @After
     fun tearDown() {
         if (::model.isInitialized) model.home()
-        if (::host.isInitialized) host.pause().stop().destroy()
     }
 
     @Test

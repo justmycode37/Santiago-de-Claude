@@ -2,7 +2,6 @@ package app.omniroute.santiago.ui
 
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -26,13 +25,13 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.rendering.glass.GlassKind
@@ -47,12 +46,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -61,13 +55,9 @@ import org.robolectric.annotation.GraphicsMode
  * so a pixel of the bar that shows that colour is bare live glass, and one that shows the page's is a hole. One pixel
  * is one dp; the window is 412 wide and the bar reaches from 54 to 358.
  */
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class MapBarCoverTest {
-    @get:Rule val ui = createEmptyComposeRule()
-
-    private lateinit var host: ActivityController<ComponentActivity>
+class MapBarCoverTest : ComposeActivityTest() {
     private lateinit var model: Planner
     private lateinit var glass: GlassRegistry
     private lateinit var scope: CoroutineScope
@@ -87,7 +77,6 @@ class MapBarCoverTest {
 
     @Before
     fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = host.get()
         activity.getSharedPreferences("santiago.shared", 0).edit().clear().commit()
         model = Planner(activity.application)
@@ -100,7 +89,6 @@ class MapBarCoverTest {
     fun tearDown() {
         ui.mainClock.autoAdvance = true
         if (::model.isInitialized) model.home()
-        if (::host.isInitialized) host.pause().stop().destroy()
     }
 
     /**

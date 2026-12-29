@@ -1,7 +1,6 @@
 package app.omniroute.santiago.ui
 
 import android.content.Context
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,7 +12,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -23,6 +21,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.community.PrefsValues
@@ -34,12 +33,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -47,12 +41,9 @@ import org.robolectric.annotation.GraphicsMode
  * The corner menu's motion under interrupts, on a paused clock: reversals start from where the menu stands, nothing
  * blinks out on the way, and only what the latest tap asked for can be pressed.
  */
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class CornerMenuMotionTest {
-    @get:Rule val ui = createEmptyComposeRule()
-    private lateinit var host: ActivityController<ComponentActivity>
+class CornerMenuMotionTest : ComposeActivityTest() {
     private lateinit var model: Planner
 
     /** Fan-out order with no add-on; Views is the farthest slot. */
@@ -60,7 +51,6 @@ class CornerMenuMotionTest {
 
     @Before
     fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = host.get()
         activity.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE).edit().clear().commit()
         activity.getSharedPreferences(PrefsValues.FILE, Context.MODE_PRIVATE).edit().clear().commit()
@@ -76,7 +66,6 @@ class CornerMenuMotionTest {
     fun tearDown() {
         ui.mainClock.autoAdvance = true
         if (::model.isInitialized) model.home()
-        if (::host.isInitialized) host.pause().stop().destroy()
     }
 
     private fun mount(reducedMotion: Boolean = false, availableHeight: Dp = Dp.Unspecified) {

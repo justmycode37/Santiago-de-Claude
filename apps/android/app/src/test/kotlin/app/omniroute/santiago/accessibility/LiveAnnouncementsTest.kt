@@ -4,7 +4,6 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,26 +16,21 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.accessibility.LiveFixtures.NOW
 import app.omniroute.santiago.accessibility.LiveFixtures.call
 import app.omniroute.santiago.accessibility.LiveFixtures.journey
 import app.omniroute.santiago.accessibility.LiveFixtures.ride
 import app.omniroute.santiago.tracking.FollowText
 import kante.v1.Journey
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -44,12 +38,9 @@ import org.robolectric.annotation.GraphicsMode
  * The announcer inside a real (Robolectric) activity: the polite live region a screen reader reads, when it is filled,
  * emptied and left alone. The speaker itself (TalkBack) is not here; its contract is the live region semantics.
  */
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class LiveAnnouncementsTest {
-    @get:Rule val ui = createEmptyComposeRule()
-    private lateinit var host: ActivityController<ComponentActivity>
+class LiveAnnouncementsTest : ComposeActivityTest() {
     private var journey by mutableStateOf<Journey?>(null)
     private var screenReader = true
 
@@ -62,7 +53,6 @@ class LiveAnnouncementsTest {
 
     @Before
     fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         host.get().setContent {
             LiveAnnouncementsHost(journey, Modifier, LiveAnnouncementEnv({ NOW }, { screenReader }))
         }
@@ -72,11 +62,6 @@ class LiveAnnouncementsTest {
 
     private companion object {
         const val FRAME_MS = 16L
-    }
-
-    @After
-    fun tearDown() {
-        if (::host.isInitialized) host.pause().stop().destroy()
     }
 
     /**

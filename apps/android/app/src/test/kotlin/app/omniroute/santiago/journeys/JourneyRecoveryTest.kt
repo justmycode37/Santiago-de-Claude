@@ -2,8 +2,7 @@ package app.omniroute.santiago.journeys
 
 import android.os.Looper
 import android.os.SystemClock
-import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.Locate
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
@@ -39,14 +38,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -54,13 +47,9 @@ import org.robolectric.annotation.GraphicsMode
  * Recovery from a disrupted or ended journey ("Replan" / "Update route") through the real [Planner]. Every journey here
  * is placed at the fixed instant [T], which is also the `nowSec` of the recovery, so no test depends on the wall clock.
  */
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w360dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class JourneyRecoveryTest {
-    @get:Rule val ui = createEmptyComposeRule()
-    private lateinit var host: ActivityController<ComponentActivity>
-
+class JourneyRecoveryTest : ComposeActivityTest() {
     private data class PlanCall(val request: PlanRequest, val cached: Boolean)
 
     private val requests = CopyOnWriteArrayList<PlanCall>()
@@ -70,16 +59,6 @@ class JourneyRecoveryTest {
     private val basel = station("Basel SBB", "st:Parentch:1:sloid:2000", 47.5476, 7.5896)
     private val geneva = station("Genève", "st:Parentch:1:sloid:1000", 46.2102, 6.1424)
     private val onboardRef = OnboardRef.newBuilder().setTripId("o1").setServiceDate("20270115").build()
-
-    @Before
-    fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-    }
-
-    @After
-    fun tearDown() {
-        if (::host.isInitialized) host.pause().stop().destroy()
-    }
 
     private fun station(name: String, id: String, lat: Double, lon: Double): Place =
         Place.newBuilder().setName(name).setId(id).setPos(coord(lat, lon)).setKind(PlaceKind.PLACE_KIND_STATION).build()

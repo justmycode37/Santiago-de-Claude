@@ -2,7 +2,6 @@ package app.omniroute.santiago.ui
 
 import android.content.Context
 import android.provider.Settings as SystemSettings
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -10,45 +9,29 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.storage.GlassAppearance
 import app.omniroute.santiago.storage.GlassTone
 import app.omniroute.santiago.storage.NativeStorage
 import app.omniroute.santiago.storage.Settings
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
-class GlassAppearanceProviderTest {
-    @get:Rule val ui = createEmptyComposeRule()
-
-    private lateinit var host: ActivityController<ComponentActivity>
+class GlassAppearanceProviderTest : ComposeActivityTest() {
     private lateinit var settings: Settings
 
     @Before
     fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = host.get()
         activity.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE).edit().clear().commit()
         SystemSettings.Global.putFloat(activity.contentResolver, SystemSettings.Global.ANIMATOR_DURATION_SCALE, 1f)
         settings = Settings(NativeStorage(activity)).apply { load() }
-    }
-
-    @After
-    fun tearDown() {
-        if (::host.isInitialized) host.pause().stop().destroy()
     }
 
     @Test

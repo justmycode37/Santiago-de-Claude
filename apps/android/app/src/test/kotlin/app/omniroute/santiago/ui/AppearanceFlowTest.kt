@@ -2,14 +2,13 @@ package app.omniroute.santiago.ui
 
 import android.content.Context
 import android.provider.Settings as SystemSettings
-import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.unit.LayoutDirection
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.community.PrefsValues
@@ -18,10 +17,6 @@ import app.omniroute.santiago.storage.*
 import app.omniroute.santiago.tracking.Follow
 import org.junit.*
 import org.junit.Assert.*
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -29,13 +24,9 @@ import org.robolectric.annotation.GraphicsMode
  * Full-app acceptance coverage for Settings -> [GlassAppearanceEditor] wiring over the live map pill. Add
  * `-PsantiagoScreens` to emit PNGs under `apps/android/app/build/reports/screens/appearance_*.png`.
  */
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class AppearanceFlowTest {
-    @get:Rule val ui = createEmptyComposeRule()
-
-    private lateinit var host: ActivityController<ComponentActivity>
+class AppearanceFlowTest : ComposeActivityTest() {
     private lateinit var model: Planner
     private val raw
         get() = host.get().getSharedPreferences("santiago.shared", Context.MODE_PRIVATE)
@@ -78,7 +69,6 @@ class AppearanceFlowTest {
 
     @Before
     fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = host.get()
         for (name in listOf("santiago.shared", PrefsValues.FILE, "santiago.i18n")) {
             activity.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
@@ -95,11 +85,10 @@ class AppearanceFlowTest {
     @After
     fun tearDown() {
         if (::model.isInitialized) model.home()
-        if (::host.isInitialized) {
+        if (hasHost) {
             runCatching { SystemSettings.Secure.putInt(host.get().contentResolver, "high_text_contrast_enabled", 0) }
             Follow.stop(host.get().application)
             AppLocalization.setLanguage(host.get(), "en")
-            host.pause().stop().destroy()
         }
     }
 

@@ -1,7 +1,6 @@
 package app.omniroute.santiago.ui
 
 import android.content.Context
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -15,10 +14,10 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.community.PrefsValues
 import app.omniroute.santiago.fares.FARES_PREFERENCES_NAME
@@ -28,12 +27,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 
 private const val HALF_FARE = "Half Fare Travelcard"
@@ -42,12 +36,8 @@ private const val HALF_FARE = "Half Fare Travelcard"
  * The stored Half Fare card is read off the main thread, so it arrives while Settings is already sliding in. It may
  * redraw its own group then, never the whole page.
  */
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
-class SettingsFareScopeTest {
-    @get:Rule val ui = createEmptyComposeRule()
-
-    private lateinit var host: ActivityController<ComponentActivity>
+class SettingsFareScopeTest : ComposeActivityTest() {
     private lateinit var model: Planner
     private lateinit var fares: FareHistoryStore
     private var visit by mutableIntStateOf(0)
@@ -63,7 +53,6 @@ class SettingsFareScopeTest {
 
     @Before
     fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = host.get()
         for (name in listOf("santiago.shared", PrefsValues.FILE, "santiago.i18n", FARES_PREFERENCES_NAME)) {
             activity.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
@@ -89,7 +78,6 @@ class SettingsFareScopeTest {
     @After
     fun tearDown() {
         if (::model.isInitialized) model.home()
-        if (::host.isInitialized) host.pause().stop().destroy()
     }
 
     private fun isOn(): Boolean =

@@ -2,7 +2,6 @@ package app.omniroute.santiago.ui
 
 import android.content.Context
 import android.content.res.Configuration
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -54,7 +53,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -74,6 +72,7 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.storage.GlassAppearance
 import app.omniroute.santiago.storage.GlassTone
@@ -82,17 +81,12 @@ import app.omniroute.santiago.storage.NATIVE_LIQUID_GLASS_KEY
 import app.omniroute.santiago.storage.NativeStorage
 import app.omniroute.santiago.storage.Settings
 import app.omniroute.santiago.ui.glass.liquidGlassSurface
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -101,13 +95,9 @@ private const val PAUSED = "Paused while Android high contrast is on. Your choic
 private const val TURN_ON = "Turn on Liquid Glass with this look"
 
 /** Run with `-PsantiagoScreens` to save `build/reports/screens/glass_editor_*.png`. */
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class GlassAppearanceEditorTest {
-    @get:Rule val ui = createEmptyComposeRule()
-
-    private lateinit var host: ActivityController<ComponentActivity>
+class GlassAppearanceEditorTest : ComposeActivityTest() {
     private lateinit var settings: Settings
     private var open by mutableStateOf(true)
     private var contrast by mutableStateOf(false)
@@ -125,15 +115,9 @@ class GlassAppearanceEditorTest {
 
     @Before
     fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         raw.edit().clear().commit()
         settings = Settings(NativeStorage(host.get())).apply { load() }
         settings.setLiquidGlass(true)
-    }
-
-    @After
-    fun tearDown() {
-        host.pause().stop().destroy()
     }
 
     /** The editor over a stand-in for the map with its search bar in the usual place. */
