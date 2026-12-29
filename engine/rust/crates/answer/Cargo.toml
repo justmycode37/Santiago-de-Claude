@@ -11,6 +11,7 @@ kante-walk.workspace = true
 kante-ways.workspace = true
 kante-link.workspace = true
 kante-search.workspace = true
+kante-share.workspace = true
 kante-shapes.workspace = true
 rayon.workspace = true
 serde.workspace = true

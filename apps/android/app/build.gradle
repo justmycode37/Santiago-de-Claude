@@ -19,13 +19,8 @@ def otherEngine = providers.gradleProperty('santiagoEngine').orNull?.replaceAll(
 if (otherEngine != null && !(otherEngine ==~ /https:\/\/[a-z0-9.-]+(:\d+)?/)) {
     throw new GradleException('-PsantiagoEngine is an address such as https://host:port')
 }
-// What a build asks, and whose short links (/s/…) open it.
-def asks = { build, String engine ->
-    build.buildConfigField 'String', 'ENGINE', "\"${engine}\""
-    def address = new URI(engine)
-    build.manifestPlaceholders.shareHost = address.host
-    build.manifestPlaceholders.sharePort = address.port // (-1, as Android has it too: none named)
-}
+// What a build asks.
+def asks = { build, String engine -> build.buildConfigField 'String', 'ENGINE', "\"${engine}\"" }
 // tools/build-engine.sh builds both release ABIs. Keep 32-bit debug builds available for development.
 def engineLibraries = file('../engine')
 def supportedAbis = ['arm64-v8a', 'x86_64']
@@ -101,7 +96,7 @@ android {
         inputs.dir(rootProject.file('../../shared/example-fares')).withPropertyName('exampleFares').withPathSensitivity(PathSensitivity.RELATIVE)
         // (the camera's tests: what was read on signs, and the rules all apps share, which answer in kante/SharedRules.kt)
         inputs.dir(rootProject.file('../../shared/ar-cases')).withPropertyName('arCases').withPathSensitivity(PathSensitivity.RELATIVE)
-        inputs.files(['rules', 'sight', 'fares', 'text', 'ways'].collect { rootProject.file("../../engine/rust/crates/$it/src") }).withPropertyName('sharedRules').withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.files(['rules', 'sight', 'fares', 'text', 'ways', 'share'].collect { rootProject.file("../../engine/rust/crates/$it/src") }).withPropertyName('sharedRules').withPathSensitivity(PathSensitivity.RELATIVE)
         // (GitHub's machines are refused by Maven's own server now and then: .github/workflows/android.yml names a mirror)
         systemProperty 'robolectric.dependency.repo.url', providers.gradleProperty('santiagoMaven').getOrElse('https://repo.maven.apache.org/maven2')
         maxParallelForks = providers.gradleProperty('santiagoTestForks').getOrElse('1').toInteger()

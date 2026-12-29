@@ -29,7 +29,7 @@ struct OutsideJourneyTests {
             dep: noon + dep * min,
             arr: noon + arr * min,
             platform: "2",
-            ask: .init(trip: "t\(label)", date: "2026-12-08", from: 1, to: 5)
+            ask: "st:\(label)"
         )
         change(&r)
         return r
@@ -85,12 +85,7 @@ struct OutsideJourneyTests {
             Fx.line("M2", category: "M", mode: .metro),
             Fx.line("5", category: "XY", mode: .onDemand)
         ]
-        let ask = SavedRide.Ask(trip: "t", date: "2026-12-08", from: 2, to: 4), mine = OutsideJourney.Ride.Ask(
-            trip: "t",
-            date: "2026-12-08",
-            from: 2,
-            to: 4
-        )
+        let mine = "st:be|1|st:us|S3"
         for (n, line) in lines.enumerated() {
             for state in 0 ..< 6 {
                 let trip = Kante_V1_Trip.with { t in
@@ -113,6 +108,7 @@ struct OutsideJourneyTests {
                         live: state != 4
                     )
                     (a.skipped, b.skipped) = (state == 2, state == 3)
+                    (t.fromSeq, t.toSeq) = (2, 4)
                     t.calls = [
                         Fx.call(1, "Thun", dep: Fx.at(1)),
                         a,
@@ -120,7 +116,7 @@ struct OutsideJourneyTests {
                         b
                     ]
                 }
-                let app = try #require(SavedRide(trip, ask)), m = try #require(try OutsideTrip.ride(
+                let app = try #require(SavedRide(trip)), m = try #require(try OutsideTrip.ride(
                     [UInt8](trip.serializedData())[...],
                     mine
                 ))
@@ -141,8 +137,11 @@ struct OutsideJourneyTests {
                 #expect(m.line == ShownLine(line, to: trip.headsign) && m.ask == mine)
             }
         }
-        let without = Kante_V1_Trip.with { $0.calls = [Fx.call(2, "Bern", dep: Fx.at(1))] }
-        #expect(SavedRide(without, ask) == nil)
+        let without = Kante_V1_Trip.with {
+            ($0.fromSeq, $0.toSeq) = (2, 4)
+            $0.calls = [Fx.call(2, "Bern", dep: Fx.at(1))]
+        }
+        #expect(SavedRide(without) == nil)
         #expect(
             try OutsideTrip.ride([UInt8](without.serializedData())[...], mine) == nil,
             "it does not make the two stops"
@@ -152,6 +151,7 @@ struct OutsideJourneyTests {
     @Test func itAsksForTheRidesOneByOne() async throws {
         let trip = Kante_V1_Trip.with { t in
             (t.line, t.headsign) = (Fx.line("S3", category: "S", mode: .rail), "Belp")
+            (t.fromSeq, t.toSeq) = (1, 5)
             t.calls = [
                 Fx.call(1, "Münchenbuchsee", dep: Fx.at(22), aimedDep: Fx.at(20), live: true),
                 Fx.call(5, "Bern", arr: Fx.at(36), aimedArr: Fx.at(34), live: true)
@@ -168,10 +168,10 @@ struct OutsideJourneyTests {
         let got = try await OutsideTrip.load(journey(), engine: OwnServer.address) { q in
             #expect(q.url?.absoluteString == "\(OwnServer.address)/kante.v1.Engine/GetTrip")
             let t = try Kante_V1_TripRequest(serializedBytes: q.httpBody!.dropFirst(5))
-            asked.append("\(t.id) \(t.date)")
-            return t.id == "tS3" ? (answer, ok) : (Data(), unknown)
+            asked.append(t.id)
+            return t.id == "st:S3" ? (answer, ok) : (Data(), unknown)
         }
-        #expect(asked == ["tS3 2026-12-08", "tIC 8 2026-12-08"])
+        #expect(asked == ["st:S3", "st:IC 8"])
         #expect(got.count == 2 && got[0]?.late == 2 && got[1] == nil)
         // It keeps the names it was saved with, and what the engine does not know as it was.
         let j = journey().with(OutsideHeard(rides: got, at: at(5), tried: at(5)))
@@ -366,7 +366,7 @@ struct OutsideJourneyTests {
 
     // MARK: What the app writes
 
-    private func saved(_ description: String, _ rides: String = "x|1|2026-12-08|3|5 y|2026-12-08|1|9") -> SavedJourney {
+    private func saved(_ description: String, _ rides: String = "st:be|1|st:zh|IC8 st:zh|2|st:us|S15") -> SavedJourney {
         func end(_ name: String, _ lon: Double) -> JourneyEnd {
             JourneyEnd(HistoryPlace(
                 title: name,
@@ -405,11 +405,7 @@ struct OutsideJourneyTests {
             )
         #expect(j.leave == noon && j.arrive == at(80))
         #expect([j.id, j.destination, j.day] + j.rides.map(\.label) == ["A1-B2", "Uster", "Tue 8 Dec", "IC 8", "S15"])
-        #expect(j.rides.map { $0.ask?.trip } == ["x|1", "y"])
-        #expect(j.rides[1].ask == .init(trip: "y", date: "2026-12-08", from: 1, to: 9))
-        let short = try #require(OutsideJourney(saved("12:00 – 13:20 · IC 8 → S15", "1k2j3h")))
-        #expect(short.rides.map(\.label) == ["IC 8"] && short.rides[0].ask == nil)
-        #expect(short.leave == noon && short.arrive == at(80))
+        #expect(j.rides.map(\.ask) == ["st:be|1|st:zh|IC8", "st:zh|2|st:us|S15"])
         #expect(OutsideJourney(saved("on foot", "")) == nil)
     }
 
@@ -421,7 +417,7 @@ struct OutsideJourneyTests {
         }
         let j = try #require(OutsideJourney(followed: timeline(0)))
         #expect(j.isFollowed && j.destination == "Uster" && j.rides.count == 1)
-        #expect(j.rides[0].ask?.trip == timeline(0).rides[0].legs[0].tripID)
+        #expect(j.rides[0].ask == timeline(0).journey.ridesKey)
         #expect(OutsideJourney(followed: timeline(20)) == j && OutsideJourney(followed: timeline(90)) != j)
     }
 

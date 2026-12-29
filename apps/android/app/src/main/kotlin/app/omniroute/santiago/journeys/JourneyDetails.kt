@@ -185,7 +185,6 @@ fun JourneyDetails(
     onExpand: (() -> Unit)? = null,
     transferMarginS: Int = 0,
     fare: (@Composable () -> Unit)? = null,
-    onOwnTiming: (() -> Unit)? = null,
 ) {
     val kj = kjColors()
     val reducedMotion = reduceJourneyMotion()
@@ -848,49 +847,6 @@ fun JourneyDetails(
                                 onAllJourneys = onBack,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                             )
-                        }
-                    }
-                    if (onOwnTiming != null) {
-                        key("sender-timing") {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = kj.card,
-                                border = BorderStroke(1.dp, kj.line),
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                            ) {
-                                Column(
-                                    Modifier.fillMaxWidth().padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.Top,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Icon(
-                                            KIcons.Info,
-                                            contentDescription = null,
-                                            modifier = Modifier.padding(top = 1.dp).size(16.dp),
-                                            tint = kj.ink2,
-                                        )
-                                        Text(
-                                            text =
-                                                tr(
-                                                    "Timed with the sender's settings: your walks and changes may take longer.",
-                                                ),
-                                            color = kj.ink2,
-                                            fontSize = 13.5.sp,
-                                            lineHeight = 18.sp,
-                                        )
-                                    }
-                                    KjPillButton(onClick = onOwnTiming, minHeight = 38.dp, horizontalPadding = 14.dp) {
-                                        Text(
-                                            tr("Plan with my settings"),
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                     if (alerts.top.isNotEmpty()) {

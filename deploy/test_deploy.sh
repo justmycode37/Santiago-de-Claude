@@ -20,12 +20,12 @@ trap 'rm -rf "$tmp"' EXIT
 # shellcheck disable=SC1090
 source <(sed -n \
   '/^lost_features()/,/^}/p; /^features_kept()/,/^}/p; /^attempt_write()/,/^}/p; /^end_attempt()/p;
-   /^recover_attempt()/,/^}/p; /^healthy()/,/^}/p; /^meta_field()/p; /^roll_back()/,/^}/p; /^link_shares()/,/^}/p; /^pack_release()/,/^}/p; /^unpack_release()/,/^}/p' \
+   /^recover_attempt()/,/^}/p; /^healthy()/,/^}/p; /^meta_field()/p; /^roll_back()/,/^}/p; /^pack_release()/,/^}/p; /^unpack_release()/,/^}/p' \
   deploy/deploy.sh)
 # shellcheck disable=SC1090
 source <(sed -n '/^cannot_cut()/,/^}/p; /^border()/,/^}/p' engine/scripts/fetch-data.sh)
 declare -F lost_features features_kept attempt_write end_attempt recover_attempt \
-  roll_back link_shares pack_release unpack_release cannot_cut border >/dev/null
+  roll_back pack_release unpack_release cannot_cut border >/dev/null
 
 # --- has_fetch, which decides what is fetched before a build, looks at the repository's own script
 source <(sed -n '/^has_fetch()/p' deploy/deploy.sh)
@@ -141,7 +141,7 @@ else
   echo "skip  healthy: no symlinks here"
 fi
 
-# --- recover_attempt / roll_back / link_shares
+# --- recover_attempt / roll_back
 if ln -s "$tmp" "$tmp/symlink" 2>/dev/null && [[ -L $tmp/symlink ]]; then
   healthy_now=1
   # shellcheck disable=SC2329
@@ -238,29 +238,6 @@ if ln -s "$tmp" "$tmp/symlink" 2>/dev/null && [[ -L $tmp/symlink ]]; then
   check "roll_back prev gone: kept" [ "$(cur_rel)" == "$new_rel" -a -d "$new_rel" ]
   healthy_now=1
 
-  # --- link_shares
-  rm -rf "$ROOT/shares" "$new_rel"
-  mkdir -p "$new_rel/data/shares/ab"
-  echo old >"$new_rel/data/shares/ab/old.json"
-  ln -sfn "$new_rel" "$ROOT/current"
-  # shellcheck disable=SC2329
-  cp() {
-    command cp "$@" && if [[ ! -e $tmp/wrote ]]; then
-      : >"$tmp/wrote"
-      echo late >"$new_rel/data/shares/ab/late.json"
-    fi
-  }
-  link_shares
-  unset -f cp
-  check "link_shares: moved, linked, old+late kept, no temp dirs" \
-    [ -L "$new_rel/data/shares" -a "$(readlink "$new_rel/data/shares")" == "$ROOT/shares" \
-    -a "$(cat "$ROOT/shares/ab/old.json")" == old -a "$(cat "$ROOT/shares/ab/late.json" 2>/dev/null)" == late \
-    -a -z "$(find "$new_rel/data" -mindepth 1 -maxdepth 1 -name '.shares.*')" ]
-  mkdir -p "$new_rel/data/.shares.cut/shares/cd"
-  echo stranded >"$new_rel/data/.shares.cut/shares/cd/stranded.json"
-  link_shares
-  check "link_shares stranded move: merged and cleaned" \
-    [ "$(cat "$ROOT/shares/cd/stranded.json" 2>/dev/null)" == stranded -a ! -e "$new_rel/data/.shares.cut" ]
   unset -f systemctl healthy
 else
   echo "skip  recover_attempt: no symlinks here"

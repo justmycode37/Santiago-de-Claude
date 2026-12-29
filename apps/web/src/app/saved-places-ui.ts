@@ -392,7 +392,6 @@ function toKeep(s: SharedJourney) {
       from,
       at: planned ? Math.floor(planned / 1000) - 60 : s.at,
       description,
-      options: journey.sharedBySender ? s.options : undefined,
     },
     dep: Math.round(dep / 1000),
     arr: Math.round(journeyEnd() / 1000),

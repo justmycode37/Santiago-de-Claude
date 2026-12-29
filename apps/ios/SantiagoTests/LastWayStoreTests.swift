@@ -17,9 +17,7 @@ final class LastWayStoreTests: XCTestCase {
             JourneyEngine(known: { nil }, ready: { nil }, plan: { r in
                 let found = try self.lock.withLock { self._asked.append(r); return self._answer }.get()
                 return Fx.chosen(.with { $0.journeys = found }, for: r)
-            }, walk: { _ in throw KanteError(reason: .down) }, trip: { _ in throw KanteError(reason: .down) },
-            saveShare: { _ in throw KanteError(reason: .down) },
-            share: { _ in throw KanteError(reason: .down) })
+            }, walk: { _ in throw KanteError(reason: .down) }, trip: { _ in throw KanteError(reason: .down) })
         }
     }
     private final class Notices: NoticeCenter {

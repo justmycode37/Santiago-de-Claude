@@ -17,8 +17,6 @@ service Engine {
   rpc Due(DueRequest) returns (DueResponse);
   rpc Identify(IdentifyRequest) returns (IdentifyResponse);
   rpc Match(MatchRequest) returns (MatchResponse);
-  rpc SaveShare(SharedJourney) returns (SaveShareResponse);
-  rpc GetShare(GetShareRequest) returns (SharedJourney);
 }
 message Coord {
   sfixed32 lat_e7 = 1;
@@ -99,7 +97,9 @@ message SearchResponse {
   repeated Place results = 1;
 }
 message ReverseRequest {
+  // A point, or in its place a station "st:…".
   Coord pos = 1;
+  optional string station = 2;
 }
 enum Compass {
   COMPASS_UNSPECIFIED = 0;
@@ -294,6 +294,7 @@ message DeparturesResponse {
   repeated QuayDepartures top_ups = 5;
 }
 message TripRequest {
+  // A trip_id and its service_date. Or one ride as Wanted.rides names it, without a date: the trip it is by the timetable of now (from_seq, to_seq).
   string id = 1;
   string date = 2;
   optional uint32 t = 3;
@@ -315,6 +316,9 @@ message Trip {
   LiveInfo live_info = 14;
   Position position = 15;
   bool extra = 16;
+  // Asked for by a ride: StopCall.seq of the stops one gets on and off at.
+  optional uint32 from_seq = 17;
+  optional uint32 to_seq = 18;
 }
 // Journeys got from Plan, or put together in an app from such ones, and still open or saved, with the live times of now (feature "refresh"): every trip in them once, as GetTrip answers it, and what
 // each journey says by them. Says nothing of the traveller: no place, no way, no walk the phone has measured.
@@ -657,9 +661,8 @@ message PlanRequest {
 message Choose {
   // Prefer less time outside, and look for ways that ride closer to the door too (docs/less-outside.md).
   bool less_outside = 1;
-  // The options are those of whoever sent the journey: only what they find, no second search.
-  bool as_sent = 2;
-  // The journey to find again. It is the best one if it is found.
+  reserved 2;
+  // The journey to show again. If its rides still run it is there, whatever else would be found, and is the best one.
   Wanted wanted = 3;
   // With page: the choice of the answer before, as it came. The new one is of both together.
   Choice shown = 4;
@@ -667,10 +670,10 @@ message Choose {
   optional uint32 after_seq = 5;
 }
 message Wanted {
-  // "trip_id|service_date|from.seq|to.seq" of each ride, joined by spaces, or the short hash of that in a link. Empty: the walk.
+  // Of each ride "station|departure|station|line", joined by spaces: from.quay.station_id, from.aimed_dep, to.quay.station_id and line.name (or its category),
+  // without spaces, or what a link has of it ("~17"). They stay the same with a new timetable, as a trip_id does not (docs/shared-trips.md). Empty: the walk.
   string rides = 1;
-  // The rides that matter, when the ones to and from them may be others.
-  optional string core = 2;
+  reserved 2;
 }
 message Choice {
   // What to show, in this order: the journeys of this answer and, with page, those of the answers before it.
@@ -679,6 +682,17 @@ message Choice {
   optional string best = 2;
   // The id of the wanted one, if it was found.
   optional string wanted = 3;
+  // What is no longer as it was in the wanted one, to be told in any case: rides that run at another time by now, or no more.
+  repeated WantedChange changes = 4;
+}
+message WantedChange {
+  // Where one gets on, and when it left there.
+  string stop = 1;
+  uint32 dep = 2;
+  // Not set: it does not run any more.
+  optional uint32 dep_now = 3;
+  // It is of another line by now, at the same minute.
+  optional string line_now = 4;
 }
 // A journey, as far as choosing among it and those of the next page needs it.
 message Offer {
@@ -1107,34 +1121,4 @@ message Counts {
   uint32 doors = 5;
   uint32 register_doors = 6;
   uint32 sloped_edges = 7;
-}
-enum TimeMode {
-  TIME_MODE_UNSPECIFIED = 0;
-  TIME_MODE_DEPART = 1;
-  TIME_MODE_ARRIVE = 2;
-}
-message SharedJourney {
-  ShareEnd from = 1;
-  ShareEnd to = 2;
-  TimeMode mode = 3;
-  uint32 at = 4;
-  string rides = 5;
-  string description = 6;
-  PlanOptions options = 7;
-  optional string core = 8;
-  ShareEnd via = 9;
-  uint32 via_stay_s = 10;
-}
-message ShareEnd {
-  string title = 1;
-  optional string subtitle = 2;
-  Coord pos = 3;
-  optional string kante_id = 4;
-}
-message SaveShareResponse {
-  string id = 1;
-  string app = 2;
-}
-message GetShareRequest {
-  string id = 1;
 }

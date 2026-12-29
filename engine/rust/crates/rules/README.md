@@ -1,7 +1,8 @@
 # Rules for every app
 
 The website, iPhone and Android run these rules on the device without loading the timetable.
-They cover [fares](../../../../docs/fares.md), [camera recognition](../../../../docs/ar-matching.md)
+They cover [fares](../../../../docs/fares.md), [camera recognition](../../../../docs/ar-matching.md),
+[the link of a trip](../../../../docs/shared-trips.md)
 and [when to ask each engine](../../../client/README.md). For `sides`, pass the returned `state`
 back with the next event for that request. Its fields are `server` and `local` (strings) and `late` (a boolean).
 
