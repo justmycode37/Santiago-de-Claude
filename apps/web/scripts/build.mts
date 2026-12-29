@@ -13,6 +13,7 @@ import { cached as cachedModel, models } from './models.mts';
 import { rulesWasm } from './rules.mts';
 import { hfFile } from '../src/util.ts';
 import { buildingKey } from '../src/building-tiles.ts';
+import { dugTiles } from './dug.mts';
 import { decodeRailData, encodeRailTileRaw, partitionRailLines, RAIL_TILE_Z } from '../src/rail-tracks.ts';
 import { stillHtml, stillWords } from '../src/shell/still.ts';
 import { LOOK_FILES, LOOK_STYLES, STATION_INDEX } from '../src/sw/names.ts';
@@ -206,6 +207,7 @@ const LOOK_PARTS = [
   'src/app/xray.ts',
   'src/app/model-layer.ts',
   'src/app/map13-trees.ts',
+  'src/app/map13-dug.ts',
 ];
 const fromNamed = (file: string) => NAMED_DATA.some(([, , from]) => from.includes(file));
 const dirFiles = (rel: string, re: RegExp) =>
@@ -262,6 +264,15 @@ const NAMED_DIRS: [string, string, () => string[], (files: string[]) => Map<stri
     (files) => new Map(files.map((f) => [path.basename(f), JSON.stringify(JSON.parse(readText(f)))])),
   ],
   ['rails', '__RAILS_DIR__', () => ['rails.bin', 'platform-tracks.bin'].map((f) => `${IOS_MAP}/${f}`), railTileFiles],
+  [
+    'dug',
+    '__DUG_DIR__',
+    () => ['shores.bin', 'walls.bin', 'tunnels.bin'].map((f) => `${IOS_MAP}/${f}`),
+    (files) => {
+      const [shores, walls, tunnels] = files.map(readBin);
+      return dugTiles(shores, walls, tunnels);
+    },
+  ],
 ];
 const output = (release: boolean) =>
   ({ target: 'esnext', charset: 'utf8', logLevel: 'silent', minify: release }) as const;

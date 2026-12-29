@@ -52,6 +52,7 @@ import {
   TILTED,
   groundAt,
   view3D,
+  wayDown,
   wayHeight,
   type Body,
   type CarLook,
@@ -833,7 +834,7 @@ function drive() {
   // (and on the ground exactly on the land as it is drawn, or it would sink into it)
   const land = v3 ? layer.drawnLand() : null;
   const high = (view: View3D, p: LngLat, spot?: TunnelSpot | null) =>
-    (spot ? (spot.bridge ? layer.landmarkDeck(p) : null) : land?.(mercX(p[0]), mercY(p[1]))) ??
+    (spot?.bridge ? layer.landmarkDeck(p) : (wayDown(p, !!spot) ?? (spot ? null : land?.(mercX(p[0]), mercY(p[1]))))) ??
     wayHeight(view, p, spot);
   const heights = placed.map((P) =>
     v3
