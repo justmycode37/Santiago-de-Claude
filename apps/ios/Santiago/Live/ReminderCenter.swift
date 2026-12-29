@@ -19,8 +19,7 @@ final class ReminderCenter: NSObject {
 
     var rules: TripReminders {
         didSet {
-            if rules.leave != oldValue.leave || rules.snoozed != oldValue.snoozed || rules.stops != oldValue
-                .stops || rules.offs != oldValue.offs { keep() }
+            keep(oldValue)
         }
     }
     /// The reminder of tonight's last way home; also once it has come, until its ride leaves.
@@ -69,12 +68,32 @@ final class ReminderCenter: NSObject {
         Task { await readPermission() }
     }
 
-    private func keep() {
-        defaults.set(rules.leave.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.leaveKey)
-        defaults.set(rules.snoozed.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.snoozedKey)
-        defaults.set(rules.stops.isEmpty ? nil : try? JSONEncoder().encode(rules.stops), forKey: Self.stopsKey)
-        defaults.set(rules.offs.rides.isEmpty ? nil : try? JSONEncoder().encode(rules.offs), forKey: Self.offsKey)
+    /// Only what has changed: on a ride the time to get off moves again and again, and the rest stays.
+    private func keep(_ was: TripReminders) {
+        let leaves = rules.leave != was.leave, snoozes = rules.snoozed != was.snoozed, stops = rules.stops != was.stops,
+            offs = rules.offs != was.offs
+        guard leaves || snoozes || stops || offs else { return }
+        // (the first time all of it: what was read and is over by now goes)
+        let all = !hasKept
+        hasKept = true
+        if all || leaves { defaults.set(
+            rules.leave.flatMap { try? JSONEncoder().encode($0) },
+            forKey: Self.leaveKey
+        ) }
+        if all || snoozes { defaults.set(
+            rules.snoozed.flatMap { try? JSONEncoder().encode($0) },
+            forKey: Self.snoozedKey
+        ) }
+        if all || stops { defaults.set(
+            rules.stops.isEmpty ? nil : try? JSONEncoder().encode(rules.stops),
+            forKey: Self.stopsKey
+        ) }
+        if all || offs { defaults.set(
+            rules.offs.rides.isEmpty ? nil : try? JSONEncoder().encode(rules.offs),
+            forKey: Self.offsKey
+        ) }
     }
+    @ObservationIgnored private var hasKept = false
 
     // MARK: Permission
 
