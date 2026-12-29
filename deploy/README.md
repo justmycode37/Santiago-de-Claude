@@ -332,5 +332,5 @@ The downloaded data is not refreshed by itself. To refresh it, run
 `~/kante-host/secrets/otd.json`: `{"siri-et": "…", "gtfs-rt": "…"}`. One opentransportdata.swiss key can be
 subscribed to both products; without `"gtfs-rt"` the SIRI-ET key is tried for GTFS-RT too. `"formation"`: a key
 subscribed to the Train Formation Service, for the coaches of a train in the 3D station view (`GetFormation`,
-[docs/train-formation.md](../docs/train-formation.md)); without it the view shows only the sectors a train stops in. After a deploy,
+`GetFormation` is retired); without it the view shows only the sectors a train stops in. After a deploy,
 `deploy.sh` notes in its log whether live data is coming in; `GetMeta` → `realtime.feeds` shows each feed.

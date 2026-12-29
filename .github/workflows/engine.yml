@@ -6,10 +6,10 @@ name: Engine
 
 on:
   pull_request:
-    paths: ['engine/rust/**', 'shared/example-trips/**', 'engine/proto/**', 'apps/web/src/gen/**', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
+    paths: ['engine/rust/**', 'engine/proto/**', 'apps/web/src/gen/**', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
   push:
     branches: [main]
-    paths: ['engine/rust/**', 'shared/example-trips/**', 'engine/proto/**', 'apps/web/src/gen/**', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
+    paths: ['engine/rust/**', 'engine/proto/**', 'apps/web/src/gen/**', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
   workflow_dispatch:
 
 permissions:

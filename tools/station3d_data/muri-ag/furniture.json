@@ -1,5 +1,0 @@
-[
-{"kind":"clock","xy":[15.29,-10.2],"mounting":"BA-Dach_BE Perrondach 4","level":null,"source":"SBB haltestelle-uhr","source_id":"38852252"},
-{"kind":"clock","xy":[-24.64,38.83],"mounting":"BA-Dach_BE Perrondach 4","level":null,"source":"SBB haltestelle-uhr","source_id":"206607142"},
-{"kind":"ticket_machine","xy":[-27.56,0.14],"mounting":"S-POS","level":0,"source":"SBB billetautomat","source_id":"02215253"}
-]

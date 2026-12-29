@@ -1,7 +1,7 @@
 # Santiago for Android
 
 Native Kotlin, Jetpack Compose, Material 3, and MapLibre Native client for the shared Kante transit engine.
-See the [feature parity guide](../../docs/android-parity.md).
+See [docs/development.md](../../docs/development.md).
 
 ## Build and test
 
