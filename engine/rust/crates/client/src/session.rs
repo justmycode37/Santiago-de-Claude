@@ -33,13 +33,17 @@ const SHORT: i64 = 60_000;
 /// It broke twice within this: closed for `CHECK`.
 const BREAKS: i64 = 10 * 60_000;
 const TRIP: &str = "Plan";
-const CACHED_PLAN: &str = "CachedPlan";
 const PREPARE: &str = "Prepare";
 const NEVER: i64 = i64::MIN / 2;
 
 // A fix, a saved place or the first search result can select a revealing piece of the map.
-fn cache_only(method: &str) -> bool {
-    matches!(method, CACHED_PLAN | PREPARE)
+fn cached_method(method: &str) -> Option<&str> {
+    match method {
+        "CachedPlan" => Some(TRIP),
+        "CachedWalk" => Some("PlanWalk"),
+        PREPARE => Some(PREPARE),
+        _ => None,
+    }
 }
 
 pub enum Fault {
@@ -348,7 +352,7 @@ impl<S: Source> Session<S> {
     /// `id`: of the app, for `Do::Answer` and `cancel`.
     pub fn ask(&mut self, id: u64, method: &str, request: Vec<u8>, alone: bool, now: i64) {
         self.now = now;
-        let cached = cache_only(method);
+        let cached = cached_method(method).is_some();
         if cached {
             if self.state != State::Open {
                 return self.out.push_back(Do::Answer(id, Said::None));
@@ -388,8 +392,8 @@ impl<S: Source> Session<S> {
         self.line.push_back(Question::ahead(PREPARE, request, now));
     }
 
-    fn preparing(&self) -> bool {
-        self.work.as_ref().or(self.line.front()).is_some_and(|q| q.method == PREPARE)
+    fn current_method(&self) -> Option<&str> {
+        self.work.as_ref().or(self.line.front()).map(|q| q.method.as_str())
     }
 
     /// Nobody waits for this answer any more: there is none. (What is on its way for it still comes, and is kept. Of a trip also the rest is loaded: `left`.)
@@ -587,7 +591,7 @@ impl<S: Source> Session<S> {
 
     /// It is not to be relied on any more, nor is what it unpacked: a new one, unless that happens again and again.
     fn is_broken(&mut self) {
-        let preparing = self.preparing();
+        let cached = self.current_method().and_then(cached_method).is_some();
         self.log("It broke");
         let release = self.release.clone();
         self.core = None;
@@ -596,7 +600,7 @@ impl<S: Source> Session<S> {
         self.source.forget(&release);
         if self.now - std::mem::replace(&mut self.broke, self.now) < BREAKS {
             (self.may_open, self.checked) = (false, self.now);
-        } else if !preparing {
+        } else if !cached {
             self.wanted = Some(release);
         }
     }
@@ -707,7 +711,7 @@ impl<S: Source> Session<S> {
                     self.not_open("the timetable is no good");
                     return true;
                 }
-                _ if self.state == State::Asleep && self.preparing() => {
+                _ if self.state == State::Asleep && self.current_method() == Some(PREPARE) => {
                     // The kept timetable is gone. Stay asleep until an actual question needs it.
                     self.line.pop_front();
                     return true;
@@ -830,7 +834,7 @@ impl<S: Source> Session<S> {
         let mut n = 0;
         while n < self.line.len() {
             if !self.is_live_fresh() {
-                if !cache_only(&self.line[n].method) {
+                if cached_method(&self.line[n].method).is_none() {
                     self.want_live();
                 }
                 let q = &self.line[n];
@@ -897,11 +901,11 @@ impl<S: Source> Session<S> {
             }
         }
         let live = self.live.there;
-        let method = if q.method == CACHED_PLAN { TRIP } else { &q.method };
-        let said = match core.ask(method, &q.request) {
+        let cached = cached_method(&q.method);
+        let said = match core.ask(cached.unwrap_or(&q.method), &q.request) {
             Ok(Answer::Done(data)) => Said::Done { data, live },
             Ok(Answer::Refused(s)) => Said::Refused { code: s.code, message: s.message },
-            Ok(Answer::Wants(_)) if cache_only(&q.method) => Said::None,
+            Ok(Answer::Wants(_)) if cached.is_some() => Said::None,
             Ok(Answer::Wants(names)) if names.iter().any(|n| n == kante_search::near::ELSEWHERE) => Said::Servers,
             Ok(Answer::Wants(names)) if q.rounds < ROUNDS && names.iter().all(|n| is_name(n)) => {
                 q.rounds += 1;

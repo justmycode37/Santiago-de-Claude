@@ -353,28 +353,48 @@ fn preparing_a_trip_does_not_download_a_replacement_if_the_engine_breaks() {
 }
 
 #[test]
-fn a_cached_plan_never_requests_a_file_or_wakes_the_engine() {
+fn cached_plans_and_walks_never_request_files_or_wake_the_engine() {
+    check_cached("CachedPlan", "Plan");
+    check_cached("CachedWalk", "PlanWalk");
+}
+
+fn check_cached(method: &str, core: &str) {
     let mut closed = App::new(true);
-    assert_eq!(closed.answer("CachedPlan", true).0, "None");
+    assert_eq!(closed.answer(method, true).0, "None");
     assert!(closed.asked.is_empty());
     let mut a = App::open();
     a.asked.clear();
-    assert_eq!(a.answer("CachedPlan", true).0, "Plan ");
+    assert_eq!(a.answer(method, false).0, format!("{core} "));
     a.w().wants = vec![kante_search::near::ELSEWHERE];
-    assert_eq!(a.answer("CachedPlan", true).0, "None");
+    assert_eq!(a.answer(method, true).0, "None");
     a.w().wants = vec!["ground/1"];
-    assert_eq!(a.answer("CachedPlan", true).0, "None");
-    let id = a.ask("CachedPlan", true);
+    assert_eq!(a.answer(method, true).0, "None");
+    let id = a.ask(method, true);
     a.s.cancel(id, a.t);
     a.run(SLEEP + CHECK);
+    assert!(!a.said.contains_key(&id));
+    assert_eq!(a.w().given_up, 2);
+    assert!(a.w().prepared.is_none());
     assert_eq!(a.is(), State::Asleep);
-    assert_eq!(a.answer("CachedPlan", true).0, "None");
+    assert_eq!(a.answer(method, true).0, "None");
     assert!(a.asked.is_empty(), "{:?}", a.asked);
     assert_eq!(a.is(), State::Asleep);
-    assert_eq!(a.answer("Plan", false).0, "Plan ground/1 live");
+    assert_eq!(a.answer(core, false).0, format!("{core} ground/1 live"));
     a.asked.clear();
-    assert_eq!(a.answer("CachedPlan", true).0, "Plan ground/1 live");
+    assert_eq!(a.answer(method, true).0, format!("{core} ground/1 live"));
     assert!(a.asked.is_empty());
+}
+
+#[test]
+fn cached_questions_do_not_download_a_replacement_if_the_engine_breaks() {
+    for method in ["CachedPlan", "CachedWalk"] {
+        let mut a = App::open();
+        a.asked.clear();
+        a.w().breaks = true;
+        assert_eq!(a.answer(method, true).0, "None");
+        assert!(a.asked.is_empty(), "{:?}", a.asked);
+        assert_eq!(a.is(), State::Closed);
+    }
 }
 
 #[test]
