@@ -4,10 +4,10 @@ import Foundation
 
 nonisolated extension Guidance {
     /// The step's sign, on the card over the map and on the Live Activity.
-    func symbol(isSoonOff: Bool) -> String {
+    func symbol() -> String {
         switch action {
         case .walk: "figure.walk"
-        case .alight where isSoonOff: "figure.walk.departure"
+        case .alight where isGetOff: "figure.walk.departure"
         case .wait, .ride, .alight: line?.mode.symbol ?? "tram"
         case .arrived, .ended: "flag.checkered"
         case .offRoute: "arrow.triangle.turn.up.right.diamond"
@@ -28,7 +28,7 @@ nonisolated extension TripNow {
             end: Date(timeIntervalSince1970: f.trip.end),
             arrival: ""
         )
-        symbol = g.symbol(isSoonOff: tone == .getOff)
+        symbol = g.symbol()
         (asOf, asOfText) = (Date(timeIntervalSince1970: now), String(localized: "As of \(Guidance.clock(now))"))
         trip(f)
         switch g.action {
@@ -116,8 +116,14 @@ nonisolated extension TripNow {
         if let t = g.arrivesAt {
             count(to: t, .arrival, late: g.late)
         }
-        // (from the moment of the buzz and the notification, `Guidance.soonS`)
-        if tone == .getOff { (isNow, verb, verbShort, how) = (true, String(localized: "Get off now"), verb, nil) }
+        // (each from the second its notification comes: `Guidance.soonS`, `GetOffNow`)
+        let isSoon = g.isSoonOff(now: now), stop = g.place ?? ""
+        if tone == .getOff {
+            (isNow, verb, verbShort, how) = (true, String(localized: "Get off now"), verb, nil)
+            title = String(localized: "Get off now: \(stop)")
+        } else if isSoon {
+            (verb, how, title) = (String(localized: "Next stop"), nil, String(localized: "Next stop: \(stop)"))
+        }
         badge = g.line.map { Badge($0) }
         detail = g.nextStop.map { String(localized: "Next stop \($0)") } ?? g.towardText
         guard let i = g.step, f.trip.steps.indices.contains(i + 1) else { return }
@@ -126,7 +132,7 @@ nonisolated extension TripNow {
             let r = f.trip.rides[n], q = QuayInfo(r, arrival: false)
             (badge, isThen) = (Badge(r.line), true)
             // "Platform 11 → 41/42" once they get up, before that where to is enough
-            let from = tone == .getOff && !own.label.isEmpty && own.label != q.label && own.kind == q
+            let from = (isSoon || tone == .getOff) && !own.label.isEmpty && own.label != q.label && own.kind == q
                 .kind ? "\(own.label) → " : ""
             detail = Self.join([
                 q.label.isEmpty ? r.headsign : Guidance.sign(q.kind, from + q.label),
@@ -241,7 +247,7 @@ nonisolated extension TripNow {
         if g.kind == .trouble { return .trouble }
         switch g.action {
         case .walk: return .walk
-        case .alight where g.isSoonOff(now: now): return .getOff
+        case .alight where g.isGetOff: return .getOff
         case .arrived, .ended: return .arrived
         default: return .ride
         }

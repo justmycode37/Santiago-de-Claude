@@ -50,6 +50,8 @@ nonisolated struct Guidance: Sendable, Equatable {
     var replan = false
     /// The stop to get off at is the next: said and felt once per ride (`key`).
     var alight = false
+    /// They are to get off now, as the notice at their stop says (`TripReminders.isGetOff`).
+    var isGetOff = false
     /// By position the stop to get off at is as near as `soonS`, whatever the planned times say (`TripFollower.isClose`).
     var isClose = false
     /// A position of this moment says how far it still is: then `isClose` alone counts. (A train that is late without anybody saying so is not there yet, whatever its times say.)
@@ -108,7 +110,7 @@ nonisolated struct Guidance: Sendable, Equatable {
             ) - now <= Self.soonS } ?? true))
     }
     /// Seconds before the arrival they are told: time to stand up and get to the door, and no stop too early. One moment for all: the buzz, the notification (`TripReminders`), and the
-    /// card, the strip and the Live Activity, which say "Get off now" from then on (`TripNow`).
+    /// Live Activity, which says "Next stop" from then on (`TripNow`). "Get off now" has its own, at the stop (`isGetOff`).
     static let soonS = 90.0
 
     var stopsText: String? {
@@ -193,7 +195,7 @@ nonisolated extension TripFollower {
     /// What to do now; nil where there is nothing to say.
     func guidance(now: Double, edges: Edges = { _ in [] }) -> Guidance? {
         // (who has arrived has, also where no fix comes any more)
-        let t = hasPosition(now: now) || arrivedForGood ? track : nil
+        let t = hasPosition(now: now) || isOffUnseen || arrivedForGood ? track : nil
         if let trouble = trouble(t, now: now) { return trouble }
         if let t { return t.arrived ? arrived() : byPosition(t, now: now, edges: edges) }
         return byTimetable(now: now, edges: edges) ?? (now > trip.end + Self.endedS ? Guidance(

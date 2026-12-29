@@ -30,6 +30,8 @@ final class ReminderCenter: NSObject {
     /// Notifications are switched off for the app in the system's Settings.
     private(set) var isDenied = false
     @ObservationIgnored var acted: ((Answer) -> Void)?
+    /// Notifications may be shown again: what was booked while they might not, iOS has not kept.
+    @ObservationIgnored var allowed: (() -> Void)?
     /// An alarm for getting off was heard with the app on screen.
     @ObservationIgnored var heard: (() -> Void)?
     /// The notice at their stop has come with the app on screen.
@@ -99,7 +101,7 @@ final class ReminderCenter: NSObject {
 
     func readPermission() async {
         let denied = await center.isDenied()
-        if isDenied != denied { isDenied = denied }
+        if isDenied != denied { isDenied = denied; if !denied { allowed?() } }
     }
 
     /// Asks when it is first needed; whether notifications may be shown.
@@ -109,7 +111,9 @@ final class ReminderCenter: NSObject {
             if DebugScene.requested != nil { return true } // (the question would cover the scene)
         #endif
         let may = await center.authorize()
+        let was = isDenied
         isDenied = !may
+        if was, may { allowed?() }
         return may
     }
 

@@ -78,7 +78,17 @@ final class OwnVehicle {
     }
     @ObservationIgnored private let steps = StepWatch()
     /// Where the vehicle they are in stands, or has just stood.
-    var stands: (id: String, seq: Int)? { tracker.ride.flatMap { r in r.waits.map { (r.id, $0.seq) } } }
+    var stands: (id: String, seq: Int)? { tracker.ride.flatMap { r in r.isAt.map { (r.id, $0.seq) } } }
+    /// Time goes by, also out of sight and where no fix comes: below ground its stop comes near by its times alone, and the steps are to be heard from then on.
+    func goOn() {
+        guard tracker.ride != nil else { return }
+        let t = now()
+        _ = tracker.show(at: t)
+        listenForSteps(t)
+    }
+    private func listenForSteps(_ t: Double) {
+        steps.run(tracker.isNearExit(at: t)) { [weak self] in self?.step($0, $1, $2) }
+    }
     /// They have got off where their journey says.
     var gotOff: OwnTracker.GotOff? { tracker.gotOff }
 
@@ -138,7 +148,7 @@ final class OwnVehicle {
         }
         carry()
         let t = now()
-        steps.run(tracker.isNearExit(at: t)) { [weak self] in self?.step($0, $1, $2) }
+        listenForSteps(t)
         goes(sense.wants(isRiding: tracker.isGoing(at: t), at: t))
         if rides.isOn { rides.note(tracker.said(at: t), at: t, hasPlan: tracker.plan != nil) }
     }
