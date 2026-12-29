@@ -309,6 +309,19 @@ struct LocalEngineTests {
         String(decoding: d, as: UTF8.self)
     }
 
+    @Test func personalRequestsUseOnlyTheOpenSession() async throws {
+        let w = World(), e = await w.opened(), c = KanteClient(baseURL: nil, local: e)
+        w.change {
+            $0.replies = ["CachedPlan": .done(Data(), isLive: false), "CachedWalk": .done(Data(), isLive: false),
+                          "CachedRefresh": .servers]
+        }
+        _ = try await c.plan(.with { $0.from.pos.latE7 = 469_500_000; $0.page = "later" })
+        _ = try await c.planWalk(.with { $0.from.pos.lonE7 = 74_000_000 })
+        await #expect(throws: KanteError.self) { try await c.refresh([.init()]) }
+        #expect(w.now.asked == ["CachedPlan", "CachedWalk", "CachedRefresh"])
+        #expect(w.now.loaded.isEmpty)
+    }
+
     @Test func aPlanStartsLocallyWhenTheServerHasNotAnswered() async throws {
         let w = World(), sides = EngineSides(await w.opened()), server = Server()
         server.ms.withLock { $0 = 60000 }

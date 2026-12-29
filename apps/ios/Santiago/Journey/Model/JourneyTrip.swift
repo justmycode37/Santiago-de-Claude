@@ -9,7 +9,7 @@ nonisolated extension JourneyEnd {
             title: p.kind == .currentLocation ? Self.yourLocation : p.name,
             subtitle: p.subtitle,
             at: p.coordinate,
-            kanteID: p.kanteID
+            kanteID: p.kind == .currentLocation ? nil : p.kanteID
         )
     }
     /// It as a place to travel from or to. One that was where they stood is that again, not a place they chose: a new way starts where they are by then.
@@ -78,6 +78,7 @@ nonisolated struct JourneyTrip: Sendable {
         func request(_ q: JourneyTimeQuery) -> Kante_V1_PlanRequest {
             JourneyPlanning.request(
                 from: from.coordinate,
+                fromStation: friend == nil ? from.station : nil,
                 to: to.coordinate,
                 toKanteID: to.kanteID,
                 at: q.date,
@@ -87,6 +88,7 @@ nonisolated struct JourneyTrip: Sendable {
             )
         }
         if let friend {
+            // Keep the start as a position through the solo fallback. The transport routes it only to CachedPlan.
             let join = JoinPlanner(plan: engine.plan, walk: engine.walk, trip: engine.trip, refresh: engine.refresh)
             if let a = try await join.ways(
                 from: from.coordinate,
@@ -114,6 +116,7 @@ nonisolated struct JourneyTrip: Sendable {
                 wanted,
                 at: isReopened ? query : nil,
                 from: from.coordinate,
+                fromStation: from.station,
                 options: options,
                 lessOutside: lessOutside
             )

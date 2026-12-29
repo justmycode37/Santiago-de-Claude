@@ -36,6 +36,7 @@ nonisolated extension JourneyPlanner {
         _ shared: SharedJourney,
         at picked: JourneyTimeQuery? = nil,
         from: CLLocationCoordinate2D? = nil,
+        fromStation: String? = nil,
         options: Kante_V1_PlanOptions,
         lessOutside: Bool
     ) async throws -> FoundShared {
@@ -43,6 +44,7 @@ nonisolated extension JourneyPlanner {
         func plan(_ q: JourneyTimeQuery, _ o: Kante_V1_PlanOptions, asSent: Bool) async throws -> PlanResult? {
             let r = JourneyPlanning.request(
                 from: from ?? shared.from.coordinate,
+                fromStation: from == nil ? shared.from.station : fromStation,
                 to: shared.to.coordinate,
                 toKanteID: shared.to.kanteID,
                 at: q.date,
