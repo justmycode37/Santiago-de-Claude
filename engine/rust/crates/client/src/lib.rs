@@ -843,6 +843,9 @@ mod tests {
     }
 
     fn engine() -> Engine {
+        engine_with(Default::default())
+    }
+    fn engine_with(tt: kante_core::Timetable) -> Engine {
         let map = base::Map {
             cells: Vec::new(),
             lifts: Default::default(),
@@ -852,9 +855,29 @@ mod tests {
             near: None,
             text: None,
         };
-        let links = kante_answer::state::StopLinks { links: Default::default(), side_strings: Default::default() };
-        let paths = Footpaths { off: vec![0].into(), ..Default::default() };
-        Engine::of(1, base::Base { map, tt: Default::default(), links, paths, shapes: Default::default() }).unwrap()
+        let link = kante_core::walk::FlatStopLink {
+            osm_id: 0,
+            snap_edge: u32::MAX,
+            snap_frac: 0.0,
+            snap_pos: LatLon { lat: 0, lon: 0 },
+            snap_dist_m: 0.0,
+            side_street: 0,
+            side_place: 0,
+            side_dist_m: 0.0,
+            side_line_bearing: 0,
+            matched: kante_core::walk::LinkMatch::None,
+            level: Default::default(),
+            osm_type: 0,
+            side_side: 0,
+            side_ref_kind: 0,
+            pad: 0,
+        };
+        let links = kante_answer::state::StopLinks {
+            links: vec![link; tt.stops.len()].into(),
+            side_strings: Default::default(),
+        };
+        let paths = Footpaths { off: vec![0; tt.stops.len() + 1].into(), ..Default::default() };
+        Engine::of(1, base::Base { map, tt, links, paths, shapes: Default::default() }).unwrap()
     }
 
     #[test]
@@ -888,6 +911,69 @@ mod tests {
         (e.ways, e.stale) = (WAYS_KEPT + 1, false);
         e.rest();
         assert_eq!((e.ways, e.tiles.len()), (0, 0));
+    }
+
+    #[test]
+    fn an_estimate_wants_no_map_and_takes_a_quarter_longer_on_foot() {
+        // (30 December 2026 and the days round it)
+        let mut tt = kante_core::Timetable { start_date: 20_816, n_days: 3, ..Default::default() };
+        // A stop at either end, where nothing runs.
+        for (i, lat) in [469_500_000, 469_550_000].into_iter().enumerate() {
+            let pos = LatLon { lat, lon: 74_400_000 };
+            tt.stations.push(kante_core::Station {
+                gtfs_id: format!("{i}"),
+                name: format!("Stop {i}"),
+                pos,
+                didok: 0,
+                stops: vec![i as u32],
+                weight: 1,
+                modes: 1,
+            });
+            tt.stops.push(kante_core::Stop {
+                gtfs_id: format!("{i}"),
+                sloid: String::new(),
+                station: i as u32,
+                pos,
+                label: String::new(),
+                sectors: String::new(),
+                precision: kante_core::Precision::Edge,
+                compass: -1,
+                access: kante_core::QuayAccess::Unknown,
+                modes: 1,
+            });
+        }
+        tt.stop_pattern_off = vec![0; 3].into();
+        let mut e = engine_with(tt);
+        let at =
+            |lat: i32| pb::PlaceRef { pos: Some(pb::Coord { lat_e7: lat, lon_e7: 74_400_000 }), ..Default::default() };
+        let mut asked = pb::PlanRequest {
+            start: Some(pb::plan_request::Start::From(at(469_500_000))),
+            to: Some(at(469_550_000)),
+            time: Some(1_798_614_000),
+            ..Default::default()
+        };
+        let of = |a: Answer| match a {
+            Answer::Done(m) => pb::PlanResponse::decode(&m[..]).unwrap(),
+            Answer::Wants(w) => panic!("it wants {w:?}"),
+            Answer::Refused(s) => panic!("{s}"),
+        };
+        let direct = |a: &pb::PlanResponse| match &a.walk_only.as_ref().unwrap().legs[0].kind {
+            Some(pb::leg::Kind::Walk(w)) => w.clone(),
+            _ => panic!("no walk"),
+        };
+        let walk = direct(&of(e.estimate(&asked.encode_to_vec(), true).unwrap()));
+        assert!(walk.approximate && !walk.step_free && walk.steps.len() == 1);
+        // With the map as it was, and nobody else's walk guessed longer.
+        assert!(e.app.walk.is_some() && e.app.doors.is_some() && e.app.guess == 1.0 && !e.ground.is_all.load(Relaxed));
+        let plain = e.without_map(|app| answers::Plan::asked(app, asked.clone()).and_then(|p| p.whole(app))).unwrap();
+        let ratio = walk.duration_s as f32 / direct(&plain).duration_s as f32;
+        assert!((ratio - GUESSED).abs() < 0.01, "{ratio}");
+        // Stairs are not guessed: without the footpaths there is no answer, only what it wants.
+        e.ground.take();
+        asked.options = Some(pb::PlanOptions { stairs: pb::Stairs::Never as i32, ..Default::default() });
+        let Answer::Wants(w) = e.estimate(&asked.encode_to_vec(), true).unwrap() else { panic!("guessed stairs") };
+        assert_eq!(w, ["footpaths/step-free"]);
+        assert_eq!(e.set(), ["footpaths/step-free", "footpaths/few"]);
     }
 
     #[test]
