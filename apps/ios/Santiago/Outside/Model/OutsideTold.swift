@@ -34,6 +34,7 @@ nonisolated extension OutsideJourney {
         }
         let rides = t.rides.enumerated().map { n, r in
             let q = QuayInfo(r, arrival: false)
+            let change = aboard.contains(n) ? nil : t.journey.saidChange(to: n), isMissed = change?.level == .missed
             return Ride(
                 label: r.line.label,
                 category: r.line.category,
@@ -51,8 +52,13 @@ nonisolated extension OutsideJourney {
                 kind: OutsideDeparture.Kind(rawValue: q.kind.rawValue) ?? .platform,
                 trouble: r.trouble(aboard: aboard.contains(n)),
                 skipsBoth: r.skippedStop(aboard: false) == .from && r.skippedStop(aboard: true) == .to ? true : nil,
+                isLive: r.live.contains { $0.trip?.isLive == true } ? true : nil,
                 isAboard: aboard.contains(n) ? true : nil,
-                ask: key(r)
+                ask: key(r),
+                isMissed: isMissed ? true : nil,
+                // (by the walk that its level goes by)
+                lacksS: isMissed ? change
+                    .flatMap { Ride.lacksS(spare: $0.hasStationWalk ? $0.stationWalk.spareS : $0.spareS) } : nil
             )
         }
         guard let first = rides.first, let last = rides.last else { return nil }
@@ -75,6 +81,18 @@ nonisolated extension OutsideJourney {
             asOf: asOf,
             newest: newest
         )
+    }
+}
+
+nonisolated extension JourneyTimeline {
+    /// When its live times were heard last, to the second: of the rides still to come, or not heard of since they should be over, the one that was heard longest ago. nil: never yet.
+    func heard(now: Double) -> Double? {
+        // (of a ride that goes on as another trip only the one under way is asked for)
+        let all = rides.compactMap { r in
+            r.live.filter { $0.trip != nil && $0.at != .distantPast }.map(\.at.timeIntervalSince1970).max()
+                .map { (there: r.to.live(arrival: true) ?? 0, at: $0) }
+        }
+        return all.filter { $0.there > min(now, $0.at) }.map(\.at).min() ?? all.map(\.at).max()
     }
 }
 

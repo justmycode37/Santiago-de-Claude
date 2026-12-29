@@ -10,6 +10,8 @@ final class AppParts {
     let search = SearchStore()
     let lastWay: LastWayStore
     let now: NowHome
+    /// What the Apple Watch is told; nil: the app comes without the watch app (docs/watch.md).
+    let watch: WatchTeller?
     private let givesBack = GivesBack.listen()
 
     init() {
@@ -19,7 +21,11 @@ final class AppParts {
         live = LiveServices(app: app)
         lastWay = LastWayStore(app: app, search: search, live: live)
         now = NowHome(app: app, search: search)
-        live.tracking.tellOutside = { OutsideJourneys.shared.follow($0, aboard: $1) }
+        watch = WatchLink.isShipped ? WatchTeller(app: app, tracking: live.tracking, search: search) : nil
+        live.tracking.tellOutside = { [watch] in
+            OutsideJourneys.shared.follow($0, aboard: $1)
+            watch?.follow($0)
+        }
         AppRouter.shared.openFollowed = { [live] in live.openTracking() }
     }
 }

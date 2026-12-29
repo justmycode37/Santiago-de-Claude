@@ -60,10 +60,10 @@ nonisolated extension OutsideState {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
-            words: Self.filled(.own, try? c.decode([String: String].self, forKey: .words)),
-            share: Self.filled(.own, try? c.decode([String: String].self, forKey: .share)),
+            words: Self.filled(.own, c.readable(byName: String.self, forKey: .words)),
+            share: Self.filled(.own, c.readable(byName: String.self, forKey: .share)),
             engine: (try? c.decode(String.self, forKey: .engine)) ?? OwnServer.address,
-            places: (try? c.decode([OutsidePlace].self, forKey: .places)) ?? [],
+            places: c.readable(forKey: .places),
             isRightToLeft: (try? c.decode(Bool.self, forKey: .isRightToLeft)) ?? false
         )
     }
@@ -147,7 +147,7 @@ nonisolated struct OutsideStore: @unchecked Sendable {
     /// Whether it is news.
     @discardableResult
     func tell(_ s: OutsideState) -> Bool {
-        guard told != s else { return false }
+        guard isOpen, told != s else { return false }
         write(s, Key.state)
         return true
     }
@@ -177,6 +177,16 @@ nonisolated struct OutsideStore: @unchecked Sendable {
     private var boardKeys: [String] { defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix(Key.board) } }
     func board(of uic: String) -> KeptBoard? {
         read(Key.board + uic)
+    }
+    func forgetBoard(of uic: String) {
+        write(KeptBoard?.none, Key.board + uic)
+    }
+    /// All but those of these stops.
+    func forgetBoards(but kept: Set<String>) {
+        guard isOpen else { return }
+        for key in boardKeys where !kept.contains(String(key.dropFirst(Key.board.count))) {
+            defaults.removeObject(forKey: key)
+        }
     }
     /// Keeps a stop's board, each under a key of its own, and of the others the newest.
     func keep(_ board: KeptBoard, of uic: String) {

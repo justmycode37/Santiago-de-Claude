@@ -6,21 +6,23 @@ import AppIntents
     static var open: ((OutsideLink) -> Void)?
 }
 
-/// "Search": the search field, with the text where one is given.
-struct SearchIntent: AppIntent {
-    static let title: LocalizedStringResource = "Search"
-    static let description = IntentDescription("Searches for a stop, a place or an address in Santiago.")
-    static let supportedModes: IntentModes = .foreground
-    static var parameterSummary: some ParameterSummary { Summary("Search for \(\.$text)") }
+#if !os(watchOS) // (the watch has no search control or search shortcut)
+    /// "Search": the search field, with the text where one is given.
+    struct SearchIntent: AppIntent {
+        static let title: LocalizedStringResource = "Search"
+        static let description = IntentDescription("Searches for a stop, a place or an address in Santiago.")
+        static let supportedModes: IntentModes = .foreground
+        static var parameterSummary: some ParameterSummary { Summary("Search for \(\.$text)") }
 
-    @Parameter(title: "Text") var text: String?
+        @Parameter(title: "Text") var text: String?
 
-    init() {}
-    @MainActor func perform() async throws -> some IntentResult {
-        OutsideActions.open?(.search(text ?? ""))
-        return .result()
+        init() {}
+        @MainActor func perform() async throws -> some IntentResult {
+            OutsideActions.open?(.search(text ?? ""))
+            return .result()
+        }
     }
-}
+#endif
 
 /// "Trip home", from where you are.
 struct TripHomeIntent: AppIntent {

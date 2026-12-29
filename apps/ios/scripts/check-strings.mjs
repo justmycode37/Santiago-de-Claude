@@ -138,7 +138,14 @@ if (!process.argv[2]) {
   for (const k of kinds) if (!strings[k]) found.add(`kind: ${JSON.stringify(k)}`);
   // (what stands outside the app has its texts in the app's catalog too)
   const known = new Set(Object.keys(strings).map(shape)),
-    sources = ['Santiago', 'SantiagoShared', 'SantiagoWidgets', 'SantiagoShare'].flatMap((d) =>
+    sources = [
+      'Santiago',
+      'SantiagoShared',
+      'SantiagoWidgets',
+      'SantiagoShare',
+      'SantiagoWatch',
+      'SantiagoWatchWidgets',
+    ].flatMap((d) =>
       readdirSync(join(app, '..', d), { recursive: true, encoding: 'utf8' })
         .filter((f) => f.endsWith('.swift') && !/\bGenerated\b/.test(f))
         .map((f) => ({

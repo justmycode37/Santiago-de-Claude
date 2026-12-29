@@ -22,11 +22,16 @@ enum Palette {
     /// Lines between rows: Cloud, Iron.
     static let line = Color(light: 0xE5E5E5, dark: 0x444444, strong: (0x767676, 0x8E8E8E))
     /// Behind a field or a chip in the sheet: a breath of Cloud or Iron. (The system's fills look dirty where glass is under them.)
-    static let quiet = Color(uiColor: UIColor { traits in
-        let isDark = traits.userInterfaceStyle == .dark
-        if traits.accessibilityContrast == .high { return UIColor(hex: isDark ? 0x4A4A4A : 0xD6D6D6) }
-        return isDark ? UIColor(hex: 0x444444).withAlphaComponent(0.55) : UIColor(hex: 0xE5E5E5).withAlphaComponent(0.6)
-    })
+    #if os(watchOS)
+        static let quiet = Color(hex: 0x444444, opacity: 0.55)
+    #else
+        static let quiet = Color(uiColor: UIColor { traits in
+            let isDark = traits.userInterfaceStyle == .dark
+            if traits.accessibilityContrast == .high { return UIColor(hex: isDark ? 0x4A4A4A : 0xD6D6D6) }
+            return isDark ? UIColor(hex: 0x444444).withAlphaComponent(0.55) : UIColor(hex: 0xE5E5E5)
+                .withAlphaComponent(0.6)
+        })
+    #endif
     /// What is drawn as a shape on glass (which would show one in the primary colour as a pale fill).
     static let ink = Color(light: 0x151515, dark: 0xF6F6F6)
     /// The pill of what is chosen, on `sheet`.
@@ -64,10 +69,14 @@ extension Color {
 
     /// - Parameter strong: light and dark while Increase Contrast is on; nil: the same
     init(light: UInt32, dark: UInt32, strong: (light: UInt32, dark: UInt32)? = nil) {
-        self.init(uiColor: UIColor { traits in
-            let (light, dark) = traits.accessibilityContrast == .high ? strong ?? (light, dark) : (light, dark)
-            return UIColor(hex: traits.userInterfaceStyle == .dark ? dark : light)
-        })
+        #if os(watchOS) // (always on black)
+            self.init(hex: dark)
+        #else
+            self.init(uiColor: UIColor { traits in
+                let (light, dark) = traits.accessibilityContrast == .high ? strong ?? (light, dark) : (light, dark)
+                return UIColor(hex: traits.userInterfaceStyle == .dark ? dark : light)
+            })
+        #endif
     }
 
     /// "#C55A82" / "C55A82" → a colour; nil when it isn't one.

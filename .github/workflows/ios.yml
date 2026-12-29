@@ -11,10 +11,10 @@ on:
   workflow_dispatch: # by hand: gh workflow run iOS --ref <branch> -f only=logic
     inputs:
       only:
-        description: "all, logic, app, pictures, vehicles or shaders"
+        description: "all, logic, app, pictures, watch, vehicles or shaders"
         default: all
       scenes:
-        description: "pictures, one per ';': what follows `dev.sh shot`, with a bare name for the file (now now.png --dark; explore explore.png)"
+        description: "pictures, one per ';': what follows `dev.sh shot`, with a bare name for the file (now now.png --dark; explore explore.png); with `watch`: what follows `watch.sh shots <folder>` (home trip board --size 46; trip --lang de)"
         default: ""
 
 permissions:
@@ -166,6 +166,51 @@ jobs:
           ls -la shots
       - uses: actions/upload-artifact@v4
         with: { name: pictures, path: shots, retention-days: 3 }
+
+  # The Apple Watch app alone: types, its logic, the build, pictures (apps/ios/scripts/watch.sh). In a pull request its logic is tested within the jobs above; the app itself is built only here (apps/ios/docs/watch.md, "Switching it on").
+  watch:
+    name: Watch
+    if: ${{ inputs.only == 'watch' }}
+    runs-on: macos-26
+    timeout-minutes: 100
+    env:
+      SCENES: ${{ inputs.scenes }}
+      SANTIAGO_BUILD_JOBS: 4
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v6
+        with:
+          path: dd/SourcePackages
+          key: ios-packages-${{ hashFiles('apps/ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+      - name: Types
+        run: apps/ios/scripts/watch.sh check
+      - name: Logic
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          apps/ios/scripts/watch.sh test | tee watch.txt; ok=${PIPESTATUS[0]}
+          { echo '### Watch'; echo '```'; cat watch.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $ok
+      - name: Build
+        if: ${{ !cancelled() }}
+        run: |
+          export SANTIAGO_WATCH_DERIVED="$PWD/dd-watch" SANTIAGO_WATCH_PACKAGES="$PWD/dd/SourcePackages"
+          apps/ios/scripts/watch.sh build
+      - name: Pictures
+        if: ${{ inputs.scenes != '' }}
+        run: |
+          export SANTIAGO_WATCH_DERIVED="$PWD/dd-watch"; mkdir -p shots; IFS=';' read -ra list <<< "$SCENES"
+          n=0
+          for one in "${list[@]}"; do
+            read -ra a <<< "$one"; [ "${#a[@]}" -ge 1 ] || continue
+            n=$((n + 1))
+            apps/ios/scripts/watch.sh shots "shots/$n" "${a[@]}" || echo "no pictures: $one"
+          done
+          find ~/Library/Logs/DiagnosticReports -name 'SantiagoWatch*' -exec cp {} shots/ \; 2>/dev/null
+          find shots -name '*.png' | sort
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.scenes != '' }}
+        with: { name: watch-pictures, path: shots, retention-days: 3 }
 
   # Builds the vehicles' models anew at full quality (apps/ios/docs/vehicles.md): `gh run download <id> -n vehicles -D apps/ios/Santiago/Resources/Vehicles`
   vehicles:

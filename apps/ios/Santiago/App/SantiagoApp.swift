@@ -20,6 +20,7 @@ struct SantiagoApp: App {
             make: { AppParts() }
         )
         before = start.value == nil ? BeforeUnlock(start) : nil
+        if WatchLink.isShipped { WatchLink.shared.start() } // (iOS may have started the app for a message of the watch)
         OutsideActions.open = { AppRouter.shared.open(.go($0)) }
     }
 

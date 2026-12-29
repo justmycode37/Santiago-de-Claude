@@ -265,6 +265,7 @@ final class ReminderCenter: NSObject {
     /// What the traveller answered to a notification. ("5 more minutes" is mostly pressed on a locked iPhone: iOS may put the app to sleep as soon as this is done.)
     /// - Parameter ago: so many seconds ago, where the app could not hear it at once
     func answer(_ content: UNNotificationContent, _ id: String, ago: Double = 0) async {
+        if WatchLink.isShipped, WatchOpener.opened(content) { return }
         guard let kind = TripNotice.Kind(rawValue: content.categoryIdentifier) else { return }
         let info = content.userInfo, action = Action(rawValue: id), trip = info[Self.tripKey] as? String
         let journey = (info[Self.journeyKey] as? Data)

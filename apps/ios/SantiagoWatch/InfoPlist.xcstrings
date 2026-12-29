@@ -1,0 +1,35 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSLocationWhenInUseUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago nutzt Ihren Standort, um die Haltestellen in Ihrer Nähe zu zeigen und Reisen von dort zu planen, wo Sie sind."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago uses your location to show the stops around you and to plan journeys from where you are."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago utilise votre position pour afficher les arrêts autour de vous et planifier des trajets depuis l’endroit où vous êtes."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago usa la tua posizione per mostrare le fermate intorno a te e pianificare viaggi da dove ti trovi."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

@@ -21,6 +21,7 @@ The APK uses Kotlin, Compose and MapLibre. The app reads station, sports, Explor
 | Order and symbols for saved places | yes | no | no |
 | Open a GPX file from another app | yes | no | Only inside Hiking |
 | Voice shortcuts and quick settings buttons | yes | no | Only shortcuts on the app's icon |
+| App on the watch: the trip under way, departures, ways home, complications | built, not switched on yet | no | Only the notification of the trip, mirrored (#855) |
 
 Small differences in how the same trip is shown are in [shared/example-trips/known-differences.json](../shared/example-trips/known-differences.json).
 

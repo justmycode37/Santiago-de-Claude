@@ -58,6 +58,21 @@ nonisolated enum OutsideClock {
     static func hm(_ d: Date) -> String {
         format.string(from: d)
     }
+    /// "Thu 31 Dec", as the app says it (`SwissTime.day`), in the language of whoever runs this.
+    static func day(_ d: Date,
+                    locale: Locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")) -> String
+    {
+        let f = DateFormatter()
+        f.timeZone = TimeZone(identifier: "Europe/Zurich")
+        if locale.language.languageCode == .english {
+            f.locale = Locale(identifier: "en_GB")
+            f.dateFormat = "EEE d MMM"
+        } else {
+            f.locale = locale
+            f.setLocalizedDateFormatFromTemplate("EEEdMMM")
+        }
+        return f.string(from: d)
+    }
     /// From 23 to 5 o'clock, when little runs.
     static func isNight(_ d: Date) -> Bool {
         Int(hm(d).prefix(2)).map { $0 >= 23 || $0 < 5 } ?? false
@@ -78,6 +93,8 @@ nonisolated struct KeptBoard: Codable, Equatable, Sendable {
     var isOffline = false
     /// How often in a row an answer said nothing new.
     var same = 0
+    /// They are by the timetable alone: there was no live data. nil: there was, or nobody has looked.
+    var isPlan: Bool?
 
     /// The board after an ask.
     func after(_ answer: Result<[OutsideDeparture], Error>, now: Date) -> KeptBoard {
@@ -184,6 +201,11 @@ nonisolated struct OutsideLine: Sendable {
     private let ends: ContinuousClock.Instant
 
     init(timeoutS: Double = OutsideBoard.timeoutS) {
+        session = Self.session(timeoutS: timeoutS)
+        ends = ContinuousClock.now + .seconds(timeoutS)
+    }
+
+    static func session(timeoutS: Double) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         (config.urlCache, config.httpShouldSetCookies, config.httpCookieAcceptPolicy, config.waitsForConnectivity) = (
             nil,
@@ -192,8 +214,7 @@ nonisolated struct OutsideLine: Sendable {
             false
         )
         config.timeoutIntervalForResource = timeoutS
-        session = URLSession(configuration: config)
-        ends = ContinuousClock.now + .seconds(timeoutS)
+        return URLSession(configuration: config)
     }
 
     /// Each ask, its body too, has what the ones before it have left of the time; with nothing left it fails at once.
@@ -252,12 +273,21 @@ nonisolated enum OutsideBoard {
         engine: String,
         send: (URLRequest) async throws -> (Data, URLResponse)
     ) async -> Result<[OutsideDeparture], Error> {
+        await answer(stop, engine: engine, send: send).map(\.departures)
+    }
+    /// The same, and whether there is any live data at the moment.
+    static func answer(
+        _ stop: OutsideStop,
+        engine: String,
+        send: (URLRequest) async throws -> (Data, URLResponse)
+    ) async -> Result<(departures: [OutsideDeparture], isLive: Bool), Error> {
         for station in stop.stations {
             guard let request = request(station: station, engine: engine)
             else { return .failure(OutsideBoardError.noAnswer("no address")) }
             do {
                 let (data, response) = try await send(request)
-                return .success(try read(data, response))
+                let message = try message(data, response)
+                return .success((try departures(message), try isLive(message)))
             } catch OutsideBoardError.unknownStop { continue } catch { return .failure(error) }
         }
         return .failure(OutsideBoardError.unknownStop)
@@ -341,6 +371,13 @@ nonisolated enum OutsideBoard {
         }
         guard isWhole, at == body.count, let message else { throw OutsideBoardError.noAnswer("cut off") }
         return message
+    }
+
+    /// DeparturesResponse: realtime (4).
+    static func isLive(_ bytes: ArraySlice<UInt8>) throws -> Bool {
+        var r = PbReader(bytes)
+        while let f = try r.next() { if f.number == 4 { return f.varint != 0 } }
+        return false
     }
 
     /// DeparturesResponse: quays (2) and departures (3), soonest first.
@@ -465,6 +502,9 @@ nonisolated struct PbReader {
         var varint: UInt64 = 0
         /// The bytes of a text or a message.
         var bytes: ArraySlice<UInt8>?
+        /// The value of a `uint32`, and of an `int32`: of a broken answer's larger number the last four bytes, as every reader of protobuf takes it.
+        var uint32: UInt32 { UInt32(truncatingIfNeeded: varint) }
+        var int32: Int32 { Int32(truncatingIfNeeded: varint) }
         func string() throws -> String {
             String(decoding: try payload(), as: UTF8.self)
         }
@@ -517,10 +557,25 @@ nonisolated struct PbWriter {
         put(UInt64(field << 3)); put(value)
     }
     mutating func string(_ field: Int, _ s: String) {
-        let utf8 = Array(s.utf8)
+        put(field, s.utf8)
+    }
+    /// A message in this one, also an empty one: it says that it is there.
+    mutating func message(_ field: Int, _ m: PbWriter) {
+        put(field, m.bytes)
+    }
+    /// A message that is written already.
+    mutating func message(_ field: Int, _ written: Data) {
+        put(field, written)
+    }
+    /// `sfixed32`
+    mutating func fixed(_ field: Int, _ value: Int32) {
+        put(UInt64(field << 3 | 5))
+        bytes += withUnsafeBytes(of: value.littleEndian, Array.init)
+    }
+    private mutating func put(_ field: Int, _ payload: some Collection<UInt8>) {
         put(UInt64(field << 3 | 2))
-        put(UInt64(utf8.count))
-        bytes += utf8
+        put(UInt64(payload.count))
+        bytes += payload
     }
     private mutating func put(_ value: UInt64) {
         var v = value

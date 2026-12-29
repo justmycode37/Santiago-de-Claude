@@ -35,6 +35,11 @@ nonisolated enum StopSearch {
         Int(uic).flatMap(pack.stop(uic:)).map { OutsideStop(uic: uic, name: $0.name) }
     }
 
+    /// The one that is called so, whatever the accents and capitals; nil: none is.
+    static func named(_ name: String, in pack: PlatformPack) -> OutsideStop? {
+        find(name, in: pack).first { fold($0.name) == fold(name) }
+    }
+
     private static func fold(_ s: String) -> String {
         s.folding(
             options: [.caseInsensitive, .diacriticInsensitive],

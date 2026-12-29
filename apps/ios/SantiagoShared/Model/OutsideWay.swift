@@ -29,6 +29,8 @@ nonisolated struct OutsideWays: Codable, Hashable, Sendable {
     var ways: [OutsideWay]
     /// When that was.
     var asked: Double
+    /// The one the app has first, until it has left (the watch's app: the engine's choice); nil: the first to arrive.
+    var first: OutsideWay?
 
     /// Not said any more after this long: they may be anywhere by then. (A walk never "leaves".)
     static let maxS = 3 * 3600.0
@@ -38,6 +40,7 @@ nonisolated struct OutsideWays: Codable, Hashable, Sendable {
     /// The one to take now: of those that can still be reached the first to arrive, and of two that arrive together the later start (as `NowOption.next`).
     func next(_ now: Double) -> OutsideWay? {
         guard now - asked < Self.maxS else { return nil }
+        if let first, first.leave >= now - OutsideJourney.grace { return first }
         return ways.map { w in w.ride == nil && w.leave < now ? OutsideWay(
             leave: now,
             arrive: now + w.arrive - w.leave,

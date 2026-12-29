@@ -1,7 +1,7 @@
 import AppIntents
 
 /// A place you saved, as Shortcuts, Siri, Spotlight and the widgets' settings offer it.
-struct SavedPlaceEntity: AppEntity, IndexedEntity {
+struct SavedPlaceEntity: AppEntity {
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Saved place")
     static let defaultQuery = SavedPlaceQuery()
 
@@ -16,6 +16,10 @@ struct SavedPlaceEntity: AppEntity, IndexedEntity {
         )
     }
 }
+
+#if !os(watchOS) // (Spotlight is the iPhone's)
+    extension SavedPlaceEntity: IndexedEntity {}
+#endif
 
 struct SavedPlaceQuery: EntityStringQuery {
     init() {}
@@ -63,18 +67,51 @@ struct StopQuery: EntityStringQuery {
     ]
 
     func entities(for ids: [String]) async throws -> [StopEntity] {
-        let pack = await PlatformStore.shared.pack(), store = OutsideStore.shared
-        // (a stop that is no longer in the list is asked for all the same: the engine then says that it has no departures for it)
-        return ids.map { id in StopEntity(stop: pack.flatMap { StopSearch.stop(id, in: $0) } ?? OutsideStop(
-            uic: id,
-            name: store.state.words.departures
-        )) }
+        let store = OutsideStore.shared
+        #if os(watchOS)
+            // Avoid unpacking `PlatformPack` in the 30 MB watch extension when every requested stop is already known.
+            let known = ids.map { ($0, store.knownStop(uic: $0)) }
+            if known.allSatisfy({ $0.1 != nil }) {
+                return known.compactMap { $0.1.map(StopEntity.init) }
+            }
+            let pack = await PlatformStore.shared.pack()
+            return known.map { id, cached in
+                if let cached { return StopEntity(stop: cached) }
+                if let found = pack.flatMap({ StopSearch.stop(id, in: $0) }) {
+                    store.rememberKnown(found)
+                    return StopEntity(stop: found)
+                }
+                return StopEntity(stop: OutsideStop(uic: id, name: store.state.words.departures))
+            }
+        #else
+            let pack = await PlatformStore.shared.pack()
+            // (a stop that is no longer in the list is asked for all the same: the engine then says that it has no departures for it)
+            return ids.map { id in StopEntity(stop: pack.flatMap { StopSearch.stop(id, in: $0) } ?? OutsideStop(
+                uic: id,
+                name: store.state.words.departures
+            )) }
+        #endif
     }
     func suggestedEntities() async throws -> [StopEntity] {
-        guard let pack = await PlatformStore.shared.pack() else { return [] }
-        let last = OutsideStore.shared.lastStop?.uic
-        return ([last].compactMap { $0 } + Self.large.filter { $0 != last })
-            .compactMap { StopSearch.stop($0, in: pack) }.map(StopEntity.init)
+        #if os(watchOS)
+            let store = OutsideStore.shared
+            var out: [OutsideStop] = []
+            var seen = Set<String>()
+            for stop in [store.lastStop].compactMap(\.self) + store.starredStops where seen.insert(stop.uic).inserted {
+                out.append(stop)
+            }
+            if let pack = await PlatformStore.shared.pack() {
+                for uic in Self.large where seen.insert(uic).inserted {
+                    if let stop = StopSearch.stop(uic, in: pack) { out.append(stop) }
+                }
+            }
+            return out.map(StopEntity.init)
+        #else
+            guard let pack = await PlatformStore.shared.pack() else { return [] }
+            let last = OutsideStore.shared.lastStop?.uic
+            return ([last].compactMap { $0 } + Self.large.filter { $0 != last })
+                .compactMap { StopSearch.stop($0, in: pack) }.map(StopEntity.init)
+        #endif
     }
     func entities(matching text: String) async throws -> [StopEntity] {
         guard let pack = await PlatformStore.shared.pack() else { return [] }

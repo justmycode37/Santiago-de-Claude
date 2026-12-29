@@ -23,7 +23,7 @@ const ios = join(dirname(fileURLToPath(import.meta.url)), '..'),
   app = join(ios, 'Santiago');
 // (what stands outside the app: its texts are translated here too, and each extension gets a small catalog of its own)
 const SHARED = join(ios, 'SantiagoShared'),
-  EXTENSIONS = ['SantiagoWidgets', 'SantiagoShare'];
+  EXTENSIONS = ['SantiagoWidgets', 'SantiagoShare', 'SantiagoWatch', 'SantiagoWatchWidgets'];
 const CATALOG = join(app, 'Resources/Localizable.xcstrings'),
   LIST = join(app, 'Resources/Data/Strings/app-strings.json');
 const SINGULAR = {

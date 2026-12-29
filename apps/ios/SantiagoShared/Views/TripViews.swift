@@ -386,6 +386,9 @@ struct TripClock: View {
     let size: CGFloat
     var weight = Font.Weight.semibold
     @Environment(\.shownAt) private var at
+    #if os(watchOS)
+        @Environment(\.isLuminanceReduced) private var isDimmed
+    #endif
 
     var body: some View {
         clock.accessibilityElement(children: .ignore).accessibilityLabel(Text(verbatim: now.untilText ?? ""))
@@ -396,8 +399,28 @@ struct TripClock: View {
         case .none: EmptyView()
         case .time(let t): Text(verbatim: t).font(.system(size: size, weight: weight)).monospacedDigit().lineLimit(1)
             .fixedSize()
-        case .seconds(let r): RunningClock(range: r, size: size, weight: weight)
-        case .minutes(let r): MinutesClock(range: r, unit: unit, size: size, weight: weight)
+        case .seconds(let r):
+            #if os(watchOS)
+                if isDimmed {
+                    Text(verbatim: now.untilText ?? "").font(.system(size: size, weight: weight)).monospacedDigit()
+                        .lineLimit(1).fixedSize()
+                } else {
+                    RunningClock(range: r, size: size, weight: weight)
+                }
+            #else
+                RunningClock(range: r, size: size, weight: weight)
+            #endif
+        case .minutes(let r):
+            #if os(watchOS)
+                if isDimmed {
+                    Text(verbatim: now.untilText ?? "").font(.system(size: size, weight: weight)).monospacedDigit()
+                        .lineLimit(1).fixedSize()
+                } else {
+                    MinutesClock(range: r, unit: unit, size: size, weight: weight)
+                }
+            #else
+                MinutesClock(range: r, unit: unit, size: size, weight: weight)
+            #endif
         }
     }
 }
@@ -426,6 +449,8 @@ struct RunningClock: View {
                     }
             }
             .clipped()
+            // (also where one reads from the right: what is cut away are the seconds)
+            .environment(\.layoutDirection, .leftToRight)
     }
 
     private func styled(_ t: Text) -> some View {
@@ -504,29 +529,33 @@ struct TripWith: View {
         .foregroundStyle(ink.quiet)
     }
 
-    @ViewBuilder private var buttons: some View {
-        // (nobody ends it by chance: "End" comes with a look ahead)
-        if now.isAhead {
-            Button(intent: EndTripIntent()) {
-                Text(verbatim: words.end).font(.subheadline.weight(.medium)).foregroundStyle(ink.ink).lineLimit(1)
-                    .fixedSize().padding(
-                        .horizontal,
-                        11
-                    ).frame(height: 28).background(field, in: Capsule())
+    #if canImport(ActivityKit) // (the watch has no Live Activities of its own)
+        @ViewBuilder private var buttons: some View {
+            // (nobody ends it by chance: "End" comes with a look ahead)
+            if now.isAhead {
+                Button(intent: EndTripIntent()) {
+                    Text(verbatim: words.end).font(.subheadline.weight(.medium)).foregroundStyle(ink.ink).lineLimit(1)
+                        .fixedSize().padding(
+                            .horizontal,
+                            11
+                        ).frame(height: 28).background(field, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            // (44 pt to tap, without the row growing for it)
+            Button(intent: NextStepIntent()) {
+                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(ink.quiet).frame(
+                    width: 28,
+                    height: 28
+                ).background(field, in: Circle()).padding(8).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(-8)
+            .accessibilityLabel(Text(verbatim: words.next))
         }
-        // (44 pt to tap, without the row growing for it)
-        Button(intent: NextStepIntent()) {
-            Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(ink.quiet).frame(
-                width: 28,
-                height: 28
-            ).background(field, in: Circle()).padding(8).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .padding(-8)
-        .accessibilityLabel(Text(verbatim: words.next))
-    }
+    #else
+        private var buttons: some View { EmptyView() }
+    #endif
     private var field: Color { ink.ink.opacity(0.1) }
 }
 
@@ -560,17 +589,19 @@ private struct TripTrouble: View {
                     .font(.callout)
                     .padding(.top, badge == nil ? 0 : 3)
                 }
-                if let way = words.otherWay {
-                    Button(intent: FindWayIntent()) {
-                        Text(verbatim: way).font(.callout.weight(.semibold)).foregroundStyle(Palette.onAccent)
-                            .lineLimit(1).minimumScaleFactor(0.8).padding(
-                                .horizontal,
-                                15
-                            ).frame(height: 32).background(Palette.accent, in: Capsule())
+                #if canImport(ActivityKit)
+                    if let way = words.otherWay {
+                        Button(intent: FindWayIntent()) {
+                            Text(verbatim: way).font(.callout.weight(.semibold)).foregroundStyle(Palette.onAccent)
+                                .lineLimit(1).minimumScaleFactor(0.8).padding(
+                                    .horizontal,
+                                    15
+                                ).frame(height: 32).background(Palette.accent, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 7)
                     }
-                    .buttonStyle(.plain)
-                    .padding(.top, 7)
-                }
+                #endif
             }
             Spacer(minLength: 0)
         }
@@ -659,18 +690,27 @@ struct TripLineMark: View {
     }
 
     private var ball: some View {
-        ZStack {
-            if ink.isPlain { Circle().fill(.primary).frame(width: 13, height: 13) }
+        #if os(watchOS)
+            let isCompact = thick <= 4
+            let halo: CGFloat = isCompact ? 14 : 20
+            let ring: CGFloat = isCompact ? 10 : 13
+            let core: CGFloat = isCompact ? 6.5 : 9
+            let stroke: CGFloat = isCompact ? 2 : 2.5
+        #else
+            let halo: CGFloat = 20, ring: CGFloat = 13, core: CGFloat = 9, stroke: CGFloat = 2.5
+        #endif
+        return ZStack {
+            if ink.isPlain { Circle().fill(.primary).frame(width: ring, height: ring) }
             else if isStale { Circle().fill(TripGround.color).frame(
-                width: 13,
-                height: 13
-            ); Circle().strokeBorder(ink.quiet, lineWidth: 2.5).frame(width: 12, height: 12) } else {
-                if !isDimmed { Circle().fill(Palette.accent.opacity(0.24)).frame(width: 20, height: 20) }
-                Circle().fill(.white).frame(width: 13, height: 13)
-                Circle().fill(Palette.accent).frame(width: 9, height: 9)
+                width: ring,
+                height: ring
+            ); Circle().strokeBorder(ink.quiet, lineWidth: stroke).frame(width: ring - 1, height: ring - 1) } else {
+                if !isDimmed { Circle().fill(Palette.accent.opacity(0.24)).frame(width: halo, height: halo) }
+                Circle().fill(.white).frame(width: ring, height: ring)
+                Circle().fill(Palette.accent).frame(width: core, height: core)
             }
         }
-        .frame(width: 20, height: 20)
+        .frame(width: 20, height: halo)
     }
 }
 

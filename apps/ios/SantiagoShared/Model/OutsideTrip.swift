@@ -121,7 +121,7 @@ nonisolated enum OutsideTrip {
 
     /// StopCall: seq 1, quay 2 (station_name 4, label 5), arr 3, dep 4, aimed_arr 5, aimed_dep 6, planned_label 7, skipped 8, live 10.
     private struct Call {
-        var seq: UInt64 = 0, station = "", label = "", arr: UInt64?, dep: UInt64?, aimedArr: UInt64?, aimedDep: UInt64?,
+        var seq: UInt64 = 0, station = "", label = "", arr: UInt32?, dep: UInt32?, aimedArr: UInt32?, aimedDep: UInt32?,
             planned = "", skipped = false, live = false
 
         init(_ message: PbReader) throws {
@@ -134,10 +134,10 @@ nonisolated enum OutsideTrip {
                     while let g = try q.next() {
                         if g.number == 4 { station = try g.string() } else if g.number == 5 { label = try g.string() }
                     }
-                case 3: arr = f.varint
-                case 4: dep = f.varint
-                case 5: aimedArr = f.varint
-                case 6: aimedDep = f.varint
+                case 3: arr = f.uint32
+                case 4: dep = f.uint32
+                case 5: aimedArr = f.uint32
+                case 6: aimedDep = f.uint32
                 case 7: planned = try f.string()
                 case 8: skipped = f.varint != 0
                 case 10: live = f.varint != 0
@@ -152,7 +152,7 @@ nonisolated enum OutsideTrip {
             guard let m = s.wholeMatch(of: #/(\d+)[ A-Za-z-]+/#), s.contains(where: \.isLetter) else { return s }
             return String(m.1)
         }
-        func late(_ expected: UInt64?, _ aimed: UInt64?) -> Int {
+        func late(_ expected: UInt32?, _ aimed: UInt32?) -> Int {
             guard live, let expected, let aimed else { return 0 }
             return max(0, Int(expected) / 60 - Int(aimed) / 60)
         }
