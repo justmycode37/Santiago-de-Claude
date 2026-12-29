@@ -64,6 +64,10 @@ pub(crate) struct Graph {
 impl Graph {
     pub(crate) fn new(tt: &Timetable) -> Graph {
         let st: Vec<Node> = tt.stops.iter().map(|s| s.station).collect();
+        debug_assert!(
+            tt.stops.iter().enumerate().all(|(i, s)| tt.stations[s.station as usize].stops.contains(&(i as StopIdx))),
+            "a stop that its station does not know"
+        );
         let mut edges: Vec<(Node, Node, Secs)> = (0..tt.patterns.len())
             .into_par_iter()
             .flat_map_iter(|p| {
@@ -309,8 +313,10 @@ struct Work {
 }
 
 impl Work {
-    fn start(&mut self, n_nodes: usize, anchor: usize) -> u32 {
-        let reset = self.dist.ensure(n_nodes, anchor, (INF, 0));
+    /// `spread`: for a via search, where what is looked at lies in several layers and is not kept.
+    fn start(&mut self, n_nodes: usize, anchor: usize, spread: bool) -> u32 {
+        let win = if crate::COMPACT && spread { 1 << 12 } else { 1 << 16 };
+        let reset = self.dist.ensure_within(n_nodes, anchor, (INF, 0), win);
         if reset || self.stamp >= u32::MAX - 2 {
             self.dist.fill((INF, 0));
             self.stamp = 2;
@@ -428,7 +434,7 @@ impl<'a> TargetBounds<'a> {
         let anchor = (base + ends.first().and_then(|&(s, _)| g.st.get(s as usize).copied()).unwrap_or(0)) as usize;
         // As in `plan`: what a via search needs is not kept, so that the pool stays as plain ones left it.
         let mut w = if vias.is_empty() { WORK.take() } else { Box::default() };
-        let st = w.start(places as usize + vias.len(), anchor);
+        let st = w.start(places as usize + vias.len(), anchor, !vias.is_empty());
         let walk = vias.last().and_then(|v| {
             Some((places + vias.len() as Node - 1, v.to_dest.filter(|&d| d >= 0)?.saturating_add(v.stay.max(0))))
         });

@@ -52,6 +52,9 @@ pub struct Router {
     has_cont: Vec<u64>,
     /// The patterns with a trip that runs on as another one.
     through: Vec<u64>,
+    /// Compact: of each pattern what a search wants to know first, and which of `stop_patterns` can be boarded, a bit for each.
+    briefs: Vec<Brief>,
+    board: Vec<u64>,
     days: DayCache,
     ids: OnceLock<IdMaps>,
     pat_bbox: OnceLock<Vec<BBox>>,
@@ -73,6 +76,20 @@ impl Router {
         for c in &tt.continuations {
             has_cont[c.from as usize >> 6] |= 1 << (c.from & 63);
         }
+        let (mut briefs, mut board) = (Vec::new(), Vec::new());
+        if COMPACT {
+            let has = |p: usize| through[p >> 6] >> (p & 63) & 1 != 0;
+            briefs = tt.patterns.iter().enumerate().map(|(p, pat)| Brief::new(&tt, pat, has(p))).collect();
+            board = vec![0u64; tt.stop_patterns.len().div_ceil(64)];
+            for (i, &(p, pos)) in tt.stop_patterns.iter().enumerate() {
+                board[i >> 6] |= (is_boardable(&tt, p, pos) as u64) << (i & 63);
+            }
+        }
+        assert!(
+            tt.trips.len() < 1 << 27 && plan::L <= 4,
+            "{} trips: too many for the keys of those that run on",
+            tt.trips.len()
+        );
         assert!(plan::layers_fit(tt.stops.len()), "{} stops: too many for the via layers' keys", tt.stops.len());
         let lb_graph = lower_bounds::Graph::new(&tt);
         Router {
@@ -80,6 +97,8 @@ impl Router {
             pat_span,
             has_cont,
             through,
+            briefs,
+            board,
             days: DayCache::default(),
             ids: OnceLock::new(),
             pat_bbox: OnceLock::new(),
@@ -499,6 +518,40 @@ fn span(tt: &Timetable, p: &Pattern) -> (Secs, Secs) {
     (at(p.trips_off, 0), at(p.trips_off + p.n_trips - 1, n - 1))
 }
 
+/// A pattern in short: the minutes between which its trips are under way (never too few), its mode and more.
+#[derive(Clone, Copy)]
+struct Brief {
+    min: u16,
+    max: u16,
+    mode: u8,
+    bits: u8,
+}
+const THROUGH: u8 = 1;
+const WRAPS: u8 = 2;
+
+impl Brief {
+    fn new(tt: &Timetable, p: &Pattern, through: bool) -> Self {
+        let (min, max) = span(tt, p);
+        Brief {
+            min: (min / 60).clamp(0, u16::MAX as Secs) as u16,
+            max: (max / 60 + 1).clamp(0, u16::MAX as Secs) as u16,
+            mode: tt.lines[p.line as usize].mode as u8,
+            bits: through as u8 * THROUGH | wraps(min, max) as u8 * WRAPS,
+        }
+    }
+    #[inline]
+    fn span(&self) -> (Secs, Secs) {
+        // (the ends stand for everything beyond them)
+        let min = if self.min == 0 { Secs::MIN / 2 } else { self.min as Secs * 60 };
+        (min, if self.max == u16::MAX { Secs::MAX / 2 } else { self.max as Secs * 60 })
+    }
+}
+
+#[inline]
+fn wraps(min: Secs, max: Secs) -> bool {
+    max - min >= kante_core::time::DAY - 3600
+}
+
 pub(crate) struct DayData {
     date: Date,
     /// Compact: only made for the vehicles.
@@ -665,6 +718,7 @@ impl Running {
 
 #[derive(Clone, Copy)]
 #[repr(C)]
+/// `min`, `max`: no trip is under way before or after (compact: perhaps up to a minute more).
 pub(crate) struct PatDays {
     col: [u32; 3],
     lo: [u32; 3],
@@ -673,13 +727,7 @@ pub(crate) struct PatDays {
     pub max: Secs,
     pub mode: u16,
     pub through: bool,
-}
-
-impl PatDays {
-    #[inline]
-    pub fn wraps(&self) -> bool {
-        self.max - self.min >= kante_core::time::DAY - 3600
-    }
+    pub wraps: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -701,9 +749,13 @@ impl DaySet {
     }
     /// Where a trip of one of the three days can be boarded at `s`.
     #[inline]
-    pub fn boardable<'a>(&'a self, tt: &'a Timetable, s: StopIdx) -> Boardables<'a> {
-        let made = if COMPACT { &[] } else { self.boardable_made(s) };
-        Boardables { made: made.iter(), all: tt.stop_patterns(s).iter(), tt, running: &self.running }
+    pub fn boardable<'a>(&'a self, rt: &'a Router, s: StopIdx) -> Boardables<'a> {
+        if !COMPACT {
+            return Boardables { made: self.boardable_made(s).iter(), rt, running: &self.running, at: 0, end: 0 };
+        }
+        let off = &rt.tt.stop_pattern_off;
+        let (at, end) = (off[s as usize] as usize, off[s as usize + 1] as usize);
+        Boardables { made: [].iter(), rt, running: &self.running, at, end }
     }
     #[inline]
     pub fn boardable_made(&self, s: StopIdx) -> &[Boardable] {
@@ -714,16 +766,17 @@ impl DaySet {
         if !COMPACT {
             return self.pat[p as usize];
         }
-        let (tt, pat) = (&*rt.tt, &rt.tt.patterns[p as usize]);
-        let (min, max) = span(tt, pat);
+        let (b, pat) = (&rt.briefs[p as usize], &rt.tt.patterns[p as usize]);
+        let (min, max) = b.span();
         PatDays {
             col: [0; 3],
             lo: [pat.trips_off; 3],
             m: [pat.n_trips; 3],
             min,
             max,
-            mode: tt.lines[pat.line as usize].mode.bit(),
-            through: rt.through[p as usize >> 6] >> (p & 63) & 1 != 0,
+            mode: 1 << b.mode,
+            through: b.bits & THROUGH != 0,
+            wraps: b.bits & WRAPS != 0,
         }
     }
     #[inline]
@@ -749,9 +802,11 @@ impl DaySet {
 
 pub(crate) struct Boardables<'a> {
     made: std::slice::Iter<'a, Boardable>,
-    all: std::slice::Iter<'a, (PatternIdx, u16)>,
-    tt: &'a Timetable,
+    rt: &'a Router,
     running: &'a Running,
+    /// Compact: of `stop_patterns`.
+    at: usize,
+    end: usize,
 }
 
 impl Iterator for Boardables<'_> {
@@ -761,9 +816,23 @@ impl Iterator for Boardables<'_> {
         if !COMPACT {
             return self.made.next().copied();
         }
-        let &(pattern, pos) = self.all.find(|&&(p, pos)| self.running.runs(p) && is_boardable(self.tt, p, pos))?;
-        let mode = self.tt.lines[self.tt.patterns[pattern as usize].line as usize].mode.bit();
-        Some(Boardable { pattern, pos, mode })
+        while self.at < self.end {
+            let left = self.rt.board[self.at >> 6] >> (self.at & 63);
+            if left == 0 {
+                self.at = (self.at | 63) + 1;
+                continue;
+            }
+            let i = self.at + left.trailing_zeros() as usize;
+            if i >= self.end {
+                break;
+            }
+            self.at = i + 1;
+            let (pattern, pos) = self.rt.tt.stop_patterns[i];
+            if self.running.runs(pattern) {
+                return Some(Boardable { pattern, pos, mode: 1 << self.rt.briefs[pattern as usize].mode });
+            }
+        }
+        None
     }
 }
 
@@ -850,8 +919,30 @@ impl Column<'_> {
     #[inline]
     pub fn first_at(&self, t: Secs) -> Option<usize> {
         if COMPACT {
-            let dep = |x: &TripTimes| self.all[x.off as usize + 2 * self.pos + 1] + x.start;
-            self.next(self.times.partition_point(|x| dep(x) < t))
+            // Most trips of a pattern take the same time from its first stop: what that is does not have to be looked up again.
+            let n = self.times.len();
+            let (mut off, mut ride) = (NONE, 0);
+            let mut before = |j: usize| {
+                let x = self.times[j];
+                if x.off != off {
+                    (off, ride) = (x.off, self.all[x.off as usize + 2 * self.pos + 1]);
+                }
+                ride + x.start < t
+            };
+            // Of the day before and the day after it is mostly none, or the first one.
+            if n == 0 || before(n - 1) {
+                return None;
+            }
+            let (mut lo, mut hi) = if before(0) { (1, n - 1) } else { (0, 0) };
+            while lo < hi {
+                let mid = (lo + hi) / 2;
+                if before(mid) {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            self.next(lo)
         } else {
             self.next(self.cached.partition_point(|&x| x < t))
         }
@@ -947,6 +1038,7 @@ impl DayCache {
                         max: span[p].1,
                         mode: tt.lines[tt.patterns[p].line as usize].mode.bit(),
                         through: rt.through[p >> 6] >> (p & 63) & 1 != 0,
+                        wraps: wraps(span[p].0, span[p].1),
                     })
                     .collect();
                 DaySet { date, days, off: day_offsets(date), running: Running::default(), sp_off, sp, pat }
@@ -988,7 +1080,7 @@ fn departures(
     uniq.dedup();
     let (mut cursors, mut heap) = (Vec::new(), BinaryHeap::<Reverse<(Secs, u32)>>::new());
     for &s in &uniq {
-        for b in days.boardable(tt, s) {
+        for b in days.boardable(rt, s) {
             let h = days.pat(rt, b.pattern);
             for (d, bd) in bounds.iter().enumerate() {
                 let shift = days.shift(d as i32 - 1);
@@ -1209,4 +1301,20 @@ fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Option<&dyn L
     }
     out.sort_unstable_by_key(|v: &VehicleSeg| (v.date, v.trip));
     out
+}
+
+/// Has the processor fetch what will be looked at soon. Only ever a hint: any address will do.
+#[inline(always)]
+pub(crate) fn soon<T>(at: &[T], i: usize) {
+    let _p = at.as_ptr().wrapping_add(i);
+    // SAFETY: a prefetch neither faults nor changes anything.
+    #[cfg(target_arch = "aarch64")]
+    unsafe {
+        std::arch::asm!("prfm pldl1keep, [{0}]", in(reg) _p, options(nostack, preserves_flags, readonly));
+    }
+    // SAFETY: as above.
+    #[cfg(target_arch = "x86_64")]
+    unsafe {
+        std::arch::x86_64::_mm_prefetch(_p.cast(), std::arch::x86_64::_MM_HINT_T0);
+    }
 }

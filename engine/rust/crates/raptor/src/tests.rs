@@ -2765,6 +2765,10 @@ fn lower_bounds_edge_cases() {
     }
     let mut tt = b.build().tt;
     (tt.stops[y2 as usize].station, tt.stops[z2 as usize].station) = (y, z);
+    for (own, moved) in [(y, y2), (z, z2)] {
+        tt.stations[own as usize].stops.push(moved);
+        tt.stations[moved as usize].stops.clear();
+    }
     let rt = Router::new(Arc::new(tt));
     check_two_ways(&rt, o, d, &footpaths(7, &[(y, z, 0, 600), (y2, z2, 0, 60)]), 0, None, hm(7, 56));
 
