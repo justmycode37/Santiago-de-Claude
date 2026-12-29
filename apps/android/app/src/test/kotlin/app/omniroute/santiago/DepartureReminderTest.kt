@@ -85,6 +85,36 @@ class DepartureReminderTest {
     }
 
     @Test
+    fun openingTheSameTrainFromAnotherStartCannotMoveTheTimeToLeave() {
+        val first = Effect.Reminder(a, plan())
+        app.toggleReminder(first)
+        val original = requireNotNull(app.keptDeparture())
+        val station = a.copy(from = a.from.toBuilder().setId("st:1").build())
+        val otherWalk = a.copy(from = a.from.toBuilder().setPos(coord(46.51, 6.62)).build())
+        val direct = trip("direct", ride("train", start + 240, start + 480))
+        for ((trip, journey) in listOf(station to direct, station to plan(90), otherWalk to plan(90), a to direct)) {
+            assertFalse(first.matches(trip, journey))
+            assertFalse(app.isReminderSet(trip, journey))
+            assertFalse(app.syncDeparture(trip, journey))
+        }
+        assertEquals(original, app.keptDeparture())
+        assertEquals(original.fireMs, alarms.scheduledAlarms.single().triggerAtMs)
+        assertTrue(first.matches(a, plan(90)))
+        assertTrue(app.isReminderSet(a, plan(90)))
+    }
+
+    @Test
+    fun explicitlyChoosingTheBoardingInsteadOfTheWalkReplacesTheBell() {
+        app.toggleReminder(Effect.Reminder(a, plan()))
+        val direct = trip("direct", ride("train", start + 240, start + 480))
+        assertTrue(app.toggleReminder(Effect.Reminder(a, direct)).startsWith("Reminder set for "))
+        assertTrue(app.isReminderSet(a, direct))
+        assertFalse(app.isReminderSet(a, plan()))
+        assertFalse(app.syncDeparture(a, plan()))
+        assertEquals((board - 60) * 1000L, alarms.scheduledAlarms.single().triggerAtMs)
+    }
+
+    @Test
     fun notificationDescribesWalkingTheFirstStopOrTheRide() {
         val firstWalk = departureFor(a, plan())
         assertEquals("Time to leave", firstWalk.heading)
@@ -103,7 +133,7 @@ class DepartureReminderTest {
     fun oneMinuteBeforeFirstWalkChangesWithDelaysAndCanBeCancelled() {
         val first = Effect.Reminder(a, plan())
         assertTrue(app.toggleReminder(first).startsWith("Reminder set for "))
-        assertTrue(app.isReminderSet(a))
+        assertTrue(app.isReminderSet(a, first.journey))
         val old = app.keptDeparture()!!
         val alarm = alarms.scheduledAlarms.single()
         assertEquals((T + start - 60) * 1000L, alarm.triggerAtMs)
@@ -225,8 +255,8 @@ class DepartureReminderTest {
         assertEquals("Allow notifications to receive a reminder", app.toggleReminder(Effect.Reminder(b, plan(120))))
         assertEquals(saved, app.keptDeparture())
         assertEquals(saved.fireMs, alarms.scheduledAlarms.single().triggerAtMs)
-        assertTrue(app.isReminderSet(a))
-        assertFalse(app.isReminderSet(b))
+        assertTrue(app.isReminderSet(a, original.journey))
+        assertFalse(app.isReminderSet(b, plan(120)))
         assertEquals("Reminder cancelled", app.toggleReminder(original))
         assertTrue(alarms.scheduledAlarms.isEmpty())
         assertNull(app.keptDeparture())
@@ -254,9 +284,9 @@ class DepartureReminderTest {
         app.toggleReminder(Effect.Reminder(replacement, plan(120)))
         val latest = app.keptDeparture()!!
         assertEquals(replacement, latest.trip)
-        assertTrue(app.isReminderSet(replacement))
-        assertFalse(app.isReminderSet(a))
-        assertFalse(app.isReminderSet(replacement.copy(vias = listOf(second, first))))
+        assertTrue(app.isReminderSet(replacement, plan(120)))
+        assertFalse(app.isReminderSet(a, plan()))
+        assertFalse(app.isReminderSet(replacement.copy(vias = listOf(second, first)), plan(120)))
         assertFalse(app.syncDeparture(replacement.copy(vias = listOf(first, viaOf(stop, 300))), plan(240)))
         assertEquals(1, alarms.scheduledAlarms.size)
         val receiver = JourneyAlarm()
@@ -274,7 +304,7 @@ class DepartureReminderTest {
         assertEquals("santiago-reminder:${latest.token}", tap.dataString)
         assertTrue(tap.extras?.isEmpty != false)
         assertEquals(replacement, app.departureForTap(tap))
-        assertFalse(app.isReminderSet(replacement))
+        assertFalse(app.isReminderSet(replacement, plan(120)))
         assertTrue(JourneyAlarm.handles(tap))
         assertFalse(JourneyAlarm.handles(latest.intent(app)))
         app.getSystemService(NotificationManager::class.java)!!.cancelAll()

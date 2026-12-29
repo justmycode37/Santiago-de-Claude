@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.Effect
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
@@ -19,6 +20,7 @@ import app.omniroute.santiago.tracking.FollowState
 import app.omniroute.santiago.tracking.key
 import app.omniroute.santiago.ui.DetailScreen
 import app.omniroute.santiago.ui.SantiagoTheme
+import app.omniroute.santiago.ui.openGuidanceDetails
 import kante.v1.WalkPoint
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -101,6 +103,33 @@ class JoinActionTest {
         preview.startedAtMs = 123
         assertSame(refreshed, preview.shown(follow))
         assertSame(mine, preview.shown(follow.copy(startedAtMs = 456)))
+    }
+
+    @Test
+    fun guidanceDetailsKeepOnlyThePreviewThatStartedThisSession() {
+        val model = Planner(ApplicationProvider.getApplicationContext(), KanteClient())
+        val friend = trip("friend", ride("IC", 900, 3600))
+        val mine = trip("mine", ride("S3", 300, 700), friend.getLegs(0))
+        val from = coordinatePlace(coord(46.96, 7.40), "Home")
+        val to = coordinatePlace(coord(47.37, 8.54), "Zürich HB")
+        val preview = JoinPreview(friend, JoinOption(mine, checked = true), from, to).apply { startedAtMs = 123 }
+        model.active = friend
+        model.stack.add(Panel.Details)
+        model.showJoinPreview(preview)
+        model.openGuidance()
+        openGuidanceDetails(model, FollowState(mine, 0, null, null, startedAtMs = 123))
+        assertEquals(Panel.Details, model.panel)
+        assertSame(preview, model.joinPreview)
+        assertSame(friend, model.active)
+
+        val followed = trip("followed", ride("RE", 1000, 1600))
+        model.openGuidance()
+        openGuidanceDetails(model, FollowState(followed, 0, null, null, startedAtMs = 456))
+        assertEquals(Panel.Details, model.panel)
+        assertNull(model.joinPreview)
+        assertSame(followed, model.active)
+        assertEquals("From", model.plannedFrom?.name)
+        assertEquals("To", model.plannedTo?.name)
     }
 
     @Test

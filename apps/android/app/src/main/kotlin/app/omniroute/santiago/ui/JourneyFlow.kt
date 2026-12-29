@@ -421,7 +421,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
     val clock by EngineClock.offsetMs.collectAsState()
     val liveReminded =
         remember(record, journey, model.reminderRevision, now) {
-            record?.let { context.isReminderSet(it) } == true
+            record?.let { context.isReminderSet(it, journey) } == true
         }
     val reminded = if (exiting) holder.reminded else liveReminded
     if (!exiting) {
@@ -1030,6 +1030,7 @@ internal fun openGuidanceDetails(model: Planner, follow: FollowState) {
         model.move(fit = true)
         return
     }
+    model.joinPreview = null
     if (model.active?.sameGuidedRoute(follow.journey) != true) {
         val query = model.guidanceQuery(follow)
         model.plannedFrom = query?.from

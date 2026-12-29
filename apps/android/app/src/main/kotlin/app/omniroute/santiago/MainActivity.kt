@@ -430,8 +430,9 @@ class MainActivity : ComponentActivity() {
             is Effect.Reminder -> {
                 // A permission dialog may have outlived the journey it was opened on.
                 val current = model.shareRecord() ?: return
-                if (!sameDeparture(effect.trip, current) || model.panel != Panel.Details) return
-                model.tell(toggleReminder(Effect.Reminder(current, model.active ?: return)))
+                val active = model.active ?: return
+                if (!effect.matches(current, active) || model.panel != Panel.Details) return
+                model.tell(toggleReminder(Effect.Reminder(current, active)))
                 model.reminderRevision++
             }
         }
