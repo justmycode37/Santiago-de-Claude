@@ -1,0 +1,239 @@
+/* The levels of the station the map is at (src/app/levels/button.ts), and the list of stations that have some (src/app/levels/list.ts): loaded with them. */
+:root[data-look] .look-levels {
+  position: fixed;
+  z-index: 19;
+  right: var(--l-side);
+  top: calc(env(safe-area-inset-top, 0px) + var(--l-top) + 116px);
+  display: grid;
+  justify-items: end;
+  gap: 10px;
+  pointer-events: none;
+  animation: look-levels-in 0.25s ease;
+}
+:root[data-look] .look-levels > * {
+  pointer-events: auto;
+}
+:root[data-look] .look-levels.open {
+  z-index: 20;
+}
+@keyframes look-levels-in {
+  from {
+    opacity: 0;
+  }
+}
+:root[data-look] :is(.look-levels, .look-levels-list)[hidden] {
+  display: none;
+}
+/* (under north, when that is there) */
+:root[data-look]:not([data-size="desktop"]) body:has(#northBtn:not([hidden])) .look-levels {
+  top: calc(env(safe-area-inset-top, 0px) + var(--l-top) + 174px);
+}
+:root[data-look]:not([data-page="map"]):not([data-busy]) .look-levels {
+  display: none;
+}
+:root[data-look] :is(.look-levels-face, .look-level-tag) {
+  display: grid;
+  place-items: center;
+}
+:root[data-look] :is(.look-levels-face, .look-level-tag) b {
+  min-width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  display: grid;
+  place-items: center;
+  font-size: 1.0625rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+:root[data-look] :is(.look-levels-face.here, .look-level.here .look-level-tag) b {
+  box-shadow: inset 0 0 0 1.5px var(--l-accent);
+}
+:root[data-look] .look-levels.by-hand:not(.open) .look-levels-face {
+  color: var(--l-accent);
+}
+:root[data-look] .look-levels-list {
+  display: grid;
+  justify-items: end;
+  gap: 10px;
+  max-height: calc(100dvh - var(--l-top) - 330px);
+  padding: 0 0 20px 24px;
+  margin: 0 -12px -20px 0;
+  padding-right: 12px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+:root[data-look] .look-level {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: none;
+  text-align: end;
+}
+:root[data-look] :is(.look-level-name, .look-level-tag) {
+  background: var(--l-glass);
+  -webkit-backdrop-filter: blur(22px);
+  backdrop-filter: blur(22px);
+  box-shadow:
+    inset 0 0 0 0.5px var(--l-glass-line),
+    var(--l-glass-shadow);
+}
+:root[data-look] .look-level-name {
+  max-width: min(270px, 100vw - 130px);
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 18px;
+  display: flex;
+  align-items: center;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+}
+:root[data-look] .look-level-tag {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+}
+:root[data-look] .look-level[aria-pressed="true"] .look-level-tag {
+  color: var(--l-accent);
+}
+:root[data-look] .look-level[aria-pressed="true"] .look-level-tag b {
+  color: var(--l-on-accent);
+  background: var(--l-accent);
+}
+:root[data-look] .look-level.here[aria-pressed="true"] .look-level-tag b {
+  box-shadow:
+    inset 0 0 0 2px var(--l-accent),
+    inset 0 0 0 3.5px var(--l-on-accent);
+}
+/* While something is open over the map the layers' button is away: its place is free */
+:root[data-look][data-busy]:not([data-size="desktop"]) body .look-levels {
+  top: calc(env(safe-area-inset-top, 0px) + var(--l-top) + 58px);
+}
+:root[data-look][data-size="desktop"] .look-levels {
+  --at: calc(var(--content-left) + var(--l-column) + 8px);
+  right: auto;
+  left: var(--at);
+  top: var(--l-row);
+  justify-items: start;
+  transition: left 0.3s var(--l-spring);
+}
+:root[data-look][data-size="desktop"][data-busy] .look-levels {
+  --at: calc(var(--content-left) + var(--l-open) + 132px);
+}
+:root[data-look][data-size="desktop"] body:has(#northBtn:not([hidden])) .look-levels {
+  left: calc(var(--at) + 62px);
+}
+:root[data-look][data-size="desktop"] .look-levels > .look-round {
+  width: var(--l-row-h);
+  height: var(--l-row-h);
+}
+:root[data-look][data-size="desktop"] .look-levels-list {
+  justify-items: start;
+  max-height: calc(100dvh - var(--l-row) - 120px);
+  padding: 0 24px 20px 12px;
+  margin: 0 0 -20px -12px;
+}
+:root[data-look][data-size="desktop"] .look-level {
+  flex-direction: row-reverse;
+  text-align: start;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-look] body .look-levels {
+    animation: none;
+    transition: none;
+  }
+}
+:root[data-look] .look-stations-back {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  align-items: end;
+  justify-items: center;
+  background: rgba(0, 0, 0, 0.18);
+}
+:root[data-look] .look-stations-back[hidden] {
+  display: none;
+}
+:root[data-look] .look-stations {
+  width: 100%;
+  max-width: 480px;
+  height: calc(100dvh - env(safe-area-inset-top, 0px) - 40px);
+  padding: 18px 20px 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 30px 30px 0 0;
+  background: var(--l-page);
+  color: var(--l-ink);
+  outline: none;
+  animation: look-stations-up 0.34s var(--l-spring);
+}
+@keyframes look-stations-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+:root[data-look] .look-stations-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  margin-bottom: 8px;
+  min-height: 46px;
+  border-radius: 23px;
+  background: var(--l-quiet);
+}
+:root[data-look] .look-stations-search:focus-within {
+  box-shadow: inset 0 0 0 2px var(--l-accent);
+}
+:root[data-look] .look-stations-field {
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+  border: 0;
+  outline: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 1.0625rem;
+  appearance: none;
+}
+:root[data-look] .look-stations-rows {
+  flex: 1;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  margin: 0 -20px;
+  padding: 0 20px calc(env(safe-area-inset-bottom, 0px) + 20px);
+}
+:root[data-look] .look-station {
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  text-align: start;
+  font-size: 1.0625rem;
+  content-visibility: auto;
+  contain-intrinsic-height: 52px;
+  border-bottom: 0.5px solid var(--l-line);
+}
+:root[data-look] .look-stations-none {
+  padding: 20px 0;
+  text-align: center;
+  opacity: 0.7;
+}
+:root[data-look][data-size="desktop"] .look-stations-back {
+  align-items: center;
+}
+:root[data-look][data-size="desktop"] .look-stations {
+  height: min(640px, 100dvh - 80px);
+  border-radius: 26px;
+  overflow: hidden;
+  animation: look-levels-in 0.2s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-look] body .look-stations {
+    animation: none;
+  }
+}

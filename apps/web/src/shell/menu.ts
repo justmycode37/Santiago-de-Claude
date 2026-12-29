@@ -3,6 +3,7 @@
 import { h, kBtn } from '../app/ui-bits.ts';
 import { runApp } from '../app/app-bridge.ts';
 import { LAYERS } from '../layers.ts';
+import { load, reloadNote } from '../lazy.ts';
 import { SETTINGS } from '../settings.ts';
 import { currentTheme, onThemeChange, setTheme } from '../theme.ts';
 import { showToast } from '../toast.ts';
@@ -48,8 +49,12 @@ function followTrain() {
   if (!SETTINGS.prefs().liveVehicles) SETTINGS.set({ liveVehicles: true });
   showToast('Tap a vehicle on the map to follow it', 6000);
 }
+const openStations = () =>
+  void load(import.meta.url, () => import('../app/levels/list.ts'))
+    .then((m) => m.open())
+    .catch((e: unknown) => showToast(reloadNote(e, 'to see the stations') ?? 'The stations could not be loaded.'));
 const MORE: [string, IconName, () => void][] = [
-  ['Stations in 3D', 'cube', withAddon('station-3d', 'Tap a platform on the map to see its station in 3D')],
+  ['Stations in 3D', 'cube', openStations],
   ['AR camera', 'camera', withAddon('ar', 'Plan a journey to use the AR camera.')],
   ['Follow a train', 'train', followTrain],
   ['Saved places', 'star', () => SETTINGS.open('savedPlacesHead')],

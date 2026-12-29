@@ -34,6 +34,8 @@ export interface AppActions {
   in3D(): boolean;
   set3D(on: boolean): void;
   on3D(fn: () => void): void;
+  /** On the map, with its levels to choose from (`key`: data/stations3d/places.json). */
+  showStation(key: string): void;
   isAddonOn(id: string): boolean;
   /** Starts the add-ons that are on, if they have not been: before that none counts as on. */
   addonsStarted(): Promise<void>;
