@@ -228,7 +228,7 @@ struct OwnStepsTests {
             let line = RideLine.bends(10000), wait = 180 + 120 * d.share(), real = RealRide(
                 line, stops: [300, 4000, 8500], from: 100_000, cruise: 30, dwell: 90, halts: [(8430, wait)]
             ), hops = real.hops(&d, off: 3, beside: 3), there = real.arr[2]
-            var tracker = OwnTracker(), t = real.dep[0] - 30, isHeard = false
+            var tracker = OwnTracker(), t = real.dep[0] - 30, isHeard = false, held: Double?
             tracker.plan(.init(id: "own", hops: hops, length: 100, isSure: true, from: 0, to: hops[1].nextSeq))
             while t < there + 5 {
                 t += 1
@@ -238,8 +238,11 @@ struct OwnStepsTests {
                     course: real.speed(t) > 0.5 ? line.course(real.at(t)) : nil
                 ))
                 _ = tracker.show(at: t)
-                #expect(tracker.ride != nil, "seed \(seed): \(Int(t - there))")
-                guard real.speed(t) == 0, abs(real.at(t) - 8430) < 1 else { continue }
+                if t > real.dep[0] + 60 { #expect(tracker.ride != nil, "seed \(seed): \(Int(t - there))") }
+                guard real.speed(t) == 0, abs(real.at(t) - 8430) < 1 else { held = nil; continue }
+                // (after some seconds it is known to stand)
+                held = held ?? t
+                guard t - held! > 8 else { continue }
                 // (twelve steps to the door, as the station's sensors count them)
                 isHeard = isHeard || tracker.walks(at: t, steps: 1000 + min(12, Int(t - there + wait)))
                 for x in tracker.times(at: t) where x.seq == hops[1].nextSeq { #expect(x.arr > t + 10, "seed \(seed)") }

@@ -43,6 +43,8 @@ nonisolated enum TrackTuning {
     static let missedMeasured = 90.0, missedForecast = 180.0, missedTimetable = 480.0
     /// With a forecast, where the vehicle's own tracker sees that they are in none (s): then it counts at the stop as well. A forecast may be wrong, and they may sit in the standing train: only after clearly longer.
     static let missedWatched = 240.0
+    /// …and where a good fix has them on the way to it, further from the stop than any tram or bus reaches (s): they sit in none that stands there.
+    static let missedAway = 120.0
     /// A fix as good (m) and as new (ms) as this shows that they have not left with a vehicle, and how fast one goes on foot (m/s); faster than that they ride.
     static let watchAcc = 30.0, watchMs = 10000.0, onFoot = 0.5 ... 2.3, rides = 3.5
     static let atStopKm = 0.05
@@ -770,10 +772,11 @@ nonisolated struct TripFollower: Sendable {
               )) else { return nil }
         if isGone(n, now: now) { return r }
         // (what has been said stays said while they stand or walk: one late fix does not bring it back)
-        if saidMissed == r, hasForecast(n, now: now), now >= t0 + T.missedWatched,
+        if saidMissed == r, hasForecast(n, now: now), now >= t0 + T.missedAway,
            (taken?.speed ?? 0) < T.rides { return r }
         // (by what is said of it now it is well on its way, and they are seen where they are: at the stop they see that too)
-        if isSeenStaying(now: now), hasForecast(n, now: now), now >= t0 + T.missedWatched,
+        let isAway = t.i < r && layout.lens[t.i] - t.kmIn > T.atStopKm && trip.rides[n].mode != .rail
+        if isSeenStaying(now: now), hasForecast(n, now: now), now >= t0 + (isAway ? T.missedAway : T.missedWatched),
            (vehicle(r, now: now)?.km ?? .infinity) > 0.4 { return r }
         if t
             .i == r || (atStop != nil && layout.lens[t.i] - t.kmIn <= T.atStopKm) ||
@@ -844,16 +847,17 @@ nonisolated struct TripFollower: Sendable {
     func shownPosition(now: Double) -> CLLocationCoordinate2D? {
         guard let here = position else { return nil }
         // (off the vehicle below ground, and no fix since: where they got off, and not back where the last one was)
-        if let (step, off) = gotOff, fixAt / 1000 < off.t, fixAge(now: now) > T.rideStaleMs, !hasWalkedOn(
-            step + 1,
-            now: now
-        ) {
-            return off.place ?? trip.steps[step].arrAt?.coordinate ?? here
+        let left = gotOff.flatMap { step, off in
+            fixAt / 1000 < off.t && fixAge(now: now) > T.rideStaleMs ?
+                off.place ?? trip.steps[step].arrAt?.coordinate : nil
         }
-        guard let t = track, !t.off, !t.arrived else { return here }
+        if let left, let gotOff, !hasWalkedOn(gotOff.step + 1, now: now) { return left }
+        guard let t = track, !t.off, !t.arrived else { return left ?? here }
         let st = trip.steps[t.i]
-        if st.isFoot, st.routed, !t.snap.guess,
-           t.d <= max(12, min(accuracy, 50)) { return layout.steps[t.i].line.point(atKm: t.kmIn) ?? here }
+        if st.isFoot, st.routed, !t.snap.guess, left != nil || t.d <= max(12, min(accuracy, 50)) {
+            return layout.steps[t.i].line.point(atKm: t.kmIn) ?? left ?? here
+        }
+        if let left { return left }
         if isBoarded(t, now: now), t.d <= max(30, min(1.5 * accuracy, 120)) {
             let p = ridingPlace(t, now: now)
             return layout.steps[p.i].line.point(atKm: p.kmIn) ?? here
