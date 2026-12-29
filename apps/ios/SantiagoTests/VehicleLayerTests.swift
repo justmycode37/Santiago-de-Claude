@@ -423,6 +423,19 @@ struct VehicleLayerTests {
         #expect(await until { drawn("planned").last ?? 1 < 1 && drawn("planned") == drawn("live") })
     }
 
+    /// At Zürich HB one in the tunnel lay pale over the one in the hall above it, which looked like the same train twice: it is under it, also where it is the nearer one.
+    @Test(arguments: [0, 50]) func aTrainInATunnelLiesUnderTheOthers(pitch: Double) async throws {
+        await start(["above": Self.hb, "deep": Self.at(0, -9)], mode: .rail, zoom: 17, pitch: pitch)
+        func lies(_ first: String, over second: String) -> Bool {
+            guard let a = layer.debugDepth(first), let b = layer.debugDepth(second) else { return false }
+            return a > b
+        }
+        if pitch > 0 { #expect(await until { lies("deep", over: "above") }, "the nearer one, while both are up") }
+        source.layout.tunnels = RailTunnels(trains: [[Self.at(-1000, -9), Self.at(1000, -9)]])
+        layer.themeChanged(host.theme)
+        #expect(await until { lies("above", over: "deep") })
+    }
+
     /// The traveller's dot is in the train they are in, and hid its badge: that is above it, true to size and from further away.
     @Test(arguments: [17, 14.5], [0, 50]) func theDotInItHidesNoBadge(zoom: Double, pitch: Double) async throws {
         await start(["own": Self.hb], mode: .rail, zoom: zoom, pitch: pitch)

@@ -12,7 +12,33 @@
         var isStale = false, focusedVehicle: String?, openVehicle: String?, showsAtAnyZoom = false
         private var began = Date()
         /// All of them where they were at first.
-        func restart() { began = Date() }
+        func restart() {
+            began = Date()
+        }
+
+        /// One of each formation (their names in `fleet.json`), side by side, 12 m apart, the first the northernmost: to look at them.
+        init(round middle: CLLocationCoordinate2D, each names: [String]) {
+            vehicles = names.enumerated().compactMap { n, name in
+                guard let make = VehicleRoster.shared?.make(name) else { return nil }
+                let c = LiveGeo.offset(middle, east: 0, north: (Double(names.count - 1) / 2 - Double(n)) * 12),
+                    a = LiveGeo.offset(c, east: -400, north: 0), b = LiveGeo.offset(c, east: 400, north: 0)
+                return MapVehicle(
+                    id: name,
+                    hop: VehicleHop(
+                        from: a,
+                        to: b,
+                        dep: -5e8,
+                        arr: 5e8,
+                        nextSeq: 2,
+                        way: HopWayData(path: Polyline.encode([a, c, b], precision: Polyline.hopPrecision)),
+                        mode: .rail
+                    ),
+                    make: make,
+                    line: ShownLine(category: "S", number: "\(n + 1)"),
+                    headsign: ""
+                )
+            }
+        }
 
         /// - Parameter isReal: rail and trams as the models there are of them, else as plain ones
         init(round middle: CLLocationCoordinate2D, count: Int, isReal: Bool = false) {

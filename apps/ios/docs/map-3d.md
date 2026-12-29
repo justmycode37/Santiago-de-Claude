@@ -574,6 +574,8 @@ Not there: numbers of roads, heights along contour lines, names along glaciers (
 
 ## Budgets
 
+To compare two builds: `world-fleet-meter` draws the same made-up vehicles at the same places each time, on the tilted map, in 3D and with a station's level open, turning and at rest, and writes what the main thread worked for a frame into the log (`FLEET …`). Take builds with `SWIFT_OPTIMIZATION_LEVEL=-O`, turn about, and three rounds at least: on a busy Mac one build differs from itself by half.
+
 On an iPhone 15 (A16, 60 Hz; only the Pro has 120 Hz), central Zürich and the Lauterbrunnen valley at 60° of tilt:
 
 | | Budget |

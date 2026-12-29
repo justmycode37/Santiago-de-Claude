@@ -537,7 +537,7 @@
                         part, isTurning ? "turning" : "rest", WorldNumbers.share(beat.each, 0.5) * 1000,
                         WorldNumbers.share(beat.each, 0.95) * 1000, all / took, beat.each.count, n.cpu.count,
                         WorldNumbers.share(n.cpu, 0.5) * 1000, WorldNumbers.share(n.gpu, 0.5) * 1000
-                    ) + "\(Int(draws)) draws, each: all \(each("v all")) place \(each("v place")) draw \(each("v draw")) order \(each("v order")) room \(each("v room"))"
+                    ) + "\(Int(draws)) draws, each: all \(each("v all")) place \(each("v place")) draw \(each("v draw")) order \(each("v order")) room \(each("v room")), \(each("v vehicles")) vehicles, painted \(each("v paints"))"
                     log.notice("FLEET \(line, privacy: .public)")
                     lines.append(line)
                     note.text = lines.joined(separator: "\n")
@@ -560,7 +560,9 @@
                 each.append(now - last)
                 last = now
             }
-            func stop() { link?.invalidate() }
+            func stop() {
+                link?.invalidate()
+            }
         }
 
         private static func trafficMeter(_ app: AppModel, _ at: String) async {
