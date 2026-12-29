@@ -119,11 +119,11 @@ final class SavedCardTests: XCTestCase {
         func via(_ names: [String]) {
             s.j.via = .chain(names.map { JourneyVia(place: Self.end($0, 8), stayS: 0) })
         }
-        XCTAssertEqual(s.ends(), "Bern →\u{A0}Zürich\u{A0}HB")
-        XCTAssertEqual(s.ends(isRoomy: false), "Bern →\u{A0}Zürich HB", "with large text a name may break")
+        XCTAssertEqual(s.ends, "Bern →\u{A0}Zürich\u{A0}HB")
+        XCTAssertEqual(s.endNames, ["Bern", "Zürich HB"], "with large text a name may break")
         XCTAssertNil(s.viaText)
         via(["Olten", "Aarau"])
-        XCTAssertEqual(s.ends(), "Bern →\u{A0}Zürich\u{A0}HB")
+        XCTAssertEqual(s.ends, "Bern →\u{A0}Zürich\u{A0}HB")
         XCTAssertEqual(s.viaText, "via\u{A0}Olten, Aarau")
         XCTAssertEqual(s.title, "Bern → Olten → Aarau → Zürich HB")
         via(["Zürich HB"])

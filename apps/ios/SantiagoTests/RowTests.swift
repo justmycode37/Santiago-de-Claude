@@ -249,6 +249,30 @@ final class RowTests: XCTestCase {
         XCTAssertEqual(height(RoomyNotices { both }, .accessibility5, in: 2000), whole, accuracy: 1)
     }
 
+    /// The arrow in a saved journey's title never has a line to itself.
+    func testTheArrowOfATitleIsNotAlone() {
+        func plain(_ names: [String], _ width: CGFloat) -> CGFloat {
+            size(Text(verbatim: "\(names[0]) →\u{A0}\(names[1])").font(.headline).lineLimit(4), width: width, .xxxLarge)
+                .height
+        }
+        func title(_ names: [String], _ width: CGFloat) -> CGFloat {
+            size(TwoEnds(names: names).font(.headline), width: width, .xxxLarge).height
+        }
+        let line = size(Text(verbatim: "Bern").font(.headline), .xxxLarge).height
+        // (as wide as the longer name alone: the arrow has no room before it)
+        for names in [["Bern", "Herzogenbuchsee"], ["Thun", "Oberdiessbach"]] {
+            let width = size(Text(verbatim: names[1]).font(.headline), .xxxLarge).width.rounded(.up) + 4
+            XCTAssertGreaterThan(plain(names, width), line * 2.5, "alone on the second of three")
+            XCTAssertLessThan(title(names, width), line * 2.5, "\(names)")
+        }
+        // (where the second name has room beside it all stays as it is)
+        XCTAssertEqual(title(["Bern", "Zürich HB"], 150), plain(["Bern", "Zürich HB"], 150), accuracy: 1)
+        // (both too long for it: smaller letters)
+        let long = ["Niederweningen", "Oberdiessbach"],
+            width = size(Text(verbatim: long[0]).font(.headline), .xxxLarge).width.rounded(.up) + 4
+        XCTAssertLessThan(title(long, width), line * 2.1)
+    }
+
     /// An empty search field asks in one word where the whole question would be cut.
     func testWhatASearchFieldAsksIsNeverCut() throws {
         let whole: LocalizedStringKey = "Stop, place or address"
