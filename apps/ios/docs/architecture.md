@@ -118,8 +118,9 @@ scripts/mac-tests.sh main            # after it: everything, also what is slow; 
 ```
 
 `mac-tests.sh` is the only way to run all the tests on a Mac: no scripts of one's own beside it, and no files copied there. It takes one commit at
-a time, fetched from GitHub, and ends with `PASSED`, `FAILED` or `STOPPED` and the reason. `mac-tests.sh status` shows the line. While
-writing, `dev.sh test -only-testing:…` and `test-logic.sh --filter …` run the few tests that a change is about.
+a time, fetched from GitHub, and ends with `PASSED`, `FAILED` or `STOPPED` and the reason. `mac-tests.sh status` shows the line.
+Queue the combined branch once it is ready. A newer commit replaces its own branch's ticket. Other branches wait their turn,
+including when the full run is under way. The worker picks up script updates between jobs.
 
 | | Before a merge | `main`, after it |
 |---|---|---|
@@ -128,8 +129,13 @@ writing, `dev.sh test -only-testing:…` and `test-logic.sh --filter …` run th
 | Taps through the app (`SantiagoUITests`), each of which starts it anew | one of each thing everybody does (`taps` in `dev.sh`), and the files the branch changes | all: every page read out, the widgets on the Home Screen, slow fingers … |
 | Damaged files, with the memory watched | – | yes |
 
-No test runs twice: what the Mac does itself is not done again in the simulator, but for the files marked `LOGIC_TEST, and in the simulator`. A new test
-belongs to the logic when it can; a new tap through the app is worth it only for what no other test sees.
+The table gives the coverage. When the merge has exactly the branch's files, the Mac can finish the work with the same simulator
+build. It checks the Git tree, runner, tool versions, resolved packages, build products and list of tests against a clean branch
+pass in the recent logs. A missing or changed record, a failure or a test that needed a retry means a fresh run. On a match,
+`main` runs memory checks and the remaining screens, including the other methods of a partially tested suite.
+
+Files marked `LOGIC_TEST, and in the simulator` exercise different code on the two platforms. A new test belongs to the logic
+when it can. Add a screen test only for what no other test sees.
 
 A class with an `isolated deinit` has `@MainActor` written before it, though that is what it is anyway: `mac-tests.sh` builds with `-O`, and Swift 6.3.3
 then forgets it for the tests' module ("deinit is marked isolated, but containing class … is not isolated to an actor").

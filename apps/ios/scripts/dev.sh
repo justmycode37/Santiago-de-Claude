@@ -276,6 +276,8 @@ print(json.dumps({"v": 1, "items": [at("home", "Länggassstrasse 12", 46.9527, 7
     taps=$taps python3 - "$parts" "$here" "$@" <<'PY' || exit
 import glob, os, re, sys
 out, here, how = sys.argv[1], sys.argv[2], sys.argv[3:]
+receipt = os.environ.get("SANTIAGO_COVERED") if not how else None
+covered = set(open(receipt).read().splitlines()) if receipt else set()
 def suites(name):  # {suite: how many tests}
     text = open(name, encoding="utf8").read()
     found = re.split(r"^(?!\s).*\b(?:class|struct|extension) (\w+Tests)\b", text, flags=re.M)
@@ -294,20 +296,42 @@ if how:
         suite, test = t.split("/")
         if f"func {test}(" not in open(f"{here}/SantiagoUITests/{suite}.swift", encoding="utf8").read(): sys.exit(f"there is no {t} any more")
         if suite not in taps: taps[t] = 1
-parts, n = [("SantiagoTests", app)], 99
-for s in sorted(taps):
-    if n + taps[s] > 6: parts.append(("SantiagoUITests", {})); n = 0
-    parts[-1][1][s] = taps[s]; n += taps[s]
-for i, (target, p) in enumerate(parts, 1):
-    open(f"{out}/{i:02}.tests", "w").write("".join(f"-only-testing:{target}/{s}\n" for s in p)); open(f"{out}/{i:02}.count", "w").write(str(sum(p.values())))
-print(sum(app.values()) + sum(taps.values()), "tests in", len(parts), "parts")
+parts = []
+for target, selected in [("SantiagoTests", app), ("SantiagoUITests", taps)]:
+    group = None
+    for suite, count in sorted(selected.items()):
+        only = f"-only-testing:{target}/{suite}"
+        if only in covered: continue
+        # Quick runs can cover individual methods of a larger screen suite.
+        skip = [s.replace("-only-", "-skip-") for s in sorted(covered) if s.startswith(only + "/")]
+        count -= len(skip)
+        if count < 0: sys.exit(f"invalid coverage for {suite}")
+        if not count: continue
+        if group is None or (target == "SantiagoUITests" and group[1] + count > 6):
+            group = [[], 0]
+            parts.append(group)
+        group[0].extend([only] + skip)
+        group[1] += count
+for i, (args, count) in enumerate(parts, 1):
+    open(f"{out}/{i:02}.tests", "w").write("\n".join(args) + "\n")
+    open(f"{out}/{i:02}.count", "w").write(str(count))
+print(sum(n for _, n in parts), "tests in", len(parts), "parts")
 PY
-    # (optimised, as the app people get: it is quicker by far under a test. What was compiled once is not again, on whichever branch)
-    xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO SWIFT_OPTIMIZATION_LEVEL=-O COMPILATION_CACHE_ENABLE_CACHING=YES build-for-testing >"$parts/build.log"
-    ok=$?
-    summary <"$parts/build.log"
-    built $ok
-    echo "built $(date +%T)"
+    if [ -n "${SANTIAGO_COVERED:-}" ]; then
+      [ -f "$parts/01.tests" ] || {
+        echo "All simulator tests already passed"; exit 0
+      }
+      echo "using the verified simulator build"
+    else
+      [ -s "$parts/01.tests" ] || {
+        echo "INCOMPLETE: no simulator tests"; exit 1
+      }
+      xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO SWIFT_OPTIMIZATION_LEVEL=-O COMPILATION_CACHE_ENABLE_CACHING=YES build-for-testing >"$parts/build.log"
+      ok=$?
+      summary <"$parts/build.log"
+      built $ok
+      echo "built $(date +%T)"
+    fi
     plan=$(ls -t "$dd"/Build/Products/*.xctestrun | head -1)
     phone() { # takes a free simulator
       in_slot
@@ -342,12 +366,8 @@ PY
       for f in "$parts"/[0-9]*.tests; do
         name=$(basename "$f" .tests)
         mkdir "$parts/$name.taken" 2>/dev/null || continue
-        # (a run that had to make way goes on where it was: SANTIAGO_PASSED is the file with what this commit has passed)
-        ! grep -qxF "$(shasum <"$f")" "${SANTIAGO_PASSED:-/dev/null}" || continue
         echo "part $name $(date +%T)"
-        part "$name" && {
-          shasum <"$f" >>"${SANTIAGO_PASSED:-/dev/null}"; continue
-        }
+        part "$name" && continue
         # (what did not run has no name to try once more)
         [ -s "$parts/$name.failed" ] && ! grep -q "^INCOMPLETE" "$parts/$name.result" || {
           echo "PART $name STOPPED at: $(grep -aE '^Test Case .* started|^◇ Test ' "$parts/$name.log" | tail -1 | cut -c1-200)"
