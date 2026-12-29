@@ -239,7 +239,7 @@ class LocalEngineTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun privatePlanGetsItsFullBudgetAfterOpeningAndMoreTimeForSeveralVias() = runTest {
+    fun privatePlanWaitsForTheOpeningAndThenAMinute() = runTest {
         val w = world()
         w.replies = mapOf("CachedPlan" to Answer.Done(NONE, false))
         val engine =
@@ -254,7 +254,7 @@ class LocalEngineTest {
             )
         val client = KanteClient(sides = EngineSides(engine))
         launch {
-            delay(10_000)
+            delay(20_000)
             engine.isInFront(true)
         }
         val direct = PlanRequest.getDefaultInstance()
@@ -262,17 +262,23 @@ class LocalEngineTest {
         val several = direct.toBuilder().addVia(via).addVia(via).build()
         w.queueMs = 14_000
         client.cachedPlan(direct)
-        assertEquals(24_000L, testScheduler.currentTime)
+        assertEquals(34_000L, testScheduler.currentTime)
         w.queueMs = 29_000
         client.cachedPlan(several)
-        assertEquals(53_000L, testScheduler.currentTime)
+        assertEquals(63_000L, testScheduler.currentTime)
 
-        w.queueMs = 40_000
+        w.queueMs = 70_000
         assertEquals(14, refusal { client.cachedPlan(direct) }.code)
-        assertEquals(68_000L, testScheduler.currentTime)
+        assertEquals(123_000L, testScheduler.currentTime)
         assertEquals(14, refusal { client.cachedPlan(several) }.code)
-        assertEquals(98_000L, testScheduler.currentTime)
+        assertEquals(183_000L, testScheduler.currentTime)
         assertTrue(w.loaded.isEmpty())
+
+        w.queueMs = 0
+        w.replies = mapOf("CachedPlan" to Answer.Later)
+        val later = refusal { client.cachedPlan(direct) }
+        assertEquals(NOT_READY, later.code)
+        assertEquals("The timetable is still loading on this device. Try again in a moment.", later.readable())
     }
 
     @Test
@@ -670,6 +676,7 @@ class LocalEngineTest {
                 is Answer.Done -> String(answer.data).also { assertEquals(it.endsWith(" live"), answer.isLive) }
                 is Answer.Refused -> "refused ${answer.code} ${answer.said}"
                 Answer.None -> "none"
+                Answer.Later -> "later"
                 Answer.Servers -> "the server's"
             }
     }

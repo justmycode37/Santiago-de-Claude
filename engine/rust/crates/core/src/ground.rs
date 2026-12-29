@@ -35,7 +35,8 @@ pub struct Ground {
     have: RwLock<FxHashSet<Cell>>,
     wants: Mutex<BTreeSet<String>>,
     used: Mutex<FxHashSet<Cell>>,
-    /// What is missing cannot be had: it is not noted, and an answer made with what there is holds.
+    /// The pieces of the map that are missing cannot be had: they are not noted, and an answer that guesses there holds. (What else is missing is noted as
+    /// ever: without the footpaths for few stairs an answer would be wrong, not rough.)
     pub is_all: AtomicBool,
 }
 
@@ -80,7 +81,7 @@ impl Ground {
         })
     }
     pub fn want(&self, file: String) {
-        if !self.is_all.load(Relaxed) {
+        if !self.is_all.load(Relaxed) || file.starts_with("footpaths/") || file.starts_with("shapes/") {
             self.wants.lock().unwrap().insert(file);
         }
     }
@@ -108,6 +109,11 @@ mod tests {
         assert!(!g.covers(&origin) && g.short());
         assert_eq!(g.take(), ["ground/1000_0_-1", "ground/1000_0_0", "ground/2000_-1_0", "ground/4000_-1_-1"]);
         assert!(!g.short() && !g.holds(LatLon::from_xy(5., 5.)) && g.holds(LatLon::from_xy(-5000., 5.)));
+        g.is_all.store(true, Relaxed);
+        assert!(!g.covers(&origin) && !g.short());
+        g.want("footpaths/few".into());
+        assert_eq!(g.take(), ["footpaths/few"]);
+        g.is_all.store(false, Relaxed);
         g.set([(0, 0, 1000)]);
         assert!(g.holds(LatLon::from_xy(5., 5.)) && !g.covers(&origin));
         assert_eq!(g.take().len(), 3);

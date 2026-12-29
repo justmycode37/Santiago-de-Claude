@@ -1261,7 +1261,9 @@ export async function startJourney(
   } catch (e) {
     if (stale()) return;
     if (KANTE?.failure(e) === 'private') {
-      const msg = 'This trip needs data that is not available on this device. Try choosing two stops in search.';
+      const msg = KANTE?.isSoon(e)
+        ? 'The timetable is still loading on this device. Try again in a moment.'
+        : 'This trip needs data that is not available on this device. Try choosing two stops in search.';
       if (back) return (back(), void showToast(msg, 8000));
       return showPlanFail(msg, true, restore, true);
     }

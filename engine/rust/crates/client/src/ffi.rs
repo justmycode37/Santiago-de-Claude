@@ -91,6 +91,9 @@ impl Core for Handle {
     fn ask_roughly(&mut self, request: &[u8]) -> Result<Option<Vec<u8>>, Fault> {
         self.run(|e| e.ask_roughly(request))
     }
+    fn estimate(&mut self, request: &[u8], lines: bool) -> Result<Answer, Fault> {
+        self.run(|e| e.estimate(request, lines))
+    }
     fn add(&mut self, name: &str, data: Option<&[u8]>) -> Result<(), Fault> {
         self.run(|e| e.add(name, data))
     }
@@ -106,8 +109,8 @@ impl Core for Handle {
             Ok(())
         })
     }
-    fn lines(&self) -> usize {
-        self.engine.lines()
+    fn set(&self) -> Vec<String> {
+        self.engine.set()
     }
 }
 
@@ -187,6 +190,17 @@ pub struct Task {
     data: *mut u8,
     len: usize,
 }
+impl Task {
+    /// `kind`, `code`, `id` and `ms`: for a program in Rust that uses it as an app does (examples/fresh.rs).
+    pub fn what(&self) -> (i32, i32, u64, i64) {
+        (self.kind, self.code, self.id, self.ms)
+    }
+    /// # Safety
+    /// It is of this library and not freed.
+    pub unsafe fn data(&self) -> &[u8] {
+        unsafe { bytes(self.data, self.len) }
+    }
+}
 fn task(d: Do) -> Task {
     let (kind, code, id, ms, data) = match d {
         Do::Wait(till) => (What::Wait, 0, 0, till.unwrap_or(-1), Vec::new()),
@@ -201,7 +215,9 @@ fn task(d: Do) -> Task {
         Do::Answer(id, said) => match said {
             Said::Done { data, live } => (What::Done, live as i32, id, 0, data),
             Said::Refused { code, message } => (What::Refused, number(code), id, 0, message.into_bytes()),
+            // (`code` 1: not ready yet)
             Said::None => (What::None, 0, id, 0, Vec::new()),
+            Said::Later => (What::None, 1, id, 0, Vec::new()),
             Said::Servers => (What::Servers, 0, id, 0, Vec::new()),
         },
         Do::State(s) => (What::State, s as i32, 0, 0, Vec::new()),

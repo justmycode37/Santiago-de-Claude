@@ -105,7 +105,7 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
             5L -> EngineTask.Room
             SAID -> EngineTask.Said(id, LocalEngine.Answer.Done(data, isLive = code == 1L))
             7L -> EngineTask.Said(id, LocalEngine.Answer.Refused(code.toInt(), text()))
-            8L -> EngineTask.Said(id, LocalEngine.Answer.None)
+            8L -> EngineTask.Said(id, if (code == 1L) LocalEngine.Answer.Later else LocalEngine.Answer.None)
             SERVERS -> EngineTask.Said(id, LocalEngine.Answer.Servers)
             10L -> EngineTask.Is(LocalEngine.State.entries[code.toInt()])
             11L -> EngineTask.Tidy(text())

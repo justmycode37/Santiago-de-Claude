@@ -157,6 +157,10 @@ export function walkFeatures(parts: readonly (Covered | null | undefined)[], ste
 }
 export const stepFreeUnknown = (parts: readonly (Covered | null | undefined)[], stepFreeAsked: boolean) =>
   stepFreeAsked && unchecked(parts);
+/** The engine had no map there: the walk is a line, and its time estimated from the distance. */
+export const isGuessed = (st: {
+  walks?: readonly ({ approx?: boolean; walkS?: number } | null | undefined)[] | null;
+}) => !!st.walks?.length && st.walks.every((w) => !!w?.approx && w.walkS != null);
 export const STEP_FREE_UNKNOWN = 'Step-free access not checked: part of this walk is not mapped';
 export const officialShort = (waitS: number | null, officialMinS: number | null | undefined) =>
   waitS != null && officialMinS != null && officialMinS > 0 && waitS < officialMinS
