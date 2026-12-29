@@ -1,12 +1,14 @@
 package app.omniroute.santiago.storage
 
 import android.content.Context
-import android.util.AtomicFile
 import app.omniroute.santiago.journeys.held
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import kante.v1.Journey
 import kante.v1.Leg
 import kante.v1.RideLeg
@@ -65,9 +67,9 @@ private val saves = CoroutineScope(SupervisorJob() + disk)
 internal class SavedCards(app: Context) {
     private val directory by lazy { File(app.noBackupFilesDir, "saved-cards") }
 
-    private fun file(saved: SavedTrip): AtomicFile? {
+    private fun file(saved: SavedTrip): File? {
         if (!saved.id.matches(Regex("[a-z0-9]{1,16}"))) return null
-        return AtomicFile(File(directory, saved.id))
+        return File(directory, saved.id)
     }
 
     fun keep(trips: List<SavedTrip>) = saves.launch {
@@ -81,27 +83,24 @@ internal class SavedCards(app: Context) {
             return@launch
         }
         directory.mkdirs()
+        val pending = File(directory, "${saved.id}.new")
         try {
-            val stream = file.startWrite()
-            try {
-                val out = DataOutputStream(stream)
+            DataOutputStream(pending.outputStream().buffered()).use { out ->
                 out.writeUTF(saved.trip.rides.orEmpty())
                 out.writeInt(card.at)
                 out.writeBoolean(card.live)
                 card.journey.forCard().writeTo(out)
-                file.finishWrite(stream)
-            } catch (e: IOException) {
-                file.failWrite(stream)
             }
+            Files.move(pending.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
         } catch (_: IOException) {
-            // The written bookmark can still be opened.
+            pending.delete() // The written bookmark can still be opened.
         }
     }
 
     suspend fun read(saved: SavedTrip): SavedCard? =
         withContext(disk) {
             try {
-                file(saved)?.openRead()?.use { stream ->
+                file(saved)?.inputStream()?.use { stream ->
                     val input = DataInputStream(stream)
                     // Renewal keeps the ID. An interrupted save could leave the old timetable on disk.
                     if (input.readUTF() != saved.trip.rides) return@use null
