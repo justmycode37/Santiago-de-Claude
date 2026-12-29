@@ -50,6 +50,7 @@ import {
   tileKey,
 } from '../geo.ts';
 import type { Fix } from '../gps-filter.ts';
+import { rulesNow } from '../rules.ts';
 import { hillStart, type HillCue, type StreetSegment } from '../walk-start.ts';
 import type { RoutedWalk } from './routing.ts';
 import { journey, searchState, tracking, type JourneyOrigin, type JourneyVia } from './state.ts';
@@ -872,25 +873,19 @@ const loadedAt = (src: string, origin: LngLat, minZ: number) =>
         Math.floor(mercX(origin[0]) * 2 ** t.tileID.canonical.z) === t.tileID.canonical.x &&
         Math.floor(mercY(origin[1]) * 2 ** t.tileID.canonical.z) === t.tileID.canonical.y,
     );
-export function walkingGrade(path: RoutedWalk, fix: Fix | null, now: number): HillCue | null {
+export function walkingGrade(path: RoutedWalk, fix: Fix | null, now: number, metres: number): HillCue | null {
   const origin = path.coords[0],
-    f = path.facts;
-  if (
-    !origin ||
-    !fix ||
-    !(fix.acc > 0 && fix.acc <= 15) ||
-    now - fix.t > 20000 ||
-    distM(fix.ll, origin) > 15 ||
-    !f ||
-    f.approximate ||
-    f.stairsUp ||
-    f.stairsDown ||
-    f.lifts ||
-    f.escalators ||
-    path.covered?.length ||
-    path.floors?.length
-  )
+    ask = rulesNow();
+  if (!origin || !fix || !ask) return null;
+  try {
+    if (!ask<boolean>('slope', { at: { origin, p: fix.ll, acc: fix.acc, age: now - fix.t, metres } })) return null;
+    return gradeAt(path, origin);
+  } catch {
+    // Missing or unreadable map data must leave the rest of the directions usable.
     return null;
+  }
+}
+function gradeAt(path: RoutedWalk, origin: LngLat): HillCue | null {
   if (resolvedGrade.has(path)) return resolvedGrade.get(path)!;
   const terrain = loadedAt('terrain-dem', origin, 13),
     base = loadedAt('base_v1.0.0', origin, 16);

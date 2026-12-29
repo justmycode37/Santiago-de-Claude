@@ -355,14 +355,14 @@ final class WorldMap: MapWorld {
     /// By the land and the map tile that are here for the picture: nothing is loaded for it.
     func hill(of way: WalkParts) -> Task<WalkCues.Hill?, Never>? {
         guard let origin = way.coordinates.first, let ground = renderer.context.ground else { return nil }
-        guard let key = NearStreets.key(origin) else { return Task { nil } }
+        guard let key = NearStreets.key(origin), let plan = WalkCues.hillSamples(way) else { return Task { nil } }
         guard let tile = names.tile(key),
-              WalkCues.hillPoints(way).allSatisfy({ ground.off(at: $0).map { $0 <= Self.hillError } ?? false })
+              plan.coverage.allSatisfy({ ground.off(at: $0).map { $0 <= Self.hillError } ?? false })
         else { return nil }
         let heights = ground.heights
         return Task.detached(priority: .utility) {
             WalkCues
-                .hill(way, height: { heights($0) }) {
+                .hill(plan, height: { heights($0) }) {
                     VectorSource.tile(tile, names: ["transportation"]).map { NearStreets.pieces(
                         $0,
                         key
