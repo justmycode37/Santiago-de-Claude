@@ -30,7 +30,7 @@ nonisolated enum OutsidePlan {
     ///   - options: the engine's `PlanOptions` as the iPhone sends them (`WatchNews.options`)
     ///   - lessOutside: the iPhone's setting "Less outside"
     ///   - time: when to leave (Unix seconds); nil: now
-    ///   - now: when the answer's live times are of
+    ///   - now: when the answer's live times are of, by the timetable's clock
     static func load(
         from: WatchSpot,
         to: WatchSpot,
@@ -39,7 +39,7 @@ nonisolated enum OutsidePlan {
         lessOutside: Bool = false,
         time: Double? = nil,
         engine: String,
-        now: () -> Double = { Date().timeIntervalSince1970 },
+        now: () -> Double = { Date().timeIntervalSince1970 + OutsideStore.shared.clockError },
         send: (URLRequest) async throws -> (Data, URLResponse) = OutsideBoard.send
     ) async throws -> Answer {
         let message = request(from: from, to: to, options: options, lessOutside: lessOutside, time: time)

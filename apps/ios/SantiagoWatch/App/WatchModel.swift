@@ -36,9 +36,11 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
 
     init(store: OutsideStore = .shared, own: UserDefaults = .standard) {
         (self.store, self.own) = (store, own)
+        WatchLine.open()
         news = own.data(forKey: WatchNews.key).flatMap { try? JSONDecoder().decode(WatchNews.self, from: $0) }
         phone = PhoneLink()
         trip = TripStore(store: store, phone: phone)
+        trip.send = WatchLine.send
         trip.notices.opened = { [weak self] in self?.path = [.trip] }
         if let news { trip.take(news) }
         phone.heard = { [weak self] in self?.take($0) }

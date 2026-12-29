@@ -7,10 +7,6 @@ struct SantiagoWatchApp: App {
     @State private var model = WatchModel()
     @Environment(\.scenePhase) private var phase
 
-    init() {
-        WatchLine.open()
-    }
-
     var body: some Scene {
         WindowGroup {
             WatchRoot()

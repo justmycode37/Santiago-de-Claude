@@ -6,8 +6,12 @@ import Testing
 
 /// The stops around the watch, from the list that comes with the app, and which position is good enough for them.
 struct NearStopsTests {
-    private static let pack = (try? RepoFiles.data("apps/ios/Santiago/Resources/Data/Stops/platforms.bin"))
-        .flatMap(PlatformStore.unpack)
+    private static let pack: PlatformPack? = {
+        let dir = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"]
+            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../Santiago/Resources/Data").path
+        return (try? Data(contentsOf: URL(fileURLWithPath: dir + "/Stops/platforms.bin"))).flatMap(PlatformStore.unpack)
+    }()
     private func near(_ lat: Double, _ lon: Double, _ limit: Int = 6) throws -> [NearStop] {
         NearStops.find(at: .init(latitude: lat, longitude: lon), in: try #require(Self.pack), limit: limit)
     }
