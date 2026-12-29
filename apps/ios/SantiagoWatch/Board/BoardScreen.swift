@@ -4,24 +4,24 @@ import SwiftUI
 struct BoardScreen: View {
     let stop: OutsideStop
     @Environment(WatchModel.self) private var model
+    @State private var edges: [WatchSpot] = []
 
     var body: some View {
-        let board = model.boards.boards[stop.uic], words = model.words
+        let board = model.boards.boards[stop.uic], words = model.words, walk = walk
         Ticking(turns: board?.upcoming(.now).prefix(20).map { $0.date.timeIntervalSince1970 + KeptBoard.staysS + 0.1 } ?? []) { now in
-            let shown = BoardShown(stop: stop, board: board, words: words, now: Date(timeIntervalSince1970: now))
+            let rows = board?.ahead(now) ?? [], first = rows.first { !$0.cancelled && !$0.isTooSoon(walk, now) }
             List {
                 VStack(alignment: .leading, spacing: 2) {
-                    FittedName(name: stop.name, size: 24 * WatchSize.k).accessibilityAddTraits(.isHeader)
+                    FittedName(name: stop.name, size: 22 * WatchSize.k).accessibilityAddTraits(.isHeader)
+                    if let walk { WalkNote(minutes: walk, words: words) }
                     if let age = age(board, now) { Age(age, at: board?.at?.timeIntervalSince1970, words) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .plainRow(top: 0, bottom: 4)
-                if board == nil { BoardWaits().plainRow() } else if let empty = shown.empty {
-                    Says(text: empty).plainRow()
-                } else {
-                    ForEach(Array(shown.rows.enumerated()), id: \.offset) { i, d in
-                        DepartureRow(departure: d, now: now, words: words, isFirst: d == shown.first).plainRow()
-                    }
+                .plainRow(top: 0, bottom: 2)
+                if let board, rows.isEmpty { Says(text: board.empty(words)).plainRow() } else if board == nil { BoardWaits().plainRow() }
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, d in
+                    // (they are not there in time for it)
+                    DepartureRow(departure: d, now: now, words: words, isFirst: d == first).opacity(d.isTooSoon(walk, now) ? 0.45 : 1).plainRow(top: 4, bottom: 4)
                 }
             }
             .listStyle(.plain)
@@ -37,9 +37,16 @@ struct BoardScreen: View {
                 .accessibilityLabel(Text(verbatim: model.watchWords.way))
             }
         }
+        .task { edges = await model.edges(of: stop) }
         .task(id: model.isOnShow(.board(stop))) {
             if model.isOnShow(.board(stop)) { await model.boards.keep(stop, engine: model.state.engine) }
         }
+    }
+
+    /// Minutes to its nearest platform.
+    private var walk: Int? {
+        guard let here = model.here else { return nil }
+        return edges.map { WatchAsks.metres(here, $0) }.min().flatMap(WatchMinutes.walkThere)
     }
 
     /// "As of 09:41", where they are of a while ago or nothing new came.

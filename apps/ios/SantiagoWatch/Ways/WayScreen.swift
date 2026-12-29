@@ -37,7 +37,7 @@ struct WayScreen: View {
             .padding(.horizontal, WatchSize.side)
         }
         .task(id: model.isOnShow(.way(journey))) {
-            if model.isOnShow(.way(journey)), let place = model.placeOnShow { await model.ways.keep(place) { model.ask } }
+            if model.isOnShow(.way(journey)), let place = model.placeOnShow { await model.ways.keep(place) { model.ask(place) } }
         }
     }
 }

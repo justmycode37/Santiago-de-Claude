@@ -35,18 +35,18 @@ struct WaysScreen: View {
             .listStyle(.plain)
             .environment(\.defaultMinListRowHeight, 10)
         }
-        .refreshable { if let ask = model.ask { await model.ways.ask(place, ask) } }
+        .refreshable { if let ask = model.ask(place) { await model.ways.ask(place, ask) } }
         .task(id: [model.isOnShow(.ways(place)), model.here != nil]) {
-            if model.isOnShow(.ways(place)) { await model.ways.keep(place) { model.ask } }
+            if model.isOnShow(.ways(place)) { await model.ways.keep(place) { model.ask(place) } }
         }
     }
 
     @ViewBuilder private func says(_ kept: KeptWays?) -> some View {
         let w = model.watchWords
-        if model.whereabouts == .refused { Says(text: w.allowPosition, symbol: "location.slash") }
+        if model.whereabouts == .refused, place.from == nil { Says(text: w.allowPosition, symbol: "location.slash") }
         else if let kept, kept.fails >= WatchAsks.pausesS.count {
             Says(text: kept.isOffline ? model.words.offline : w.noWay, symbol: kept.isOffline ? "wifi.slash" : nil)
-        } else if kept?.at != nil { Says(text: w.noWay) } else { Says(text: model.here == nil ? w.locating : w.asking) }
+        } else if kept?.at != nil { Says(text: w.noWay) } else { Says(text: model.ask(place) == nil ? w.locating : w.asking) }
     }
 }
 

@@ -9,6 +9,8 @@
         /// The page opens at its end, the trip at its steps.
         var isDown = false
         var isAtEnd = false
+        /// Home is shown though there is a trip.
+        var staysHome = false
         /// It asks whether to end the trip.
         var isAsking = false
         /// As the display that is always on draws it, with the wrist down.
@@ -23,7 +25,7 @@
             "trip-before", "trip-walk", "trip-tight", "trip-wait", "trip-ride", "trip-now", "trip-change", "trip-moved", "trip-last", "trip-long",
             "trip-old", "trip-cancelled", "trip-missed", "trip-skipped", "trip-arrived", "trip-none", "trip-steps", "trip-end", "trip-ask",
             "trip-change-dim", "trip-ride-dim",
-            "board", "board-late", "board-bus", "board-old", "board-waits", "board-empty", "board-failed", "board-down",
+            "board", "board-walk", "board-late", "board-bus", "board-old", "board-waits", "board-empty", "board-failed", "board-down",
             "ways", "ways-off", "ways-old", "ways-waits", "ways-none", "ways-offline", "ways-refused", "ways-foot",
             "way", "way-down", "search", "search-found", "search-nothing",
         ]
@@ -42,6 +44,7 @@
             let parts = scene.split(separator: "-").map(String.init), page = parts[0], state = parts.dropFirst().first ?? ""
             model.made.isDimmed = parts.contains("dim")
             model.made.isAsking = state == "ask"
+            model.made.staysHome = page == "home"
             model.made.isDown = ["down", "steps", "end", "ask"].contains(state)
             model.made.isAtEnd = state != "steps"
             model.made.position = .at(CLLocationCoordinate2D(latitude: 46.9490, longitude: 7.4390), metres: 8)
@@ -50,6 +53,7 @@
             model.ways.make(ways(state, now: now))
             model.boards.make(boards(state, now: now, words: words))
             if state == "refused" { model.made.position = .refused }
+            if scene == "board-walk" { model.made.position = .at(CLLocationCoordinate2D(latitude: 46.9474, longitude: 7.4435), metres: 8) }
             if page == "trip", state != "none" { model.made.trip = .sample(state.isEmpty ? "walk" : state, now: now, words, model.watchWords) }
             if scene == "home-trip" { model.made.trip = .sample("change", now: now, words, model.watchWords) }
 

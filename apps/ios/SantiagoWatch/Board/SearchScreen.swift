@@ -30,15 +30,17 @@ struct StopRow: View {
     let stop: OutsideStop
     /// What is said of its name, where not all of it is needed.
     var name: String?
-    var note: String?
+    /// Minutes on foot.
+    var walk: Int?
     var symbol: String?
+    @Environment(WatchModel.self) private var model
 
     var body: some View {
         NavigationLink(value: WatchPage.board(stop)) {
             HStack(spacing: 8) {
                 FittedLine(text: name ?? stop.name, size: 17, weight: .medium, isTall: true).accessibilityLabel(Text(verbatim: stop.name))
                 Spacer(minLength: 0)
-                if let note { Text(verbatim: note).font(.footnote).monospacedDigit().foregroundStyle(Palette.small).fixedSize() }
+                if let walk { WalkNote(minutes: walk, words: model.words) }
                 if let symbol { Image(systemName: symbol).font(.footnote).foregroundStyle(Palette.small).accessibilityHidden(true) }
             }
             .frame(minHeight: 30)

@@ -59,6 +59,21 @@ struct TimeNote: View {
     }
 }
 
+/// "🚶 4 min": how far a stop is.
+struct WalkNote: View {
+    let minutes: Int
+    let words: OutsideWords
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "figure.walk")
+            Text(verbatim: "\(minutes) \(words.minutes)").monospacedDigit()
+        }
+        .font(.footnote).foregroundStyle(Palette.small).lineLimit(1).fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: "\(words.walk) \(minutes) \(words.minutes)"))
+    }
+}
+
 /// "+3": how late it is, in red.
 struct Late: View {
     let minutes: Int

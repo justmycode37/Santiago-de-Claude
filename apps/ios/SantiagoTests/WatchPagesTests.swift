@@ -37,6 +37,57 @@ import Testing
         #expect(WatchAsks.next(unknown, now: now) == .infinity)
     }
 
+    @Test func aBoardGoesAnHourAheadAndHasAFewRowsAtASmallStopToo() {
+        func board(_ mins: [Double]) -> KeptBoard {
+            let all = mins.map { min in
+                OutsideDeparture(
+                    dep: UInt32(now + min * 60), aimed: 0, live: true, cancelled: false, category: "S", number: "3", operator: "", to: "Belp", platform: nil,
+                    planned: nil, kind: .platform
+                )
+            }
+            return KeptBoard(departures: all, at: Date(timeIntervalSince1970: now), tried: Date(timeIntervalSince1970: now))
+        }
+        #expect(board((0 ..< 40).map { Double($0) * 2 }).ahead(now).count == 31)
+        #expect(board((0 ..< 200).map { Double($0) / 4 }).ahead(now).count == KeptBoard.mostRows)
+        #expect(board([5, 65, 125, 185]).ahead(now).count == 4)
+        #expect(board([-3, 5]).ahead(now).count == 1)
+    }
+
+    @Test func whatLeavesBeforeTheyAreThereStandsBack() {
+        func leaves(_ min: Double) -> OutsideDeparture {
+            OutsideDeparture(
+                dep: UInt32(now + min * 60), aimed: 0, live: true, cancelled: false, category: "S", number: "3", operator: "", to: "Belp", platform: nil,
+                planned: nil, kind: .platform
+            )
+        }
+        #expect(WatchMinutes.walk(20) == 1)
+        #expect(WatchMinutes.walk(400) == 7)
+        // (at the stop, and in another town, nothing does)
+        #expect(WatchMinutes.walkThere(40) == nil)
+        #expect(WatchMinutes.walkThere(400) == 7)
+        #expect(WatchMinutes.walkThere(95_000) == nil)
+        #expect(leaves(6).isTooSoon(7, now))
+        #expect(!leaves(7).isTooSoon(7, now))
+        #expect(!leaves(0).isTooSoon(nil, now))
+    }
+
+    @Test func aBrokenTripGoesOnFromTheNextStop() {
+        var a = ride(10, 30), b = ride(40, 60)
+        (a.from, a.to, b.from, b.to) = ("Bern", "Olten", "Olten", "Zürich HB")
+        let j = way("a", [a, b])
+        #expect(j.nextStop(now) == "Bern")
+        #expect(j.nextStop(now + 15 * 60) == "Olten")
+        #expect(j.nextStop(now + 35 * 60) == "Olten")
+        #expect(j.nextStop(now + 50 * 60) == "Zürich HB")
+        #expect(j.nextStop(now + 90 * 60) == "Zürich HB")
+        #expect(way("b", []).nextStop(now) == nil)
+    }
+
+    @Test func keptWaysAreReadBackAsTheyWere() throws {
+        let k = KeptWays(ways: [way("a", [ride(10, 30)])], chosen: "a", from: bern, at: now, tried: now)
+        #expect(try JSONDecoder().decode(KeptWays.self, from: JSONEncoder().encode(k)) == k)
+    }
+
     @Test func waysAreAskedForAgainOnceTheyHaveGoneOrSomebodyHasWalkedOn() {
         let k = KeptWays().after(.success([way("a", [ride(5, 30)])]), from: bern, now: now)
         var on = bern

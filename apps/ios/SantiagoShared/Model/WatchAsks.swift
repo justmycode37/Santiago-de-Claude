@@ -37,7 +37,7 @@ nonisolated enum WatchAsks {
 }
 
 /// The last answer for the ways to a place, and what has gone wrong since.
-nonisolated struct KeptWays: Equatable, Sendable {
+nonisolated struct KeptWays: Codable, Equatable, Sendable {
     var ways: [OutsideJourney] = []
     /// The one the engine would take (its id), where it says so.
     var chosen: String?
@@ -105,6 +105,10 @@ nonisolated struct KeptWays: Equatable, Sendable {
 nonisolated extension OutsideJourney {
     /// On foot all the way: it leaves whenever they do.
     var isOnFoot: Bool { rides.isEmpty }
+    /// Where they come to next, by its name: the stop they get on at, or the one they get off at.
+    func nextStop(_ now: Double) -> String? {
+        rides.first { $0.arr > now }.map { $0.dep > now ? $0.from : $0.to } ?? rides.last?.to
+    }
     func start(_ now: Double) -> Double { isOnFoot ? now : leave }
     func end(_ now: Double) -> Double { isOnFoot ? now + before + after : arrive }
 }
@@ -118,6 +122,25 @@ nonisolated enum WatchMinutes {
     static func counts(_ until: Double, _ now: Double) -> Bool {
         left(until, now) < Int(TripNow.countsS / 60)
     }
+
+    /// On foot, from how far it is as the crow flies: streets are a third longer, and 80 m of them take a minute.
+    static func walk(_ metres: Double) -> Int { max(1, Int((metres * 1.3 / 80).rounded(.up))) }
+    /// To a stop whose departures are looked at; nil where they are there already, or so far away that nobody is about to walk.
+    static func walkThere(_ metres: Double) -> Int? { (60 ... 1500).contains(metres) ? walk(metres) : nil }
+}
+
+nonisolated extension KeptBoard {
+    /// What the page of a stop has: a whole hour, for at a large station a dozen trains leave within five minutes, and at a small stop the next few whenever they are.
+    static let aheadS = 3600.0, leastRows = 12, mostRows = 90
+    func ahead(_ now: Double) -> [OutsideDeparture] {
+        let all = upcoming(Date(timeIntervalSince1970: now)), soon = all.prefix { Double($0.dep) <= now + Self.aheadS }.count
+        return Array(all.prefix(min(Self.mostRows, max(Self.leastRows, soon))))
+    }
+}
+
+nonisolated extension OutsideDeparture {
+    /// Nobody who is so many minutes away on foot still gets it.
+    func isTooSoon(_ walk: Int?, _ now: Double) -> Bool { walk.map { WatchMinutes.left(Double(dep), now) < $0 } ?? false }
 }
 
 nonisolated extension NearStop {

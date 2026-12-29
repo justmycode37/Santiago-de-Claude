@@ -13,16 +13,16 @@ struct HomeScreen: View {
                 if let trip = model.tripPage {
                     NavigationLink(value: WatchPage.trip) { TripCard(page: trip) }.plainRow(top: 0, bottom: 10)
                 }
-                ForEach(targets(now), id: \.spot) { p in
-                    NavigationLink(value: WatchPage.ways(p)) {
-                        PlaceRow(place: p, kept: model.ways.kept[p.spot], here: model.here, now: now, words: words)
-                    }
-                    .plainRow()
+                let ways = targets(now).map { p in (place: p, best: model.ways.kept[p.spot]?.best(now, here: model.here)) },
+                    first = ways.first { $0.best?.isOnFoot == false }?.place
+                ForEach(ways, id: \.place.spot) { w in
+                    NavigationLink(value: WatchPage.ways(w.place)) { PlaceRow(place: w.place, best: w.best, now: now, words: words, isFirst: w.place == first) }
+                        .plainRow()
                 }
                 if let (age, at) = ages(now) { Age(age, at: at, words).plainRow() }
                 if model.whereabouts == .refused { Says(text: w.allowPosition, symbol: "location.slash").plainRow() }
                 // (which town they are in they know)
-                ForEach(near) { StopRow(stop: $0.stop, name: $0.shortName, note: Self.metres($0.metres)) }
+                ForEach(near) { StopRow(stop: $0.stop, name: $0.shortName, walk: WatchMinutes.walk($0.metres)) }
                 ForEach(others, id: \.uic) { StopRow(stop: $0, symbol: $0 == told.first ? "clock" : "star") }
                 if places.isEmpty { Says(text: w.noPlace, symbol: "iphone").plainRow() }
             }
@@ -42,7 +42,7 @@ struct HomeScreen: View {
         .task(id: [model.isHomeOnShow, model.here != nil]) {
             guard model.isHomeOnShow else { return }
             await withTaskGroup(of: Void.self) { all in
-                for p in places { all.addTask { await model.ways.keep(p) { model.ask } } }
+                for p in places { all.addTask { await model.ways.keep(p) { model.ask(p) } } }
             }
         }
         .task(id: model.here) {
@@ -60,9 +60,6 @@ struct HomeScreen: View {
     /// Since when nothing new has come: once for both.
     private func ages(_ now: Double) -> (String, Double?)? {
         targets(now).lazy.compactMap { p in model.ways.kept[p.spot].flatMap { k in k.status(model.words, now: now).map { ($0, k.at) } } }.first
-    }
-    private static func metres(_ m: Double) -> String {
-        m < 1000 ? "\(Int((m / 10).rounded()) * 10) m" : "\((m / 1000).formatted(.number.precision(.fractionLength(1)))) km"
     }
 }
 
@@ -82,14 +79,19 @@ private struct TripCard: View {
 /// "Home   12 min" over "S15  14:32   15:05".
 struct PlaceRow: View {
     let place: WatchPlace
-    let kept: KeptWays?
-    let here: WatchSpot?
+    /// The way to take now.
+    let best: OutsideJourney?
     let now: Double
     let words: OutsideWords
+    /// It says what the minutes are, for those below it too.
+    var isFirst = false
 
     var body: some View {
-        let best = kept?.best(now, here: here)
         VStack(alignment: .leading, spacing: 4) {
+            if isFirst, let best {
+                Text(verbatim: WatchMinutes.counts(best.leave, now) ? words.leaveIn : words.leaveAt)
+                    .font(.footnote).foregroundStyle(Palette.small).frame(maxWidth: .infinity, alignment: .trailing).padding(.bottom, -7)
+            }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 FittedLine(text: place.title, size: 22, weight: .bold)
                 Spacer(minLength: 0)
