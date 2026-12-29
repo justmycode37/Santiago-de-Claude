@@ -438,7 +438,7 @@ final class LiveVehiclesStore {
         }
         let laid = await ways.lay(hops)
         guard id == generation, !Task.isCancelled else { return }
-        show(list, laid)
+        MapCost.time("v answer") { show(list, laid) }
     }
 
     /// Never left out, however many there are: the one followed or open, the one they are in and those of their journey.

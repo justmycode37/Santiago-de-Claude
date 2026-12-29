@@ -53,6 +53,8 @@ protocol MapWorld: AnyObject {
     func heights(of ride: RideWay, near metres: Double) -> RideHeights?
     /// The one that is followed, or that you are in: its heights are made before those of all others.
     func puts(first ride: RideWay?)
+    /// Whether the heights there will be known in a moment: one that is not in the picture yet comes into it with them, for some seconds at most.
+    func awaits(_ ride: RideWay, near metres: Double) -> Bool
     /// Whether land hides what stands so many metres above the ground at a place.
     func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool
     /// The boxes of the vehicles' badges and signs seen this moment, points of the map's view: the map's names give way to them.
@@ -101,6 +103,7 @@ protocol MapWorld: AnyObject {
 
 extension MapWorld {
     func puts(first _: RideWay?) {}
+    func awaits(_: RideWay, near _: Double) -> Bool { false }
     func behind(_ now: Bool) {}
     func hill(of way: WalkParts) -> Task<WalkCues.Hill?, Never>? {
         nil

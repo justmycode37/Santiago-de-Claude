@@ -353,6 +353,7 @@ final class VehicleLayer: MapLayer {
                 seen.insert(v.id)
                 if behind.contains(v.id), !scene.isMarked(v.id) { glyph(v.id).hide(); continue }
                 let g = glyph(v.id)
+                g.wasDrawn = true
                 g.badge(v, at: p, there: s.strength, scene)
                 isComing = isComing || s.change != nil
             }
@@ -421,6 +422,9 @@ final class VehicleLayer: MapLayer {
                     {
                         isRoomOld = isRoomOld || g.isInPicture; g.hide(); continue
                     }
+                    // (one in a tunnel comes into the picture on its track, not up on the land to sink from there)
+                    if !g.wasDrawn, scene.awaits(p) { g.hide(); isComing = true; continue }
+                    g.wasDrawn = true
                     // (who is that far from the picture is not laid out before it can be there)
                     if scene.isStill, start < g.awayUntil { continue }
                     if scene.isStill, g.stays(p, scene) {
@@ -754,6 +758,12 @@ final class VehicleLayer: MapLayer {
             ) }
             return world.up(h.at((rear + front) / 2, now: CACurrentMediaTime()).sea)
         }
+        /// Whether a train in a tunnel has no heights yet, and will in a moment.
+        func awaits(_ p: VehicleLayout.Placed) -> Bool {
+            guard let world, let ride = p.ride, p.vehicle.make.rail, p.tunnel.contains(true),
+                  let rear = p.along.first?.0, let front = p.along.last?.1 else { return false }
+            return world.awaits(ride, near: (rear + front) / 2)
+        }
         /// Whether any of it is under the ground: as its heights say, which are what it is drawn by; until they are known, as OpenStreetMap says.
         func isUnder(_ p: VehicleLayout.Placed) -> Bool {
             guard let h = heights(p) else { return p.tunnel.contains(true) }
@@ -1007,6 +1017,8 @@ final class VehicleGlyph {
         }
     }
 
+    /// It has been in the picture, or could have been.
+    var wasDrawn = false
     /// A mountain is before it.
     func hide() {
         (laidAs, isInPicture, awayUntil) = (nil, false, 0)
