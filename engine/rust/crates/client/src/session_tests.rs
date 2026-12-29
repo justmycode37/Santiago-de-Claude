@@ -20,6 +20,9 @@ struct World {
     /// What the engine wants for a question, and what else it does with it.
     wants: Vec<&'static str>,
     lines: usize,
+    /// Nothing more can be kept.
+    is_full: bool,
+    bad: Option<&'static str>,
     prepared: Option<Vec<u8>>,
     /// The trip asked for is known by its rides.
     is_known: bool,
@@ -79,7 +82,7 @@ impl Core for Fake {
         Ok(self.w.borrow().is_known.then(|| format!("roughly{live}").into_bytes()))
     }
     fn add(&mut self, name: &str, data: Option<&[u8]>) -> Result<(), Fault> {
-        if data == Some(b"bad") {
+        if data == Some(b"bad") || self.w.borrow().bad == Some(name) {
             return Err(Fault::Failed("bad".into()));
         }
         self.has.push(name.into());
@@ -137,6 +140,8 @@ struct App {
     coming: Vec<(i64, u64, u32, Vec<u8>)>,
     asked: Vec<String>,
     disk: Vec<String>,
+    /// The lines that are on their way, by the number of the file.
+    landing: BTreeMap<u64, String>,
     said: BTreeMap<u64, (i64, Said)>,
     state: Vec<State>,
     /// It could not be opened, or was closed again.
@@ -159,6 +164,8 @@ impl App {
             room: MB_FREE,
             wants: vec![],
             lines: 0,
+            is_full: false,
+            bad: None,
             prepared: None,
             is_known: false,
             breaks: false,
@@ -181,6 +188,7 @@ impl App {
             coming: vec![],
             asked: vec![],
             disk: vec![],
+            landing: BTreeMap::new(),
             said: BTreeMap::new(),
             state: vec![],
             failed: 0,
@@ -236,6 +244,10 @@ impl App {
                     let hit = self.disk.contains(&path);
                     self.coming.push((self.t + 1, id, if hit { 200 } else { 0 }, vec![]));
                 }
+                // (what is kept is not asked for, as in all three apps)
+                Do::Get { id, path, .. } if path.contains(LINES) && self.disk.contains(&path) => {
+                    self.coming.push((self.t + 1, id, 200, b"file".to_vec()));
+                }
                 Do::Get { id, path, etag, .. } => {
                     let w = self.w.borrow();
                     let (status, data) = match w.says.get(&path) {
@@ -246,8 +258,8 @@ impl App {
                         None => (200, b"file".to_vec()),
                     };
                     self.coming.push((self.t + w.takes.get(&path).unwrap_or(&10), id, status, data));
-                    if status == 200 && path.contains(LINES) {
-                        self.disk.push(path.clone());
+                    if path.contains(LINES) {
+                        self.landing.insert(id, path.clone());
                     }
                     self.asked.push(path);
                 }
@@ -258,7 +270,10 @@ impl App {
                 Do::Answer(id, said) => assert!(self.said.insert(id, (self.t, said)).is_none(), "answered twice"),
                 Do::State(State::Closed) if self.state.last().is_none_or(|&s| s == State::Closed) => self.failed += 1,
                 Do::State(s) => self.state.push(s),
-                Do::Drop(path) => self.dropped.push(path),
+                Do::Drop(path) => {
+                    self.disk.retain(|p| *p != path);
+                    self.dropped.push(path);
+                }
                 Do::Note(what) => self.noted.push(what),
                 Do::Quiet => self.quiet += 1,
                 Do::Tidy(_) | Do::Log(_) => {}
@@ -278,6 +293,9 @@ impl App {
             if let Some(n) = self.coming.iter().position(|c| c.0 <= self.t) {
                 let (came, id, status, data) = self.coming.swap_remove(n);
                 let etag = self.w.borrow().etag;
+                if let Some(path) = self.landing.remove(&id).filter(|_| status == 200 && !self.w.borrow().is_full) {
+                    self.disk.push(path);
+                }
                 self.s.got(id, status, data, etag, 5_000, came, self.t);
             }
         }
@@ -433,51 +451,140 @@ fn check_cached(method: &str, core: &str) {
     assert!(a.asked.is_empty());
 }
 
-#[test]
-fn a_private_question_brings_all_the_lines_and_never_tells_which_one_it_misses() {
-    let asked = |piece: &'static str| {
-        let mut a = App::open();
-        a.w().lines = 7;
-        a.w().wants = vec![piece];
-        a.asked.clear();
-        assert_eq!(a.answer("CachedVehicles", true).0, "None");
-        // (asked again it has them, and nothing more is fetched)
-        assert_eq!(a.answer("CachedVehicles", true).0, format!("Vehicles {piece} live"));
-        a.asked.retain(|p| p != "live/now");
-        a.asked
-    };
-    let all: Vec<_> = (0..7).map(|n| format!("client/{A}/shapes/{n}.bin")).collect();
-    assert_eq!(asked("shapes/0"), all);
-    assert_eq!(asked("shapes/5"), all);
+fn line(release: &str, n: usize) -> String {
+    format!("client/{release}/shapes/{n}.bin")
+}
+/// With the lines cut in `all` pieces, of which the question wants one.
+fn with_lines(all: usize, piece: &'static str) -> App {
+    let mut a = App::open();
+    a.w().lines = all;
+    a.w().wants = vec![piece];
+    a.asked.clear();
+    a
+}
+impl App {
+    /// The lines that the server was asked for since the last time.
+    fn lines_asked(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.asked).into_iter().filter(|p| p.contains(LINES)).collect()
+    }
 }
 
 #[test]
-fn lines_that_do_not_come_are_not_asked_for_all_the_time() {
-    let mut a = App::open();
-    a.w().lines = 9;
-    a.w().wants = vec!["shapes/8"];
-    a.w().says.insert(format!("client/{A}/shapes/1.bin"), (503, ""));
-    a.asked.clear();
-    assert_eq!(a.answer("CachedVehicles", true).0, "None");
-    let few = a.times("shapes");
-    assert!(few < 9, "{few}");
-    assert_eq!(a.answer("CachedVehicles", true).0, "None");
-    assert_eq!(a.times("shapes"), few);
-    a.w().says.clear();
-    a.run(NO_LINES);
-    assert_eq!(a.answer("CachedVehicles", true).0, "None");
-    assert_eq!(a.answer("CachedVehicles", true).0, "Vehicles shapes/8 live");
-    // In the background it ends.
-    let mut a = App::open();
-    a.w().lines = 9;
-    a.w().wants = vec!["shapes/8"];
+fn a_private_question_brings_all_the_lines_and_never_tells_which_one_it_misses() {
+    // Whatever is kept already, also when it is just the piece that is wanted.
+    for kept in [vec![], vec![0], vec![5], vec![0, 1, 2, 3, 4, 5], vec![0, 1, 2, 3, 4, 6]] {
+        let asked = |piece: &'static str| {
+            let mut a = with_lines(7, piece);
+            a.disk = kept.iter().map(|&n| line(A, n)).collect();
+            a.answer("CachedVehicles", true);
+            assert_eq!(a.answer("CachedVehicles", true).0, format!("Vehicles {piece} live"));
+            a.lines_asked()
+        };
+        let missing: Vec<_> = (0..7).filter(|n| !kept.contains(n)).map(|n| line(A, n)).collect();
+        assert_eq!(asked("shapes/0"), missing);
+        assert_eq!(asked("shapes/5"), missing);
+    }
+    // Nobody waits for what is got ready, and a public question takes its own piece.
+    let mut a = with_lines(7, "shapes/5");
+    a.s.prepare(vec![], true, a.t);
+    a.run(100);
+    assert!(a.lines_asked().is_empty());
+    a.answer("Vehicles", false);
+    assert_eq!(a.lines_asked(), [line(A, 5)]);
+}
+
+#[test]
+fn lines_that_failed_go_on_with_any_question_and_not_at_once() {
+    let asked = |then: &'static str| {
+        let mut a = with_lines(20, "shapes/18");
+        a.w().says.insert(line(A, 5), (503, ""));
+        assert_eq!(a.answer("CachedVehicles", true).0, "None");
+        let few = a.lines_asked();
+        assert!(few.len() < 12, "{few:?}");
+        assert_eq!(a.answer("CachedVehicles", true).0, "None");
+        assert!(a.lines_asked().is_empty());
+        a.w().says.clear();
+        a.run(NO_LINES);
+        // (one that misses nothing, or wants none of them, brings the same)
+        a.w().wants = vec![then];
+        a.disk.push(format!("client/{A}/ground/1.bin"));
+        a.answer("CachedVehicles", true);
+        a.lines_asked()
+    };
+    assert_eq!(asked("shapes/18")[0], line(A, 5));
+    assert_eq!(asked("shapes/18"), asked("shapes/0"));
+    assert_eq!(asked("shapes/18"), asked("ground/1"));
+}
+
+#[test]
+fn lines_that_cannot_be_kept_are_loaded_once() {
+    let mut a = with_lines(7, "shapes/3");
+    a.w().is_full = true;
+    for _ in 0..5 {
+        assert_eq!(a.answer("CachedVehicles", true).0, "None");
+        a.run(NO_LINES);
+    }
+    assert_eq!(a.lines_asked().len(), 7);
+}
+
+#[test]
+fn no_lines_in_the_background() {
+    let mut a = with_lines(9, "shapes/8");
     a.ask("CachedVehicles", true);
     a.run(12);
     a.s.front(false, a.t);
-    let few = a.times("shapes");
-    a.run(1000);
-    assert_eq!(a.times("shapes"), few);
-    assert!(few < 9, "{few}");
+    let few = a.lines_asked();
+    assert!(!few.is_empty() && few.len() < 9, "{few:?}");
+    for _ in 0..3 {
+        assert_eq!(a.answer("CachedRefresh", true).0, "None");
+        a.run(NO_LINES);
+    }
+    assert!(a.lines_asked().is_empty());
+    // It goes on in front, also where the piece that is wanted has come by now.
+    a.s.front(true, a.t);
+    a.run(100);
+    a.w().wants = vec!["shapes/0"];
+    a.answer("CachedVehicles", true);
+    a.answer("CachedVehicles", true);
+    assert!((0..9).all(|n| a.disk.contains(&line(A, n))), "{:?}", a.disk);
+}
+
+#[test]
+fn a_line_that_is_no_good_takes_the_others_with_it() {
+    let mut a = with_lines(5, "shapes/3");
+    a.disk = (0..5).map(|n| line(A, n)).collect();
+    a.w().bad = Some("shapes/3");
+    assert_eq!(a.answer("CachedVehicles", true).0, "None");
+    let all: Vec<_> = (0..5).map(|n| line(A, n)).collect();
+    assert_eq!(a.dropped, all);
+    // (and not again and again, if it does not get better)
+    for _ in 0..5 {
+        a.answer("CachedVehicles", true);
+        a.run(NO_LINES);
+    }
+    assert_eq!(a.lines_asked(), all);
+    a.w().bad = None;
+}
+
+#[test]
+fn the_lines_of_the_next_release_do_not_wait_for_those_of_the_old_one() {
+    let mut a = with_lines(9, "shapes/8");
+    for n in 0..9 {
+        a.w().takes.insert(line(A, n), 20_000);
+        a.w().says.insert(line(A, n), (404, ""));
+    }
+    a.t += CHECK;
+    a.w().release = release(B);
+    a.ask("CachedVehicles", true);
+    a.run(50);
+    assert_eq!(a.lines_asked().len(), LINES_AT_ONCE);
+    a.s.front(true, a.t);
+    a.run(200);
+    a.answer("CachedVehicles", true);
+    let asked = a.lines_asked();
+    assert_eq!(asked, (0..9).map(|n| line(B, n)).collect::<Vec<_>>());
+    a.run(25_000);
+    assert_eq!(a.answer("CachedVehicles", true).0, "Vehicles shapes/8 live");
 }
 
 #[test]
