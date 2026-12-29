@@ -392,19 +392,20 @@ import Testing
         #expect(abs(some.level + Double(some.plan.bodies[0].points[0].z) - 436.5) < 0.05 &&
             abs(some.level + Double(some.plan.bodies[0].columns[0].z) - 434) < 0.05)
         let all = try #require(plan.laid(
-            on: [fine, try Self.sheet(13, 310, 0, 436)] + coarse,
+            on: [fine] + [try Self.sheet(13, 310, 0, 436)] + coarse,
             round: Self.square,
             rough: 12
         ))
         #expect(!all.isPart && all.plan.platforms.count == 2 && all.plan.things.count == 2)
         #expect(all.plan.platforms[1].rings[0].allSatisfy { abs(all.level + Double($0.z) - 436.2) < 0.05 })
 
+        // (`[fine] + […]`: a list written into the call in one, `[fine, …]`, came in empty with -O, Swift 6.3.3)
         // One that reaches out onto rough land stays level, and stands on its own land when that comes.
         plan = WorldStationPlan()
         plan.platforms = [Self.platform(-2, east + 20, 0)]
         for (beside, height) in [(9, 520.0), (13, 445)] {
             let l = try #require(plan.laid(
-                on: [fine, try Self.sheet(beside, Double(east) + 20, 0, height)],
+                on: [fine] + [try Self.sheet(beside, Double(east) + 20, 0, height)],
                 round: Self.square,
                 rough: 12
             ))
@@ -414,7 +415,7 @@ import Testing
             )
         }
         let right = try #require(plan.laid(
-            on: [fine, try Self.sheet(15, Double(east) + 20, 0, 435)],
+            on: [fine] + [try Self.sheet(15, Double(east) + 20, 0, 435)],
             round: Self.square,
             rough: 12
         ))
