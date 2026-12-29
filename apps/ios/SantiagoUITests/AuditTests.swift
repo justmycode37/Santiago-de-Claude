@@ -103,7 +103,7 @@ final class AuditTests: XCTestCase {
         "search-start": ["Edit saved places", "Saved journeys"],
         "saved-places": ["Change home", "Change work"],
         "search-history": ["Remember searches", "Clear search history"],
-        "timetable-start": ["Timetable", "Bundesplatz 3"],
+        "timetable-start": ["Timetable", "Starting point", "Destination"],
         "explore-list": ["Barrier-free", "Nearest first"],
         "event": ["German conversation café in Witikon", "Website"],
         "side-menu": ["Follow a train", "New trip"],
@@ -135,7 +135,10 @@ final class AuditTests: XCTestCase {
             missing = words.filter { !Self.has($0, in: next) }
             return missing.isEmpty
         }
-        XCTAssertTrue(ready, "\(scene) missing \(missing)")
+        if !ready {
+            let labels = page.map { Self.controls($0).prefix(20).map(\.label) } ?? []
+            XCTFail("\(scene) missing \(missing), found \(labels)")
+        }
         return try page ?? app.snapshot()
     }
 
