@@ -1750,7 +1750,7 @@ final class JourneyStoreTests: XCTestCase {
         let restored = try JSONDecoder().decode(SharedJourney.self, from: JSONEncoder().encode(s))
         XCTAssertNil(restored.from.publicStart(to: restored.to))
         _ = await store.reopen(restored)
-        await store.open(link: try XCTUnwrap(s.link()))
+        await store.open(link: try XCTUnwrap(s.link))
         await store.settled()
         XCTAssertEqual(engine.plans.count, 2)
         let saved = try XCTUnwrap(engine.plans.first), incoming = try XCTUnwrap(engine.plans.last)
@@ -1975,7 +1975,7 @@ final class JourneyStoreTests: XCTestCase {
         try RulesDoor.open()
         var shared = link(Fx.direct("b", dep: 40))
         shared.from.kanteID = "st:Parentch:1:sloid:7000"
-        let url = try XCTUnwrap(shared.link())
+        let url = try XCTUnwrap(shared.link)
         // A station needs an answer. A point can be used without a label.
         engine.place = { throw KanteError(reason: .refused) }
         await store.open(link: url)
