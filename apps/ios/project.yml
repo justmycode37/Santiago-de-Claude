@@ -6,6 +6,7 @@ options:
   bundleIdPrefix: app.omniroute
   deploymentTarget:
     iOS: "26.0"
+    watchOS: "26.0"
   createIntermediateGroups: true
 packages:
   SwiftProtobuf:
@@ -46,6 +47,7 @@ targets:
       - package: KanteEngine
       - target: SantiagoWidgets
       - target: SantiagoShare
+      - target: SantiagoWatch
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.omniroute.santiago
@@ -66,6 +68,7 @@ targets:
     sources:
       - path: SantiagoWidgets
         type: syncedFolder
+        excludes: [SantiagoWidgets.entitlements]
       - path: SantiagoShared
         type: syncedFolder
       - path: Santiago/Design/Palette.swift
@@ -102,9 +105,10 @@ targets:
     sources:
       - path: SantiagoShare
         type: syncedFolder
+        excludes: [SantiagoShare.entitlements]
       - path: SantiagoShared
         type: syncedFolder
-        excludes: [Intents/**, Views/**, TripActivity.swift, Model/StopSearch.swift, Model/TripNow.swift, Model/OutsideJourney.swift, Model/OutsideTrip.swift, Model/OutsideWay.swift] # (needed by the app and the widgets only)
+        excludes: [Intents/**, Views/**, TripActivity.swift, Model/StopSearch.swift, Model/TripNow.swift, Model/OutsideJourney.swift, Model/OutsideTrip.swift, Model/OutsideWay.swift, Model/WatchNews.swift, Model/WatchWords.swift] # (needed by the app and the widgets only)
       - path: Santiago/Design/Palette.swift
         group: SantiagoExtensions
       - path: Santiago/Journey/Model/LineColors.swift
@@ -125,6 +129,94 @@ targets:
         CODE_SIGN_ENTITLEMENTS: SantiagoShare/SantiagoShare.entitlements
         GENERATE_INFOPLIST_FILE: "YES"
         TARGETED_DEVICE_FAMILY: "1"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+  # The Apple Watch app (docs/watch.md). It asks the engine itself with the small readers of SantiagoShared/, so it needs neither the engine's library nor
+  # SwiftProtobuf. The iPhone app carries it.
+  SantiagoWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: SantiagoWatch
+        type: syncedFolder
+        excludes: [SantiagoWatch.entitlements]
+      - path: SantiagoShared
+        type: syncedFolder
+        excludes: [TripActivity.swift]
+      - path: Santiago/Design/Palette.swift
+        group: SantiagoExtensions
+      - path: Santiago/Journey/Model/LineColors.swift
+        group: SantiagoExtensions
+      - path: Santiago/Core/Model/PlatformPack.swift
+        group: SantiagoExtensions
+      - path: Santiago/App/Model/AppSymbol.swift
+        group: SantiagoExtensions
+      - path: Santiago/Design/Symbols.swift
+        group: SantiagoExtensions
+      - path: Santiago/AppIcon.icon
+        group: SantiagoExtensions
+        buildPhase: resources
+      - path: Santiago/Resources/Assets.xcassets
+        group: SantiagoExtensions
+      - path: Santiago/Resources/Data/Journey/journey-line-colors.json
+        group: SantiagoExtensions
+        buildPhase: resources
+      - path: Santiago/Resources/Data/Stops/platforms.bin
+        group: SantiagoExtensions
+        buildPhase: resources
+    dependencies:
+      - target: SantiagoWatchWidgets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.omniroute.santiago.watchkitapp
+        PRODUCT_NAME: SantiagoWatch
+        INFOPLIST_FILE: SantiagoWatch/Info.plist
+        CODE_SIGN_ENTITLEMENTS: SantiagoWatch/SantiagoWatch.entitlements
+        GENERATE_INFOPLIST_FILE: "YES"
+        TARGETED_DEVICE_FAMILY: "4"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+  # The watch's complications and its cards in the Smart Stack.
+  SantiagoWatchWidgets:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - path: SantiagoWatchWidgets
+        type: syncedFolder
+        excludes: [SantiagoWatchWidgets.entitlements]
+      # (the iPhone's own, in the sizes a watch has)
+      - path: SantiagoWidgets/NextTrip/NextTripWidget.swift
+        group: SantiagoExtensions
+      - path: SantiagoWidgets/Departures/DeparturesWidget.swift
+        group: SantiagoExtensions
+      - path: SantiagoShared
+        type: syncedFolder
+        excludes: [TripActivity.swift]
+      - path: Santiago/Design/Palette.swift
+        group: SantiagoExtensions
+      - path: Santiago/Journey/Model/LineColors.swift
+        group: SantiagoExtensions
+      - path: Santiago/Core/Model/PlatformPack.swift
+        group: SantiagoExtensions
+      - path: Santiago/App/Model/AppSymbol.swift
+        group: SantiagoExtensions
+      - path: Santiago/Design/Symbols.swift
+        group: SantiagoExtensions
+      - path: Santiago/Resources/Assets.xcassets
+        group: SantiagoExtensions
+      - path: Santiago/Resources/Data/Journey/journey-line-colors.json
+        group: SantiagoExtensions
+        buildPhase: resources
+      - path: Santiago/Resources/Data/Stops/platforms.bin
+        group: SantiagoExtensions
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.omniroute.santiago.watchkitapp.widgets
+        PRODUCT_NAME: SantiagoWatchWidgets
+        INFOPLIST_FILE: SantiagoWatchWidgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: SantiagoWatchWidgets/SantiagoWatchWidgets.entitlements
+        GENERATE_INFOPLIST_FILE: "YES"
+        TARGETED_DEVICE_FAMILY: "4"
         APPLICATION_EXTENSION_API_ONLY: "YES"
   SantiagoTests:
     type: bundle.unit-test
@@ -166,3 +258,10 @@ schemes:
       targets:
         - SantiagoTests
         - SantiagoUITests
+  # The watch app alone: seconds to build, without the map and the engine's library (scripts/watch.sh).
+  SantiagoWatch:
+    build:
+      targets:
+        SantiagoWatch: all
+    run:
+      config: Debug

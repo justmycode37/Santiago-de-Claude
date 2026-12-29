@@ -1,7 +1,7 @@
 import AppIntents
 
 /// A place you saved, as Shortcuts, Siri, Spotlight and the widgets' settings offer it.
-struct SavedPlaceEntity: AppEntity, IndexedEntity {
+struct SavedPlaceEntity: AppEntity {
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Saved place")
     static let defaultQuery = SavedPlaceQuery()
 
@@ -16,6 +16,10 @@ struct SavedPlaceEntity: AppEntity, IndexedEntity {
         )
     }
 }
+
+#if !os(watchOS) // (Spotlight is the iPhone's)
+    extension SavedPlaceEntity: IndexedEntity {}
+#endif
 
 struct SavedPlaceQuery: EntityStringQuery {
     init() {}

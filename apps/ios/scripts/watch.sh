@@ -1,0 +1,108 @@
+#!/bin/bash
+# Builds and photographs the Apple Watch app (docs/watch.md), without the iPhone app. It is small: it does not wait for the iPhone app's builds
+# (scripts/dev.sh), but it runs beside them with little (two jobs, last in the queue for the processor), one watch build and one watch at a time.
+#
+#   scripts/watch.sh check                       types only, the app and its widgets, in seconds: use this while writing
+#   scripts/watch.sh build                       compile; prints errors and warnings only
+#   scripts/watch.sh shot <scene> <out.png> [--size 40|42|46|49] [--wait 4] [--loc 46.949,7.439] [--lang de] [--text XXXL] [-- -key value …]
+#       runs the built app in a scene (SantiagoWatch/App/WatchScene.swift: "home", "trip", "board" …) and takes a picture
+#   scripts/watch.sh shots <out folder> <scene> [scene …] [--size …]    several, with the watch started once
+#   scripts/watch.sh off                         shuts its simulators down
+set -uo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+key="$(echo "$here" | shasum | cut -c1-8)"
+dd="${SANTIAGO_WATCH_DERIVED:-$HOME/Library/Developer/Xcode/DerivedData/SantiagoWatch-$key}"
+locks="${TMPDIR:-/tmp}/santiago-ios-locks"
+mkdir -p "$locks"
+bundle=app.omniroute.santiago.watchkitapp
+app="$dd/Build/Products/Debug-watchsimulator/SantiagoWatch.app"
+
+summary() { grep -E "error:|warning:|BUILD" | grep -vE "appintentsmetadataprocessor|IDERunDestination" | sort -u | head -60; }
+limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+xcb() {
+  local ok
+  while :; do
+    lockf -kst 60 "$locks/watch-build" nice -n 10 xcodebuild -project "$here/Santiago.xcodeproj" -scheme SantiagoWatch -derivedDataPath "$dd" -jobs "${SANTIAGO_BUILD_JOBS:-2}" "$@" 2>&1
+    ok=$?
+    [ $ok = 75 ] || return $ok
+    echo "waits for another watch build $(date +%T)" >&2
+  done
+}
+device() { # the watch of this size, made when it is not there
+  local type id
+  case "$1" in
+    40) type=Apple-Watch-SE-3-40mm ;;
+    42) type=Apple-Watch-Series-11-42mm ;;
+    46) type=Apple-Watch-Series-11-46mm ;;
+    49) type=Apple-Watch-Ultra-3-49mm ;;
+    *) echo "no watch of size $1" >&2; exit 2 ;;
+  esac
+  id=$(xcrun simctl list devices available | grep -F "Santiago Watch $1 (" | grep -oE '[0-9A-F-]{36}' | head -1)
+  [ -n "$id" ] || id=$(xcrun simctl create "Santiago Watch $1" "com.apple.CoreSimulator.SimDeviceType.$type")
+  echo "$id"
+}
+hold() { # the one watch simulator there may be, until this script ends
+  until mkdir "$locks/watch" 2>/dev/null; do
+    kill -0 "$(cat "$locks/watch/pid" 2>/dev/null || echo 0)" 2>/dev/null || { sleep 1; kill -0 "$(cat "$locks/watch/pid" 2>/dev/null || echo 0)" 2>/dev/null || rm -rf "$locks/watch"; }
+    sleep 1
+  done
+  echo $$ >"$locks/watch/pid"
+  trap 'rm -rf "$locks/watch"' EXIT
+}
+
+cmd="${1:-}"; shift || true
+size=42 wait=4 loc=46.9490,7.4390 lang=en text=large extra=() rest=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --size) size=$2; shift 2 ;;
+    --wait) wait=$2; shift 2 ;;
+    --loc) loc=$2; shift 2 ;;
+    --lang) lang=$2; shift 2 ;;
+    --text) text=$2; shift 2 ;;
+    --) shift; extra=("$@"); break ;;
+    *) rest+=("$1"); shift ;;
+  esac
+done
+picture() { # picture <scene> <out.png>
+  xcrun simctl terminate "$id" $bundle 2>/dev/null
+  SIMCTL_CHILD_SANTIAGO_SCENE="$1" limit 60 xcrun simctl launch "$id" $bundle -AppleLanguages "($lang)" ${extra[@]+"${extra[@]}"} >/dev/null || { echo "DID NOT START: $1" >&2; return 1; }
+  sleep "$wait"
+  mkdir -p "$(dirname "$2")"
+  xcrun simctl io "$id" screenshot "$2" >/dev/null 2>&1
+  xcrun simctl spawn "$id" launchctl list 2>/dev/null | grep -q "$bundle" || echo "NO LONGER RUNS: $1" >&2
+}
+ready() {
+  [ -d "$app" ] || { echo "no build yet: scripts/watch.sh build" >&2; exit 1; }
+  hold
+  id=$(device "$size")
+  for other in 40 42 46 49; do # (one at a time: this Mac has others to serve)
+    [ "$other" = "$size" ] || xcrun simctl shutdown "Santiago Watch $other" 2>/dev/null
+  done
+  xcrun simctl boot "$id" 2>/dev/null
+  limit 240 xcrun simctl bootstatus "$id" >/dev/null 2>&1 || { echo "THE WATCH DOES NOT BOOT" >&2; exit 3; }
+  limit 120 xcrun simctl install "$id" "$app" || exit 1
+  xcrun simctl privacy "$id" grant location $bundle 2>/dev/null
+  xcrun simctl location "$id" set "$loc" 2>/dev/null
+  xcrun simctl ui "$id" content_size "$text" 2>/dev/null
+}
+check() { # check <name> <files …>
+  local name=$1; shift
+  nice -n 10 xcrun swiftc -typecheck -sdk "$(xcrun --sdk watchsimulator --show-sdk-path)" -target arm64-apple-watchos26.0-simulator -module-name "$name" -D DEBUG \
+    -swift-version 5 -default-isolation MainActor $(printf -- '-enable-upcoming-feature %s ' NonisolatedNonsendingByDefault InferIsolatedConformances DisableOutwardActorInference GlobalActorIsolatedTypesUsability InferSendableFromCaptures) \
+    "$@" "${both[@]}" 2>&1 | grep -E '(error|warning):' | grep -E "^/|^error" | sort -u
+}
+sources() { while IFS= read -r f; do both+=("$f"); done < <(find "$here/SantiagoShared" -name '*.swift' ! -name TripActivity.swift; printf "$here/Santiago/%s\n" Design/Palette.swift Design/Symbols.swift Journey/Model/LineColors.swift Core/Model/PlatformPack.swift App/Model/AppSymbol.swift); }
+case "$cmd" in
+  check)
+    both=(); sources
+    app_files=(); while IFS= read -r f; do app_files+=("$f"); done < <(find "$here/SantiagoWatch" -name '*.swift')
+    widget_files=("$here"/SantiagoWidgets/{NextTrip,Departures}/*.swift); while IFS= read -r f; do widget_files+=("$f"); done < <(find "$here/SantiagoWatchWidgets" -name '*.swift')
+    found="$( (check SantiagoWatch "${app_files[@]}") & (check SantiagoWatchWidgets "${widget_files[@]}") & wait)"
+    [ -z "$found" ] && echo "types are right" || { echo "$found" | sort -u; exit 1; }
+    ;;
+  build) xcb -destination 'generic/platform=watchOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build | summary; exit ${PIPESTATUS[0]} ;;
+  shot) ready; picture "${rest[0]}" "${rest[1]}" ;;
+  shots) ready; out="${rest[0]}"; for s in "${rest[@]:1}"; do picture "$s" "$out/$(echo "$s" | tr ':/ ' '---')-$size.png"; done ;;
+  off) for s in 40 42 46 49; do xcrun simctl shutdown "Santiago Watch $s" 2>/dev/null; done; true ;;
+  *) sed -n 2,14p "$0"; exit 2 ;;
+esac

@@ -504,29 +504,33 @@ struct TripWith: View {
         .foregroundStyle(ink.quiet)
     }
 
-    @ViewBuilder private var buttons: some View {
-        // (nobody ends it by chance: "End" comes with a look ahead)
-        if now.isAhead {
-            Button(intent: EndTripIntent()) {
-                Text(verbatim: words.end).font(.subheadline.weight(.medium)).foregroundStyle(ink.ink).lineLimit(1)
-                    .fixedSize().padding(
-                        .horizontal,
-                        11
-                    ).frame(height: 28).background(field, in: Capsule())
+    #if canImport(ActivityKit) // (the watch has no Live Activities of its own)
+        @ViewBuilder private var buttons: some View {
+            // (nobody ends it by chance: "End" comes with a look ahead)
+            if now.isAhead {
+                Button(intent: EndTripIntent()) {
+                    Text(verbatim: words.end).font(.subheadline.weight(.medium)).foregroundStyle(ink.ink).lineLimit(1)
+                        .fixedSize().padding(
+                            .horizontal,
+                            11
+                        ).frame(height: 28).background(field, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            // (44 pt to tap, without the row growing for it)
+            Button(intent: NextStepIntent()) {
+                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(ink.quiet).frame(
+                    width: 28,
+                    height: 28
+                ).background(field, in: Circle()).padding(8).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(-8)
+            .accessibilityLabel(Text(verbatim: words.next))
         }
-        // (44 pt to tap, without the row growing for it)
-        Button(intent: NextStepIntent()) {
-            Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(ink.quiet).frame(
-                width: 28,
-                height: 28
-            ).background(field, in: Circle()).padding(8).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .padding(-8)
-        .accessibilityLabel(Text(verbatim: words.next))
-    }
+    #else
+        private var buttons: some View { EmptyView() }
+    #endif
     private var field: Color { ink.ink.opacity(0.1) }
 }
 
@@ -560,17 +564,19 @@ private struct TripTrouble: View {
                     .font(.callout)
                     .padding(.top, badge == nil ? 0 : 3)
                 }
-                if let way = words.otherWay {
-                    Button(intent: FindWayIntent()) {
-                        Text(verbatim: way).font(.callout.weight(.semibold)).foregroundStyle(Palette.onAccent)
-                            .lineLimit(1).minimumScaleFactor(0.8).padding(
-                                .horizontal,
-                                15
-                            ).frame(height: 32).background(Palette.accent, in: Capsule())
+                #if canImport(ActivityKit)
+                    if let way = words.otherWay {
+                        Button(intent: FindWayIntent()) {
+                            Text(verbatim: way).font(.callout.weight(.semibold)).foregroundStyle(Palette.onAccent)
+                                .lineLimit(1).minimumScaleFactor(0.8).padding(
+                                    .horizontal,
+                                    15
+                                ).frame(height: 32).background(Palette.accent, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 7)
                     }
-                    .buttonStyle(.plain)
-                    .padding(.top, 7)
-                }
+                #endif
             }
             Spacer(minLength: 0)
         }

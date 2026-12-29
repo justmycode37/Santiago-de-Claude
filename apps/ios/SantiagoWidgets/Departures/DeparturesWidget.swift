@@ -12,15 +12,28 @@ struct DeparturesWidget: Widget {
         }
         .configurationDisplayName("Departures")
         .description("The next departures of a stop. Without one of its own, the stop you opened last in Santiago.")
-        .supportedFamilies([
+        .supportedFamilies(.board)
+    }
+}
+
+nonisolated extension [WidgetFamily] {
+    #if os(watchOS)
+        static let board: [WidgetFamily] = [
+            .accessoryRectangular,
+            .accessoryCircular,
+            .accessoryCorner,
+            .accessoryInline
+        ]
+    #else
+        static let board: [WidgetFamily] = [
             .systemSmall,
             .systemMedium,
             .systemLarge,
             .accessoryRectangular,
             .accessoryCircular,
             .accessoryInline
-        ])
-    }
+        ]
+    #endif
 }
 
 struct DeparturesSettings: WidgetConfigurationIntent {
@@ -39,6 +52,14 @@ struct DeparturesEntry: TimelineEntry {
 }
 
 struct DeparturesTimeline: AppIntentTimelineProvider {
+    #if os(watchOS)
+        /// What the watch offers beside choosing a stop: the stops known from the iPhone.
+        func recommendations() -> [AppIntentRecommendation<DeparturesSettings>] {
+            let state = OutsideStore.shared.state
+            return [AppIntentRecommendation(intent: DeparturesSettings(), description: Text(verbatim: state.words.departures))]
+        }
+    #endif
+
     func placeholder(in context: Context) -> DeparturesEntry {
         sample(.now)
     }
@@ -146,8 +167,12 @@ struct DeparturesView: View {
             case .accessoryCircular: BoardCircle(shown: shown)
                 .background { AccessoryWidgetBackground().clipShape(Circle()) }
             case .accessoryRectangular: BoardRectangle(shown: shown)
-            case .systemSmall: BoardSmall(shown: shown)
-            default: BoardWide(shown: shown, most: BoardShown.mostRows)
+            #if os(watchOS)
+                default: BoardCircle(shown: shown)
+            #else
+                case .systemSmall: BoardSmall(shown: shown)
+                default: BoardWide(shown: shown, most: BoardShown.mostRows)
+            #endif
             }
         }
         .outside(at: entry.now, isLocked: entry.isLocked, isRightToLeft: shown.isRightToLeft)
@@ -165,6 +190,7 @@ extension View {
     }
 }
 
+#if !os(watchOS)
 #Preview("Small", as: .systemSmall) { DeparturesWidget() } timeline: { DeparturesEntry(
     date: .now,
     now: .now,
@@ -180,6 +206,7 @@ extension View {
     now: .now,
     shown: .sample(now: .now, words: .own)
 ) }
+#endif
 #Preview("Lock Screen", as: .accessoryRectangular) { DeparturesWidget() } timeline: { DeparturesEntry(
     date: .now,
     now: .now,

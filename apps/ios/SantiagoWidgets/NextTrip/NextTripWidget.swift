@@ -9,14 +9,28 @@ struct NextTripWidget: Widget {
         StaticConfiguration(kind: Self.kind, provider: NextTripTimeline()) { NextTripView(entry: $0) }
             .configurationDisplayName("Next trip")
             .description("The next journey you saved: when to leave, and on the way what comes next.")
-            .supportedFamilies([
-                .systemSmall,
-                .systemMedium,
-                .accessoryRectangular,
-                .accessoryCircular,
-                .accessoryInline
-            ])
+            .supportedFamilies(.trip)
     }
+}
+
+nonisolated extension [WidgetFamily] {
+    /// The sizes there are where it runs: on the watch those of its faces and of the Smart Stack.
+    #if os(watchOS)
+        static let trip: [WidgetFamily] = [
+            .accessoryRectangular,
+            .accessoryCircular,
+            .accessoryCorner,
+            .accessoryInline
+        ]
+    #else
+        static let trip: [WidgetFamily] = [
+            .systemSmall,
+            .systemMedium,
+            .accessoryRectangular,
+            .accessoryCircular,
+            .accessoryInline
+        ]
+    #endif
 }
 
 struct NextTripEntry: TimelineEntry {
@@ -96,8 +110,12 @@ struct NextTripView: View {
             case .accessoryCircular: NextTripCircle(shown: shown)
                 .background { AccessoryWidgetBackground().clipShape(Circle()) }
             case .accessoryRectangular: NextTripRectangle(shown: shown)
-            case .systemSmall: NextTripSmall(shown: shown)
-            default: NextTripWide(shown: shown)
+            #if os(watchOS)
+                default: NextTripCircle(shown: shown)
+            #else
+                case .systemSmall: NextTripSmall(shown: shown)
+                default: NextTripWide(shown: shown)
+            #endif
             }
         }
         .outside(at: entry.now, isLocked: entry.isLocked, isRightToLeft: shown.isRightToLeft)
@@ -117,6 +135,8 @@ private func example(_ ahead: Double) -> NextTripEntry {
         )
     )
 }
+#if !os(watchOS)
 #Preview("Small", as: .systemSmall) { NextTripWidget() } timeline: { example(1440); example(-2700) }
 #Preview("Medium", as: .systemMedium) { NextTripWidget() } timeline: { example(1440); example(-1620); example(-2700) }
+#endif
 #Preview("Lock Screen", as: .accessoryRectangular) { NextTripWidget() } timeline: { example(1440); example(-2700) }

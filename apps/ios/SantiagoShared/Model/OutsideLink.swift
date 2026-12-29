@@ -84,3 +84,17 @@ nonisolated enum OutsideLink: Hashable, Sendable {
         }
     }
 }
+
+/// (by its hash, as in an address)
+nonisolated extension OutsideLink: Codable {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer(), hash = try c.decode(String.self)
+        guard let link = OutsideLink(hash: hash)
+        else { throw DecodingError.dataCorruptedError(in: c, debugDescription: "no link") }
+        self = link
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(hash)
+    }
+}
