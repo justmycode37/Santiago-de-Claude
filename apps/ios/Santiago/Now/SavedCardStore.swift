@@ -7,7 +7,7 @@ final class SavedCardStore {
     /// "Show all".
     var showsAll = false
 
-    @Observable private final class Record {
+    @Observable fileprivate final class Record {
         var saved: SavedJourney
         var timeline: JourneyTimeline?
         var retry = NowRetry()
