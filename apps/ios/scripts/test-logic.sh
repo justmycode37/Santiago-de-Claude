@@ -84,6 +84,11 @@ both() {
   lockf -k "$locks/build" swift build ${SANTIAGO_BUILD_JOBS:+--jobs "$SANTIAGO_BUILD_JOBS"} --build-tests ${extra[@]+"${extra[@]}"} || return
   nice -n 12 swift test --skip-build --ignore-lock ${extra[@]+"${extra[@]}"} "$@" --skip "$one" >"$log.others" 2>&1 &
   others=$!
+  # (both read the build's database when they begin: at the same moment one of them finds it locked, and runs nothing)
+  for _ in $(seq 40); do
+    ! grep -aqE "^(Test Suite|Test Case|◇)" "$log.others" 2>/dev/null && kill -0 $others 2>/dev/null || break
+    sleep 0.5
+  done
   nice -n 12 swift test --skip-build --ignore-lock --no-parallel ${extra[@]+"${extra[@]}"} "$@" --skip "^(?!.*$one)" || ok=$?
   ran=$(xctests "$log")
   wait $others || ok=$?
