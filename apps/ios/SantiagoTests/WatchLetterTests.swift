@@ -179,6 +179,9 @@ struct WatchLetterTests {
         var later = one
         later.at += 500
         #expect(pace.wait(later, now: 500) == nil)
+        // (when the live times were heard last goes with the next letter, and is none by itself)
+        later.heard = later.at
+        #expect(pace.wait(later, now: 500) == nil)
         // (what an earlier start of the app has sent is known too)
         var next = WatchPace(isNews: Self.isNews)
         next.found(one)

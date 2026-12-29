@@ -14,7 +14,8 @@ nonisolated struct WatchHeard: Equatable, Sendable {
     var news: WatchNews? {
         guard var n = letter, let word else { return letter }
         n.trip = word.trip
-        if word.trip == nil { n.journeys.removeAll(where: \.isFollowed) }
+        // (its rides are of the trip before, or of another way than the one they are on by now: the right ones come with the next letter)
+        if word.trip.map({ !$0.isSameWay(as: letter?.trip) }) ?? true { n.journeys.removeAll(where: \.isFollowed) }
         return n
     }
 

@@ -1,16 +1,20 @@
 import UserNotifications
 import WatchKit
 
-/// watchOS's notifications for a trip that was started on the watch. What comes, and when, `WatchTrips` decides.
+/// watchOS's notifications for a trip the watch tells of. What comes, and when, `WatchTrips` decides.
 final class TripNotices: NSObject {
     /// A tap on one: to the trip.
     var opened: (() -> Void)?
+    /// What comes now is only felt (`WatchTrips.isFelt`).
+    var isFelt: () -> Bool = { false }
+    /// watchOS may not show any. (As of the last look.)
+    private(set) var isDenied = false
     private var center: UNUserNotificationCenter { .current() }
 
     func attach() {
         center.delegate = self
     }
-    /// Asks at the first trip that is started here; after that watchOS answers by itself.
+    /// Asks at the first trip the watch is to tell of; after that watchOS answers by itself.
     func allow() async {
         #if DEBUG
             if ProcessInfo.processInfo
@@ -37,13 +41,10 @@ final class TripNotices: NSObject {
         center.removePendingNotificationRequests(withIdentifiers: [id])
         center.removeDeliveredNotifications(withIdentifiers: [id])
     }
-    /// Removes a pending trigger once the notice has been felt on screen.
-    func cancelPending(_ id: String) {
-        center.removePendingNotificationRequests(withIdentifiers: [id])
-    }
 
     /// What is booked is what is to come: watchOS takes nothing before it may show it, and nothing of an earlier trip is to be left.
     func check(_ ahead: () -> (all: [WatchNotice], now: Double)) async {
+        isDenied = await center.notificationSettings().authorizationStatus == .denied
         let there = Set(await center.pendingNotificationRequests().map(\.identifier)
             .filter { $0.hasPrefix(WatchTrips.prefix) })
         let (all, now) = ahead()
@@ -58,11 +59,11 @@ final class TripNotices: NSObject {
 }
 
 extension TripNotices: UNUserNotificationCenterDelegate {
-    /// On screen `TripStore` lets it be felt. On a wrist that is down the app may be in front and dimmed: no haptic plays there, so the notification comes.
+    /// On the trip's page `TripStore` lets it be felt. On another page nothing would say what it is, and on a wrist that is down no haptic plays: there the notification comes.
     nonisolated func userNotificationCenter(_: UNUserNotificationCenter,
                                             willPresent _: UNNotification) async -> UNNotificationPresentationOptions
     {
-        await MainActor.run { WKApplication.shared().applicationState == .active ? [] : [.banner, .list, .sound] }
+        await MainActor.run { self.isFelt() ? [] : [.banner, .list, .sound] }
     }
     nonisolated func userNotificationCenter(_: UNUserNotificationCenter, didReceive _: UNNotificationResponse) async {
         await MainActor.run { self.opened?() }

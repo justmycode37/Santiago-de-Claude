@@ -15,7 +15,7 @@ protocol WatchPost: AnyObject {
     func say(_ message: [String: Any])
 }
 
-/// An ask from the watch, and when it was sent (by the clock of the two devices). `answer`: for one that waits for it.
+/// An ask from the watch, and when it was sent (by the timetable's clock, which both devices know). `answer`: for one that waits for it.
 struct WatchAsked {
     var what: WatchAsk
     var at: Double

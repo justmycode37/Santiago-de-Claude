@@ -179,6 +179,11 @@ final class WatchTellerTests: XCTestCase {
         XCTAssertEqual(trip.now.badge?.label, "IC")
         XCTAssertEqual(trip.since, post.letters.last?.trip?.since)
         XCTAssertEqual(try XCTUnwrap(trip.since), tracking.now, accuracy: 30)
+        // (which rides they are: on the same trip they may become others)
+        XCTAssertNotNil(trip.rides)
+        XCTAssertEqual(trip.rides, tracking.trip?.journey.ridesKey)
+        // (there is no engine: they are the timetable's)
+        XCTAssertNil(post.letters.last?.heard)
         // (by the timetable's clock, as the ride has it)
         XCTAssertEqual(trip.now.start.timeIntervalSince1970, try XCTUnwrap(tracking.trip).start, accuracy: 1)
         XCTAssertEqual(post.letters.last?.journeys.map(\.id), [OutsideJourney.followed])
@@ -202,7 +207,7 @@ final class WatchTellerTests: XCTestCase {
         tracking.stop()
         try await Task.sleep(for: .milliseconds(200))
         // (asked for now, with the iPhone away, and heard only after the next one was begun)
-        let late = Date.now.timeIntervalSince1970
+        let late = tracking.now
         try await Task.sleep(for: .milliseconds(200))
         start("b", in: 20)
         await until("the second trip") { (post.letters.last?.trip?.since).map { $0 > first } == true }
@@ -211,7 +216,7 @@ final class WatchTellerTests: XCTestCase {
         await until("an answer") { answer != nil }
         XCTAssertTrue(tracking.isTracking)
         XCTAssertEqual(answer?.trip?.since, post.letters.last?.trip?.since, "the watch hears what is followed instead")
-        teller.take(WatchAsked(what: .end, at: Date.now.timeIntervalSince1970) {
+        teller.take(WatchAsked(what: .end, at: tracking.now) {
             answer = WatchParcel.open($0, WatchParcel.news)
         })
         await until("it is over") { !tracking.isTracking && answer?.trip == nil }
@@ -234,13 +239,13 @@ final class WatchTellerTests: XCTestCase {
     func testALinkOpensAtOnceOrWaitsForATap() async throws {
         search.saved.setRole(.home, home())
         isInFront = true
-        teller.take(WatchAsked(what: .open(.home), at: Date.now.timeIntervalSince1970))
+        teller.take(WatchAsked(what: .open(.home), at: tracking.now))
         await until("opened") { router.waiting?.link == .go(.home) }
         XCTAssertTrue(notices.there.isEmpty)
 
         isInFront = false
         router = AppRouter()
-        teller.take(WatchAsked(what: .open(.work), at: Date.now.timeIntervalSince1970))
+        teller.take(WatchAsked(what: .open(.work), at: tracking.now))
         await until("a notification") { !notices.there.isEmpty }
         let content = try XCTUnwrap(notices.there.values.first?.content)
         XCTAssertEqual(content.title, store.state.words.work)
@@ -250,7 +255,7 @@ final class WatchTellerTests: XCTestCase {
         XCTAssertFalse(WatchOpener.opened(UNMutableNotificationContent(), router: router))
         // (hours ago)
         notices.remove(Array(notices.there.keys))
-        teller.take(WatchAsked(what: .open(.home), at: Date.now.timeIntervalSince1970 - 7200))
+        teller.take(WatchAsked(what: .open(.home), at: tracking.now - 7200))
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertTrue(notices.there.isEmpty)
     }
@@ -277,5 +282,26 @@ final class WatchTellerTests: XCTestCase {
         XCTAssertNil(router.waiting)
         line.teller = teller
         await until("opened") { router.waiting?.link == .go(.home) }
+    }
+    func testAnEndFromBeforeTheStoresAreThereIsHeardToo() async throws {
+        start("a", in: 10)
+        await until("the trip") { post.letters.last?.trip != nil }
+        let line = WatchLink()
+        var answers = 0
+        line.session(
+            .default,
+            didReceiveMessage: WatchParcel.pack(WatchAsk.end, as: WatchParcel.ask)
+                .merging([WatchParcel.at: tracking.now]) { $1 }
+        ) { _ in answers += 1 }
+        await until("an answer") { answers == 1 }
+        XCTAssertTrue(tracking.isTracking)
+        line.teller = teller
+        await until("it is over") { !tracking.isTracking }
+    }
+
+    /// The watch lets that word run out by its sign.
+    func testOffTheRouteHasTheSignTheWatchKnowsItBy() {
+        XCTAssertEqual(Guidance(kind: .trouble, action: .offRoute, key: "k").symbol(isSoonOff: false),
+                       WatchTripRules.offRoute)
     }
 }

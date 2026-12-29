@@ -14,6 +14,9 @@ nonisolated struct WatchNews: Codable, Equatable, Sendable {
     var spots: [String: WatchSpot] = [:]
     /// The followed one and the next of the saved ones.
     var journeys: [OutsideJourney] = []
+    /// When the times of the followed one were heard last, to the second, by the same clock as `at`: its own `asOf` is in steps of ten minutes, so that it is not news
+    /// all the time. nil: never yet, or an app that does not say it.
+    var heard: Double?
     /// The stops to show: the one opened last, then the starred ones.
     var stops: [OutsideStop] = []
     /// The one opened last on the iPhone, which the complication shows; nil: there is none, or the history was cleared. (Never a starred one in its place.)
@@ -42,6 +45,7 @@ nonisolated extension WatchNews {
             // (of a place that is not there nobody has to know where it is)
             spots: (c.readable(byName: WatchSpot.self, forKey: .spots) ?? [:]).filter { ids.contains($0.key) },
             journeys: c.readable(forKey: .journeys, most: OutsideStore.maxJourneys),
+            heard: try? c.decode(Double.self, forKey: .heard),
             stops: c.readable(forKey: .stops, most: Self.maxStops),
             last: try? c.decode(OutsideStop.self, forKey: .last),
             options: (try? c.decode(Data.self, forKey: .options)) ?? Data(),
@@ -67,6 +71,16 @@ nonisolated struct WatchTrip: Codable, Equatable, Sendable {
     var words: TripNowWords
     /// When following it began, by the same clock: of two trips the one that was started last counts, and an "End" from the watch is only for what was followed by then.
     var since: Double?
+    /// Its rides (`Journey.ridesKey`): on the same trip they may be others by now.
+    var rides: String?
+
+    /// Whether the rides that came with `other` are those of this one. (What one of them does not say is held for the same.)
+    func isSameWay(as other: WatchTrip?) -> Bool {
+        func isSame<T: Equatable>(_ a: T?, _ b: T?) -> Bool {
+            a == nil || b == nil || a == b
+        }
+        return isSame(since, other?.since) && isSame(rides, other?.rides)
+    }
 }
 
 /// What the iPhone says of its trip between two letters.
@@ -99,7 +113,7 @@ nonisolated enum WatchAsk: Codable, Equatable, Sendable {
 nonisolated enum WatchParcel {
     /// A `WatchNews`, a `WatchTripWord`, a `WatchAsk`.
     static let news = "news", trip = "trip", ask = "ask"
-    /// When it was asked (Unix seconds), beside what may arrive much later (`transferUserInfo`): "End" is not for a trip that was begun after it.
+    /// When it was asked (Unix seconds, by the timetable's clock), beside what may arrive much later (`transferUserInfo`): "End" is not for a trip that was begun after it.
     static let at = "at"
     /// What the system hands over off the main thread, one after the other, is taken in the same order. (Of two `Task`s nobody knows which is first.)
     static func inOrder(_ take: @escaping @MainActor @Sendable () -> Void) {

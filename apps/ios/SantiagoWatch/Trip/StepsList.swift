@@ -9,10 +9,12 @@ struct TripStepsPage: View {
     @State private var isAsking = false
 
     var body: some View {
+        // (its times are by the timetable's clock)
+        let off = model.store.clockError
         ScrollViewReader { scroll in
             ScrollView {
-                Ticking { now in
-                    let steps = WatchStep.all(journey, now: now), current = WatchStep.current(steps)
+                Ticking(turns: journey.rides.flatMap { [$0.dep - off, $0.arr - off] }) { now in
+                    let steps = WatchStep.all(journey, now: now + off), current = WatchStep.current(steps)
                     StepsList(steps: steps, words: model.words)
                         // (it opens at the present step, and goes on with the trip)
                         .onChange(of: current, initial: true) { if let current, current > 0 { scroll.scrollTo(
@@ -25,13 +27,13 @@ struct TripStepsPage: View {
                     .horizontal,
                     WatchSize.side
                 ).padding(.top, 12) }
-                if model.trip.isPhones { PhoneButton(link: .journey(OutsideJourney.followed)).padding(
+                if !model.trip.isOwn { PhoneButton(link: .journey(OutsideJourney.followed)).padding(
                     .horizontal,
                     WatchSize.side
                 ).padding(.top, 16) }
-                // (at the end of everything, and it asks: nobody ends a trip by chance)
+                // (at the end of everything)
                 Button { isAsking = true } label: { Text(verbatim: words.end).frame(maxWidth: .infinity) }
-                    .padding(.horizontal, WatchSize.side).padding(.top, model.trip.isPhones ? 4 : 16).id("end")
+                    .padding(.horizontal, WatchSize.side).padding(.top, model.trip.isOwn ? 16 : 4).id("end")
             }
             #if DEBUG
             .task {
@@ -42,9 +44,7 @@ struct TripStepsPage: View {
             }
             #endif
         }
-        .confirmationDialog(Text(verbatim: words.destination), isPresented: $isAsking, titleVisibility: .visible) {
-            Button(role: .destructive) { model.endTrip() } label: { Text(verbatim: words.end) }
-        }
+        .modifier(AsksToEnd(words: words, isAsking: $isAsking))
     }
 }
 
@@ -80,9 +80,9 @@ private struct StepRow: View {
     @ViewBuilder private var content: some View {
         switch step.kind {
         case .walk(let min): foot(words.walk, min, "figure.walk")
-        case .change(let min, let isMissed):
+        case .change(let min, let isMissed, let place):
             if isMissed {
-                Text(verbatim: OutsideWords.fill(words.noTime, "")).font(.callout.weight(.semibold))
+                Text(verbatim: OutsideWords.fill(words.noTime, place)).font(.callout.weight(.semibold))
                     .foregroundStyle(Palette.alert)
             } else { foot(words.change, min, "figure.walk") }
         case .there(let name):

@@ -57,10 +57,11 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
         self.store = store
         inbox = WatchInbox(store: store, own: own)
         (ways, boards) = (WaysStore(own: own), BoardStore(store: store))
-        phone = PhoneLink()
+        phone = PhoneLink(store: store)
         trip = TripStore(store: store, phone: phone)
         trip.send = WatchLine.send
         trip.notices.opened = { [weak self] in self?.path = [.trip] }
+        trip.isOnPage = { [weak self] in self?.isOnShow(.trip) == true }
         phone.heard = { [weak self] in self?.take($0, asked: $1) }
         phone.heardTrip = { [weak self] in self?.take($0) }
         phone.mark = { [weak self] in self?.inbox.heard.count ?? 0 }
@@ -123,7 +124,8 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
         case .journey(let id):
             if id == OutsideJourney.followed { return path = [.trip] }
             // (a saved one is shown with its steps and Start)
-            let saved = news?.journeys.first { $0.id == id && !$0.isOver(Date.now.timeIntervalSince1970) }
+            let saved = news?.journeys
+                .first { $0.id == id && !$0.isOver(Date.now.timeIntervalSince1970 + store.clockError) }
             path = saved.map { [.way($0)] } ?? []
         case .search:
             typed = ""
@@ -211,7 +213,7 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
     /// The trip does not work any more: the ways to where it was to go, from where they are, else from its next stop.
     func findOtherWay() {
         guard let journey = tripPage?.journey else { return path = [] }
-        let next = journey.nextStop(Date.now.timeIntervalSince1970),
+        let next = journey.nextStop(Date.now.timeIntervalSince1970 + store.clockError),
             own = state.places.first { $0.title == journey.destination }.flatMap { place($0.id) }
         Task {
             var there = own
