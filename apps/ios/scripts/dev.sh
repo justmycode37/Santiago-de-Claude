@@ -210,15 +210,22 @@ case "$cmd" in
     xcb -configuration Release -destination 'generic/platform=iOS' -archivePath "$out" CODE_SIGNING_ALLOWED=NO archive | sed 's/ARCHIVE/BUILD (archive)/' | summary
     a="$out/Products/Applications/Santiago.app"
     [ -d "$a" ] || exit 1
-    for f in PrivacyInfo.xcprivacy Assets.car Info.plist PlugIns/SantiagoWidgets.appex/{SantiagoWidgets,PrivacyInfo.xcprivacy,platforms.bin,journey-line-colors.json} PlugIns/SantiagoShare.appex/{SantiagoShare,PrivacyInfo.xcprivacy}; do [ -e "$a/$f" ] || echo "MISSING: $f"; done
+    for f in PrivacyInfo.xcprivacy Assets.car Info.plist PlugIns/SantiagoWidgets.appex/{SantiagoWidgets,PrivacyInfo.xcprivacy,platforms.bin,journey-line-colors.json} PlugIns/SantiagoShare.appex/{SantiagoShare,PrivacyInfo.xcprivacy} \
+      Watch/SantiagoWatch.app/{SantiagoWatch,PrivacyInfo.xcprivacy,Assets.car,Info.plist,platforms.bin} Watch/SantiagoWatch.app/PlugIns/SantiagoWatchWidgets.appex/{SantiagoWatchWidgets,PrivacyInfo.xcprivacy}; do [ -e "$a/$f" ] || echo "MISSING: $f"; done
     for k in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion MinimumOSVersion CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName ITSAppUsesNonExemptEncryption; do
       printf '%s: ' "$k"
       plutil -extract "$k" raw "$a/Info.plist"
     done
-    for x in SantiagoWidgets SantiagoShare; do for k in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion MinimumOSVersion; do # (the App Store takes only the app's own version)
-      printf '%s %s: ' "$x" "$k"
-      plutil -extract "$k" raw "$a/PlugIns/$x.appex/Info.plist"
+    for x in PlugIns/SantiagoWidgets.appex PlugIns/SantiagoShare.appex Watch/SantiagoWatch.app Watch/SantiagoWatch.app/PlugIns/SantiagoWatchWidgets.appex; do for k in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion MinimumOSVersion; do # (the App Store takes only the app's own version)
+      printf '%s %s: ' "$(basename "${x%.*}")" "$k"
+      plutil -extract "$k" raw "$a/$x/Info.plist"
     done; done
+    for k in WKApplication WKCompanionAppBundleIdentifier WKRunsIndependentlyOfCompanionApp CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName ITSAppUsesNonExemptEncryption; do
+      printf 'SantiagoWatch %s: ' "$k"
+      plutil -extract "$k" raw "$a/Watch/SantiagoWatch.app/Info.plist"
+    done
+    # (watches up to Series 8 and the first Ultra run arm64_32)
+    case " $(lipo -archs "$a/Watch/SantiagoWatch.app/SantiagoWatch") " in *" arm64_32 "*" arm64 "* | *" arm64 "*" arm64_32 "*) ;; *) echo "WARNING: the watch app is not built for all watches: $(lipo -archs "$a/Watch/SantiagoWatch.app/SantiagoWatch")" ;; esac
     grep -qE 'static let ours = AppContact\(name: "[^"]+", email: "[^"]+", page: "[^"]+"\)' "$here/Santiago/Settings/Model/AppContact.swift" ||
       echo "WARNING: nobody to contact. Name, mail and support page are missing in Santiago/Settings/Model/AppContact.swift: Settings shows no contact, and the privacy page not who is responsible nor how a shared journey is deleted"
     ! grep -qa "Run the app at this time" "$a/Santiago" || echo "WARNING: the testing tools (Settings › Developer mode) are in this build"
