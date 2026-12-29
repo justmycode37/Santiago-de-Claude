@@ -63,8 +63,14 @@ impl Core for Fake {
     fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer, Fault> {
         self.used()?;
         let mut w = self.w.borrow_mut();
+        let is_unseen = method == UNSEEN;
         let method = cached_method(method).unwrap_or(method);
-        let missing: Vec<String> = w.wants.iter().map(|n| n.to_string()).filter(|n| !self.has.contains(n)).collect();
+        let missing: Vec<String> = w
+            .wants
+            .iter()
+            .map(|n| n.to_string())
+            .filter(|n| !self.has.contains(n) && !(is_unseen && n.starts_with(LINES)))
+            .collect();
         Ok(if missing.is_empty() {
             if method == "Prepare" {
                 w.prepared = Some(request.to_vec());
@@ -536,7 +542,7 @@ fn no_lines_in_the_background() {
     let few = a.lines_asked();
     assert!(!few.is_empty() && few.len() < 9, "{few:?}");
     for _ in 0..3 {
-        assert_eq!(a.answer("CachedRefresh", true).0, "None");
+        assert_eq!(a.answer("CachedRefresh", true).0, "Refresh  live");
         a.run(NO_LINES);
     }
     assert!(a.lines_asked().is_empty());
@@ -850,6 +856,64 @@ fn locked_phone_refreshes_held_rides_without_exposing_them_or_keeping_the_engine
     a.s.memory_is_short(a.t);
     assert_eq!(a.answer("CachedRefresh", true).0, "None");
     assert!(a.asked.is_empty());
+}
+
+#[test]
+fn a_locked_phone_hears_of_delays_though_it_cannot_read_the_lines() {
+    let mut a = with_lines(3, "shapes/1");
+    a.s.front(false, a.t);
+    for _ in 0..3 {
+        assert_eq!(a.answer("CachedRefresh", true).0, "Refresh  live");
+        a.run(30_000);
+    }
+    assert!(a.lines_asked().is_empty());
+    // In front they are wanted.
+    a.s.front(true, a.t);
+    a.run(100);
+    assert_eq!(a.answer("CachedRefresh", true).0, "None");
+    assert_eq!(a.answer("CachedRefresh", true).0, "Refresh shapes/1 live");
+}
+
+#[test]
+fn held_rides_wait_for_live_data_that_is_slow() {
+    for is_locked in [true, false] {
+        for (takes, live) in [(650, " live"), (1_500, " live"), (3_500, " live"), (8_000, "")] {
+            let mut a = App::open();
+            a.run(61_000);
+            a.w().takes.insert("live/now".into(), takes);
+            if is_locked {
+                a.s.front(false, a.t);
+            }
+            let (t, id) = (a.t, a.ask("CachedRefresh", true));
+            a.run(10_000);
+            let (said, after) = a.told(id, t);
+            assert_eq!(said, format!("Refresh {live}"), "locked {is_locked}, {takes} ms");
+            assert!(after <= HELD, "{after}");
+        }
+    }
+}
+
+#[test]
+fn locked_while_it_opens_or_short_of_memory_held_rides_are_heard_of_later() {
+    let noted = r#"{"format":2,"release":"00000000000000aa"}"#;
+    let mut a = App::with(true, Some(noted), false);
+    a.w().kept = vec![A.into()];
+    a.s.front(true, a.t);
+    a.s.front(false, a.t);
+    assert_eq!(a.answer("CachedRefresh", true).0, "Refresh  live");
+    a.s.memory_is_short(a.t);
+    a.s.memory_is_short(a.t);
+    assert_eq!(a.answer("CachedRefresh", true).0, "None");
+    a.run(SHORT);
+    assert_eq!(a.answer("CachedRefresh", true).0, "Refresh  live");
+    assert_eq!((a.is(), a.times("base.bin")), (State::Closed, 0));
+    // Where there was no timetable yet none is loaded.
+    let mut a = App::new(true);
+    a.s.front(true, a.t);
+    a.s.front(false, a.t);
+    a.run(1_000);
+    assert_eq!(a.answer("CachedRefresh", true).0, "None");
+    assert_eq!(a.times("base.bin"), 0);
 }
 
 #[test]
@@ -1383,8 +1447,10 @@ fn whatever_happens() {
                 }
                 9 => a.w().says.clear(),
                 10 => {
-                    a.w().wants =
-                        [vec![], vec!["ground/1"], vec!["live/profiles"], vec!["server"]][dice(4) as usize].clone()
+                    a.w().lines = 6;
+                    a.w().wants = [vec![], vec!["ground/1"], vec!["live/profiles"], vec!["server"], vec!["shapes/4"]]
+                        [dice(5) as usize]
+                        .clone()
                 }
                 11 => a.s.prepare(vec![], dice(2) == 0, a.t),
                 12 if !asked.is_empty() => {
@@ -1396,6 +1462,7 @@ fn whatever_happens() {
                     a.w().takes.insert("client/00000000000000aa/ground/1.bin".into(), takes);
                     a.w().takes.insert("live/now".into(), takes);
                 }
+                15 => asked.push(a.ask(["CachedRefresh", "CachedVehicles"][dice(2) as usize], true)),
                 _ => asked.push(a.ask("Plan", dice(3) == 0)),
             }
             a.run([0, 0, 5, 300, 2_000, 30_000, 70_000][dice(7) as usize]);

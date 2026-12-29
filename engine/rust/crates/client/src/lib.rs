@@ -350,6 +350,9 @@ impl Engine {
             if cached.is_some() {
                 wants.retain(|name| !name.starts_with("occupancy/"));
             }
+            if method == session::UNSEEN {
+                wants.retain(|name| !name.starts_with("shapes/"));
+            }
             if wants.is_empty() {
                 break answer;
             }

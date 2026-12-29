@@ -15,6 +15,8 @@ const NO_LIVE: i64 = 15_000;
 const LIVE_PAUSE: i64 = 4_000;
 /// Where the server does not answer, there is hardly any live data either: not waited for longer.
 const ALONE: i64 = 700;
+/// But held rides are asked for just because of it.
+const HELD: i64 = 4_500;
 /// Whether there is a new release is looked up so often, and after something that hints at one.
 const CHECK: i64 = 30 * 60_000;
 const HINT: i64 = 60_000;
@@ -40,6 +42,9 @@ const SHORT: i64 = 60_000;
 const BREAKS: i64 = 10 * 60_000;
 const TRIP: &str = "Plan";
 const PREPARE: &str = "Prepare";
+const REFRESH: &str = "CachedRefresh";
+/// The same while the phone is locked, when the files that tell where one was cannot be read: without the lines, which nobody sees then.
+pub(super) const UNSEEN: &str = "UnseenRefresh";
 const NEVER: i64 = i64::MIN / 2;
 
 // A fix, a saved place or the first search result can select a revealing piece of the map.
@@ -48,7 +53,7 @@ pub(super) fn cached_method(method: &str) -> Option<&str> {
         "CachedPlan" => Some(TRIP),
         "CachedWalk" => Some("PlanWalk"),
         "CachedVehicles" => Some("Vehicles"),
-        "CachedRefresh" => Some("Refresh"),
+        REFRESH | UNSEEN => Some("Refresh"),
         "CachedDue" => Some("Due"),
         "CachedMatch" => Some("Match"),
         "CachedGetTrip" => Some("GetTrip"),
@@ -168,6 +173,10 @@ struct Question {
 }
 
 impl Question {
+    /// When it no longer waits for live data.
+    fn is_patient_till(&self) -> i64 {
+        self.asked + if self.method == REFRESH { HELD } else { ALONE }
+    }
     fn ahead(method: &str, request: Vec<u8>, asked: i64) -> Question {
         Question {
             id: 0,
@@ -346,8 +355,9 @@ impl<S: Source> Session<S> {
         self.now = now;
         if !on {
             if self.visibility == Visibility::Foreground {
-                self.visibility =
-                    if self.state == State::Closed { Visibility::Inactive } else { Visibility::Background };
+                // (one that was just opening is there for the held rides)
+                let is_none = self.state == State::Closed && !self.is_at_it();
+                self.visibility = if is_none { Visibility::Inactive } else { Visibility::Background };
             }
             return self.close();
         }
@@ -396,7 +406,10 @@ impl<S: Source> Session<S> {
     pub fn memory_is_short(&mut self, now: i64) {
         self.now = now;
         if now - std::mem::replace(&mut self.short, now) < SHORT {
-            self.visibility = Visibility::Inactive;
+            // (while the phone is locked it is closed after each question anyway: held rides may ask again later)
+            if self.visibility != Visibility::Background {
+                self.visibility = Visibility::Inactive;
+            }
             return self.close();
         }
         if self.core.is_none() {
@@ -415,7 +428,8 @@ impl<S: Source> Session<S> {
         self.now = now;
         // While locked, wake only for held rides. Never open a new timetable or accept a planner request.
         if self.visibility == Visibility::Background {
-            if method != "CachedRefresh" || !self.may_open || self.release.is_none() {
+            let is_short = self.now - self.short < SHORT;
+            if method != REFRESH || !self.may_open || self.release.is_none() || is_short {
                 return self.out.push_back(Do::Answer(id, Said::None));
             }
             if self.state == State::Closed {
@@ -636,7 +650,7 @@ impl<S: Source> Session<S> {
 
     fn wakes_at(&self) -> Option<i64> {
         let files = self.gets.iter().map(|g| g.till);
-        let alone = self.line.iter().filter(|q| q.alone).map(|q| q.asked + ALONE).filter(|&t| t > self.now);
+        let alone = self.line.iter().filter(|q| q.alone).map(|q| q.is_patient_till()).filter(|&t| t > self.now);
         let is_idle = self.core.is_some() && self.work.is_none() && self.line.is_empty();
         let pause = match (self.is_rested, self.is_quiet) {
             _ if !is_idle => None,
@@ -943,7 +957,7 @@ impl<S: Source> Session<S> {
                     self.want_live();
                 }
                 let q = &self.line[n];
-                if self.is_live_on_its_way() && !(q.alone && self.now - q.asked >= ALONE) {
+                if self.is_live_on_its_way() && !(q.alone && self.now >= q.is_patient_till()) {
                     n += 1;
                     continue;
                 }
@@ -1068,7 +1082,8 @@ impl<S: Source> Session<S> {
             return self.answer_work(said);
         }
         let cached = cached_method(&q.method).is_some();
-        let said = match core.ask(&q.method, &q.request) {
+        let is_unseen = q.method == REFRESH && self.visibility == Visibility::Background;
+        let said = match core.ask(if is_unseen { UNSEEN } else { &q.method }, &q.request) {
             Ok(Answer::Done(data)) => Said::Done { data, live },
             Ok(Answer::Refused(s)) => Said::Refused { code: s.code, message: s.message },
             Ok(Answer::Wants(_)) if q.method == PREPARE => Said::None,
