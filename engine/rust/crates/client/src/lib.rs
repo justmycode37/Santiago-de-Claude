@@ -1006,6 +1006,21 @@ mod tests {
         let plain = e.without_map(|app| answers::Plan::asked(app, asked.clone()).and_then(|p| p.whole(app))).unwrap();
         let ratio = walk.duration_s as f32 / direct(&plain).duration_s as f32;
         assert!((ratio - GUESSED).abs() < 0.01, "{ratio}");
+        // What the traveller prefers, the time range and the longest walk hold here, too.
+        let mut ranged = asked.clone();
+        ranged.choose = Some(pb::Choose {
+            window_s: 1800,
+            less_walking: true,
+            flatter: true,
+            strict_walk: true,
+            ..Default::default()
+        });
+        for (longest, is_there) in [(20.0, true), (2.0, false)] {
+            ranged.options = Some(pb::PlanOptions { max_walk_min: Some(longest), ..Default::default() });
+            let a = of(e.estimate(&ranged.encode_to_vec(), true).unwrap());
+            assert!(a.choice.as_ref().unwrap().ranked && a.earlier.is_none() && a.later.is_none());
+            assert_eq!(a.walk_only.is_some(), is_there, "at most {longest} min");
+        }
         // Stairs are not guessed: without the footpaths there is no answer, only what it wants.
         e.ground.take();
         asked.options = Some(pb::PlanOptions { stairs: pb::Stairs::Never as i32, ..Default::default() });

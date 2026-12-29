@@ -982,7 +982,7 @@ impl App {
         });
         let asked = longest_walk(&opt);
         let first = self.plan_within(req, &opt, time, page, wanted, asked);
-        if !nothing(&first) {
+        if !nothing(&first) || req.choose.as_ref().is_some_and(|c| c.strict_walk) {
             return first;
         }
         let mut tried = far_reach(req.arrive_by, &profile_from(&opt), asked, asked);
@@ -1117,7 +1117,10 @@ impl App {
         };
         let profile = WalkProfile { at: Some(asked.walk_time()), ..profile_from(opt) };
         let (margin, max_walk, live_arc) = (opt.transfer_margin_s.clamp(0, 1800), longest_walk(opt), self.live_view());
-        let (live, far) = (live_arc.as_deref(), far_reach(req.arrive_by, &profile, reach, max_walk));
+        let window = req.choose.as_ref().map_or(0, |c| c.window_s as Secs);
+        let strict = req.choose.as_ref().is_some_and(|c| c.strict_walk);
+        let live = live_arc.as_deref();
+        let far = if strict { reach } else { far_reach(req.arrive_by, &profile, reach, max_walk) };
         let via_ep = req
             .via
             .iter()
@@ -1409,7 +1412,7 @@ impl App {
         let days = match dir {
             Dir::After(t) => days(t, t + 48 * 3600 + 1),
             Dir::Before(t) => days(t - 14 * 3600, t + 2 * 3600),
-            Dir::ArriveBy(t) => days(t - (14 * 3600 + back) as i64, t - back as i64),
+            Dir::ArriveBy(t) => days(t - (14 * 3600 + back + window) as i64, t - back as i64),
         };
         let (to_near, to_far) = to_served(&days);
         let (from_near, from_far) = (
@@ -1446,6 +1449,11 @@ impl App {
         let (mut picked, mut qdate) = (Vec::new(), 0);
         if search_near || search_wide {
             match dir {
+                Dir::After(t) if window > 0 => {
+                    let (d, s) = time::from_unix(t);
+                    (qdate, query.date) = (d, d);
+                    picked = search(&query, s, window, 4);
+                }
                 Dir::After(t) => {
                     let (d, s) = time::from_unix(t);
                     (qdate, query.date) = (d, d);
@@ -1483,14 +1491,20 @@ impl App {
                 }
                 Dir::Before(t) | Dir::ArriveBy(t) => {
                     let by_arrival = matches!(dir, Dir::ArriveBy(_));
-                    for total in [4 * 3600, 14 * 3600] {
+                    for total in [4 * 3600 + window, 14 * 3600 + window] {
                         let (d, s) = time::from_unix(t - (total + back) as i64);
                         (qdate, query.date) = (d, d);
                         let (limit, tail) = (s + total + back, if by_arrival { 0 } else { 2 * 3600 });
                         query.max_arr = by_arrival.then_some(limit);
                         picked = search(&query, s, total + tail, if tail > 0 { 6 } else { 4 })
                             .into_iter()
-                            .filter(|j| if by_arrival { j.arr <= limit } else { j.dep <= limit })
+                            .filter(|j| {
+                                if by_arrival {
+                                    j.arr <= limit && (window == 0 || j.arr >= limit - window)
+                                } else {
+                                    j.dep <= limit
+                                }
+                            })
                             .collect();
                         if picked.iter().filter(|j| !is_long(j)).count() >= 3 {
                             break;
@@ -1500,27 +1514,33 @@ impl App {
             }
         }
 
-        let backwards = matches!(dir, Dir::Before(_) | Dir::ArriveBy(_));
-        let (mut long, mut near): (Vec<Journey>, Vec<Journey>) = picked.into_iter().partition(is_long);
-        let cut = |js: &mut Vec<Journey>| {
-            if backwards {
-                drop(js.drain(..js.len().saturating_sub(WANT)));
-            } else {
-                js.truncate(WANT);
+        // A window is one result set. Rank all its departures before limiting the visible list.
+        let (picked, pages) = if window > 0 {
+            (picked, None)
+        } else {
+            let backwards = matches!(dir, Dir::Before(_) | Dir::ArriveBy(_));
+            let (mut long, mut near): (Vec<Journey>, Vec<Journey>) = picked.into_iter().partition(is_long);
+            let cut = |js: &mut Vec<Journey>| {
+                if backwards {
+                    drop(js.drain(..js.len().saturating_sub(WANT)));
+                } else {
+                    js.truncate(WANT);
+                }
+            };
+            cut(&mut near);
+            match (backwards, near.first(), near.last()) {
+                (false, _, Some(last)) => long.retain(|j| j.dep <= last.dep),
+                (true, Some(first), _) => long.retain(|j| j.dep >= first.dep),
+                _ => {}
             }
+            cut(&mut long);
+            let rescue = !matches!(dir, Dir::ArriveBy(_));
+            let ((mut picked, near_pages), (long, long_pages)) = (page(near, rescue), page(long, rescue));
+            let pages = near_pages.or(long_pages);
+            picked.extend(long);
+            picked.sort_by_key(|j| (j.dep, j.arr, j.transfers));
+            (picked, pages)
         };
-        cut(&mut near);
-        match (backwards, near.first(), near.last()) {
-            (false, _, Some(last)) => long.retain(|j| j.dep <= last.dep),
-            (true, Some(first), _) => long.retain(|j| j.dep >= first.dep),
-            _ => {}
-        }
-        cut(&mut long);
-        let rescue = !matches!(dir, Dir::ArriveBy(_));
-        let ((mut picked, near_pages), (long, long_pages)) = (page(near, rescue), page(long, rescue));
-        let pages = near_pages.or(long_pages);
-        picked.extend(long);
-        picked.sort_by_key(|j| (j.dep, j.arr, j.transfers));
         let refs: Vec<&Journey> = picked.iter().collect();
         let lw = Leeway {
             date: qdate,

@@ -321,11 +321,14 @@ class MapChromeTest {
         ui.onNodeWithContentDescription("Swap start and destination").assertIsDisplayed()
         ui.onNodeWithText("Close").assertIsDisplayed()
 
-        // Setting destination reveals "Leave now" and "Less outside" chips
+        // Setting destination reveals "Leave now" and "Options" chips
         ui.runOnIdle { model.destination = bern }
         ui.onNodeWithText("Leave now").assertIsDisplayed()
-        ui.onNodeWithText("Less outside").assertIsDisplayed().performClick()
-        ui.runOnIdle { assertTrue(model.settings.prefs.lessOutside) }
+        ui.onNodeWithText("Options").assertIsDisplayed().performClick()
+        ui.runOnIdle {
+            assertEquals(Panel.Options, model.panel)
+            model.back()
+        }
 
         // Closing resets and collapses back to single pill
         ui.onNodeWithText("Close").performClick()

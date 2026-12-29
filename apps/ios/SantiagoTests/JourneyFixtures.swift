@@ -188,6 +188,7 @@ nonisolated enum Fx {
         let quickest = offers.min { a, b in a.cancelled == b.cancelled ? cost(a) < cost(b) : b.cancelled }
         var out = answer
         out.choice.offers = offers
+        out.choice.ranked = true
         if let wanted = offers.first(where: isWanted) { out.choice.wanted = wanted.id }
         let walk = answer.hasWalkOnly ? answer.walkOnly.id : nil
         if let best = out.choice.hasWanted ? out.choice.wanted : quickest?.id ?? walk { out.choice.best = best }

@@ -124,9 +124,11 @@ internal fun TripTimeSheet(model: Planner, modifier: Modifier = Modifier) {
         LaunchedEffect(model) { model.refreshCoverage() }
     }
     val nowMs = remember { EngineClock.nowMs() }
+    val initialWindow = if (model.tappedTime == null) model.windowS else 0
     val initialDraft = remember {
         initialTripTimeDraft(
-            requestedTimeSeconds = model.tappedTime?.seconds ?: model.time,
+            requestedTimeSeconds =
+                model.tappedTime?.seconds ?: model.time?.minus(if (model.arriveBy) initialWindow else 0),
             requestedArriveBy = model.tappedTime?.arrive ?: model.arriveBy,
             lastArriveBy = model.settings.lastArriveBy,
             activeDepSeconds = model.active?.dep,
@@ -136,6 +138,10 @@ internal fun TripTimeSheet(model: Planner, modifier: Modifier = Modifier) {
     }
     TripTimeEditor(
         initialDraft = initialDraft,
+        initialWindow = initialWindow,
+        onRange = { anchor, arrive, span ->
+            if (model.panel == Panel.Time) model.updateTime(anchor, arrive, span)
+        },
         nowMs = nowMs,
         coverage = coverage,
         hasDestination = model.tappedTime?.guidance != null || model.destination != null,
@@ -218,6 +224,8 @@ internal fun TripTimeEditor(
     onClose: () -> Unit,
     onLeaveNow: () -> Unit,
     onSubmit: (epochSeconds: Int, arriveBy: Boolean) -> Unit,
+    initialWindow: Int = 0,
+    onRange: ((Int, Boolean, Int) -> Unit)? = null,
     modifier: Modifier = Modifier,
     lastConnection: (@Composable (LocalDate, Boolean) -> Unit)? = null,
 ) {
@@ -239,7 +247,19 @@ internal fun TripTimeEditor(
         remember(draft.date, draft.time, draft.preferLaterOverlap) {
             resolveSwissDateTime(draft.date, draft.time, draft.preferLaterOverlap)
         }
-    val canSubmit = draft.date in coverage && resolution.isWithinEpochIntRange
+    var ranged by remember { mutableStateOf(initialWindow > 0) }
+    var until by remember {
+        mutableStateOf(
+            resolution.zoned.plusSeconds(if (initialWindow > 0) initialWindow.toLong() else 3600L).toLocalTime(),
+        )
+    }
+    val endDay = if (until < draft.time) draft.date.plusDays(1) else draft.date
+    val end = resolveSwissDateTime(endDay, until)
+    val span = end.epochSeconds - resolution.epochSeconds
+    val canSubmit =
+        draft.date in coverage &&
+            resolution.isWithinEpochIntRange &&
+            (!ranged || (span > 0 && endDay in coverage && end.isWithinEpochIntRange))
 
     val todayLabel = tr("Today")
     val tomorrowLabel = tr("Tomorrow")
@@ -264,12 +284,18 @@ internal fun TripTimeEditor(
         }
     val modeLabel = tr(if (draft.arriveBy) "Arrive by" else "Depart at")
     val summaryText =
-        if (resolution.isAutumnOverlap) {
+        if (ranged) {
+            tr(if (draft.arriveBy) "Arrive" else "Leave") +
+                " · $dateChipText, $resolvedTimeText–" +
+                formatSwissTime(end.zoned.toLocalTime()) +
+                if (endDay != draft.date) " +1" else ""
+        } else if (resolution.isAutumnOverlap) {
             "$modeLabel · $dateChipText, $resolvedTimeText (${formatUtcOffset(resolution.zoned.offset)})"
         } else {
             "$modeLabel · $dateChipText, $resolvedTimeText"
         }
-    val summaryDescription = "$modeLabel, $fullDateText, $resolvedTimeText, $swissTimeSubtitle"
+    val summaryDescription =
+        if (ranged) summaryText else "$modeLabel, $fullDateText, $resolvedTimeText, $swissTimeSubtitle"
     val submitLabel = tr(if (hasDestination) "Search" else "Done")
     val leaveNowLabel = tr("Leave now")
 
@@ -325,6 +351,7 @@ internal fun TripTimeEditor(
             TripTimeModeToggle(
                 arriveBy = draft.arriveBy,
                 stacked = stackedMode,
+                ranged = ranged,
                 onSelect = { arrive -> draft = draft.copy(arriveBy = arrive) },
             )
 
@@ -443,7 +470,25 @@ internal fun TripTimeEditor(
                 )
             }
 
-            lastConnection?.invoke(draft.date, draft.date in coverage)
+            if (onRange != null) {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        ranged = !ranged
+                        if (ranged) until = resolution.zoned.plusHours(1).toLocalTime()
+                    },
+                ) {
+                    Text(tr(if (ranged) "Use one time" else "Time range"))
+                }
+                if (ranged) {
+                    Text(tr(if (endDay == draft.date) "Until" else "Until tomorrow"), color = colors.barSecondary)
+                    TripTimeClockEditorCard(
+                        time = until,
+                        onTimeChange = { until = it },
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            }
+            if (!ranged) lastConnection?.invoke(draft.date, draft.date in coverage)
 
             // Native timetable coverage alert
             if (draft.date !in coverage) {
@@ -532,7 +577,10 @@ internal fun TripTimeEditor(
                     },
                     onSubmit = {
                         focusManager.clearFocus()
-                        onSubmit(resolution.epochSeconds.toInt(), draft.arriveBy)
+                        if (ranged && onRange != null) {
+                            val anchor = if (draft.arriveBy) end else resolution
+                            onRange(anchor.epochSeconds.toInt(), draft.arriveBy, span.toInt())
+                        } else onSubmit(resolution.epochSeconds.toInt(), draft.arriveBy)
                     },
                 )
             }
@@ -746,13 +794,14 @@ private fun TripTimeCloseButton(onClick: () -> Unit) {
 private fun TripTimeModeToggle(
     arriveBy: Boolean,
     stacked: Boolean,
+    ranged: Boolean,
     onSelect: (Boolean) -> Unit,
 ) {
     val colors = santiagoColors
     val reduced = isReducedMotion
     val thumbBg = if (colors.isDark) Color(0xFF636366) else colors.barBg
-    val departLabel = tr("Depart at")
-    val arriveLabel = tr("Arrive by")
+    val departLabel = tr(if (ranged) "Leave between" else "Depart at")
+    val arriveLabel = tr(if (ranged) "Arrive between" else "Arrive by")
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val labelStyle =

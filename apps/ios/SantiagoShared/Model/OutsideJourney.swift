@@ -61,6 +61,8 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
     var day: String
     /// When its live times were heard last; nil: never yet, they are the timetable's.
     var asOf: Double?
+    /// When any of its rides was heard last, by which the app's news and the widget's are told apart. nil: as `asOf`.
+    var newest: Double?
 
     var isFollowed: Bool { id == Self.followed }
     /// When to set out; without a walk when the first ride leaves.
@@ -448,7 +450,7 @@ nonisolated extension OutsideJourney {
 
     /// It with what was heard of it, where that is newer than what the app knew. The names stay as they were saved.
     func with(_ heard: OutsideHeard?) -> OutsideJourney {
-        guard let heard, let at = heard.at, at > asOf ?? 0, heard.rides.count == rides.count,
+        guard let heard, let at = heard.at, at > newest ?? asOf ?? 0, heard.rides.count == rides.count,
               heard.rides.contains(where: { $0 != nil }) else { return self }
         var j = self
         // (`at` says which news is the newer one, the age how far all of it can be gone by)
@@ -461,7 +463,7 @@ nonisolated extension OutsideJourney {
             (r.label, r.from, r.to, r.ask) = (rides[i].label, rides[i].from, rides[i].to, rides[i].ask)
             r.isAboard = rides[i].isAboard // (only the app knows)
             // (the app may have heard of it later than its step says)
-            if isFollowed, let why = rides[i].trouble, at < (asOf ?? 0) + Self.heardStepS {
+            if isFollowed, let why = rides[i].trouble, at < (newest ?? asOf ?? 0) + Self.heardStepS {
                 (r.trouble, r.skipsBoth) = (why, rides[i].skipsBoth)
             }
             j.rides[i] = r

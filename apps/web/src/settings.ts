@@ -35,6 +35,8 @@ const JOURNEY_KEYS: (keyof Settings)[] = [
   'flatterChanges',
   'extraChangeMin',
   'maxWalkMin',
+  'lessWalking',
+  'fewerChanges',
   'lessOutside',
   'modes',
 ];

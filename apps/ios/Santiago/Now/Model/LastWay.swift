@@ -103,7 +103,7 @@ nonisolated struct LastWayAsks: Sendable {
         var date: String
         var home: LatLon
         var options: Kante_V1_PlanOptions
-        var lessOutside = false
+        var preferences = Kante_V1_Choose()
     }
     /// Asked again after this long, and from the warning on, for the delays, or when the engine was down, after the shorter time.
     static let againS = 600.0, soonS = 60.0
