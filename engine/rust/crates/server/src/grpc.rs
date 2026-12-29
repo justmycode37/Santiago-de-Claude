@@ -611,7 +611,7 @@ mod tests {
                 route_type: 0,
                 agency: 0,
             }];
-            tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 1 }].into();
+            tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 1 }];
             (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 2].into(), vec![0; 3].into());
             tt.trips = vec![Trip {
                 pattern: 0,
@@ -688,7 +688,7 @@ mod tests {
                 route_type: 0,
                 agency: 0,
             }];
-            tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 2 }].into();
+            tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 2 }];
             (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 2].into(), vec![0; 3].into());
             let trip = |gtfs_id| Trip {
                 pattern: 0,
@@ -739,8 +739,7 @@ mod tests {
             tt.patterns = vec![
                 Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 1 },
                 Pattern { line: 0, stops_off: 2, n_stops: 2, trips_off: 1, n_trips: 1 },
-            ]
-            .into();
+            ];
             (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 1, 2].into(), vec![0; 4].into());
             let trip = |pattern, service, gtfs_id| Trip {
                 pattern,
@@ -1053,8 +1052,7 @@ mod tests {
             tt.patterns = vec![
                 Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 2 },
                 Pattern { line: 0, stops_off: 3, n_stops: 2, trips_off: 2, n_trips: 1 },
-            ]
-            .into();
+            ];
             (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 2, 0, 3].into(), vec![0; 5].into());
             let trip = |pattern, gtfs_id| Trip {
                 pattern,

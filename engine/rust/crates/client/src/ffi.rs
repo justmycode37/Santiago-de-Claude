@@ -111,25 +111,6 @@ impl Core for Handle {
     }
 }
 
-fn drop_other_kept(root: &std::path::Path, keep_release: &str) {
-    for entry in std::fs::read_dir(root).into_iter().flatten().flatten() {
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else { continue };
-        if name == keep_release || name.len() != 16 || !name.bytes().all(|b| b.is_ascii_hexdigit()) {
-            continue;
-        }
-        let path = entry.path();
-        if !path.is_dir() {
-            continue;
-        }
-        for f in std::fs::read_dir(&path).into_iter().flatten().flatten() {
-            if f.path().extension().is_some_and(|x| matches!(x.to_str(), Some("kept" | "sum" | "part" | "tmp"))) {
-                let _ = std::fs::remove_file(f.path());
-            }
-        }
-    }
-}
-
 /// What it unpacks lies in a folder of the app, in one for each release.
 pub struct Unpacked {
     folder: PathBuf,
@@ -142,19 +123,13 @@ impl Source for Unpacked {
         caught(|| {
             anyhow::ensure!(!self.folder.as_os_str().is_empty(), "no folder");
             let folder = self.folder.join(release);
-            let release_id = u64::from_str_radix(release, 16)?;
-            if let Some(data) = base {
-                // Free prior releases' unpacked `.kept` files before unpacking the new release so upgrades do not
-                // need two unpacked timetables on disk at once. Prior `base.bin` stays untouched until `Do::Tidy`,
-                // so a kill mid-unpack still leaves the prior release recoverable offline.
-                if crate::base::peek_release(data).is_ok_and(|own| own == release_id) {
-                    drop_other_kept(&self.folder, release);
-                }
+            if base.is_some() {
                 // (where it cannot be, all of it is in memory)
                 let _ = std::fs::create_dir_all(&folder);
             }
+            let release = u64::from_str_radix(release, 16)?;
             let pool = pool(self.threads)?;
-            let engine = pool.install(|| Engine::in_folder(&folder, release_id, base))?;
+            let engine = pool.install(|| Engine::in_folder(&folder, release, base))?;
             Ok(engine.map(|mut engine| {
                 if self.ways > 0 {
                     engine.ways_at_most = self.ways;
@@ -165,7 +140,7 @@ impl Source for Unpacked {
     }
     fn forget(&mut self, release: &str) {
         for f in std::fs::read_dir(self.folder.join(release)).into_iter().flatten().flatten() {
-            if f.path().extension().is_some_and(|x| matches!(x.to_str(), Some("kept" | "sum" | "part" | "tmp"))) {
+            if f.path().extension().is_some_and(|x| x == "kept" || x == "sum") {
                 let _ = std::fs::remove_file(f.path());
             }
         }
@@ -411,33 +386,6 @@ mod tests {
         assert!(matches!(from.open("no release", None), Err(Fault::Failed(_))));
         from.folder = PathBuf::new();
         assert!(matches!(from.open("00000000000000ab", None), Err(Fault::Failed(_))));
-        std::fs::remove_dir_all(folder).unwrap();
-    }
-
-    #[test]
-    fn new_release_clears_old_kept_files_but_keeps_old_base_bin() {
-        let folder = std::env::temp_dir().join(format!("kante-ffi-upgrade-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
-        let old = folder.join("000000000000000a");
-        std::fs::create_dir_all(&old).unwrap();
-        for f in ["base.bin", "base.kept", "few.kept", "base.sum", "1-0.part"] {
-            std::fs::write(old.join(f), b"old").unwrap();
-        }
-        let mut from = Unpacked { folder: folder.clone(), threads: 1, ways: 0 };
-        // Corrupt/wrong-release data must not remove the old release's kept files.
-        assert!(from.open("000000000000000b", Some(b"not a base")).is_err());
-        assert!(old.join("base.kept").exists());
-        let wrong = kante_answer::file::write(0x0c, |_| Ok(())).unwrap();
-        assert!(from.open("000000000000000b", Some(&wrong)).is_err());
-        assert!(old.join("base.kept").exists());
-        // Valid release header for 0x0b frees old `.kept`/`.sum`/`.part` before unpacking, leaving `base.bin`.
-        let truncated_b = kante_answer::file::write(0x0b, |_| Ok(())).unwrap();
-        assert!(from.open("000000000000000b", Some(&truncated_b)).is_err());
-        assert!(!old.join("base.kept").exists());
-        assert!(!old.join("few.kept").exists());
-        assert!(!old.join("base.sum").exists());
-        assert!(!old.join("1-0.part").exists());
-        assert!(old.join("base.bin").exists());
         std::fs::remove_dir_all(folder).unwrap();
     }
 

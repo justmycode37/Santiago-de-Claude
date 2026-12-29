@@ -47,9 +47,6 @@ impl Ground {
     pub fn set(&self, have: impl IntoIterator<Item = Cell>) {
         *self.have.write().unwrap() = have.into_iter().collect();
     }
-    pub fn contains_cell(&self, cell: Cell) -> bool {
-        self.cells.contains(&cell)
-    }
 
     /// Whether all of `area` is loaded; notes what is not.
     pub fn covers(&self, area: &BBox) -> bool {

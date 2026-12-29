@@ -2104,7 +2104,7 @@ fn run_import(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
             lines,
             stations,
             stops,
-            patterns: pats.into(),
+            patterns: pats,
             pattern_stops: pattern_stops.into(),
             pattern_flags: pattern_flags.into(),
             trips: trips.into(),
@@ -2116,7 +2116,7 @@ fn run_import(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
             stop_pattern_off: counts.into(),
             stop_patterns: stop_patterns.into(),
             continuations: continuations.into(),
-            official_transfers: official.into(),
+            official_transfers: official,
             ids: None,
         };
         tt.set_times(&times);

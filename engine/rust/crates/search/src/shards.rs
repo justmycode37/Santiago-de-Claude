@@ -4,76 +4,13 @@ use super::*;
 use anyhow::{ensure, Context, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
-use kante_core::flat::{Arr, Strs};
-use serde::{Deserializer, Serializer};
-
+#[derive(Serialize, Deserialize)]
 pub struct Catalog {
     feed: String,
-    keys_str: Strs,
-    keys_val: Arr<u32>,
-    categories: Strs,
-    split: Strs,
-    modes: Arr<u16>,
-}
-
-impl Serialize for Catalog {
-    fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
-        use serde::ser::{SerializeMap, SerializeSeq, SerializeStruct};
-        struct Keys<'a>(&'a Strs, &'a Arr<u32>);
-        impl Serialize for Keys<'_> {
-            fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
-                let mut m = s.serialize_map(Some(self.0.len()))?;
-                for (k, &v) in self.0.iter().zip(self.1.iter()) {
-                    m.serialize_entry(k, &v)?;
-                }
-                m.end()
-            }
-        }
-        struct Words<'a>(&'a Strs);
-        impl Serialize for Words<'_> {
-            fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
-                let mut seq = s.serialize_seq(Some(self.0.len()))?;
-                for w in self.0.iter() {
-                    seq.serialize_element(w)?;
-                }
-                seq.end()
-            }
-        }
-        let mut st = s.serialize_struct("Catalog", 5)?;
-        st.serialize_field("feed", &self.feed)?;
-        st.serialize_field("keys", &Keys(&self.keys_str, &self.keys_val))?;
-        st.serialize_field("categories", &Words(&self.categories))?;
-        st.serialize_field("split", &Words(&self.split))?;
-        st.serialize_field("modes", self.modes.as_slice())?;
-        st.end()
-    }
-}
-
-impl<'de> Deserialize<'de> for Catalog {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        struct Wire {
-            feed: String,
-            keys: BTreeMap<String, u32>,
-            categories: Vec<String>,
-            split: BTreeSet<String>,
-            modes: Vec<u16>,
-        }
-        let w = Wire::deserialize(d)?;
-        let (mut keys_str, mut keys_val) = (Strs::new(), Vec::with_capacity(w.keys.len()));
-        for (k, v) in w.keys {
-            keys_str.push(k);
-            keys_val.push(v);
-        }
-        Ok(Catalog {
-            feed: w.feed,
-            keys_str,
-            keys_val: keys_val.into(),
-            categories: w.categories.into(),
-            split: w.split.iter().collect(),
-            modes: w.modes.into(),
-        })
-    }
+    keys: BTreeMap<String, u32>,
+    categories: Vec<String>,
+    split: BTreeSet<String>,
+    modes: Vec<u16>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -113,48 +50,11 @@ fn prefix(word: &str, len: usize) -> String {
 }
 
 impl Catalog {
-    pub fn from_mapped(
-        feed: String,
-        keys_str: Strs,
-        keys_val: Arr<u32>,
-        categories: Strs,
-        split: Strs,
-        modes: Arr<u16>,
-    ) -> Catalog {
-        Catalog { feed, keys_str, keys_val, categories, split, modes }
-    }
-    pub fn to_mapped(&self) -> (&str, &Strs, &Arr<u32>, &Strs, &Strs, &Arr<u16>) {
-        (&self.feed, &self.keys_str, &self.keys_val, &self.categories, &self.split, &self.modes)
-    }
     pub fn feed(&self) -> &str {
         &self.feed
     }
     pub fn modes(&self, station: u32) -> u16 {
         self.modes[station as usize]
-    }
-    fn has_split(&self, word: &str) -> bool {
-        let (mut lo, mut hi) = (0, self.split.len());
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            match self.split.get(mid).unwrap_or("").cmp(word) {
-                std::cmp::Ordering::Less => lo = mid + 1,
-                std::cmp::Ordering::Greater => hi = mid,
-                std::cmp::Ordering::Equal => return true,
-            }
-        }
-        false
-    }
-    fn key_of(&self, word: &str) -> Option<u32> {
-        let (mut lo, mut hi) = (0, self.keys_str.len().min(self.keys_val.len()));
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            match self.keys_str.get(mid).unwrap_or("").cmp(word) {
-                std::cmp::Ordering::Less => lo = mid + 1,
-                std::cmp::Ordering::Greater => hi = mid,
-                std::cmp::Ordering::Equal => return Some(self.keys_val[mid]),
-            }
-        }
-        None
     }
 
     pub fn keys(&self, query: &str) -> Vec<u32> {
@@ -163,11 +63,11 @@ impl Catalog {
         let mut keys = BTreeSet::new();
         let mut add = |word: &str| {
             let mut name = prefix(word, 3);
-            if self.has_split(&name) {
+            if self.split.contains(&name) {
                 name = prefix(word, 5);
             }
             for key in [name, format!("#{}", prefix(word, KEYWORD_MIN_PREFIX))] {
-                if let Some(id) = self.key_of(&key) {
+                if let Some(&id) = self.keys.get(&key) {
                     keys.insert(id);
                 }
             }
@@ -237,10 +137,9 @@ impl SearchIndex {
         }
         let mut catalog = Catalog {
             feed: self.feed_version.clone(),
-            keys_str: Strs::new(),
-            keys_val: Arr::new(),
-            categories: self.cats.iter().collect(),
-            split: split.iter().collect(),
+            keys: BTreeMap::new(),
+            categories: self.cats.clone(),
+            split,
             modes: tt.stations.iter().map(|s| s.modes).collect(),
         };
         let mut ids = BTreeSet::new();
@@ -251,8 +150,7 @@ impl SearchIndex {
                 key += 1;
                 ids.clear();
             }
-            catalog.keys_str.push(word);
-            catalog.keys_val.push(key);
+            catalog.keys.insert(word, key);
             ids.extend(group);
         }
         if !ids.is_empty() {
@@ -354,7 +252,7 @@ impl Catalog {
         }
         docs.sort_unstable_by_key(|d| d.rank);
         docs.dedup_by_key(|d| d.rank);
-        let mut ix = SearchIndex { cats: self.categories.to_vec(), ..Default::default() };
+        let mut ix = SearchIndex { cats: self.categories.clone(), ..Default::default() };
         let mut words = FxHashMap::default();
         for (id, word) in vocab {
             words.insert(id, ix.vocab.len() as u32);

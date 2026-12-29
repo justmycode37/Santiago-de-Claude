@@ -71,57 +71,11 @@ pub struct Near {
     extras: Vec<Row>,
 }
 
+#[derive(Serialize, Deserialize)]
 pub struct NearCatalog {
-    cells: kante_core::flat::Arr<[i32; 2]>,
+    cells: BTreeSet<Cell>,
     origin: LatLon,
     sources: Vec<String>,
-}
-
-impl NearCatalog {
-    pub fn from_mapped(cells: kante_core::flat::Arr<[i32; 2]>, origin: LatLon, sources: Vec<String>) -> Self {
-        NearCatalog { cells, origin, sources }
-    }
-    pub fn to_mapped(&self) -> (&kante_core::flat::Arr<[i32; 2]>, LatLon, &[String]) {
-        (&self.cells, self.origin, &self.sources)
-    }
-}
-
-impl Serialize for NearCatalog {
-    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
-        use serde::ser::{SerializeSeq, SerializeStruct};
-        struct Cells<'a>(&'a [[i32; 2]]);
-        impl Serialize for Cells<'_> {
-            fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
-                let mut seq = s.serialize_seq(Some(self.0.len()))?;
-                for &[y, x] in self.0 {
-                    seq.serialize_element(&(y, x))?;
-                }
-                seq.end()
-            }
-        }
-        let mut st = s.serialize_struct("NearCatalog", 3)?;
-        st.serialize_field("cells", &Cells(self.cells.as_slice()))?;
-        st.serialize_field("origin", &self.origin)?;
-        st.serialize_field("sources", &self.sources)?;
-        st.end()
-    }
-}
-
-impl<'de> Deserialize<'de> for NearCatalog {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        struct Wire {
-            cells: BTreeSet<Cell>,
-            origin: LatLon,
-            sources: Vec<String>,
-        }
-        let w = Wire::deserialize(d)?;
-        Ok(NearCatalog {
-            cells: w.cells.into_iter().map(|(y, x)| [y, x]).collect(),
-            origin: w.origin,
-            sources: w.sources,
-        })
-    }
 }
 
 impl SearchIndex {
@@ -180,7 +134,7 @@ impl SearchIndex {
             write(&file_of(cell), &near)?;
         }
         Ok(NearCatalog {
-            cells: cells.into_keys().map(|(y, x)| [y, x]).collect(),
+            cells: cells.into_keys().collect(),
             origin: LatLon { lat: self.dgrid.lat0, lon: self.dgrid.lon0 },
             sources: self.sources.clone(),
         })
@@ -204,8 +158,7 @@ impl NearPlaces {
         &self.catalog.sources
     }
     pub fn add(&mut self, file: &str, near: Near) {
-        if let Some(&[y, x]) = self.catalog.cells.iter().find(|&&[y, x]| file_of((y, x)) == file) {
-            let cell = (y, x);
+        if let Some(&cell) = self.catalog.cells.iter().find(|&&c| file_of(c) == file) {
             if self.have.insert(cell, near).is_none() {
                 self.order.push(cell);
             }
@@ -220,9 +173,7 @@ impl NearPlaces {
     /// The squares that touch `b`, or `None` while one of them is missing.
     fn around(&self, b: &BBox) -> Option<Vec<&Near>> {
         let ((y0, x0), (y1, x1)) = (cell_of(b.min), cell_of(b.max));
-        let cells = (y0..=y1)
-            .flat_map(|y| (x0..=x1).map(move |x| (y, x)))
-            .filter(|&(y, x)| self.catalog.cells.binary_search(&[y, x]).is_ok());
+        let cells = (y0..=y1).flat_map(|y| (x0..=x1).map(move |x| (y, x))).filter(|c| self.catalog.cells.contains(c));
         let (mut out, mut whole) = (Vec::new(), true);
         for c in cells {
             match self.have.get(&c) {

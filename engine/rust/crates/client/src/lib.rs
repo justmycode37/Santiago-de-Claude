@@ -5,7 +5,7 @@ use kante_answer::{answers, file, overlay::Overlay, pb, state::Moved, App, Finit
 use kante_core::{ground::Cell, Ground};
 use kante_raptor::Router;
 use prost::Message;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{atomic::Ordering::Relaxed, Arc};
 
 pub mod base;
@@ -46,8 +46,7 @@ pub struct Engine {
     release: u64,
     trips: u64,
     lifts: (f32, Vec<f32>),
-    /// Whether any stop in `app.links` currently has a `snap_edge != u32::MAX`.
-    snapped: bool,
+    cells: BTreeMap<String, Cell>,
     /// `stale`: not all of the squares that the question needs are in the network yet; `ways`: how many it has.
     tiles: Vec<Loaded>,
     stale: bool,
@@ -86,7 +85,15 @@ impl Engine {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn in_folder(folder: &std::path::Path, release: u64, data: Option<&[u8]>) -> Result<Option<Engine>> {
         let file = folder.join("base.kept");
-        let Some(base) = base::kept::open(&file, release, data)? else { return Ok(None) };
+        let base = match (base::kept::read(&file, release), data) {
+            (Ok(b), _) => b,
+            (Err(_), None) => return Ok(None),
+            // (a full disk only means that all of it is in memory)
+            (Err(_), Some(data)) => match base::kept::write(&file, release, data) {
+                Ok(b) => b,
+                Err(_) => base::read_of(data, release)?,
+            },
+        };
         let mut e = Self::of(release, base)?;
         e.folder = Some(folder.to_owned());
         kante_core::pool::released();
@@ -112,13 +119,14 @@ impl Engine {
         let places = Local::new(map.near, map.text, ground.clone(), release);
         app.search = Some(Box::new(places.clone()));
         app.ground = Some(ground.clone());
+        let cells = map.cells.iter().map(|&c| (kante_core::ground::file_of(c), c)).collect();
         let mut e = Engine {
             app,
             ground,
             release,
             trips: map.trips,
             lifts: map.lifts,
-            snapped: false,
+            cells,
             tiles: Vec::new(),
             stale: true,
             ways: 0,
@@ -171,6 +179,11 @@ impl Engine {
         note("tiles");
         let tiles: Vec<&Square> = self.tiles[..joined].iter().map(|t| &t.tile).collect();
         let part = ground::join(&tiles, &self.ground, &self.lifts)?;
+        let links = &mut self.app.links.as_mut().context("no links")?.links;
+        // (without any they stay where they are: in a file, on a phone)
+        if links.iter().any(|l| l.snap_edge != u32::MAX) {
+            links.iter_mut().for_each(|l| l.snap_edge = u32::MAX);
+        }
         // What was found of the places asked about before still holds.
         let (old, new) = (std::mem::replace(&mut self.ids, part.ids), &self.ids);
         let hours_now = &part.walk.graph().attrs.edge_hours;
@@ -183,18 +196,8 @@ impl Engine {
                 hours_now.binary_search_by_key(&e, |x| x[0]).ok().map(|i| hours_now[i][1])
             },
         });
-        if self.snapped || !part.stops.is_empty() {
-            let links = &mut self.app.links.as_mut().context("no links")?.links;
-            if self.snapped {
-                for l in links.iter_mut() {
-                    l.snap_edge = u32::MAX;
-                }
-            }
-            let has_stops = !part.stops.is_empty();
-            for (s, e) in part.stops {
-                links[s as usize].snap_edge = e;
-            }
-            self.snapped = has_stops;
+        for (s, e) in part.stops {
+            links[s as usize].snap_edge = e;
         }
         (self.app.walk, self.app.doors) = (Some(part.walk), Some(part.doors));
         self.stale = false;
@@ -238,8 +241,7 @@ impl Engine {
                 let data = data.with_context(|| format!("{name} is missing"))?;
                 match kind {
                     "ground" => {
-                        let cell =
-                            parse_cell(name).filter(|&c| self.ground.contains_cell(c)).context("no such square")?;
+                        let cell = *self.cells.get(name).context("no such square")?;
                         // (of what is too much no more is unpacked: `ask` says so)
                         if !self.is_too_much() && !self.recall(cell) {
                             self.tiles.push(Loaded {
@@ -257,17 +259,18 @@ impl Engine {
                         self.shapes.push(n);
                     }
                     "footpaths" => {
+                        let read = || anyhow::Ok(file::read(data, self.release, base::get_footpaths)?.1);
+                        #[cfg(target_arch = "wasm32")]
+                        let paths = read()?;
                         #[cfg(not(target_arch = "wasm32"))]
                         let paths = match &self.folder {
-                            Some(f) => base::kept::footpaths_from_bin(
+                            Some(f) => base::kept::footpaths(
                                 &f.join(format!("{}.kept", if rest == "few" { "few" } else { "step-free" })),
                                 self.release,
-                                data,
+                                read,
                             )?,
-                            None => file::read(data, self.release, base::get_footpaths)?.1,
+                            None => read()?,
                         };
-                        #[cfg(target_arch = "wasm32")]
-                        let paths = file::read(data, self.release, base::get_footpaths)?.1;
                         *(if rest == "few" { &mut self.app.fp_few } else { &mut self.app.fp_step_free }) = paths;
                     }
                     "near" | "search" => self.places.add(name, data, self.release)?,
@@ -350,7 +353,7 @@ impl Engine {
                 break answer;
             }
             // Some may only not be in the network.
-            wants.retain(|w| parse_cell(w).filter(|&c| self.ground.contains_cell(c)).is_none_or(|c| !self.recall(c)));
+            wants.retain(|w| self.cells.get(w).copied().is_none_or(|c| !self.recall(c)));
             if wants.is_empty() {
                 continue;
             }
@@ -434,7 +437,7 @@ impl Engine {
             out.push((what, left.saturating_sub(now)));
             left = now;
         };
-        let Engine { app, ground, tiles, ids, places, lifts, .. } = self;
+        let Engine { app, ground, tiles, ids, places, cells, lifts, .. } = self;
         kante_core::pool::trim(std::time::Duration::ZERO);
         was("scratch between searches", &mut out);
         drop(tiles);
@@ -481,16 +484,10 @@ impl Engine {
         was("router: days and bounds", &mut out);
         drop(tt);
         was("timetable", &mut out);
-        drop((ground, g, lifts));
+        drop((ground, g, cells, lifts));
         was("the rest", &mut out);
         out
     }
-}
-
-fn parse_cell(name: &str) -> Option<Cell> {
-    let mut parts = name.strip_prefix("ground/")?.split('_');
-    let (side, x, y) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
-    parts.next().is_none().then_some((x, y, side))
 }
 
 #[cfg(all(target_arch = "wasm32", feature = "mem"))]

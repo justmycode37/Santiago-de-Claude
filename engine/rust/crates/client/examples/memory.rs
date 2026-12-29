@@ -34,42 +34,36 @@ fn main() -> anyhow::Result<()> {
         Some(std::fs::read(release.join(format!("{name}.bin"))).unwrap_or_else(|e| panic!("{name}: {e}")))
     };
     let none = mem::heap();
-    let base = read("base").unwrap();
     mem::reset_peak();
     let t = Instant::now();
     // KEEP: a folder for what is unpacked, as on a phone; REST=1: a pause after every tenth question.
     let mut e = match std::env::var_os("KEEP") {
-        None => pool.install(|| Engine::new(&base))?,
+        None => pool.install(|| Engine::new(&read("base").unwrap()))?,
         Some(f) => {
             let id = u64::from_str_radix(release.file_name().unwrap().to_str().unwrap(), 16)?;
             match pool.install(|| Engine::in_folder(Path::new(&f), id, None))? {
                 Some(e) => e,
-                None => pool.install(|| Engine::in_folder(Path::new(&f), id, Some(&base)))?.unwrap(),
+                None => pool.install(|| Engine::in_folder(Path::new(&f), id, Some(&read("base").unwrap())))?.unwrap(),
             }
         }
     };
-    drop(base);
     let of = |b: usize| mem::mb(b.saturating_sub(none));
     println!(
-        "open: {:.0} MB, at most {:.0}, {:.2} s",
+        "open: {:.0} MB, at most {:.0}, {:.2} s; {}",
         of(mem::heap()),
         of(mem::heap_peak()),
-        t.elapsed().as_secs_f64()
+        t.elapsed().as_secs_f64(),
+        mem::line()
     );
-    if std::env::var_os("REOPEN").is_some() {
-        if let Some(f) = std::env::var_os("KEEP") {
-            let id = u64::from_str_radix(release.file_name().unwrap().to_str().unwrap(), 16)?;
-            drop(e);
-            mem::reset_peak();
-            let t = Instant::now();
-            e = pool.install(|| Engine::in_folder(Path::new(&f), id, None))?.unwrap();
-            println!(
-                "reopen: {:.0} MB, at most {:.0}, {:.1} ms",
-                of(mem::heap()),
-                of(mem::heap_peak()),
-                t.elapsed().as_secs_f64() * 1e3
-            );
-        }
+    // Again in the same process, as an app does that was put to rest.
+    if let Some(f) = std::env::var_os("KEEP") {
+        let id = u64::from_str_radix(release.file_name().unwrap().to_str().unwrap(), 16)?;
+        drop(e);
+        mem::reset_peak();
+        let t = Instant::now();
+        e = pool.install(|| Engine::in_folder(Path::new(&f), id, None))?.unwrap();
+        let (now, most) = (of(mem::heap()), of(mem::heap_peak()));
+        println!("again: {now:.0} MB, at most {most:.0}, {:.3} s", t.elapsed().as_secs_f64());
     }
     if std::env::var_os("SIZES").is_some() {
         let tt = &e.app.tt;
@@ -80,11 +74,15 @@ fn main() -> anyhow::Result<()> {
             ("times", tt.times.len(), tt.times.heap_bytes()),
             ("strings", tt.strings.len(), tt.strings.heap_bytes()),
             ("service_bits", tt.service_bits.len(), tt.service_bits.heap_bytes()),
-            ("patterns", tt.patterns.len(), tt.patterns.heap_bytes()),
+            ("patterns", tt.patterns.len(), tt.patterns.capacity() * size_of_val(&tt.patterns[0])),
             ("pattern_stops", tt.pattern_stops.len(), tt.pattern_stops.heap_bytes()),
             ("stop_patterns", tt.stop_patterns.len(), tt.stop_patterns.heap_bytes()),
             ("continuations", tt.continuations.len(), tt.continuations.heap_bytes()),
-            ("transfers", tt.official_transfers.len(), tt.official_transfers.heap_bytes()),
+            (
+                "transfers",
+                tt.official_transfers.len(),
+                tt.official_transfers.capacity() * size_of_val(&tt.official_transfers[0]),
+            ),
             ("lines", tt.lines.len(), tt.lines.capacity() * size_of_val(&tt.lines[0])),
             (
                 "stops",
@@ -105,7 +103,7 @@ fn main() -> anyhow::Result<()> {
                             .map(|s| s.gtfs_id.capacity() + s.name.capacity() + s.stops.capacity() * 4),
                     ),
             ),
-            ("ids", tt.trips.len(), tt.ids.as_ref().map_or(0, |i| i.heap_bytes())),
+            ("ids", tt.trips.len(), tt.ids.as_ref().map_or(0, |i| i.keys.heap_bytes() + i.numbers.heap_bytes())),
             ("footpaths", e.app.fp_normal.edges.len(), e.app.fp_normal.edges.heap_bytes()),
             (
                 "station_norm",

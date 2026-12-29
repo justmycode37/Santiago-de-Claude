@@ -752,7 +752,7 @@ mod tests {
                 route_type: 0,
                 agency: 0,
             }],
-            patterns: vec![Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 1 }].into(),
+            patterns: vec![Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 1 }],
             pattern_stops: vec![0, 1].into(),
             pattern_flags: vec![0, 0].into(),
             trips: vec![Trip {
