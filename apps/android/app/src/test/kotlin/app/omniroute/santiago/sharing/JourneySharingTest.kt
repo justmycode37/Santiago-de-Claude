@@ -79,7 +79,7 @@ class JourneySharingTest {
                 2,
                 at + 1200,
             )
-        val from = leg.ride.from.toBuilder().setDep(at + late)
+        val from = leg.ride.from.toBuilder().setDep(at + late).setPlannedLabel("7")
         return leg.toBuilder().setRide(leg.ride.toBuilder().setFrom(from)).build()
     }
 
@@ -123,7 +123,7 @@ class JourneySharingTest {
                 rides.map { listOf(it.ride.from.aimedDep, it.ride.to.aimedArr) },
                 sent.map { listOf(it.dep, it.arr) },
             )
-            assertEquals(rides.map { "1" to "2" }, sent.map { it.fromPlatform to it.toPlatform })
+            assertEquals(rides.map { "7" to "" }, sent.map { it.fromPlatform to it.toPlatform })
             val read = requireNotNull(readShareLink(said, now))
             assertEquals(
                 "${SLOID}3000" to to,
