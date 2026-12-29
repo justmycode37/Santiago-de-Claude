@@ -14,7 +14,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.*
 import app.omniroute.santiago.community.CommunityEngine
-import app.omniroute.santiago.compat.ClassicTarget
+import app.omniroute.santiago.incoming.PanelLink
 import app.omniroute.santiago.journeys.*
 import app.omniroute.santiago.journeys.chosen
 import app.omniroute.santiago.kante.KanteClient
@@ -948,7 +948,7 @@ class PlannerUiTest {
     fun addOnLinkAsksBeforeEnablingAndCancellationKeepsPreferences() {
         val id = CommunityEngine.of(host.get()).allEvents().first().id
         fun link() {
-            ui.runOnIdle { model.openPanelLink(ClassicTarget.Event(id)) }
+            ui.runOnIdle { model.openPanelLink(PanelLink.Event(id)) }
             ui.waitUntil(8_000) {
                 org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
                 model.offeredAddon != null

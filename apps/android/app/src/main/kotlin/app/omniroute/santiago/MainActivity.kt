@@ -17,7 +17,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
@@ -26,25 +25,25 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.omniroute.santiago.camera.cameraRotationSensor
-import app.omniroute.santiago.compat.ClassicHandoff
 import app.omniroute.santiago.i18n.AppLocalization
-import app.omniroute.santiago.incoming.sharedIn
+import app.omniroute.santiago.incoming.SharedFields
+import app.omniroute.santiago.incoming.appFragment
+import app.omniroute.santiago.incoming.bounded
+import app.omniroute.santiago.incoming.embeddedJourney
+import app.omniroute.santiago.incoming.panelLink
 import app.omniroute.santiago.incoming.sharedInApprovedLink
 import app.omniroute.santiago.kante.EngineInFront
 import app.omniroute.santiago.live.EngineReady
 import app.omniroute.santiago.map.BaseMap
 import app.omniroute.santiago.map.MapStyles
 import app.omniroute.santiago.map.StyleKey
-import app.omniroute.santiago.sharing.hasSeveralVias
 import app.omniroute.santiago.sharing.readShareLink
 import app.omniroute.santiago.sports.Sport
 import app.omniroute.santiago.sports.SportsSpeed
 import app.omniroute.santiago.sports.toSportsFix
-import app.omniroute.santiago.storage.ClassicStorage
 import app.omniroute.santiago.system.Position
 import app.omniroute.santiago.system.hasLocation
 import app.omniroute.santiago.tracking.Follow
-import app.omniroute.santiago.ui.OpeningClassic
 import app.omniroute.santiago.ui.SantiagoTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -141,9 +140,6 @@ class MainActivity : ComponentActivity() {
 
     private var queuedIntent: Intent? = null
     private var restoringKey: String? = null
-    private var switching = false
-    private val showClassicProgress = mutableStateOf(false)
-    private var classicLaunch: kotlinx.coroutines.Job? = null
     private var backgroundTrimJob: kotlinx.coroutines.Job? = null
     private val permissions =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -155,15 +151,6 @@ class MainActivity : ComponentActivity() {
                     model.waitingFor?.let { model.locate(it) }
                 } else model.locationDenied()
             } else if (next != null) deliver(next)
-        }
-
-    private val classic =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            lifecycleScope.launch {
-                model.initialize(this@MainActivity)
-                model.reminderRevision++
-                switching = false
-            }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -237,7 +224,6 @@ class MainActivity : ComponentActivity() {
             }
             SantiagoTheme(user.language, dark) {
                 Santiago(model, dark)
-                if (showClassicProgress.value) OpeningClassic { classicLaunch?.cancel() }
             }
         }
     }
@@ -362,21 +348,24 @@ class MainActivity : ComponentActivity() {
             departureForTap(source)?.let(model::openShared)
             return
         }
-        if (source.getBooleanExtra(RemindPlugin.RESUME, false)) {
-            openClassic(Intent(this, WebActivity::class.java).putExtra(RemindPlugin.RESUME, true))
-            return
-        }
-        // Normal launcher starts carry no deep link; skip class-loading WebActivity/BridgeActivity.
-        if (source.action != Intent.ACTION_VIEW && source.action != Intent.ACTION_SEND) return
-        val local = WebActivity.localLink(source) ?: return
-        val hash = local.substringAfter('#', "")
+        val text = source.dataString.orEmpty()
+        val sent =
+            when {
+                source.action == Intent.ACTION_SEND -> {
+                    val title = source.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString()?.bounded(500)
+                    val body = source.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.bounded(4000)
+                    if (title == null && body == null) return
+                    SharedFields(title, body)
+                }
+                source.action != Intent.ACTION_VIEW -> return
+                source.data?.scheme.equals("geo", ignoreCase = true) -> SharedFields(text = text.bounded(4000))
+                else -> null
+            }
+        val hash = if (sent == null) appFragment(text) ?: return else sent.text?.let(::embeddedJourney).orEmpty()
         val uri = Uri.parse("https://localhost/?$hash")
         val go = uri.getQueryParameter("go")
-        val screen = ClassicHandoff.screen(hash)
-        val place =
-            if (source.action == Intent.ACTION_SEND || source.data?.scheme.equals("geo", ignoreCase = true))
-                sharedIn(hash)
-            else sharedInApprovedLink(source.dataString.orEmpty())
+        val screen = panelLink(hash)
+        val place = sent ?: sharedInApprovedLink(text)
         // A shared journey bypasses the intro for this launch. Opening a link is
         // not an answer to the first-visit questions.
         if (model.panel == Panel.Intro && hash.isNotBlank()) model.stack.removeAt(model.stack.lastIndex)
@@ -385,72 +374,20 @@ class MainActivity : ComponentActivity() {
             hash.matches(Regex("s=[a-zA-Z0-9]{10}")) -> model.openShareId(hash.drop(2))
             hash.startsWith("r=") || hash.startsWith("journey=") -> {
                 val shared = runCatching { readShareLink("#$hash") }.getOrNull()
-                when {
-                    shared != null -> model.openShared(shared)
-                    hasSeveralVias(hash) -> openClassic(classicLink(source))
-                    else -> model.tell("Invalid journey link")
-                }
+                if (shared == null) model.tell("Invalid journey link") else model.openShared(shared)
             }
             go == "home" || go == "work" || go == "recent" -> model.launchShortcut(go, uri.getQueryParameter("id"))
             go == "board" -> uri.getQueryParameter("id")?.let(model::station)
             go == "departures" -> model.launchDepartures()
             place != null -> model.openPlace(place, source.action == Intent.ACTION_SEND)
             go == "share" -> model.tell("No place found in what was shared.")
-            // Short map redirects, old shortcuts and web-only layers keep the original validated parser.
-            hash.isNotEmpty() -> openClassic(classicLink(source))
+            hash.isNotEmpty() -> model.tell("This link is unavailable")
         }
-    }
-
-    /** [source]'s link for Classic. Do not forward components, grants, flags or clip data. */
-    private fun classicLink(source: Intent): Intent =
-        Intent(this, WebActivity::class.java)
-            .setAction(source.action)
-            .setData(source.data)
-            .putExtra(Intent.EXTRA_TEXT, source.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(4000))
-            .putExtra(Intent.EXTRA_SUBJECT, source.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString()?.take(500))
-
-    private fun openClassic(target: Intent) {
-        if (switching) return
-        switching = true
-        // Queue this after the input event, even if the provider is already warm.
-        classicLaunch =
-            lifecycleScope.launch(Dispatchers.Main) {
-                var launched = false
-                val progress = launch {
-                    delay(350)
-                    showClassicProgress.value = true
-                }
-                try {
-                    SportsSpeed.flush()
-                    model.settings.captureCommunitySettings(this@MainActivity)
-                    val synced = model.storage.sync(this@MainActivity, true)
-                    if (!ClassicStorage.ready) {
-                        model.tell("The classic map could not start. Please try again.")
-                        return@launch
-                    }
-                    if (!synced) model.tell("Settings could not be synchronized. Saved data is still on this device.")
-                    if (!isFinishing && !isDestroyed) {
-                        classic.launch(target)
-                        launched = true
-                    }
-                } finally {
-                    progress.cancel()
-                    classicLaunch = null
-                    showClassicProgress.value = false
-                    if (!launched) switching = false
-                }
-            }
     }
 
     private fun deliver(effect: Effect) {
         when (effect) {
             is Effect.Message -> Toast.makeText(this, AppLocalization.message(effect.text), Toast.LENGTH_SHORT).show()
-            is Effect.Classic -> {
-                val target = Intent(this, WebActivity::class.java)
-                if (effect.fragment.startsWith("#"))
-                    target.setAction(Intent.ACTION_VIEW).setData(Uri.parse(SITE + effect.fragment))
-                openClassic(target)
-            }
             Effect.AskLocation -> model.waitingFor?.let(model::locate)
             is Effect.Browse -> {
                 val uri = Uri.parse(effect.url)

@@ -8,10 +8,9 @@ import androidx.lifecycle.viewModelScope
 import app.omniroute.santiago.board.BoardingCoaches
 import app.omniroute.santiago.community.CommunityEngine
 import app.omniroute.santiago.community.eventPlace
-import app.omniroute.santiago.compat.ClassicHandoff
-import app.omniroute.santiago.compat.ClassicTarget
 import app.omniroute.santiago.explore.ExploreState
 import app.omniroute.santiago.incoming.Incoming
+import app.omniroute.santiago.incoming.PanelLink
 import app.omniroute.santiago.incoming.SharedFields
 import app.omniroute.santiago.incoming.resolveIncoming
 import app.omniroute.santiago.indoor.RecentStationSigns
@@ -31,9 +30,12 @@ import app.omniroute.santiago.map.*
 import app.omniroute.santiago.places.withinBoardRange
 import app.omniroute.santiago.search.*
 import app.omniroute.santiago.sharing.*
+import app.omniroute.santiago.sports.Sport
+import app.omniroute.santiago.sports.SportsRepository
 import app.omniroute.santiago.sports.SportsSheetMemory
 import app.omniroute.santiago.sports.SportsTripRequest
 import app.omniroute.santiago.sports.sportsPlan
+import app.omniroute.santiago.sports.usualDay
 import app.omniroute.santiago.stations.StationCatalog
 import app.omniroute.santiago.stations.StationPoint
 import app.omniroute.santiago.storage.*
@@ -186,8 +188,6 @@ internal sealed interface Locate {
 internal sealed interface Effect {
     data class Message(val text: String) : Effect
 
-    data class Classic(val fragment: String = "") : Effect
-
     data object AskLocation : Effect
 
     data class Share(val description: String, val url: String) : Effect
@@ -231,7 +231,7 @@ constructor(
     app: Application,
     val client: KanteClient = KanteClient(sides = OwnEngine.of(app)),
 ) : AndroidViewModel(app) {
-    val storage = WebStorage(app)
+    val storage = NativeStorage(app)
     val settings = Settings(storage, app)
     val library = Library(storage)
     private val taskStore = TaskStore(app)
@@ -527,8 +527,6 @@ constructor(
     }
 
     suspend fun initialize(context: Context, restoreKey: String? = null) {
-        if (storage.needsImport && !storage.sync(context, false))
-            tell("Could not read earlier settings. They are still on this device.")
         settings.load()
         app.omniroute.santiago.sports.SportsSpeed.refresh()
         if (ready || settings.overlays) settings.applyCommunitySettings(context)
@@ -550,7 +548,7 @@ constructor(
         }
         if (camera == null) moveInternal(center, zoom, bearing, tilt, animate = false, markViewportKnown = false)
         if (!settings.onboarded && panel == null) {
-            if (!storage.needsImport) storage["onboarding"] = "started"
+            storage["onboarding"] = "started"
             push(Panel.Intro)
         }
         ready = true
@@ -2123,14 +2121,18 @@ constructor(
         }
     }
 
-    fun openPanelLink(target: ClassicTarget) {
+    fun openPanelLink(target: PanelLink) {
         cancelPendingLink()
         when (target) {
-            ClassicTarget.Settings -> push(Panel.Settings)
-            ClassicTarget.AddOns -> push(Panel.Addons)
-            ClassicTarget.Hikes -> offerOrShow(Panel.Addon("hiking"))
-            is ClassicTarget.Hike -> offerOrShow(Panel.Addon("hiking", hikeId = target.id))
-            is ClassicTarget.Event -> {
+            PanelLink.Settings -> push(Panel.Settings)
+            PanelLink.Language -> {
+                push(Panel.Settings)
+                push(Panel.Language)
+            }
+            PanelLink.AddOns -> push(Panel.Addons)
+            PanelLink.Hikes -> offerOrShow(Panel.Addon("hiking"))
+            is PanelLink.Hike -> offerOrShow(Panel.Addon("hiking", hikeId = target.id))
+            is PanelLink.Event -> {
                 linkJob = viewModelScope.launch {
                     val place =
                         withContext(Dispatchers.IO) {
@@ -2140,9 +2142,20 @@ constructor(
                     else offerOrShow(Panel.Addon("events", selected = place))
                 }
             }
-            is ClassicTarget.Board -> station(target.uic)
-            is ClassicTarget.Destination ->
-                choose(coordinatePlace(coord(target.lat, target.lon), target.name ?: "Dropped pin"))
+            is PanelLink.SkiDay -> {
+                linkJob = viewModelScope.launch {
+                    val areas = SportsRepository.of(getApplication()).index(Sport.SKI)
+                    val area = areas?.find { it.id == target.id }
+                    val draft = usualDay(origin)
+                    if (area == null || draft == null) {
+                        tell("This link is unavailable")
+                        return@launch
+                    }
+                    val next = Panel.Addon("ski")
+                    next.sportsMemory?.pendingDay = area to draft.copy(day = target.day ?: draft.day)
+                    offerOrShow(next)
+                }
+            }
         }
     }
 
@@ -2162,7 +2175,8 @@ constructor(
         offerOrShow(target)
     }
 
-    fun openClassicStation(id: String) {
+    fun openStationDepartures(id: String) {
+        val source = panel
         viewModelScope.launch {
             val uic =
                 StationCatalog.uicOf(id)
@@ -2173,13 +2187,15 @@ constructor(
                     }
                         .getOrNull()
             ensureActive()
-            classic(ClassicHandoff.fragment(ClassicHandoff.board(listOf(uic))))
+            if (panel !== source) return@launch
+            if (uic == null) {
+                tell("Stop not found")
+                return@launch
+            }
+            val previous = stack.getOrNull(stack.lastIndex - 1) as? Panel.Board
+            if (source is Panel.Station && previous != null && StationCatalog.uicOf(previous.station.id) == uic) back()
+            else station(uic)
         }
-    }
-
-    fun classic(fragment: String? = null) {
-        val target = fragment ?: shareRecord()?.let { "#" + shareLink(it).substringAfter("#") }.orEmpty()
-        send(Effect.Classic(target))
     }
 
     suspend fun vehicles(box: BBox) {

@@ -415,7 +415,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
     val clock by EngineClock.offsetMs.collectAsState()
     val liveReminded =
         remember(record, journey, model.reminderRevision, now) {
-            record?.let { context.isReminderSet(it, journey) } == true
+            record?.let { context.isReminderSet(it) } == true
         }
     val reminded = if (exiting) holder.reminded else liveReminded
     if (!exiting) {

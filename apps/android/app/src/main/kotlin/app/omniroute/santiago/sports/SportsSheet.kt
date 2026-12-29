@@ -171,6 +171,12 @@ fun SportsSheet(
                 .also { c -> memory?.take(sport)?.let(c::restore) }
         }
     val mem by rememberUpdatedState(memory)
+    LaunchedEffect(controller) {
+        val (area, draft) = memory?.pendingDay ?: return@LaunchedEffect
+        memory.pendingDay = null
+        controller.openArea(area)
+        controller.skiDay = draft
+    }
     LaunchedEffect(deviceFix) { deviceFix?.let { controller.speed?.take(it) } }
     LaunchedEffect(trip?.id) {
         val t = trip ?: return@LaunchedEffect

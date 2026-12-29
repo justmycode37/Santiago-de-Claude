@@ -47,9 +47,9 @@ class ServerAddressTest {
     }
 
     @Test
-    fun classicOpensOnlyTheServersShortLinksToo() {
-        fun local(link: String) = WebActivity.appLink(Uri.parse(link))
-        assertEquals("https://localhost/#s=Ab3dE6fG9h", local("$ENGINE/s/Ab3dE6fG9h"))
+    fun onlyAcceptShortLinksFromTheServer() {
+        fun local(link: String) = app.omniroute.santiago.incoming.appFragment(link)
+        assertEquals("s=Ab3dE6fG9h", local("$ENGINE/s/Ab3dE6fG9h"))
         assertNull(local("https://${URI(ENGINE).host}:8481/s/Ab3dE6fG9h"))
         assertNull(local("https://engine.example/s/Ab3dE6fG9h"))
     }

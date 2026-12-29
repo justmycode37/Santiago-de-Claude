@@ -40,7 +40,7 @@ internal fun NowDetails(model: Planner, selection: NowSelection, close: () -> Un
     val share = remember(selection) { selection.share }
     val bookmark = remember(selection) { bookmarkFor(share, journey, senderTiming = false) }
     val existing = model.library.findTrip(share) ?: bookmark?.let { model.library.findTrip(it.share) }
-    val reminded = remember(selection, model.reminderRevision) { context.isReminderSet(share, journey) }
+    val reminded = remember(selection, model.reminderRevision) { context.isReminderSet(share) }
     fun bell() {
         model.tell(context.toggleReminder(Effect.Reminder(share, journey)))
         model.reminderRevision++
@@ -48,7 +48,7 @@ internal fun NowDetails(model: Planner, selection: NowSelection, close: () -> Un
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (!granted) model.tell("Allow notifications to receive a reminder")
-            else if (!context.isReminderSet(share, journey)) bell()
+            else if (!context.isReminderSet(share)) bell()
         }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {

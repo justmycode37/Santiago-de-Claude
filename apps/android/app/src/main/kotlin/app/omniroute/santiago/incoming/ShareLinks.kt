@@ -122,7 +122,9 @@ internal fun appFragment(raw: String): String? {
 }
 
 internal fun embeddedJourney(text: String): String? =
-    httpsToken.findAll(text).mapNotNull { appFragment(it.value.stripTrailingPunctuation()) }
+    httpsToken
+        .findAll(text)
+        .mapNotNull { appFragment(it.value.stripTrailingPunctuation()) }
         .firstOrNull { journeyHash.containsMatchIn(it) }
 
 internal fun containsJourney(text: String) = embeddedJourney(text) != null

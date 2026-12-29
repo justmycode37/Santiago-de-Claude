@@ -10,17 +10,18 @@ import org.junit.Test
 class PanelLinkTest {
     @Test
     fun publishedPanelsOpenWithOrWithoutTheHash() {
-        for ((hash, target) in listOf(
-            "settings" to PanelLink.Settings,
-            "settings/language" to PanelLink.Language,
-            "settings/addons" to PanelLink.AddOns,
-            "hikes" to PanelLink.Hikes,
-            "hike/s%3A71852" to PanelLink.Hike("s:71852"),
-            "hike/g:a_b" to PanelLink.Hike("g:a_b"),
-            "event/event-2" to PanelLink.Event("event-2"),
-            "skiday/adelboden-lenk" to PanelLink.SkiDay("adelboden-lenk", null),
-            "skiday/adelboden%2Dlenk/2027-01-16" to PanelLink.SkiDay("adelboden-lenk", LocalDate.of(2027, 1, 16)),
-        )) {
+        for ((hash, target) in
+            listOf(
+                "settings" to PanelLink.Settings,
+                "settings/language" to PanelLink.Language,
+                "settings/addons" to PanelLink.AddOns,
+                "hikes" to PanelLink.Hikes,
+                "hike/s%3A71852" to PanelLink.Hike("s:71852"),
+                "hike/g:a_b" to PanelLink.Hike("g:a_b"),
+                "event/event-2" to PanelLink.Event("event-2"),
+                "skiday/adelboden-lenk" to PanelLink.SkiDay("adelboden-lenk", null),
+                "skiday/adelboden%2Dlenk/2027-01-16" to PanelLink.SkiDay("adelboden-lenk", LocalDate.of(2027, 1, 16)),
+            )) {
             assertEquals(hash, target, panelLink(hash))
             assertEquals(hash, target, panelLink("#$hash"))
         }

@@ -4,11 +4,17 @@ import java.time.LocalDate
 
 sealed interface PanelLink {
     data object Settings : PanelLink
+
     data object Language : PanelLink
+
     data object AddOns : PanelLink
+
     data object Hikes : PanelLink
+
     data class Hike(val id: String) : PanelLink
+
     data class Event(val id: String) : PanelLink
+
     data class SkiDay(val id: String, val day: LocalDate?) : PanelLink
 }
 
@@ -33,10 +39,11 @@ internal fun panelLink(fragment: String): PanelLink? {
                 parts[0] == "hike" && parts.size == 2 && hikeId.matches(id) -> PanelLink.Hike(id)
                 parts[0] == "event" && parts.size == 2 && eventId.matches(id) -> PanelLink.Event(id)
                 parts[0] == "skiday" && parts.size <= 3 && skiId.matches(id) -> {
-                    val day = parts.getOrNull(2)?.let {
-                        if (!skiDate.matches(it)) return null
-                        runCatching { LocalDate.parse(it) }.getOrNull() ?: return null
-                    }
+                    val day =
+                        parts.getOrNull(2)?.let {
+                            if (!skiDate.matches(it)) return null
+                            runCatching { LocalDate.parse(it) }.getOrNull() ?: return null
+                        }
                     PanelLink.SkiDay(id, day)
                 }
                 else -> null

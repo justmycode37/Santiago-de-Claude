@@ -47,7 +47,7 @@ import java.util.regex.Pattern;
 /**
  * The departures widget: a stop's next departures on the home screen (res/layout/widget_board.xml).
  *
- * <p>The page names the stop (src/app/board-widget.ts, through AppBridgePlugin): its UIC number,
+ * <p>The app names the stop: its UIC number,
  * the engine's id of it, its name and the engine's address. A widget placed from a stop's card gets
  * that stop (pinBoard: ACTION_PINNED with the widget's id); one added from the launcher's list gets
  * the stop whose card was opened last (boardSeen).
@@ -285,7 +285,7 @@ public class BoardWidget extends AppWidgetProvider {
 
     /**
      * "At 05:02" in the app's language, for a caller that draws the widget itself
-     * (AppBridgePlugin.pinBoard()'s preview).
+     * (the launcher's preview).
      */
     public static String atText(Context ctx, long ms) {
         return WidgetText.of(ctx).at(hm(ms));
@@ -418,7 +418,7 @@ public class BoardWidget extends AppWidgetProvider {
     }
 
     /**
-     * A stop's card was opened (AppBridgePlugin.boardSeen()): the widgets that had none yet show it
+     * A stop's card was opened: the widgets that had none yet show it
      * now.
      */
     static void seen(Context ctx) {
@@ -682,7 +682,7 @@ public class BoardWidget extends AppWidgetProvider {
         rv.setViewVisibility(R.id.w_status, status == null ? View.GONE : View.VISIBLE);
         // a tap: the stop's card in the app; without a stop, the app as it is (a link would load
         // its page again).
-        // (id 0: the launcher's preview, AppBridgePlugin.pinBoard(), which is not tapped)
+        // (id 0: the launcher's preview, which is not tapped)
         if (id != 0) clicks(ctx, rv, id, stop);
         int n = deps == null ? 0 : Math.min(deps.size(), rows);
         boolean anyPlat = false;
