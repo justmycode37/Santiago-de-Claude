@@ -62,9 +62,12 @@ It comes from the iPhone, or it was started on the watch. `WatchTrips` holds bot
 - What is booked comes after a while, not at a time of day. Where the clock was found to be off, all of it is booked again; after a restart of the watch only what is still ahead.
 - How old the times are is known to the second (`WatchNews.heard`); a word about where you are makes them no younger. From four minutes on the trip's page and its card on Home say
   it.
+- "Get off now" comes 8 s before the arrival, as on the iPhone; before that the page says where to get off and counts down to it.
+- An answer without live data takes no delay, platform or trouble away that was known: what was known stays, with its age.
 - "Arrived" is said only once the last ride was heard of. Until then what came before it stays, without a countdown, for half an hour at most.
 - In trouble the page has "Find another way" and "End", and the steps by the crown. A cancelled ride and a missed change stay; a change is missed by the times, or because the
-  engine says so. Where only the iPhone knows of the trouble (a missed train) and it is away, nothing is told of the rides any more.
+  engine says so. Where only the iPhone knows of the trouble (a missed train) and it is away, nothing is told of the rides any more. One that the rides show themselves is over once the
+  watch hears so.
 - Of two trips the one that was started last counts. "End" on the watch ends it on the iPhone too, at once or as soon as the two meet, but never a trip that was begun after the tap (by the timetable's clock:
   where the watch's was ahead, the time of the tap is put right as soon as that is known).
 
@@ -92,8 +95,8 @@ By WatchConnectivity. `WatchTeller` tells, `WatchInbox` takes.
 leaves, departures near a starred stop, Home and Work where the ways are known. A trip followed on the iPhone is there as its Live Activity already, so *Next trip* does not
 come up beside it. A tap on the Live Activity opens the watch app (`WKSupportsLiveActivityLaunchAttributeTypes`).
 
-- **The followed trip** says what the watch app says of it, by its times (`WatchFaceTrips`, `WatchTripRules.said`): also "Get off now", and that a train does not run once it
-  should have left. In the circle the line below the minutes is what they are about: the stop where you get off, else the line that leaves.
+- **The followed trip** says what the watch app says of it, by its times (`WatchFaceTrips`, `WatchTripRules.said`): also that a train does not run once it should have left, and
+  what only the iPhone knows to be wrong. In the circle the line below the minutes is what they are about: the stop where you get off, else the line that leaves.
 - **Another day** is named in every size, short where there is little room ("Thu 31").
 - **Old times** are grey, and say from when they are wherever a word has room; VoiceOver always says it. The complications ask every 15 to 30 minutes, so what counts as old there
   is not the four minutes of the app's pages: a trip after 20 minutes (`WatchFaceTrips.oldS`), departures after 15 and ways after 5, as on the iPhone.
