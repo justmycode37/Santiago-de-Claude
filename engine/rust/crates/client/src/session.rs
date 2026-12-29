@@ -1218,11 +1218,10 @@ impl<S: Source> Session<S> {
         let s = self.set.as_ref().filter(|s| s.release == *release && !s.paths.is_empty())?;
         let is_coming = |n: usize| self.is_on_its_way(release, Some(n)) || s.goes && s.next <= n;
         let mut missing = (0..s.paths.len()).filter(|&n| !s.paths[n]).peekable();
-        Some(match missing.peek() {
-            None => Paths::There,
-            Some(_) if missing.all(is_coming) => Paths::Loading,
-            Some(_) => Paths::Held,
-        })
+        if missing.peek().is_none() {
+            return Some(Paths::There);
+        }
+        Some(if missing.all(is_coming) { Paths::Loading } else { Paths::Held })
     }
     fn tell_paths(&mut self) {
         if let Some(p) = self.paths_now().filter(|p| self.paths != Some(*p)) {
