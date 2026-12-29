@@ -4836,6 +4836,16 @@ public nonisolated struct Kante_V1_SaidChange: Sendable {
   /// How long one asked to stay on the way: no time for the change.
   public var stayS: UInt32 = 0
 
+  /// Only for a walk measured through the station. Echo on Refresh with the rest of said.
+  public var stationWalk: Kante_V1_StationWalk {
+    get {_stationWalk ?? Kante_V1_StationWalk()}
+    set {_stationWalk = newValue}
+  }
+  /// Returns true if `stationWalk` has been explicitly set.
+  public var hasStationWalk: Bool {self._stationWalk != nil}
+  /// Clears the value of `stationWalk`. Subsequent reads from it will return its default value.
+  public mutating func clearStationWalk() {self._stationWalk = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -4843,6 +4853,95 @@ public nonisolated struct Kante_V1_SaidChange: Sendable {
   fileprivate var _spareS: Int32? = nil
   fileprivate var _tightOverS: Int32? = nil
   fileprivate var _missedOverS: Int32? = nil
+  fileprivate var _stationWalk: Kante_V1_StationWalk? = nil
+}
+
+/// The public timetable calls and platform points the measurement used. The walk
+/// in HeldWalk keeps the duration with which the connection was offered.
+public nonisolated struct Kante_V1_StationWalk: @unchecked Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var stationID: String {
+    get {_storage._stationID}
+    set {_uniqueStorage()._stationID = newValue}
+  }
+
+  public var alight: Kante_V1_StationWalk.End {
+    get {_storage._alight ?? Kante_V1_StationWalk.End()}
+    set {_uniqueStorage()._alight = newValue}
+  }
+  /// Returns true if `alight` has been explicitly set.
+  public var hasAlight: Bool {_storage._alight != nil}
+  /// Clears the value of `alight`. Subsequent reads from it will return its default value.
+  public mutating func clearAlight() {_uniqueStorage()._alight = nil}
+
+  public var board: Kante_V1_StationWalk.End {
+    get {_storage._board ?? Kante_V1_StationWalk.End()}
+    set {_uniqueStorage()._board = newValue}
+  }
+  /// Returns true if `board` has been explicitly set.
+  public var hasBoard: Bool {_storage._board != nil}
+  /// Clears the value of `board`. Subsequent reads from it will return its default value.
+  public mutating func clearBoard() {_uniqueStorage()._board = nil}
+
+  public var durationS: UInt32 {
+    get {_storage._durationS}
+    set {_uniqueStorage()._durationS = newValue}
+  }
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public nonisolated struct End: Sendable {
+    // SwiftProtobuf.Message conformance is added in an extension below. See the
+    // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+    // methods supported on all messages.
+
+    public var tripID: String = String()
+
+    public var serviceDate: String = String()
+
+    public var seq: UInt32 = 0
+
+    public var quayID: String = String()
+
+    public var sloid: String = String()
+
+    public var label: String = String()
+
+    public var sectors: String = String()
+
+    public var pos: Kante_V1_Coord {
+      get {_pos ?? Kante_V1_Coord()}
+      set {_pos = newValue}
+    }
+    /// Returns true if `pos` has been explicitly set.
+    public var hasPos: Bool {self._pos != nil}
+    /// Clears the value of `pos`. Subsequent reads from it will return its default value.
+    public mutating func clearPos() {self._pos = nil}
+
+    /// Half floors.
+    public var levelX2: Int32 {
+      get {_levelX2 ?? 0}
+      set {_levelX2 = newValue}
+    }
+    /// Returns true if `levelX2` has been explicitly set.
+    public var hasLevelX2: Bool {self._levelX2 != nil}
+    /// Clears the value of `levelX2`. Subsequent reads from it will return its default value.
+    public mutating func clearLevelX2() {self._levelX2 = nil}
+
+    public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+    public init() {}
+
+    fileprivate var _pos: Kante_V1_Coord? = nil
+    fileprivate var _levelX2: Int32? = nil
+  }
+
+  public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 public nonisolated struct Kante_V1_Outside: Sendable {
@@ -11097,7 +11196,7 @@ nonisolated extension Kante_V1_SaidStop: SwiftProtobuf.Message, SwiftProtobuf._M
 
 nonisolated extension Kante_V1_SaidChange: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SaidChange"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}level\0\u{3}spare_s\0\u{3}tight_over_s\0\u{3}missed_over_s\0\u{3}stay_s\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}level\0\u{3}spare_s\0\u{3}tight_over_s\0\u{3}missed_over_s\0\u{3}stay_s\0\u{3}station_walk\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -11110,6 +11209,7 @@ nonisolated extension Kante_V1_SaidChange: SwiftProtobuf.Message, SwiftProtobuf.
       case 3: try { try decoder.decodeSingularInt32Field(value: &self._tightOverS) }()
       case 4: try { try decoder.decodeSingularInt32Field(value: &self._missedOverS) }()
       case 5: try { try decoder.decodeSingularUInt32Field(value: &self.stayS) }()
+      case 6: try { try decoder.decodeSingularMessageField(value: &self._stationWalk) }()
       default: break
       }
     }
@@ -11135,6 +11235,9 @@ nonisolated extension Kante_V1_SaidChange: SwiftProtobuf.Message, SwiftProtobuf.
     if self.stayS != 0 {
       try visitor.visitSingularUInt32Field(value: self.stayS, fieldNumber: 5)
     }
+    try { if let v = self._stationWalk {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -11144,6 +11247,172 @@ nonisolated extension Kante_V1_SaidChange: SwiftProtobuf.Message, SwiftProtobuf.
     if lhs._tightOverS != rhs._tightOverS {return false}
     if lhs._missedOverS != rhs._missedOverS {return false}
     if lhs.stayS != rhs.stayS {return false}
+    if lhs._stationWalk != rhs._stationWalk {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Kante_V1_StationWalk: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".StationWalk"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}station_id\0\u{1}alight\0\u{1}board\0\u{3}duration_s\0")
+
+  fileprivate class _StorageClass {
+    var _stationID: String = String()
+    var _alight: Kante_V1_StationWalk.End? = nil
+    var _board: Kante_V1_StationWalk.End? = nil
+    var _durationS: UInt32 = 0
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _stationID = source._stationID
+      _alight = source._alight
+      _board = source._board
+      _durationS = source._durationS
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._stationID) }()
+        case 2: try { try decoder.decodeSingularMessageField(value: &_storage._alight) }()
+        case 3: try { try decoder.decodeSingularMessageField(value: &_storage._board) }()
+        case 4: try { try decoder.decodeSingularUInt32Field(value: &_storage._durationS) }()
+        default: break
+        }
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if !_storage._stationID.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._stationID, fieldNumber: 1)
+      }
+      try { if let v = _storage._alight {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+      } }()
+      try { if let v = _storage._board {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+      } }()
+      if _storage._durationS != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._durationS, fieldNumber: 4)
+      }
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Kante_V1_StationWalk, rhs: Kante_V1_StationWalk) -> Bool {
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._stationID != rhs_storage._stationID {return false}
+        if _storage._alight != rhs_storage._alight {return false}
+        if _storage._board != rhs_storage._board {return false}
+        if _storage._durationS != rhs_storage._durationS {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Kante_V1_StationWalk.End: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = Kante_V1_StationWalk.protoMessageName + ".End"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}trip_id\0\u{3}service_date\0\u{1}seq\0\u{3}quay_id\0\u{1}sloid\0\u{1}label\0\u{1}sectors\0\u{1}pos\0\u{3}level_x2\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.tripID) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.serviceDate) }()
+      case 3: try { try decoder.decodeSingularUInt32Field(value: &self.seq) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.quayID) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.sloid) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.label) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.sectors) }()
+      case 8: try { try decoder.decodeSingularMessageField(value: &self._pos) }()
+      case 9: try { try decoder.decodeSingularSInt32Field(value: &self._levelX2) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.tripID.isEmpty {
+      try visitor.visitSingularStringField(value: self.tripID, fieldNumber: 1)
+    }
+    if !self.serviceDate.isEmpty {
+      try visitor.visitSingularStringField(value: self.serviceDate, fieldNumber: 2)
+    }
+    if self.seq != 0 {
+      try visitor.visitSingularUInt32Field(value: self.seq, fieldNumber: 3)
+    }
+    if !self.quayID.isEmpty {
+      try visitor.visitSingularStringField(value: self.quayID, fieldNumber: 4)
+    }
+    if !self.sloid.isEmpty {
+      try visitor.visitSingularStringField(value: self.sloid, fieldNumber: 5)
+    }
+    if !self.label.isEmpty {
+      try visitor.visitSingularStringField(value: self.label, fieldNumber: 6)
+    }
+    if !self.sectors.isEmpty {
+      try visitor.visitSingularStringField(value: self.sectors, fieldNumber: 7)
+    }
+    try { if let v = self._pos {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 8)
+    } }()
+    try { if let v = self._levelX2 {
+      try visitor.visitSingularSInt32Field(value: v, fieldNumber: 9)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Kante_V1_StationWalk.End, rhs: Kante_V1_StationWalk.End) -> Bool {
+    if lhs.tripID != rhs.tripID {return false}
+    if lhs.serviceDate != rhs.serviceDate {return false}
+    if lhs.seq != rhs.seq {return false}
+    if lhs.quayID != rhs.quayID {return false}
+    if lhs.sloid != rhs.sloid {return false}
+    if lhs.label != rhs.label {return false}
+    if lhs.sectors != rhs.sectors {return false}
+    if lhs._pos != rhs._pos {return false}
+    if lhs._levelX2 != rhs._levelX2 {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

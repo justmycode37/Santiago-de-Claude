@@ -1353,18 +1353,20 @@ class RideLeg(_message.Message):
     def __init__(self, line: _Optional[_Union[Line, _Mapping]] = ..., headsign: _Optional[str] = ..., number: _Optional[str] = ..., trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., to: _Optional[_Union[StopCall, _Mapping]] = ..., intermediate: _Optional[_Iterable[_Union[StopCall, _Mapping]]] = ..., geometry: _Optional[str] = ..., path: _Optional[str] = ..., path_at: _Optional[_Iterable[int]] = ..., straight_hops: _Optional[_Iterable[int]] = ..., stay_on_board: bool = ..., onboard: bool = ..., headway_s: _Optional[int] = ..., cancelled: bool = ..., live: _Optional[_Union[LiveState, str]] = ..., towards: _Optional[str] = ..., bearing: _Optional[float] = ..., other_ways: _Optional[_Iterable[_Union[OtherWay, _Mapping]]] = ..., change_stops: _Optional[_Iterable[_Union[ChangeStop, _Mapping]]] = ..., bikes: _Optional[_Union[Bikes, str]] = ..., **kwargs) -> None: ...
 
 class SaidChange(_message.Message):
-    __slots__ = ["level", "missed_over_s", "spare_s", "stay_s", "tight_over_s"]
+    __slots__ = ["level", "missed_over_s", "spare_s", "station_walk", "stay_s", "tight_over_s"]
     LEVEL_FIELD_NUMBER: _ClassVar[int]
     MISSED_OVER_S_FIELD_NUMBER: _ClassVar[int]
     SPARE_S_FIELD_NUMBER: _ClassVar[int]
+    STATION_WALK_FIELD_NUMBER: _ClassVar[int]
     STAY_S_FIELD_NUMBER: _ClassVar[int]
     TIGHT_OVER_S_FIELD_NUMBER: _ClassVar[int]
     level: ChangeLevel
     missed_over_s: int
     spare_s: int
+    station_walk: StationWalk
     stay_s: int
     tight_over_s: int
-    def __init__(self, level: _Optional[_Union[ChangeLevel, str]] = ..., spare_s: _Optional[int] = ..., tight_over_s: _Optional[int] = ..., missed_over_s: _Optional[int] = ..., stay_s: _Optional[int] = ...) -> None: ...
+    def __init__(self, level: _Optional[_Union[ChangeLevel, str]] = ..., spare_s: _Optional[int] = ..., tight_over_s: _Optional[int] = ..., missed_over_s: _Optional[int] = ..., stay_s: _Optional[int] = ..., station_walk: _Optional[_Union[StationWalk, _Mapping]] = ...) -> None: ...
 
 class SaidRide(_message.Message):
     __slots__ = ["alight", "board", "cancelled", "first_leg", "last_leg"]
@@ -1464,6 +1466,39 @@ class Span(_message.Message):
     end: float
     start: float
     def __init__(self, start: _Optional[float] = ..., end: _Optional[float] = ...) -> None: ...
+
+class StationWalk(_message.Message):
+    __slots__ = ["alight", "board", "duration_s", "station_id"]
+    class End(_message.Message):
+        __slots__ = ["label", "level_x2", "pos", "quay_id", "sectors", "seq", "service_date", "sloid", "trip_id"]
+        LABEL_FIELD_NUMBER: _ClassVar[int]
+        LEVEL_X2_FIELD_NUMBER: _ClassVar[int]
+        POS_FIELD_NUMBER: _ClassVar[int]
+        QUAY_ID_FIELD_NUMBER: _ClassVar[int]
+        SECTORS_FIELD_NUMBER: _ClassVar[int]
+        SEQ_FIELD_NUMBER: _ClassVar[int]
+        SERVICE_DATE_FIELD_NUMBER: _ClassVar[int]
+        SLOID_FIELD_NUMBER: _ClassVar[int]
+        TRIP_ID_FIELD_NUMBER: _ClassVar[int]
+        label: str
+        level_x2: int
+        pos: Coord
+        quay_id: str
+        sectors: str
+        seq: int
+        service_date: str
+        sloid: str
+        trip_id: str
+        def __init__(self, trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., seq: _Optional[int] = ..., quay_id: _Optional[str] = ..., sloid: _Optional[str] = ..., label: _Optional[str] = ..., sectors: _Optional[str] = ..., pos: _Optional[_Union[Coord, _Mapping]] = ..., level_x2: _Optional[int] = ...) -> None: ...
+    ALIGHT_FIELD_NUMBER: _ClassVar[int]
+    BOARD_FIELD_NUMBER: _ClassVar[int]
+    DURATION_S_FIELD_NUMBER: _ClassVar[int]
+    STATION_ID_FIELD_NUMBER: _ClassVar[int]
+    alight: StationWalk.End
+    board: StationWalk.End
+    duration_s: int
+    station_id: str
+    def __init__(self, station_id: _Optional[str] = ..., alight: _Optional[_Union[StationWalk.End, _Mapping]] = ..., board: _Optional[_Union[StationWalk.End, _Mapping]] = ..., duration_s: _Optional[int] = ...) -> None: ...
 
 class StopCall(_message.Message):
     __slots__ = ["aimed_arr", "aimed_dep", "arr", "dep", "live", "occupancy", "on_request", "planned_label", "quay", "seq", "skipped"]
