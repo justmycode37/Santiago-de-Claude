@@ -44,6 +44,7 @@ import { EXTENSIONS, startExtensions } from './extensions/runtime.ts';
 import { root } from './theme.ts';
 import { registerAppActions } from './app/app-bridge.ts';
 import { hideWayOnMap, showWayOnMap } from './app/now-way-map.ts';
+import { showStation } from './app/levels/places.ts';
 import { in3D, on3D, set3D } from './app/map13-camera.ts';
 
 export { home, LAYERS, LAYERS_OF_13, LAYERS_OF_OLD, setBootHandle, startFrame };
@@ -272,6 +273,10 @@ export function bootApp(look13: boolean, swNewer = false) {
     in3D,
     set3D,
     on3D,
+    showStation: (key) =>
+      void showStation(key).catch((e: unknown) =>
+        showToast(reloadNote(e, 'to open the 3D view') ?? 'The station could not be loaded.'),
+      ),
     isAddonOn: (id) => EXTENSIONS.isOn(id),
     addonsStarted: () => EXTENSIONS.start(),
   });

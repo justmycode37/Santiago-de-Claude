@@ -84,8 +84,8 @@ export function terrainStyle(style: maplibregl.StyleSpecification, dark: boolean
   ];
   tilted ? (style.terrain = { source: DEM, exaggeration: EXAGGERATION }) : delete style.terrain;
 }
-/** The new look's landmarks, trees and vehicles (model-layer.ts, map13-trees.ts): they find their own place among the others, which go by an order without them. */
-export const MODEL_LAYERS = ['landmarks', 'vehicles'],
+/** The new look's landmarks, trees and vehicles, and the levels of a station (model-layer.ts, map13-trees.ts, levels/pit.ts): they find their own place among the others, which go by an order without them. */
+export const MODEL_LAYERS = ['landmarks', 'vehicles', 'levels', 'levels-land', 'levels-front', 'levels-signs'],
   orderButModels = (own = '') =>
     map.getLayersOrder().filter((id) => id === own || (id !== 'trees' && !MODEL_LAYERS.includes(id)));
 export const overDraped = (...skip: string[]): string | undefined =>

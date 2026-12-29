@@ -3,7 +3,8 @@
 import { MAP_LAYERS } from '../map-layers.ts';
 type Ctx = CanvasRenderingContext2D;
 export type Sign = { img: HTMLCanvasElement; ratio: number };
-const FONT = '-apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+export const FONT =
+  '-apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 export const TONES = {
   light: {
     sheet: '#FFFFFF',

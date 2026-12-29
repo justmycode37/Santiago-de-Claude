@@ -876,6 +876,7 @@ await testAsync('dev server safety & bundle MapLibre hash sensitivity', async ()
           lines: 'l.js',
           buildings: 'b.js',
           models: 'm.js',
+          levels: 'v.js',
           platforms: 'p.js',
           ppocr: 'o.js',
           yolox: 'y.js',
