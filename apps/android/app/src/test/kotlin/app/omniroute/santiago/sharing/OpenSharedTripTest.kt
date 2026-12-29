@@ -252,6 +252,11 @@ class OpenSharedTripTest {
         model.openLink(link)
         model.settle()
         assertNotNull(model.planError)
+        assertEquals(
+            "what the link has is shown",
+            listOf(dep to "Olten"),
+            model.sentTimetable.map { it.dep to it.from },
+        )
         assertEquals(Panel.Results, model.panel)
         online = true
         model.routeAgain()
@@ -271,12 +276,21 @@ class OpenSharedTripTest {
         first.settle()
         val places = first.snapshot()
         val second = planner()
-        second.openShared(buildShare(olten, bern, train("a")))
+        second.openShared(
+            buildShare(olten, bern, train("a"))
+                .copy(timetable = requireNotNull(readShareLink(fragment(), dep)).getJSONArray("timetable")),
+        )
         second.settle()
         val trains = second.snapshot()
         online = true
         for (state in listOf(places, trains)) {
             plans.clear()
+            online = false
+            val waiting = planner()
+            waiting.restoreTask(state)
+            waiting.settle()
+            assertEquals(listOf("Olten" to "Bern"), waiting.sentTimetable.map { it.from to it.to })
+            online = true
             val model = planner()
             model.restoreTask(state)
             model.settle()

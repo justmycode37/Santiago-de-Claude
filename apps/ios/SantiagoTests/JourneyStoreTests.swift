@@ -1735,7 +1735,7 @@ final class JourneyStoreTests: XCTestCase {
     }
     private func link(to j: Kante_V1_Journey) throws -> URL {
         try RulesDoor.open()
-        return try XCTUnwrap(link(j).link)
+        return try XCTUnwrap(link(j).link())
     }
 
     func testOnlyAnIncomingStationLinkCanAskForItsRidesByID() async throws {
@@ -1750,7 +1750,7 @@ final class JourneyStoreTests: XCTestCase {
         let restored = try JSONDecoder().decode(SharedJourney.self, from: JSONEncoder().encode(s))
         XCTAssertNil(restored.from.publicStart(to: restored.to))
         _ = await store.reopen(restored)
-        await store.open(link: try XCTUnwrap(s.link))
+        await store.open(link: try XCTUnwrap(s.link()))
         await store.settled()
         XCTAssertEqual(engine.plans.count, 2)
         let saved = try XCTUnwrap(engine.plans.first), incoming = try XCTUnwrap(engine.plans.last)
@@ -1940,7 +1940,7 @@ final class JourneyStoreTests: XCTestCase {
         try RulesDoor.open()
         var shared = link(Fx.direct("b", dep: 40))
         shared.from.kanteID = "st:Parentch:1:sloid:7000"
-        let url = try XCTUnwrap(shared.link)
+        let url = try XCTUnwrap(shared.link())
         // A station needs an answer. A point can be used without a label.
         engine.place = { throw KanteError(reason: .refused) }
         await store.open(link: url)
@@ -2670,7 +2670,11 @@ final class JourneyStoreTests: XCTestCase {
         await plan()
         engine.isOnline = false
         let link = store.share(store.selected!)
-        XCTAssertEqual(link?.link?.absoluteString.hasPrefix(SharedJourney.webApp + "#"), true, "no network is needed")
+        XCTAssertEqual(
+            link?.link?.absoluteString.hasPrefix(SharedJourney.webApp + "#j1."),
+            true,
+            "no network is needed"
+        )
         XCTAssertEqual(link?.text.hasPrefix("Home to Work: 12:07 – 13:06 · IC 8"), true, link?.text ?? "")
     }
 

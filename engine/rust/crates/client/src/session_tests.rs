@@ -20,6 +20,8 @@ struct World {
     /// What the engine wants for a question, and what else it does with it.
     wants: Vec<&'static str>,
     prepared: Option<Vec<u8>>,
+    /// The trip asked for is known by its rides.
+    is_known: bool,
     breaks: bool,
     /// What it unpacked is there.
     kept: Vec<String>,
@@ -69,6 +71,11 @@ impl Core for Fake {
         } else {
             Answer::Wants(missing)
         })
+    }
+    fn ask_roughly(&mut self, _: &[u8]) -> Result<Option<Vec<u8>>, Fault> {
+        self.used()?;
+        let live = if self.live { " live" } else { "" };
+        Ok(self.w.borrow().is_known.then(|| format!("roughly{live}").into_bytes()))
     }
     fn add(&mut self, name: &str, data: Option<&[u8]>) -> Result<(), Fault> {
         if data == Some(b"bad") {
@@ -148,6 +155,7 @@ impl App {
             room: MB_FREE,
             wants: vec![],
             prepared: None,
+            is_known: false,
             breaks: false,
             kept: vec![],
             is_base_bad: false,
@@ -521,6 +529,40 @@ fn without_a_server_live_data_is_not_waited_for_long() {
     a.run(61_000);
     a.w().is_off = true;
     assert_eq!(a.answer("Plan", true), ("Plan ".into(), 700));
+}
+
+#[test]
+fn a_saved_trip_without_a_map_uses_only_its_known_rides() {
+    let mut a = App::open();
+    a.w().is_known = true;
+    a.asked.clear();
+    for wants in [vec!["ground/1"], vec![kante_search::near::ELSEWHERE]] {
+        a.w().wants = wants;
+        assert_eq!(a.answer("CachedPlan", false).0, "roughly live");
+        assert_eq!(a.answer("CachedWalk", false).0, "None");
+    }
+    assert_eq!(a.asked, ["live/now"]);
+}
+
+#[test]
+fn without_a_server_a_known_trip_needs_no_map() {
+    let mut a = App::open();
+    a.run(61_000);
+    a.w().is_off = true;
+    for wants in [vec!["ground/1", "ground/2"], vec!["server"]] {
+        a.w().wants = wants;
+        a.w().is_known = false;
+        assert!(["None", "Servers"].contains(&a.answer("Plan", true).0.as_str()));
+        a.w().is_known = true;
+        assert_eq!(a.answer("Plan", true).0, "roughly");
+        // (a server that is there knows the ways)
+        assert!(["None", "Servers"].contains(&a.answer("Plan", false).0.as_str()));
+        assert!(["None", "Servers"].contains(&a.answer("Reach", true).0.as_str()));
+    }
+    // One of the files is there, and the other is not.
+    (a.w().is_off, a.w().wants) = (false, vec!["ground/1", "ground/2"]);
+    a.w().says.insert("client/00000000000000aa/ground/2.bin".into(), (0, ""));
+    assert_eq!(a.answer("Plan", true), ("roughly".into(), 10));
 }
 
 #[test]
@@ -1161,9 +1203,10 @@ fn whatever_happens() {
         a.s.front(true, a.t);
         let mut asked = Vec::new();
         for _ in 0..40 {
-            match dice(16) {
+            match dice(17) {
                 0 => a.s.front(dice(3) > 0, a.t),
                 1 => a.s.memory_is_short(a.t),
+                14 => a.w().is_known ^= true,
                 2 => a.s.again(dice(2) == 0, a.t),
                 3 => a.w().is_off ^= true,
                 4 => a.w().release = release(if dice(2) == 0 { A } else { B }),

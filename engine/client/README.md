@@ -61,7 +61,8 @@ shared decision through `rules.ts` and handles transport in `engine-rpc.ts`.
 
 `ask` runs the question over what is loaded. Every look at a place on the map notes the squares it needed
 (`kante_core::Ground`). If one was missing, the answer is thrown away, the missing files are loaded and the question is
-asked again, so an answer never rests on a piece that is not there. Searches in the timetable are kept from one round to
+asked again, so an answer never rests on a piece that is not there. (But for one: a trip known by its rides, where the server is away and a
+piece cannot be had, [is told without the map](../../docs/shared-trips.md#without-the-map).) Searches in the timetable are kept from one round to
 the next (`raptor/src/memo.rs`), and walks round a place for later questions (`ReachCache::move_to`).
 
 Most of it happens before a trip is asked for: `prepare` loads and works out what is round the traveller and round the

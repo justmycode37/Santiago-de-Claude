@@ -168,6 +168,7 @@ const REAL = new Set(
     'app/journey-steps.ts',
     'app/live-line.ts',
     'app/journey-nav.ts',
+    'sent-timetable.ts',
     'app/trip-ends.ts',
     'app/location.ts',
     'app/geo-core.ts',
@@ -203,7 +204,8 @@ let clock = Math.floor(Date.now() / 60000) * 60000,
   metaKnown = true;
 Date.now = () => clock;
 let answer: object | ((b: never) => object) | null = null;
-let reverseFails = 'refused';
+let reverseFails = 'refused',
+  reverseCalls = 0;
 let refuseVia: boolean | ((b: { options?: { walkSpeed?: number; maxWalkMin?: number } }) => boolean) = false;
 const STATIONS = new Map<string, [number, number]>(),
   bodies: PlanBody[] = [];
@@ -296,6 +298,7 @@ const given: Record<string, Record<string, unknown>> = {
       },
       refresh: async (_held: unknown, publicTrip = false) => (refreshPublic.push(publicTrip), null),
       reverse: async (id: string) => {
+        reverseCalls++;
         const stop = [qQ, qR, quay('v', V, 'Via')].find((q) => q.stationId === id);
         if (stop) return { name: stop.stationName, pos: stop.pos };
         throw Object.assign(new Error('engine: unknown station'), { reason: reverseFails });
@@ -1305,7 +1308,28 @@ group('20-23: links & shared trips');
     await settle(4);
   };
   NAV.start();
-  for (const bad of ['#Jsru3aQDnx', hash.slice(0, -25), '#r=x']) {
+  const [zurich, olten] = ['st:Parentch:1:sloid:3000', 'st:Parentch:1:sloid:218'],
+    ic8 = {
+      from: { name: 'Zürich HB', platform: '4', pos: [4737820, 854000] },
+      to: { name: 'Olten', platform: '7', pos: [4735190, 790770] },
+      ...{ dep: 1798461900, arr: 1798463700, line: 'IC8', towards: 'Bern', stay: false },
+    };
+  const long = `#${rules('share', {
+    pack: {
+      trip: { from: { id: zurich }, to: { id: olten }, via: [], rides: `${zurich}|${ic8.dep}|${olten}|IC8`, at: 0 },
+      schedule: { from: 'Zürich HB', to: 'Olten', rides: [ic8] },
+    },
+  })}`;
+  // Nobody can say what its places are called: its own names and timetable are shown, and it can be asked for again.
+  reverseFails = 'down';
+  answer = null;
+  await openLink(long);
+  reverseFails = 'refused';
+  check(
+    endsNow() === 'Zürich HB > Olten' && NAV.sentTimetable()?.schedule.rides[0].line === 'IC8',
+    `20. a link with the timetable, and no engine (${endsNow()}, ${said})`,
+  );
+  for (const bad of [long.slice(0, -1), '#Jsru3aQDnx', hash.slice(0, -25), '#r=x']) {
     await openLink(bad);
     check(
       said.includes(UNREAD) && !S.journey.dest && !LAYERS.of('plan').isOpen(),
@@ -1426,6 +1450,7 @@ group('20-23: links & shared trips');
     },
   });
   await JA.shareJourney();
+  check(sent[0].url.includes('#j1.'), `22. what is sent has the timetable in it: ${sent[0].url}`);
   const linkIn = (url: string) => inLink(new URL(url).hash.slice(1))!,
     got = linkIn(sent[0].url),
     leg = (S.journey.conn as { legs: Leg[] }).legs[1].kind.value as { from: { dep: number } };

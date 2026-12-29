@@ -59,6 +59,7 @@ class ShareLinksTest {
     @Test
     fun journeyLinksAreRecognizedBeforeMapsShares() {
         assertTrue(containsJourney("Trip. " + SITE + "#Jsru3aQDnx5)."))
+        assertTrue(containsJourney("$SITE#j1.Jsru3aQDnx5.E9pXjpfgSfJxRoXA2MSB4P30USrO"))
         assertTrue(containsJourney("Trip. " + SITE + "#r=Bern~Basel."))
         assertTrue("cut short", containsJourney("$SITE#r="))
         assertFalse(containsJourney("https://example.org/#Jsru3aQDnx5"))

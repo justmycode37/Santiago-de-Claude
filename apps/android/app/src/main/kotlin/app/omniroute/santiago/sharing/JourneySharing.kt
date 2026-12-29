@@ -29,6 +29,7 @@ import kante.v1.RideLeg
 import kante.v1.StopCall
 import kante.v1.Via
 import kante.v1.WalkKind
+import kotlin.math.roundToInt
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -96,7 +97,35 @@ internal data class SharedTrip(
     val arriveBy: Boolean = false,
     /** What a saved journey's card says of it, on the website too. */
     val description: String? = null,
+    /** The planned rides that came with its link ([sentRides]). */
+    val timetable: JSONArray? = null,
 )
+
+/** A ride as the link with the timetable says it, for whoever has no way to look it up. */
+internal data class SentRide(
+    val line: String,
+    val dep: Int,
+    val from: String,
+    val fromPlatform: String,
+    val arr: Int,
+    val to: String,
+    val toPlatform: String,
+)
+
+internal fun sentRides(timetable: JSONArray?): List<SentRide> =
+    List(timetable?.length() ?: 0) {
+        val ride = requireNotNull(timetable).getJSONObject(it)
+        val (from, to) = ride.getJSONObject("from") to ride.getJSONObject("to")
+        SentRide(
+            ride.getString("line"),
+            ride.getLong("dep").toInt(),
+            from.getString("name"),
+            from.getString("platform"),
+            ride.getLong("arr").toInt(),
+            to.getString("name"),
+            to.getString("platform"),
+        )
+    }
 
 /**
  * What a ride is called wherever it is kept or sent: a new timetable does not change it, as it does a trip's number.
@@ -108,10 +137,13 @@ internal fun RideLeg.rideName(): String {
 }
 
 /** Not one on board that ends at its next stop: it starts there, and is no ride to look for. */
-internal fun ridesOf(journey: Journey): String =
-    journey.legsList
-        .filter { it.hasRide() && !(it.ride.onboard && it.ride.from.quay.stationId == it.ride.to.quay.stationId) }
-        .joinToString(" ") { it.ride.rideName() }
+private fun Journey.ridesToFind(): List<RideLeg> =
+    legsList
+        .filter { it.hasRide() }
+        .map { it.ride }
+        .filterNot { it.onboard && it.from.quay.stationId == it.to.quay.stationId }
+
+internal fun ridesOf(journey: Journey): String = journey.ridesToFind().joinToString(" ") { it.rideName() }
 
 internal fun viaOf(place: Place, stayS: Int): Via =
     Via.newBuilder().setPlace(place.asRef().toBuilder().setName(place.name)).setStayS(stayS).build()
@@ -214,13 +246,17 @@ internal fun sentTrip(trip: SharedTrip, journey: Journey): SentTrip {
     val goal = last?.unlessVia(legs.takeLastWhile { it.hasWalk() })
     val sent = trip.copy(from = start?.station() ?: trip.from, to = goal?.station() ?: trip.to, at = journey.dep)
     val arr = if (goal == null) journey.shownArr else if (goal.hasArr()) goal.arr else goal.aimedArr
-    return SentTrip(describe(journey, start?.departure ?: journey.dep, arr), sent.fragment()?.let { SITE + it })
+    return SentTrip(describe(journey, start?.departure ?: journey.dep, arr), sent.link(journey)?.let { "$SITE#$it" })
 }
 
-private fun StopCall.station(): Place = Place.newBuilder().setId(quay.stationId).setPos(quay.pos).build()
+private fun StopCall.station(): Place =
+    Place.newBuilder().setId(quay.stationId).setName(quay.stationName).setPos(quay.pos).build()
 
-/** What a link to this trip ends with, "#" and all after it. */
-internal fun SharedTrip.fragment(): String? {
+/**
+ * What stands after the "#" of a link to this trip: with the timetable of [journey]'s rides in it, or without where
+ * that cannot be said, as on foot.
+ */
+private fun SharedTrip.link(journey: Journey): String? {
     fun end(id: String, pos: Coord) =
         if (id.startsWith("st:")) JSONObject().put("id", id) else JSONObject().put("lat", pos.lat).put("lon", pos.lon)
     val trip =
@@ -230,13 +266,47 @@ internal fun SharedTrip.fragment(): String? {
             .put("via", JSONArray(vias.map { end(it.place.id, it.place.pos).put("stay", it.stayS) }))
             .put("rides", rides)
             .put("at", Integer.toUnsignedLong(at))
-    val said = Rules.ask("share", JSONObject().put("write", JSONObject().put("trip", trip))) as? String
-    return said?.let { "#$it" }
+    fun ask(how: String, what: JSONObject) = Rules.ask("share", JSONObject().put(how, what)) as? String
+    val timetable = JSONArray(journey.ridesToFind().map { it.said() })
+    val schedule = JSONObject().put("from", from.sentName()).put("to", to.sentName()).put("rides", timetable)
+    return ask("pack", JSONObject().put("trip", trip).put("schedule", schedule))
+        ?: ask("write", JSONObject().put("trip", trip))
 }
 
-/** What a link says, by what comes after its "#"; null: it is none of ours, or not whole any more. */
-internal fun readShareLink(fragment: String, nowS: Int): JSONObject? =
-    Rules.ask("share", JSONObject().put("read", JSONObject().put("link", fragment).put("now", nowS))) as? JSONObject
+/** (the sender's, not the one's who opens it) */
+private fun Place.sentName() = if (isSenders()) "Dropped pin" else name
+
+private fun RideLeg.said(): JSONObject {
+    fun StopCall.said() =
+        JSONObject()
+            .put("name", quay.stationName)
+            .put("platform", if (hasPlannedLabel()) plannedLabel else quay.label)
+            .put(
+                "pos",
+                if (!quay.hasPos()) null
+                else JSONArray(listOf(quay.pos.latE7, quay.pos.lonE7).map { (it / 100.0).roundToInt() }),
+            )
+    return JSONObject()
+        .put("from", from.said())
+        .put("to", to.said())
+        .put("dep", Integer.toUnsignedLong(from.aimedDep))
+        .put("arr", Integer.toUnsignedLong(to.aimedArr))
+        .put("line", line.name.ifEmpty { line.category })
+        .put("towards", headsign)
+        .put("stay", stayOnBoard)
+}
+
+/**
+ * What a link says, by what comes after its "#", with the `timetable` where it has one; null: it is none of ours, or
+ * not whole any more.
+ */
+internal fun readShareLink(fragment: String, nowS: Int): JSONObject? {
+    fun ask(how: String, what: JSONObject) =
+        Rules.ask("share", JSONObject().put(how, what.put("link", fragment))) as? JSONObject
+    val trip = ask("read", JSONObject().put("now", nowS)) ?: return null
+    if (!fragment.startsWith("j1.")) return trip
+    return trip.put("timetable", ask("open", JSONObject())?.getJSONObject("schedule")?.getJSONArray("rides"))
+}
 
 /** A link needs its stations resolved. Coordinates already specify a place, even without a local label. */
 internal suspend fun KanteClient.sharedTrip(said: JSONObject): SharedTrip? = coroutineScope {
@@ -251,6 +321,7 @@ internal suspend fun KanteClient.sharedTrip(said: JSONObject): SharedTrip? = cor
         if (said.isNull("rides")) null else said.getString("rides"),
         stays.mapIndexed { i, via -> viaOf(places[i + 2], via.getInt("stay")) },
         said.optBoolean("arrive_by"),
+        timetable = said.optJSONArray("timetable"),
     )
 }
 
@@ -314,6 +385,7 @@ internal fun readTrip(json: JSONObject): SharedTrip? =
             vias.map { viaOf(readEnd(it), it.getInt("stayS")) }.toList(),
             json.getString("mode") == "arr",
             json.optString("description").ifEmpty { null },
+            json.optJSONArray("timetable"),
         )
     } catch (_: JSONException) {
         null

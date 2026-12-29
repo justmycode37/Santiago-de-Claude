@@ -2119,6 +2119,7 @@
 {"key":"The station's 3D model couldn't be loaded. Check your connection and try again."},
 {"key":"The stops whose departures you see: those nearest to you, every 30 seconds while the Now page is open, and the ones you open. Also the vehicles and trains you follow or look at. While the app is open, also the trains of a journey you have set a reminder for. And the trains of the journeys you saved, while the Now page shows them."},
 {"key":"The texts and pictures of events belong to their organisers, piste maps to the ski areas."},
+{"key":"The timetable as it was shared · %@"},
 {"key":"The timetable for %@ isn't available yet — it covers trips until %@."},
 {"key":"The timetable for %@ isn't available — it covers trips from %@."},
 {"key":"The timetable for %@ isn't available."},

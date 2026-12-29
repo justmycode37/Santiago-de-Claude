@@ -9,7 +9,7 @@ import kante.v1.Place
 private val shareKeys = setOf("title", "text", "url")
 private val published = URI(SITE)
 private const val HTTPS_PORT = 443
-private val tripLink = Regex("r=.*|[0-9A-Za-z]{6,}")
+private val tripLink = Regex("j1[.].*|r=.*|[0-9A-Za-z]{6,}")
 private val httpsToken = Regex("""https://[^\s<>"]+""", RegexOption.IGNORE_CASE)
 
 // A field can use nine characters per BMP character after being percent-encoded. Bound the

@@ -54,6 +54,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
+import org.json.JSONArray
 import org.json.JSONObject
 import santiago.android.v1.SessionSnapshot
 
@@ -471,6 +472,10 @@ constructor(
     /** What a link says whose places could not be asked for yet. */
     private var lastLink: JSONObject? = null
     private var lastCustom: PlanOptions? = null
+    /** The planned rides in the link of the trip on show, for where it cannot be looked up. */
+    val sentTimetable
+        get() = sentRides(lastLink?.optJSONArray("timetable") ?: lastShared?.timetable)
+
     private var moveId = 0L
     private var viewportKnown = false
     private var pendingMoveTarget: Coord? = null
@@ -602,6 +607,7 @@ constructor(
         saved.publicRequest = publicRequest
         lastLink?.let { saved.sharedLink = it.toString() }
         lastShared?.rides?.let(saved::setWantedRides)
+        lastShared?.timetable?.let { saved.sentTimetable = it.toString() }
         lastCustom?.let(saved::setCustomOptions)
         if (result != null && selected != null) {
             val index = result.journeysList.indexOfFirst { it.sameAs(selected) }
@@ -670,7 +676,18 @@ constructor(
         lastCustom = state.customOptions.takeIf { state.hasCustomOptions() }
         lastShared =
             if (state.hasWantedRides() && state.hasOrigin() && end != null && state.hasTime())
-                SharedTrip(state.origin, end, state.time, state.wantedRides, vias, state.arriveBy)
+                SharedTrip(
+                    state.origin,
+                    end,
+                    state.time,
+                    state.wantedRides,
+                    vias,
+                    state.arriveBy,
+                    timetable =
+                        state.sentTimetable
+                            .takeIf { it.isNotEmpty() }
+                            ?.let { runCatching { JSONArray(it) }.getOrNull() },
+                )
             else null
         if (state.hasPlan() && state.hasSelection()) {
             val result = state.plan

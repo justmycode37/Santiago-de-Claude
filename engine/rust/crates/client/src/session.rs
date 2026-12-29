@@ -63,6 +63,8 @@ pub enum Fault {
 /// The engine, and in the tests one that is made up.
 pub trait Core {
     fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer, Fault>;
+    /// A `Plan` without the map: of a trip known by its rides.
+    fn ask_roughly(&mut self, request: &[u8]) -> Result<Option<Vec<u8>>, Fault>;
     fn add(&mut self, name: &str, data: Option<&[u8]>) -> Result<(), Fault>;
     fn live(&mut self, data: Option<&[u8]>, now_s: Option<i64>) -> Result<(), Fault>;
     fn give_up(&mut self);
@@ -147,6 +149,8 @@ struct Question {
     request: Vec<u8>,
     /// The server does not answer: by the timetable alone where there is no live data.
     alone: bool,
+    /// Nor is there all of the map that it takes: the next round is without.
+    rough: bool,
     /// Nobody waits for it: something is got ready.
     ahead: bool,
     asked: i64,
@@ -162,6 +166,7 @@ impl Question {
             method: method.into(),
             request,
             alone: true,
+            rough: false,
             ahead: true,
             asked,
             rounds: 0,
@@ -415,6 +420,7 @@ impl<S: Source> Session<S> {
             method: method.into(),
             request,
             alone: alone || cached,
+            rough: false,
             ahead: false,
             asked: now,
             rounds: 0,
@@ -516,7 +522,10 @@ impl<S: Source> Session<S> {
                             self.hint();
                         }
                         self.log(&format!("A file did not come ({status})"));
-                        return self.answer_work(Said::None);
+                        if !self.goes_without() {
+                            self.answer_work(Said::None);
+                        }
+                        return;
                     }
                 };
                 self.work.as_mut().unwrap().files[n].1 = Some(file);
@@ -935,6 +944,16 @@ impl<S: Source> Session<S> {
         !missing.is_empty()
     }
 
+    /// The server is away, and the map that a trip takes cannot be had: it is asked for without.
+    fn goes_without(&mut self) -> bool {
+        let Some(q) = self.work.as_mut() else { return false };
+        if !q.alone || q.ahead || cached_method(&q.method).unwrap_or(&q.method) != TRIP {
+            return false;
+        }
+        (q.rough, q.files) = (true, Vec::new());
+        true
+    }
+
     /// The files that came go to the engine, and it is asked again.
     fn round(&mut self) {
         let (Some(core), Some(q)) = (&mut self.core, &mut self.work) else { return };
@@ -953,13 +972,24 @@ impl<S: Source> Session<S> {
             }
         }
         let live = self.live.there;
-        let cached = cached_method(&q.method);
+        if q.rough {
+            let said = match core.ask_roughly(&q.request) {
+                Ok(Some(data)) => Said::Done { data, live },
+                Ok(None) | Err(Fault::Failed(_)) => Said::None,
+                Err(Fault::Broken) => return self.is_broken(),
+            };
+            return self.answer_work(said);
+        }
+        let cached = cached_method(&q.method).is_some();
         let said = match core.ask(&q.method, &q.request) {
             Ok(Answer::Done(data)) => Said::Done { data, live },
             Ok(Answer::Refused(s)) => Said::Refused { code: s.code, message: s.message },
             Ok(Answer::Wants(_)) if q.method == PREPARE => Said::None,
             Ok(Answer::Wants(names)) if names.iter().any(|n| n == kante_search::near::ELSEWHERE) => {
-                if cached.is_some() {
+                if self.goes_without() {
+                    return;
+                }
+                if cached {
                     Said::None
                 } else {
                     Said::Servers
