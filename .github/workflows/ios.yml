@@ -73,11 +73,12 @@ jobs:
           - part: screens 1
             tests: >-
               -only-testing:SantiagoUITests/AuditTests -only-testing:SantiagoUITests/CardSwipeTests -only-testing:SantiagoUITests/HapticTouchTests -only-testing:SantiagoUITests/LiveActivityLookTests -only-testing:SantiagoUITests/NowSwipeTests
-          # (all the others, so that a new one is in it by itself)
+          # (all the others, so that a new one is in it by itself; without those that fail on these Macs only, #806: `mac-tests.sh main` runs them)
           - part: screens 2
             tests: >-
               -only-testing:SantiagoUITests
               -skip-testing:SantiagoUITests/AuditTests -skip-testing:SantiagoUITests/CardSwipeTests -skip-testing:SantiagoUITests/HapticTouchTests -skip-testing:SantiagoUITests/LiveActivityLookTests -skip-testing:SantiagoUITests/NowSwipeTests
+              -skip-testing:SantiagoUITests/TourUITests -skip-testing:SantiagoUITests/SheetPullTests/testPulledUpItStaysWhereTheyRead
     steps:
       - uses: actions/checkout@v7
       - uses: actions/cache@v6
