@@ -3,6 +3,10 @@
 # (scripts/dev.sh), but it runs beside them with little (two jobs, last in the queue for the processor), one watch build and one watch at a time.
 #
 #   scripts/watch.sh check                       types only, the app and its widgets, in seconds: use this while writing
+#   scripts/watch.sh test <Suite> [Suite …]      these suites of SantiagoTests/ on the Mac (each a file <Suite>.swift with `// LOGIC_TEST`), with what the watch
+#                                                shares with the iPhone's app and nothing else of it: in seconds, beside the iPhone app's tests and without
+#                                                their two places. Those that need the engine's messages (OutsidePlanTests …) run in scripts/test-logic.sh only,
+#                                                and before a merge all of them do
 #   scripts/watch.sh build                       compile; prints errors and warnings only
 #   scripts/watch.sh shot <scene> <out.png> [--size 40|42|46|49] [--wait 4] [--loc 46.949,7.439] [--lang de] [--text XXXL] [-- -key value …]
 #       runs the built app in a scene (SantiagoWatch/App/WatchScene.swift: "home", "trip", "board" …) and takes a picture
@@ -93,6 +97,38 @@ check() { # check <name> <files …>
     "$@" "${both[@]}" 2>&1 | grep -E '(error|warning):' | grep -E "^/|^error" | sort -u
 }
 sources() { while IFS= read -r f; do both+=("$f"); done < <(find "$here/SantiagoShared" -name '*.swift' ! -name TripActivity.swift; printf "$here/Santiago/%s\n" Design/Palette.swift Design/Symbols.swift Journey/Model/LineColors.swift Core/Model/PlatformPack.swift App/Model/AppSymbol.swift); }
+test_suites() {
+  local S="$here/Santiago" work="${TMPDIR:-/tmp}/santiago-watch-$key" t ok
+  [ $# -gt 0 ] || { echo "which suites? scripts/watch.sh test OutsidePlanTests" >&2; exit 2; }
+  mkdir -p "$work/Sources" "$work/Tests"
+  find "$work/Sources" "$work/Tests" -type l -delete
+  for t in Core/Model/PlatformPack.swift App/Model/AppSymbol.swift Journey/Model/LineColors.swift Outside/Watch/Model; do
+    [ ! -e "$S/$t" ] || ln -s "$S/$t" "$work/Sources/$(echo "$t" | tr / -)"
+  done
+  ln -s "$here/SantiagoShared/Model" "$work/Sources/Shared"
+  for t in "$@"; do ln -s "$here/SantiagoTests/$t.swift" "$work/Tests/$t.swift"; [ -f "$work/Tests/$t.swift" ] || { echo "there is no SantiagoTests/$t.swift" >&2; exit 2; }; done
+  cat >"$work/Package.swift" <<'PKG'
+// swift-tools-version:6.2
+import PackageDescription
+let settings: [SwiftSetting] = [.swiftLanguageMode(.v5), .defaultIsolation(MainActor.self),
+  .enableUpcomingFeature("NonisolatedNonsendingByDefault"), .enableUpcomingFeature("InferIsolatedConformances")]
+let package = Package(
+  name: "SantiagoWatchLogic",
+  platforms: [.macOS(.v15)],
+  targets: [
+    .target(name: "Santiago", path: "Sources", swiftSettings: settings),
+    .testTarget(name: "SantiagoTests", dependencies: ["Santiago"], path: "Tests", swiftSettings: settings),
+  ]
+)
+PKG
+  SANTIAGO_RESOURCES="$S/Resources/Data" lockf -k "$locks/watch-test" nice -n 10 swift test --package-path "$work" --jobs "${SANTIAGO_BUILD_JOBS:-2}" --disable-index-store -Xswiftc -gnone >"$work/test.log" 2>&1
+  ok=$?
+  grep -aE "error:|Fatal error|^✘|Test Case .*failed" "$work/test.log" | sort -u | head -60
+  grep -aE "Executed [0-9]+ tests?" "$work/test.log" | grep -av "Executed 0 tests" | tail -1
+  grep -aE "Test run with" "$work/test.log"
+  grep -aqE "Test run with [1-9]|Executed [1-9]" "$work/test.log" || { echo "NO TEST RAN"; ok=1; }
+  [ $ok = 0 ] && echo PASSED || { echo "FAILED, all of it: $work/test.log"; exit 1; }
+}
 case "$cmd" in
   check)
     both=(); sources
@@ -101,9 +137,10 @@ case "$cmd" in
     found="$( (check SantiagoWatch "${app_files[@]}") & (check SantiagoWatchWidgets "${widget_files[@]}") & wait)"
     [ -z "$found" ] && echo "types are right" || { echo "$found" | sort -u; exit 1; }
     ;;
+  test) test_suites "${rest[@]}" ;;
   build) xcb -destination 'generic/platform=watchOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build | summary; exit ${PIPESTATUS[0]} ;;
   shot) ready; picture "${rest[0]}" "${rest[1]}" ;;
   shots) ready; out="${rest[0]}"; for s in "${rest[@]:1}"; do picture "$s" "$out/$(echo "$s" | tr ':/ ' '---')-$size.png"; done ;;
   off) for s in 40 42 46 49; do xcrun simctl shutdown "Santiago Watch $s" 2>/dev/null; done; true ;;
-  *) sed -n 2,14p "$0"; exit 2 ;;
+  *) sed -n 2,18p "$0"; exit 2 ;;
 esac
