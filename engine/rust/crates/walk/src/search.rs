@@ -276,12 +276,7 @@ fn step_arc(
 }
 /// Both ways out of a place on a way: the arc, what the rest of it costs, and which of the two it is.
 #[inline]
-fn seeds<'a>(
-    g: &WalkGraph,
-    net: &'a Net,
-    table: &CostTable,
-    from: &Snap,
-) -> [Option<(&'a Arc, f32, f32, f32, u32)>; 2] {
+fn seeds<'a>(g: &WalkGraph, net: &'a Net, table: &CostTable, from: &Snap) -> [Option<Seed<'a>>; 2] {
     let (f, ea) = (from.frac.clamp(0.0, 1.0), net.edge_arcs(g, from.edge));
     [(ea.fwd, 1.0 - f, SEED_FWD), (ea.back, f, SEED_BACK)].map(|(arc, scale, mark)| {
         let a = (arc != NO_NODE).then(|| &net.arcs[arc as usize]).filter(|a| table.through(a))?;
@@ -2925,3 +2920,5 @@ mod tests {
         );
     }
 }
+
+type Seed<'a> = (&'a Arc, f32, f32, f32, u32);

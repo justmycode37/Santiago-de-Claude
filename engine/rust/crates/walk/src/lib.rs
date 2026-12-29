@@ -2969,11 +2969,10 @@ pub(crate) mod net {
                     }
                     out
                 };
-                let chunks: Vec<Arr<u64>>;
                 let (mut cells, none) = (nx as usize * ny as usize, Aside::default());
-                if part.is_none() {
+                let chunks: Vec<Arr<u64>> = if part.is_none() {
                     let of = |(i, es): (usize, &[WalkEdge])| raster(&grid, i * CHUNK, es).into();
-                    chunks = g.edges.par_chunks(CHUNK).enumerate().map(of).collect();
+                    g.edges.par_chunks(CHUNK).enumerate().map(of).collect()
                 } else {
                     let mut all = part.unwrap_or(&none).pour(0);
                     (grid.blocks, cells) = (vec![u32::MAX; (grid.blocks_x() * (ny / BLOCK + 1)) as usize], 0);
@@ -2990,8 +2989,8 @@ pub(crate) mod net {
                             all.push((grid.at(cx, cy).unwrap() as u64) << 32 | (p & u32::MAX as u64));
                         }
                     }
-                    chunks = vec![all.done()];
-                }
+                    vec![all.done()]
+                };
                 let aside = part.unwrap_or(&none);
                 let mut off = vec![0u32; cells + 1];
                 for &p in chunks.iter().flatten() {
