@@ -227,7 +227,7 @@ final class SightLayer: MLNCustomStyleLayer {
                 isConstrained: p.isConstrained,
                 isExpensive: p.isExpensive
             )
-            Task { @MainActor in self?.heard(offline, path) }
+            Task { @MainActor [weak self] in self?.heard(offline, path) }
         }
         path.start(queue: .global(qos: .utility))
         strain()
