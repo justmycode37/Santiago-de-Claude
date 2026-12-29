@@ -28,7 +28,7 @@ struct MapShape: Identifiable, Equatable {
     /// The part of a `.line` that is drawn, in shares of its length on the map (0…1): one line in two looks, the way behind
     /// you and the way ahead, is two shapes that differ in this.
     var trim: ClosedRange<Double>?
-    /// The parts of a `.line` in a tunnel, in the same shares: in the world in 3D they go through the mountain, on the flat map nothing changes.
+    /// The parts of a `.line` in a tunnel, in the same shares: in the world in 3D they go through the mountain, on the flat map the line is hollow there.
     var tunnels: [ClosedRange<Double>] = []
     /// What a `.line` goes on: in the world in 3D the bridges for that carry it. `.lines` on a rope are lifts: from near the world has their ropes instead.
     var on = WorldWay.path
