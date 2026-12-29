@@ -1189,7 +1189,11 @@ final class JourneyStoreTests: XCTestCase {
         engine.plan = { _ in throw KanteError(reason: .private) }
         await plan()
         XCTAssertEqual(store.phase, .failed(JourneyTrip.Message.privateData))
-        XCTAssertFalse(store.canRetry)
+        XCTAssertTrue(store.canRetry)
+        engine.plan = { _ in throw KanteError(reason: .private, stand: .outdated) }
+        await plan()
+        XCTAssertEqual(store.phase, .failed(EngineStand.outdated.text ?? ""))
+        XCTAssertFalse(store.canRetry, "only another version of the app can")
     }
 
     /// VoiceOver is told what came of a search the traveller asked for, and nothing of what the app asks by itself.

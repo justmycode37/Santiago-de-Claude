@@ -27,16 +27,30 @@ nonisolated final class EngineSides: Sendable {
         Task { await local.again(atOnce: true) }
     }
 
+    /// So long a plan waits for the timetable to come and to be opened (seconds), and so often the server is asked for it again meanwhile.
+    static let comesS = 240.0, tries = 3
+
     /// Private requests never enter the server race. A miss, including a missing map file, ends the request.
+    /// Before the timetable is there a plan waits for it, anything else only as long as its answer may take.
     func cached<T: Sendable>(_ method: String, _ request: Data, liveOnly: Bool, within seconds: Double,
                              read: @Sendable (Data) throws -> T) async throws -> T
     {
         try Task.checkCancellation()
+        // (a held ride may ask while the phone is locked: the session knows about that)
+        if !local.isReady, method != "CachedRefresh" {
+            let isPlan = method == "CachedPlan"
+            let stand = await local.comes(within: isPlan ? Self.comesS : seconds, tries: isPlan ? Self.tries : 1)
+            try Task.checkCancellation()
+            guard stand == .ready else {
+                throw KanteError(reason: stand.mayCome ? .notYet : .private, stand: stand)
+            }
+        }
         let event = await here(method, request, isAlone: true, within: seconds, read)
         try Task.checkCancellation()
         switch event {
         case .here(let value, let timetable) where !liveOnly || !timetable: return value
         case .refused(let why): throw why
+        case .notYet: throw KanteError(reason: .notYet, stand: local.isReady ? .loading(nil) : local.stand)
         default: throw KanteError(reason: .private)
         }
     }
@@ -114,7 +128,7 @@ nonisolated final class EngineSides: Sendable {
             case .here(let value, let isTimetable):
                 name = isTimetable ? "timetable" : "live"
                 answer = (value, isTimetable)
-            case .miss: name = "miss"
+            case .miss, .notYet: name = "miss"
             case .unavailable: name = "unavailable"
             case .refused(let why):
                 name = "refused"
@@ -137,7 +151,7 @@ nonisolated final class EngineSides: Sendable {
     }
 
     private enum Event<T: Sendable>: Sendable {
-        case here(T, isTimetable: Bool), miss, unavailable, refused(KanteError)
+        case here(T, isTimetable: Bool), miss, notYet, unavailable, refused(KanteError)
         case there(T), notThere(any Error), timer
     }
 
@@ -165,6 +179,7 @@ nonisolated final class EngineSides: Sendable {
         if answer == nil { work.cancel() }
         switch answer {
         case nil, .some(.none): return .miss
+        case .notYet: return .notYet
         case .servers: return .unavailable
         case .refused(let code, let said): return .refused(.status(code, message: said))
         case .done(let data, let isLive):

@@ -133,11 +133,14 @@ final class NearbyDepartures {
         if let ask {
             self.ask = { (try await ask($0), nil) }
         } else {
-            // (as a stop's own board: one the engine does not know has no departures, and is not asked for again)
-            let boards = boards ?? DeparturesModel.shared
+            // (as a stop's own board: one the engine does not know has no departures, and is not asked for again; kept with those of the
+            // stops that are opened, so that one of these is there at once then)
+            var other: DepartureBoardLoader.Ask?
+            if boards == nil { other = { r in try await KanteClient.shared.nearbyDepartures(r) } }
+            let asks = other, loader = boards ?? DeparturesModel.shared
             self.ask = { stop in
-                let station = stop.place.kanteID ?? stop.id, departures = try await boards.load(station)
-                return (departures, await boards.answer(station))
+                let station = stop.place.kanteID ?? stop.id, departures = try await loader.load(station, by: asks)
+                return (departures, await loader.answer(station))
             }
         }
     }

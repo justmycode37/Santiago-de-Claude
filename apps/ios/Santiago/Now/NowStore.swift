@@ -211,6 +211,15 @@ final class NowStore {
         await saved
     }
 
+    /// The engine on this device has opened: what had no answer without it is asked for now.
+    func engineOpened() async {
+        for i in cards.indices where cards[i].retry.isFailing || cards[i].asked == nil {
+            (cards[i].retry, tried[cards[i].id]) = (NowRetry(), nil)
+        }
+        journeys.engineOpened()
+        await refreshAll()
+    }
+
     /// Asks for the cards that need it, side by side; `all`: for every one (pulled down).
     func refresh(all: Bool = false) async {
         #if DEBUG

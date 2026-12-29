@@ -33,6 +33,10 @@ struct EngineInFront: ViewModifier {
                     }
                 }
                 .onChange(of: scene) { mark($1 == .active && engine.state == .open) }
+                .task { for await stand in engine.stands { app.engine.is(stand) } }
+                // (what had to do without it is asked for now; whatever is on show follows `opened` itself)
+                .onChange(of: app.engine.opened) { app.journeys.engineOpened() }
+                .onChange(of: app.engine.asksAgain) { startAgain(engine) }
                 .task {
                     var isAsleep = false
                     for await state in engine.states {
@@ -97,11 +101,21 @@ struct EngineInFront: ViewModifier {
             e.write(.standard)
             ends = e
         }
-        guard ends?.isTooOften == false else { return await engine.isInFront(false) }
+        guard ends?.isTooOften == false else { return await engine.isInFront(false, leftAlone: inFront) }
         if inFront { await engine.notYet(Self.afterS) }
         if Task.isCancelled { return }
         if !inFront { mark(false) }
         await engine.isInFront(inFront)
+    }
+
+    /// "Try again" where it could not be opened, also after it had ended the app too often: that is counted anew.
+    private func startAgain(_ engine: LocalEngine) {
+        if var e = ends, e.isTooOften {
+            (e.times, e.isOpen) = (0, false)
+            ends = e
+            e.write(.standard)
+        }
+        Task { await engine.startAgain() }
     }
 
     private func isNear(_ here: CLLocation) {
