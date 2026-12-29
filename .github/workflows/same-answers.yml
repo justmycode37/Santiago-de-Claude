@@ -1,49 +1,252 @@
+# Does the engine (engine/rust) still answer everything the same? Two commits, the same few thousand made-up questions, every answer compared:
+# the client library as the apps use it and the server (engine/tools/same-answers/README.md). By hand with any two commits,
+# and on pushes to engine/** against where the branch began.
 name: Same answers
+
 on:
-  push:
-    branches: ['engine/same-answers']
   workflow_dispatch:
+    inputs:
+      old:
+        description: Commit or branch to compare with (empty, where the new one left main or ios2/v19)
+        default: ''
+      new:
+        description: Commit or branch to test (empty, the branch this is started on)
+        default: ''
+      seed:
+        description: Other questions with another number
+        default: '1'
+      fault:
+        description: Puts small faults into the new one, to see that they are found
+        type: boolean
+        default: false
+  push:
+    branches: ['engine/**']
+    paths: ['engine/rust/**', 'engine/proto/**', 'engine/tools/same-answers/**', '.github/workflows/same-answers.yml']
+
 permissions:
   contents: read
+
+concurrency:
+  group: same-answers-${{ github.ref }}-${{ inputs.old }}-${{ inputs.new }}-${{ inputs.fault }}
+  cancel-in-progress: true
+
+env:
+  # The release that is asked about: made once and kept. Another word here makes a new one.
+  DATA: 2026-12
+
 jobs:
-  release:
+  which:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
+    outputs:
+      old: ${{ steps.which.outputs.old }}
+      new: ${{ steps.which.outputs.new }}
+      old_code: ${{ steps.which.outputs.old_code }}
+      new_code: ${{ steps.which.outputs.new_code }}
+      title: ${{ steps.which.outputs.title }}
     steps:
       - uses: actions/checkout@v7
-      - run: |
-          E=$(python3 -c 'import json;print(json.load(open("shared/server.json"))["engine"])')
-          for i in 1 2 3 4 5; do curl -sS --retry 3 -m 200 -w '\n%{http_code} tls %{time_appconnect} total %{time_total}\n' $E/client/release.json; done
-          R=$(curl -sS --retry 5 -m 200 $E/client/release.json | python3 -c 'import json,sys;print(json.load(sys.stdin)["release"])')
-          curl -sS --retry 5 -m 600 -w '%{http_code} tls %{time_appconnect} total %{time_total} %{speed_download}\n' -o base.bin $E/client/$R/base.bin; ls -l base.bin
-          printf 'url="%s"\noutput="/dev/null"\n' $(for i in $(seq 0 65); do echo $E/client/$R/shapes/$i.bin; done) > /dev/null
-          time curl -sS --http2 -Z --parallel-max 6 --retry 5 -m 600 $(for i in $(seq 0 40); do echo "-o s$i $E/client/$R/shapes/$i.bin"; done); du -ch s* | tail -1
-  build:
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: engine/tools/same-answers
+      - id: which
+        env:
+          OLD: ${{ inputs.old }}
+          NEW: ${{ inputs.new }}
+          FAULT: ${{ inputs.fault }}
+        run: |
+          commit() { git rev-parse --verify --quiet "origin/$1^{commit}" || git rev-parse --verify --quiet "$1^{commit}" || { echo "::error::no commit $1" >&2; return 1; }; }
+          new=$(commit "${NEW:-$GITHUB_SHA}")
+          if [ -n "$OLD" ]; then
+            old=$(commit "$OLD")
+          else # the nearest of where it left the branches it may have come from
+            old=$(for b in main ios2/v19; do
+              m=$(git merge-base "$new" "origin/$b" 2>/dev/null) && echo "$(git rev-list --count "$m..$new") $m"
+            done | sort -n | head -n 1 | cut -d' ' -f2)
+          fi
+          code() { git ls-tree "$1" engine/rust engine/proto | sha256sum | cut -c1-16; }
+          { echo "old=$old"; echo "new=$new"; echo "old_code=$(code "$old")"; echo "new_code=$(code "$new")$([ "$FAULT" = true ] && echo -fault)"
+            echo "title=${old:0:9} (old) and ${new:0:9} (new$([ "$FAULT" = true ] && echo ', with faults put in'))"; } | tee -a "$GITHUB_OUTPUT"
+
+  programs:
+    needs: which
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 25
+    strategy:
+      matrix:
+        side: [old, new]
+    env:
+      CODE: ${{ matrix.side == 'old' && needs.which.outputs.old_code || needs.which.outputs.new_code }}
     steps:
       - uses: actions/checkout@v7
-      - run: nproc; free -g; df -h .
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - name: programs
-        working-directory: engine/rust
+      - id: made
+        uses: actions/cache@v6
+        with:
+          path: programs
+          key: same-answers-programs-1-${{ env.CODE }}
+      - uses: actions/checkout@v7
+        if: steps.made.outputs.cache-hit != 'true'
+        with:
+          ref: ${{ needs.which.outputs[matrix.side] }}
+          path: source
+      - if: steps.made.outputs.cache-hit != 'true'
+        env:
+          FAULT: ${{ matrix.side == 'new' && inputs.fault && '--fault' || '' }}
         run: |
-          export CARGO_PROFILE_RELEASE_DEBUG=0
-          time cargo build --release --locked -p kante-client
-          time cargo build --release --locked -p kante-server
-          ls -l target/release/*.so target/release/kante
-      - name: raw
-        working-directory: engine
+          rustup toolchain install stable --profile minimal && rustup default stable
+          pip install --quiet protobuf==6.33.0
+          python3 engine/tools/same-answers/same_answers.py build --source source --out programs $FAULT
+      - uses: actions/upload-artifact@v7
+        with:
+          name: programs-${{ matrix.side }}
+          path: programs
+          retention-days: 3
+
+  data:
+    needs: [which, programs]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: programs
+          pattern: programs-*
+      - id: client
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            data/client
+            data/live
+            data/about.json
+          key: same-answers-client-1-${{ env.DATA }}
+      - id: server
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            data/server
+            data/made-up.siri.xml
+          key: same-answers-server-1-${{ env.DATA }}
+      # (what a program needs in another form than the release has)
+      - id: own
+        uses: actions/cache/restore@v6
+        with:
+          path: own
+          key: same-answers-own-1-${{ env.DATA }}-${{ needs.which.outputs.old_code }}-${{ needs.which.outputs.new_code }}
+      - uses: actions/setup-node@v7
+        if: steps.client.outputs.cache-hit != 'true' || steps.server.outputs.cache-hit != 'true'
+        with:
+          node-version: 24
+      - name: The release that is asked about
         run: |
-          (while sleep 30; do date; du -sh data/raw/* 2>/dev/null; done) & 
-          time KANTE_BORDER_MAX_SECONDS=1 KANTE_BIN=/none scripts/fetch-data.sh || true
-          scripts/fetch-data.sh --elevation || true
-          kill %1; du -sh data/raw/*
-      - name: built
-        working-directory: engine
+          df -h . | tail -1
+          sudo apt-get install -y -q libfaketime >/dev/null
+          pip install --quiet protobuf==6.33.0
+          chmod +x programs/*/kante; mv programs/programs-old programs/old; mv programs/programs-new programs/new
+          [ -s data/client/release.json ] && [ -d data/server/built ] || { rm -rf data; npm ci --ignore-scripts; }
+          mkdir -p own && touch own/made
+          python3 engine/tools/same-answers/same_answers.py data --old programs/old --new programs/new --out data --own own --raw raw
+          du -sh data/* own; cat data/about.json
+      - uses: actions/cache/save@v6
+        if: steps.client.outputs.cache-hit != 'true'
+        with:
+          path: |
+            data/client
+            data/live
+            data/about.json
+          key: same-answers-client-1-${{ env.DATA }}
+      - uses: actions/cache/save@v6
+        if: steps.server.outputs.cache-hit != 'true'
+        with:
+          path: |
+            data/server
+            data/made-up.siri.xml
+          key: same-answers-server-1-${{ env.DATA }}
+      - uses: actions/cache/save@v6
+        if: steps.own.outputs.cache-hit != 'true'
+        with:
+          path: own
+          key: same-answers-own-1-${{ env.DATA }}-${{ needs.which.outputs.old_code }}-${{ needs.which.outputs.new_code }}
+
+  ask:
+    needs: [which, data]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { set: client, part: 0 }
+          - { set: client, part: 1 }
+          - { set: client, part: 2 }
+          - { set: client, part: 3 }
+          - { set: client-live, part: 0 }
+          - { set: client-live, part: 1 }
+          - { set: server, part: 0 }
+          - { set: server-live, part: 0 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: programs
+          pattern: programs-*
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            data/client
+            data/live
+            data/about.json
+          key: same-answers-client-1-${{ env.DATA }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v6
+        if: startsWith(matrix.set, 'server')
+        with:
+          path: |
+            data/server
+            data/made-up.siri.xml
+          key: same-answers-server-1-${{ env.DATA }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v6
+        with:
+          path: own
+          key: same-answers-own-1-${{ env.DATA }}-${{ needs.which.outputs.old_code }}-${{ needs.which.outputs.new_code }}
+          fail-on-cache-miss: true
+      - name: The same questions to both
+        env:
+          SEED: ${{ inputs.seed || '1' }}
         run: |
-          for s in timetable osm doors links shapes search; do /usr/bin/time -v rust/target/release/kante build --only $s 2>&1 | grep -E 'Elapsed|Maximum|rror|^  ' | tail -12; done
-          time timeout 900 rust/target/release/kante build 2>&1 | tail -30
-          ls -l data/built
-          time rust/target/release/kante client --out data/client 2>&1 | tail
-          time tar -c data/built | zstd -T0 -3 | wc -c
+          sudo apt-get install -y -q libfaketime >/dev/null
+          pip install --quiet protobuf==6.33.0
+          chmod +x programs/*/kante
+          python3 engine/tools/same-answers/same_answers.py run --old programs/programs-old --new programs/programs-new \
+            --data data --own own --out results --set ${{ matrix.set }} --part ${{ matrix.part }} --seed "$SEED"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: results-${{ matrix.set }}-${{ matrix.part }}
+          path: results
+
+  report:
+    needs: [which, ask]
+    if: always() && needs.which.result == 'success' && needs.ask.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: results
+          pattern: results-*
+      - env:
+          TITLE: ${{ needs.which.outputs.title }}
+        run: |
+          pip install --quiet protobuf==6.33.0
+          python3 engine/tools/same-answers/same_answers.py report --results results --out report.md --parts 8 --title "$TITLE" || bad=1
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          exit ${bad:-0}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: same-answers-report
+          path: report.md
