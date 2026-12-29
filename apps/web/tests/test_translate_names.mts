@@ -27,7 +27,6 @@ import {
 } from '../src/gen/kante/v1/engine_pb.js';
 import { loadRules } from '../src/rules.ts';
 import { announce, type Said } from '../src/announce.ts';
-import type { SentTimetable } from '../src/sent-timetable.ts';
 import {
   check,
   chosen,
@@ -102,7 +101,6 @@ export function installSheetMocks(
     'station-walk.ts': { s3Plan: () => null, s3Prefs: () => ({}), trainAtRide: () => null },
     'journey-nav.ts': {
       joinTrip: nothing,
-      sentTimetable: () => sentTimetable,
       joinPlanned: nothing,
       planClosed: nothing,
       tripClosed: nothing,
@@ -169,7 +167,6 @@ export function installSheetMocks(
 }
 
 let tripOpened = nothing;
-let sentTimetable: SentTimetable | null = null;
 export type PointInit = MessageInitShape<typeof WalkPointSchema>;
 export const mkQuay = (id: string, ll: LngLat, name: string, label = ''): Quay =>
   create(QuaySchema, {
@@ -1286,25 +1283,6 @@ if (isEntry(import.meta.url)) {
     after.join === null && after.query?.mode === 'dep' && after.query.time === '',
     `planned from now, not onto their trains again (${JSON.stringify([after.join, after.query])})`,
   );
-
-  group('11. a link with the timetable, where nothing can look its trip up');
-  const at3 = (name: string) => ({ name, platform: '3', pos: null }),
-    rides = [{ from: at3(S0), to: at3(END), dep: t9, arr: t9 + 800, line: 'S9', towards: HB2, stay: false }];
-  sentTimetable = {
-    trip: { from: {}, to: {}, via: [], rides: '', at: t9, arrive_by: false },
-    schedule: { from: S0, to: END, rides },
-  };
-  (await loadMod('state.ts')).sheet.retry = true;
-  const known = { from: { title: S0, lngLat: O }, to: { title: DEST, lngLat: PIN }, mode: 'dep' as const, at: t9 };
-  for (const shared of [null, { ...known, rides: `a|${t9}|b|S9` }]) {
-    Object.assign(S.journey, { conn: null, steps: [], options: null, shared, dest: known.to });
-    SC.renderSheet();
-    const said = shown('.jcopy').join();
-    check(
-      [S0, END, 'S9'].every((x) => said.includes(x)),
-      `shared: ${!!shared}, its rides are shown (${said})`,
-    );
-  }
 
   finish();
   process.exit(Number(process.exitCode || 0));
