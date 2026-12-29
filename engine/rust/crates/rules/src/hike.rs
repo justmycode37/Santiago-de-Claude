@@ -1,5 +1,6 @@
 //! On-device trail matching. Carry only the hypotheses of this walk between fixes.
-//! See apps/web/src/extensions/hiking/progress.ts for the costs and units.
+//! Distances along a trail are in km, GPS errors and heights in m, times in ms.
+//! At a crossing keep both directions on each pass until one leads by SURE.
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -68,6 +69,17 @@ fn point(line: &[Point], km: f64) -> [f64; 2] {
     [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]
 }
 
+// Adjacent parts of a GPX file meet at the same walked km, even kilometres apart on the map.
+// Either side is a possible place to have left the trail.
+fn away(line: &[Point], km: f64, fix: Fix) -> f64 {
+    let i = line.partition_point(|p| p[2] < km - 1e-9);
+    line[i..]
+        .iter()
+        .take_while(|p| p[2] <= km + 1e-9)
+        .map(|p| distance(p, &fix.ll))
+        .fold(distance(&point(line, km), &fix.ll), f64::min)
+}
+
 // One minimum per pass, including a second pass just across a hairpin.
 fn nearby(line: &[Point], fix: Fix, total: f64) -> Vec<(f64, f64)> {
     let tol = (fix.acc + 25.).max(40.);
@@ -75,6 +87,10 @@ fn nearby(line: &[Point], fix: Fix, total: f64) -> Vec<(f64, f64)> {
     let mut peak = f64::INFINITY;
     for pair in line.windows(2) {
         let (a, b) = (pair[0], pair[1]);
+        if b[2] - a[2] <= 1e-9 {
+            peak = f64::INFINITY;
+            continue;
+        }
         let (x, y) = xy(&a, &fix.ll);
         let (u, v) = xy(&b, &fix.ll);
         let (dx, dy) = (u - x, v - y);
@@ -129,7 +145,7 @@ fn follow(line: &[Point], total: f64, mut old: Option<Walk>, fix: Fix) -> Option
     let found = nearby(line, fix, total);
     if found.is_empty() {
         let w = old.as_mut()?;
-        w.off = Some(distance(&point(line, best(&w.places, 0)?.km), &fix.ll));
+        w.off = Some(away(line, best(&w.places, 0)?.km, fix));
         w.seen = fix.t;
         if gap > UNSEEN {
             w.unseen += gap;
@@ -208,11 +224,14 @@ fn follow(line: &[Point], total: f64, mut old: Option<Walk>, fix: Fix) -> Option
 #[derive(Deserialize)]
 pub(super) struct Question {
     line: Vec<Point>,
-    gap: f64,
+    gap: f64,            // unlocated gaps only
+    length: Option<f64>, // original distance when the parts were thinned separately
     fix: Option<Fix>,
+    // Replay the phone's recent fixes on opening. An empty list refreshes the clock/profile alone.
+    recent: Option<Vec<Fix>>,
     state: Option<Walk>,
     now: f64,
-    heights: Vec<[f64; 2]>, // km, metres
+    heights: Vec<[f64; 2]>, // walked km, metres (jumps between known parts already removed)
     speed: f64,
 }
 
@@ -222,7 +241,8 @@ fn remaining(profile: &[[f64; 2]], p: Place, km: f64, speed: f64) -> Option<Valu
     }
     let i = profile.partition_point(|a| a[0] < p.km).clamp(1, profile.len() - 1);
     let (a, b) = (profile[i - 1], profile[i]);
-    let mut here = a[1] + (b[1] - a[1]) * ((p.km - a[0]) / (b[0] - a[0]).max(f64::EPSILON)).clamp(0., 1.);
+    let height = a[1] + (b[1] - a[1]) * ((p.km - a[0]) / (b[0] - a[0]).max(f64::EPSILON)).clamp(0., 1.);
+    let mut here = height;
     let (mut up, mut down) = (0., 0.);
     let mut add = |h: f64| {
         let d = h - here;
@@ -244,7 +264,7 @@ fn remaining(profile: &[[f64; 2]], p: Place, km: f64, speed: f64) -> Option<Valu
     let flat = km * 15.;
     let steep = (up.round() / 300. + down.round() / 500.) * 60.;
     let minutes = (flat.max(steep) + flat.min(steep) / 2.).round() * 4.7 / speed;
-    Some(json!({"up":up.round(),"down":down.round(),"minutes":minutes}))
+    Some(json!({"height":height,"up":up.round(),"down":down.round(),"minutes":minutes}))
 }
 
 impl Question {
@@ -253,10 +273,14 @@ impl Question {
         if self.line.len() < 2 || total <= 0. || !(0.0..=total * 0.05).contains(&self.gap) {
             return Value::Null;
         }
-        let state = match self.fix {
-            Some(fix) if self.now - fix.t <= UNSEEN => follow(&self.line, total, self.state, fix),
-            _ => self.state,
-        };
+        let missing = self.fix.is_none() && self.recent.is_none();
+        let mut state = self.state;
+        for fix in self.recent.unwrap_or_default() {
+            state = follow(&self.line, total, state, fix);
+        }
+        if let Some(fix) = self.fix.filter(|f| self.now - f.t <= UNSEEN) {
+            state = follow(&self.line, total, state, fix);
+        }
         let Some(w) = state else {
             return Value::Null;
         };
@@ -265,7 +289,7 @@ impl Question {
         if away > 1000. {
             return result;
         }
-        if self.fix.is_none() || self.now - w.seen > UNSEEN {
+        if missing || self.now - w.seen > UNSEEN {
             result["waiting"] = json!(true);
             return result;
         }
@@ -280,9 +304,10 @@ impl Question {
         if w.places.iter().any(|q| q.cost < SURE && (q.km - p.km).abs() >= SAME && !q.same(p, total)) {
             return result;
         }
-        let left = p.left(total) * (total - self.gap) / total;
+        let length = self.length.unwrap_or(total - self.gap);
+        let left = p.left(total) * length / total;
         result["progress"] = json!({"fraction":p.km/total, "reverse":p.dir<0, "arrived":p.left(total)<END,
-            "left":left, "gone":total-self.gap-left, "climb":remaining(&self.heights,p,left,self.speed)});
+            "left":left, "gone":length-left, "climb":remaining(&self.heights,p,left,self.speed)});
         result
     }
 }
@@ -299,6 +324,38 @@ mod tests {
         }))
         .unwrap();
         q.answer()
+    }
+
+    #[test]
+    fn replay_a_split_track_then_refresh_without_a_new_fix() {
+        // Two km between parts. Each part climbs 100 m, the jump in between is already removed.
+        let mut q = json!({
+            "line":[[0,0,0],[0.009,0,1],[0.027,0,1],[0.036,0,2]],"gap":0,"length":1.96,
+            "heights":[[0,500],[1,600],[1,600],[2,700]],"speed":2.35,"now":500000,
+            "fix":{"ll":[0.018,0],"acc":5,"t":500000}
+        });
+        let read = |q: &Value| serde_json::from_value::<Question>(q.clone()).unwrap().answer();
+        assert!(read(&q).is_null(), "the gap is not a match");
+        q["recent"] = json!([{"ll":[0.,0],"acc":5,"t":0},{"ll":[0.0045,0],"acc":5,"t":200000}]);
+        q["fix"] = json!({"ll":[0.027,0],"acc":5,"t":500000});
+        let at_gap = read(&q);
+        let p = &at_gap["progress"];
+        assert_eq!(p["left"], 0.98);
+        assert_eq!(p["gone"], 0.98);
+        assert_eq!(p["climb"]["up"], 100.);
+        assert_eq!(p["climb"]["minutes"], 54.);
+        q["state"] = at_gap["state"].clone();
+        q["recent"] = json!([]);
+        q["fix"] = Value::Null;
+        assert_eq!(read(&q)["progress"], *p);
+        q["now"] = json!(525000);
+        q["fix"] = json!({"ll":[0.026,0],"acc":5,"t":525000});
+        let beside = read(&q);
+        assert_eq!(beside["off"], true);
+        assert_eq!(beside["progress"], *p, "near the second part");
+        q["fix"] = Value::Null;
+        q["now"] = json!(591000);
+        assert_eq!(read(&q)["waiting"], true);
     }
 
     #[test]

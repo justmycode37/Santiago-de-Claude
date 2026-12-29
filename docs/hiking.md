@@ -1,9 +1,10 @@
 # Hiking (add-on)
 
 Switzerland's signed hiking routes and your own GPX hikes, on a sheet over the map, with the journey to the start.
-Code: `apps/web/src/extensions/hiking/` (`index.ts` the sheet and the map, `hikes.ts` the arithmetic,
-`progress.ts` where you are along a trail), `apps/web/styles/hiking.css`; tests:
-`apps/web/tests/test_extensions.mts`.
+The sheet, map and GPX reader live in `apps/web/src/extensions/hiking/`, with styles in `apps/web/styles/hiking.css`.
+`progress.ts` passes the trail and GPS fixes to the [shared hike rule](../engine/rust/crates/rules/src/hike.rs)
+in the browser. The fixes stay on the device. The trail replays in `apps/web/tests/test_hiking.mts` use the same
+WebAssembly build. GPX and profile tests live in `apps/web/tests/test_extensions.mts`.
 
 ## Using it
 
