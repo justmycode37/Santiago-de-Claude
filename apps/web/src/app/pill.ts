@@ -81,7 +81,8 @@ import {
   type Aboard,
 } from './tracking.ts';
 import { refineJourney, rowTimesInto } from './routing.ts';
-import { livePoll, platSig, rideOn } from './live-engine.ts';
+import { loadRules, rulesNow } from '../rules.ts';
+import { livePoll, rideOn } from './live-engine.ts';
 import {
   MODE_NAME,
   h,
@@ -864,12 +865,19 @@ export function renderJourney(conn: Journey, destTitle: string) {
   if (journey.shared && journey.shared.rides !== ridesOf(conn)) journey.shared = null;
   journey.conn = conn;
   journey.steps = buildSteps(conn, destTitle);
+  if (!rulesNow())
+    void loadRules().then(
+      () => {
+        if (journey.conn === conn) renderSheet();
+      },
+      () => {},
+    );
   rowTimesInto(conn, journey.steps);
-  Object.assign(journey, { platKey: platSig(), step: 0, overview: true });
+  Object.assign(journey, { step: 0, overview: true });
   Object.assign(tracking, { track: null, autoStep: 0 });
   drawJourney();
 }
-function drawJourney() {
+function drawJourney(still = false) {
   Object.assign(sheet, { focus: null, msg: '', retry: false });
   for (const fn of [
     updatePillTimes,
@@ -883,12 +891,45 @@ function drawJourney() {
     refreshRouteHighlight,
   ])
     fn();
-  if (!followCamOn() && !vehicleFollowing()) fitJourney();
+  if (!still && !followCamOn() && !vehicleFollowing()) fitJourney();
   journeyShown();
+}
+let mapAskedFor: JourneyOptions | null = null;
+/** A trip known by its rides may have been told without the map, its walks guessed (docs/shared-trips.md#without-the-map). Until the server answers it is asked for
+ *  again, quietly: the page stays where it is and gets the real walks, and what else there is to choose from. */
+export async function askWithMap() {
+  const { req, conn, options } = journey,
+    isGone = () => req !== journey.req || conn !== journey.conn || bodyCls.contains('following');
+  if (
+    !conn ||
+    !options?.request.choose?.wanted ||
+    options.realtime ||
+    options.shared !== conn ||
+    mapAskedFor === options ||
+    navigator.onLine === false ||
+    !conn.parts.some((p) => p.type === 'walk' && p.approximate) ||
+    isGone()
+  )
+    return;
+  mapAskedFor = options;
+  const now = await KanteJourney.again(options, conn).catch(() => null);
+  mapAskedFor = null;
+  if (isGone() || !now?.realtime || !now.shared) return;
+  const { step, overview, steps } = journey;
+  journey.options = now;
+  if (journey.shared) journey.shared = { ...journey.shared, rides: ridesOf(now.shared) };
+  journey.conn = now.shared;
+  journey.steps = buildSteps(now.shared, journey.dest!.title);
+  rowTimesInto(now.shared, journey.steps);
+  Object.assign(journey, journey.steps.length === steps.length ? { step, overview } : { step: 0, overview: true });
+  Object.assign(tracking, { track: null, autoStep: 0 });
+  drawJourney(true);
+  refineJourney(req);
+  void livePoll();
 }
 /** The journey on show as it is now; what it returns puts it back, once planning it again (`replan()`) got no answer. */
 export function keepShown() {
-  const { conn, steps, options, shared, origin, from, query, platKey, join, list } = journey,
+  const { conn, steps, options, shared, origin, from, query, join, list } = journey,
     { track } = tracking;
   const start = searchState.tripStart,
     opened = tripLayer.isOpen();
@@ -901,7 +942,6 @@ export function keepShown() {
       origin,
       from,
       query,
-      platKey,
       join,
       list,
       overview: journey.overview || !bodyCls.contains('following'),

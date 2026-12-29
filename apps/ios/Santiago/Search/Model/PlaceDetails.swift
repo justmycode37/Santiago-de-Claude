@@ -54,13 +54,9 @@ nonisolated struct PlaceDetails: Sendable, Equatable {
         return d
     }
 
-    /// Nothing was found out about the place.
-    var isBare: Bool { phone.isEmpty && website.isEmpty && hoursText.isEmpty && weekLines.isEmpty && photo == nil }
 }
 
 nonisolated extension PlaceSearch {
-    static let samePlaceM = 150.0
-
     /// A place of the history or the saved ones is kept by its name, its point and perhaps its engine id only; the engine may
     /// also give a row without its record. A place of the map or online has what is known of it, also when that is nothing.
     static func isKeptByName(_ p: AppPlace) -> Bool {
@@ -72,32 +68,11 @@ nonisolated extension PlaceSearch {
         return info.keys.allSatisfy { about.contains($0) }
     }
 
-    /// The engine's record of such a place: by its id, else the nearest of its name.
-    private func lookUp(_ p: AppPlace) async -> SearchResult? {
-        guard engine.isAvailable else { return nil }
-        let at = LatLon(lat: p.latitude, lon: p.longitude)
-        let area = SearchArea(west: at.lon - 0.003, south: at.lat - 0.002, east: at.lon + 0.003, north: at.lat + 0.002)
-        guard let near = try? await engineByName(p.ownName?.english ?? p.name, center: at, origin: at, area: area)
-        else { return nil }
-        if let id = p.kanteID, let same = near.first(where: { $0.kanteID == id }) { return same }
-        let name = Folding.fold(p.name)
-        return Self.nearestFirst(
-            near.filter { Folding.fold($0.title) == name && at.metres(to: $0.position) < Self.samePlaceM },
-            from: at
-        ).first
-    }
-
-    /// What the card shows of a place, with what the engine, OpenStreetMap and Wikidata add.
+    /// Never resolve a saved card by sending its name or point to search.
     @concurrent func details(of p: AppPlace) async -> PlaceDetails {
-        var info = p.info ?? [:], category = p.category ?? "", address = info[PlaceInfo.address] ?? ""
-        let kept = Self.isKeptByName(p) ? await lookUp(p) : nil
-        if let kept {
-            info.merge(kept.info) { _, new in new }
-            info[PlaceInfo.image] = kept.photo
-            if let c = kept.category, !c.isEmpty { category = c }
-            if address.isEmpty { address = kept.address ?? "" }
-        }
-        if let id = info[PlaceInfo.osmID], PlaceEnrichment.osmParts(id) != nil {
+        var info = p.info ?? [:]
+        let category = p.category ?? "", address = info[PlaceInfo.address] ?? ""
+        if !Self.isKeptByName(p), let id = info[PlaceInfo.osmID], PlaceEnrichment.osmParts(id) != nil {
             // what the row knew stays; the tags fill what it did not
             let row = SearchResult(
                 title: p.name,
@@ -125,13 +100,7 @@ nonisolated extension PlaceSearch {
         return d
     }
 
-    /// `details`, and once more when the engine is ready, for a place to look up that it could not answer for yet.
     func showDetails(of p: AppPlace, show: @MainActor (PlaceDetails) -> Void) async {
-        let early = Self.isKeptByName(p) && engine.knownMeta == nil
-        let d = await details(of: p)
-        await show(d)
-        guard early, d.isBare else { return }
-        while !Task.isCancelled, await engine.ready() == nil { try? await Within.sleep(KanteClient.retryS) }
-        if !Task.isCancelled { await show(await details(of: p)) }
+        await show(await details(of: p))
     }
 }

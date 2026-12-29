@@ -1,5 +1,6 @@
 // Tests for via handling across replanning, history reload, GPS tracking & engine refusals (20 scenarios).
 //   node --experimental-test-module-mocks apps/web/tests/test_via_plan.mts
+import { loadRules } from '../src/rules.ts';
 import fs from 'node:fs';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import {
@@ -41,6 +42,8 @@ import {
   sayer,
   withRules,
 } from './test-util.mts';
+withRules();
+await loadRules();
 
 type LngLat = [number, number];
 const O: LngLat = [7.4405, 46.9485],
@@ -434,7 +437,15 @@ const S = (await loadMod('app/state.ts', SRC_URL)) as {
   journey: {
     dest?: { title: string; lngLat: LngLat };
     via: Via | null;
-    steps: { type: string; got?: { at: number; ll: LngLat }; t0?: number | null; t1?: number | null }[];
+    steps: {
+      type: string;
+      got?: { at: number; ll: LngLat };
+      t0?: number | null;
+      t1?: number | null;
+      kanteWalk?: boolean;
+    }[];
+    step: number;
+    overview: boolean;
     conn: object | null;
     list: boolean;
     req: number;
@@ -1101,7 +1112,8 @@ group('13-18: refusals, Earlier too, station point, valley/top, dropVia & no ans
   await planFrom(O, [t16]);
   NAV.followOpened();
   await settle();
-  check(viaLeft() === 'trip plan follow address', '16a. via in trip, layers & address');
+  // (it is on the walk to the first stop: the address begins there)
+  check(viaLeft() === 'trip plan follow', `16a. via in trip & layers (${viaLeft()})`);
   clock = t16 * 1000;
   await walkThere(t16 + 900, 0, 0);
   await walkThere(nowSec() + 900, 200, 120);
@@ -1398,11 +1410,12 @@ group('20-23: links & shared trips');
     S.journey.via = v;
     await JA.shareJourney();
     S.journey.via = null;
-    return linkIn(sent.pop()!.url).from;
+    return linkIn(sent.pop()!.url);
   };
+  const byStop = await viaAt({ title: 'Zytglogge', lngLat: Q, kanteId: 'st:q', stayS: 600 });
   check(
-    Math.abs((await viaAt({ title: 'Zytglogge', lngLat: Q, kanteId: 'st:q', stayS: 0 })).lat! - O[1]) < 1e-4,
-    '22. a via at that stop keeps the start',
+    byStop.from.id === 'st:q' && !byStop.via.length && byStop.rides === got.rides,
+    `22. a via at that stop is where it begins (${JSON.stringify(byStop)})`,
   );
   check(
     sent[0].title === `Bern, Zytglogge to ${DEST.title}` && JA.shownJourney().from.title === 'Your location',
@@ -2632,6 +2645,51 @@ group('31: a journey opened again: asked for by its rides, once, and its own tim
     if (restore && !query.time)
       check(!bodies.at(-1)!.time, `31d. the next destination leaves now (${bodies.at(-1)!.time})`);
   }
+}
+
+group('33: a trip told without the map is asked for again until the server answers (docs/shared-trips.md)');
+{
+  const left = fresh(null),
+    trip = (isLive: boolean, others: number[] = []) => {
+      const res = fromHere(O, [left, ...others]);
+      for (const j of res.journeys) if (j.legs[0].kind.case === 'walk') j.legs[0].kind.value.approximate = !isLive;
+      res.realtime = isLive;
+      return res;
+    };
+  answer = trip(true);
+  await PILL.startJourney(DEST, false, { ll: O, label: 'Start' });
+  const was = JA.shownJourney()!,
+    isGuessed = () => S.journey.steps.some((st) => st.type === 'walk' && st.kanteWalk === false);
+  answer = trip(false);
+  await PILL.startJourney(DEST, true, { ll: O, label: 'Start' }, was);
+  await settle(3);
+  check(isGuessed(), '33a. the walk is a guess');
+  const old = S.journey.conn;
+  resetLogs(true);
+  await LIVE.livePoll();
+  await settle(3);
+  check(S.journey.conn === old && bodies.length === 1, `33b. still no server: the page stays (${bodies.length})`);
+  answer = trip(true, [left + 600]);
+  S.journey.step = 1;
+  S.journey.overview = false;
+  await LIVE.livePoll();
+  await settle(3);
+  eq(bodies.at(-1)!.choose!.wanted!.rides, RIDES(old), '33c. asked for by its rides');
+  deepEq(
+    [isGuessed(), RIDES(S.journey.conn), S.journey.options!.list!.length, S.journey.step, S.journey.overview, said],
+    [false, RIDES(old), 2, 1, false, []],
+    '33d. the real walk and the others; nobody is moved, nothing is said',
+  );
+  resetLogs();
+  await LIVE.livePoll();
+  await settle(3);
+  eq(bodies.length, 0, '33e. once');
+  answer = trip(false);
+  await PILL.startJourney(DEST, false, { ll: O, label: 'Start' });
+  resetLogs();
+  await LIVE.livePoll();
+  await settle(3);
+  eq(bodies.length, 0, '33f. a search is not asked again');
 }
 
 group(

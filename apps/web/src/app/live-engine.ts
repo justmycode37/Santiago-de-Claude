@@ -15,12 +15,12 @@ import { viasOf } from '../shared-journey.ts';
 import { tripLive } from './tracking.ts';
 import { platformOf, platformWord, vehUpdate } from './live-vehicles.ts';
 import { queueSheet, renderHead, renderSheet } from './sheet-content.ts';
-import { updatePillTimes, updateProgress } from './pill.ts';
+import { askWithMap, updatePillTimes, updateProgress } from './pill.ts';
 import { refineWalks } from './routing.ts';
 import { journey, tracking } from './state.ts';
 import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
-import { KanteJourney, type Journey, type JourneyRide } from '../engine-journey.ts';
+import { KanteJourney, walkQuay, type Journey, type JourneyRide } from '../engine-journey.ts';
 import { announce, type Said } from '../announce.ts';
 import { hear, held, saidChange, saidLeaveBy, saidOf, saidWith } from '../said.ts';
 import { nowMs } from '../now.ts';
@@ -131,10 +131,7 @@ const liveSig = () =>
       [
         liveMs(s.from, 'dep'),
         liveMs(s.to, 'arr'),
-        platformOf(s.from),
-        platformOf(s.to),
-        s.from.quay?.id,
-        s.to.quay?.id,
+        JSON.stringify([walkQuay(s.from), walkQuay(s.to)]),
         s.stops.map((c) => (c.skipped ? 1 : 0)).join(''),
         s.legs.map((l, n) => ((s.live[n]?.trip?.cancelled ?? l.cancelled) ? 1 : 0)).join(''),
         JSON.stringify([saidOf(s), saidChange(s), saidLeaveBy(s), saidWith(s)?.freeAt]),
@@ -144,10 +141,6 @@ const liveSig = () =>
   viasOf(journey.via)
     .map((v) => `|${JSON.stringify(viaStep(journey.steps, v.kanteId, viasOf(v).length))}`)
     .join('');
-export const platSig = () =>
-  rides()
-    .map((s) => `${platformOf(s.from)},${platformOf(s.to)}`)
-    .join(';');
 function kanteConnect(force?: boolean) {
   if (!KANTE?.base) return;
   clearTimeout(kanteRetryTimer);
@@ -165,6 +158,7 @@ export const rideTrip = (s: JourneyRide | null | undefined, n: number, anyState?
 let asking: { id: number; on: JourneyRide['live'] } | null = null;
 /** Brings the open trip up to date with one question: the engine answers with its trains and with what the trip says by them. */
 export async function livePoll() {
+  if (!document.hidden) void askWithMap();
   if (
     !journey.conn ||
     (document.hidden && !document.body.classList.contains('following')) ||
@@ -223,7 +217,6 @@ function showLive(before: string) {
       queueSheet(),
       updateProgress());
     KanteJourney.requay(journey.steps, moved);
-    if (platSig() !== journey.platKey) (journey.platKey = platSig()), moved();
     [() => applyLiveTimes(journey.steps), renderSheet, updatePillTimes, updateProgress].forEach((f) => f());
     globalThis.dispatchEvent?.(new Event('app:live-changed'));
   }

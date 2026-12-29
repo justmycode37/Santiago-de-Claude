@@ -21,6 +21,7 @@ export type PlaceKind =
 export type PlaceBbox = [west: number, south: number, east: number, north: number];
 interface PlaceSearchOptions {
   center?: LngLat;
+  publicMap?: boolean; // Only for a category around a public map centre, never the search origin.
   origin?: LngLat | null;
   radiusKm?: number;
   bbox?: PlaceBbox | null;
@@ -113,8 +114,7 @@ type WikidataClaims = {
 };
 const PHOTON = 'https://photon.komoot.io/',
   UNNAMED_M = 250,
-  ENGINE_WAIT_MS = 2500,
-  SAME_PLACE_M = 150;
+  ENGINE_WAIT_MS = 2500;
 const COUNTRIES = new Set(['CH', 'LI']),
   OSM_TYPES = { N: 'node', W: 'way', R: 'relation' } as const;
 const SKIP_KEYS = new Set('highway information boundary place landuse natural waterway power barrier route'.split(' '));
@@ -363,17 +363,13 @@ async function photonNearby(
 async function photonByName(text: string, center: LngLat, origin: Origin, bbox: Bbox) {
   const params = new URLSearchParams({
     q: text,
-    lat: round(center[1]),
-    lon: round(center[0]),
-    zoom: '16',
-    location_bias_scale: '0.1',
     limit: '40',
     lang: photonLang(),
   });
-  if (bbox) params.set('bbox', bbox.map(round).join(','));
   const list = photonFound(await getJSON<PhotonAnswer>(`${PHOTON}api/?${params}`), origin),
     from = origin || center;
   return list
+    .filter((r) => inside(r, bbox))
     .map((r, i) => ({ r, score: i * 0.3 + distance(from, r.lngLat) / 1000 }))
     .sort((a, b) => a.score - b.score)
     .map((x) => x.r);
@@ -462,44 +458,17 @@ async function engineNearby(
   );
   return nearestFirst(found, origin || center);
 }
-async function engineByName(text: string, center: LngLat, origin: Origin, bbox: Bbox) {
-  const data = await engineSearch({
-    q: text,
-    near: nearCoord(center),
-    limit: 30,
-    ...(bbox ? { within: bboxOf(bbox) } : {}),
-  });
+const inside = (r: Found, b: Bbox) =>
+  !b || (r.lngLat[0] >= b[0] && r.lngLat[0] <= b[2] && r.lngLat[1] >= b[1] && r.lngLat[1] <= b[3]);
+async function engineByName(text: string, origin: Origin, bbox: Bbox) {
+  const data = await engineSearch({ q: text, limit: 30 });
   return engineFound(
     data.results.filter((p) => !SKIP_KEYS.has((p.tag || '').split(':')[0]) && p.category !== 'Postcode'),
     origin,
-  );
+  ).filter((r) => inside(r, bbox));
 }
-/** The engine's record of a place kept by its name and point only (the history, the saved places): by its id, else the nearest of its name. */
-async function lookUp({ title, lngLat, kanteId }: PlaceRef): Promise<Found | null> {
-  if (!lngLat || !KANTE.available()) return null;
-  const [x, y] = lngLat,
-    near = await engineByName(title, lngLat, lngLat, [x - 0.003, y - 0.002, x + 0.003, y + 0.002]).catch(() => []);
-  return (
-    near.find((f) => !!kanteId && f.id === kanteId) ||
-    nearestFirst(
-      near.filter((f) => fold(f.title) === fold(title) && distance(lngLat, f.lngLat) < SAME_PLACE_M),
-      lngLat,
-    )[0] ||
-    null
-  );
-}
-async function details(ref: PlaceRef): Promise<PlaceDetails> {
-  const kept = ref.info || ref.id ? null : await lookUp(ref);
-  const r = kept
-    ? {
-        ...ref,
-        id: kept.id,
-        info: kept.info,
-        photo: ref.photo || kept.photo,
-        category: kept.category || ref.category,
-        address: ref.address || kept.address,
-      }
-    : ref;
+// A saved card uses its own information. Its title and coordinates are never search terms.
+async function details(r: PlaceRef): Promise<PlaceDetails> {
   const info = { ...(r.info || {}) };
   let photo = r.photo || info.image || '',
     logo = !!(r.photoIsLogo && photo);
@@ -546,15 +515,9 @@ async function details(ref: PlaceRef): Promise<PlaceDetails> {
     photos: photo ? [{ url: photo, logo }] : [],
   };
 }
-/** `details()` for `show`, and again once the engine is ready, for a place to look up that it could not answer for yet. */
 async function showDetails(r: PlaceRef, show: (d: PlaceDetails) => void): Promise<void> {
-  const early = !r.info && !r.id && !KANTE.ok(),
-    d = await details(r).catch(() => null);
+  const d = await details(r).catch(() => null);
   if (d) show(d);
-  if (!early || (d && (d.phone || d.website || d.hoursText || d.weekHours.length || d.photos.length))) return;
-  const again = () => void details(r).then(show, () => {});
-  if (KANTE.ok()) return again();
-  const off = KANTE.onMeta(() => (off(), again()));
 }
 export function splitOpenNow(text: string): [string, boolean] {
   const f = fold(text),
@@ -568,13 +531,14 @@ export const openFirst = <T extends { openNow?: boolean | null }>(list: T[]): T[
 ];
 async function search(
   text: string,
-  { center, origin, radiusKm = 1.5, bbox, via }: PlaceSearchOptions = {},
+  { center, origin, radiusKm = 1.5, bbox, via, publicMap }: PlaceSearchOptions = {},
 ): Promise<PlaceSearchAnswer> {
   const [q, openNow] = splitOpenNow(text.trim());
   if (q.length < 2 || !center) return { category: null, openNow, results: [] };
   const c = matchCategory(q);
+  if (c && !publicMap) return { category: c.label, openNow, results: [] };
   const engineAsk = () =>
-    (c ? engineNearby(c, center, origin, radiusKm, bbox) : engineByName(q, center, origin, bbox)).catch(() => null);
+    (c ? engineNearby(c, center, origin, radiusKm, bbox) : engineByName(q, origin, bbox)).catch(() => null);
   // (the engine in the browser knows no places by their kind: Photon does while the server does not answer)
   let list =
     via !== 'photon' && KANTE.available() && !KANTE.timetableOnly()
@@ -774,39 +738,7 @@ export const withPlace = (text: string, street: string, place: string): string =
     st && t.length > st.length && onStreet(t, st) && /^ ?\d+ ?[a-z]?$/iu.test(t.slice(st.length))
       ? `${t} ${place}`
       : text)(norm(text), norm(street));
-export const NEAR_PULL = 1.5;
-const FAR_KM = 200,
-  SAME_NAME_KM = 30,
-  SETTLEMENT = /^(City|Town|Village|Hamlet|Suburb|Quarter|Neighbourhood|Locality|Isolated dwelling)$/;
-const namesOf = (title: string) =>
-  ((t, k) => (k < 0 ? [t] : [t, t.slice(k + 2)]))(fold(title), fold(title).lastIndexOf(', '));
-export const nearPull = (km: number): number =>
-  km > 0 ? NEAR_PULL * Math.min(1, Math.log10(1 + km) / Math.log10(1 + FAR_KM)) : 0;
-export function nudgeNearYou<T extends { title: string; lngLat?: LngLat | [number, number] | null }>(
-  text: string,
-  list: T[],
-  nearest: boolean,
-  here: LngLat | null,
-): T[] {
-  if (nearest || !here || list.length < 2) return list;
-  const typed = fold(text),
-    kmOf = (r: T) =>
-      r.lngLat && Number.isFinite(r.lngLat[0]) && Number.isFinite(r.lngLat[1]) ? distKm(here, r.lngLat) : NaN;
-  const nearestNamed = Math.min(
-    ...list
-      .filter((r) => !!typed && namesOf(r.title || '').includes(typed))
-      .map(kmOf)
-      .filter((d) => !Number.isNaN(d)),
-  );
-  return list
-    .map((r, i) => {
-      const d = kmOf(r),
-        exact = !!typed && fold(r.title || '') === typed && !(d > SAME_NAME_KM && nearestNamed < d / 10);
-      return { r, i, s: i + (exact || Number.isNaN(d) ? 0 : nearPull(d)) };
-    })
-    .sort((a, b) => a.s - b.s || a.i - b.i)
-    .map((x) => x.r);
-}
+const SETTLEMENT = /^(City|Town|Village|Hamlet|Suburb|Quarter|Neighbourhood|Locality|Isolated dwelling)$/;
 export function onceEach<T extends { name: string; detail?: string }>(places: T[]): T[] {
   const seen = new Set<string>();
   return places.filter((p) => {

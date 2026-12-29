@@ -13,11 +13,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
-/**
- * The station model and its router on the made-up station of stations3d/_fixture.js. The expected values are the web
- * app's router's (apps/web/src/station-route.ts) on the same station, as the iOS port checks them.
- */
 class StationRouterTest {
+    @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
+
     companion object {
         const val DAY = "2026-12-08"
         val F: Station3D.Model by lazy { Station3D.parseModel(StationScript.parse(StationFixture.SCRIPT)) }
@@ -68,6 +66,20 @@ class StationRouterTest {
     }
 
     @Test
+    fun snapToUnderpassIgnoresAnUnnumberedBayAboveIt() {
+        val bay = Station3D.Stop("0000002", "", "bus", xy = XY.ZERO, node = 0, at = XY.ZERO)
+        val graph =
+            Station3D.Graph(
+                listOf(XYL(0.0, 0.0, 0.0), XYL(0.0, 0.0, -1.0), XYL(10.0, 0.0, -1.0)),
+                listOf(Station3D.Edge(0, 1, "elevator"), Station3D.Edge(1, 2)),
+            )
+        val rules = StationRules(F.copy(graph = graph, stops = listOf(bay)))
+        val hit = rules.snap(XY(2.0, 0.0), -1.0, DAY)
+        assertEquals(1, hit?.edge)
+        assertEquals(XYL(2.0, 0.0, -1.0), hit?.point)
+    }
+
+    @Test
     fun closureDays() {
         val c = Station3D.Closure("2026-12-01", "2026-12-14")
         assertFalse(c.active("2026-11-30"))
@@ -110,15 +122,6 @@ class StationRouterTest {
         assertEquals("K1", StationRouter.platformKey("K 1"))
         assertEquals("STEG", StationRouter.platformKey("Steg"))
         assertEquals("", StationRouter.platformKey("–"))
-    }
-
-    @Test
-    fun refSectors() {
-        assertEquals(StationRouter.SectorSpec.Range("A", "D"), StationRouter.refSectors("7A-D"))
-        assertEquals(StationRouter.SectorSpec.Names(listOf("B")), StationRouter.refSectors("7 B"))
-        assertEquals(StationRouter.SectorSpec.Names(listOf("B", "C")), StationRouter.refSectors("7BC"))
-        assertNull(StationRouter.refSectors("7"))
-        assertNull(StationRouter.refSectors("K1"))
     }
 
     // MARK: Routes
@@ -202,14 +205,6 @@ class StationRouterTest {
         assertEquals(listOf(18, 17, 20, 19, 14), down.nodes)
         assertEquals("Take the lift down to platform 1/2", down.steps[1].text)
         assertFalse(down.steps.any { it.kind == StepKind.ESCALATOR })
-    }
-
-    @Test
-    fun noEscalatorsTakesTheLift() {
-        val r = route(Endpoint.Node(14), Endpoint.Node(18), prefs.copy(noEscalators = true))
-        assertFalse(r.steps.any { it.kind == StepKind.ESCALATOR })
-        assertTrue(r.steps.any { it.kind == StepKind.ELEVATOR })
-        assertTrue(r.relaxed.isEmpty())
     }
 
     @Test

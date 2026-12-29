@@ -1,11 +1,12 @@
 //! What the AR camera sees, worked out once for all three apps: which stop a sign names ([`sign`]) and which departure a
 //! vehicle's display shows ([`display`]), in one picture. The app reads the text and says what is around; nothing here asks a
-//! server, a clock or a file. Following a vehicle from picture to picture, and what is said to the person, are not here.
+//! server, a clock or a file. The same camera follows each vehicle across pictures.
 //!
 //! docs/ar-matching.md says what the three apps did differently and why it is so here.
 
 pub mod display;
 pub mod door;
+mod follow;
 pub mod sign;
 pub mod text;
 

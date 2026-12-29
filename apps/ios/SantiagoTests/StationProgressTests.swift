@@ -330,6 +330,10 @@ nonisolated struct WalkSim: Sendable {
 }
 
 nonisolated struct StationProgressTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     private static let day = StationRouter.Prefs(day: "2026-12-28")
 
     /// The ends of what leads down from (or up to) a platform's level, but for what the way from `a` to `b` takes: the nearest first.
@@ -370,7 +374,11 @@ nonisolated struct StationProgressTests {
         return sorted[min(sorted.count - 1, Int(Double(sorted.count) * share))].0
     }
 
-    @Test(arguments: [("thun", "1", "3"), ("bern", "3", "8"), ("olten", "2", "8"), ("zurich", "7", "12")])
+    // (hundreds of walks: minutes without the optimiser on a slow Mac, so not the 3 minutes every other test has)
+    @Test(
+        .timeLimit(.minutes(10)),
+        arguments: [("thun", "1", "3"), ("bern", "3", "8"), ("olten", "2", "8"), ("zurich", "7", "12")]
+    )
     func theWayFollowsWhoeverGoesAnother(_ key: String, _ a: String, _ b: String) async throws {
         let m = try LevelTests.model(key).0, sim = WalkSim(m: m), from = try Self.node(m, a, 0.1),
             to = Station3DPoint.platform(
@@ -444,7 +452,8 @@ nonisolated struct StationProgressTests {
     }
 
     /// The same, where something is wrong with the phone, or round it: they still go where they go, and nobody is sent to and fro.
-    @Test(arguments: [("thun", "1", "3"), ("bern", "3", "8"), ("zurich", "7", "12")])
+    // (hundreds of walks: minutes without the optimiser on a slow Mac, so not the 3 minutes every other test has)
+    @Test(.timeLimit(.minutes(10)), arguments: [("thun", "1", "3"), ("bern", "3", "8"), ("zurich", "7", "12")])
     func theWayFollowsWithAWorsePhone(_ key: String, _ a: String, _ b: String) async throws {
         let m = try LevelTests.model(key).0, sim = WalkSim(m: m), g = StationRouter.prepare(m), from = try Self.node(
             m,

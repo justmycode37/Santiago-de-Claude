@@ -29,8 +29,8 @@ the last stop. A place is a station's number or a point to about a metre and a h
 It does not say names (the engine knows what a station is called and what is at a point), the sender's settings, or a description. The numbers are packed one after the other without gaps
 and written in letters and digits, so that a message app takes all of it for the link and nothing in it is ever escaped.
 
-A trip is shared from its first stop to its last, not from where the sender stands. Only where there is no such stop does the link say the point itself: on foot all the way, and where a
-place one goes by is on the walk to the first stop or is that stop (likewise at the end). A walk is shared at the time one sets out.
+A trip is shared from its first stop to its last, not from where the sender stands. Where a place one goes by is on the walk to the first stop, or is that stop, the trip begins at that
+place (likewise at the end). Only of a trip on foot all the way does the link say the sender's point. It is shared at the time one sets out.
 
 The minute of departure starts over after four years: the one nearest to now is meant.
 
@@ -63,6 +63,16 @@ together from them ([`plan/restore.rs`](../engine/rust/crates/answer/src/plan/re
 | a ride was moved | Now leaves Olten at 14:07 instead of 14:05 |
 | it is of another line | The 14:05 from Olten is now line 7 |
 | the link or its places cannot be read | This shared journey could not be read. |
+
+### Without the map
+
+The timetable is on the device, the map of the ways on foot comes in pieces, as a question needs them. Where the server is away and a piece is missing, a search has no answer. A trip that
+is known by its rides has one: the engine leaves the whole map aside and puts together that trip alone (`Engine::ask_roughly`, `Plan::known`), without others to choose from. Its rides and
+the time for a change are the timetable's. Every walk is estimated from the distance and marked `approximate`, so the apps draw it as a guess and do not call it step-free. A trip on foot
+is not told like this.
+
+Such an answer has no live data (`PlanResponse.realtime`). While it is on show the apps ask for it again every half a minute, quietly, and put the first answer with live data in its
+place: the walks are then the real ones, and there are others to choose from. Not while the trip is being followed.
 
 The names of the ends come from `Reverse`: with `station` for a station, with a position for a point.
 

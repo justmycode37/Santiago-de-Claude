@@ -41,7 +41,7 @@ pub struct Board {
     /// The first of `shown` is the ride one wants.
     has_wanted: bool,
     /// All departures have one and the same display.
-    alone: bool,
+    pub(crate) alone: bool,
     /// The wanted ride's stops before one gets off.
     before: Vec<Vec<Form>>,
     /// "Winterthur, Depot": where such a word is a destination it does not say "out of service".

@@ -41,6 +41,7 @@ struct SideMenu: View {
                 }
             }
             .allowsHitTesting(menu.isOpen)
+            .accessibilityElement(children: .contain)
             .accessibilityHidden(!menu.isOpen)
             .accessibilityAddTraits(.isModal)
             .accessibilityAction(.escape) { menu.close() }

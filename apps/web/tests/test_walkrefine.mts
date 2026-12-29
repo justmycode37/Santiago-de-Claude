@@ -2,6 +2,7 @@
 // apps/web/src/engine-journey.ts, apps/web/src/app/journey-steps.ts, apps/web/src/app/live-engine.ts). Offline; 39 scenarios.
 //
 //   node --experimental-test-module-mocks apps/web/tests/test_walkrefine.mts
+import { loadRules } from '../src/rules.ts';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import type { KanteFloorChange } from '../src/engine.ts';
 import {
@@ -53,7 +54,10 @@ import {
   type FakeEngineWalk,
   type FakeWalkStep,
   sayer,
+  withRules,
 } from './test-util.mts';
+withRules();
+await loadRules();
 
 type WalkInit = MessageInitShape<typeof WalkRequestSchema>;
 type WalkReq = WalkInit & { from: NonNullable<WalkInit['from']>; to: NonNullable<WalkInit['to']> };
@@ -112,6 +116,7 @@ type FakeModel = {
     steps: object[];
     fromStop: boolean;
     toStop: boolean;
+    blocked?: boolean;
     length: number;
     seconds: number;
   };
@@ -157,7 +162,7 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
   ],
   ['pins.ts', ['armPin', 'pinMenu']],
   ['sheet.ts', ['cancelSheetDrag', 'dismissSheet', 'sheetOverSearch']],
-  ['pill.ts', ['updateProgress', 'updatePillTimes']],
+  ['pill.ts', ['askWithMap', 'updateProgress', 'updatePillTimes']],
   ['journey-nav.ts', ['planClosed']],
   ['location.ts', [], { userLngLat: null }],
   ['journey-map.ts', ['setRoute'], { jBody: null, jFoot: null, jHead: null }],
@@ -250,7 +255,7 @@ function app(planKey?: string): AppPage {
     refresh: async () => create(RefreshResponseSchema, { trips: Object.values(page.trips), realtime: true }),
     listDrawn: 0,
   };
-  Object.assign(S.journey, { steps: [], req: 1, routeKey: '', conn: null, dest: null, platKey: '' });
+  Object.assign(S.journey, { steps: [], req: 1, routeKey: '', conn: null, dest: null });
   S.tracking.geoVersion = 0;
   R.forgetStationWalks();
   return page;
@@ -349,7 +354,6 @@ async function show(legs: Leg[], dest: LngLat, planKey?: string | false): Promis
     dest: { lngLat: dest, title: 'Kunsthaus' },
     steps: JS.buildSteps(o!.best, 'Kunsthaus'),
   });
-  S.journey.platKey = LE.platSig();
   R.refineWalks(1);
   return S.journey.steps;
 }
@@ -412,11 +416,6 @@ const qEdge = (p: LngLat, label: string, withId = true): FakeQuay => ({
   label,
   level: 0,
 });
-const edgeAt = (ref: string, p: LngLat) => ({
-  ll: p,
-  edge: { ref, bearing: null, level: 0, ll: p, side: '' },
-  travel: null,
-});
 const mkRide = (dep: string, arr: string, d: LngLat, a: LngLat, withId = true) => {
   const stops = [{ quay: qEdge(d, dep, withId) }, { quay: qEdge(a, arr, withId) }];
   const s = withId ? { stops, from: stops[0], to: stops[1], legs: [{}] } : { stops, legs: [{}] };
@@ -425,8 +424,8 @@ const mkRide = (dep: string, arr: string, d: LngLat, a: LngLat, withId = true) =
     s,
     depLL: d,
     arrLL: a,
-    depAt: edgeAt(dep, d),
-    arrAt: edgeAt(arr, a),
+    depAt: J.at(s, 0),
+    arrAt: J.at(s, 1),
     stops: [d, a],
     path: [d, a],
   };
@@ -473,6 +472,17 @@ const startHill = async (climb = 0, key?: string) =>
   chg(await show(xfer(23, 120, Q9, climb ? { climbM: climb } : {}), A, key));
 
 group('Walk refinement, requay & station models (1-10)');
+test('a sector change on the same platform refreshes the walk once', () => {
+  const ride = mkRide('1', '5', B, C);
+  const stop = ride.s.stops[0];
+  stop.quay = Object.assign(qEdge(B, '1'), { sectors: 'A' });
+  const steps = [{ ...ride, depAt: J.at(ride.s, 0), arrAt: J.at(ride.s, 1) }, { type: 'arrive' }];
+  let updates = 0;
+  stop.quay = Object.assign(qEdge(B, '1'), { sectors: 'D' });
+  J.requay(steps, () => updates++);
+  J.requay(steps, () => updates++);
+  eq(updates, 1);
+});
 await testAsync('1-3: cancelled walk, moved station walk & same-point platform change', async () => {
   const st1 = initStep([chStep([[A, B]])]); // 1
   eq(nAsk(), 0);
@@ -1003,6 +1013,12 @@ await testAsync('26-29, 31-33: WalkRequest.limitS, stale drop, model fallback, m
   await t1(21.5);
   await ansSpare(0, 170, ch32, -80, true);
   assert(nSt() === 3 || nAsk() === 2, '32');
+  app();
+  const partial = R.stationWalk({ type: 'walk', lines: [[A, B]] }, { key: 'bern' });
+  const closed = model([A, B]);
+  closed.route.blocked = true;
+  page.station[0].res(closed);
+  eq(await partial, null, 'a walk ending at a closure cannot replace the engine walk');
   app(); // mezzanine vertex levels & connectors
   const pend = R.stationWalk({ type: 'walk', lines: [[A, B]] }, { key: 'bern' }),
     mMz = model([A, B], true, 80, [

@@ -94,6 +94,8 @@ import org.robolectric.shadows.ShadowNetwork
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SearchResultsHandoffTest {
+    @get:org.junit.Rule val rules = app.omniroute.santiago.kante.SharedRules.use()
+
     @get:Rule val ui = createEmptyComposeRule()
 
     private class Look(val name: String, val glass: Boolean, val light: Boolean)

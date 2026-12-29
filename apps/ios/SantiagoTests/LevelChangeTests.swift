@@ -6,6 +6,10 @@ import Testing
 
 /// The change from platform 11 to 41/42 at Zürich HB, from the journey the engine plans to the level the map shows on the way (docs/world-levels.md, "Which level is shown").
 struct LevelChangeTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     private static let eleven = CLLocationCoordinate2D(latitude: 47.378913, longitude: 8.536575),
                        below = CLLocationCoordinate2D(
                            latitude: 47.378823,

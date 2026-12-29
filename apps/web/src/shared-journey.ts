@@ -42,7 +42,7 @@ export function linkPage(href: string, appUrl?: unknown): string {
     return href;
   }
 }
-const senders = (title: string) => title === 'Your location' || title === 'Map centre';
+export const senders = (title: string) => title === 'Your location' || title === 'Map centre';
 /** `s` for whoever opens it, to whom "Your location" is their own: the stop it boards or gets off at instead, if given. */
 export const namedForAll = (s: SharedJourney, board?: JourneyDest, alight?: JourneyDest): SharedJourney => ({
   ...s,

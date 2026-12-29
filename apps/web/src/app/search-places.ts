@@ -1,3 +1,5 @@
+import { loadRules, rulesNow } from '../rules.ts';
+import { ranked } from '../search-rank.ts';
 import { map } from './map.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import {
@@ -7,7 +9,6 @@ import {
   isPlaceResult,
   list,
   parseResult,
-  type LngLatFirst,
   type PlaceMatches,
   type SearchField,
   type SearchIcon,
@@ -15,25 +16,23 @@ import {
   type SwisstopoSearchAnswer,
 } from './search.ts';
 import { filled, render } from './search-pins.ts';
-import { GROUP_BY_KEY, PLACES, PLACES_NEAR_KM, ensurePlacesNear, loadPlaces } from './map-places.ts';
+import { GROUP_BY_KEY, PLACES, PLACES_NEAR_KM, ensurePlacesNear, loadPlaces as loadMapPlaces } from './map-places.ts';
 import { fmtDist } from '../util.ts';
 import { distKm, distM } from '../geo.ts';
 import { searchState } from './state.ts';
+import { publicMap } from './search-map.ts';
 import {
   PlaceSearch,
-  nearKey,
-  nudgeNearYou,
   onStreet,
   onceEach,
   splitOpenNow,
   withPlace,
   type PlaceBbox,
   type PlaceSearchAnswer,
-  type PlaceSearchResult,
 } from '../places.ts';
 import { openState } from '../opening-hours.ts';
 import { KANTE } from '../engine.ts';
-import { Mode, PlaceKind, coord, ll, placeInfo, type PlaceInfo } from '../kante-api.ts';
+import { Mode, PlaceKind, ll, placeInfo, type PlaceInfo } from '../kante-api.ts';
 import { PLATFORMS, platformKey } from './platforms.ts';
 import { MAP_LAYERS } from '../map-layers.ts';
 
@@ -152,7 +151,7 @@ function placeResult(row: MapPlaceRow, km: number): SearchResult {
     subtitle: [row[3] ? label : '', fmtDist(km * 1000), addr0 && /\d/.test(addr0) ? addr0 : '']
       .filter(Boolean)
       .join(' · '),
-    kind: 'place',
+    kind: g === 'toilets' ? 'toilet' : 'place',
     origin: 'place',
     distance: km * 1000,
     lngLat: [row[0], row[1]],
@@ -410,25 +409,21 @@ function kanteParse(text: string) {
   const named = PLATFORM_WORDS.exec(text.trim()),
     bareRef = named ? null : BARE_REF.exec(text.trim());
   const plain = (named ? named[1] : text).replace(STOP_WORDS, ' ').replace(/\s+/g, ' ').trim();
-  const stopAsked = !!plain && plain !== text.replace(/\s+/g, ' ').trim(),
-    from = searchOrigin();
-  const near: LngLat = [+from[0].toFixed(4), +from[1].toFixed(4)];
+  const stopAsked = !!plain && plain !== text.replace(/\s+/g, ' ').trim();
   return {
     bareRef,
     platform: named || bareRef,
     stopAsked,
-    near,
     qs: [stopAsked ? plain : text, ...(bareRef ? [bareRef[1]] : [])],
   };
 }
-const kanteKey = (q: string, near: LngLat) => `kante|${q}|${near}`;
-const kanteAsks = (text: string) => (({ qs, near }) => qs.map((q) => kanteKey(q, near)))(kanteParse(text));
+const kanteKey = (q: string) => `kante|${q}`;
+const kanteAsks = (text: string) => kanteParse(text).qs.map(kanteKey);
 export async function searchKante(text: string, quiet = false): Promise<SearchResult[] | null> {
   if (!KANTE.available()) return null;
-  const { bareRef, platform, stopAsked, near, qs } = kanteParse(text),
+  const { bareRef, platform, stopAsked, qs } = kanteParse(text),
     from = searchOrigin();
-  const ask = (q: string) =>
-    kept(kanteKey(q, near), () => KANTE.search({ q, near: coord(near), limit: 10 }, { quiet })).then((r) => r.results);
+  const ask = (q: string) => kept(kanteKey(q), () => KANTE.search({ q, limit: 10 }, { quiet })).then((r) => r.results);
   const [res, stopRes] = (await Promise.race([
     Promise.all([ask(qs[0]), bareRef ? ask(qs[1]) : Promise.resolve(null)]),
     new Promise<null>((ok) => setTimeout(() => ok(null), 1500)),
@@ -461,12 +456,13 @@ export async function searchKante(text: string, quiet = false): Promise<SearchRe
   return [
     ...platforms,
     ...results.map((p): SearchResult => {
-      const dist = p.distM != null ? fmtDist(p.distM) : '';
+      const distance = p.distM ?? distM(from, ll(p.pos)),
+        dist = fmtDist(distance);
       const base = {
         title: p.name,
         origin: 'kante' as const,
         lngLat: ll(p.pos),
-        distance: p.distM ?? null,
+        distance,
         kanteId: p.id,
       };
       if (p.kind === PlaceKind.STATION) {
@@ -501,24 +497,24 @@ export async function searchKante(text: string, quiet = false): Promise<SearchRe
     }),
   ];
 }
+// A private map may use the places already indexed, without requesting tiles for its bounds.
+export const loadPlaces = (bbox?: PlaceBbox) => (publicMap() ? loadMapPlaces(bbox) : Promise.resolve(false));
 export function searchPlacesOnline(text: string, bbox?: PlaceBbox): Promise<PlaceSearchAnswer | null> {
   if (!PlaceSearch) return Promise.resolve(null);
   const center = map.getCenter().toArray(),
     corner = map.getBounds().getNorthEast().toArray();
   const radiusKm = Math.min(Math.max(Math.hypot((corner[0] - center[0]) * 76, (corner[1] - center[1]) * 111), 1), 10);
   return Promise.race([
-    PlaceSearch.search(text, { center, origin: searchOrigin(), radiusKm, bbox }),
+    PlaceSearch.search(text, {
+      center,
+      origin: searchOrigin(),
+      radiusKm,
+      bbox,
+      publicMap: publicMap(),
+    }),
     new Promise<never>((_, fail) => setTimeout(() => fail(new Error('timeout')), 4000)),
   ]);
 }
-const nearM = (a: LngLatFirst, b: LngLatFirst, m: number) => distM(a, b) < m;
-const fameKey = (r: SearchResult, prominence: number | undefined) =>
-  nearKey(r) * 2 ** (-Math.max(0, (prominence ?? 0) - 50) / 15);
-const GET_THERE = /\b(bike|bicycle|velo|parking|car park|charging|car sharing|car rental|taxi|fuel|petrol)/;
-const getThere = (r: SearchResult) => r.kind === 'station' || GET_THERE.test(fold(r.category || ''));
-const sameAs = (a: SearchResult, b: SearchResult) =>
-  (fold(a.title) === fold(b.title) && nearM(a.lngLat, b.lngLat, 200)) ||
-  (a.kind === 'address' && b.kind === 'address' && nearM(a.lngLat, b.lngLat, 30));
 export function combineResults(
   text: string,
   swiss: SearchResult[] | null,
@@ -529,62 +525,23 @@ export function combineResults(
   const q = splitOpenNow(remoteOf(text))[0];
   if (online?.category && kante?.length && fold(kante[0].title) === fold(q) && !PlaceSearch.matchCategory(q, true))
     online = { ...online, category: null };
-  const rest = combineOthers(text, swiss, online, local);
-  if (!kante?.length) return rest;
-  if (local.kinds.length > 0 || !!searchState.placeCategory) {
-    const same = (k: SearchResult, r: SearchResult) => sameAs(k, r) && getThere(k) === getThere(r);
-    const keptRows = rest.filter((r) => !(r.source && kante.some((k) => same(k, r)))),
-      freshRows = kante.filter((k) => !keptRows.some((r) => same(k, r)));
-    const isPlace = (r: SearchResult) => isPlaceResult(r) && r.distance != null;
-    const fame = new Map(keptRows.map((r) => [r, r.prominence ?? kante.find((k) => same(k, r))?.prominence]));
-    const key = (r: SearchResult) => fameKey(r, fame.has(r) ? fame.get(r) : r.prominence);
-    const near = [...keptRows.filter((r) => r.origin === 'place'), ...freshRows.filter(isPlace)].sort(
-      (a, b) => key(a) - key(b),
-    );
-    return [...near, ...keptRows.filter((r) => r.origin !== 'place'), ...freshRows.filter((k) => !isPlace(k))];
-  }
-  return [...kante, ...rest.filter((r) => !kante.some((k) => sameAs(k, r)))];
-}
-function combineOthers(
-  text: string,
-  swiss: SearchResult[] | null,
-  online: PlaceSearchAnswer | null,
-  local: PlaceMatches,
-): SearchResult[] {
-  const { kinds, names } = local,
-    bern = [...kinds, ...names];
-  const ownToilet = (p: PlaceSearchResult) =>
-    local.toilets && placeSearchIndex()!.toilets.some((r) => nearM(r, p.lngLat, 50));
-  const found = (online ? online.results : []).filter(
-    (p) => !ownToilet(p) && !bern.some((b) => fold(b.title) === fold(p.title) && nearM(b.lngLat, p.lngLat, 150)),
-  );
-  const byDistance = local.toilets && online?.category === 'Toilets' && found.every((p) => p.distance != null);
-  const namesByDistance = !kinds.length && names.length > 0 && found.every((p) => p.distance != null);
-  const places: SearchResult[] = byDistance
-    ? [...[...kinds, ...found].sort((a, b) => nearKey(a) - nearKey(b)), ...names]
-    : namesByDistance
-      ? [...found, ...names].sort((a, b) => a.distance! - b.distance!)
-      : [...kinds, ...found, ...names];
-  const s = (swiss || []).filter(
-    (r) => !places.some((p) => fold(p.title) === fold(r.title) && nearM(p.lngLat, r.lngLat, 150)),
-  );
   searchState.placeCategory = online?.category || null;
-  const qw = wordsOf(text);
-  const matched = (r: SearchResult | undefined) =>
-    !r
-      ? 0
-      : ((tw) =>
-          qw.filter((w) => tw.some((t) => t.startsWith(w) || (t.length >= 3 && w.startsWith(t)))).length /
-          (qw.length || 1))(wordsOf(r.title));
-  const pm = matched(places[0]),
-    sm = matched(s[0]);
-  const placesFirst =
-    kinds.length > 0 ||
-    !!searchState.placeCategory ||
-    (!/\d/.test(text) &&
-      places.length > 0 &&
-      (pm > sm || (pm === sm && pm > 0 && fold(s[0]?.title || '') !== fold(text))));
-  return placesFirst ? [...places, ...s] : [...s, ...places];
+  const found = (online?.results ?? []).filter(
+    (p) => !local.toilets || !placeSearchIndex()!.toilets.some((r) => distM(r, p.lngLat) < 50),
+  );
+  return ranked(
+    text,
+    {
+      engine: kante ?? [],
+      kind: local.kinds,
+      online: found,
+      name: local.names,
+      swiss: swiss ?? [],
+    },
+    !!local.kinds.length || !!online?.category,
+    gpsOn() ? userLngLat : null,
+    isPlaceResult,
+  );
 }
 const ONLINE_WAIT = 250,
   onlineMs = { osm: 0 };
@@ -598,13 +555,14 @@ function searchWhenOnline(field: typeof searchState.field, text: string) {
   addEventListener('online', whenOnline, { once: true });
 }
 export async function search(text: string) {
+  const rules = loadRules().catch(() => null);
   const id = ++searchState.reqId,
     field = searchState.field,
     stale = () => id !== searchState.reqId;
   ahead.asks = 0;
   if (filled.field === field && !onStreet(text, filled.street)) filled.field = null;
   const remoteText = remoteFor(text, field),
-    origin = searchOrigin();
+    center = map.getCenter().toArray();
   const st = {
     online: null as PlaceSearchAnswer | null,
     onlineDone: false,
@@ -618,12 +576,12 @@ export async function search(text: string) {
   };
   rawOnline.then(noteTime, noteTime);
   const onlineReq = rawOnline.catch(() => null).then((v) => Object.assign(st, { online: v, onlineDone: true }));
-  const nearReq = ensurePlacesNear(origin, PLACES_NEAR_KM)
+  const nearReq = (publicMap() ? ensurePlacesNear(center, PLACES_NEAR_KM) : Promise.resolve(false))
     .catch(() => false)
     .then(() => {
       st.nearReady = true;
     });
-  const placesReq = Promise.all([ensurePlacesNear(origin, 10), loadPlaces()])
+  const placesReq = loadPlaces()
     .catch(() => false)
     .then(() => {
       st.placesReady = true;
@@ -640,13 +598,7 @@ export async function search(text: string) {
   const show = (final: boolean, draw = true) => {
     const input = inputs[field];
     if (field !== searchState.field || input.value.trim() !== text) return;
-    const combined = combineResults(text, swiss, st.online, local, kante);
-    searchState.results = nudgeNearYou(
-      text,
-      combined,
-      local.kinds.length > 0 || !!searchState.placeCategory,
-      gpsOn() ? userLngLat : null,
-    );
+    searchState.results = combineResults(text, swiss, st.online, local, kante);
     searchState.last = { field, text };
     searchState.partial = final && !swiss && !kante && searchState.results.length > 0;
     if (!draw || !inField(field) || !document.hasFocus()) return;
@@ -675,6 +627,10 @@ export async function search(text: string) {
   if (stale()) return;
   searchState.expanded = false;
   show(st.onlineDone);
+  if (!rulesNow())
+    void rules.then((loaded) => {
+      if (loaded && !stale()) show(st.onlineDone, list.classList.contains('open'));
+    });
   if (!localHasNear)
     nearReq.then(() => {
       if (stale() || st.placesReady) return;
@@ -714,6 +670,7 @@ const currentField = (field: SearchField, text: string) =>
 const listedFull = (field: SearchField, text: string) =>
   !!ahead.listFor && ahead.listFor.field === field && ahead.listFor.text === text && ahead.listFor.full;
 export function typeAhead(text: string, field: SearchField) {
+  void loadRules().catch(() => {});
   clearTimeout(ahead.timer);
   Object.assign(ahead, { text, field });
   const gap = performance.now() - ahead.keyAt;
@@ -759,7 +716,7 @@ async function askAhead() {
   if (PlaceSearch?.matchCategory(splitOpenNow(remoteOf(text))[0]) || asksKind(text)) return;
   Object.assign(searchState, {
     placeCategory: null,
-    results: nudgeNearYou(text, rows, false, gpsOn() ? userLngLat : null),
+    results: ranked(text, { engine: rows }, false, gpsOn() ? userLngLat : null, isPlaceResult),
     expanded: false,
     partial: false,
   });

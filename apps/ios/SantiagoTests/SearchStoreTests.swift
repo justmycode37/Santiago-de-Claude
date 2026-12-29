@@ -1,4 +1,5 @@
 import CoreLocation
+import MapKit
 import XCTest
 @testable import Santiago
 
@@ -29,9 +30,36 @@ final class SearchStoreTests: XCTestCase {
         clock.stop(for: self)
     }
 
-    private func names(_ name: String) {
-        engine.reverses { _ in enginePlace("poi:1", name, lon: 7.4386, lat: 46.9512) { $0.distM = 3 } }
+    private func panMap(by longitude: Double = 0.001) {
+        // A simulator fix arriving between scenarios would make the map private.
+        app.location.pretend(nil)
+        let map = app.map
+        var v = MapViewport(center: spot, region: .init(center: spot, latitudinalMeters: 900, longitudinalMeters: 900),
+                            bounds: GeoBox(west: 7.4, south: 46.9, east: 7.5, north: 47),
+                            zoom: 15, heading: 0, pitch: 0, distance: 1500, size: CGSize(width: 393, height: 852))
+        map.settled(v)
+        XCTAssertFalse(store.context.publicMap)
+        map.gesture(.pan)
+        XCTAssertFalse(store.context.publicMap)
+        v.center.longitude += longitude
+        v.region.center = v.center
+        map.settled(v)
+        XCTAssertTrue(map.wasPanned)
+        XCTAssertTrue(store.context.publicMap)
     }
+
+    func testProgrammaticMapMoveRevokesPlaceRequests() {
+        panMap()
+        app.journeys.via = JourneyVia(place: JourneyEnd(title: "A", latitude: 46.96, longitude: 7.42), stayS: 600)
+        XCTAssertFalse(store.context.publicMap)
+        app.journeys.via = nil
+        app.map.show(spot)
+        XCTAssertFalse(store.context.publicMap)
+        engine.reverses { _ in XCTFail("private pin sent for lookup"); return nil }
+        XCTAssertNil(store.dropPin(at: spot))
+        XCTAssertTrue(web.asked.isEmpty)
+    }
+
     private func place(_ name: String, _ lon: Double) -> SearchResult {
         SearchResult(
             title: name,
@@ -101,14 +129,17 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(app.page, .now, "back where it was asked for")
     }
 
-    func testASpotBecomesHome() async {
-        names("Kramgasse 12")
+    func testGPSAndHomePinsNeverGoToReverseSearch() async {
+        engine.reverses { _ in XCTFail("private position sent to reverse search"); return nil }
+        let pin = await store.spot(at: spot)
+        XCTAssertEqual(pin?.name, SearchStore.pinName)
         store.startAssigning(.home)
         store.pickOnMap(.saved(.home))
         store.mapTapped(spot)
         XCTAssertTrue(store.isNamingSpot)
         await eventually { self.store.saved.get(.home) != nil }
-        XCTAssertEqual(store.saved.get(.home)?.p.title, "Kramgasse 12")
+        XCTAssertEqual(store.saved.get(.home)?.p.title, SearchStore.pinName)
+        XCTAssertTrue(web.asked.isEmpty)
         XCTAssertNil(store.assigning)
         XCTAssertNil(store.pickingOnMap)
         XCTAssertFalse(store.isNamingSpot)
@@ -136,60 +167,33 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertNil(s.assigning)
     }
 
-    func testASpotWithoutAnAnswerIsStillSet() async {
-        let never = Gate()
-        let s = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
-                            places: PlaceSearch(
-                                engine: engine,
-                                web: SearchWeb { _, _ in await never.wait(); return Data() },
-                                memory: AnswerMemory(),
-                                pictures: WikidataMemory()
-                            ))
-        s.attach(app)
-        s.pickOnMap(.saved(.work))
-        s.mapTapped(spot)
-        await clock.pass(2)
-        await eventually { s.saved.get(.work) != nil }
-        XCTAssertEqual(s.saved.get(.work)?.p.title, SearchStore.pinName)
-        await never.open()
+    func testWorkPinNeedsNoNetwork() async {
+        store.pickOnMap(.saved(.work))
+        store.mapTapped(spot)
+        await store.spotTask?.value
+        XCTAssertEqual(store.saved.get(.work)?.p.title, SearchStore.pinName)
+        XCTAssertTrue(web.asked.isEmpty)
     }
 
-    /// A slow network: the spot is set after two seconds, and is called by its name once that is there.
-    func testASpotGetsItsNameLater() async {
-        let answer = #"{"features":[{"geometry":{"coordinates":[7.4386,46.9512]},"properties":{"name":"Grosse Schanze","osm_key":"leisure","osm_value":"park"}}]}"#
-        let app = app
-        let ways: [(MapPick, (SearchStore) -> String?)] = [
-            (.saved(.home), { $0.saved.get(.home)?.p.title }),
-            (.trip(.from), { _ in app.from?.name }),
-            (.trip(.to), { _ in app.to?.name }),
-            (.trip(.via(0)), { _ in app.journeys.via?.place.title })
-        ]
-        for (pick, name) in ways {
-            let gate = Gate()
+    func testTripPinsStayLocal() async {
+        engine.reverses { _ in XCTFail("trip pin sent for lookup"); return nil }
+        for end in [TripEnd.from, .to, .via(0)] {
             (app.from, app.to) = (nil, nil)
-            let s = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
-                                places: PlaceSearch(
-                                    engine: engine,
-                                    web: SearchWeb { _, _ in await gate.wait(); return Data(answer.utf8) },
-                                    memory: AnswerMemory(),
-                                    pictures: WikidataMemory()
-                                ))
-            s.attach(app)
-            s.pickOnMap(pick)
-            s.mapTapped(spot)
-            await clock.pass(2)
-            await eventually { name(s) != nil }
-            XCTAssertEqual(name(s), SearchStore.pinName, "\(pick)")
-            await gate.open()
-            await eventually { name(s) != SearchStore.pinName }
-            XCTAssertEqual(name(s)?.contains("Grosse Schanze"), true, "\(pick)")
+            store.pickOnMap(.trip(end))
+            store.mapTapped(spot)
+            await store.spotTask?.value
+            switch end {
+            case .from: XCTAssertEqual(app.from?.name, SearchStore.pinName)
+            case .to: XCTAssertEqual(app.to?.name, SearchStore.pinName)
+            case .via: XCTAssertEqual(app.journeys.via?.place.title, SearchStore.pinName)
+            }
         }
+        XCTAssertTrue(web.asked.isEmpty)
     }
 
     // MARK: A place of the trip by a tap on the map
 
     func testASpotBecomesTheStopOnTheWay() async {
-        names("Rosengarten")
         app.page = .now
         app.open(.journeys)
         app.paths[.map] = [.place(place("One", 7.44).appPlace)]
@@ -202,7 +206,7 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertNil(store.assigning)
         store.mapTapped(spot)
         await eventually { self.app.journeys.via != nil }
-        XCTAssertEqual(app.journeys.via?.place.title, "Rosengarten")
+        XCTAssertEqual(app.journeys.via?.place.title, SearchStore.pinName)
         XCTAssertNil(store.pickingOnMap)
         XCTAssertEqual(app.page, .now, "back on the timetable")
         XCTAssertEqual(app.path, [.journeys])
@@ -218,23 +222,23 @@ final class SearchStoreTests: XCTestCase {
     }
 
     func testAMovedPinSetsItsPlaceAndPlansAgain() async {
-        names("Rosengarten")
+        engine.reverses { _ in XCTFail("moved trip pin sent for lookup"); return nil }
         trip()
         let before = app.journeys.tripNumber
         XCTAssertTrue(store.movePin(.to, to: spot))
         XCTAssertEqual(store.moved?.end, .to, "it stands there at once")
-        await eventually { self.app.to?.name == "Rosengarten" }
-        XCTAssertEqual(app.to?.name, "Rosengarten")
+        await eventually { self.app.to?.name == SearchStore.pinName }
+        XCTAssertEqual(app.to?.name, SearchStore.pinName)
         XCTAssertGreaterThan(app.journeys.tripNumber, before, "planned again")
         XCTAssertEqual(app.from?.name, "One")
         await eventually { self.store.moved == nil }
         XCTAssertNil(store.moved, "the journeys go there by now")
 
         XCTAssertTrue(store.movePin(.via(0), to: .init(latitude: 46.955, longitude: 7.43)))
-        await eventually { self.app.journeys.vias.first?.place.title == "Rosengarten" }
+        await eventually { self.app.journeys.vias.first?.place.title == SearchStore.pinName }
         XCTAssertEqual(app.journeys.vias.map(\.stayS), [600], "it keeps its stay")
         XCTAssertTrue(store.movePin(.from, to: .init(latitude: 46.94, longitude: 7.41)))
-        await eventually { self.app.from?.name == "Rosengarten" }
+        await eventually { self.app.from?.name == SearchStore.pinName }
         XCTAssertEqual(app.from?.coordinate.longitude ?? 0, 7.41, accuracy: 1e-6)
     }
 
@@ -248,21 +252,19 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(app.to?.name, "Two")
     }
 
-    /// The next pin is moved before the name of the last one's place is there: both are where they were let go.
+    /// The next pin moves before the previous move was applied.
     func testTwoPinsMovedQuickly() async {
-        names("Rosengarten")
         trip()
         let start = CLLocationCoordinate2D(latitude: 46.94, longitude: 7.41)
         XCTAssertTrue(store.movePin(.to, to: spot))
         XCTAssertTrue(store.movePin(.from, to: start))
-        await eventually { self.app.from?.name == "Rosengarten" && self.app.to?.name == "Rosengarten" }
+        await eventually { self.app.from?.name == SearchStore.pinName && self.app.to?.name == SearchStore.pinName }
         XCTAssertEqual(app.to?.coordinate.longitude ?? 0, spot.longitude, accuracy: 1e-6)
-        XCTAssertEqual(app.to?.name, "Rosengarten", "its name comes all the same")
+        XCTAssertEqual(app.to?.name, SearchStore.pinName)
         XCTAssertEqual(app.from?.coordinate.longitude ?? 0, start.longitude, accuracy: 1e-6)
     }
 
     func testAMovedPinIsNotForATripClosedMeanwhile() async {
-        names("Rosengarten")
         trip()
         XCTAssertTrue(store.movePin(.to, to: spot))
         app.journeys.end()
@@ -273,7 +275,6 @@ final class SearchStoreTests: XCTestCase {
 
     /// "Pick a spot on the map" for the trip that is followed: its guide makes way and comes back, the planned trip stays as it is.
     func testASpotForTheTripUnderWay() async {
-        names("Rosengarten")
         app.open(.journeys)
         app.journeys.followedID = "a"
         app.open(.tracking("a"))
@@ -295,7 +296,7 @@ final class SearchStoreTests: XCTestCase {
         pick()
         store.mapTapped(spot)
         await eventually { !told.isEmpty }
-        XCTAssertEqual(told, ["Rosengarten"])
+        XCTAssertEqual(told, [SearchStore.pinName])
         XCTAssertNil(store.pickingOnMap)
         XCTAssertNil(app.journeys.via)
 
@@ -306,7 +307,6 @@ final class SearchStoreTests: XCTestCase {
     }
 
     func testBothEndsAtOneSpotWaitForAnotherTap() async {
-        names("Kramgasse 12")
         app.page = .now
         app.open(.journeys)
         app.from = SearchStore.pin(LatLon(spot), title: "Kramgasse 12").appPlace
@@ -424,6 +424,24 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(app.mapPath, [.journeys])
     }
 
+    /// Pan to a different centre for each case so a cached answer cannot bypass the gate.
+    private func startBarSearch(_ bars: SearchCategory, inView: Bool = false, offset: Int = 0) async -> Gate {
+        let gate = Gate()
+        engine.asked = []
+        engine.answers { r in await gate.wait(); return r.tags.isEmpty ? [] : [enginePlace(
+            "poi:3",
+            "Bar A",
+            "Bar",
+            lon: 7.449
+        ) { $0.tag = "amenity:bar" }] }
+        panMap(by: 0.008 + Double(offset) * 0.001)
+        store.load(bars, inView: inView)
+        await eventually { self.engine.asked.contains { !$0.tags.isEmpty } || self.store.list?.loading == false }
+        XCTAssertTrue(engine.asked.contains { !$0.tags.isEmpty })
+        XCTAssertEqual(store.list?.loading, true)
+        return gate
+    }
+
     /// A category is looked for, and they go elsewhere meanwhile: its places come into the list, and nothing else moves.
     func testALateListLeavesThemWhereTheyWent() async throws {
         let bars = try XCTUnwrap(SearchCategories.byKey("bars")),
@@ -436,20 +454,13 @@ final class SearchStoreTests: XCTestCase {
                 ("a tap on the map", { self.store.pickOnMap(.saved(.home)) }),
                 ("nowhere", {})
             ]
-            for (what, leave) in ways {
-                let gate = Gate()
-                engine.answers { r in await gate.wait(); return r.tags.isEmpty ? [] : [enginePlace(
-                    "poi:3",
-                    "Bar A",
-                    "Bar",
-                    lon: 7.449
-                ) { $0.tag = "amenity:bar" }] }
+            for (offset, way) in ways.enumerated() {
+                let (what, leave) = way
                 store.leaveSearch()
                 app.page = .map
                 app.popToRoot()
                 if inView { _ = showList() }
-                store.load(bars, inView: inView)
-                XCTAssertEqual(store.list?.loading, true)
+                let gate = await startBarSearch(bars, inView: inView, offset: offset)
                 app.detent = .large
                 leave()
                 let (page, path, isTyping, detent, moves) = (
@@ -475,15 +486,9 @@ final class SearchStoreTests: XCTestCase {
 
     /// The place opened from the list of before keeps its pin alone.
     func testALateListLeavesTheOpenCardItsPin() async throws {
-        let gate = Gate(), bars = try XCTUnwrap(SearchCategories.byKey("bars"))
-        engine.answers { r in await gate.wait(); return r.tags.isEmpty ? [] : [enginePlace(
-            "poi:3",
-            "Bar A",
-            "Bar",
-            lon: 7.449
-        ) { $0.tag = "amenity:bar" }] }
+        let bars = try XCTUnwrap(SearchCategories.byKey("bars"))
         app.page = .map
-        store.load(bars)
+        let gate = await startBarSearch(bars)
         let other = place("Other", 7.46)
         app.open(.place(other.appPlace))
         store.cardOpened(other)
@@ -656,6 +661,7 @@ final class SearchStoreTests: XCTestCase {
     // MARK: A dropped pin
 
     func testAPinStarredBeforeItsNameCameStaysSaved() async {
+        panMap()
         let gate = Gate()
         let answer = #"{"features":[{"geometry":{"coordinates":[7.4386,46.9512]},"properties":{"name":"Grosse Schanze","osm_key":"leisure","osm_value":"park"}}]}"#
         let s = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
@@ -666,7 +672,7 @@ final class SearchStoreTests: XCTestCase {
                                 pictures: WikidataMemory()
                             ))
         s.attach(app)
-        s.dropPin(at: spot)
+        XCTAssertNotNil(s.dropPin(at: spot))
         guard case .place(let pin) = app.path.last else { return XCTFail("no card") }
         s.toggleStar(pin)
         XCTAssertEqual(s.saved.favs.map(\.label), [SearchStore.pinName])

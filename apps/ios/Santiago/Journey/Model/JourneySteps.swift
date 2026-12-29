@@ -84,7 +84,7 @@ nonisolated struct JourneyStep: Sendable {
 
 /// The time to spare before a departure, and how it is said.
 nonisolated struct Spare: Sendable, Equatable {
-    enum Level: Sendable {
+    enum Level: String, Decodable, Sendable {
         case ok, tight, missed
         init(_ l: Kante_V1_ChangeLevel) {
             self = l == .missed ? .missed : l == .tight ? .tight : .ok
@@ -99,12 +99,41 @@ nonisolated struct Spare: Sendable, Equatable {
     var text: String
     var easy: Bool { level == .ok && !short && !estimated }
 
+    private struct Limits: Encodable {
+        var spareS: Int32?, tightOverS: Int32?, missedOverS: Int32?
+        init(_ c: Kante_V1_SaidChange) {
+            spareS = c.hasSpareS ? c.spareS : nil
+            tightOverS = c.hasTightOverS ? c.tightOverS : nil
+            missedOverS = c.hasMissedOverS ? c.missedOverS : nil
+        }
+    }
+    private struct Measurement: Encodable {
+        var roomS: Double, walkS: Double, stayS: Double, laterS: Double, seen: Bool, said: Limits?
+    }
+    struct Timing: Decodable { var spare: Double, level: Level, stands: Bool }
+    static func measured(room: Double, walk: Double = 0, stay: Double = 0, later: Double = 0,
+                         seen: Bool = true, said: Kante_V1_SaidChange? = nil) -> Timing
+    {
+        let measurement = Measurement(
+            roomS: room,
+            walkS: walk,
+            stayS: stay,
+            laterS: later,
+            seen: seen,
+            said: said.map(Limits.init)
+        )
+        return Rules.ask("ways", ["change": measurement]) ?? Timing(spare: room - walk,
+                                                                    level: said.map { Level($0.level) } ?? .tight,
+                                                                    stands: said?.level != .missed)
+    }
+
     /// - Parameters:
     ///   - isAsPlanned: the engine says that it can be made: with too little time by our own walk it is tight, not missed
     ///   - level: as the engine says it, where the walk is its own; nil: by the seconds
     init(_ s: Double, estimated: Bool, extraMin: Int, isAsPlanned: Bool = false, level: Level? = nil) {
         seconds = s
-        self.level = level ?? (s < 0 && !isAsPlanned ? .missed : s < 120 ? .tight : .ok)
+        // A negative spare alone says how much longer the walk takes, not that the ride has left.
+        self.level = level ?? Self.measured(room: max(0, s), walk: max(0, -s), seen: !isAsPlanned).level
         self.extraMin = extraMin
         short = extraMin > 0 && s < Double(extraMin * 60)
         self.estimated = estimated
@@ -532,11 +561,16 @@ nonisolated struct JourneyTimeline: Sendable {
         // (from where the traveller is, on another way or late at the via or on the way to it, too little time is too little)
         let isLate = end.flatMap { e in st.t1.map { e > $0 } } ?? false,
             isSeen = st.reroute != nil || (!isByTimes && (st.got != nil || isLate))
-        // The engine holds it for one that can be made as planned; who gets there later than it is said to, as the phone has seen, has to fit that still. Nothing
-        // said yet: missed is then only one that leaves before the other is there.
-        let isAsPlanned = said.map { $0.hasSpareS && !$0.hasMissedOverS && laterS <= max(0, Double($0.spareS)) } ??
-            (dep >= arr)
-        return Spare(s, estimated: st.estimated, extraMin: extraMin, isAsPlanned: !isSeen && isAsPlanned)
+        let room = dep - arr - stay
+        let timing = Spare.measured(room: room, walk: isByTimes ? st.footS : room - s,
+                                    stay: stay, later: laterS, seen: isSeen, said: said)
+        return Spare(
+            timing.spare,
+            estimated: st.estimated,
+            extraMin: extraMin,
+            isAsPlanned: timing.stands,
+            level: timing.level
+        )
     }
 
     // MARK: The vias

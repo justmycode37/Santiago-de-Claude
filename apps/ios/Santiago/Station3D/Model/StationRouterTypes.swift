@@ -6,7 +6,7 @@ nonisolated extension StationRouter {
     typealias XYL = Station3D.XYL
 
     /// A platform or stop edge: a stop id and / or a platform name ("7", "7A-D", "Kante H").
-    struct StopRef: Hashable, Sendable {
+    struct StopRef: Encodable, Hashable, Sendable {
         var uic: String?
         /// Compared by `platformKey`; sectors in it ("7A-D", "7 B") are aimed at.
         var ref: String
@@ -33,7 +33,7 @@ nonisolated extension StationRouter {
     }
 
     /// The journey settings the router reads; the stricter ones imply the others (wheelchair → stepFree → the rest).
-    struct Prefs: Hashable, Sendable {
+    struct Prefs: Encodable, Hashable, Sendable {
         var stepFree = false
         var fewerStairs = false
         var noEscalators = false
@@ -51,7 +51,7 @@ nonisolated extension StationRouter {
 
     enum StepKind: String, Sendable { case walk, stairs, escalator, ramp, elevator, arrive }
     enum Turn: String, Sendable { case left, right, bearLeft = "bear-left", bearRight = "bear-right", straight, around }
-    enum Relaxed: String, Sendable { case wheelchair, stepFree, noEscalators }
+    enum Relaxed: String, Decodable, Sendable { case wheelchair, stepFree, noEscalators }
 
     struct Step: Hashable, Sendable {
         var kind: StepKind
@@ -76,7 +76,7 @@ nonisolated extension StationRouter {
     }
 
     /// A closure that matters for a route.
-    struct ClosureInfo: Hashable, Sendable {
+    struct ClosureInfo: Decodable, Hashable, Sendable {
         var what: String
         var kind: String?
         var name: String?
@@ -113,6 +113,7 @@ nonisolated extension StationRouter {
         var closed: [ClosureInfo] = []
         var incomplete = false
         var throughClosed = false
+        var blocked = false
         var fromAssumed: Assumed?
         var toAssumed: Assumed?
         var notice: String?
@@ -164,7 +165,16 @@ nonisolated extension StationRouter {
         }
     }
 
-    struct SectorTime: Hashable, Sendable {
+    struct SectorTime: Hashable, Sendable, Decodable {
+        private enum CodingKeys: CodingKey { case name, seconds, length, via, warn }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            name = try c.decode(String.self, forKey: .name)
+            seconds = try c.decode(Int.self, forKey: .seconds)
+            length = try c.decode(Int.self, forKey: .length)
+            via = try c.decodeIfPresent(String.self, forKey: .via)
+            warn = try c.decodeIfPresent(Bool.self, forKey: .warn) ?? false
+        }
         var name: String
         var seconds: Int
         var length: Int
@@ -173,7 +183,7 @@ nonisolated extension StationRouter {
         var warn = false
     }
 
-    struct SectorTimes: Hashable, Sendable {
+    struct SectorTimes: Decodable, Hashable, Sendable {
         /// The sector with the best route for these preferences.
         var best: String
         var sectors: [SectorTime]

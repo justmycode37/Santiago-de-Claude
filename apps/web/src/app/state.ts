@@ -77,7 +77,6 @@ export const journey = {
   liveTimer: null as number | null,
   overview: true,
   routeKey: '',
-  platKey: '',
 };
 export const sheet = {
   msg: '',
