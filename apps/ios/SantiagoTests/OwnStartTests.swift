@@ -215,6 +215,11 @@ struct OwnStartTests {
         #expect(share(all.compactMap(\.after), 0.5) < (place == .below ? 16 : place == .narrow ? 9 : 7))
         #expect(share(all.compactMap(\.after), 0.9) < (place == .below ? 25 : place == .narrow ? 14 : 11))
         if place != .below { #expect(all.allSatisfy { !$0.lost }) }
+        // (the vehicle goes off with the dot, and not without it. One that leaves early is drawn by its times far off: it fades in where they are)
+        if late >= 0 {
+            #expect(share(all.map(\.gap), 0.9) < (place == .below ? 60 : 30))
+            #expect(all.allSatisfy { $0.gap < (place == .below ? 100 : 45) })
+        }
     }
 
     @Test(arguments: Place.allCases) func withoutAJourney(place: Place) {

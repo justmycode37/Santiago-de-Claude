@@ -445,7 +445,11 @@ nonisolated extension TripFollower {
             if isGuess { return g }
             let stay = trip.via == nil ? 0 : viaStayLeft(t, now: now),
                 s = (trip.rides[n].from.live(arrival: false) ?? now) - now - stay
-            if s > -30, s <= Self.hurryLeadS { g.hurry = LiveText.runOrWait(leftS: s, walkS: walkS(i, left: left)) }
+            // (without a fix since they got off they are thought to be walking)
+            let gone = isOffUnseen ? gotOff.map { max(0, now - $0.off.t) } ?? 0 : 0
+            if s > -30, s <= Self.hurryLeadS {
+                g.hurry = LiveText.runOrWait(leftS: s, walkS: max(0, walkS(i, left: left) - gone))
+            }
             if g.hurry?.level == .ok { g.hurry = nil }
         }
         return g
@@ -453,7 +457,7 @@ nonisolated extension TripFollower {
 
     /// The last fix is as good and as new as metres have to be that somebody goes by.
     private func tellsMetres(now: Double) -> Bool {
-        isOffUnseen || (taken?.accuracy ?? .infinity) <= T.metresAcc && fixAge(now: now) <= T.metresMs
+        (taken?.accuracy ?? .infinity) <= T.metresAcc && fixAge(now: now) <= T.metresMs
     }
 
     /// The next change of floor on a station's way, in the way's own words. The changes are gone through in their order: one lift may follow another at the same place.

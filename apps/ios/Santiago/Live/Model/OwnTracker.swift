@@ -62,15 +62,20 @@ nonisolated struct OwnTracker: Sendable {
     /// Who stands at a stop so long after it should have gone is not in it any more (s): on the ride of their journey before they are there, and else.
     private static let staysS = (planned: 600.0, long: 180.0, other: 75.0)
     /// So long after it came to the stop where they want to get off they have (s).
-    private static let getsOffS = 60.0
+    /// …and in a train that may stand at a signal before it.
+    private static let getsOffS = (sure: 60.0, unsure: 150.0)
     /// For so long, and within so far of the place, they are not put back into the one they got out of: at the stop where they wanted to get off, and anywhere else.
     private static let staysOutS = 900.0, staysOutM = (exit: 800.0, other: 300.0)
 
     /// The steps the phone has counted, as it told of them last: how many in all, and up to when. Somebody may go through the standing train to its door; on and on goes who has left it.
     private var steps: [(t: Double, n: Double, up: Double?)] = []
     /// So many steps (`seen`: the vehicle stands there by the fixes; else only its times have it there), since so long after it came (s).
+    /// `unsure`: the train may be held at a signal before the stop, and they walk to the door meanwhile.
     /// …and so few where they go up or down by so many metres as well: on the stairs, an escalator or in a lift.
-    private static let walksOff = (seen: 10.0, blind: 18.0, doorsS: 5.0), climbs = (steps: 5.0, metres: 2.5)
+    private static let walksOff = (seen: 10.0, unsure: 30.0, blind: 18.0, doorsS: 5.0), climbs = (
+        steps: 5.0,
+        metres: 2.5
+    )
     /// So many steps a second somebody makes who walks slowly.
     private static let paceHz = 1.5
 
@@ -215,11 +220,16 @@ nonisolated struct OwnTracker: Sendable {
             let stays = isExit ? Self.staysS.other : isTheirs ? Self.staysS.planned : r.waitsLong ? Self.staysS
                 .long : Self
                 .staysS.other
-            let isOver = r.isOver(t, by: stays) || isExit && r.isAt.map { t - $0.since > Self.getsOffS } == true
+            let isOver = r.isOver(t, by: stays) || isExit && r.isAt.map {
+                t - $0.since > (r.isSurelyAt == nil ? Self.getsOffS.unsure : Self.getsOffS.sure)
+            } == true
             ride = r
             if let why = r.out ?? (isOver ? .overdue : nil) { leave(t, why) }
             // (no steps are told of, or they come late: where they want to get off, going on at a walk is having got off)
-            if let ride, let w = ride.isAt, w.seq == exit, detect.isWalking(since: w.since) { leave(t, .onFoot) }
+            if let ride, let w = ride.isAt, w.seq == exit, detect.isWalking(
+                since: w.since,
+                for: ride.isSurelyAt == nil ? OwnDetect.Tuning.walksUnsureS : OwnDetect.Tuning.walksS
+            ) { leave(t, .onFoot) }
             // (at a stop before that too, where they go away from its way: they have got off early)
             if let ride, trial == nil, let w = ride.waits, w.seq != exit,
                detect.isWalkingAway(from: ride.way, since: w.since) { leave(t, .onFoot) }
@@ -379,7 +389,9 @@ nonisolated struct OwnTracker: Sendable {
     /// At the stop where they want to get off, and nowhere else: whoever walks about in the moving vehicle stays in it.
     private func hasWalkedOff(_ t: Double) -> Bool {
         guard let ride, let exit else { return false }
-        if let w = ride.isAt, w.seq == exit { return hasGone(since: w.since, to: t, Self.walksOff.seen) }
+        if let w = ride.isAt, w.seq == exit {
+            return hasGone(since: w.since, to: t, ride.isSurelyAt == nil ? Self.walksOff.unsure : Self.walksOff.seen)
+        }
         guard !ride.isSeen(t), let since = ride.coastedTo, since.seq == exit else { return false }
         return hasGone(since: since.t, to: t, Self.walksOff.blind)
     }

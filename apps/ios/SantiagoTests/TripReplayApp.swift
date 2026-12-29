@@ -53,7 +53,7 @@ enum ReplayApp {
         return g
     }
     static func offs(_ r: inout TripReminders, _ f: TripFollower, _ tracker: OwnTracker, now: Double) -> [NoticeOrder] {
-        r.syncOffs(f, wanted: true, stands: tracker.ride.flatMap { r in r.isAt.map { (r.id, $0.seq) } }, now: now)
+        r.syncOffs(f, wanted: true, stands: tracker.ride.flatMap { r in r.isSurelyAt.map { (r.id, $0.seq) } }, now: now)
     }
     /// A notice to get off is seen with the app in front, too (`ReminderCenter.shown`).
     static func isBanner(_ r: TripReminders, _ id: String) -> Bool {

@@ -526,6 +526,10 @@ nonisolated struct TripFollower: Sendable {
         if off {
             if fresh, rawAcc <= T.offAcc { strayed = seen }
             if fresh { self.seen(from: lastOn?.i ?? 0, now: now) }
+            // (away from their way as well a ride that they were to get on can leave without them)
+            if fixAge(now: now) <= 20000, rawAcc <= T.offAcc, let r = goneWithout(from: lastOn?.i ?? 0, now: now) {
+                leftWithout = r
+            }
             return
         }
         if fresh {
@@ -698,6 +702,13 @@ nonisolated struct TripFollower: Sendable {
               let v = taken.speed else { return false }
         return taken.accuracy <= T.watchAcc && T.onFoot.contains(v)
     }
+    /// The next ride they have not been on, if it was seen leaving and they are not in it.
+    private func goneWithout(from i: Int, now: Double) -> Int? {
+        guard let r = trip.steps.indices.dropFirst(i).first(where: { k in
+            trip.steps[k].ride.map { trip.steps[k].kind == .ride && !riding.contains($0) } == true
+        }), carriedOn != r, let n = trip.steps[r].ride, let t0 = trip.steps[r].t0 else { return nil }
+        return now >= t0 + T.missedMeasured && isGone(n, now: now) ? r : nil
+    }
     /// The step of the ride that has left where they should have boarded it. Not as soon as its time is past: once it was measured
     /// leaving, or, still on the way there, after so long that it is not just late.
     private func missedRide(_ t: TrackState, now: Double) -> Int? {
@@ -710,6 +721,9 @@ nonisolated struct TripFollower: Sendable {
                   kmIn: t.kmIn
               )) else { return nil }
         if isGone(n, now: now) { return r }
+        // (what has been said stays said while they stand or walk: one late fix does not bring it back)
+        if leftWithout == r, hasForecast(n, now: now), now >= t0 + T.missedWatched,
+           (taken?.speed ?? 0) < T.rides { return r }
         // (by what is said of it now it is well on its way, and they are seen where they are: at the stop they see that too)
         if isSeenStaying(now: now), hasForecast(n, now: now), now >= t0 + T.missedWatched,
            (vehicle(r, now: now)?.km ?? .infinity) > 0.4 { return r }
@@ -781,6 +795,10 @@ nonisolated struct TripFollower: Sendable {
     /// The blue dot: on the way they surely follow, else where GPS says.
     func shownPosition(now: Double) -> CLLocationCoordinate2D? {
         guard let here = position else { return nil }
+        // (off the vehicle below ground, and no fix since: where they got off, and not back where the last one was)
+        if let (step, off) = gotOff, fixAt / 1000 < off.t, fixAge(now: now) > T.rideStaleMs {
+            return off.place ?? trip.steps[step].arrAt?.coordinate ?? here
+        }
         guard let t = track, !t.off, !t.arrived else { return here }
         let st = trip.steps[t.i]
         if st.isFoot, st.routed, !t.snap.guess,

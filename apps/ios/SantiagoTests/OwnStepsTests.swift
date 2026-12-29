@@ -134,7 +134,7 @@ struct OwnStepsTests {
                 cruise: 12,
                 dwell: 40,
                 halts: [(1230, 35)]
-            ), hops = real.hops(&d, off: 3, beside: 3), seat = 30 * (d.share() - 0.5)
+            ), hops = real.hops(&d, off: 3, beside: 3, mode: .tram), seat = 30 * (d.share() - 0.5)
             var tracker = OwnTracker(), t = real.dep[0] - 30, off = (east: 0.0, north: 0.0), first: Double?,
                 wasOut = false
             tracker.plan(.init(id: "own", hops: hops, length: 36, isSure: true, from: 0, to: hops[1].nextSeq))
@@ -160,6 +160,62 @@ struct OwnStepsTests {
             #expect(!wasOut, "seed \(seed)")
             #expect(first.map { $0 > -4 && $0 < 9 } == true, "seed \(seed): \(first ?? -999)")
         }
+    }
+
+    /// Where a train is held before their stop: some hundred metres before the platform, just before it, or with its front along it already.
+    enum Signal: CaseIterable, Sendable { case far, near, inside }
+
+    /// A train waits at signals as well, and for longer. Its platform is a little longer than the train; they have sat in it since the stop before, somewhere in it, and go to the door while it is held. They are let go once it stands at the platform, and not before.
+    @Test(arguments: Signal.allCases, [100.0, 200, 400]) func aTrainAtASignalIsNotThere(
+        _ signal: Signal,
+        length: Double
+    ) {
+        var early = 0, late = 0, sure = 0
+        for seed in 1 ... 24 {
+            var d = Dice(71_800 + seed)
+            let before = switch signal {
+            case .far: 250 + 350 * d.share()
+            case .near: 60 + 90 * d.share()
+            case .inside: -40.0
+            }
+            let stops = [300.0, 4000, 8500, 13000], line = RideLine.bends(14000),
+                held = stops[2] - length - 10 - before, wait = 30 + 90 * d.share()
+            let real = RealRide(
+                line, stops: stops, from: 100_000, cruise: 30, dwell: 90, halts: [(held, wait)]
+            ), hops = real.hops(&d, off: 10, beside: 5), seat = 0.8 * length * (d.share() - 0.5)
+            var tracker = OwnTracker(), t = real.dep[0] - 30, off = (east: 0.0, north: 0.0), steps = 0.0, out: Double?,
+                isSure = false
+            tracker.plan(.init(id: "own", hops: hops, length: length, isSure: true, from: 0, to: hops[1].nextSeq))
+            let there = real.arr[2]
+            tracker.step(0, at: t)
+            while t < there + 80, out == nil {
+                t += 1
+                // (from ten seconds after it stands at the platform on they walk along that)
+                let walked = max(0, t - there - 10) * 1.3, at = real.at(min(t, there + 60)) + seat + walked,
+                    v = walked > 0 ? 1.3 : real.speed(t)
+                off = (0.9 * off.east + d.bell(1), 0.9 * off.north + d.bell(1))
+                tracker.take(LiveFix(
+                    coordinate: LiveGeo.offset(line.at(at), east: off.east, north: off.north),
+                    accuracy: 6, time: t * 1000, speed: v, course: v > 0.5 ? line.course(at) : nil
+                ))
+                // (twelve steps while it is held)
+                if real.speed(t) == 0, abs(real.at(t) - held) < 1, steps < 12 { steps += 1.8 }
+                if walked > 0 { steps += 1.8 }
+                tracker.step(Int(steps), at: t)
+                _ = tracker.show(at: t)
+                if t > there - 300, t < there - 1, tracker.ride?.isSurelyAt?.seq == hops[1].nextSeq { isSure = true }
+                if t > there - 300, tracker.ride == nil { out = t - there }
+            }
+            if let out, out < 0 { early += 1 }
+            if out.map({ $0 > 60 }) ?? true { late += 1 }
+            if isSure { sure += 1 }
+        }
+        print(
+            "OWN SIGNAL \(signal) \(whole(length)) m: let go before the stop \(early), late \(late), taken for there \(sure), of 24"
+        )
+        #expect(early == 0)
+        #expect(late == 0)
+        #expect(sure == 0)
     }
 
     /// In the last coach of a long train: where that stands, 130 m behind its middle, is no light before the station.
