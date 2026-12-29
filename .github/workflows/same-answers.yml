@@ -117,16 +117,16 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: |
-            data/client
-            data/live
-            data/about.json
+            release/client
+            release/live
+            release/about.json
           key: same-answers-client-1-${{ env.DATA }}
       - id: server
         uses: actions/cache/restore@v6
         with:
           path: |
-            data/server
-            data/made-up.siri.xml
+            release/server
+            release/made-up.siri.xml
           key: same-answers-server-1-${{ env.DATA }}
       # (what a program needs in another form than the release has)
       - id: own
@@ -144,24 +144,24 @@ jobs:
           sudo apt-get install -y -q libfaketime >/dev/null
           pip install --quiet protobuf==6.33.0
           chmod +x programs/*/kante; mv programs/programs-old programs/old; mv programs/programs-new programs/new
-          [ -s data/client/release.json ] && [ -d data/server/built ] || { rm -rf data; npm ci --ignore-scripts; }
+          [ -s release/client/release.json ] && [ -d release/server/built ] || { rm -rf release; npm ci --ignore-scripts; }
           mkdir -p own && touch own/made
-          python3 engine/tools/same-answers/same_answers.py data --old programs/old --new programs/new --out data --own own --raw raw
-          du -sh data/* own; cat data/about.json
+          python3 engine/tools/same-answers/same_answers.py data --old programs/old --new programs/new --out release --own own --raw raw
+          du -sh release/* own; cat release/about.json
       - uses: actions/cache/save@v6
         if: steps.client.outputs.cache-hit != 'true'
         with:
           path: |
-            data/client
-            data/live
-            data/about.json
+            release/client
+            release/live
+            release/about.json
           key: same-answers-client-1-${{ env.DATA }}
       - uses: actions/cache/save@v6
         if: steps.server.outputs.cache-hit != 'true'
         with:
           path: |
-            data/server
-            data/made-up.siri.xml
+            release/server
+            release/made-up.siri.xml
           key: same-answers-server-1-${{ env.DATA }}
       - uses: actions/cache/save@v6
         if: steps.own.outputs.cache-hit != 'true'
@@ -194,17 +194,17 @@ jobs:
       - uses: actions/cache/restore@v6
         with:
           path: |
-            data/client
-            data/live
-            data/about.json
+            release/client
+            release/live
+            release/about.json
           key: same-answers-client-1-${{ env.DATA }}
           fail-on-cache-miss: true
       - uses: actions/cache/restore@v6
         if: startsWith(matrix.set, 'server')
         with:
           path: |
-            data/server
-            data/made-up.siri.xml
+            release/server
+            release/made-up.siri.xml
           key: same-answers-server-1-${{ env.DATA }}
           fail-on-cache-miss: true
       - uses: actions/cache/restore@v6
@@ -220,7 +220,7 @@ jobs:
           pip install --quiet protobuf==6.33.0
           chmod +x programs/*/kante
           python3 engine/tools/same-answers/same_answers.py run --old programs/programs-old --new programs/programs-new \
-            --data data --own own --out results --set ${{ matrix.set }} --part ${{ matrix.part }} --seed "$SEED"
+            --data release --own own --out results --set ${{ matrix.set }} --part ${{ matrix.part }} --seed "$SEED"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
