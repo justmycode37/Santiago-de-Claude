@@ -111,6 +111,8 @@ nonisolated struct OwnDetect: Sendable {
         static let walks = 0.5 ... 2.3, walksS = 8.0, walksUnsureS = 16.0
         /// So long (s), and so much further beside its way (m), goes who has got off where they were not to.
         static let awayS = 8.0, awayM = 15.0
+        /// For so long (s) somebody has to ride along the way of a vehicle that they were let go from.
+        static let ridesS = 20.0
         /// How late one may be (s) to be looked at.
         static let late = -150.0 ... 900.0, latePlanned = -200.0 ... 1800.0
         /// Later than this nothing speaks for the ride of a journey but that no other one does.
@@ -189,6 +191,15 @@ nonisolated struct OwnDetect: Sendable {
             .prefix { $0.time / 1000 > t && $0.accuracy < 40 && $0.speed.map(Tuning.walks.contains) == true }
         guard let z = on.first, let a = on.last, z.time - a.time >= s * 1000 else { return false }
         return LiveGeo.distM(a.coordinate, z.coordinate) > max(6, z.accuracy / 2)
+    }
+    /// Good fixes have them ride along this way, for so long that it is no crossing of it, and none of them beside it.
+    func isRiding(along way: OwnWay, run: Int) -> Bool {
+        let on = fixes.reversed().prefix { f in
+            f.accuracy <= 20 && f.speed.map { $0 > 3 } == true && way.project(f.coordinate, run: run)
+                .map { abs($0.right) < f.accuracy } == true
+        }
+        guard let z = on.first, let a = on.last else { return false }
+        return z.time - a.time >= Tuning.ridesS * 1000
     }
     /// …and away from this way, further beside it than they were by more than the fixes hop: through a carriage nobody gets there.
     func isWalkingAway(from way: OwnWay, since t: Double) -> Bool {
