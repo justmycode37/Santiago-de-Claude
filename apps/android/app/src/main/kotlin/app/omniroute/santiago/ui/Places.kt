@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Accessible
 import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
@@ -1048,7 +1049,7 @@ private fun GeneralPlaceSheet(model: Planner, place: Place, modifier: Modifier =
             )
         }
         wheelchairLabel(info.wheelchair)?.let { label ->
-            PlaceInfoRow(Icons.Rounded.Accessible, tr("Wheelchair"), secondary = tr(label))
+            PlaceInfoRow(Icons.AutoMirrored.Rounded.Accessible, tr("Wheelchair"), secondary = tr(label))
         }
         if (stops.isNotEmpty()) {
             HorizontalDivider(color = colors.hair, thickness = 0.5.dp)

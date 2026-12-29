@@ -238,7 +238,7 @@ internal fun sanitizeVehicleOverlay(
     if (!focusExpired && !lineExpired) return overlay
     return overlay.copy(
         focus = if (focusExpired) null else focus,
-        line = if (lineExpired && line != null) line.copy(vehicles = emptyList()) else line,
+        line = if (lineExpired) line.copy(vehicles = emptyList()) else line,
     )
 }
 

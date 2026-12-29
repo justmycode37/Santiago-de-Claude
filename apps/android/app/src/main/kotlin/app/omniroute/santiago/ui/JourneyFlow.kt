@@ -903,7 +903,7 @@ internal fun replanJourneyPreservingConstraints(
     journey: Journey,
     from: kante.v1.Place?,
     to: kante.v1.Place?,
-    nowSec: Int = EngineClock.nowS().toInt(),
+    nowSec: Int = EngineClock.nowS(),
 ) {
     val cannotStart = journeyCannotStartReason(journey, transfers(journey.parts()), nowSec.toLong())
     val isEnded = cannotStart == JourneyCannotStartReason.ENDED

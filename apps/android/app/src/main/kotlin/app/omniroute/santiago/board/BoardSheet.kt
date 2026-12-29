@@ -38,7 +38,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Accessible
+import androidx.compose.material.icons.automirrored.rounded.Accessible
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -537,7 +537,7 @@ internal fun internalBoardSheet(
                             label = tr("Step-free boarding"),
                             selected = uiState.wheelchairOnly,
                             onClick = { controller.toggleWheelchair() },
-                            leadingIcon = Icons.Rounded.Accessible,
+                            leadingIcon = Icons.AutoMirrored.Rounded.Accessible,
                         )
                     }
                 }
