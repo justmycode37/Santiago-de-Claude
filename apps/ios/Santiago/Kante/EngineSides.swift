@@ -27,10 +27,6 @@ nonisolated final class EngineSides: Sendable {
         Task { await local.again(atOnce: true) }
     }
 
-    func prepare(_ request: Data, wakes: Bool) {
-        if local.state == .open { Task { await local.prepare(request, wakes: wakes) } }
-    }
-
     /// Private requests never enter the server race. A miss, including a missing map file, ends the request.
     func cached<T: Sendable>(_ method: String, _ request: Data, liveOnly: Bool,
                              read: @Sendable (Data) throws -> T) async throws -> T

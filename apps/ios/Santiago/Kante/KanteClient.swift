@@ -135,10 +135,11 @@ nonisolated final class KanteClient: @unchecked Sendable {
         m.clearRealtime()
         return m
     }
-    /// A trip from or to these places is likely to be asked for next: the engine in the app gets ready for it. `wakes`: also when it is asleep.
-    func prepare(_ r: Kante_V1_PlanRequest, wakes: Bool) {
-        guard let sides, let data = try? EngineTime.at(AppClock.shared.simS, r).serializedData() else { return }
-        sides.prepare(data, wakes: wakes)
+    /// A likely next trip can use data already open on this device.
+    func prepare(_ r: Kante_V1_PlanRequest) {
+        guard let local = sides?.local, local.state == .open,
+              let data = try? EngineTime.at(AppClock.shared.simS, r).serializedData() else { return }
+        Task { await local.prepare(data) }
     }
     func search(_ r: Kante_V1_SearchRequest) async throws -> Kante_V1_SearchResponse {
         try await unary(

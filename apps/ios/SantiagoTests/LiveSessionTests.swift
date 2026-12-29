@@ -155,8 +155,8 @@ final class LiveSessionTests: XCTestCase {
         }
         override func stopLoading() {}
         override func startLoading() {
-            if let method = request.url?.lastPathComponent,
-               method.hasPrefix("Cached") || ["Plan", "PlanWalk", "Refresh", "Vehicles", "StreamVehicles"].contains(method) {
+            let privateCalls = ["Plan", "PlanWalk", "Refresh", "Vehicles", "StreamVehicles", "Due", "Identify", "Reverse"]
+            if let method = request.url?.lastPathComponent, method.hasPrefix("Cached") || privateCalls.contains(method) {
                 XCTFail("Private journey request reached the wire: \(method)")
             }
             let answer: Data? = switch request.url?.lastPathComponent {
@@ -324,6 +324,33 @@ final class LiveSessionTests: XCTestCase {
         // (30 s and more, as the UI tests' `until`: a Mac that stands still for 15 s is no fault of the app)
         for _ in 0 ..< 3000 { if await holds() { return }; try? await Task.sleep(for: .milliseconds(10)) }
         XCTFail("never: \(what())") // (as it is by then)
+    }
+
+    func testJoiningKeepsTheStartOnDeviceThroughTheSoloFallback() async throws {
+        (Wire.plans, Wire.hasNoPlan, Wire.knowsNoWay, Wire.trip) = ([], false, true, nil)
+        defer { Wire.knowsNoWay = false }
+        let trip = JourneyTrip(
+            from: JourneyEnd(title: "Bern", at: Town.at(0, 0), kanteID: "st:Bern"),
+            to: JourneyEnd(title: "Zug", at: Town.at(20_000, 0), kanteID: "st:Zug"),
+            query: .init(), options: .init(), friend: Journey(journey("friend", in: 10))
+        )
+        _ = try await trip.plan(JourneyEngine(wired))
+        XCTAssertTrue(Wire.plans.contains { $0.arriveBy })
+        XCTAssertEqual(Wire.plans.last?.arriveBy, false)
+        XCTAssertTrue(Wire.plans.allSatisfy { $0.from.hasPos })
+    }
+
+    func testAnOpenEngineMissNeverRetriesPrivatePointsOnTheServer() async {
+        let client = wired, p = Kante_V1_Coord(Town.at(0, 0))
+        Wire.hasNoPlan = true
+        defer { Wire.hasNoPlan = false }
+        _ = try? await client.plan(.with { $0.from.pos = p; $0.page = "later" })
+        _ = try? await client.planWalk(.with { $0.from.pos = p })
+        _ = try? await client.refresh([.init()])
+        _ = try? await client.cachedVehicles(.with { $0.bbox.southWest = p })
+        _ = try? await client.due(.with { $0.near = p })
+        _ = try? await client.identify(.with { $0.pos = p })
+        _ = try? await client.reverse(.with { $0.pos = p })
     }
 
     func testAnAnswerForTheJourneyBeforeIsNotForTheNewOne() async throws {
