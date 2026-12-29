@@ -3,14 +3,16 @@ import Observation
 import StoreKit
 import UIKit
 
-/// Records one ride by hand, for who tests the app (Settings › Ride recording; docs/live.md): what the recognition of the own vehicle got and what it made of it (`RideLog`). The file stays on this iPhone, in no backup, and nothing sends it:
-/// its owner may share it by hand. It is off until somebody turns it on, and turns itself off (`RideKeeping`). When the app ends, the recording does too.
+/// Records rides, for who tests the app (Settings › Ride recording; docs/live.md): what the recognition of the own vehicle got and what it made of it (`RideLog`). The file stays on this iPhone, in no backup, and nothing sends it:
+/// its owner may share it by hand. In TestFlight's app one begins whenever the app comes into sight, until somebody turns that off; in a debug build it is off until it is turned on. Each ends by itself (`RideKeeping`), and with the app.
 @Observable
 final class RideRecorder {
     static let shared = RideRecorder()
 
     private(set) var isOn = false
     private(set) var files: [Kept] = []
+    /// It begins by itself here (`RideKeeping.isByItself`), and whether somebody turned that off.
+    private(set) var isByItself = false, isTurnedOff: Bool
     struct Kept: Identifiable, Equatable { var url: URL, began: Date, bytes: Int; var id: URL { url } }
 
     /// The tracker begins anew with it, so that what is replayed begins as this one did (`OwnVehicle`).
@@ -19,14 +21,21 @@ final class RideRecorder {
     @ObservationIgnored var comes: (Bool) -> Void = { _ in }
 
     @ObservationIgnored private let folder: URL
+    @ObservationIgnored private let defaults: UserDefaults
+    private static let offKey = "santiago.rides.off"
     @ObservationIgnored private var file: RideFile?
     @ObservationIgnored private var began = 0.0
     @ObservationIgnored private var leftAt: Double?
     @ObservationIgnored private var wasIn = false
     @ObservationIgnored private var watch: Task<Void, Never>?
 
-    init(folder: URL = URL.applicationSupportDirectory.appending(path: "Rides", directoryHint: .isDirectory)) {
+    init(
+        folder: URL = URL.applicationSupportDirectory.appending(path: "Rides", directoryHint: .isDirectory),
+        defaults: UserDefaults = .standard
+    ) {
         self.folder = folder
+        self.defaults = defaults
+        isTurnedOff = defaults.bool(forKey: Self.offKey)
     }
 
     /// The app starts: what is too old goes, now and whenever it comes into sight again.
@@ -39,12 +48,17 @@ final class RideRecorder {
             center.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    if isInFront { self.clean() }
+                    if isInFront { self.clean(); self.beginByItself() }
                     if self.isOn { self.comes(isInFront) }
                 }
             }
         }
-        if !files.isEmpty { Task { goes(with: await Self.origin()) } }
+        Task {
+            let origin = await Self.origin()
+            goes(with: origin)
+            // (iOS may have started it out of sight: then it begins when it comes into sight)
+            begins(in: origin, isInFront: UIApplication.shared.applicationState != .background)
+        }
     }
 
     // MARK: Whether there is such a thing
@@ -69,6 +83,25 @@ final class RideRecorder {
     }
 
     // MARK: On and off
+
+    /// Whether the switch in Settings is on: a recording that has ended by itself is followed by the next one.
+    var isWanted: Bool { isByItself ? !isTurnedOff : isOn }
+
+    /// By hand, in Settings: it stays so.
+    func turn(_ on: Bool) {
+        isTurnedOff = !on
+        defaults.set(!on, forKey: Self.offKey)
+        if on { start() } else { stop() }
+    }
+
+    func begins(in origin: RideKeeping.Origin, isInFront: Bool) {
+        isByItself = RideKeeping.isByItself(origin)
+        if isInFront { beginByItself() }
+    }
+
+    private func beginByItself() {
+        if isByItself, !isTurnedOff { start() }
+    }
 
     func start() {
         guard !isOn else { return }

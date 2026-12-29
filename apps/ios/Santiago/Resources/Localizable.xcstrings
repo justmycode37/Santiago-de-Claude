@@ -17843,28 +17843,6 @@
         }
       }
     },
-    "For testing how the app finds the vehicle you are in. It notes where you are, which vehicles are near and what the app made of it, while the app is open or you follow a journey. It turns itself off 10 minutes after the ride, or after 4 hours.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zum Testen, wie die App das Fahrzeug findet, in dem Sie sitzen. Sie hält fest, wo Sie sind, welche Fahrzeuge in der Nähe sind und was die App daraus schliesst, solange die App offen ist oder Sie eine Reise mitverfolgen. Sie schaltet sich 10 Minuten nach der Fahrt oder nach 4 Stunden selbst aus."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pour tester comment l’app trouve le véhicule dans lequel vous êtes. Elle note où vous êtes, quels véhicules sont à proximité et ce que l’app en a conclu, tant que l’app est ouverte ou que vous suivez un trajet. L’enregistrement s’arrête de lui-même 10 minutes après le trajet, ou après 4 heures."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Per provare come l’app trova il veicolo in cui ti trovi. Annota dove sei, quali veicoli sono vicini e che cosa ne ha dedotto l’app, finché l’app è aperta o segui un viaggio. Si disattiva da sola 10 minuti dopo la corsa, o dopo 4 ore."
-          }
-        }
-      }
-    },
     "For the weekend": {
       "localizations": {
         "de": {
@@ -21849,28 +21827,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Davanti alla fotocamera"
-          }
-        }
-      }
-    },
-    "In test versions of the app, a ride you record yourself under “Ride recording”: the exact way you travelled. After 7 days it is deleted the next time you open the app. It leaves this iPhone only if you share it.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "In Testversionen der App eine Fahrt, die Sie unter «Fahrt aufnehmen» selbst aufnehmen: der genaue Weg, den Sie gefahren sind. Nach 7 Tagen wird sie gelöscht, sobald Sie die App das nächste Mal öffnen. Sie verlässt dieses iPhone nur, wenn Sie sie teilen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dans les versions de test de l’app, un trajet que vous enregistrez vous-même sous « Enregistrer un trajet » : le parcours exact que vous avez suivi. Après 7 jours, il est supprimé à la prochaine ouverture de l’app. Il ne quitte cet iPhone que si vous le partagez."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nelle versioni di prova dell’app, una corsa che registri tu stesso in «Registra una corsa»: il percorso esatto che hai fatto. Dopo 7 giorni viene eliminata alla prossima apertura dell’app. Lascia questo iPhone solo se la condividi."
           }
         }
       }
@@ -37136,28 +37092,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Riconosce le fermate dalle foto durante la scansione (ViT-S/14)."
-          }
-        }
-      }
-    },
-    "Record my next ride": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Meine nächste Fahrt aufnehmen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enregistrer mon prochain trajet"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Registra la mia prossima corsa"
           }
         }
       }
@@ -62420,6 +62354,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "«%@» salvato"
+          }
+        }
+      }
+    },
+    "Record my rides": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meine Fahrten aufnehmen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer mes trajets"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registra le mie corse"
+          }
+        }
+      }
+    },
+    "For testing how the app finds the vehicle you are in. It notes where you are, which vehicles are near and what the app made of it, while the app is open or you follow a journey. A recording ends 10 minutes after the ride, or after 4 hours. In TestFlight’s versions the next one begins when you open the app again, until you turn this off.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Testen, wie die App das Fahrzeug findet, in dem Sie sitzen. Sie hält fest, wo Sie sind, welche Fahrzeuge in der Nähe sind und was die App daraus schliesst, solange die App offen ist oder Sie eine Reise mitverfolgen. Eine Aufnahme endet 10 Minuten nach der Fahrt oder nach 4 Stunden. In den Versionen von TestFlight beginnt die nächste, wenn Sie die App wieder öffnen, bis Sie dies ausschalten."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour tester comment l’app trouve le véhicule dans lequel vous êtes. Elle note où vous êtes, quels véhicules sont à proximité et ce que l’app en a conclu, tant que l’app est ouverte ou que vous suivez un trajet. Un enregistrement s’arrête 10 minutes après le trajet, ou après 4 heures. Dans les versions de TestFlight, le suivant commence quand vous rouvrez l’app, jusqu’à ce que vous désactiviez cette option."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per provare come l’app trova il veicolo in cui ti trovi. Annota dove sei, quali veicoli sono vicini e che cosa ne ha dedotto l’app, finché l’app è aperta o segui un viaggio. Una registrazione finisce 10 minuti dopo la corsa, o dopo 4 ore. Nelle versioni di TestFlight la successiva inizia quando riapri l’app, finché non disattivi questa opzione."
+          }
+        }
+      }
+    },
+    "In test versions of the app, the recordings under “Ride recording”: the exact way you travelled while the app was open or you followed a journey. In TestFlight’s versions this is on until you turn it off there. After 7 days a recording is deleted the next time you open the app. It leaves this iPhone only if you share it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Testversionen der App die Aufnahmen unter «Fahrt aufnehmen»: der genaue Weg, den Sie gefahren sind, während die App offen war oder Sie eine Reise mitverfolgten. In den Versionen von TestFlight ist dies eingeschaltet, bis Sie es dort ausschalten. Nach 7 Tagen wird eine Aufnahme gelöscht, sobald Sie die App das nächste Mal öffnen. Sie verlässt dieses iPhone nur, wenn Sie sie teilen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dans les versions de test de l’app, les enregistrements sous « Enregistrer un trajet » : le parcours exact que vous avez suivi pendant que l’app était ouverte ou que vous suiviez un trajet. Dans les versions de TestFlight, c’est activé jusqu’à ce que vous le désactiviez là. Après 7 jours, un enregistrement est supprimé à la prochaine ouverture de l’app. Il ne quitte cet iPhone que si vous le partagez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nelle versioni di prova dell’app, le registrazioni in «Registra una corsa»: il percorso esatto che hai fatto mentre l’app era aperta o seguivi un viaggio. Nelle versioni di TestFlight è attivo finché non lo disattivi lì. Dopo 7 giorni una registrazione viene eliminata alla prossima apertura dell’app. Lascia questo iPhone solo se la condividi."
           }
         }
       }

@@ -18,6 +18,39 @@ import UIKit
         #expect(!r.isOn && !FileManager.default.fileExists(atPath: folder.path))
     }
 
+    /// In TestFlight's app it records while the app is used; turned off by hand it stays off, also in the next start.
+    @Test func inTestFlightItBeginsByItselfUntilItIsTurnedOff() throws {
+        let defaults = try #require(UserDefaults(suiteName: "rides-\(UUID().uuidString)")),
+            center = NotificationCenter()
+        let comesIntoSight = { center.post(name: UIApplication.willEnterForegroundNotification, object: nil) }
+        let r = RideRecorder(folder: folder, defaults: defaults)
+        r.appStarts(center)
+        for origin in [RideKeeping.Origin.debug, .unknown, .appStore] {
+            r.begins(in: origin, isInFront: true)
+            comesIntoSight()
+            #expect(!r.isOn && !r.isWanted)
+        }
+        // (started out of sight, it waits)
+        r.begins(in: .testFlight, isInFront: false)
+        #expect(!r.isOn && r.isWanted)
+        comesIntoSight()
+        #expect(r.isOn)
+        // one that ended by itself is followed by the next
+        r.stop()
+        #expect(r.isWanted)
+        comesIntoSight()
+        #expect(r.isOn)
+        r.turn(false)
+        comesIntoSight()
+        #expect(!r.isOn && !r.isWanted)
+        let next = RideRecorder(folder: folder, defaults: defaults)
+        next.begins(in: .testFlight, isInFront: true)
+        #expect(!next.isOn && !next.isWanted)
+        next.turn(true)
+        #expect(next.isOn && next.isWanted)
+        next.deleteAll()
+    }
+
     @Test func aRecordingIsInNoBackupAndCanBeDeleted() throws {
         let r = RideRecorder(folder: folder)
         var began = 0

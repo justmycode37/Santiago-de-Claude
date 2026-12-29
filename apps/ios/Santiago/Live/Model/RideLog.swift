@@ -397,6 +397,11 @@ nonisolated enum RideKeeping {
         o == .debug || o == .testFlight
     }
 
+    /// In TestFlight's app it records by itself while the app is used, until somebody turns that off.
+    static func isByItself(_ o: Origin) -> Bool {
+        o == .testFlight
+    }
+
     /// It turns itself off after so long (s), once the ride is over for so long, and when a file is so large (bytes).
     static let mostS = 4 * 3600.0, afterRideS = 600.0, mostBytes = 40_000_000
     /// So long a recording is kept at most (s), and so much of all of them (bytes).

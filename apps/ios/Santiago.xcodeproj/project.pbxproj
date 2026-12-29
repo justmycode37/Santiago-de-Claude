@@ -101,7 +101,6 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
-				SantiagoShare.entitlements,
 			);
 			target = B8B2227EB0A7AD0558A2146C /* SantiagoShare */;
 		};
@@ -116,7 +115,6 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
-				SantiagoWidgets.entitlements,
 			);
 			target = E6EC460F9AEB5306F90080F4 /* SantiagoWidgets */;
 		};
@@ -450,10 +448,10 @@
 			projectRoot = "";
 			targets = (
 				91C4FDE617E56EF771457863 /* Santiago */,
-				E6EC460F9AEB5306F90080F4 /* SantiagoWidgets */,
 				B8B2227EB0A7AD0558A2146C /* SantiagoShare */,
 				BF327AE5789328A96B9BDB6E /* SantiagoTests */,
 				3D2927EBE8D74AFB26FFA9FD /* SantiagoUITests */,
+				E6EC460F9AEB5306F90080F4 /* SantiagoWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -688,7 +686,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				COREML_CODEGEN_LANGUAGE = None;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 18;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = UJD4RJ822T;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -814,7 +812,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				COREML_CODEGEN_LANGUAGE = None;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 18;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = UJD4RJ822T;
 				ENABLE_NS_ASSERTIONS = NO;
