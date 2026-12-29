@@ -20293,7 +20293,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gehen Sie nach hinten im Bus"
+            "value": "Richtung Busheck gehen"
           }
         },
         "fr": {
@@ -20315,7 +20315,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gehen Sie nach vorne im Bus"
+            "value": "Richtung Busfront gehen"
           }
         },
         "fr": {
@@ -21409,7 +21409,7 @@
         }
       }
     },
-    "I'm on level %@": {
+    "I’m on level %@": {
       "localizations": {
         "de": {
           "stringUnit": {

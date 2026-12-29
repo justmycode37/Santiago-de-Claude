@@ -654,7 +654,10 @@ nonisolated struct StationProgressTests {
                     _ = s.look(a, in: m)
                     if let f = s.floor { floors.append(f) }
                     if let l = s.last, case let d = hypot(l.point.x - at.x, l.point.y - at.y), d > away {
-                        (away, place) = (d, "\(at) \(p.level)>\(q.level) h \(z), seen at \(l.point), along \(s.along) of \((s.route?.points ?? []).filter { hypot($0.x - at.x, $0.y - at.y) < 14 }.map { "\(Int($0.x)),\(Int($0.y)) L\($0.level)" })")
+                        (away, place) = (
+                            d,
+                            "\(at) \(p.level)>\(q.level) h \(z), seen at \(l.point), along \(s.along) of \((s.route?.points ?? []).filter { hypot($0.x - at.x, $0.y - at.y) < 14 }.map { "\(Int($0.x)),\(Int($0.y)) L\($0.level)" })"
+                        )
                     }
                     now += 0.33
                 }

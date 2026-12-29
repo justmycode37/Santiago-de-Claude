@@ -155,7 +155,14 @@ actor IndoorSession {
     /// From where they sat to the door and a few steps on (m).
     private static let offM = 15.0
     /// - Parameter isSure: it may be sure already that they are somewhere else (by GPS alone it is of the street, wherever they are)
-    private func begin(_ key: String, level: Double, x: Double, y: Double, within: Double? = nil, unless isSure: Bool = true) {
+    private func begin(
+        _ key: String,
+        level: Double,
+        x: Double,
+        y: Double,
+        within: Double? = nil,
+        unless isSure: Bool = true
+    ) {
         if away || graph.levels.isEmpty || key == fromKey { return }
         (fromKey, isPlaced) = (key, true)
         let li = graph.floor(of: level)
@@ -167,7 +174,8 @@ actor IndoorSession {
         }
         // (who got off a train may be anywhere along it)
         let on = graph.platform(x, y, li: li)
-        if on.isEmpty { filter.prior(li: li, x: x, y: y, r: 60) } else { filter.prior(on: on, li: li, x: x, y: y, r: 60) }
+        if on.isEmpty { filter.prior(li: li, x: x, y: y, r: 60) }
+        else { filter.prior(on: on, li: li, x: x, y: y, r: 60) }
         changed = true
     }
 

@@ -168,7 +168,8 @@ nonisolated struct StationProgress: Sendable {
         /// Where the height says they are, some metres around `s`: on stairs nothing tells it better.
         func place(high h: Double, by s: Double) -> Double {
             // (on a gentle ramp a height that is a hand's breadth off would be many metres)
-            if let i = (1 ..< max(1, cum.count)).first(where: { cum[$0 - 1] <= s && cum[$0] >= s && cum[$0] > cum[$0 - 1] }),
+            if let i = (1 ..< max(1, cum.count))
+                .first(where: { cum[$0 - 1] <= s && cum[$0] >= s && cum[$0] > cum[$0 - 1] }),
                case let run = cum[i] - cum[i - 1], case let up = z[i] - z[i - 1], up != 0, abs(up) < T.gentle * run,
                abs(z[i - 1] + (s - cum[i - 1]) / run * up - h) < T.between { return s }
             var best = (cost: Double.infinity, at: s)
@@ -849,7 +850,8 @@ nonisolated extension TripFollower {
         stationMatch = (i, now, isThere, isOffLevel)
         stand(
             i,
-            atKm: isThere && isAtBoarding(i) ? layout.lens[i] : walkedKm(i) + trip.steps[i].stationFromKm + metres / 1000,
+            atKm: isThere && isAtBoarding(i) ? layout.lens[i] : walkedKm(i) + trip.steps[i]
+                .stationFromKm + metres / 1000,
             now: now
         )
         if let r = trip.steps[i]

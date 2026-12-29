@@ -104,6 +104,38 @@ final class StationWayTests: XCTestCase {
         XCTAssertFalse(w.stepFree)
     }
 
+    /// The street's part of the way has the engine's words, which are English: what is said to somebody on it is in the app's language.
+    func testAChangeOfFloorOnTheStreetIsSaidInTheAppsLanguage() async throws {
+        let before = AppText.shared.table
+        defer { AppText.shared.table = before }
+        // (without that language's strings, a sentence that was put together anew is known by its comma)
+        AppText.shared.table = .init(language: try XCTUnwrap(AppLanguage.of("de")), bundle: .main)
+        var t = timeline()
+        let found = await StationWay.find(try ask(t), stations: stations) { r in
+            .with {
+                $0.durationS = 200; $0.distanceM = 260
+                let a = r.from.pos.coordinate, b = r.to.pos.coordinate
+                let mid = CLLocationCoordinate2D(
+                    latitude: (a.latitude + b.latitude) / 2,
+                    longitude: (a.longitude + b.longitude) / 2
+                )
+                $0.geometry = Polyline.encode([a, mid, b])
+                $0.steps = [
+                    .with { $0.kind = .depart; $0.text = "Walk 130 m"; $0.to = 1 },
+                    .with { $0.kind = .lift; $0.text = "Take the lift up to Bahnhofplatz"; $0.from = 1; $0.to = 2
+                        $0.level = -1; $0.toLevel = 0
+                    },
+                    .with { $0.kind = .arrive; $0.from = 2; $0.to = 2 },
+                ]
+            }
+        }
+        t.takeStationWay(try XCTUnwrap(found), for: 0, speed: 1.3)
+        let now = t.start
+        var f = TripFollower(t, options: .init(walkKmh: 4.7))
+        _ = f.note(LiveFix(coordinate: south(300), accuracy: 5, time: now * 1000), now: now)
+        XCTAssertEqual(f.guidance(now: now)?.cue, "Take the lift up, to Bahnhofplatz")
+    }
+
     func testTheJourneyTakesIt() async throws {
         var t = timeline()
         let found = try await way(t), way = try XCTUnwrap(found)

@@ -47,7 +47,7 @@ While they walk at a station with a model and the app is in front, `TrackingStor
 - **Below ground a fix comes through the roof.** The walk stays on the station's way there whatever GPS says, also without any for a quarter of an hour: no "off the route", no way through the street above
   (`TripFollower.isBelow`). They are out with two fixes of 12 m or better by the part of the way in the street, or three anywhere (`comesOut`).
 - **What is said** there is the next change of floor in the way's own words ("Take the escalator up to level −2"). Metres are left out while nobody has seen how far along it they are; the strip then says the change of floor in their place.
-- **They know better**: who looks at another level by hand is offered "I'm on level −1" (`TrackingScreen`, `TrackingStore.stands(on:)`); the way goes on from there.
+- **They know better**: who looks at another level by hand is offered "I’m on level −1" (`TrackingScreen`, `TrackingStore.stands(on:)`); the way goes on from there.
 - Widgets and the kept trip hear of a new way at most every 10 s.
 
 Whoever walks past stairs is seen to have done so only some ten metres later, in the wide halls of Zürich up to 20 s: no better is their place known, and a way that is late is better than one that changes for nothing. Without the barometer the filter's steps say when they are on another level. Without the steps a fix has to do, on the street only and at 12 m or better; below ground the height

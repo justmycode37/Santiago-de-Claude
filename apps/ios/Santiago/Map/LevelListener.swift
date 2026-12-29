@@ -83,7 +83,12 @@ final class LevelListener {
         if let fix = now.fix, fix.timestamp != fed.fix,
            -fix.timestamp.timeIntervalSinceNow < 60 { fed.fix = fix.timestamp; indoors.feed(fix) }
         if let h = now.heading, h != fed.heading { fed.heading = h; indoors.feed(heading: h, accuracy: now.accuracy) }
-        if let start { await session.start(level: start.level, at: m.toLocal(start.place), within: start.within, key: start.key) }
+        if let start { await session.start(
+            level: start.level,
+            at: m.toLocal(start.place),
+            within: start.within,
+            key: start.key
+        ) }
         let l = await session.level(now: ProcessInfo.processInfo.systemUptime, over: Self.sure)
         // (another station by now, or none: this is no answer to that)
         guard !Task.isCancelled else { return }

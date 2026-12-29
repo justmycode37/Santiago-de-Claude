@@ -19,7 +19,8 @@ final class Station3DLoaderTests: XCTestCase {
             request
         }
         override func startLoading() {
-            let isCompanion = request.url!.lastPathComponent.hasSuffix(".solid.js"), isThere = !isCompanion || Stub.hasCompanion
+            let isCompanion = request.url!.lastPathComponent.hasSuffix(".solid.js"),
+                isThere = !isCompanion || Stub.hasCompanion
             if !isCompanion { Stub.requests += 1 }
             let r = HTTPURLResponse(
                 url: request.url!,

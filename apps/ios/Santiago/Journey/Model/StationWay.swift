@@ -25,7 +25,8 @@ nonisolated struct StationAsk: Hashable, Sendable {
     var start: Kante_V1_PlaceRef { fromPlace ? whole.from : Self.place(of: from, whole.from) }
     var goal: Kante_V1_PlaceRef { toPlace ? whole.to : Self.place(of: to, whole.to) }
     private static func place(of p: Station3DPoint, _ engines: Kante_V1_PlaceRef) -> Kante_V1_PlaceRef {
-        guard let c = p.coordinate, GuidanceMath.distance(c, engines.pos.coordinate) > samePlaceM else { return engines }
+        guard let c = p.coordinate,
+              GuidanceMath.distance(c, engines.pos.coordinate) > samePlaceM else { return engines }
         return .with { $0.pos = Kante_V1_Coord(c); $0.exact = true }
     }
 }

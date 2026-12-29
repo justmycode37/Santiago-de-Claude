@@ -345,7 +345,10 @@ nonisolated final class IndoorFilter {
 
     @discardableResult
     func gps(t: Double, x: Double, y: Double, accuracy: Double?) -> IndoorEstimate? {
-        let acc = accuracy.flatMap { $0 > 0 ? $0 : nil } ?? 30, open = max(o.gpsMinSigma, acc * 1.2), r0 = min(80, open * 2)
+        let acc = accuracy.flatMap { $0 > 0 ? $0 : nil } ?? 30, open = max(o.gpsMinSigma, acc * 1.2), r0 = min(
+            80,
+            open * 2
+        )
         guard prepare(t) else {
             guard !model.near(x, y, li: nil, r: r0).isEmpty else { return nil }
             start(x: x, y: y, r: r0)

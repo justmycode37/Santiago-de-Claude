@@ -429,7 +429,8 @@ nonisolated extension TripFollower {
         for d in way.directions where d.connector != nil {
             guard let end = d.coordinates.last, let k = LiveGeo.project(end, onto: line, cum)?.km, k > km + 0.002,
                   let from = d.from, let to = d.to, from != to else { continue }
-            return (d.text, from < 0 && !isStationMatched(t.i, now: now))
+            // (a part of the way that leads over the street has the engine's words, which are English)
+            return (WalkWords.local(d.text), from < 0 && !isStationMatched(t.i, now: now))
         }
         return nil
     }

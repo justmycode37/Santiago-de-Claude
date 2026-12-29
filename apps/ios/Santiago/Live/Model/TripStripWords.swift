@@ -13,12 +13,13 @@ nonisolated extension Guidance {
             }
             more = [
                 movedText,
-                // (where nobody knows how far it still is: what to look for)
-                metres.map(JourneyTimeline.distance) ?? (action == .walk ? cue : nil),
+                metres.map(JourneyTimeline.distance),
                 leaves,
                 stopsText,
                 arrivesAt.map(Self.clock),
                 late >= 2 ? SwissTime.delay(late) : nil,
+                // (where nobody knows how far it still is: what to look for. After the times, for the line may be cut off at its end)
+                metres == nil && action == .walk ? cue : nil,
                 second
             ].compactMap { $0 }
         }

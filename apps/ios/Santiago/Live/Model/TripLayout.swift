@@ -36,7 +36,10 @@ nonisolated struct WalkedPiece: Sendable {
                     longitude: a.longitude + q.t * (b.longitude - a.longitude)
                 )
                 var cut = p
-                (cut.coordinates, cut.levels) = (Array(p.coordinates[..<i]) + [at, end], Array(levels[..<i]) + [top, top])
+                (cut.coordinates, cut.levels) = (
+                    Array(p.coordinates[..<i]) + [at, end],
+                    Array(levels[..<i]) + [top, top]
+                )
                 return Array(all[..<k]) + [cut]
             }
         }

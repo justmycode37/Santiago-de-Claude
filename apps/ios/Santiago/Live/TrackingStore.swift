@@ -946,7 +946,8 @@ final class TrackingStore {
             follower!.stationAlong(m, step: i, now: now, isThere: next.isThere, isOffLevel: next.isOffLevel)
             if abs(follower!.track!.kmIn - was) > 0.0005 { update() }
         case .way(let way):
-            guard follower!.stationWay(way, step: i, now: now, isThere: next.isThere, isOffLevel: next.isOffLevel) else { return nil }
+            guard follower!.stationWay(way, step: i, now: now, isThere: next.isThere, isOffLevel: next.isOffLevel)
+            else { return nil }
             watch?.took(i, in: follower!.trip)
             // (who walks against the way has a new one every few steps: that is felt once)
             if now - (ownWayAt ?? -.infinity) > 30 { feel.rerouted() }

@@ -52,7 +52,9 @@ nonisolated extension TripFollower {
         let on = min(isRail ? T.platformOnKm : T.stopOnKm, trip.platformKm(r, kms: layout.steps[r].stops))
         let axis = [stop] + zip(line.points, line.cum).filter { $0.1 > 0 && $0.1 < on }.map(\.0) +
             [line.point(atKm: on)].compactMap(\.self)
-        func at(_ p: CLLocationCoordinate2D) -> [Double] { [p.longitude, p.latitude] }
+        func at(_ p: CLLocationCoordinate2D) -> [Double] {
+            [p.longitude, p.latitude]
+        }
         // (the station's model says which platform they are on, not a place along the walk)
         let match = isStationMatched(s.i, now: now) ? stationMatch : nil
         let q = BoardingPlace.Question(
@@ -60,10 +62,15 @@ nonisolated extension TripFollower {
             now: now * 1000,
             axis: axis.map(at),
             rail: isRail,
-            others: (otherEdges[n] ?? []).filter { $0.key != PlatformPack.platformKey(quay.label) }.map { at($0.coordinate) },
+            others: (otherEdges[n] ?? []).filter { $0.key != PlatformPack.platformKey(quay.label) }
+                .map { at($0.coordinate) },
             came: arrival(before: r).map(at),
             walkEnd: r > 0 && trip.steps[r - 1].isFoot ? layout.steps[r - 1].line.points.last.map(at) : nil,
-            left: s.i == r ? (hasWalked(to: r) ? 0 : layout.lens[r - 1] * 1000) : max(0, layout.lens[s.i] - s.kmIn) * 1000 + s.d,
+            left: s
+                .i == r ? (hasWalked(to: r) ? 0 : layout.lens[r - 1] * 1000) : max(0, layout.lens[s.i] - s.kmIn) *
+                1000 +
+                s
+                .d,
             climbs: s.i != r && st.climbs(from: s.kmIn - walkedKm(s.i)),
             onPlatform: match?.isThere == true,
             // (or on another level: in the passage below it a fix looks the same)

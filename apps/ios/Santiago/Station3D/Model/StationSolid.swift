@@ -87,7 +87,8 @@ nonisolated extension Station3D {
             slabs = s.slabs.map { .init(level: $0.level, rings: $0.rings) }
             blocks = s.rooms.map { .init(level: $0.level, ring: $0.ring) }
                 + (s.inside?.pillars ?? []).map { .init(level: $0.level, ring: $0.ring) }
-            walls = s.walls.filter { $0.kind == "wall" || $0.kind == "rail" }.map { .init(level: $0.level, line: $0.line) }
+            walls = s.walls.filter { $0.kind == "wall" || $0.kind == "rail" }
+                .map { .init(level: $0.level, line: $0.line) }
                 + (s.inside?.walls ?? []).map { .init(level: $0.level, line: $0.line) }
             // (rails in a square; those of a platform lie in their bed, where no floor is)
             tracks = s.tracks.compactMap { t in

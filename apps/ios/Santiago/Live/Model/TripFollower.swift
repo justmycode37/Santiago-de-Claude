@@ -323,7 +323,8 @@ nonisolated struct TripFollower: Sendable {
         let st = steps[s.i]
         let tol = st.isFoot && st.routed && !s.guess ? max(25, tolAcc) + 20 : max(35, tolAcc) + 30
         let platform = s.d > 30 ? toPlatform(s, here) : .infinity,
-            isBoarding = platform <= tol || arrival?.isSame == true || isWaiting, onPlatform = isBoarding || arrival != nil
+            isBoarding = platform <= tol || arrival?.isSame == true || isWaiting,
+            onPlatform = isBoarding || arrival != nil
         let near = isWaiting || staysBelow ? 0 : min(s.d, both.free?.d ?? .infinity, platform, arrival?.d ?? .infinity),
             onRoute = track?.onRoute == true || near <= tol
         if startsElsewhere, !onRoute { track = nil; return }
@@ -389,7 +390,8 @@ nonisolated struct TripFollower: Sendable {
     /// On a station's own way, at a place of it below the street.
     private func isBelow(_ t: TrackState) -> Bool {
         let st = trip.steps[t.i]
-        guard st.isStations, !t.off, !t.arrived, st.lines.count == 1, let l = st.parts?.levels, let line = st.lines.first,
+        guard st.isStations, !t.off, !t.arrived, st.lines.count == 1, let l = st.parts?.levels,
+              let line = st.lines.first,
               l.count == line.count, l.count > 1 else { return false }
         let k = LiveGeo.segAt(LiveGeo.cumKm(line), max(0, t.kmIn - walkedKm(t.i)))
         return min(l[max(0, k - 1)] ?? 0, l[min(k, l.count - 1)] ?? 0) < 0
@@ -399,7 +401,9 @@ nonisolated struct TripFollower: Sendable {
         track.map(isBelow) == true && fixAge(now: now) < T.belowMs
     }
     /// A fix as good as none is below the roof has them out in the street: on the part of their way that is there, or, three times in a row, somewhere else.
-    private mutating func comesOut(_ here: CLLocationCoordinate2D, _ fix: LiveFix, _ t: TrackState, fresh: Bool) -> Bool {
+    private mutating func comesOut(_ here: CLLocationCoordinate2D, _ fix: LiveFix, _ t: TrackState,
+                                   fresh: Bool) -> Bool
+    {
         guard fix.accuracy > 0, fix.accuracy <= T.outsideAcc else { if fresh { outside = 0 }; return false }
         if fresh { outside += 1 }
         guard outside >= 2 else { return false }
@@ -536,7 +540,10 @@ nonisolated struct TripFollower: Sendable {
     func progress(now: Double) -> StepPlace? {
         if let t = activeTrack(now: now) { return ridingPlace(t, now: now) }
         // (off their way the clock knows nothing of the detours they have made: those are behind them all the same)
-        return timeProgress(now: now).map { StepPlace(i: $0.i, kmIn: min(max($0.kmIn, walkedKm($0.i)), layout.lens[$0.i])) }
+        return timeProgress(now: now).map { StepPlace(
+            i: $0.i,
+            kmIn: min(max($0.kmIn, walkedKm($0.i)), layout.lens[$0.i])
+        ) }
     }
 
     /// How far along the whole trip they are, 0…1, for the bar.

@@ -8,7 +8,9 @@ import Testing
 /// said to be better than they are, and good ones only out in the street. Made up, in the shape such fixes have (docs/live.md). They get off anywhere along the platform; the journey knows only which one.
 nonisolated struct StationBelowTests {
     typealias R = StationRouter
-    init() throws { try RulesDoor.open() }
+    init() throws {
+        try RulesDoor.open()
+    }
 
     struct Score {
         /// The way was worked out anew; the shown next change of level was another one than theirs: how often, the longest and all of it (s); metres of the walked line that go back over itself.
@@ -25,7 +27,8 @@ nonisolated struct StationBelowTests {
     /// Their next change of level from here on: which level it leads to; nil: there is none any more.
     private static func next(_ pts: [Station3D.XYL], after k: Int) -> Double? {
         guard pts.indices.contains(k) else { return nil }
-        return pts[k...].dropFirst().first { abs($0.level - pts[k].level) > 0.6 }.map { $0.level > pts[k].level ? 1 : -1 }
+        return pts[k...].dropFirst().first { abs($0.level - pts[k].level) > 0.6 }
+            .map { $0.level > pts[k].level ? 1 : -1 }
     }
 
     static func run(_ m: Station3D.Model, from ref: String, share: Double, to end: Int, seed: Int,
@@ -47,8 +50,12 @@ nonisolated struct StationBelowTests {
         let first = shown[0], compassOff = 25 * rnd.gauss(), high = 1 + 0.1 * rnd.gauss()
         // (WALK_KNOWN=1: it is known to some metres where they got off)
         let off = all[0].p, isKnown = ProcessInfo.processInfo.environment["WALK_KNOWN"] != nil
-        await session.start(level: first.level, at: isKnown ? .init(off.x + 8, off.y) : first.xy, within: isKnown ? 12 : nil,
-                            key: "walk 1")
+        await session.start(
+            level: first.level,
+            at: isKnown ? .init(off.x + 8, off.y) : first.xy,
+            within: isKnown ? 12 : nil,
+            key: "walk 1"
+        )
         // (the fix before the tunnel, half a kilometre back)
         var fix = LiveFix(coordinate: m.toCoordinate(.init(first.x + 420, first.y)), accuracy: 53, time: -20_000)
         // the few places it hops among, and when the next one comes
@@ -83,7 +90,14 @@ nonisolated struct StationBelowTests {
                 let off = isOut ? SIMD2(rnd.gauss(), rnd.gauss()) * 5 : around[spot],
                     acc = isOut ? 8 + 6 * rnd.next() : 14 + 25 * rnd.next(), at = m.toCoordinate(now.p.xy + off)
                 fix = LiveFix(coordinate: at, accuracy: acc, time: now.t * 1000)
-                await session.gps(latitude: at.latitude, longitude: at.longitude, accuracy: acc, course: nil, at: t, now: t)
+                await session.gps(
+                    latitude: at.latitude,
+                    longitude: at.longitude,
+                    accuracy: acc,
+                    course: nil,
+                    at: t,
+                    now: t
+                )
                 comes = now.t + (isOut ? 1 : rnd.next() < 0.1 ? 21 : 1 + 4 * rnd.next())
             }
             guard k % 3 == 0 else { continue }
@@ -100,7 +114,8 @@ nonisolated struct StationBelowTests {
             }
             let reading = await session.reading(for: m.key, now: t)
             let news = progress.look(.init(
-                fix: fix, reading: reading, level: progress.last == nil ? first.level : m.levels.floor(of: place().p.level),
+                fix: fix, reading: reading,
+                level: progress.last == nil ? first.level : m.levels.floor(of: place().p.level),
                 from: from, to: to, prefs: day, isShown: true, now: now.t
             ), in: m)
             if let p = progress.stairs { await session.climbs(at: p, now: t) }
@@ -116,7 +131,9 @@ nonisolated struct StationBelowTests {
             if now.kind == "walk", !(out != nil && progress.floor == 0), now.t - changed > 5 {
                 let mine = walk.pts.indices.dropLast().min { a, b in
                     func d(_ i: Int) -> Double {
-                        R.segDist(now.p.x, now.p.y, walk.pts[i].xy, walk.pts[i + 1].xy) + 30 * abs(walk.pts[i].level - now.p.level)
+                        R
+                            .segDist(now.p.x, now.p.y, walk.pts[i].xy, walk.pts[i + 1].xy) + 30 *
+                            abs(walk.pts[i].level - now.p.level)
                     }
                     return d(a) < d(b)
                 }!
@@ -129,13 +146,20 @@ nonisolated struct StationBelowTests {
             if let out, s.outAfter == nil, progress.floor == 0 { s.outAfter = now.t - out }
             if trace, k % 30 == 0 {
                 let e = reading?.estimate
-                print("B \(Int(now.t)) \(now.kind) \(Int(now.p.x)),\(Int(now.p.y)) L\(now.p.level) est \(e.map { "\(Int($0.x)),\(Int($0.y)) L\($0.level) s\(Int($0.sigma))" } ?? "-") floor \(progress.floor ?? .nan) along \(Int(along)) at L\(place().p.level) ways \(s.ways) \(wrongSince == nil ? "" : "WRONG")")
+                print(
+                    "B \(Int(now.t)) \(now.kind) \(Int(now.p.x)),\(Int(now.p.y)) L\(now.p.level) est \(e.map { "\(Int($0.x)),\(Int($0.y)) L\($0.level) s\(Int($0.sigma))" } ?? "-") floor \(progress.floor ?? .nan) along \(Int(along)) at L\(place().p.level) ways \(s.ways) \(wrongSince == nil ? "" : "WRONG")"
+                )
             }
         }
         // (a piece that goes back along one before it)
         for i in past.indices.dropFirst(2) {
             let a = past[i - 1], b = past[i], mid = (a + b) / 2
-            if (1 ..< i - 1).contains(where: { R.segDist(mid.x, mid.y, .init(past[$0 - 1].x, past[$0 - 1].y), .init(past[$0].x, past[$0].y)) < 1.5 }) {
+            if (1 ..< i - 1).contains(where: { R.segDist(
+                mid.x,
+                mid.y,
+                .init(past[$0 - 1].x, past[$0 - 1].y),
+                .init(past[$0].x, past[$0].y)
+            ) < 1.5 }) {
                 s.again += hypot(b.x - a.x, b.y - a.y)
             }
         }
@@ -181,8 +205,15 @@ nonisolated struct StationBelowTests {
                 }
             }
         }
-        func mean(_ f: (Score) -> Double) -> String { String(format: "%.1f", all.map(f).reduce(0, +) / Double(max(1, all.count))) }
-        print("BELOW \(key) \(ref): \(all.count) walks of \(mean(\.seconds)) s; anew \(mean { Double($0.ways) }) (at most \(all.map(\.ways).max() ?? 0)); next step wrong \(mean { Double($0.wrong) }) times, \(mean(\.wrongS)) s, longest \(Int(all.map(\.longest).max() ?? 0)) s; level wrong \(mean(\.level)) s; back over itself \(mean(\.again)) m; street after \(mean { $0.outAfter ?? 60 }) s; ends right \(all.filter(\.ends).count)")
+        func mean(_ f: (Score) -> Double) -> String {
+            String(
+                format: "%.1f",
+                all.map(f).reduce(0, +) / Double(max(1, all.count))
+            )
+        }
+        print(
+            "BELOW \(key) \(ref): \(all.count) walks of \(mean(\.seconds)) s; anew \(mean { Double($0.ways) }) (at most \(all.map(\.ways).max() ?? 0)); next step wrong \(mean { Double($0.wrong) }) times, \(mean(\.wrongS)) s, longest \(Int(all.map(\.longest).max() ?? 0)) s; level wrong \(mean(\.level)) s; back over itself \(mean(\.again)) m; street after \(mean { $0.outAfter ?? 60 }) s; ends right \(all.filter(\.ends).count)"
+        )
         #expect(!all.isEmpty)
         // (with a place this poor some walks go wrong for a while; no way may be worked out again and again)
         #expect(all.allSatisfy { $0.ways <= 20 }, "\(all.map(\.ways))")
