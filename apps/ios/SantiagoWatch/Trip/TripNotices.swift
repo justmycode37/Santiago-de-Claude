@@ -13,7 +13,8 @@ final class TripNotices: NSObject {
     /// Asks at the first trip that is started here; after that watchOS answers by itself.
     func allow() async {
         #if DEBUG
-            if ProcessInfo.processInfo.environment["SANTIAGO_SCENE"] != nil { return } // (the question would cover the scene)
+            if ProcessInfo.processInfo
+                .environment["SANTIAGO_SCENE"] != nil { return } // (the question would cover the scene)
         #endif
         _ = try? await center.requestAuthorization(options: [.alert, .sound])
     }
@@ -39,7 +40,8 @@ final class TripNotices: NSObject {
 
     /// What is booked is what is to come: watchOS takes nothing before it may show it, and nothing of an earlier trip is to be left.
     func check(_ ahead: () -> (all: [WatchNotice], now: Double)) async {
-        let there = Set(await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(WatchTrips.prefix) })
+        let there = Set(await center.pendingNotificationRequests().map(\.identifier)
+            .filter { $0.hasPrefix(WatchTrips.prefix) })
         let (all, now) = ahead()
         for n in all where !there.contains(n.id) { book(n, now: now) }
         for id in there.subtracting(all.map(\.id)) { center.removePendingNotificationRequests(withIdentifiers: [id]) }

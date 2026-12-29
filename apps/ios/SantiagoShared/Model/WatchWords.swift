@@ -18,7 +18,9 @@ nonisolated struct WatchWords: Codable, Hashable, Sendable {
             noWay: String(localized: "No connections found."),
             asking: String(localized: "Looking for connections…"),
             noPlace: String(localized: "Set Home and Work in Santiago on your iPhone. They then show here."),
-            allowPosition: String(localized: "Santiago needs your position for this. Allow it in the watch’s Settings."),
+            allowPosition: String(
+                localized: "Santiago needs your position for this. Allow it in the watch’s Settings."
+            ),
             tryAgain: String(localized: "Try again"),
             now: String(localized: "Now"),
             timeToLeave: String(localized: "Time to leave"), rideSoon: String(localized: "Your ride leaves soon"),

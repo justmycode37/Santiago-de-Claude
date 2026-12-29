@@ -20,6 +20,8 @@ import WidgetKit
 
     /// Its name for watchOS, which wakes the app for it.
     static let refreshID = "trip"
+    /// A first connection may take the server 15 s, the answers after it a tenth: whoever gives up before that has none all day.
+    private static let timeoutS = 30.0
     /// The app's one connection to the engine.
     @ObservationIgnored var send: (URLRequest) async throws -> (Data, URLResponse) = OutsideBoard.send
     @ObservationIgnored let notices = TripNotices()
@@ -124,7 +126,8 @@ import WidgetKit
             askedPhone = t
             phone.askForNews()
         }
-        guard let next = [trips.turn(after: t), ask.flatMap { $0 > t ? $0 : nil }].compactMap(\.self).min() else { return }
+        guard let next = [trips.turn(after: t), ask.flatMap { $0 > t ? $0 : nil }].compactMap(\.self).min()
+        else { return }
         clock = Task { [weak self] in
             // (a moment later, so that it is past then)
             try? await Task.sleep(for: .seconds(next - t + 0.05), tolerance: .seconds(0.2))
@@ -149,7 +152,9 @@ import WidgetKit
         let all = [trip].compactMap(\.self) + saved.filter { s in trip.map { !WatchTripRules.isSame($0, s) } ?? true }
         guard store.tell(all) else { return }
         // (when it was heard of is no reason to draw them again)
-        func rides(_ all: [OutsideJourney]) -> [OutsideJourney] { all.map { var j = $0; j.asOf = nil; return j } }
+        func rides(_ all: [OutsideJourney]) -> [OutsideJourney] {
+            all.map { var j = $0; j.asOf = nil; return j }
+        }
         if rides(store.journeys) != rides(before) { WidgetCenter.shared.reloadTimelines(ofKind: OutsideKind.nextTrip) }
     }
 
@@ -162,6 +167,8 @@ import WidgetKit
         asked.isHasty = false
         do {
             let rides = try await OutsideTrip.load(j, engine: engine) { [send, store] request in
+                var request = request
+                request.timeoutInterval = Self.timeoutS
                 let sent = PhoneClock.steady, (data, response) = try await send(request)
                 Self.compare(store, response, tookS: PhoneClock.steady - sent)
                 return (data, response)
@@ -175,7 +182,11 @@ import WidgetKit
     /// The watch's clock beside the engine's: nobody else on the watch looks.
     private static func compare(_ store: OutsideStore, _ response: URLResponse, tookS: Double) {
         let date = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Date"), now = PhoneClock.wall
-        if let e = WatchTripRules.clockError(date: date, sent: now - tookS, received: now, was: store.clockError) { store.tell(clockError: e) }
+        if let e = WatchTripRules
+            .clockError(date: date, sent: now - tookS, received: now, was: store.clockError)
+        {
+            store.tell(clockError: e)
+        }
     }
     private func hearComplications() {
         if let h = store.heard[OutsideJourney.followed] { trips.took(h) }

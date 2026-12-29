@@ -8,14 +8,17 @@ struct WatchTripTests {
     /// Tuesday, 8 December 2026, noon in Switzerland.
     private let noon = 1_796_727_600.0, min = 60.0
     private let texts = WatchTexts()
-    private func at(_ m: Double) -> Double { noon + m * min }
+    private func at(_ m: Double) -> Double {
+        noon + m * min
+    }
 
     private typealias Change = (inout OutsideJourney.Ride) -> Void
     private func ride(_ label: String, _ from: String, _ to: String, _ dep: Double, _ arr: Double, _ platform: String,
                       _ change: Change = { _ in }) -> OutsideJourney.Ride
     {
         var r = OutsideJourney.Ride(
-            label: label, category: String(label.prefix { $0.isLetter }), number: String(label.drop { !$0.isNumber }), operator: "SBB",
+            label: label, category: String(label.prefix { $0.isLetter }), number: String(label.drop { !$0.isNumber }),
+            operator: "SBB",
             toward: to, from: from, to: to, dep: at(dep), arr: at(arr), platform: platform, ask: "st:\(label)|\(from)"
         )
         change(&r)
@@ -24,13 +27,22 @@ struct WatchTripTests {
     /// On foot at 12:10, S3 12:20 – 12:34 to Bern, IC 8 12:43 – 13:39 from platform 7 to Zürich, there at 13:45. Heard of at 12:00.
     private func journey(_ first: Change = { _ in }, _ second: Change = { _ in }) -> OutsideJourney {
         OutsideJourney(
-            id: "a", rides: [ride("S3", "Münchenbuchsee", "Bern", 20, 34, "2", first), ride("IC 8", "Bern", "Zürich HB", 43, 99, "7", second)],
+            id: "a", rides: [
+                ride("S3", "Münchenbuchsee", "Bern", 20, 34, "2", first),
+                ride("IC 8", "Bern", "Zürich HB", 43, 99, "7", second)
+            ],
             before: 10 * min, after: 6 * min, destination: "Uster", day: "Tue 8 Dec", asOf: noon
         )
     }
     /// Another trip: IC 6 13:07 – 14:04 from Olten to Basel.
     private var other: OutsideJourney {
-        OutsideJourney(id: "b", rides: [ride("IC 6", "Olten", "Basel SBB", 67, 94, "11")], destination: "Basel SBB", day: "", asOf: noon)
+        OutsideJourney(
+            id: "b",
+            rides: [ride("IC 6", "Olten", "Basel SBB", 67, 94, "11")],
+            destination: "Basel SBB",
+            day: "",
+            asOf: noon
+        )
     }
     private func followed(_ j: OutsideJourney) -> OutsideJourney {
         var j = j
@@ -39,13 +51,30 @@ struct WatchTripTests {
     }
 
     /// What the iPhone says of the trip at a minute.
-    private func word(_ m: Double, _ tone: TripNow.Tone = .walk, _ clock: TripNow.Clock? = nil, until: Double? = nil, place: String = "Said",
-                      of destination: String = "Uster", since: Double? = nil) -> WatchTrip
-    {
-        var n = TripNow(tone: tone, symbol: "tram", title: "Said by the iPhone", start: Date(timeIntervalSince1970: at(10)),
-                        end: Date(timeIntervalSince1970: at(105)), arrival: "13:45")
+    private func word(
+        _ m: Double,
+        _ tone: TripNow.Tone = .walk,
+        _ clock: TripNow.Clock? = nil,
+        until: Double? = nil,
+        place: String = "Said",
+        of destination: String = "Uster",
+        since: Double? = nil
+    ) -> WatchTrip {
+        var n = TripNow(
+            tone: tone,
+            symbol: "tram",
+            title: "Said by the iPhone",
+            start: Date(timeIntervalSince1970: at(10)),
+            end: Date(timeIntervalSince1970: at(105)),
+            arrival: "13:45"
+        )
         (n.clock, n.until, n.place) = (clock, until.map { Date(timeIntervalSince1970: at($0)) }, place)
-        return WatchTrip(at: at(m), now: n, words: WatchTripRules.words(texts, destination: destination), since: since.map(at))
+        return WatchTrip(
+            at: at(m),
+            now: n,
+            words: WatchTripRules.words(texts, destination: destination),
+            since: since.map(at)
+        )
     }
     private func letter(_ m: Double, _ j: OutsideJourney? = nil, _ word: WatchTrip? = nil) -> WatchNews {
         WatchNews(at: at(m), state: .none, words: .own, journeys: j.map { [followed($0)] } ?? [], trip: word)
@@ -61,8 +90,16 @@ struct WatchTripTests {
         #expect(t.start(j ?? journey(), isPhoneNear: false, now: at(m)) == false)
         return t
     }
-    private func now(_ t: WatchTrips, _ m: Double) -> TripNow? { t.shown(texts, now: at(m))?.now }
-    private func heard(_ j: OutsideJourney, _ m: Double) -> OutsideHeard { OutsideHeard(rides: j.rides, at: at(m), tried: at(m)) }
+    private func now(_ t: WatchTrips, _ m: Double) -> TripNow? {
+        t.shown(texts, now: at(m))?.now
+    }
+    private func heard(_ j: OutsideJourney, _ m: Double) -> OutsideHeard {
+        OutsideHeard(
+            rides: j.rides,
+            at: at(m),
+            tried: at(m)
+        )
+    }
 
     // MARK: Whose trip
 
@@ -76,7 +113,8 @@ struct WatchTripTests {
         #expect(t.hear(letter(7, other, word(7, of: "Basel SBB", since: 2)), now: at(7)) == true)
         // Begun there after that: now it is the iPhone's.
         #expect(t.hear(letter(9, other, word(9, of: "Basel SBB", since: 8)), now: at(9)) == false)
-        #expect(t.own == nil && t.phones?.destination == "Basel SBB" && t.followed(now: at(9))?.destination == "Basel SBB")
+        #expect(t.own == nil && t.phones?.destination == "Basel SBB" && t.followed(now: at(9))?
+            .destination == "Basel SBB")
         // And the watch's again: the iPhone is to end its own.
         #expect(t.start(journey(), isPhoneNear: true, now: at(10)) == true)
         #expect(t.own?.journey.id == OutsideJourney.followed && t.phones == nil)
@@ -126,7 +164,9 @@ struct WatchTripTests {
     // MARK: The iPhone's word
 
     @Test func itsWordHoldsAsLongAsItCanBeTrue() {
-        func holds(_ w: WatchTrip) -> Double { (WatchTripRules.holds(w.now, from: w.at) - noon) / min }
+        func holds(_ w: WatchTrip) -> Double {
+            (WatchTripRules.holds(w.now, from: w.at) - noon) / min
+        }
         #expect(holds(word(0, .walk, .leave, until: 10)) == 4)
         #expect(holds(word(8, .walk, .leave, until: 10)) == 10) // to set out: something else is to be done at once
         #expect(holds(word(12, .walk, .departure, until: 20)) == 14) // on foot
@@ -143,7 +183,8 @@ struct WatchTripTests {
         let cases: [(Double, TripNow.Tone, TripNow.Clock, Double, Double, String, Double)] = [
             (3, .walk, .leave, 10, 8, "Münchenbuchsee", 10), // before the trip
             (11, .walk, .departure, 20, 15, "Münchenbuchsee", 20), // on the way to the platform
-            (6, .ride, .departure, 20, 9, "Münchenbuchsee", 20), // there already, before it was time to leave: not "Walk" again
+            (6, .ride, .departure, 20, 9, "Münchenbuchsee",
+             20), // there already, before it was time to leave: not "Walk" again
             (22, .ride, .arrival, 34, 27, "Bern", 34), // on board
             (15, .ride, .arrival, 34, 19.5, "Bern", 34), // on an earlier train, before the planned one has left
             (30, .walk, .departure, 43, 32.2, "Platform", 43), // got off early, by the times still on board
@@ -192,6 +233,9 @@ struct WatchTripTests {
         _ = t.hear(letter(22, journey(), word(22, .ride, .arrival, until: 34)), now: at(12))
         #expect(t.phones?.from == at(12))
         #expect(t.shown(texts, now: at(13))?.isPhones == true && t.shown(texts, now: at(17))?.isPhones == false)
+        // The app is started again, and reads the letter it kept.
+        _ = t.hear(letter(22, journey(), word(22, .ride, .arrival, until: 34)), now: at(23))
+        #expect(t.shown(texts, now: at(23))?.isPhones == false)
     }
 
     // MARK: By the times
@@ -201,7 +245,8 @@ struct WatchTripTests {
         #expect(now(t, 5)?.clock == .leave && now(t, 12)?.verb == texts.words.getOn)
         #expect(now(t, 25)?.place == "Bern" && now(t, 25)?.isNow == nil)
         let off = try #require(now(t, 32.5))
-        #expect(off.tone == .getOff && off.isNow == true && off.verb == texts.watch.getOffNow && off.verbShort == texts.words.getOff)
+        #expect(off.tone == .getOff && off.isNow == true && off.verb == texts.watch.getOffNow && off.verbShort == texts
+            .words.getOff)
         #expect(off.place == "Bern" && off.isThen == true)
         #expect(now(t, 32.4)?.tone == .ride)
         #expect(now(t, 36)?.verb == texts.words.change && now(t, 36)?.sign == "7")
@@ -270,7 +315,8 @@ struct WatchTripTests {
         #expect(t.sync(texts, now: at(33)) == [])
         t.took(heard(journey({ $0.arr += 7 * 60 }), 34))
         let again = t.sync(texts, now: at(34))
-        #expect(again.contains { if case .book(let n) = $0 { n.id == "trip.off.0" && n.at == at(39.5) } else { false } })
+        #expect(again
+            .contains { if case .book(let n) = $0 { n.id == "trip.off.0" && n.at == at(39.5) } else { false } })
         // Earlier than was thought: at once, not never.
         var early = own()
         _ = early.sync(texts, now: at(0))
@@ -288,7 +334,8 @@ struct WatchTripTests {
         #expect(orders.contains(.cancel("trip.leave")) && orders.contains(.cancel("trip.off.1")))
         let told = orders.compactMap { if case .book(let n) = $0 { n } else { nil } }
         let bad = try #require(told.first { $0.kind == .trouble })
-        #expect(bad.title == OutsideWords.fill(texts.words.isOff, "IC 8") && bad.body == "12:43 · Bern" && bad.wait(at(5)) == 0)
+        #expect(bad.title == OutsideWords.fill(texts.words.isOff, "IC 8") && bad.body == "12:43 · Bern" && bad
+            .wait(at(5)) == 0)
         // Whoever goes all the same still gets off in Bern, but changes to nothing.
         #expect(told.first { $0.id == "trip.off.0" }?.kind == .off)
         #expect(t.sync(texts, now: at(6)) == []) // once
@@ -298,7 +345,8 @@ struct WatchTripTests {
         // It runs after all: the notice goes, and the others come back.
         t.took(heard(journey(), 7))
         let back = t.sync(texts, now: at(7))
-        #expect(back.contains(.cancel("trip.trouble")) && back.contains { if case .book(let n) = $0 { n.id == "trip.leave" } else { false } })
+        #expect(back.contains(.cancel("trip.trouble")) && back
+            .contains { if case .book(let n) = $0 { n.id == "trip.leave" } else { false } })
         #expect(now(t, 60)?.place == "Zürich HB")
         // Cancelled further on, once it has taken them along: they are on it.
         t.took(heard(journey({ _ in }, { $0.trouble = .cancelled }), 50))
@@ -332,8 +380,10 @@ struct WatchTripTests {
         let t = own(), all = t.notices(texts, now: at(0))
         #expect(all.map(\.id) == ["trip.leave", "trip.off.0", "trip.off.1"])
         #expect(all.map(\.at) == [at(9), at(32.5), at(97.5)])
-        #expect(all[0].title == texts.watch.timeToLeave && all[0].body == "S3 · 12:20 · Münchenbuchsee · \(texts.words.platform) 2")
-        #expect(all[1].title == OutsideWords.fill(texts.watch.changeAt, "Bern") && all[1].body == "IC 8 · \(texts.words.platform) 7 · 12:43")
+        #expect(all[0].title == texts.watch.timeToLeave && all[0]
+            .body == "S3 · 12:20 · Münchenbuchsee · \(texts.words.platform) 2")
+        #expect(all[1].title == OutsideWords.fill(texts.watch.changeAt, "Bern") && all[1]
+            .body == "IC 8 · \(texts.words.platform) 7 · 12:43")
         #expect(all[2].title == OutsideWords.fill(texts.watch.getOffAt, "Zürich HB") && all[2].body == "IC 8 · 13:39")
         // Without a walk it is the ride that leaves; on a hop of a minute not before it has left.
         var hop = other
@@ -347,7 +397,8 @@ struct WatchTripTests {
         var t = own(m: 25)
         let mine = t.sync(texts, now: at(25))
         #expect(mine.compactMap { if case .book(let n) = $0 { n.id } else { nil } } == ["trip.off.0", "trip.off.1"])
-        #expect(t.due(after: at(32), by: at(33)).map(\.id) == ["trip.off.0"] && t.due(after: at(33), by: at(34)).isEmpty)
+        #expect(t.due(after: at(32), by: at(33)).map(\.id) == ["trip.off.0"] && t.due(after: at(33), by: at(34))
+            .isEmpty)
         #expect(t.ahead(now: at(33)).map(\.id) == ["trip.off.1"])
         // Ended: all of it is taken back, also what has come.
         _ = t.end(now: at(33))
@@ -406,7 +457,10 @@ struct WatchTripTests {
         let t = phones(word(22, .ride, .arrival, until: 34), m: 22)
         #expect(t.nextAsk(.init(isHasty: true), .front, now: at(23)) == at(26))
         #expect(t.nextAsk(.init(isHasty: true), .front, now: at(27)) == at(27))
-        #expect(!t.asksPhone(last: 0, now: at(25)) && t.asksPhone(last: 0, now: at(25.8)) && !t.asksPhone(last: at(25.7), now: at(25.8)))
+        #expect(!t.asksPhone(last: 0, now: at(25)) && t.asksPhone(last: 0, now: at(25.8)) && !t.asksPhone(
+            last: at(25.7),
+            now: at(25.8)
+        ))
         #expect(phones(word(22, .trouble), m: 22).nextAsk(.init(), .front, now: at(23)) == at(26))
     }
 

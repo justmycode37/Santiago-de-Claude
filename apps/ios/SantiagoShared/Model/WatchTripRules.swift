@@ -17,7 +17,9 @@ nonisolated struct WatchNotice: Codable, Equatable, Sendable {
     var about: Double
 
     /// How long until then, by the timetable's clock. It is booked by that and not by the time of day: a watch whose clock is off tells it at the right moment too.
-    func wait(_ now: Double) -> Double { max(0, at - now) }
+    func wait(_ now: Double) -> Double {
+        max(0, at - now)
+    }
 }
 
 /// Words for what is said here, all written by the iPhone's app (or `own`).
@@ -45,7 +47,9 @@ nonisolated enum WatchTripRules {
     static func isSame(_ a: OutsideJourney, _ b: OutsideJourney) -> Bool {
         !a.rides.isEmpty && a.rides.count == b.rides.count && zip(a.rides, b.rides).allSatisfy { x, y in
             if let p = x.ask, let q = y.ask { return p == q }
-            func planned(_ r: OutsideJourney.Ride) -> Double { r.dep - Double(r.late) * 60 }
+            func planned(_ r: OutsideJourney.Ride) -> Double {
+                r.dep - Double(r.late) * 60
+            }
             return (x.label, x.from, x.to) == (y.label, y.from, y.to) && abs(planned(x) - planned(y)) < 120
         }
     }
@@ -123,7 +127,9 @@ nonisolated enum WatchTripRules {
     /// - Parameter step: they were seen to be as far as this: it never goes back before it
     static func said(_ j: OutsideJourney, lost: Int?, step: Int = 0, _ t: WatchTexts, now: Double) -> TripNow {
         let at = max(now, begins(step, j))
-        func say(_ at: Double) -> TripNow { j.said(t.words, isRightToLeft: t.isRightToLeft, now: at) }
+        func say(_ at: Double) -> TripNow {
+            j.said(t.words, isRightToLeft: t.isRightToLeft, now: at)
+        }
         if let bad = trouble(j, lost: lost, step: step, now: at) { return say(bad.at) }
         var n = say(at)
         if at >= j.arrive {
@@ -159,7 +165,11 @@ nonisolated enum WatchTripRules {
     static func clockError(date: String?, sent: Double, received: Double, was: Double) -> Double? {
         guard let date, received >= sent, received - sent <= 5 else { return nil }
         let f = DateFormatter()
-        (f.locale, f.timeZone, f.dateFormat) = (Locale(identifier: "en_US_POSIX"), .gmt, "EEE, dd MMM yyyy HH:mm:ss zzz")
+        (f.locale, f.timeZone, f.dateFormat) = (
+            Locale(identifier: "en_US_POSIX"),
+            .gmt,
+            "EEE, dd MMM yyyy HH:mm:ss zzz"
+        )
         guard let engine = f.date(from: date) else { return nil }
         let e = engine.timeIntervalSince1970 - received
         if abs(e) <= 20 { return 0 }
@@ -216,7 +226,8 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
             if news.trip == nil { (phones, ended) = (nil, nil) }
             return false
         }
-        let at = min(max(news.at, word?.at ?? 0), now), old = phones.flatMap { $0.destination == destination ? $0 : nil }
+        let at = min(max(news.at, word?.at ?? 0), now),
+            old = phones.flatMap { $0.destination == destination ? $0 : nil }
         let since = word?.since ?? old?.since ?? at
         if let e = ended {
             // (without its beginning nobody knows whether it was begun again: a letter of a while later is believed)
@@ -225,7 +236,8 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
             ended = nil
         }
         if let own {
-            let isSame = journey.map { WatchTripRules.isSame($0, own.journey) } ?? (destination == own.journey.destination)
+            let isSame = journey
+                .map { WatchTripRules.isSame($0, own.journey) } ?? (destination == own.journey.destination)
             if !isSame, since <= own.started { // (they went on with another one here)
                 (phones, ended) = (nil, Ended(destination: destination, at: own.started))
                 return true
@@ -235,7 +247,8 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
         }
         var p = Phones(destination: destination, journey: journey, word: word, from: at, since: since, known: 0)
         if let w = word { p.from = min(w.at, now) }
-        if let w = old?.word, w.at > word?.at ?? 0 { (p.word, p.from) = (w, old!.from) }
+        // (the same letter is read again at each start: what is in it does not get younger by that)
+        if let w = old?.word, w.at >= word?.at ?? 0 { (p.word, p.from) = (w, old!.from) }
         if let j = journey {
             p.known = j.asOf.map { min(now, max($0, min($0 + 599, news.at))) } ?? 0
             // What the watch has heard of the rides itself meanwhile stays, where that is newer.
@@ -284,8 +297,10 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
     /// (one the last ride of which was not heard of when it should have arrived may still be on its way)
     private static func gone(_ j: OutsideJourney, known: Double) -> Double {
         guard let last = j.rides.last else { return 0 }
-        return j.arrive + (last.ask == nil || known >= last.arr - WatchTripRules.againS ? WatchTripRules.arrivedS : WatchTripRules
-            .unheardS)
+        return j
+            .arrive +
+            (last.ask == nil || known >= last.arr - WatchTripRules.againS ? WatchTripRules.arrivedS : WatchTripRules
+                .unheardS)
     }
     private static func gone(_ p: Phones) -> Double {
         if let n = p.word?.now, n.tone == .arrived { return p.from + WatchTripRules.arrivedS }
@@ -329,7 +344,10 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
         }
         guard var j = p.journey else { return nil }
         // The same trip by the times alone, and not back to a step that was behind them already.
-        let step = p.word.map { WatchTripRules.step(of: $0.now, in: j) } ?? 0, known = max(p.known, p.word == nil ? 0 : p.from)
+        let step = p.word.map { WatchTripRules.step(of: $0.now, in: j) } ?? 0, known = max(
+            p.known,
+            p.word == nil ? 0 : p.from
+        )
         if known > 0 { j.asOf = known }
         return Shown(
             now: WatchTripRules.said(j, lost: p.lost, step: step, t, now: now),
@@ -389,7 +407,8 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
         guard var j = followed(now: now) else { return nil }
         let known = own == nil ? phones?.known ?? 0 : j.asOf ?? 0
         guard Self.isOpen(j, known: known, now: now), now < Self.gone(j, known: known) else { return nil }
-        for (i, r) in j.rides.enumerated() where r.arr <= now && known >= r.arr - WatchTripRules.againS { j.rides[i].ask = nil }
+        for (i, r) in j.rides.enumerated()
+            where r.arr <= now && known >= r.arr - WatchTripRules.againS { j.rides[i].ask = nil }
         return j
     }
 
@@ -416,7 +435,8 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
     /// The iPhone's word is about to be too old: a new one is asked for.
     func asksPhone(last: Double, now: Double) -> Bool {
         guard own == nil, let p = phones, let w = p.word, w.now.tone != .arrived, now - last >= 30 else { return false }
-        return now >= min(WatchTripRules.holds(w.now, from: p.from), p.from + WatchTripRules.oldS) - WatchTripRules.askPhoneS
+        return now >= min(WatchTripRules.holds(w.now, from: p.from), p.from + WatchTripRules.oldS) - WatchTripRules
+            .askPhoneS
     }
 
     /// Live times have come, asked for by the app or by a complication. An older answer never takes the place of a newer one, nor does one for another trip.
@@ -450,21 +470,34 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
 
     enum Order: Equatable, Sendable { case book(WatchNotice), cancel(String) }
     static let leaveID = "trip.leave", troubleID = "trip.trouble", prefix = "trip."
-    static func offID(_ ride: Int) -> String { "trip.off.\(ride)" }
+    static func offID(_ ride: Int) -> String {
+        "trip.off.\(ride)"
+    }
 
     /// What is to be told of a trip of the watch's own. Of the iPhone's nothing: its notifications come to the wrist by themselves while it is locked.
     func notices(_ t: WatchTexts, now: Double) -> [WatchNotice] {
         guard let own, let first = own.journey.rides.first else { return [] }
         let j = own.journey, w = t.words, bad = WatchTripRules.trouble(j, lost: own.lost, now: now)
-        func hm(_ t: Double) -> String { OutsideClock.hm(Date(timeIntervalSince1970: t)) }
+        func hm(_ t: Double) -> String {
+            OutsideClock.hm(Date(timeIntervalSince1970: t))
+        }
         func line(_ parts: [String?]) -> String {
-            LineOrder.line(parts.compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · "), isRightToLeft: t.isRightToLeft)
+            LineOrder.line(
+                parts.compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · "),
+                isRightToLeft: t.isRightToLeft
+            )
         }
         var out: [WatchNotice] = []
         if let bad {
             let said = j.said(w, isRightToLeft: t.isRightToLeft, now: bad.at)
-            out.append(WatchNotice(id: Self.troubleID, kind: .trouble, title: said.title, body: line([said.detail]), at: now,
-                                   about: j.rides[bad.ride].dep))
+            out.append(WatchNotice(
+                id: Self.troubleID,
+                kind: .trouble,
+                title: said.title,
+                body: line([said.detail]),
+                at: now,
+                about: j.rides[bad.ride].dep
+            ))
         } else {
             out.append(WatchNotice(
                 id: Self.leaveID,
