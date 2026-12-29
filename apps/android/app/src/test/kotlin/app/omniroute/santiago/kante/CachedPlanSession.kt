@@ -1,14 +1,31 @@
 package app.omniroute.santiago.kante
 
 import java.io.File
+import java.io.IOException
+import java.util.concurrent.ConcurrentLinkedQueue
 import kante.v1.PlanRequest
 import kante.v1.ReverseRequest
 import kante.v1.VehiclesRequest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
 
 internal class CachedPlanSession(private val respond: (PlanRequest) -> LocalEngine.Answer) : EngineSession {
     constructor(answer: LocalEngine.Answer) : this({ answer })
+
+    val remoteCalls = ConcurrentLinkedQueue<String>()
+
+    suspend fun offlineClient(folder: File) =
+        KanteClient(
+            sides = sides(folder),
+            http =
+                OkHttpClient.Builder()
+                    .addInterceptor {
+                        remoteCalls.add(it.request().url.pathSegments.last())
+                        throw IOException("offline")
+                    }
+                    .build(),
+        )
 
     suspend fun sides(folder: File): EngineSides {
         val local = LocalEngine(LocalEngine.Parts(folder, { _, _, _ -> this }, { _, _, _ -> error("fetch") }))
