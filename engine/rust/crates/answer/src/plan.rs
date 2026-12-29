@@ -710,6 +710,7 @@ impl App {
             |r: &pb::RideLeg| r.from.as_ref()?.dep.map(i64::from),
             |r: &pb::RideLeg| r.to.as_ref()?.arr.map(i64::from),
         );
+        let mut unsure_changes = Vec::new();
         for i in 0..legs.len() {
             let next_dep = match legs.get(i + 1) {
                 Some(BuiltLeg::Ride(r)) => live_dep(r),
@@ -730,7 +731,12 @@ impl App {
             }
             match &mut legs[i] {
                 BuiltLeg::Walk(w) => {
-                    alerts.extend(unsure_alert(w, Some(i), profile));
+                    if let Some(warning) = unsure_alert(w, Some(i), profile) {
+                        if w.walk.kind() == pb::WalkKind::Transfer {
+                            unsure_changes.push((i, alerts.len()));
+                        }
+                        alerts.push(warning);
+                    }
                     if let Some(nd) = next_dep {
                         let (is_xfer, from_via, dur) = (
                             w.walk.kind() == pb::WalkKind::Transfer,
@@ -810,6 +816,19 @@ impl App {
         stays.extend(changes.iter().map(|c| (c.0, c.3)));
         let mut said = said::say(&legs, wire::ts(dep), wire::ts(arr), &stays);
         assess_transfers(self.stations.as_ref(), &legs, profile, &mut said, &mut alerts, memo);
+        // The station search uses the same step-free or wheelchair requirement
+        // as the warning. It accepts only complete routes without relaxations.
+        // Remove in reverse so pending warning indices stay valid.
+        for (i, warning) in unsure_changes.into_iter().rev() {
+            let verified = said
+                .rides
+                .iter()
+                .zip(&said.changes)
+                .any(|(r, c)| r.last_leg as usize + 1 == i && c.station_walk.is_some());
+            if verified {
+                alerts.remove(warning);
+            }
+        }
         pb::Journey {
             id: format!("{dep}-{arr}-{key:x}"),
             dep: wire::ts(dep),
@@ -2660,15 +2679,11 @@ mod tests {
         tt
     }
 
-    #[test]
-    fn station_transfer_without_a_model_keeps_the_margin_and_both_notices() {
-        let mut tt = transfer_timetable();
-        tt.set_times(&[590, 600, 610, 607, 617, 627].iter().flat_map(|m| [m * M; 2]).collect::<Vec<_>>());
-        tt.official_transfers.push(OfficialTransfer { from: 1, to: 0, secs: 390 });
-        let app = App::bare(tt);
+    fn transfer_with_egress(app: &App, profile: &WalkProfile) -> pb::Journey {
+        let date = app.tt.start_date;
         let ride = |trip, dep, arr| Leg::Ride {
             trip,
-            date: 0,
+            date,
             from_pos: 0,
             to_pos: 1,
             dep,
@@ -2680,23 +2695,62 @@ mod tests {
             ride(0, 590 * M, 600 * M),
             Leg::Transfer { from: 1, to: 0, dep: 600 * M, arr: 603 * M, var_m: 0, fix_s: 180, stay: 60 },
             ride(1, 607 * M, 617 * M),
+            Leg::Egress { from: 1, dep: 617 * M, arr: 622 * M },
         ];
-        let journey = Journey { dep: 590 * M, arr: 617 * M, transfers: 1, legs };
-        let out = app.journey(
+        let journey = Journey { dep: 590 * M, arr: 622 * M, transfers: 1, legs };
+        app.journey(
             &journey,
-            0,
+            date,
             &app.stop_end(0),
-            &app.stop_end(1),
+            &app.stop_end(2),
             None,
             None,
-            &WalkProfile::normal(1.3),
+            profile,
             90,
             false,
             1200,
             None,
             None,
             &[],
-        );
+        )
+    }
+
+    #[test]
+    fn station_transfer_only_clears_the_step_free_warning_for_a_verified_walk() {
+        let mut tt = transfer_timetable();
+        tt.start_date = time::date_from_ymd(2026, 12, 28).unwrap();
+        tt.set_times(&[590, 600, 610, 607, 617, 627].iter().flat_map(|m| [m * M; 2]).collect::<Vec<_>>());
+        tt.stations[0].gtfs_id = "Parentch:1:sloid:3000".into();
+        tt.stations[0].name = "Zürich HB".into();
+        tt.stations[0].stops.push(1);
+        tt.stations[1].stops.clear();
+        for (s, (label, lat, lon)) in [(0, ("14", 47.3791343, 8.5366826)), (1, ("41/42", 47.3788266, 8.5387638))] {
+            let stop = &mut tt.stops[s];
+            stop.station = 0;
+            stop.modes = Mode::Rail.bit();
+            stop.label = label.into();
+            stop.pos = LatLon::from_deg(lat, lon);
+        }
+        let mut app = App::bare(tt);
+        let profile = WalkProfile::step_free(4.7 / 3.6);
+        let warnings = |j: &pb::Journey| {
+            j.alerts.iter().filter(|a| a.text.starts_with("No step-free way")).map(|a| a.leg).collect::<Vec<_>>()
+        };
+        assert_eq!(warnings(&transfer_with_egress(&app, &profile)), [Some(1), Some(3)]);
+        app.stations = Some(station_tests::models().0);
+        let out = transfer_with_egress(&app, &profile);
+        // The step-free route takes 252 s. The ordinary one takes 191 s.
+        assert_eq!(out.said.as_ref().unwrap().changes[0].station_walk.as_ref().unwrap().duration_s, 252);
+        assert!(out.alerts.iter().any(|a| a.leg == Some(1) && a.kind() == pb::AlertKind::TightChange));
+        assert_eq!(warnings(&out), [Some(3)]);
+    }
+
+    #[test]
+    fn station_transfer_without_a_model_keeps_the_margin_and_both_notices() {
+        let mut tt = transfer_timetable();
+        tt.set_times(&[590, 600, 610, 607, 617, 627].iter().flat_map(|m| [m * M; 2]).collect::<Vec<_>>());
+        tt.official_transfers.push(OfficialTransfer { from: 1, to: 0, secs: 390 });
+        let out = transfer_with_egress(&App::bare(tt), &WalkProfile::normal(1.3));
         let Some(pb::leg::Kind::Walk(w)) = &out.legs[1].kind else { panic!() };
         assert_eq!((w.slack_s, w.official_min_s, w.approximate), (Some(90), Some(390), true));
         let c = &out.said.as_ref().unwrap().changes[0];

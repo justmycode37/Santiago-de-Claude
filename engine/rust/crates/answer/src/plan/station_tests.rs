@@ -3,7 +3,7 @@ use crate::stations::Stations;
 use pb::leg::Kind;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-fn models() -> (Stations, Arc<AtomicUsize>) {
+pub(super) fn models() -> (Stations, Arc<AtomicUsize>) {
     let reads = Arc::new(AtomicUsize::new(0));
     let count = reads.clone();
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../data/stations3d");
