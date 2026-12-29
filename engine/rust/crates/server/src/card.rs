@@ -160,8 +160,8 @@ pub fn svg(card: &Card) -> Option<String> {
         rows.extend(card.stops.iter().enumerate().map(|(i, s)| (&*s.time, &*s.name, card.rides.get(i))));
     }
     const LEFT: f32 = 72.0;
-    const RAIL: f32 = 306.0;
-    const NAME: f32 = 366.0;
+    const RAIL: f32 = 322.0;
+    const NAME: f32 = 384.0;
     let (top, bottom) = (196.0_f32, 540.0_f32);
     let step = (bottom - top) / (rows.len() - 1) as f32;
     let y = |i: usize| top + step * i as f32;
