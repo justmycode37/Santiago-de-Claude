@@ -12,9 +12,12 @@ struct LineLook {
     var round: Float = 0
     /// Metres along it the traveller has come, over how many behind them it turns from `pale` into its full colour, and how strong it is where they have been.
     var passed = -Float.greatestFiniteMagnitude, soft: Float = 1, pale: Float = 1
-    var pad: Float = 0
+    /// It is the edge of a line of a colour that would not stand out, 1 or 0: under the ground there is none.
+    var isEdge: Float = 0
     /// What a pale line is mixed with instead of being seen through: the map's own ground, or nothing (alpha 0).
     var paper = SIMD4<Float>()
+    /// Metres along it where this piece begins and ends, and how many times as strong its neighbours there are: it comes from that to its own strength within `LineShader.goes`.
+    var ends = SIMD4<Float>(0, 0, 1, 1)
 }
 
 enum LineShader {
@@ -33,15 +36,17 @@ enum LineShader {
     }
 
     /// How strongly what is hidden is seen, and what is in a tunnel, where all of it is hidden.
-    static let hidden: Float = 0.36, under: Float = 0.6
+    static let hidden: Float = 0.36, under: Float = 0.3
     /// With Increase Contrast.
-    static let strong = SIMD2<Float>(0.6, 0.8)
-    /// In a tunnel a line is a tube: its middle is so much fainter than its two sides, over this share of its width. One of dots stays as it is.
-    static let hollow: Float = 0.78, core: Float = 0.5
+    static let strong = SIMD2<Float>(0.6, 0.55)
+    /// In a tunnel a line is one even, soft tone: from the middle of each half on it gets fainter towards its rim, over this share of its half width. One of dots stays as it is.
+    static let feather: Float = 0.5
+    /// Metres in which a piece that is fainter than the one before comes to its own strength.
+    static let goes: Float = 14
 
     static let source = """
     struct Corner { packed_float3 at; float along, before, deep; uint look; };
-    struct Look { float4 colour; float width, dash, period, round, passed, soft, pale, pad; float4 paper; };
+    struct Look { float4 colour; float width, dash, period, round, passed, soft, pale, isEdge; float4 paper, ends; };
     struct Out {
         float4 at [[position]];
         float across [[center_no_perspective]];
@@ -131,12 +136,17 @@ enum LineShader {
         }
         d = l.round > 0 ? length(float2(d, max(beyond, 0.0))) : max(d, beyond + in.half_);
         // (what lies behind the traveller is pale, and turns softly into what is ahead)
-        float ahead = mix(l.pale, 1.0, smoothstep(l.passed - l.soft, l.passed, in.along)), own = l.colour.a * ahead, ink = ahead;
-        if (l.period == 0) ink *= 1 - in.deep * \(hollow) * saturate(in.half_ - 2) * saturate(in.half_ * \(core) + 0.5 - abs(in.across));
+        float ahead = mix(l.pale, 1.0, smoothstep(l.passed - l.soft, l.passed, in.along)), own = l.colour.a * ahead, ink = ahead * (1 - in.deep * l.isEdge);
+        // (all of its width alike, its rims softly: a stronger edge would be a frame)
+        float rim = saturate((in.half_ + 0.5 - d) / (l.period == 0 ? 1 + in.deep * in.half_ * \(feather) : 1));
+        // (out of a stronger piece without a step)
+        float join = max(mix(l.ends.z, 1.0, smoothstep(0.0, \(goes), in.along - l.ends.x)), mix(l.ends.w, 1.0, smoothstep(0.0, \(goes), l.ends.y - in.along)));
         // (what is faint already does not vanish behind a house; nor is it ever stronger there)
-        if (shares.x > 0) ink *= min(1.0, mix(shares.x, shares.y, in.deep) / sqrt(max(own, 0.05)));
+        // (one that is faint already stays as it is; what lies behind the traveller is paler in there, too)
+        if (shares.x <= 0) ink *= mix(1.0, min(1.0, \(under) / max(l.colour.a, 0.05)), in.deep);
+        else ink *= min(1.0, mix(shares.x, shares.y, in.deep) / sqrt(max(own, 0.05)));
         // (pale as on paper: the rails under it do not show through as a second line; behind a house one sees the house)
-        float paper = shares.x > 0 && shares.x < 1 ? 0.0 : l.paper.a, a = l.colour.a * saturate(in.half_ + 0.5 - d) * mix(ink, 1.0, paper);
+        float paper = shares.x > 0 && shares.x < 1 ? 0.0 : l.paper.a * (shares.x > 0 ? 1.0 : 1 - in.deep), a = min(1.0, l.colour.a * join) * rim * mix(ink, 1.0, paper);
         return float4(mix(l.colour.rgb, mix(l.paper.rgb, l.colour.rgb, ink), paper) * a, a);
     }
     """

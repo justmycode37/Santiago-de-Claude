@@ -333,8 +333,8 @@ struct WorldLineTests {
         #expect(again)
     }
 
-    /// Under level ground, 4 m deep at most: fainter from portal to portal, however near under it lies, and hollow: its rims are stronger than its middle. But one that is faint already is no stronger than before the tunnel.
-    @Test(arguments: [(alpha: Float(1), under: 0.6), (0.25, 0.25)]) func aTunnelIsFainter(line: (
+    /// Under level ground, 4 m deep at most: fainter from portal to portal, however near under it lies, its middle and its edges alike, and with no hard rim. But one that is faint already is no stronger than before the tunnel.
+    @Test(arguments: [(alpha: Float(1), under: 0.3), (0.25, 0.25)]) func aTunnelIsFainter(line: (
         alpha: Float,
         under: Double
     )) async throws {
@@ -357,10 +357,12 @@ struct WorldLineTests {
         // (the blue line's blue less the red one's is what the line covers, whatever the ground's colour)
         let free = seen[1].free - seen[0].free, under = zip(seen[1].under, seen[0].under).map { $0 - $1 }
         #expect(
-            abs(free - Double(line.alpha)) < 0.05 && abs(under.max()! - line.under) < 0.07 && under[12] < line
-                .under * 0.4,
+            abs(free - Double(line.alpha)) < 0.05 && abs(under.max()! - line.under) < 0.07,
             "\(free), \(under)"
         )
+        // (from the middle outward it only gets less, and by a little from one point to the next)
+        let out = [Array(under[12...]), Array(under[...12].reversed())]
+        #expect(out.allSatisfy { zip($0, $0.dropFirst()).allSatisfy { $1 < $0 + 0.02 && $0 - $1 < 0.5 * line.under } }, "\(under)")
     }
 
     /// Behind the traveller it is pale as on paper: what lies under it, a rail, is not seen through it as a second line. Ahead it has its full colour, and between them no step.
