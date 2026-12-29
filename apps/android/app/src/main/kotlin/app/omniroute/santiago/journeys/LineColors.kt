@@ -1,5 +1,6 @@
 package app.omniroute.santiago.journeys
 
+import androidx.compose.ui.graphics.Color
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kante.v1.Line
@@ -76,6 +77,20 @@ private fun contrast(a: Int, b: Int): Double {
     val x = a.luminance()
     val y = b.luminance()
     return (maxOf(x, y) + .05) / (minOf(x, y) + .05)
+}
+
+internal fun parseRgb(hex: String): Int = hex.removePrefix("#").toIntOrNull(16) ?: 0x5B6370
+
+/** Outline a badge only when it blends into the sheet. Same thresholds as the web line colours. */
+internal fun badgeEdgeColor(colors: LineColors, dark: Boolean): Color? {
+    val bg = parseRgb(colors.bg)
+    if (contrast(bg, if (dark) NIGHT else WHITE) >= (if (dark) 1.6 else 1.25)) return null
+    val fg = parseRgb(colors.fg)
+    fun mix(shift: Int): Int {
+        val from = bg.channel(shift)
+        return (from + (fg.channel(shift) - from) * 0.45).roundToInt()
+    }
+    return Color(mix(16), mix(8), mix(0))
 }
 
 private fun onGround(bg: Int, fg: Int, ground: Int, to: Int, enough: Double, target: Double): Int {

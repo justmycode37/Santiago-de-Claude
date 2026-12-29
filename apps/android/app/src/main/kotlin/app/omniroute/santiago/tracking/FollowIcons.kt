@@ -1,14 +1,9 @@
 package app.omniroute.santiago.tracking
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.PathBuilder
-import androidx.compose.ui.graphics.vector.path
-import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.journeys.KIcons
+import app.omniroute.santiago.ui.SheetPaths
+import app.omniroute.santiago.ui.sheetIcon
 import kante.v1.WalkStepKind
 
 /**
@@ -17,257 +12,36 @@ import kante.v1.WalkStepKind
  * `TurnRight`, etc.) keep `autoMirror = false` so physical left/right directions never invert in RTL locales.
  */
 internal object FollowIcons {
-    private val ink = SolidColor(Color.Black)
-
-    private fun strokeIcon(
-        name: String,
-        autoMirror: Boolean = false,
-        build: ImageVector.Builder.() -> Unit,
-    ): ImageVector =
-        ImageVector.Builder(
-                name = name,
-                defaultWidth = 24.dp,
-                defaultHeight = 24.dp,
-                viewportWidth = 24f,
-                viewportHeight = 24f,
-                autoMirror = autoMirror,
-            )
-            .apply(build)
-            .build()
-
-    private fun ImageVector.Builder.strokePath(
-        width: Float = 2f,
-        block: PathBuilder.() -> Unit,
-    ) {
-        path(
-            stroke = ink,
-            strokeLineWidth = width,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round,
-            pathBuilder = block,
+    val Refresh by sheetIcon("k_follow_refresh", SheetPaths.Refresh)
+    val Lift by
+        sheetIcon(
+            "k_follow_lift",
+            "M6 4H18A2 2 0 0 1 20 6V18A2 2 0 0 1 18 20H6A2 2 0 0 1 4 18V6A2 2 0 0 1 6 4ZM9.5 10L12 7.5L14.5 10M9.5 14L12 16.5L14.5 14",
         )
-    }
-
-    /** Exact `KICON.refresh` (`apps/web/src/app/sheet.ts`: `M19.5 12a7.5 7.5 0 11-2.4-5.5M19.5 4.5v4h-4`). */
-    val Refresh: ImageVector by lazy {
-        strokeIcon("k_follow_refresh") {
-            strokePath {
-                moveTo(19.5f, 12f)
-                arcTo(7.5f, 7.5f, 0f, true, true, 17.1f, 6.5f)
-                moveTo(19.5f, 4.5f)
-                verticalLineTo(8.5f)
-                horizontalLineTo(15.5f)
-            }
-        }
-    }
-
-    val Lift: ImageVector by lazy {
-        strokeIcon("k_follow_lift") {
-            strokePath {
-                moveTo(6f, 4f)
-                horizontalLineTo(18f)
-                arcTo(2f, 2f, 0f, false, true, 20f, 6f)
-                verticalLineTo(18f)
-                arcTo(2f, 2f, 0f, false, true, 18f, 20f)
-                horizontalLineTo(6f)
-                arcTo(2f, 2f, 0f, false, true, 4f, 18f)
-                verticalLineTo(6f)
-                arcTo(2f, 2f, 0f, false, true, 6f, 4f)
-                close()
-                moveTo(9.5f, 10f)
-                lineTo(12f, 7.5f)
-                lineTo(14.5f, 10f)
-                moveTo(9.5f, 14f)
-                lineTo(12f, 16.5f)
-                lineTo(14.5f, 14f)
-            }
-        }
-    }
-
-    val EscalatorUp: ImageVector by lazy {
-        strokeIcon("k_follow_escalator_up", autoMirror = true) {
-            strokePath {
-                moveTo(4f, 18f)
-                horizontalLineTo(8.5f)
-                lineTo(15.5f, 11f)
-                horizontalLineTo(20f)
-                moveTo(4f, 21f)
-                horizontalLineTo(9.8f)
-                lineTo(16.8f, 14f)
-                horizontalLineTo(20f)
-                moveTo(6f, 11f)
-                lineTo(11f, 6f)
-                moveTo(11f, 6f)
-                horizontalLineTo(7.5f)
-                moveTo(11f, 6f)
-                verticalLineTo(9.5f)
-            }
-        }
-    }
-
-    val EscalatorDown: ImageVector by lazy {
-        strokeIcon("k_follow_escalator_down", autoMirror = true) {
-            strokePath {
-                moveTo(4f, 18f)
-                horizontalLineTo(8.5f)
-                lineTo(15.5f, 11f)
-                horizontalLineTo(20f)
-                moveTo(4f, 21f)
-                horizontalLineTo(9.8f)
-                lineTo(16.8f, 14f)
-                horizontalLineTo(20f)
-                moveTo(6f, 5f)
-                lineTo(11f, 10f)
-                moveTo(11f, 10f)
-                horizontalLineTo(7.5f)
-                moveTo(11f, 10f)
-                verticalLineTo(6.5f)
-            }
-        }
-    }
-
-    val RampUp: ImageVector by lazy {
-        strokeIcon("k_follow_ramp_up", autoMirror = true) {
-            strokePath {
-                moveTo(4f, 19f)
-                lineTo(20f, 11f)
-                verticalLineTo(19f)
-                close()
-                moveTo(6f, 11f)
-                lineTo(13f, 7.5f)
-                moveTo(13f, 7.5f)
-                lineTo(9.5f, 6.8f)
-                moveTo(13f, 7.5f)
-                lineTo(11.6f, 10.8f)
-            }
-        }
-    }
-
-    val RampDown: ImageVector by lazy {
-        strokeIcon("k_follow_ramp_down", autoMirror = true) {
-            strokePath {
-                moveTo(4f, 11f)
-                lineTo(20f, 19f)
-                horizontalLineTo(4f)
-                close()
-                moveTo(7f, 7.5f)
-                lineTo(14f, 11f)
-                moveTo(14f, 11f)
-                lineTo(12.6f, 7.7f)
-                moveTo(14f, 11f)
-                lineTo(10.5f, 11.7f)
-            }
-        }
-    }
-
-    val TurnLeft: ImageVector by lazy {
-        strokeIcon("k_follow_turn_left") {
-            strokePath {
-                moveTo(16f, 20f)
-                verticalLineTo(11f)
-                arcTo(3f, 3f, 0f, false, false, 13f, 8f)
-                horizontalLineTo(5f)
-                moveTo(9f, 4f)
-                lineTo(5f, 8f)
-                lineTo(9f, 12f)
-            }
-        }
-    }
-
-    val TurnRight: ImageVector by lazy {
-        strokeIcon("k_follow_turn_right") {
-            strokePath {
-                moveTo(8f, 20f)
-                verticalLineTo(11f)
-                arcTo(3f, 3f, 0f, false, true, 11f, 8f)
-                horizontalLineTo(19f)
-                moveTo(15f, 4f)
-                lineTo(19f, 8f)
-                lineTo(15f, 12f)
-            }
-        }
-    }
-
-    val BearLeft: ImageVector by lazy {
-        strokeIcon("k_follow_bear_left") {
-            strokePath {
-                moveTo(15f, 20f)
-                verticalLineTo(13f)
-                lineTo(7f, 5f)
-                moveTo(7f, 10.5f)
-                verticalLineTo(5f)
-                horizontalLineTo(12.5f)
-            }
-        }
-    }
-
-    val BearRight: ImageVector by lazy {
-        strokeIcon("k_follow_bear_right") {
-            strokePath {
-                moveTo(9f, 20f)
-                verticalLineTo(13f)
-                lineTo(17f, 5f)
-                moveTo(11.5f, 5f)
-                horizontalLineTo(17f)
-                verticalLineTo(10.5f)
-            }
-        }
-    }
-
-    val SharpLeft: ImageVector by lazy {
-        strokeIcon("k_follow_sharp_left") {
-            strokePath {
-                moveTo(16f, 19f)
-                verticalLineTo(7f)
-                lineTo(6f, 17f)
-                moveTo(6f, 11.5f)
-                verticalLineTo(17f)
-                horizontalLineTo(11.5f)
-            }
-        }
-    }
-
-    val SharpRight: ImageVector by lazy {
-        strokeIcon("k_follow_sharp_right") {
-            strokePath {
-                moveTo(8f, 19f)
-                verticalLineTo(7f)
-                lineTo(18f, 17f)
-                moveTo(12.5f, 17f)
-                horizontalLineTo(18f)
-                verticalLineTo(11.5f)
-            }
-        }
-    }
-
-    val UTurn: ImageVector by lazy {
-        strokeIcon("k_follow_uturn") {
-            strokePath {
-                moveTo(17f, 20f)
-                verticalLineTo(9f)
-                arcTo(4.5f, 4.5f, 0f, false, false, 8f, 9f)
-                verticalLineTo(17f)
-                moveTo(4.5f, 13.5f)
-                lineTo(8f, 17f)
-                lineTo(11.5f, 13.5f)
-            }
-        }
-    }
-
-    val Cross: ImageVector by lazy {
-        strokeIcon("k_follow_cross") {
-            strokePath {
-                moveTo(5f, 7f)
-                horizontalLineTo(19f)
-                moveTo(5f, 17f)
-                horizontalLineTo(19f)
-                moveTo(8f, 12f)
-                horizontalLineTo(10f)
-                moveTo(14f, 12f)
-                horizontalLineTo(16f)
-            }
-        }
-    }
+    val EscalatorUp by
+        sheetIcon(
+            "k_follow_escalator_up",
+            "M4 18H8.5L15.5 11H20M4 21H9.8L16.8 14H20M6 11L11 6M11 6H7.5M11 6V9.5",
+            mirror = true,
+        )
+    val EscalatorDown by
+        sheetIcon(
+            "k_follow_escalator_down",
+            "M4 18H8.5L15.5 11H20M4 21H9.8L16.8 14H20M6 5L11 10M11 10H7.5M11 10V6.5",
+            mirror = true,
+        )
+    val RampUp by
+        sheetIcon("k_follow_ramp_up", "M4 19L20 11V19ZM6 11L13 7.5M13 7.5L9.5 6.8M13 7.5L11.6 10.8", mirror = true)
+    val RampDown by
+        sheetIcon("k_follow_ramp_down", "M4 11L20 19H4ZM7 7.5L14 11M14 11L12.6 7.7M14 11L10.5 11.7", mirror = true)
+    val TurnLeft by sheetIcon("k_follow_turn_left", "M16 20V11A3 3 0 0 0 13 8H5M9 4L5 8L9 12")
+    val TurnRight by sheetIcon("k_follow_turn_right", "M8 20V11A3 3 0 0 1 11 8H19M15 4L19 8L15 12")
+    val BearLeft by sheetIcon("k_follow_bear_left", "M15 20V13L7 5M7 10.5V5H12.5")
+    val BearRight by sheetIcon("k_follow_bear_right", "M9 20V13L17 5M11.5 5H17V10.5")
+    val SharpLeft by sheetIcon("k_follow_sharp_left", "M16 19V7L6 17M6 11.5V17H11.5")
+    val SharpRight by sheetIcon("k_follow_sharp_right", "M8 19V7L18 17M12.5 17H18V11.5")
+    val UTurn by sheetIcon("k_follow_uturn", "M17 20V9A4.5 4.5 0 0 0 8 9V17M4.5 13.5L8 17L11.5 13.5")
+    val Cross by sheetIcon("k_follow_cross", "M5 7H19M5 17H19M8 12H10M14 12H16")
 
     fun stepVector(kind: WalkStepKind, rawText: String = ""): ImageVector =
         when (kind) {
