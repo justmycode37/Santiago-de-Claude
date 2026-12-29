@@ -18,7 +18,7 @@ concurrency:
 env:
   OLD: 267387dfd
   # The release that "Same answers" makes and keeps.
-  RELEASE: same-answers-client-2026-12
+  RELEASE: same-answers-client-2026-12-b
 
 jobs:
   programs:
