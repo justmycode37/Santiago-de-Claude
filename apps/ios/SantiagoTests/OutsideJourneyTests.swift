@@ -314,21 +314,102 @@ struct OutsideJourneyTests {
                 #expect(says(m, j).tone == .trouble && says(m, j).title == "S3 is cancelled", "\(heard) \(m)")
                 #expect(says(m, j).verb == nil && says(m, j).until == nil, "\(heard) \(m)")
             }
-            #expect(says(34, j).verb == "Transfer")
         }
         let second = journey(second: { $0.trouble = .cancelled })
         for m in [0.0, 25, 36, 44, 98] { #expect(says(m, second).title == "IC 8 is cancelled", "\(m)") }
         #expect(says(99, second).tone != .trouble)
-        // (the pictures made ahead change as it is over)
-        let first = journey(first: { $0.trouble = .cancelled })
-        #expect(OutsideJourney.dates(of: [first], from: at(0)).contains { $0 >= at(34) && $0 <= at(35) })
+    }
+
+    /// Without its first ride there is no second one to change to, also once the first should have arrived; unless they were seen on one of them.
+    @Test func withoutItsFirstRideTheJourneyStaysOff() {
+        for why in [OutsideJourney.Ride.Trouble.cancelled, .from] {
+            let off = journey(first: { $0.trouble = why })
+            for m in [34.0, 34.1, 36, 50, 100] {
+                #expect(says(m, off).tone == .trouble && says(m, off).verb == nil, "\(why) \(m)")
+                #expect(says(m, off).title == says(0, off).title, "\(why) \(m)")
+            }
+            #expect(says(34.1, journey(first: { ($0.trouble, $0.isAboard) = (why, true) })).verb == "Transfer")
+            let other = journey(first: { $0.trouble = why }, second: { $0.isAboard = true })
+            #expect(says(50, other).verb == "Get off")
+        }
+        // (it took them past their stop: what comes then nobody knows)
+        #expect(says(34.1, journey(first: { $0.trouble = .to })).verb == "Transfer")
+    }
+
+    /// Seen aboard, a ride that leaves out both of their stops still does not stop where they get off.
+    @Test func bothStopsLeftOutAreKept() throws {
+        let trip = Kante_V1_Trip.with { t in
+            (t.line, t.headsign) = (Fx.line("S3", category: "S", mode: .rail), "Belp")
+            (t.fromSeq, t.toSeq) = (1, 5)
+            t.calls = [Fx.call(1, "Münchenbuchsee", dep: Fx.at(20)), Fx.call(5, "Bern", arr: Fx.at(34))]
+            for i in t.calls.indices { t.calls[i].skipped = true }
+        }
+        let read = try #require(try OutsideTrip.ride([UInt8](trip.serializedData())[...], "st:S3"))
+        #expect(read.trouble == .from && read.skipsBoth == true && read.off == .from)
+        let heard = OutsideHeard(rides: [read, nil], at: at(22), tried: at(22))
+        #expect(says(25, journey().with(heard)).title == "S3 no longer stops at Münchenbuchsee")
+        let aboard = journey(first: { $0.isAboard = true }).with(heard)
+        #expect(says(25, aboard).title == "S3 no longer stops at Bern" && says(25, aboard).verb == nil)
+        // the app's own
+        var from = Fx.call(1, "Bern", dep: Fx.at(7)), to = Fx.call(2, "Zürich HB", arr: Fx.at(62))
+        (from.skipped, to.skipped) = (true, true)
+        let t = JourneyTimeline(Journey(Fx.journey("both", [
+            Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: from, to: to)
+        ])), destination: "Zürich HB")
+        let waiting = try #require(OutsideJourney(followed: t))
+        let on = try #require(OutsideJourney(followed: t, aboard: [0]))
+        #expect(waiting.rides[0].trouble == .from && waiting.rides[0].skipsBoth == true)
+        #expect(on.rides[0].off == .to)
+    }
+
+    /// An answer with the timetable alone says nothing about a ride that was off, nor is anything newer for it; one with live data does.
+    @Test func onlyLiveDataTakesACancellationAway() async throws {
+        func answer(_ state: Kante_V1_LiveState?, _ dep: Int, _ arr: Int) throws -> Data {
+            body(try Kante_V1_Trip.with { t in
+                (t.line, t.headsign) = (Fx.line("S3", category: "S", mode: .rail), "Belp")
+                (t.fromSeq, t.toSeq) = (1, 5)
+                t.calls = [
+                    Fx.call(1, "Münchenbuchsee", dep: Fx.at(dep), aimedDep: Fx.at(dep)),
+                    Fx.call(5, "Bern", arr: Fx.at(arr), aimedArr: Fx.at(arr))
+                ]
+                if let state { t.liveInfo.state = state }
+            }.serializedData())
+        }
+        let off = journey(first: { $0.trouble = .cancelled }), ok = ok
+        let states: [(Kante_V1_LiveState?, Bool)] = [
+            (nil, false), (.timetable, false), (.stale, false), (.observed, true), (.predicted, true)
+        ]
+        for (state, runs) in states {
+            let first = try answer(state, 20, 34), second = try answer(state, 43, 99)
+            // the widget had heard it, or the app had
+            for isApps in [false, true] {
+                let s = store()
+                var told = isApps ? off : journey()
+                if isApps { told.asOf = at(-10) }
+                s.tell([told])
+                if !isApps { s.keep(OutsideHeard(rides: off.rides, at: at(-10), tried: at(-10)), of: "a") }
+                let heard = await OutsideTrip.ask(s, now: at(5)) { q in
+                    let t = try Kante_V1_TripRequest(serializedBytes: q.httpBody!.dropFirst(5))
+                    return (t.id == "st:S3" ? first : second, ok)
+                }
+                let j = told.with(heard["a"])
+                #expect((says(6, j).tone == .trouble) == !runs, "\(String(describing: state)) \(isApps)")
+                #expect(j.asOf == (runs ? at(5) : at(-10)), "\(String(describing: state)) \(isApps)")
+            }
+        }
+        // the app heard it only after the widget had asked, and wrote it down as older
+        var app = off
+        app.asOf = at(2)
+        let plain = app.with(OutsideHeard(rides: journey().rides, at: at(5), tried: at(5)))
+        #expect(says(6, plain).tone == .trouble && plain.asOf == at(2))
+        // nothing was wrong with it: the timetable will do
+        #expect(journey().filled(journey().rides)?.count == 2 && journey().isWhole(journey().rides, now: at(0)))
     }
 
     /// Where they were to get on is left out: it did not take them along, unless the app has seen them on it. The widget's own ask does not know that.
     @Test func aRideThatLeavesOutTheirStopTookNobodyUnlessSeenAboard() {
         let skips = journey(first: { $0.trouble = .from })
         for m in [0.0, 19, 21, 33.9] { #expect(says(m, skips).tone == .trouble && says(m, skips).verb == nil, "\(m)") }
-        #expect(says(34, skips).verb == "Transfer")
         #expect(says(25, journey(first: { ($0.trouble, $0.isAboard) = (.from, true) })).verb == "Get off")
         let aboard = journey(first: { $0.isAboard = true })
         #expect(says(25, aboard.with(OutsideHeard(rides: skips.rides, at: at(22), tried: at(22)))).verb == "Get off")
@@ -357,7 +438,7 @@ struct OutsideJourneyTests {
 
     /// The widget's own asks and the app's news come in any order: only an answer that has the ride running again takes it back.
     @Test func aCancellationIsNotLostWithLaterNews() throws {
-        let plain = journey(), off = journey(first: { $0.trouble = .cancelled })
+        let plain = journey(first: { $0.isLive = true }), off = journey(first: { $0.trouble = .cancelled })
         func says(_ j: OutsideJourney, _ m: Double) -> TripNow.Tone {
             self.says(m, j).tone
         }
@@ -451,12 +532,14 @@ struct OutsideJourneyTests {
             .detail == "12:20 · Münchenbuchsee")
         #expect(shown(-72 * 60, -72 * 60, off).now?.day == "Tue 8 Dec" && today.now?.day == nil)
         #expect(today.spoken().hasSuffix("As of \(read)") && today.line == "S3 is cancelled")
+        #expect(today.spoken(isLocked: true) == "This journey no longer works", "as the sign says, without a name")
         for m in [0.0, 12, 25, 36, 60, 100] {
             for j in [journey(), off, journey(first: { $0.trouble = .from })] {
                 let text = shown(m, -40, j).spoken(isLocked: true)
                 for name in ["Münchenbuchsee", "Bern", "Zürich", "Uster", "Rapperswil"] {
                     #expect(!text.contains(name), "\(m): \(text)")
                 }
+                #expect(!text.isEmpty, "\(m)")
             }
         }
         #expect(shown(0, -5).spoken(isLocked: true) == "Leave at 12:10, Train S3")

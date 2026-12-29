@@ -81,7 +81,7 @@ private extension TripNow {
     nonisolated func spoken(_ w: OutsideWords, isOld: Bool, isLocked: Bool) -> String {
         let age = isOld ? asOfText : nil
         if tone == .trouble {
-            return isLocked ? "" : [title, detail, age].compactMap(\.self).joined(separator: ", ")
+            return isLocked ? w.journeyOff ?? "" : [title, detail, age].compactMap(\.self).joined(separator: ", ")
         }
         let when = clock == .leave ? "\(day ?? "") \(w.leaveAt) \(untilText ?? "")" : [day, untilLabel, untilLate]
             .compactMap(\.self).joined(separator: " ")
