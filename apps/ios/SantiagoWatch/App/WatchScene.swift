@@ -9,6 +9,9 @@
             model.take(.sample(now: now))
             switch scene {
             case "trip": model.path = [.trip]
+            case "trip-own":
+                model.trip.start(.sample(now: now))
+                model.path = [.trip]
             case "board": model.path = [.board(OutsideStop(uic: "8507000", name: "Bern"))]
             case "ways": if let p = model.place(OutsidePlace.home) { model.path = [.ways(p)] }
             case "way": model.path = [.way(.sample(now: now))]

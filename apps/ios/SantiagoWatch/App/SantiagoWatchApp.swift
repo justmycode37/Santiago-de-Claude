@@ -18,7 +18,11 @@ struct SantiagoWatchApp: App {
                 .task { WatchScene.run(model) }
             #endif
         }
-        .onChange(of: phase, initial: true) { _, now in model.isInFront = now == .active }
+        .onChange(of: phase, initial: true) { _, now in
+            model.isInFront = now == .active
+            model.trip.sight = now == .active ? .front : now == .inactive ? .dimmed : .away
+        }
+        .backgroundTask(.appRefresh(TripStore.refreshID)) { await model.trip.refresh() }
     }
 }
 
