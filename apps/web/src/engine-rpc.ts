@@ -12,6 +12,7 @@ import {
 } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
 import { Engine, MetaSchema, PlanRequestSchema, type PlanRequest } from './gen/kante/v1/engine_pb.js';
+import { loadRules, rulesNow } from './rules.ts';
 
 export interface EngineRpc {
   client: Client<typeof Engine>;
@@ -99,24 +100,30 @@ export const engineRpc = (
   };
 };
 
-/** After this a server that has not answered yet is late: the browser may answer by the timetable. */
-const LATE_MS: Record<string, number> = {
-    Plan: 7000,
-    PlanWalk: 3500,
-    Reach: 3500,
-    Departures: 3500,
-    GetTrip: 3500,
-    Refresh: 3500,
-    Reverse: 1200,
-    Search: 1800,
-  },
-  LATE_META_MS = 3000;
-/** (a trip through several places takes long) */
-const lateMs = (method: string, req: object) =>
-  method === 'Plan' ? ([7000, 12e3][(req as PlanRequest).via.length] ?? 22e3) : LATE_MS[method]!;
-/** Not asked here while the server answers: it knows more words, and a trip through several places takes many searches. */
-const serversOwn = (method: string, req: object) =>
-  method === 'Search' || (method === 'Plan' && !!(req as PlanRequest).via.length);
+/** engine/rust/crates/rules/src/sides.rs. Only the rules read the state they return. */
+type SideEvent =
+  | 'start'
+  | 'timer'
+  | 'server'
+  | 'down'
+  | 'busy'
+  | 'rejected'
+  | 'live'
+  | 'timetable'
+  | 'miss'
+  | 'unavailable'
+  | 'refused';
+interface Decision {
+  state: object;
+  server: boolean;
+  withinMs: number | null;
+  timetable: boolean;
+  afterMs: number | null;
+  online: boolean | null;
+  finish: 'direct' | 'server' | 'local' | 'failure' | 'refusal' | null;
+  alone: boolean;
+}
+const LATE_META_MS = 3000;
 const LIVE_ONLY = createContextKey(false),
   liveOnly = (o?: CallOptions): CallOptions => ({ ...o, contextValues: createContextValues().set(LIVE_ONLY, true) });
 /** No answer, rather than one that says no: also when it has too much to do. */
@@ -124,14 +131,12 @@ const gone = (e: unknown) =>
   ![Code.InvalidArgument, Code.NotFound, Code.FailedPrecondition, Code.OutOfRange].includes(ConnectError.from(e).code);
 /** The server is there, but has been asked too much: this question the browser answers, the next one it is asked again. */
 const isBusy = (e: unknown) => ConnectError.from(e).code === Code.ResourceExhausted;
-/** So long the browser is asked first when the server was away or late. */
-const DOWN_MS = 30e3;
 /** Where it could not be opened, it is tried again with a question after this; and when it broke twice within `BREAKS_MS`. */
 const SOON_AGAIN_MS = 60e3,
   AGAIN_MS = 30 * 60e3,
   BREAKS_MS = 10 * 60e3;
 
-/** What the browser can answer itself (engine-worker.ts) it is asked at the same time as the server, and the first good answer counts. */
+/** The rules decide when to ask the server and the browser (engine-worker.ts), and whose answer counts. */
 function withLocal(
   server: Transport,
   base: string,
@@ -147,7 +152,7 @@ function withLocal(
     offTill = 0,
     brokeAt = -Infinity,
     alone = false,
-    downAt = -Infinity,
+    downAt: number | undefined,
     ids = 0,
     metaKept = false,
     metaAt = -Infinity,
@@ -180,6 +185,7 @@ function withLocal(
       worker = null;
     }
     if (!worker) return over(Infinity);
+    loadRules().catch(() => {});
     onOnOff();
     worker.onerror = () => over(AGAIN_MS);
     worker.onmessage = ({ data: m }) => {
@@ -228,9 +234,12 @@ function withLocal(
     stream: (...a) => server.stream(...a),
     async unary(method, signal, timeoutMs, header, input, context) {
       if (offTill && performance.now() > offTill) begin();
+      type Reply = UnaryResponse<typeof method.input, typeof method.output>;
+      let pending: Promise<Reply> | undefined;
+      const send = (stop?: AbortSignal) => (pending ??= server.unary(method, stop, timeoutMs, header, input, context));
       const there = async (stop?: AbortSignal) => {
-        const a = await server.unary(method, stop, timeoutMs, header, input, context);
-        downAt = -Infinity;
+        const a = await send(stop);
+        downAt = undefined;
         return a;
       };
       const answer = (message: Uint8Array) => ({
@@ -260,80 +269,99 @@ function withLocal(
           clearTimeout(timer);
         }
       }
-      // (what only the server does; that formations are not to be had, which it fetches elsewhere, says nothing of itself)
-      if (!LATE_MS[method.name]) return there(signal);
-      const full = create(method.input, input),
-        request = toBinary(method.input, full),
-        late = lateMs(method.name, full),
-        isServers = serversOwn(method.name, full),
-        isLiveOnly = !!context?.get(LIVE_ONLY),
-        isDown = () => performance.now() - downAt < DOWN_MS,
+      const vias = method.name === 'Plan' ? ((input as PlanRequest).via?.length ?? 0) : 0,
+        liveOnly = !!context?.get(LIVE_ONLY),
         enough = until(signal);
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        return await new Promise<UnaryResponse<typeof method.input, typeof method.output>>((ok, no) => {
-          let isAsked = false,
-            isLate = false,
-            isAtWork = false,
-            hasSaidAll = isLiveOnly,
+        // Start a single server call while the rules load. A fast reply can finish
+        // immediately. A failure or a slow reply can still get help from the worker.
+        let loaded = rulesNow();
+        if (!loaded) {
+          const loading = loadRules().catch(() => undefined);
+          const first = await Promise.race([
+            loading,
+            send(enough.signal).catch((e) => {
+              if (enough.signal.aborted) throw e;
+              return loading;
+            }),
+          ]);
+          if (typeof first !== 'function') return await there(enough.signal);
+          loaded = first;
+        }
+        const rules = loaded;
+        return await new Promise<Reply>((ok, no) => {
+          let state: object | undefined,
+            request: Uint8Array | undefined,
             failure: unknown,
-            refusal: unknown;
-          const askServer = () => {
-            isAsked = true;
-            there(enough.signal).then(
-              (a) => {
-                if (enough.signal.aborted) return look();
-                alone = false;
-                enough.stop();
-                ok(a);
-              },
-              (e) => {
-                failure = e;
-                if (gone(e) && !isBusy(e) && !enough.signal.aborted) downAt = performance.now();
-                look();
-              },
-            );
-          };
-          /** `isAlone`: without live data by the timetable. */
-          const askBrowser = async (isAlone: boolean) => {
-            isAtWork = true;
-            // (with live data a little longer than the server has)
-            const a = await askHere(method.name, request, isAlone, enough.signal, isAlone ? 60e3 : late + 1000);
-            isAtWork = false;
-            let said;
-            try {
-              said = a.done && answer(a.done);
-            } catch {
-              // (not to be read)
-            }
-            hasSaidAll ||= isAlone || !!a.done || !!a.code || !!a.elsewhere;
-            if (a.code) refusal = new ConnectError(a.message ?? '', Code[a.code as keyof typeof Code]);
-            if (!said || enough.signal.aborted) return look();
-            const was = alone;
-            // (a search has no delays: a server that is only slow with it is there)
-            alone = !a.live && (method.name !== 'Search' || isDown());
-            if (alone && !was) onAlone();
-            enough.stop();
-            ok(said);
-          };
-          /** After something has happened that is no answer. */
-          const look = () => {
+            refusal: ConnectError | undefined;
+          const step = (event: SideEvent, reply?: Reply) => {
             if (enough.signal.aborted) return no(new ConnectError('stopped', Code.Canceled));
-            if (!isAsked && (isLate || !isAtWork)) return askServer();
-            if (isAtWork) return;
-            if (failure && !gone(failure)) return no(failure);
-            if (!failure && !isLate) return;
-            // The server is away or late: the browser answers by the timetable, beside it.
-            if (ready && !hasSaidAll) {
-              if (!isServers && !isBusy(failure)) downAt = performance.now();
-              void askBrowser(true);
-            } else if (failure) no(refusal ?? failure);
+            const now = performance.now();
+            let d: Decision;
+            try {
+              d = rules<Decision>('sides', {
+                method: method.name,
+                vias,
+                liveOnly,
+                ready,
+                awayForMs: downAt === undefined ? undefined : Math.floor(now - downAt),
+                event,
+                state,
+              });
+            } catch (e) {
+              if (event === 'start') return ok(there(signal));
+              return no(e);
+            }
+            state = d.state;
+            if (d.online !== null) downAt = d.online ? undefined : now;
+            if (d.finish === 'direct') return ok(there(signal));
+            if (d.finish) {
+              // Stop the other side before another callback can change what we say of the answer.
+              enough.stop();
+              if (d.finish === 'failure') return no(failure);
+              if (d.finish === 'refusal') return no(refusal);
+              const was = alone;
+              alone = d.alone;
+              if (alone && !was) onAlone();
+              return ok(reply!);
+            }
+            if (d.afterMs !== null) {
+              clearTimeout(timer);
+              timer = setTimeout(() => step('timer'), d.afterMs);
+            }
+            if (d.server)
+              send(enough.signal).then(
+                (a) => step('server', a),
+                (e) => {
+                  failure = e;
+                  step(isBusy(e) ? 'busy' : gone(e) ? 'down' : 'rejected');
+                },
+              );
+            if (d.withinMs !== null) {
+              try {
+                request ??= toBinary(method.input, create(method.input, input));
+              } catch (e) {
+                return no(e);
+              }
+              askHere(method.name, request, d.timetable, enough.signal, d.withinMs).then(here, no);
+            }
           };
-          const isSecond = ready && isDown() && !isLiveOnly;
-          timer = setTimeout(() => ((isLate = true), look()), isSecond ? late / 2 : late);
-          if (isSecond) return void askBrowser(true);
-          askServer();
-          if (ready && !isServers) void askBrowser(false);
+          const here = (a: EngineSaid & { type: 'answer' }) => {
+            if (a.code) {
+              refusal = new ConnectError(a.message ?? '', Code[a.code as keyof typeof Code]);
+              return step('refused');
+            }
+            if (!a.done) return step(a.elsewhere ? 'unavailable' : 'miss');
+            let reply: Reply;
+            try {
+              reply = answer(a.done);
+            } catch {
+              return step('unavailable');
+            }
+            step(a.live ? 'live' : 'timetable', reply);
+          };
+          step('start');
         });
       } finally {
         clearTimeout(timer);
@@ -349,7 +377,7 @@ function withLocal(
   return {
     transport,
     start,
-    online: () => (downAt = -Infinity),
+    online: () => (downAt = undefined),
     prepare,
     on: () => started && !offTill,
     ready: () => ready,

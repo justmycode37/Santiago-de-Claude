@@ -3,6 +3,7 @@ import { platformKey } from './util.ts';
 import { distM } from './geo.ts';
 import { KANTE, type KanteError } from './engine.ts';
 import { nowMs, nowS } from './now.ts';
+import { delayMinutes } from './swiss-time.ts';
 import { shownCategory } from './line-colors.ts';
 import { CODE, Mode, QuayPrecision, ll, type Departure, type DeparturesResponse, type Quay } from './kante-api.ts';
 export interface ShownLine {
@@ -100,7 +101,7 @@ function toBoard(st: KanteBoardStop, data: DeparturesResponse): BoardDeparture[]
         operator: line.operator || '',
         to: d.headsign || '',
       };
-      const late = d.live && d.aimedDep != null ? Math.max(0, Math.floor((d.dep - d.aimedDep) / 60)) : 0;
+      const late = d.live && d.aimedDep != null ? Math.max(0, delayMinutes(d.dep, d.aimedDep)) : 0;
       return {
         ...d,
         shown,

@@ -129,13 +129,14 @@ nonisolated struct OwnRides: Sendable {
 
     // MARK: How it is drawn
 
-    init(_ seed: Int) {
+    /// - Parameter isRider: false: they go by car or bicycle on the road beside it, whatever is drawn
+    init(_ seed: Int, isRider only: Bool? = nil) {
         self.seed = seed
         var d = Dice(70_000 + seed)
         for _ in 0 ..< 8 { _ = d.next() }
         let zero = 100_000.0, x = d.share(),
             mode: Kante_V1_Mode = x < 0.68 ? .rail : x < 0.80 ? .tram : x < 0.94 ? .bus : .boat, isRail = mode == .rail,
-            isRider = d.is(0.9)
+            drawn = d.is(0.9), isRider = only ?? drawn
         words.append(isRider ? "\(mode)" : "nobody's")
 
         // The line, its stops, and what the train does.
@@ -631,7 +632,7 @@ nonisolated struct OwnRides: Sendable {
         knowsAfter: Double?,
         _ d: inout Dice
     ) -> Told {
-        var seq = 0, pieces: [(line: RideLine, a: Double, b: Double)] = []
+        var pieces: [(line: RideLine, a: Double, b: Double)] = []
         for (n, l) in r.legs.enumerated() {
             let line = l.line.beside(n % 2 == 0 ? aside : -aside),
                 at = l.stops.enumerated().map { $0.offset == 0 && n > 0 ? $0.element : $0.element + d.within(
@@ -643,7 +644,6 @@ nonisolated struct OwnRides: Sendable {
         let arr = r.arr, dep = r.dep, noise = pieces.map { _ in (d.bell(off), d.bell(off)) }
         func hops(without: (Int, Double) -> Double) -> [VehicleHop] {
             var last = -Double.infinity
-            seq = 0
             return pieces.indices.map { k in
                 let out = max(last + 8, dep[k] + late + noise[k].0 - without(k, 0)), into = max(
                     out + 20,

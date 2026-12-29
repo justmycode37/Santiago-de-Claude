@@ -442,6 +442,37 @@ struct VehicleLayerTests {
         }
     }
 
+    /// The ride is over and the map does not have the train any more, while they still stand in its door: the dot is where the fixes are, and not where the train was last.
+    @Test func theDotDoesNotStayWithATrainThatIsGone() async throws {
+        await start(["own": Self.hb, "other": Self.at(0, 60)], mode: .rail, zoom: 17, pitch: 50)
+        (model.showsUser, model.carried) = (true, .init(vehicle: "own", metres: 0))
+        layer.themeChanged(host.theme)
+        #expect(await until { host.carried != nil })
+        source.vehicles.removeAll { $0.id == "own" }
+        layer.themeChanged(host.theme)
+        #expect(await until { host.carried == nil })
+    }
+
+    /// …also where no vehicle is drawn any more, and so nobody says that it is gone: with the next fix the dot is there.
+    @Test func theNextFixTakesTheDotOutOfATrainThatIsGone() async throws {
+        await start(["own": Self.hb], mode: .rail, zoom: 17, pitch: 50)
+        model.showsUser = true
+        model.located(Self.at(0, 0))
+        #expect(await until { host.surfaces.contains { $0.markers["you"] != nil } })
+        let surface = try #require(host.surfaces.first { $0.markers["you"] != nil })
+        func isAt(_ c: CLLocationCoordinate2D) -> Bool {
+            surface.markers["you"].map { LiveGeo.distM($0.marker.coordinate, c) < 0.5 } == true
+        }
+        // (it is there, as long as the map has the train)
+        model.carried = .init(vehicle: "gone", metres: 0)
+        model.carriedPlace = { _ in Self.at(30, 0) }
+        host.carry((Self.at(30, 0), nil))
+        #expect(isAt(Self.at(30, 0)))
+        model.carriedPlace = { _ in nil }
+        model.located(Self.at(4, 0))
+        #expect(await until { isAt(Self.at(4, 0)) })
+    }
+
     /// A train at a stop whose platform is another one now goes there unseen: it fades out, and in again over there.
     @Test(arguments: [17, 14.5]) func aTrainFadesToItsOtherPlatform(zoom: Double) async {
         await start(["train": Self.hb], mode: .rail, zoom: zoom)

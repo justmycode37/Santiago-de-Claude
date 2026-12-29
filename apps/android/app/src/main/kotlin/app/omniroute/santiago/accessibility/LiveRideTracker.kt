@@ -2,6 +2,7 @@ package app.omniroute.santiago.accessibility
 
 import app.omniroute.santiago.journeys.Part
 import app.omniroute.santiago.journeys.lineLabel
+import app.omniroute.santiago.journeys.minutesFromSchedule
 import app.omniroute.santiago.journeys.parts
 import app.omniroute.santiago.journeys.sameAs
 import java.util.Locale
@@ -12,7 +13,6 @@ import kante.v1.Quay
 import kante.v1.QuayNoun
 import kante.v1.StopCall
 import kotlin.math.abs
-import kotlin.math.floor
 
 /*
  * Native counterpart of src/app/live-say.ts: which live changes of the open or followed journey are worth telling a
@@ -58,17 +58,7 @@ internal fun platformOf(stop: StopCall): String = (stop.quay.label + stop.quay.s
 /** The expected departure in ms, only when the engine gave one (live-say.ts's liveMs; no fallback to the timetable). */
 internal fun StopCall.expectedDepartureMs(): Long? = if (hasDep()) Integer.toUnsignedLong(dep) * 1000L else null
 
-/**
- * Whole minutes later than timetabled, 0 without a live forecast to compare (journey-steps.ts's lateMin, with
- * JavaScript's rounding: -1.5 → -1, 1.5 → 2).
- */
-internal fun lateMinutes(stop: StopCall): Int {
-    if (!hasForecast(stop)) return 0
-    val seconds = Integer.toUnsignedLong(stop.dep) - Integer.toUnsignedLong(stop.aimedDep)
-    return floor(seconds / 60.0 + 0.5).toInt()
-}
-
-private fun hasForecast(stop: StopCall) = stop.hasDep() && stop.live && stop.hasAimedDep()
+internal fun lateMinutes(stop: StopCall): Int = if (stop.live) stop.minutesFromSchedule(boarding = true) ?: 0 else 0
 
 private val RAIL =
     setOf(

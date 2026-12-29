@@ -7,7 +7,7 @@ import Foundation
 nonisolated enum SaidStandIn {
     private static func late(_ c: Kante_V1_StopCall, _ at: UInt32?, _ aimed: UInt32?) -> Int32? {
         guard c.live, let at, let aimed else { return nil }
-        return Int32(((Double(at) - Double(aimed) + 30) / 60).rounded(.down))
+        return Int32(OutsideClock.delay(at, aimed))
     }
     private static func moved(_ c: Kante_V1_StopCall) -> String? {
         c.hasPlannedLabel && !c.plannedLabel.isEmpty && QuayText.key(c.plannedLabel) != QuayText

@@ -453,18 +453,23 @@ final class VehicleLayer: MapLayer {
     fileprivate static let seatM = 1.5
     /// The traveller's dot sits in the vehicle they are in: at its place in it, on its track, as high as it.
     private func carry(_ scene: Scene) {
-        guard let host = surface?.host, let c = host.model.carried,
-              let v = source.vehicles.first(where: { $0.id == c.vehicle }) else { return }
-        if source.layout.isGoing(c.vehicle) {
-            if let at = host.model.carriedPlace(0) { host.carry((at, nil)) }
-        } else if let p = placed.first(where: { $0.vehicle.id == c.vehicle }),
-                  let (at, along) = p.place(ahead: c.metres)
-        {
+        guard let host = surface?.host, let c = host.model.carried else { return }
+        let to = seat(c, scene, host)
+        // (the map does not have it any more, as after the ride of a journey: the dot is where the fixes are, not where that was last)
+        if to != nil || host.carried != nil { host.carry(to) }
+    }
+    private func seat(_ c: MapModel.Carried, _ scene: Scene,
+                      _ host: MapHost) -> (at: CLLocationCoordinate2D, sea: Double?)?
+    {
+        guard let v = source.vehicles.first(where: { $0.id == c.vehicle }) else { return nil }
+        if source.layout.isGoing(c.vehicle) { return host.model.carriedPlace(0).map { ($0, nil) } }
+        if let p = placed.first(where: { $0.vehicle.id == c.vehicle }), let (at, along) = p.place(ahead: c.metres) {
             // (where one sits, not on the rails)
             let sea = scene.world == nil ? nil : scene.heights(p)
                 .map { $0.at(along, now: CACurrentMediaTime()).sea + Self.seatM }
-            host.carry((at, sea))
-        } else if let at = source.layout.middle(of: v, ahead: c.metres) { host.carry((at, nil)) }
+            return (at, sea)
+        }
+        return source.layout.middle(of: v, ahead: c.metres).map { ($0, nil) }
     }
 
     /// All that the vehicles are laid out by but themselves: when nothing of it is another, only those are laid out again that have moved.
