@@ -29,6 +29,7 @@ differences, each with its question.
 
 ## The release that is asked about
 
-Made from public sources by `kante build` and `kante client` (without the maps of the countries around), once, then kept in GitHub's
-cache. `DATA` in the workflow names it: another word there makes a new one (half an hour), and so does a cache that was dropped.
+Made from public sources by `kante build` and `kante client` (without the maps of the countries around), once, then kept
+for 90 days as artifacts that every branch's run takes (`same-answers-client-…`, `same-answers-server-…`). `DATA` in the workflow
+names it: another word there makes a new one.
 If a commit has another form of the files (`FORMAT`, a schema), its own program makes them from the same release: the answers have to stay the same all the same.

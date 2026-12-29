@@ -25,6 +25,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # (the release is an artifact of an earlier run, perhaps of another branch)
 
 concurrency:
   group: same-answers-${{ github.ref }}-${{ inputs.old }}-${{ inputs.new }}-${{ inputs.fault }}
@@ -106,6 +107,8 @@ jobs:
   data:
     needs: [which, programs]
     runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.made.outputs.run }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
@@ -113,21 +116,20 @@ jobs:
         with:
           path: programs
           pattern: programs-*
-      - id: client
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            release/client
-            release/live
-            release/about.json
-          key: same-answers-client-1-${{ env.DATA }}
-      - id: server
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            release/server
-            release/made-up.siri.xml
-          key: same-answers-server-1-${{ env.DATA }}
+      # An artifact, not a cache: a cache of one branch cannot be read from another.
+      - id: made
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_of() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$1&per_page=100" --jq \
+            '[.artifacts[]|select((.expired|not) and .workflow_run.head_repository_id==.workflow_run.repository_id)]|max_by(.id)|.workflow_run.id//empty'; }
+          run=$(run_of "same-answers-server-$DATA")
+          if [ -n "$run" ]; then
+            gh run download "$run" -R "$GITHUB_REPOSITORY" -n "same-answers-server-$DATA" -n "same-answers-client-$DATA" -D made
+            mkdir release && for f in made/*/*.tar.zst; do tar --zstd -xf "$f" -C release; rm "$f"; done
+          fi
+          echo "run=${run:-$GITHUB_RUN_ID}" | tee -a "$GITHUB_OUTPUT"
+          echo "is_there=${run:+yes}" >> "$GITHUB_OUTPUT"
       # (what a program needs in another form than the release has)
       - id: own
         uses: actions/cache/restore@v6
@@ -135,7 +137,7 @@ jobs:
           path: own
           key: same-answers-own-1-${{ env.DATA }}-${{ needs.which.outputs.old_code }}-${{ needs.which.outputs.new_code }}
       - uses: actions/setup-node@v7
-        if: steps.client.outputs.cache-hit != 'true' || steps.server.outputs.cache-hit != 'true'
+        if: steps.made.outputs.is_there == ''
         with:
           node-version: 24
       - name: The release that is asked about
@@ -148,21 +150,19 @@ jobs:
           mkdir -p own && touch own/made
           python3 engine/tools/same-answers/same_answers.py data --old programs/old --new programs/new --out release --own own --raw raw
           du -sh release/* own; cat release/about.json
-      - uses: actions/cache/save@v6
-        if: steps.client.outputs.cache-hit != 'true'
-        with:
-          path: |
-            release/client
-            release/live
-            release/about.json
-          key: same-answers-client-1-${{ env.DATA }}
-      - uses: actions/cache/save@v6
-        if: steps.server.outputs.cache-hit != 'true'
-        with:
-          path: |
-            release/server
-            release/made-up.siri.xml
-          key: same-answers-server-1-${{ env.DATA }}
+      - name: Packed for this run and all after it
+        if: steps.made.outputs.is_there == ''
+        run: |
+          mkdir packed
+          tar -C release -I 'zstd -T0 -1' -cf packed/client.tar.zst client live about.json
+          tar -C release -I 'zstd -T0 -6' -cf packed/server.tar.zst server made-up.siri.xml
+          ls -l packed
+      - uses: actions/upload-artifact@v7
+        if: steps.made.outputs.is_there == ''
+        with: { name: 'same-answers-client-${{ env.DATA }}', path: packed/client.tar.zst, compression-level: 0, retention-days: 90 }
+      - uses: actions/upload-artifact@v7
+        if: steps.made.outputs.is_there == ''
+        with: { name: 'same-answers-server-${{ env.DATA }}', path: packed/server.tar.zst, compression-level: 0, retention-days: 90 }
       - uses: actions/cache/save@v6
         if: steps.own.outputs.cache-hit != 'true'
         with:
@@ -191,22 +191,15 @@ jobs:
         with:
           path: programs
           pattern: programs-*
-      - uses: actions/cache/restore@v6
-        with:
-          path: |
-            release/client
-            release/live
-            release/about.json
-          key: same-answers-client-1-${{ env.DATA }}
-          fail-on-cache-miss: true
-      - uses: actions/cache/restore@v6
-        if: startsWith(matrix.set, 'server')
-        with:
-          path: |
-            release/server
-            release/made-up.siri.xml
-          key: same-answers-server-1-${{ env.DATA }}
-          fail-on-cache-miss: true
+      - name: The release that is asked about
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir release
+          for what in client ${{ startsWith(matrix.set, 'server') && 'server' || '' }}; do
+            gh run download ${{ needs.data.outputs.run }} -R "$GITHUB_REPOSITORY" -n "same-answers-$what-$DATA" -D made
+            tar --zstd -xf "made/$what.tar.zst" -C release && rm "made/$what.tar.zst"
+          done
       - uses: actions/cache/restore@v6
         with:
           path: own
