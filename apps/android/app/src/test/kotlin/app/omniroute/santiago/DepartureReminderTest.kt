@@ -384,8 +384,8 @@ class DepartureReminderTest {
                 Trip.newBuilder()
                     .setTripId(firstRide.tripId)
                     .setServiceDate(firstRide.serviceDate)
-                    .addCalls(firstRide.from.toBuilder().setLiveDep(firstRide.from.dep + delayS).setLive(true))
-                    .addCalls(firstRide.to.toBuilder().setLiveArr(firstRide.to.arr + delayS).setLive(true))
+                    .addCalls(firstRide.from.toBuilder().setDep(firstRide.from.dep + delayS).setLive(true))
+                    .addCalls(firstRide.to.toBuilder().setArr(firstRide.to.arr + delayS).setLive(true))
                     .build()
             val delayedResponse =
                 RefreshResponse.newBuilder()

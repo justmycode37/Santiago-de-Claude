@@ -2,6 +2,7 @@ package app.omniroute.santiago.now
 
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.kante.lat
 import java.nio.file.Files
 import kante.v1.Journey
 import kante.v1.Leg
