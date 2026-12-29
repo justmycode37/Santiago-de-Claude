@@ -86,7 +86,7 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
 
     /// When it says something else by itself: what to do, how the time left is shown, and what day it is.
     var turns: [Double] {
-        var out = [leave, arrive, SwissMidnight.before(leave), SwissMidnight.before(leave - 86_400)]
+        var out = [leave, arrive, SwissMidnight.before(leave), SwissMidnight.dayBefore(leave)]
         for t in [leave] + rides.flatMap({ [$0.dep, $0.arr] }) + [arrive] { out += [
             t,
             t - TripNow.countsS + 1,
@@ -111,7 +111,7 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
         }
         if let after = left.min(by: { $0.leave < $1.leave }) {
             // (until it leaves only its day changes)
-            turns = turns.union([SwissMidnight.before(after.leave), SwissMidnight.before(after.leave - 86_400)])
+            turns = turns.union([SwissMidnight.before(after.leave), SwissMidnight.dayBefore(after.leave)])
                 .filter { $0 < after.leave }.union([after.leave])
             strides = strides.filter { $0 < after.leave }
         }
@@ -173,6 +173,10 @@ nonisolated enum SwissMidnight {
         calendar.startOfDay(for: Date(timeIntervalSince1970: t))
             .timeIntervalSince1970
     }
+    /// Midnight of the Swiss calendar day before `t` (holds over 23-hour and 25-hour DST days).
+    static func dayBefore(_ t: Double) -> Double {
+        before(before(t) - 1)
+    }
     /// How many days from the one to the other: 0 is today.
     static func days(_ t: Double, from now: Double) -> Int {
         Int(((before(t) - before(now)) / 86_400).rounded())
@@ -184,6 +188,18 @@ nonisolated enum SwissMidnight {
 nonisolated extension OutsideJourney {
     /// The same as the Live Activity says, at the same places (`TripNow`), but by the times alone: where they are nobody knows here.
     func said(_ w: OutsideWords, isRightToLeft: Bool = false, now: Double) -> TripNow {
+        said(w, isRightToLeft: isRightToLeft, fromRide: 0, checkOff: true, now: now)
+    }
+
+    /// `fromRide`: never fall back to an earlier ride that the traveller is already past; `forcedOff`: show this trouble directly.
+    func said(
+        _ w: OutsideWords,
+        isRightToLeft: Bool = false,
+        fromRide: Int,
+        checkOff: Bool,
+        forcedOff: Off? = nil,
+        now: Double
+    ) -> TripNow {
         var n = TripNow(
             tone: .ride,
             symbol: "tram",
@@ -199,11 +215,12 @@ nonisolated extension OutsideJourney {
         ) }
         if let asOf { n.asOf = Self.date(asOf) }
         n.asOfText = asOf.map { OutsideWords.fill(w.asOf, Self.hm($0)) } ?? w.offline
-        if let off = off(now) { trouble(&n, off, w) }
-        else if now < rides[0].dep { ahead(&n, w, isRightToLeft, now: now) } else { underWay(
+        if let off = forcedOff ?? (checkOff ? off(now) : nil) { trouble(&n, off, w) }
+        else if fromRide == 0, now < rides[0].dep { ahead(&n, w, isRightToLeft, now: now) } else { underWay(
             &n,
             w,
             isRightToLeft,
+            fromRide: fromRide,
             now: now
         ) }
         if n.title
@@ -251,8 +268,8 @@ nonisolated extension OutsideJourney {
         n.day = isWalk || now < leave ? Self.day(leave, now: now, day, w) : nil
     }
 
-    private func underWay(_ n: inout TripNow, _ w: OutsideWords, _ isRightToLeft: Bool, now: Double) {
-        guard let i = rides.firstIndex(where: { $0.arr > now }) else {
+    private func underWay(_ n: inout TripNow, _ w: OutsideWords, _ isRightToLeft: Bool, fromRide: Int, now: Double) {
+        guard let i = rides.indices.dropFirst(fromRide).first(where: { rides[$0].arr > now }) else {
             (n.tone, n.symbol, n.verb, n.place) = (.walk, "figure.walk", w.walk, destination)
             return count(&n, to: arrive, .arrival, late: 0, w, isRightToLeft)
         }
