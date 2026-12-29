@@ -84,6 +84,9 @@ pub(super) struct Decision {
     /// They are, or they stand where by a good position they may well be: the station's walk may still have them on the last stairs. Nobody
     /// is told to hurry then, though it takes longer to be sure that they are there.
     fits: bool,
+    /// They stand at another stop in the street, which is clearly nearer: that the walk is nearly over does not make it theirs. (Where nobody
+    /// knows the others this is not said.)
+    other: bool,
 }
 
 /// So long fixes count (ms); coarser ones (m) say nothing.
@@ -284,6 +287,16 @@ impl State {
             && self.on_it(q, axis, &[*a, *b])
     }
 
+    /// (of trains it is not said: platforms are nearer to each other than a fix may be off)
+    fn stands_at_another(&self, q: &Question, axis: &Axis) -> bool {
+        !q.rail
+            && self.fixes.last().is_some_and(|f| q.now - f.at <= WINDOW)
+            && self.stood(MEASURED, BY_FIXES).is_some_and(|some| {
+                let (at, acc) = middle(some);
+                other(q, axis, at, acc)
+            })
+    }
+
     fn arrives(&self, q: &Question, axis: &Axis) -> bool {
         let Some(last) = self.fixes.last() else { return false };
         let near = |some: &[Seen]| {
@@ -366,7 +379,7 @@ impl Question {
             // (the fixes were measured from the other place)
             s = State { key: self.key.clone(), ..State::default() };
         }
-        let mut fits = false;
+        let (mut fits, mut is_other) = (false, false);
         if let Some(axis) = Axis::new(&self) {
             let last = s.fixes.last().map_or(f64::NEG_INFINITY, |f| f.at);
             if let Some(f) = self.fix.as_ref().filter(|f| f.acc > 0. && f.acc <= COARSE && f.at > last) {
@@ -388,8 +401,9 @@ impl Question {
                 self.on_platform || if s.there { !s.leaves(&self, &axis) } else { s.arrives(&self, &axis) }
             };
             fits = s.there || s.fits(&self, &axis);
+            is_other = !s.there && s.stands_at_another(&self, &axis);
         }
-        Decision { there: s.there, fits, state: serde_json::to_string(&s).unwrap() }
+        Decision { there: s.there, fits, other: is_other, state: serde_json::to_string(&s).unwrap() }
     }
 }
 
@@ -409,6 +423,7 @@ mod tests {
         q: Value,
         there: bool,
         fits: bool,
+        other: bool,
     }
 
     impl Phone {
@@ -419,7 +434,7 @@ mod tests {
             for (k, v) in more.as_object().unwrap() {
                 q[k] = v.clone();
             }
-            Self { state: Value::Null, t: 0., q, there: false, fits: false }
+            Self { state: Value::Null, t: 0., q, there: false, fits: false, other: false }
         }
 
         fn ask(&mut self, fix: Value) -> bool {
@@ -430,6 +445,7 @@ mod tests {
             self.state = a["is"]["state"].clone();
             self.there = a["is"]["there"].as_bool().unwrap();
             self.fits = a["is"]["fits"].as_bool().unwrap();
+            self.other = a["is"]["other"].as_bool().unwrap();
             self.there
         }
 
@@ -621,6 +637,20 @@ mod tests {
         // the platform reaches from the walk's end to the ride's start: a sign on it is no other stop
         let long = json!({"rail": false, "left": 40., "walkEnd": at(-90., 0.), "others": [at(-60., 5.)]});
         assert!(Phone::new(long).stands(-60., 5., 4., 12., Some(0.), 60).is_some());
+    }
+
+    /// Their ride leaves from the next bay now: they stand at a known other one, which is more than not to be there yet.
+    #[test]
+    fn standing_at_another_bay_is_said() {
+        let stands = |others: Value, x: f64, speed: f64| {
+            let mut p = Phone::new(json!({"rail": false, "left": 5., "others": others}));
+            p.stands(x, 3., 3., 10., Some(speed), 30);
+            (p.there, p.other)
+        };
+        assert_eq!(stands(json!([at(-40., 0.)]), -40., 0.1), (false, true));
+        assert_eq!(stands(json!([at(-40., 0.)]), 0., 0.1), (true, false));
+        assert!(!stands(json!([]), -40., 0.1).1, "nobody knows of another one");
+        assert!(!stands(json!([at(-40., 0.)]), -40., 1.3).1, "they walk by");
     }
 
     /// A tram's platform: its sign is at the front, that of the other direction at the back, across the tracks. They stand at the back.
