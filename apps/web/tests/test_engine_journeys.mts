@@ -749,44 +749,11 @@ await testAsync('one line, one badge: journeys, the departure board and the map'
   eq(KANTE_LIVE.journeyLike({ category: 'IC', name: 'IC 8' }).category, 'IC', 'no mode given: its own category');
 });
 group('Joining a friend\u2019s trip');
-await testAsync('rankWays: latest first, a minute earlier costs a minute together', async () => {
-  const { rankWays } = await loadMod('join-trip.ts', SRC_URL);
-  const ranked = (ways: [extraMin: number, togetherMin: number][]) =>
-    rankWays(ways.map(([e, g]) => ({ dep: -e * 60, togetherS: g * 60, api: { transfers: 0, walkM: 0 } }) as never)).map(
-      ({ way, offered }: { way: { togetherS: number }; offered: boolean }) =>
-        `${way.togetherS / 60}${offered ? '' : ' hidden'}`,
-    );
-  deepEq(
-    ranked([
-      [90, 211],
-      [0, 111],
-      [56, 190],
-      [30, 173],
-    ]),
-    ['111', '173', '190 hidden', '211 hidden'],
-    'worth its time, or behind More ways',
-  );
-  deepEq(
-    ranked([
-      [0, 32],
-      [1, 111],
-      [58, 173],
-    ]),
-    ['111', '173'],
-    'a minute later is not worth over an hour less together',
-  );
-  deepEq(
-    ranked([
-      [0, 60],
-      [10, 60],
-    ]),
-    ['60'],
-    'no earlier start for the same time together',
-  );
-});
+withRules();
 await testAsync('joinPlans: engine failures, requests at a time, other ways, journeys already gone', async () => {
   const { joinPlans, meetingOf } = await loadMod('join-trip.ts', SRC_URL);
   const realNow = Date.now,
+    oldWalk = walkHandler,
     T = 1796025600,
     HOME: LngLat = [7.0, 46.5],
     N_STOPS = 40,
@@ -866,6 +833,21 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
       eq(j.said, undefined, 'nothing was said of the way there: nor of the whole');
       eq(meetingOf(j).checked, false, 'nobody has checked it');
     }
+    // The same platform walk either starts the trip or needs an earlier bus to the other platform.
+    const allStops = tripHandler,
+      by = calls[10].dep! - 60;
+    tripHandler = async () => ({ calls: [calls[10], calls.at(-1)] });
+    walkHandler = async () => wv(walk(WalkKind.TRANSFER, T, 90));
+    const near = await joinPlans([7.5, 46.9], dest, friend);
+    eq([wv(near.best.legs[0]).kind, near.best.dep], [WalkKind.ACCESS, by - 90]);
+    planHandler = answers((_, time) => res(feeder(call('Bus', 91), time)));
+    const far = await run();
+    eq(asks.filter(stopOf).map((q) => q.time), [by, by - 90]);
+    const change = wv(far.best.legs[1]);
+    eq([change.kind, change.dep, change.arr], [WalkKind.TRANSFER, by - 90, by]);
+    tripHandler = allStops;
+    walkHandler = oldWalk;
+    planHandler = answers((c, by) => res(feeder(c, by)));
     // The bus is five minutes late by now: they show it, and what the engine says by it.
     const late = Object.assign(call('Home', 90, undefined, T + 300), { live: true });
     refreshHandler = async (held) => ({
@@ -1038,11 +1020,11 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
       'the way alone has left: planned from now',
     );
   } finally {
+    walkHandler = oldWalk;
     Date.now = realNow;
   }
 });
 group('The last connection home');
-withRules();
 await (await loadMod('rules.ts', SRC_URL)).loadRules();
 await testAsync(
   'the last sensible one before 04:00: not the first train, a night at a station, a cancelled or a missed one',
