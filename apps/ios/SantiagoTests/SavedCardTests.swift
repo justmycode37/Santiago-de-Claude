@@ -430,8 +430,7 @@ final class SavedCardTests: XCTestCase {
         e.failure = nil
         let reopened = SavedCardStore(list: { _ in [s] }, keep: { _, new in s = new }, engine: e.engine, now: { now })
         await reopened.refresh()
-        XCTAssertEqual(e.asked.count, 2)
-        await reopened.refresh(all: true)
+        XCTAssertEqual(e.asked.count, 3, "a renewed timetable must not defer the first live check")
         XCTAssertEqual(e.asked.last?.first?.legs.first?.ride.tripID, "new")
         XCTAssertEqual(e.plans.count, 2)
         e.failure = .status(KanteError.notFound, message: nil)

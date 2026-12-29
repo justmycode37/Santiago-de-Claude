@@ -88,6 +88,11 @@ final class SavedCardStore {
 
     var waiting: [NowRetry] { records.values.map(\.retry).filter(\.isFailing) }
 
+    // A replacement timetable supplies new ride IDs. The first live question for them is still due.
+    private nonisolated static func renewed(_ saved: SavedJourney, _ timeline: JourneyTimeline) -> Bool {
+        saved.checked != nil && saved.heard == nil && !timeline.rides.contains { $0.live.contains { $0.told != nil } }
+    }
+
     private nonisolated enum Update: Sendable {
         case unchanged, missing
         case save(JourneyTimeline, heard: Double?)
@@ -106,7 +111,11 @@ final class SavedCardStore {
             for c in placed(now: t).all where c.says.stage != .there {
                 let s = c.saved, r = record(s)
                 guard let timeline = r.timeline, !timeline.rides.isEmpty, !s.j.rides.isEmpty,
-                      all || r.retry.isDue(secs()) || c.says.isDue(asked: s.checked, tried: r.tried, now: t)
+                      all || r.retry.isDue(secs()) || c.says.isDue(
+                          asked: Self.renewed(s, timeline) ? nil : s.checked,
+                          tried: r.tried,
+                          now: t
+                      )
                 else { continue }
                 (r.tried, r.turn) = (t, current)
                 group.addTask { [engine] in
@@ -163,8 +172,7 @@ final class SavedCardStore {
             return .save(updated, heard: oldest > .distantPast ? oldest.timeIntervalSince1970 : bookmark.heard)
         } catch let e as KanteError where e.code == KanteError.notFound {
             // A first partial answer and a renewed timetable both have no whole-journey timestamp.
-            let hasNews = timeline.rides.contains { $0.live.contains { $0.told != nil } }
-            guard bookmark.checked == nil || bookmark.heard != nil || hasNews else { return .missing }
+            guard !renewed(bookmark, timeline) else { return .missing }
             let saved = bookmark.j
             // The timetable may have renumbered a train. With the position this can only go to CachedPlan.
             try Task.checkCancellation()
