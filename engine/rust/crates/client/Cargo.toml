@@ -31,6 +31,8 @@ rayon.workspace = true
 
 [features]
 mem = []
+# With `mem`: examples/memory.rs has the allocator that the library has on a phone (kante_core::large).
+straight = []
 # With `mem`: what the searches did, in examples/searches.rs.
 stats = ["kante-raptor/stats"]
 

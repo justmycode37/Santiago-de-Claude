@@ -1,4 +1,4 @@
-//! What the memory at the peak of a question is made of: every large piece that is held then, by the place in the code that asked for it.
+//! What the memory at the peak of a question is made of: what is held then, by the place in the code that asked for it.
 //!     peak FILES QUESTIONS 229,411 [KEEP folder] (numbers of lines; those before them are not asked)
 use kante_client::{Answer, Engine};
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -8,11 +8,13 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
-/// Smaller pieces are only counted.
+/// Of the smaller pieces one in so many is looked at, and stands for all of them.
+const ONE_IN: usize = 61;
 const LARGE: usize = 32 << 10;
 struct Traced;
 static LIVE: AtomicUsize = AtomicUsize::new(0);
 static SMALL: AtomicUsize = AtomicUsize::new(0);
+static TURN: AtomicUsize = AtomicUsize::new(0);
 static NEXT: AtomicUsize = AtomicUsize::new(usize::MAX);
 type Pieces = Vec<(usize, Arc<Backtrace>)>;
 static HELD: Mutex<Option<HashMap<usize, (usize, Arc<Backtrace>)>>> = Mutex::new(None);
@@ -28,13 +30,19 @@ fn quietly(f: impl FnOnce()) {
     });
 }
 fn came(p: *mut u8, n: usize) {
+    // (what the looking itself takes)
+    if INSIDE.try_with(Cell::get).unwrap_or(true) {
+        return;
+    }
     let live = LIVE.fetch_add(n, Relaxed) + n;
     if n < LARGE {
         SMALL.fetch_add(n, Relaxed);
-    } else {
+    }
+    let of = if n < LARGE { ONE_IN } else { 1 };
+    if of == 1 || TURN.fetch_add(1, Relaxed) % ONE_IN == 0 {
         quietly(|| {
             let t = Arc::new(Backtrace::force_capture());
-            HELD.lock().unwrap().get_or_insert_default().insert(p as usize, (n, t));
+            HELD.lock().unwrap().get_or_insert_default().insert(p as usize, (n * of, t));
         });
     }
     if live > NEXT.load(Relaxed) {
@@ -46,14 +54,17 @@ fn came(p: *mut u8, n: usize) {
     }
 }
 fn went(p: *mut u8, n: usize) {
+    // (what the looking itself takes)
+    if INSIDE.try_with(Cell::get).unwrap_or(true) {
+        return;
+    }
     LIVE.fetch_sub(n, Relaxed);
     if n < LARGE {
         SMALL.fetch_sub(n, Relaxed);
-    } else {
-        quietly(|| {
-            HELD.lock().unwrap().get_or_insert_default().remove(&(p as usize));
-        });
     }
+    quietly(|| {
+        HELD.lock().unwrap().get_or_insert_default().remove(&(p as usize));
+    });
 }
 // SAFETY: `System` does it all; beside it the pieces are written down.
 unsafe impl GlobalAlloc for Traced {

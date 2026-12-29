@@ -1160,7 +1160,11 @@ pub mod mem {
     static LIVE: AtomicUsize = AtomicUsize::new(0);
     static PEAK: AtomicUsize = AtomicUsize::new(0);
 
-    pub struct CountingAlloc;
+    /// Counts what `A` gives.
+    pub struct Counting<A>(pub A);
+    pub type CountingAlloc = Counting<System>;
+    #[allow(non_upper_case_globals)]
+    pub const CountingAlloc: CountingAlloc = Counting(System);
 
     #[inline]
     fn grew(n: usize) {
@@ -1170,11 +1174,11 @@ pub mod mem {
         }
     }
 
-    // SAFETY: delegates directly to `System` while tracking live/peak byte counters.
-    unsafe impl GlobalAlloc for CountingAlloc {
+    // SAFETY: delegates directly to `A` while tracking live/peak byte counters.
+    unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
         #[inline]
         unsafe fn alloc(&self, l: Layout) -> *mut u8 {
-            let p = System.alloc(l);
+            let p = self.0.alloc(l);
             if !p.is_null() {
                 grew(l.size());
             }
@@ -1182,7 +1186,7 @@ pub mod mem {
         }
         #[inline]
         unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
-            let p = System.alloc_zeroed(l);
+            let p = self.0.alloc_zeroed(l);
             if !p.is_null() {
                 grew(l.size());
             }
@@ -1190,12 +1194,12 @@ pub mod mem {
         }
         #[inline]
         unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
-            System.dealloc(p, l);
+            self.0.dealloc(p, l);
             LIVE.fetch_sub(l.size(), Relaxed);
         }
         #[inline]
         unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
-            let q = System.realloc(p, l, new);
+            let q = self.0.realloc(p, l, new);
             if !q.is_null() {
                 if new >= l.size() {
                     grew(new - l.size());

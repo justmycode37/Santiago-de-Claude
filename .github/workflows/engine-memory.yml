@@ -40,7 +40,7 @@ jobs:
             cp /tmp/examples/* engine/rust/crates/client/examples/
           fi
           cd engine/rust
-          cargo build --release -p kante-client --features mem,kante-raptor/compact$([ ${{ matrix.side }} = new ] && echo ,kante-walk/compact) --example memory --example questions
+          cargo build --release -p kante-client --features mem,kante-raptor/compact$([ ${{ matrix.side }} = new ] && echo ,kante-walk/compact,straight) --example memory --example questions
           mkdir -p /tmp/out && cp target/release/examples/{memory,questions} /tmp/out/
         env:
           CARGO_PROFILE_RELEASE_DEBUG: '0'

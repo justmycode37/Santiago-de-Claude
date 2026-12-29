@@ -7,6 +7,10 @@ use std::ffi::{c_char, CStr};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 
+#[cfg(any(target_os = "ios", target_os = "android"))]
+#[global_allocator]
+static STRAIGHT: kante_core::large::Straight = kante_core::large::Straight;
+
 pub struct Handle {
     engine: Engine,
     pool: rayon::ThreadPool,
