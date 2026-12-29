@@ -56,8 +56,8 @@ Piers, arches, trusses and cables are schematic. The viewer keeps parallel decks
 At close zoom it animates live vehicles using the same motion data as the main map.
 Road and rail vehicles use a matching deck within 8 m and 45° of their heading. Ambiguous
 crossings and partially loaded decks fall back to terrain height. The indoor station
-viewer is a separate screen. See
-[Android parity](android-parity.md) for switching to Classic.
+viewer is a separate screen. [Android parity](android-parity.md#differences-between-apps) lists
+the differences between the native map and the web renderer.
 
 The following sections describe the web renderer.
 

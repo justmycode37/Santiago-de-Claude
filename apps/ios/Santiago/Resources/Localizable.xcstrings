@@ -49863,6 +49863,29 @@
         }
       }
     },
+    "This trip needs data that is not available on this device. Try choosing two stops in search.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für diese Reise fehlen Daten auf diesem Gerät. Wählen Sie in der Suche zwei Haltestellen aus."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il manque des données sur cet appareil pour ce trajet. Essayez de choisir deux arrêts dans la recherche."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Su questo dispositivo mancano dati per questo viaggio. Prova a scegliere due fermate nella ricerca."
+          }
+        }
+      }
+    },
     "This week": {
       "extractionState": "manual",
       "localizations": {

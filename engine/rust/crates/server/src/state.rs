@@ -262,6 +262,13 @@ impl App {
 
         let maps_heap = kante_core::mem::heap();
         let mut app = kante_answer::App::new(tt, router, true);
+        let stations = data_dir.join("stations3d");
+        app.stations = load_opt(stations.is_dir(), "station index", || {
+            let index = std::fs::read_to_string(stations.join("index.js"))?;
+            kante_answer::stations::Stations::new(&index, move |key| {
+                Ok(std::fs::read_to_string(stations.join(format!("{key}.js")))?)
+            })
+        });
         app.walks_abroad = walk.is_some() && m.built_with(manifest::WALKGRAPH, manifest::BORDER, ".osm.pbf");
         (app.walk, app.links, app.fp_normal, app.fp_step_free, app.fp_few) =
             (walk, stop_links, fp_normal, fp_step_free, fp_few);

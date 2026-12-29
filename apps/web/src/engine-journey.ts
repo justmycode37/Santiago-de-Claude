@@ -99,7 +99,7 @@ export interface JourneyOptions {
   realtime?: boolean;
   /** Planned through these: the trip's vias may be fewer by now (those behind you are gone). */
   via?: JourneyVia | null;
-  request: { body: PlanBody; earlier?: string | null; later?: string | null; choose?: Choose };
+  request: { body: PlanBody; earlier?: string | null; later?: string | null; choose?: Choose; publicTrip?: boolean };
 }
 export interface JourneyEdge {
   ref: string;
@@ -220,7 +220,12 @@ function applyTrip(ride: JourneyRide, n: number, trip: Trip) {
     if (!s.skipped) for (const t of ['arr', 'dep'] as const) if (s[t] != null) s[t] = prev = Math.max(prev, s[t]!);
 }
 /** What the engine answered of the trip of leg `n`, if there is news of it (`Refresh`). */
-function take(ride: JourneyRide, n: number, answer: RefreshResponse | null | undefined, now: number): boolean {
+function take(
+  ride: JourneyRide,
+  n: number,
+  answer: Pick<RefreshResponse, 'trips' | 'realtime'> | null | undefined,
+  now: number,
+): boolean {
   const { tripId, serviceDate } = ride.legs[n],
     trip = answer?.trips.find((t) => t.tripId === tripId && t.serviceDate === serviceDate),
     k = ride.live[n];
@@ -398,19 +403,21 @@ export const viaRefusal = (e: unknown) =>
       ? 'Two via stops in a row are within walking distance of each other. Keep one of them, with a stay long enough for both.'
       : null;
 export function request(
-  fromLL: LngLat | null | undefined,
+  from: LngLat | string | null | undefined,
   dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined,
   query?: TimeQuery | null,
   routing?: RoutingOptions,
   via?: ViaAsk,
 ) {
-  if (!fromLL || !dest?.lngLat) return null;
+  if (!from || !dest?.lngLat) return null;
+  // In a station link, exact includes the walk from the station's published point to the platform.
+  const ref = typeof from === 'string' ? (p: { kanteId?: string }) => ({ id: p.kanteId }) : placeRef;
   const body: PlanBody = {
-    start: { case: 'from', value: { pos: coord(fromLL) } },
-    to: placeRef({ lngLat: dest.lngLat, kanteId: dest.kanteId }),
+    start: { case: 'from', value: typeof from === 'string' ? { id: from, exact: true } : { pos: coord(from) } },
+    to: ref({ lngLat: dest.lngLat, kanteId: dest.kanteId }),
     options: routing || options(),
   };
-  if (via) body.via = viasOf(via).map((v) => ({ place: placeRef(v), stayS: v.stayS }));
+  if (via) body.via = viasOf(via).map((v) => ({ place: ref(v), stayS: v.stayS }));
   const { mode, date, time, at: atMs } = query || {};
   if (date || time) {
     const now = swissParts(nowMs()),
@@ -421,10 +428,10 @@ export function request(
   }
   return body;
 }
-export async function ask(body: PlanAsk): Promise<PlanResponse | null> {
+export async function ask(body: PlanAsk, publicTrip = false): Promise<PlanResponse | null> {
   if (!KANTE) throw Object.assign(new Error('engine.js not loaded'), { reason: 'off' });
   try {
-    const res = await KANTE.plan(body),
+    const res = await KANTE.plan(body, publicTrip),
       c = body.choose;
     if (res && (c?.windowS || c?.lessWalking || c?.flatter || c?.fewerChanges) && !res.choice?.ranked)
       throw new Error('This engine does not support flexible journeys yet.');
@@ -432,7 +439,7 @@ export async function ask(body: PlanAsk): Promise<PlanResponse | null> {
   } catch (e) {
     if (body.via?.length === 1 && viaAtEnd(e)) {
       delete body.via;
-      const res = await ask(body);
+      const res = await ask(body, publicTrip);
       for (const j of res ? [...res.journeys, res.walkOnly] : []) if (j) (j as Journey).viaLeftOut = true;
       return res;
     }
@@ -446,13 +453,14 @@ const outOf = (js: (Journey | null)[]) =>
       by.get(id!) ?? null
   )(new Map(js.flatMap((j) => (j ? [[j.id, j] as const] : []))));
 async function plans(
-  fromLL: LngLat | null | undefined,
+  from: LngLat | string | null | undefined,
   dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined,
   query?: TimeQuery | null,
   want?: { rides: string },
   via?: ViaAsk,
+  publicTrip = false,
 ): Promise<JourneyOptions | null> {
-  const body = request(fromLL, dest, query, undefined, via);
+  const body = request(from, dest, query, undefined, via);
   if (!body) return null;
   const prefs = query?.preferences ?? routeDefaults();
   if (query?.preferences) {
@@ -465,10 +473,15 @@ async function plans(
       : { lessOutside: prefs.lessOutside }),
     ...(want && { wanted: { rides: want.rides } }),
   };
-  return planned(body, choose, via);
+  return planned(body, publicTrip, choose, via);
 }
-async function planned(body: PlanBody, choose: Choose, via?: ViaAsk): Promise<JourneyOptions | null> {
-  const res = await ask({ ...body, choose }),
+async function planned(
+  body: PlanBody,
+  publicTrip: boolean,
+  choose: Choose,
+  via?: ViaAsk,
+): Promise<JourneyOptions | null> {
+  const res = await ask({ ...body, choose }, publicTrip),
     choice = res?.choice;
   if (!choice) return null;
   const walk = res.walkOnly ? journeyOf(res.walkOnly) : null,
@@ -485,20 +498,20 @@ async function planned(body: PlanBody, choose: Choose, via?: ViaAsk): Promise<Jo
       via,
       earlier: !!res.earlier,
       later: !!res.later,
-      request: { body, earlier: res.earlier, later: res.later, choose: { ...choose, shown: choice } },
+      request: { body, earlier: res.earlier, later: res.later, choose: { ...choose, shown: choice }, publicTrip },
     }
   );
 }
 /** The same question once more, for the rides as `conn` has them now. */
 function again(o: JourneyOptions, conn: Journey) {
   const { shown: _, ...choose } = o.request.choose ?? {};
-  return planned(o.request.body, { ...choose, wanted: { rides: ridesOf(conn) } }, o.via);
+  return planned(o.request.body, o.request.publicTrip === true, { ...choose, wanted: { rides: ridesOf(conn) } }, o.via);
 }
 async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'later') {
   const r = o?.request,
     page = r?.[dir];
   if (!o || !r || !page) return false;
-  const res = await ask({ ...r.body, page, choose: r.choose ?? {} }),
+  const res = await ask({ ...r.body, page, choose: r.choose ?? {} }, r.publicTrip),
     choice = res?.choice;
   if (choice) {
     const of = outOf([...o.list, o.walk, ...res.journeys.map(journeyOf)]);

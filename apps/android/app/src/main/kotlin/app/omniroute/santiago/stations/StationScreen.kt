@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Train
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.CircularProgressIndicator
@@ -127,7 +126,7 @@ private val DarkBackdrop = Color(0xFF141518)
  * @param fromPlatform / [toPlatform] the walk's ends as platform names ("7", "7A-D", "Kante H"); either may be null,
  *   the traveller then picks it in the card. [from] / [to] take any end (an entrance, a position) and win over these.
  * @param stepFree the journey's step-free setting; the traveller can change it here too
- * @param onOpenWeb opens the web app's station view (the fallback when this one cannot draw)
+ * @param onDepartures opens the departure board for this station
  */
 @Composable
 fun StationScreen(
@@ -136,7 +135,7 @@ fun StationScreen(
     toPlatform: String?,
     stepFree: Boolean,
     onBack: () -> Unit,
-    onOpenWeb: () -> Unit,
+    onDepartures: () -> Unit,
     modifier: Modifier = Modifier,
     from: StationPoint? = null,
     to: StationPoint? = null,
@@ -341,7 +340,7 @@ fun StationScreen(
         boarding = boarding,
         indoor = indoor,
         onBack = onBack,
-        onOpenWeb = onOpenWeb,
+        onDepartures = onDepartures,
         onStepFreeChange = onStepFreeChange,
         onScanSign = onScanSign,
         modifier = modifier,
@@ -365,7 +364,7 @@ internal fun StationScreenLayout(
     boarding: BoardingCoaches? = null,
     indoor: IndoorStation? = null,
     onBack: () -> Unit,
-    onOpenWeb: () -> Unit,
+    onDepartures: () -> Unit,
     onStepFreeChange: ((Boolean) -> Unit)? = null,
     onScanSign: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -504,9 +503,9 @@ internal fun StationScreenLayout(
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
                 Spacer(Modifier.size(16.dp))
-                StationPillButton(onClick = onOpenWeb, primary = true) {
+                StationPillButton(onClick = onDepartures, primary = true) {
                     Text(
-                        trStation("Show it in the web app"),
+                        trStation("Departures"),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                     )
@@ -587,11 +586,10 @@ internal fun StationScreenLayout(
             }
         }
 
-        // Top-end floating web fallback button
         StationCircleButton(
-            icon = Icons.Filled.OpenInBrowser,
-            description = trStation("Open the station in the web app"),
-            onClick = onOpenWeb,
+            icon = Icons.Filled.Train,
+            description = trStation("Departures"),
+            onClick = onDepartures,
             modifier =
                 Modifier.align(Alignment.TopEnd)
                     .statusBarsPadding()

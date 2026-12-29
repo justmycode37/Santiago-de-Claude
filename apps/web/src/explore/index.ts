@@ -6,6 +6,7 @@ import { h, kBtn } from '../app/sheet.ts';
 import { EXTENSIONS } from '../extensions/runtime.ts';
 import { LAYERS } from '../layers.ts';
 import { nowMs } from '../now.ts';
+import { loadRules } from '../rules.ts';
 import { SETTINGS } from '../settings.ts';
 import { icon } from '../shell/icons.ts';
 import { currentPage, onPage } from '../shell/pages.ts';
@@ -56,8 +57,12 @@ export function start(host: HTMLElement) {
     timer = 0,
     frame = 0;
   const load = () =>
-    (loading ??= Promise.all([file<Photos>('photos'), ...FILES.map((f) => file<(string | number)[][]>(f))]).then(
-      ([p, ...rows]) => {
+    (loading ??= Promise.all([
+      loadRules(),
+      file<Photos>('photos'),
+      ...FILES.map((f) => file<(string | number)[][]>(f)),
+    ]).then(
+      ([, p, ...rows]) => {
         photos = p as Photos;
         store.data = readData(Object.fromEntries(FILES.map((f, i) => [f, rows[i] as (string | number)[][]])));
         return true;

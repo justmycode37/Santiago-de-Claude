@@ -4,6 +4,7 @@ import { KanteJourney, viaLeftOut, type Journey, type JourneyOptions, type Journ
 import { KANTE_LIVE } from '../live.ts';
 import { loadTrain, sectionSectors, type TrainCoach, type TrainCrowd, type TrainShown } from '../train-formation.ts';
 import { gpsOn, recentFixList, userLngLat } from './location.ts';
+import { loadRules, rulesNow } from '../rules.ts';
 import { RIDE_DETECT, type RideMatch, type RidePace } from './ride-detect.ts';
 import {
   journey,
@@ -16,7 +17,7 @@ import {
   type JourneyVia,
 } from './state.ts';
 import { sayViaLeftOut } from './tracking.ts';
-import { appSettingsAction, showToast } from '../toast.ts';
+import { showToast } from '../toast.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import { jBody, jFoot, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
 import {
@@ -126,7 +127,6 @@ import {
   renderJourney,
   retryJourney,
   startJourney,
-  tripKey,
   updatePillTimes,
 } from './pill.ts';
 import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
@@ -142,7 +142,6 @@ import { meetingOf, type Meeting } from '../join-trip.ts';
 import { openVia, rememberMode, setFollowing } from './trip-ends.ts';
 import { nowMs, toNow } from '../now.ts';
 import { wayBack } from './last-way-home.ts';
-import * as reminders from './trip-reminders.ts';
 import { speedOf } from '../gps-filter.ts';
 import {
   AlertSeverity,
@@ -654,7 +653,6 @@ function ladderBlock(
   );
   return li;
 }
-const { rank, recentFixes, headingOf, snapshot } = RIDE_DETECT;
 export interface OnboardPick {
   trip: Trip;
   at: number;
@@ -725,43 +723,32 @@ export async function findOnboard() {
   const seq = ++r.seq;
   if (!gpsOn() || !userLngLat) return setOnboard(r, { kind: 'fail', why: 'gps' });
   setOnboard(r, { kind: 'busy', what: 'find' });
-  const win = recentFixes(recentFixList(), Date.now());
-  const res = await nearTrips(
-    userLngLat,
-    headingOf(win),
-    Math.min(4000, Math.max(1500, (speedOf(win) ?? 0) * 180)),
-    12,
-    { wayM: 800, dest: r.dest.lngLat },
-  );
+  const rules = rulesNow() ?? (await loadRules().catch(() => null));
+  if (!wanted(r, seq)) return;
+  if (!gpsOn() || !userLngLat) return setOnboard(r, { kind: 'fail', why: 'gps' });
+  const recent = rules && RIDE_DETECT.detect(rules, recentFixList(), Date.now());
+  if (!rules || !recent) return setOnboard(r, { kind: 'fail', why: 'down' });
+  const half = Math.min(4000, Math.max(1500, (speedOf(recent.win) ?? 0) * 180));
+  const res = await nearTrips(userLngLat, recent.heading, half, 12, { wayM: 800, dest: r.dest.lngLat });
   if (!wanted(r, seq)) return;
   if (!res || (!res.trips.length && res.missing)) return setOnboard(r, { kind: 'fail', why: 'down' });
-  const byKey = new Map(res.trips.map((t) => [tripKey(t.trip), t]));
-  const ranking = rank(
+  const trips = res.trips.flatMap((t) => {
+    const cand = candidateOf(t.trip);
+    return cand ? [{ ...t, cand }] : [];
+  });
+  const ranking = RIDE_DETECT.rank(
+    rules,
     liveFixes(),
-    res.trips.map((t) => candidateOf(t.trip)).filter((c) => !!c),
+    trips.map((t) => t.cand),
     nowMs(),
     r.dest.lngLat,
   );
-  const picks = ranking.ranked.flatMap((x): OnboardPick[] => {
-    const t = byKey.get(x.cand.key),
-      next =
-        t && x.match.nextSeq != null
-          ? ((t.trip.calls || []).find((c) => c.seq === x.match.nextSeq)?.quay?.stationName ?? null)
-          : null;
-    return t
-      ? [
-          {
-            trip: t.trip,
-            at: t.at,
-            match: x.match,
-            next,
-            distM: x.distM,
-            track: x.track,
-            turn: x.turn,
-            toward: x.toward,
-          },
-        ]
-      : [];
+  if (!ranking) return setOnboard(r, { kind: 'fail', why: 'down' });
+  const picks = ranking.ranked.map(({ index, match, distM, track, turn, toward }): OnboardPick => {
+    const { trip, at } = trips[index];
+    const next =
+      match.nextSeq == null ? null : (trip.calls.find((c) => c.seq === match.nextSeq)?.quay?.stationName ?? null);
+    return { trip, at, match, next, distM, track, turn, toward };
   });
   setOnboard(r, { kind: 'pick', picks, walkFirst: walkFirst(ranking.pace, picks) });
 }
@@ -777,12 +764,13 @@ export async function pickOnboard(p: OnboardPick) {
   setOnboard(r, { kind: 'busy', what: 'plan' });
   let { trip, at, match } = p;
   if (Date.now() - at > 20000) {
-    const fresh = KANTE ? await KANTE.liveTrip(trip.tripId, trip.serviceDate).catch(() => null) : null;
+    const fresh = KANTE ? await KANTE.cached.liveTrip(trip.tripId, trip.serviceDate).catch(() => null) : null;
     if (!still()) return drop();
     if (fresh) {
       [trip, at] = [fresh, Date.now()];
       const c = candidateOf(trip),
-        s = c && snapshot(liveFixes(), c, nowMs());
+        rules = rulesNow(),
+        s = c && rules && RIDE_DETECT.snapshot(rules, liveFixes(), c, nowMs());
       if (s && s.match.lastSeq >= match.lastSeq) match = s.match;
     }
   }
@@ -1369,7 +1357,6 @@ function spoken(line: readonly (Node | string | null)[]): Said[] {
   return out.map((p) => (typeof p === 'string' ? p.trim() : p)).filter(Boolean);
 }
 function buildHead(): HTMLDivElement {
-  if (journey.conn) reminders.syncLeave(); // (whichever head is shown: a walking direction open must not leave the reminder behind)
   if (journey.list && journey.options) return listHead();
   if (sheet.focus) return stepNav();
   const head = dv('jhead');
@@ -1425,8 +1412,7 @@ function buildHead(): HTMLDivElement {
   }
   const act = dv('jhead-act'),
     lp = liveParts(now, following),
-    rideNow = rides.some((st) => st.t0 != null && now >= st.t0 && now <= st.t1!),
-    set = reminders.leaveSet();
+    rideNow = rides.some((st) => st.t0 != null && now >= st.t0 && now <= st.t1!);
   if (lp?.alight && lp.alightKey && journey.conn)
     buzzAtStop(journey.conn, lp.alightKey, following, SETTINGS.prefs().alightBuzz);
   if (now <= end + 120000) {
@@ -1450,60 +1436,32 @@ function buildHead(): HTMLDivElement {
       line,
     );
   }
-  const bell =
-    !following && reminders.offerLeave(now)
-      ? withAct(
-          kBtn(
-            'round-btn bell' + (set ? ' on' : ''),
-            set ? 'Reminder set: cancel it' : 'Remind me when to leave',
-            () =>
-              void reminders.toggleLeave().then((r) => {
-                if (r === 'refused')
-                  showToast(
-                    'Notifications are off for this app: allow them in Android’s settings to be reminded.',
-                    8000,
-                    appSettingsAction(),
-                  );
-                renderHead(true);
-              }),
-            kIcon('bell', 18),
-          ),
-          'bell',
-        )
-      : null;
-  const endEl = (...items: (HTMLElement | null | undefined)[]) =>
-    ((g) => (g.length > 1 ? [sp('jhead-end', ...g)] : g))(items.filter((x): x is HTMLElement => !!x));
   if (now > end + 120000) act.append(actSpan('gone', 'This journey has ended'));
   else if (TRIP.look && !following && rideCancelled(journey.conn)) act.append(actSpan('late', 'Cancelled'));
   else if (lp?.kind === 'off')
     act.append(
       actSpan('late', lp.parts),
-      ...endEl(withAct(kBtn('pill-btn small', null, replan, kIcon('refresh', 16), 'Replan'), 'replan'), bell),
+      withAct(kBtn('pill-btn small', null, replan, kIcon('refresh', 16), 'Replan'), 'replan'),
     );
   else if (
     lp &&
     !(TRIP.look && !following && !lp.alight && now < start) &&
     (lp.kind === 'gps' || (lp.kind === 'est' && (rideNow || following)))
-  )
-    act.append(
-      actSpan(lp.alight ? 'alight' : '', lp.parts),
-      ...endEl(
-        lp.rest && lp.restLevel !== 'ok'
-          ? sp('jhead-rest' + (lp.restLevel ? ' hurry-' + lp.restLevel : ''), lp.rest)
-          : null,
-        bell,
-      ),
-    );
-  else {
+  ) {
+    act.append(actSpan(lp.alight ? 'alight' : '', lp.parts));
+    if (lp.rest && lp.restLevel !== 'ok')
+      act.append(sp('jhead-rest' + (lp.restLevel ? ' hurry-' + lp.restLevel : ''), lp.rest));
+  } else {
     const a = firstAction(now, own ? start : null);
     act.append(
       a.text
         ? actSpan(a.gone ? 'gone' : a.state || '', a.text, a.gone || !a.delay || a.delay < 2 ? null : kDelay(a.delay))
-        : a.quay || bell
+        : a.quay
           ? sp(null)
           : '',
-      ...endEl(a.quay && kPlat(a.quay, true), bell),
     );
+    const platform = a.quay && kPlat(a.quay, true);
+    if (platform) act.append(platform);
   }
   const stale = following || rideNow ? liveStale(now) : null;
   if (following) {
@@ -1524,12 +1482,6 @@ function buildHead(): HTMLDivElement {
   });
   return head;
 }
-// The lock screen says the line as the page shows it, translated: read once the page has it and its translator (a MutationObserver) has been.
-const syncNotice = () =>
-  queueMicrotask(() => {
-    const act = isFollowing() && jHead.querySelector('.guidance .jhead-act');
-    if (act) reminders.syncOngoing(act, jHead.querySelector('.jhead-stale')?.textContent);
-  });
 let headKind = '',
   stepSaid = '',
   msgSaid = '',
@@ -1547,7 +1499,7 @@ export function renderHead(force?: boolean) {
   }
   const node = buildHead(),
     key = node.outerHTML;
-  if (!force && key === sheet.headKey) return syncNotice();
+  if (!force && key === sheet.headKey) return;
   if (!sheet.headKey) headKind = stepSaid = msgSaid = '';
   sheet.headKey = key;
   const was =
@@ -1555,7 +1507,6 @@ export function renderHead(force?: boolean) {
       ? document.activeElement
       : null;
   jHead.replaceChildren(node);
-  syncNotice();
   if (was && !was.isConnected) {
     const same = was.dataset.act ? node.querySelector<HTMLButtonElement>(`[data-act="${was.dataset.act}"]`) : null;
     const heading = node.querySelector<HTMLElement>('h1, h2, [role="heading"]');

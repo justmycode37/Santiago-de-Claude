@@ -211,7 +211,6 @@ class FaresUiTest {
                 enabled = true,
                 onEnable = {},
                 onBack = {},
-                onWeb = {},
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -251,7 +250,6 @@ class FaresUiTest {
                 enabled = true,
                 onEnable = {},
                 onBack = {},
-                onWeb = {},
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -285,7 +283,6 @@ class FaresUiTest {
                 enabled = true,
                 onEnable = {},
                 onBack = {},
-                onWeb = {},
                 modifier = Modifier.fillMaxSize(),
             )
         }

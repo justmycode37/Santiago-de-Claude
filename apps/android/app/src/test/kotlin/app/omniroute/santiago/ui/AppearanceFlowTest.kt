@@ -111,7 +111,7 @@ class AppearanceFlowTest {
         assertFalse(model.settings.liquidGlass)
         assertEquals(GlassAppearance(), model.settings.glassAppearance)
         assertFalse(raw.contains(NATIVE_LIQUID_GLASS_KEY) || raw.contains(NATIVE_GLASS_APPEARANCE_KEY))
-        val classicBefore = raw.all.filterKeys { it in standardKeys || it.startsWith("changed:") }
+        val before = raw.all
         val prefsBefore = model.settings.prefs
 
         mountPhoneExperience(host.get(), ui, model)
@@ -183,10 +183,7 @@ class AppearanceFlowTest {
         val expectedLook = GlassPreset.Soft.applyTo(GlassAppearance(calm = true))
         assertEquals("1", raw.getString(NATIVE_LIQUID_GLASS_KEY, null))
         assertEquals(expectedLook, GlassAppearance.decode(raw.getString(NATIVE_GLASS_APPEARANCE_KEY, null)))
-        assertFalse(
-            raw.contains("changed:$NATIVE_LIQUID_GLASS_KEY") || raw.contains("changed:$NATIVE_GLASS_APPEARANCE_KEY"),
-        )
-        assertEquals(classicBefore, raw.all.filterKeys { it in standardKeys || it.startsWith("changed:") })
+        assertEquals(before, raw.all - NATIVE_LIQUID_GLASS_KEY - NATIVE_GLASS_APPEARANCE_KEY)
         assertEquals(prefsBefore, model.settings.prefs)
         assertFalse(model.satellite)
 
@@ -198,7 +195,7 @@ class AppearanceFlowTest {
 
         pressBack()
         assertNull(model.panel)
-        val reloaded = Settings(WebStorage(host.get())).apply { load() }
+        val reloaded = Settings(NativeStorage(host.get())).apply { load() }
         assertTrue(reloaded.liquidGlass)
         assertEquals(expectedLook, reloaded.glassAppearance)
         ui.runOnIdle { model.settings.load() }

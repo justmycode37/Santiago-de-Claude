@@ -29,8 +29,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.map.glass.readGlassConditions
 import app.omniroute.santiago.rendering.glass.GlassKind
+import app.omniroute.santiago.storage.NativeStorage
 import app.omniroute.santiago.storage.Settings
-import app.omniroute.santiago.storage.WebStorage
 import app.omniroute.santiago.ui.glass.GlassHost
 import app.omniroute.santiago.ui.glass.GlassRegistry
 import app.omniroute.santiago.ui.glass.LocalGlassRegistry
@@ -135,7 +135,7 @@ class LiquidGlassApi26SmokeTest {
         val activity = host.get()
         val resolverShadow = Shadows.shadowOf(activity.applicationContext.contentResolver)
         val lifecycleOwner = Api26LifecycleOwner(Lifecycle.State.RESUMED)
-        val settings = Settings(WebStorage(activity)).apply { load() }
+        val settings = Settings(NativeStorage(activity)).apply { load() }
 
         var observedEnabled = true
         var observedHighContrast = true
@@ -202,7 +202,7 @@ class LiquidGlassApi26SmokeTest {
         assertFalse(observedEnabled)
         assertTrue(observedHighContrast)
         assertTrue(settings.liquidGlass)
-        assertTrue(Settings(WebStorage(activity)).apply { load() }.liquidGlass)
+        assertTrue(Settings(NativeStorage(activity)).apply { load() }.liquidGlass)
         assertTrue(requireNotNull(registry).registered.isEmpty())
         assertFalse(readGlassConditions(activity).allowed)
         ui.onNodeWithTag(LIQUID_GLASS_TOGGLE_TAG).assertIsOn()

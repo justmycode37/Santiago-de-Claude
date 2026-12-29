@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A recent place or trip on the app's icon (AppBridgePlugin.shortcuts()): the clock of "Recent" in the search
+<!-- A recent place or trip on the app's icon: the clock of "Recent" in the search
      (apps/web/src/app/search-history-ui.ts CLOCK_ICON) in white on the app's navy, in the 48 dp a launcher gives a shortcut. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">

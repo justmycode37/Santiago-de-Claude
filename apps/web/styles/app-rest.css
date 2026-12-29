@@ -848,7 +848,7 @@ body.ride-note-on.pace-note-on .toast {
 }
 /* While you search or the menu is open, at the bottom: at the top it covered the first results, the chips ("Work
        saved" over the Work chip just saved) and the menu's labels. Above the keyboard: by the bottom of what is
-       visible (--vvh, main.ts), which a browser's keyboard covers the page under (the Android app's page ends above it). */
+       visible (--vvh, main.ts), which a browser's keyboard covers the page under. */
 body.searching #toast,
 body:not(.map-bar):has(.menu.open) #toast {
   top: calc(var(--vvh, 100dvh) - 24px - env(safe-area-inset-bottom));
@@ -3576,7 +3576,7 @@ body.journey-mode .kj.sheet-foot:not(:empty) {
   gap: 2px 12px;
   margin-top: 2px;
 }
-/* what goes at the row's end (the time to spare, the platform, the bell) stays at the end: on a line of its own
+/* what goes at the row's end (the time to spare, the platform) stays at the end: on a line of its own
        when there is no room beside what to do (larger text) */
 .kj .jhead-act > .jrow-act {
   flex: 1 1 auto;
@@ -3586,28 +3586,11 @@ body.journey-mode .kj.sheet-foot:not(:empty) {
 .kj .jhead-act > :not(:first-child) {
   margin-left: auto;
 }
-.kj .jhead-end {
-  min-width: 0;
-  max-width: 100%;
-}
 .big-text .kj .live-lead {
   white-space: normal;
 } /* (a long stop name wraps rather than running off the row) */
 .kj .jhead-act .pill-btn {
   align-self: center;
-}
-/* the bell beside the platform: a reminder when it is time to leave (trip-reminders.ts) */
-.kj .jhead-end {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.kj .jhead-act .bell {
-  align-self: center;
-}
-.kj .round-btn.bell.on {
-  background: var(--accent-ink);
-  color: var(--surface, #fff);
 }
 .kj .jhead-rest {
   flex: none;
@@ -5084,36 +5067,6 @@ html:has(#settingsPage.open) .stv {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-/* (the Android app: the stop's departures as a widget on the home screen) */
-.pf-widget {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  margin-left: auto;
-  border: 0;
-  border-radius: 22px;
-  background: color-mix(in srgb, var(--bar-text) 9%, transparent);
-  color: var(--bar-text);
-  cursor: pointer;
-}
-.pf-widget svg {
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.pf-widget:active {
-  opacity: 0.6;
-}
-.pf-widget:focus-visible {
-  outline: 2px solid var(--user-blue);
-  outline-offset: 2px;
 }
 /* (one row scrolled sideways, like Android's chips: wrapped, three of them pushed the departures half a card down) */
 .pf-near {

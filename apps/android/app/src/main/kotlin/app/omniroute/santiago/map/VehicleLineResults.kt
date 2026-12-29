@@ -60,7 +60,7 @@ fun VehicleLineResults(
 ) {
     val lookup =
         remember(client) {
-            VehicleLineLookup { box -> client.vehicles(VehiclesRequest.newBuilder().setBbox(box).build()) }
+            VehicleLineLookup { box -> client.cachedVehicles(VehiclesRequest.newBuilder().setBbox(box).build()) }
         }
     val parsed = remember(query) { vehicleLineQuery(query) } ?: return
     val from = userLocation?.takeIf { it.usable() && bounds?.contains(it) == true } ?: center

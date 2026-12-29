@@ -23,6 +23,7 @@ export interface RideEnd {
 }
 export interface Station3DTrain {
   id: string;
+  publicTrip: boolean;
   mode: 'train' | 'tram' | 'bus' | 'other';
   role: 'board' | 'alight';
   board: RideEnd;
@@ -461,10 +462,12 @@ const engineFormations = new Map<string, Promise<FormationGot>>(),
 const cache = new Map<string, Promise<Omit<TrainShown, 'train'>>>(),
   crowds = new Map<string, Promise<{ c: TrainShown['crowd']; failed: boolean }>>();
 export async function formationFor(
-  t: Pick<Station3DTrain, 'operator' | 'number' | 'date' | 'trip' | 'tripDate' | 'uic' | 'dep'>,
+  t: Pick<Station3DTrain, 'publicTrip' | 'operator' | 'number' | 'date' | 'trip' | 'tripDate' | 'uic' | 'dep'>,
   engine: TrainEngine,
   fresh = false,
 ): Promise<FormationGot> {
+  // Door-to-door coach planning can ask for a formation without going through loadTrain.
+  if (!t.publicTrip) return { formation: null, missing: 'nokey' };
   const evu = evuOf(t.operator),
     num = String(Number(t.number) || t.number || ''),
     day = t.tripDate || t.date,
@@ -544,6 +547,9 @@ export function sectionSectors(coaches: TrainCoach[]) {
   return [...new Set(coaches.filter(usable).flatMap((c) => c.sectors))].filter((s) => !other.has(s)).sort();
 }
 export function loadTrain(t: Station3DTrain, engine: TrainEngine, fresh = false): Promise<TrainShown> {
+  // The occupancy fallback sends the boarding station and departure time, even without a train number.
+  if (!t.publicTrip)
+    return Promise.resolve({ train: t, coaches: null, sectors: sectorList(t.sectors), crowd: t.occupancy ?? null });
   const id = [
     t.id,
     t.role,

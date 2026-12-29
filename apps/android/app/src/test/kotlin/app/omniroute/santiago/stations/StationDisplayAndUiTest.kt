@@ -423,6 +423,40 @@ class StationDisplayAndUiTest {
     }
 
     @Test
+    fun stationToolbarAndLoadFailureBothOpenDepartures() {
+        val state =
+            StationViewState(
+                stationId = "bern",
+                scope = CoroutineScope(mainLooperDispatcher),
+                initialFrom = null,
+                initialTo = null,
+                initialPrefs = StationRouter.Prefs(day = StationRouterTest.DAY),
+            )
+        var requests = 0
+        host.get().setContent {
+            SantiagoTheme("en", dark = false) {
+                StationScreenLayout(
+                    state = state,
+                    palette = StationPalette.LIGHT,
+                    backdrop = Color.White,
+                    reduceMotion = true,
+                    uic = null,
+                    onBack = {},
+                    onDepartures = { requests++ },
+                    renderGlSurface = false,
+                )
+            }
+        }
+        ui.onNodeWithContentDescription("Departures").assertIsDisplayed().performClick()
+        ui.runOnIdle {
+            assertEquals(1, requests)
+            state.loadError = "The 3D view could not be loaded."
+        }
+        ui.onNodeWithText("Departures").assertIsDisplayed().performClick()
+        ui.runOnIdle { assertEquals(2, requests) }
+    }
+
+    @Test
     fun frenchBernFirstScreenHasSingleRouteSummaryNoEnglishUnderpassClutterAndScrollableDetails() {
         val state = prepareLoadedState()
         val r = requireNotNull(state.route)
@@ -437,7 +471,7 @@ class StationDisplayAndUiTest {
                     reduceMotion = true,
                     uic = "8507000",
                     onBack = {},
-                    onOpenWeb = {},
+                    onDepartures = {},
                     onScanSign = {},
                     renderGlSurface = false,
                 )
@@ -541,7 +575,7 @@ class StationDisplayAndUiTest {
                             uic = "8507000",
                             boarding = boarding,
                             onBack = {},
-                            onOpenWeb = {},
+                            onDepartures = {},
                             renderGlSurface = false,
                         )
                     }
@@ -862,7 +896,7 @@ class StationDisplayAndUiTest {
                         uic = "8507000",
                         boarding = boarding,
                         onBack = {},
-                        onOpenWeb = {},
+                        onDepartures = {},
                         renderGlSurface = false,
                     )
                 }
@@ -974,7 +1008,7 @@ class StationDisplayAndUiTest {
                         uic = "8507000",
                         boarding = boarding,
                         onBack = {},
-                        onOpenWeb = {},
+                        onDepartures = {},
                         renderGlSurface = false,
                     )
                 }

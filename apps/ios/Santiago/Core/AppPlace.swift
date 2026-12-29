@@ -21,6 +21,8 @@ nonisolated struct AppPlace: Identifiable, Hashable, Codable, Sendable {
     var kind: Kind
     /// The engine's id for a station ("st:Parentch:1:sloid:7000") or place, when it has one.
     var kanteID: String?
+    /// Deliberately absent from CodingKeys. A restored station is private.
+    var isPublicStation = false
     /// An SF Symbol for the place.
     var symbol: String?
     /// Category words, e.g. "restaurant".

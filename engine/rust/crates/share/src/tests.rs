@@ -39,6 +39,19 @@ fn a_trip_is_a_few_characters() {
 }
 
 #[test]
+fn previews_never_receive_points() {
+    let mut t = trip(station(3000), station(218), &[ride(3000, DEP, 218, "IC8")]);
+    assert_eq!(send(&t).unwrap(), "/j/Jsru3aQDnx5");
+    t.via.push(Via { end: point(47., 8.), stay: 120 });
+    assert_eq!(send(&t).unwrap(), format!("/j/Jsru3aQDnx5#{}", write(&t).unwrap()));
+    t.from = point(46., 7.);
+    t.to = point(47.5, 8.5);
+    assert_eq!(send(&t).unwrap(), format!("/j/Jsru3aQDnx5#{}", write(&t).unwrap()));
+    t.rides = Some(String::new());
+    assert_eq!(send(&t).unwrap(), format!("#{}", write(&t).unwrap()));
+}
+
+#[test]
 fn all_there_can_be_said_comes_out_again() {
     let rides = [
         ride(99_999, DEP + 25, 1_400_123, "S3"),

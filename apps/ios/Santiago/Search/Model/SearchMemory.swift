@@ -53,7 +53,8 @@ nonisolated final class LiveSearchEngine: SearchEngine, @unchecked Sendable {
     func reverse(_ r: Kante_V1_ReverseRequest) async throws
         -> Kante_V1_Place
     {
-        try await call(false) { try await self.client.reverse(r) }
+        // A missing local address says nothing about the search server.
+        try await client.reverse(r)
     }
 
     private func call<T>(_ quiet: Bool, _ ask: () async throws -> T) async throws -> T {

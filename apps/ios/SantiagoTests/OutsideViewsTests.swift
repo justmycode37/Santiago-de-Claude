@@ -149,7 +149,8 @@ struct OutsideViewsTests {
                                  description: trip.description),
                 dep: dep,
                 arr: dep + 3600,
-                t: 1
+                t: 1,
+                plan: KeptJourney(trip)
             )
         }
         let all = [saved("one", trip.journey.ridesKey, Int(Fx.at(7))), saved("two", "st:y|1|st:z|9", Int(Fx.at(90)))]

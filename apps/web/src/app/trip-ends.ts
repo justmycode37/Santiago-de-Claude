@@ -51,7 +51,6 @@ import { followLayer, planLayer, viaDropped } from './journey-nav.ts';
 import { showToast } from '../toast.ts';
 import { KANTE } from '../engine.ts';
 import { planChanged } from './journey-actions.ts';
-import { cancelReminders, startedFollowing } from './trip-reminders.ts';
 import { viaDone } from './tracking.ts';
 import { kDur } from './journey-notes.ts';
 import { dayLabel, icon } from './journey-steps.ts';
@@ -310,7 +309,7 @@ export function setFollowing(onFlag: boolean) {
   bodyCls.toggle('following', onFlag);
   bodyCls.remove('via-edit');
   keepScreenOn(onFlag);
-  onFlag ? (closeSearch(), startedFollowing()) : (stopFollowCam(), cancelReminders(false));
+  onFlag ? closeSearch() : stopFollowCam();
   if (journey.conn) renderHead(true), renderFoot();
   layoutTop();
   if (has('journey-mode')) placeSheet(!onFlag && sheetDetent === 'full' && overSearch() ? 'mid' : sheetDetent, true);

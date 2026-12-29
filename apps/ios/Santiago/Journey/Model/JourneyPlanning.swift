@@ -100,9 +100,11 @@ nonisolated extension JourneyPlanning {
     /// The request for a trip: from a position to a position (a station found by the engine's search goes as its id,
     /// so the trip ends at the station, not at a door near its middle), at a time ("leave at" or "arrive by"; nil:
     /// now), with the traveller's routing options.
-    static func request(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D, toKanteID: String?, at time: Date?,
+    static func request(from: CLLocationCoordinate2D, fromStation: String? = nil,
+                        to: CLLocationCoordinate2D, toKanteID: String?, at time: Date?,
                         arriveBy: Bool,
-                        options: Kante_V1_PlanOptions, via: JourneyVia? = nil) -> Kante_V1_PlanRequest
+                        options: Kante_V1_PlanOptions, via: JourneyVia? = nil,
+                        linked: Bool = false) -> Kante_V1_PlanRequest
     {
         var r = Kante_V1_PlanRequest()
         var origin = Kante_V1_PlaceRef()
@@ -117,11 +119,20 @@ nonisolated extension JourneyPlanning {
             r.time = time.kanteSeconds
             r.arriveBy = arriveBy
         }
-        r.via = (via?.all ?? []).map { via in
+        let stops = via?.all ?? []
+        r.via = stops.map { via in
             var v = Kante_V1_Via()
             v.stayS = UInt32(clamping: via.stayS)
             v.place = via.place.ref
             return v
+        }
+        // At a public start, exact asks for the walk from the station's known position to the platform.
+        if let fromStation, fromStation.hasPrefix("st:"), dest.hasID,
+           stops.allSatisfy({ (linked || $0.place.isPublicStation) && $0.place.station != nil })
+        {
+            r.from = .with { $0.id = fromStation; $0.exact = true }
+            r.to.clearPos()
+            for i in r.via.indices { r.via[i].place.clearPos() }
         }
         return r
     }
@@ -149,10 +160,11 @@ nonisolated extension JourneyPlanning {
     }
 
     /// The journeys of an answer, and its walk.
-    private static func journeys(_ res: Kante_V1_PlanResponse, leftOut: Bool) -> [Journey] {
+    private static func journeys(_ res: Kante_V1_PlanResponse, leftOut: Bool, publicSearch: Bool) -> [Journey] {
         return (res.journeys + (res.hasWalkOnly ? [res.walkOnly] : [])).filter(isWhole).map { api in
             var j = Journey(api)
             j.viaLeftOut = leftOut
+            j.allowsPublicRefresh = publicSearch && !api.legs.contains(where: \.ride.onboard)
             return j
         }
     }
@@ -164,7 +176,8 @@ nonisolated extension JourneyPlanning {
         wanted: String? = nil,
         leftOut: Bool = false
     ) -> PlanResult? {
-        let all = journeys(res, leftOut: leftOut), choice = res.choice
+        let all = journeys(res, leftOut: leftOut, publicSearch: request.stationsOnly && wanted == nil)
+        let choice = res.choice
         func of(_ id: String) -> Journey? {
             all.first { $0.id == id }
         }
@@ -192,7 +205,8 @@ nonisolated extension JourneyPlanning {
         chosen: Journey?
     ) -> (result: PlanResult, moved: [String: String]) {
         var r = old
-        let fresh = journeys(page, leftOut: leftOut), moved = replacements(in: old.list, by: fresh)
+        let fresh = journeys(page, leftOut: leftOut, publicSearch: old.request.stationsOnly && old.wanted == nil)
+        let moved = replacements(in: old.list, by: fresh)
         func of(_ id: String) -> Journey? {
             (fresh + old.list + [old.walk].compactMap { $0 }).first { $0.id == id }
         }

@@ -163,6 +163,7 @@ struct WalkMemoKey {
 
 #[derive(Default)]
 struct PlanMemo {
+    stations: crate::stations::Measurements,
     stops: parking_lot::Mutex<FxHashMap<StopIdx, Arc<OnceLock<WalkEnd>>>>,
     walks: parking_lot::Mutex<FxHashMap<WalkMemoKey, Arc<OnceLock<wire::WalkOut>>>>,
 }
@@ -712,6 +713,7 @@ impl App {
             |r: &pb::RideLeg| r.from.as_ref()?.dep.map(i64::from),
             |r: &pb::RideLeg| r.to.as_ref()?.arr.map(i64::from),
         );
+        let mut unsure_changes = Vec::new();
         for i in 0..legs.len() {
             let next_dep = match legs.get(i + 1) {
                 Some(BuiltLeg::Ride(r)) => live_dep(r),
@@ -730,15 +732,14 @@ impl App {
                     *w = other;
                 }
             }
-            let level = match (i.checked_sub(1).and_then(|p| legs.get(p)), &legs[i], legs.get(i + 1)) {
-                (Some(BuiltLeg::Ride(a)), BuiltLeg::Walk(w), Some(BuiltLeg::Ride(b))) => {
-                    said::at_change(a, &w.walk, b, stay).level()
-                }
-                _ => pb::ChangeLevel::Unspecified,
-            };
             match &mut legs[i] {
                 BuiltLeg::Walk(w) => {
-                    alerts.extend(unsure_alert(w, Some(i), profile));
+                    if let Some(warning) = unsure_alert(w, Some(i), profile) {
+                        if w.walk.kind() == pb::WalkKind::Transfer {
+                            unsure_changes.push((i, alerts.len()));
+                        }
+                        alerts.push(warning);
+                    }
                     if let Some(nd) = next_dep {
                         let (is_xfer, from_via, dur) = (
                             w.walk.kind() == pb::WalkKind::Transfer,
@@ -750,47 +751,6 @@ impl App {
                         let m = if is_xfer || (from_via && rode) { margin as i64 } else { 0 };
                         let after = via_stays.iter().find(|v| v.0 == i).map_or(0, |v| v.1);
                         w.walk.slack_s = Some(wire::secs(nd - start - dur - m - stay - after));
-                        if is_xfer {
-                            let mut warn = |sev, kind, text| alerts.push(alert(sev, kind, Some(i), text));
-                            let (spare, to_name) =
-                                (nd - start - dur - stay, w.walk.to.as_ref().map_or("", |t| t.name.as_str()));
-                            if level == pb::ChangeLevel::Missed {
-                                warn(
-                                    pb::AlertSeverity::Severe,
-                                    pb::AlertKind::MissedConnection,
-                                    format!("You will miss this change at {to_name} with the current delays"),
-                                );
-                            } else if level == pb::ChangeLevel::Tight {
-                                let left = if spare < 0 {
-                                    String::new()
-                                } else {
-                                    format!(": {spare} s to spare after walking")
-                                };
-                                warn(
-                                    pb::AlertSeverity::Warning,
-                                    pb::AlertKind::TightChange,
-                                    format!("Tight change at {to_name}{left}"),
-                                );
-                            } else if let Some(off) =
-                                w.walk.official_min_s.filter(|&o| nd - start - stay < i64::from(o))
-                            {
-                                warn(
-                                    pb::AlertSeverity::Info,
-                                    pb::AlertKind::TightChange,
-                                    format!(
-                                        "Change at {to_name} is shorter than the official minimum ({} min)",
-                                        (off as f32 / 60.0).ceil() as u32
-                                    ),
-                                );
-                            }
-                            if w.walk.approximate {
-                                warn(
-                                    pb::AlertSeverity::Info,
-                                    pb::AlertKind::Other,
-                                    format!("Walking time for the change at {to_name} is estimated (path not mapped)"),
-                                );
-                            }
-                        }
                     }
                 }
                 BuiltLeg::Ride(r) => {
@@ -857,6 +817,21 @@ impl App {
             })
             .collect::<Vec<pb::Leg>>();
         stays.extend(changes.iter().map(|c| (c.0, c.3)));
+        let mut said = said::say(&legs, wire::ts(dep), wire::ts(arr), &stays);
+        assess_transfers(self.stations.as_ref(), &legs, profile, &mut said, &mut alerts, memo);
+        // The station search uses the same step-free or wheelchair requirement
+        // as the warning. It accepts only complete routes without relaxations.
+        // Remove in reverse so pending warning indices stay valid.
+        for (i, warning) in unsure_changes.into_iter().rev() {
+            let verified = said
+                .rides
+                .iter()
+                .zip(&said.changes)
+                .any(|(r, c)| r.last_leg as usize + 1 == i && c.station_walk.is_some());
+            if verified {
+                alerts.remove(warning);
+            }
+        }
         pb::Journey {
             id: format!("{dep}-{arr}-{key:x}"),
             dep: wire::ts(dep),
@@ -865,7 +840,7 @@ impl App {
             transfers: j.transfers.into(),
             walk_s: wire::secs(walk_s),
             walk_m,
-            said: Some(said::say(&legs, wire::ts(dep), wire::ts(arr), &stays)),
+            said: Some(said),
             legs,
             alerts,
             outside: None,
@@ -1023,6 +998,16 @@ impl App {
         first
     }
 
+    /// A station origin marked exact means its published point on the map. Include the walk to the
+    /// boarding platform without asking the caller for coordinates. Destinations keep station semantics.
+    fn plan_end(&self, place: &pb::PlaceRef, to_here: bool) -> Result<Endpoint, String> {
+        let mut end = self.resolve(&place.clone().into())?;
+        if !to_here && place.exact {
+            end.station = None;
+        }
+        Ok(end)
+    }
+
     /// Works out ahead of the question what a trip from or to the places in it begins with.
     pub fn prepare(&self, req: &pb::PlanRequest, time: Option<Moment>) {
         let (opt, at) = (wire::options(req.options.as_ref()), time.unwrap_or_else(Moment::now));
@@ -1033,7 +1018,7 @@ impl App {
             _ => None,
         };
         for (place, to_here) in [(from, false), (req.to.as_ref(), true)] {
-            if let Some(Ok(ep)) = place.map(|p| self.resolve(&p.clone().into())) {
+            if let Some(Ok(ep)) = place.map(|p| self.plan_end(p, to_here)) {
                 self.reach_and_beyond(&ep, &profile, reach, far, to_here);
             }
         }
@@ -1150,11 +1135,11 @@ impl App {
             _ => None,
         };
         let from_ep: Option<Result<Endpoint, String>> = onboard.is_none().then(|| match &req.start {
-            Some(pb::plan_request::Start::From(f)) => self.resolve(&f.clone().into()),
+            Some(pb::plan_request::Start::From(f)) => self.plan_end(f, false),
             _ => Err("from is required".to_string()),
         });
         let same = |v: &Endpoint, e: &Endpoint| match v.station {
-            Some(st) => e.station == Some(st),
+            Some(st) => e.station == Some(st) || e.place.id == v.place.id,
             None => v.pos.dist_m(&e.pos) < 10.0,
         };
         if via_ep.iter().any(|v| same(v, &to_ep) || matches!(&from_ep, Some(Ok(e)) if same(v, e))) {
@@ -1887,6 +1872,69 @@ fn retimed(mut w: wire::WalkOut, quick_s: i64, f: pb::FlatterWay) -> wire::WalkO
     w
 }
 
+/// Assess the actual alighting and boarding calls, including live platform changes.
+/// Only a single transfer directly between rides can be measured through a station.
+fn assess_transfers(
+    stations: Option<&crate::stations::Stations>,
+    legs: &[pb::Leg],
+    profile: &WalkProfile,
+    said: &mut pb::JourneySaid,
+    alerts: &mut Vec<pb::JourneyAlert>,
+    memo: Option<&PlanMemo>,
+) {
+    use pb::leg::Kind;
+    for (pair, c) in said.rides.windows(2).zip(&mut said.changes) {
+        let i = pair[0].last_leg as usize + 1;
+        if pair[1].first_leg as usize != i + 1 {
+            continue;
+        }
+        let (Some(Kind::Ride(a)), Some(Kind::Walk(w)), Some(Kind::Ride(b))) =
+            (&legs[i - 1].kind, &legs[i].kind, &legs[i + 1].kind)
+        else {
+            continue;
+        };
+        if w.kind() != pb::WalkKind::Transfer {
+            continue;
+        }
+        let (Some(off), Some(on)) = (&a.to, &b.from) else { continue };
+        let (Some(arr), Some(dep)) = (off.arr, on.dep) else { continue };
+        if let Some(s) = stations {
+            s.assess(a, b, profile, c, memo.map(|m| &m.stations));
+        }
+        let level = c.level();
+        let spare = c.station_walk.as_ref().map(|w| w.spare_s).or(c.spare_s).unwrap_or_default();
+        let to_name = w.to.as_ref().map_or("", |t| t.name.as_str());
+        let room = i64::from(dep) - i64::from(arr) - i64::from(c.stay_s);
+        let mut warn = |sev, kind, text| alerts.push(alert(sev, kind, Some(i), text));
+        if level == pb::ChangeLevel::Missed {
+            warn(
+                pb::AlertSeverity::Severe,
+                pb::AlertKind::MissedConnection,
+                format!("You will miss this change at {to_name} with the current delays"),
+            );
+        } else if level == pb::ChangeLevel::Tight {
+            let left = if spare < 0 { String::new() } else { format!(": {spare} s to spare after walking") };
+            warn(pb::AlertSeverity::Warning, pb::AlertKind::TightChange, format!("Tight change at {to_name}{left}"));
+        } else if let Some(off) = w.official_min_s.filter(|&o| room < i64::from(o)) {
+            warn(
+                pb::AlertSeverity::Info,
+                pb::AlertKind::TightChange,
+                format!(
+                    "Change at {to_name} is shorter than the official minimum ({} min)",
+                    (off as f32 / 60.0).ceil() as u32
+                ),
+            );
+        }
+        if c.station_walk.is_none() && w.approximate {
+            warn(
+                pb::AlertSeverity::Info,
+                pb::AlertKind::Other,
+                format!("Walking time for the change at {to_name} is estimated (path not mapped)"),
+            );
+        }
+    }
+}
+
 fn unsure_alert(w: &wire::WalkOut, leg: Option<usize>, profile: &WalkProfile) -> Option<pb::JourneyAlert> {
     (w.unsure_end && (profile.wheelchair || profile.is_step_free())).then(|| {
         let (start, end) = match (w.walk.approx_start.is_some(), w.walk.approx_end.is_some()) { (false, false) => (true, true), ends => ends };
@@ -2477,11 +2525,36 @@ impl App {
 }
 
 #[cfg(test)]
+mod station_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
     const H: Secs = 3600;
     const M: Secs = 60;
+
+    #[test]
+    fn exact_station_start_includes_the_walk_from_the_published_position() {
+        let pos = kante_core::geo::LatLon::from_deg(46.948, 7.439);
+        let mut tt = kante_core::Timetable::default();
+        tt.stations.push(kante_core::Station {
+            gtfs_id: "one".into(),
+            name: "Station".into(),
+            pos,
+            didok: 0,
+            stops: vec![],
+            weight: 0,
+            modes: 0,
+        });
+        let app = App::bare(tt);
+        let mut place = pb::PlaceRef { id: Some("st:one".into()), exact: true, ..Default::default() };
+        let from = app.plan_end(&place, false).unwrap();
+        assert_eq!((from.pos, from.station), (pos, None));
+        assert_eq!(app.plan_end(&place, true).unwrap().station, Some(0));
+        place.exact = false;
+        assert_eq!(app.plan_end(&place, false).unwrap().station, Some(0));
+    }
 
     fn j(dep: Secs, arr: Secs, transfers: u8) -> Journey {
         Journey { dep, arr, transfers, legs: vec![] }
@@ -2639,39 +2712,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn via_dates_shift_and_cut_stay_walks() {
-        let mon = time::date_from_ymd(2026, 12, 14).unwrap();
-        let t = time::to_unix(mon, 10 * H);
-        assert_eq!(
-            (via_dates(t, t + 4 * 3600, 34 * H), via_dates(t, t + 4 * 3600, 34 * H - 1)),
-            (mon..=mon + 1, mon + 1..=mon + 1)
-        );
-        assert_eq!(
-            (via_dates(t, t + 16 * 3600, 30 * H), served_days(t, t + 16 * 3600, 30 * H)),
-            (mon + 1..=mon + 2, mon - 1..=mon + 3)
-        );
-        let wed = time::to_unix(mon + 2, 9 * 60);
-        assert_eq!((first_day(wed, 48 * H + 600), via_dates(wed, wed + 3600, 48 * H + 600)), (mon, mon + 1..=mon + 3));
-        assert_eq!((served_days(wed, wed, 48 * H + 600), first_day(wed, 48 * H + 539)), (mon..=mon + 4, mon + 1));
-        let (sat, mon_dst) = (time::date_from_ymd(2027, 3, 27).unwrap(), time::date_from_ymd(2027, 3, 29).unwrap());
-        let at = time::to_unix(mon_dst, 9 * 60);
-        assert_eq!((first_day(at, 47 * H + 600), served_days(at, at, 0)), (sat, mon_dst - 1..=mon_dst + 2));
-
-        let by = (time::to_unix(sat + 1, 0) - time::to_unix(sat, 0)) as Secs;
-        assert_eq!(by, 23 * H);
-        let mut k = Journey { legs: vec![Leg::Egress { from: 0, dep: H, arr: 2 * H }], ..j(0, 2 * H, 1) };
-        shift(&mut k, by);
-        assert_eq!(
-            k,
-            Journey { legs: vec![Leg::Egress { from: 0, dep: 24 * H, arr: 25 * H }], ..j(23 * H, 25 * H, 1) }
-        );
-        let mut all =
-            vec![j(9 * H, 23 * H, 1), k.clone(), j(9 * H, 23 * H, 2), j(9 * H, 23 * H, 1), j(8 * H, 23 * H, 1)];
-        keep_best(&mut all);
-        assert_eq!(all, [j(9 * H, 23 * H, 1), k]);
-
-        let pos = LatLon::from_deg(46.949, 7.439);
+    fn transfer_timetable() -> Timetable {
         let mk_stop = |id: &str, station: u32, pos: LatLon| Stop {
             gtfs_id: id.into(),
             sloid: String::new(),
@@ -2730,6 +2771,127 @@ mod tests {
         tt.set_times(&[590, 600, 610, 600, 610, 620].iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
         tt.service_bits = vec![0b1, 0b1].into();
         (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3].into(), vec![(0, 0), (0, 1), (0, 2)]);
+        tt
+    }
+
+    fn transfer_with_egress(app: &App, profile: &WalkProfile) -> pb::Journey {
+        let date = app.tt.start_date;
+        let ride = |trip, dep, arr| Leg::Ride {
+            trip,
+            date,
+            from_pos: 0,
+            to_pos: 1,
+            dep,
+            arr,
+            stay_seated: false,
+            onboard: false,
+        };
+        let legs = vec![
+            ride(0, 590 * M, 600 * M),
+            Leg::Transfer { from: 1, to: 0, dep: 600 * M, arr: 603 * M, var_m: 0, fix_s: 180, stay: 60 },
+            ride(1, 607 * M, 617 * M),
+            Leg::Egress { from: 1, dep: 617 * M, arr: 622 * M },
+        ];
+        let journey = Journey { dep: 590 * M, arr: 622 * M, transfers: 1, legs };
+        app.journey(
+            &journey,
+            date,
+            &app.stop_end(0),
+            &app.stop_end(2),
+            None,
+            None,
+            profile,
+            90,
+            false,
+            1200,
+            None,
+            None,
+            &[],
+        )
+    }
+
+    #[test]
+    fn station_transfer_only_clears_the_step_free_warning_for_a_verified_walk() {
+        let mut tt = transfer_timetable();
+        tt.start_date = time::date_from_ymd(2026, 12, 28).unwrap();
+        tt.set_times(&[590, 600, 610, 607, 617, 627].iter().flat_map(|m| [m * M; 2]).collect::<Vec<_>>());
+        tt.stations[0].gtfs_id = "Parentch:1:sloid:3000".into();
+        tt.stations[0].name = "Zürich HB".into();
+        tt.stations[0].stops.push(1);
+        tt.stations[1].stops.clear();
+        for (s, (label, lat, lon)) in [(0, ("14", 47.3791343, 8.5366826)), (1, ("41/42", 47.3788266, 8.5387638))] {
+            let stop = &mut tt.stops[s];
+            stop.station = 0;
+            stop.modes = Mode::Rail.bit();
+            stop.label = label.into();
+            stop.pos = LatLon::from_deg(lat, lon);
+        }
+        let mut app = App::bare(tt);
+        let profile = WalkProfile::step_free(4.7 / 3.6);
+        let warnings = |j: &pb::Journey| {
+            j.alerts.iter().filter(|a| a.text.starts_with("No step-free way")).map(|a| a.leg).collect::<Vec<_>>()
+        };
+        assert_eq!(warnings(&transfer_with_egress(&app, &profile)), [Some(1), Some(3)]);
+        app.stations = Some(station_tests::models().0);
+        let out = transfer_with_egress(&app, &profile);
+        // The step-free route takes 252 s. The ordinary one takes 191 s.
+        assert_eq!(out.said.as_ref().unwrap().changes[0].station_walk.as_ref().unwrap().duration_s, 252);
+        assert!(out.alerts.iter().any(|a| a.leg == Some(1) && a.kind() == pb::AlertKind::TightChange));
+        assert_eq!(warnings(&out), [Some(3)]);
+    }
+
+    #[test]
+    fn station_transfer_without_a_model_keeps_the_margin_and_both_notices() {
+        let mut tt = transfer_timetable();
+        tt.set_times(&[590, 600, 610, 607, 617, 627].iter().flat_map(|m| [m * M; 2]).collect::<Vec<_>>());
+        tt.official_transfers.push(OfficialTransfer { from: 1, to: 0, secs: 390 });
+        let out = transfer_with_egress(&App::bare(tt), &WalkProfile::normal(1.3));
+        let Some(pb::leg::Kind::Walk(w)) = &out.legs[1].kind else { panic!() };
+        assert_eq!((w.slack_s, w.official_min_s, w.approximate), (Some(90), Some(390), true));
+        let c = &out.said.as_ref().unwrap().changes[0];
+        assert_eq!((c.spare_s, c.level(), c.station_walk.as_ref()), (Some(180), pb::ChangeLevel::Ok, None));
+        let notices: Vec<_> =
+            out.alerts.iter().filter(|a| a.leg == Some(1)).map(|a| (a.kind(), a.severity())).collect();
+        assert_eq!(
+            notices,
+            [(pb::AlertKind::TightChange, pb::AlertSeverity::Info), (pb::AlertKind::Other, pb::AlertSeverity::Info),]
+        );
+    }
+
+    #[test]
+    fn via_dates_shift_and_cut_stay_walks() {
+        let mon = time::date_from_ymd(2026, 12, 14).unwrap();
+        let t = time::to_unix(mon, 10 * H);
+        assert_eq!(
+            (via_dates(t, t + 4 * 3600, 34 * H), via_dates(t, t + 4 * 3600, 34 * H - 1)),
+            (mon..=mon + 1, mon + 1..=mon + 1)
+        );
+        assert_eq!(
+            (via_dates(t, t + 16 * 3600, 30 * H), served_days(t, t + 16 * 3600, 30 * H)),
+            (mon + 1..=mon + 2, mon - 1..=mon + 3)
+        );
+        let wed = time::to_unix(mon + 2, 9 * 60);
+        assert_eq!((first_day(wed, 48 * H + 600), via_dates(wed, wed + 3600, 48 * H + 600)), (mon, mon + 1..=mon + 3));
+        assert_eq!((served_days(wed, wed, 48 * H + 600), first_day(wed, 48 * H + 539)), (mon..=mon + 4, mon + 1));
+        let (sat, mon_dst) = (time::date_from_ymd(2027, 3, 27).unwrap(), time::date_from_ymd(2027, 3, 29).unwrap());
+        let at = time::to_unix(mon_dst, 9 * 60);
+        assert_eq!((first_day(at, 47 * H + 600), served_days(at, at, 0)), (sat, mon_dst - 1..=mon_dst + 2));
+
+        let by = (time::to_unix(sat + 1, 0) - time::to_unix(sat, 0)) as Secs;
+        assert_eq!(by, 23 * H);
+        let mut k = Journey { legs: vec![Leg::Egress { from: 0, dep: H, arr: 2 * H }], ..j(0, 2 * H, 1) };
+        shift(&mut k, by);
+        assert_eq!(
+            k,
+            Journey { legs: vec![Leg::Egress { from: 0, dep: 24 * H, arr: 25 * H }], ..j(23 * H, 25 * H, 1) }
+        );
+        let mut all =
+            vec![j(9 * H, 23 * H, 1), k.clone(), j(9 * H, 23 * H, 2), j(9 * H, 23 * H, 1), j(8 * H, 23 * H, 1)];
+        keep_best(&mut all);
+        assert_eq!(all, [j(9 * H, 23 * H, 1), k]);
+
+        let pos = LatLon::from_deg(46.949, 7.439);
+        let tt = transfer_timetable();
         let app = App::bare(tt);
         let end = |name: &str, p: LatLon| WalkEnd { name: name.into(), pos: p, stop: None, end: End::exact(p, None) };
         let vias1 = [ViaEnd { to: end("q", pos), from: end("q", pos), station: Some(0), stay: 300 }];

@@ -1,4 +1,5 @@
 import { likely } from './ahead.ts';
+import { publicMap } from './search-map.ts';
 import * as maplibregl from 'maplibre-gl';
 import {
   COLLAPSED_COUNT,
@@ -106,7 +107,8 @@ function onInput() {
   timer = setTimeout(() => void look(text, q, id), 200);
 }
 async function look(text: string, q: NonNullable<ReturnType<typeof lineQuery>>, id: number) {
-  const from = origin();
+  const from = origin(),
+    publicView = publicMap();
   let groups: LineGroup[] = [],
     foundBox: KanteBbox | null = null;
   for (const [dx, dy] of BOXES) {
@@ -115,7 +117,7 @@ async function look(text: string, q: NonNullable<ReturnType<typeof lineQuery>>, 
       key = round.join(',');
     let hit = cache.get(key);
     if (!hit || Date.now() - hit.at > 20000) {
-      const data = await KANTE.vehicles(KANTE_LIVE.bboxOf(round)).catch(() => null);
+      const data = await KANTE.vehicles(KANTE_LIVE.bboxOf(round), undefined, publicView).catch(() => null);
       if (id !== req) return;
       if (!data) break;
       if (cache.size > 8) cache.clear();

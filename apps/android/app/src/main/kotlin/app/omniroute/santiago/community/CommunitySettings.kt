@@ -233,8 +233,8 @@ internal class CommunitySettings(
         }
 
     /**
-     * Updates the five Classic-shared event filters while preserving native-only [EventFilters.kinds] and
-     * [EventFilters.languageCourses], without blocking the UI thread if disk warm-up is still in flight.
+     * Updates the five broad event filters while preserving [EventFilters.kinds] and [EventFilters.languageCourses],
+     * without blocking the UI thread if disk warm-up is still in flight.
      */
     fun setBroadFilters(
         newcomer: Boolean,

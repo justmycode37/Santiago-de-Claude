@@ -342,9 +342,14 @@ impl Engine {
                 self.ground.want("live/profiles".into());
             }
             note("ask");
-            let answer = answer(&self.app, method, request)?;
+            let cached = session::cached_method(method);
+            let answer = answer(&self.app, cached.unwrap_or(method), request)?;
             note("answered");
             let mut wants = self.ground.take();
+            // An occupancy file identifies a travel date. Omit the optional forecast for this question only.
+            if cached.is_some() {
+                wants.retain(|name| !name.starts_with("occupancy/"));
+            }
             if wants.is_empty() {
                 break answer;
             }
@@ -515,6 +520,10 @@ fn answer(app: &App, method: &str, request: &[u8]) -> Result<Result<Vec<u8>, Sta
         "Reach" => bytes(answers::reach(app, to(request)?).and_then(|f| f(app))),
         "Departures" => bytes(answers::departures(app, to(request)?).map(|f| f(app))),
         "GetTrip" => bytes(answers::get_trip(app, to(request)?)),
+        "Vehicles" => bytes(answers::vehicles(app, to(request)?).map(|f| f(app))),
+        "Match" => bytes(answers::match_trip(app, to(request)?).map(|f| f(app))),
+        "Due" => bytes(answers::due(app, to(request)?).map(|f| f(app))),
+        "Identify" => bytes(answers::identify(app, to(request)?).map(|f| f(app))),
         "Refresh" => bytes(answers::refresh(app, to(request)?, true).and_then(|f| f(app))),
         "Reverse" => bytes(answers::reverse(app, to::<pb::ReverseRequest>(request)?)),
         "Search" => {
@@ -636,9 +645,13 @@ mod web {
         match d {
             Do::Wait(till) => Task { ms: till.map(|t| t as f64), ..of("wait") },
             Do::More => of("more"),
-            Do::Get { id, path, etag, pause } => {
-                Task { id: id as f64, text: path, etag, ms: Some(pause as f64), ..of("get") }
-            }
+            Do::Get { id, path, etag, pause, kept_only } => Task {
+                id: id as f64,
+                text: path,
+                etag,
+                ms: Some(pause as f64),
+                ..of(if kept_only { "kept" } else { "get" })
+            },
             Do::Drop(text) => Task { text, ..of("drop") },
             Do::Note(text) => Task { text, ..of("note") },
             Do::Room => of("room"),

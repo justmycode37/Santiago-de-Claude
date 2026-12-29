@@ -389,7 +389,7 @@ export const LAYERS = {
       ? ''
       : ((left) => (Object.assign(S, { settled: true, unclaimedHash: '' }), unpark(), left))(S.unclaimedHash),
   /** `gone`: kinds that an address or a tab of before may still hold, and that are not there now. */
-  start(resume?: LayerEntry[] | null, initial?: string, gone: readonly string[] = []) {
+  start(initial?: string, gone: readonly string[] = []) {
     if (S.started) return;
     S.started = true;
     S.gone = new Set(gone);
@@ -397,8 +397,7 @@ export const LAYERS = {
     watchTouches();
     const s = stateMark(history.state),
       early = S.stack,
-      kept = resume?.filter((l) => !S.gone.has(l.k)),
-      want = s ? s.layers : kept?.length ? kept : fromAddress(new URL(location.href));
+      want = s ? s.layers : fromAddress(new URL(location.href));
     S.stack = [];
     if (s) S.at = s;
     else write('replace', { pos: 0, floor: 0, layers: [] });

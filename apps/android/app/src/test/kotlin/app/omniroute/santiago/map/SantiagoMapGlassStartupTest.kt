@@ -33,8 +33,8 @@ import app.omniroute.santiago.map.glass.GlassSnapshot
 import app.omniroute.santiago.map.glass.MapGlass
 import app.omniroute.santiago.map.glass.layoutGlass
 import app.omniroute.santiago.rendering.glass.GlassKind
+import app.omniroute.santiago.storage.NativeStorage
 import app.omniroute.santiago.storage.Settings
-import app.omniroute.santiago.storage.WebStorage
 import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
 import app.omniroute.santiago.ui.ProvideLiquidGlassPreference
 import app.omniroute.santiago.ui.glass.GlassHost
@@ -517,7 +517,7 @@ class SantiagoMapGlassStartupTest {
         val lifecycleOwner = ControlledLifecycleOwner(Lifecycle.State.RESUMED)
         val windowInfo = MutableTestWindowInfo(initialFocused = true)
         val settings =
-            Settings(WebStorage(activity)).apply {
+            Settings(NativeStorage(activity)).apply {
                 load()
                 setLiquidGlass(true)
             }

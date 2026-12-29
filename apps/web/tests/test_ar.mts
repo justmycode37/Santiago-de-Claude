@@ -3,6 +3,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { scanPack } from '../scripts/scan-pack.mts';
+import { readScanPack } from '../src/scan-pack.ts';
 import {
   createArSession,
   detectionGate,
@@ -1208,6 +1210,23 @@ await testAsync(
 );
 
 group('Scan thumbnails & stopvision route');
+const referencesDir = path.join(ROOT, 'data/stop-images/p'),
+  references = fs
+    .readdirSync(referencesDir)
+    .filter((f) => f.endsWith('.js'))
+    .map((f) => fs.readFileSync(path.join(referencesDir, f), 'utf8')),
+  packed = scanPack(references);
+test('Scan reads every local reference from the same countrywide download', () => {
+  const read = readScanPack(packed);
+  let count = 0;
+  for (const file of references)
+    for (const m of file.matchAll(/^STOP_IMAGES_TILE\("(\d+_\d+)",(.*)\);$/gm)) {
+      assert(JSON.stringify(read(m[1])) === JSON.stringify(JSON.parse(m[2])), m[1]);
+      count++;
+    }
+  assert(count > 0 && read('unknown') === null);
+});
+
 test('stop-images/thumbs: all own copies present, valid WebP, licensed, under budget', () => {
   type Photo = [string, string, number | null, number | null, string, string, string, string];
   const DIR = path.join(ROOT, 'data/stop-images'),
@@ -1309,9 +1328,8 @@ await testAsync('Scan takes from the recorded signs what the shared matching mak
   type Stop = { uic: string; st: { edges: { ref: string }[] } };
   type SvDbg = {
     evidence: Map<string, unknown>;
-    tiles: Map<string, { pack?: string }>;
     setApp(a: unknown): void;
-    findCandidates(): void;
+    findCandidates(): Promise<void> | void;
     candidates(): Stop[];
     recognised(c: Stop): 'sign' | 'photo' | null;
     edgeOf(c: Stop): { i: number; why: string } | null;
@@ -1329,8 +1347,14 @@ await testAsync('Scan takes from the recorded signs what the shared matching mak
     lines: SightText[];
   };
   const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8'),
+    requested: string[] = [],
+    fetch = async (url: string) => {
+      requested.push(url);
+      return new Response(new Uint8Array(packed));
+    },
     script = (s: { src: string; onload?: () => void }) =>
       setImmediate(() => {
+        requested.push(s.src);
         vm.runInThisContext(read(`data/${s.src}`));
         s.onload?.();
       }),
@@ -1338,27 +1362,35 @@ await testAsync('Scan takes from the recorded signs what the shared matching mak
     PLATFORMS = loadPlatformMap(platformKey, path.join(ROOT, 'data/stops/platforms.js')),
     photos = JSON.parse(read('shared/ar-cases/signs.json')) as Photo[],
     wrong: string[] = [];
-  await withGlobals({ window: globalThis, document, location: { href: 'https://localhost/' } }, async () => {
-    const { STOPVISION } = (await import('../src/stopvision.ts' as string)) as { STOPVISION: { _debug: SvDbg } },
-      SV = STOPVISION._debug;
-    for (const p of photos) {
-      SV.setApp({ PLATFORMS, position: () => ({ ll: p.gps, acc: 15, age: 0 }), toast() {} });
-      SV.evidence.clear();
-      SV.findCandidates();
-      do await tick(2);
-      while ([...SV.tiles.values()].some((t) => t.pack));
-      await SV.useText(p.lines.map((l) => l[0]).join('\n'), p.lines, false, [p.width, p.height], null);
-      const named = SV.candidates().filter((c) => SV.recognised(c) === 'sign'),
-        own = SV.candidates().find((c) => c.uic === String(p.uic)),
-        edge = own && SV.edgeOf(own),
-        by = { 'Platform sign read': 'label', 'Destination read': 'destination' }[edge?.why ?? ''] ?? null,
-        ref = own?.st.edges[edge?.i ?? -1]?.ref,
-        got = [named.map((c) => +c.uic), by && (ref || `#${edge!.i}`), by],
-        want = [p.recognised, p.edge, p.why];
-      if (JSON.stringify(got) !== JSON.stringify(want))
-        wrong.push(`${p.id}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
-    }
-  });
+  await withGlobals(
+    {
+      window: globalThis,
+      document,
+      location: { href: 'https://localhost/' },
+      fetch,
+      __STOP_REFERENCES__: 'stop-references.bin',
+    },
+    async () => {
+      const { STOPVISION } = (await import('../src/stopvision.ts' as string)) as { STOPVISION: { _debug: SvDbg } },
+        SV = STOPVISION._debug;
+      for (const p of photos) {
+        SV.setApp({ PLATFORMS, position: () => ({ ll: p.gps, acc: 15, age: 0 }), toast() {} });
+        SV.evidence.clear();
+        await SV.findCandidates();
+        await SV.useText(p.lines.map((l) => l[0]).join('\n'), p.lines, false, [p.width, p.height], null);
+        const named = SV.candidates().filter((c) => SV.recognised(c) === 'sign'),
+          own = SV.candidates().find((c) => c.uic === String(p.uic)),
+          edge = own && SV.edgeOf(own),
+          by = { 'Platform sign read': 'label', 'Destination read': 'destination' }[edge?.why ?? ''] ?? null,
+          ref = own?.st.edges[edge?.i ?? -1]?.ref,
+          got = [named.map((c) => +c.uic), by && (ref || `#${edge!.i}`), by],
+          want = [p.recognised, p.edge, p.why];
+        if (JSON.stringify(got) !== JSON.stringify(want))
+          wrong.push(`${p.id}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+      }
+    },
+  );
+  eq(requested, ['stop-images/index.js', 'stop-references.bin']);
   assert(!wrong.length, wrong.join('\n        '));
 });
 finish('ar');

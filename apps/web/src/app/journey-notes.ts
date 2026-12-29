@@ -96,9 +96,15 @@ export function measuredChange(roomS: number, walkS: number, seen: boolean, next
 }
 const LEVEL = { [ChangeLevel.OK]: 'ok', [ChangeLevel.TIGHT]: 'tight', [ChangeLevel.MISSED]: 'missed' } as const;
 /** The change to `next` as the engine says it. */
-export function spareSaid(next: JourneyRide): Pick<ChangeSpare, 's' | 'level'> | null {
+export function spareSaid(next: JourneyRide): (Pick<ChangeSpare, 's' | 'level'> & { walkS?: number }) | null {
   const c = saidChange(next);
-  return c?.spareS == null ? null : { s: c.spareS, level: LEVEL[c.level as keyof typeof LEVEL] ?? 'ok' };
+  return c?.spareS == null
+    ? null
+    : {
+        s: c.stationWalk?.spareS ?? c.spareS,
+        walkS: c.stationWalk?.durationS,
+        level: LEVEL[c.level as keyof typeof LEVEL] ?? 'ok',
+      };
 }
 export function rowNotes(conn: Journey, spares: readonly Pick<ChangeSpare, 'level' | 'short'>[] = []) {
   const flag: 'tight' | 'missed' | null = spares.some((s) => s.level === 'missed')

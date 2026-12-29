@@ -26,8 +26,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.i18n.AppLocalization
+import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
 import app.omniroute.santiago.ui.SantiagoTheme
@@ -45,11 +47,8 @@ import kante.v1.StopCall
 import kante.v1.Trip
 import kante.v1.Vehicle
 import kante.v1.VehiclesResponse
+import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -214,29 +213,16 @@ class VehicleExplorerCardTest {
     @Test
     fun destinationSearchFiltersBeforeRequestingAndReturnsTheSelectedFleet() {
         host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-        val calls = AtomicInteger()
+        val boxes = java.util.concurrent.CopyOnWriteArrayList<kante.v1.BBox>()
+        val engine = CachedPlanSession(LocalEngine.Answer.None)
+        engine.vehicles = { request ->
+            boxes.add(request.bbox)
+            LocalEngine.Answer.Done(live.toByteArray(), true)
+        }
         val client =
             KanteClient(
-                http =
-                    OkHttpClient.Builder()
-                        .addInterceptor { chain ->
-                            calls.incrementAndGet()
-                            val frame = Buffer()
-                            fun write(flag: Int, body: ByteArray) {
-                                frame.writeByte(flag).writeInt(body.size).write(body)
-                            }
-                            write(0, live.toByteArray())
-                            write(128, "grpc-status: 0\r\n".toByteArray())
-                            Response.Builder()
-                                .request(chain.request())
-                                .protocol(Protocol.HTTP_2)
-                                .code(200)
-                                .message("OK")
-                                .header("Content-Type", "application/grpc-web+proto")
-                                .body(frame.readByteArray().toResponseBody())
-                                .build()
-                        }
-                        .build(),
+                http = OkHttpClient.Builder().addInterceptor { error("Nearby line search must stay local") }.build(),
+                sides = runBlocking { engine.sides(host.get().cacheDir) },
             )
         val query = mutableStateOf("Kramgasse 9")
         host.get().setContent {
@@ -259,14 +245,14 @@ class VehicleExplorerCardTest {
         }
         ui.mainClock.advanceTimeBy(360L)
         ui.runOnIdle {
-            assertEquals(0, calls.get())
+            assertEquals(0, boxes.size)
             query.value = "9"
         }
         waitForRows()
         ui.onNodeWithTag("vehicle-line-0").assertIsDisplayed()
         capture("vehicle-search")
         ui.runOnIdle {
-            assertEquals(1, calls.get())
+            assertEquals(1, boxes.size)
             query.value = "S1"
         }
         ui.mainClock.advanceTimeBy(360L)
@@ -275,13 +261,13 @@ class VehicleExplorerCardTest {
             ui.onAllNodesWithText("No matching lines nearby").fetchSemanticsNodes().isNotEmpty()
         }
         ui.runOnIdle {
-            assertEquals(2, calls.get())
+            assertEquals(listOf(lineSearchBox(bern), lineSearchBox(bern, regional = true)), boxes.toList())
             query.value = "Tram 9"
         }
         waitForRows()
         ui.onNodeWithTag("vehicle-line-0").performClick()
         ui.runOnIdle {
-            assertEquals(2, calls.get())
+            assertEquals(2, boxes.size)
             assertEquals(line, state.line?.line)
             assertEquals(listOf(leaving, arriving), state.line?.seed?.vehicles)
             assertEquals(now, state.line?.seed?.time)
@@ -656,6 +642,7 @@ class VehicleExplorerCardTest {
                         .build(),
             )
         val currentLive = mutableStateOf<VehiclesResponse?>(live)
+        val localOnly = mutableStateOf(true)
         state.inspect(leaving, now)
 
         host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
@@ -671,6 +658,7 @@ class VehicleExplorerCardTest {
                         userLocation = bern,
                         onTrip = { trip, date -> opened = VehicleKey(trip, date) },
                         onBoard = { board = it },
+                        localOnly = localOnly.value,
                     )
                 }
             }
@@ -683,6 +671,17 @@ class VehicleExplorerCardTest {
             }
         }
 
+        // An empty local cache cannot send a nearby vehicle ID to the server, even on retry.
+        waitForRetryBanner()
+        assertEquals(0, calls.get())
+        ui.onNodeWithTag("vehicle-retry").performClick()
+        ui.waitForIdle()
+        assertEquals(0, calls.get())
+        ui.runOnIdle { localOnly.value = false }
+        ui.waitUntil(10_000L) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            calls.get() > 0
+        }
         // Healthy live tracking + failed getTrip: never says "Live updates unavailable"
         waitForRetryBanner()
         ui.onNodeWithText("Estimated position").assertIsDisplayed()
