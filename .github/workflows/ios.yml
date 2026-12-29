@@ -69,8 +69,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: app, tests: SantiagoTests }
-          - { part: screens, tests: SantiagoUITests }
+          - { part: app, tests: "-only-testing:SantiagoTests" }
+          - part: screens 1
+            tests: >-
+              -only-testing:SantiagoUITests/AuditTests -only-testing:SantiagoUITests/CardSwipeTests -only-testing:SantiagoUITests/HapticTouchTests -only-testing:SantiagoUITests/LiveActivityLookTests -only-testing:SantiagoUITests/NowSwipeTests
+          # (all the others, so that a new one is in it by itself)
+          - part: screens 2
+            tests: >-
+              -only-testing:SantiagoUITests
+              -skip-testing:SantiagoUITests/AuditTests -skip-testing:SantiagoUITests/CardSwipeTests -skip-testing:SantiagoUITests/HapticTouchTests -skip-testing:SantiagoUITests/LiveActivityLookTests -skip-testing:SantiagoUITests/NowSwipeTests
     steps:
       - uses: actions/checkout@v7
       - uses: actions/cache@v6
@@ -105,7 +112,7 @@ jobs:
           for try in 1 2 3; do
             rm -rf tests.xcresult; start=$SECONDS; said=0
             perl -e 'alarm shift; exec @ARGV' 5100 xcodebuild -project apps/ios/Santiago.xcodeproj -scheme Santiago -derivedDataPath dd -destination "id=$SIM" -resultBundlePath tests.xcresult \
-              -only-testing:${{ matrix.tests }} -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 180 test-without-building > "test-$try.txt" 2>&1 &
+              ${{ matrix.tests }} -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 180 test-without-building > "test-$try.txt" 2>&1 &
             pid=$!; hung=
             while kill -0 $pid 2>/dev/null; do
               sleep 10; s=$((SECONDS - start))
