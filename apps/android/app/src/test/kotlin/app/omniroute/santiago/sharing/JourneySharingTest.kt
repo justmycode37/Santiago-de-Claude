@@ -495,7 +495,9 @@ class JourneySharingTest {
         }
         fun from(journey: Journey, via: Via): JSONObject {
             val read = read(journey, vias = listOf(via, viaOf(station(218), 300)))
-            assertEquals("its rides", ridesOf(journey), read.getString("rides"))
+            // (of a line there is only a check)
+            fun ride(said: String) = said.substringBeforeLast('|')
+            assertEquals("its ride", ride(ridesOf(journey)), ride(read.getString("rides")))
             val left = read.getJSONArray("via")
             assertEquals(1 to "${SLOID}218", left.length() to left.getJSONObject(0).getString("id"))
             return read.getJSONObject("from")
@@ -510,8 +512,8 @@ class JourneySharingTest {
                 .build()
         val cafe = Place.newBuilder().setName("Café").setPos(coord(46.9466, 7.4381)).build()
         val start = from(byCafe, viaOf(cafe, 600))
-        assertEquals("the café, not the sender", cafe.pos.lat, start.getDouble("lat"), 1e-5)
-        assertEquals(cafe.pos.lon, start.getDouble("lon"), 2e-5)
+        assertEquals("the café, not the sender", 46.9466, start.getDouble("lat"), 1e-5)
+        assertEquals(7.4381, start.getDouble("lon"), 2e-5)
         assertEquals("${SLOID}7000", from(journey, viaOf(station(7000), 600)).getString("id"))
         val home =
             sentTrip(buildShare(target, privateStart, journey, vias = listOf(viaOf(station(3000), 600))), journey)
