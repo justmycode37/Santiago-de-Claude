@@ -14,6 +14,8 @@ import Observation
     private let store: OutsideStore
     private let own: UserDefaults
     @ObservationIgnored var send: (URLRequest) async throws -> (Data, URLResponse) = OutsideBoard.send
+    /// After each answer, and when something may no longer be kept: the complication has the same (`WatchFaceTeller`).
+    @ObservationIgnored var changed: () -> Void = {}
     private static let key = "ways.kept.v1"
     private struct Kept: Codable { var place: WatchSpot, ways: KeptWays }
 
@@ -93,6 +95,7 @@ import Observation
             all.isEmpty ? nil : try? JSONEncoder().encode(all.map { Kept(place: $0.key.to, ways: $0.value) }),
             forKey: Self.key
         )
+        changed()
     }
 
     #if DEBUG

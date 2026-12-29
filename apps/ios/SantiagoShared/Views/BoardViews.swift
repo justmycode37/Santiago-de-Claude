@@ -21,7 +21,11 @@ nonisolated struct BoardShown: Hashable, Sendable {
     /// More rows than any picture has room for are not carried along.
     static let mostRows = 11
     /// From this age on (s) the times say as of when they are.
-    static let freshS = 900.0
+    #if os(watchOS)
+        static let freshS = WatchTripRules.oldS
+    #else
+        static let freshS = 900.0
+    #endif
 
     init(
         stop: OutsideStop?,

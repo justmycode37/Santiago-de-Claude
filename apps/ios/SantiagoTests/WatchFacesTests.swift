@@ -294,7 +294,7 @@ struct WatchFacesTests {
         let j = journey()
         // Before trip (walking to station)
         let ahead = j.said(w, now: at(0))
-        #expect(WatchFaceLabels.tripCircle(badge: ahead.badge?.label, stop: j.stop(now: at(0)).name) == "S3")
+        #expect(WatchFaceLabels.tripCircle(ahead, stop: j.stop(now: at(0))).text == "S3")
         #expect(WatchFaceLabels.tripCorner(
             now: ahead,
             stop: j.stop(now: at(0)),
@@ -303,7 +303,7 @@ struct WatchFacesTests {
         )
             == "S3 · Münchenbuchsee")
         #expect(WatchFaceLabels.tripInline(now: ahead, says: w.noJourney, isRightToLeft: false)
-            == "\(ahead.untilText!) Münchenbuchsee")
+            == ["\(ahead.untilText!) Münchenbuchsee"])
 
         // On board first ride with connecting train
         let onBoard = j.said(w, now: at(25))
@@ -325,7 +325,7 @@ struct WatchFacesTests {
         )
             == "IC 8 · Platform 7")
         #expect(WatchFaceLabels.tripInline(now: changing, says: w.noJourney, isRightToLeft: false)
-            == "\(changing.untilText!) Platform 7")
+            == ["\(changing.untilText!) Platform 7"])
 
         // On last ride (no further connection)
         let lastRide = j.said(w, now: at(60))
@@ -352,12 +352,268 @@ struct WatchFacesTests {
         #expect(WatchFaceLabels.tripCorner(now: off, stop: j.stop(now: at(0)), says: w.noJourney, isRightToLeft: false)
             == "IC 8 is cancelled")
         #expect(WatchFaceLabels.tripInline(now: off, says: w.noJourney, isRightToLeft: false)
-            == "IC 8 is cancelled")
+            == ["IC 8 is cancelled"])
 
         // Empty
         #expect(WatchFaceLabels.tripCorner(now: nil, stop: .init(name: ""), says: w.noJourney, isRightToLeft: false)
             == w.noJourney)
-        #expect(WatchFaceLabels.tripInline(now: nil, says: w.noJourney, isRightToLeft: false) == w.noJourney)
+        #expect(WatchFaceLabels.tripInline(now: nil, says: w.noJourney, isRightToLeft: false) == [w.noJourney])
+    }
+
+    /// The circle has the minutes until they get off: under them stands that stop, not the line after it.
+    @Test func theCircleNamesWhatItsMinutesAreAbout() {
+        let j = journey()
+        func circle(_ m: Double) -> String {
+            let label = WatchFaceLabels.tripCircle(j.said(w, now: at(m)), stop: j.stop(now: at(m)))
+            return label.isStop ? "stop: \(label.text)" : label.text
+        }
+        #expect(circle(0) == "S3" && circle(15) == "S3")
+        // (a stop is hidden while the watch is locked)
+        #expect(circle(25) == "stop: Bern" && circle(36) == "IC 8" && circle(60) == "stop: Zürich HB")
+        #expect(circle(102) == "stop: Uster", "the last walk")
+    }
+
+    // MARK: - Another day
+
+    @Test func aTripOnAnotherDayNamesItInEveryFamily() {
+        #expect(WatchFaceLabels.shortDay("Thu 31 Dec") == "Thu 31" && WatchFaceLabels
+            .shortDay("Tomorrow") == "Tomorrow")
+        #expect(WatchFaceLabels.shortDay("Do., 31. Dez.") == "Do 31" && WatchFaceLabels
+            .shortDay("jeu. 31 déc.") == "jeu 31")
+
+        let j = journey(), now = at(-50 * 60), n = j.said(w, now: now), stop = j.stop(now: now)
+        #expect(n.day == "Tue 8 Dec")
+        #expect(WatchFaceLabels.tripCircle(n, stop: stop).text == "Tue 8")
+        #expect(WatchFaceLabels.tripCorner(now: n, stop: stop, says: "", isRightToLeft: false) == "S3 · Tue 8 Dec")
+        let line = WatchFaceLabels.tripInline(now: n, says: "", isRightToLeft: false)
+        #expect(line.first == "Tue 8 Dec \(n.untilText!) Münchenbuchsee" && line.last == "Tue 8 \(n.untilText!)")
+        #expect(line.allSatisfy { $0.hasPrefix("Tue 8") })
+        #expect(WatchFaceLabels.tripSpoken(n, w, isOld: false).contains("Tue 8 Dec"))
+
+        // Cancelled, and not today.
+        let trips = WatchFaceTrips([journey(first: { $0.trouble = .cancelled })], now: now)
+        let off = trips.said(trips.all[0], WatchTexts(), now: now)
+        #expect(off.now.tone == .trouble && off.now.day == "Tue 8 Dec")
+        #expect(WatchFaceLabels.tripCircle(off.now, stop: off.stop).text == "Tue 8")
+        #expect(WatchFaceLabels.tripCorner(now: off.now, stop: off.stop, says: "", isRightToLeft: false)
+            == "Tue 8 · S3 is cancelled")
+        #expect(WatchFaceLabels.tripInline(now: off.now, says: "", isRightToLeft: false)
+            == ["Tue 8 · S3 is cancelled", "Tue 8 · S3"])
+        #expect(WatchFaceLabels.tripSpoken(off.now, w, isOld: false).hasPrefix("Tue 8 Dec, S3 is cancelled"))
+        // On the day itself there is none.
+        #expect(trips.said(trips.all[0], WatchTexts(), now: at(0)).now.day == nil)
+    }
+
+    // MARK: - The followed trip
+
+    @Test func aFollowedTripSaysWhatTheWatchAppSays() throws {
+        let t = WatchTexts()
+        func both(_ j: OutsideJourney, _ minutes: Double) throws -> (face: TripNow, app: TripNow) {
+            var own = WatchTrips()
+            _ = own.start(j, isPhoneNear: false, now: at(0))
+            let followed = try #require(own.followed(now: at(minutes)))
+            let trips = WatchFaceTrips([followed], trips: own, now: at(minutes))
+            let next = try #require(trips.next(at(minutes)))
+            return (trips.said(next, t, now: at(minutes)).now, try #require(own.shown(t, now: at(minutes))).now)
+        }
+        for m in [0.0, 12, 25, 33, 36, 60, 98, 102] {
+            let n = try both(journey(), m)
+            #expect(n.face == n.app, "\(m)")
+        }
+        // Known before it should have left: nobody is on it, also once its time is past.
+        let off = try both(journey(first: { $0.trouble = .cancelled }), 25)
+        #expect(off.face == off.app && off.face.tone == .trouble)
+        // Time to get off.
+        let near = try both(journey(), 33)
+        #expect(near.face.tone == .getOff && near.face.isNow == true)
+        // Of a saved one nobody knows whether they are on it.
+        let saved = WatchFaceTrips([journey()], now: at(33))
+        #expect(saved.said(saved.all[0], t, now: at(33)).now.tone == .ride)
+    }
+
+    @Test func aRideThatDoesNotRunIsRememberedWithoutTheApp() throws {
+        let s = store(), t = WatchTexts(), j = journey()
+        s.tell([j])
+        var off = j.rides
+        off[0].trouble = .cancelled
+        s.keep(OutsideHeard(rides: off, at: at(5), tried: at(5)), of: j.id)
+        let before = s.faceTrips(now: at(5))
+        #expect(before.lost == [j.id: 0] && s.heard[j.id]?.lost == j.rides[0].ask)
+        // Asked again after it should have left: it is still said not to run.
+        s.keep(OutsideHeard(rides: off, at: at(25), tried: at(25), lost: s.heard[j.id]?.lost), of: j.id)
+        let after = s.faceTrips(now: at(25))
+        #expect(after.said(after.all[0], t, now: at(25)).now.tone == .trouble)
+        // It runs after all.
+        s.keep(OutsideHeard(rides: j.rides, at: at(26), tried: at(26), lost: s.heard[j.id]?.lost), of: j.id)
+        #expect(s.faceTrips(now: at(26)).lost.isEmpty && s.heard[j.id]?.lost == nil)
+    }
+
+    @Test func thePictureChangesWhenItsTimesGetOldAndWhenItIsTimeToGetOff() {
+        var j = journey(OutsideJourney.followed)
+        j.asOf = noon
+        let trips = WatchFaceTrips([j], now: noon), dates = trips.dates(from: noon)
+        #expect(dates.first == noon && dates.contains(noon + WatchTripRules.oldS))
+        #expect(dates.contains(at(34) - WatchTripRules.soonS) && dates.contains(at(99) - WatchTripRules.soonS))
+        #expect(zip(dates, dates.dropFirst()).allSatisfy { $1 - $0 >= OutsideJourney.apartS })
+        #expect(dates.count <= OutsideJourney.maxEntries && (dates.last ?? 0) >= j.arrive)
+        #expect(WatchFaceTrips([], now: noon).dates(from: noon) == [noon])
+    }
+
+    // MARK: - Old times
+
+    @Test func oldTimesSayAsOfWhenTheyAre() {
+        var j = journey()
+        j.asOf = noon
+        #expect(!WatchFaceTrips.isOld(j, now: noon + 239) && WatchFaceTrips.isOld(j, now: noon + 240))
+        // Long before nothing is known but the timetable's times.
+        #expect(!WatchFaceTrips.isOld(j, now: at(-90)))
+        var unheard = j
+        for i in unheard.rides.indices { unheard.rides[i].ask = nil }
+        #expect(!WatchFaceTrips.isOld(unheard, now: at(5)))
+
+        let age = OutsideWords.fill(w.asOf, OutsideClock.hm(Date(timeIntervalSince1970: noon)))
+        func said(_ m: Double) -> (corner: String, line: [String], spoken: String) {
+            let n = j.said(w, now: at(m)), stop = j.stop(now: at(m))
+            return (
+                WatchFaceLabels.tripCorner(now: n, stop: stop, says: "", isRightToLeft: false, isOld: true),
+                WatchFaceLabels.tripInline(now: n, says: "", isRightToLeft: false, isOld: true),
+                WatchFaceLabels.tripSpoken(n, w, isOld: true)
+            )
+        }
+        let ahead = said(5), aboard = said(25), changing = said(36)
+        #expect(ahead.corner == "S3 · \(age)" && ahead.line.allSatisfy { $0.hasSuffix(age) })
+        #expect(aboard.corner == "Bern · \(age)")
+        // (which platform to change to counts more in the corner; the one line has both, where there is room)
+        #expect(changing.corner == "IC 8 · Platform 7" && changing.line.allSatisfy { $0.contains("Platform 7") })
+        #expect(changing.line.first?.hasSuffix(age) == true)
+        #expect([ahead, aboard, changing].allSatisfy { $0.spoken.hasSuffix(age) })
+    }
+
+    // MARK: - On a locked watch
+
+    @Test func aLockedWatchReadsOutNoStop() {
+        let names = ["Münchenbuchsee", "Bern", "Zürich", "Uster"]
+        func isSilent(_ s: String) -> Bool {
+            !s.isEmpty && names.allSatisfy { !s.contains($0) }
+        }
+        let j = journey()
+        for m in [0.0, 15, 25, 36, 60, 102] {
+            let n = j.said(w, now: at(m))
+            #expect(isSilent(WatchFaceLabels.tripSpoken(n, w, isOld: false, isLocked: true)), "\(m)")
+        }
+        for why in [OutsideJourney.Ride.Trouble.cancelled, .from, .to] {
+            let n = journey(second: { $0.trouble = why }).said(w, now: at(0))
+            let spoken = WatchFaceLabels.tripSpoken(n, w, isOld: false, isLocked: true)
+            #expect(isSilent(spoken) && spoken.contains("IC 8"), "\(why)")
+        }
+        let way = OutsideWay(leave: at(13), arrive: at(52), ride: .init(
+            dep: at(19), category: "S", number: "15", operator: "SBB", toward: "Rapperswil", stop: "Bern"
+        ))
+        let place = WatchFaceLabels.placeLocked(title: nil, way: way, words: w, age: "As of 14:05")
+        #expect(isSilent(place) && place.contains("S15") && place.hasSuffix("As of 14:05"))
+        #expect(WatchFaceLabels.placeLocked(title: "Home", way: way, words: w, age: nil).hasPrefix("Home, "))
+        #expect(WatchFaceLabels.placeLocked(title: nil, way: nil, words: w, age: nil) == w.plans)
+    }
+
+    // MARK: - Asking
+
+    @Test func allAsksOfAPictureShareOneTime() throws {
+        let request = try #require(OutsideTrip.request("st:1", engine: "https://engine.example"))
+        #expect(WatchFaceLine.limited(request, after: 0)?.timeoutInterval == 25)
+        #expect(WatchFaceLine.limited(request, after: 15)?.timeoutInterval == 10)
+        #expect(WatchFaceLine.limited(request, after: 24.5) == nil)
+        #expect(OutsideBoard.timeoutS == 10, "the iPhone's widgets wait as long as they did")
+    }
+
+    // MARK: - The ways to the saved places
+
+    private let home = WatchSpot(latitude: 47.35, longitude: 8.72), gym = WatchSpot(latitude: 47.38, longitude: 8.54)
+    private func kept(_ all: [OutsideJourney], chosen: String? = nil, at t: Double) -> KeptWays {
+        KeptWays(ways: all, chosen: chosen, from: WatchSpot(latitude: 47.02, longitude: 7.45), at: t, tried: t)
+    }
+
+    @Test func theComplicationHasTheWaysTheAppHasFound() {
+        let s = store(), spots = ["home": home, "gym": gym], key = WatchPlace.Key(to: home)
+        let a = journey("a"), b = journey("b", shift: 15)
+        #expect(s.tell(found: [key: kept([a, b], at: noon)], spots: spots, now: noon))
+        #expect(s.ways.keys.sorted() == ["home"] && s.ways["home"]?.asked == noon)
+        #expect(s.ways["home"]?.next(noon)?.leave == a.leave && s.ways["home"]?.next(at(12))?.leave == b.leave)
+        #expect(s.ways["home"]?.next(noon)?.ride?.line.label == "S3")
+
+        // The same again: it is not drawn again, and says how old its picture is.
+        #expect(!s.tell(found: [key: kept([a, b], at: at(1.5))], spots: spots, now: at(1.5)))
+        #expect(s.ways["home"]?.asked == noon)
+        // Before it would call them old, and when something is different, it is.
+        #expect(s.tell(found: [key: kept([a, b], at: at(4))], spots: spots, now: at(4)))
+        let late = journey("a", first: { $0.late = 3; $0.dep += 180 })
+        #expect(s.tell(found: [key: kept([late, b], at: at(5))], spots: spots, now: at(5)))
+        #expect(s.ways["home"]?.next(at(5))?.ride?.late == 3)
+        // The one after it is drawn ahead: that counts too.
+        #expect(s.tell(found: [key: kept([late, journey("b", shift: 17)], at: at(6))], spots: spots, now: at(6)))
+
+        // From a stop on the way: not those from here.
+        #expect(s.tell(found: [WatchPlace.Key(to: home, from: gym): kept([a], at: at(6))], spots: spots, now: at(6)))
+        #expect(s.ways.isEmpty)
+        #expect(!s.tell(found: [:], spots: spots, now: at(6)))
+        let locked = store(open: false)
+        #expect(!locked.tell(found: [key: kept([a], at: noon)], spots: spots, now: noon))
+    }
+
+    @Test func theComplicationHasTheSameWayFirstAsTheApp() throws {
+        let a = journey("a"), b = journey("b", shift: 15), off = journey("a", first: { $0.trouble = .cancelled })
+        // The engine would take the later one.
+        let chosen = try #require(OutsideWays(kept([a, b], chosen: "b", at: noon), now: noon))
+        #expect(chosen.next(noon)?.leave == b.leave)
+        // One that does not work is none.
+        #expect(try #require(OutsideWays(kept([off, b], at: noon), now: noon)).next(noon)?.leave == b.leave)
+        #expect(OutsideWays(kept([off], at: noon), now: noon) == nil && OutsideWays(KeptWays(), now: noon) == nil)
+        // On foot it is only that, and after three hours nothing.
+        let walk = OutsideJourney(id: KeptWays.walk, rides: [], before: 11 * min, destination: "Home", day: "")
+        let foot = try #require(OutsideWays(kept([a, walk], chosen: KeptWays.walk, at: noon), now: noon))
+        #expect(foot.ways.count == 1 && foot.next(at(2))?.ride == nil && foot.next(at(2))?.arrive == at(13))
+        #expect(OutsideWays(kept([walk], at: noon), now: at(181)) == nil)
+    }
+
+    @Test func aPlaceThatIsGoneOrHasMovedHasNoWays() {
+        let s = store(), found = [WatchPlace.Key(to: home): kept([journey()], at: noon)]
+        _ = s.tell(found: found, spots: ["home": home], now: noon)
+        // Home and the other one have changed places: the ways go with where they lead.
+        #expect(s.tell(found: found, spots: ["home": gym, "gym": home], now: noon) && s.ways.keys.sorted() == ["gym"])
+        #expect(s.tell(found: found, spots: [:], now: noon) && s.ways.isEmpty)
+
+        // What the app drops, it says.
+        let ways = WaysStore(store: s, own: UserDefaults(suiteName: "watch-faces-own-\(UUID().uuidString)")!)
+        var said = 0
+        ways.changed = { said += 1 }
+        ways.take(saved: [home])
+        ways.take(saved: [home])
+        ways.forget()
+        #expect(said == 2)
+    }
+
+    // MARK: - Where the stops are
+
+    @Test func theStarredStopsHaveTheirPlaceFromTheListOfStops() throws {
+        let dir = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"]
+            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../Santiago/Resources/Data").path
+        let data = try Data(contentsOf: URL(fileURLWithPath: dir + "/Stops/platforms.bin"))
+        let pack = try #require(PlatformStore.unpack(data)), bern = OutsideStop(uic: "8507000", name: "Bern")
+        let pins = WatchStopPin.pins(of: [bern, OutsideStop(uic: "8000105", name: "Frankfurt")], in: pack)
+        let pin = try #require(pins.first)
+        #expect(pins.count == 1 && pin.stop == bern)
+        #expect(abs(pin.latitude - 46.949) < 0.004 && abs(pin.longitude - 7.438) < 0.006)
+    }
+
+    @Test func theTripsCardIsAskedAnewOnlyForOtherTimes() {
+        let s = store()
+        #expect(!s.hasOtherTripTimes())
+        s.tell([journey()])
+        #expect(s.hasOtherTripTimes() && !s.hasOtherTripTimes())
+        s.tell([journey(shift: 30)])
+        #expect(s.hasOtherTripTimes())
+        s.tell([OutsideJourney]())
+        #expect(s.hasOtherTripTimes() && !s.hasOtherTripTimes())
     }
 
     @Test func boardAndPlaceLabelsFormatDelaysCancellationsAndWalks() {
@@ -376,7 +632,14 @@ struct WatchFacesTests {
         #expect(WatchFaceLabels.boardCorner(first: dep, fallback: nil, stopName: "Bern", words: w, isRightToLeft: false)
             == "S5 +3 Weissenbühl")
         #expect(WatchFaceLabels.boardInline(first: dep, fallback: nil, stopName: "Bern", words: w, isRightToLeft: false)
-            == "S5 \(dep.time) +3 Weissenbühl")
+            == ["S5 \(dep.time) +3 Weissenbühl"])
+        // Old: as of when, in place of what counts less.
+        #expect(WatchFaceLabels.boardCorner(
+            first: dep, fallback: nil, stopName: "Bern", words: w, isRightToLeft: false, age: "As of 14:05"
+        ) == "S5 · As of 14:05")
+        #expect(WatchFaceLabels.boardInline(
+            first: dep, fallback: nil, stopName: "Bern", words: w, isRightToLeft: false, age: "As of 14:05"
+        ) == ["S5 \(dep.time) +3 Weissenbühl · As of 14:05", "S5 \(dep.time) · As of 14:05"])
 
         var cancelled = dep
         cancelled.cancelled = true
@@ -413,7 +676,14 @@ struct WatchFacesTests {
             .placeCorner(title: "Home", way: walkWay, words: w, isRightToLeft: false) == "Home · Walk")
         #expect(WatchFaceLabels.placeCorner(title: "Home", way: nil, words: w, isRightToLeft: false) == "Home")
         #expect(WatchFaceLabels
-            .placeInline(title: "Home", way: walkWay, words: w, isRightToLeft: false) == "Home · 11 min")
+            .placeInline(title: "Home", way: walkWay, words: w, isRightToLeft: false) == ["Home · 11 min"])
+        #expect(WatchFaceLabels.placeCorner(
+            title: "Home", way: rideWay, words: w, isRightToLeft: false, age: "As of 14:05"
+        ) == "Home · As of 14:05")
+        let leave = OutsideClock.hm(Date(timeIntervalSince1970: at(13)))
+        #expect(WatchFaceLabels.placeInline(
+            title: "Home", way: rideWay, words: w, isRightToLeft: false, age: "As of 14:05"
+        ) == ["Home \(leave) · S15 · As of 14:05", "Home \(leave) · As of 14:05"])
     }
 
     // MARK: - OutsideStore watch helpers (no PlatformPack needed)

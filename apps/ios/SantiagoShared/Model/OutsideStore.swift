@@ -181,6 +181,13 @@ nonisolated struct OutsideStore: @unchecked Sendable {
     func forgetBoard(of uic: String) {
         write(KeptBoard?.none, Key.board + uic)
     }
+    /// All but those of these stops.
+    func forgetBoards(but kept: Set<String>) {
+        guard isOpen else { return }
+        for key in boardKeys where !kept.contains(String(key.dropFirst(Key.board.count))) {
+            defaults.removeObject(forKey: key)
+        }
+    }
     /// Keeps a stop's board, each under a key of its own, and of the others the newest.
     func keep(_ board: KeptBoard, of uic: String) {
         guard isOpen else { return }

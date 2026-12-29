@@ -30,7 +30,11 @@ nonisolated struct OutsideWays: Codable, Hashable, Sendable {
     /// Not said any more after this long: they may be anywhere by then. (A walk never "leaves".)
     static let maxS = 3 * 3600.0
     /// From this age on it is said as of when it is.
-    static let freshS = 300.0
+    #if os(watchOS)
+        static let freshS = WatchTripRules.oldS
+    #else
+        static let freshS = 300.0
+    #endif
 
     /// The one to take now: of those that can still be reached the first to arrive, and of two that arrive together the later start (as `NowOption.next`).
     func next(_ now: Double) -> OutsideWay? {

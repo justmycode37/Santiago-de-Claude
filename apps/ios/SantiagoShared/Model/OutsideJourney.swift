@@ -403,6 +403,8 @@ nonisolated struct OutsideHeard: Codable, Equatable, Sendable {
     var at: Double?
     var tried: Double
     var fails = 0
+    /// The ride (its `ask`) that was known not to run before it should have left. Only the watch's complication remembers it (`WatchFaceTrips`).
+    var lost: String?
 }
 
 nonisolated extension OutsideJourney {

@@ -143,11 +143,11 @@
         ) -> some View {
             let t = now.timeIntervalSince1970
             if flags.contains("empty") {
-                let empty = TripShown([], words: words, now: t)
+                let empty = trip([], words, t)
                 let cancelled: TripShown = {
                     var j = OutsideJourney.sample(now: t, ahead: 14 * 60)
                     j.rides[1].trouble = .cancelled
-                    return TripShown([j], words: words, now: t)
+                    return trip([j], words, t)
                 }()
                 VStack(spacing: 4) {
                     rectTile(metrics, look: look) { WatchTripRectangle(shown: cancelled) }
@@ -156,7 +156,7 @@
                         circleTile(metrics, look: look) { WatchTripCircle(shown: cancelled) }
                         circleTile(metrics, look: look) { WatchTripCircle(shown: empty) }
                         circleTile(metrics, look: look) {
-                            WatchTripCircle(shown: TripShown([.sample(now: t)], words: words, now: t))
+                            WatchTripCircle(shown: trip([.sample(now: t)], words, t))
                                 .redacted(reason: .placeholder)
                         }
                     }
@@ -168,21 +168,37 @@
                         var j = OutsideJourney.sample(now: t, ahead: -30 * 60)
                         j.rides[1].late = 3
                         j.rides[1].planned = "5"
-                        return TripShown([j], words: words, now: t)
+                        return trip([j], words, t)
                     }
                     if flags.contains("old") {
                         var j = OutsideJourney.sample(now: t, ahead: 18 * 60)
                         j.rides[0].ask = "sample"
                         j.asOf = t - 2400
-                        return TripShown([j], words: words, now: t)
+                        return trip([j], words, t)
                     }
-                    return TripShown([.sample(now: t, ahead: 24 * 60)], words: words, now: t)
+                    if flags.contains("off") {
+                        // Followed: time to get off.
+                        var j = OutsideJourney.sample(now: t, ahead: 0, id: OutsideJourney.followed)
+                        let past = j.rides[0].arr - t - 60
+                        for i in j.rides.indices {
+                            j.rides[i].dep -= past
+                            j.rides[i].arr -= past
+                        }
+                        return trip([j], words, t)
+                    }
+                    if flags.contains("day") {
+                        var j = OutsideJourney.sample(now: t, ahead: 50 * 3600)
+                        j.day = OutsideClock.day(Date(timeIntervalSince1970: j.leave))
+                        return trip([j], words, t)
+                    }
+                    return trip([.sample(now: t, ahead: 24 * 60)], words, t)
                 }()
                 let cornerLabel = WatchFaceLabels.tripCorner(
                     now: shown.now,
                     stop: shown.stop,
                     says: shown.says,
-                    isRightToLeft: shown.isRightToLeft
+                    isRightToLeft: shown.isRightToLeft,
+                    isOld: shown.isOld
                 )
                 fourFamilies(
                     metrics: metrics,
@@ -194,6 +210,10 @@
                     cornerLabel: cornerLabel
                 )
             }
+        }
+
+        private func trip(_ all: [OutsideJourney], _ words: OutsideWords, _ now: Double) -> TripShown {
+            TripShown(WatchFaceTrips(all, now: now), WatchTexts(words: words), now: now)
         }
 
         // MARK: Departures scenes

@@ -53,16 +53,17 @@ struct NextTripTimeline: TimelineProvider {
     private var store: OutsideStore { .shared }
     private var now: Double { Date.now.timeIntervalSince1970 + store.clockError }
 
-    private func entry(
-        _ all: [OutsideJourney],
-        _ state: OutsideState,
-        now: Double,
-        isLast: Bool = false,
-        isLocked: Bool = false
-    ) -> NextTripEntry {
-        #if os(watchOS)
+    #if os(watchOS)
+        /// (the followed trip as the watch app says it, `WatchFaceTrips`)
+        private func entry(
+            _ trips: WatchFaceTrips,
+            _ texts: WatchTexts,
+            now: Double,
+            isLast: Bool = false,
+            isLocked: Bool = false
+        ) -> NextTripEntry {
             let score = WatchRelevance.tripScore(
-                of: all,
+                of: trips.all,
                 watchTrips: store.watchTrips,
                 now: now,
                 isLast: isLast,
@@ -71,22 +72,34 @@ struct NextTripTimeline: TimelineProvider {
             return NextTripEntry(
                 date: Date(timeIntervalSince1970: now - store.clockError),
                 now: Date(timeIntervalSince1970: now),
-                shown: TripShown(all, words: state.words, isRightToLeft: state.isRightToLeft, now: now, isLast: isLast),
+                shown: TripShown(trips, texts, now: now, isLast: isLast),
                 isLocked: isLocked,
                 relevance: score.map { TimelineEntryRelevance(score: $0.score, duration: $0.duration) }
             )
-        #else
-            return NextTripEntry(
+        }
+    #else
+        private func entry(
+            _ all: [OutsideJourney],
+            _ state: OutsideState,
+            now: Double,
+            isLast: Bool = false,
+            isLocked: Bool = false
+        ) -> NextTripEntry {
+            NextTripEntry(
                 date: Date(timeIntervalSince1970: now - store.clockError),
                 now: Date(timeIntervalSince1970: now),
                 shown: TripShown(all, words: state.words, isRightToLeft: state.isRightToLeft, now: now, isLast: isLast),
                 isLocked: isLocked
             )
-        #endif
-    }
+        }
+    #endif
     private func sample(isLocked: Bool = false) -> NextTripEntry {
         let now = now
-        var e = entry([.sample(now: now)], store.state, now: now, isLocked: isLocked)
+        #if os(watchOS)
+            var e = entry(WatchFaceTrips([.sample(now: now)], now: now), store.faceTexts, now: now, isLocked: isLocked)
+        #else
+            var e = entry([.sample(now: now)], store.state, now: now, isLocked: isLocked)
+        #endif
         if isLocked { e.shown.link = nil }
         return e
     }
@@ -98,8 +111,13 @@ struct NextTripTimeline: TimelineProvider {
     /// (in the gallery one that is made up; a widget that is placed never has that)
     func getSnapshot(in context: Context, completion: @escaping @Sendable (NextTripEntry) -> Void) {
         if context.isPreview || !store.isOpen { return completion(sample(isLocked: !context.isPreview)) }
-        let heard = store.heard
-        completion(entry(store.journeys.map { $0.with(heard[$0.id]) }, store.state, now: now))
+        #if os(watchOS)
+            let now = now
+            completion(entry(store.faceTrips(now: now), store.faceTexts, now: now))
+        #else
+            let heard = store.heard
+            completion(entry(store.journeys.map { $0.with(heard[$0.id]) }, store.state, now: now))
+        #endif
     }
 
     func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<NextTripEntry>) -> Void) {
@@ -108,13 +126,27 @@ struct NextTripTimeline: TimelineProvider {
             policy: .after(.now.addingTimeInterval(OutsideStore.lockedS))
         )) }
         Task {
-            let store = OutsideStore.shared, state = store.state, now = now
-            let heard = await OutsideTrip.ask(store, now: now)
-            // (saved, removed or ended in the app while it asked: what is there now)
-            let all = store.journeys.map { $0.with(heard[$0.id]) }, dates = OutsideJourney.dates(of: all, from: now)
-            let ask = OutsideJourney.nextAsk(of: all, heard: heard, now: now)
+            #if os(watchOS)
+                let store = OutsideStore.shared, asked = self.now
+                let heard = await WatchFaceLine.open { send in await OutsideTrip.ask(store, now: asked, send: send) }
+                // (saved, removed or ended in the app while it asked, which may have taken long: what is there now)
+                let then = self.now, trips = store.faceTrips(now: then), texts = store.faceTexts,
+                    dates = trips.dates(from: then)
+                let ask = OutsideJourney.nextAsk(of: trips.all, heard: heard, now: then)
+                let entries = dates.enumerated().map { i, d in
+                    entry(trips, texts, now: d, isLast: i > 0 && i == dates.count - 1)
+                }
+            #else
+                let store = OutsideStore.shared, state = store.state, now = now
+                let heard = await OutsideTrip.ask(store, now: now)
+                // (saved, removed or ended in the app while it asked: what is there now)
+                let all = store.journeys.map { $0.with(heard[$0.id]) }, dates = OutsideJourney.dates(of: all, from: now)
+                let ask = OutsideJourney.nextAsk(of: all, heard: heard, now: now)
+                let entries = dates.enumerated()
+                    .map { entry(all, state, now: $1, isLast: $0 > 0 && $0 == dates.count - 1) }
+            #endif
             completion(Timeline(
-                entries: dates.enumerated().map { entry(all, state, now: $1, isLast: $0 > 0 && $0 == dates.count - 1) },
+                entries: entries,
                 policy: ask.map { .after(Date(timeIntervalSince1970: $0 - store.clockError)) } ?? .never
             ))
         }
@@ -124,10 +156,9 @@ struct NextTripTimeline: TimelineProvider {
         /// Surfaces Next trip in the Smart Stack from before leaving until arrival, followed trip first.
         func relevance() async -> WidgetRelevance<Void> {
             guard store.isOpen else { return WidgetRelevance([]) }
-            let heard = store.heard
-            let all = store.journeys.map { $0.with(heard[$0.id]) }
+            let now = now
             let windows = WatchRelevance.tripWindows(
-                of: all,
+                of: store.faceTrips(now: now).all,
                 watchTrips: store.watchTrips,
                 now: now,
                 clockError: store.clockError

@@ -160,6 +160,11 @@ struct DeparturesTimeline: AppIntentTimelineProvider {
         if context
             .isPreview { return sample(.now) } // (the gallery; a widget that is placed never shows made-up trains)
         guard OutsideStore.shared.isOpen else { return locked }
+        #if os(watchOS)
+            // (a picture for a moment, wanted at once: what is known says how old it is)
+            let kept = stop(settings).flatMap { OutsideStore.shared.board(of: $0.uic) }, at = moment(error)
+            if let kept, !kept.upcoming(at.now).isEmpty { return entry(settings, kept, OutsideStore.shared.state, at) }
+        #endif
         let board: KeptBoard? = if let stop = stop(settings) { await board(of: stop, error: error) } else { nil }
         return entry(settings, board, OutsideStore.shared.state, moment(error))
     }
@@ -193,10 +198,18 @@ struct DeparturesTimeline: AppIntentTimelineProvider {
     private func board(of stop: OutsideStop, error: Double) async -> KeptBoard {
         let store = OutsideStore.shared, now = Date.now.addingTimeInterval(error), kept = store.board(of: stop.uic)
         if let kept, kept.fails == 0, let at = kept.at, abs(now.timeIntervalSince(at)) < 30 { return kept }
-        let board = (kept ?? KeptBoard(tried: now)).after(
-            await OutsideBoard.load(stop, engine: store.state.engine),
-            now: .now.addingTimeInterval(error)
-        )
+        let engine = store.state.engine
+        #if os(watchOS)
+            var answer = await WatchFaceLine
+                .open { send in await OutsideBoard.load(stop, engine: engine, send: send) }
+            // (a server that takes too long is no missing connection, `BoardStore`)
+            if case .failure(let e as URLError) = answer, !WatchAsks.isOffline(e) {
+                answer = .failure(OutsideBoardError.noAnswer("timed out"))
+            }
+        #else
+            let answer = await OutsideBoard.load(stop, engine: engine)
+        #endif
+        let board = (kept ?? KeptBoard(tried: now)).after(answer, now: .now.addingTimeInterval(error))
         store.keep(board, of: stop.uic)
         return board
     }
