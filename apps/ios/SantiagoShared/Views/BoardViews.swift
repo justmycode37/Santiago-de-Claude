@@ -53,7 +53,7 @@ nonisolated struct BoardShown: Hashable, Sendable {
     }
 }
 
-private extension OutsideDeparture {
+extension OutsideDeparture {
     func badge(_ w: OutsideWords) -> TripNow.Badge {
         TripNow.Badge(line, word: w.mode(line.mode))
     }
@@ -137,10 +137,7 @@ struct BoardSmall: View {
                         }
                     }
                     .frame(height: WidgetSize.clock * 1.12)
-                    HStack(spacing: 7) {
-                        TripBadge(badge: d.badge(shown.words))
-                        FittedLine(text: d.to, size: 16, isTall: true).foregroundStyle(ink.ink)
-                    }
+                    BoardGoes(badge: d.badge(shown.words), to: d.to)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(verbatim: d.spoken(shown.words)))
@@ -190,6 +187,34 @@ struct BoardSmall: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: d.spoken(shown.words)))
+    }
+}
+
+/// "S15 Rapperswil" in the small one. With large letters, where the name would have to be much smaller than its line, the line gives way first.
+struct BoardGoes: View {
+    let badge: TripNow.Badge, to: String
+    @Environment(\.tripInk) private var ink
+    @Environment(\.dynamicTypeSize) private var letters
+    @ScaledMetric(relativeTo: .subheadline) private var scale = 1.0
+
+    var body: some View {
+        if letters <= .xLarge { row(isCompact: false) } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 7) {
+                    TripBadge(badge: badge)
+                    Text(verbatim: to).font(.system(size: 16 * 0.86 * scale)).lineLimit(1).fixedSize().hidden()
+                }
+                .hidden().overlay(alignment: .leading) { row(isCompact: false) }
+                row(isCompact: true)
+            }
+        }
+    }
+
+    private func row(isCompact: Bool) -> some View {
+        HStack(spacing: isCompact ? 5 : 7) {
+            TripBadge(badge: badge, isCompact: isCompact)
+            FittedLine(text: to, size: 16, isTall: true).foregroundStyle(ink.ink)
+        }
     }
 }
 

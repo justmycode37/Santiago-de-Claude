@@ -273,6 +273,22 @@ final class RowTests: XCTestCase {
         XCTAssertLessThan(title(long, width), line * 2.1)
     }
 
+    /// In the small widget a long destination is not much smaller than its line: with large letters the line gives way first.
+    func testADestinationIsAsLargeAsItsLine() throws {
+        let badge = try XCTUnwrap(BoardShown.sample(now: .now, words: .own).first).badge(.own)
+        func height(_ to: String, _ type: DynamicTypeSize) -> CGFloat {
+            size(BoardGoes(badge: badge, to: to), width: 134, type).height
+        }
+        for type in [DynamicTypeSize.large, .xxxLarge, .accessibility1] {
+            XCTAssertEqual(height("Zug", type), size(TripBadge(badge: badge), type).height, accuracy: 1, "\(type)")
+        }
+        XCTAssertEqual(height("Rapperswil", .large), size(TripBadge(badge: badge)).height, accuracy: 1)
+        let small = size(TripBadge(badge: badge, isCompact: true), .xxxLarge)
+        XCTAssertEqual(height("Rapperswil", .xxxLarge), small.height, accuracy: 1)
+        let name = size(FittedLine(text: "Rapperswil", size: 16, isTall: true), width: 134 - 5 - small.width, .xxxLarge)
+        XCTAssertGreaterThan(name.height, (small.height - 2) * 0.85)
+    }
+
     /// An empty search field asks in one word where the whole question would be cut.
     func testWhatASearchFieldAsksIsNeverCut() throws {
         let whole: LocalizedStringKey = "Stop, place or address"
