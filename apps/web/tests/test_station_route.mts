@@ -1759,6 +1759,7 @@ await testAsync(
 await testAsync('a station the worker has let go of is loaded again', async () => {
   const m = loadStation('zurich.js'),
     solid = solidOf('zurich');
+  await SR.shape(m, solid, st('3', '8503000'), st('9', '8503000'));
   for (const key of ['basel', 'winterthur', 'geneve', 'olten', 'bern']) {
     const other = loadStation(`${key}.js`),
       [p, q] = other.stops.filter((s) => s.ref);

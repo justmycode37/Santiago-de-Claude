@@ -253,10 +253,11 @@ async function layWalk(
 ): Promise<Pick<StationWalkParts, 'lines' | 'walks' | 'floors'> | null> {
   const { walks, lines } = st,
     at = walks?.findIndex((w) => w.inStation) ?? -1,
-    model = window.STATION3D?.[plan.key],
     prefs = s3Prefs(st);
-  if (!walks || at < 0 || !model) return null;
+  if (!walks || at < 0) return null;
   try {
+    const model = window.STATION3D?.[plan.key];
+    if (!model) return null;
     const solid = await Station3D.loadSolid(plan.key);
     await stationRouter()!.shape(model, solid, plan.from, plan.to, prefs);
     const route = st.lines === lines && stationRouter()!.route(model, plan.from, plan.to, prefs);
