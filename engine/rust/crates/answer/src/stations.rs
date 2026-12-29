@@ -37,7 +37,6 @@ impl Stations {
         let (_, data) = index.split_once("window.STATION3D_INDEX = ").context("missing station index")?;
         let index: FxHashMap<String, String> = serde_json::from_str(data.trim().trim_end_matches(';'))?;
         ensure!(!index.is_empty(), "empty station index");
-        ensure!(!index.is_empty(), "empty station index");
         ensure!(
             index.values().all(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')),
             "invalid station model name"
@@ -290,8 +289,8 @@ impl Model {
                 }
             }
         }
-        ensure!(m["graph"]["edges"][0].is_object(), "missing station edges");
         let graph = Station::new(&m).map_err(anyhow::Error::msg)?;
+        ensure!(graph.has_complete_edges(), "missing or invalid station edges");
         Ok(Self { graph, origin, tracks })
     }
 

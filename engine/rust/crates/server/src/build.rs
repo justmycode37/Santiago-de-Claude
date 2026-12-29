@@ -741,8 +741,12 @@ fn station_graphs_for_release() -> Result<()> {
     station_graphs(&dest, &dest)?;
     fs::write(dest.join("index.js"), r#"window.STATION3D_INDEX = {"8503000":"zurich"};"#)?;
     let graph = dest.join("zurich.js");
-    for edges in [json!([]), json!([{"a":0,"b":1}])] {
-        let model = json!({"key":"zurich", "origin":[0,0], "stops":[], "graph":{"edges":edges}});
+    for graph_data in [
+        json!({"edges":[]}),
+        json!({"edges":[{"a":0,"b":1}]}),
+        json!({"nodes":[[0,0,0],[1,0,0]], "edges":[{"a":0,"b":1},{"a":1,"b":2}]}),
+    ] {
+        let model = json!({"key":"zurich", "origin":[0,0], "stops":[], "graph":graph_data});
         fs::write(&graph, format!(r#"station["zurich"] = {model};"#))?;
         let error = station_graphs(&dest, &dest).unwrap_err();
         assert!(error.to_string().contains("invalid station graph zurich.js"), "{error:#}");
