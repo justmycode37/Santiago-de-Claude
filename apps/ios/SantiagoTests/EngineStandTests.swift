@@ -75,6 +75,11 @@ struct EngineStandTests {
         #expect(e == .nothingThere)
         let f = closed { $0.rests() }
         #expect(f == .closed)
+        // (what is said twice is still so for the same cause)
+        let g = closed { $0.now(.closed) }
+        #expect(g == .outdated)
+        let h = closed { $0.asks(Self.base); $0.got(Self.base, Self.file(EngineFile.notKept)); $0.now(.open) }
+        #expect(h == .closed, "it was used, though it could not be kept")
         var often = EngineWatch()
         often.front(true, leftAlone: true)
         often.now(.closed)
@@ -222,6 +227,7 @@ struct EngineStandTests {
         private func get(_ path: String) {
             ids += 1
             asked[ids] = path
+            if EngineWatch.isBase(path) { world.state.withLock { $0.bases.asked += 1 } }
             says.append(.get(ids, path: path, etag: "", pauseS: 20))
         }
         func front(_ on: Bool, _ now: Int64) {
@@ -252,6 +258,7 @@ struct EngineStandTests {
         }
         func got(_ id: UInt64, _ file: EngineFile, _ now: Int64) {
             guard let path = asked.removeValue(forKey: id) else { return }
+            if EngineWatch.isBase(path) { world.state.withLock { $0.bases.got += 1 } }
             if EngineWatch.isWays(path) {
                 world.state.withLock { $0.got.append(file.code) }
                 ways += file.code == 200 ? 1 : 0
@@ -270,6 +277,8 @@ struct EngineStandTests {
                 hasStorage = true, isHeld = false
             /// What came of the ways without stairs.
             var got: [Int] = []
+            /// How often the session asked for the timetable, and was answered.
+            var bases = (asked: 0, got: 0)
             var loaded: [String] = [], answers: [LocalEngine.Answer] = []
         }
         let state = Mutex(State())
@@ -327,6 +336,21 @@ struct EngineStandTests {
         w.state.withLock { $0.holds = false }
         #expect(try await plan.value == Data("plan".utf8))
         #expect(w.now.loaded == [EngineWatch.release, Self.base])
+    }
+
+    @Test func askedForAgainOnItsWayTheTimetableIsLoadedOnce() async {
+        let w = World(), e = w.engine()
+        w.state.withLock { $0.holds = true }
+        await e.isInFront(true)
+        while w.now.bases.asked < 1 { await Task.yield() }
+        await e.isInFront(false)
+        await e.isInFront(true)
+        while w.now.bases.asked < 2 { await Task.yield() }
+        #expect(e.stand == .loading(nil))
+        w.state.withLock { $0.holds = false }
+        while w.now.bases.got < 2 { await Task.yield() }
+        while await !e.isAtRest { await Task.yield() }
+        #expect(e.stand == .ready && w.now.loaded.count(where: EngineWatch.isBase) == 1)
     }
 
     @Test func whoIsNotAnsweredHearsWhyAndWhetherToAskAgain() async throws {

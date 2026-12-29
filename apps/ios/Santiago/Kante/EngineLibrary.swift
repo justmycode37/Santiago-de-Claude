@@ -130,7 +130,8 @@ nonisolated enum EngineTask {
             case KANTE_TIDY: return .tidy(text)
             case KANTE_LOG: return .log(text)
             case KANTE_PATHS:
-                return LocalEngine.Ways(rawValue: Int(t.code)).map { EngineTask.ways($0) } ?? .log("Unknown: ways \(t.code)")
+                return LocalEngine.Ways(rawValue: Int(t.code))
+                    .map { EngineTask.ways($0) } ?? .log("Unknown: ways \(t.code)")
             case KANTE_ENDED: return .ended
             // (of a newer engine: nothing that this app has to do)
             default: return .log("Unknown: kind \(t.kind)")
@@ -191,11 +192,11 @@ extension LocalEngine {
             config.httpShouldSetCookies = false
             config.httpCookieAcceptPolicy = .never
             config.waitsForConnectivity = false
-            config.timeoutIntervalForResource = 180 // (what only trickles ends)
-            // (the timetable, and the set of files for everybody, may take an hour on a slow line: they end only where nothing comes for a while, `timeoutInterval` of its request)
-            let slow = config.copy() as! URLSessionConfiguration
-            slow.timeoutIntervalForResource = 3600
-            let session = URLSession(configuration: config), large = URLSession(configuration: slow),
+            // (the timetable, and the set of files for everybody, may take as long as they need on a slow line: they end only where nothing comes for a while,
+            // `timeoutInterval` of their request)
+            let large = URLSession(configuration: config)
+            config.timeoutIntervalForResource = 180 // (of the others, what only trickles ends)
+            let session = URLSession(configuration: config),
                 folder = URL.cachesDirectory.appending(path: "Kante")
             let log = Logger(subsystem: "app.omniroute.santiago", category: "Engine")
             return LocalEngine(.init(

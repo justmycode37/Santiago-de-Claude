@@ -320,9 +320,8 @@ actor LocalEngine {
             let file = await fetched(path, etag, pauseS, diskOnly)
             // (one that ended has no use for it, and a new one counts from the start)
             guard let asks, session === asks else { return }
-            // (only where it could be kept: else it would be loaded again and again)
+            // (only where it could be kept, not `notKept`: else it would be loaded again and again)
             let isLate = EngineWatch.isBase(path) && file.code == 200 && watch.withLock { $0.isLate }
-                && place(path).map { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) } == true
             see { $0.got(path, file) }
             tell { $0.got(id, file, $1) }
             // (it had given up waiting for it: now it is kept here)
@@ -349,9 +348,10 @@ actor LocalEngine {
         let isRead = EngineWatch.isWays(path) || path.contains("/shapes/")
         // (as the timetable: only a line on which nothing comes ends them)
         if isRead { tells = { _ in } }
+        // (asked for again while it is on its way: the one download answers both)
         let load = coming[path] ?? Task<EngineFile, Never> { [r, tells] in
             defer { coming[path] = nil }
-            return await Self.kept(at, or: r, parts, mustStay: isRead, came: tells)
+            return await Self.kept(at, or: r, parts, came: tells)
         }
         coming[path] = load
         return await load.value
@@ -369,12 +369,12 @@ actor LocalEngine {
     private nonisolated static func isSmall(_ path: String) -> Bool {
         path == EngineWatch.release || path == "live/now"
     }
-    @concurrent private nonisolated static func kept(_ at: URL, or r: URLRequest, _ parts: Parts, mustStay: Bool,
+    @concurrent private nonisolated static func kept(_ at: URL, or r: URLRequest, _ parts: Parts,
                                                      came: (@Sendable (Double) -> Void)?) async -> EngineFile
     {
         if let file = await onDisk(at) { return file }
         let file = await asked(r, parts, came: came)
-        if file.code == 200, !keep(file.data, at: at), mustStay {
+        if file.code == 200, !keep(file.data, at: at) {
             parts.log("A file could not be kept")
             return EngineFile(code: EngineFile.notKept, data: file.data)
         }
