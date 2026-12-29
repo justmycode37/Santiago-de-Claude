@@ -31,7 +31,13 @@ rayon.workspace = true
 
 [features]
 mem = []
+# With `mem`: what the searches did, in examples/searches.rs.
+stats = ["kante-raptor/stats"]
 
 [[example]]
 name = "memory"
+required-features = ["mem"]
+
+[[example]]
+name = "searches"
 required-features = ["mem"]

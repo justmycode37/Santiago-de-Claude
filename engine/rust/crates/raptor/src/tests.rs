@@ -133,8 +133,24 @@ impl Builder {
     }
     fn build(mut self) -> Built {
         let (mut map, mut by_stop) = (vec![0; self.n_trips], vec![Vec::new(); self.tt.stops.len()]);
-        for (p, PPat(line, stops, flags, mut trips)) in std::mem::take(&mut self.pats).into_iter().enumerate() {
+        // As in the timetable: no trip of a pattern overtakes another one, on whichever days they run.
+        let (mut pats, mut more) = (Vec::new(), Vec::new());
+        for PPat(line, stops, flags, mut trips) in std::mem::take(&mut self.pats) {
             trips.sort_by_key(|t| t.times[1]);
+            let mut chains: Vec<Vec<PTrip>> = vec![Vec::new()];
+            for t in trips {
+                let behind =
+                    |c: &Vec<PTrip>| c.last().is_none_or(|l| l.times.iter().zip(&t.times).all(|(a, b)| a <= b));
+                match chains.iter().position(behind) {
+                    Some(c) => chains[c].push(t),
+                    None => chains.push(vec![t]),
+                }
+            }
+            let mut chains = chains.into_iter();
+            pats.push(PPat(line, stops.clone(), flags.clone(), chains.next().unwrap()));
+            more.extend(chains.map(|c| PPat(line, stops.clone(), flags.clone(), c)));
+        }
+        for (p, PPat(line, stops, flags, trips)) in pats.into_iter().chain(more).enumerate() {
             let tt = &mut self.tt;
             tt.patterns.push(Pattern {
                 line,
