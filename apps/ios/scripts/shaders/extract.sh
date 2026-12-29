@@ -14,6 +14,7 @@ S="$ios/Santiago"
 
 files=(
   "$here/dump.swift"
+  "$S/Core/Model/CacheRoom.swift"
   "$S/Map/Model/SignGround.swift"
   "$S/Map/Model/MapBand.swift"
   "$S/Map/Model/MapDolly.swift"
