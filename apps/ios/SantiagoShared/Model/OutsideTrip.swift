@@ -59,9 +59,10 @@ nonisolated enum OutsideTrip {
         return OutsideBoard.request("GetTrip", message, engine: engine)
     }
 
-    /// Trip: line 3, headsign 4, number 5, calls 6, cancelled 12, where one gets on 17 and off 18. nil where it does not make the two stops.
+    /// Trip: line 3, headsign 4, number 5, calls 6, cancelled 12, live_info 14 (state 1), where one gets on 17 and off 18. nil where it does not make the two stops.
     static func ride(_ bytes: ArraySlice<UInt8>, _ ask: String) throws -> OutsideJourney.Ride? {
         var r = PbReader(bytes), name = "", own = "", mode: UInt64 = 0, op = "", headsign = "", cancelled = false,
+            isLive = false,
             calls: [Call] = [], from: UInt64?, to: UInt64?
         while let f = try r.next() {
             switch f.number {
@@ -80,6 +81,10 @@ nonisolated enum OutsideTrip {
             case 6:
                 calls.append(try Call(f.message()))
             case 12: cancelled = f.varint != 0
+            case 14:
+                // (observed or predicted, as `Kante_V1_Trip.isLive`)
+                var l = try f.message()
+                while let g = try l.next() { if g.number == 1 { isLive = g.varint == 1 || g.varint == 2 } }
             case 17: from = f.varint
             case 18: to = f.varint
             default: break
@@ -108,6 +113,8 @@ nonisolated enum OutsideTrip {
             planned: now.isEmpty || plan.isEmpty || plan == now ? nil : plan,
             kind: line.mode == .boat ? .pier : line.mode == .train || line.mode == .cable ? .platform : .bay,
             trouble: cancelled ? .cancelled : a.skipped ? .from : b.skipped ? .to : nil,
+            skipsBoth: a.skipped && b.skipped ? true : nil,
+            isLive: isLive ? true : nil,
             ask: ask
         )
     }
