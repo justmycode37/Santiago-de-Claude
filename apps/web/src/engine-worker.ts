@@ -79,11 +79,18 @@ async function get(path: string, pauseMs: number, etag: string): Promise<Got> {
 const coming = new Map<string, Promise<Got>>(),
   /** What is still being kept. */
   puts = new Map<string, Promise<unknown>>();
-async function piece(path: string, pauseMs: number): Promise<Got> {
+/** Deliberately separate from get and its in-flight network requests. */
+async function onDisk(path: string): Promise<Got> {
   const url = `${server}/${path}`,
     kept = await keptFor(path),
     there = bad.has(url) ? undefined : await kept?.match(url).catch(none);
-  if (there) return { status: 200, data: new Uint8Array(await there.arrayBuffer()) };
+  return there?.status === 200 ? { status: 200, data: new Uint8Array(await there.arrayBuffer()) } : { status: 0 };
+}
+async function piece(path: string, pauseMs: number): Promise<Got> {
+  const there = await onDisk(path);
+  if (there.status === 200) return there;
+  const url = `${server}/${path}`,
+    kept = await keptFor(path);
   const got = await fetched(path, pauseMs, bad.has(url) ? 'reload' : 'default');
   // (a full disk only means that it is loaded again)
   if (got.status === 200 && kept) {
@@ -157,6 +164,7 @@ async function start(wasm: string, again: boolean): Promise<void> {
   engine = runEngine(session, {
     clock,
     told,
+    kept: onDisk,
     get: (...a) => {
       const it = a[0] === 'client/release.json' && first;
       first = undefined;

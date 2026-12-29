@@ -920,15 +920,6 @@ internal fun SettingsScreen(
                                     )
                                     SettingsRowDivider()
                                     WebSettingsEntry(
-                                        title = tr("Classic map"),
-                                        iconPath = WebIcons.Stations3d,
-                                        iconColor = colors.barSecondary,
-                                        glyphStyle = SettingsGlyphStyle.Tinted,
-                                        detail = tr("Open the web version included in the app."),
-                                        onClick = { model.classic() },
-                                    )
-                                    SettingsRowDivider()
-                                    WebSettingsEntry(
                                         title = tr("Map credits"),
                                         iconPath = WebIcons.MapPin,
                                         iconColor = colors.barSecondary,

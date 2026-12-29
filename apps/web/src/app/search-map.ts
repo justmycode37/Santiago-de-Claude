@@ -4,7 +4,10 @@ import { map } from './map.ts';
 import { userLngLat } from './location.ts';
 import { journey, searchState } from './state.ts';
 
-const independent = () => !userLngLat && !searchState.tripStart && !journey.origin && !journey.dest && !journey.via;
+const independent = () =>
+  !searchState.tripStart && !journey.origin && !journey.dest && !journey.via && !journey.join && !journey.shared;
+// Line search uses the fix instead of the centre while the fix is in view. Recheck it as GPS updates.
+const awayFromFix = () => !userLngLat || !map.getBounds().contains(userLngLat);
 let drag: LngLat | undefined, chosen: LngLat | undefined;
 const reset = () => {
   drag = chosen = undefined;
@@ -19,7 +22,9 @@ map.on?.('dragstart', (e: { originalEvent?: Event }) => {
 });
 map.on?.('moveend', (e: { originalEvent?: Event }) => {
   chosen =
-    drag && e.originalEvent?.isTrusted && independent() && !at(drag) ? [...map.getCenter().toArray()] : undefined;
+    drag && e.originalEvent?.isTrusted && independent() && !at(drag) && awayFromFix()
+      ? [...map.getCenter().toArray()]
+      : undefined;
   drag = undefined;
 });
-export const publicMap = () => !!chosen && independent() && at(chosen);
+export const publicMap = () => !!chosen && independent() && at(chosen) && awayFromFix();

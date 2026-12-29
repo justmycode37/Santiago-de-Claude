@@ -1,21 +1,9 @@
 // What a card of the page Now needs of a journey: when to leave, with what, and when you are there (NowOption.swift).
 import { runs, type Journey } from '../engine-journey.ts';
 import { saidLate, saidOf } from '../said.ts';
-import {
-  buildSteps,
-  endOf,
-  isRide,
-  lateMin,
-  lineLabel,
-  liveMs,
-  spareOf,
-  startOf,
-  stopName,
-} from '../app/journey-steps.ts';
+import { buildSteps, endOf, isRide, spareOf, startOf } from '../app/journey-steps.ts';
 import { rideTrouble } from '../app/ride-trouble.ts';
-import type { Trip } from '../kante-api.ts';
 import type { NowOption } from './now-rules.ts';
-import type { SavedRide } from './now-saved-rules.ts';
 /** A journey of the engine; null for one that cannot be made (cancelled, a stop that is left out, a change that is missed). */
 export function optionOf(j: Journey): NowOption | null {
   const rides = j.parts.filter(isRide),
@@ -34,28 +22,5 @@ export function optionOf(j: Journey): NowOption | null {
     ...(label && { quay: { label, ...(was && was !== label && { planned: was }) } }),
     late: Math.max(0, saidLate(first)),
     changes: rides.length - 1,
-  };
-}
-/** A ride as its vehicle's trip has it now; null where that does not make its two stops. */
-export function rideOf(t: Trip): SavedRide | null {
-  const a = t.calls.find((c) => c.seq === t.fromSeq),
-    b = t.calls.find((c) => c.seq === t.toSeq),
-    dep = liveMs(a, 'dep'),
-    arr = liveMs(b, 'arr');
-  if (!a || !b || dep == null || arr == null) return null;
-  const off = t.cancelled ? 'cancelled' : a.skipped ? 'from' : b.skipped ? 'to' : null,
-    quay = a.quay?.label,
-    planned = a.plannedLabel;
-  return {
-    label: t.line ? lineLabel(t.line) : '',
-    from: stopName(a),
-    to: stopName(b),
-    dep: dep / 1000,
-    arr: arr / 1000,
-    late: Math.max(0, lateMin(a, 'dep')),
-    ...(t.line && { category: t.line.category }),
-    ...(quay && { quay }),
-    ...(quay && planned && planned !== quay && { planned }),
-    ...(off && { off }),
   };
 }

@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = 'Santiago'
-include ':app', ':protocol', ':compat'
+include ':app', ':protocol'

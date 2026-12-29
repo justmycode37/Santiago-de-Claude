@@ -129,7 +129,7 @@ await testAsync('engine call(), NaN refusal, retry window, lazy load failures & 
             for (let i = 0; i < 5; i++) await Promise.resolve();
           };
           const abortStream = (k: typeof KANTE, ac = new AbortController()) =>
-            ((p) => (ac.abort(), p))(k.streamVehicles(okBox, ac.signal).next());
+            ((p) => (ac.abort(), p))(k.streamVehicles(okBox, ac.signal, true).next());
           let skew = 0;
           const withNow = (fn: () => Promise<void>, off = 0) => (
             (skew = off),
@@ -149,7 +149,7 @@ await testAsync('engine call(), NaN refusal, retry window, lazy load failures & 
             (await ask(KANTE, { sent: 0 }, nanQ)).startsWith('refused 3 ') &&
             st.sent === 0 &&
             KANTE.available() &&
-            (await reason(KANTE.streamVehicles(box(NaN), new AbortController().signal).next())).startsWith(
+            (await reason(KANTE.streamVehicles(box(NaN), new AbortController().signal, true).next())).startsWith(
               'refused 3 ',
             ) &&
             KANTE.available() &&
@@ -186,7 +186,7 @@ await testAsync('engine call(), NaN refusal, retry window, lazy load failures & 
               before = st.sent,
               ac2 = new AbortController();
             [Date.now, st.hang] = [() => tFixed, true];
-            const sp2 = KANTE.streamVehicles(okBox, ac2.signal)
+            const sp2 = KANTE.streamVehicles(okBox, ac2.signal, true)
               .next()
               .catch(() => null);
             for (let i = 0; i < 20 && st.sent === before; i++) await tick();
@@ -247,7 +247,7 @@ await testAsync('engine call(), NaN refusal, retry window, lazy load failures & 
             assert(reused && (await readyOk(kOld)) && st.sent === b + 1, 'reused & stale startup meta');
           }, 30000);
           const planEnds = async (vias: number, ms: number) => {
-            const p = reason(kOld.plan({ via: Array.from({ length: vias }, () => ({ stayS: 0 })) })).then((r) =>
+            const p = reason(kOld.plan({ via: Array.from({ length: vias }, () => ({ stayS: 0 })) }, true)).then((r) =>
               /too slow/.test(r) ? 'too slow' : r,
             );
             for (let i = 0, was = st.sent; i < 50 && st.sent === was; i++) await drain();

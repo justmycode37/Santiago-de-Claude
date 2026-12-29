@@ -5,7 +5,6 @@ import kante.v1.Journey
 import kante.v1.PlanResponse
 import kante.v1.Trip
 import kante.v1.Vehicle
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 
@@ -87,21 +86,6 @@ internal object NearbyTrips {
     }
 
     /**
-     * Which way the fixes go now (deg): the course the phone gives with the newest fix while it moves (1 m/s at least),
-     * else when they moved far enough over the last 20 s to tell (more than both fixes' accuracy, 30 m at least); else
-     * null. A coarse fix, hundreds of metres out, says nothing of which way you go.
-     */
-    fun headingOf(win: List<Fix>): Double? {
-        val z = win.lastOrNull() ?: return null
-        if (z.acc > 50) return null
-        z.bearing?.let { if ((z.speed ?: 0f) >= 1f) return it.toDouble() }
-        val a = win.firstOrNull { it.t >= z.t - 20_000 && it.acc <= 50 } ?: return null
-        val d = Geo.distM(a.ll, z.ll)
-        if (a === z || d < 30 || d <= a.acc + z.acc) return null
-        return Geo.bearingDeg(a.ll, z.ll)
-    }
-
-    /**
      * A trip of the engine (GetTrip) as a candidate: its way and every stop it stops at today (those it skips left
      * out), their expected times. null: under two stops, or cancelled.
      */
@@ -153,21 +137,19 @@ internal object NearbyTrips {
 internal class OtherVehicleDetector {
     /** What check() found. */
     data class Check(
-        /** Moving like a vehicle. */
-        val moving: Boolean = false,
-        /** The planned rides settle it (or another trip fits as well): nothing to look around for. */
-        val settled: Boolean = false,
-        /** The answer over the planned rides and the vehicles around you. */
-        val decision: RideDetect.Decision? = null,
+        val detection: RideDetect.Detection? = null,
         /** The trip named twice in a row, not dismissed, not one the engine had no sensible journey from. */
         val proposal: Proposal? = null,
         /** Something fits (or may): keep looking around often; false: look less often. */
         val hit: Boolean = false,
-    )
+    ) {
+        val moving = detection != null
+        val decision = detection?.decision
+        val settled = decision is RideDetect.Decision.Planned && decision.strong
+    }
 
     data class Proposal(val cand: RideDetect.Candidate, val match: RideDetect.Match)
 
-    private var seen: RideDetect.Seen? = null
     private var lastAt = 0L
     private var last = Check()
     private val dismissed = HashSet<String>()
@@ -181,7 +163,6 @@ internal class OtherVehicleDetector {
 
     /** Observation timestamps belonged to the old clock. User dismissals remain intentional. */
     fun clockChanged() {
-        seen = null
         lastAt = 0
         last = Check()
         failed.clear()
@@ -210,9 +191,7 @@ internal class OtherVehicleDetector {
     /**
      * Which vehicle are you on? `fixes`: the phone's own fixes (not the filtered ones), `planned`: the journey's own
      * rides, `near`: the trips of the vehicles around you (`nearOk`: they were asked for and the answer is in;
-     * `crowded`: too many to tell). On a planned ride that fits better than any other trip could beat by RIVAL_S,
-     * nothing more is asked. Only two answers in a row (15 s apart or more, of fixes) naming the same trip are
-     * believed.
+     * `crowded`: too many to tell). Only offer a confirmed trip once per new fix.
      */
     fun check(
         fixes: List<Fix>,
@@ -222,22 +201,6 @@ internal class OtherVehicleDetector {
         crowded: Boolean,
         now: Long,
     ): Check {
-        val win = RideDetect.recentFixes(fixes, now)
-        if (RideDetect.motion(win, now) == null) {
-            seen = null
-            return Check().also { last = it }
-        }
-        val at = win.last().t
-        if (at <= lastAt) return last.copy(proposal = null) // no new fix: a timer tick, not a second answer
-        lastAt = at
-        val local = RideDetect.decide(fixes, planned, now)
-        if (
-            (local is RideDetect.Decision.Planned && local.score < RideDetect.RIVAL_S) ||
-                local is RideDetect.Decision.Unsure
-        ) {
-            seen = null
-            return Check(moving = true, settled = true, decision = local).also { last = it }
-        }
         // A planned journey only covers the portion where you meant to ride. Its complete live trip
         // can still explain later fixes if you stayed on past your stop. A through train changing its
         // trip id is a planned continuation, so that boundary must not prompt an alternative.
@@ -250,18 +213,22 @@ internal class OtherVehicleDetector {
                         (candidate.stops.lastOrNull()?.seq ?: 0) > (mine.stops.lastOrNull()?.seq ?: Int.MAX_VALUE)
                 }
             else emptyList()
-        val d = if (nearOk && crowded) RideDetect.Decision.Unsure else RideDetect.decide(fixes, planned + others, now)
+        val detection =
+            RideDetect.detect(fixes, planned + others, now, last.detection?.seen, nearOk && crowded)
+                ?: return Check().also { last = it }
+        val at = detection.window.last().t
+        if (at <= lastAt) return last // a timer tick, no new fix
+        lastAt = at
+        val d = detection.decision
         val hit = d is RideDetect.Decision.Unsure || (d is RideDetect.Decision.Ride && !blocked(d.cand.key, now))
-        val (s, sure) = RideDetect.confirm(seen, d, at)
-        seen = s
         val proposal =
-            if (sure && d is RideDetect.Decision.Ride && !blocked(d.cand.key, now)) {
+            if (detection.sure && d is RideDetect.Decision.Ride && !blocked(d.cand.key, now)) {
                 val intendedExit = plannedKeys[d.cand.key]?.stops?.lastOrNull()?.seq
                 if (intendedExit == null || (d.match.lastSeq >= intendedExit && d.match.nextSeq != null))
                     Proposal(d.cand, d.match)
                 else null
             } else null
-        return Check(moving = true, decision = d, proposal = proposal, hit = hit).also {
+        return Check(detection, proposal, hit).also {
             last = it.copy(proposal = null)
         }
     }

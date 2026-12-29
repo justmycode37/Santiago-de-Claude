@@ -1,7 +1,6 @@
 name: Android
 
-# The native app's checks (apps/android/): its tests, its texts, and that it still builds. Also when the website changes
-# what the app takes from it (apps/android/tools/).
+# Include the data, packers and source constants read by apps/android/tools/assets.mjs.
 on:
   pull_request:
     paths:
@@ -9,38 +8,36 @@ on:
       - "engine/proto/**"
       - "engine/rust/**"
       - "apps/ios/KanteEngine/include/**"
+      - "package.json"
+      - "package-lock.json"
+      - "shared/**"
       - "apps/web/scripts/build.mts"
       - "apps/web/scripts/models.mts"
       - "apps/web/scripts/rules.mts"
-      - "shared/i18n/**"
-      - "apps/web/src/app-boot.ts"
-      - "apps/web/src/app/platforms.ts"
-      - "apps/web/src/app/trip-reminders.ts"
-      - "apps/web/src/bridge-decks.ts"
-      - "apps/web/src/extensions/events/**"
-      - "apps/web/src/extensions/hiking/index.ts"
-      - "apps/web/src/extensions/runtime.ts"
+      - "apps/web/src/building-tiles.ts"
+      - "apps/web/src/extensions/events/index.ts"
+      - "apps/web/src/geo.ts"
       - "apps/web/src/line-color-data.ts"
-      - "apps/web/src/main.ts"
       - "apps/web/src/map-layers.ts"
       - "apps/web/src/places.ts"
       - "apps/web/src/platform-pack.ts"
-      - "apps/web/src/settings-store.ts"
-      - "apps/web/src/settings.ts"
-      - "apps/web/src/shared-journey.ts"
+      - "apps/web/src/ppocr.ts"
+      - "apps/web/src/shell/drawings.ts"
+      - "apps/web/src/shell/still.ts"
+      - "apps/web/src/sw/names.ts"
       - "apps/web/src/translate.ts"
-      - "data/events/bern-events.js"
+      - "apps/web/src/util.ts"
       - "data/bridges/**"
-      - "data/events/community-programmes.js"
+      - "data/events/**"
+      - "data/event-images/**"
+      - "data/explore/**"
       - "data/map-places/**"
       - "data/models/**"
       - "data/mtb/**"
-      - "data/stops/platforms.js"
-      - "shared/**"
       - "data/ski/**"
       - "data/stations3d/**"
       - "data/stop-images/**"
-      - "data/events/swiss-workshops.js"
+      - "data/stops/platforms.js"
       - ".github/workflows/android.yml"
   workflow_dispatch:
 
@@ -63,32 +60,34 @@ jobs:
           - name: Android tests
             tasks: :app:externalNativeBuildDebug :app:testDebugUnitTest -PsantiagoTestForks=3 -PsantiagoMaven=https://maven-central.storage-download.googleapis.com/maven2
           - name: Android APK
-            tasks: :app:assembleRelease :app:otherEngineConfig -PsantiagoEngine=https://engine.example
+            tasks: :app:assembleRelease
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/android/package-lock.json
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
           cache: gradle
       - run: npm ci && npm ci --prefix apps/android
-      - run: rustup target add wasm32-unknown-unknown # (the website's rules, engine/rust/crates/rules)
-      - name: The website's files for the app
+      - name: Prepare offline assets
         run: npm run assets --prefix apps/android
       # (the tests' app goes without: that it builds without the engine is checked there)
       - name: The engine for the phone
         if: matrix.name == 'Android APK'
         run: apps/android/tools/build-engine.sh
-      - name: Texts and links
+      - name: Check assets and translations
         if: matrix.name == 'Android tests'
         run: |
           node apps/android/tools/audit-native-i18n.mjs --strict
           node apps/android/tools/translation-keys.mjs --self-test
-          node apps/android/tools/test-classic-handoff.mjs
+          node apps/android/tools/test-assets.mjs
       # (kante/SharedRules.kt asks it in the tests, and would build it itself)
       - name: The rules all apps share
         if: matrix.name == 'Android tests'
@@ -97,15 +96,18 @@ jobs:
       - name: ${{ matrix.name }}
         working-directory: apps/android
         run: bash gradlew --no-daemon --continue ${{ matrix.tasks }}
-      - name: The engine is in the app
+      - name: Check the engine and assets in the APK
         if: matrix.name == 'Android APK'
         run: |
-          unzip -l apps/android/app/build/outputs/apk/release/*.apk > "$RUNNER_TEMP/files"
-          grep lib/arm64-v8a/libkanteengine.so "$RUNNER_TEMP/files"
-          grep lib/x86_64/libkanteengine.so "$RUNNER_TEMP/files"
-      - name: What Classic asks
-        if: matrix.name == 'Android APK'
-        run: node apps/android/tools/test-classic-config.mjs https://engine.example
+          unzip -Z1 apps/android/app/build/outputs/apk/release/*.apk > "$RUNNER_TEMP/files"
+          grep -Fx lib/arm64-v8a/libkanteengine.so "$RUNNER_TEMP/files"
+          grep -Fx lib/x86_64/libkanteengine.so "$RUNNER_TEMP/files"
+          grep -Fx assets/public-files.json "$RUNNER_TEMP/files"
+          grep -Fx assets/public/platforms-native.bin "$RUNNER_TEMP/files"
+          if grep -E '^assets/public/.*\.(html|css|wasm|webmanifest)$|^assets/public/[^/]+\.js$' "$RUNNER_TEMP/files"; then
+            echo "Unexpected website files in the APK"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

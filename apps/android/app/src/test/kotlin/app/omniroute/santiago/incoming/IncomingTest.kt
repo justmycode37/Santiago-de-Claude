@@ -1,7 +1,8 @@
 package app.omniroute.santiago.incoming
 
 import app.omniroute.santiago.SITE
-import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.CachedPlanSession
+import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.coord
 import java.io.IOException
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -11,15 +12,13 @@ import kante.v1.PlaceKind
 import kante.v1.ReverseRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class IncomingTest {
+    @get:Rule val folder = TemporaryFolder()
     private val short = "https://maps.app.goo.gl/AbC123"
     private val noExpansion: suspend (String) -> String? = { error("Unexpected short link resolution") }
     private val noReverse: suspend (Coord) -> String? = { error("Unexpected reverse lookup") }
@@ -73,44 +72,15 @@ class IncomingTest {
 
     @Test
     fun nativeEntryPointUsesOnlyKanteReverseAndKeepsTheExactPin() = runBlocking {
-        // Respond in the client before any network access, including DNS. Inspect the real
-        // protocol messages and ensure nothing is sent for the subsequent text-only share.
-        val requests = ConcurrentLinkedQueue<Pair<String, ReverseRequest>>()
-        val http =
-            OkHttpClient.Builder()
-                .addInterceptor { chain ->
-                    val request = chain.request()
-                    val payload = Buffer().also { requireNotNull(request.body).writeTo(it) }
-                    payload.skip(5)
-                    requests.add(request.url.encodedPath to ReverseRequest.parseFrom(payload.readByteArray()))
-                    val response =
-                        Place.newBuilder()
-                            .setName("Bundesplatz")
-                            .setId("wrong-id")
-                            .setPos(coord(46.949, 7.448))
-                            .build()
-                            .toByteArray()
-                    val trailer = "grpc-status:0\r\n".toByteArray()
-                    val data =
-                        Buffer()
-                            .writeByte(0)
-                            .writeInt(response.size)
-                            .write(response)
-                            .writeByte(128)
-                            .writeInt(trailer.size)
-                            .write(trailer)
-                            .readByteArray()
-                    Response.Builder()
-                        .request(request)
-                        .protocol(Protocol.HTTP_2)
-                        .code(200)
-                        .message("OK")
-                        .header("Content-Type", "application/grpc-web+proto")
-                        .body(data.toResponseBody())
-                        .build()
-                }
-                .build()
-        val client = KanteClient(http = http)
+        val requests = ConcurrentLinkedQueue<ReverseRequest>()
+        val cache = CachedPlanSession(LocalEngine.Answer.None)
+        cache.reverse = { query ->
+            requests.add(query)
+            val response =
+                Place.newBuilder().setName("Bundesplatz").setId("wrong-id").setPos(coord(46.949, 7.448)).build()
+            LocalEngine.Answer.Done(response.toByteArray(), false)
+        }
+        val client = cache.offlineClient(folder.root)
         val near = coord(47.37, 8.54)
         val result = resolveIncoming(client, "geo:46.948,7.4474", near = near) as Incoming.Destination
         assertEquals(coord(46.948, 7.4474), result.place.pos)
@@ -122,9 +92,10 @@ class IncomingTest {
         )
         assertNull(resolveIncoming(client, short, allowShortLinks = false))
         assertEquals(
-            listOf("/kante.v1.Engine/Reverse" to ReverseRequest.newBuilder().setPos(result.place.pos).build()),
+            listOf(ReverseRequest.newBuilder().setPos(result.place.pos).build()),
             requests.toList(),
         )
+        assertTrue(cache.remoteCalls.isEmpty())
     }
 
     @Test

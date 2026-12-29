@@ -19,6 +19,7 @@ struct World {
     room: (bool, bool),
     /// What the engine wants for a question, and what else it does with it.
     wants: Vec<&'static str>,
+    prepared: Option<Vec<u8>>,
     /// The trip asked for is known by its rides.
     is_known: bool,
     breaks: bool,
@@ -55,11 +56,15 @@ impl Fake {
     }
 }
 impl Core for Fake {
-    fn ask(&mut self, method: &str, _: &[u8]) -> Result<Answer, Fault> {
+    fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer, Fault> {
         self.used()?;
-        let w = self.w.borrow();
+        let mut w = self.w.borrow_mut();
+        let method = cached_method(method).unwrap_or(method);
         let missing: Vec<String> = w.wants.iter().map(|n| n.to_string()).filter(|n| !self.has.contains(n)).collect();
         Ok(if missing.is_empty() {
+            if method == "Prepare" {
+                w.prepared = Some(request.to_vec());
+            }
             Answer::Done(
                 format!("{method} {}{}", self.has.join(","), if self.live { " live" } else { "" }).into_bytes(),
             )
@@ -127,6 +132,7 @@ struct App {
     /// When what comes: a file by its number.
     coming: Vec<(i64, u64, u32, Vec<u8>)>,
     asked: Vec<String>,
+    disk: Vec<String>,
     said: BTreeMap<u64, (i64, Said)>,
     state: Vec<State>,
     /// It could not be opened, or was closed again.
@@ -148,6 +154,7 @@ impl App {
             etag: "a",
             room: MB_FREE,
             wants: vec![],
+            prepared: None,
             is_known: false,
             breaks: false,
             kept: vec![],
@@ -168,6 +175,7 @@ impl App {
             ids: 0,
             coming: vec![],
             asked: vec![],
+            disk: vec![],
             said: BTreeMap::new(),
             state: vec![],
             failed: 0,
@@ -219,6 +227,10 @@ impl App {
                     return till;
                 }
                 Do::More => self.t += self.w.borrow().works,
+                Do::Get { id, path, kept_only: true, .. } => {
+                    let hit = self.disk.contains(&path);
+                    self.coming.push((self.t + 1, id, if hit { 200 } else { 0 }, vec![]));
+                }
                 Do::Get { id, path, etag, .. } => {
                     let w = self.w.borrow();
                     let (status, data) = match w.says.get(&path) {
@@ -289,6 +301,140 @@ impl App {
 }
 fn release(name: &str) -> Vec<u8> {
     format!("{{\"format\": 2, \"release\":\"{name}\",\"trips\":\"1\",\"more\":[1]}}").into_bytes()
+}
+
+#[test]
+fn preparing_a_trip_never_downloads_live_data_or_missing_pieces() {
+    use kante_answer::pb::{plan_request::Start, Coord, PlaceRef, PlanRequest};
+    use prost::Message;
+
+    let place = PlaceRef { pos: Some(Coord { lat_e7: 470_123_456, lon_e7: 80_123_456 }), ..Default::default() };
+    let here = PlanRequest { start: Some(Start::From(place.clone())), ..Default::default() }.encode_to_vec();
+    let found = PlanRequest { to: Some(place), ..Default::default() }.encode_to_vec();
+    let mut a = App::open();
+    a.asked.clear();
+    a.w().wants = vec!["ground/1"];
+    a.s.prepare(here, false, a.t);
+    a.run(100);
+    assert!(a.asked.is_empty(), "{:?}", a.asked);
+    assert_eq!(a.w().given_up, 1);
+    assert!(a.said.is_empty());
+
+    // A search result can also be a personal place, even when it can wake the engine.
+    a.s.prepare(found.clone(), true, a.t);
+    a.run(100);
+    assert!(a.asked.is_empty(), "{:?}", a.asked);
+    assert_eq!(a.w().given_up, 2);
+
+    // An explicit trip loads the piece. The next search can use it even when live data is old.
+    assert_eq!(a.answer("Plan", false).0, "Plan ground/1 live");
+    a.asked.clear();
+    a.run(LIVE);
+    a.s.prepare(found.clone(), true, a.t);
+    a.run(100);
+    assert!(a.asked.is_empty(), "{:?}", a.asked);
+    assert_eq!(a.w().prepared, Some(found));
+}
+
+#[test]
+fn preparing_a_trip_can_wake_only_with_the_kept_timetable() {
+    let mut a = App::open();
+    a.asked.clear();
+    a.run(SLEEP);
+    a.s.prepare(vec![], true, a.t);
+    a.run(100);
+    assert!(a.asked.is_empty(), "{:?}", a.asked);
+    assert_eq!(a.w().prepared, Some(vec![]));
+
+    a.run(SLEEP);
+    a.w().kept.clear();
+    a.s.prepare(vec![], true, a.t);
+    a.run(100);
+    assert!(a.asked.is_empty(), "{:?}", a.asked);
+    assert_eq!(a.is(), State::Asleep);
+    assert_eq!(a.answer("Plan", false).0, "Plan  live");
+    assert_eq!(a.times("base.bin"), 1);
+}
+
+#[test]
+fn preparing_a_trip_does_not_download_a_replacement_if_the_engine_breaks() {
+    let mut a = App::open();
+    a.asked.clear();
+    a.w().breaks = true;
+    a.s.prepare(vec![], true, a.t);
+    a.run(100);
+    assert!(a.asked.is_empty(), "{:?}", a.asked);
+    assert_eq!(a.is(), State::Closed);
+}
+
+const CACHED: [(&str, &str); 10] = [
+    ("CachedPlan", "Plan"),
+    ("CachedWalk", "PlanWalk"),
+    ("CachedVehicles", "Vehicles"),
+    ("CachedRefresh", "Refresh"),
+    ("CachedDue", "Due"),
+    ("CachedMatch", "Match"),
+    ("CachedGetTrip", "GetTrip"),
+    ("CachedDepartures", "Departures"),
+    ("CachedIdentify", "Identify"),
+    ("CachedReverse", "Reverse"),
+];
+
+#[test]
+fn private_questions_reopen_kept_files_and_fetch_only_common_live_data() {
+    for (method, core) in CACHED {
+        check_cached(method, core);
+    }
+}
+
+fn check_cached(method: &str, core: &str) {
+    let mut closed = App::new(true);
+    assert_eq!(closed.answer(method, true).0, "None");
+    assert!(closed.asked.is_empty());
+    let mut a = App::open();
+    a.asked.clear();
+    assert_eq!(a.answer(method, false).0, format!("{core}  live"));
+    a.w().wants = vec![kante_search::near::ELSEWHERE];
+    assert_eq!(a.answer(method, true).0, "None");
+    a.w().wants = vec!["ground/1"];
+    assert_eq!(a.answer(method, true).0, "None");
+    let id = a.ask(method, true);
+    a.s.cancel(id, a.t);
+    a.run(SLEEP + CHECK);
+    assert!(!a.said.contains_key(&id));
+    assert_eq!(a.w().given_up, 2);
+    assert!(a.w().prepared.is_none());
+    assert_eq!(a.is(), State::Asleep);
+    assert_eq!(a.asked, ["live/now"]);
+    a.asked.clear();
+    a.disk.push(format!("client/{A}/ground/1.bin"));
+    a.w().wants.push("live/profiles");
+    assert_eq!(a.answer(method, true).0, format!("{core} ground/1,live/profiles live"));
+    assert_eq!(a.asked, ["live/now", "live/profiles"]);
+    assert_eq!(a.is(), State::Open);
+    a.run(SLEEP + CHECK);
+    a.w().kept.clear();
+    a.asked.clear();
+    assert_eq!(a.answer(method, true).0, "None");
+    assert!(a.asked.is_empty(), "{:?}", a.asked);
+    assert_eq!(a.is(), State::Asleep);
+    a.w().wants.pop();
+    assert_eq!(a.answer(core, false).0, format!("{core} ground/1 live"));
+    a.asked.clear();
+    assert_eq!(a.answer(method, true).0, format!("{core} ground/1 live"));
+    assert!(a.asked.is_empty());
+}
+
+#[test]
+fn cached_questions_do_not_download_a_replacement_if_the_engine_breaks() {
+    for (method, _) in CACHED {
+        let mut a = App::open();
+        a.asked.clear();
+        a.w().breaks = true;
+        assert_eq!(a.answer(method, true).0, "None");
+        assert_eq!(a.asked, ["live/now"]);
+        assert_eq!(a.is(), State::Closed);
+    }
 }
 
 #[test]
@@ -383,6 +529,19 @@ fn without_a_server_live_data_is_not_waited_for_long() {
     a.run(61_000);
     a.w().is_off = true;
     assert_eq!(a.answer("Plan", true), ("Plan ".into(), 700));
+}
+
+#[test]
+fn a_saved_trip_without_a_map_uses_only_its_known_rides() {
+    let mut a = App::open();
+    a.w().is_known = true;
+    a.asked.clear();
+    for wants in [vec!["ground/1"], vec![kante_search::near::ELSEWHERE]] {
+        a.w().wants = wants;
+        assert_eq!(a.answer("CachedPlan", false).0, "roughly live");
+        assert_eq!(a.answer("CachedWalk", false).0, "None");
+    }
+    assert_eq!(a.asked, ["live/now"]);
 }
 
 #[test]
@@ -507,6 +666,31 @@ fn memory_is_short() {
 }
 
 #[test]
+fn locked_phone_refreshes_held_rides_without_exposing_them_or_keeping_the_engine() {
+    let mut a = App::open();
+    a.s.front(false, a.t);
+    a.asked.clear();
+    let first = a.ask("CachedRefresh", true);
+    let second = a.ask("CachedRefresh", true);
+    assert_eq!(a.answer("CachedPlan", true).0, "None");
+    for id in [first, second] {
+        assert_eq!(a.told(id, 0).0, "Refresh  live");
+    }
+    assert_eq!(a.asked, ["live/now"]);
+    assert_eq!(a.is(), State::Closed);
+    assert!(a.s.core.is_none());
+    a.asked.clear();
+    a.w().kept.clear();
+    assert_eq!(a.answer("CachedRefresh", true).0, "None");
+    assert!(a.asked.is_empty());
+    a.w().kept.push(A.into());
+    a.s.memory_is_short(a.t);
+    a.s.memory_is_short(a.t);
+    assert_eq!(a.answer("CachedRefresh", true).0, "None");
+    assert!(a.asked.is_empty());
+}
+
+#[test]
 fn in_the_background_it_is_closed() {
     let mut a = App::open();
     a.w().wants = vec!["ground/1"];
@@ -529,10 +713,12 @@ fn another_start_needs_no_server() {
     let mut a = App::with(true, Some(r#"{"release": "00000000000000aa", "feed":"x", "format":2}"#), false);
     (a.w().is_off, a.w().kept) = (true, vec![A.into()]);
     a.s.front(true, a.t);
+    let private = a.ask("CachedPlan", true);
     // Who asks before it is open waits for it, if there is no server to ask.
     let (one, other) = (a.ask("Plan", true), a.ask("Plan", false));
     a.run(10);
     assert_eq!((a.is(), a.told(one, a.t).0, a.told(other, a.t).0), (State::Open, "Plan ".into(), "None".into()));
+    assert_eq!(a.told(private, a.t).0, "Plan ");
     // It does not open: he is told so.
     let mut a = App::with(true, Some(r#"{"format":2,"release":"00000000000000aa"}"#), false);
     a.w().is_off = true;

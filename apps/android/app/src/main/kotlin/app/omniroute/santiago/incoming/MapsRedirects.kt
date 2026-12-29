@@ -98,9 +98,9 @@ private fun URI.consentDestination(): URI? {
 }
 
 /**
- * As in WebActivity, share no cookies, don't load HTML, cap all hops together at 2.5 s, and never follow a redirect
- * automatically. Consent is a wrapper around a destination, not a page to visit. The injected Location reader makes the
- * full chain testable without hitting a host.
+ * Share no cookies, don't load HTML, cap all hops together at 2.5 s, and never follow a redirect automatically. Consent
+ * is a wrapper around a destination, not a page to visit. The injected Location reader makes the full chain testable
+ * without hitting a host.
  */
 internal suspend fun expandShortMap(
     text: String,

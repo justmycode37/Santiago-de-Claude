@@ -1,7 +1,6 @@
 // Which photo a suggestion, a row and an activity has (the iPhone app's ExplorePhotos), and where a browser gets it. Every photo says whose it is.
-import { swissParts } from '../swiss-time.ts';
 import type { Trip } from './data.ts';
-import { keyOf, type Suggestion } from './rules.ts';
+import { isSkiSeason, keyOf, type Suggestion } from './rules.ts';
 export type Season = 'winter' | 'summer';
 /** As explore/photos.json has it. `focus`: what every crop keeps in sight, 0…1 from the upper left, of the app's upright part, or of the whole photo where that is all there is; `wide`: of the
  * whole photo; `tone`: its average colour; `bundled`: its files are here, 2: a wide one too; `width`: how wide it is on Commons. */
@@ -37,7 +36,7 @@ export const pageOf = (p: Photo) =>
 export const titleOf = (p: Photo) => p.commons.replace(/\.\w+$/, '').replaceAll('_', ' ');
 export const creditOf = (p: Photo) => `${p.author}, ${p.licence}`;
 /** Snow lies in the mountains from December to April; a green meadow then would promise what is not there. */
-export const seasonOf = (ms: number): Season => ([12, 1, 2, 3, 4].includes(swissParts(ms).month) ? 'winter' : 'summer');
+export const seasonOf = (ms: number): Season => (isSkiSeason(ms) ? 'winter' : 'summer');
 
 // Where it is
 const WIDTHS = [500, 960, 1280, 1920];

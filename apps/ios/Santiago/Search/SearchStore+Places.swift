@@ -265,7 +265,7 @@ extension SearchStore {
         openCard(r)
         guard mayName else { return nil }
         return Task { [weak self, places] in
-            if let name = try? await places.reverse(at) { self?.rename(r, title: name) }
+            if let name = try? await places.reverse(at, publicMap: mayName) { self?.rename(r, title: name) }
         }
     }
 

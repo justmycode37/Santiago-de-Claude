@@ -4,7 +4,6 @@ import { BOOT_FILES, LOOK_FILES, LOOK_STYLES, STATION_INDEX } from './names.ts';
 declare const self: ServiceWorkerGlobalScope;
 const PREFIX = 'santiago-map-',
   ORIGIN = self.location.origin,
-  LOCAL_APK = ORIGIN === 'https://localhost',
   noop = () => {};
 const FROM_SERVER = new Set<RequestCache>(['no-store', 'reload', 'no-cache']);
 // SLOW_MS: how long the page waits for the server before the kept copy, if whole, is answered (a weak connection).
@@ -90,7 +89,7 @@ const bg = (e: ExtendableEvent, p: Promise<unknown>) => e.waitUntil(p.catch(noop
 function storeFor(url: URL): Store | null {
   const { hostname: host, pathname: p } = url;
   if (url.origin === ORIGIN)
-    return LOCAL_APK || !url.href.startsWith(scope())
+    return !url.href.startsWith(scope())
       ? null
       : MAPLIBRE.test(p)
         ? CODE
@@ -122,13 +121,12 @@ function stamped(body: BodyInit | null, res: Response, field = STORED_AT, strip 
 self.addEventListener('install', (e) => {
   void self.skipWaiting();
   // Which page runs, to keep it with this version's files (it answers with keepPage): the worker before this one knows only its own.
-  if (!LOCAL_APK)
-    bg(
-      e,
-      self.clients
-        .matchAll({ type: 'window', includeUncontrolled: true })
-        .then((tabs) => tabs.forEach((tab) => tab.postMessage({ whichPage: true }))),
-    );
+  bg(
+    e,
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((tabs) => tabs.forEach((tab) => tab.postMessage({ whichPage: true }))),
+  );
 });
 self.addEventListener('activate', (e) =>
   e.waitUntil(
@@ -137,17 +135,17 @@ self.addEventListener('activate', (e) =>
       .then((ks) =>
         Promise.all(
           ks
-            .filter((k) => k.startsWith(PREFIX) && !(LOCAL_APK ? STORES.slice(0, 5) : STORES).some((s) => s.name === k))
+            .filter((k) => k.startsWith(PREFIX) && !STORES.some((s) => s.name === k))
             .map((k) => (openCache.delete(k), caches.delete(k))),
         ),
       )
-      .then(() => (LOCAL_APK ? undefined : self.registration.navigationPreload?.enable().catch(noop)))
+      .then(() => self.registration.navigationPreload?.enable().catch(noop))
       .then(() => self.clients.claim()),
   ),
 );
 self.addEventListener('message', (e) => {
   const d = e.data as { offlineTab?: string; keepPage?: { url?: string; build?: string } } | null;
-  if (LOCAL_APK || !(e.source instanceof WindowClient) || !d) return;
+  if (!(e.source instanceof WindowClient) || !d) return;
   if (d.offlineTab) bg(e, markOffline(e.source.id, d.offlineTab));
   else if (d.keepPage) bg(e, keepTabPage(String(d.keepPage.url), String(d.keepPage.build)));
 });
@@ -155,7 +153,7 @@ self.addEventListener('fetch', (e) => {
   const req = e.request,
     id = e.clientId,
     url = req.method === 'GET' && !req.headers.has('range') ? tryUrl(req.url) : null;
-  if (!url || (LOCAL_APK && url.origin === ORIGIN)) return;
+  if (!url) return;
   if (req.mode === 'navigate' && isPageUrl(url)) return e.respondWith(page(e, req));
   if (req.mode === 'navigate' && (e.preloadResponse as Promise<unknown> | undefined))
     return e.respondWith(firstAnswer(e, req));
@@ -295,7 +293,7 @@ async function markStale(build: string): Promise<void> {
   stale = Promise.resolve(build);
   await (await open(PAGE)).put(staleKey(), new Response(build));
 }
-if (!LOCAL_APK) void Promise.all([offlineTabIds(), staleBuild()]);
+void Promise.all([offlineTabIds(), staleBuild()]);
 const saveTabs = async (tabs: Tabs) =>
   (await open(PAGE)).put(
     tabsKey(),

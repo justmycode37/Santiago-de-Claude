@@ -27,7 +27,7 @@ import {
   type SearchRequest,
   type SearchResponse,
 } from '../../apps/web/src/kante-api.ts';
-import type { PlaceSearchResult } from '../../apps/web/src/places.ts';
+import type { PhotonAnswer, PlaceSearchResult } from '../../apps/web/src/places.ts';
 import { fmtDist, platformKey } from '../../apps/web/src/util.ts';
 import {
   ENGINE_URL,
@@ -384,15 +384,7 @@ async function engineFetch(url: string, init?: RequestInit) {
       ? [MetaSchema, engineMeta]
       : method === 'Search'
         ? [SearchResponseSchema, () => engineSearch(fromBinary(SearchRequestSchema, body), 4)]
-        : method === 'Reverse'
-          ? [
-              PlaceSchema,
-              async () => {
-                const q = fromBinary(ReverseRequestSchema, body);
-                return q.pos ? engineReverse(ll(q.pos)) : null;
-              },
-            ]
-          : undefined;
+        : undefined;
   const m = h ? await h[1]() : null,
     headers = { 'content-type': 'application/grpc-web+proto' };
   if (!h || !m)
@@ -793,11 +785,30 @@ if (!PAGE_SUITE) {
   };
   const core = (label: string) => fold(label.replace(/^Near /, '')),
     streetOf = (label: string) => core(label).replace(/\s+\d+\s*\p{L}?$/u, '');
+  // The comparison uses recorded cases. A dropped pin in the app never contacts Photon.
+  async function reference(at: LngLat) {
+    const params = new URLSearchParams({ lat: at[1].toFixed(5), lon: at[0].toFixed(5), lang: 'en' });
+    const reply = await replayFetch('https://photon.komoot.io/reverse?' + params);
+    const f = ((await reply.json()) as PhotonAnswer)?.features?.[0],
+      p = f?.properties;
+    if (!p) return null;
+    const far = distM(at, f.geometry.coordinates);
+    const label =
+      (far < 30 && !places.SKIP_KEYS.has(p.osm_key) && p.name) ||
+      [p.street, p.housenumber].filter(Boolean).join(' ') ||
+      p.name ||
+      p.city ||
+      p.town ||
+      p.village ||
+      p.locality ||
+      p.district;
+    return label ? (far > 80 ? 'Near ' + label : label) : null;
+  }
   const scores: Record<string, PinScore> = {},
     pCases = cases as PinCase[];
   await eachParallel(pCases, async (c) => {
-    const r = (await places.PlaceSearch.reverse(c.at, { via: 'photon' }).catch(() => null))?.title ?? null;
-    const cand = (await places.PlaceSearch.reverse(c.at, { via: 'engine' }).catch(() => null))?.title ?? null;
+    const r = await reference(c.at).catch(() => null);
+    const cand = places.pinLabel(await engineReverse(c.at).catch(() => null))?.title ?? null;
     const names = (l: string | null) => (c.poi && l ? core(l) === fold(c.poi.name) : null);
     scores[c.id] = {
       ref: r,

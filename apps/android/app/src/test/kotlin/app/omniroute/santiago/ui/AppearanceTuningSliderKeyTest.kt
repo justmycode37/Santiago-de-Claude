@@ -21,8 +21,8 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.requestFocus
 import app.omniroute.santiago.storage.GlassAppearance
 import app.omniroute.santiago.storage.NATIVE_GLASS_APPEARANCE_KEY
+import app.omniroute.santiago.storage.NativeStorage
 import app.omniroute.santiago.storage.Settings
-import app.omniroute.santiago.storage.WebStorage
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -66,7 +66,7 @@ class AppearanceTuningSliderKeyTest {
     fun setup() {
         host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         raw.edit().clear().commit()
-        settings = Settings(WebStorage(host.get())).apply { load() }
+        settings = Settings(NativeStorage(host.get())).apply { load() }
     }
 
     @After

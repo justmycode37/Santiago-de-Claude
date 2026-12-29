@@ -10,7 +10,6 @@ import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -61,15 +60,16 @@ import app.omniroute.santiago.community.CommunitySheet
 import app.omniroute.santiago.community.communityPins
 import app.omniroute.santiago.community.isCommunityPin
 import app.omniroute.santiago.community.rememberCommunityLayers
-import app.omniroute.santiago.compat.ClassicHandoff
-import app.omniroute.santiago.compat.ClassicTarget
+import app.omniroute.santiago.explore.ExploreScreen
 import app.omniroute.santiago.fares.FaresScreen
 import app.omniroute.santiago.hiking.HikingSheet
 import app.omniroute.santiago.intro.Introduction
+import app.omniroute.santiago.journeys.sameGuidedRoute
 import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.kante.*
 import app.omniroute.santiago.live.RefreshVisiblePlan
 import app.omniroute.santiago.map.*
+import app.omniroute.santiago.now.NowScreen
 import app.omniroute.santiago.search.RetrySearchWhenBackOnline
 import app.omniroute.santiago.search.SearchScreen
 import app.omniroute.santiago.search.rememberCategoryPage
@@ -82,6 +82,7 @@ import app.omniroute.santiago.storage.paces
 import app.omniroute.santiago.terrain.TerrainScreen
 import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.tracking.FollowState
+import app.omniroute.santiago.tracking.HillMap
 import app.omniroute.santiago.transfers.stationPoint
 import app.omniroute.santiago.ui.*
 import kante.v1.BBox
@@ -240,6 +241,8 @@ private fun Panel?.isMapPage(category: Boolean): Boolean =
     when (this) {
         Panel.Settings,
         Panel.Saved,
+        Panel.Now,
+        is Panel.Explore,
         Panel.Addons,
         Panel.Options,
         Panel.Language -> true
@@ -322,7 +325,6 @@ internal fun Santiago(
     val prefs = settings.prefs
     val follow by Follow.state.collectAsStateWithLifecycle()
     // The window manager honors this flag only while the activity is visible.
-    // A second Activity (for example the classic map) keeps its own policy.
     val view = androidx.compose.ui.platform.LocalView.current
     if (follow != null)
         DisposableEffect(view) {
@@ -332,14 +334,15 @@ internal fun Santiago(
         }
     val announcedJourney =
         when (panel) {
-            Panel.Details -> model.active
+            Panel.Details -> model.joinPreview?.shown(follow) ?: model.active
             Panel.FollowRide -> follow?.journey
             else -> null
         }
     if (announcedJourney != null) {
         app.omniroute.santiago.accessibility.LiveAnnouncements(announcedJourney)
     }
-    RefreshVisiblePlan(model, follow)
+    if (model.joinPreview == null)
+        RefreshVisiblePlan(model, follow?.takeIf { it.journey.sameGuidedRoute(model.active) })
     val application = LocalContext.current.applicationContext
     // Wait until the first map frame lands (or a fallback timeout when no map runtime is active)
     // before running post-startup IPCs, widget/shortcut refreshes, and non-critical asset loads.
@@ -355,7 +358,6 @@ internal fun Santiago(
             model.onStartupSettled()
         }
     }
-    // Also covers a language restored from Classic after an upgrade.
     LaunchedEffect(startupSettled, settings.language) {
         if (startupSettled)
             withContext(Dispatchers.IO) {
@@ -448,21 +450,20 @@ internal fun Santiago(
                             else
                                 CameraScreen(
                                     model.client,
-                                    follow?.journey ?: model.active,
+                                    model.joinPreview?.shown(follow) ?: follow?.journey ?: model.active,
                                     follow?.legIndex ?: model.highlightedLeg ?: 0,
                                     model.fix?.point,
                                     model.heading,
                                     onStop = {
                                         model.back()
-                                        model.show(it)
+                                        model.show(it, localOnly = true)
                                     },
                                     onTrip = {
                                         model.back()
                                         model.trip = null
-                                        model.push(Panel.TripInfo(it))
+                                        model.push(Panel.TripInfo(it, localOnly = true))
                                     },
                                     onBack = { model.back() },
-                                    onWeb = { model.classic() },
                                     modifier = Modifier.fillMaxSize(),
                                     accuracyMeters = model.fix?.accuracy,
                                     positionAgeMillis = model.fix?.ageMillis,
@@ -780,6 +781,8 @@ private fun MapAndPages(
                                 }
                             }
                         Panel.Saved -> SavedScreen(model, full)
+                        Panel.Now -> if (current == target) NowScreen(model, full)
+                        is Panel.Explore -> ExploreScreen(model, current.state, full, model::exploreDirections)
                         Panel.Options -> OptionsScreen(model, full)
                         Panel.Language -> LanguageScreen(model, full)
                         is Panel.Addon ->
@@ -790,7 +793,6 @@ private fun MapAndPages(
                                 model.settings.prefs.fareTracking,
                                 { model.settings.update(model.settings.prefs.copy(fareTracking = it)) },
                                 { model.back() },
-                                { model.classic() },
                                 Modifier.fillMaxSize(),
                             )
                         else -> Unit
@@ -944,7 +946,7 @@ private fun StationNavigation(model: Planner, panel: Panel.Station) {
         panel.to,
         prefs.needsStepFree,
         onBack = { model.back() },
-        onOpenWeb = { model.openClassicStation(panel.id) },
+        onDepartures = { model.openStationDepartures(panel.id) },
         modifier = Modifier.fillMaxSize(),
         from = panel.fromPoint ?: panel.fromQuay?.stationPoint(),
         to = panel.toPoint ?: panel.toQuay?.stationPoint(),
@@ -983,10 +985,6 @@ private fun StationNavigation(model: Planner, panel: Panel.Station) {
                 onStop = {},
                 onTrip = {},
                 onBack = { scanning = false },
-                onWeb = {
-                    scanning = false
-                    model.classic()
-                },
                 modifier = Modifier.fillMaxSize(),
                 accuracyMeters = fix?.accuracy,
                 positionAgeMillis = fix?.ageMillis,
@@ -1071,6 +1069,8 @@ private fun MapWorkspace(
     val community = addon == "events" || addon == "places"
     val enteringPin = model.pinTarget != null
     val guidance = follow?.takeIf { panel == Panel.FollowRide }
+    val join = model.joinPreview
+    val shownJourney = if (sports || hiking) null else guidance?.journey ?: join?.shown(follow) ?: model.active
     val fix = model.fix
     val exploring = model.explorer.active
     var terrainBounds by remember(model.terrainOpen) { mutableStateOf<BBox?>(null) }
@@ -1154,7 +1154,8 @@ private fun MapWorkspace(
         if (sheetHides) delay(10_000)
         reading = sheetHides
     }
-    LaunchedEffect(live, fixedArea, lifecycle, covered || reading) {
+    val localOnly = model.privateViewport || fix != null || follow != null || join != null
+    LaunchedEffect(live, fixedArea, lifecycle, covered || reading, localOnly) {
         if (covered || reading) return@LaunchedEffect
         if (!live) {
             model.live = null
@@ -1172,7 +1173,7 @@ private fun MapWorkspace(
                         model.liveError = false
                     } else {
                         delay(300)
-                        model.vehicles(box)
+                        model.vehicles(box, localOnly = localOnly)
                     }
                 }
         }
@@ -1346,16 +1347,17 @@ private fun MapWorkspace(
                         when {
                             sports -> skiFrom
                             hiking -> model.hikePins?.start
-                            else -> model.origin
+                            else -> join?.from ?: model.origin
                         },
                     destination =
                         when {
                             sports -> skiTo
                             hiking -> model.hikePins?.end
-                            else -> model.destination
+                            else -> join?.to ?: model.destination
                         },
                     hikePins = model.hikePins.takeUnless { sports },
-                    journey = if (sports || hiking) null else guidance?.journey ?: model.active,
+                    journey = shownJourney,
+                    friend = join?.friend,
                     trip = model.trip.takeIf { panel is Panel.TripInfo },
                     userLocation = fix?.point,
                     headingProvider = headingProvider,
@@ -1415,7 +1417,8 @@ private fun MapWorkspace(
                     onBaseStop =
                         if (enteringPin || sports || exploring || controls.menu || controls.topics) null
                         else model::mapStation,
-                    onPinMove = if (sports || hiking) null else { start, at -> model.dropped(at, start) },
+                    onPinMove =
+                        if (sports || hiking || join != null) null else { start, at -> model.dropped(at, start) },
                     vehicleTime = model.live?.t,
                     rotateGestures = prefs.twoFingerTurn,
                     activeLeg = model.highlightedLeg,
@@ -1454,7 +1457,7 @@ private fun MapWorkspace(
         }
         // The planner and Search share one plate. It is composed here, whether the map is covered or not, so that
         // its glass is the same surface all the way into Search and back.
-        val plannerShown = !hidden && topBarVisible && !exploring && guidance == null
+        val plannerShown = !hidden && topBarVisible && !exploring && guidance == null && join == null
         val editorSide = if (previewing) appearanceSheetSide(windowWidth, windowHeight, safeHorizontalInsets) else 0.dp
         val look = remember {
             PlannerLook(pane, Snapshot.withoutReadObservation { rightState.value }, planOpen, showingJourney)
@@ -1513,7 +1516,8 @@ private fun MapWorkspace(
                     .widthIn(max = floatingWidth)
                     .fillMaxWidth()
                     .then(reportBar)
-            if (exploring)
+            if (exploring) {
+                val localTrip = if (panel is Panel.Board || panel is Panel.TripInfo) model.localSelection else localOnly
                 VehicleExplorerCard(
                     model.explorer,
                     model.client,
@@ -1521,19 +1525,20 @@ private fun MapWorkspace(
                     model.center,
                     model.bounds,
                     fix?.takeIf { it.current }?.point,
-                    model::ride,
-                    { model.show(it) },
+                    { id, date -> model.ride(id, date, localOnly = localTrip) },
+                    { model.show(it, localOnly = localTrip) },
                     bar,
+                    localOnly = localTrip,
                 )
-            else if (guidance != null)
+            } else if (guidance != null)
                 JourneyProgressPill(
                     guidance,
-                    onEdit = { model.push(Panel.Details) },
+                    onEdit = { openGuidanceDetails(model, guidance) },
                     onTimeClick = { arrive ->
                         val seconds =
                             if (arrive) guidance.arrivalMs?.let { (it / 1000).toInt() } ?: guidance.journey.shownArr
                             else guidance.journey.dep
-                        model.editJourneyTime(seconds, arrive)
+                        model.editJourneyTime(seconds, arrive, guidance)
                     },
                     onLegClick = { model.focusLeg(it) },
                     modifier = bar,
@@ -1724,9 +1729,11 @@ private fun MapWorkspace(
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        if (model.mapError == NO_MAP_RUNTIME)
-                            TextButton(onClick = { model.classic() }) { Text(tr("Classic map")) }
-                        else if (model.mapError != null)
+                        if (model.waitingFor != null) ActionIcon(Icons.Rounded.Close, "Cancel") { model.back() }
+                        else if (model.mapError == NO_MAP_RUNTIME) {
+                            if (home && !exploring)
+                                TextButton(onClick = model::launchDepartures) { Text(tr("Departures")) }
+                        } else if (model.mapError != null)
                             TextButton(
                                 onClick = {
                                     model.mapError = null
@@ -1736,7 +1743,6 @@ private fun MapWorkspace(
                             ) {
                                 Text(tr("Retry"))
                             }
-                        else if (model.waitingFor != null) ActionIcon(Icons.Rounded.Close, "Cancel") { model.back() }
                     }
                 }
             }
@@ -1751,7 +1757,6 @@ private fun MapWorkspace(
                         { model.trails = it },
                         model::sportDirections,
                         { model.back() },
-                        { model.classic() },
                         Modifier.fillMaxSize(),
                         fix?.point,
                         mapTap,
@@ -1769,6 +1774,16 @@ private fun MapWorkspace(
                             },
                         transportTime = next?.let { formatted(it.dep, "HH:mm") }.orEmpty(),
                         memory = selectedSport.sportsMemory,
+                        skiDay =
+                            if (addon == "ski")
+                                app.omniroute.santiago.sports.SkiDayHost(
+                                    model.client,
+                                    model.settings.prefs.options(),
+                                    model.settings.prefs.lessOutside,
+                                    model.origin,
+                                    model::showSkiJourney,
+                                )
+                            else null,
                     )
                 }
             }
@@ -1800,7 +1815,7 @@ private fun MapWorkspace(
                     pinDrag = pinDrag,
                     onSurfaceBounds = { controls.sheetBounds = it },
                 ) { current, modifier ->
-                    SheetBody(model, current, follow, modifier)
+                    SheetBody(model, current, follow, modifier, mapState.hills.map)
                 }
             }
         }
@@ -1837,7 +1852,7 @@ private fun MapWorkspace(
                     model.bearing,
                     model.satellite,
                     model.trails,
-                    if (sports || hiking) null else guidance?.journey ?: model.active,
+                    shownJourney,
                     guidance?.position ?: fix?.takeIf { it.current }?.point,
                     onBack = { model.terrainOpen = false },
                     modifier = Modifier.fillMaxSize(),
@@ -1913,7 +1928,7 @@ private fun Planner.fitArea(box: BBox) {
 }
 
 @Composable
-private fun SheetBody(model: Planner, target: SheetTarget, follow: FollowState?, content: Modifier) {
+private fun SheetBody(model: Planner, target: SheetTarget, follow: FollowState?, content: Modifier, hillMap: HillMap?) {
     val panel = target.panel
     when (panel) {
         Panel.Menu -> Menu(model, content)
@@ -1922,7 +1937,7 @@ private fun SheetBody(model: Planner, target: SheetTarget, follow: FollowState?,
         Panel.Time -> Unit // TravelTimeOverlay
         Panel.Results -> ResultsScreen(model, content)
         Panel.Details -> DetailScreen(model, follow, content)
-        Panel.FollowRide -> Guidance(model, follow, content)
+        Panel.FollowRide -> Guidance(model, follow, content, hillMap)
         is Panel.Info -> PlaceSheet(model, panel.place, content)
         is Panel.Board -> Board(model, panel, content)
         is Panel.TripInfo -> TripInfo(model, panel, content)
@@ -1941,13 +1956,16 @@ private fun SheetBody(model: Planner, target: SheetTarget, follow: FollowState?,
                         },
                         onDirections = { model.choose(it) },
                         onClose = { model.back() },
-                        onWeb = { id ->
-                            val target = id?.let { ClassicTarget.Hike(it) } ?: ClassicTarget.Hikes
-                            model.classic(ClassicHandoff.fragment(target))
-                        },
                         modifier = content,
                         language = model.settings.language,
                         initialHikeId = panel.hikeId,
+                        fix =
+                            model.fix
+                                ?.takeIf { it.current }
+                                ?.let {
+                                    app.omniroute.santiago.hiking.HikeFix(it.point, it.accuracy, it.elapsed)
+                                },
+                        walkKmh = model.settings.prefs.walkKmh,
                         onEndpoints = { start, end ->
                             model.hikePins = if (start != null && end != null) HikePins(start, end) else null
                         },
@@ -1962,12 +1980,6 @@ private fun SheetBody(model: Planner, target: SheetTarget, follow: FollowState?,
                         onPlaces = { model.pins = it },
                         onDirections = { model.choose(it) },
                         onClose = { model.back() },
-                        onWeb = { event, place ->
-                            val target =
-                                event?.let { ClassicTarget.Event(it) }
-                                    ?: place?.let { ClassicTarget.Destination(it.pos.lat, it.pos.lon, it.name) }
-                            model.classic(ClassicHandoff.fragment(target))
-                        },
                         modifier = content,
                         selected = panel.selected,
                         newcomer = model.settings.prefs.newcomer,

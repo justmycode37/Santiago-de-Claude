@@ -40,10 +40,13 @@ import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
 import app.omniroute.santiago.TimetableWindow
 import app.omniroute.santiago.i18n.AppLocalization
+import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.search.coordinatePlace
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
+import kante.v1.OnboardRef
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -222,6 +225,32 @@ class TripTimeSheetTest {
         ui.onNodeWithTag("trip-time-dst-notice").assertIsDisplayed().assertTextContains("03:30", substring = true)
         ui.onNodeWithTag("trip-time-submit").performScrollTo().performClick()
         assertEquals(Instant.parse("2026-03-29T01:30:00Z").epochSecond.toInt(), submittedSec)
+    }
+
+    @Test
+    fun lastConnectionNeedsBothEndsAndACacheMissKeepsTheEditorOpen() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        host = controller
+        val model = Planner(controller.get().application)
+        model.push(Panel.Time)
+        controller.get().setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                SantiagoTheme("en", dark = false) { TripTimeSheet(model) }
+            }
+        }
+        val last = ui.onNodeWithTag("trip-time-last")
+        last.assertDoesNotExist()
+        ui.runOnIdle { model.destination = coordinatePlace(coord(47.05, 8.31), "Saved place") }
+        last.assertDoesNotExist()
+        ui.runOnIdle { model.origin = coordinatePlace(coord(46.95, 7.44), "Your location") }
+        last.performScrollTo().assertIsEnabled().performClick()
+        ui.runOnIdle {
+            assertEquals(Panel.Time, model.panel)
+            assertNull(model.request)
+            assertNull(model.time)
+            model.onboard = OnboardRef.getDefaultInstance()
+        }
+        last.assertDoesNotExist()
     }
 
     @Test

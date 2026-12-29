@@ -48,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -95,6 +96,12 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.TimetableWindow
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.now.Evening
+import app.omniroute.santiago.now.NowDetails
+import app.omniroute.santiago.now.NowQuery
+import app.omniroute.santiago.now.NowSelection
+import app.omniroute.santiago.now.loadCached
+import app.omniroute.santiago.search.coordinatePlace
 import app.omniroute.santiago.stations.trf
 import java.time.LocalDate
 import java.time.LocalTime
@@ -131,7 +138,7 @@ internal fun TripTimeSheet(model: Planner, modifier: Modifier = Modifier) {
         initialDraft = initialDraft,
         nowMs = nowMs,
         coverage = coverage,
-        hasDestination = model.destination != null,
+        hasDestination = model.tappedTime?.guidance != null || model.destination != null,
         onClose = { if (model.panel == Panel.Time) model.back() },
         onLeaveNow = {
             if (model.panel == Panel.Time) {
@@ -142,8 +149,59 @@ internal fun TripTimeSheet(model: Planner, modifier: Modifier = Modifier) {
         onSubmit = { epochSeconds, arriveBy ->
             if (model.panel == Panel.Time) model.updateTime(epochSeconds, arriveBy)
         },
+        lastConnection = { day, enabled -> LastConnectionAction(model, day, enabled) },
         modifier = modifier,
     )
+}
+
+/** Preview the exact result here. updateTime would start a second, potentially remote plan. */
+@Composable
+private fun LastConnectionAction(model: Planner, day: LocalDate, enabled: Boolean) {
+    if (model.panel != Panel.Time) return
+    val guidance = model.tappedTime?.guidance
+    if (guidance != null) {
+        if (guidance.vias.isNotEmpty()) return
+    } else if (model.onboard != null || (model.request?.viaCount ?: 0) > 0) return
+    val to = guidance?.to ?: model.destination ?: return
+    val origin = if (guidance != null) guidance.from else model.origin
+    if (origin == null && model.fix?.current != true) return
+    val prefs = model.settings.prefs
+    val focus = LocalFocusManager.current
+    key(day, origin, to, prefs, enabled) {
+        var pending by remember { mutableStateOf<NowQuery?>(null) }
+        var selected by remember { mutableStateOf<NowSelection?>(null) }
+        pending?.let { query ->
+            LaunchedEffect(query) {
+                val now = EngineClock.nowS()
+                val reading = query.loadCached(model.client.sides?.local, now)?.read(now)
+                pending = null
+                if (model.panel != Panel.Time) return@LaunchedEffect
+                when {
+                    reading == null -> model.tell("Connections could not be loaded")
+                    reading.selected == null -> model.tell("No last connection was found for that evening.")
+                    else -> selected = reading.selected
+                }
+            }
+        }
+        selected?.let { NowDetails(model, it) { selected = null } }
+        Spacer(Modifier.height(8.dp))
+        TripTimeActionButton(
+            label = tr(if (pending == null) "Last connection" else "Searching…"),
+            primary = false,
+            enabled = enabled && pending == null,
+            reduced = isReducedMotion,
+            tag = "trip-time-last",
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                focus.clearFocus()
+                val from =
+                    origin ?: model.fix?.takeIf { it.current }?.let { coordinatePlace(it.point, "Your location") }
+                val evening = Evening.of(day, home = false)
+                if (from == null || evening == null) model.tell("Connections could not be loaded")
+                else pending = NowQuery(from, to, prefs.options(), prefs.lessOutside, evening)
+            },
+        )
+    }
 }
 
 /**
@@ -161,6 +219,7 @@ internal fun TripTimeEditor(
     onLeaveNow: () -> Unit,
     onSubmit: (epochSeconds: Int, arriveBy: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    lastConnection: (@Composable (LocalDate, Boolean) -> Unit)? = null,
 ) {
     val colors = santiagoColors
     val reduced = isReducedMotion
@@ -383,6 +442,8 @@ internal fun TripTimeEditor(
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
+
+            lastConnection?.invoke(draft.date, draft.date in coverage)
 
             // Native timetable coverage alert
             if (draft.date !in coverage) {

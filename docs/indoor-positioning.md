@@ -32,7 +32,7 @@ Evidence, all optional, each weighed for what it is worth:
 | Steps + heading | `DeviceMotionEvent` (step peaks, Weinberg length), gyro-carried heading pulled slowly to the compass (the page's, `apps/web/src/compass.ts`: true north, only a reading relative to north) | how far and which way you walked; particles follow the graph | phone in a pocket: no heading (then the graph alone); steel and trains bend the compass (the gyro carries it through) |
 | Time | — | escalators carry you without steps (0.5 m/s), lifts move you while you stand | — |
 | GPS | the app's fix | where, roughly; **and** that you are probably outdoors or at street level (it needs sky) | indoors 20–50 m and biased; none underground |
-| Barometer | **native wrapper only** (Capacitor plugin) or `INDOORLOC.pushPressure(hPa)` | relative height: a floor is 3–9 m ≈ 0.35–1 hPa | no browser exposes it; train piston surges, doors and ventilation (held and re-anchored, readings tempered) |
+| Barometer | Readings supplied through `INDOORLOC.pushPressure(hPa)` | relative height: a floor is 3–9 m ≈ 0.35–1 hPa | No automatic readings on the web. Trains, doors and ventilation cause pressure surges. |
 | Signs | Scan's OCR (`scan:text`), or typed in | platform + sector sign = you are there (strong); a direction sign = you are near the way to it (weak); names of exits, halls, shops | a sign is evidence, never a fix; chains (several shops) are ambiguous |
 | Journey | the route opened in 3D | starting on platform 7 = you just got off there | — |
 | The traveller | `INDOORNAV.here({ level, xy })` (no button for it in the station view yet) | resets the floor / place | — |
@@ -125,9 +125,8 @@ the outer shells and ground heights, nothing inside. The Bern model in `data/sta
 measured heights. A connectivity check of OSM found real gaps worth fixing there, e.g. at Bern platforms 3–8 had no
 step-free path in OSM (lifts not joined to the paths), and the RBS platforms only 2 path nodes.
 
-**Sensors.** Verified: no browser exposes a barometer (the W3C Barometer draft never shipped; the "Compute Pressure
-API" is about CPU load). Capacitor plugins (`@capawesome-team/capacitor-barometer`, `@capgo/capacitor-barometer`)
-give it in a native wrapper; every iPhone since the 6 and most Android flagships have one. A phone barometer resolves
+**Sensors.** The web filter runs without pressure readings until it receives an `indoorloc:pressure` event.
+`INDOORLOC.pushPressure(hPa)` sends that event. A phone barometer resolves
 ±0.03 hPa (≈ 25 cm) relative but is ±0.5 hPa (≈ 4 m) absolute, so floors are tracked relative to a known start.
 Published barometric floor detection: 85–99 % (Ye 2014 B-Loc, Yu 2019, Marjasz 2024, Lin 2022). Train piston effects
 in underground stations are an order of magnitude larger than one floor. MeteoSwiss publishes 10-minute station
@@ -150,8 +149,8 @@ paid shortcut. Datasets to benchmark on: NAVER LABS indoor (Gangnam station), ET
 
 1. **Record real walks** in Bern (hand and pocket, stairs, escalators standing, lifts, rush hour, iOS and Android)
    and tune the noise models on them. Nothing else is worth more.
-2. **Native wrapper with the barometer** (Capacitor), feeding `INDOORLOC.pushPressure`; then MeteoSwiss drift
-   correction.
+2. **Check barometric height** by replaying recorded pressure readings alongside the walks. Then evaluate
+   drift correction with MeteoSwiss station readings.
 3. **Motion classes** from the accelerometer (stairs vs. flat steps, a lift starting): the filter already takes
    `step.stairs` and `motion({ kind: 'lift', dir })`.
 4. **Better sign reading**: PaddleOCR.js benchmark on real station photos; departure boards (line + destination

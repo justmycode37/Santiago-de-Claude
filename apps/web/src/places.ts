@@ -1,6 +1,7 @@
 import { distKm } from './geo.ts';
 import { openState, weekLines, type OpenState } from './opening-hours.ts';
 import { KANTE } from './engine.ts';
+import { publicPoint } from './public-points.ts';
 import { PlaceKind as EngineKind, coord, ll, placeInfo, type Place, type PlaceInfo } from './kante-api.ts';
 export type PlaceKind =
   | 'food'
@@ -105,7 +106,7 @@ interface PhotonProperties {
   locality?: string;
   district?: string;
 }
-type PhotonAnswer = { features?: { geometry: { coordinates: LngLat }; properties?: PhotonProperties }[] };
+export type PhotonAnswer = { features?: { geometry: { coordinates: LngLat }; properties?: PhotonProperties }[] };
 type WikidataClaims = {
   entities?: Record<
     string,
@@ -117,7 +118,9 @@ const PHOTON = 'https://photon.komoot.io/',
   ENGINE_WAIT_MS = 2500;
 const COUNTRIES = new Set(['CH', 'LI']),
   OSM_TYPES = { N: 'node', W: 'way', R: 'relation' } as const;
-const SKIP_KEYS = new Set('highway information boundary place landuse natural waterway power barrier route'.split(' '));
+export const SKIP_KEYS = new Set(
+  'highway information boundary place landuse natural waterway power barrier route'.split(' '),
+);
 const WHEEL: Record<string, string> = {
   yes: 'Wheelchair accessible',
   limited: 'Partly wheelchair accessible',
@@ -265,7 +268,7 @@ function matchCategory(text: string, whole = false) {
 }
 function fromPhoton(f: NonNullable<PhotonAnswer['features']>[number], origin: Origin): Found | null {
   const p = f.properties || ({} as PhotonProperties),
-    lngLat = f.geometry.coordinates;
+    lngLat = publicPoint(f.geometry.coordinates);
   if (
     !p.name ||
     !COUNTRIES.has(p.countrycode!) ||
@@ -382,7 +385,7 @@ async function engineSearch(req: Parameters<typeof KANTE.search>[0]) {
 }
 function fromEngine(p: Place, origin: Origin): Found | null {
   if (p.kind !== EngineKind.POI || !p.name) return null;
-  const lngLat = ll(p.pos),
+  const lngLat = publicPoint(ll(p.pos)),
     [key = '', value = ''] = (p.tag || '').split(':'),
     [what, ...where] = (p.detail || '').split(' · ');
   const info = placeInfo(p.info) || {},
@@ -617,24 +620,13 @@ async function enrich(list: PlaceSearchResult[]): Promise<PlaceSearchResult[]> {
     for (const r of wikidata[q]) Object.assign(r, { photo: url, score: (r.score || 0) + 2 });
   return list;
 }
-async function reverse(lngLat: LngLat, { via }: { via?: 'engine' | 'photon' } = {}) {
-  if (via !== 'photon' && KANTE.available()) {
-    const p = await KANTE.reverse(coord(lngLat)).catch(() => null);
-    // (without a distance it knows nothing near: Photon may, as abroad)
-    if (p && p.distM != null) {
-      if (!p.name) return null;
-      const name = p.kind === EngineKind.POI || p.tag ? p.name : p.name.replace(/(\s\d+\s?[a-z]?)\.\d+$/i, '$1');
-      const far = p.distM ?? (p.kind === EngineKind.COORD ? 0 : distance(lngLat, ll(p.pos)));
-      return { title: far > 80 ? `Near ${name}` : name };
-    }
-  }
-  const params = new URLSearchParams({ lat: lngLat[1].toFixed(5), lon: lngLat[0].toFixed(5), lang: photonLang() });
-  const f = ((await getJSON<PhotonAnswer>(`${PHOTON}reverse?${params}`)).features || [])[0],
-    p = f?.properties;
-  if (!p) return null;
-  const far = distance(lngLat, f.geometry.coordinates);
-  const label = (p.name && !SKIP_KEYS.has(p.osm_key) && far < 30 ? p.name : '') || streetOf(p) || p.name || townOf(p);
-  return label ? { title: far > 80 ? `Near ${label}` : label } : null;
+async function reverse(lngLat: LngLat) {
+  return pinLabel(await KANTE.reverse(coord(lngLat)).catch(() => null));
+}
+export function pinLabel(p: Place | null) {
+  if (!p?.name || p.distM == null) return null;
+  const name = p.kind === EngineKind.POI || p.tag ? p.name : p.name.replace(/(\s\d+\s?[a-z]?)\.\d+$/i, '$1');
+  return { title: p.distM > 80 ? `Near ${name}` : name };
 }
 export const PlaceSearch = {
   search,

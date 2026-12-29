@@ -153,7 +153,7 @@ internal data class Stopover(val name: String, val stayS: Int, val passing: Stop
 internal sealed interface Part {
     val index: Int
 
-    data class Foot(override val index: Int, val walk: Walk) : Part
+    data class Foot(override val index: Int, val walk: Walk, val measuredHere: Boolean = false) : Part
 
     /** [via]: where this ride goes, or on the way. [change]: what the engine says of the change to it. */
     data class Ride(
@@ -216,8 +216,10 @@ internal fun Journey.parts(): List<Part> =
                             w.durationS > 0 ||
                             w.stepsCount > 0 ||
                             w.directionsUnavailable
-                    )
-                        add(Part.Foot(index, w))
+                    ) {
+                        val heldWalk = held.legsList.getOrNull(index)?.walk
+                        add(Part.Foot(index, w, hasHeld() && heldWalk?.durationS != w.durationS))
+                    }
                 }
             }
         },
@@ -326,7 +328,11 @@ internal fun transfers(parts: List<Part>): List<Transfer> = buildList {
                     val stay =
                         part.change?.stayS?.takeIf { it > 0 } ?: last.via?.takeIf { it.passing == null }?.stayS ?: 0
                     val gap = dep - arr - stay
-                    add(Transfer(last, part, gap, gap - walks.sumOf { it.walk.durationS }, walks.toList(), stay))
+                    val measured = part.change?.takeIf { it.hasStationWalk() }?.stationWalk
+                    val duration =
+                        if (measured != null && walks.none { it.measuredHere }) measured.durationS
+                        else walks.sumOf { it.walk.durationS }
+                    add(Transfer(last, part, gap, gap - duration, walks.toList(), stay))
                 }
                 previous = part
                 walks.clear()

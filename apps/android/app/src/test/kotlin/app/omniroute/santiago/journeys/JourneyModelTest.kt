@@ -20,6 +20,7 @@ import kante.v1.QuaySide
 import kante.v1.RideLeg
 import kante.v1.SaidChange
 import kante.v1.SideOf
+import kante.v1.StationWalk
 import kante.v1.StopCall
 import kante.v1.Via
 import kante.v1.WalkDoor
@@ -32,6 +33,26 @@ import org.junit.Test
 
 class JourneyModelTest {
     @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
+
+    @Test
+    fun aMeasuredStationWalkKeepsThePlannedAllowance() {
+        val change =
+            SaidChange.newBuilder()
+                .setSpareS(30)
+                .setTightOverS(90)
+                .setStationWalk(StationWalk.newBuilder().setDurationS(191).setSpareS(19))
+        val plan =
+            trip("station", ride("a", 0, 600), walk(600, 180), ride("b", 810, 1200))
+                .toBuilder()
+                .setSaid(JourneySaid.newBuilder().addChanges(change))
+                .build()
+                .held()
+        val transfer = transfers(plan.parts()).single()
+        assertEquals(19, transfer.spare)
+        assertFalse(transfer.isMissedWith(185, 191))
+        val local = plan.toBuilder().setLegs(1, walk(600, 200)).build()
+        assertEquals(10, transfers(local.parts()).single().spare)
+    }
 
     @Test
     fun stationWalkUsesTheLimitForAChangeAtAPlace() {

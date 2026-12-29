@@ -1,5 +1,6 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.tracking.TestTrips.T
@@ -21,6 +22,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /** A bus on the made-up road of TestTrips, 8 m/s (Alpha to Beta in 190 s), leaving Alpha at `dep0` (unix s). */
@@ -69,6 +71,8 @@ internal object FastBus {
 }
 
 class OtherVehicleDetectorTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val dep = T
     private val other = FastBus.ride("trip-22", dep, name = "22")
     private val plannedRide = FastBus.ride("trip-10", dep + 300)
@@ -324,22 +328,6 @@ class NearbyTripsTest {
         assertEquals(3, c.path.size)
         assertEquals(Geo.distKm(stopA, stopB), c.stops[1].km, 1e-3)
         assertEquals(Geo.distKm(stopA, stopB) + Geo.distKm(stopB, stopC), c.stops[2].km, 1e-3)
-    }
-
-    @Test
-    fun whichWayTheFixesGo() {
-        val course =
-            listOf(fix(stopA, 0, 8.0), fix(GpsFilter.offset(stopA, 10.0, 0.0), 5, 8.0, speed = 5f, bearing = 123f))
-        assertEquals(123.0, NearbyTrips.headingOf(course)!!, 0.01)
-        // no course from the phone: the way they moved over 20 s
-        val moved = listOf(fix(stopA, 0, 8.0), fix(GpsFilter.offset(stopA, 0.0, 80.0), 15, 8.0))
-        assertEquals(0.0, NearbyTrips.headingOf(moved)!!, 1.0)
-        // too little, or too coarse, to say
-        assertNull(NearbyTrips.headingOf(listOf(fix(stopA, 0, 8.0), fix(GpsFilter.offset(stopA, 10.0, 0.0), 15, 8.0))))
-        assertNull(
-            NearbyTrips.headingOf(listOf(fix(stopA, 0, 8.0), fix(GpsFilter.offset(stopA, 500.0, 0.0), 15, 120.0))),
-        )
-        assertNull(NearbyTrips.headingOf(emptyList()))
     }
 }
 

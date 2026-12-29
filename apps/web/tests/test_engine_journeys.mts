@@ -37,6 +37,7 @@ import {
   test,
   testAsync,
   sayer,
+  withRules,
 } from './test-util.mts';
 
 let prefs: Record<string, unknown> = {
@@ -48,10 +49,12 @@ let prefs: Record<string, unknown> = {
   lessOutside: false,
 };
 let planHandler: (req: PlanRequest) => Promise<PlanResponse | null> = async () => null;
+const publicPlans: boolean[] = [];
 let depHandler: (req: { at: { case: string; value: string }; topUp?: number }) => Promise<unknown> = async () => ({
   departures: [],
   quays: [],
 });
+let nearbyHandler: typeof depHandler = async () => null;
 let tripHandler: () => Promise<unknown> = async () => null;
 let refreshHandler: (held: unknown[]) => Promise<unknown> = async () => null;
 let walkHandler: () => Promise<Walk> = async () => {
@@ -68,8 +71,12 @@ fakeModule(
       trip: () => tripHandler(),
       refresh: (held: unknown[]) => refreshHandler(held),
       walk: () => walkHandler(),
-      plan: async (req: PlanRequest) => chosen(await planHandler(req), req),
+      plan: async (req: PlanRequest, publicTrip = false) => {
+        publicPlans.push(publicTrip);
+        return chosen(await planHandler(req), req);
+      },
       departures: (req: { at: { case: string; value: string }; topUp?: number }) => depHandler(req),
+      cached: { departures: (req: Parameters<typeof depHandler>[0]) => nearbyHandler(req) },
     },
   },
   SRC_URL,
@@ -526,6 +533,10 @@ await testAsync(
           [true, 'st:x|1|st:y|1', ['c', 'a'], 'c'],
         );
       }
+      deepEq(publicPlans.slice(-2), [false, false]);
+      const open = await KanteJourney.plans([7.44, 46.95], { lngLat: [7.45, 46.96] }, null, undefined, undefined, true);
+      await KanteJourney.more(open, 'later');
+      deepEq(publicPlans.slice(-2), [true, true]);
       pages[''] = { journeys: [], choice: { offers: [] } };
       eq(await plan(), null);
       pages[''] = { journeys: [], walkOnly: W, choice: { offers: [], best: 'walk-1' } };
@@ -657,6 +668,22 @@ await testAsync(
     );
   },
 );
+await testAsync('nearby board retries stay local and a miss leaves public boards available', async () => {
+  const st = { name: 'Bern', edges: [] },
+    asked: string[] = [];
+  nearbyHandler = async ({ at }) => {
+    asked.push('local ' + at.value);
+    throw Object.assign(new Error('unknown station'), { reason: 'refused', code: 5 });
+  };
+  depHandler = async ({ at }) => {
+    asked.push('public ' + at.value);
+    return { departures: [], quays: [] };
+  };
+  await KANTE_BOARD.nearby('Parentch:1:sloid:7009', st);
+  deepEq(asked, ['local st:Parentch:1:sloid:7009', 'local st:ch:1:sloid:7009']);
+  await KANTE_BOARD.load('Parentch:1:sloid:7009', st);
+  eq(asked.at(-1), 'public st:Parentch:1:sloid:7009');
+});
 await testAsync('KANTE_BOARD.load(): only an unknown station is remembered as one', async () => {
   const st = { name: 'Bern', edges: [] },
     no = (message: string, code: number) => Object.assign(new Error('engine: ' + message), { reason: 'refused', code });
@@ -731,44 +758,12 @@ await testAsync('one line, one badge: journeys, the departure board and the map'
   eq(KANTE_LIVE.journeyLike({ category: 'IC', name: 'IC 8' }).category, 'IC', 'no mode given: its own category');
 });
 group('Joining a friend\u2019s trip');
-await testAsync('rankWays: latest first, a minute earlier costs a minute together', async () => {
-  const { rankWays } = await loadMod('join-trip.ts', SRC_URL);
-  const ranked = (ways: [extraMin: number, togetherMin: number][]) =>
-    rankWays(ways.map(([e, g]) => ({ dep: -e * 60, togetherS: g * 60, api: { transfers: 0, walkM: 0 } }) as never)).map(
-      ({ way, offered }: { way: { togetherS: number }; offered: boolean }) =>
-        `${way.togetherS / 60}${offered ? '' : ' hidden'}`,
-    );
-  deepEq(
-    ranked([
-      [90, 211],
-      [0, 111],
-      [56, 190],
-      [30, 173],
-    ]),
-    ['111', '173', '190 hidden', '211 hidden'],
-    'worth its time, or behind More ways',
-  );
-  deepEq(
-    ranked([
-      [0, 32],
-      [1, 111],
-      [58, 173],
-    ]),
-    ['111', '173'],
-    'a minute later is not worth over an hour less together',
-  );
-  deepEq(
-    ranked([
-      [0, 60],
-      [10, 60],
-    ]),
-    ['60'],
-    'no earlier start for the same time together',
-  );
-});
+withRules();
 await testAsync('joinPlans: engine failures, requests at a time, other ways, journeys already gone', async () => {
   const { joinPlans, meetingOf } = await loadMod('join-trip.ts', SRC_URL);
+  publicPlans.length = 0;
   const realNow = Date.now,
+    oldWalk = walkHandler,
     T = 1796025600,
     HOME: LngLat = [7.0, 46.5],
     N_STOPS = 40,
@@ -848,6 +843,24 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
       eq(j.said, undefined, 'nothing was said of the way there: nor of the whole');
       eq(meetingOf(j).checked, false, 'nobody has checked it');
     }
+    // The same platform walk either starts the trip or needs an earlier bus to the other platform.
+    const allStops = tripHandler,
+      by = calls[10].dep! - 60;
+    tripHandler = async () => ({ calls: [calls[10], calls.at(-1)] });
+    walkHandler = async () => wv(walk(WalkKind.TRANSFER, T, 90));
+    const near = await joinPlans([7.5, 46.9], dest, friend);
+    eq([wv(near.best.legs[0]).kind, near.best.dep], [WalkKind.ACCESS, by - 90]);
+    planHandler = answers((_, time) => res(feeder(call('Bus', 91), time)));
+    const far = await run();
+    eq(
+      asks.filter(stopOf).map((q) => q.time),
+      [by, by - 90],
+    );
+    const change = wv(far.best.legs[1]);
+    eq([change.kind, change.dep, change.arr], [WalkKind.TRANSFER, by - 90, by]);
+    tripHandler = allStops;
+    walkHandler = oldWalk;
+    planHandler = answers((c, by) => res(feeder(c, by)));
     // The bus is five minutes late by now: they show it, and what the engine says by it.
     const late = Object.assign(call('Home', 90, undefined, T + 300), { live: true });
     refreshHandler = async (held) => ({
@@ -1020,10 +1033,13 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
       'the way alone has left: planned from now',
     );
   } finally {
+    walkHandler = oldWalk;
+    assert(publicPlans.length > 0 && !publicPlans.includes(true), 'Every join and fallback plan stays local');
     Date.now = realNow;
   }
 });
 group('The last connection home');
+await (await loadMod('rules.ts', SRC_URL)).loadRules();
 await testAsync(
   'the last sensible one before 04:00: not the first train, a night at a station, a cancelled or a missed one',
   async () => {

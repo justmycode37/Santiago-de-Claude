@@ -41,8 +41,8 @@ import app.omniroute.santiago.Santiago
 import app.omniroute.santiago.community.PrefsValues
 import app.omniroute.santiago.i18n.TranslateRules
 import app.omniroute.santiago.i18n.TranslationAssets
+import app.omniroute.santiago.storage.NativeStorage
 import app.omniroute.santiago.storage.Settings
-import app.omniroute.santiago.storage.WebStorage
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -136,20 +136,20 @@ class LiquidGlassPreferenceUiTest {
         ui.waitForIdle()
         toggle.assertIsOn()
         assertTrue(model.settings.liquidGlass)
-        assertTrue(Settings(WebStorage(activity)).apply { load() }.liquidGlass)
+        assertTrue(Settings(NativeStorage(activity)).apply { load() }.liquidGlass)
 
         toggle.performClick()
         ui.waitForIdle()
         toggle.assertIsOff()
         assertFalse(model.settings.liquidGlass)
-        assertFalse(Settings(WebStorage(activity)).apply { load() }.liquidGlass)
+        assertFalse(Settings(NativeStorage(activity)).apply { load() }.liquidGlass)
     }
 
     @Test
     fun highContrastSuppressesEffectiveLocalWithoutLosingSavedPreference() {
         val activity = host.get()
         val settings =
-            Settings(WebStorage(activity)).apply {
+            Settings(NativeStorage(activity)).apply {
                 load()
                 setLiquidGlass(true)
             }
@@ -187,7 +187,7 @@ class LiquidGlassPreferenceUiTest {
 
     @Test
     fun togglingPreferenceMinimizesRecompositionToReadersOnly() {
-        val settings = Settings(WebStorage(host.get())).apply { load() }
+        val settings = Settings(NativeStorage(host.get())).apply { load() }
         val counters = RecompositionCounters()
 
         host.get().setContent {

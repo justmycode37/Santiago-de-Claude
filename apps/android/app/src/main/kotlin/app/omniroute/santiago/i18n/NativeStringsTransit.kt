@@ -12,6 +12,7 @@ internal object NativeStringsTransit {
 # Search and places
 3D stations when tilted || 3D-Bahnhöfe bei geneigter Karte || Gares en 3D lors de l’inclinaison || Stazioni 3D con la mappa inclinata
 Choose on map || Auf der Karte wählen || Choisir sur la carte || Scegli sulla mappa
+Travel alone || Allein reisen || Voyager seul || Viaggia da solo
 Explore || Entdecken || Explorer || Esplora
 Favorites || Favoriten || Favoris || Preferiti
 Results || Ergebnisse || Résultats || Risultati
@@ -150,8 +151,6 @@ First person: heights from the model; walls and rooms are schematic. || Ego-Pers
 In the station || Im Bahnhof || Dans la gare || In stazione
 In {1} m || In {1} m || Dans {1} m || Tra {1} m
 Next step || Nächster Schritt || Étape suivante || Passo successivo
-Open the station in the web app || Den Bahnhof in der Web-App öffnen || Ouvrir la gare dans l’application web || Apri la stazione nell’app web
-Show it in the web app || In der Web-App anzeigen || L’afficher dans l’application web || Mostralo nell’app web
 Other way || Anderer Weg || Autre trajet || Altro percorso
 Start from || Start bei || Départ depuis || Parti da
 Starts || Beginnt || Commence || Inizia

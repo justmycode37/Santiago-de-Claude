@@ -44,8 +44,8 @@ import app.omniroute.santiago.storage.GlassAppearance
 import app.omniroute.santiago.storage.GlassTone
 import app.omniroute.santiago.storage.NATIVE_GLASS_APPEARANCE_KEY
 import app.omniroute.santiago.storage.NATIVE_LIQUID_GLASS_KEY
+import app.omniroute.santiago.storage.NativeStorage
 import app.omniroute.santiago.storage.Settings
-import app.omniroute.santiago.storage.WebStorage
 import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -86,7 +86,7 @@ class AppearanceOverlayMotionTest {
     fun setup() {
         host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         host.get().getSharedPreferences("santiago.shared", Context.MODE_PRIVATE).edit().clear().commit()
-        settings = Settings(WebStorage(host.get())).apply { load() }
+        settings = Settings(NativeStorage(host.get())).apply { load() }
     }
 
     @After

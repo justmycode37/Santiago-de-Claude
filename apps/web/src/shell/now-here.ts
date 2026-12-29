@@ -75,7 +75,7 @@ export function departuresOf(host: HTMLElement, wake: () => void) {
   async function ask(s: Stop) {
     const request = version;
     open++;
-    const got = await boards.ask(s.id, () => KANTE_BOARD.load(s.id, PLATFORMS.get(s.id)!));
+    const got = await boards.ask(s.id, () => KANTE_BOARD.nearby(s.id, PLATFORMS.get(s.id)!));
     if (request !== version) return;
     open--;
     if (got) kept.set(s.id, { departures: got.answer, at: nowS() });
