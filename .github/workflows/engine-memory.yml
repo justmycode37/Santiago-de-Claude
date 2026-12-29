@@ -18,7 +18,7 @@ concurrency:
 env:
   OLD: 9557456be
   # The release that "Same answers" makes and keeps.
-  KEY: same-answers-client-1-2026-12
+  RELEASE: same-answers-client-2026-12
 
 jobs:
   programs:
@@ -63,31 +63,26 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: programs
-      - name: Until the release is there
+      - name: The release, once it is there
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           for i in $(seq 110); do
-            gh cache list --key "$KEY" --ref "$GITHUB_REF" --json key --jq '.[].key' | grep -q . && exit 0
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$RELEASE&per_page=100" --jq \
+              '[.artifacts[]|select((.expired|not) and .workflow_run.head_repository_id==.workflow_run.repository_id)]|max_by(.id)|.workflow_run.id//empty')
+            [ -n "$run" ] && break
             sleep 60
           done
-          exit 1
-      - uses: actions/cache/restore@v6
-        with:
-          path: |
-            data/client
-            data/live
-            data/about.json
-          key: ${{ env.KEY }}
-          fail-on-cache-miss: true
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n "$RELEASE" -D made
+          mkdir release && tar --zstd -xf made/client.tar.zst -C release && rm made/client.tar.zst
       - run: |
           chmod +x programs/*/*
-          day=$(python3 -c "import json; print(json.load(open('data/about.json'))['day'])")
+          day=$(python3 -c "import json; print(json.load(open('release/about.json'))['day'])")
           mkdir -p keep-old keep-new keep-one out
-          programs/memory-new/questions data/client/$(ls data/client | grep -v json | head -1)/base.bin q 420 ${{ matrix.seed }} "$day"
+          programs/memory-new/questions release/client/$(ls release/client | grep -v json | head -1)/base.bin q 420 ${{ matrix.seed }} "$day"
           export EACH=1 REST=1 THREADS=4 WAYS=1000000000
-          KEEP=keep-old programs/memory-old/memory data/client q '' out/answers > out/old.txt
-          KEEP=keep-new programs/memory-new/memory data/client q '' out/answers > out/new.txt
+          KEEP=keep-old programs/memory-old/memory release/client q '' out/answers > out/old.txt
+          KEEP=keep-new programs/memory-new/memory release/client q '' out/answers > out/new.txt
           for s in old new; do grep -vE '^(rest|[0-9]+ )' out/$s.txt > out/$s-short.txt; { echo "### $s"; echo '```'; cat out/$s-short.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; done
           cat out/*-short.txt
           grep -q ' answers, 0 other than' out/new.txt
