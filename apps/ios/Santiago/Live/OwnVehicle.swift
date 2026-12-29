@@ -63,11 +63,25 @@ final class OwnVehicle {
                 let at = (seq: s.hop.nextSeq, share: s.hop.standing ? 1 : s.f)
                 if isOn { asked.shown.append((id, at.seq, at.share)) }
                 return at
-            }
+            },
+            dot: map.shownPlace()
         )
         rides.note(.fix(fix, asked), at: now)
         look()
     }
+    /// The phone has counted so many steps, up to then.
+    private func step(_ n: Int, _ up: Double?, _ at: Date) {
+        let t = now() + min(0, at.timeIntervalSince(AppClock.now))
+        rides.note(.steps(n, up: up), at: t)
+        tracker.step(n, up: up, at: t)
+        look()
+    }
+    @ObservationIgnored private let steps = StepWatch()
+    /// Where the vehicle they are in stands, or has just stood.
+    var stands: (id: String, seq: Int)? { tracker.ride.flatMap { r in r.waits.map { (r.id, $0.seq) } } }
+    /// They have got off where their journey says.
+    var gotOff: OwnTracker.GotOff? { tracker.gotOff }
+
     /// - Parameter others: those that are not on the map, as while a journey is followed: they may be in one of them, and not in the one of their journey
     func know(_ all: [MapVehicle], others: [OwnTracker.Near] = []) {
         let now = now(), near = all
@@ -124,13 +138,14 @@ final class OwnVehicle {
         }
         carry()
         let t = now()
+        steps.run(tracker.isNearExit(at: t)) { [weak self] in self?.step($0, $1, $2) }
         goes(sense.wants(isRiding: tracker.isGoing(at: t), at: t))
         if rides.isOn { rides.note(tracker.said(at: t), at: t, hasPlan: tracker.plan != nil) }
     }
     private func carry() {
         // (it changes by little, and seldom: half a metre is not seen)
-        let to = tracker.ride.map { MapModel.Carried(vehicle: $0.id, metres: $0.seatDrawn) }
-        guard to?.vehicle != map.carried?.vehicle || abs((to?.metres ?? 0) - (map.carried?.metres ?? 0)) > 0.5
+        let to = tracker.ride.map { MapModel.Carried(vehicle: $0.id, metres: $0.seatDrawn, isEntering: $0.isEntering) }
+        guard to?.vehicle != map.carried?.vehicle || to?.isEntering != map.carried?.isEntering || abs((to?.metres ?? 0) - (map.carried?.metres ?? 0)) > 0.5
         else { return }
         map.carried = to
     }
@@ -139,7 +154,7 @@ final class OwnVehicle {
     func place(ahead s: Double = 0) -> CLLocationCoordinate2D? {
         // (only while the map has it: else the dot is where the fixes are)
         guard let r = tracker.ride, let last, layout.shown[r.id] != nil else { return nil }
-        return r.way.point(at: r.middle + r.seatDrawn + last.v * s)
+        return tracker.place(at: 0, ahead: last.v * s)
     }
 
     /// When it is at its next stops, by where it is.

@@ -192,7 +192,8 @@ nonisolated extension TripFollower {
 
     /// What to do now; nil where there is nothing to say.
     func guidance(now: Double, edges: Edges = { _ in [] }) -> Guidance? {
-        let t = hasPosition(now: now) ? track : nil
+        // (who has arrived has, also where no fix comes any more)
+        let t = hasPosition(now: now) || arrivedForGood ? track : nil
         if let trouble = trouble(t, now: now) { return trouble }
         if let t { return t.arrived ? arrived() : byPosition(t, now: now, edges: edges) }
         return byTimetable(now: now, edges: edges) ?? (now > trip.end + Self.endedS ? Guidance(
@@ -437,7 +438,7 @@ nonisolated extension TripFollower {
     }
 
     /// Somebody has just measured where they are, and well enough: not a guess, not by the clock in a tunnel.
-    private func isMeasured(_ t: TrackState,
+    func isMeasured(_ t: TrackState,
                             now: Double) -> Bool
     {
         fixAge(now: now) <= T.rideStaleMs && (taken?.accuracy ?? .infinity) <= T.poorAcc && !t

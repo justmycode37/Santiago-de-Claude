@@ -20,7 +20,7 @@ final class ReminderCenter: NSObject {
     var rules: TripReminders {
         didSet {
             if rules.leave != oldValue.leave || rules.snoozed != oldValue.snoozed || rules.stops != oldValue
-                .stops { keep() }
+                .stops || rules.offs != oldValue.offs { keep() }
         }
     }
     /// The reminder of tonight's last way home; also once it has come, until its ride leaves.
@@ -33,11 +33,13 @@ final class ReminderCenter: NSObject {
     @ObservationIgnored var acted: ((Answer) -> Void)?
     /// An alarm for getting off was heard with the app on screen.
     @ObservationIgnored var heard: (() -> Void)?
+    /// The notice at their stop has come with the app on screen.
+    @ObservationIgnored var getsOff: (() -> Void)?
 
     @ObservationIgnored private let center: NoticeCenter
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Double
-    private static let leaveKey = "santiago.leave", snoozedKey = "santiago.snoozed", stopsKey = "santiago.stops",
+    private static let leaveKey = "santiago.leave", snoozedKey = "santiago.snoozed", stopsKey = "santiago.stops", offsKey = "santiago.offs",
                        lastWayKey = "santiago.lastway"
 
     /// - Parameter now: the clock the notices' times go by
@@ -58,7 +60,8 @@ final class ReminderCenter: NSObject {
             ) > now() ? $0 : nil }
         }
         rules = TripReminders(leave: ahead(Self.leaveKey), snoozed: ahead(Self.snoozedKey),
-                              stops: kept(Self.stopsKey, [String: TripReminders.Stop].self) ?? [:])
+                              stops: kept(Self.stopsKey, [String: TripReminders.Stop].self) ?? [:],
+                              offs: kept(Self.offsKey, GetOffNow.self) ?? GetOffNow())
         lastWay = kept(Self.lastWayKey, LastWayReminder.self).flatMap { $0.isOver(now: now()) ? nil : $0 }
         super.init()
         center.attach(self, categories: Self.categories)
@@ -69,6 +72,7 @@ final class ReminderCenter: NSObject {
         defaults.set(rules.leave.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.leaveKey)
         defaults.set(rules.snoozed.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.snoozedKey)
         defaults.set(rules.stops.isEmpty ? nil : try? JSONEncoder().encode(rules.stops), forKey: Self.stopsKey)
+        defaults.set(rules.offs.rides.isEmpty ? nil : try? JSONEncoder().encode(rules.offs), forKey: Self.offsKey)
     }
 
     // MARK: Permission
@@ -102,7 +106,9 @@ final class ReminderCenter: NSObject {
 
     /// Alarms for getting off that are no longer known of, from before the app was ended, say: only this trip's may come.
     func removeStrays() async {
-        let there = await center.pendingIDs().filter { $0.hasPrefix(TripReminders.stopPrefix) }, mine = rules.stopIDs
+        let there = await center.pendingIDs()
+            .filter { id in TripReminders.stopPrefixes.contains { id.hasPrefix($0) } },
+            mine = rules.stopIDs.union(rules.offs.ids)
         let strays = there.filter { !mine.contains($0) }
         if !strays.isEmpty { center.remove(strays) }
     }
@@ -253,13 +259,13 @@ final class ReminderCenter: NSObject {
     }
 
     /// How a notification shows with the app on screen. The trip's own card says what changes; the time to leave comes over it, that its
-    /// trip cannot be made and the last way home as well, and so does the alarm to get off where the app has not buzzed itself (`TripReminders.isHeardOnScreen`).
+    /// trip cannot be made and the last way home as well, and so do both notices to get off, also where the app has buzzed itself: a phone on the table is not felt.
     func shown(_ id: String, _ category: String) -> UNNotificationPresentationOptions {
         switch TripNotice.Kind(rawValue: category) {
         case .leave, .off, .home: return [.banner, .sound, .list]
-        case .stop where rules.isHeardOnScreen(id):
-            heard?()
-            return [.banner, .sound]
+        case .stop:
+            if id.hasPrefix(GetOffNow.prefix) { getsOff?() } else if rules.isHeardOnScreen(id) { heard?() }
+            return [.banner, .sound, .list]
         default: return []
         }
     }

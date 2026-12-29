@@ -91,16 +91,19 @@ nonisolated struct TripReminders: Sendable, Equatable {
     /// "5 more minutes" of a trip while a reminder for another one is set: it comes beside that one, and goes with its own trip.
     private(set) var snoozed: Leave?
     private(set) var stops: [String: Stop] = [:]
+    /// The notice at their stop itself, of each ride.
+    private(set) var offs = GetOffNow()
     private var seen: [String: Seen] = [:]
     private var told: [String: Told] = [:]
     private var missed: String?
 
-    init(leave: Leave? = nil, snoozed: Leave? = nil, stops: [String: Stop] = [:]) {
+    init(leave: Leave? = nil, snoozed: Leave? = nil, stops: [String: Stop] = [:], offs: GetOffNow = GetOffNow()) {
         (
             self.leave,
             self.snoozed,
-            self.stops
-        ) = (leave, snoozed, stops)
+            self.stops,
+            self.offs
+        ) = (leave, snoozed, stops, offs)
     }
 
     // MARK: Time to leave
@@ -375,6 +378,7 @@ nonisolated struct TripReminders: Sendable, Equatable {
     }
     /// The notifications for getting off that are this trip's.
     var stopIDs: Set<String> { Set(stops.filter { !$0.value.isOff }.keys.map(Self.stopID)) }
+    static let stopPrefixes = [stopPrefix, GetOffNow.prefix]
     static func stopKey(_ r: JourneyRide) -> String {
         "\(r.legs[0].vehicle)>\(r.to.stopName)"
     }
@@ -439,6 +443,23 @@ nonisolated struct TripReminders: Sendable, Equatable {
         }
         return out
     }
+    /// The second notice of each ride, at their stop (`GetOffNow`): what `syncStops` has booked for the way there is of no use any more then.
+    mutating func syncOffs(_ f: TripFollower, wanted: Bool, stands: (id: String, seq: Int)? = nil, isAnew: Bool = false,
+                           now: Double) -> [NoticeOrder]
+    {
+        let looks = f.getOffs(wanted: wanted, stands: stands, now: now), was = offs, out = offs.sync(
+            looks,
+            isAnew: isAnew,
+            now: now
+        )
+        return out + looks.compactMap { l in
+            guard offs.rides[l.key]?.came != nil, was.rides[l.key]?.came == nil,
+                  let s = stops[l.key], !s.isOff else { return nil }
+            if s.fire > now { stops[l.key]!.fire = now }
+            return .cancel(Self.stopID(l.key))
+        }
+    }
+
     /// Their stop comes next, to be said on screen: by where they are, once it is near. Without a position the alarm says it; where the system
     /// lets no alarm come, the app does so itself, at the alarm's time.
     static func isNext(_ g: Guidance, hasAlarms: Bool, now: Double) -> Bool {
@@ -608,6 +629,6 @@ nonisolated struct TripReminders: Sendable, Equatable {
     mutating func stop() -> [NoticeOrder] {
         let ids = stops.filter { !$0.value.isOff }.map { NoticeOrder.cancel(Self.stopID($0.key)) }
         (stops, seen, told, missed) = ([:], [:], [:], nil)
-        return ids + [.cancel(Self.changeID), .cancel(Self.missedID)] + (leave?.isAuto == true ? cancelOne() : [])
+        return ids + offs.stop() + [.cancel(Self.changeID), .cancel(Self.missedID)] + (leave?.isAuto == true ? cancelOne() : [])
     }
 }

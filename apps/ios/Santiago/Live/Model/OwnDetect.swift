@@ -518,7 +518,7 @@ nonisolated struct OwnDetect: Sendable {
     /// So late one may be without anybody knowing (s).
     private static let unheard = 0.0 ... 420.0
     /// How likely one is so late, against a vehicle nobody knows of that comes at any time (as a logarithm): most are nearly in time, some are late, few are early.
-    private static func odds(_ late: Double, _ c: Candidate) -> Double {
+    static func odds(_ late: Double, _ c: Candidate) -> Double {
         func t(_ x: Double, _ s: Double) -> Double {
             let u = (x < 0 ? 1.6 : 1) * x / s; return 0.3675 / s / pow(
                 1 + u * u / 3,
