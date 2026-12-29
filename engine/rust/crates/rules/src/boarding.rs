@@ -17,9 +17,11 @@ pub(super) struct Question {
     axis: Vec<Point>,
     /// A train: its platform goes on behind that place too, and has others beside it.
     rail: bool,
-    /// The other platforms of the stop.
+    /// The other platforms of the stop, and this one's own sign: it tells on which side of the track the platform lies.
     #[serde(default)]
     others: Vec<Point>,
+    #[serde(default)]
+    own: Option<Point>,
     /// The platform their last ride has just brought them to, from its end back along the line.
     #[serde(default)]
     came: Vec<Point>,
@@ -29,7 +31,10 @@ pub(super) struct Question {
     /// Metres of the walk that are left, and whether stairs, a ramp or a lift are among them.
     left: f64,
     climbs: bool,
-    /// What the station's own model says: they are on that platform, or on another level.
+    /// What the station's own model says, if it knows of this moment where they are (`matched`): they are on that platform; or surely
+    /// on another one, or on another level.
+    #[serde(default)]
+    matched: bool,
     #[serde(default)]
     on_platform: bool,
     #[serde(default)]
@@ -54,6 +59,11 @@ struct State {
     /// They have left the platform their last ride brought them to.
     #[serde(default)]
     gone: bool,
+    /// The station's model has had them on this platform: it knows it, and from then on it also says when they are not. Since when it has not.
+    #[serde(default)]
+    knows: bool,
+    #[serde(default)]
+    apart: Option<f64>,
     fixes: Vec<Seen>,
 }
 
@@ -98,6 +108,17 @@ const LEAVES: f64 = 8000.;
 const LEFT: f64 = 40.;
 /// So far off two fixes are enough.
 const FAR_OFF: f64 = 100.;
+/// On another platform for so long (ms) by where the fixes have them on average, or by the station's model.
+const ELSEWHERE: f64 = 20_000.;
+const APART: f64 = 3000.;
+/// Two edges of one island are at most this far apart (m); a sign this near the track does not tell its side.
+const ISLAND: f64 = 15.;
+const NO_SIDE: f64 = 1.5;
+/// By how much (m) another platform has to be nearer than this one: across a track, or where it may be the other edge of the same island.
+const ACROSS: f64 = 4.;
+const MAYBE_SAME: f64 = 12.;
+/// The same of a stop in the street, beyond half of what the fixes are off by; a sign nearer than this to its platform is its own.
+const NEXT_BAY: f64 = 8.;
 /// So near its end (m) a walk is over.
 const END: f64 = 30.;
 /// Here it is over also for who still walks.
@@ -167,11 +188,17 @@ impl Axis {
             }
             s += l;
         }
-        if let Some((ex, ey)) = self.1 {
-            let t = ((x * ex + y * ey) / (ex * ex + ey * ey).max(1.)).clamp(0., 1.);
-            best.d = best.d.min((x - t * ex).hypot(y - t * ey));
+        if self.1.is_some() {
+            best.d = best.d.min(self.stop((x, y)));
         }
         best
+    }
+
+    /// How far from a stop's place, or from its platform where that is known to reach to the walk's end.
+    fn stop(&self, (x, y): (f64, f64)) -> f64 {
+        let (ex, ey) = self.1.unwrap_or_default();
+        let t = ((x * ex + y * ey) / (ex * ex + ey * ey).max(1.)).clamp(0., 1.);
+        (x - t * ex).hypot(y - t * ey)
     }
 }
 
@@ -222,7 +249,7 @@ impl State {
             let reach = if q.rail && on.along.abs() > CORE { acc.clamp(12., 20.) } else { (acc + 15.).clamp(25., 40.) };
             // (still where the train let them out: with a walk ahead that is another platform)
             let came = !self.gone && came(q).is_some_and(|a| a.on(at).d < on.d);
-            on.d <= reach && !came && (!q.climbs || acc <= CLIMBS) && !nearer(q, axis, on, acc)
+            on.d <= reach && !came && (!q.climbs || acc <= CLIMBS) && !nearer(q, axis, at, acc)
         };
         // (the walk is over, by two fixes)
         if q.left <= OVER && self.since(1000.).is_some_and(|some| some.iter().all(|f| near(&[*f]))) {
@@ -236,12 +263,19 @@ impl State {
                 || self.stood(FAR_ALONG, FAR_ALONG).is_some_and(near))
     }
 
-    fn leaves(&self, axis: &Axis) -> bool {
+    fn leaves(&self, q: &Question, axis: &Axis) -> bool {
         let off = |f: &Seen| axis.on((f.x, f.y)).d;
         if let [.., a, b] = &self.fixes[..] {
             if [a, b].iter().all(|f| off(f) > FAR_OFF + f.acc) {
                 return true;
             }
+        }
+        // (or on the next platform: no further off than fixes hop, but there for a while)
+        if self.since(ELSEWHERE).is_some_and(|some| {
+            let (at, acc) = middle(some);
+            some.len() > 4 && axis.on(at).d > acc.clamp(10., 20.) && other(q, axis, at, acc)
+        }) {
+            return true;
         }
         self.since(LEAVES).is_some_and(|some| some.len() > 2 && some.iter().all(|f| off(f) > AWAY.max(f.acc + 15.)))
     }
@@ -252,18 +286,30 @@ fn came(q: &Question) -> Option<Axis> {
     Axis::through(q.axis[0], &q.came, true)
 }
 
-/// Another platform is nearer than this one. Those of trains lie side by side: how far along them nobody knows.
-fn nearer(q: &Question, axis: &Axis, on: On, acc: f64) -> bool {
+/// Another platform is clearly nearer than this one.
+fn other(q: &Question, axis: &Axis, at: (f64, f64), acc: f64) -> bool {
     let o = q.axis[0];
-    let mut others = q.others.iter().map(|&p| axis.on(metres(o, p)));
-    if q.rail {
-        // (on the same island the other edge is some ten metres off, and as good)
-        let island = if q.climbs { 4. } else { 12. };
-        others.any(|e| e.side.abs() > 3. && (on.side - e.side).abs() + island < on.side.abs())
-            || q.others.is_empty() && q.climbs && on.d > acc.min(12.)
-    } else {
-        false
+    if !q.rail {
+        // Across the street, or the next bay.
+        let own = axis.stop(at);
+        return q
+            .others
+            .iter()
+            .map(|&p| metres(o, p))
+            .any(|p| axis.stop(p) > NEXT_BAY && (at.0 - p.0).hypot(at.1 - p.1) + NEXT_BAY + acc / 2. < own);
     }
+    // Those of trains lie side by side: how far along them nobody knows. On the same island the other edge is some ten metres off,
+    // and as good; one on the far side of the track is as near, and another platform.
+    let on = axis.on(at);
+    let own = q.own.map(|p| axis.on(metres(o, p)).side).filter(|s| s.abs() >= NO_SIDE);
+    q.others.iter().map(|&p| axis.on(metres(o, p)).side).any(|e| {
+        let is_across = own.is_some_and(|s| s * e < 0. || (e - s).abs() > ISLAND);
+        let by = if q.climbs || is_across { ACROSS } else { MAYBE_SAME };
+        e.abs() > 3. && (on.side - e).abs() + by < on.side.abs()
+    })
+}
+fn nearer(q: &Question, axis: &Axis, at: (f64, f64), acc: f64) -> bool {
+    other(q, axis, at, acc) || q.rail && q.others.is_empty() && q.climbs && axis.on(at).d > acc.min(12.)
 }
 
 impl Question {
@@ -285,10 +331,13 @@ impl Question {
             // (a short walk may well end at the other edge of the same platform)
             s.gone |= self.left <= END
                 || s.fixes.last().is_some_and(|f| came(&self).is_none_or(|a| a.on((f.x, f.y)).d > LEFT + f.acc));
-            s.there = if self.elsewhere {
+            s.knows |= self.on_platform;
+            s.apart = (self.matched && !self.on_platform).then(|| s.apart.unwrap_or(self.now));
+            let is_apart = s.knows && s.apart.is_some_and(|t| self.now - t >= APART);
+            s.there = if self.elsewhere || is_apart {
                 false
             } else {
-                self.on_platform || if s.there { !s.leaves(&axis) } else { s.arrives(&self, &axis) }
+                self.on_platform || if s.there { !s.leaves(&self, &axis) } else { s.arrives(&self, &axis) }
             };
         }
         Decision { there: s.there, state: serde_json::to_string(&s).unwrap() }
@@ -440,6 +489,60 @@ mod tests {
         assert!(!p.ask(Value::Null));
         p.q["elsewhere"] = json!(true);
         assert_eq!(p.stands(0., 3., 3., 10., Some(0.), 60), None);
+    }
+
+    /// The station had them on the platform, and has them walk about somewhere else now: not by one look, but soon.
+    #[test]
+    fn the_station_that_put_them_there_also_takes_them_away() {
+        let mut p = Phone::new(json!({"onPlatform": true, "matched": true}));
+        assert!(p.ask(Value::Null));
+        p.q["onPlatform"] = json!(false);
+        assert!(p.ask(Value::Null), "one look");
+        p.t += 1000.;
+        assert!(p.ask(Value::Null));
+        p.t += 2500.;
+        assert!(!p.ask(Value::Null));
+        // (nor do fixes through the roof put them back while it knows better)
+        assert_eq!(p.stands(0., 3., 3., 10., Some(0.), 60), None);
+        // it has never known this platform: what the fixes say counts
+        let mut q = Phone::new(json!({"matched": true}));
+        assert!(q.stands(0., 3., 3., 10., Some(0.), 60).is_some());
+    }
+
+    /// Through the underpass to the next platform while they wait: 25 m, no further than a fix may hop.
+    #[test]
+    fn who_goes_over_to_the_next_platform_has_left() {
+        let q = json!({"own": at(5., 3.), "others": [at(5., 25.), at(5., 33.)]});
+        let mut p = Phone::new(q);
+        assert!(p.stands(0., 4., 3., 12., Some(0.1), 30).is_some());
+        let left = (1..=60).find(|&i| !p.fix(3. * f64::from(i).cos(), 26. + 3. * f64::from(i).sin(), 12., Some(0.1)));
+        assert!(left.is_some_and(|s| (15..=45).contains(&s)), "{left:?}");
+        // who walks up and down on their own does not
+        let mut p = Phone::new(json!({"own": at(5., 3.), "others": [at(5., 25.), at(5., 33.)]}));
+        assert!(p.stands(0., 4., 3., 12., Some(0.1), 30).is_some());
+        assert!((1..=90).all(|i| p.fix(60. * (f64::from(i) / 15.).sin(), 5. + 3. * f64::from(i).cos(), 12., None)));
+    }
+
+    /// The other edge of the island is as good; the platform across one track is as near and is not.
+    #[test]
+    fn across_the_track_is_not_the_same_island() {
+        let island = json!({"own": at(5., 3.), "others": [at(5., 11.)]});
+        assert!(Phone::new(island).stands(10., 11., 3., 10., Some(0.), 60).is_some());
+        let across = json!({"own": at(5., -3.), "others": [at(5., 11.)]});
+        assert_eq!(Phone::new(across).stands(10., 11., 3., 10., Some(0.), 60), None);
+    }
+
+    /// A stop in the street: the one on the other side, and the next bay.
+    #[test]
+    fn another_stop_that_is_clearly_nearer_is_not_theirs() {
+        let q = |o: Value| json!({"rail": false, "left": 40., "others": [o]});
+        assert_eq!(Phone::new(q(at(0., 20.))).stands(0., 20., 3., 10., Some(0.), 60), None, "across the street");
+        assert_eq!(Phone::new(q(at(28., 0.))).stands(28., 2., 3., 10., Some(0.), 60), None, "the next bay");
+        assert!(Phone::new(q(at(0., 20.))).stands(0., 5., 3., 10., Some(0.), 60).is_some());
+        assert!(Phone::new(q(at(0., 20.))).stands(0., 11., 3., 10., Some(0.), 60).is_some(), "nobody can tell");
+        // the platform reaches from the walk's end to the ride's start: a sign on it is no other stop
+        let long = json!({"rail": false, "left": 40., "walkEnd": at(-90., 0.), "others": [at(-60., 5.)]});
+        assert!(Phone::new(long).stands(-60., 5., 4., 12., Some(0.), 60).is_some());
     }
 
     #[test]
