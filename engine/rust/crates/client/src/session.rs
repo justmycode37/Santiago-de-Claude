@@ -24,11 +24,12 @@ const FILE_PAUSE: i64 = 20_000;
 const FILE: i64 = 30_000;
 const BASE: i64 = 180_000;
 const FILES_AT_ONCE: usize = 24;
-/// The lines that the vehicles run on are cut in few pieces, which are loaded all or not at all (`Session::all_lines`): so many at a time, and after a
-/// failure not again before.
+/// The lines that the vehicles run on are cut in few pieces, which are loaded all or not at all (`Session::all_lines`): so many at a time, after a
+/// failure not again before, and no more often than this from the start.
 const LINES: &str = "shapes/";
 const LINES_AT_ONCE: usize = 4;
 const NO_LINES: i64 = 15_000;
+const LINES_AT_MOST: usize = 2;
 const ROUNDS: usize = 40;
 /// Nobody asked for so long: it gives back what it can, then all.
 const REST: i64 = 5_000;
@@ -191,8 +192,8 @@ enum For {
     Base(String),
     File(String),
     Kept(String),
-    /// One of all the lines: only to be kept.
-    Line,
+    /// One of all the lines of a release: only to be kept.
+    Line(String, usize),
 }
 struct Get {
     id: u64,
@@ -200,11 +201,16 @@ struct Get {
     till: i64,
 }
 
-/// All the lines of a release on their way: the next piece, and how many there are.
+/// All the lines of a release: the next piece to be asked for, and how many there are.
 struct Lines {
     release: String,
     next: usize,
     all: usize,
+    /// How often it began with the first one.
+    times: usize,
+    /// Not after a failure, until a next question; when that was.
+    goes: bool,
+    failed: i64,
 }
 
 struct Live {
@@ -266,8 +272,6 @@ pub struct Session<S: Source> {
     /// A trip nobody waits for any more (the server was quicker): what it needs is still loaded when there is nothing else to do, for the time without the server.
     left: Option<Vec<u8>>,
     lines: Option<Lines>,
-    /// When they did not come last.
-    no_lines: i64,
     /// When it had something to do last; whether it has rested since.
     busy: i64,
     is_rested: bool,
@@ -326,7 +330,6 @@ impl<S: Source> Session<S> {
             work: None,
             left: None,
             lines: None,
-            no_lines: NEVER,
             busy: now,
             is_rested: false,
             is_quiet: false,
@@ -425,6 +428,7 @@ impl<S: Source> Session<S> {
             if self.state == State::Closed && !self.is_at_it() {
                 return self.out.push_back(Do::Answer(id, Said::None));
             }
+            self.go_on_with_lines();
         } else if self.state == State::Closed && !(alone && self.is_at_it()) {
             self.again(false, now);
             return self.out.push_back(Do::Answer(id, Said::None));
@@ -525,15 +529,16 @@ impl<S: Source> Session<S> {
                 }
                 _ => {}
             },
-            For::Line => {
-                if status != 200 {
-                    (self.lines, self.no_lines) = (None, now);
+            For::Line(release, n) => {
+                if let Some(l) = self.lines.as_mut().filter(|l| status != 200 && l.release == release) {
+                    (l.next, l.goes, l.failed) = (l.next.min(n), false, now);
+                    if status == 404 {
+                        self.hint();
+                    }
                 }
             }
             For::Kept(_) if self.current_method().and_then(cached_method).is_none() => return,
-            what @ (For::File(_) | For::Kept(_)) => {
-                let is_kept = matches!(what, For::Kept(_));
-                let (For::File(path) | For::Kept(path)) = what else { return };
+            For::File(path) | For::Kept(path) => {
                 let is_ours = |name: &str| self.path(name) == path;
                 let Some(n) =
                     self.work.as_ref().and_then(|q| q.files.iter().position(|f| f.1.is_none() && is_ours(&f.0)))
@@ -552,9 +557,6 @@ impl<S: Source> Session<S> {
                             self.hint();
                         }
                         self.log(&format!("A file did not come ({status})"));
-                        if is_kept && self.work.as_ref().unwrap().files[n].0.starts_with(LINES) {
-                            self.all_lines();
-                        }
                         if !self.goes_without() {
                             self.answer_work(Said::None);
                         }
@@ -660,7 +662,14 @@ impl<S: Source> Session<S> {
     fn close(&mut self) {
         self.answer_all();
         (self.core, self.live, self.wanted, self.opening, self.left) = (None, NO, None, Opening::No, None);
-        self.lines = None;
+        // (the lines go on with the next question)
+        if let Some(l) = &mut self.lines {
+            let first = self.gets.iter().filter_map(|g| match &g.what {
+                For::Line(release, n) if *release == l.release => Some(*n),
+                _ => None,
+            });
+            (l.next, l.goes) = (first.min().unwrap_or(l.next).min(l.next), false);
+        }
         // (files still come, to be kept)
         self.gets.retain(|g| matches!(g.what, For::File(_) | For::Base(_)));
         self.set(State::Closed);
@@ -981,25 +990,42 @@ impl<S: Source> Session<S> {
         !missing.is_empty()
     }
 
-    /// A question that only takes what is kept misses a piece of the lines. One piece is never fetched for it, as that would tell which one it was: all of
-    /// them are, always in the same order, and the question is answered when it is asked again.
+    /// A question that only takes what is kept wants some of the lines. One piece is never fetched for it, as that would tell which one it was: all of them
+    /// are, always in the same order, whatever is kept already, and the question is answered when it is asked again.
     fn all_lines(&mut self) {
         let (Some(core), Some(release)) = (&self.core, &self.release) else { return };
-        if self.lines.is_none() && self.now - self.no_lines >= NO_LINES {
-            self.lines = Some(Lines { release: release.clone(), next: 0, all: core.lines() });
+        if self.lines.as_ref().is_none_or(|l| l.release != *release) {
+            let (release, all) = (release.clone(), core.lines());
+            self.lines = Some(Lines { release, next: 0, all, times: 1, goes: false, failed: NEVER });
+        }
+        self.go_on_with_lines();
+    }
+    /// What was begun is brought to its end by any such question, not only by one that misses something. (Not while the phone is locked: nothing can be kept.)
+    fn go_on_with_lines(&mut self) {
+        if let Some(l) = &mut self.lines {
+            l.goes |= self.visibility == Visibility::Foreground && self.now - l.failed >= NO_LINES;
         }
     }
     fn next_lines(&mut self) {
-        let on_their_way = self.gets.iter().filter(|g| g.what == For::Line).count();
-        for _ in on_their_way..LINES_AT_ONCE {
-            let Some(l) = &mut self.lines else { return };
-            if l.next >= l.all || self.release.as_ref() != Some(&l.release) {
-                self.lines = None;
-                return;
-            }
-            l.next += 1;
-            let path = format!("client/{}/{LINES}{}.bin", l.release, l.next - 1);
-            self.get(For::Line, path, String::new(), FILE_PAUSE, FILE);
+        let Some(l) = self.lines.as_mut().filter(|l| l.goes && self.release.as_ref() == Some(&l.release)) else {
+            return;
+        };
+        let on_their_way = self.gets.iter().filter(|g| matches!(&g.what, For::Line(r, _) if *r == l.release)).count();
+        let from = l.next;
+        l.next = l.all.min(from + LINES_AT_ONCE.saturating_sub(on_their_way));
+        let (release, till) = (l.release.clone(), l.next);
+        for n in from..till {
+            let path = self.path(&format!("{LINES}{n}"));
+            self.get(For::Line(release.clone(), n), path, String::new(), FILE_PAUSE, FILE);
+        }
+    }
+    /// One piece is no good. Fetched alone it would tell that it was needed: all go.
+    fn drop_lines(&mut self) {
+        for n in 0..self.core.as_ref().map_or(0, |c| c.lines()) {
+            self.out.push_back(Do::Drop(self.path(&format!("{LINES}{n}"))));
+        }
+        if let Some(l) = self.lines.as_mut().filter(|l| l.times < LINES_AT_MOST) {
+            (l.next, l.times) = (0, l.times + 1);
         }
     }
 
@@ -1023,7 +1049,9 @@ impl<S: Source> Session<S> {
                 Err(Fault::Failed(_)) => {
                     // (not which: the pieces of the map tell where one was)
                     self.log("A file was no good");
-                    if !is_of_now(&name) {
+                    if name.starts_with(LINES) {
+                        self.drop_lines();
+                    } else if !is_of_now(&name) {
                         self.out.push_back(Do::Drop(self.path(&name)));
                     }
                     return self.answer_work(Said::None);
@@ -1056,12 +1084,16 @@ impl<S: Source> Session<S> {
             }
             Ok(Answer::Wants(names)) if q.rounds < ROUNDS && names.iter().all(|n| is_name(n)) => {
                 q.rounds += 1;
+                let wants_lines = cached && !q.ahead && names.iter().any(|n| n.starts_with(LINES));
                 // (of what changes with the day there is nothing without live data)
                 q.files = names
                     .into_iter()
                     .map(|n| (!live && is_of_now(&n), n))
                     .map(|(no, n)| (n, no.then_some(None)))
                     .collect();
+                if wants_lines {
+                    self.all_lines();
+                }
                 return;
             }
             Ok(Answer::Wants(_)) | Err(Fault::Failed(_)) => {
