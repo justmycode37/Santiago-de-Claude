@@ -63,7 +63,10 @@
                 SearchScenes.fill()
                 app.page = at == "map" ? .map : .now
                 if at == "map" { SearchScenes.store?.dropPin(at: .init(latitude: 46.9512, longitude: 7.4386)) }
-                guard let store = SearchScenes.store, let place = store.saved.favs.first else { return }
+                guard let store = SearchScenes.store else { return }
+                // (removed for good by every picture: after two there was none left to remove)
+                if store.saved.favs.isEmpty { SearchScenes.star(store) }
+                guard let place = store.saved.favs.first else { return }
                 for _ in 0 ..< 8 { // (each goes by itself: both are said again, for a picture at any moment)
                     app.journeys.say(SavedJourneyLog.Message.over, nil)
                     store.removeSaved(place)

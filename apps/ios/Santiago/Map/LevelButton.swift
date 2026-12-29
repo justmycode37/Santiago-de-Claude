@@ -44,6 +44,7 @@ struct LevelButton: View {
 struct LevelFan: View {
     /// How high they may be, points; what is more is scrolled to.
     var room: CGFloat?
+    private static let edge: CGFloat = 12
     /// How wide they may be, points: a longer name goes on in a second line.
     var width: CGFloat = 340
     @Environment(AppModel.self) private var app
@@ -54,14 +55,23 @@ struct LevelFan: View {
         if let s = levels.station {
             ViewThatFits(in: .vertical) {
                 list(s)
-                ScrollView { list(s) }.scrollIndicators(.hidden).scrollClipDisabled()
+                // (as wide as the names are, for they are tapped too, with room for the glass's own shadow; above and below it ends where the room does)
+                ScrollViewReader { lines in
+                    ScrollView { list(s).padding(.horizontal, Self.edge).padding(.bottom, SoftEdges.foot) }
+                        .scrollIndicators(.hidden)
+                        .onAppear { if let l = levels.level ?? levels.here { lines.scrollTo(l, anchor: .center) } }
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(maxHeight: room.map(MapButtons.listEnd))
+                .mask { SoftEdges(side: Self.edge) }
+                .padding(.horizontal, -Self.edge)
             }
             .frame(maxHeight: room.map { max(RoundGlassButton.size, $0) }, alignment: .top)
         }
     }
 
     private func list(_ s: MapLevels.Station) -> some View {
-        VStack(alignment: .trailing, spacing: MapButtons.gap) {
+        GlassEffectContainer(spacing: 6) { VStack(alignment: .trailing, spacing: MapButtons.gap) {
             line(Text("From above"), isOn: levels.level == nil, spoken: Text("From above"), value: nil) { choose(nil)
             } tag: {
                 Image(systemName: "building.2").font(.system(size: 17, weight: .medium))
@@ -78,7 +88,7 @@ struct LevelFan: View {
                     LevelTag(floor: f, isHere: isHere, isChosen: isOn)
                 }
             }
-        }
+        } }
     }
 
     private func choose(_ l: Double?) {
@@ -118,6 +128,27 @@ struct LevelFan: View {
         .accessibilityLabel(spoken)
         .accessibilityValue(value ?? Text(verbatim: ""))
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// Where a list goes on below it fades, and at its sides the shadows of its glass do.
+private struct SoftEdges: View {
+    /// How high it fades. (The last line can be scrolled clear of it.)
+    static let foot: CGFloat = 28
+    let side: CGFloat
+
+    var body: some View {
+        HStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: side)
+            Color.black
+            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: side)
+        }
+        .mask {
+            VStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: Self.foot)
+            }
+        }
     }
 }
 
