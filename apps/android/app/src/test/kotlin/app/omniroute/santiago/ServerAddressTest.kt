@@ -3,6 +3,7 @@ package app.omniroute.santiago
 import android.content.Intent
 import android.net.Uri
 import app.omniroute.santiago.community.repoRoot
+import app.omniroute.santiago.incoming.appFragment
 import app.omniroute.santiago.kante.ENGINE
 import java.io.File
 import java.net.URI
@@ -48,7 +49,7 @@ class ServerAddressTest {
 
     @Test
     fun onlyAcceptShortLinksFromTheServer() {
-        fun local(link: String) = app.omniroute.santiago.incoming.appFragment(link)
+        fun local(link: String) = appFragment(link)
         assertEquals("s=Ab3dE6fG9h", local("$ENGINE/s/Ab3dE6fG9h"))
         assertNull(local("https://${URI(ENGINE).host}:8481/s/Ab3dE6fG9h"))
         assertNull(local("https://engine.example/s/Ab3dE6fG9h"))

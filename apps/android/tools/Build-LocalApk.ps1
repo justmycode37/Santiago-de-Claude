@@ -24,7 +24,7 @@ param(
     [ValidatePattern('^[A-Za-z0-9._-]{1,40}$')][string]$Label,
     [string]$OutputDir,
     [switch]$SkipTests,
-    [Alias('SkipWebAssets')][switch]$SkipAssets,
+    [switch]$SkipAssets,
     [string[]]$GradleArgs = @(),
     [string]$ExpectedPackage = 'app.omniroute.santiago',
     [string]$SdkRoot,
