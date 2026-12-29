@@ -56,14 +56,15 @@ class JourneyModelTest {
 
     @Test
     fun liveDelaysRequireARealForecastAndAScheduledTime() {
-        val stop = testCall("Bern", 2, dep = 200, arr = 120).toBuilder().setDep(T + 320).setArr(T + 160).build()
+        val stop =
+            testCall("Bern", 2, dep = 12 * 60, arr = 120).toBuilder().setDep(T + 20 * 60 + 30).setArr(T + 160).build()
         assertNull(stop.delay(true))
         val live = stop.toBuilder().setLive(true).build()
-        assertEquals(2, live.delay(true))
-        assertEquals(1, live.delay(false))
+        assertEquals(8, live.delay(true))
+        assertEquals(0, live.delay(false))
         assertNull(live.toBuilder().clearAimedArr().build().delay(false))
         assertNull(live.toBuilder().setSkipped(true).build().delay(true))
-        assertEquals(T + 200, live.toBuilder().clearDep().build().departure)
+        assertEquals(T + 12 * 60, live.toBuilder().clearDep().build().departure)
         assertEquals(T + 120, live.toBuilder().clearArr().build().arrival)
     }
 

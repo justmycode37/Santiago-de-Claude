@@ -152,7 +152,7 @@ struct OutsideViewsTests {
                 t: 1
             )
         }
-        let all = [saved("one", trip.journey.ridesKey, Int(Fx.at(7))), saved("two", "y|2026-12-08|1|9", Int(Fx.at(90)))]
+        let all = [saved("one", trip.journey.ridesKey, Int(Fx.at(7))), saved("two", "st:y|1|st:z|9", Int(Fx.at(90)))]
         outside.tell(saved: all)
         #expect(store.journeys.map(\.id) == ["one", "two"] && drawn == 1)
         outside.follow(trip)

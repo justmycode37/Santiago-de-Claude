@@ -5,9 +5,7 @@ use kante_rt::{parse_gtfs_rt, parse_siri_et, LiveSnapshotBuilder, MatchMethod, M
 use std::{path::PathBuf, time::Instant};
 
 fn read(rel: &str) -> Option<Vec<u8>> {
-    let dir = std::env::var_os("KANTE_RT_SAMPLES").map(PathBuf::from).unwrap_or_else(|| {
-        PathBuf::from("/home/niknal/.t3/scratch/2026-11-20-i-want-you-to-look-59090bd5/data/realtime-fable")
-    });
+    let dir = PathBuf::from(std::env::var_os("KANTE_RT_SAMPLES")?);
     std::fs::read(dir.join(rel)).ok()
 }
 fn timetable() -> Option<Timetable> {

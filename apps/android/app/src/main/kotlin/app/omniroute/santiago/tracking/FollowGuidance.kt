@@ -4,10 +4,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.board.isPlatformChanged
 import app.omniroute.santiago.i18n.instructionTranslation
-import app.omniroute.santiago.journeys.delay
 import app.omniroute.santiago.journeys.formatArriveStepText
 import app.omniroute.santiago.journeys.formatQuaySide
+import app.omniroute.santiago.journeys.minutesFromSchedule
 import app.omniroute.santiago.journeys.shownArr
+import app.omniroute.santiago.journeys.shownMinutes
 import app.omniroute.santiago.transfers.PLATFORM_CHANGED
 import app.omniroute.santiago.transfers.directionsUnavailable
 import kante.v1.RideLeg
@@ -480,14 +481,8 @@ internal sealed interface GuidanceHeadline {
     }
 }
 
-private fun callDelayMin(call: StopCall, boarding: Boolean): Int {
-    call.delay(boarding)?.let {
-        return it
-    }
-    val live = if (boarding) call.depMs() else call.arrMs()
-    val aimed = if (boarding) call.aimedDepMs() else call.aimedArrMs()
-    return if (live != null && aimed != null) ((live - aimed) / 60_000.0).roundToInt() else 0
-}
+internal val FollowState.arrivalDelayMin: Int
+    get() = if (arrivalMs != null && journey.arr > 0) shownMinutes(journey.shownArr, (arrivalMs / 1000).toInt()) else 0
 
 internal fun buildGuidanceHeadline(
     state: FollowState,
@@ -501,11 +496,7 @@ internal fun buildGuidanceHeadline(
     if (state.arrived) {
         val dest = shownName(state.to, tr).ifBlank { followWord("Destination", language, tr) }
         val arrClock = state.arrivalMs?.let(FollowText::clock)
-        val arrDelay =
-            if (state.arrivalMs != null && state.journey.arr > 0) {
-                ((state.arrivalMs - secs(state.journey.shownArr)) / 60_000.0).roundToInt()
-            } else 0
-        return GuidanceHeadline.Arrived(dest, arrClock, arrDelay)
+        return GuidanceHeadline.Arrived(dest, arrClock, state.arrivalDelayMin)
     }
 
     // Disruption / replan-needed cue (when no RideOffer has superseded OTHER_VEHICLE).
@@ -586,7 +577,7 @@ internal fun buildGuidanceHeadline(
                 getOffNext = state.getOffNext,
                 exitStation = exitRide.to.quay.stationName,
                 exitClock = exitArrMs?.let(FollowText::clock),
-                exitDelayMin = callDelayMin(exitRide.to, boarding = false),
+                exitDelayMin = exitRide.to.minutesFromSchedule(boarding = false) ?: 0,
                 stopsToGo = state.stopsToGo,
                 nextStop = state.nextStop,
                 nextStopClock = state.nextStopAtMs?.let(FollowText::clock),
@@ -618,7 +609,7 @@ internal fun buildGuidanceHeadline(
                 stationName = quay.stationName,
                 depClock = depMs?.let(FollowText::clock),
                 inMinutes = depMs?.let { FollowText.inMinutes(it, nowMs, tr) },
-                delayMin = callDelayMin(r.from, boarding = true),
+                delayMin = r.from.minutesFromSchedule(boarding = true) ?: 0,
                 platformChangedFrom = changedFrom,
                 sectorsLabel = sectors,
                 sideText = side,
@@ -681,7 +672,7 @@ internal fun buildGuidanceHeadline(
         nextCall = nextRide?.from,
         nextDepClock = nextDepMs?.let(FollowText::clock),
         nextInMinutes = nextDepMs?.let { FollowText.inMinutes(it, nowMs, tr) },
-        nextDelayMin = nextRide?.from?.let { callDelayMin(it, boarding = true) } ?: 0,
+        nextDelayMin = nextRide?.from?.minutesFromSchedule(boarding = true) ?: 0,
         hurry = computeHurryCue(state, nowMs, language, tr),
         directionsUnavailable = unavail,
         platformChangedAlert = platAlert,

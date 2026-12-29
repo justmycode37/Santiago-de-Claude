@@ -1,9 +1,12 @@
 //! The questions of the API and their answers: what is asked is checked, and answered from the `App`.
 
 use crate::moment::Moment;
+use crate::plan::restore::Wanted;
 use crate::{identify, liveapi, pb, said, wire, App, Status};
 use kante_core::geo::{BBox, LatLon};
 use kante_core::{time, *};
+use kante_share::Ride;
+use std::sync::OnceLock;
 
 const NIGHT_AFTER_S: i32 = 6 * 3600;
 const TAG_LIMIT: usize = 40;
@@ -12,6 +15,10 @@ const TAG_RADIUS_MAX_M: u32 = 25_000;
 const MAX_TAGS: usize = 24;
 /// Of all the journeys brought up to date at once.
 const MAX_HELD_LEGS: usize = 100;
+/// Rides of one journey to be found again: more than any has.
+const MAX_WANTED: usize = 20;
+/// From one of them to the next: as in a link.
+const MAX_APART_S: u32 = 3 * 86_400;
 
 fn valid_lat(lat: f64) -> bool {
     lat.is_finite() && (-85.0..=85.0).contains(&lat)
@@ -289,6 +296,8 @@ fn trip_of(
         live_info: Some(liveapi::live_info(&run.facts, liveapi::feed_age(app), now)),
         position: liveapi::position(app, &run, now),
         extra,
+        from_seq: None,
+        to_seq: None,
     })
 }
 
@@ -369,6 +378,10 @@ pub fn search(app: &App, r: pb::SearchRequest) -> Result<pb::SearchResponse, Sta
 }
 
 pub fn reverse(app: &App, r: pb::ReverseRequest) -> Result<pb::Place, Status> {
+    if let Some(id) = &r.station {
+        let st = id.strip_prefix("st:").and_then(|id| app.station_by_id(id));
+        return st.map(|st| app.station_place(st)).ok_or_else(|| Status::not_found("unknown station"));
+    }
     let pos = r.pos.ok_or_else(|| Status::invalid_argument("pos is required"))?;
     if coord_of(pos).is_none() {
         return Err(Status::invalid_argument("pos is not a coordinate"));
@@ -384,6 +397,8 @@ pub struct Plan {
     second: Option<pb::PlanRequest>,
     time: Option<Moment>,
     page: Option<crate::plan::Page>,
+    /// Looked up with the trips.
+    wanted: OnceLock<Option<Wanted>>,
 }
 
 impl Plan {
@@ -409,7 +424,7 @@ impl Plan {
         if let Some(why) = crate::choose::refused(&req) {
             return Err(Status::invalid_argument(why));
         }
-        Ok(Plan { second: crate::choose::closer(&req), req, time, page })
+        Ok(Plan { second: crate::choose::closer(&req), req, time, page, wanted: OnceLock::new() })
     }
     /// Not all of it is asked yet: what is there already is made ready.
     pub fn prepare(app: &App, req: &pb::PlanRequest) -> Result<(), Status> {
@@ -417,18 +432,28 @@ impl Plan {
         Ok(())
     }
     pub fn trips(&self, app: &App) -> Result<pb::PlanResponse, Status> {
-        app.plan(&self.req, self.time, self.page).map_err(Status::invalid_argument)
+        let wanted = self.wanted.get_or_init(|| {
+            // (on foot, and what nobody can read: no rides)
+            let rides = Ride::read(&self.req.choose.as_ref()?.wanted.as_ref()?.rides)?;
+            let near = rides.windows(2).all(|r| r[1].dep.checked_sub(r[0].dep).is_some_and(|s| s <= MAX_APART_S));
+            (near && (1..=MAX_WANTED).contains(&rides.len())).then(|| app.wanted(&rides))
+        });
+        app.plan(&self.req, self.time, self.page, wanted.as_ref()).map_err(Status::invalid_argument)
     }
     pub fn has_second(&self) -> bool {
         self.second.is_some()
     }
     /// More trips to choose among. If this search fails, the list is only shorter.
     pub fn second(&self, app: &App) -> Vec<pb::Journey> {
-        self.second.as_ref().and_then(|q| app.plan(q, self.time, None).ok()).map(|r| r.journeys).unwrap_or_default()
+        self.second
+            .as_ref()
+            .and_then(|q| app.plan(q, self.time, None, None).ok())
+            .map(|r| r.journeys)
+            .unwrap_or_default()
     }
     pub fn answer(&self, trips: pb::PlanResponse, besides: Vec<pb::Journey>) -> pb::PlanResponse {
         if self.req.choose.is_some() {
-            crate::choose::choose(&self.req, trips, besides)
+            crate::choose::choose(&self.req, trips, besides, self.wanted.get().and_then(Option::as_ref))
         } else {
             trips
         }
@@ -482,7 +507,16 @@ pub fn departures(
 }
 
 pub fn get_trip(app: &App, r: pb::TripRequest) -> Result<pb::Trip, Status> {
-    trip_of(app, r.id, &r.date, at_opt(r.t)?, app.live_view().as_deref())
+    let (t, live) = (at_opt(r.t)?, app.live_view());
+    if !r.id.starts_with("st:") {
+        return trip_of(app, r.id, &r.date, t, live.as_deref());
+    }
+    let ride = Ride::read(&r.id).and_then(|r| <[Ride; 1]>::try_from(r).ok());
+    let [ride] = ride.ok_or_else(|| Status::invalid_argument("not a ride"))?;
+    let (k, ..) = app.known_ride(&ride, None).ok_or_else(|| Status::not_found("the ride does not run"))?;
+    let id = app.tt.trip_gtfs_id(k.trip).to_string();
+    let trip = trip_of(app, id, &time::fmt_date(k.date), t, live.as_deref())?;
+    Ok(pb::Trip { from_seq: Some(k.from.into()), to_seq: Some(k.to.into()), ..trip })
 }
 
 /// `whole`: not found when a trip asked for is unknown here, because the server can be asked for it. Without it, the rest is answered.

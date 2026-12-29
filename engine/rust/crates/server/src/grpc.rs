@@ -1,6 +1,5 @@
 //! gRPC / gRPC-Web service (`engine/proto/kante/v1/engine.proto`), and its codec.
 
-use crate::shares::{self, Shares};
 use crate::state::App;
 use crate::{formation, liveapi, pb, wire};
 use axum::http::StatusCode;
@@ -65,11 +64,10 @@ pub fn features(app: &App) -> Vec<&'static str> {
 
 pub struct Service {
     app: Arc<App>,
-    shares: Arc<Shares>,
 }
 
-pub fn service(app: Arc<App>, shares: Arc<Shares>) -> engine_server::EngineServer<Service> {
-    engine_server::EngineServer::new(Service { app, shares }).max_decoding_message_size(MAX_REQUEST)
+pub fn service(app: Arc<App>) -> engine_server::EngineServer<Service> {
+    engine_server::EngineServer::new(Service { app }).max_decoding_message_size(MAX_REQUEST)
 }
 
 pub fn status_of(status: StatusCode, msg: impl Into<String>) -> Status {
@@ -223,7 +221,8 @@ impl Engine for Service {
     }
 
     async fn get_trip(&self, r: Request<pb::TripRequest>) -> Result<Response<pb::Trip>, Status> {
-        answers::get_trip(&self.app, r.into_inner()).map(Response::new).map_err(refused)
+        let r = r.into_inner();
+        heavy_res(&self.app.due_slots, &self.app, move |app| answers::get_trip(app, r)).await
     }
 
     async fn refresh(&self, r: Request<pb::RefreshRequest>) -> Result<Response<pb::RefreshResponse>, Status> {
@@ -278,20 +277,6 @@ impl Engine for Service {
         let work = answers::match_trip(&self.app, r.into_inner()).map_err(refused)?;
         heavy_ok(&self.app.due_slots, &self.app, work).await
     }
-
-    async fn save_share(&self, r: Request<pb::SharedJourney>) -> Result<Response<pb::SaveShareResponse>, Status> {
-        let client = shares::client(&r.metadata().clone().into_headers());
-        let s = r.into_inner().try_into().map_err(Status::invalid_argument)?;
-        let (id, _) = shares::keep(&self.shares, s, &client).await.map_err(|(status, msg)| status_of(status, msg))?;
-        Ok(Response::new(pb::SaveShareResponse { id, app: shares::app_of(&self.shares).to_string() }))
-    }
-
-    async fn get_share(&self, r: Request<pb::GetShareRequest>) -> Result<Response<pb::SharedJourney>, Status> {
-        shares::fetch(&self.shares, r.into_inner().id)
-            .await
-            .map(|s| Response::new(s.into()))
-            .ok_or_else(|| Status::not_found("no such shared journey"))
-    }
 }
 
 #[cfg(test)]
@@ -339,13 +324,7 @@ mod tests {
         for fp in [&mut app.fp_normal, &mut app.fp_step_free, &mut app.fp_few] {
             fp.off = vec![0; app.tt.stops.len() + 1].into();
         }
-        Service {
-            app: Arc::new(App::of(app, Default::default())),
-            shares: Shares::open(
-                std::env::temp_dir().join(format!("kante-grpc-test-{}", std::process::id())),
-                String::new(),
-            ),
-        }
+        Service { app: Arc::new(App::of(app, Default::default())) }
     }
     fn refused_for_time<T>(r: Result<Response<T>, Status>) -> bool {
         r.err().is_some_and(|s| s.code() == tonic::Code::InvalidArgument && s.message().contains("time out of range"))
@@ -660,7 +639,7 @@ mod tests {
                 to: Some(pb::PlaceRef { id: Some("st:c".into()), ..Default::default() }),
                 ..Default::default()
             };
-            let r = s2.app.plan(&req, Some(at_m), None).unwrap();
+            let r = s2.app.plan(&req, Some(at_m), None, None).unwrap();
             assert!(!r.journeys.is_empty());
             for j in &r.journeys {
                 assert!(j.arr == wire::ts(time::to_unix(today, 620 * 60)) && j.duration_s >= 0);
@@ -675,79 +654,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[tokio::test]
-    async fn shared_journey_validation_and_json_grpc_dedup() {
-        let now = now_unix() as u32;
-        let end = |title: &str, lat_e7, lon_e7| pb::ShareEnd {
-            title: title.into(),
-            subtitle: None,
-            pos: Some(pb::Coord { lat_e7, lon_e7 }),
-            kante_id: None,
-        };
-        let shared = pb::SharedJourney {
-            from: Some(end("Bern, Bahnhof", 469_481_075, 74_402_065)),
-            to: Some(end("Zürich HB", 473_780_600, 85_402_100)),
-            mode: pb::TimeMode::Depart as i32,
-            at: now + 3_600,
-            rides: "1.TA.91-8-B-j26-1.1.H|2026-12-07|3|5".into(),
-            description: "IC 8".into(),
-            options: Some(pb::PlanOptions {
-                walk_speed: Some(1.3),
-                max_walk_min: Some(20.0),
-                transfer_margin_s: Some(120),
-                stairs: pb::Stairs::Avoid as i32,
-                modes: vec![pb::Mode::Rail as i32],
-                ..Default::default()
-            }),
-            core: None,
-            via: None,
-            via_stay_s: 0,
-        };
-        assert!(shares::Shared::try_from(shared.clone()).is_ok());
-        let olten = pb::ShareEnd {
-            title: "Olten".into(),
-            subtitle: None,
-            pos: Some(pb::Coord { lat_e7: 473_518_000, lon_e7: 79_078_000 }),
-            kante_id: Some("st:8500218".into()),
-        };
-        let sent_via = pb::SharedJourney { via: Some(olten.clone()), via_stay_s: 900, ..shared.clone() };
-        let kept_via = shares::Shared::try_from(sent_via.clone()).unwrap();
-        assert_eq!((kept_via.via.as_ref().map(|v| v.title.as_str()), kept_via.via_stay_s), (Some("Olten"), Some(900)));
-        assert_eq!(pb::SharedJourney::from(kept_via), sent_via);
-        assert_eq!(
-            shares::Shared::try_from(pb::SharedJourney { via: Some(olten.clone()), ..shared.clone() })
-                .unwrap()
-                .via_stay_s,
-            None
-        );
-        assert_eq!(pb::SharedJourney::from(shares::Shared::try_from(shared.clone()).unwrap()), shared);
-        assert!(shares::Shared::try_from(pb::SharedJourney {
-            via: Some(pb::ShareEnd { pos: None, ..olten }),
-            ..shared.clone()
-        })
-        .is_err());
-        for broken in [
-            pb::SharedJourney { from: None, ..shared.clone() },
-            pb::SharedJourney { to: None, ..shared.clone() },
-            pb::SharedJourney { to: Some(pb::ShareEnd { pos: None, ..shared.to.clone().unwrap() }), ..shared.clone() },
-        ] {
-            assert!(shares::Shared::try_from(broken).is_err());
-        }
-        let dir = std::env::temp_dir().join(format!("kante-grpc-shares-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let store = Shares::open(dir.clone(), String::new());
-        let json = serde_json::json!({
-            "from": { "title": "Bern, Bahnhof", "lngLat": [7.4402064999999995, 46.9481075] },
-            "to": { "title": "Zürich HB", "lngLat": [8.54021, 47.37806] },
-            "mode": "dep", "at": now + 3_600, "rides": "1.TA.91-8-B-j26-1.1.H|2026-12-07|3|5", "description": "IC 8",
-            "options": { "walkSpeed": 1.3, "maxWalkMin": 20, "transferMarginS": 120, "stairs": "avoid", "modes": ["rail"] }
-        });
-        let (a, new) = shares::keep(&store, serde_json::from_value(json).unwrap(), "a").await.unwrap();
-        assert!(new);
-        assert_eq!(shares::keep(&store, shared.try_into().unwrap(), "b").await.unwrap(), (a, false));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn st_ref(id: &str) -> Option<pb::PlaceRef> {
@@ -1530,5 +1436,135 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// docs/shared-trips.md: with any other timetable than the one it was planned with, a trip is the same trains again or it is said what has changed.
+    #[tokio::test]
+    async fn a_wanted_trip_is_put_together_from_its_rides() {
+        let today = time::from_unix(now_unix()).0;
+        let at = |minutes: i32| time::to_unix(today, minutes * 60) as u32;
+        let sent = format!("st:st|{}|st:b|1 st:b|{}|st:c|~{}", at(600), at(620), kante_share::line_check("1"));
+        let ask = |s: &Service, stays: &[u32], arrive_by: bool| {
+            let mut req = through_b(time::to_unix(today, if arrive_by { 700 } else { 590 } * 60), stays);
+            let wanted = Some(pb::Wanted { rides: sent.clone() });
+            (req.arrive_by, req.choose) = (arrive_by, Some(pb::Choose { wanted, ..Default::default() }));
+            let plan = kante_answer::answers::Plan::asked(&s.app, req).unwrap();
+            let r = plan.answer(plan.trips(&s.app).unwrap(), Vec::new());
+            let choice = r.choice.unwrap();
+            let trips = |j: &pb::Journey| {
+                let ride = |l: &pb::Leg| match l.kind.as_ref()? {
+                    pb::leg::Kind::Ride(r) => Some((r.trip_id.clone(), r.from.as_ref()?.dep?)),
+                    _ => None,
+                };
+                (j.legs.iter().filter_map(ride).collect::<Vec<_>>(), j.said.clone().unwrap())
+            };
+            assert_eq!(choice.best.is_some(), !r.journeys.is_empty());
+            let found = r.journeys.iter().find(|j| Some(&j.id) == choice.wanted.as_ref()).map(trips);
+            (found, choice.changes)
+        };
+        let both = |a: i32, b: i32| vec![("t1".to_string(), at(a)), ("t2".to_string(), at(b))];
+        let change = |stop: &str, dep: i32, now: Option<i32>| pb::WantedChange {
+            stop: stop.into(),
+            dep: at(dep),
+            dep_now: now.map(at),
+            line_now: None,
+        };
+
+        // As it was, whichever way it is asked for, and by way of the place where one changes.
+        let s = bern_b_c_then([600, 610, 620, 640], [2, 2], |_| {});
+        for (stays, arrive_by) in [(&[][..], false), (&[], true), (&[0], false), (&[240], false), (&[240], true)] {
+            let (found, changes) = ask(&s, stays, arrive_by);
+            let (rides, said) = found.unwrap();
+            assert_eq!((rides, changes), (both(600, 620), vec![]));
+            assert_eq!((said.leave, said.arrive), (at(600), at(640)));
+        }
+        // The first is later by now and the change is missed: no search offers that, but it is the trip that was sent.
+        let s = bern_b_c_then([605, 625, 620, 640], [2, 2], |_| {});
+        let (found, changes) = ask(&s, &[], false);
+        let (rides, said) = found.unwrap();
+        assert_eq!((rides, changes), (both(605, 620), vec![change("Bern", 600, Some(605))]));
+        assert_eq!(said.changes[0].level(), pb::ChangeLevel::Missed);
+        let s = bern_b_c_then([600, 619, 620, 640], [2, 2], |_| {});
+        assert_eq!(ask(&s, &[], false).0.unwrap().0, both(600, 620));
+        // Another time: it is said. Another line at the very minute, the only one there: that is said too.
+        let s = bern_b_c_then([600, 610, 634, 640], [2, 2], |_| {});
+        assert_eq!(ask(&s, &[], false).1, [change("b", 620, Some(634))]);
+        assert_eq!(ask(&s, &[], false).0.unwrap().0, both(600, 634));
+        let s = bern_b_c_then([600, 610, 620, 640], [2, 2], |tt| tt.lines[0].name = "7".into());
+        let (found, changes) = ask(&s, &[], false);
+        let seven = |stop, dep| pb::WantedChange { line_now: Some("7".into()), ..change(stop, dep, Some(dep)) };
+        assert_eq!((found.unwrap().0, changes), (both(600, 620), vec![seven("Bern", 600), seven("b", 620)]));
+        // Too far off, of another line, or not that day: not another train in its place.
+        for (times, days, line) in [
+            ([600, 610, 636, 650], [2, 2], "1"),
+            ([600, 610, 621, 640], [2, 2], "7"),
+            ([600, 610, 620, 640], [2, 4], "1"),
+        ] {
+            let s = bern_b_c_then(times, days, |tt| tt.lines[0].name = line.into());
+            let (found, changes) = ask(&s, &[], false);
+            assert_eq!((found, changes.last()), (None, Some(&change("b", 620, None))), "{times:?}");
+        }
+
+        // One stays where the last ride ends, before the rest of the way on foot.
+        let s = bern_b_c_then([600, 610, 620, 640], [2, 2], |_| {});
+        let mut req = through_b(time::to_unix(today, 590 * 60), &[]);
+        let place = |lat| Some(pb::PlaceRef { pos: Some(wire::coord([7.439, lat])), ..Default::default() });
+        req.to = place(47.183);
+        req.via = vec![pb::Via { place: st_ref("c"), stay_s: 600, ..Default::default() }];
+        req.choose = Some(pb::Choose { wanted: Some(pb::Wanted { rides: sent.clone() }), ..Default::default() });
+        let r = s.plan(Request::new(req)).await.unwrap().into_inner();
+        let id = r.choice.unwrap().wanted;
+        let last = r.journeys.iter().find(|j| Some(&j.id) == id.as_ref()).unwrap().legs.last().unwrap().clone();
+        assert!(matches!(last.kind, Some(pb::leg::Kind::Walk(w)) if w.dep == at(650)));
+
+        // On foot to a place farther off than whoever opens it walks, who would find a bus to it.
+        let s = bern_b_c_then([600, 610, 620, 640], [2, 2], |tt| {
+            let pos = LatLon::from_deg(47.07, 7.439);
+            (tt.stops[2].pos, tt.stations[2].pos) = (pos, pos);
+        });
+        let mut req = through_b(time::to_unix(today, 590 * 60), &[]);
+        req.via = vec![pb::Via { place: place(47.0702), stay_s: 300, ..Default::default() }];
+        req.options = Some(pb::PlanOptions { max_walk_min: Some(1.0), ..Default::default() });
+        let rides = format!("st:st|{}|st:b|1", at(600));
+        req.choose = Some(pb::Choose { wanted: Some(pb::Wanted { rides }), ..Default::default() });
+        let r = s.plan(Request::new(req)).await.unwrap().into_inner();
+        assert_eq!((r.journeys.len(), r.choice.unwrap().wanted.is_some()), (2, true));
+
+        // One vehicle all the way: one stays seated, though nobody may get off there; not if the next is half a day later.
+        for (on, seated) in [(612, true), (612 + 720, false)] {
+            let rides = format!("st:st|{}|st:b|1 st:b|{}|st:c|1", at(600), at(on));
+            let s = bern_b_c_then([600, 610, on, on + 20], [2, 2], |tt| {
+                tt.continuations = vec![Continuation { from: 0, to: 1, service: NONE }].into();
+                if seated {
+                    tt.pattern_flags = vec![0, FLAG_NO_DROPOFF, FLAG_NO_PICKUP, 0].into();
+                }
+            });
+            let mut req = through_b(time::to_unix(today, 590 * 60), &[]);
+            req.choose = Some(pb::Choose { wanted: Some(pb::Wanted { rides }), ..Default::default() });
+            let r = s.plan(Request::new(req)).await.unwrap().into_inner();
+            let choice = r.choice.unwrap();
+            assert_eq!(choice.changes, []);
+            let found = r.journeys.iter().find(|j| Some(&j.id) == choice.wanted.as_ref()).unwrap();
+            assert_eq!(found.transfers, u32::from(!seated), "{on}");
+        }
+
+        // One ride alone, for the card of a trip that was kept.
+        let trip = |id: String| async move {
+            let s = bern_b_c_then([600, 610, 623, 640], [2, 2], |_| {});
+            s.get_trip(Request::new(pb::TripRequest { id, ..Default::default() })).await.map(|t| t.into_inner())
+        };
+        let t = trip(format!("st:b|{}|st:c|1", at(620))).await.unwrap();
+        assert_eq!((t.trip_id.as_str(), t.from_seq, t.to_seq), ("t2", Some(0), Some(1)));
+        for (id, code) in [
+            (format!("st:b|{}|st:c|1", at(600)), tonic::Code::NotFound),
+            (format!("st:b|{}|st:c|1", u32::MAX), tonic::Code::NotFound),
+            (sent.clone(), tonic::Code::InvalidArgument),
+            ("st:b".into(), tonic::Code::InvalidArgument),
+        ] {
+            assert_eq!(trip(id).await.unwrap_err().code(), code);
+        }
+        let named = |station: &str| pb::ReverseRequest { station: Some(station.into()), ..Default::default() };
+        assert_eq!(s.reverse(Request::new(named("st:st"))).await.unwrap().into_inner().name, "Bern");
+        assert!(s.reverse(Request::new(named("st:none"))).await.is_err());
     }
 }

@@ -4,8 +4,8 @@ The Santiago de Claude app rewritten in Swift: SwiftUI, swisstopo's map drawn by
 
 Open `Santiago.xcodeproj` in Xcode 26 and run the **Santiago** scheme (iOS 26 or later). The project is generated from
 `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`xcodegen` in this folder); source folders are
-synced, so new files in `Santiago/` need no project change. `scripts/build-engine.sh` builds the engine that runs in the app; without it the app asks the
-server everything and shows no prices.
+synced, so new files in `Santiago/` need no project change. Run `scripts/build-engine.sh` before building a release.
+Debug builds warn when [the engine](docs/engine.md) is missing.
 
 | Folder | What it is |
 |---|---|

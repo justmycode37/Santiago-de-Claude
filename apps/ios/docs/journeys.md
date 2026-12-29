@@ -20,7 +20,7 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | `Views/JourneyPill.swift`, `Model/TripLine.swift` | The bar at the top while a trip is under way (see below) |
 | `Views/FareMenu.swift` | What the trip costs, over the buttons of a journey (`FarePrice`, as soon as it is certain, asked for again once the network is back; with trip history on and no live fare, in grey the price of the last trip on this way), its details, and the sheet to keep what was paid (`fareSheet`) |
 | `OperatorTexts.swift` | Disruption texts in the language of the app |
-| `Views/ShareSheet.swift` | `.sharesJourney($share)`: the link is made, then the system's share sheet |
+| `Views/ShareSheet.swift` | `.sharesJourney($share)`: the system's share sheet with the text and the link |
 | `CoachOrder.swift`, `Views/CoachOrderView.swift` | The coaches at the platform and how full they will be |
 | `JourneyStation.swift` | A walk of a journey as the 3D station view is asked for it |
 | `JourneyLinks.swift` | `.journeyLinks()` (links, the app coming and going) and the bar of a `notice` (shown by `.notices()` in App/Shell/Notices.swift) |
@@ -56,7 +56,7 @@ The model, by what it answers:
 
 | Files in `Model/` | Question |
 |---|---|
-| `JourneyTrip`, `JourneyPlanning`, `OpenShared`, `OnboardPlanning`, `JoinTrip` | What the engine is asked, and how its choice is shown: vias, Less outside, pages, a link's rides, from on board, onto a friend's trains |
+| `JourneyTrip`, `JourneyPlanning`, `OnboardPlanning`, `JoinTrip` | What the engine is asked, and how its choice is shown: vias, Less outside, pages, a link's rides, from on board, onto a friend's trains |
 | `JourneyModel`, `JourneySteps`, `WalkParts`, `JourneyLive` | A journey as steps (`JourneyTimeline`), its live times, moved platforms, the via's stay, the news of a poll |
 | `JourneySaid` | What the engine says of a journey (cancelled, left out, late, another platform, tight or missed, when to leave), and the question that brings an open one up to date ([the rules](../../../docs/journeys.md)) |
 | `JourneySheet`, `JourneyList`, `JourneyNotes`, `QuayText`, `TrainSplit` | What the sheet and the list say: rows, ladders, other ways, notes, chains, days |
@@ -76,9 +76,9 @@ The model, by what it answers:
   and the app is active (`isOpen`; a trip that is followed goes on asking, and so does one with a reminder to leave, `keepAwaited`, [live.md](live.md)),
   at once where a journey's screen or the list is made anew, and routes a walk again
   (`PlanWalk`) when its platform or its time to change moves.
-- `open(link:)` for any link of a shared journey (what is kept for a link has the pace and the limits its journey was found with, never the sender's accessibility settings:
-  `SharedJourney.sent`), `open(saved:)` for a saved one, `joinTrip()` / `leaveJoin()`. A link's journey is shown with the others of the time it was found for.
-  A saved one that is found only from another time is put into the list of its own, one that was followed into that of the time that was picked.
+- `open(link:)` for any link of a [shared journey](../../../docs/shared-trips.md): the rules read it (`LinkTrip`), `Reverse` names its places, and one plan with the names of its rides
+  (`Kante_V1_RideLeg.key`, `Journey.ridesKey`) shows it again, whatever the time. `open(saved:)` for a saved one and `reopen` for one that was followed do the same. What has changed (`choice.changes`) is said.
+  `share(_:)` needs no network. `joinTrip()` / `leaveJoin()`.
 - `notice`: a sentence to show for a moment; call `noticeShown()` after it.
 - With "Precise Location" off `app.isStartRough` is true while the trip starts at the traveller's place: the list says so
   (`RoughStartNote`) with a button for the exact position and one for another start, and is planned again once the exact place is known.
@@ -87,8 +87,7 @@ The model, by what it answers:
 - **"Last connection"** in the time sheet looks for the last sensible one on the evening of the day on the wheels (`lastDeparture(on:)`, `LastConnection`; until 04:00) and plans from when it leaves. It is not offered with a stop on the way.
 - **Up to three stops on the way** (`JourneyVia`, `store.vias`; changed as a list by `ViaRows.swift`, shown as one by `ViaStays`): `via` is the first and has those after it (`all`, `JourneyVia.chain`), so what
   keeps, saves, shares or follows a trip has them all; each has a stay, together 12 h at most. In a journey a via is named by its count from the last (`number`):
-  the ones already visited go from the front. A change can have two of them. The engine's short link holds one only, so a trip with more is always
-  shared with the long one (`fitsRecord`, five fields per via). On the trip's card each has a row; "+ Via" adds one while there are fewer than three; they
+  the ones already visited go from the front. A change can have two of them. On the trip's card each has a row; "+ Via" adds one while there are fewer than three; they
   are moved by dragging, from the menu of a long press or with VoiceOver's actions, and in "Options" as a list with the stays (drag, swipe).
   The way back turns their order round. One alone that is too close to an end is left out and the app says so; of several none is: the list
   says which rule it is (`JourneyPlanner.viaRefusal`), without "Try again". A plan with several may take 30 s.
@@ -104,7 +103,7 @@ The model, by what it answers:
   they were where no answer comes, and says so in `notice`.
 - On the way they are changed from the followed journey ([live.md](live.md)).
 - `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle. ("Already on board?" ends as another journey is opened or followed (`OnboardStore.end`), and is not asked while one is.)
-- While `isReadingLink`, nothing is planned until the link's record is there or the traveller picks a destination.
+- While `isReadingLink`, nothing is planned until the places of the link have their names or the traveller picks a destination.
 - **What to do first** on a journey's head (`Views/FirstActionRow.swift`): "Leave in 48 min" stays on one line, the platform under it, "Remind me" at the right; without that button the platform stands at the other end. As the letters grow the button goes under both.
 - **A journey that cannot be made** says why in the place of "Leave in 5 min", in red: "Cancelled", "S1 no longer stops at Thun", "Not enough time to change at Olten · IC 5 leaves 12:04"
   (`firstAction`, `JourneyTimeline.lostChange`; the web says it in its head too, apps/web/src/app/live-line.ts). Its row has the time in place of "Leave in 5 min" beside the red reason, no card of Now

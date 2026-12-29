@@ -42,7 +42,7 @@ class KanteClient
 internal constructor(
     baseUrl: String = ENGINE,
     http: OkHttpClient? = null,
-    /** The engine in the app, where there is one: it is asked first ([EngineSides]). */
+    /** The engine in the app, where there is one. See [EngineSides]. */
     internal val sides: EngineSides? = null,
 ) {
     // A custom URL, trust configuration or interceptor must never set the shared transit clock.
@@ -144,11 +144,6 @@ internal constructor(
 
     suspend fun match(request: MatchRequest): MatchResponse = unary("Match", request, MatchResponse.parser())
 
-    suspend fun saveShare(request: SharedJourney): SaveShareResponse =
-        unary("SaveShare", request, SaveShareResponse.parser(), 2_500)
-
-    suspend fun getShare(request: GetShareRequest): SharedJourney = unary("GetShare", request, SharedJourney.parser())
-
     private suspend fun <T : MessageLite> unary(
         method: String,
         request: MessageLite,
@@ -172,7 +167,6 @@ internal constructor(
         return sides.answer(
             method,
             request.toByteArray(),
-            isServers = method == "Search" || vias > 0,
             vias = vias,
             isLiveOnly = isLiveOnly,
             read = parser::parseFrom,

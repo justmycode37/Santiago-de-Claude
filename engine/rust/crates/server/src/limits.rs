@@ -251,7 +251,7 @@ mod tests {
             .route("/kante.v1.Engine/Plan", any(|| async { "" }))
             .layer(from_fn_with_state(limits.clone(), questions))
             .layer(tonic_web::GrpcWebLayer::new())
-            .merge(Router::new().route("/s/x", any(|| async { "" })).layer(from_fn_with_state(limits, pages)));
+            .merge(Router::new().route("/page/x", any(|| async { "" })).layer(from_fn_with_state(limits, pages)));
         let ask = |path: &str, who: Option<&str>| {
             let mut req = Request::post(path).header("content-type", "application/grpc-web+proto");
             if let Some(who) = who {
@@ -272,10 +272,10 @@ mod tests {
         assert_eq!(last, (StatusCode::OK, Some("8".into())));
         let mut page = StatusCode::OK;
         for _ in 0..50 {
-            page = ask("/s/x", Some("1.2.3.4")).await.unwrap().status();
+            page = ask("/page/x", Some("1.2.3.4")).await.unwrap().status();
         }
         assert_eq!(page, StatusCode::TOO_MANY_REQUESTS);
-        assert_eq!(ask("/s/x", Some("1.2.3.5")).await.unwrap().status(), StatusCode::OK);
+        assert_eq!(ask("/page/x", Some("1.2.3.5")).await.unwrap().status(), StatusCode::OK);
         for _ in 0..200 {
             let res = ask("/kante.v1.Engine/Plan", None).await.unwrap();
             assert!(res.headers().get("grpc-status").is_none());
