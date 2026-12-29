@@ -120,6 +120,31 @@ final class LiveBoardingTests: XCTestCase {
         XCTAssertEqual(m.says?.action, .walk)
     }
 
+    /// They stand there already when they press Start: the fixes of before count.
+    func testWhoStartsAtTheStopIsThereAtOnce() {
+        var m = toTrain()
+        for i in 0 ..< 30 { _ = m.f.note(LiveFix(
+            coordinate: Town.at(-40, 8 + Double(i % 3)), accuracy: 9, time: (noon + 100 + Double(i)) * 1000
+        ), now: noon + 130) }
+        m.now = noon + 130
+        XCTAssertEqual(m.says?.action, .wait)
+        XCTAssertNil(m.says?.hurry)
+    }
+
+    /// Metres by a rough fix, or an old one, are none to go by.
+    func testNoMetresAreSaidByAPoorPosition() {
+        var m = toTrain()
+        m.fix(-120, -140, noon + 10, acc: 12)
+        XCTAssertNotNil(m.says?.metres)
+        m.wait(until: noon + 35)
+        XCTAssertNil(m.says?.metres)
+        XCTAssertEqual(m.says?.action, .walk)
+        m.fix(-120, -120, noon + 36, acc: 48)
+        XCTAssertNil(m.says?.metres)
+        m.fix(-120, -110, noon + 40, acc: 15)
+        XCTAssertNotNil(m.says?.metres)
+    }
+
     /// The station has them on the platform, and their train is moved to another one: what it said was of the old one.
     func testWhatTheStationSaidOfTheOldPlatformIsOver() {
         var m = toTrain(leaves: 1200)

@@ -46,6 +46,8 @@ nonisolated enum TrackTuning {
     /// A fix as good (m) and as new (ms) as this shows that they have not left with a vehicle, and how fast one goes on foot (m/s); faster than that they ride.
     static let watchAcc = 30.0, watchMs = 10000.0, onFoot = 0.5 ... 2.3, rides = 3.5
     static let atStopKm = 0.05
+    /// So good (m) and so new (ms) a fix has to be for metres to be said.
+    static let metresAcc = 40.0, metresMs = 20000.0
     /// Below ground a walk goes on for so long without a fix (ms); as good a one (m) is had only outside.
     static let belowMs = 900_000.0, outsideAcc = 12.0
     /// Not so good ones (m) too, where so many in a row over so long (ms) go one way, as fast as one walks (m/s), for so far (m).
