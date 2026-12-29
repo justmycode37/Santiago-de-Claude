@@ -2998,9 +2998,18 @@ fn via_edge_cases_walks_and_live() {
             (Mode::Bus, &[2, 1, 3], &[hm(8, 30), hm(8, 40), hm(9, 0)]),
         ],
     );
+    let mut live = TestLive::delayed(QD, w.t(1), 3, 2, 0);
+    live.index(w.tt());
+    let via = [stop_via(&[1], 0)];
+    let mut skipped = TestLive::skipped(QD, w.t(1), 3, 1);
+    skipped.index(w.tt());
     for win in [0, hm(1, 0)] {
-        let js = w.q(hm(7, 50), 0, 3).win(win).via(&[stop_via(&[1], 0)]).run();
-        assert_eq!((js.len(), rides0(&js), js[0].arr), (1, vec![(w.t(0), 0, 1), (w.t(1), 1, 2)], hm(9, 0)));
+        let query = || w.q(hm(7, 50), 0, 3).win(win).via(&via);
+        for js in [query().run(), query().live(&live).run()] {
+            assert_eq!((js.len(), rides0(&js), js[0].arr), (1, vec![(w.t(0), 0, 1), (w.t(1), 1, 2)], hm(9, 0)));
+        }
+        // If the second bus skips the via, changing at stop 2 is necessary.
+        assert_eq!(rides0(&query().live(&skipped).run()), [(w.t(0), 0, 2), (w.t(1), 0, 2)]);
     }
 
     // 18. Passed seated by vehicle that serves the stop (stale skipped delay ignored).

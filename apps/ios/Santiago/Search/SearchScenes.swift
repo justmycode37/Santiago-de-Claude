@@ -194,11 +194,15 @@
             store?.pickOnMap(pick)
         }
 
+        static func star(_ store: SearchStore) {
+            store.saved.addFav(place("Marzilibad", "Swimming pool", .sport, 46.9417, 7.4452))
+        }
+
         static func fill(_ store: SearchStore) {
             if store.saved.count == 0 {
                 store.saved.setRole(.home, place("Länggassstrasse 12", "3012 Bern", .address, 46.9527, 7.4325))
                 store.saved.setRole(.work, place("Bundesplatz 3", "3011 Bern", .address, 46.9466, 7.4441))
-                store.saved.addFav(place("Marzilibad", "Swimming pool", .sport, 46.9417, 7.4452))
+                star(store)
                 store.saved.addFav(place("Kornhausbibliothek", "Library", .building, 46.9486, 7.4474))
                 if let swim = store.saved.favs.first { store.saved.setIcon(swim.id, "figure.pool.swim") }
                 if let books = store.saved.favs.last { store.saved.setIcon(books.id, "book.fill"); store.saved.rename(

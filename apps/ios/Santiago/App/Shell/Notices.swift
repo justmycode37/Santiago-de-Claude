@@ -21,14 +21,16 @@ private struct Notices: ViewModifier {
         let coming: AnyTransition = still ? .opacity : .move(edge: .bottom).combined(with: .opacity)
         content
             .overlay(alignment: .bottom) {
-                VStack(spacing: 8) {
-                    if let ofJourneys {
-                        JourneyNoticeBar(text: ofJourneys.text, isWide: ofSearch?.undo != nil) {
-                            journeys.noticeShown()
+                RoomyNotices {
+                    VStack(spacing: 8) {
+                        if let ofJourneys {
+                            JourneyNoticeBar(text: ofJourneys.text, isWide: ofSearch?.undo != nil) {
+                                journeys.noticeShown()
+                            }
+                            .id(ofJourneys.id).transition(coming)
                         }
-                        .id(ofJourneys.id).transition(coming)
+                        if let ofSearch { SearchNoticeBar(notice: ofSearch).id(ofSearch.id).transition(coming) }
                     }
-                    if let ofSearch { SearchNoticeBar(notice: ofSearch).id(ofSearch.id).transition(coming) }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, foot)
@@ -41,5 +43,23 @@ private struct Notices: ViewModifier {
                 try? await Task.sleep(for: .seconds(ofJourneys.text.count > 45 ? 6 : 4))
                 if !Task.isCancelled, journeys.notice?.id == ofJourneys.id { journeys.noticeShown() }
             }
+    }
+}
+
+/// What is said, with the letters of the iPhone; only where the very largest have no room on the screen, as two at once on a small iPhone, the next smaller ones that have.
+struct RoomyNotices<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        if size > .accessibility1 {
+            ViewThatFits(in: .vertical) {
+                content
+                content.dynamicTypeSize(...DynamicTypeSize.accessibility4)
+                content.dynamicTypeSize(...DynamicTypeSize.accessibility3)
+                content.dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                content.dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            }
+        } else { content }
     }
 }

@@ -90,7 +90,7 @@ protocol WorldGround: AnyObject {
     var isThere: Bool { get }
     /// How many of its own pictures of the ground are there: until then the flat map's lies on it (`FlatSight`).
     var pictures: GroundPictures { get }
-    /// Something of it is on its way still that is not being loaded any more: read, drawn, copied, or waiting for its turn.
+    /// Something of it is on its way still that is not being loaded any more: read, drawn, copied, coming in, or waiting for its turn.
     var isAtWork: Bool { get }
     /// Binds the pictures of the ground and what it takes to read them: fragment textures 0–3, fragment buffer 1.
     func bind(_ encoder: any MTLRenderCommandEncoder)
