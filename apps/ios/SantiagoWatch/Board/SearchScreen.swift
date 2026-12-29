@@ -8,7 +8,9 @@ struct SearchScreen: View {
     var body: some View {
         @Bindable var model = model
         List {
-            TextField(text: $model.typed, prompt: Text(verbatim: model.watchWords.search)) { Text(verbatim: model.watchWords.search) }
+            TextField(text: $model.typed, prompt: Text(verbatim: model.watchWords.search)) {
+                Text(verbatim: model.watchWords.search)
+            }
             if let found, !model.typed.isEmpty {
                 if found.isEmpty { Says(text: model.watchWords.nothing).plainRow() }
                 ForEach(found, id: \.uic) { StopRow(stop: $0) }
@@ -38,10 +40,13 @@ struct StopRow: View {
     var body: some View {
         NavigationLink(value: WatchPage.board(stop)) {
             HStack(spacing: 8) {
-                FittedLine(text: name ?? stop.name, size: 17, weight: .medium, isTall: true).accessibilityLabel(Text(verbatim: stop.name))
+                FittedLine(text: name ?? stop.name, size: 17, weight: .medium, isTall: true)
+                    .accessibilityLabel(Text(verbatim: stop.name))
                 Spacer(minLength: 0)
                 if let walk { WalkNote(minutes: walk, words: model.words) }
-                if let symbol { Image(systemName: symbol).font(.footnote).foregroundStyle(Palette.small).accessibilityHidden(true) }
+                if let symbol {
+                    Image(systemName: symbol).font(.footnote).foregroundStyle(Palette.small).accessibilityHidden(true)
+                }
             }
             .frame(minHeight: 30)
         }

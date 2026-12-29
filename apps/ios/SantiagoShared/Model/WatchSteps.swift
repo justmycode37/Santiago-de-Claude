@@ -30,7 +30,9 @@ nonisolated struct WatchStep: Hashable, Identifiable, Sendable {
             let when: When = now >= to ? .done : now < from ? .ahead : .now((now - from) / max(1, to - from))
             out.append(WatchStep(id: out.count, kind: kind, from: from, to: to, when: when))
         }
-        func minutes(_ s: Double) -> Int { Int((s / 60).rounded()) }
+        func minutes(_ s: Double) -> Int {
+            Int((s / 60).rounded())
+        }
         guard let first = j.rides.first, let last = j.rides.last else {
             let s = j.before + j.after
             return [
@@ -68,7 +70,8 @@ nonisolated extension TripNow {
     /// "Platform 41/42 · 14:40 · level −3" in its parts. The iPhone sends it as one text in its language; a platform is a word and what is on its sign.
     static func parts(_ detail: String) -> [Part] {
         detail.components(separatedBy: " · ").map { s in
-            guard let m = s.wholeMatch(of: #/(\p{L}+) (?:\S+ → )?(\d{1,3}[A-Z]{0,2}(?:[\/-]\d{0,3}[A-Z]?)?|[A-Z])/#) else { return .words(s) }
+            guard let m = s.wholeMatch(of: #/(\p{L}+) (?:\S+ → )?(\d{1,3}[A-Z]{0,2}(?:[\/-]\d{0,3}[A-Z]?)?|[A-Z])/#)
+            else { return .words(s) }
             return .sign(String(m.2), String(m.1))
         }
     }

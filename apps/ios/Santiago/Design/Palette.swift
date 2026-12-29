@@ -28,7 +28,8 @@ enum Palette {
         static let quiet = Color(uiColor: UIColor { traits in
             let isDark = traits.userInterfaceStyle == .dark
             if traits.accessibilityContrast == .high { return UIColor(hex: isDark ? 0x4A4A4A : 0xD6D6D6) }
-            return isDark ? UIColor(hex: 0x444444).withAlphaComponent(0.55) : UIColor(hex: 0xE5E5E5).withAlphaComponent(0.6)
+            return isDark ? UIColor(hex: 0x444444).withAlphaComponent(0.55) : UIColor(hex: 0xE5E5E5)
+                .withAlphaComponent(0.6)
         })
     #endif
     /// What is drawn as a shape on glass (which would show one in the primary colour as a pale fill).

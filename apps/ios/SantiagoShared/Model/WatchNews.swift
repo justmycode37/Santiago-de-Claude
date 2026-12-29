@@ -20,6 +20,8 @@ nonisolated struct WatchNews: Codable, Equatable, Sendable {
     var last: OutsideStop?
     /// How one likes to travel: the engine's `PlanOptions` as the iPhone sends them itself, put into the watch's own requests as they are.
     var options = Data()
+    /// The setting "Less outside", which is not among them.
+    var lessOutside = false
     /// What the followed trip says now; nil: none is followed.
     var trip: WatchTrip?
 
@@ -43,6 +45,7 @@ nonisolated extension WatchNews {
             stops: c.readable(forKey: .stops, most: Self.maxStops),
             last: try? c.decode(OutsideStop.self, forKey: .last),
             options: (try? c.decode(Data.self, forKey: .options)) ?? Data(),
+            lessOutside: (try? c.decode(Bool.self, forKey: .lessOutside)) ?? false,
             trip: try? c.decode(WatchTrip.self, forKey: .trip)
         )
     }

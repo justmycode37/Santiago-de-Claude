@@ -28,7 +28,12 @@ struct WaysScreen: View {
                 .plainRow(top: -6, bottom: left.isEmpty ? 4 : -5)
                 if left.isEmpty { says(kept).plainRow() }
                 ForEach(Array(left.enumerated()), id: \.element.id) { i, j in
-                    NavigationLink(value: WatchPage.way(j)) { WayRow(journey: j, now: now, words: words, isFirst: i == 0) }.plainRow(top: 3, bottom: 3)
+                    NavigationLink(value: WatchPage.way(j)) {
+                        WayRow(journey: j, now: now, words: words, isFirst: i == 0)
+                    }.plainRow(
+                        top: 3,
+                        bottom: 3
+                    )
                 }
             }
             .listStyle(.plain)
@@ -42,10 +47,13 @@ struct WaysScreen: View {
 
     @ViewBuilder private func says(_ kept: KeptWays?) -> some View {
         let w = model.watchWords
-        if model.whereabouts == .refused, place.from == nil { Says(text: w.allowPosition, symbol: "location.slash") }
+        if let why = model.noPosition, place.from == nil { Says(text: why, symbol: "location.slash") }
         else if let kept, kept.fails >= WatchAsks.pausesS.count {
             Says(text: kept.isOffline ? model.words.offline : w.noWay, symbol: kept.isOffline ? "wifi.slash" : nil)
-        } else if kept?.at != nil { Says(text: w.noWay) } else { Says(text: model.ask(place) == nil ? w.locating : w.asking) }
+        } else if kept?.at != nil { Says(text: w.noWay) } else if model.whereabouts == .unknown, place.from == nil {
+            Says(text: w.noPosition, symbol: "location.slash")
+            MainButton(title: w.tryAgain) { model.position.want(true) }
+        } else { Says(text: model.ask(place) == nil ? w.locating : w.asking) }
     }
 }
 
@@ -67,11 +75,13 @@ struct WayRow: View {
                 }
                 Spacer(minLength: 0)
                 Late(minutes: journey.rides.last?.lateArr ?? 0).font(.footnote)
-                Text(verbatim: OutsideClock.hm(Date(timeIntervalSince1970: journey.end(now)))).font(.body).monospacedDigit().foregroundStyle(Palette.small)
+                Text(verbatim: OutsideClock.hm(Date(timeIntervalSince1970: journey.end(now)))).font(.body)
+                    .monospacedDigit().foregroundStyle(Palette.small)
             }
             LineBadges(journey: journey, words: words)
             if off != nil {
-                Text(verbatim: journey.said(words, now: now).title).font(.footnote.weight(.semibold)).foregroundStyle(Palette.alert)
+                Text(verbatim: journey.said(words, now: now).title).font(.footnote.weight(.semibold))
+                    .foregroundStyle(Palette.alert)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -79,6 +89,7 @@ struct WayRow: View {
     }
     /// They can set out at once: how long it takes stands with "Walk", for the minutes here are those until one leaves.
     private var onFoot: some View {
-        Text(verbatim: model.watchWords.now).font(.system(size: isFirst ? 26 : 22, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+        Text(verbatim: model.watchWords.now).font(.system(size: isFirst ? 26 : 22, weight: .semibold)).lineLimit(1)
+            .minimumScaleFactor(0.7)
     }
 }

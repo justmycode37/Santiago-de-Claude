@@ -8,7 +8,9 @@ struct TripPage: Equatable {
     var journey: OutsideJourney?
     var isStale = false
     /// When it is drawn in another way: from then on to the second, and once the time has come.
-    var turns: [Double] { now.until.map { [$0.timeIntervalSince1970 - TripNow.secondsS + 0.1, $0.timeIntervalSince1970] } ?? [] }
+    var turns: [Double] {
+        now.until.map { [$0.timeIntervalSince1970 - TripNow.secondsS + 0.1, $0.timeIntervalSince1970] } ?? []
+    }
 }
 
 extension WatchModel {

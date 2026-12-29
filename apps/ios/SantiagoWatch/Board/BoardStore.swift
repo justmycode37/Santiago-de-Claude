@@ -7,13 +7,16 @@ import Observation
     private(set) var boards: [String: KeptBoard] = [:]
     @ObservationIgnored private var asked: Set<String> = []
     private let store: OutsideStore
-    init(store: OutsideStore) { self.store = store }
+    init(store: OutsideStore) {
+        self.store = store
+    }
     /// Made up for a picture: nothing is asked for.
     @ObservationIgnored var isMadeUp = false
 
     /// Asks for one stop as often as it needs, until the task ends: the page has gone, or nobody looks at it.
     func keep(_ stop: OutsideStop, engine: String) async {
-        if !isMadeUp, let last = store.board(of: stop.uic), last.tried > boards[stop.uic]?.tried ?? .distantPast { boards[stop.uic] = last }
+        if !isMadeUp, let last = store.board(of: stop.uic),
+           last.tried > boards[stop.uic]?.tried ?? .distantPast { boards[stop.uic] = last }
         while !Task.isCancelled, !isMadeUp {
             let now = Date.now.timeIntervalSince1970, due = WatchAsks.next(boards[stop.uic], now: now)
             if due <= now { await ask(stop, engine: engine) } else {
@@ -35,6 +38,8 @@ import Observation
     }
 
     #if DEBUG
-        func make(_ all: [String: KeptBoard]) { (boards, isMadeUp) = (all, true) }
+        func make(_ all: [String: KeptBoard]) {
+            (boards, isMadeUp) = (all, true)
+        }
     #endif
 }

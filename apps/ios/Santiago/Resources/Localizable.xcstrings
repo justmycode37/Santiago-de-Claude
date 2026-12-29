@@ -9872,6 +9872,28 @@
         }
       }
     },
+    "Change at %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Umsteigen: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changez à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambia a %@"
+          }
+        }
+      }
+    },
     "Change at the same bay": {
       "localizations": {
         "de": {
@@ -18471,6 +18493,28 @@
         }
       }
     },
+    "From your Apple Watch. Tap to open it here.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von Ihrer Apple Watch. Tippen, um es hier zu öffnen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depuis votre Apple Watch. Touchez pour l’ouvrir ici."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dal tuo Apple Watch. Tocca per aprirlo qui."
+          }
+        }
+      }
+    },
     "From your GPX file. Heights © swisstopo where the file has none.": {
       "localizations": {
         "de": {
@@ -21589,6 +21633,28 @@
         }
       }
     },
+    "If you use Santiago on your Apple Watch, it gets your saved places and where they are, your journeys, your starred stops, the stop you opened last and your travel settings, directly from this iPhone. What you remove here is removed there too.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn Sie Santiago auf Ihrer Apple Watch nutzen, erhält sie Ihre gespeicherten Orte und deren Lage, Ihre Reisen, Ihre markierten Haltestellen, die zuletzt geöffnete Haltestelle und Ihre Reiseeinstellungen direkt von diesem iPhone. Was Sie hier entfernen, wird auch dort entfernt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si vous utilisez Santiago sur votre Apple Watch, elle reçoit vos lieux enregistrés et leur position, vos trajets, vos arrêts favoris, le dernier arrêt ouvert et vos réglages de voyage, directement de cet iPhone. Ce que vous supprimez ici l’est aussi sur la montre."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se usi Santiago sul tuo Apple Watch, riceve i luoghi salvati e la loro posizione, i viaggi, le fermate preferite, l’ultima fermata aperta e le impostazioni di viaggio, direttamente da questo iPhone. Ciò che rimuovi qui viene rimosso anche lì."
+          }
+        }
+      }
+    },
     "Import a GPX file": {
       "localizations": {
         "de": {
@@ -22050,6 +22116,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Informazioni"
+          }
+        }
+      }
+    },
+    "Instead of the journey to %@?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Statt der Reise nach %@?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "À la place du trajet vers %@ ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al posto del viaggio per %@?"
           }
         }
       }
@@ -25558,6 +25646,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ricerca di un altro percorso…"
+          }
+        }
+      }
+    },
+    "Looking for connections…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindungen werden gesucht…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recherche de trajets…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricerca di collegamenti…"
           }
         }
       }
@@ -29210,6 +29320,28 @@
         }
       }
     },
+    "No connections found.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Verbindungen gefunden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun trajet trouvé."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun collegamento trovato."
+          }
+        }
+      }
+    },
     "No crowding forecast for this train": {
       "localizations": {
         "de": {
@@ -29382,6 +29514,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Niente Internet · aggiornato alle %@"
+          }
+        }
+      }
+    },
+    "No journey is being followed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Derzeit wird keine Reise mitverfolgt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun trajet n’est suivi."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun viaggio seguito."
           }
         }
       }
@@ -32935,6 +33089,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aperto ora"
+          }
+        }
+      }
+    },
+    "Open on iPhone": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf dem iPhone öffnen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir sur l’iPhone"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri su iPhone"
           }
         }
       }
@@ -39004,6 +39180,72 @@
         }
       }
     },
+    "Santiago needs your exact position for this. Switch on Precise Location in the watch’s Settings.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dafür braucht Santiago Ihren genauen Standort. Schalten Sie «Genauer Standort» in den Einstellungen der Uhr ein."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago a besoin de votre position exacte pour cela. Activez « Position exacte » dans les réglages de la montre."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per questo Santiago ha bisogno della tua posizione esatta. Attiva «Posizione esatta» nelle impostazioni dell’orologio."
+          }
+        }
+      }
+    },
+    "Santiago needs your position for this. Allow it in the watch’s Settings.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dafür braucht Santiago Ihren Standort. Erlauben Sie ihn in den Einstellungen der Uhr."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago a besoin de votre position pour cela. Autorisez-la dans les réglages de la montre."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per questo Santiago ha bisogno della tua posizione. Consentila nelle impostazioni dell’orologio."
+          }
+        }
+      }
+    },
+    "Santiago on an Apple Watch asks our server itself. While its first page is open: your exact position together with Home and Work, about every minute and a half. When you open the way to a place: your position together with that place. Also the stops whose departures you open, and the trains of the journey it follows, also while the app is closed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago auf einer Apple Watch fragt unseren Server selbst. Solange die erste Seite offen ist: Ihr genauer Standort zusammen mit Zuhause und Arbeit, etwa alle anderthalb Minuten. Wenn Sie den Weg zu einem Ort öffnen: Ihr Standort zusammen mit diesem Ort. Ausserdem die Haltestellen, deren Abfahrten Sie öffnen, und die Züge der Reise, die mitverfolgt wird, auch wenn die App geschlossen ist."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago sur une Apple Watch interroge elle-même notre serveur. Tant que sa première page est ouverte : votre position exacte avec Domicile et Travail, environ toutes les minutes et demie. Quand vous ouvrez le chemin vers un lieu : votre position avec ce lieu. Aussi les arrêts dont vous ouvrez les départs, et les trains du trajet suivi, même quand l’app est fermée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago su un Apple Watch interroga da solo il nostro server. Finché la prima pagina è aperta: la tua posizione esatta insieme a Casa e Lavoro, circa ogni minuto e mezzo. Quando apri il percorso verso un luogo: la tua posizione insieme a quel luogo. Anche le fermate di cui apri le partenze e i treni del viaggio seguito, anche ad app chiusa."
+          }
+        }
+      }
+    },
     "Santiago reads stop signs and the displays of buses, trams and trains to show you your stop, your vehicle and the way. The pictures stay on your iPhone.": {
       "localizations": {
         "de": {
@@ -40669,6 +40911,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Imposta"
+          }
+        }
+      }
+    },
+    "Set Home and Work in Santiago on your iPhone. They then show here.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Legen Sie Zuhause und Arbeit in Santiago auf Ihrem iPhone fest. Dann erscheinen sie hier."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Définissez Domicile et Travail dans Santiago sur votre iPhone. Ils s’affichent ensuite ici."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imposta Casa e Lavoro in Santiago sul tuo iPhone. Poi appaiono qui."
           }
         }
       }

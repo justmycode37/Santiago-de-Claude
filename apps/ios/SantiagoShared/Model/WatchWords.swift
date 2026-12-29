@@ -2,7 +2,8 @@ import Foundation
 
 /// The watch app's own texts. Like `OutsideWords` written by the iPhone's app in its language, and in the watch's before that.
 nonisolated struct WatchWords: Codable, Hashable, Sendable {
-    var nearby, search, start, end, steps, places, onPhone, noWay, asking, noPlace, allowPosition, tryAgain, now: String
+    var nearby, search, start, end, steps, places, onPhone, noWay, asking, noPlace, allowPosition, exactPosition,
+        noPosition, tryAgain, now: String
     /// Of the trip: "Time to leave", "Your ride leaves soon", "Get off now", "Arrived".
     var timeToLeave, rideSoon, getOffNow, arrived: String
     /// With "%@" where the stop goes.
@@ -24,6 +25,10 @@ nonisolated struct WatchWords: Codable, Hashable, Sendable {
             allowPosition: String(
                 localized: "Santiago needs your position for this. Allow it in the watch’s Settings."
             ),
+            exactPosition: String(
+                localized: "Santiago needs your exact position for this. Switch on Precise Location in the watch’s Settings."
+            ),
+            noPosition: String(localized: "No location found"),
             tryAgain: String(localized: "Try again"),
             now: String(localized: "Now"),
             timeToLeave: String(localized: "Time to leave"), rideSoon: String(localized: "Your ride leaves soon"),
@@ -31,7 +36,8 @@ nonisolated struct WatchWords: Codable, Hashable, Sendable {
             changeAt: String(localized: "Change at \(x)"), getOffAt: String(localized: "Get off at \(x)"),
             way: String(localized: "Directions"), otherWay: String(localized: "Find another way"),
             nothing: String(localized: "No results"), locating: String(localized: "Finding where you are…"),
-            noTrip: String(localized: "No journey is being followed."), noNotices: String(localized: "Notifications are off"),
+            noTrip: String(localized: "No journey is being followed."),
+            noNotices: String(localized: "Notifications are off"),
             insteadOf: String(localized: "Instead of the journey to \(x)?")
         )
     }
@@ -48,7 +54,10 @@ nonisolated extension WatchWords {
         read(.nearby, \.nearby); read(.search, \.search); read(.start, \.start); read(.end, \.end)
         read(.steps, \.steps); read(.places, \.places); read(.onPhone, \.onPhone); read(.noWay, \.noWay)
         read(.asking, \.asking); read(.noPlace, \.noPlace); read(.allowPosition, \.allowPosition)
-        read(.tryAgain, \.tryAgain); read(.now, \.now)
+        read(.exactPosition, \.exactPosition); read(.noPosition, \.noPosition); read(.tryAgain, \.tryAgain); read(
+            .now,
+            \.now
+        )
         read(.timeToLeave, \.timeToLeave); read(.rideSoon, \.rideSoon); read(.getOffNow, \.getOffNow)
         read(.arrived, \.arrived); read(.changeAt, \.changeAt); read(.getOffAt, \.getOffAt)
         read(.way, \.way); read(.otherWay, \.otherWay); read(.nothing, \.nothing); read(.locating, \.locating)

@@ -46,6 +46,9 @@ struct PrivacyScreen: View {
                     "What widgets, Siri, Spotlight and the app’s icon show: the names of your places, the last stop you opened and its departures, the journeys you saved or follow, and when to leave for Home and Work as the Now page last had it. A place you share with the app is used for 15 minutes, and deleted when you next open the app."
                 )
                 paragraph(
+                    "If you use Santiago on your Apple Watch, it gets your saved places and where they are, your journeys, your starred stops, the stop you opened last and your travel settings, directly from this iPhone. What you remove here is removed there too."
+                )
+                paragraph(
                     "The camera’s picture and what AR and Scan read in it. Signs and displays are compared on this iPhone with the stops that come with the app."
                 )
                 paragraph(
@@ -93,6 +96,9 @@ struct PrivacyScreen: View {
                 )
                 paragraph(
                     "For the widgets, also while the app is closed: the stop of a departures widget, and the trains of the journeys that “Next trip” shows. Also the stop you ask Siri about. Your position is not sent with them."
+                )
+                paragraph(
+                    "Santiago on an Apple Watch asks our server itself. While its first page is open: your exact position together with Home and Work, about every minute and a half. When you open the way to a place: your position together with that place. Also the stops whose departures you open, and the trains of the journey it follows, also while the app is closed."
                 )
                 paragraph("A point you tap to drop a pin or to set Home or Work, to find its address.")
                 paragraph("Your IP address, as every website does.")

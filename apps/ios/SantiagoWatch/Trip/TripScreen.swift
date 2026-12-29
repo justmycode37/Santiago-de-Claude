@@ -14,7 +14,11 @@ struct TripScreen: View {
             if page.now.tone == .arrived || page.now.tone == .trouble { TripEnds(page: page) } else {
                 TabView(selection: $part) {
                     TripNowPage(page: page, isSilent: isSilent).tag(Part.now)
-                    if let journey = page.journey { TripStepsPage(journey: journey, words: page.words, isSilent: isSilent).tag(Part.steps) }
+                    if let journey = page.journey { TripStepsPage(
+                        journey: journey,
+                        words: page.words,
+                        isSilent: isSilent
+                    ).tag(Part.steps) }
                 }
                 .tabViewStyle(.verticalPage)
                 .task(id: model.isInFront) {
@@ -25,7 +29,7 @@ struct TripScreen: View {
                     #endif
                 }
                 #if DEBUG
-                    .onAppear { if model.made.isDown { part = .steps } }
+                .onAppear { if model.made.isDown { part = .steps } }
                 #endif
             }
         } else { NoTrip() }
@@ -56,7 +60,8 @@ struct TripNowPage: View {
                 TripTask(page: page)
                 if isSilent {
                     Spacer(minLength: 0)
-                    Image(systemName: "bell.slash").font(.footnote).foregroundStyle(Palette.small).accessibilityLabel(Text(verbatim: model.watchWords.noNotices))
+                    Image(systemName: "bell.slash").font(.footnote).foregroundStyle(Palette.small)
+                        .accessibilityLabel(Text(verbatim: model.watchWords.noNotices))
                 }
             }
             TripPlace(now: page.now, isDimmed: isDimmed)
@@ -91,7 +96,9 @@ private struct TripTask: View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
             Image(systemName: page.now.symbol).font(.system(size: 15, weight: .semibold)).accessibilityHidden(true)
             Text(verbatim: verb ?? "").font(.headline)
-            if let how { Text(verbatim: page.words.line(how)).font(.callout).monospacedDigit().foregroundStyle(Palette.small) }
+            if let how {
+                Text(verbatim: page.words.line(how)).font(.callout).monospacedDigit().foregroundStyle(Palette.small)
+            }
         }
         .foregroundStyle(Palette.accent)
     }
@@ -118,7 +125,9 @@ private struct TripPlace: View {
         } else {
             let name = now.place ?? now.title
             ViewThatFits(in: .horizontal) {
-                ForEach([40, 35, 30, 26], id: \.self) { Text(verbatim: name).font(.system(size: $0 * k, weight: .bold)).fixedSize() }
+                ForEach([40, 35, 30, 26], id: \.self) {
+                    Text(verbatim: name).font(.system(size: $0 * k, weight: .bold)).fixedSize()
+                }
                 Text(verbatim: name).font(.system(size: 23 * k, weight: .bold)).lineLimit(2).minimumScaleFactor(0.7)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -141,9 +150,15 @@ private struct TripTime: View {
 
     var body: some View {
         // (where they go is the largest thing, until there is no time to lose)
-        let now = page.now, most = 40 * WatchSize.k, size = now.isLoud || now.haste != nil ? most : 34 * WatchSize.k, counts = now.until.map { WatchMinutes.counts($0.timeIntervalSince1970, at) } ?? false
+        let now = page.now, most = 40 * WatchSize.k, size = now.isLoud || now.haste != nil ? most : 34 * WatchSize.k,
+            counts = now.until.map { WatchMinutes.counts(
+                $0.timeIntervalSince1970,
+                at
+            ) } ?? false
         HStack(alignment: .center, spacing: 6) {
-            clock(size).foregroundStyle(page.isStale ? Palette.small : now.haste.map(\.color) ?? (now.isLoud ? Palette.accent : Palette.ink))
+            clock(size)
+                .foregroundStyle(page.isStale ? Palette.small : now.haste
+                    .map(\.color) ?? (now.isLoud ? Palette.accent : Palette.ink))
                 .frame(height: most).layoutPriority(1)
             Spacer(minLength: 0)
             TimeNote(label: label, time: counts ? now.untilText : nil, late: now.untilLate)
@@ -155,7 +170,8 @@ private struct TripTime: View {
         let now = page.now
         if now.clock == .leave { return page.words.leaveAt }
         guard let all = now.untilLabel, let t = now.untilText else { return nil }
-        return all.replacingOccurrences(of: t, with: "").trimmingCharacters(in: .whitespaces.union(.punctuationCharacters))
+        return all.replacingOccurrences(of: t, with: "")
+            .trimmingCharacters(in: .whitespaces.union(.punctuationCharacters))
     }
 
     @ViewBuilder private func clock(_ size: CGFloat) -> some View {
@@ -182,7 +198,10 @@ private struct TripLineOf: View {
             if let warning = now.warning {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 7) { badge; warns(warning).fixedSize() }
-                    HStack(spacing: 7) { badge; warns(warning).font(.footnote).lineLimit(2).lineSpacing(-2).fixedSize(horizontal: false, vertical: true) }
+                    HStack(spacing: 7) { badge; warns(warning).font(.footnote).lineLimit(2).lineSpacing(-2).fixedSize(
+                        horizontal: false,
+                        vertical: true
+                    ) }
                 }
             } else {
                 let parts = now.detail.map(TripNow.parts) ?? []
@@ -214,7 +233,8 @@ private struct TripLineOf: View {
     private func said(_ parts: [TripNow.Part]) -> some View {
         ForEach(parts, id: \.self) { p in
             switch p {
-            case .sign(let s, let word): TripSign(sign: s, size: s.count > 2 ? 15 : 18, isOutline: true).accessibilityLabel(Text(verbatim: "\(word) \(s)"))
+            case .sign(let s, let word): TripSign(sign: s, size: s.count > 2 ? 15 : 18, isOutline: true)
+                .accessibilityLabel(Text(verbatim: "\(word) \(s)"))
             case .words(let s): Text(verbatim: page.words.line(s)).foregroundStyle(Palette.small)
             }
         }
@@ -242,10 +262,12 @@ private struct TripEnds: View {
         let now = page.now, isTrouble = now.tone == .trouble, k = WatchSize.k * size
         return VStack(alignment: .leading, spacing: 0) {
             if isTrouble {
-                Text("\(Image(systemName: now.symbol)) \(now.title)").font(.system(size: 22 * k, weight: .bold)).foregroundStyle(Palette.alert)
+                Text("\(Image(systemName: now.symbol)) \(now.title)").font(.system(size: 22 * k, weight: .bold))
+                    .foregroundStyle(Palette.alert)
                     .fixedSize(horizontal: false, vertical: true).accessibilityLabel(Text(verbatim: now.title))
             } else {
-                Image(systemName: now.symbol).font(.system(size: 26 * k, weight: .medium)).foregroundStyle(Palette.accent).accessibilityHidden(true)
+                Image(systemName: now.symbol).font(.system(size: 26 * k, weight: .medium))
+                    .foregroundStyle(Palette.accent).accessibilityHidden(true)
                 Text(verbatim: now.place ?? now.title).font(.system(size: 28 * k, weight: .bold))
                     .minimumScaleFactor(0.7).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
             }
@@ -265,7 +287,8 @@ private struct TripEnds: View {
 
     private func said(_ s: String) -> some View {
         HStack(spacing: 7) {
-            if page.now.tone == .trouble, let badge = page.now.badge, !page.now.title.contains(badge.label) { TripBadge(badge: badge) }
+            if page.now.tone == .trouble, let badge = page.now.badge,
+               !page.now.title.contains(badge.label) { TripBadge(badge: badge) }
             Text(verbatim: page.words.line(s)).foregroundStyle(Palette.small)
         }
     }

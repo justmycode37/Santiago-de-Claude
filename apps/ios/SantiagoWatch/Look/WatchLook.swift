@@ -19,8 +19,22 @@ struct Minutes: View {
     let size: CGFloat
     private let weight = Font.Weight.semibold
 
-    init(until: Double, now: Double, unit: String, size: CGFloat) { (self.until, self.now, self.unit, self.size) = (until, now, unit, size) }
-    init(until: Double, now: Double, words: OutsideWords, size: CGFloat) { self.init(until: until, now: now, unit: words.minutes, size: size) }
+    init(until: Double, now: Double, unit: String, size: CGFloat) {
+        (self.until, self.now, self.unit, self.size) = (
+            until,
+            now,
+            unit,
+            size
+        )
+    }
+    init(until: Double, now: Double, words: OutsideWords, size: CGFloat) {
+        self.init(
+            until: until,
+            now: now,
+            unit: words.minutes,
+            size: size
+        )
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: size * 0.1) {
@@ -48,7 +62,8 @@ struct TimeNote: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 0) {
-            if let label { Text(verbatim: label).font(.footnote).foregroundStyle(Palette.small).minimumScaleFactor(0.7) }
+            if let label { Text(verbatim: label).font(.footnote).foregroundStyle(Palette.small).minimumScaleFactor(0.7)
+            }
             HStack(spacing: 4) {
                 if let time { Text(verbatim: time) }
                 if let late { Text(verbatim: late).fontWeight(.semibold).foregroundStyle(Palette.alert) }
@@ -90,12 +105,17 @@ struct Late: View {
 struct LineBadges: View {
     let journey: OutsideJourney
     let words: OutsideWords
+    @Environment(\.layoutDirection) private var direction
 
     var body: some View {
         if journey.isOnFoot {
+            let minutes = max(1, Int(((journey.before + journey.after) / 60).rounded(.up)))
             HStack(spacing: 5) {
                 Image(systemName: "figure.walk").accessibilityHidden(true)
-                Text(verbatim: "\(words.walk) · \(max(1, Int(((journey.before + journey.after) / 60).rounded(.up)))) \(words.minutes)")
+                Text(verbatim: LineOrder.line(
+                    "\(words.walk) · \(minutes) \(words.minutes)",
+                    isRightToLeft: direction == .rightToLeft
+                ))
             }
             .font(.callout).foregroundStyle(Palette.small)
         } else {
@@ -169,7 +189,8 @@ struct MainButton: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 if let symbol { Image(systemName: symbol).font(.body.weight(.semibold)).accessibilityHidden(true) }
-                Text(verbatim: title).font(.headline).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center)
+                Text(verbatim: title).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
+                    .multilineTextAlignment(.center)
             }
             .foregroundStyle(isDimmed ? Palette.accent : Palette.onAccent)
             .frame(maxWidth: .infinity)
@@ -230,7 +251,10 @@ struct Ticking<Content: View>: View {
     var body: some View {
         TimelineView(WatchTicks(turns: turns)) { at in
             // (what runs by itself begins at the tick: a hundredth of a second after "10:00" it would have room for one digit only, a second too soon)
-            content(max(at.date, .now).timeIntervalSince1970).environment(\.shownAt, at.date).environment(\.isLuminanceReduced, isDimmed)
+            content(max(at.date, .now).timeIntervalSince1970).environment(\.shownAt, at.date).environment(
+                \.isLuminanceReduced,
+                isDimmed
+            )
         }
     }
 }

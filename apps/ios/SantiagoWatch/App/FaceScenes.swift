@@ -101,7 +101,7 @@
                 ZStack {
                     Color.black.ignoresSafeArea()
                     VStack(spacing: 5) {
-                        Text(verbatim: "\(metrics.tag) · \(kind)")
+                        Text(verbatim: "\(metrics.tag) \(kind)")
                             .font(.system(size: 9, weight: .medium, design: .monospaced))
                             .foregroundStyle(Color.white.opacity(0.45))
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -308,7 +308,7 @@
                     controlPill(symbol: AppSymbol.house, title: words.tripHome)
                     controlPill(symbol: "tram", title: words.near)
                 }
-                Text(verbatim: "Control Center · Smart Stack · Action")
+                Text(verbatim: "Control Center, Smart Stack, Action")
                     .font(.system(size: 10))
                     .foregroundStyle(Palette.small)
                     .multilineTextAlignment(.center)

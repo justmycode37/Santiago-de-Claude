@@ -7,21 +7,29 @@ struct HomeScreen: View {
     var body: some View {
         let words = model.words, w = model.watchWords, near = model.near.stops,
             // (the starred ones, then the one that was opened last on the iPhone)
-            last = model.news?.last, others = ((model.news?.stops ?? []).filter { $0 != last } + [last].compactMap(\.self))
+            last = model.news?.last,
+            others = ((model.news?.stops ?? []).filter { $0 != last } + [last].compactMap(\.self))
             .filter { s in !near.contains { $0.id == s.uic } }
         Ticking(turns: model.tripPage?.turns ?? []) { now in
             List {
                 if let trip = model.tripPage {
                     NavigationLink(value: WatchPage.trip) { TripCard(page: trip, at: now) }.plainRow(top: -4, bottom: 6)
                 }
-                let ways = targets(now).map { p in (place: p, best: model.ways.kept[p.spot]?.best(now, here: model.here)) },
+                let ways = targets(now)
+                    .map { p in (place: p, best: model.ways.kept[p.spot]?.best(now, here: model.here)) },
                     first = ways.first { $0.best?.isOnFoot == false }?.place
                 ForEach(ways, id: \.place.spot) { w in
-                    NavigationLink(value: WatchPage.ways(w.place)) { PlaceRow(place: w.place, best: w.best, now: now, words: words, isFirst: w.place == first) }
-                        .plainRow(top: w.place == first && model.tripPage == nil ? -4 : 5)
+                    NavigationLink(value: WatchPage.ways(w.place)) { PlaceRow(
+                        place: w.place,
+                        best: w.best,
+                        now: now,
+                        words: words,
+                        isFirst: w.place == first
+                    ) }
+                    .plainRow(top: w.place == first && model.tripPage == nil ? -4 : 5)
                 }
                 if let (age, at) = ages(now) { Age(age, at: at, words).plainRow() }
-                if model.whereabouts == .refused { Says(text: w.allowPosition, symbol: "location.slash").plainRow() }
+                if let why = model.noPosition { Says(text: why, symbol: "location.slash").plainRow() }
                 // (which town they are in they know)
                 ForEach(near) { StopRow(stop: $0.stop, name: $0.shortName, walk: WatchMinutes.walk($0.metres)) }
                 ForEach(others, id: \.uic) { StopRow(stop: $0, symbol: $0 == last ? "clock" : "star") }
@@ -60,7 +68,11 @@ struct HomeScreen: View {
     }
     /// Since when nothing new has come: once for both.
     private func ages(_ now: Double) -> (String, Double?)? {
-        targets(now).lazy.compactMap { p in model.ways.kept[p.spot].flatMap { k in k.status(model.words, now: now).map { ($0, k.at) } } }.first
+        targets(now).lazy
+            .compactMap { p in model.ways.kept[p.spot].flatMap { k in k.status(model.words, now: now).map { (
+                $0,
+                k.at
+            ) } } }.first
     }
 }
 
@@ -70,12 +82,17 @@ private struct TripCard: View {
     let at: Double
 
     var body: some View {
-        let now = page.now, isOver = now.tone == .trouble || now.tone == .arrived, ink = page.isStale ? Palette.small : Palette.accent
+        let now = page.now, isOver = now.tone == .trouble || now.tone == .arrived,
+            ink = page.isStale ? Palette.small : Palette.accent
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 if isOver {
-                    Text("\(Image(systemName: now.symbol)) \(now.tone == .trouble ? now.title : now.verb ?? now.title)").font(.headline)
-                        .foregroundStyle(now.tone == .trouble ? Palette.alert : Palette.accent).fixedSize(horizontal: false, vertical: true)
+                    Text("\(Image(systemName: now.symbol)) \(now.tone == .trouble ? now.title : now.verb ?? now.title)")
+                        .font(.headline)
+                        .foregroundStyle(now.tone == .trouble ? Palette.alert : Palette.accent).fixedSize(
+                            horizontal: false,
+                            vertical: true
+                        )
                 } else {
                     ViewThatFits(in: .horizontal) {
                         task(now.verb ?? "", .headline).fixedSize()
@@ -88,14 +105,22 @@ private struct TripCard: View {
                 }
             }
             HStack(spacing: 6) {
-                if let sign = now.sign, !isOver { TripSign(sign: sign, size: sign.count > 2 ? 15 : 18, isOutline: now.isAhead) } else if now.tone != .trouble, let place = now.place {
+                if let sign = now.sign, !isOver { TripSign(
+                    sign: sign,
+                    size: sign.count > 2 ? 15 : 18,
+                    isOutline: now.isAhead
+                ) } else if now.tone != .trouble, let place = now.place {
                     FittedLine(text: place, size: 17, weight: .semibold)
                 }
                 if let badge = now.badge, !isOver { TripBadge(badge: badge, isCompact: true) }
                 Spacer(minLength: 0)
                 if let t = now.untilText, !isOver {
                     Text(verbatim: t).foregroundStyle(Palette.small).fixedSize()
-                    if let late = now.untilLate { Text(verbatim: late).fontWeight(.semibold).foregroundStyle(Palette.alert).fixedSize() }
+                    if let late = now
+                        .untilLate
+                    {
+                        Text(verbatim: late).fontWeight(.semibold).foregroundStyle(Palette.alert).fixedSize()
+                    }
                 }
             }
             .font(.footnote).monospacedDigit()
@@ -116,7 +141,12 @@ private struct TripCard: View {
     @ViewBuilder private var clock: some View {
         if let until = page.now.until?.timeIntervalSince1970, until > at {
             let unit = page.words.minutes ?? "min"
-            if until - at < TripNow.secondsS { TripClock(now: page.now, unit: unit, size: 22) } else { Minutes(until: until, now: at, unit: unit, size: 22) }
+            if until - at < TripNow.secondsS { TripClock(now: page.now, unit: unit, size: 22) } else { Minutes(
+                until: until,
+                now: at,
+                unit: unit,
+                size: 22
+            ) }
         }
     }
 }
@@ -135,14 +165,20 @@ struct PlaceRow: View {
         VStack(alignment: .leading, spacing: 4) {
             if isFirst, let best {
                 Text(verbatim: WatchMinutes.counts(best.leave, now) ? words.leaveIn : words.leaveAt)
-                    .font(.footnote).foregroundStyle(Palette.small).frame(maxWidth: .infinity, alignment: .trailing).padding(.bottom, -7)
+                    .font(.footnote).foregroundStyle(Palette.small).frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(
+                        .bottom,
+                        -7
+                    )
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 FittedLine(text: place.title, size: 22, weight: .bold)
                 Spacer(minLength: 0)
                 if let best {
                     Minutes(until: best.isOnFoot ? best.end(now) : best.leave, now: now, words: words, size: 24)
-                } else { Image(symbol: place.symbol).font(.title3).foregroundStyle(Palette.accent).accessibilityHidden(true) }
+                } else {
+                    Image(symbol: place.symbol).font(.title3).foregroundStyle(Palette.accent).accessibilityHidden(true)
+                }
             }
             if let best {
                 HStack(spacing: 6) {

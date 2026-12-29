@@ -36,7 +36,7 @@ final class WatchTeller {
         search: SearchStore,
         store: OutsideStore = .shared,
         defaults: UserDefaults = .standard,
-        post: WatchPost = WatchLine.shared,
+        post: WatchPost = WatchLink.shared,
         open: WatchOpener = WatchOpener()
     ) {
         (self.app, self.tracking, self.search, self.store, self.defaults, self.post, self.open) = (
@@ -88,7 +88,7 @@ final class WatchTeller {
 
     /// What the widgets are not told, and only the watch gets.
     private nonisolated struct Own: Equatable, Sendable {
-        var places: [OutsidePlace], spots: [String: WatchSpot], starred: [OutsideStop], options: Data
+        var places: [OutsidePlace], spots: [String: WatchSpot], starred: [OutsideStop], options: Data, lessOutside: Bool
     }
     private var own: Own {
         let saved = search.saved.list.map { (place: OutsidePlace($0), p: $0.p, isStar: $0.role == .fav) }
@@ -99,7 +99,8 @@ final class WatchTeller {
                 WatchSpot(latitude: $0.p.lat, longitude: $0.p.lon, id: $0.p.kanteID)
             ) }) { a, _ in a },
             starred: saved.filter(\.isStar).compactMap { OutsideStop($0.p.searchResult.appPlace) },
-            options: (try? app.settings.settings.planOptions.serializedData()) ?? Data()
+            options: (try? app.settings.settings.planOptions.serializedData()) ?? Data(),
+            lessOutside: app.settings.settings.lessOutside
         )
     }
 
@@ -118,6 +119,7 @@ final class WatchTeller {
             stops: WatchNews.stops(last: last, starred: own.starred),
             last: last,
             options: own.options,
+            lessOutside: own.lessOutside,
             trip: trip(now)
         )
     }

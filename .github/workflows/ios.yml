@@ -172,7 +172,7 @@ jobs:
     name: Watch
     if: ${{ inputs.only == 'watch' }}
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 100
     env:
       SCENES: ${{ inputs.scenes }}
       SANTIAGO_BUILD_JOBS: 4
@@ -206,6 +206,7 @@ jobs:
             n=$((n + 1))
             apps/ios/scripts/watch.sh shots "shots/$n" "${a[@]}" || echo "no pictures: $one"
           done
+          find ~/Library/Logs/DiagnosticReports -name 'SantiagoWatch*' -exec cp {} shots/ \; 2>/dev/null
           find shots -name '*.png' | sort
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && inputs.scenes != '' }}

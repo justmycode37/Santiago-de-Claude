@@ -74,10 +74,13 @@ struct WatchRoot: View {
                 if !Task.isCancelled { model.position.want(true) }
             }
         }
-        .onChange(of: model.isUnderWay, initial: true) { _, isUnderWay in if isUnderWay, model.path.isEmpty { model.path = [.trip] } }
+        .onChange(of: model.isUnderWay, initial: true) { _, isUnderWay in
+            if isUnderWay, model.path.isEmpty { model.path = [.trip] }
+        }
         // (back after a while, the page opened then is no longer what they look for)
         .onChange(of: model.isInFront) { _, isInFront in
-            if !isInFront { left = .now } else if model.isUnderWay, left.timeIntervalSinceNow < -120 { model.path = [.trip] }
+            if !isInFront { left = .now } else if model.isUnderWay,
+                                                  left.timeIntervalSinceNow < -120 { model.path = [.trip] }
         }
     }
 }

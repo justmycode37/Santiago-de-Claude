@@ -24,8 +24,8 @@ struct WatchAsked {
 
 /// The iPhone's end of the line to the watch. It is there from the app's first moment on, for iOS starts the app in the background for a message, also
 /// before the first unlock: it reads and writes nothing itself, and what the watch asks waits for the teller, which is made with the stores (`AppParts`).
-final class WatchLine: NSObject, WatchPost {
-    static let shared = WatchLine()
+final class WatchLink: NSObject, WatchPost {
+    static let shared = WatchLink()
 
     weak var teller: WatchTeller? {
         didSet {
@@ -88,7 +88,7 @@ final class WatchLine: NSObject, WatchPost {
     }
 }
 
-extension WatchLine: WCSessionDelegate {
+extension WatchLink: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith _: WCSessionActivationState,
                              error _: Error?)
     {

@@ -26,10 +26,14 @@
     enum WatchScene {
         static let names = [
             "home", "home-trip", "home-down", "home-first", "home-refused", "home-old", "home-waits",
-            "trip-before", "trip-walk", "trip-tight", "trip-wait", "trip-ride", "trip-now", "trip-change", "trip-moved", "trip-last", "trip-long",
-            "trip-old", "trip-cancelled", "trip-missed", "trip-skipped", "trip-arrived", "trip-none", "trip-steps", "trip-end", "trip-ask",
+            "trip-before", "trip-walk", "trip-tight", "trip-wait", "trip-ride", "trip-now", "trip-change", "trip-moved",
+            "trip-last", "trip-long",
+            "trip-old", "trip-cancelled", "trip-missed", "trip-skipped", "trip-arrived", "trip-none", "trip-steps",
+            "trip-end",
+            "trip-ask",
             "trip-change-dim", "trip-ride-dim", "trip-own", "trip-silent",
-            "board", "board-walk", "board-late", "board-bus", "board-old", "board-waits", "board-empty", "board-failed", "board-down",
+            "board", "board-walk", "board-late", "board-bus", "board-old", "board-waits", "board-empty", "board-failed",
+            "board-down",
             "ways", "ways-off", "ways-old", "ways-waits", "ways-none", "ways-offline", "ways-refused", "ways-foot",
             "way", "way-down", "way-instead", "search", "search-found", "search-nothing",
         ]
@@ -46,7 +50,8 @@
             guard let scene = asked else { return }
             if scene.hasPrefix("faces:") { return FaceScenes.show(String(scene.dropFirst(6))) }
             let now = Date.now.timeIntervalSince1970, words = model.words
-            let parts = scene.split(separator: "-").map(String.init), page = parts[0], state = parts.dropFirst().first ?? ""
+            let parts = scene.split(separator: "-").map(String.init), page = parts[0],
+                state = parts.dropFirst().first ?? ""
             model.made.isDimmed = parts.contains("dim")
             model.made.isAsking = state == "ask"
             model.made.staysHome = page == "home"
@@ -58,20 +63,43 @@
             model.ways.make(ways(state, now: now))
             model.boards.make(boards(state, now: now, words: words))
             if state == "refused" { model.made.position = .refused }
-            if scene == "board-walk" { model.made.position = .at(CLLocationCoordinate2D(latitude: 46.9474, longitude: 7.4435), metres: 8) }
+            if scene == "board-walk" { model.made.position = .at(
+                CLLocationCoordinate2D(latitude: 46.9474, longitude: 7.4435),
+                metres: 8
+            ) }
             model.made.isSilent = state == "silent"
             // (as it is once Start was tapped here, all of it by the store)
-            if state == "own" || state == "silent" { model.trip.start(.sample(now: now)) } else if page == "trip", state != "none" { model.made.trip = .sample(state.isEmpty ? "walk" : state, now: now, words, model.watchWords) }
+            if state == "own" || state == "silent" { model.trip.start(.sample(now: now)) } else if page == "trip",
+                                                                                                   state !=
+                                                                                                   "none"
+            {
+                model.made
+                    .trip = .sample(
+                        state.isEmpty ? "walk" : state,
+                        now: now,
+                        words,
+                        model.watchWords
+                    )
+            }
             if scene == "home-trip" { model.made.trip = .sample("change", now: now, words, model.watchWords) }
 
-            if state == "instead" { (model.made.trip, model.made.isReplacing) = (.sample("ride", now: now, words, model.watchWords), true) }
+            if state == "instead" { (model.made.trip, model.made.isReplacing) = (
+                .sample("ride", now: now, words, model.watchWords),
+                true
+            ) }
 
             let home = model.place(OutsidePlace.home), bern = OutsideStop(uic: "8507000", name: "Bern")
             switch page {
             case "trip": model.path = [.trip]
-            case "board": model.path = [.board(state == "bus" ? OutsideStop(uic: "8590001", name: "Bern, Schweizerische Nationalbank") : bern)]
+            case "board": model.path = [.board(state == "bus" ? OutsideStop(
+                    uic: "8590001",
+                    name: "Bern, Schweizerische Nationalbank"
+                ) : bern)]
             case "ways": model.path = home.map { [.ways($0)] } ?? []
-            case "way": model.path = [.way(state == "instead" ? .wayHome(now: now, ahead: 12 * 60, id: "h") : .sample(now: now, ahead: 12 * 60))]
+            case "way": model.path = [.way(state == "instead" ? .wayHome(now: now, ahead: 12 * 60, id: "h") : .sample(
+                    now: now,
+                    ahead: 12 * 60
+                ))]
             case "search":
                 model.typed = state == "found" ? "zürich" : state == "nothing" ? "xyzzy" : ""
                 model.path = [.search]
@@ -83,13 +111,20 @@
         private static func ways(_ state: String, now: Double) -> [WatchSpot: KeptWays] {
             guard state != "waits" else { return [:] }
             let here = WatchSpot(latitude: 46.9490, longitude: 7.4390), news = WatchNews.sample(now: now)
-            var home = [12.0, 27, 42, 57].enumerated().map { OutsideJourney.wayHome(now: now, ahead: $1 * 60, id: "h\($0)") }
+            var home = [12.0, 27, 42, 57].enumerated().map { OutsideJourney.wayHome(
+                now: now,
+                ahead: $1 * 60,
+                id: "h\($0)"
+            ) }
             var kept = KeptWays(from: here, at: now, tried: now)
             switch state {
             case "off":
                 home[0].rides[1].trouble = .cancelled
                 home[1].rides[0].lateArr = 4
-            case "foot": home.insert(OutsideJourney(id: "foot", rides: [], before: 14 * 60, destination: "Uster", day: ""), at: 0)
+            case "foot": home.insert(
+                    OutsideJourney(id: "foot", rides: [], before: 14 * 60, destination: "Uster", day: ""),
+                    at: 0
+                )
             case "old": (kept.at, kept.fails, kept.isOffline) = (now - 14 * 60, 2, true)
             case "none": home = []
             case "offline": (home, kept.at, kept.fails, kept.isOffline) = ([], nil, 2, true)
@@ -121,7 +156,13 @@
         static func sample(now: Double) -> WatchNews {
             var state = OutsideState.none
             state.places = [
-                OutsidePlace(id: "home", role: .home, title: state.words.home, detail: "Uster", symbol: AppSymbol.house),
+                OutsidePlace(
+                    id: "home",
+                    role: .home,
+                    title: state.words.home,
+                    detail: "Uster",
+                    symbol: AppSymbol.house
+                ),
                 OutsidePlace(id: "work", role: .work, title: state.words.work, detail: "Bern", symbol: "briefcase"),
             ]
             return WatchNews(
@@ -149,12 +190,14 @@
 
     extension OutsideDeparture {
         private static func one(
-            _ now: Double, _ min: Double, _ cat: String, _ n: String, _ op: String, _ to: String, _ p: String?, late: Double = 0, planned: String? = nil,
+            _ now: Double, _ min: Double, _ cat: String, _ n: String, _ op: String, _ to: String, _ p: String?,
+            late: Double = 0, planned: String? = nil,
             off: Bool = false, kind: Kind = .platform
         ) -> OutsideDeparture {
             let t = ((now / 60).rounded(.down) + min) * 60
             return OutsideDeparture(
-                dep: UInt32(t), aimed: UInt32(t - late * 60), live: true, cancelled: off, category: cat, number: n, operator: op, to: to, platform: p,
+                dep: UInt32(t), aimed: UInt32(t - late * 60), live: true, cancelled: off, category: cat, number: n,
+                operator: op, to: to, platform: p,
                 planned: planned, kind: kind
             )
         }
@@ -162,16 +205,52 @@
             let bls = "BLS AG (bls)", sbb = "Schweizerische Bundesbahnen SBB"
             return [
                 one(now, 2, "S", "3", bls, "Belp", "2"), one(now, 6, "IC", "8", sbb, "Romanshorn", "7", late: 3),
-                one(now, 9, "S", "1", bls, "Thun", "4", planned: "5"), one(now, 11, "IR", "15", sbb, "Genève-Aéroport", "5", off: true),
-                one(now, 14, "RE", "1", bls, "La Chaux-de-Fonds", "12"), one(now, 21, "S", "6", bls, "Schwarzenburg", "13"),
+                one(now, 9, "S", "1", bls, "Thun", "4", planned: "5"), one(
+                    now,
+                    11,
+                    "IR",
+                    "15",
+                    sbb,
+                    "Genève-Aéroport",
+                    "5",
+                    off: true
+                ),
+                one(now, 14, "RE", "1", bls, "La Chaux-de-Fonds", "12"), one(
+                    now,
+                    21,
+                    "S",
+                    "6",
+                    bls,
+                    "Schwarzenburg",
+                    "13"
+                ),
                 one(now, 34, "IC", "61", sbb, "Interlaken Ost", "6"), one(now, 75, "S", "3", bls, "Belp", "2"),
             ]
         }
         static func busses(now: Double) -> [OutsideDeparture] {
             let op = "Städtische Verkehrsbetriebe Bern"
             return [
-                one(now, 0, "T", "9", op, "Wabern, Tram-Endstation", "A", kind: .bay), one(now, 3, "B", "12", op, "Bern, Zentrum Paul Klee", "B", late: 2, kind: .bay),
-                one(now, 5, "T", "10", op, "Ostermundigen, Rüti", "A", kind: .bay), one(now, 8, "B", "101", op, "Hinterkappelen, Schlossmatt", nil, kind: .bay),
+                one(now, 0, "T", "9", op, "Wabern, Tram-Endstation", "A", kind: .bay), one(
+                    now,
+                    3,
+                    "B",
+                    "12",
+                    op,
+                    "Bern, Zentrum Paul Klee",
+                    "B",
+                    late: 2,
+                    kind: .bay
+                ),
+                one(now, 5, "T", "10", op, "Ostermundigen, Rüti", "A", kind: .bay), one(
+                    now,
+                    8,
+                    "B",
+                    "101",
+                    op,
+                    "Hinterkappelen, Schlossmatt",
+                    nil,
+                    kind: .bay
+                ),
             ]
         }
     }
@@ -193,7 +272,8 @@
         static func sample(_ state: String, now: Double, _ w: OutsideWords, _ watch: WatchWords) -> TripPage {
             /// Minutes since setting out.
             let at: [String: Double] = [
-                "before": -24, "walk": 3.3, "tight": 7.2, "wait": 9.3, "ride": 48, "now": 88.8, "change": 92.5, "moved": 93.5, "last": 107, "long": 107, "old": 48,
+                "before": -24, "walk": 3.3, "tight": 7.2, "wait": 9.3, "ride": 48, "now": 88.8, "change": 92.5,
+                "moved": 93.5, "last": 107, "long": 107, "old": 48,
                 "cancelled": 5, "missed": 92, "skipped": 48, "arrived": 123.5, "steps": 48, "end": 48, "ask": 48,
             ]
             var j = OutsideJourney.sample(now: now, ahead: -(at[state] ?? 3.3) * 60)
@@ -218,19 +298,41 @@
                 (n.haste, n.warning, n.warningLevel) = (.tight, OutsideWords.fill(w.noTime, "Bern"), .tight)
                 n.warning = String(localized: "Hurry: less than 1 min to spare")
             case "wait": to("2", 0, w.getOn, nil); (n.tone, n.symbol) = (.ride, "tram.fill")
-            case "ride", "old": (n.symbol, n.how, isStale) = ("tram.fill", String(localized: "\(2) stops"), state == "old")
+            case "ride", "old": (n.symbol, n.how, isStale) = (
+                    "tram.fill",
+                    String(localized: "\(2) stops"),
+                    state == "old"
+                )
             case "now":
-                (n.tone, n.symbol, n.verb, n.verbShort, n.isNow) = (.getOff, "figure.walk.departure", String(localized: "Get off now"), w.getOff, true)
+                (n.tone, n.symbol, n.verb, n.verbShort, n.isNow) = (
+                    .getOff,
+                    "figure.walk.departure",
+                    String(localized: "Get off now"),
+                    w.getOff,
+                    true
+                )
             case "change": to("41/42", 2, w.change, "240 m")
             case "moved": to("43/44", 2, w.change, "180 m"); n.warning = String(localized: "Changed, was \("41/42")")
             case "last": (n.symbol, n.how) = ("tram.fill", String(localized: "Next stop"))
-            case "long": (n.symbol, n.place, n.how) = ("bus.fill", "Bern, Bümpliz Unterführung", String(localized: "\(4) stops"))
+            case "long": (n.symbol, n.place, n.how) = (
+                    "bus.fill",
+                    "Bern, Bümpliz Unterführung",
+                    String(localized: "\(4) stops")
+                )
             case "arrived":
-                (n.tone, n.symbol, n.verb, n.place) = (.arrived, "flag.checkered", String(localized: "You have arrived"), j.destination)
+                (n.tone, n.symbol, n.verb, n.place) = (
+                    .arrived,
+                    "flag.checkered",
+                    String(localized: "You have arrived"),
+                    j.destination
+                )
                 (n.until, n.untilText) = (nil, nil)
             default: break
             }
-            if isStale { n.asOf = Date(timeIntervalSince1970: now - 420); n.asOfText = OutsideWords.fill(w.asOf, OutsideClock.hm(n.asOf ?? .now)) }
+            if isStale { n.asOf = Date(timeIntervalSince1970: now - 420); n.asOfText = OutsideWords.fill(
+                w.asOf,
+                OutsideClock.hm(n.asOf ?? .now)
+            ) }
             return TripPage(now: n, words: .own(w, watch, destination: j.destination), journey: j, isStale: isStale)
         }
     }
@@ -239,7 +341,9 @@
     private struct SceneLooks: ViewModifier {
         @Environment(WatchModel.self) private var model
         func body(content: Content) -> some View {
-            if model.made.isDimmed { content.environment(\.isLuminanceReduced, true) } else if model.made.isDown, model.made.isAtEnd {
+            if model.made.isDimmed { content.environment(\.isLuminanceReduced, true) } else if model.made.isDown,
+                                                                                               model.made.isAtEnd
+            {
                 ScrollViewReader { scroll in
                     content.task {
                         try? await Task.sleep(for: .seconds(0.8))
@@ -250,8 +354,12 @@
             } else { content }
         }
     }
-    extension View { func sceneLooks() -> some View { modifier(SceneLooks()) } }
+    extension View { func sceneLooks() -> some View {
+        modifier(SceneLooks())
+    } }
 #else
     import SwiftUI
-    extension View { func sceneLooks() -> some View { self } }
+    extension View { func sceneLooks() -> some View {
+        self
+    } }
 #endif

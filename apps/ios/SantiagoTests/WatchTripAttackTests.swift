@@ -11,7 +11,9 @@ nonisolated struct WatchTripAttackTests {
 
     private struct RNG {
         var state: UInt64
-        init(seed: UInt64) { state = seed == 0 ? 0x9E37_79B9_7F4A_7C15 : seed }
+        init(seed: UInt64) {
+            state = seed == 0 ? 0x9E37_79B9_7F4A_7C15 : seed
+        }
         mutating func next() -> UInt64 {
             state &+= 0x9E37_79B9_7F4A_7C15
             var z = state
@@ -27,8 +29,12 @@ nonisolated struct WatchTripAttackTests {
             let unit = Double(next() >> 11) / Double(1 << 53)
             return range.lowerBound + unit * (range.upperBound - range.lowerBound)
         }
-        mutating func chance(_ p: Double) -> Bool { double(0 ... 1) < p }
-        mutating func pick<T>(_ list: [T]) -> T { list[int(0 ... (list.count - 1))] }
+        mutating func chance(_ p: Double) -> Bool {
+            double(0 ... 1) < p
+        }
+        mutating func pick<T>(_ list: [T]) -> T {
+            list[int(0 ... (list.count - 1))]
+        }
     }
 
     // MARK: Calendar anchors (Switzerland, Europe/Zurich)
@@ -489,7 +495,8 @@ nonisolated struct WatchTripAttackTests {
                         break
                     }
 
-                    let hasAsk = j.rides.contains { $0.ask != nil && ($0.arr > t || (truthAsOf ?? 0) < $0.arr - WatchTripRules.againS) }
+                    let hasAsk = j.rides
+                        .contains { $0.ask != nil && ($0.arr > t || (truthAsOf ?? 0) < $0.arr - WatchTripRules.againS) }
                     if !s.isStale && j.leave - t < 3600 && hasAsk {
                         let age = truthAsOf.map { t - $0 } ?? .infinity
                         #expect(
@@ -563,7 +570,14 @@ nonisolated struct WatchTripAttackTests {
             var r = RNG(seed: seed)
             let anchor = pickAnchor(&r)
             let startTime = anchor - Double(r.int(5 ... 30)) * 60
-            let pj = makeJourney(&r, id: "rem-\(trial)", base: anchor, forceAsk: true, forceAsOf: true, asOfAt: startTime)
+            let pj = makeJourney(
+                &r,
+                id: "rem-\(trial)",
+                base: anchor,
+                forceAsk: true,
+                forceAsOf: true,
+                asOfAt: startTime
+            )
             var live = pj.planned
 
             var trips = WatchTrips()
@@ -779,7 +793,10 @@ nonisolated struct WatchTripAttackTests {
                         } else if !s.isPhones, let j = s.journey {
                             // `OutsideJourney.asOf` from the iPhone is quantized to 10-min buckets (599 s max uncertainty).
                             let upperKnown = lastJourneyTruthAsOf.map { $0 + 599 } ?? 0
-                            let hasOpen = j.rides.contains { $0.ask != nil && ($0.arr > t || upperKnown < $0.arr - WatchTripRules.againS) }
+                            let hasOpen = j.rides
+                                .contains {
+                                    $0.ask != nil && ($0.arr > t || upperKnown < $0.arr - WatchTripRules.againS)
+                                }
                             if j.leave - t < 3600 && hasOpen {
                                 let age = lastJourneyTruthAsOf.map { t - $0 } ?? .infinity
                                 #expect(
@@ -788,7 +805,10 @@ nonisolated struct WatchTripAttackTests {
                                 )
                             }
                             if let shownAsOf = s.now.asOf?.timeIntervalSince1970 {
-                                #expect(shownAsOf <= t + 0.001, "seed \(seed): asOf in the future (\(shownAsOf) > \(t))")
+                                #expect(
+                                    shownAsOf <= t + 0.001,
+                                    "seed \(seed): asOf in the future (\(shownAsOf) > \(t))"
+                                )
                             }
                         }
                     }
@@ -804,7 +824,10 @@ nonisolated struct WatchTripAttackTests {
                                     "seed \(seed): phone trip step went backwards \(pr) -> \(cr) without new data"
                                 )
                                 if !s.isPhones && pr.step == 1 && cr.step >= 2 && t < j.rides[0].dep {
-                                    Issue.record("seed \(seed): jumped from step 1 to step \(cr.step) before ride 0 departs")
+                                    Issue
+                                        .record(
+                                            "seed \(seed): jumped from step 1 to step \(cr.step) before ride 0 departs"
+                                        )
                                 }
                             }
                         }
@@ -812,7 +835,10 @@ nonisolated struct WatchTripAttackTests {
                         prevWasTrouble = s.now.tone == .trouble
                     }
                 } else {
-                    #expect(trips.asking(now: t) == nil && trips.nextAsk(asked, sight, now: t) == nil, "seed \(seed): asking after phone trip ended")
+                    #expect(
+                        trips.asking(now: t) == nil && trips.nextAsk(asked, sight, now: t) == nil,
+                        "seed \(seed): asking after phone trip ended"
+                    )
                     #expect(!trips.asksPhone(last: 0, now: t), "seed \(seed): asksPhone returned true after trip ended")
                     prevRank = nil
                     prevWasTrouble = false
@@ -841,7 +867,12 @@ nonisolated struct WatchTripAttackTests {
             let anchor = pickAnchor(&r)
             let startTime = anchor - 600
             let tripA = makeJourney(&r, id: "A-\(trial)", base: anchor, asOfAt: startTime)
-            let tripB = makeJourney(&r, id: "B-\(trial)", base: anchor + Double(r.int(10 ... 40)) * 60, asOfAt: startTime)
+            let tripB = makeJourney(
+                &r,
+                id: "B-\(trial)",
+                base: anchor + Double(r.int(10 ... 40)) * 60,
+                asOfAt: startTime
+            )
             var currentA = tripA.planned
             var currentB = tripB.planned
             currentA.id = OutsideJourney.followed
@@ -867,17 +898,34 @@ nonisolated struct WatchTripAttackTests {
                 case 2:
                     _ = trips.end(now: t)
                     notices.apply(trips: &trips, texts: texts, now: t, sight: sight, felt: &felt)
-                    #expect(trips.shown(texts, now: t) == nil, "seed \(seed) step \(stepIdx): shown non-nil right after end")
+                    #expect(
+                        trips.shown(texts, now: t) == nil,
+                        "seed \(seed) step \(stepIdx): shown non-nil right after end"
+                    )
                     #expect(notices.pending.isEmpty, "seed \(seed) step \(stepIdx): notices left pending after end")
                 case 3:
                     let j = r.chance(0.5) ? currentA : currentB
                     phoneTrip = (j, t)
-                    let w = makePhoneWord(journey: j, texts: texts, truthTime: t, phoneClockOffset: 0, since: t, mode: 0)
+                    let w = makePhoneWord(
+                        journey: j,
+                        texts: texts,
+                        truthTime: t,
+                        phoneClockOffset: 0,
+                        since: t,
+                        mode: 0
+                    )
                     let news = WatchNews(at: t, state: .none, words: .own, journeys: [j], trip: w)
                     if trips.hear(news, now: t) { phoneTrip = nil }
                 case 4:
                     if let pt = phoneTrip {
-                        let w = makePhoneWord(journey: pt.journey, texts: texts, truthTime: t, phoneClockOffset: 0, since: pt.since, mode: 0)
+                        let w = makePhoneWord(
+                            journey: pt.journey,
+                            texts: texts,
+                            truthTime: t,
+                            phoneClockOffset: 0,
+                            since: pt.since,
+                            mode: 0
+                        )
                         let news = WatchNews(at: t, state: .none, words: .own, journeys: [pt.journey], trip: w)
                         if trips.hear(news, now: t) { phoneTrip = nil }
                     }
@@ -898,7 +946,10 @@ nonisolated struct WatchTripAttackTests {
 
                 notices.apply(trips: &trips, texts: texts, now: t, sight: sight, felt: &felt)
 
-                #expect(trips.own == nil || trips.phones == nil, "seed \(seed) step \(stepIdx): BOTH own and phones are non-nil")
+                #expect(
+                    trips.own == nil || trips.phones == nil,
+                    "seed \(seed) step \(stepIdx): BOTH own and phones are non-nil"
+                )
                 if trips.own == nil {
                     #expect(notices.pending.isEmpty, "seed \(seed) step \(stepIdx): pending notices with own == nil")
                 }
@@ -964,7 +1015,10 @@ nonisolated struct WatchTripAttackTests {
                     if let a, let b {
                         let la = leftKind(a.now.left(now: Date(timeIntervalSince1970: cursor + eps)))
                         let lb = leftKind(b.now.left(now: Date(timeIntervalSince1970: next - eps)))
-                        #expect(la == lb, "seed \(seed): TripNow.left mode changed (\(la) -> \(lb)) inside (\(cursor), \(next))")
+                        #expect(
+                            la == lb,
+                            "seed \(seed): TripNow.left mode changed (\(la) -> \(lb)) inside (\(cursor), \(next))"
+                        )
                     }
                     let apA = trips.asksPhone(last: 0, now: cursor + eps)
                     let apB = trips.asksPhone(last: 0, now: next - eps)
@@ -975,7 +1029,10 @@ nonisolated struct WatchTripAttackTests {
             }
 
             #expect(steps < 400, "seed \(seed): too many turns (\(steps))")
-            #expect(trips.shown(texts, now: cursor) == nil, "seed \(seed): shown still non-nil after final turn \(cursor)")
+            #expect(
+                trips.shown(texts, now: cursor) == nil,
+                "seed \(seed): shown still non-nil after final turn \(cursor)"
+            )
         }
     }
 
@@ -990,7 +1047,14 @@ nonisolated struct WatchTripAttackTests {
             var r = RNG(seed: seed)
             let anchor = pickAnchor(&r)
             let startTime = anchor - 8 * 3600
-            let pj = makeJourney(&r, id: "ask-\(trial)", base: anchor, forceAsk: true, forceAsOf: true, asOfAt: startTime)
+            let pj = makeJourney(
+                &r,
+                id: "ask-\(trial)",
+                base: anchor,
+                forceAsk: true,
+                forceAsOf: true,
+                asOfAt: startTime
+            )
 
             for sight in [WatchTrips.Sight.front, .dimmed] {
                 var j = pj.planned
@@ -1010,7 +1074,10 @@ nonisolated struct WatchTripAttackTests {
                         if j.leave - t > 4500 {
                             #expect(ref == j.leave - 3600, "seed \(seed): unexpected far refresh")
                         } else {
-                            #expect(ref >= t + 600 && ref < t + 1500, "seed \(seed): refresh \(ref - t)s out of [600, 1500)")
+                            #expect(
+                                ref >= t + 600 && ref < t + 1500,
+                                "seed \(seed): refresh \(ref - t)s out of [600, 1500)"
+                            )
                         }
                     }
 
@@ -1021,7 +1088,8 @@ nonisolated struct WatchTripAttackTests {
                     let wait = next - t
                     let left = j.leave - t
                     let nearest = j.rides.flatMap { [$0.dep, $0.arr] }.filter { $0 > t }.min() ?? .infinity
-                    let expected: Double = (left > 6 * 3600 ? 3600 : left > 3600 ? 900 : nearest - t < 300 ? 30 : 60) * mult
+                    let expected: Double = (left > 6 * 3600 ? 3600 : left > 3600 ? 900 : nearest - t < 300 ? 30 : 60) *
+                        mult
                     #expect(wait >= 0 && wait <= expected + 0.001, "seed \(seed): wait \(wait) > expected \(expected)")
                     if left <= 3600 && nearest - t < 300 {
                         #expect(wait >= 30 * mult - 0.001, "seed \(seed): wait \(wait) < \(30 * mult)")
@@ -1032,7 +1100,10 @@ nonisolated struct WatchTripAttackTests {
                         #expect(hasty >= t + 20 - 0.001, "seed \(seed): hasty ask shorter than 20 s")
                         for f in 1 ... 7 {
                             let back = try #require(trips.nextAsk(.init(last: t, fails: f), sight, now: t)) - t
-                            #expect(back == min(15 * pow(2, Double(min(f, 6) - 1)), 300), "seed \(seed): bad backoff for fails=\(f)")
+                            #expect(
+                                back == min(15 * pow(2, Double(min(f, 6) - 1)), 300),
+                                "seed \(seed): bad backoff for fails=\(f)"
+                            )
                         }
                     }
 
@@ -1062,7 +1133,10 @@ nonisolated struct WatchTripAttackTests {
                 since: startTime
             )
             var pt = WatchTrips()
-            _ = pt.hear(WatchNews(at: arrivedAt, state: .none, words: .own, journeys: [fj], trip: arrivedWord), now: arrivedAt)
+            _ = pt.hear(
+                WatchNews(at: arrivedAt, state: .none, words: .own, journeys: [fj], trip: arrivedWord),
+                now: arrivedAt
+            )
             let afterArrived = arrivedAt + 300
             #expect(pt.asking(now: afterArrived) == nil && pt.nextAsk(.init(), .front, now: afterArrived) == nil)
 
@@ -1077,13 +1151,15 @@ nonisolated struct WatchTripAttackTests {
             let bytes = buildTripProto(
                 name: "IC 8", category: "IC", mode: 0, headsign: "Zürich HB",
                 cancelled: cancelled,
-                fromStation: "Bern", fromLabel: plat, fromPlanned: plannedPlat, dep: liveDep, aimedDep: depSec, fromSkipped: skipFrom,
+                fromStation: "Bern", fromLabel: plat, fromPlanned: plannedPlat, dep: liveDep, aimedDep: depSec,
+                fromSkipped: skipFrom,
                 toStation: "Zürich HB", arr: liveArr, aimedArr: arrSec, toSkipped: skipTo, live: true
             )
             let parsed = try #require(try OutsideTrip.ride(bytes[...], "st:fuzz:\(trial)"))
             #expect(parsed.dep == Double(liveDep) && parsed.arr == Double(liveArr))
             #expect(parsed.late == max(0, delayMin) && parsed.lateArr == max(0, delayMin))
-            let expectedTrouble: OutsideJourney.Ride.Trouble? = cancelled ? .cancelled : skipFrom ? .from : skipTo ? .to : nil
+            let expectedTrouble: OutsideJourney.Ride
+                .Trouble? = cancelled ? .cancelled : skipFrom ? .from : skipTo ? .to : nil
             #expect(parsed.trouble == expectedTrouble)
             // Watch clock skew +/- 3 min: `onPhone(ahead:)` shifts dates cleanly while keeping displayed clock strings
             let skew = r.pick([-180.0, 0, 180.0])
@@ -1128,7 +1204,17 @@ nonisolated struct WatchTripAttackTests {
         fieldVarint(3, mode, into: &line)
         fieldString(4, "SBB", into: &line)
 
-        func call(seq: UInt64, station: String, label: String, planned: String, arr: UInt64?, dep: UInt64?, aimedArr: UInt64?, aimedDep: UInt64?, skipped: Bool) -> [UInt8] {
+        func call(
+            seq: UInt64,
+            station: String,
+            label: String,
+            planned: String,
+            arr: UInt64?,
+            dep: UInt64?,
+            aimedArr: UInt64?,
+            aimedDep: UInt64?,
+            skipped: Bool
+        ) -> [UInt8] {
             var q: [UInt8] = []
             fieldString(4, station, into: &q)
             if !label.isEmpty { fieldString(5, label, into: &q) }
@@ -1148,8 +1234,19 @@ nonisolated struct WatchTripAttackTests {
         var trip: [UInt8] = []
         fieldBytes(3, line, into: &trip)
         fieldString(4, headsign, into: &trip)
-        fieldBytes(6, call(seq: 1, station: fromStation, label: fromLabel, planned: fromPlanned, arr: nil, dep: dep, aimedArr: nil, aimedDep: aimedDep, skipped: fromSkipped), into: &trip)
-        fieldBytes(6, call(seq: 2, station: toStation, label: "1", planned: "", arr: arr, dep: nil, aimedArr: aimedArr, aimedDep: nil, skipped: toSkipped), into: &trip)
+        fieldBytes(
+            6,
+            call(seq: 1, station: fromStation, label: fromLabel, planned: fromPlanned, arr: nil, dep: dep,
+                 aimedArr: nil,
+                 aimedDep: aimedDep, skipped: fromSkipped),
+            into: &trip
+        )
+        fieldBytes(
+            6,
+            call(seq: 2, station: toStation, label: "1", planned: "", arr: arr, dep: nil, aimedArr: aimedArr,
+                 aimedDep: nil, skipped: toSkipped),
+            into: &trip
+        )
         if cancelled { fieldVarint(12, 1, into: &trip) }
         fieldVarint(17, 1, into: &trip)
         fieldVarint(18, 2, into: &trip)
@@ -1172,7 +1269,14 @@ nonisolated struct WatchTripAttackTests {
             )],
             before: 0, after: 0, destination: "Basel SBB", day: "", asOf: base
         )
-        let w = makePhoneWord(journey: j, texts: texts, truthTime: base + 5 * 60, phoneClockOffset: 0, since: base, mode: 0)
+        let w = makePhoneWord(
+            journey: j,
+            texts: texts,
+            truthTime: base + 5 * 60,
+            phoneClockOffset: 0,
+            since: base,
+            mode: 0
+        )
         var t = WatchTrips()
         _ = t.hear(WatchNews(at: base + 5 * 60, state: .none, words: .own, journeys: [j], trip: w), now: base + 5 * 60)
         let s = try #require(t.shown(texts, now: base + 8 * 60))
@@ -1195,10 +1299,20 @@ nonisolated struct WatchTripAttackTests {
             )],
             before: 5 * 60, after: 5 * 60, destination: "Bern", day: "", asOf: base + 15 * 60
         )
-        let w = makePhoneWord(journey: j, texts: texts, truthTime: base + 18 * 60, phoneClockOffset: 0, since: base, mode: 1)
+        let w = makePhoneWord(
+            journey: j,
+            texts: texts,
+            truthTime: base + 18 * 60,
+            phoneClockOffset: 0,
+            since: base,
+            mode: 1
+        )
         #expect(w.now.tone == .getOff)
         var t = WatchTrips()
-        _ = t.hear(WatchNews(at: base + 18 * 60, state: .none, words: .own, journeys: [j], trip: w), now: base + 18 * 60)
+        _ = t.hear(
+            WatchNews(at: base + 18 * 60, state: .none, words: .own, journeys: [j], trip: w),
+            now: base + 18 * 60
+        )
         let s = try #require(t.shown(texts, now: base + 22 * 60 + 1))
         #expect(!s.isPhones)
         #expect(s.now.tone == .getOff && s.now.isNow == true, "reverted from getOff to \(s.now.tone)")
@@ -1231,9 +1345,17 @@ nonisolated struct WatchTripAttackTests {
             arrival: "13:45"
         )
         n.asOf = Date(timeIntervalSince1970: base + 44 * 60)
-        let w = WatchTrip(at: base + 44 * 60, now: n, words: WatchTripRules.words(texts, destination: "Uster"), since: base)
+        let w = WatchTrip(
+            at: base + 44 * 60,
+            now: n,
+            words: WatchTripRules.words(texts, destination: "Uster"),
+            since: base
+        )
         var t = WatchTrips()
-        _ = t.hear(WatchNews(at: base + 44 * 60, state: .none, words: .own, journeys: [j], trip: w), now: base + 44 * 60)
+        _ = t.hear(
+            WatchNews(at: base + 44 * 60, state: .none, words: .own, journeys: [j], trip: w),
+            now: base + 44 * 60
+        )
         let s = try #require(t.shown(texts, now: base + 49 * 60))
         #expect(!s.isPhones)
         #expect(s.now.place == "Zürich HB", "pulled back to \(s.now.place ?? "nil")")
@@ -1335,9 +1457,19 @@ nonisolated struct WatchTripAttackTests {
             )],
             before: 5 * 60, after: 0, destination: "Basel SBB", day: "", asOf: base
         )
-        let w = makePhoneWord(journey: j, texts: texts, truthTime: base + 30 * 60, phoneClockOffset: 0, since: base, mode: 0)
+        let w = makePhoneWord(
+            journey: j,
+            texts: texts,
+            truthTime: base + 30 * 60,
+            phoneClockOffset: 0,
+            since: base,
+            mode: 0
+        )
         var t = WatchTrips()
-        _ = t.hear(WatchNews(at: base + 30 * 60, state: .none, words: .own, journeys: [j], trip: w), now: base + 30 * 60)
+        _ = t.hear(
+            WatchNews(at: base + 30 * 60, state: .none, words: .own, journeys: [j], trip: w),
+            now: base + 30 * 60
+        )
         let longAfter = base + 120 * 60
         #expect(t.shown(texts, now: longAfter) == nil)
         #expect(!t.asksPhone(last: 0, now: longAfter), "asksPhone still true after trip expired!")
@@ -1364,9 +1496,19 @@ nonisolated struct WatchTripAttackTests {
         var oldJ = noLive
         oldJ.id = OutsideJourney.followed
         oldJ.asOf = base - 80 * 60
-        let w = makePhoneWord(journey: oldJ, texts: texts, truthTime: base + 12 * 60, phoneClockOffset: 0, since: base - 80 * 60, mode: 0)
+        let w = makePhoneWord(
+            journey: oldJ,
+            texts: texts,
+            truthTime: base + 12 * 60,
+            phoneClockOffset: 0,
+            since: base - 80 * 60,
+            mode: 0
+        )
         var ph = WatchTrips()
-        _ = ph.hear(WatchNews(at: base + 12 * 60, state: .none, words: .own, journeys: [oldJ], trip: w), now: base + 12 * 60)
+        _ = ph.hear(
+            WatchNews(at: base + 12 * 60, state: .none, words: .own, journeys: [oldJ], trip: w),
+            now: base + 12 * 60
+        )
         let fallback = try #require(ph.shown(texts, now: base + 15 * 60))
         #expect(!fallback.isPhones)
         #expect(fallback.isStale == true, "80-minute-old journey shown as fresh on fallback!")
@@ -1374,7 +1516,14 @@ nonisolated struct WatchTripAttackTests {
         var futureJ = noLive
         futureJ.id = OutsideJourney.followed
         futureJ.asOf = base
-        let futureW = makePhoneWord(journey: futureJ, texts: texts, truthTime: base, phoneClockOffset: 10 * 60, since: base, mode: 0)
+        let futureW = makePhoneWord(
+            journey: futureJ,
+            texts: texts,
+            truthTime: base,
+            phoneClockOffset: 10 * 60,
+            since: base,
+            mode: 0
+        )
         let keptNews = WatchNews(at: base + 10 * 60, state: .none, words: .own, journeys: [futureJ], trip: futureW)
         var r = WatchTrips()
         _ = r.hear(keptNews, now: base)
@@ -1484,7 +1633,10 @@ nonisolated struct WatchTripAttackTests {
         _ = t.sync(texts, now: base + 5 * 60)
         t.took(OutsideHeard(rides: j.rides, at: base + 9.5 * 60, tried: base + 9.5 * 60))
         let orders = t.sync(texts, now: base + 9.5 * 60)
-        let hasLeave = orders.contains { if case .book(let n) = $0 { n.id == WatchTrips.leaveID && n.at == base + 9.5 * 60 } else { false } }
+        let hasLeave = orders
+            .contains {
+                if case .book(let n) = $0 { n.id == WatchTrips.leaveID && n.at == base + 9.5 * 60 } else { false }
+            }
         #expect(hasLeave, "trip.leave was lost when trouble cleared 30 s before leave!")
     }
 
@@ -1515,7 +1667,10 @@ nonisolated struct WatchTripAttackTests {
         j.rides[1].dep = base + 44 * 60
         t.took(OutsideHeard(rides: j.rides, at: base + 23 * 60, tried: base + 23 * 60))
         let second = t.sync(texts, now: base + 23 * 60)
-        #expect(!second.contains { if case .book(let n) = $0 { n.kind == .trouble } else { false } }, "trouble repeated for the same missed change!")
+        #expect(
+            !second.contains { if case .book(let n) = $0 { n.kind == .trouble } else { false } },
+            "trouble repeated for the same missed change!"
+        )
     }
 
     /// Fault 12: `turn(after:)` missed `asksPhone` on a `.trouble` word, and `nextAsk` missed a nearer departure when ride 0 was delayed past ride 1.
@@ -1600,7 +1755,9 @@ nonisolated struct WatchTripAttackTests {
         let goodOrders = t.sync(texts, now: base + 25 * 60)
         #expect(t.shown(texts, now: base + 25 * 60)?.now.tone == .ride)
         #expect(goodOrders.contains(.cancel(WatchTrips.troubleID)))
-        #expect(goodOrders.contains { if case .book(let n) = $0 { n.id == "trip.off.1" && n.at == base + 104.5 * 60 } else { false } })
+        #expect(goodOrders
+            .contains { if case .book(let n) = $0 { n.id == "trip.off.1" && n.at == base + 104.5 * 60 } else { false }
+            })
     }
 
     /// Fault 14: Malformed followed journey with empty `rides` in `WatchNews` must never crash `hear` or `shown`.

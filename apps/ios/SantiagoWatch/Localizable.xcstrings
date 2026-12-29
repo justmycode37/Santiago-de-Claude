@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%@ %@": {},
     "%@ is cancelled": {
       "localizations": {
         "de": {
@@ -63,6 +64,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ non ferma più a %@"
+          }
+        }
+      }
+    },
+    "%lld min late": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld min Verspätung"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld min de retard"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld min di ritardo"
           }
         }
       }
@@ -539,28 +562,6 @@
         }
       }
     },
-    "End following": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nicht mehr mitverfolgen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ne plus suivre"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Smetti di seguire"
-          }
-        }
-      }
-    },
     "Find another way": {
       "localizations": {
         "de": {
@@ -935,28 +936,6 @@
         }
       }
     },
-    "Next step": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nächster Schritt"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Étape suivante"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prossimo passo"
-          }
-        }
-      }
-    },
     "Next stop": {
       "localizations": {
         "de": {
@@ -1085,6 +1064,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nessun viaggio seguito."
+          }
+        }
+      }
+    },
+    "No location found": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein Standort gefunden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position introuvable"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posizione non trovata"
           }
         }
       }
@@ -1437,6 +1438,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Santiago non ha partenze per questa fermata."
+          }
+        }
+      }
+    },
+    "Santiago needs your exact position for this. Switch on Precise Location in the watch’s Settings.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dafür braucht Santiago Ihren genauen Standort. Schalten Sie «Genauer Standort» in den Einstellungen der Uhr ein."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago a besoin de votre position exacte pour cela. Activez « Position exacte » dans les réglages de la montre."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per questo Santiago ha bisogno della tua posizione esatta. Attiva «Posizione esatta» nelle impostazioni dell’orologio."
           }
         }
       }

@@ -9,10 +9,21 @@ import Testing
     private let bern = WatchSpot(latitude: 46.9490, longitude: 7.4390)
     private struct NoAnswer: Error {}
 
-    private func ride(_ dep: Double, _ arr: Double, _ trouble: OutsideJourney.Ride.Trouble? = nil) -> OutsideJourney.Ride {
-        OutsideJourney.Ride(label: "S3", from: "Bern", to: "Thun", dep: now + dep * 60, arr: now + arr * 60, trouble: trouble)
+    private func ride(_ dep: Double, _ arr: Double, _ trouble: OutsideJourney.Ride.Trouble? = nil) -> OutsideJourney
+        .Ride
+    {
+        OutsideJourney.Ride(
+            label: "S3",
+            from: "Bern",
+            to: "Thun",
+            dep: now + dep * 60,
+            arr: now + arr * 60,
+            trouble: trouble
+        )
     }
-    private func way(_ id: String, _ rides: [OutsideJourney.Ride], before: Double = 0, after: Double = 0) -> OutsideJourney {
+    private func way(_ id: String, _ rides: [OutsideJourney.Ride], before: Double = 0,
+                     after: Double = 0) -> OutsideJourney
+    {
         OutsideJourney(id: id, rides: rides, before: before * 60, after: after * 60, destination: "Thun", day: "")
     }
 
@@ -21,10 +32,16 @@ import Testing
     @Test func aBoardIsAskedForEveryHalfMinuteAndSoonerAfterAFailure() {
         func board(_ min: Double, fails: Int = 0) -> KeptBoard {
             var d = OutsideDeparture(
-                dep: 0, aimed: 0, live: true, cancelled: false, category: "S", number: "3", operator: "", to: "Belp", platform: nil, planned: nil, kind: .platform
+                dep: 0, aimed: 0, live: true, cancelled: false, category: "S", number: "3", operator: "", to: "Belp",
+                platform: nil, planned: nil, kind: .platform
             )
             d.dep = UInt32(now + min * 60)
-            return KeptBoard(departures: [d], at: Date(timeIntervalSince1970: now), tried: Date(timeIntervalSince1970: now), fails: fails)
+            return KeptBoard(
+                departures: [d],
+                at: Date(timeIntervalSince1970: now),
+                tried: Date(timeIntervalSince1970: now),
+                fails: fails
+            )
         }
         #expect(WatchAsks.next(nil, now: now) <= now)
         #expect(WatchAsks.next(board(5), now: now) == now + 30)
@@ -41,11 +58,16 @@ import Testing
         func board(_ mins: [Double]) -> KeptBoard {
             let all = mins.map { min in
                 OutsideDeparture(
-                    dep: UInt32(now + min * 60), aimed: 0, live: true, cancelled: false, category: "S", number: "3", operator: "", to: "Belp", platform: nil,
+                    dep: UInt32(now + min * 60), aimed: 0, live: true, cancelled: false, category: "S", number: "3",
+                    operator: "", to: "Belp", platform: nil,
                     planned: nil, kind: .platform
                 )
             }
-            return KeptBoard(departures: all, at: Date(timeIntervalSince1970: now), tried: Date(timeIntervalSince1970: now))
+            return KeptBoard(
+                departures: all,
+                at: Date(timeIntervalSince1970: now),
+                tried: Date(timeIntervalSince1970: now)
+            )
         }
         #expect(board((0 ..< 40).map { Double($0) * 2 }).ahead(now).count == 31)
         #expect(board((0 ..< 200).map { Double($0) / 4 }).ahead(now).count == KeptBoard.mostRows)
@@ -56,7 +78,8 @@ import Testing
     @Test func whatLeavesBeforeTheyAreThereStandsBack() {
         func leaves(_ min: Double) -> OutsideDeparture {
             OutsideDeparture(
-                dep: UInt32(now + min * 60), aimed: 0, live: true, cancelled: false, category: "S", number: "3", operator: "", to: "Belp", platform: nil,
+                dep: UInt32(now + min * 60), aimed: 0, live: true, cancelled: false, category: "S", number: "3",
+                operator: "", to: "Belp", platform: nil,
                 planned: nil, kind: .platform
             )
         }
@@ -89,21 +112,27 @@ import Testing
     }
 
     @Test func waysAreAskedForAgainOnceTheyHaveGoneOrSomebodyHasWalkedOn() {
-        let k = KeptWays().after(.success([way("a", [ride(5, 30)])]), from: bern, now: now)
+        let k = KeptWays().after(.success(.init(ways: [way("a", [ride(5, 30)])])), to: "Thun", from: bern, now: now)
         var on = bern
         on.latitude += 0.003 // (330 m)
         #expect(KeptWays().nextAsk(now, here: bern) <= now)
         #expect(k.nextAsk(now, here: bern) == now + 90)
         #expect(k.nextAsk(now, here: on) == now + 15)
         #expect(k.nextAsk(now + 6 * 60, here: bern) == now + 15)
-        #expect(k.after(.failure(NoAnswer()), from: bern, now: now).nextAsk(now, here: bern) == now + 2)
+        #expect(k.after(.failure(NoAnswer()), to: "Thun", from: bern, now: now).nextAsk(now, here: bern) == now + 2)
     }
 
     // MARK: Which
 
     @Test func theFirstToArriveIsOnTopAndWhatDoesNotGoIsNeverThatOne() {
         let k = KeptWays(
-            ways: [way("off", [ride(2, 20, .cancelled)]), way("slow", [ride(4, 60)]), way("best", [ride(9, 40)]), way("later", [ride(30, 70)]), way("gone", [ride(-3, 20)])],
+            ways: [
+                way("off", [ride(2, 20, .cancelled)]),
+                way("slow", [ride(4, 60)]),
+                way("best", [ride(9, 40)]),
+                way("later", [ride(30, 70)]),
+                way("gone", [ride(-3, 20)])
+            ],
             from: bern, at: now, tried: now
         )
         #expect(k.left(now).map(\.id) == ["best", "off", "slow", "later"])
@@ -114,7 +143,8 @@ import Testing
     @Test func theEnginesChoiceIsOnTopUntilItHasGone() {
         let k = KeptWays(ways: [way("a", [ride(2, 20)]), way("b", [ride(8, 30)])], chosen: "b", at: now)
         #expect(k.best(now)?.id == "b" && k.left(now).map(\.id) == ["b", "a"])
-        #expect(KeptWays(ways: [way("a", [ride(2, 20)]), way("b", [ride(-8, 30)])], chosen: "b", at: now).best(now)?.id == "a")
+        #expect(KeptWays(ways: [way("a", [ride(2, 20)]), way("b", [ride(-8, 30)])], chosen: "b", at: now).best(now)?
+            .id == "a")
     }
 
     @Test func theSameRidesAsTheyWereHeardOfLast() {
@@ -124,6 +154,23 @@ import Testing
         let k = KeptWays(ways: [way("b", [ride(9, 40)]), late], at: now)
         #expect(k.latest(early)?.id == "x")
         #expect(k.latest(way("a", [ride(5, 30)])) == nil)
+    }
+
+    @Test func whereTheEngineWouldWalkThatIsOnTop() {
+        let walk = OutsidePlan.Walk(leave: now, arrive: now + 14 * 60, metres: 1100), bus = way("bus", [ride(3, 12)])
+        let foot = KeptWays().after(.success(.init(ways: [bus], walk: walk)), to: "Thun", from: bern, now: now)
+        #expect(foot.left(now).map(\.id) == [KeptWays.walk, "bus"])
+        #expect(foot.best(now)?.end(now) == now + 14 * 60 && foot.best(now)?.destination == "Thun")
+        let ride = KeptWays().after(
+            .success(.init(ways: [bus], walk: walk, best: "bus")),
+            to: "Thun",
+            from: bern,
+            now: now
+        )
+        #expect(ride.left(now).map(\.id) == ["bus", KeptWays.walk])
+        // (no way at all: it is asked again, but not every few seconds)
+        let none = KeptWays().after(.success(.init()), to: "Thun", from: bern, now: now)
+        #expect(none.left(now).isEmpty && none.nextAsk(now, here: bern) == now + WatchAsks.waysS)
     }
 
     @Test func ofTwoThatArriveTogetherTheLaterStart() {
@@ -146,25 +193,41 @@ import Testing
 
     @Test func aFailureKeepsWhatWasKnownAndSaysItsAge() {
         let w = OutsideWords.own
-        var k = KeptWays().after(.success([way("a", [ride(25, 50)])]), from: bern, now: now)
+        var k = KeptWays().after(.success(.init(ways: [way("a", [ride(25, 50)])])), to: "Thun", from: bern, now: now)
         #expect(k.status(w, now: now) == nil)
-        #expect(k.status(w, now: now + 200) == OutsideWords.fill(w.asOf, OutsideClock.hm(Date(timeIntervalSince1970: now))))
-        k = k.after(.failure(URLError(.notConnectedToInternet)), from: bern, now: now + 10)
+        #expect(k.status(w, now: now + 200) == OutsideWords.fill(
+            w.asOf,
+            OutsideClock.hm(Date(timeIntervalSince1970: now))
+        ))
+        k = k.after(.failure(URLError(.notConnectedToInternet)), to: "Thun", from: bern, now: now + 10)
         #expect(k.ways.count == 1 && k.status(w, now: now + 10) == nil)
-        k = k.after(.failure(URLError(.notConnectedToInternet)), from: bern, now: now + 12)
-        #expect(k.status(w, now: now + 12) == OutsideWords.fill(w.offlineAsOf, OutsideClock.hm(Date(timeIntervalSince1970: now))))
+        k = k.after(.failure(URLError(.notConnectedToInternet)), to: "Thun", from: bern, now: now + 12)
+        #expect(k.status(w, now: now + 12) == OutsideWords.fill(
+            w.offlineAsOf,
+            OutsideClock.hm(Date(timeIntervalSince1970: now))
+        ))
     }
 
     // MARK: The steps
 
     @Test func theStepsOfAJourneyAndTheOneSomebodyIsOn() {
         let j = way("a", [ride(10, 30), ride(40, 60)], before: 6, after: 4)
-        func kinds(_ m: Double) -> [WatchStep] { WatchStep.all(j, now: now + m * 60) }
+        func kinds(_ m: Double) -> [WatchStep] {
+            WatchStep.all(j, now: now + m * 60)
+        }
         let all = kinds(20)
-        #expect(all.map(\.kind) == [.walk(6), .ride(j.rides[0]), .change(10, isMissed: false), .ride(j.rides[1]), .walk(4), .there("Thun")])
+        #expect(all.map(\.kind) == [
+            .walk(6),
+            .ride(j.rides[0]),
+            .change(10, isMissed: false),
+            .ride(j.rides[1]),
+            .walk(4),
+            .there("Thun")
+        ])
         #expect(all.map(\.isNow) == [false, true, false, false, false, false])
         #expect(all[0].when == .done && all[1].when == .now(0.5) && all[2].when == .ahead)
-        #expect(WatchStep.current(kinds(0)) == 0 && WatchStep.current(kinds(35)) == 2 && WatchStep.current(kinds(62)) == 4)
+        #expect(WatchStep.current(kinds(0)) == 0 && WatchStep.current(kinds(35)) == 2 && WatchStep
+            .current(kinds(62)) == 4)
         #expect(WatchStep.all(way("b", [ride(1, 9)]), now: now).count == 1)
     }
 
@@ -182,13 +245,20 @@ import Testing
 
     @Test func minutesStepWithTheClock() {
         let t = (now / 60).rounded(.down) * 60
-        #expect(WatchMinutes.left(t + 300, t) == 5 && WatchMinutes.left(t + 300, t + 59) == 5 && WatchMinutes.left(t + 300, t + 60) == 4)
+        #expect(WatchMinutes.left(t + 300, t) == 5 && WatchMinutes.left(t + 300, t + 59) == 5 && WatchMinutes.left(
+            t + 300,
+            t + 60
+        ) == 4)
         #expect(WatchMinutes.left(t - 60, t) == 0)
         #expect(WatchMinutes.counts(t + 59 * 60, t) && !WatchMinutes.counts(t + 3600, t))
     }
 
     @Test func aPlatformInTheDetailIsASign() {
-        #expect(TripNow.parts("Platform 41/42 · 14:40 · level −3") == [.sign("41/42", "Platform"), .words("14:40"), .words("level −3")])
+        #expect(TripNow.parts("Platform 41/42 · 14:40 · level −3") == [
+            .sign("41/42", "Platform"),
+            .words("14:40"),
+            .words("level −3")
+        ])
         #expect(TripNow.parts("Gleis 11 → 41/42") == [.sign("41/42", "Gleis")])
         #expect(TripNow.parts("Voie 5") == [.sign("5", "Voie")] && TripNow.parts("Kante B") == [.sign("B", "Kante")])
         #expect(TripNow.parts("Platform 7AB") == [.sign("7AB", "Platform")])
@@ -197,12 +267,17 @@ import Testing
     }
 
     @Test func theTownIsLeftOutBesideWhereTheyAre() {
-        func short(_ s: String) -> String { NearStop(stop: OutsideStop(uic: "8500001", name: s), mode: .bus, metres: 1).shortName }
-        #expect(short("Bern, Hirschengraben") == "Hirschengraben" && short("Bern") == "Bern" && short("Uster, A") == "Uster, A")
+        func short(_ s: String) -> String {
+            NearStop(stop: OutsideStop(uic: "8500001", name: s), mode: .bus, metres: 1)
+                .shortName
+        }
+        #expect(short("Bern, Hirschengraben") == "Hirschengraben" && short("Bern") == "Bern" && short("Uster, A") ==
+            "Uster, A")
     }
 
     @Test func wordsOfAnEarlierVersionAreFilledWithTheWatchsOwn() throws {
-        var old = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(WatchWords.own)) as? [String: String])
+        var old = try #require(try JSONSerialization
+            .jsonObject(with: JSONEncoder().encode(WatchWords.own)) as? [String: String])
         old["noTrip"] = nil
         old["start"] = "Los"
         let read = try JSONDecoder().decode(WatchWords.self, from: JSONSerialization.data(withJSONObject: old))

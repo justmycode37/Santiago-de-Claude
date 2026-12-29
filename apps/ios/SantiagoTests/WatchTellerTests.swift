@@ -267,7 +267,7 @@ final class WatchTellerTests: XCTestCase {
 
     /// Before the unlock nobody knows anything: the watch is answered at once, and what it wants waits.
     func testBeforeTheStoresAreThereAnAskWaits() async throws {
-        let line = WatchLine()
+        let line = WatchLink()
         var answers = 0
         for what in [WatchAsk.news, .open(.home)] {
             line.session(.default, didReceiveMessage: WatchParcel.pack(what, as: WatchParcel.ask)) { _ in answers += 1 }

@@ -22,6 +22,8 @@ import Observation
     }
 
     #if DEBUG
-        func make(_ all: [NearStop]) { (stops, isMadeUp) = (all, true) }
+        func make(_ all: [NearStop]) {
+            (stops, isMadeUp) = (all, true)
+        }
     #endif
 }

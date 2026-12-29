@@ -114,7 +114,12 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
         case .work: ways(OutsidePlace.work)
         case .saved(let id): ways(id)
         case .board(let uic):
-            path = [.board((news.map { $0.stops + [$0.last].compactMap(\.self) } ?? []).first { $0.uic == uic } ?? OutsideStop(uic: uic, name: words.departures))]
+            path =
+                [.board((news.map { $0.stops + [$0.last].compactMap(\.self) } ?? [])
+                            .first { $0.uic == uic } ?? OutsideStop(
+                                uic: uic,
+                                name: words.departures
+                            ))]
         case .journey(let id):
             if id == OutsideJourney.followed { return path = [.trip] }
             // (a saved one is shown with its steps and Start)
@@ -144,6 +149,14 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
         #endif
         return position.state
     }
+    /// Why nothing can be planned from here, where they can do something about it.
+    var noPosition: String? {
+        switch whereabouts {
+        case .refused: watchWords.allowPosition
+        case .imprecise: watchWords.exactPosition
+        default: nil
+        }
+    }
     /// Well enough known to plan from; a fix of a whole district is not.
     var here: WatchSpot? {
         guard case .at(let c, let metres) = whereabouts, metres <= 500 else { return nil }
@@ -151,13 +164,20 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
     }
     /// How to ask for the ways to a place now.
     func ask(_ place: WatchPlace) -> WaysStore.Ask? {
-        (here ?? place.from).map { WaysStore.Ask(from: $0, options: news?.options ?? Data(), engine: state.engine) }
+        (here ?? place.from).map { WaysStore.Ask(
+            from: $0,
+            options: news?.options ?? Data(),
+            lessOutside: news?.lessOutside ?? false,
+            engine: state.engine
+        ) }
     }
 
     // MARK: What is on show
 
     /// The page is the one somebody looks at now: only that one asks.
-    func isOnShow(_ page: WatchPage) -> Bool { isInFront && path.last == page }
+    func isOnShow(_ page: WatchPage) -> Bool {
+        isInFront && path.last == page
+    }
     var isHomeOnShow: Bool { isInFront && path.isEmpty }
     /// The place whose ways are on show, or one of them.
     var placeOnShow: WatchPlace? {
@@ -182,7 +202,8 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
               let edge = s.edges.first else { return nil }
         return WatchPlace(
             title: stop.name,
-            symbol: s.mode == .train ? "tram" : s.mode == .boat ? "ferry" : s.mode == .cable ? "cablecar" : s.mode == .tram ? "tram" : "bus",
+            symbol: s.mode == .train ? "tram" : s.mode == .boat ? "ferry" : s.mode == .cable ? "cablecar" : s
+                .mode == .tram ? "tram" : "bus",
             spot: WatchSpot(latitude: edge.latitude, longitude: edge.longitude, station: stop.stations.first)
         )
     }
@@ -200,7 +221,11 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
         }
     }
     private func place(called name: String?) async -> WatchPlace? {
-        guard let name, let pack = await PlatformStore.shared.pack(), let stop = StopSearch.find(name, in: pack, limit: 1).first else { return nil }
+        guard let name, let pack = await PlatformStore.shared.pack(), let stop = StopSearch.find(
+            name,
+            in: pack,
+            limit: 1
+        ).first else { return nil }
         return await place(of: stop)
     }
 

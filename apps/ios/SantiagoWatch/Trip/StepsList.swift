@@ -15,22 +15,31 @@ struct TripStepsPage: View {
                     let steps = WatchStep.all(journey, now: now), current = WatchStep.current(steps)
                     StepsList(steps: steps, words: model.words)
                         // (it opens at the present step, and goes on with the trip)
-                        .onChange(of: current, initial: true) { if let current, current > 0 { scroll.scrollTo(current, anchor: .top) } }
+                        .onChange(of: current, initial: true) { if let current, current > 0 { scroll.scrollTo(
+                            current,
+                            anchor: .top
+                        ) } }
                 }
                 .padding(.horizontal, WatchSize.side)
-                if isSilent { Says(text: model.watchWords.noNotices, symbol: "bell.slash").padding(.horizontal, WatchSize.side).padding(.top, 12) }
-                if model.trip.isPhones { PhoneButton(link: .journey(OutsideJourney.followed)).padding(.horizontal, WatchSize.side).padding(.top, 16) }
+                if isSilent { Says(text: model.watchWords.noNotices, symbol: "bell.slash").padding(
+                    .horizontal,
+                    WatchSize.side
+                ).padding(.top, 12) }
+                if model.trip.isPhones { PhoneButton(link: .journey(OutsideJourney.followed)).padding(
+                    .horizontal,
+                    WatchSize.side
+                ).padding(.top, 16) }
                 // (at the end of everything, and it asks: nobody ends a trip by chance)
                 Button { isAsking = true } label: { Text(verbatim: words.end).frame(maxWidth: .infinity) }
                     .padding(.horizontal, WatchSize.side).padding(.top, model.trip.isPhones ? 4 : 16).id("end")
             }
             #if DEBUG
-                .task {
-                    guard model.made.isDown, model.made.isAtEnd else { return }
-                    try? await Task.sleep(for: .seconds(0.8))
-                    scroll.scrollTo("end", anchor: .bottom)
-                    isAsking = model.made.isAsking
-                }
+            .task {
+                guard model.made.isDown, model.made.isAtEnd else { return }
+                try? await Task.sleep(for: .seconds(0.8))
+                scroll.scrollTo("end", anchor: .bottom)
+                isAsking = model.made.isAsking
+            }
             #endif
         }
         .confirmationDialog(Text(verbatim: words.destination), isPresented: $isAsking, titleVisibility: .visible) {
@@ -57,6 +66,7 @@ private struct StepRow: View {
     let step: WatchStep
     let words: OutsideWords
     @ScaledMetric(relativeTo: .callout) private var letters = 16.0
+    @Environment(\.layoutDirection) private var direction
 
     var body: some View {
         HStack(alignment: .top, spacing: 9) {
@@ -72,7 +82,8 @@ private struct StepRow: View {
         case .walk(let min): foot(words.walk, min, "figure.walk")
         case .change(let min, let isMissed):
             if isMissed {
-                Text(verbatim: OutsideWords.fill(words.noTime, "")).font(.callout.weight(.semibold)).foregroundStyle(Palette.alert)
+                Text(verbatim: OutsideWords.fill(words.noTime, "")).font(.callout.weight(.semibold))
+                    .foregroundStyle(Palette.alert)
             } else { foot(words.change, min, "figure.walk") }
         case .there(let name):
             HStack(alignment: .firstTextBaseline) {
@@ -86,14 +97,20 @@ private struct StepRow: View {
     }
 
     private func foot(_ what: String, _ min: Int, _ symbol: String) -> some View {
-        Text(verbatim: "\(what) · \(min) \(words.minutes)").foregroundStyle(Palette.small).font(.footnote).padding(.vertical, 3)
+        Text(verbatim: LineOrder.line("\(what) · \(min) \(words.minutes)", isRightToLeft: direction == .rightToLeft))
+            .foregroundStyle(Palette.small).font(.footnote).padding(
+                .vertical,
+                3
+            )
     }
 
     private func ride(_ r: OutsideJourney.Ride) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             stop(r.from, r.dep, r.late, isOff: r.trouble == .cancelled || r.trouble == .from)
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 7) { TripBadge(badge: r.badge(words)); toward(r).fixedSize(); Spacer(minLength: 0); sign(r) }
+                HStack(spacing: 7) {
+                    TripBadge(badge: r.badge(words)); toward(r).fixedSize(); Spacer(minLength: 0); sign(r)
+                }
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 7) { TripBadge(badge: r.badge(words)); Spacer(minLength: 0); sign(r) }
                     toward(r).fixedSize(horizontal: false, vertical: true)
@@ -104,7 +121,8 @@ private struct StepRow: View {
     }
 
     private func toward(_ r: OutsideJourney.Ride) -> some View {
-        Text(verbatim: r.trouble == .cancelled ? words.cancelled : r.toward).font(r.trouble == .cancelled ? .callout.weight(.semibold) : .footnote)
+        Text(verbatim: r.trouble == .cancelled ? words.cancelled : r.toward)
+            .font(r.trouble == .cancelled ? .callout.weight(.semibold) : .footnote)
             .foregroundStyle(r.trouble == .cancelled ? Palette.alert : Palette.small)
     }
     @ViewBuilder private func sign(_ r: OutsideJourney.Ride) -> some View {
@@ -129,12 +147,15 @@ private struct StepRow: View {
             // (a long name has the whole width: no word is broken for the sake of the time)
             VStack(alignment: .leading, spacing: 1) {
                 title(1).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true)
-                HStack(alignment: .firstTextBaseline, spacing: 4) { time(t, isOff: isOff); Late(minutes: late).font(.footnote) }
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    time(t, isOff: isOff); Late(minutes: late).font(.footnote)
+                }
             }
         }
     }
     private func time(_ t: Double, isOff: Bool = false) -> some View {
-        Text(verbatim: OutsideClock.hm(Date(timeIntervalSince1970: t))).font(.callout).monospacedDigit().strikethrough(isOff).fixedSize()
+        Text(verbatim: OutsideClock.hm(Date(timeIntervalSince1970: t))).font(.callout).monospacedDigit()
+            .strikethrough(isOff).fixedSize()
     }
 
     /// The line at the side: a ride's in its colour, dots on foot, and the traveller on the present one.
@@ -147,10 +168,18 @@ private struct StepRow: View {
                     Capsule().fill(Color(hex: c.darkLine)).frame(width: 5)
                 case .walk, .change:
                     VStack(spacing: 4) {
-                        ForEach(0 ..< max(2, Int(g.size.height / 8)), id: \.self) { _ in Circle().fill(Palette.small).frame(width: 3.5, height: 3.5) }
+                        ForEach(0 ..< max(2, Int(g.size.height / 8)), id: \.self) { _ in
+                            Circle().fill(Palette.small).frame(
+                                width: 3.5,
+                                height: 3.5
+                            )
+                        }
                     }
                     .frame(maxHeight: .infinity)
-                case .there: Circle().strokeBorder(Palette.ink, lineWidth: 2.5).frame(width: 11, height: 11).padding(.top, 4)
+                case .there: Circle().strokeBorder(Palette.ink, lineWidth: 2.5).frame(width: 11, height: 11).padding(
+                        .top,
+                        4
+                    )
                 }
                 if case .now(let share) = step.when {
                     ZStack {

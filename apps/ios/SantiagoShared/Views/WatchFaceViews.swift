@@ -372,9 +372,12 @@
         private func details(_ n: TripNow) -> [String] {
             let rest = shown.stop.isThen ? "" : (n.detail ?? "").components(separatedBy: " · ").first ?? ""
             let isTime = rest.first?.isNumber == true
-            let text = [n.day, isTime ? rest : n.day == nil ? n.watchLabel(shown.words, at: at, isDimmed: isDimmed) : nil]
-                .compactMap(\.self)
-                .joined(separator: " · ")
+            let text = [
+                n.day,
+                isTime ? rest : n.day == nil ? n.watchLabel(shown.words, at: at, isDimmed: isDimmed) : nil
+            ]
+            .compactMap(\.self)
+            .joined(separator: " · ")
             return TripNow.shorter(text).map { LineOrder.line($0, isRightToLeft: shown.isRightToLeft) }
         }
 
