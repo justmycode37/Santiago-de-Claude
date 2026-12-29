@@ -87,8 +87,8 @@ class KanteClientTest {
         failure(14) { nearby.getTrip(TripRequest.getDefaultInstance()) }
         failure(14) { nearby.liveTrip(TripRequest.getDefaultInstance()) }
         failure(9) { nearby.getFormation(FormationRequest.getDefaultInstance()) }
-        client.due(DueRequest.newBuilder().setStation("st:1").build())
-        assertEquals(listOf("Due"), calls)
+        failure(14) { client.due(DueRequest.newBuilder().setStation("st:1").build()) }
+        assertTrue(calls.isEmpty())
     }
 
     @Test

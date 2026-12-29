@@ -207,14 +207,10 @@ internal constructor(
     fun streamVehicles(request: StreamVehiclesRequest): Flow<VehiclesResponse> =
         call("StreamVehicles", request, VehiclesResponse.parser(), streaming = true)
 
-    suspend fun due(request: DueRequest): DueResponse =
-        if (request.hasNear()) cached("CachedDue", request, DueResponse.parser())
-        else unary("Due", request, DueResponse.parser(), 6_000)
+    suspend fun due(request: DueRequest): DueResponse = cached("CachedDue", request, DueResponse.parser())
 
     suspend fun identify(request: IdentifyRequest): IdentifyResponse =
         cached("CachedIdentify", request, IdentifyResponse.parser())
-
-    suspend fun match(request: MatchRequest): MatchResponse = unary("Match", request, MatchResponse.parser())
 
     private suspend fun <T : MessageLite> unary(
         method: String,

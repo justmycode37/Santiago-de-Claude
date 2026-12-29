@@ -467,12 +467,7 @@ export const KANTE = {
       ? call((rpc, o) => rpc.vehicles({ bbox, t: t ?? CLOCK.simS() }, o), { pinned: t != null })
       : cached((rpc, o) => rpc.vehicles({ bbox, t: t ?? CLOCK.simS() }, o)),
   due: (req: KanteAsk<typeof DueRequestSchema>, ms?: number) =>
-    req.at?.case === 'station'
-      ? call((rpc, o) => rpc.due({ ...req, t: req.t ?? CLOCK.simS() }, o), {
-          timeout: ms || 6000,
-          pinned: req.t != null,
-        })
-      : cached((rpc, o) => rpc.due({ ...req, t: req.t ?? CLOCK.simS() }, o), ms || 6000),
+    cached((rpc, o) => rpc.due({ ...req, t: req.t ?? CLOCK.simS() }, o), ms || 6000),
   plan: (req: KanteAsk<typeof PlanRequestSchema>, publicTrip = false) => {
     const body = req.time != null || req.page ? req : { ...req, time: CLOCK.simS() },
       timeout = (req.via?.length ?? 0) > 1 ? 30000 : 15000;

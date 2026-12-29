@@ -359,12 +359,13 @@ fn preparing_a_trip_does_not_download_a_replacement_if_the_engine_breaks() {
     assert_eq!(a.is(), State::Closed);
 }
 
-const CACHED: [(&str, &str); 9] = [
+const CACHED: [(&str, &str); 10] = [
     ("CachedPlan", "Plan"),
     ("CachedWalk", "PlanWalk"),
     ("CachedVehicles", "Vehicles"),
     ("CachedRefresh", "Refresh"),
     ("CachedDue", "Due"),
+    ("CachedMatch", "Match"),
     ("CachedGetTrip", "GetTrip"),
     ("CachedDepartures", "Departures"),
     ("CachedIdentify", "Identify"),

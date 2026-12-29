@@ -705,6 +705,7 @@ await testAsync('record the browser worker and every network method for personal
       await k.vehicles(box);
       eq(await failure(k.streamVehicles(box, new AbortController().signal).next()), 'private');
       await k.due({ at: { case: 'near', value: pos } });
+      await k.due(AT);
       await k.reverse(pos);
       await k.refresh([]);
       await k.cached.trip('near', '2026-12-13');
@@ -716,6 +717,7 @@ await testAsync('record the browser worker and every network method for personal
           'CachedPlan',
           'CachedWalk',
           'CachedVehicles',
+          'CachedDue',
           'CachedDue',
           'CachedReverse',
           'CachedRefresh',
@@ -729,11 +731,10 @@ await testAsync('record the browser worker and every network method for personal
       assert(start.case === 'from' && start.value.pos?.lonE7 === pos.lonE7);
       deepEq(sent, ['GetMeta']);
       await k.plan({ start: { case: 'from', value: { pos: coord(a) } }, to: { pos: coord(b) } }, publicRoute(a, b));
-      await k.due(AT);
       await k.vehicles({ southWest: coord(a), northEast: coord(b) }, undefined, true);
       await k.trip('public');
       await k.departures(AT);
-      const ordinary = ['GetMeta', 'Plan', 'Due', 'Vehicles', 'GetTrip', 'Departures'];
+      const ordinary = ['GetMeta', 'Plan', 'Vehicles', 'GetTrip', 'Departures'];
       deepEq(sent, ordinary);
       worker!.onmessage!({ data: { type: 'off', isSoon: false, why: 'no memory' } });
       eq(await failure(k.plan(body)), 'private');

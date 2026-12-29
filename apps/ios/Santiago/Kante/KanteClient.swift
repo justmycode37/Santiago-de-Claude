@@ -234,14 +234,14 @@ nonisolated final class KanteClient: @unchecked Sendable {
         )
     }
     func due(_ r: Kante_V1_DueRequest) async throws -> Kante_V1_DueResponse {
-        if case .near? = r.at { return try await cached("CachedDue", r) }
-        return try await unary("Due", r, timeout: 6)
+        // A station ID can come from the camera just as a coordinate can come from GPS.
+        try await cached("CachedDue", r)
     }
     func identify(_ r: Kante_V1_IdentifyRequest) async throws -> Kante_V1_IdentifyResponse {
         try await cached("CachedIdentify", r)
     }
     func match(_ r: Kante_V1_MatchRequest) async throws -> Kante_V1_MatchResponse {
-        try await unary("Match", r)
+        try await cached("CachedMatch", r)
     }
 
     /// The live vehicles as a stream: one `VehiclesResponse` per update, until the task is cancelled.
