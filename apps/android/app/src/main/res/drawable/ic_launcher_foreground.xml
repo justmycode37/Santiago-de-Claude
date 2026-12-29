@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- White train and rail glyph from apps/web/icons/icon.svg and apps/ios/Santiago/AppIcon.icon,
+     scaled to fit the Android adaptive-icon safe zone (66 dp circle inside the 108 dp canvas). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.72"
+        android:scaleY="0.72"
+        android:translateX="18.72"
+        android:translateY="17.28">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M20,26 H44 C59,26 65,31 73,41 L81,52 C86,59 84,64 75,64 H20 Q14,64 14,58 V56 Q14,50 20,50 H32 A4,4 0 0,0 32,42 H20 Q14,42 14,36 V32 Q14,26 20,26 Z M44,40 V46 Q44,50 48,50 H64 Q68,50 65,46 L62,42 Q57,35 48,35 Q44,35 44,40 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M17,70 H81 A3,3 0 0,1 84,73 A3,3 0 0,1 81,76 H17 A3,3 0 0,1 14,73 A3,3 0 0,1 17,70 Z" />
+    </group>
+</vector>
