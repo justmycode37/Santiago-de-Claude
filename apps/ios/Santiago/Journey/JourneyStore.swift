@@ -597,6 +597,9 @@ final class JourneyStore {
         if reopenedKey == nil { reopenedKey = tripKey } else if reopenedKey != tripKey { isReopening = false }
         copy = isReopening ? JourneyCopy(data: defaults.data(forKey: JourneyCopy.key), to: to.shownName, now: now()) :
             nil
+        let incoming = restoring == nil && join == nil ? shared : nil
+        let linked = incoming?.from.station == start.station && incoming?.to.station == end.station
+            && end.station != nil && incoming?.via == via
         let trip = JourneyTrip(
             from: start,
             to: end,
@@ -605,6 +608,7 @@ final class JourneyStore {
             options: settings.planOptions,
             lessOutside: settings.lessOutside,
             wanted: (restoring ?? shared)?.rides,
+            linkedStart: linked ? incoming?.from.station : nil,
             friend: join?.friend
         )
         phase = .loading
@@ -935,7 +939,8 @@ final class JourneyStore {
     }
 
     private func show(_ r: PlanResult?, timelines: [String: JourneyTimeline] = [:], selected: String? = nil,
-                      publicIDs: Set<String> = []) {
+                      publicIDs: Set<String> = [])
+    {
         self.publicIDs = publicIDs
         let onboard = onboardJourney.flatMap { o in self.timelines[o.id].map { (o.id, $0) } }
         result = r
@@ -1088,7 +1093,7 @@ final class JourneyStore {
         let mine = page, settings = app.settings.settings
         defer { if mine == page { (loadingMore, isLoadingEarlier) = (false, false) } }
         do {
-            let planner = JourneyPlanner(plan: engine.plan)
+            let planner = engine.planner(linked: shared != nil && restoring == nil && join == nil)
             guard let (r, moved) = try await planner.more(
                 old,
                 earlier: earlier,
@@ -1862,6 +1867,7 @@ extension JourneyEngine {
             known: { kante.knownMeta },
             ready: { await kante.ready() },
             plan: { try await kante.plan($0) },
+            planLink: { try await kante.plan($0, linked: true) },
             walk: { try await kante.planWalk($0) },
             cachedTrip: { try await kante.cachedTrip($0) },
             publicRefresh: { try await kante.refresh($0, localOnly: false) },

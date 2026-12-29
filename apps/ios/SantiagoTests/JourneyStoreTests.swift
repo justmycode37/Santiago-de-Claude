@@ -38,25 +38,27 @@ final class JourneyStoreTests: XCTestCase {
         var fetched = 0
         var engine: JourneyEngine {
             var engine = JourneyEngine(known: { self.meta }, ready: { self.meta },
-                          plan: { r in
-                              self.lock.withLock { self._plans.append(r) }
-                              let answer = Result { Fx.chosen(try self.plan(r), for: r) }
-                              await self.gate?.wait()
-                              return try answer.get()
-                          },
-                          walk: { r in
-                              self.lock.withLock { self._walks += 1 }; if self
-                                  .isHeld(r) { await self.walkGate?.wait() }; return .with {
-                                  $0.durationS = 240; $0.distanceM = 300; $0.geometry = self.walkGeometry
-                              }
-                          },
-                          trip: { r in self.lock.withLock { self._trips.append(r.id) }; return try self.trip(r) },
-                          reverse: { r in
-                              self.lock.withLock { self._reversed += 1 }
-                              await self.gate?.wait()
-                              let name = try self.place()
-                              return .with { ($0.name, $0.pos, $0.distM) = (name, r.pos, 4) }
-                          })
+                                       plan: { r in
+                                           self.lock.withLock { self._plans.append(r) }
+                                           let answer = Result { Fx.chosen(try self.plan(r), for: r) }
+                                           await self.gate?.wait()
+                                           return try answer.get()
+                                       },
+                                       walk: { r in
+                                           self.lock.withLock { self._walks += 1 }; if self
+                                               .isHeld(r) { await self.walkGate?.wait() }; return .with {
+                                               $0.durationS = 240; $0.distanceM = 300; $0.geometry = self.walkGeometry
+                                           }
+                                       },
+                                       trip: { r in
+                                           self.lock.withLock { self._trips.append(r.id) }; return try self.trip(r)
+                                       },
+                                       reverse: { r in
+                                           self.lock.withLock { self._reversed += 1 }
+                                           await self.gate?.wait()
+                                           let name = try self.place()
+                                           return .with { ($0.name, $0.pos, $0.distM) = (name, r.pos, 4) }
+                                       })
             let refresh = engine.publicRefresh
             engine.publicRefresh = { journeys in
                 self.lock.withLock { self._publicRefreshes += 1 }
@@ -1708,7 +1710,7 @@ final class JourneyStoreTests: XCTestCase {
         return try XCTUnwrap(link(j).link)
     }
 
-    func testStationLinksAndRestoredTripsNeverBecomePublicSearches() async throws {
+    func testOnlyAnIncomingStationLinkCanAskForItsRidesByID() async throws {
         try RulesDoor.open()
         let j = Fx.direct("b", dep: 40)
         answer(j)
@@ -1723,7 +1725,11 @@ final class JourneyStoreTests: XCTestCase {
         await store.open(link: try XCTUnwrap(s.link))
         await store.settled()
         XCTAssertEqual(engine.plans.count, 2)
-        XCTAssertTrue(engine.plans.allSatisfy { $0.from.hasPos && !$0.from.exact && $0.choose.hasWanted })
+        let saved = try XCTUnwrap(engine.plans.first), incoming = try XCTUnwrap(engine.plans.last)
+        XCTAssertTrue(saved.from.hasPos && !saved.from.exact && saved.choose.hasWanted)
+        XCTAssertTrue(incoming.stationsOnly && incoming.choose.hasWanted)
+        XCTAssertEqual(incoming.from.id, s.from.kanteID)
+        XCTAssertEqual(incoming.to.id, s.to.kanteID)
     }
 
     func testALinkOpensItsJourneyUntilAnotherTripIsChosen() async throws {

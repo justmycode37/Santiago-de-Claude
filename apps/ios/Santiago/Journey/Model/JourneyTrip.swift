@@ -37,6 +37,7 @@ nonisolated struct JourneyEngine: Sendable {
     var known: @Sendable () -> Kante_V1_Meta?
     var ready: @Sendable () async -> Kante_V1_Meta?
     var plan: @Sendable (Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse
+    var planLink: (@Sendable (Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse)? = nil
     var walk: @Sendable (Kante_V1_WalkRequest) async throws -> Kante_V1_Walk
     var cachedTrip: @Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip
     /// Only for journeys from a fresh public station search.
@@ -46,6 +47,10 @@ nonisolated struct JourneyEngine: Sendable {
     /// For a trip whose times are known already. The timetable alone is no news.
     var newsOfTrip: (@Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip)?
     var cachedRefresh: @Sendable ([Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse
+
+    func planner(linked: Bool) -> JourneyPlanner {
+        JourneyPlanner(plan: linked ? planLink ?? plan : plan)
+    }
 
     func cachedLiveTrip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip {
         try await (newsOfTrip ?? cachedTrip)(r)
@@ -61,6 +66,8 @@ nonisolated struct JourneyTrip: Sendable {
     var lessOutside = false
     /// The rides of a link or a saved journey: the engine shows it again, whatever the time.
     var wanted: String?
+    /// Only an incoming link can request specific rides online, by station IDs alone.
+    var linkedStart: String?
     /// The friend's journey to get onto.
     var friend: Journey?
 
@@ -73,17 +80,17 @@ nonisolated struct JourneyTrip: Sendable {
 
     /// (beside the main thread; a friend's trains are not joined by a via)
     @concurrent func plan(_ engine: JourneyEngine, now: Date = AppClock.now) async throws -> Outcome {
-        let planner = JourneyPlanner(plan: engine.plan), via = friend == nil ? via : nil
+        let planner = engine.planner(linked: linkedStart != nil), via = friend == nil ? via : nil
         func request(_ q: JourneyTimeQuery) -> Kante_V1_PlanRequest {
             JourneyPlanning.request(
                 from: from.coordinate,
-                fromStation: friend == nil && wanted == nil ? from.publicStart(to: to) : nil,
+                fromStation: linkedStart ?? (friend == nil && wanted == nil ? from.publicStart(to: to) : nil),
                 to: to.coordinate,
                 toKanteID: to.kanteID,
                 at: q.date,
                 arriveBy: q.arriveBy,
                 options: options,
-                via: via
+                via: via, linked: linkedStart != nil
             )
         }
         if let friend {

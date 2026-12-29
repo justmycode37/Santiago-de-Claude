@@ -126,9 +126,11 @@ final class KanteClientTests: XCTestCase {
         trip = publicTrip
         trip.choose.wanted.rides = "st:Bern|1|st:Thun|IC"
         _ = try? await c.plan(trip)
+        let incoming = trip
         trip = publicTrip
         trip.from.pos.latE7 = 469_500_000
         _ = try? await c.plan(trip)
+        _ = try? await c.plan(trip, linked: true)
         trip.page = "later"
         _ = try? await c.plan(trip)
         trip = publicTrip
@@ -154,6 +156,9 @@ final class KanteClientTests: XCTestCase {
         let answer = try await c.plan(publicTrip)
         XCTAssertEqual(answer.later, "p")
         XCTAssertEqual(wire.asked.first, "Plan")
+        let count = wire.asked.count
+        _ = try await c.plan(incoming, linked: true)
+        XCTAssertEqual(Array(wire.asked.dropFirst(count)), ["Plan"])
         _ = try? await c.reverse(.with { $0.station = "st:Bern" })
         XCTAssertTrue(wire.asked.contains("Reverse"))
     }

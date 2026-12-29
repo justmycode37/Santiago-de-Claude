@@ -155,9 +155,9 @@ nonisolated final class KanteClient: @unchecked Sendable {
         return try await cached("CachedReverse", r)
     }
     /// Only a trip between public stops can go to the server. Check the full request again on every page and retry.
-    func plan(_ r: Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse {
+    func plan(_ r: Kante_V1_PlanRequest, linked: Bool = false) async throws -> Kante_V1_PlanResponse {
         var answer: Kante_V1_PlanResponse
-        if r.stationsOnly {
+        if r.stationsOnly && (linked || !r.choose.hasWanted) {
             answer = try await unary("Plan", r, timeout: Self.planPause(r))
         } else {
             answer = try await cached("CachedPlan", r, within: Self.planPause(r))
@@ -521,7 +521,7 @@ nonisolated extension Kante_V1_PlanRequest {
         func station(_ p: Kante_V1_PlaceRef, origin: Bool = false) -> Bool {
             p.id.hasPrefix("st:") && !p.hasPos && !p.hasName && !p.hasHeading && !p.hasQuay && (origin || !p.exact)
         }
-        return from.exact && !choose.hasWanted && station(from, origin: true) && station(to)
+        return from.exact && station(from, origin: true) && station(to)
             && via.allSatisfy { station($0.place) && $0.station.isEmpty }
     }
 }

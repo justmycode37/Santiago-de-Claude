@@ -99,7 +99,8 @@ nonisolated extension JourneyPlanning {
     static func request(from: CLLocationCoordinate2D, fromStation: String? = nil,
                         to: CLLocationCoordinate2D, toKanteID: String?, at time: Date?,
                         arriveBy: Bool,
-                        options: Kante_V1_PlanOptions, via: JourneyVia? = nil) -> Kante_V1_PlanRequest
+                        options: Kante_V1_PlanOptions, via: JourneyVia? = nil,
+                        linked: Bool = false) -> Kante_V1_PlanRequest
     {
         var r = Kante_V1_PlanRequest()
         var origin = Kante_V1_PlaceRef()
@@ -123,7 +124,7 @@ nonisolated extension JourneyPlanning {
         }
         // At a public start, exact asks for the walk from the station's known position to the platform.
         if let fromStation, fromStation.hasPrefix("st:"), dest.hasID,
-           stops.allSatisfy({ $0.place.isPublicStation && $0.place.station != nil })
+           stops.allSatisfy({ (linked || $0.place.isPublicStation) && $0.place.station != nil })
         {
             r.from = .with { $0.id = fromStation; $0.exact = true }
             r.to.clearPos()
