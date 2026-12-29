@@ -2,7 +2,6 @@
 //   node --experimental-test-module-mocks apps/web/tests/test_look_trip.mts
 import fs from 'node:fs';
 import path from 'node:path';
-import { lineColorOf } from '../src/line-colors.ts';
 import { needsFrame } from '../src/resume.ts';
 import { calendarFile, fold } from '../src/shell/trip-calendar.ts';
 import { tripHeights } from '../src/shell/trip-heights.ts';
@@ -56,10 +55,15 @@ test('it stops half way and at the top; followed, half way is the lowest', () =>
 });
 
 group('On the map');
-test('a line without a colour of its own is petrol in the new look, and only there', () => {
-  deepEq([lineColorOf('x', ['1'], 'calm').bg, lineColorOf('x', ['1'], 'calm').dline], ['#176B87', '#65B5CE']);
-  eq(lineColorOf('x', ['1'], 'sbb').bg, '#EB0000');
-  assert(read('apps/web/src/app/journey-steps.ts').includes("lookIs13() ? 'calm' :"), 'only with the switch');
+await testAsync('a line without a colour of its own is petrol in the new look, and only there', async () => {
+  for (const modern of [false, true]) {
+    await withMocks([['shell/look.ts', { lookIs13: () => modern }, SRC_URL]], async () => {
+      const { lineColor } = await loadMod(`line-ui.ts?modern=${modern}`);
+      const color = lineColor({ operator: 'x', category: 'IC', number: '1' });
+      if (modern) deepEq([color.bg, color.dline], ['#176B87', '#65B5CE']);
+      else eq(color.bg, '#EB0000');
+    });
+  }
 });
 
 group('The trip on one line');
@@ -98,6 +102,7 @@ await testAsync(
       ['src/app/pill.ts', 'src/app/journey-steps.ts'],
       [
         'app/journey-steps.ts',
+        'app/line-ui.ts',
         'app/journey-notes.ts',
         'said.ts',
         'util.ts',
