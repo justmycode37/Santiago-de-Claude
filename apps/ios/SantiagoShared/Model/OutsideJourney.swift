@@ -63,15 +63,12 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
     /// Under this many seconds late a ride can still be reached.
     static let grace = 30.0
     enum Off: Hashable, Sendable { case ride(Ride.Trouble, Int), missed(Int) }
-    /// (a ride that has left took them along, whatever is heard of it now; where they get off matters until then)
+    /// (A cancelled ride is off until it should have arrived, whenever that was heard and wherever they are, as on the Live Activity: nobody is told to get
+    /// off a train that does not run. So is one that leaves out where they get off. One that leaves out where they get on took them along once it has left.)
     func off(_ now: Double) -> Off? {
-        if let i = rides
-            .firstIndex(where: { r in r.trouble.map { ($0 == .to ? r.arr : r.dep + Self.grace) > now } ?? false }),
-           let why = rides[i].trouble
-        { return .ride(
-            why,
-            i
-        ) }
+        for (i, r) in rides.enumerated() {
+            if let why = r.trouble, (why == .from ? r.dep + Self.grace : r.arr) > now { return .ride(why, i) }
+        }
         return rides.indices.dropFirst().first { rides[$0].dep > now && rides[$0].dep < rides[$0 - 1].arr }
             .map { .missed($0) }
     }
@@ -339,7 +336,19 @@ nonisolated extension OutsideJourney {
 
 nonisolated extension OutsideJourney {
     /// The stop it is about now, and the platform they leave from there or, `isThen`, change to after this ride.
-    struct Stop: Hashable, Sendable { var name: String; var sign: String?; var isChanged = false; var isThen = false }
+    struct Stop: Hashable, Sendable {
+        var name: String
+        var sign: String?
+        var isChanged = false
+        var isThen = false
+        /// "Weissenbühl" of "Bern, Weissenbühl", where there is hardly any room.
+        var short: String {
+            let own = name.firstIndex(of: ",")
+                .map { name[name.index(after: $0)...].trimmingCharacters(in: .whitespaces) }
+            return own.flatMap { $0.isEmpty ? nil : $0 } ?? name
+        }
+    }
+
     func stop(now: Double) -> Stop {
         guard let i = rides.firstIndex(where: { $0.arr > now }) else { return Stop(name: destination) }
         let r = now < rides[i].dep ? rides[i] : i + 1 < rides.count ? rides[i + 1] : nil, isThen = now >= rides[i].dep
@@ -385,6 +394,16 @@ nonisolated struct OutsideHeard: Codable, Equatable, Sendable {
 }
 
 nonisolated extension OutsideJourney {
+    /// The followed one says when it was heard in steps of this long, so that it is not news with every second (`init(followed:)`).
+    static let heardStepS = 600.0
+
+    /// What was heard now, for `OutsideHeard`: a ride the engine no longer knows stays as it was known, so that one that was cancelled does not run again
+    /// for want of an answer. nil: it knows none of them, and what was heard before stays.
+    func filled(_ new: [Ride?]) -> [Ride?]? {
+        guard new.count == rides.count, new.contains(where: { $0 != nil }) else { return nil }
+        return zip(new, rides).map { $0 ?? ($1.ask == nil ? nil : $1) }
+    }
+
     /// It with what was heard of it, where that is newer than what the app knew. The names stay as they were saved.
     func with(_ heard: OutsideHeard?) -> OutsideJourney {
         guard let heard, let at = heard.at, at > asOf ?? 0, heard.rides.count == rides.count,
@@ -395,6 +414,8 @@ nonisolated extension OutsideJourney {
             guard var r else { continue }
             guard let ask = r.ask, ask == rides[i].ask else { return self }
             (r.label, r.from, r.to, r.ask) = (rides[i].label, rides[i].from, rides[i].to, rides[i].ask)
+            // (the app may have heard of it later than its step says)
+            if isFollowed, rides[i].trouble == .cancelled, at < (asOf ?? 0) + Self.heardStepS { r.trouble = .cancelled }
             j.rides[i] = r
         }
         return j

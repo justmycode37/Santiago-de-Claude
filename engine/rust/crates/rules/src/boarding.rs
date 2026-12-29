@@ -92,6 +92,8 @@ const CLIMBS: f64 = 25.;
 const BEHIND: f64 = 200.;
 /// (a tram halts with its whole length at a stop, and the stop's point lies at either end of it)
 const STREET: f64 = 45.;
+/// Further than this before that stretch (m) it is not the stop, however near its end.
+const BEFORE: f64 = 10.;
 const BESIDE: f64 = 30.;
 const CORE: f64 = 60.;
 /// Further than this from where the ride begins a walk ends somewhere else (m).
@@ -198,6 +200,13 @@ impl Axis {
         best
     }
 
+    /// How far before the beginning of the line.
+    fn before(&self, (x, y): (f64, f64)) -> f64 {
+        let [(ax, ay), (bx, by), ..] = self.0[..] else { return 0. };
+        let (dx, dy) = (bx - ax, by - ay);
+        (-((x - ax) * dx + (y - ay) * dy) / dx.hypot(dy).max(1.)).max(0.)
+    }
+
     /// How far from a stop's place, or from its platform where that is known to reach to the walk's end.
     fn stop(&self, (x, y): (f64, f64)) -> f64 {
         let (ex, ey) = self.1.unwrap_or_default();
@@ -257,7 +266,8 @@ impl State {
             };
             // (still where the train let them out: with a walk ahead that is another platform)
             let came = !self.gone && came(q).is_some_and(|a| a.on(at).d < on.d);
-            on.d <= reach && !came && (!q.climbs || acc <= CLIMBS) && !nearer(q, axis, at, acc)
+            let is_before = !q.rail && axis.before(at) > BEFORE && axis.stop(at) > reach;
+            on.d <= reach && !is_before && !came && (!q.climbs || acc <= CLIMBS) && !nearer(q, axis, at, acc)
         };
         // (the walk is over, by two fixes)
         if q.left <= OVER && self.since(1000.).is_some_and(|some| some.iter().all(|f| near(&[*f]))) {
@@ -279,8 +289,13 @@ impl State {
         }
         // (or on the next platform: no further off than fixes hop, but there for a while)
         if self.since(ELSEWHERE).is_some_and(|some| {
-            let (at, acc) = middle(some);
-            some.len() > 4 && axis.on(at).d > acc.clamp(10., 20.) && other(q, axis, at, acc)
+            // (in the first half of that time as in the second)
+            let (a, b) = some.split_at(some.len() / 2);
+            some.len() > 4
+                && [a, b].iter().all(|half| {
+                    let (at, acc) = middle(half);
+                    axis.on(at).d > acc.clamp(10., 20.) && other(q, axis, at, acc)
+                })
         }) {
             return true;
         }

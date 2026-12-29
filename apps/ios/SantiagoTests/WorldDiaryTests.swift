@@ -140,7 +140,7 @@ struct WorldDiaryTests {
     /// Much more memory than was written down is written at once.
     @Test func muchMemoryIsWrittenAtOnce() {
         var p = DiaryPace()
-        func due(_ t: Double, _ mb: Int) -> Bool {
+        func due(_ t: Double, _ mb: UInt64) -> Bool {
             p.isDue(t, memory: mb << 20)
         }
         p.begin()

@@ -12,6 +12,10 @@ nonisolated struct TripShown: Hashable, Sendable {
     /// Its times are too old to go by.
     var isOld = false
     var isRightToLeft = false
+    /// What stands under the time in the Lock Screen's circle, whether that is a stop's name, and the line beside the date.
+    var circle = ""
+    var isStopInCircle = false
+    var line = ""
     /// Where there is none: what to do about it.
     var says: String
 
@@ -25,6 +29,17 @@ nonisolated struct TripShown: Hashable, Sendable {
         self.now = j?.said(words, isRightToLeft: isRightToLeft, now: now)
         isOld = j?.isOld(now) ?? false
         if let j { stop = j.stop(now: now) }
+        if let n = self.now { (circle, isStopInCircle, line) = Self.small(n, stop, now: now) }
+    }
+
+    /// The Lock Screen's smallest. In the circle, under the time: the stop where it is the time of getting off (the line is the next ride's then), the day
+    /// where it is another one, else the line. A clock that runs down needs no day. Beside the date: "Tomorrow 07:42 Stettbach".
+    private static func small(_ n: TripNow, _ stop: OutsideJourney.Stop, now: Double) -> (String, Bool, String) {
+        let day = n.day.flatMap { $0.isEmpty ? nil : $0 }
+        let line = [day, n.untilText, n.place].compactMap(\.self).joined(separator: " ")
+        guard n.isThen != true, let badge = n.badge else { return (stop.short, true, line) }
+        if let day, case .time = n.left(now: Date(timeIntervalSince1970: now)) { return (day, false, line) }
+        return (badge.label, false, line)
     }
 }
 
@@ -255,8 +270,9 @@ struct NextTripCircle: View {
     var body: some View {
         if let n = shown.now, n.tone != .trouble, let until = n.until { LockCircle(
             until: until,
-            label: n.badge?.label ?? shown.stop.name,
-            words: shown.words
+            label: shown.circle,
+            words: shown.words,
+            isPrivate: shown.isStopInCircle
         ) } else {
             Image(systemName: shown.now == nil ? "bookmark" : "exclamationmark.triangle").font(.title3)
         }
@@ -321,7 +337,7 @@ struct NextTripRectangle: View {
     }
 }
 
-/// "07:42 Stettbach", beside the date.
+/// "07:42 Stettbach", "Tomorrow 07:42 Stettbach", beside the date.
 struct NextTripLine: View {
     let shown: TripShown
     var body: some View {
@@ -334,7 +350,7 @@ struct NextTripLine: View {
                     Image(systemName: "exclamationmark.triangle")
                 }
             } else {
-                Label { Text(verbatim: "\(n.untilText ?? "") \(n.place ?? "")").privacySensitive() } icon: {
+                Label { Text(verbatim: shown.line).privacySensitive() } icon: {
                     Image(systemName: n.symbol)
                 }
             }

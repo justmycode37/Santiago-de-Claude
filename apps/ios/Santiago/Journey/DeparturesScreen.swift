@@ -86,8 +86,8 @@ final class DeparturesModel {
             if board.isEmpty,
                let recent = await boards
                    .recent(stationID, at: boardStop, edges: edges) { board = recent; phase = .loaded }
-            let kante = kante
-            let local: DepartureBoardLoader.Ask? = place.isNearest ? { try await kante.nearbyDepartures($0) } : nil
+            var local: DepartureBoardLoader.Ask?
+            if place.isNearest { local = { [kante] r in try await kante.nearbyDepartures(r) } }
             let fresh = try await boards.load(stationID, at: boardStop, edges: edges, by: local)
             let isLive = await boards.info(stationID)?.realtime ?? true
             if Task.isCancelled { return }
@@ -318,11 +318,13 @@ struct DeparturesScreen: View {
             HStack(spacing: 10) { ProgressView(); Text("Loading departures…").foregroundStyle(.secondary) }
                 .font(.subheadline).frame(maxWidth: .infinity).padding(.vertical, 28)
                 .accessibilityElement(children: .combine)
-        case .failed where model.isOnline && model.stand.flatMap(app.engine.now) != nil:
-            if let now = model.stand.flatMap(app.engine.now) { EngineNote(stand: now) }
         case .failed(let why):
-            SheetNote(verbatim: why, symbol: model.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
-                Button("Try again") { model.again(); round += 1 }.buttonStyle(.chip())
+            if model.isOnline, let stand = model.stand,
+               let now = app.engine.now(stand) { EngineNote(stand: now) } else
+            {
+                SheetNote(verbatim: why, symbol: model.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
+                    Button("Try again") { model.again(); round += 1 }.buttonStyle(.chip())
+                }
             }
         case .loaded:
             let board = DepartureList(model.board, edge: model.edge, now: now, limit: limit)
