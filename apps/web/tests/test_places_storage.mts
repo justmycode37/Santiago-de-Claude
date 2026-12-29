@@ -1278,7 +1278,7 @@ test('store keys, watching, blocked storage & two-tab settings merge', () => {
   deepEq(settingsCopy().get(), DEFAULTS);
 });
 
-await testAsync('search-history, saved-places, saved-journeys & recent-shortcuts', async () => {
+await testAsync('search-history, saved-places, saved-journeys & recent links', async () => {
   const fresh = () => ((s) => (useBackend(s), H.rememberWhen(() => true), s))(memStorage());
   const reload = (key: string, from: Storage) =>
     ((raw, s2) => (s2.setItem(key, raw), useBackend(s2), JSON.parse(raw)))(from.getItem(key)!, memStorage());
@@ -1874,41 +1874,14 @@ await testAsync('search-history, saved-places, saved-journeys & recent-shortcuts
     jViaOk =
       (fresh(), jadd1({ ...ic1, via: OLTEN }) && JSON.stringify(J.list(JT0)[0]?.j.via) === JSON.stringify(OLTEN)) &&
       noStore(() => !jadd('ic|1') && !J.list(JT0).length && jf(ic1) === null);
-  const RT0 = (fresh(), Date.now() - 60 * MIN),
-    labels = () =>
-      S.recentShortcuts()
-        .map((x) => x.label)
-        .join(', ');
-  const THUN = hp('Thun', TLL, { kanteId: 'st:8507100' }),
-    BERN = hp('Bern', [7.4391, 46.949], { kanteId: 'st:8507000' });
-  const scIn: [HistoryItem, number][] = [
-    [{ k: 'p', p: THUN }, RT0],
-    [{ k: 'p', p: ZURICH }, RT0 + MIN],
-    [{ k: 'c', key: 'restaurant', label: 'Restaurants' }, RT0 + 2 * MIN],
-  ];
-  const scOk =
-    !S.recentShortcuts().length &&
-    (recF(scIn, true), labels() === 'Zürich HB, Thun') &&
-    H.record({ k: 'j', from: BERN, to: THUN }, RT0 + 3 * MIN) &&
-    labels() === 'Bern → Thun, Zürich HB' &&
-    S.RECENT_SHORTCUTS === 2 &&
-    S.setRole('home', ZURICH, RT0 + 4 * MIN) &&
-    labels() === 'Bern → Thun, Thun' &&
-    H.record({ k: 'p', p: CAFE }, RT0 + 5 * MIN) &&
-    labels() === 'Café Fédéral, Bern → Thun';
-  const firstSc = S.recentShortcuts()[0];
+  assert(jViaOk, 'saved journeys keep the via and handle unavailable storage');
   assert(
-    jViaOk &&
-      scOk &&
-      firstSc.link === `#go=recent&id=${firstSc.id}` &&
-      S.recentOf(firstSc.link) === firstSc.id &&
+    S.recentOf('#go=recent&id=m1abc00') === 'm1abc00' &&
       S.recentOf('#go=recent&id=') === null &&
       S.recentOf('#go=home') === null &&
       S.recentOf('#go=recent&id=a b') === null &&
-      S.recentOf('#go=recent&id=abc&x=1') === null &&
-      (H.rememberWhen(() => false), !S.recentShortcuts().length) &&
-      (H.rememberWhen(() => true), H.clear(), !S.recentShortcuts().length),
-    'shortcuts',
+      S.recentOf('#go=recent&id=abc&x=1') === null,
+    'recent links',
   );
 });
 finish('places_storage');

@@ -39,7 +39,6 @@ import {
   finish,
   group,
   loadMod,
-  memStorage,
   nothing,
   pbWalk,
   quayAt,
@@ -1064,7 +1063,7 @@ await testAsync('26-29, 31-33: WalkRequest.limitS, stale drop, model fallback, m
 });
 
 await testAsync(
-  '35: the walk to the first ride follows its live departure (early, late, cancelled, rerouted, bell)',
+  '35: the walk to the first ride follows its live departure (early, late, cancelled, rerouted)',
   async () => {
     const S1 = east(A, 100),
       q1 = qSt('q1', S1, '1');
@@ -1130,17 +1129,6 @@ await testAsync(
     const tight = (await show(leaving(8.5, 10, 60), B))[0];
     await poll(9, 7.5);
     is(tight, 7.5, 8.5, 'still there 30 s before an early train');
-
-    const set: number[] = [],
-      Remind = { schedule: async (o: { at: number }) => set.push(o.at), cancel: async () => {} };
-    await withGlobals({ window: { Capacitor: { Plugins: { Remind } } }, localStorage: memStorage() }, async () => {
-      const RM = await loadMod('trip-reminders.ts');
-      await show(leaving(8, 10), B);
-      await RM.toggleLeave();
-      await poll(18, 16);
-      RM.syncLeave();
-      eq([RM.leaveSet(), set], [true, [Tms(7), Tms(15)]], 'the leave bell moves with the walk');
-    });
   },
 );
 

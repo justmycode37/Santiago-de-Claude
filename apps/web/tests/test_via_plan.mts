@@ -195,6 +195,7 @@ const REAL = new Set(
     'app/via-host.ts',
     'search-history.ts',
     'store.ts',
+    'rules.ts',
   ].map((f) => new URL(f, SRC_URL).href),
 );
 
@@ -470,7 +471,7 @@ const LEFT = 'Pin is too close to the start or destination to route through it. 
 const settle = async (n = 1) => {
   for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r));
 };
-LAYERS.start(null);
+LAYERS.start();
 await settle();
 
 const said: string[] = [],

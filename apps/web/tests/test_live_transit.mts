@@ -1396,7 +1396,6 @@ test('line colors, contrast invariants, categoryMode & buzz', () => {
       buzzDue({}, ic8Stop, true, true),
   );
   const calls: unknown[] = [],
-    nativeCalls: unknown[] = [],
     prevNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   const setNav = (value: unknown) => Object.defineProperty(globalThis, 'navigator', { value, configurable: true });
   try {
@@ -1405,14 +1404,10 @@ test('line colors, contrast invariants, categoryMode & buzz', () => {
     setNav({});
     eq(buzzAtStop({}, 'a', true, true), false);
     setNav({ vibrate: () => false });
-    withGlobals(
-      { Capacitor: { Plugins: { AppBridge: { vibrate: (o: unknown) => (nativeCalls.push(o), Promise.resolve()) } } } },
-      () => {
-        assert(buzzAtStop({}, 'b', true, true) && nativeCalls.length === 1, 'AppBridge fallback');
-        withGlobals({ document: { visibilityState: 'hidden' } }, () =>
-          assert(buzzAtStop({}, 'c', true, true) === false && nativeCalls.length === 1, 'no native buzz'),
-        );
-      },
+    eq(buzzAtStop({}, 'b', true, true), false);
+    setNav({ vibrate: (p: unknown) => (calls.push(p), true) });
+    withGlobals({ document: { visibilityState: 'hidden' } }, () =>
+      assert(!buzzAtStop({}, 'c', true, true) && calls.length === 1, 'no vibration in a hidden tab'),
     );
   } finally {
     if (prevNav) Object.defineProperty(globalThis, 'navigator', prevNav);

@@ -1830,30 +1830,7 @@ function cameraFailed(err: unknown) {
     return setStatus('No camera found', ar ? 'Tap the screen to try again.' : 'Take a photo with the camera button.');
   if (name === 'NoApiError' || !window.isSecureContext)
     return setStatus('No camera', 'This browser does not give this page the camera (it needs https).');
-  const capBridge = (
-    window as unknown as {
-      Capacitor?: { isNativePlatform?(): boolean; Plugins?: { AppBridge?: { openSettings?: () => Promise<void> } } };
-    }
-  ).Capacitor;
-  const isApp = !!capBridge?.isNativePlatform?.(),
-    openSettings = isApp ? capBridge?.Plugins?.AppBridge?.openSettings : undefined;
-  setStatus(
-    'Camera access is off',
-    `Allow the camera for this ${isApp ? 'app in Android’s' : 'site in your browser'} settings, ${again}`,
-  );
-  if (openSettings && ui)
-    ui.status.append(
-      document.createElement('br'),
-      mkBtn(
-        'sv-retry',
-        (e) => {
-          e.stopPropagation();
-          void openSettings().catch(() => {});
-        },
-        null,
-        'Open Settings',
-      ),
-    );
+  setStatus('Camera access is off', `Allow the camera for this site in your browser settings, ${again}`);
 }
 function watchCamera(mine: number) {
   stopWatch();

@@ -192,7 +192,6 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
     {
       showToast: (text: unknown, _ms: number, a?: ToastAct | ToastAct[] | null, gone?: () => void) =>
         toasts.push({ text, acts: !a ? [] : Array.isArray(a) ? a : [a], gone }),
-      appSettingsAction: () => null,
     },
   ],
   [
