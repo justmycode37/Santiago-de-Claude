@@ -9,6 +9,9 @@ pub use net::{rules, LevelJoin, LevelJoinKind};
 pub use search::{Heading, TURN_BACK_S};
 use serde::Serialize;
 use std::sync::Arc;
+/// Where memory is scarce: searches with less working memory, that find the same.
+pub(crate) const COMPACT: bool =
+    cfg!(any(target_arch = "wasm32", target_os = "ios", target_os = "android", feature = "compact"));
 pub const WALKINDEX_SCHEMA: &str = "walkindex-v3";
 pub const SNAP_MIN_PIECE_M: f32 = 150.0;
 pub const ISLAND_M: f32 = 1000.0;
@@ -1914,6 +1917,9 @@ pub(crate) mod net {
         pub flipped: Arr<u32>,
         pub jun: Junctions,
         pub ns: u32,
+        /// For each state beyond the nodes the node it is at: where searches are `COMPACT`.
+        #[serde(skip)]
+        pub heads: Arr<u32>,
         pub hours_str: Strs,
         pub eh_edge: Arr<u32>,
         pub eh_idx: Arr<u32>,
@@ -2138,6 +2144,9 @@ pub(crate) mod net {
                     part.ground.beyond(p);
                 }
             }
+        }
+        pub fn has_heads(&self) -> bool {
+            self.heads.len() == (self.ns - self.n) as usize
         }
         #[inline]
         pub fn states_of(&self, node: u32) -> std::ops::Range<u32> {
@@ -2488,6 +2497,7 @@ pub(crate) mod net {
                 flipped: flipped.into(),
                 jun: Junctions::default(),
                 ns: n,
+                heads: Default::default(),
                 hours_str,
                 eh_edge: eh_edge.into(),
                 eh_idx: eh_idx.into(),
@@ -2626,6 +2636,7 @@ pub(crate) mod net {
             let (mut base, mut off, mut degs, mut max, mut cost) =
                 (aside.pour(0), aside.pour(0), aside.pour(0), aside.pour(0), aside.pour(0));
             let (mut of, mut next) = (aside.room(0, NO_NODE), self.n);
+            let mut heads = aside.pour(0);
             let nodes = self.n0.min(self.n);
             for from in (0..nodes).step_by(NODES) {
                 let found: Vec<_> = (from..nodes.min(from + NODES as u32))
@@ -2657,6 +2668,9 @@ pub(crate) mod net {
                         c.iter().copied().max().unwrap_or(0)
                     });
                     cost.extend_from_slice(&c);
+                    if crate::COMPACT || cfg!(test) {
+                        (0..deg8).for_each(|_| heads.push(u));
+                    }
                     next = next.checked_add(deg8 as u32).filter(|&v| v < NO_NODE).unwrap();
                 }
             }
@@ -2690,7 +2704,7 @@ pub(crate) mod net {
                     a.state = s;
                 }
             }
-            (self.arcs, self.ns, self.jun) = (arcs.done(), next, jun);
+            (self.arcs, self.ns, self.jun, self.heads) = (arcs.done(), next, jun, heads.done());
         }
         #[inline]
         pub fn out(&self, node: u32) -> std::ops::Range<usize> {

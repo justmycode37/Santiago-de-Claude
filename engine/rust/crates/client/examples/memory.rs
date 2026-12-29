@@ -143,7 +143,7 @@ fn main() -> anyhow::Result<()> {
     let kinds = std::fs::read_to_string(format!("{}.kinds", args[1])).unwrap_or_default();
     let kinds: Vec<&str> = kinds.lines().collect();
     let mut by_kind = std::collections::BTreeMap::<&str, Vec<(usize, usize, f64, u64)>>::new();
-    let (mut took, mut most, mut said, mut fixed) = (Vec::new(), 0, String::new(), 0);
+    let (mut took, mut most, mut said, mut fixed) = (Vec::new(), 0, Said::new(args.get(3))?, 0);
     for (n, line) in std::fs::read_to_string(&args[1])?.lines().enumerate() {
         let (method, request) = line.split_once(' ').unwrap();
         if method == "Due" {
@@ -208,7 +208,8 @@ fn main() -> anyhow::Result<()> {
                 own.load(Relaxed),
             ));
         }
-        writeln!(said, "{method} {answer}")?;
+        said.line(&format!("{method} {answer}"))?;
+        drop(answer);
         most = most.max(mem::heap_peak());
         if method == "Plan" {
             took.push(ms);
@@ -258,16 +259,45 @@ fn main() -> anyhow::Result<()> {
     for (what, bytes) in e.parts() {
         println!("  {:6.1} MB  {what}", mem::mb(bytes));
     }
-    if let Some(file) = args.get(3) {
-        match std::fs::read_to_string(file) {
-            Ok(was) => {
-                anyhow::ensure!(was.lines().count() == said.lines().count(), "another number of answers in {file}");
-                let other: Vec<usize> =
-                    was.lines().zip(said.lines()).enumerate().filter(|(_, (a, b))| a != b).map(|(i, _)| i).collect();
-                println!("{} answers, {} other than in {file}: {other:?}", said.lines().count(), other.len());
-            }
-            Err(_) => std::fs::write(file, said)?,
-        }
-    }
+    said.done()?;
     Ok(())
+}
+
+/// The answers are written to a file at once, or compared with those in it: kept in memory they would count as the engine's.
+struct Said {
+    file: String,
+    was: Option<std::io::Lines<std::io::BufReader<std::fs::File>>>,
+    to: Option<std::fs::File>,
+    n: usize,
+    other: Vec<usize>,
+}
+impl Said {
+    fn new(file: Option<&String>) -> anyhow::Result<Said> {
+        use std::io::BufRead;
+        let file = file.cloned().unwrap_or_default();
+        let was = std::fs::File::open(&file).ok().map(|f| std::io::BufReader::new(f).lines());
+        let to = if was.is_none() && !file.is_empty() { Some(std::fs::File::create(&file)?) } else { None };
+        Ok(Said { file, was, to, n: 0, other: Vec::new() })
+    }
+    fn line(&mut self, line: &str) -> anyhow::Result<()> {
+        use std::io::Write;
+        if let Some(was) = &mut self.was {
+            if was.next().transpose()?.as_deref() != Some(line) {
+                self.other.push(self.n);
+            }
+        }
+        if let Some(to) = &mut self.to {
+            to.write_all(line.as_bytes())?;
+            to.write_all(b"\n")?;
+        }
+        self.n += 1;
+        Ok(())
+    }
+    fn done(mut self) -> anyhow::Result<()> {
+        if let Some(was) = &mut self.was {
+            anyhow::ensure!(was.next().is_none(), "another number of answers in {}", self.file);
+            println!("{} answers, {} other than in {}: {:?}", self.n, self.other.len(), self.file, self.other);
+        }
+        Ok(())
+    }
 }

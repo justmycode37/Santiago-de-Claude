@@ -266,7 +266,9 @@ impl Engine {
                     "shapes" => {
                         let lazy = self.app.shapes.as_mut().and_then(|s| s.lazy.as_mut()).context("no shapes")?;
                         let n = rest.parse()?;
-                        *lazy.blocks.get_mut(n).context("no such block")? = Some(file::read_one(data, self.release)?);
+                        let (ends, points): kante_shapes::Block = file::read_one(data, self.release)?;
+                        *lazy.blocks.get_mut(n).context("no such block")? =
+                            Some(self.aside.keep((ends.into(), points.into())));
                         self.shapes.push(n);
                     }
                     "footpaths" => {

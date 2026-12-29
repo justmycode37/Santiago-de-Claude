@@ -830,6 +830,16 @@ impl App {
             index0.iter().map(|&k| (end.joins[k].snap, end.joins[k].extra_m, end.joins[k].pen_s)).collect();
         let raw0_far = walk.many_to_many_raw(&src0, &targets_far, profile, far as f32);
         let raw0_short: Vec<_> = short_in_far.iter().map(|&k| raw0_far[k]).collect();
+        if self.short() {
+            // (it is asked again with more of the map: the other searches wait for that)
+            let some = |raw: Vec<Option<(usize, WalkCost, f32)>>| {
+                raw.into_iter().map(|r| r.map(|(k, c, _)| (c, index0[k]))).collect()
+            };
+            return (
+                self.finish_reach(ep, profile, best.clone(), &near_short, end, &idx_short, some(raw0_short), reach),
+                self.finish_reach(ep, profile, best, near_far, end, &idx_far, some(raw0_far), far),
+            );
+        }
         let (costs_short, costs_far) = rayon::join(
             || {
                 finish_reach_from_raw0(

@@ -35,7 +35,8 @@ pub type Block = (Vec<u32>, Vec<LatLon>);
 pub const BLOCK: usize = 2048;
 pub struct Lazy {
     pub ground: std::sync::Arc<kante_core::Ground>,
-    pub blocks: Vec<Option<Block>>,
+    /// (each a `Block`, on a phone not in the app's own memory)
+    pub blocks: Vec<Option<(Arr<u32>, Arr<LatLon>)>>,
 }
 impl Lazy {
     fn hop(&self, h: usize) -> &[LatLon] {

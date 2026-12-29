@@ -1192,6 +1192,9 @@ pub mod mem {
     }
 
     impl<const K: usize> Kept<K> {
+        pub const fn new() -> Self {
+            Kept { bytes: 0 }
+        }
         pub fn set(&mut self, bytes: usize) {
             if bytes != self.bytes {
                 scratch(K, bytes as isize - self.bytes as isize, (bytes > 0) as isize - (self.bytes > 0) as isize);
