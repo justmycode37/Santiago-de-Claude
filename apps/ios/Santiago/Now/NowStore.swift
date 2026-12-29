@@ -52,7 +52,7 @@ final class NowStore {
     @ObservationIgnored private var turn = 0
     /// The settings the answers were asked with.
     @ObservationIgnored private var askedWith: Kante_V1_PlanOptions?
-    @ObservationIgnored private var askedLess = false
+    @ObservationIgnored private var askedBy = Kante_V1_Choose()
 
     init(
         app: AppModel,
@@ -225,8 +225,8 @@ final class NowStore {
             // (also with an answer of just before, which is no reason to wait)
             owed.insert(cards[i].id)
         }
-        journeys.engineOpened()
-        async let saved: Void = isOnline ? journeys.refresh() : ()
+        let savedWaiting = journeys.engineOpened()
+        async let saved: Void = isOnline ? journeys.refresh(but: savedWaiting) : ()
         await refresh(but: waiting)
         await saved
     }
@@ -243,9 +243,9 @@ final class NowStore {
         #endif
         look()
         guard let from = here, isOnline else { return }
-        let options = app.settings.settings.planOptions, less = app.settings.settings.lessOutside,
+        let options = app.settings.settings.planOptions, preferences = app.settings.settings.routePreferences,
             t = now().timeIntervalSince1970
-        let isOther = askedWith.map { $0 != options || askedLess != less } ?? false
+        let isOther = askedWith.map { $0 != options || askedBy != preferences } ?? false
         let due = cards.filter { c in
             if others.contains(c.id) { return false }
             if all || isOther || owed.contains(c.id) || c.retry.isDue(secs()) { return true }
@@ -275,7 +275,8 @@ final class NowStore {
                     to: end,
                     query: JourneyTimeQuery(),
                     options: options,
-                    lessOutside: less
+                    lessOutside: preferences.lessOutside,
+                    preferences: preferences
                 )
                 let id = c.id
                 group.addTask { [engine] in
@@ -316,7 +317,7 @@ final class NowStore {
             tried[id] = nil
             if wasOwed.contains(id) { owed.insert(id) }
         }
-        if open.isEmpty, turn == self.turn { (askedWith, askedLess) = (options, less) }
+        if open.isEmpty, turn == self.turn { (askedWith, askedBy) = (options, preferences) }
         if !due.isEmpty, !Task.isCancelled, deletions == NowKept.deletions { write(t) }
     }
 

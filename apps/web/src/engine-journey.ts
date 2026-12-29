@@ -60,8 +60,9 @@ export interface RoutingOptions {
   maxTransfers?: number;
 }
 /** How the engine is to choose what to show. */
-interface Choose {
-  lessOutside?: boolean;
+interface Choose extends Partial<RoutePreferences> {
+  strictWalk?: boolean;
+  windowS?: number;
   wanted?: { rides: string };
   /** What it chose before, with the next page. */
   shown?: Pick<Choice, 'offers' | 'best' | 'wanted'>;
@@ -118,6 +119,8 @@ export interface JourneyPlatformAt {
   endpoint: ReturnType<typeof walkQuay>;
   ll: LngLat;
   quay?: string;
+  /** The platform's name, where it has one (without its sectors). */
+  label: string;
   edge: JourneyEdge | null;
   travel: number | null;
 }
@@ -323,6 +326,7 @@ function at(ride: JourneyRide, k: number): JourneyPlatformAt {
   return {
     ll: pos,
     quay: q.id,
+    label: /^(\d+)\s*[A-Z](?:\s*-?\s*[A-Z])*$/i.exec(q.label)?.[1] ?? q.label,
     endpoint: walkQuay(ride.stops[k]),
     travel: (k === 0 ? ride.legs[0].bearing : null) ?? null,
     edge: exact ? { ref: q.label || '', level: q.level ?? null, ll: pos, side: q.side ? q.side.text : '' } : null,
@@ -366,7 +370,27 @@ const cancelled = (j: ApiJourney) => j.legs.some((l) => !!rideLeg(l)?.cancelled)
 const missed = (j: ApiJourney) => (j.alerts || []).some((a) => a.kind === AlertKind.MISSED_CONNECTION);
 /** Neither cancelled nor with a connection missed. */
 export const runs = (j: ApiJourney) => !cancelled(j) && !missed(j);
-type TimeQuery = KanteTimeQuery & { at?: number };
+export interface RoutePreferences {
+  lessWalking: boolean;
+  flatter: boolean;
+  fewerChanges: boolean;
+  lessOutside: boolean;
+}
+export function routeDefaults(): RoutePreferences {
+  const p = SETTINGS.prefs();
+  return {
+    lessWalking: !!p.lessWalking,
+    flatter: !!p.avoidHills,
+    fewerChanges: !!p.fewerChanges,
+    lessOutside: !!p.lessOutside,
+  };
+}
+type TimeQuery = KanteTimeQuery & {
+  at?: number;
+  strictWalk?: boolean;
+  windowS?: number;
+  preferences?: RoutePreferences;
+};
 type ViaAsk = JourneyVia | null | undefined;
 const placeRef = (p: { lngLat: LngLat; kanteId?: string }): KanteAsk<typeof PlaceRefSchema> => ({
   pos: coord(p.lngLat),
@@ -410,7 +434,11 @@ export function request(
 export async function ask(body: PlanAsk, publicTrip = false): Promise<PlanResponse | null> {
   if (!KANTE) throw Object.assign(new Error('engine.js not loaded'), { reason: 'off' });
   try {
-    return await KANTE.plan(body, publicTrip);
+    const res = await KANTE.plan(body, publicTrip),
+      c = body.choose;
+    if (res && (c?.windowS || c?.lessWalking || c?.flatter || c?.fewerChanges) && !res.choice?.ranked)
+      throw new Error('This engine does not support flexible journeys yet.');
+    return res;
   } catch (e) {
     if (body.via?.length === 1 && viaAtEnd(e)) {
       delete body.via;
@@ -437,18 +465,25 @@ async function plans(
 ): Promise<JourneyOptions | null> {
   const body = request(from, dest, query, undefined, via);
   if (!body) return null;
-  return planned(body, publicTrip, want, via);
+  const prefs = query?.preferences ?? routeDefaults();
+  if (query?.preferences) {
+    if (prefs.flatter) body.options.hills = Hills.AVOID;
+    else if (body.options.hills === Hills.AVOID) body.options.hills = Hills.NORMAL;
+  }
+  const choose: Choose = {
+    ...(!want || query?.windowS || query?.preferences
+      ? { ...prefs, strictWalk: query?.strictWalk || !!query?.windowS || !!query?.preferences, windowS: query?.windowS }
+      : { lessOutside: prefs.lessOutside }),
+    ...(want && { wanted: { rides: want.rides } }),
+  };
+  return planned(body, publicTrip, choose, via);
 }
 async function planned(
   body: PlanBody,
   publicTrip: boolean,
-  want?: { rides: string },
+  choose: Choose,
   via?: ViaAsk,
 ): Promise<JourneyOptions | null> {
-  const choose: Choose = {
-    lessOutside: !!SETTINGS.prefs().lessOutside,
-    ...(want && { wanted: { rides: want.rides } }),
-  };
   const res = await ask({ ...body, choose }, publicTrip),
     choice = res?.choice;
   if (!choice) return null;
@@ -460,7 +495,7 @@ async function planned(
       list: choice.offers.flatMap((o) => of(o.id) ?? []),
       walk,
       best,
-      shared: want ? of(choice.wanted) : undefined,
+      shared: choose.wanted ? of(choice.wanted) : undefined,
       changes: choice.changes,
       realtime: res.realtime,
       via,
@@ -471,8 +506,10 @@ async function planned(
   );
 }
 /** The same question once more, for the rides as `conn` has them now. */
-const again = (o: JourneyOptions, conn: Journey) =>
-  planned(o.request.body, o.request.publicTrip === true, { rides: ridesOf(conn) }, o.via);
+function again(o: JourneyOptions, conn: Journey) {
+  const { shown: _, ...choose } = o.request.choose ?? {};
+  return planned(o.request.body, o.request.publicTrip === true, { ...choose, wanted: { rides: ridesOf(conn) } }, o.via);
+}
 async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'later') {
   const r = o?.request,
     page = r?.[dir];
@@ -574,6 +611,10 @@ function requay(steps: JourneyStep[], changed: () => void) {
     // Invalidate a changed snapshot while the shared rules load.
     return JSON.stringify(was) !== JSON.stringify(now);
   };
+  // Said only where one name took the place of another: not for another sector, a point moved a little, or a first name.
+  const renamed = (before: JourneyPlatformAt | null | undefined, after: JourneyPlatformAt) =>
+      !!before?.label && !!after.label && before.label !== after.label,
+    otherPlatform = new Set<JourneyStep | undefined>();
   const level = (x: JourneyPlatformAt | null | undefined) => x?.edge?.level || 0;
   const rewalk = new Map<JourneyWalkStep | JourneyChangeStep, [LngLat, LngLat]>();
   const floorOnly = (w: JourneyStep | undefined) =>
@@ -594,6 +635,8 @@ function requay(steps: JourneyStep[], changed: () => void) {
       dep = changedEnd(st.depAt, d),
       arr = changedEnd(st.arrAt, a);
     if (!dep && !arr) return;
+    if (dep && renamed(st.depAt, d)) otherPlatform.add(steps[i - 1]);
+    if (arr && renamed(st.arrAt, a)) otherPlatform.add(steps[i + 1]);
     const sd = !dep || sameLL(d.ll, st.depLL),
       sa = !arr || sameLL(a.ll, st.arrLL);
     const prev = steps[i - 1],
@@ -634,6 +677,11 @@ function requay(steps: JourneyStep[], changed: () => void) {
       st,
       { lines, walks: undefined, floors: undefined, kanteWalk: false },
       !lines.length ? { walkS: 0, walkEst: false, ...(st.type === 'change' ? { walkMin: 0 } : { min: 0 }) } : {},
+      // (how long the new way takes is not known until it is worked out, and stays unknown without a network)
+      st.type === 'change' && {
+        newWay: lines.length > 0 && (otherPlatform.has(st) || (!!st.newWay && !!st.walkEst)),
+        ...(lines.length && { walkEst: true }),
+      },
     );
   });
   if (moved) changed();

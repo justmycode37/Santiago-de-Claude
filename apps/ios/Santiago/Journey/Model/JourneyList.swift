@@ -61,6 +61,8 @@ nonisolated struct JourneyRowModel: Identifiable, Sendable {
     /// When the first ride leaves, where the way to it comes before.
     var boards: String? { board.flatMap { $0.clock == leave ? nil : $0.clock } }
 
+    var canRecommend: Bool { !cancelled && flag != .missed && skipped == nil }
+
     var flagText: String? {
         flag.map { $0 == .tight ? String(localized: "Tight connection") : String(localized: "Missed connection") }
     }

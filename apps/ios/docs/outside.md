@@ -57,7 +57,7 @@ what is filled becomes an outline and a changed platform gets a sign (`TripInk.i
 
 **Next trip.** The app writes the followed trip and the next saved journeys into the group whenever they change (six at most, the followed one to the minute). The widget
 asks for their live times itself (`OutsideTrip`, by trip and day, without who asks or where they are): every quarter of an hour from an hour before and on the way, before that
-once or twice. Where it knows nothing newer than half an hour it says as of when. What is over is never shown.
+once or twice. Where it knows nothing newer than half an hour it says as of when: that is the oldest news of a ride still to come, or none while one of them was never heard of. What is over is never shown.
 A ride that is cancelled or leaves out their stop is said until it should have arrived, whenever that was heard, as on the Live Activity and on the Now page
 (`Trouble.counts`): never "Get off" for a train that does not run or did not take them along. One that left out where they get on counts no more once the app has seen
 them aboard (`Ride.isAboard`); then only the one where they get off does (`Ride.off`). A journey without its first ride stays off to its end, unless they were

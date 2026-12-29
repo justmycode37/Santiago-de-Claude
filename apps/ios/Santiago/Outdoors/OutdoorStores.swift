@@ -372,7 +372,8 @@ extension SportTripPlanner {
                 query: JourneyTimeQuery(date: query.date),
                 via: .chain(vias.map { JourneyVia(place: JourneyEnd($0.place), stayS: Int(max(0, $0.stayS))) }),
                 options: settings.planOptions,
-                lessOutside: settings.lessOutside
+                lessOutside: settings.lessOutside,
+                preferences: settings.routePreferences
             )
             guard let r = try? await trip.plan(engine).result else { return nil }
             return SportPlans(journeys: r.list, walk: r.walk, best: r.best)
@@ -415,7 +416,8 @@ extension SkiDayStore.Services {
                     to: to,
                     query: query,
                     options: s.planOptions,
-                    lessOutside: s.lessOutside
+                    lessOutside: s.lessOutside,
+                    preferences: s.routePreferences
                 ).plan(engine).result
             },
             home: { from, to, day in
@@ -427,7 +429,7 @@ extension SkiDayStore.Services {
                         toKanteID: to.kanteID,
                         date: day,
                         options: s.planOptions,
-                        lessOutside: s.lessOutside
+                        preferences: s.routePreferences
                     )
             },
             maxWalkMin: { app.settings.settings.effective.maxWalkMin },

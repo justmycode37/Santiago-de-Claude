@@ -196,6 +196,17 @@ final class NowStoreTests: XCTestCase {
         await s.refresh()
         XCTAssertEqual(answers.asked.count, 6)
         XCTAssertEqual(answers.asked.last?.options.stairs, .never)
+        app.settings.settings.lessWalking = true
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 8)
+        app.settings.settings.fewerChanges = true
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 10)
+        let by = answers.asked.last?.choose
+        XCTAssertEqual([by?.lessWalking, by?.fewerChanges, by?.lessOutside, by?.flatter], [true, true, false, false])
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 10)
+        XCTAssertEqual(s.cards.map(\.options.isEmpty), [false, false])
     }
 
     func testASlowOlderAnswerDoesNotReplaceANewerOne() async {

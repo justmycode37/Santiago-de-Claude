@@ -64,6 +64,7 @@ nonisolated struct JourneyTrip: Sendable {
     var via: JourneyVia?
     var options: Kante_V1_PlanOptions
     var lessOutside = false
+    var preferences = Kante_V1_Choose()
     /// The rides of a link or a saved journey: the engine shows it again, whatever the time.
     var wanted: String?
     /// Only an incoming link can request specific rides online, by station IDs alone.
@@ -82,7 +83,7 @@ nonisolated struct JourneyTrip: Sendable {
     @concurrent func plan(_ engine: JourneyEngine, now: Date = AppClock.now) async throws -> Outcome {
         let planner = engine.planner(linked: linkedStart != nil), via = friend == nil ? via : nil
         func request(_ q: JourneyTimeQuery) -> Kante_V1_PlanRequest {
-            JourneyPlanning.request(
+            var request = JourneyPlanning.request(
                 from: from.coordinate,
                 fromStation: linkedStart ?? (friend == nil && wanted == nil ? from.publicStart(to: to) : nil),
                 to: to.coordinate,
@@ -92,6 +93,12 @@ nonisolated struct JourneyTrip: Sendable {
                 options: options,
                 via: via, linked: linkedStart != nil
             )
+            if wanted == nil || q.windowS != nil {
+                request.choose = preferences
+                request.choose.windowS = q.windowS ?? 0
+                request.choose.strictWalk = true
+            }
+            return request
         }
         if let friend {
             // Keep the start as a position through the solo fallback. The transport routes it only to CachedPlan.

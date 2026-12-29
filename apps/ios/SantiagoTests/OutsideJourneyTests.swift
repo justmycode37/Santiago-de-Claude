@@ -786,6 +786,44 @@ struct OutsideJourneyTests {
         #expect(heard(92) == 91)
     }
 
+    /// It is no newer than the oldest news of a ride still to come, and never heard while there is none of one of them.
+    @Test func theFollowedTripIsAsOldAsItsOldestNews() throws {
+        func told(_ heard: [Double?], _ m: Double) throws -> OutsideJourney {
+            var t = JourneyTimeline(Journey(Fx.journey("two", [
+                Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", dep: Fx.at(7)),
+                        to: Fx.call(2, "Zürich HB", arr: Fx.at(62))),
+                Fx.ride("s", line: Fx.line("S15", category: "S", mode: .rail), headsign: "Uster",
+                        from: Fx.call(1, "Zürich HB", dep: Fx.at(70)), to: Fx.call(2, "Uster", arr: Fx.at(86)))
+            ])), destination: "Uster")
+            for (i, m) in heard.enumerated() {
+                let calls = t.rides[i].legs[0].calls
+                t.apply(
+                    Kante_V1_Trip.with { $0.calls = calls },
+                    ride: i,
+                    leg: 0,
+                    at: m.map { Date(timeIntervalSince1970: at($0)) } ?? .distantPast
+                )
+            }
+            return try #require(OutsideJourney(followed: t, now: at(m)))
+        }
+        #expect(try told([50, 10], 55).asOf == at(10) && told([50, 10], 55).newest == at(50))
+        #expect(try told([10, 50], 55).asOf == at(10))
+        #expect(try told([10, 60], 65).asOf == at(60), "the first ride is over")
+        // (an answer with the timetable alone has no time)
+        #expect(try told([50, nil], 55).asOf == nil && told([50, nil], 55).isOld(at(55)))
+        #expect(try told([50], 55).asOf == nil && told([nil, 60], 65).asOf == at(60) && told([], 55).newest == nil)
+        #expect(try told([50, 60], 90).asOf == at(60), "all are over")
+        // what the widget heard before the app's last news does not take its place, however old the other ride is
+        let j = try told([50, 10], 55), runs = journey().rides.enumerated().map { i, r in
+            var r = r
+            (r.ask, r.isLive, r.late) = (j.rides[i].ask, true, 9)
+            return r
+        }
+        #expect(j.with(OutsideHeard(rides: runs, at: at(30), tried: at(30))) == j)
+        let later = j.with(OutsideHeard(rides: runs, at: at(54), tried: at(54)))
+        #expect(later.asOf == at(54) && later.rides.map(\.late) == [9, 9])
+    }
+
     // MARK: When to leave for Home and Work
 
     private func option(_ leave: Double, _ arrive: Double, stop: String? = "Stettbach") -> NowOption {

@@ -1,3 +1,4 @@
+import * as nowForget from './now-forget.ts';
 import './map-layers.ts';
 import { SETTINGS } from './settings.ts';
 import './walk-pace.ts';
@@ -44,6 +45,7 @@ import { EXTENSIONS, startExtensions } from './extensions/runtime.ts';
 import { root } from './theme.ts';
 import { registerAppActions } from './app/app-bridge.ts';
 import { hideWayOnMap, showWayOnMap } from './app/now-way-map.ts';
+import { showStation } from './app/levels/places.ts';
 import { in3D, on3D, set3D } from './app/map13-camera.ts';
 
 export { home, LAYERS, LAYERS_OF_13, LAYERS_OF_OLD, setBootHandle, startFrame };
@@ -187,53 +189,71 @@ const updates = updateWatcher({
   offer: () => showToast('A newer version of the app is there. Reload the page to use it.', 8000, reloadAction()),
 });
 document.addEventListener('visibilitychange', () => (document.hidden ? updates.hide() : updates.visible()));
-function startAddonsLazy() {
-  let mod: typeof import('./extensions/addons-page.ts') | null = null,
-    loading: Promise<typeof import('./extensions/addons-page.ts')> | null = null,
+interface Subpage {
+  start(layer: { open(p?: { h?: string }): void; close(): void }): void;
+  show(open: boolean): void;
+}
+/** A page of Settings with a file of its own: loaded as Settings opens, and then its row's own. */
+function startSubpageLazy(kind: string, button: string, name: string, fetchPage: () => Promise<Subpage>) {
+  let mod: Subpage | null = null,
+    loading: Promise<Subpage> | null = null,
     wantOpen = false;
   const settingsPage = byId('settingsPage');
-  const layer = LAYERS.kind('addons', {
+  const layer = LAYERS.kind(kind, {
     close: () => {
       wantOpen = false;
-      mod?.setAddonsOpen(false);
+      mod?.show(false);
     },
     reopen: () => {
       const settings = SETTINGS.opening();
       if (!settings) return false;
       wantOpen = true;
       mod && settingsPage.classList.contains('open')
-        ? mod.setAddonsOpen(true)
-        : void settings.then(ensure).then(
-            (m) => wantOpen && m.setAddonsOpen(true),
+        ? mod.show(true)
+        : void settings.then(
+            () =>
+              ensure().then(
+                (m) => wantOpen && m.show(true),
+                (e) => {
+                  if (!wantOpen) return;
+                  failed(e);
+                  layer.closed(); // (the address names the page: Settings is what is open)
+                },
+              ),
             () => {},
           );
       return true;
     },
   });
+  const failed = (e: unknown) => {
+    wantOpen = false;
+    const note = reloadNote(e, `to open ${name}`);
+    showToast(
+      note ?? `Could not open ${name}. Check your connection and try again.`,
+      6000,
+      note ? reloadAction() : undefined,
+    );
+  };
   const ensure = () =>
-    (loading ??= load(import.meta.url, () => import('./extensions/addons-page.ts'))
+    (loading ??= fetchPage()
       .then((m) => ((mod = m), m.start(layer), m))
       .catch((e) => ((loading = null), Promise.reject(e))));
-  byId('setAddonsBtn').addEventListener('click', () => {
+  byId(button).addEventListener('click', () => {
     if (mod) return;
     wantOpen = true;
-    void ensure().then(
-      (m) => {
-        if (wantOpen && settingsPage.classList.contains('open'))
-          m.setAddonsOpen(true), layer.open({ h: 'settings/addons' });
-      },
-      (e) => {
-        wantOpen = false;
-        const note = reloadNote(e, 'to open Add-ons');
-        showToast(
-          note ?? 'Could not open Add-ons. Check your connection and try again.',
-          6000,
-          note ? reloadAction() : undefined,
-        );
-      },
-    );
+    void ensure().then((m) => {
+      if (wantOpen && settingsPage.classList.contains('open')) m.show(true), layer.open({ h: `settings/${kind}` });
+    }, failed);
   });
   SETTINGS.onOpen(() => void ensure().catch(() => {}));
+}
+function startSubpagesLazy() {
+  startSubpageLazy('addons', 'setAddonsBtn', 'Add-ons', () =>
+    load(import.meta.url, () => import('./extensions/addons-page.ts')),
+  );
+  startSubpageLazy('privacy', 'setPrivacyBtn', 'Privacy', () =>
+    load(import.meta.url, () => import('./privacy-page.ts')),
+  );
   let onboardingP: Promise<unknown> | null = null;
   const ensureOnboarding = () =>
     (onboardingP ??= load(import.meta.url, () => import('./onboarding.ts')).catch(() => {
@@ -272,6 +292,10 @@ export function bootApp(look13: boolean, swNewer = false) {
     in3D,
     set3D,
     on3D,
+    showStation: (key) =>
+      void showStation(key).catch((e: unknown) =>
+        showToast(reloadNote(e, 'to open the 3D view') ?? 'The station could not be loaded.'),
+      ),
     isAddonOn: (id) => EXTENSIONS.isOn(id),
     addonsStarted: () => EXTENSIONS.start(),
   });
@@ -297,7 +321,8 @@ export function bootApp(look13: boolean, swNewer = false) {
     startMapControls,
     () => savedPlaces.start(),
     () => lastWayHome.start(),
-    startAddonsLazy,
+    startSubpagesLazy,
+    () => nowForget.start(SETTINGS),
   ].forEach((fn) => fn());
   startExtensions(overlays.firstView);
   overlays.firstView.then(() => {

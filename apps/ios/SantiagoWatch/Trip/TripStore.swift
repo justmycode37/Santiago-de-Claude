@@ -225,7 +225,7 @@ import WidgetKit
         let all = [trip].compactMap(\.self) + saved.filter { s in trip.map { !WatchTripRules.isSame($0, s) } ?? true }
         // (when it was heard of is no reason to draw them again, before they would call it old)
         func rides(_ all: [OutsideJourney]) -> [OutsideJourney] {
-            all.map { var j = $0; j.asOf = nil; return j }
+            all.map { var j = $0; (j.asOf, j.newest) = (nil, nil); return j }
         }
         let asOf = trip?.asOf ?? 0, isOther = store.tell(all) && rides(store.journeys) != rides(before)
         guard isOther || isOthers || asOf - (trips.drawn ?? 0) >= WatchFaceTrips.oldS / 2 else { return }

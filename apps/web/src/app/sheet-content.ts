@@ -61,6 +61,7 @@ import { livePoll, liveStale, sayTripState } from './live-engine.ts';
 import { rideTrouble } from './ride-trouble.ts';
 import {
   ACCESS,
+  NEW_WAY_UNKNOWN,
   continuesAs,
   earlyText,
   headwayText,
@@ -947,7 +948,9 @@ export const optionCount = () =>
   (journey.options ? journey.options.list.length + (journey.options.walk ? 1 : 0) : 0) + (chosenOnboard() ? 1 : 0);
 /** "12 min outside", for one who wants to know. */
 export const outsideText = (conn: Journey) =>
-  ((o) => o && `${Math.round(o.secs / 60)} min outside`)(SETTINGS.prefs().lessOutside && outside(conn));
+  ((o) => o && `${Math.round(o.secs / 60)} min outside`)(
+    (journey.query.preferences?.lessOutside ?? SETTINGS.prefs().lessOutside) && outside(conn),
+  );
 const stepsOf = (c: Journey) => rowSteps(c, journey.dest?.title || '');
 export const connStart = (c: Journey) => startOf(stepsOf(c), c),
   connEnd = (c: Journey) => endOf(stepsOf(c), c);
@@ -1644,7 +1647,7 @@ function walkNotes(st: JourneyWalkStep | JourneyChangeStep, spare: ReturnType<ty
       ? officialShort(st.t0 != null && depMs != null ? (depMs - st.t0) / 1000 : null, legs.at(-1)?.officialMinS)
       : '';
   const k =
-    st.type === 'change' && journey.conn && SETTINGS.prefs().lessOutside
+    st.type === 'change' && journey.conn && (journey.query.preferences?.lessOutside ?? SETTINGS.prefs().lessOutside)
       ? journey.conn.parts.filter(isRide).indexOf(st.next)
       : -1;
   const w = k >= 0 ? outside(journey.conn!)?.waits.find((x) => x.ride === k) : null,
@@ -1662,6 +1665,7 @@ function walkNotes(st: JourneyWalkStep | JourneyChangeStep, spare: ReturnType<ty
   const unknown =
     st.walks && !said.some((a) => a.severity > AlertSeverity.INFO) ? stairsUnknown(st.walks, SETTINGS.prefs()) : null;
   return [
+    st.newWay && st.walkEst ? qLine(true, 'alert', NEW_WAY_UNKNOWN) : null,
     official ? qLine(!spare || spare.easy, !spare || spare.easy ? 'alert' : null, official) : null,
     wait ? qLine(false, w!.refuge || w!.cover !== 'open' ? 'shelter' : 'temp', sp(null, wait)) : null,
     early ? qLine(false, null, `Leave by ${fmtTime(st.t0)} ${early}`) : null,

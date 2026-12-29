@@ -416,8 +416,10 @@
       <button type="button" data-mode="dep">Depart at</button>
       <button type="button" data-mode="arr">Arrive by</button>
     </div>
-    <label class="t-field"><span>Date</span><input type="date" id="tDate" /></label>
-    <label class="t-field"><span>Time</span><input type="time" id="tTime" /></label>
+    <label class="t-field"><span>Date</span><input type="date" id="tDate" required /></label>
+    <label class="t-field"><span id="tStartLabel">Time</span><input type="time" id="tTime" required /></label>
+    <label class="t-field" id="tEndRow" hidden><span id="tEndLabel">Until</span><input type="time" id="tEnd" required /></label>
+    <label class="t-range"><span>Time range</span><input class="switch" type="checkbox" role="switch" id="tRange" /></label>
     <div class="t-actions">
       <button class="t-btn secondary" id="tNow" type="button">Leave now</button>
       <button class="t-btn primary" id="tDone" type="button">Search</button>
@@ -444,6 +446,11 @@
           <span class="set-ic" style="--c:var(--rose)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 3.5h4v2.5a2 2 0 1 0 4 0V3.5h2.5v6h-2.5a2 2 0 1 0 0 4h2.5v7h-7v-2.5a2 2 0 1 0-4 0v2.5h-6v-7H6a2 2 0 1 0 0-4H3.5v-6H10z" /></svg></span>
           <span class="set-text"><b>Add-ons</b></span>
           <span class="set-value" id="setAddonsVal"></span>
+          <svg class="set-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+        </button>
+        <button class="set-row set-nav set-line" id="setPrivacyBtn" type="button" aria-haspopup="dialog">
+          <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5l7 2.6v5.4c0 4.3-2.9 7.4-7 9-4.1-1.6-7-4.7-7-9V6.1z" /></svg></span>
+          <span class="set-text"><b>Privacy</b></span>
           <svg class="set-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
         </button>
       </div>
@@ -488,6 +495,14 @@
             <option value="stepFree">Step-free</option>
             <option value="wheelchair">Wheelchair accessible</option>
           </select>
+        </label>
+        <label class="set-row">
+          <span class="set-text"><b>Less walking</b></span>
+          <input class="switch" type="checkbox" role="switch" data-setting="lessWalking" />
+        </label>
+        <label class="set-row">
+          <span class="set-text"><b>Fewer changes</b></span>
+          <input class="switch" type="checkbox" role="switch" data-setting="fewerChanges" />
         </label>
         <label class="set-row">
           <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 13.8V5.5a2 2 0 0 1 4 0v8.3a4 4 0 1 1-4 0z" /><path d="M12 16.5V9" /></svg></span>
@@ -728,6 +743,16 @@
       </div>
     </div>
 
+    <!-- Settings → Privacy (URL #settings/privacy): what stays on the device and what is sent to whom (src/privacy-page.ts) -->
+    <div class="lang-page" id="privacyPage" role="dialog" aria-modal="true" aria-labelledby="privacyTitle" aria-hidden="true">
+      <div class="set-inner">
+        <div class="lang-top"><button class="lang-back" id="privacyBack" type="button" aria-label="Back to Settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg><span>Settings</span>
+        </button></div>
+        <h1 class="lang-title" id="privacyTitle">Privacy</h1>
+        <div id="privacyText"></div>
+      </div>
+    </div>
     <!-- Settings → Language (URL #settings/language): every language Google Translate offers (translate.js) -->
     <div class="lang-page" id="langPage" role="dialog" aria-modal="true" aria-labelledby="langTitle" aria-hidden="true">
       <div class="set-inner">
@@ -735,7 +760,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg><span>Settings</span>
         </button></div>
         <h1 class="lang-title" id="langTitle">Language</h1>
-        <p class="set-foot lang-note">Languages other than English use Google Translate, so text on the screen is sent to Google. Stop, line and place names stay as written on the signs.</p>
+        <p class="set-foot lang-note">English, German, French and Italian are the app’s own. For other languages, and for the few texts those lack, the text on the screen is sent to Google Translate. Stop, line and place names stay as written on the signs.</p>
         <label class="lang-find">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5l5 5" /></svg>
           <input id="langSearch" type="search" placeholder="Search languages" aria-label="Search languages" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" />

@@ -342,7 +342,8 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
         else if word == nil, isKept { p.from = old!.from }
         if isKept { p.newsAt = old!.newsAt ?? rawAt }
         if var j = journey {
-            j.asOf = Self.known(j, in: news, now: now)
+            // (by the watch's own reckoning from here on: its answers follow each other)
+            (j.asOf, j.newest) = (Self.known(j, in: news, now: now), nil)
             if let o = mine, let k = o.journey, WatchTripRules.isSame(k, j) {
                 // What the watch has heard of the rides itself meanwhile stays, where that is newer. And a word of the trip says nothing of them: they are of the same
                 // letter as before, and no younger.

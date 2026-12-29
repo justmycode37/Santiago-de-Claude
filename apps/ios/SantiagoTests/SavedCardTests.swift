@@ -273,7 +273,21 @@ final class SavedCardTests: XCTestCase {
 
     // MARK: Asked and changed (the store)
 
+    private actor Gate {
+        private var isOpen = false, waiting: [CheckedContinuation<Void, Never>] = []
+        func wait() async {
+            if !isOpen { await withCheckedContinuation { waiting.append($0) } }
+        }
+        func open() {
+            isOpen = true
+            for w in waiting { w.resume() }
+            waiting = []
+        }
+    }
+
     private nonisolated final class Engine: @unchecked Sendable {
+        /// Holds back the answers to what is asked from now on.
+        var gate: Gate?
         private let lock = NSLock()
         private var _asked: [[Kante_V1_HeldJourney]] = [], _plans: [Kante_V1_PlanRequest] = []
         var asked: [[Kante_V1_HeldJourney]] { lock.withLock { _asked } }
@@ -305,7 +319,9 @@ final class SavedCardTests: XCTestCase {
                 XCTFail("A saved card used the online journey refresh")
                 throw KanteError(reason: .private)
             }, reverse: { _ in throw KanteError(reason: .down) }, cachedRefresh: { q in
+                let gate = self.gate
                 self.lock.withLock { self._asked.append(q) }
+                await gate?.wait()
                 if let failure = self.failure { throw failure }
                 return self.response ?? Self.live(q[0])
             })
@@ -503,6 +519,36 @@ final class SavedCardTests: XCTestCase {
         await store.refresh(all: true)
         XCTAssertTrue(e.asked.isEmpty && e.plans.isEmpty)
         XCTAssertEqual(store.cards(now: t).first?.says.written, Self.two)
+    }
+
+    /// It is being tried again as the engine opens: that answer counts, and nothing is asked twice.
+    func testWhatIsUnderWayIsNotAskedAgainWhenTheEngineOpens() async {
+        let e = Engine(), gate = Gate(), now = Date(timeIntervalSince1970: t - 60)
+        var list = [kept()], secs = 0.0, saves = 0
+        let store = SavedCardStore(
+            list: { _ in list },
+            keep: { _, new in list = [new]; saves += 1 },
+            engine: e.engine,
+            now: { now },
+            secs: { secs }
+        )
+        e.failure = KanteError(reason: .notYet)
+        await store.refresh()
+        XCTAssertEqual([e.asked.count, store.waiting.count], [1, 1])
+        (e.failure, e.gate, secs) = (nil, gate, 3)
+        let again = Task { await store.refresh() }
+        for _ in 0 ..< 10_000 where e.asked.count < 2 { await Task.yield() }
+        XCTAssertEqual(e.asked.count, 2)
+        let underWay = store.engineOpened()
+        XCTAssertEqual(underWay, [list[0].id])
+        await store.refresh(but: underWay)
+        XCTAssertEqual(e.asked.count, 2)
+        await gate.open()
+        await again.value
+        XCTAssertEqual([saves, store.waiting.count], [1, 0])
+        XCTAssertEqual(store.engineOpened(), [])
+        await store.refresh()
+        XCTAssertEqual(e.asked.count, 2)
     }
 
     func testOnlyWhatIsOnShowIsAskedAndSeldom() async throws {

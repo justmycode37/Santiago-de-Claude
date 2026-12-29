@@ -35,6 +35,8 @@ const JOURNEY_KEYS: (keyof Settings)[] = [
   'flatterChanges',
   'extraChangeMin',
   'maxWalkMin',
+  'lessWalking',
+  'fewerChanges',
   'lessOutside',
   'modes',
 ];
@@ -136,7 +138,11 @@ const languageLayer = LAYERS.kind('language', {
   close: () => window.APP_LANG?.picker.hide(),
   reopen: () => (!!ui?.isOpen() || wantOpen) && !!window.APP_LANG && (window.APP_LANG.picker.show(), true),
 });
-const SUBPAGES: Record<string, string> = { '#settings/language': 'language', '#settings/addons': 'addons' };
+const SUBPAGES: Record<string, string> = {
+  '#settings/language': 'language',
+  '#settings/addons': 'addons',
+  '#settings/privacy': 'privacy',
+};
 LAYERS.readAddress(20, (url) =>
   url.hash === '#settings' || url.hash.startsWith('#settings/')
     ? [
