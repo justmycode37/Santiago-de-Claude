@@ -21,7 +21,7 @@ import Testing
                     colour: SIMD4(1, 1, 1, 1),
                     width: 20,
                     dash: nil,
-                    isRound: false,
+                    isRound: true,
                     paper: SIMD3(0.96, 0.96, 0.96),
                     isEdge: true
                 )
