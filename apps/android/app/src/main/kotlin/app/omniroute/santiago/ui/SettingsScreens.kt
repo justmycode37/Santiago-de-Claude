@@ -900,6 +900,14 @@ internal fun SettingsScreen(
                             item(key = key, contentType = "group") {
                                 Group {
                                     WebSettingsEntry(
+                                        title = tr("Privacy"),
+                                        iconPath = WebIcons.Lock,
+                                        iconColor = colors.barSecondary,
+                                        glyphStyle = SettingsGlyphStyle.Tinted,
+                                        onClick = { model.push(Panel.Privacy) },
+                                    )
+                                    SettingsRowDivider()
+                                    WebSettingsEntry(
                                         title = tr("Show the introduction again"),
                                         iconPath = WebIcons.Play,
                                         iconColor = colors.barSecondary,

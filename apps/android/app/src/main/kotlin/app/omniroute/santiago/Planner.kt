@@ -121,6 +121,8 @@ internal sealed interface Panel {
 
     data object Language : Panel
 
+    data object Privacy : Panel
+
     data object Addons : Panel
 
     data object Menu : Panel
