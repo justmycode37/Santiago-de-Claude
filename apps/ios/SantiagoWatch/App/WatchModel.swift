@@ -41,10 +41,12 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
     @ObservationIgnored private var inbox: WatchInbox
 
     init(store: OutsideStore = .shared, own: UserDefaults = .standard) {
+        WatchLine.open()
         self.store = store
         inbox = WatchInbox(store: store, own: own)
         phone = PhoneLink()
         trip = TripStore(store: store, phone: phone)
+        trip.send = WatchLine.send
         trip.notices.opened = { [weak self] in self?.path = [.trip] }
         phone.heard = { [weak self] in self?.take($0, asked: $1) }
         phone.heardTrip = { [weak self] in self?.take($0) }

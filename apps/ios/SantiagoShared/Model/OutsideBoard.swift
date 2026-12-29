@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// A departure as the widgets show it, read from the engine's answer without its 11,000 generated lines (`PbReader`). It is the same as
 /// the app's own board makes of it (`DepartureBoard.board`): OutsideBoardTests compares the two.
@@ -57,6 +58,21 @@ nonisolated enum OutsideClock {
     /// "14:05" in Swiss time, as everywhere in the app.
     static func hm(_ d: Date) -> String {
         format.string(from: d)
+    }
+    /// "Thu 31 Dec", as the app says it (`SwissTime.day`), in the language of whoever runs this.
+    static func day(_ d: Date,
+                    locale: Locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")) -> String
+    {
+        let f = DateFormatter()
+        f.timeZone = TimeZone(identifier: "Europe/Zurich")
+        if locale.language.languageCode == .english {
+            f.locale = Locale(identifier: "en_GB")
+            f.dateFormat = "EEE d MMM"
+        } else {
+            f.locale = locale
+            f.setLocalizedDateFormatFromTemplate("EEEdMMM")
+        }
+        return f.string(from: d)
     }
     /// From 23 to 5 o'clock, when little runs.
     static func isNight(_ d: Date) -> Bool {
@@ -200,8 +216,21 @@ nonisolated enum OutsideBoard {
         return .failure(OutsideBoardError.unknownStop)
     }
 
-    /// Nothing of it is kept on disk, and no cookie follows.
+    typealias Send = @Sendable (URLRequest) async throws -> (Data, URLResponse)
+    /// What carries the asks in place of `send`'s own way: an app that asks again and again has a line that it keeps, set as it starts (the watch's `WatchLine`).
+    static let line = Mutex<Send?>(nil)
+
+    /// A new session for each ask, unless there is a `line`: right for a widget, which asks once and is gone.
     static func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        if let line = line.withLock({ $0 }) { return try await line(request) }
+        let session = session(timeoutS: timeoutS)
+        defer { session.invalidateAndCancel() }
+        let (bytes, response) = try await session.bytes(for: request)
+        return (try await whole(bytes, expected: response.expectedContentLength), response)
+    }
+
+    /// Nothing of it is kept on disk, and no cookie follows.
+    static func session(timeoutS: Double) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         (config.urlCache, config.httpShouldSetCookies, config.httpCookieAcceptPolicy, config.waitsForConnectivity) = (
             nil,
@@ -210,10 +239,7 @@ nonisolated enum OutsideBoard {
             false
         )
         config.timeoutIntervalForResource = timeoutS
-        let session = URLSession(configuration: config)
-        defer { session.invalidateAndCancel() }
-        let (bytes, response) = try await session.bytes(for: request)
-        return (try await whole(bytes, expected: response.expectedContentLength), response)
+        return URLSession(configuration: config)
     }
 
     /// The whole body, unless it is larger than any answer of the engine's: that is given up before it fills the widget's small memory.
@@ -418,6 +444,9 @@ nonisolated struct PbReader {
         var varint: UInt64 = 0
         /// The bytes of a text or a message.
         var bytes: ArraySlice<UInt8>?
+        /// The value of a `uint32`, and of an `int32`: of a broken answer's larger number the last four bytes, as every reader of protobuf takes it.
+        var uint32: UInt32 { UInt32(truncatingIfNeeded: varint) }
+        var int32: Int32 { Int32(truncatingIfNeeded: varint) }
         func string() throws -> String {
             String(decoding: try payload(), as: UTF8.self)
         }
@@ -470,10 +499,25 @@ nonisolated struct PbWriter {
         put(UInt64(field << 3)); put(value)
     }
     mutating func string(_ field: Int, _ s: String) {
-        let utf8 = Array(s.utf8)
+        put(field, s.utf8)
+    }
+    /// A message in this one, also an empty one: it says that it is there.
+    mutating func message(_ field: Int, _ m: PbWriter) {
+        put(field, m.bytes)
+    }
+    /// A message that is written already.
+    mutating func message(_ field: Int, _ written: Data) {
+        put(field, written)
+    }
+    /// `sfixed32`
+    mutating func fixed(_ field: Int, _ value: Int32) {
+        put(UInt64(field << 3 | 5))
+        bytes += withUnsafeBytes(of: value.littleEndian, Array.init)
+    }
+    private mutating func put(_ field: Int, _ payload: some Collection<UInt8>) {
         put(UInt64(field << 3 | 2))
-        put(UInt64(utf8.count))
-        bytes += utf8
+        put(UInt64(payload.count))
+        bytes += payload
     }
     private mutating func put(_ value: UInt64) {
         var v = value
