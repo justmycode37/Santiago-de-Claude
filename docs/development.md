@@ -54,7 +54,7 @@ The whole repository: [repository.md](repository.md). What the website's build m
 | `apps/web/manifest.webmanifest`, `apps/web/icons/` | copied as they are: the web app manifest and its icons, which make the app installable (see below) |
 
 `apps/web/scripts/build.mts` does this; its `ENTRIES` are the modules a page loads, its `SCRIPTS` the plain scripts (a page
-names both by a marker, and the build writes in their files' names). Add `--release` for exactly what is published:
+names both by a marker, and the build writes in their files' names). Build the browser engine with `engine/client/build.sh` first, then add `--release` for exactly what is published:
 without the `*-dev.html` pages and a local `config.js`, and minified: the scripts (their source maps still show the
 sources), the pages' `<style>`s and the stylesheets, and without the lines of the pages that are only a comment.
 The pages still name `config.js`, for one put into `apps/web/dist/` after the build (an app package's, with `appUrl`:

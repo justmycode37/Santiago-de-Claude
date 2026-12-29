@@ -108,9 +108,11 @@ const WORKERS = {
 /** A path of ours: the shared folders from the top of the repository, the rest from the web app's own. */
 const at = (rel: string) => path.join(/^(data|shared|engine|node_modules)\//.test(rel) ? ROOT : WEB, rel),
   outPath = (rel: string) => path.join(DIST, rel);
-/** The engine's program for the browser (engine/client/build.sh). Without it the app only asks the server. */
+/** The engine's program for the browser (engine/client/build.sh). Personal routes require it even when online. */
 const PROGRAM = 'engine/client/program/kante_client',
-  hasProgram = fs.existsSync(at(`${PROGRAM}_bg.wasm`));
+  hasProgram = ['.js', '_bg.wasm'].every(
+    (suffix) => (fs.statSync(at(PROGRAM + suffix), { throwIfNoEntry: false })?.size ?? 0) > 0,
+  );
 const readText = (rel: string) => fs.readFileSync(at(rel), 'utf8'),
   readBin = (rel: string) => fs.readFileSync(at(rel));
 const asText = (c: string | Uint8Array) => (typeof c === 'string' ? c : Buffer.from(c).toString('utf8'));
@@ -991,6 +993,7 @@ export async function build({
   clean?: boolean;
   config?: boolean;
 } = {}): Promise<void> {
+  if (release && !hasProgram) throw new Error('Build the browser engine with engine/client/build.sh before a release.');
   const made = await makeScripts(release, config);
   if (clean) {
     fs.rmSync(DIST, { recursive: true, force: true });
