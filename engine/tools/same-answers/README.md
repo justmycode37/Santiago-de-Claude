@@ -28,7 +28,8 @@ differences, each with its question.
 - **Time and memory** for each type, the two asked in turns on the same machine. *Own memory* does not count files that the system reads
   as they are needed. The same
   program against itself varies by up to about a tenth in both, and more in types with few answers: less than that means nothing.
-- **How long**: about 12 minutes of work, 15 more when the release has to be made, and the wait for free runners.
+- **How long**: about 20 minutes when an engine has to be built, 12 when not, 15 more when the release has to be made, and the wait for
+  free runners.
 - **The clock** stands still at 09:00 on a Tuesday of the release (libfaketime; without it, ages in live data can differ by a second).
 
 ## The release that is asked about
