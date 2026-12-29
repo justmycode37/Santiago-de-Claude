@@ -92,8 +92,7 @@ actor LocalEngine {
     func isInFront(_ on: Bool, leftAlone: Bool = false) {
         // (it would not look again before half an hour is over, and there may be room now)
         if on, session != nil, !isReady, watch.withLock({ $0.lacksStorage }), parts.hasStorage() {
-            for id in Array(waiting.keys) { give(id, .none) }
-            session = nil
+            dropSession()
         }
         if on, session == nil {
             session = parts.session(try? Data(contentsOf: noted), parts.now)
@@ -124,9 +123,14 @@ actor LocalEngine {
     func startAgain() {
         guard state == .closed, stand != .away, !stand.isComing else { return }
         tell { $0.front(false, $1) }
-        for id in Array(waiting.keys) { give(id, .none) }
-        (session, triedAt) = (nil, -.infinity)
+        dropSession()
+        triedAt = -.infinity
         isInFront(true)
+    }
+    private func dropSession() {
+        for id in Array(waiting.keys) { give(id, .none) }
+        session = nil
+        see { $0.begins() }
     }
     /// In Low Data Mode: the timetable is loaded all the same, this once, and with it where the stairs are.
     func load() {
@@ -163,8 +167,14 @@ actor LocalEngine {
             if isSoon { isNeeded = true; pause?.cancel() }
             if stand == .offline, left > 0, session != nil {
                 left -= 1
-                // (many ask at the same time, and again and again)
-                if parts.clock() - triedAt >= Self.tryS {
+                // (many ask at the same time, and again and again: what was asked just now is for all of them)
+                let wait = min(Self.tryS - (parts.clock() - triedAt), end - parts.clock())
+                if wait > 0 {
+                    for _ in 0 ..< Int((wait * 10).rounded(.up)) where stand == .offline && !Task.isCancelled {
+                        try? await Task.sleep(for: .milliseconds(100))
+                    }
+                }
+                if stand == .offline, !Task.isCancelled, parts.clock() < end {
                     triedAt = parts.clock()
                     again(atOnce: true)
                     // (the session is told, and asks for the release beside this)
@@ -182,7 +192,6 @@ actor LocalEngine {
             timer.cancel()
             patient[id] = nil
             if stand.isComing { break }
-            if stand == .offline, left > 0 { try? await Task.sleep(for: .seconds(Self.tryS)) }
         }
         return stand
     }
@@ -437,9 +446,9 @@ actor LocalEngine {
             includingPropertiesForKeys: [.contentModificationDateKey]
         )
         while let f = walk?.nextObject() as? URL {
-            // (the lines are few, and are loaded all or not at all)
+            // (the lines and the ways without stairs are few, and are loaded all or not at all)
             guard f.pathExtension == "bin", f.lastPathComponent != "base.bin",
-                  f.deletingLastPathComponent().lastPathComponent != "shapes" else { continue }
+                  !["shapes", "footpaths"].contains(f.deletingLastPathComponent().lastPathComponent) else { continue }
             let used = try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
             all.append((f, used ?? .distantPast))
         }

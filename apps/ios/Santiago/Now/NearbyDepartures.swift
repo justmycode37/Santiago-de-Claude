@@ -136,6 +136,7 @@ final class NearbyDepartures {
             // (as a stop's own board: one the engine does not know has no departures, and is not asked for again; kept with those of the
             // stops that are opened, so that one of these is there at once then)
             var other: DepartureBoardLoader.Ask?
+            // (only the engine on this device is asked: these stops say where one is)
             if boards == nil { other = { r in try await KanteClient.shared.nearbyDepartures(r) } }
             let asks = other, loader = boards ?? DeparturesModel.shared
             self.ask = { stop in
@@ -156,7 +157,12 @@ final class NearbyDepartures {
         var restored: [Stop] = []
         for entry in snap.entries {
             guard let response = try? Kante_V1_DeparturesResponse(serializedBytes: entry.board) else { continue }
-            let board = NearbyBoard(departures: DepartureBoard.board(response), at: savedDate, isKept: true)
+            let board = NearbyBoard(
+                departures: DepartureBoard.board(response),
+                at: savedDate,
+                isKept: true,
+                isTimetable: !response.realtime
+            )
             if case .departures(let services, _) = NearbyBoard.shown(board, failed: false, every: Self.every, now: at),
                !services.isEmpty
             {
@@ -250,7 +256,8 @@ final class NearbyDepartures {
         var after = backAfter
         while !Task.isCancelled {
             await refresh(finder, location, directory: directory(), after: after)
-            after = Self.every
+            // (live data may come at any moment: it is looked for sooner, all on this device)
+            after = stops.contains { kept[$0.id]?.isTimetable == true } ? Self.every / 2 : Self.every
             await rest(isStarted ? NowRetry.pause(stops.map(\.retry), at: secs(), most: left(of: after)) : HereLook
                 .pauseS(finder.place))
             await askMissing()
@@ -375,12 +382,19 @@ final class NearbyDepartures {
                       let i = stops.firstIndex(where: { $0.id == id }) else { continue }
                 switch a.result {
                 case .success(let answer):
-                    let new = NearbyBoard(departures: answer.departures, at: now()), old = kept[id]
+                    let new = NearbyBoard(
+                        departures: answer.departures,
+                        at: now(),
+                        isTimetable: answer.raw.map { !$0.realtime && !$0.departures.isEmpty } ?? false
+                    ), old = kept[id]
                     kept[id] = new
                     if let raw = answer.raw { (answers[id], since) = (raw, since ?? new.at) }
                     // (one that was shown with its age is live again)
                     if old
-                        .map({ !$0.looksLike(new, now: new.at) || $0.isOld(new.at, every: Self.every) }) ??
+                        .map({ !$0.looksLike(new, now: new.at) || $0.isTimetable != new.isTimetable || $0.isOld(
+                            new.at,
+                            every: Self.every
+                        ) }) ??
                         true { changes += 1 }
                     if stops[i].retry.isFailing { stops[i].retry = NowRetry() }
                 case .failure(let error): stops[i].retry.miss(error, at: secs())
@@ -499,7 +513,7 @@ struct NearbyDeparturesView: View {
         ) }
         // (it looks where you are by itself: a task for each new place would ask many times a minute in a moving train. The connection
         // lost or back: at once, so that the note is right and the departures are live again)
-        .task(id: [isOnShow, app.journeys.isOnline]) {
+        .task(id: [isOnShow ? 1 : 0, app.journeys.isOnline ? 1 : 0, app.engine.opened]) {
             if isOnShow { await model.run(finder, app.location, directory: { app.stops }) }
         }
     }
@@ -561,6 +575,8 @@ private struct NearbyStopSection: View {
                 now: now
             ) {
             case .loading: NearbySkeleton(rows: 2)
+            // (the page says above that the timetable is on its way)
+            case .unavailable where isOnline && app.engine.stand.isComing: NearbySkeleton(rows: 2)
             case .unavailable:
                 if isOnline {
                     FlowRows(spacing: 14) {
@@ -581,6 +597,7 @@ private struct NearbyStopSection: View {
                         else { search.openVehicle("\(d.api.tripID)|\(d.api.serviceDate)") }
                     }
                 }
+                if asOf == nil, board?.isTimetable == true { note(Text("By the timetable, no live data")) }
                 if let asOf { note(Text(line: DeparturesModel.staleNote(since: asOf, isOnline: isOnline))) }
             }
         }

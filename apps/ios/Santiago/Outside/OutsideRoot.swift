@@ -112,7 +112,8 @@ private struct OutsideTeller: View {
                 initial: true
             ) { _, j in OutsideJourneys.shared.tell(saved: j.saved) }
             .onChange(of: app.path.last) { _, route in
-                guard case .departures(let place) = route, let stop = OutsideStop(place),
+                // (the widgets ask for it later by themselves: not one that the app picked by where the phone is)
+                guard case .departures(let place) = route, !place.isNearest, let stop = OutsideStop(place),
                       OutsideStore.shared.lastStop != stop else { return }
                 let isRemembered = search.history.isOn()
                 Task {

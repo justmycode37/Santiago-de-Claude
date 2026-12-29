@@ -62464,25 +62464,140 @@
         }
       }
     },
-    "Load 14 MB": {
+    "The ways without stairs are still loading.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "14 MB laden"
+            "value": "Die Wege ohne Treppen werden noch geladen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Charger 14 Mo"
+            "value": "Les chemins sans escaliers sont encore en cours de chargement."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Carica 14 MB"
+            "value": "I percorsi senza scale sono ancora in caricamento."
+          }
+        }
+      }
+    },
+    "Low Data Mode is on. To avoid stairs, the app needs to load once where they are.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Datensparmodus ist aktiviert. Um Treppen zu vermeiden, muss die App einmal laden, wo es welche gibt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le mode données réduites est activé. Pour éviter les escaliers, l’app doit charger une fois leur emplacement."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La modalità Dati ridotti è attiva. Per evitare le scale, l’app deve caricare una volta dove si trovano."
+          }
+        }
+      }
+    },
+    "The ways without stairs could not be loaded.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Wege ohne Treppen konnten nicht geladen werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les chemins sans escaliers n’ont pas pu être chargés."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è stato possibile caricare i percorsi senza scale."
+          }
+        }
+      }
+    },
+    "Load 18 MB": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "18 MB laden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Charger 18 Mo"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carica 18 MB"
+          }
+        }
+      }
+    },
+    "Load 4 MB": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4 MB laden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Charger 4 Mo"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carica 4 MB"
+          }
+        }
+      }
+    },
+    "By the timetable, no live data": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach Fahrplan, keine Echtzeitdaten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selon l’horaire, sans données en temps réel"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secondo l’orario, senza dati in tempo reale"
           }
         }
       }
@@ -62763,48 +62878,25 @@
         }
       }
     },
-    "The stops nearest to you, but only while this iPhone cannot work out their departures itself, because its timetable is not ready or it has no live data: about every 30 seconds while the Now page is open. From these stops one can tell roughly where you are.": {
+    "While the app is open, it loads the timetable, the delays, the lines and where the stairs are for all Switzerland: the same files for everybody. Of the map of footpaths itself it loads only the parts for journeys between two stops that you picked, in squares 1 to 8 km wide. They stay on this iPhone until iOS needs the space or the app is deleted.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Haltestellen in Ihrer Nähe, aber nur, solange dieses iPhone deren Abfahrten nicht selbst berechnen kann, weil sein Fahrplan nicht bereit ist oder ihm Echtzeitdaten fehlen: etwa alle 30 Sekunden, solange die Seite «Jetzt» offen ist. Aus diesen Haltestellen lässt sich ungefähr erkennen, wo Sie sind."
+            "value": "Solange die App offen ist, lädt sie für die ganze Schweiz den Fahrplan, die Verspätungen, die Linien und wo es Treppen gibt: für alle dieselben Dateien. Von der Karte der Fusswege selbst lädt sie nur die Teile für Verbindungen zwischen zwei Haltestellen, die Sie gewählt haben, in Quadraten von 1 bis 8 km Breite. Sie bleiben auf diesem iPhone, bis iOS den Platz braucht oder die App gelöscht wird."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les arrêts les plus proches de vous, mais seulement tant que cet iPhone ne peut pas calculer lui-même leurs départs, parce que son horaire n’est pas prêt ou qu’il n’a pas de données en temps réel : environ toutes les 30 secondes tant que la page « Maintenant » est ouverte. Ces arrêts indiquent à peu près où vous êtes."
+            "value": "Tant que l’app est ouverte, elle charge pour toute la Suisse l’horaire, les retards, les lignes et l’emplacement des escaliers : les mêmes fichiers pour tout le monde. De la carte des chemins piétons elle-même, elle ne charge que les parties utiles aux trajets entre deux arrêts que vous avez choisis, par carrés de 1 à 8 km de côté. Elles restent sur cet iPhone jusqu’à ce qu’iOS ait besoin de la place ou que l’app soit supprimée."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le fermate più vicine a te, ma solo finché questo iPhone non può calcolarne da solo le partenze, perché il suo orario non è pronto o non ha dati in tempo reale: circa ogni 30 secondi mentre la pagina «Adesso» è aperta. Da queste fermate si capisce più o meno dove ti trovi."
-          }
-        }
-      }
-    },
-    "While the app is open, it loads the timetable, the delays and the lines of all Switzerland: the same files for everybody. Of the map of footpaths it loads only the parts for journeys between two stops that you picked, in squares 1 to 8 km wide. They stay on this iPhone until iOS needs the space or the app is deleted.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Solange die App offen ist, lädt sie den Fahrplan, die Verspätungen und die Linien der ganzen Schweiz: für alle dieselben Dateien. Von der Karte der Fusswege lädt sie nur die Teile für Verbindungen zwischen zwei Haltestellen, die Sie gewählt haben, in Quadraten von 1 bis 8 km Breite. Sie bleiben auf diesem iPhone, bis iOS den Platz braucht oder die App gelöscht wird."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tant que l’app est ouverte, elle charge l’horaire, les retards et les lignes de toute la Suisse : les mêmes fichiers pour tout le monde. De la carte des chemins piétons, elle ne charge que les parties utiles aux trajets entre deux arrêts que vous avez choisis, par carrés de 1 à 8 km de côté. Elles restent sur cet iPhone jusqu’à ce qu’iOS ait besoin de la place ou que l’app soit supprimée."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Finché l’app è aperta, carica l’orario, i ritardi e le linee di tutta la Svizzera: gli stessi file per tutti. Della mappa dei percorsi a piedi carica solo le parti per i viaggi tra due fermate che hai scelto, in quadrati larghi da 1 a 8 km. Restano su questo iPhone finché iOS non ha bisogno di spazio o l’app non viene eliminata."
+            "value": "Finché l’app è aperta, carica per tutta la Svizzera l’orario, i ritardi, le linee e dove si trovano le scale: gli stessi file per tutti. Della mappa dei percorsi a piedi vera e propria carica solo le parti per i viaggi tra due fermate che hai scelto, in quadrati larghi da 1 a 8 km. Restano su questo iPhone finché iOS non ha bisogno di spazio o l’app non viene eliminata."
           }
         }
       }

@@ -135,10 +135,15 @@ struct JourneysScreen: View {
             onboardHere
         case .failed(let message):
             // (planned by itself once the timetable is there)
-            if let stand = store.failedFor, stand != .offline, stand != .away, let now = app.engine.now(stand) {
+            // (by how it is now, not as it was when the trip failed)
+            if let why = store.failedFor, let now = app.engine.now(why), now != .away,
+               now != .offline || store.isOnline
+            {
                 EngineNote(stand: now)
             } else {
-                SheetNote(verbatim: message, symbol: store.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
+                SheetNote(verbatim: store.failedFor != nil && !store.isOnline ? JourneyTrip.Message.offline : message,
+                          symbol: store.isOnline ? "exclamationmark.triangle" : "wifi.slash")
+                {
                     if store.canRetry { Button("Try again") { store.plan() }.mainButton() } else { leaveNow }
                 }
             }

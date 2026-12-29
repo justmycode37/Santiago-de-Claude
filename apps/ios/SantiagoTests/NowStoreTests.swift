@@ -213,6 +213,28 @@ final class NowStoreTests: XCTestCase {
         XCTAssertEqual(s.cards.map(\.options), new)
     }
 
+    /// What still waits for the engine is answered by itself; each opening counts once, whenever the page hears of it.
+    func testWhenTheEngineOpensNothingIsAskedTwice() async {
+        let s = newStore(), gate = Gate()
+        s.update()
+        answers.gate = gate
+        let first = Task { await s.refresh() }
+        await eventually { self.answers.asked.count == 2 }
+        await s.engineOpened(1)
+        XCTAssertEqual(answers.asked.count, 2)
+        await gate.open()
+        await first.value
+        XCTAssertEqual(s.cards.map(\.options.isEmpty), [false, false])
+        answers.failure = KanteError(reason: .notYet)
+        await s.refresh(all: true)
+        answers.failure = nil
+        XCTAssertEqual(answers.asked.count, 4)
+        await s.engineOpened(1)
+        XCTAssertEqual(answers.asked.count, 4, "that one was heard of")
+        await s.engineOpened(2)
+        XCTAssertEqual(answers.asked.count, 6)
+    }
+
     // MARK: Home somewhere else
 
     /// Home is moved: the card goes there, and nothing of the way to the old address is said under its name.

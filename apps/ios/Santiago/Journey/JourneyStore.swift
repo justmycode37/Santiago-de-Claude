@@ -30,7 +30,9 @@ final class JourneyStore {
         // (where stairs are to be avoided, the ways without them have to be here too)
         let avoids = app.settings.settings.planOptions.stairs != .ok
         let stand = app.engine.stand == .ready && avoids ? app.engine.ways : app.engine.stand
-        guard phase == .loading, link == nil, let stand, stand.isComing || stand == .waysHeldBack, let from = app.origin, let to = app.to,
+        guard phase == .loading, link == nil, let stand, stand.isComing || stand == .waysHeldBack,
+              let from = app.origin,
+              let to = app.to,
               !(from.isPublicStation && to.isPublicStation && (via?.all ?? []).allSatisfy(\.place.isPublicStation))
         else { return nil }
         return stand

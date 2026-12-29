@@ -180,7 +180,8 @@ extension LocalEngine {
             // (the timetable may take an hour on a slow line: it ends only where nothing comes for a while, `timeoutInterval` of its request)
             let slow = config.copy() as! URLSessionConfiguration
             slow.timeoutIntervalForResource = 3600
-            let session = URLSession(configuration: config), large = URLSession(configuration: slow), folder = URL.cachesDirectory.appending(path: "Kante")
+            let session = URLSession(configuration: config), large = URLSession(configuration: slow),
+                folder = URL.cachesDirectory.appending(path: "Kante")
             let log = Logger(subsystem: "app.omniroute.santiago", category: "Engine")
             return LocalEngine(.init(
                 server: server,

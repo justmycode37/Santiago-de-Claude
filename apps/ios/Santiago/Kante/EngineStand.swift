@@ -49,46 +49,57 @@ nonisolated struct EngineWatch: Equatable, Sendable {
     private var hasJustSaid = false
     /// Why it is closed, should it be.
     private var why: EngineStand?
-    /// Why it was closed before the app was away. That holds until its session does something about it: it does not ask again each time.
-    private var before: EngineStand?
-    private var hasActed = false
+    /// What it is should the session do nothing more: it does not try again each time that the app comes to the front.
+    private var otherwise: EngineStand?
+    /// On their way, also while the app is away: the server's word which release there is, and the timetable.
+    private var isChecking = false, isBaseComing = false
     /// The session no longer waits for the timetable, which still comes.
     private(set) var isLate = false
     /// Why there is no answer with few stairs or none, though it is open; nil: nothing is missing, or nobody has looked.
     private(set) var ways: EngineStand?
     private var waysThere: Set<String> = []
 
-    /// It was closed for want of storage when it was looked at last.
-    var lacksStorage: Bool { stand == .noStorage || before == .noStorage }
-
+    static let release = "client/release.json"
+    static func isBase(_ path: String) -> Bool {
+        path.hasPrefix("client/") && path.hasSuffix("/base.bin")
+    }
     /// The two files that say where the stairs are, for everybody.
     static func isWays(_ path: String) -> Bool {
         path.hasPrefix("client/") && path.contains("/footpaths/")
     }
-    static func isBase(_ path: String) -> Bool {
-        path.hasPrefix("client/") && path.hasSuffix("/base.bin")
+
+    /// It was closed for want of storage when it was looked at last.
+    var lacksStorage: Bool { stand == .noStorage || otherwise == .noStorage }
+
+    /// It has a new session, which knows nothing of what was.
+    mutating func begins() {
+        self = EngineWatch(ways: ways, waysThere: waysThere)
+    }
+    init() {}
+    private init(ways: EngineStand?, waysThere: Set<String>) {
+        (self.ways, self.waysThere) = (ways, waysThere)
     }
 
     mutating func front(_ on: Bool, leftAlone: Bool = false) {
-        if stand.isLasting { before = stand }
-        (hasJustSaid, why, isOpen, hasActed, isLate) = (false, nil, false, false, false)
-        stand = leftAlone ? .leftAlone : on ? .opening : .away
+        if stand.isLasting { otherwise = stand }
+        (hasJustSaid, why, isOpen, isChecking) = (false, nil, false, false)
+        stand = leftAlone ? .leftAlone : !on ? .away : isBaseComing ? .loading(nil) : .opening
     }
     /// It is tried again.
     mutating func asks(_ path: String) {
         // (in Low Data Mode it is tried again and again: that is still why)
         if Self.isWays(path), ways != .waysHeldBack { ways = .waysComing }
-        guard !isOpen else { return }
-        if path == Self.release || Self.isBase(path) { (hasActed, before, isLate) = (true, nil, false) }
-        if path == Self.release { (stand, why) = (.opening, nil) }
-        if Self.isBase(path) { (stand, why) = (.loading(nil), nil) }
+        if path == Self.release {
+            isChecking = true
+            if !isOpen, !isBaseComing { (stand, why, otherwise) = (.opening, nil, nil) }
+        } else if Self.isBase(path) {
+            (isBaseComing, isLate) = (true, false)
+            if !isOpen { (stand, why, otherwise) = (.loading(nil), nil, nil) }
+        }
     }
-    static let release = "client/release.json"
 
     mutating func came(_ part: Double) {
-        // (one that was on its way as the app was left goes on, and is not asked for again)
-        if stand == .opening { stand = .loading(nil) }
-        if case .loading = stand { stand = .loading(min(1, max(0, part))) }
+        if isBaseComing, stand.isComing { stand = .loading(min(1, max(0, part))) }
     }
     /// In Low Data Mode somebody wants the ways all the same, or once more.
     mutating func loadsWays() {
@@ -96,7 +107,7 @@ nonisolated struct EngineWatch: Equatable, Sendable {
     }
     mutating func got(_ path: String, _ file: EngineFile) {
         if path == Self.release {
-            hasJustSaid = false
+            (hasJustSaid, isChecking) = (false, false)
             switch file.code {
             case 200:
                 // (what cannot be read is the page of a network that wants a sign-in)
@@ -105,22 +116,23 @@ nonisolated struct EngineWatch: Equatable, Sendable {
             case 404: why = .nothingThere
             default: if !isOpen { why = file.isHeldBack ? .heldBack : .offline }
             }
+            // (should nothing come of it, that is what it is)
+            if !isOpen { otherwise = why ?? .closed }
         } else if Self.isBase(path) {
+            let wasLate = isLate
+            (isBaseComing, isLate) = (false, false)
             why = file.code == 200 ? nil : file.isHeldBack ? .heldBack : file.code == 404 ? .nothingThere : .offline
-            if file.code == 200, !isOpen {
-                // (should nothing come of it, it is closed)
-                (stand, hasActed, before) = (.opening, false, .closed)
-            } else if isLate, let why { stand = why }
-            isLate = false
+            guard !isOpen, stand.isComing else { return }
+            if let why { if wasLate { stand = why } } else { (stand, otherwise) = (.opening, .closed) }
         } else if Self.isWays(path) {
             guard file.code == 200 else { return ways = file.isHeldBack ? .waysHeldBack : .waysFailed }
-            let folder = path.prefix { $0 != "." }.split(separator: "/").dropLast().joined(separator: "/")
-            waysThere = waysThere.filter { $0.hasPrefix(folder + "/") }.union([path])
+            let folder = path.split(separator: "/").dropLast().joined(separator: "/") + "/"
+            waysThere = waysThere.filter { $0.hasPrefix(folder) }.union([path])
             if waysThere.count >= 2 { ways = nil }
         }
     }
     mutating func room(memory: Bool, storage: Bool) {
-        (hasJustSaid, hasActed) = (false, true)
+        hasJustSaid = false
         // (what is unpacked already needs no more storage: only a closing says that it was too little)
         why = !memory ? .closed : !storage ? .noStorage : nil
     }
@@ -130,10 +142,12 @@ nonisolated struct EngineWatch: Equatable, Sendable {
     }
     mutating func now(_ state: LocalEngine.State) {
         isOpen = state != .closed
-        if isOpen { (stand, why, hasJustSaid, before, isLate) = (.ready, nil, false, nil, false); return }
+        if isOpen { (stand, why, otherwise, hasJustSaid, isLate) = (.ready, nil, nil, false, false); return }
         guard stand != .away, stand != .leftAlone else { return }
         // (a slow line: it goes on, and is opened once it is here)
-        if case .loading = stand, why == nil { return isLate = true }
+        if isBaseComing, why == nil { return isLate = true }
+        // (the server is just being asked whether it has another release: not the last word)
+        if isChecking, why == nil || why == .nothingThere { return stand = .opening }
         stand = why ?? (hasJustSaid ? .outdated : .closed)
         hasJustSaid = false
     }
@@ -141,7 +155,7 @@ nonisolated struct EngineWatch: Equatable, Sendable {
     /// What followed from the last news has been said.
     mutating func rests() {
         hasJustSaid = false
-        if stand == .opening, !hasActed, let before { stand = before }
+        if stand == .opening, !isChecking, !isBaseComing, let otherwise { stand = otherwise }
     }
 
     private static func format(_ json: Data) -> Int? {
