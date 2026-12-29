@@ -3012,6 +3012,72 @@ final class LiveSessionTests: XCTestCase {
         vehicles.stop()
     }
 
+    /// A journey is followed: from near all vehicles are on the map as without one, from further off the journey's own; and of too many it is not those that are left out.
+    func testTheOthersStayOnTheMapDuringAJourney() async throws {
+        let now = Date.now.timeIntervalSince1970, line = Fx.line("4", category: "T", mode: .tram)
+        defer { (Wire.vehicles, Wire.boxes) = (nil, []) }
+        func vehicle(_ id: String, _ east: Double) -> Kante_V1_Vehicle {
+            .with {
+                ($0.tripID, $0.serviceDate, $0.line, $0.from, $0.to) = (
+                    id,
+                    "2026-12-08",
+                    line,
+                    Kante_V1_Coord(Town.at(east, 0)),
+                    Kante_V1_Coord(Town.at(east + 400, 0))
+                )
+                ($0.dep, $0.arr, $0.nextSeq) = (UInt32(now - 60), UInt32(now + 600), 2)
+            }
+        }
+        Wire.vehicles = .with { v in
+            v.vehicles = (0 ..< LiveVehiclesStore.cap + 20).map { vehicle("other\($0)", Double($0 % 40) * 10) }
+            v.vehicles.append(vehicle("mine", 9000))
+        }
+        wire()
+        app.settings.settings.liveVehicles = true
+        app.map.hasDrawn = true
+        let vehicles = LiveVehiclesStore(app: app, kante: wired, ways: TrackWays { nil }), c = Town.at(0, 0),
+            mine = "mine|2026-12-08"
+        defer { vehicles.watch(trips: nil); vehicles.stop() }
+        func look(from zoom: Double) {
+            app.map.settled(MapViewport(
+                center: c,
+                region: .init(center: c, latitudinalMeters: 900, longitudinalMeters: 900),
+                bounds: GeoBox(
+                    west: c.longitude - 0.006,
+                    south: c.latitude - 0.004,
+                    east: c.longitude + 0.006,
+                    north: c.latitude + 0.004
+                ),
+                zoom: zoom,
+                heading: 0,
+                pitch: 0,
+                distance: 1500,
+                size: CGSize(width: 393, height: 852)
+            ))
+            vehicles.update()
+        }
+        look(from: 16)
+        vehicles.watch(trips: [mine], view: LiveBox(
+            south: c.latitude - 0.02,
+            west: c.longitude - 0.02,
+            north: c.latitude + 0.02,
+            east: c.longitude + 0.13
+        ))
+        await until("all of them") { vehicles.vehicles.count == LiveVehiclesStore.cap }
+        XCTAssertNotNil(vehicles.vehicle(mine), "the farthest of them, and never left out")
+        XCTAssertLessThan(try XCTUnwrap(Wire.boxes.last).diagonalKm, 4, "asked for is what the map shows")
+        vehicles.mineKey = mine
+        XCTAssertEqual(vehicles.focusedVehicle, mine)
+        XCTAssertFalse(vehicles.stepsOthersBack)
+        look(from: 12)
+        await until("the journey's own") { vehicles.vehicles.map(\.id) == [mine] }
+        look(from: 16)
+        await until("all of them again") { vehicles.vehicles.count > 200 }
+        app.settings.settings.liveVehicles = false
+        vehicles.update()
+        await until("as Settings says") { vehicles.vehicles.map(\.id) == [mine] }
+    }
+
     /// The survey of the tracks is read before the first train comes, but only for a map that shows vehicles, and not in the way of its first frame.
     func testTheTracksAreReadOnceTheMapIsDrawn() async {
         actor Reads { private(set) var count = 0; func add() {

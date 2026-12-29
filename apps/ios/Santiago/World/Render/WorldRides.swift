@@ -57,6 +57,9 @@ final class WorldRides {
     /// Some are others now: what stands on them is laid out again, also on a map that stands still. Not more often than twenty times a second, however many there are.
     var changed: () -> Void = {}
 
+    /// Its parts are made before all others.
+    var first: RideWay?
+
     /// Metres of a part; how far to both sides of its middle it lies on what is drawn; and how far from there a vehicle, as long as it is, may stand on it.
     nonisolated static let size = 1000.0, reach = 1500.0, good = 1050.0
     /// Seconds between two looks at what is under a part.
@@ -172,8 +175,10 @@ final class WorldRides {
             now,
             version
         ) { due.append((name, w, i, p)) } }
+        let own = first.map { Set([$0.behind, $0.now, $0.next].compactMap(\.self)) } ?? []
         due
             .sort { a, b in
+                own.contains(a.name.path) != own.contains(b.name.path) ? own.contains(a.name.path) :
                 (a.part.heights == nil) != (b.part.heights == nil) ? a.part.heights == nil : a.part.looked < b.part
                     .looked
             }

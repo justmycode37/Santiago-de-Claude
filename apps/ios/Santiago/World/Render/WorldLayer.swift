@@ -473,6 +473,7 @@ final class SightLayer: MLNCustomStyleLayer {
 
     /// (made only while somebody sees the world)
     private let rides = WorldRides()
+    func puts(first ride: RideWay?) { rides.first = ride }
     /// Those on ropes.
     private let hangs = CablewayRides()
     func heights(of ride: RideWay, near metres: Double) -> RideHeights? {

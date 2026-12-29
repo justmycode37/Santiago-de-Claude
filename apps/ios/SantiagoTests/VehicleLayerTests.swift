@@ -11,6 +11,9 @@ struct VehicleLayerTests {
         var vehicles: [MapVehicle] = []
         let layout = VehicleLayout()
         var isStale = false, focusedVehicle: String?, openVehicle: String?, showsAtAnyZoom = false
+        /// nil: whoever is followed has the others step back.
+        var stepsBack: Bool?
+        var stepsOthersBack: Bool { stepsBack ?? (focusedVehicle != nil) }
         var now: () -> Double = { 0 }
         func engineNow() -> Double {
             now()
@@ -1109,6 +1112,7 @@ struct VehicleLayerTests {
             origin: origin,
             artZoom: 17,
             focus: nil,
+            stepsBack: false,
             open: nil,
             stale: false
         )
@@ -1153,6 +1157,18 @@ struct VehicleLayerTests {
         #expect(off("other", other) == 0 && spoken() == ["mine"])
         model.setCamera(zoom: 14.5, duration: 0)
         #expect(await until { host.frame.zoom < 14.6 && spoken().sorted() == ["mine", "other"] })
+    }
+
+    /// Who only sits in one sees the others as without a journey: solid and with their badges, also from near.
+    @Test func besideTheOneTheyAreInTheOthersStay() async {
+        let other = Self.at(60, 60)
+        await start(["mine": Self.hb, "other": other], zoom: 16)
+        (source.focusedVehicle, source.stepsBack) = ("mine", false)
+        layer.themeChanged(host.theme)
+        #expect(off("other", other) == 0 && spoken().sorted() == ["mine", "other"])
+        source.stepsBack = true
+        layer.themeChanged(host.theme)
+        #expect(spoken() == ["mine"])
     }
 
     @Test func outsideTheirZoomTheyAreGoneAtOnce() async {
