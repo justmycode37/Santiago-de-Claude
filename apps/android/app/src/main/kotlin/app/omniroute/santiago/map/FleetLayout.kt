@@ -643,6 +643,10 @@ private fun wayKindMask(mode: Mode): Int =
  * allocations and O(n²) pairwise checks.
  */
 internal class FleetLayout {
+    /** The vehicle somebody sits in, where their phone has it; null: it goes by its times, as the others do. */
+    var own: ((VehicleKey, VehicleMotion) -> OwnPlaced?)? = null
+    private var ownKey: FleetSlotKey? = null
+
     private val shown = HashMap<FleetSlotKey, ShownState>()
     private val held = HashMap<FleetSlotKey, HeldState>()
     private val order = HashMap<OrderPairKey, FleetSlotKey>()
@@ -757,6 +761,20 @@ internal class FleetLayout {
 
     fun shownState(key: FleetSlotKey): ShownState? = shown[key]
 
+    /** Whether the last frame drew somebody's own vehicle where their phone has it. */
+    val hasOwn: Boolean
+        get() = ownKey != null
+
+    /** How far along the way to which stop each vehicle is drawn, by `tripId|serviceDate`. */
+    fun shownHops(): Map<String, Pair<Int, Double>> {
+        val out = HashMap<String, Pair<Int, Double>>(shown.size)
+        for ((k, s) in shown) {
+            if (k !is FleetSlotKey.Stable || !s.rec.hasHop) continue
+            out["${k.key.tripId}|${k.key.serviceDate}"] = s.rec.nextSeq to (if (s.rec.standing) 1.0 else s.f)
+        }
+        return out
+    }
+
     fun heldBackMetres(key: FleetSlotKey): Double = if (held.isEmpty()) 0.0 else (held[key]?.back ?: 0.0)
 
     val hasHeldStates: Boolean
@@ -827,6 +845,7 @@ internal class FleetLayout {
 
     fun beginFrame() {
         frameCounter++
+        ownKey = null
     }
 
     /**
@@ -850,6 +869,22 @@ internal class FleetLayout {
         nowMs: Long,
         reducedMotion: Boolean,
     ): ShownState {
+        val placed = (key as? FleetSlotKey.Stable)?.let { own?.invoke(it.key, motion) }
+        if (placed != null) {
+            ownKey = key
+            val state = s ?: ShownState(placed.hop).also { shown[key] = it }
+            placed.hop.owner.samplePoint(placed.hop, placed.share, null, pointScratch, 0)
+            state.rec = placed.hop
+            state.f = placed.share
+            state.atMs = nowMs
+            state.lat = pointScratch[0]
+            state.lon = pointScratch[1]
+            state.v = placed.speed
+            state.prevTrack = null
+            state.moving = !reducedMotion && placed.speed > 0.05
+            state.glided = !reducedMotion
+            return state
+        }
         val nextHop = motion.hopAt(tNow)
         if (!nextHop.hasHop) {
             motion.samplePoint(nextHop, 0.0, null, pointScratch, 0)
@@ -1165,6 +1200,7 @@ internal class FleetLayout {
                         val r = pairRear[p]
                         val f = pairFront[p]
                         val needed = pairNeed[p] - pairRaw[p] + itemFreshBack[f]
+                        if (itemKeys[r] == ownKey) continue
                         if (needed > itemFreshBack[r] + 1e-6) {
                             itemFreshBack[r] = needed
                             changed = true
@@ -1212,7 +1248,7 @@ internal class FleetLayout {
                 var changed = false
                 for (p in 0 until pairCount) {
                     val r = pairRear[p]
-                    if (!itemIsFresh[r]) continue
+                    if (!itemIsFresh[r] || itemKeys[r] == ownKey) continue
                     val f = pairFront[p]
                     val frontBack = if (itemIsFresh[f]) itemFreshBack[f] else itemHeldBack[f]
                     val needed = pairNeed[p] - pairRaw[p] + frontBack
@@ -1235,7 +1271,19 @@ internal class FleetLayout {
             val back: Double
             val u: Double
             val queueMoving: Boolean
-            if (existing == null) {
+            if (key == ownKey) {
+                // (where the phone has it is where it is: nothing holds it back)
+                back = 0.0
+                u = state.v
+                queueMoving = false
+                if (existing == null) held[key] = HeldState(0.0, u, inset, stamp)
+                else {
+                    existing.back = 0.0
+                    existing.u = u
+                    existing.inset = inset
+                    existing.seenStamp = stamp
+                }
+            } else if (existing == null) {
                 back = max(0.0, itemFreshBack[i])
                 u = state.v
                 held[key] = HeldState(back, u, inset, stamp)

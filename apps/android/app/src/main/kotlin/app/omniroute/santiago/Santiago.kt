@@ -245,7 +245,8 @@ private fun Panel?.isMapPage(category: Boolean): Boolean =
         is Panel.Explore,
         Panel.Addons,
         Panel.Options,
-        Panel.Language -> true
+        Panel.Language,
+        Panel.Privacy -> true
         is Panel.Addon -> id == "fares"
         is Panel.Search -> !category
         else -> false
@@ -450,7 +451,7 @@ internal fun Santiago(
                             else
                                 CameraScreen(
                                     model.client,
-                                    model.joinPreview?.shown(follow) ?: follow?.journey ?: model.active,
+                                    model.joinPreview?.shown(follow) ?: follow?.engineJourney ?: model.active,
                                     follow?.legIndex ?: model.highlightedLeg ?: 0,
                                     model.fix?.point,
                                     model.heading,
@@ -785,6 +786,7 @@ private fun MapAndPages(
                         is Panel.Explore -> ExploreScreen(model, current.state, full, model::exploreDirections)
                         Panel.Options -> OptionsScreen(model, full)
                         Panel.Language -> LanguageScreen(model, full)
+                        Panel.Privacy -> PrivacyScreen(model, full)
                         is Panel.Addon ->
                             FaresScreen(
                                 model.active,
@@ -1655,6 +1657,10 @@ private fun MapWorkspace(
                         onMenuExpandedChange = { controls.menu = it },
                         availableHeight = controlsHeight,
                         liveBackdrop = !LocalLiquidGlassEnabled.current || buttonsWhole,
+                        levelsProvider = { mapState.levels },
+                        onToggleLevels = { mapState.toggleLevelsExpanded() },
+                        onChooseLevel = { mapState.chooseLevel(it) },
+                        onCloseLevels = { mapState.closeLevelsExpanded() },
                     )
                 }
             val activeSatellite = controls.preview ?: model.satellite
@@ -1932,6 +1938,7 @@ private fun SheetBody(model: Planner, target: SheetTarget, follow: FollowState?,
     val panel = target.panel
     when (panel) {
         Panel.Menu -> Menu(model, content)
+        Panel.Stations3d -> Stations3dSheet(model, content)
         Panel.Nearby -> NearbySheet(model, content)
         Panel.Onboard -> OnboardSheet(model, content)
         Panel.Time -> Unit // TravelTimeOverlay

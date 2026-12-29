@@ -96,3 +96,8 @@ export const kDur = (s: number) =>
         m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, '0')} min` : ''}`)(
         Math.max(0, Math.round(s / 60)),
       );
+/** A slow line, or one where data is to be saved: only what was asked for is loaded. */
+export const sparesData = () =>
+  ((c) => !!c && (!!c.saveData || /^(slow-2g|2g|3g)$/.test(c.effectiveType ?? '')))(
+    (globalThis.navigator as { connection?: { saveData?: boolean; effectiveType?: string } } | undefined)?.connection,
+  );

@@ -27,6 +27,7 @@ import app.omniroute.santiago.community.communityPinBitmap
 import app.omniroute.santiago.community.isCommunityPin
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.map.glass.GlassLayer
+import app.omniroute.santiago.map.levels.LevelLayer
 import app.omniroute.santiago.rendering.MapReplay
 import kante.v1.BBox
 import kante.v1.Coord
@@ -64,6 +65,7 @@ import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.android.style.sources.VectorSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.MultiPoint
+import org.maplibre.geojson.MultiPolygon
 import org.maplibre.geojson.Point
 
 /**
@@ -142,6 +144,16 @@ internal class MapSurface(
         } else null
     private var roofMask: MultiPoint? = null
     private var appliedMask: MultiPoint? = null
+    private var appliedLevelCut: MultiPolygon? = null
+    private val levels =
+        LevelLayer(
+            context = context,
+            scope = scope,
+            allowMeshes = allowMeshes,
+            lowMemory = lowMemoryDevice,
+            onState = { state -> if (!released) frame.onLevels(state) },
+            onCutChanged = { if (!released) updateOverlays() },
+        )
     private var stationProfiles = emptyList<StationProfile>()
     private var raisedWalks = false
     private val tunnels = if (lowMemoryDevice) null else TunnelLayer(scope, ::onTunnels)
@@ -205,6 +217,9 @@ internal class MapSurface(
             "community-pin-selected",
             "community-pin",
             "route-stops",
+            "level-sign-platform-bg",
+            "level-sign-platform-solo-bg",
+            "level-sign-island-bg",
             "platform-dot",
         )
     private var tapLayers = overlayLayers
@@ -234,9 +249,12 @@ internal class MapSurface(
                 buildingVersion = -1
                 if (!released) updateOverlays()
             }
+            layer.onLevelsChanged = { if (!released) levels.drawingChanged() }
             layer.attach(mapView)
         }
         stations?.scene = city
+        levels.city = city
+        levels.markers = markers
         addView(markers, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         mapView.onCreate(null)
         mapView.addOnDidFailLoadingMapListener {
@@ -350,6 +368,7 @@ internal class MapSurface(
         if (stations?.bind(data) == true && surface != null && started) {
             lastViewport?.let { stations.refresh(it.first, surface.cameraPosition) }
         }
+        levels.onFollowUpdate(data.follow, hiddenLevelPlatformRefs(data))
         applyTheme()
         refreshGeometry(data)
         updateOverlays()
@@ -379,6 +398,10 @@ internal class MapSurface(
         controller.uiSettings.isRotateGesturesEnabled = frame.rotateGestures
         controller.addOnMapClickListener { point ->
             if (!released) {
+                if (levels.isExpanded) {
+                    levels.closeExpanded()
+                    return@addOnMapClickListener true
+                }
                 val at = controller.projection.toScreenLocation(point)
                 val missed =
                     tapMiss.consume(
@@ -418,6 +441,7 @@ internal class MapSurface(
                 glass.cameraMoved()
                 positionPopup(controller)
                 updateOverlays()
+                levels.onCameraMove(controller.cameraPosition.tilt)
                 markers.onCameraMove()
             }
         }
@@ -512,6 +536,7 @@ internal class MapSurface(
                     communityLayer.attachStyle(null, false)
                     searchLayer.attachStyle(null, frame.dark, frame.satellite)
                     markers.attachStyle(null, frame.dark)
+                    levels.styleLoaded(null)
                     glass.styleLoaded(null)
                     replay.forget()
                     tunnels?.clear()
@@ -519,6 +544,7 @@ internal class MapSurface(
                     buildingsVisible = false
                     buildingVersion = -1
                     appliedMask = null
+                    appliedLevelCut = null
                     hikingVisible = false
                     reliefVisible = false
                     controller.setStyle(Style.Builder().fromJson(json)) { loaded ->
@@ -542,6 +568,7 @@ internal class MapSurface(
                             loaded.addImages(if (theme == BaseMap.NIGHT) nightPins else pinImages)
                         for ((name, data) in shapes) updateSource(name, data.json)
                         city?.styleLoaded(loaded, theme)
+                        levels.styleLoaded(loaded)
                         communityLayer.attachStyle(loaded, theme == BaseMap.NIGHT)
                         searchLayer.attachStyle(loaded, frame.dark, theme == BaseMap.AERIAL)
                         markers.attachStyle(loaded, frame.dark)
@@ -692,18 +719,17 @@ internal class MapSurface(
         }
         val show = frame.buildings && tilt > 1.0
         val mask = if (raised) roofMask else null
+        val levelCut = levels.buildingCutMask()
         val version = city?.extrusionVersion ?: 0
-        if (show && (mask !== appliedMask || version != buildingVersion)) {
-            val height = Expression.has("render_height")
-            val filter =
-                if (mask == null) height
-                else
-                    Expression.all(
-                        height,
-                        Expression.gt(Expression.distance(mask), 0.1),
-                    )
+        if (show && (mask !== appliedMask || levelCut != appliedLevelCut || version != buildingVersion)) {
+            val parts = ArrayList<Expression>(3)
+            parts.add(Expression.has("render_height"))
+            if (mask != null) parts.add(Expression.gt(Expression.distance(mask), 0.1))
+            if (levelCut != null) parts.add(Expression.gt(Expression.distance(levelCut), 0.1))
+            val filter = if (parts.size == 1) parts[0] else Expression.all(*parts.toTypedArray())
             loaded.getLayerAs<FillExtrusionLayer>(BUILDINGS)?.setFilter(city?.extrusionFilter(filter) ?: filter)
             appliedMask = mask
+            appliedLevelCut = levelCut
             buildingVersion = version
         }
         if (show == buildingsVisible) return
@@ -1026,6 +1052,14 @@ internal class MapSurface(
         city?.onCameraIdle()
         refreshPlatforms(box, position.zoom)
         stations?.refresh(box, position)
+        levels.onCameraIdle(
+            center = center.coord(),
+            zoom = position.zoom,
+            tilt = position.tilt,
+            language = frame.language,
+            follow = frame.follow,
+            hiddenPlatformRefs = hiddenLevelPlatformRefs(frame),
+        )
         if (lastViewport?.first != box || lastViewport?.second != position.zoom) {
             lastViewport = box to position.zoom
             frame.onViewport(box, position.zoom)
@@ -1042,6 +1076,29 @@ internal class MapSurface(
         if (released || !started || !dx.isFinite() || !dy.isFinite()) return
         keepManualView()
         map?.scrollBy(-dx, -dy, 0L)
+    }
+
+    fun chooseLevel(floorId: Double?) {
+        if (!released) levels.choose(floorId)
+    }
+
+    fun toggleLevelsExpanded() {
+        if (!released) levels.toggleExpanded()
+    }
+
+    fun closeLevelsExpanded() {
+        if (!released) levels.closeExpanded()
+    }
+
+    private fun hiddenLevelPlatformRefs(data: MapFrame): Set<String> {
+        val journey = data.route.journey ?: return emptySet()
+        val out = HashSet<String>()
+        for (leg in journey.legsList) {
+            if (!leg.hasRide()) continue
+            val ref = leg.ride.from.quay.label.trim()
+            if (ref.isNotEmpty()) out.add(ref)
+        }
+        return out
     }
 
     private fun positionPopup(controller: MapLibreMap, dismissOutside: Boolean = false) {
@@ -1366,6 +1423,7 @@ internal class MapSurface(
             HillLand.clear()
             hills.clear()
             stations?.trim()
+            levels.trim()
             city?.trim()
             markers.trimMeshes()
             replay.trim()
@@ -1434,6 +1492,7 @@ internal class MapSurface(
         shownCommunity = emptyList()
         communitySelection = null
         city?.release()
+        levels.release()
         stations?.map = null
         stations?.trim()
         map = null

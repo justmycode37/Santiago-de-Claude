@@ -1,6 +1,6 @@
 import type { Journey } from './engine-journey.ts';
 import type { StopCall } from './kante-api.ts';
-import { held } from './said.ts';
+import { answered, held } from './said.ts';
 
 /** Keep the plan's walk legs and grouped rides, without paths, coordinates or intermediate stops.
  * The two calls last heard from each trip let the normal live journey code resume where it left off. */
@@ -22,11 +22,12 @@ export function snapshotOf(conn: Journey | null, station: boolean, previous?: st
     const { leg, known } = calls[i++],
       { tripId, serviceDate, line, from, to } = leg,
       { dep, arr, stayOnBoard, onboard, cancelled } = kind.value,
-      trip = known.trip && {
+      last = answered(known.trip),
+      trip = last && {
         tripId,
         serviceDate,
         cancelled,
-        calls: known.trip.calls.filter((c) => c.seq === from!.seq || c.seq === to!.seq).map(stop),
+        calls: last.calls.filter((c) => c.seq === from!.seq || c.seq === to!.seq).map(stop),
       },
       value = {
         tripId,

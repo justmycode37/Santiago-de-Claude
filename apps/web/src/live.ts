@@ -1,4 +1,4 @@
-import { clamp, cumKm, distKm, kxAt, lerpLL, M_PER_DEG, pointAtKm, segAt } from './geo.ts';
+import { clamp, cumKm, distKm, distM, kxAt, lerpLL, M_PER_DEG, pointAtKm, projectOnto, segAt } from './geo.ts';
 import { shownCategory } from './line-colors.ts';
 import { tunnelSpot, type TunnelSpot } from './bridge-decks.ts';
 import {
@@ -35,8 +35,31 @@ export interface KanteJourneyLike {
   operator: string;
   name: string;
 }
+export interface LaidBeyond {
+  start: LngLat[];
+  end: LngLat[];
+  before: number | null;
+  after: number | null;
+}
+export interface LaidWay {
+  pts: LngLat[];
+  cum: number[];
+  tunnel?: Uint8Array | null;
+  sideFrom?: LngLat | null;
+  sideTo?: LngLat | null;
+  beyond?: LaidBeyond | null;
+  /** A number for its places, and which tracks it was laid on: later ones know more. */
+  shape?: number;
+  ver?: number;
+}
+export type LaidHopWay = HopWay & { laid?: LaidWay | null };
+export type LaidOnward = Omit<NonNullable<Vehicle['onward']>, 'way'> & { way?: LaidHopWay };
 export type KanteVehicleHop = Pick<Vehicle, 'dep' | 'arr'> &
-  Partial<Pick<Vehicle, 'from' | 'to' | 'way' | 'point' | 'nextSeq' | 'onward' | 'behind'>> & {
+  Partial<Pick<Vehicle, 'from' | 'to' | 'point' | 'nextSeq'>> & {
+    way?: LaidHopWay;
+    behind?: LaidHopWay;
+    onward?: LaidOnward;
+    laidPoint?: LngLat | null;
     line?: Partial<Line>;
     frac?: number | null;
     t?: number | null;
@@ -53,6 +76,8 @@ export interface KanteShownVehicle<V extends KanteVehicleHop = KanteVehicleHop> 
   ll: LngLat;
   v?: number;
   prev?: V | null;
+  change?: number | null;
+  strength?: number;
 }
 type HopLine = {
   pts: LngLat[];
@@ -75,13 +100,21 @@ const MAX_BBOX_KM = 120,
   GLIDE_S = 3,
   JUMP_S = 60,
   SHOWN_ACCEL = 2,
-  SHOWN_BRAKE = 1.2;
+  SHOWN_BRAKE = 1.2,
+  RAIL_FASTEST = 55.6,
+  CHANGE_S = 0.6,
+  BESIDE_M = 2,
+  LEAP_M = 25,
+  LONGEST_M = 400,
+  RAIL_LED_REACH = 600;
 const ROAD_MODES = new Set([Mode.BUS, Mode.ON_DEMAND]),
   RAIL_MODES = new Set([Mode.RAIL, Mode.TRAM, Mode.METRO, Mode.FUNICULAR, Mode.RACK]);
 const hopLines = new Map<string, HopLine>(),
   refinedLines = new Map<string, HopLine>(),
   staleTunnels = new Set<string>();
 const railTunnelLines = new Map<string, (WayTunnels & { complete: boolean }) | null>();
+const laidHopLines = new WeakMap<LaidWay, HopLine>(),
+  beyondHopLines = new WeakMap<LngLat[], HopLine>();
 const joinedRails = new WeakMap<HopLine, Map<string, HopLine>>(),
   kept = new WeakMap<object, { was: object; v: KanteVehicleHop }>();
 let refiner: LineRefiner | null = null,
@@ -106,12 +139,25 @@ const nextCall = (calls: StopCall[] | null | undefined, seq: number) =>
   (calls || []).filter((c) => c && c.seq > seq && !c.skipped).sort((x, y) => x.seq - y.seq)[0] || null;
 const hasMode = (v: KanteVehicleHop, s: Set<Mode>) => v.line?.mode != null && s.has(v.line.mode),
   onRoad = (v: KanteVehicleHop) => hasMode(v, ROAD_MODES);
-const spanOf = (w: HopWay | null | undefined): [number, number] => (w?.span ? [w.span.start, w.span.end] : [0, 1]);
-const wayLine = (v: KanteVehicleHop) => (v.way?.path ? hopLine(v.way.path, onRoad(v)) : null);
-const adjPaths = (v: KanteVehicleHop, prev?: KanteVehicleHop | null): [string, string] => [
-  v.onward?.way?.path && spanOf(v.onward.way)[0] <= 0 ? v.onward.way.path : '',
-  ((w) => (w?.path && spanOf(w)[1] >= 1 ? w.path : ''))(prev?.way?.path ? prev.way : v.behind),
+const spanOf = (w: LaidHopWay | null | undefined): [number, number] => (w?.span ? [w.span.start, w.span.end] : [0, 1]);
+const laidLineOf = (laid: LaidWay): HopLine =>
+  laidHopLines.get(laid) ??
+  laidHopLines.set(laid, { pts: laid.pts, cum: laid.cum, complete: true, tunnel: laid.tunnel ?? null }).get(laid)!;
+const beyondLineOf = (pts: LngLat[]): HopLine =>
+  beyondHopLines.get(pts) ?? beyondHopLines.set(pts, { pts, cum: cumKm(pts), complete: true }).get(pts)!;
+const hopWayLine = (w: LaidHopWay | null | undefined, road: boolean): HopLine | null =>
+  !w ? null : !road && w.laid && w.laid.pts.length >= 2 ? laidLineOf(w.laid) : w.path ? hopLine(w.path, road) : null;
+const wayLine = (v: KanteVehicleHop) => hopWayLine(v.way, onRoad(v));
+const adjWays = (v: KanteVehicleHop, prev?: KanteVehicleHop | null): [LaidHopWay | null, LaidHopWay | null] => [
+  v.onward?.way && (v.onward.way.path || v.onward.way.laid) && spanOf(v.onward.way)[0] <= 0 ? v.onward.way : null,
+  ((w) => (w && (w.path || w.laid) && spanOf(w)[1] >= 1 ? w : null))(
+    prev?.way?.path || prev?.way?.laid ? prev.way : v.behind,
+  ),
 ];
+const adjPaths = (v: KanteVehicleHop, prev?: KanteVehicleHop | null): [string, string] => {
+  const [n, b] = adjWays(v, prev);
+  return [n?.path || '', b?.path || ''];
+};
 const decodePolyline = (s: string) => decodePath(s, HOP_PRECISION),
   lineEnd = (line: HopLine) => line.cum[line.cum.length - 1];
 const ease = (x: number, half: number) =>
@@ -246,34 +292,147 @@ function joinMarks(h: HopLine | null, from?: LngLat | null, to?: LngLat | null) 
     )
   );
 }
+function turnsBack(a: HopLine, b: HopLine): boolean {
+  const lenA = lineEnd(a),
+    lenB = lineEnd(b);
+  if (lenA <= 0.03 || lenB <= 0.03) return false;
+  const p = a.pts[a.pts.length - 1],
+    q = pointAtKm(a.pts, a.cum, lenA - 0.03),
+    r = pointAtKm(b.pts, b.cum, 0.03),
+    b0 = b.pts[0],
+    kx = kxAt(p[1]);
+  const ux = (p[0] - q[0]) * kx,
+    uy = (p[1] - q[1]) * M_PER_DEG,
+    vx = (r[0] - b0[0]) * kx,
+    vy = (r[1] - b0[1]) * M_PER_DEG;
+  return ux * vx + uy * vy < -0.5 * Math.hypot(ux, uy) * Math.hypot(vx, vy);
+}
+function seamRail(line: HopLine, end: LngLat, isNext: boolean): HopLine | null {
+  const own = isNext ? line.pts[0] : line.pts[line.pts.length - 1],
+    off = distM(own, end);
+  if (off <= 0.5) return line;
+  const total = lineEnd(line),
+    proj = projectOnto(line.pts, line.cum, end);
+  if (
+    proj &&
+    proj.d < 3 &&
+    proj.km > 0.0005 &&
+    proj.km < total - 0.0005 &&
+    Math.abs((isNext ? proj.km : total - proj.km) * 1000 - off) < 5
+  ) {
+    const k = segAt(line.cum, proj.km),
+      at = pointAtKm(line.pts, line.cum, proj.km);
+    const pts = isNext ? [at, ...line.pts.slice(k)] : [...line.pts.slice(0, k), at];
+    const cum = isNext ? [0, ...line.cum.slice(k).map((c) => c - proj.km)] : [...line.cum.slice(0, k), proj.km];
+    const tunnel = line.tunnel
+      ? isNext
+        ? Uint8Array.from([line.tunnel[k], ...line.tunnel.subarray(k)])
+        : Uint8Array.from([...line.tunnel.subarray(0, k), line.tunnel[k]])
+      : null;
+    return { pts, cum, complete: true, tunnel };
+  }
+  return off < 5 ? line : null;
+}
+const missingTrack = (track: number | null | undefined, halfKm: number) =>
+  track != null && halfKm - track / 1000 > 0.0001 ? halfKm - track / 1000 : 0;
+function withinBuffer(c: number, total: number, before: number, after: number): number {
+  const short = before + after;
+  if (!(short > 0)) return c;
+  if (short >= total)
+    return before > 0 && after > 0 ? (before + total - after) / 2 : before > 0 ? before : total - after;
+  const far = Math.min(3, total / short),
+    mean = 1 - 1 / far,
+    least = 0.75 * mean,
+    n = 4 / mean - 4;
+  const led = (x: number, s: number) => {
+    const xx = Math.max(0, x),
+      long = far * s;
+    return xx >= long ? xx : s + xx * (least + ((1 - least) * (xx / long) ** n) / (n + 1));
+  };
+  if (before > 0 && c < far * before) return led(c, before);
+  if (after > 0 && total - c < far * after) return total - led(total - c, after);
+  return c;
+}
 function bodyPlace(v: KanteVehicleHop, f: number, lenM: number, prev?: KanteVehicleHop | null, backM = 0) {
   const half = lenM / 2000,
     rail = hasMode(v, RAIL_MODES),
+    isTrain = v.line?.mode === Mode.RAIL,
     road = onRoad(v),
-    [ns, bs] = adjPaths(v, prev);
+    [nw, bw] = adjWays(v, prev),
+    ns = nw?.path || '',
+    bs = bw?.path || '';
   const start = cabMark(v, ll(v.from)),
     end = cabMark(v, ll(v.to)),
     [a, b] = spanOf(v.way),
     stand = standingAt(v);
-  const next = ns ? joinMarks(hopLine(ns, road), end) : null,
-    behind = bs ? joinMarks(hopLine(bs, road), null, start) : null;
-  const h = stand
-    ? next || behind
-    : v.way?.path
-      ? joinMarks(hopLine(v.way.path, road), a === 0 ? start : null, b === 1 ? end : null)
+  let next = nw ? joinMarks(hopWayLine(nw, road), end) : null,
+    behind = bw ? joinMarks(hopWayLine(bw, road), null, start) : null;
+  const now = stand
+    ? null
+    : v.way && (v.way.path || v.way.laid)
+      ? joinMarks(hopWayLine(v.way, road), a === 0 ? start : null, b === 1 ? end : null)
       : null;
+  if (next && (stand ? behind : now) && turnsBack((stand ? behind : now)!, next)) next = null;
+  if (behind && now && (a > 0 || turnsBack(behind, now))) behind = null;
+  const h = stand ? next || behind : now;
   if (!h) return null;
+  if (isTrain && (nw?.laid || bw?.laid || v.way?.laid)) {
+    if (now && b === 1 && next) next = seamRail(next, now.pts[now.pts.length - 1], true);
+    if (now && a === 0 && behind) behind = seamRail(behind, now.pts[0], false);
+    if (stand && next && behind) behind = seamRail(behind, next.pts[0], false);
+  }
   const useBehind = stand && !next,
-    hs = stand ? (next ? ns : bs) : v.way!.path!,
-    onward = !stand && b >= 1 ? next : null,
-    prevLine = useBehind ? null : behind;
-  const km = stand ? (useBehind ? lineEnd(h) : 0) : (b > a ? (clamp01(f) - a) / (b - a) : 0) * lineEnd(h);
+    hs = stand ? (useBehind ? bs : ns) : v.way?.path || '',
+    onWay = stand ? (useBehind ? bw : nw) : v.way;
+  let onward = !stand && b >= 1 ? next : null,
+    prevLine = useBehind ? null : behind,
+    onwardBeyond = false,
+    prevBeyond = false;
+  if (!onward && onWay?.laid?.beyond?.end && onWay.laid.beyond.end.length >= 2) {
+    onward = beyondLineOf(onWay.laid.beyond.end);
+    onwardBeyond = true;
+  }
+  if (!prevLine && onWay?.laid?.beyond?.start && onWay.laid.beyond.start.length >= 2) {
+    prevLine = beyondLineOf(onWay.laid.beyond.start);
+    prevBeyond = true;
+  }
+  const total = lineEnd(h),
+    km = stand ? (useBehind ? total : 0) : (b > a ? (clamp01(f) - a) / (b - a) : 0) * total;
   for (const x of [h, next, behind]) if (x) x.drawn = true;
   let c = km - (backM + stopInset(v, f, lenM)) / 1000;
   if (!rail && !prevLine && !useBehind) c = half + ease(c - half, half);
-  if (!rail && !onward && !v.goesOn)
-    c = Math.max(half, lineEnd(h) - half) - ease(Math.max(half, lineEnd(h) - half) - c, half);
-  return { h, hs, c, half, next: onward, ns: onward ? ns : '', behind: prevLine, bs: prevLine ? bs : '' };
+  if (!rail && !onward && !v.goesOn) c = Math.max(half, total - half) - ease(Math.max(half, total - half) - c, half);
+  if (isTrain && (onWay?.laid?.beyond || bw?.laid?.beyond || nw?.laid?.beyond)) {
+    const beyondMissing = (
+      own: number | null | undefined,
+      way: LaidHopWay | null | undefined,
+      line: HopLine | null,
+      isOther: boolean,
+      further: number | null | undefined,
+    ) => {
+      if (!isOther || !line) return missingTrack(own, half);
+      if (!way) return 0;
+      const [wa, wb] = spanOf(way);
+      if (wa > 0 || wb < 1) return 0;
+      return missingTrack(further != null ? further + lineEnd(line) * 1000 : null, half);
+    };
+    c = withinBuffer(
+      c,
+      total,
+      beyondMissing(onWay?.laid?.beyond?.before, bw, prevLine, !!prevLine && !prevBeyond, bw?.laid?.beyond?.before),
+      beyondMissing(onWay?.laid?.beyond?.after, nw, onward, !!onward && !onwardBeyond, nw?.laid?.beyond?.after),
+    );
+  }
+  return {
+    h,
+    hs,
+    c,
+    half,
+    next: onward,
+    ns: onward && !onwardBeyond ? ns : '',
+    behind: prevLine,
+    bs: prevLine && !prevBeyond ? bs : '',
+  };
 }
 function tunnelsOf(path: string, road: boolean): WayTunnels | null {
   if (road) return ((h) => (h?.tunnel ? { cum: h.cum, tunnel: h.tunnel, pts: h.pts } : null))(refinedLines.get(path));
@@ -306,20 +465,26 @@ function alongBody<R>(
     ? ms.map(() => none)
     : ms.map((m) => {
         const km0 = b.c - b.half + m / 1000,
-          [km, path] =
+          [km, path, line] =
             km0 < 0 && b.behind
-              ? [km0 + lineEnd(b.behind), b.bs]
+              ? [km0 + lineEnd(b.behind), b.bs, b.behind]
               : km0 > total && b.next
-                ? [km0 - total, b.ns]
-                : [km0, b.hs];
-        return ((t) => (t ? at(t, km, road) : none))(path ? tunnelsOf(path, road) : null);
+                ? [km0 - total, b.ns, b.next]
+                : [km0, b.hs, b.h];
+        const t: WayTunnels | null =
+          !road && line.tunnel
+            ? { cum: line.cum, tunnel: line.tunnel, pts: line.pts }
+            : path
+              ? tunnelsOf(path, road)
+              : null;
+        return t ? at(t, km, road) : none;
       });
 }
 function hopAt<V extends KanteVehicleHop>(v: V, tNow: number): V {
   const o = v.onward,
     stand = standingAt(v),
     stop = stand ? v.from : v.to,
-    behind = v.way?.path ? v.way : undefined;
+    behind = v.way?.path || v.way?.laid ? v.way : undefined;
   if (!o || (!stand && tNow < v.arr)) return v;
   return tNow < o.dep
     ? stand
@@ -346,6 +511,7 @@ function hopAt<V extends KanteVehicleHop>(v: V, tNow: number): V {
         t: null,
         way: o.way,
         point: undefined,
+        laidPoint: undefined,
         onward: undefined,
         goesOn: true,
         behind: stand ? v.behind : behind,
@@ -359,37 +525,95 @@ const wayLenM = (v: KanteVehicleHop): number =>
         wayLine(v),
         spanOf(v.way),
       );
+const drawnLenM = (w: LaidHopWay | null | undefined, road: boolean): number | null => {
+  const h = hopWayLine(w, road),
+    [a, b] = spanOf(w);
+  return h && b > a && lineEnd(h) > 0 ? (lineEnd(h) * 1000) / (b - a) : null;
+};
 const wayLeft = (v: KanteVehicleHop, f: number, h = wayLine(v), [a, b] = spanOf(v.way)) =>
   !h || f < a ? 0 : b >= 1 ? Infinity : b > a ? ((b - f) / (b - a)) * lineEnd(h) : 0;
-const keepWay = <V extends KanteVehicleHop>(v: V, was: V, k = kept.get(v)): V =>
-  (k?.was === was
+const sameSidePt = (a: LngLat | null | undefined, b: LngLat | null | undefined) =>
+  (!a && !b) || (!!a && !!b && Math.abs(a[0] - b[0]) < 1e-7 && Math.abs(a[1] - b[1]) < 1e-7);
+const sameSide = (a: LaidHopWay | null | undefined, b: LaidHopWay | null | undefined) =>
+  sameSidePt(a?.laid?.sideFrom, b?.laid?.sideFrom) && sameSidePt(a?.laid?.sideTo, b?.laid?.sideTo);
+const ledRange = (start: number, end: number, len: number) => ({
+  from: start * len > RAIL_LED_REACH ? 0 : Math.min(RAIL_LED_REACH, len / 2),
+  to: (1 - end) * len > RAIL_LED_REACH ? 0 : Math.min(RAIL_LED_REACH, len / 2),
+});
+function isLedOn<V extends KanteVehicleHop>(s: KanteShownVehicle<V>, v: V): boolean {
+  const was = s.rec.way,
+    nw = v.way;
+  if (!was?.laid || !nw?.laid || sameSide(was, nw)) return false;
+  const len = wayLenM(v),
+    at = s.f * len,
+    [wa, wb] = spanOf(was),
+    [na, nb] = spanOf(nw);
+  if ((na > wa && at - na * len <= LONGEST_M) || (nb < wb && wayLeft(v, s.f) <= 0.4)) return false;
+  const x = ledRange(wa, wb, len),
+    y = ledRange(na, nb, len);
+  return (
+    (sameSidePt(was.laid.sideFrom, nw.laid.sideFrom) || at > Math.max(x.from, y.from) + LONGEST_M / 2) &&
+    (sameSidePt(was.laid.sideTo, nw.laid.sideTo) || len - at > Math.max(x.to, y.to) + LONGEST_M / 2)
+  );
+}
+const keepWay = <V extends KanteVehicleHop>(v: V, was: V, keepAdj = false, k = kept.get(v)): V =>
+  (k?.was === was && (!keepAdj || (k.v.behind === was.behind && k.v.onward?.way === was.onward?.way))
     ? k.v
     : kept
         .set(v, {
           was,
-          v: { ...v, way: v.way && was.way ? { ...v.way, path: was.way.path, span: was.way.span } : was.way },
+          v: {
+            ...v,
+            way: v.way && was.way ? { ...v.way, path: was.way.path, span: was.way.span, laid: was.way.laid } : was.way,
+            ...(keepAdj
+              ? {
+                  behind: was.behind,
+                  onward: v.onward ? { ...v.onward, way: was.onward?.way } : v.onward,
+                }
+              : null),
+          },
         })
         .get(v)!.v) as V;
-const standPoint = (
-  v: KanteVehicleHop,
-  prev: KanteVehicleHop | null | undefined,
-  [ns, bs] = onRoad(v) ? adjPaths(v, prev) : ['', ''],
-  next = ns ? hopLine(ns, true) : null,
-  behind = !next && bs ? hopLine(bs, true) : null,
-): LngLat => (next ? next.pts[0] : behind ? behind.pts.at(-1)! : ll(v.point || v.from));
+function standPoint(v: KanteVehicleHop, prev: KanteVehicleHop | null | undefined): LngLat {
+  if (onRoad(v)) {
+    const [ns, bs] = adjPaths(v, prev),
+      next = ns ? hopLine(ns, true) : null,
+      behind = !next && bs ? hopLine(bs, true) : null;
+    return next ? next.pts[0] : behind ? behind.pts.at(-1)! : ll(v.point || v.from);
+  }
+  const behind = v.behind && spanOf(v.behind)[1] >= 1 ? v.behind.laid : null;
+  if (behind && behind.pts.length >= 2) return behind.pts[behind.pts.length - 1];
+  const onward = v.onward?.way && spanOf(v.onward.way)[0] <= 0 ? v.onward.way.laid : null;
+  if (onward && onward.pts.length >= 2) return onward.pts[0];
+  if (v.laidPoint) return v.laidPoint;
+  return ll(v.point || v.from);
+}
 const progress = (x: KanteVehicleHop, f: number) => (x.nextSeq ?? 0) - (standingAt(x) ? 0 : 0.5 * (1 - f));
-function showVehicle<V extends KanteVehicleHop>(
+const isStation = (a: Coord | undefined, b: Coord | undefined) => !!a && !!b && distM(ll(a), ll(b)) < 1000;
+const sameHop = (a: KanteVehicleHop, b: KanteVehicleHop) =>
+  a.nextSeq === b.nextSeq &&
+  standingAt(a) === standingAt(b) &&
+  ((sameCoord(a.from, b.from) && sameCoord(a.to, b.to)) ||
+    (a.line?.mode === Mode.RAIL && isStation(a.from, b.from) && isStation(a.to, b.to)));
+const followsHop = (b: KanteVehicleHop, a: KanteVehicleHop) =>
+  sameCoord(a.to, b.from) ||
+  (a.line?.mode === Mode.RAIL &&
+    (a.nextSeq ?? 0) + (standingAt(b) ? 0 : 1) === (b.nextSeq ?? 0) &&
+    isStation(a.to, b.from));
+function nextVehicle<V extends KanteVehicleHop>(
   s: KanteShownVehicle<V> | null | undefined,
   answer: V,
   tNow: number,
   ms: number,
-): KanteShownVehicle<V> {
-  const dt = s ? clamp((ms - s.at) / 1000, 0, 1) : 0,
-    v = hopAt(answer, tNow);
+  dt: number,
+  isWatched: boolean,
+  leaps = true,
+): { shown: KanteShownVehicle<V>; off: number } {
+  const v = hopAt(answer, tNow),
+    isRail = v.line?.mode === Mode.RAIL;
   const share = (x: V, t: number) => wayShare(x.way?.motion, x.arr - x.dep, hopFrac(x, t)),
-    rate = (x: V) => Math.max(0, share(x, tNow + 1) - share(x, tNow));
-  const pace = (x: V) => 1 / Math.max(x.arr - x.dep, wayLenM(x) / 25, 1),
-    sameHop = (a: V, b: V) => a.nextSeq === b.nextSeq && sameCoord(a.from, b.from) && sameCoord(a.to, b.to);
+    rate = (x: V) => Math.max(0, share(x, tNow + 1) - share(x, tNow)),
+    pace = (x: V) => 1 / Math.max(x.arr - x.dep, wayLenM(x) / 25, 1);
   let rec = v,
     goal = 0,
     goalRate = 0,
@@ -400,34 +624,70 @@ function showVehicle<V extends KanteVehicleHop>(
   if (s) {
     if (sameHop(s.rec, v)) {
       if (!standingAt(v)) [goal, goalRate] = [share(v, tNow), rate(v)];
-      if (s.rec.way?.path && v.way?.path !== s.rec.way.path && wayLeft(s.rec, s.f) > 0.4) rec = keepWay(v, s.rec);
-    } else if (
-      !standingAt(s.rec) &&
-      s.f < 1 &&
-      (standingAt(v) ? s.rec.nextSeq === v.nextSeq : sameCoord(s.rec.to, v.from))
-    )
+      const wasW = s.rec.way,
+        newW = v.way,
+        newlyLaid = !wasW?.laid && !!newW?.laid,
+        sameWay =
+          !!wasW?.laid &&
+          !!newW &&
+          wasW.path === newW.path &&
+          spanOf(wasW)[0] === spanOf(newW)[0] &&
+          spanOf(wasW)[1] === spanOf(newW)[1],
+        // the same way, not laid any more (the map is flat again) or laid on tracks that were not there before: at once, not only with the next hop
+        relaid =
+          sameWay &&
+          (!newW.laid || ((newW.laid.ver ?? 0) > (wasW.laid!.ver ?? 0) && newW.laid.shape !== wasW.laid!.shape)),
+        sameLaid = sameWay && !relaid && sameSide(wasW, newW);
+      if (sameLaid) {
+        rec = keepWay(v, s.rec, false);
+      } else if (
+        !newlyLaid &&
+        !relaid &&
+        (wasW?.path || wasW?.laid) &&
+        (newW?.path !== wasW?.path || newW?.laid !== wasW?.laid) &&
+        (s.f < 1 || spanOf(newW)[1] < 1) &&
+        wayLeft(s.rec, s.f) > 0.4 &&
+        !isLedOn(s, v)
+      ) {
+        rec = keepWay(v, s.rec, isRail && !sameSide(wasW, newW));
+      } else if (isRail && !standingAt(v) && (newW?.path !== wasW?.path || newW?.laid !== wasW?.laid)) {
+        const a = drawnLenM(wasW, false),
+          b = drawnLenM(newW, false);
+        if (a && b && Math.abs(a / b - 1) > 1e-6) {
+          const k = a / b,
+            cands = [s.f, clamp01(s.f * k), clamp01(1 - (1 - s.f) * k)];
+          from = cands.reduce((best, c) =>
+            distM(pointAtShare(v, c), s.ll) < distM(pointAtShare(v, best), s.ll) ? c : best,
+          );
+        }
+      }
+    } else if (standingAt(v) && !standingAt(s.rec) && s.f >= 1 && s.rec.nextSeq === v.nextSeq) {
+      // arrived at stop
+    } else if (!standingAt(s.rec) && s.f < 1 && (standingAt(v) ? s.rec.nextSeq === v.nextSeq : followsHop(v, s.rec)))
       [rec, goal] = [s.rec, 1];
-    else if (!standingAt(v) && (standingAt(s.rec) || s.f >= 1) && sameCoord(s.rec.to, v.from))
+    else if (!standingAt(v) && (standingAt(s.rec) || s.f >= 1) && followsHop(v, s.rec))
       [from, goal, goalRate] = [0, share(v, tNow), rate(v)];
-    else if (standingAt(v) && !standingAt(s.rec) && sameCoord(s.rec.from, v.from)) [rec, goal] = [s.rec, s.f];
+    else if (standingAt(v) && !standingAt(s.rec) && followsHop(s.rec, v)) [rec, goal] = [s.rec, s.f];
     else jumped = true;
-    if (progress(rec, jumped ? (standingAt(rec) ? 0 : share(rec, tNow)) : goal) < progress(s.rec, s.f) - 1e-9)
+    if (
+      progress(rec, jumped ? (standingAt(rec) ? 0 : share(rec, tNow)) : goal) <
+      progress(s.rec, sameHop(s.rec, rec) ? from : s.f) - 1e-9
+    )
       [rec, from, goal, goalRate, jumped] = [s.rec, s.f, s.f, 0, false];
   }
+  const start = from;
   if (!standingAt(rec)) {
     const len = wayLenM(rec),
       at = from * len,
       r = goalRate * len,
       err = goal * len - at;
-    if (jumped || err > JUMP_S * Math.max(r, pace(rec) * len))
-      [f, speed] = jumped ? [share(rec, tNow), rate(rec) * len] : [goal, r];
+    if (jumped) [f, speed] = [share(rec, tNow), rate(rec) * len];
+    else if (leaps && err > JUMP_S * Math.max(r, pace(rec) * len)) [f, speed, jumped] = [goal, r, true];
     else {
+      const cap = Math.min(Math.max(2 * r, 2 * pace(rec) * len, 1), isRail ? Math.max(r, RAIL_FASTEST) : Infinity);
       const want = Math.min(
         err >= 0
-          ? Math.min(
-              Math.max(2 * r, 2 * pace(rec) * len, 1),
-              Math.max(r + err / GLIDE_S, Math.sqrt(2 * SHOWN_BRAKE * err)),
-            )
+          ? Math.min(cap, Math.max(r + err / GLIDE_S, Math.sqrt(2 * SHOWN_BRAKE * err)))
           : Math.max(0, r + err / GLIDE_S),
         Math.sqrt(2 * SHOWN_BRAKE * Math.max(0, len - at)),
       );
@@ -440,18 +700,62 @@ function showVehicle<V extends KanteVehicleHop>(
     ? null
     : s.rec === rec || sameHop(s.rec, rec)
       ? s.prev
-      : sameCoord(s.rec.to, rec.from) && !standingAt(s.rec)
-        ? s.rec
-        : standingAt(s.rec) && sameCoord(s.rec.from, rec.from)
+      : followsHop(rec, s.rec)
+        ? standingAt(s.rec)
           ? s.prev
-          : null;
+          : s.rec
+        : null;
+  f = clamp01(f);
+  const at = standingAt(rec) ? standPoint(rec, prev) : pointAtShare(rec, f);
+  let off = 0;
+  if (
+    s &&
+    !jumped &&
+    isRail &&
+    (standingAt(rec) ||
+      standingAt(rec) !== standingAt(s.rec) ||
+      rec.way?.path !== s.rec.way?.path ||
+      rec.way?.laid !== s.rec.way?.laid)
+  ) {
+    off = distM(standingAt(rec) ? at : pointAtShare(rec, start), s.ll);
+  }
+  if (s && jumped && isWatched && (isRail || s.rec.line?.mode === Mode.RAIL)) {
+    const gone = distM(at, s.ll);
+    if (gone > LEAP_M) off = gone;
+  }
   return {
-    rec,
-    f: (f = clamp01(f)),
-    at: ms,
-    ll: standingAt(rec) ? standPoint(rec, prev) : pointAtShare(rec, f),
-    prev,
-    v: standingAt(rec) ? 0 : speed,
+    shown: { rec, f, at: ms, ll: at, prev, v: standingAt(rec) ? 0 : speed, strength: 1 },
+    off,
+  };
+}
+function showVehicle<V extends KanteVehicleHop>(
+  s: KanteShownVehicle<V> | null | undefined,
+  answer: V,
+  tNow: number,
+  ms: number,
+): KanteShownVehicle<V> {
+  const rawDt = s ? (ms - s.at) / 1000 : 0,
+    dt = s ? clamp(rawDt, 0, 1) : 0;
+  const { shown: nw, off } = nextVehicle(s, answer, tNow, ms, dt, rawDt < 2);
+  if (!s || (off <= BESIDE_M && s.change == null)) return nw;
+  let c = s.change ?? 0;
+  if (off <= BESIDE_M) {
+    c = Math.max(c, CHANGE_S - c) + dt;
+    if (c < CHANGE_S) return { ...nw, change: c, strength: Math.abs(1 - (2 * c) / CHANGE_S) };
+    return nw;
+  }
+  if (c > CHANGE_S / 2) c = CHANGE_S - c;
+  if (s.change != null) c += dt;
+  if (c >= CHANGE_S / 2) return { ...nw, prev: null, change: CHANGE_S / 2, strength: 0 };
+  if (standingAt(s.rec) || s.f >= 1)
+    return { ...s, at: ms, v: 0, change: c, strength: Math.abs(1 - (2 * c) / CHANGE_S) };
+  const stay = { ...s.rec, onward: undefined } as V,
+    on = nextVehicle(s, stay, tNow, ms, dt, true, false).shown;
+  return {
+    ...on,
+    rec: { ...on.rec, onward: s.rec.onward },
+    change: c,
+    strength: Math.abs(1 - (2 * c) / CHANGE_S),
   };
 }
 export const KANTE_LIVE = {
@@ -995,6 +1299,9 @@ export class VehicleLayout<V extends LayoutVehicle> {
   /** How large and of what a vehicle is: the new look has the real ones. */
   makes: (v: V, at: LngLat) => Make = (v) => makeOf(v.line);
   readonly shown = new Map<string, KanteShownVehicle<V>>();
+  /** The one somebody sits in, where their phone has it; null: it goes by its times, as the others do. */
+  own: (v: V, ms: number) => KanteShownVehicle<V> | null = () => null;
+  protected ownKey = '';
   private held = new Map<string, { back: number; ll: LngLat; u: number; inset: number }>();
   private order = new Map<string, string>();
   private lastMs = NaN;
@@ -1007,11 +1314,14 @@ export class VehicleLayout<V extends LayoutVehicle> {
     for (const k of this.order.keys()) if (k.split('\n').some((x) => !keep.has(x))) this.order.delete(k);
   }
   step(list: V[], tNow: number, ms: number, near?: (p: LngLat) => boolean) {
+    this.ownKey = '';
     for (let i = 0, f = ++this.frame; i < list.length; i++) {
       const v = list[i],
         k = VehicleLayout.key(v),
-        s = this.shown.get(k);
-      if (!s || !near || !((i + f) % 8) || near(s.ll)) this.shown.set(k, KANTE_LIVE.showVehicle(s, v, tNow, ms));
+        s = this.shown.get(k),
+        own = this.own(v, ms);
+      if (own) this.shown.set((this.ownKey = k), own);
+      else if (!s || !near || !((i + f) % 8) || near(s.ll)) this.shown.set(k, KANTE_LIVE.showVehicle(s, v, tNow, ms));
     }
   }
   place(list: V[], ms: number, drawn: (p: LngLat, v: V, make: Make, reachM: number) => boolean | 'near'): Placed<V>[] {
@@ -1030,7 +1340,8 @@ export class VehicleLayout<V extends LayoutVehicle> {
       const dx = q ? (q[0] - p![0]) * kxAt(p![1]) : 0,
         dy = q ? (q[1] - p![1]) * KY : 0,
         l = Math.hypot(dx, dy);
-      const inset = KANTE_LIVE.stopInset(s.rec, s.f, len),
+      // (where the phone has it is where it is: nothing holds it back, and at a stop it stands where it stands)
+      const inset = k === this.ownKey ? 0 : KANTE_LIVE.stopInset(s.rec, s.f, len),
         c = inset ? KANTE_LIVE.bodyAt(s.rec, s.f, 0, s.prev, inset)?.[0] || s.ll : s.ll;
       return [{ i, k, v, s, make, len, inset, body, dir: l > 0 ? [dx / l, dy / l] : [0, 0], c, near: d === 'near' }];
     });
@@ -1120,6 +1431,7 @@ export class VehicleLayout<V extends LayoutVehicle> {
         );
         [back, u] = [Math.max(0, h.back + gone - u * dt), h.back + gone - u * dt <= 0 ? v : u];
       }
+      if (P.k === this.ownKey) [back, u] = [0, P.s.v || 0];
       this.held.set(P.k, { back, ll: P.c, u, inset: P.inset });
       if (P.near) return [];
       const body = back > 0.01 ? KANTE_LIVE.bodyAt(P.s.rec, P.s.f, P.len, P.s.prev, back) : P.body;

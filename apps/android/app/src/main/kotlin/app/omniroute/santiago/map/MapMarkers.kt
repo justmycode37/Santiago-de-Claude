@@ -26,7 +26,9 @@ import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
+import app.omniroute.santiago.map.levels.ActiveLevelFilter
 import app.omniroute.santiago.rendering.MapReplay
+import app.omniroute.santiago.tracking.Follow
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Mode
@@ -241,6 +243,15 @@ internal class MapMarkers(
             if (field === value) return
             field = value
             vehicleDirty = true
+            if (running) stepAndPushNow(forceVehicles = true, forceFollow = false)
+        }
+
+    var levelFilter: ActiveLevelFilter? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            vehicleDirty = true
+            replay?.forget()
             if (running) stepAndPushNow(forceVehicles = true, forceFollow = false)
         }
 
@@ -497,6 +508,8 @@ internal class MapMarkers(
     }
 
     private val followMarkers = FollowMarkerController()
+    private val ownOnMap =
+        OwnOnMap(Follow.own, fleetLayout) { followMarkers.sample(clockMs()).gpsCoord }.apply { start() }
     private var latestFollowVehicleCoord: Coord? = null
     private var latestFollowVehicleSpec: FollowVehicleSpec? = null
     private var latestFollowVehicleInteractive = false
@@ -1165,6 +1178,7 @@ internal class MapMarkers(
         var fleetClearedNow = false
         if (scopeChanged || vehiclesChanged || tripChanged || journeyChanged || overlayChanged) {
             val engineMs = (engineClockS() * 1000.0).toLong()
+            if (vehiclesChanged) Follow.own.know(frame.vehicles)
             if (vehiclesChanged || scopeChanged) {
                 // (asked with every answer of the server: no listener for something that may lag by seconds)
                 saver = power?.isPowerSaveMode == true
@@ -1479,6 +1493,8 @@ internal class MapMarkers(
                     engineNow = engineNow,
                     reducedMotion = reducedMotion,
                 )
+            // (the dot goes with the vehicle they sit in, step by step)
+            if (fleetLayout.hasOwn) runFollow = true
             if (refreshActiveFleetKeys(nowMs, engineNow)) {
                 bindFollowMarkers(frame, nowMs)
                 followDirty = true
@@ -1538,6 +1554,7 @@ internal class MapMarkers(
                     nightMap = frame.theme == BaseMap.NIGHT,
                     edgeMarginM = edgeMarginM(zoom, pxPerMetre),
                     openBounds = openBounds,
+                    levelFilter = levelFilter,
                 )
             // A full atlas is emptied (and grows while it may) and the same instant laid out once more. Should
             // even that not hold what is on screen, the sprites without a place wait rather than churn it.
@@ -1650,7 +1667,7 @@ internal class MapMarkers(
                     place(key) { sprite },
                 )
             }
-            val gps = rendered.gpsCoord
+            val gps = rendered.gpsCoord?.let { ownOnMap.dot ?: it }
             if (gps != null && gps.usable() && rendered.gpsAlpha > 0.01f) {
                 val acc = rendered.gpsAccuracyM
                 val heading = rendered.gpsHeading
@@ -1883,6 +1900,7 @@ internal class MapMarkers(
 
     internal fun release() {
         released = true
+        ownOnMap.stop()
         buildGeneration++
         cancelPendingPanCallback()
         cancelPendingTick()

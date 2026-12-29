@@ -610,6 +610,7 @@ private val FOLLOW_NOTIFICATION_KEYS: List<String> =
         "Off the route",
         "Missed",
         "Get off at the next stop",
+        "Get off now",
         "to",
         "get off at",
         "Change at",

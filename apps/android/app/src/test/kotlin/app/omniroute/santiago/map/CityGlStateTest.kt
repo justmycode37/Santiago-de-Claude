@@ -2,6 +2,8 @@ package app.omniroute.santiago.map
 
 import android.opengl.GLES20
 import android.opengl.GLES30
+import app.omniroute.santiago.map.levels.LevelGlScene
+import app.omniroute.santiago.map.levels.LevelShared
 import app.omniroute.santiago.rendering.MapLayerFrame
 import app.omniroute.santiago.rendering.MapLayerRenderer
 import app.omniroute.santiago.rendering.MapLayerTarget
@@ -62,8 +64,17 @@ class CityGlStateTest {
                 {},
             ) {}
         val scene =
-            ctor.newInstance(shared, buildings, StationScene(StationShared()), 1f, {}, { _: Long -> }, {})
-                as MapLayerRenderer
+            ctor.newInstance(
+                shared,
+                buildings,
+                StationScene(StationShared()),
+                LevelGlScene(LevelShared()),
+                1f,
+                {},
+                { _: Long -> },
+                { _: Boolean -> },
+                {},
+            ) as MapLayerRenderer
         scene.setField("target", target)
         scene.setField("pass", 2) // DRAWN
 

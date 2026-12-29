@@ -468,6 +468,9 @@ internal class VehicleMotion(
         }
     }
 
+    /** The ways this answer knows, as far as they lead to a stop. */
+    internal fun ways(): List<FleetHop> = listOfNotNull(initialHop, onwardHop).filter { it.hasHop && it.track != null }
+
     private fun approach(point: Coord, details: PlatformDetails?): PlatformApproach? {
         if (!selected || vehicle.line.mode != Mode.MODE_RAIL || !point.usable()) return null
         return details?.signsAt(point)?.let { PlatformApproach(point, it) }

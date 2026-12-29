@@ -1,10 +1,19 @@
 package app.omniroute.santiago.kante
 
+import android.content.ComponentCallbacks2
+import app.omniroute.santiago.LEFT_ALONE
+import app.omniroute.santiago.NO_MEMORY
+import app.omniroute.santiago.NO_STORAGE
+import app.omniroute.santiago.SAVES_DATA
+import app.omniroute.santiago.TIMETABLE_LATER
+import app.omniroute.santiago.UPDATE_NEEDED
 import app.omniroute.santiago.kante.LocalEngine.Answer
+import app.omniroute.santiago.kante.LocalEngine.ClosedReason
 import app.omniroute.santiago.kante.LocalEngine.State
 import app.omniroute.santiago.readable
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
@@ -13,6 +22,7 @@ import kante.v1.TripRequest
 import kante.v1.Via
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -20,6 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -54,6 +65,8 @@ class LocalEngineTest {
         val calledOff = AtomicInteger()
         val agains = AtomicInteger()
         val freed = AtomicInteger()
+        val shorts = AtomicInteger()
+        @Volatile var savesData = false
         val looks = AtomicInteger()
         @Volatile var noted: String? = null
         val folder: File = Files.createTempDirectory("kante").toFile()
@@ -69,6 +82,7 @@ class LocalEngineTest {
                     },
                     get = { path, _, _ -> answer(path) },
                     clockMs = { t },
+                    savesData = { savesData },
                 ),
             )
 
@@ -101,6 +115,7 @@ class LocalEngineTest {
         private val coming = HashMap<Long, String>()
         private var at: Question? = null
         private var ids = 0L
+        private var short = -LocalEngine.SHORT_MS
 
         override fun front(on: Boolean, now: Long) {
             says += EngineTask.Is(if (on) State.Open else State.Closed)
@@ -110,7 +125,11 @@ class LocalEngineTest {
             world.agains.incrementAndGet()
         }
 
-        override fun memoryIsShort(now: Long) {}
+        override fun memoryIsShort(now: Long) {
+            if (now - short < LocalEngine.SHORT_MS) says += EngineTask.Is(State.Closed)
+            short = now
+            world.shorts.incrementAndGet()
+        }
 
         override fun ask(id: Long, method: String, request: ByteArray, alone: Boolean, now: Long) {
             if (world.queueMs > 0) says += EngineTask.Wait(now + world.queueMs)
@@ -282,7 +301,7 @@ class LocalEngineTest {
         assertEquals("The timetable is still loading on this device. Try again in a moment.", later.readable())
         // Only the footpaths without stairs are missing.
         for ((answer, said) in
-            listOf(Answer.PathsLater to "still loading", Answer.PathsHeld to "could not be loaded")) {
+            listOf(Answer.PathsLater to "are still loading", Answer.PathsHeld to "could not be loaded")) {
             w.replies = mapOf("CachedPlan" to answer)
             val e = refusal { client.cachedPlan(direct) }
             assertTrue(!e.refused && e.readable().startsWith("The paths with few or no stairs $said"))
@@ -355,9 +374,11 @@ class LocalEngineTest {
         for (n in 0..4_000) {
             File(ground, "$n.bin").apply { writeText("") }.setLastModified(now - (n + 2) * 86_400_000L)
         }
-        // (the lines are loaded all or not at all)
+        // (the lines and footpaths are loaded once per release and kept until the next release)
         val line = File(w.own, "$RELEASE/shapes/0.bin").apply { parentFile!!.mkdirs() }
         line.apply { writeText("") }.setLastModified(now - 9_000 * 86_400_000L)
+        val footpath = File(w.own, "$RELEASE/footpaths/step-free.bin").apply { parentFile!!.mkdirs() }
+        footpath.apply { writeText("") }.setLastModified(now - 9_000 * 86_400_000L)
         // (the oldest is used now)
         w.wants = listOf("ground/4000")
         e.said("Plan")
@@ -366,6 +387,7 @@ class LocalEngineTest {
         assertTrue(File(ground, "4000.bin").exists() && File(ground, "0.bin").exists())
         assertFalse(File(ground, "3999.bin").exists())
         assertTrue(line.exists())
+        assertTrue(footpath.exists())
     }
 
     @Test
@@ -467,7 +489,7 @@ class LocalEngineTest {
         }
 
         suspend fun answered(sides: EngineSides, method: String) =
-            sides.answer(method, NONE, read = { String(it) }, there = ::there).value
+            sides.answer(method, NONE, read = ::bufferText, there = ::there).value
     }
 
     private suspend fun refusal(body: suspend () -> Unit): KanteException {
@@ -675,15 +697,267 @@ class LocalEngineTest {
     }
 
     @Test
-    fun onlyPhonesWithTheMemoryForIt() {
-        assertFalse(EngineRoom.isIn(isSmall = false, bytes = 2_900_000_000))
-        assertFalse(EngineRoom.isIn(isSmall = true, bytes = 4_000_000_000))
-        assertTrue(EngineRoom.isIn(isSmall = false, bytes = 3_700_000_000))
-        assertEquals(150_000, EngineRoom.ways(3_700_000_000))
-        assertEquals(0, EngineRoom.ways(7_500_000_000))
+    fun allSupportedPhonesCanOpenWithScaledLimits() {
+        assertFalse(EngineRoom.isIn(isSmall = true, bytes = 0L))
+        assertTrue(EngineRoom.isIn(isSmall = false, bytes = 2_000_000_000L))
+        assertTrue(EngineRoom.isIn(isSmall = true, bytes = 2_000_000_000L))
+        assertTrue(EngineRoom.isIn(isSmall = true, bytes = 4_000_000_000L))
+        assertTrue(EngineRoom.isIn(isSmall = false, bytes = 3_700_000_000L))
+
+        assertEquals(75_000, EngineRoom.ways(isSmall = false, bytes = 2_000_000_000L))
+        assertEquals(75_000, EngineRoom.ways(isSmall = true, bytes = 4_000_000_000L))
+        assertEquals(150_000, EngineRoom.ways(isSmall = false, bytes = 3_700_000_000L))
+        assertEquals(0, EngineRoom.ways(isSmall = false, bytes = 7_500_000_000L))
+
+        assertEquals(1, EngineRoom.threads(isSmall = true, bytes = 4_000_000_000L, cores = 8))
+        assertEquals(1, EngineRoom.threads(isSmall = false, bytes = 2_000_000_000L, cores = 8))
+        assertEquals(4, EngineRoom.threads(isSmall = false, bytes = 4_000_000_000L, cores = 8))
+        assertEquals(2, EngineRoom.threads(isSmall = false, bytes = 4_000_000_000L, cores = 4))
+    }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun trimMemoryActionsMatchLevelsAndVisibility() {
+        assertEquals(TrimAction.Ignore, trimAction(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN, inFront = false))
+        assertEquals(TrimAction.Ignore, trimAction(ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE, inFront = true))
+        assertEquals(TrimAction.Rest, trimAction(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW, inFront = true))
+        assertEquals(
+            TrimAction.CloseForeground,
+            trimAction(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL, inFront = true),
+        )
+        assertEquals(TrimAction.Ignore, trimAction(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND, inFront = true))
+        assertEquals(
+            TrimAction.CloseBackground,
+            trimAction(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND, inFront = false),
+        )
+        assertEquals(
+            TrimAction.CloseBackground,
+            trimAction(ComponentCallbacks2.TRIM_MEMORY_MODERATE, inFront = false),
+        )
+        assertEquals(
+            TrimAction.CloseBackgroundHard,
+            trimAction(ComponentCallbacks2.TRIM_MEMORY_COMPLETE, inFront = false),
+        )
+        assertEquals(TrimAction.Ignore, trimAction(ComponentCallbacks2.TRIM_MEMORY_COMPLETE, inFront = true))
+    }
+
+    @Test
+    fun directAnswerIsClosedAfterParsingAndWhenDropped() = runBlocking {
+        val w = world()
+        val e = w.opened()
+        val closed = AtomicInteger()
+        w.replies =
+            mapOf(
+                "CachedPlan" to
+                    Answer.Done(ByteBuffer.allocateDirect(0), isLive = false, onClose = { closed.incrementAndGet() }),
+            )
+        val client = KanteClient(sides = EngineSides(e))
+        client.cachedPlan(PlanRequest.getDefaultInstance())
+        assertEquals(1, closed.get())
+
+        val droppedClosed = AtomicInteger()
+        val dropped =
+            Answer.Done(ByteBuffer.allocateDirect(4), isLive = false, onClose = { droppedClosed.incrementAndGet() })
+        e.hears(w, EngineTask.Said(999_999L, dropped))
+        until { droppedClosed.get() == 1 }
+        assertEquals(1, droppedClosed.get())
+    }
+
+    @Test
+    fun anAnswerThatComesTooLateGivesItsMemoryBack() = runBlocking {
+        val closed = AtomicInteger()
+        fun answer() = Answer.Done(ByteBuffer.allocateDirect(4), isLive = false) { closed.incrementAndGet() }
+        assertNull(
+            askWithin(20) {
+                withContext(NonCancellable) { delay(60) }
+                answer()
+            },
+        )
+        assertEquals(1, closed.get())
+        val taken = askWithin(5_000) { answer() }
+        assertEquals(1, closed.get())
+        taken!!.close()
+        taken.close()
+        assertEquals(2, closed.get())
+    }
+
+    @Test
+    fun theFirstUnpackingNeedsMoreMemory() {
+        val folder = Files.createTempDirectory("kante").toFile()
+        assertFalse(EngineRoom.isUnpacked(folder))
+        val old = File(folder, "old").apply { mkdirs() }
+        val kept = File(old, "base.kept").apply { writeText("half of i") }
+        assertFalse("without its sum it is unpacked again", EngineRoom.isUnpacked(folder))
+        val sum = File(old, "base.sum").apply { writeBytes(ByteArray(8)) }
+        kept.setLastModified(2_000_000L)
+        sum.setLastModified(1_000_000L)
+        assertFalse("the sum of another one", EngineRoom.isUnpacked(folder))
+        sum.setLastModified(3_000_000L)
+        assertTrue(EngineRoom.isUnpacked(folder))
+        // Another build of the app may lay it out in another way, until it has opened it.
+        assertFalse(EngineRoom.isUnpacked(folder, updatedMs = 4_000_000L))
+        EngineRoom.wasOpen(old)
+        assertTrue(EngineRoom.isUnpacked(folder, updatedMs = 4_000_000L))
+        kept.writeText("")
+        assertFalse(EngineRoom.isUnpacked(folder))
+        old.setLastModified(1_000_000L)
+        File(folder, "new").mkdirs()
+        assertFalse(EngineRoom.isUnpacked(folder))
+        folder.deleteRecursively()
+    }
+
+    @Test
+    fun closedReasonAndNotReadyAreReportedHonestly() = runBlocking {
+        val w = world()
+        val e = w.opened()
+        val client = KanteClient(sides = EngineSides(e))
+
+        e.hears(w, EngineTask.Log("Not open: too little storage is free"))
+        until { e.closedReason.value == ClosedReason.NoStorage }
+        w.replies = mapOf("CachedPlan" to Answer.None)
+        val storageErr = refusal { client.cachedPlan(PlanRequest.getDefaultInstance()) }
+        assertFalse(storageErr.notReady)
+        assertEquals(NO_STORAGE, storageErr.readable())
+
+        e.hears(w, EngineTask.Log("Not open: the server has files of format 3 (0: none)"))
+        until { e.closedReason.value == ClosedReason.UpdateNeeded }
+        val updateErr = refusal { client.cachedPlan(PlanRequest.getDefaultInstance()) }
+        assertEquals(UPDATE_NEEDED, updateErr.readable())
+
+        e.hears(w, EngineTask.Is(State.Open))
+        until { e.closedReason.value == ClosedReason.None }
+        assertNull(LocalEngine.parseClosedReason("Not open: the server has files of format 0 (0: none)"))
+
+        w.replies = mapOf("CachedPlan" to Answer.Later)
+        val waitErr = refusal { client.cachedPlan(PlanRequest.getDefaultInstance()) }
+        assertTrue(waitErr.notReady)
+        assertEquals(TIMETABLE_LATER, waitErr.readable())
+    }
+
+    @Test
+    fun wakeSoonEndsInitialPauseEarly() = runBlocking {
+        val w = world()
+        val e = w.engine()
+        val waiting = async { e.notYet(60_000) }
+        delay(20)
+        assertFalse(waiting.isCompleted)
+        e.wakeSoon()
+        withTimeout(1_000) { waiting.await() }
+    }
+
+    @Test
+    fun closedForMemoryItSaysSoAndIsOpenedAgainOnceThereIsRoom() = runBlocking {
+        val w = world()
+        val e = w.opened()
+        e.memoryIsShort()
+        until { w.shorts.get() == 1 }
+        w.t += LocalEngine.SHORT_MS + 1
+        e.memoryIsShort()
+        until { w.shorts.get() == 2 }
+        assertTrue(e.isReady && e.closedReason.value == ClosedReason.None)
+        w.t += 1_000
+        e.memoryIsShort()
+        until { !e.isReady && e.closedReason.value == ClosedReason.LowMemory }
+        // (a network has nothing to do with it)
+        e.again(atOnce = true)
+        until { w.agains.get() == 1 }
+        assertEquals(ClosedReason.LowMemory, e.closedReason.value)
+        w.replies = mapOf("CachedPlan" to Answer.None)
+        assertEquals(NO_MEMORY, refusal { KanteClient(sides = EngineSides(e)).cachedPlan(NO_PLAN) }.readable())
+
+        var t = 0L
+        val room = RoomAgain { t }
+        assertFalse(room.isDue(true) { true })
+        t += RoomAgain.PAUSE_MS - 1
+        assertFalse(room.isDue(true) { true })
+        t += 1
+        assertFalse(room.isDue(true) { false })
+        assertTrue(room.isDue(true) { true })
+        assertFalse("not at once again", room.isDue(true) { true })
+        assertFalse(room.isDue(false) { true })
+        e.isInFront(true)
+        until { e.isReady && e.closedReason.value == ClosedReason.None }
+    }
+
+    @Test
+    fun leftAloneItSaysWhyUntilItIsOpenedAgain() = runBlocking {
+        val w = world()
+        val e = w.engine()
+        e.leaveAlone()
+        until { e.closedReason.value == ClosedReason.LeftAlone }
+        e.again(atOnce = true)
+        val said = refusal { KanteClient(sides = EngineSides(e)).cachedPlan(NO_PLAN) }
+        assertFalse(said.notReady)
+        assertEquals(LEFT_ALONE, said.readable())
+        e.isInFront(true)
+        until { e.isReady && e.closedReason.value == ClosedReason.None }
+    }
+
+    @Test
+    fun dataSaverIsTheReasonOnlyWhereTheTimetableIsMissing() = runBlocking {
+        val w = world()
+        val e = w.engine()
+        val unloaded = EngineTask.Log("Not open: the server does not answer")
+        e.isInFront(true)
+        until { e.isReady }
+        e.hears(w, unloaded, EngineTask.Is(State.Closed))
+        until { !e.isReady }
+        assertEquals("without Data Saver it may come", ClosedReason.None, e.closedReason.value)
+        w.savesData = true
+        e.hears(w, unloaded)
+        until { e.closedReason.value == ClosedReason.DataSaver }
+        w.replies = mapOf("CachedPlan" to Answer.Later)
+        val client = KanteClient(sides = EngineSides(e))
+        val said = refusal { e.whenReady({ error("it waits") }) { client.cachedPlan(NO_PLAN) } }
+        assertEquals(SAVES_DATA, said.readable())
+        // It is off again: that is worth another try.
+        w.savesData = false
+        e.again(atOnce = true)
+        until { e.closedReason.value == ClosedReason.None }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun whoWaitsForTheTimetableWaitsAMinuteInAll() = runTest {
+        val w = world()
+        val engine =
+            LocalEngine(
+                LocalEngine.Parts(
+                    folder = w.own,
+                    session = { _, _, _ -> Session(w) },
+                    get = { _, _, _ -> error("unexpected download") },
+                    clockMs = { testScheduler.currentTime },
+                    worker = StandardTestDispatcher(testScheduler),
+                ),
+            )
+        var asked = 0
+        var waits = 0
+        suspend fun wait(answersAt: Int, code: Int) =
+            engine.whenReady({ waits++ }) { if (++asked < answersAt) throw KanteException(code, "") else asked }
+
+        // Closed: it is asked again when it opens, and not before.
+        launch {
+            delay(20_000)
+            engine.isInFront(true)
+        }
+        assertEquals(2, wait(answersAt = 2, NOT_READY))
+        assertEquals(20_000L, testScheduler.currentTime)
+        assertEquals(1, waits)
+        // Open, and the footpaths are on their way: now and then, for a minute.
+        asked = 0
+        val from = testScheduler.currentTime
+        assertEquals(PATHS_NOT_READY, refusal { wait(answersAt = 1_000, PATHS_NOT_READY) }.code)
+        assertEquals(LocalEngine.READY_MS, testScheduler.currentTime - from)
+        assertEquals(24, asked)
+        // Closed for good, as far as anybody knows: a minute too.
+        engine.isInFront(false)
+        val closed = testScheduler.currentTime
+        assertEquals(NOT_READY, refusal { wait(answersAt = 2_000, NOT_READY) }.code)
+        assertTrue(testScheduler.currentTime - closed <= LocalEngine.READY_MS)
     }
 
     private companion object {
+        val NO_PLAN: PlanRequest = PlanRequest.getDefaultInstance()
         val NONE = ByteArray(0)
         const val RELEASE = "00000000000000aa"
 
@@ -692,9 +966,17 @@ class LocalEngineTest {
             throw AssertionError("It did not come to that")
         }
 
+        fun bufferText(buffer: ByteBuffer): String {
+            val view = buffer.duplicate()
+            return String(ByteArray(view.remaining()).also(view::get))
+        }
+
         fun text(answer: Answer) =
             when (answer) {
-                is Answer.Done -> String(answer.data).also { assertEquals(it.endsWith(" live"), answer.isLive) }
+                is Answer.Done ->
+                    answer.use { done ->
+                        bufferText(done.buffer).also { assertEquals(it.endsWith(" live"), done.isLive) }
+                    }
                 is Answer.Refused -> "refused ${answer.code} ${answer.said}"
                 Answer.None -> "none"
                 Answer.Later -> "later"

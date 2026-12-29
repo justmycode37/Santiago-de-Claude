@@ -61,6 +61,8 @@ internal const val TRAILS = "santiago-trails"
 internal const val PLACES = "santiago-places"
 internal const val PLATFORMS = "santiago-platforms"
 internal const val BOARD_PLATFORM = "santiago-board-platform"
+internal const val LEVEL_PLAN = "santiago-level-plan"
+internal const val LEVEL_SIGNS = "santiago-level-signs"
 internal const val BUILDINGS = "santiago-buildings"
 internal const val ROAD_PORTALS = "santiago-road-portals"
 internal const val COMMUNITY_PINS = "santiago-community"
@@ -342,6 +344,8 @@ internal object MapStyles {
                 PLACES,
                 PLATFORMS,
                 BOARD_PLATFORM,
+                LEVEL_PLAN,
+                LEVEL_SIGNS,
                 ROAD_PORTALS,
                 COMMUNITY_PINS,
                 PIN_FEEDBACK,
@@ -396,6 +400,7 @@ internal object MapStyles {
         fun insertLines() {
             if (inserted) return
             inserted = true
+            merged.append(levelPlanLayers(dark))
             if (sources.has("base_v1.0.0")) merged.put(buildingsLayer(dark))
             merged.append(routeLines(dark))
         }
@@ -454,6 +459,56 @@ internal object MapStyles {
         )
 
     private const val round = """"layout":{"line-cap":"round","line-join":"round"}"""
+
+    /** 2D flat-map (and low-RAM fallback) floor plan layers for an open station level, hidden until active. */
+    private fun levelPlanLayers(dark: Boolean): String {
+        val pitBg = if (dark) "#1b2029" else "#c8c2b7"
+        val groundBg = if (dark) "#232833" else "#e5dfd5"
+        val floorCol = if (dark) "#383e48" else "#ebe5da"
+        val platCol = if (dark) "#414e5f" else "#cfd8e3"
+        val roomCol = if (dark) "#4a5365" else "#ccd2e1"
+        val trackCol = if (dark) "#1e222a" else "#5c626b"
+        val stairsCol = if (dark) "#7c8594" else "#7d766b"
+        val escCol = if (dark) "#26c3ad" else "#0f9d8a"
+        val wallCol = if (dark) "#788296" else "#5e6573"
+        val liftCol = if (dark) "#6e9de0" else "#3e70b3"
+        return """
+        [
+          {"id":"level-plan-pit","type":"fill","source":"$LEVEL_PLAN","filter":["==","kind","pit"],
+           "layout":{"visibility":"none"},
+           "paint":{"fill-color":"$pitBg","fill-opacity":0.95}},
+          {"id":"level-plan-ground","type":"fill","source":"$LEVEL_PLAN","filter":["==","kind","ground"],
+           "layout":{"visibility":"none"},
+           "paint":{"fill-color":"$groundBg","fill-opacity":0.92}},
+          {"id":"level-plan-floor","type":"fill","source":"$LEVEL_PLAN","filter":["==","kind","floor"],
+           "layout":{"visibility":"none"},
+           "paint":{"fill-color":"$floorCol","fill-outline-color":"$wallCol"}},
+          {"id":"level-plan-platform","type":"fill","source":"$LEVEL_PLAN","filter":["==","kind","platform"],
+           "layout":{"visibility":"none"},
+           "paint":{"fill-color":"$platCol","fill-outline-color":"$wallCol"}},
+          {"id":"level-plan-room","type":"fill","source":"$LEVEL_PLAN","filter":["==","kind","room"],
+           "layout":{"visibility":"none"},
+           "paint":{"fill-color":"$roomCol","fill-outline-color":"$wallCol"}},
+          {"id":"level-plan-lift","type":"fill","source":"$LEVEL_PLAN","filter":["==","kind","lift"],
+           "layout":{"visibility":"none"},
+           "paint":{"fill-color":"$liftCol","fill-opacity":0.75}},
+          {"id":"level-plan-track","type":"line","source":"$LEVEL_PLAN","filter":["==","kind","track"],
+           "layout":{"visibility":"none","line-cap":"round","line-join":"round"},
+           "paint":{"line-color":"$trackCol","line-width":["interpolate",["linear"],["zoom"],15,1.5,18,4.2]}},
+          {"id":"level-plan-stairs","type":"line","source":"$LEVEL_PLAN","filter":["in","kind","stairs","ramp"],
+           "layout":{"visibility":"none"},
+           "paint":{"line-color":"$stairsCol","line-width":["interpolate",["linear"],["zoom"],16,2.5,19,6],
+                    "line-dasharray":[0.8,0.6]}},
+          {"id":"level-plan-escalator","type":"line","source":"$LEVEL_PLAN","filter":["==","kind","escalator"],
+           "layout":{"visibility":"none"},
+           "paint":{"line-color":"$escCol","line-width":["interpolate",["linear"],["zoom"],16,2.5,19,6],
+                    "line-dasharray":[0.8,0.6]}},
+          {"id":"level-plan-wall","type":"line","source":"$LEVEL_PLAN","filter":["==","kind","wall"],
+           "layout":{"visibility":"none","line-cap":"round","line-join":"round"},
+           "paint":{"line-color":"$wallCol","line-width":["interpolate",["linear"],["zoom"],16,1.1,19,2.2]}}
+        ]
+        """
+    }
 
     private fun routeLines(dark: Boolean): String {
         val casing = if (dark) "#0b0d10" else "#ffffff"
@@ -526,6 +581,59 @@ internal object MapStyles {
                      "text-ignore-placement":true,"text-padding":0},
            "paint":{"text-color":"#1c1c1e","text-halo-color":"#1c1c1e","text-halo-width":0.35,
                     "text-opacity":["interpolate",["linear"],["zoom"],17,0,17.4,1]}},
+          {"id":"level-sign-island-bg","type":"circle","source":"$LEVEL_SIGNS","minzoom":16.2,"maxzoom":18.0,
+           "filter":["==","kind","island"],
+           "paint":{"circle-color":"${if (dark) "#1f293a" else "#1f3251"}","circle-stroke-color":"#ffffff",
+                    "circle-stroke-width":1.4,
+                    "circle-radius":["interpolate",["linear"],["zoom"],16.2,11,17.9,14]}},
+          {"id":"level-sign-island-text","type":"symbol","source":"$LEVEL_SIGNS","minzoom":16.2,"maxzoom":18.0,
+           "filter":["==","kind","island"],
+           "layout":{"text-field":["get","text"],"text-font":["Frutiger Neue Bold"],
+                     "text-size":["interpolate",["linear"],["zoom"],16.2,10,17.9,12],"text-offset":[0,0.08],
+                     "text-allow-overlap":true,"text-ignore-placement":true},
+           "paint":{"text-color":"#ffffff"}},
+          {"id":"level-sign-platform-solo-bg","type":"circle","source":"$LEVEL_SIGNS","minzoom":16.2,
+           "filter":["==","kind","platform-solo"],
+           "paint":{"circle-color":"${if (dark) "#1f293a" else "#1f3251"}","circle-stroke-color":"#ffffff",
+                    "circle-stroke-width":1.4,
+                    "circle-radius":["interpolate",["linear"],["zoom"],16.2,9.5,19,13]}},
+          {"id":"level-sign-platform-solo-text","type":"symbol","source":"$LEVEL_SIGNS","minzoom":16.2,
+           "filter":["==","kind","platform-solo"],
+           "layout":{"text-field":["get","text"],"text-font":["Frutiger Neue Bold"],
+                     "text-size":["interpolate",["linear"],["zoom"],16.2,10.5,19,13.5],"text-offset":[0,0.08],
+                     "text-allow-overlap":true,"text-ignore-placement":true},
+           "paint":{"text-color":"#ffffff"}},
+          {"id":"level-sign-platform-bg","type":"circle","source":"$LEVEL_SIGNS","minzoom":18.0,
+           "filter":["==","kind","platform"],
+           "paint":{"circle-color":"${if (dark) "#1f293a" else "#1f3251"}","circle-stroke-color":"#ffffff",
+                    "circle-stroke-width":1.4,
+                    "circle-radius":["interpolate",["linear"],["zoom"],18.0,11,19,13]}},
+          {"id":"level-sign-platform-text","type":"symbol","source":"$LEVEL_SIGNS","minzoom":18.0,
+           "filter":["==","kind","platform"],
+           "layout":{"text-field":["get","text"],"text-font":["Frutiger Neue Bold"],
+                     "text-size":["interpolate",["linear"],["zoom"],18.0,12,19,13.5],"text-offset":[0,0.08],
+                     "text-allow-overlap":true,"text-ignore-placement":true},
+           "paint":{"text-color":"#ffffff"}},
+          {"id":"level-sign-sector","type":"symbol","source":"$LEVEL_SIGNS","minzoom":18.4,
+           "filter":["==","kind","sector"],
+           "layout":{"text-field":["get","text"],"text-font":["Frutiger Neue Bold"],"text-size":11,
+                     "text-padding":2},
+           "paint":{"text-color":"${if (dark) "#c8d6eb" else "#2c466e"}","text-halo-color":"$paper","text-halo-width":1.8}},
+          {"id":"level-sign-place","type":"symbol","source":"$LEVEL_SIGNS","minzoom":17.2,
+           "filter":["==","kind","place"],
+           "layout":{"text-field":["get","text"],"text-font":["Frutiger Neue Bold"],"text-size":11.5,
+                     "text-max-width":10,"text-padding":4},
+           "paint":{"text-color":"$ink","text-halo-color":"$paper","text-halo-width":2.0}},
+          {"id":"level-sign-exit","type":"symbol","source":"$LEVEL_SIGNS","minzoom":17.6,
+           "filter":["==","kind","exit"],
+           "layout":{"text-field":["get","text"],"text-font":["Frutiger Neue Regular"],"text-size":11,
+                     "text-max-width":10,"text-padding":4},
+           "paint":{"text-color":"$ink","text-halo-color":"$paper","text-halo-width":1.8}},
+          {"id":"level-sign-shop","type":"symbol","source":"$LEVEL_SIGNS","minzoom":18.4,
+           "filter":["==","kind","shop"],
+           "layout":{"text-field":["get","text"],"text-font":["Frutiger Neue Regular"],"text-size":10.5,
+                     "text-max-width":9,"text-padding":4},
+           "paint":{"text-color":"${if (dark) "#d8dce6" else "#3e4652"}","text-halo-color":"$paper","text-halo-width":1.6}},
           {"id":"walk-arrows","type":"symbol","source":"$ROUTE","minzoom":14.5,"filter":["in","kind","walk","underpass"],
            "layout":{"symbol-placement":"line","symbol-spacing":["interpolate",["linear"],["zoom"],14.5,18,18,30],
                      "icon-image":"santiago-walk-arrow","icon-rotation-alignment":"map",

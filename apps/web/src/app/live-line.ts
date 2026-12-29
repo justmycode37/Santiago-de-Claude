@@ -194,17 +194,22 @@ function boarding(
 const SOON_OFF_MS = 5 * 60000;
 /** As near by position: on a vehicle before the planned one, or ahead of its times, the stop comes sooner than they say. By the share of the way from
  *  the stop before that is left, of the time it takes. */
-function isClose(st: JourneyRideStep, km: number, kms = stopKms(st)): boolean {
+export function isClose(st: JourneyRideStep, km: number, kms = stopKms(st)): boolean {
+  const l = lastWay(st, kms);
+  return !!l && (Math.max(0, kms.at(-1)! - km) / Math.max(0.001, l.km)) * l.ms <= SOON_OFF_MS;
+}
+/** How fast it goes from the stop before theirs to theirs, all in all (m/s). */
+export function lastSpeed(st: JourneyRideStep): number | null {
+  const l = lastWay(st, stopKms(st));
+  return l && l.km > 0 && l.ms > 0 ? (l.km * 1e6) / l.ms : null;
+}
+function lastWay(st: JourneyRideStep, kms: ReturnType<typeof stopKms>) {
   const { stops } = st.s,
     end = kms.length - 1,
     last = kms.findLastIndex((_, m) => m < end && !stops[st.stopIdx[m]].skipped);
   const arr = liveMs(st.s.to, 'arr'),
     dep = last < 0 ? null : liveMs(stops[st.stopIdx[last]], 'dep');
-  return (
-    arr != null &&
-    dep != null &&
-    (Math.max(0, kms[end] - km) / Math.max(0.001, kms[end] - kms[last])) * (arr - dep) <= SOON_OFF_MS
-  );
+  return arr != null && dep != null ? { km: kms[end] - kms[last], ms: arr - dep } : null;
 }
 // `ahead`: the stops still to come, without those left out; `km`: how far along its line, by position
 function onRide(
@@ -221,7 +226,8 @@ function onRide(
     arr = liveMs(st.s.to, 'arr'),
     at = fmtTime(arr),
     end = n <= 1,
-    soon = end && (arr == null || arr - now <= SOON_OFF_MS || (km != null && isClose(st, km))),
+    isNow = tracking.getOff === st.s,
+    soon = isNow || (end && (arr == null || arr - now <= SOON_OFF_MS || (km != null && isClose(st, km)))),
     idx = journey.steps.indexOf(st);
   const label = (name: string) => rideStopLabel(stopName(st.s.from), dest, name),
     late = lateTag(lateMin(st.s.to, 'arr'));
@@ -232,7 +238,7 @@ function onRide(
   const parts =
     following && TRIP.look
       ? steer(
-          ['Get off at ', to],
+          [isNow ? 'Get off now: ' : 'Get off at ', to],
           [kBadge(j, 'lg')],
           [
             strong(n === 1 ? 'Next stop' : n > 1 ? `${n} stops` : null),
@@ -255,7 +261,7 @@ function onRide(
         )
       : following
         ? guide(
-            ['Get off at ', to],
+            [isNow ? 'Get off now: ' : 'Get off at ', to],
             kBadge(j, 'lg'),
             n === 1 ? 'Next stop' : n > 1 ? `${n} stops` : null,
             at ? h('span', 'guide-arrival', at) : null,
@@ -274,16 +280,18 @@ function onRide(
                 )
               : null,
           )
-        : end
-          ? [
-              kBadge(j),
-              n === 1 ? ' Next stop: ' : ' Get off at ',
-              to,
-              soon ? (n === 1 ? ' · get off' : null) : ` · ${at}`,
-              soon ? null : late,
-            ]
-          : [kBadge(j), ' Get off at ', to, ` · ${n} stops · ${at}`, late];
-  return { kind, alight: soon, alightKey: `${idx}|${j.name}|${dest}`, parts };
+        : isNow
+          ? [kBadge(j), ' Get off now: ', to]
+          : end
+            ? [
+                kBadge(j),
+                n === 1 ? ' Next stop: ' : ' Get off at ',
+                to,
+                soon ? (n === 1 ? ' · get off' : null) : ` · ${at}`,
+                soon ? null : late,
+              ]
+            : [kBadge(j), ' Get off at ', to, ` · ${n} stops · ${at}`, late];
+  return { kind, alight: soon, alightKey: `${idx}|${j.name}|${dest}${isNow ? `|now${tracking.getOffNo}` : ''}`, parts };
 }
 const stopsAfter = (st: JourneyRideStep, km: number, kms = stopKms(st)) =>
   st.stopIdx.flatMap((k, m) => (kms[m] > km + 0.03 && !st.s.stops[k].skipped ? [st.s.stops[k]] : []));

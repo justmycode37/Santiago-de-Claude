@@ -45,6 +45,7 @@ import app.omniroute.santiago.transfers.stationWarning
 import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.tr
 import kante.v1.AlertSeverity
+import kante.v1.Journey
 import kante.v1.JourneyAlert
 import kante.v1.Quay
 import kante.v1.Walk
@@ -55,6 +56,15 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 
 internal fun formatLevel(level: Float): String = if (level % 1f == 0f) level.toInt().toString() else level.toString()
+
+internal val Walk.estimatedDuration: Boolean
+    get() = approximate && !directionsUnavailable && kind != WalkKind.WALK_KIND_TRANSFER
+
+internal val Journey.hasEstimatedWalk: Boolean
+    get() = legsList.any { it.hasWalk() && it.walk.estimatedDuration }
+
+internal val Journey.hasUncheckedStairs: Boolean
+    get() = legsList.any { it.hasWalk() && it.walk.approximate && !it.walk.directionsUnavailable }
 
 /** "Fewer stairs" is chosen in the settings: a walk that was not looked at for stairs says so. */
 internal val LocalFewerStairs = compositionLocalOf { false }
@@ -372,7 +382,10 @@ internal data class TransferSpareUi(
 @Composable
 internal fun rememberTransferSpare(change: Transfer, transferMarginS: Int): TransferSpareUi {
     val slack = change.spare
-    val estimate = change.walks.any { it.walk.approximate }
+    val estimate =
+        change.walks.any {
+            it.walk.approximate && (it.walk.kind != WalkKind.WALK_KIND_TRANSFER || it.walk.directionsUnavailable)
+        }
     val short = transferMarginS > 0 && slack in 0 until transferMarginS
     val level = change.level(transferMarginS)
     val primary =
@@ -779,8 +792,8 @@ internal fun WalkBlock(
         if (long) {
             KjSpareChip(tr("Longer than your maximum walk"), SpareLevel.TIGHT)
         }
-        if (walk.approximate && spareUi == null) {
-            Notice(tr("— the walk is estimated").removePrefix("— "))
+        if (walk.estimatedDuration && spareUi == null) {
+            Notice(tr("Walk estimated"))
         }
         if (walk.closedM > 0) {
             Notice(tr("Closed") + " · " + distance(walk.closedM), severe = true)

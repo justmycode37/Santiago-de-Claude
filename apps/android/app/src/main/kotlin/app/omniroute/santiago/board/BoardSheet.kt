@@ -83,6 +83,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.omniroute.santiago.TIMETABLE_LATER
+import app.omniroute.santiago.isWhyClosed
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.live.networkAvailability
@@ -307,6 +309,23 @@ internal fun internalBoardSheet(
                     )
                     .join()
                 ok
+            }
+        }
+    }
+
+    // The board of a stop nearby is the phone's own: it comes by itself as soon as the timetable is there.
+    val waitsForTimetable = uiState.error == TIMETABLE_LATER
+    LaunchedEffect(controller, lifecycleOwner, waitsForTimetable) {
+        if (!waitsForTimetable) return@LaunchedEffect
+        lifecycleOwner.whileStarted {
+            awaitTimetable(dataSource, { controller.uiState.error == TIMETABLE_LATER }) {
+                controller
+                    .launchRefresh(
+                        scope = this,
+                        silent = true,
+                        onLoaded = { loadedAt -> nowMs = maxOf(nowMs, loadedAt) },
+                    )
+                    .join()
             }
         }
     }
@@ -624,7 +643,7 @@ internal fun internalBoardSheet(
                     SheetLoadingState(message = tr("Loading departures…"))
                 }
                 BoardBodyPhase.ERROR -> {
-                    val showOfflineError = isOffline && uiState.error != "Stop not found"
+                    val showOfflineError = isOffline && uiState.error != "Stop not found" && !isWhyClosed(uiState.error)
                     SheetErrorState(
                         message =
                             tr(

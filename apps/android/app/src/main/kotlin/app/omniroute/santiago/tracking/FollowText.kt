@@ -26,6 +26,7 @@ internal object FollowText {
             "Off the route",
             "Missed",
             "Get off at the next stop",
+            "Get off now",
             "to",
             "get off at",
             "Change at",
@@ -142,7 +143,8 @@ internal object FollowText {
                 if (!s.journey.availableRide(s.legIndex)) return tr("This stop or journey is no longer available.")
                 if (s.onBoard) {
                     val exit = s.journey.getLegs(s.journey.exitIndex(s.legIndex)).ride
-                    if (s.getOffNext) "${tr("Get off at the next stop")} · ${exit.to.quay.stationName}"
+                    if (s.getOffNow) "${tr("Get off now")} · ${exit.to.quay.stationName}"
+                    else if (s.getOffNext) "${tr("Get off at the next stop")} · ${exit.to.quay.stationName}"
                     else "${line(r)} ${tr("to")} ${r.headsign} · ${tr("get off at")} ${exit.to.quay.stationName}"
                 } else "${line(r)} ${tr("to")} ${r.headsign}"
             }

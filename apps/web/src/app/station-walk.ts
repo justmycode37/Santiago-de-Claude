@@ -1,3 +1,4 @@
+import { sparesData } from '../util.ts';
 import { trainSplit } from '../train-split.ts';
 import { userLngLat } from './location.ts';
 import { lineDrawn } from './quick-line.ts';
@@ -200,9 +201,8 @@ export const s3Prefs = (st: JourneyStep | null | undefined) => ({
 });
 /** The models are fetched at once, but worked through only after `planned` and its line: each holds the page up for some 100 ms. */
 export function warmStations(points: LngLat[], date?: string, planned: Promise<unknown> = Promise.resolve()) {
-  const index = window.STATION3D_INDEX,
-    net = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-  if (!index || !Station3D || (net && (net.saveData || /^(slow-2g|2g|3g)$/.test(net.effectiveType || '')))) return;
+  const index = window.STATION3D_INDEX;
+  if (!index || !Station3D || sparesData()) return;
   void startPlatforms().then(() => {
     const keys = new Set<string>(),
       prefs = { ...SETTINGS.journey(), date: date || undefined };

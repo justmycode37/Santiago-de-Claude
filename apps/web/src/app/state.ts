@@ -1,6 +1,6 @@
 // Shared mutable page state accessed across app modules (DOM-free for offline tests).
 import type { SearchCategory } from './categories.ts';
-import type { Journey, JourneyOptions } from '../engine-journey.ts';
+import type { Journey, JourneyOptions, JourneyRide } from '../engine-journey.ts';
 import type { MapGroupKey } from '../map-layers.ts';
 import type { JourneyStep } from './journey-steps.ts';
 import type { FieldSearch, SearchField, SearchResult } from './search.ts';
@@ -97,6 +97,11 @@ export const tracking = {
   fixAt: 0,
   jump: null as { km: number; at: number; n: number } | null,
   userPickedAt: 0,
+  /** The ride they have got off, by the vehicle's place and theirs, and the one they have to get off now (own-ride.ts). */
+  gotOff: null as JourneyRide | null,
+  getOff: null as JourneyRide | null,
+  /** How often that has been said: said anew it buzzes and speaks again. */
+  getOffNo: 0,
   hooks: {
     destCoord: null as (() => LngLat | null) | null,
     gpsPlace: null as (() => { p: { i: number; kmIn: number } | null }) | null,

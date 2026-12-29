@@ -74,6 +74,10 @@ internal data class StopAlarmBook(
         )
     }
 
+    /** What was too early may come once more. */
+    fun again(id: Int): StopAlarmBook =
+        if (id in consumed) copy(consumed = consumed - id, showing = showing?.takeIf { it != id }) else this
+
     /**
      * After a reboot, an update or an exact-alarm grant: the bookings still worth an alarm. Expired and claimed ones
      * go; a standby alert (its service is gone) becomes a booking with a fresh token. Claims are kept.

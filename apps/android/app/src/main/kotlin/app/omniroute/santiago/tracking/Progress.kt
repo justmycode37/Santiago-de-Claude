@@ -25,6 +25,8 @@ internal data class Extras(
      * A confirmed other vehicle with a journey from on board it (shown instead of the plain "other vehicle" notice).
      */
     val rideOffer: RideOffer? = null,
+    /** The step they have got off from by the vehicle's place, however long its times still have them on it. */
+    val passed: Int = -1,
 )
 
 /** A fix older than this no longer says where you are (ms). */
@@ -65,7 +67,10 @@ internal fun describe(m: TripModel, tracker: Tracker, fix: Fix?, now: Long, x: E
     val freshFix = fix?.takeIf { now - it.t < FIX_STALE_MS && it.acc < Tracker.POOR_GPS }
     val t = tracker.track?.takeIf { freshFix != null && it.version == m.version }
     val gps = t != null && !t.off
-    val tp = timeProgress(m, now)
+    val tp =
+        timeProgress(m, now).let { at ->
+            if (at != null && at.i <= x.passed && x.passed < m.steps.lastIndex) TimedPlace(x.passed + 1, 0.0) else at
+        }
     val place: Place =
         when {
             t != null && gps -> tracker.ridingPlace(m, t, freshFix!!.t, now)
