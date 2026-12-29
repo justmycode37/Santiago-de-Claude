@@ -48,6 +48,9 @@ export interface LaidWay {
   sideFrom?: LngLat | null;
   sideTo?: LngLat | null;
   beyond?: LaidBeyond | null;
+  /** A number for its places, and which tracks it was laid on: later ones know more. */
+  shape?: number;
+  ver?: number;
 }
 export type LaidHopWay = HopWay & { laid?: LaidWay | null };
 export type LaidOnward = Omit<NonNullable<Vehicle['onward']>, 'way'> & { way?: LaidHopWay };
@@ -624,17 +627,22 @@ function nextVehicle<V extends KanteVehicleHop>(
       const wasW = s.rec.way,
         newW = v.way,
         newlyLaid = !wasW?.laid && !!newW?.laid,
-        sameLaid =
+        sameWay =
           !!wasW?.laid &&
-          !!newW?.laid &&
+          !!newW &&
           wasW.path === newW.path &&
-          sameSide(wasW, newW) &&
           spanOf(wasW)[0] === spanOf(newW)[0] &&
-          spanOf(wasW)[1] === spanOf(newW)[1];
+          spanOf(wasW)[1] === spanOf(newW)[1],
+        // the same way, not laid any more (the map is flat again) or laid on tracks that were not there before: at once, not only with the next hop
+        relaid =
+          sameWay &&
+          (!newW.laid || ((newW.laid.ver ?? 0) > (wasW.laid!.ver ?? 0) && newW.laid.shape !== wasW.laid!.shape)),
+        sameLaid = sameWay && !relaid && sameSide(wasW, newW);
       if (sameLaid) {
         rec = keepWay(v, s.rec, false);
       } else if (
         !newlyLaid &&
+        !relaid &&
         (wasW?.path || wasW?.laid) &&
         (newW?.path !== wasW?.path || newW?.laid !== wasW?.laid) &&
         (s.f < 1 || spanOf(newW)[1] < 1) &&

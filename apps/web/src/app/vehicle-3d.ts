@@ -269,8 +269,13 @@ function drawnDeck(
   if (ground > 0) lifts?.push({ b: hit.bridge, l });
   return ground > 0 ? ground + (z - ground) * l : z;
 }
-/** How high a way lies where it goes down to a tunnel, or `inside` one behind its front (map13-dug.ts, once that is there). */
-export let wayDown = (_p: LngLat, _inside: boolean): number | undefined => undefined;
+/** How high a way lies where it goes down to a tunnel, or `inside` one behind its front, and how much of that counts (map13-dug.ts, once that is there). `to`: a place further along. */
+export let wayDown = (
+  _p: LngLat,
+  _to: LngLat,
+  _inside: boolean,
+  _by: { rail: boolean; road: boolean },
+): { z: number; share: number } | undefined => undefined;
 export const digsWays = (fn: typeof wayDown) => {
   wayDown = fn;
 };

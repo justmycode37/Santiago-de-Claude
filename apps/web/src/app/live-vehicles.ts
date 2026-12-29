@@ -32,12 +32,13 @@ import {
   type KanteShownVehicle,
   type LaidHopWay,
   type LaidOnward,
-  type LaidWay,
 } from '../live.ts';
 import { DrawnLines, layRoad, lineTiles, railTunnels, RAIL_CLASSES, ROAD_CLASSES } from '../live-lines.ts';
 import { VehicleLayout, makeOf, mergeAnswer, repaintDue, type Make } from '../live.ts';
 import { tileLines } from '../live-lines.ts';
-import type { LinesAnswer, LinesAsk, RailVehicleAsk, RailWayAnswer, RailWayAsk } from './lines-worker.ts';
+import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
+import { RAIL_MODES, RailLay } from './rail-lay.ts';
+import { RAIL_TILE_Z } from '../rail-tracks.ts';
 import { SETTINGS } from '../settings.ts';
 import { currentTheme, onThemeChange } from '../theme.ts';
 import {
@@ -78,7 +79,6 @@ export interface LiveVehicle extends Omit<Vehicle, 'way' | 'behind' | 'onward'> 
   info: LiveInfo | null;
   missed?: number;
 }
-type RailApplied = { behind: LaidWay | null; way: LaidWay | null; onward: LaidWay | null; point: LngLat | null };
 type Pt = { x: number; y: number };
 type VehFocusSample = { key: string; ll: LngLat; at: number; v: LiveVehicle; drawn: boolean; old: number };
 type Laid = { pts: LngLat[] | null; cum: number[]; tunnel: Uint8Array | null; complete: boolean };
@@ -95,10 +95,7 @@ declare const __LINES_WORKER__: string | undefined;
 declare const __RAILS_DIR__: string | undefined;
 const VEH_MIN_ZOOM = 14,
   BODY_MIN_ZOOM = 15,
-  VEH_DIM_MS = 45000,
-  RAIL_TILE_Z = 10,
-  RAIL_TILE_KEEP = 6;
-const RAIL_LAY_MODES = new Set([Mode.RAIL, Mode.TRAM, Mode.METRO, Mode.RACK, Mode.FUNICULAR]);
+  VEH_DIM_MS = 45000;
 const LINE_CLASSES = new Set([...ROAD_CLASSES, ...RAIL_CLASSES]);
 const NO_LINE: Line = { $typeName: 'kante.v1.Line', name: '', category: '', mode: Mode.UNSPECIFIED, operator: '' };
 const NOSES = {
@@ -109,8 +106,6 @@ const NOSES = {
 let layout = new VehicleLayout<LiveVehicle>();
 const vehKey = VehicleLayout.key,
   tileState = new Map<string, number>(),
-  railTileState = new Map<string, number>(),
-  railLaidCache = new Map<string, { sig: string; ver: number; out: RailApplied }>(),
   shades = new Map<string, string>();
 const laid = { road: new Map<string, Laid | 'asked'>(), rail: new Map<string, Laid | 'asked'>() };
 const headsigns = new Map<string, { img: HTMLCanvasElement; w: number; h: number }>(),
@@ -129,10 +124,6 @@ let vehReq = 0,
   vehMode = '',
   tileGen = 0,
   layGen = 0,
-  railTileGen = 0,
-  railTileVer = 0,
-  railLayGen = 0,
-  railReady = false,
   railTilted = false,
   railChanging = false,
   linesFrom = 0,
@@ -226,110 +217,39 @@ function forgetTiles(keep: string[] = []) {
   for (const [k, v] of tileState) if ((v === Infinity || v === -1) && !keep.includes(k)) tileState.delete(k);
 }
 setLaying();
-const unpackPts = (a: Float64Array): LngLat[] =>
-  Array.from({ length: a.length / 2 }, (_, k) => [a[2 * k], a[2 * k + 1]] as LngLat);
-const unpackRailWay = (w: RailWayAnswer | null): LaidWay | null =>
-  w
-    ? {
-        pts: unpackPts(w.pts),
-        cum: Array.from(w.cum),
-        tunnel: w.tunnel,
-        sideFrom: w.sideFrom,
-        sideTo: w.sideTo,
-        beyond: w.beyond
-          ? {
-              start: unpackPts(w.beyond.start),
-              end: unpackPts(w.beyond.end),
-              before: w.beyond.before,
-              after: w.beyond.after,
-            }
-          : null,
-      }
-    : null;
-const waySig = (w: LaidHopWay | undefined) => (w?.path ? `${w.path}@${w.span?.start ?? 0}:${w.span?.end ?? 1}` : '');
-const railSig = (v: LiveVehicle) =>
-  `${v.line.mode}|${v.from?.lonE7 ?? ''},${v.from?.latE7 ?? ''}|${v.to?.lonE7 ?? ''},${v.to?.latE7 ?? ''}|${v.point?.lonE7 ?? ''},${v.point?.latE7 ?? ''}|${waySig(v.behind)}|${waySig(v.way)}|${waySig(v.onward?.way)}`;
-function applyRail(v: LiveVehicle, out: RailApplied): LiveVehicle {
-  if (!out.behind && !out.way && !out.onward && !out.point) return v;
-  return {
-    ...v,
-    behind: out.behind && v.behind ? { ...v.behind, laid: out.behind } : v.behind,
-    way: out.way && v.way ? { ...v.way, laid: out.way } : v.way,
-    onward: out.onward && v.onward?.way ? { ...v.onward, way: { ...v.onward.way, laid: out.onward } } : v.onward,
-    laidPoint: out.point ?? v.laidPoint,
-  };
-}
-const railTilesWanted = () =>
-  !!worker && typeof __RAILS_DIR__ === 'string' && !!vehBox && map.getPitch() > TILTED && map.getZoom() >= BRIDGE_ZOOM;
-function railTilesForView() {
-  if (!railTilesWanted()) return;
-  const now = performance.now(),
-    [w, s, e, n] = boundsBox(),
-    padded: KanteBbox = [w - 0.02, s - 0.015, e + 0.02, n + 0.015];
-  const want = tilesInBox(padded, RAIL_TILE_Z).map((t) => t.replace('/', '-')),
-    [cx, cy] = tileKey(map.getCenter().toArray() as LngLat, RAIL_TILE_Z)
-      .split('/')
-      .map(Number);
-  const dist = (t: string) => {
-    const [x, y] = t.split('-').map(Number);
-    return (x - cx) ** 2 + (y - cy) ** 2;
-  };
-  const all = new Set(want);
-  for (const [k, st] of railTileState) if (st === Infinity || st === -1) all.add(k);
-  const keep = [...all].sort((a, b) => dist(a) - dist(b)).slice(0, Math.max(want.length, RAIL_TILE_KEEP));
-  const keepSet = new Set(keep);
-  const ask = want.filter((t) => {
-    const st = railTileState.get(t);
-    return st == null || (st > 0 && st !== Infinity && now - st > 30000);
-  });
-  let evicted = false;
-  for (const k of railTileState.keys()) {
-    if (!keepSet.has(k)) {
-      railTileState.delete(k);
-      evicted = true;
-    }
-  }
-  if (!ask.length && !evicted) return;
-  for (const t of ask) railTileState.set(t, -1);
-  worker!.postMessage({
-    type: 'railTiles',
-    dirUrl: new URL(`${__RAILS_DIR__!}/`, document.baseURI).href,
-    tiles: ask,
-    keep,
-    gen: ++railTileGen,
-  } satisfies LinesAsk);
-}
-const toRailWayAsk = (w: LaidHopWay | undefined): RailWayAsk | null =>
-  w?.path ? { text: w.path, start: w.span?.start ?? 0, end: w.span?.end ?? 1 } : null;
-function layRailNow() {
-  if (!worker || !railReady || !vehList.length || map.getPitch() <= TILTED || map.getZoom() < BRIDGE_ZOOM) return;
-  const asks: RailVehicleAsk[] = [];
-  let need = false;
-  for (const v of vehList) {
-    if (!RAIL_LAY_MODES.has(v.line.mode)) continue;
-    const key = vehKey(v),
-      sig = railSig(v),
-      hit = railLaidCache.get(key);
-    if (!hit || hit.sig !== sig || hit.ver !== railTileVer) need = true;
-    asks.push({
-      key,
-      sig,
-      mode: v.line.mode,
-      from: ll(v.from),
-      to: ll(v.to),
-      dep: v.dep,
-      arr: v.arr,
-      t: v.t ?? null,
-      standing: sameCoord(v.from, v.to),
-      point: v.point ? ll(v.point) : null,
-      behind: toRailWayAsk(v.behind),
-      way: toRailWayAsk(v.way),
-      onward: v.onward ? { dep: v.onward.dep, way: toRailWayAsk(v.onward.way) } : null,
-    });
-  }
-  if (!need || !asks.length) return;
-  worker.postMessage({ type: 'layRail', gen: ++railLayGen, vehicles: asks } satisfies LinesAsk);
-}
+const look13 = lookIs13();
+/** Trains on their own tracks (rail-lay.ts): in the tilted map of the new look only. What it loads goes by the same rule as the lines. */
+const railLay = new RailLay<LiveVehicle>({
+  post: (m) => worker?.postMessage(m satisfies LinesAsk),
+  on: () =>
+    look13 &&
+    !!worker &&
+    typeof __RAILS_DIR__ === 'string' &&
+    !!vehBox &&
+    map.getPitch() > TILTED &&
+    map.getZoom() >= BRIDGE_ZOOM,
+  mayLoad: publicMap,
+  tiles: () => {
+    const [w, s, e, n] = boundsBox(),
+      of = (key: string) => key.split('/').map(Number),
+      [cx, cy] = of(tileKey(map.getCenter().toArray() as LngLat, RAIL_TILE_Z)),
+      far = (key: string) => (([x, y]) => (x - cx) ** 2 + (y - cy) ** 2)(of(key));
+    return tilesInBox([w - 0.02, s - 0.015, e + 0.02, n + 0.015], RAIL_TILE_Z)
+      .sort((a, b) => far(a) - far(b))
+      .map((key) => key.replace('/', '-'));
+  },
+  dirUrl: () => new URL(`${__RAILS_DIR__!}/`, document.baseURI).href,
+  key: (v) => vehKey(v),
+  list: () => vehList,
+  set: (list) => {
+    vehList = list;
+    paintLoop();
+    if (isSolid()) map.triggerRepaint();
+  },
+  now: () => performance.now(),
+  later: (ms, fn) => void setTimeout(fn, ms),
+});
+const railLook = () => railLay.look();
 if (worker)
   Object.assign(worker, {
     onmessage: ({ data: m }: MessageEvent<LinesAnswer>) => {
@@ -341,43 +261,8 @@ if (worker)
         ] as const)
           for (const t of list) tileState.set(t, val);
         if (m.done.length) linesCame();
-      } else if (m.type === 'railTiles') {
-        for (const [list, val] of [
-          [m.done, Infinity],
-          [m.failed, performance.now()],
-        ] as const)
-          for (const t of list) if (railTileState.has(t)) railTileState.set(t, val);
-        railReady = m.ready;
-        if (m.ready && m.done.length) {
-          railTileVer++;
-          layRailNow();
-        }
-      } else if (m.type === 'laidRail') {
-        if (m.gen < railLayGen || !m.results.length) return;
-        if (railLaidCache.size > 1000) railLaidCache.clear();
-        const byKey = new Map<string, { sig: string; out: RailApplied }>();
-        for (const r of m.results) {
-          const out: RailApplied = {
-            behind: unpackRailWay(r.behind),
-            way: unpackRailWay(r.way),
-            onward: unpackRailWay(r.onward),
-            point: r.point,
-          };
-          railLaidCache.set(r.key, { sig: r.sig, ver: railTileVer, out });
-          byKey.set(r.key, { sig: r.sig, out });
-        }
-        let changed = false;
-        vehList = vehList.map((v) => {
-          const hit = byKey.get(vehKey(v));
-          if (!hit || hit.sig !== railSig(v)) return v;
-          changed = true;
-          return applyRail(v, hit.out);
-        });
-        if (changed) {
-          paintLoop();
-          if (isSolid()) map.triggerRepaint();
-        }
-      } else if (m.gen !== layGen && !m.complete) laid[m.kind].get(m.path) === 'asked' && laid[m.kind].delete(m.path);
+      } else if (m.type === 'railMeta' || m.type === 'railTiles' || m.type === 'laidRail') railLay.answer(m);
+      else if (m.gen !== layGen && !m.complete) laid[m.kind].get(m.path) === 'asked' && laid[m.kind].delete(m.path);
       else
         laid[m.kind].set(m.path, {
           pts: m.pts
@@ -392,8 +277,7 @@ if (worker)
       !(worker = null) &&
       [
         forgetTiles,
-        () => railTileState.clear(),
-        () => (railReady = false),
+        () => railLay.reset(),
         () => Object.values(laid).forEach((m) => m.clear()),
         setLaying,
         linesForView,
@@ -540,7 +424,7 @@ export function vehUpdate() {
   [vehMode, vehBox] = [mode, KANTE_LIVE.padBbox(view, trips || line || one ? 0.3 : 0.35)];
   if (!KANTE_LIVE.bboxOk(vehBox)) return void (vehBox = null);
   linesForView();
-  railTilesForView();
+  railLook();
   const bbox = KANTE_LIVE.bboxOf(vehBox);
   if (!publicView || CLOCK.simulated()) vehPoll(bbox, vehReq, publicView);
   else void vehStream(bbox, vehReq);
@@ -618,18 +502,10 @@ function vehSet(data: VehiclesResponse) {
       }),
     ),
   );
-  if (railReady && map.getPitch() > TILTED && map.getZoom() >= BRIDGE_ZOOM) {
-    vehList = vehList.map((v) => {
-      if (!RAIL_LAY_MODES.has(v.line.mode)) return v;
-      const hit = railLaidCache.get(vehKey(v));
-      return hit && hit.sig === railSig(v) ? applyRail(v, hit.out) : v;
-    });
-  }
-  railTilesForView();
-  layRailNow();
+  vehList = railLay.dress(vehList);
+  railLook();
   for (const fn of [() => layout.forget(new Set(vehList.map(vehKey))), layLater, badgesLater, paintLoop]) fn();
 }
-const look13 = lookIs13();
 function shade(hex: string, f: number) {
   const key = hex + f,
     hit = shades.get(key),
@@ -833,14 +709,19 @@ function drive() {
   // (over a landmark's bridge as high as its way, not as our own bridge would have it there)
   // (and on the ground exactly on the land as it is drawn, or it would sink into it)
   const land = v3 ? layer.drawnLand() : null;
-  const high = (view: View3D, p: LngLat, spot?: TunnelSpot | null) =>
-    (spot?.bridge ? layer.landmarkDeck(p) : (wayDown(p, !!spot) ?? (spot ? null : land?.(mercX(p[0]), mercY(p[1]))))) ??
-    wayHeight(view, p, spot);
+  const high = (view: View3D, v: LiveVehicle, p: LngLat, to: LngLat, spot?: TunnelSpot | null) => {
+    if (spot?.bridge) return layer.landmarkDeck(p) ?? wayHeight(view, p, spot);
+    const own = (spot ? null : land?.(mercX(p[0]), mercY(p[1]))) ?? wayHeight(view, p, spot),
+      mode = v.line.mode,
+      rail = RAIL_MODES.has(mode),
+      down = wayDown(p, to, !!spot, { rail, road: !rail || mode === Mode.TRAM });
+    return down ? own + (down.z - own) * down.share : own;
+  };
   const heights = placed.map((P) =>
     v3
       ? (P.cars ?? [[P.s.ll, P.s.ll] as [LngLat, LngLat]]).map(([p, q], j): [number, number] => [
-          high(v3, p, P.ends?.[2 * j]),
-          high(v3, q, P.ends?.[2 * j + 1]),
+          high(v3, P.v, p, q, P.ends?.[2 * j]),
+          high(v3, P.v, q, p, P.ends?.[2 * j + 1]),
         ])
       : [],
   );
@@ -1443,23 +1324,14 @@ export function start() {
     sized = false;
   };
   for (const [ev, fn] of [
-    [
-      'moveend',
-      () =>
-        [vehUpdate, linesForView, railTilesForView, layRailNow, () => vehList.length && badgesLater()].forEach((f) =>
-          f(),
-        ),
-    ],
+    ['moveend', () => [vehUpdate, linesForView, railLook, () => vehList.length && badgesLater()].forEach((f) => f())],
     [
       'pitch',
       () => {
         const tilted = map.getPitch() > TILTED;
         if (tilted === railTilted) return;
         railTilted = tilted;
-        if (tilted) {
-          railTilesForView();
-          layRailNow();
-        }
+        railLook();
       },
     ],
     ['render', paintWithMap],

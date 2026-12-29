@@ -126,6 +126,22 @@ export function readFronts(file: Buffer): DugFront[] {
 const LOOKED_INTO = 26;
 /** Metres a quay may be beside its place, and a retaining wall: there are few of those. */
 const LOOSE = [0.25, 0.1];
+/** No piece longer than that: it goes into the square its middle is in, and is not to reach far out of it. */
+const LONGEST = 40;
+export const inPieces = (all: Point[]): Point[] =>
+  all.flatMap((q, i) => {
+    const p = all[i - 1],
+      n = p ? Math.ceil(distM(p.ll, q.ll) / LONGEST) : 1,
+      at = (a: number, b: number, k: number) => a + ((b - a) * k) / n;
+    return Array.from({ length: Math.max(1, n) }, (_, j): Point => {
+      if (j + 1 >= n) return q;
+      const of = (key: 'level' | 'high' | 'land' | 'water') => at(p[key], q[key], j + 1);
+      return {
+        ll: [at(p.ll[0], q.ll[0], j + 1), at(p.ll[1], q.ll[1], j + 1)],
+        ...{ level: of('level'), high: of('high'), land: of('land'), water: of('water') },
+      };
+    });
+  });
 /** Everything by its place: a file for each square of level 12, in it what stands in each of level 15. */
 export function dugTiles(shores: Buffer, walls: Buffer, tunnels: Buffer): Map<string, string> {
   const files = new Map<string, Record<string, DugCell>>();
@@ -147,7 +163,7 @@ export function dugTiles(shores: Buffer, walls: Buffer, tunnels: Buffer): Map<st
         run!.p.push(...v.map((x, i) => x - (last[i] ?? 0)));
         last = v;
       };
-      fewer(all, LOOSE[dry]).forEach((p, i, some) => {
+      inPieces(fewer(all, LOOSE[dry])).forEach((p, i, some) => {
         const q = some[i + 1];
         if (!q || distM(p.ll, q.ll) < 0.01) return;
         const here = cell([(p.ll[0] + q.ll[0]) / 2, (p.ll[1] + q.ll[1]) / 2]);

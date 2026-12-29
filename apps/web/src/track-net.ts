@@ -370,9 +370,13 @@ export class TrackMatched {
     return hit.at;
   }
 
-  keep(since: number): void {
-    for (const [k, v] of this.paths) if (v.used < since) this.paths.delete(k);
-    for (const [k, v] of this.starts) if (v.used < since) this.starts.delete(k);
+  /** Lets go of what was last used before the turn `since`, and beyond `most` of what is the longest unused. */
+  keep(since: number, most = Infinity): void {
+    for (const all of [this.paths, this.starts] as Map<string, { used: number }>[]) {
+      for (const [k, v] of all) if (v.used < since) all.delete(k);
+      if (all.size > most)
+        for (const [k] of [...all].sort((a, b) => a[1].used - b[1].used).slice(0, all.size - most)) all.delete(k);
+    }
   }
 
   clear(): void {

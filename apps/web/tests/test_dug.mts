@@ -1,7 +1,7 @@
 // What is dug into the ground: the iPhone's files cut into squares (scripts/dug.mts), and the shapes made of them (src/dug.ts).
 import fs from 'node:fs';
 import path from 'node:path';
-import { dugTiles, fewer, readFronts, readWalls } from '../scripts/dug.mts';
+import { dugTiles, fewer, inPieces, readFronts, readWalls } from '../scripts/dug.mts';
 import { CELL_Z, CORNER, TONE, dig, opening, rampAt, type DugCell, type DugFront } from '../src/dug.ts';
 import { distM, tileKey } from '../src/geo.ts';
 import { ROOT, check, eq, finish, group, near, test } from './test-util.mts';
@@ -51,6 +51,16 @@ test('a wall with fewer points keeps its ends', () => {
   check(some.length < all.length, `${all.length} → ${some.length}`);
   near(distM(some[0].ll, all[0].ll), 0, 1e-6);
   near(distM(some.at(-1)!.ll, all.at(-1)!.ll), 0, 1e-6);
+});
+test('a long wall comes in pieces and is still the same', () => {
+  const far = (w: ReturnType<typeof readWalls>[number]) => Math.max(...w.slice(1).map((p, i) => distM(p.ll, w[i].ll)));
+  const all = readWalls(walls).sort((a, b) => far(b) - far(a))[0],
+    some = inPieces(all);
+  check(far(all) > 100 && far(some) <= 40.5, `${far(all).toFixed(0)} m → ${far(some).toFixed(0)} m`);
+  check(
+    all.every((p) => some.includes(p)),
+    'its own points stay',
+  );
 });
 
 group('The shapes');
@@ -106,20 +116,55 @@ test('a tube does not come out of land that is lower behind the front', () => {
     'nothing over the land',
   );
 });
-test('without land there is no shape', () => {
-  const none = dig({ walls: [], fronts: [under()] }, at0, () => undefined);
-  eq(none.lids.length + none.solids.length + none.linings.length + none.ramps.length, 0);
+test('without land there is no shape, and with only some of it none either: it waits for the rest', () => {
+  for (const land of [() => undefined, () => 0, (_x: number, y: number) => (y < -8 ? undefined : 400)]) {
+    const none = dig({ walls: [], fronts: [under()] }, at0, land);
+    eq(none.lids.length + none.solids.length + none.linings.length + none.ramps.length, 0);
+    eq(none.misses, true);
+  }
+  eq(made.misses, false);
 });
 test('rails lie in a railway tunnel, not in a street', () => {
   check(corners(dig({ walls: [], fronts: [under(128)] }, at0, flat).solids, TONE.track).length > 0, 'rails');
   eq(corners(made.solids, TONE.track).length, 0);
 });
+const street = { rail: false, road: true, to: [0, 1] as [number, number] },
+  at = (y: number, by: Parameters<typeof rampAt>[4] = street, x = 0) => rampAt(made.ramps, x, y, y > 0, by);
 test('what drives there goes down, and level in the tube', () => {
-  near(rampAt(made.ramps, 0, -0.1, false)!, 395, 0.9);
-  check(rampAt(made.ramps, 0, -10, false)! > rampAt(made.ramps, 0, -2, false)!, 'up again outwards');
-  eq(rampAt(made.ramps, 30, -2, false), undefined, 'beside it: nothing');
-  eq(rampAt(made.ramps, 0, 5, false), undefined, 'over the tube: nothing');
-  check(rampAt(made.ramps, 0, 5, true) !== undefined, 'in the tube: its height');
+  near(at(-0.1)!.z, 395, 0.9);
+  check(at(-10)!.z > at(-2)!.z, 'up again outwards');
+  eq(at(-2, street, 30), undefined, 'beside it: nothing');
+  eq(rampAt(made.ramps, 0, 12, false, street), undefined, 'over the tube: nothing');
+  near(at(5)!.z, Math.min(...corners(made.linings).map((c) => c[2])), 0.01, 'in the tube: its floor');
+});
+test('only what is on that way: no train on a street, nothing that goes across', () => {
+  eq(at(-2, { rail: true, road: false, to: [0, 1] }), undefined, 'a train');
+  eq(at(-2, { ...street, to: [1, 0] }), undefined, 'across');
+  check(at(-2, { rail: true, road: true, to: [0, -1] }), 'a tram, the other way round');
+  const two = [made.ramps[0], { ...made.ramps[0], x: 5, z: made.ramps[0].z.map((r) => r.map(() => 380)) }];
+  check(
+    rampAt(two, 0.5, -2, false, street)!.z > 390 && rampAt(two.reverse(), 0.5, -2, false, street)!.z > 390,
+    'the closest one, not the first',
+  );
+});
+test('it goes over into the land and into the tunnel without a step', () => {
+  const r = made.ramps[0];
+  for (const s of [r.s[0] + 0.01, r.s.at(-1)! - 0.01])
+    check(at(-s)!.share < 0.01, `nothing of it counts at ${s.toFixed(0)} m`);
+  eq(at(-2)!.share, 1);
+  eq(at(5)!.share, 1);
+});
+test('on sloping land it has the height of the floor that is drawn', () => {
+  const slope = dig({ walls: [], fronts: [under()] }, at0, (x, y) => 397 - y * 0.02 + x * 0.35),
+    // (without the face at its end, which goes up to the land)
+    end = -slope.ramps[0].s.at(-1)! + 0.01,
+    floor = corners(slope.solids, TONE.road).filter((c) => Math.abs(c[0]) < 3.9 && c[1] < -0.5 && c[1] > end);
+  check(floor.length > 20, `${floor.length} corners`);
+  for (const [x, y, z] of floor) near(rampAt(slope.ramps, x, y, false, street)?.z ?? NaN, z, 0.02);
+});
+test('a floor knows the land over it, for the line of a journey to go down with it', () => {
+  const end = -made.ramps[0].s.at(-1)! + 0.01;
+  for (const c of corners(made.solids, TONE.road)) if (c[1] > end) near(c[2] + c[3], 400, 0.02);
 });
 test('an arch is round at the top and as wide as told', () => {
   const o = opening({ wide: 8, high: 6, kind: 8 });

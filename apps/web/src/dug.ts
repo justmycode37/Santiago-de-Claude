@@ -35,9 +35,21 @@ export type Land = (x: number, y: number) => number | undefined;
 export type ToXY = (p: LngLat) => [number, number];
 type XY = readonly [number, number];
 type V = readonly [number, number, number];
-/** A way down, for who drives on it: from the front (`s` = 0) outwards, and inwards with less than nothing. */
-export type Ramp = { x: number; y: number; out: XY; right: XY; half: number; s: number[]; z: number[]; rail: boolean };
-export type Dug = { lids: Float32Array; solids: Float32Array; linings: Float32Array; ramps: Ramp[] };
+/** A way down, for who drives on it: from the front (`s` = 0) outwards, and inwards with less than nothing. `z`: its floor as it is drawn, at each `s` from its left edge to its right one. */
+export type Ramp = {
+  x: number;
+  y: number;
+  out: XY;
+  right: XY;
+  half: number;
+  s: number[];
+  z: number[][];
+  rail: boolean;
+};
+/** `misses`: some of it is not there, as the land under it is not yet. */
+export type Dug = { lids: Float32Array; solids: Float32Array; linings: Float32Array; ramps: Ramp[]; misses: boolean };
+/** What drives somewhere: on rails, on a street (a tram on either), and where to, if one knows. */
+export type Drives = { rail: boolean; road: boolean; to: XY | null };
 
 /** Numbers of a corner of `solids` and `linings`: place, metres over the foot (of a floor: under the land), tone, metres inside. */
 export const CORNER = 6;
@@ -60,6 +72,10 @@ class Shapes {
   solids: number[] = [];
   linings: number[] = [];
   ramps: Ramp[] = [];
+  add(s: Shapes) {
+    for (const k of ['lids', 'solids', 'linings'] as const) for (const v of s[k]) this[k].push(v);
+    this.ramps.push(...s.ramps);
+  }
   /** Four corners in a row round a face that looks to `n`. */
   lid(q: readonly V[], n: V) {
     for (const i of turned(q, n)) this.lids.push(...q[i]);
@@ -78,6 +94,8 @@ class Shapes {
 }
 const NONE = [-1, -1, -1, -1],
   LEVEL = [0, 0, 0, 0];
+/** How far under the land each corner of a floor lies, as told; what lies over it has less than nothing. */
+const under = (...d: number[]) => d.map((v) => Math.round(v * 100) / 100);
 const ROUND = [0, 1, 2, 0, 2, 3],
   BACK = [0, 2, 1, 0, 3, 2];
 function turned([a, b, c, d]: readonly V[], n: V) {
@@ -295,7 +313,7 @@ function wayIn(out: Shapes, m: Mouth, [x0, y0]: XY, right: XY, into: XY, sea: nu
         q.map((c) => [c.x, c.y, c.z] as const),
         [0, 0, 1],
         tone,
-        q.map((c) => Math.max(0, c.land - c.z)),
+        under(...q.map((c) => c.land - c.z)),
       );
     }
     for (const [k, side] of [
@@ -350,17 +368,16 @@ function wayIn(out: Shapes, m: Mouth, [x0, y0]: XY, right: XY, into: XY, sea: nu
         if (a.land > a.z && b.land > b.z) track(out, [a.x, a.y, a.z], [b.x, b.y, b.z], NONE);
       }
   tube(out, m, [x0, y0], right, sea, tone, rail, land);
-  // For who drives in it: the same heights, and those of the tube
-  const inner = h.line.slice(1).map((q) => [-Math.hypot(q[0] - p[0], q[1] - p[1]), sea + q[2]]);
+  // For who drives in it: the floor as it has become, and the tube's
+  const inner = h.line.slice(1).map((q) => {
+    const at = [x0 + q[0], y0 + q[1]] as const,
+      own = sea + q[2];
+    return { s: -Math.hypot(q[0] - p[0], q[1] - p[1]), z: Math.min(own, (land(...at) ?? own) - 0.15) };
+  });
   return {
-    x,
-    y,
-    out: dir,
-    right,
-    half: half + 0.5,
-    s: [...inner.map((q) => q[0]).reverse(), ...s],
-    z: [...inner.map((q) => q[1]).reverse(), ...z],
-    rail,
+    ...{ x, y, out: dir, right, half, rail },
+    s: [...inner.map((q) => q.s).reverse(), ...s],
+    z: [...inner.map((q) => [q.z, q.z]).reverse(), ...rows.map((r) => r.map((c) => c.z))],
   };
 }
 /** Two rails. */
@@ -491,10 +508,22 @@ function wall(out: Shapes, w: DugWall, toXY: ToXY, land: Land) {
     if (Math.max(a.here - feet[0], b.here - feet[1], a.before - feet[0], b.before - feet[1]) > 0.15) {
       out.lid(quad(none, [a.here + KERB, b.here + KERB], fore, [a.before + KERB, b.before + KERB]), [0, 0, 1]);
       const outer = [Math.max(feet[0], a.before + KERB), Math.max(feet[1], b.before + KERB)];
-      out.face(out.solids, quad(none, feet, fore, outer), [0, 0, 1], w.dry ? TONE.ground : TONE.water, LEVEL);
+      out.face(
+        out.solids,
+        quad(none, feet, fore, outer),
+        [0, 0, 1],
+        w.dry ? TONE.ground : TONE.water,
+        under(a.here - feet[0], b.here - feet[1], b.before - outer[1], a.before - outer[0]),
+      );
     }
     if (Math.max(a.top - a.here, b.top - b.here) > KERB + 0.05)
-      out.face(out.solids, quad(none, tops, back, [a.behind + 0.04, b.behind + 0.04]), [0, 0, 1], TONE.ground, LEVEL);
+      out.face(
+        out.solids,
+        quad(none, tops, back, [a.behind + 0.04, b.behind + 0.04]),
+        [0, 0, 1],
+        TONE.ground,
+        under(a.here - a.top, b.here - b.top, -0.04, -0.04),
+      );
   }
 }
 export function dig(cell: DugCell, toXY: ToXY, land: Land): Dug {
@@ -506,28 +535,71 @@ export function dig(cell: DugCell, toXY: ToXY, land: Land): Dug {
 }
 /** The same a wall or a front at a time, to go on with in the next picture. */
 export function* digging(cell: DugCell, toXY: ToXY, land: Land): Generator<void, Dug> {
-  const out = new Shapes();
-  for (const w of cell.walls) yield wall(out, w, toXY, land);
-  for (const f of cell.fronts) if (f.holes.length) yield front(out, f, toXY(f.at), land);
+  const all = new Shapes();
+  let misses = false;
+  /** One whole, or nothing of it: the land may not be there yet everywhere. */
+  const whole = (make: (out: Shapes, land: Land) => void) => {
+    const out = new Shapes();
+    let gap = false;
+    make(out, (x, y) => {
+      const z = land(x, y);
+      if (z! > 0) return z;
+      gap = true;
+    });
+    gap ? (misses = true) : all.add(out);
+  };
+  for (const w of cell.walls) yield whole((out, on) => wall(out, w, toXY, on));
+  for (const f of cell.fronts) if (f.holes.length) yield whole((out, on) => front(out, f, toXY(f.at), on));
   return {
-    lids: new Float32Array(out.lids),
-    solids: new Float32Array(out.solids),
-    linings: new Float32Array(out.linings),
-    ramps: out.ramps,
+    lids: new Float32Array(all.lids),
+    solids: new Float32Array(all.solids),
+    linings: new Float32Array(all.linings),
+    ramps: all.ramps,
+    misses,
   };
 }
-/** How high the way lies at a place, if it is one of those down to a tunnel; `inside`: behind its front, else before it. */
-export function rampAt(ramps: readonly Ramp[], x: number, y: number, inside: boolean): number | undefined {
+/** Metres over which its height goes over into the land's before it, and into the tunnel's own behind it; how far a tunnel may begin beside its front. */
+const OUT_M = 4,
+  IN_M = 12,
+  LOOSE_M = 8;
+/** How high the way lies at a place, if what drives there is on one down to a tunnel, and how much of that counts (1: all; less where it ends). `inside`: in a tunnel, as far as one knows. */
+export function rampAt(
+  ramps: readonly Ramp[],
+  x: number,
+  y: number,
+  inside: boolean,
+  by: Drives,
+): { z: number; share: number } | undefined {
+  let best = Infinity,
+    found: { z: number; share: number } | undefined;
   for (const r of ramps) {
+    if (!(r.rail ? by.rail : by.road)) continue;
     const [dx, dy] = [x - r.x, y - r.y],
-      turn = r.out[0] * r.right[1] - r.out[1] * r.right[0],
+      [first, last] = [r.s[0], r.s.at(-1)!];
+    if (Math.abs(dx) + Math.abs(dy) > 1.5 * (last - first + 2 * r.half)) continue;
+    const turn = r.out[0] * r.right[1] - r.out[1] * r.right[0],
       s = (dx * r.right[1] - dy * r.right[0]) / turn,
       u = (r.out[0] * dy - r.out[1] * dx) / turn;
-    if (Math.abs(u) > r.half || s < 0 !== inside || s < r.s[0] || s > r.s.at(-1)!) continue;
+    if (Math.abs(u) > r.half + 0.5 || s < first || s > last || (inside ? s > LOOSE_M : s < -LOOSE_M)) continue;
+    const along = by.to ? Math.abs(unitDot(by.to, r.out)) : 1;
+    if (along < 0.8) continue;
+    const off = Math.abs(u) / r.half + 3 * (1 - along);
+    if (off >= best) continue;
+    best = off;
     const i = Math.max(
-      1,
-      r.s.findIndex((q) => q >= s),
-    );
-    return mix(r.z[i - 1], r.z[i], (s - r.s[i - 1]) / Math.max(1e-6, r.s[i] - r.s[i - 1]));
+        1,
+        r.s.findIndex((q) => q >= s),
+      ),
+      across = (row: number[]) => {
+        const k = clamp((u / r.half + 1) / 2, 0, 1) * (row.length - 1),
+          j = Math.min(row.length - 2, Math.floor(k));
+        return mix(row[j], row[j + 1], k - j);
+      };
+    found = {
+      z: mix(across(r.z[i - 1]), across(r.z[i]), (s - r.s[i - 1]) / Math.max(1e-6, r.s[i] - r.s[i - 1])),
+      share: s < 0 ? clamp((s - first) / Math.min(IN_M, -first || 1), 0, 1) : clamp((last - s) / OUT_M, 0, 1),
+    };
   }
+  return found;
 }
+const unitDot = (a: XY, b: XY) => (a[0] * b[0] + a[1] * b[1]) / Math.max(1e-9, Math.hypot(...a) * Math.hypot(...b));

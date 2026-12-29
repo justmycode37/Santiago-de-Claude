@@ -5,7 +5,8 @@ import type * as maplibregl from 'maplibre-gl';
 import { CHECK_STYLES, map } from './map.ts';
 import { drawnLand, drawnLandVersion } from './terrain.ts';
 import { digsWays } from './vehicle-3d.ts';
-import { transitView } from './journey-map.ts';
+import { ROUTE_FC, transitView } from './journey-map.ts';
+import { publicMap } from './search-map.ts';
 import {
   LAYER as HOUSES,
   LIT,
@@ -22,7 +23,7 @@ import { GROUND } from './map13-ground.ts';
 import { HOUSES as SHARE, is3dWanted, level, onLevel } from './map13-pace.ts';
 import { CELL_Z, CORNER, DUG_Z, digging, rampAt, type Dug, type DugCell, type Ramp } from '../dug.ts';
 import { currentTheme } from '../theme.ts';
-import { distM, EQUATOR_M, mercX, mercY, tileKey, tileLat, tileLng, tilesInBox } from '../geo.ts';
+import { distM, EQUATOR_M, mercX, mercY, tileLat, tileLng, tilesInBox } from '../geo.ts';
 
 declare const __DUG_DIR__: string | undefined;
 export const LAYER = 'dug';
@@ -31,6 +32,8 @@ const FROM_ZOOM = 15.5,
   RETRY_MS = 30_000,
   KEEP_FILES = 12,
   BUILD_MS = 2,
+  /** Metres something may reach out of its square. */
+  BESIDE_M = 80,
   FADE_MS = 350,
   /** The one bit of the stencil that is used, and left as it was. */
   BIT = 0x80;
@@ -47,8 +50,11 @@ type Square = {
   /** Its shapes in the making, and the land they go by. */
   work: { land: number; go: Generator<void, Dug> } | null;
   ramps: Ramp[];
-  low: number;
-  high: number;
+  /** Its box, metres round its middle: west, south, low, east, north, high. */
+  box: number[];
+  /** The journey whose lines have been looked at, and whether one of them comes by. */
+  route: object | null;
+  crossed: boolean;
   born: number;
   m: Float32Array;
 };
@@ -78,7 +84,7 @@ function squareOf(key: string, data: DugCell): Square {
   const [x, y] = key.split('/').map(Number),
     center: LngLat = [tileLng(x + 0.5, CELL_Z), tileLat(y + 0.5, CELL_Z)];
   return {
-    ...{ key, center, data, land: -1, gpu: null, work: null, ramps: [], low: 0, high: 0, born: 0 },
+    ...{ key, center, data, land: -1, gpu: null, work: null, ramps: [], box: [], route: null, crossed: false, born: 0 },
     ox: mercX(center[0]),
     oy: mercY(center[1]),
     metre: 1 / (EQUATOR_M * Math.cos((center[1] * Math.PI) / 180)),
@@ -92,12 +98,13 @@ const seen = () =>
   !transitView &&
   !!map.terrain &&
   map.getZoom() >= FROM_ZOOM - 0.5;
-/** The squares in view, the nearest first, and the files they are in. */
+/** The squares in view, the nearest first, and the files they are in. Loaded only on the public map (search-map.ts), also when it is asked for again; what is there already is drawn. */
 function pick() {
   const now = Date.now();
   if (!seen()) return void (wanted = []);
+  const mayLoad = publicMap();
   if (!index) {
-    if (now < indexAt) return;
+    if (now < indexAt || !mayLoad) return;
     indexAt = now + RETRY_MS;
     return void get<string[]>('index').then(
       (list) => ((index = new Set(list)), pick()),
@@ -106,8 +113,9 @@ function pick() {
   }
   const b = map.getBounds(),
     c = map.getCenter().toArray() as LngLat,
-    far = REACH * SHARE[level()];
-  const near = tilesInBox([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], CELL_Z)
+    far = REACH * SHARE[level()],
+    [dx, dy] = [BESIDE_M / 76_000, BESIDE_M / 111_320];
+  const near = tilesInBox([b.getWest() - dx, b.getSouth() - dy, b.getEast() + dx, b.getNorth() + dy], CELL_Z)
     .map((key) => {
       const [x, y] = key.split('/').map(Number);
       const at: LngLat = [
@@ -121,7 +129,7 @@ function pick() {
   for (const name of new Set(near.map((t) => t.file))) {
     const f = files.get(name) ?? files.set(name, { cells: null, retryAt: 0, used: now }).get(name)!;
     f.used = now;
-    if (f.cells || now < f.retryAt) continue;
+    if (f.cells || now < f.retryAt || !mayLoad) continue;
     f.retryAt = now + RETRY_MS;
     get<Record<string, DugCell>>(name).then(
       (cells) => ((f.cells = new Map(Object.entries(cells).map(([k, d]) => [k, squareOf(k, d)]))), pick()),
@@ -151,15 +159,21 @@ precision highp float; uniform float u_far, u_shown; uniform vec3 u_deep; out ve
 void main() { if (grain(ivec2(gl_FragCoord.xy)) > u_shown) discard; gl_FragDepth = u_far > 0.5 ? 1.0 : gl_FragCoord.z; fragColor = vec4(u_deep, 1.0); }`;
 const DUG_VS = `#version 300 es
 precision highp float; uniform mat4 u_matrix; layout(location = 0) in vec3 a_pos; layout(location = 1) in vec3 a_is;
-out vec3 v_pos; out float v_h, v_in; flat out int v_tone;
-void main() { v_pos = a_pos; v_h = a_is.x; v_tone = int(a_is.y + 0.5); v_in = a_is.z; gl_Position = u_matrix * vec4(a_pos, 1.0); }`;
+out vec3 v_pos; out vec4 v_land; out float v_h, v_in; flat out int v_tone;
+void main() { v_pos = a_pos; v_h = a_is.x; v_tone = int(a_is.y + 0.5); v_in = a_is.z; v_land = u_matrix * vec4(a_pos.xy, a_pos.z + (v_tone == 0 ? 0.0 : v_h), 1.0); gl_Position = u_matrix * vec4(a_pos, 1.0); }`;
 /** Behind a front it is dusk at once and then night: one of the look's own greys, not black. */
 const DUG_FS = `#version 300 es
 precision highp float;
 ${LIT}
-uniform vec3 u_tones[5]; uniform vec3 u_night; uniform float u_shown; in vec3 v_pos; in float v_h, v_in; flat in int v_tone; out vec4 fragColor; ${GRAIN}
+uniform vec3 u_tones[5]; uniform vec3 u_night; uniform float u_shown; uniform sampler2D u_land; uniform float u_laid; in vec3 v_pos; in vec4 v_land; in float v_h, v_in; flat in int v_tone; out vec4 fragColor; ${GRAIN}
 void main() { if (grain(ivec2(gl_FragCoord.xy)) > u_shown) discard;
-  vec3 c = v_tone == 0 ? shade(v_pos, v_h) : u_tones[v_tone - 1] * (1.0 - 0.16 * smoothstep(0.0, 5.0, v_h) * float(v_in < 0.0));
+  vec3 c = v_tone == 0 ? shade(v_pos, v_h) : u_tones[v_tone - 1];
+  // With a journey a floor has what lies on the land right over it: its line goes down with the way
+  if (u_laid > 0.5 && v_tone != 0 && v_tone != 3 && v_in < 0.0) {
+    vec2 at = v_land.xy / v_land.w * 0.5 + 0.5;
+    if (all(greaterThan(at, vec2(0.0))) && all(lessThan(at, vec2(1.0)))) c = texture(u_land, at).rgb;
+  }
+  if (v_tone != 0 && v_in < 0.0) c *= 1.0 - 0.16 * smoothstep(0.0, 5.0, v_h);
   if (v_in >= 0.0) c = mix(c, u_night, 0.22 + 0.78 * (1.0 - exp(-v_in / 9.0)));
   fragColor = vec4(c, 1.0); }`;
 function setup(g: WebGL2RenderingContext) {
@@ -167,7 +181,17 @@ function setup(g: WebGL2RenderingContext) {
   try {
     progs = {
       lid: program(g, LID_VS, LID_FS, ['u_matrix', 'u_eye', 'u_far', 'u_shown', 'u_deep']),
-      dug: program(g, DUG_VS, DUG_FS, ['u_matrix', 'u_eye', 'u_wall', 'u_roof', 'u_tones', 'u_night', 'u_shown']),
+      dug: program(g, DUG_VS, DUG_FS, [
+        'u_matrix',
+        'u_eye',
+        'u_wall',
+        'u_roof',
+        'u_tones',
+        'u_night',
+        'u_shown',
+        'u_land',
+        'u_laid',
+      ]),
     };
   } catch (e) {
     if (!g.isContextLost()) (broken = true), console.warn('What is dug into the ground: off for this visit:', e);
@@ -178,6 +202,7 @@ function setup(g: WebGL2RenderingContext) {
 function build(g: WebGL2RenderingContext) {
   const version = drawnLandVersion(),
     t0 = performance.now();
+  // (what misses some land waits for another version of it)
   if (!wanted.some((w) => w.land !== version)) return;
   let land: ReturnType<typeof drawnLand> = null;
   const spent = () => performance.now() - t0 > BUILD_MS;
@@ -185,7 +210,8 @@ function build(g: WebGL2RenderingContext) {
     for (const w of wanted) {
       if (w.land === version || w.land < 0 !== fresh) continue;
       if (spent() || (!fresh && map.isMoving())) return done(t0);
-      if (w.work?.land !== version) {
+      // (one that has begun is finished with the land it began with, or it never would be while the map moves)
+      if (!w.work) {
         const { ox, oy, metre } = w,
           here = (land ??= drawnLand());
         if (!here) return;
@@ -201,12 +227,21 @@ function build(g: WebGL2RenderingContext) {
       let step = w.work.go.next();
       while (!step.done && !spent()) step = w.work.go.next();
       if (!step.done) return done(t0);
-      const made = step.value;
+      const made = step.value,
+        by = w.work.land;
       free(w);
       const bufs = [made.lids, made.solids, made.linings].map((d) => makeBuf(g, d));
-      [w.low, w.high] = [Infinity, -Infinity];
-      for (let i = 2; i < made.solids.length; i += CORNER)
-        [w.low, w.high] = [Math.min(w.low, made.solids[i]), Math.max(w.high, made.solids[i])];
+      w.box = [0, 1, 2, 3, 4, 5].map((k) => (k < 3 ? Infinity : -Infinity));
+      for (const [d, n] of [
+        [made.lids, 3],
+        [made.solids, CORNER],
+        [made.linings, CORNER],
+      ] as const)
+        for (let i = 0; i < d.length; i += n)
+          for (let k = 0; k < 3; k++) {
+            w.box[k] = Math.min(w.box[k], d[i + k]);
+            w.box[k + 3] = Math.max(w.box[k + 3], d[i + k]);
+          }
       w.gpu = {
         bufs,
         vaos: bufs.map((b, i) =>
@@ -222,9 +257,12 @@ function build(g: WebGL2RenderingContext) {
         ),
         counts: [made.lids.length / 3, made.solids.length / CORNER, made.linings.length / CORNER],
       };
-      Object.assign(w, { ramps: made.ramps, land: version, born: w.born || performance.now() });
+      Object.assign(w, { ramps: made.ramps, land: by, route: null, born: w.born || performance.now() });
     }
-  done(t0, false);
+  done(
+    t0,
+    wanted.some((w) => w.land !== version),
+  );
 }
 function done(t0: number, more = true) {
   stats.buildMs = Math.max(stats.buildMs, performance.now() - t0);
@@ -269,6 +307,7 @@ function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInpu
     return rise * t;
   };
   const { lid, dug } = progs;
+  if (some.some(isCrossed)) takePicture(g);
   g.enable(g.DEPTH_TEST);
   g.disable(g.BLEND);
   // Lids are seen from above, openings from before: not from inside or behind
@@ -301,10 +340,12 @@ function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInpu
   g.uniform3fv(dug.u.u_roof, look.roof);
   g.uniform3fv(dug.u.u_tones, photo ? PHOTO : TONES[dark]);
   g.uniform3fv(dug.u.u_night, NIGHT[dark]);
+  g.uniform1i(dug.u.u_land, 0);
   for (const w of some) {
     g.uniformMatrix4fv(dug.u.u_matrix, false, w.m);
     g.uniform1f(dug.u.u_shown, shown(w));
     eyeTo(dug.u.u_eye, w);
+    g.uniform1f(dug.u.u_laid, +w.crossed);
     for (const i of [1, 2]) {
       const n = w.gpu!.counts[i];
       if (!n) continue;
@@ -320,26 +361,65 @@ function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInpu
   if (fading) map.triggerRepaint();
 }
 /** Whether a square's box lies in the picture at all. */
-function onScreen({ m, low, high, metre }: Square) {
-  const r = 0.5 / 2 ** CELL_Z / metre + 60,
-    out = [0, 0, 0, 0, 0];
+function onScreen({ m, box }: Square) {
+  const out = [0, 0, 0, 0, 0];
   for (let i = 0; i < 8; i++) {
-    const [x, y, z] = [i & 1 ? r : -r, i & 2 ? r : -r, i & 4 ? high : low],
+    const [x, y, z] = [box[i & 1 ? 3 : 0], box[i & 2 ? 4 : 1], box[i & 4 ? 5 : 2]],
       [px, py, w] = [0, 1, 3].map((k) => m[k] * x + m[4 + k] * y + m[8 + k] * z + m[12 + k]);
     [px < -w, px > w, py < -w, py > w, w <= 0].forEach((is, k) => is && out[k]++);
   }
   return out.every((n) => n < 8);
 }
+/** Whether a line of the shown journey goes through a square. */
+function isCrossed(w: Square) {
+  if (w.route !== ROUTE_FC.features) {
+    w.route = ROUTE_FC.features;
+    const [x0, y0, , x1, y1] = w.box;
+    w.crossed = ROUTE_FC.features.some(({ geometry: g }) => {
+      if (g.type !== 'LineString') return false;
+      let [px, py] = [NaN, NaN];
+      return g.coordinates.some((c) => {
+        const [x, y] = [(mercX(c[0]) - w.ox) / w.metre, (w.oy - mercY(c[1])) / w.metre],
+          is = Math.max(x, px) >= x0 && Math.min(x, px) <= x1 && Math.max(y, py) >= y0 && Math.min(y, py) <= y1;
+        [px, py] = [x, y];
+        return is;
+      });
+    });
+  }
+  return w.crossed;
+}
+/** The land as it has just been drawn, with the journey's line, the streets and the tracks on it: taken before the lids go over it. */
+let picture: { t: WebGLTexture; w: number; h: number } | null = null;
+function takePicture(g: WebGL2RenderingContext) {
+  const [w, h] = [g.drawingBufferWidth, g.drawingBufferHeight];
+  g.activeTexture(g.TEXTURE0);
+  if (picture?.w !== w || picture.h !== h) {
+    if (picture) g.deleteTexture(picture.t);
+    picture = { t: g.createTexture()!, w, h };
+    g.bindTexture(g.TEXTURE_2D, picture.t);
+    g.texStorage2D(g.TEXTURE_2D, 1, g.RGBA8, w, h);
+    for (const [k, v] of [
+      [g.TEXTURE_MIN_FILTER, g.LINEAR],
+      [g.TEXTURE_MAG_FILTER, g.LINEAR],
+      [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE],
+      [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE],
+    ])
+      g.texParameteri(g.TEXTURE_2D, k, v);
+  } else g.bindTexture(g.TEXTURE_2D, picture.t);
+  g.copyTexSubImage2D(g.TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+}
 /** How high a way lies at a place where it goes down to a tunnel, or `inside` one behind its front: for what drives on it. */
-function wayDown(p: LngLat, inside: boolean): number | undefined {
-  if (!wanted.length || map.getZoom() < FROM_ZOOM || broken) return undefined;
-  const key = tileKey(p, CELL_Z);
-  for (const w of wanted)
-    if (w.key === key || w.ramps.length) {
-      const at = rampAt(w.ramps, (mercX(p[0]) - w.ox) / w.metre, (w.oy - mercY(p[1])) / w.metre, inside);
-      if (at !== undefined) return at;
-    }
-  return undefined;
+function wayDown(p: LngLat, to: LngLat, inside: boolean, by: { rail: boolean; road: boolean }) {
+  if (!wanted.length || map.getZoom() < FROM_ZOOM || broken || !seen()) return undefined;
+  const [px, py] = [mercX(p[0]), mercY(p[1])],
+    way = [mercX(to[0]) - px, py - mercY(to[1])] as const,
+    drives = { ...by, to: way[0] || way[1] ? way : null };
+  let best: ReturnType<typeof rampAt>;
+  for (const w of wanted) {
+    const at = w.ramps.length ? rampAt(w.ramps, (px - w.ox) / w.metre, (w.oy - py) / w.metre, inside, drives) : null;
+    if (at && at.share > (best?.share ?? 0)) best = at;
+  }
+  return best;
 }
 const timed = (fn: () => void) => {
   const t0 = performance.now();
@@ -353,7 +433,7 @@ const layer: maplibregl.CustomLayerInterface = {
   onAdd: (_map, g) => {
     if (gl === g) return;
     gl = g as WebGL2RenderingContext;
-    progs = null;
+    progs = picture = null;
     files.forEach((f) => f.cells?.forEach((s) => ([s.gpu, s.land, s.work] = [null, -1, null])));
   },
   prerender: (g) =>
@@ -365,7 +445,7 @@ const layer: maplibregl.CustomLayerInterface = {
 /** Right over the ground, under all that stands on it: whatever comes later is drawn into what is dug as well. */
 function add() {
   const order = map.getLayersOrder(),
-    next = order.find((id) => ['trees', 'landmarks', 'bridges', HOUSES].includes(id));
+    next = order.find((id) => ['levels-land', 'trees', 'landmarks', 'bridges', HOUSES].includes(id));
   if (!next || !map.getLayer(HOUSES)) return;
   if (!map.getLayer(LAYER)) map.addLayer(layer, next);
   else if (order.indexOf(LAYER) > order.indexOf(next)) map.moveLayer(LAYER, next);
@@ -379,7 +459,8 @@ export function start() {
     ['styledata', () => (add(), soon())],
     ['move', soon],
     ['terrain', soon],
-    ['webglcontextrestored', () => ((gl = null), (progs = null))],
+    ['moveend', soon],
+    ['webglcontextrestored', () => ((gl = null), (progs = null), (picture = null))],
   ] as const)
     map.on(ev as never, fn as never);
   onLevel(soon);

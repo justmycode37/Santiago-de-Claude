@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { cumKm, distM, kxAt, M_PER_DEG, pointAtKm, segAt, type LngLat } from '../src/geo.ts';
+import { cumKm, distM, kxAt, M_PER_DEG, pointAtKm, type LngLat } from '../src/geo.ts';
 import { decodePath, HOP_PRECISION, Mode } from '../src/kante-api.ts';
 import {
   decodeRailData,
@@ -214,24 +214,57 @@ test('matches Switzerland-wide rail/tram/metro/funicular ways in track-ways.json
     mode: number;
     path: string;
   }[];
-  let matchedCount = 0;
+  /** Which part of a line lies on no track that runs its way. */
+  const beside = (pts: LngLat[]) => {
+    const cum = cumKm(pts),
+      total = cum.at(-1)! * 1000,
+      step = Math.max(5, total / 800);
+    let [all, off] = [0, 0];
+    for (let d = 0; d < total - 5; d += step) {
+      const [a, b] = [d, d + 5].map((m) => pointAtKm(pts, cum, m / 1000)),
+        [vx, vy] = [(b[0] - a[0]) * kxAt(a[1]), (b[1] - a[1]) * M_PER_DEG],
+        l = Math.max(0.01, Math.hypot(vx, vy));
+      all++;
+      if (!fullTracks.places(a, 1.6).some((p) => Math.abs(p.towardX * vx + p.towardY * vy) / l > 0.985)) off++;
+    }
+    return off / all;
+  };
+  let [laid, better] = [0, 0];
   for (const w of ways) {
-    if (!TrackNet.lays(w.mode as Mode)) continue;
     const pts = decodePath(w.path, HOP_PRECISION);
-    if (pts.length < 2) continue;
-    const cum = cumKm(pts);
-    const res = fullNet.match({ pts, cum }, w.mode as Mode);
-    if (!res) continue;
-    matchedCount++;
-    assert(res.pts.length >= 2, `${w.name}: has points`);
-    assert(Math.abs(res.cum[res.cum.length - 1] - cum[cum.length - 1]) < 0.01, `${w.name}: keeps total km`);
-    for (let i = 1; i < res.cum.length; i++) assert(res.cum[i] > res.cum[i - 1], `${w.name}: monotonic cum`);
-    // Ensure segAt works cleanly
-    const mid = pointAtKm(res.pts, res.cum, res.cum[res.cum.length - 1] * 0.5);
-    assert(Number.isFinite(mid[0]) && Number.isFinite(mid[1]), `${w.name}: finite midpoint`);
-    assert(segAt(res.cum, res.cum[res.cum.length - 1] * 0.5) >= 1, `${w.name}: valid segAt`);
+    if (!TrackNet.lays(w.mode as Mode) || pts.length < 2) continue;
+    const cum = cumKm(pts),
+      res = fullNet.match({ pts, cum }, w.mode as Mode);
+    assert(res, `${w.name}: found on the tracks`);
+    laid++;
+    const [was, is] = [beside(pts), beside(res!.pts)];
+    assert(is <= 0.02, `${w.name}: on the tracks (${is.toFixed(3)} beside them)`);
+    if (was > 0.04) better++;
+    assert(Math.abs(res!.cum.at(-1)! - cum.at(-1)!) < 0.01, `${w.name}: keeps total km`);
+    for (let i = 1; i < res!.cum.length; i++) assert(res!.cum[i] > res!.cum[i - 1], `${w.name}: monotonic cum`);
+    // Each part of the way where it was, and so also the way round
+    assert(distM(pts[0], res!.pts[0]) < 7 && distM(pts.at(-1)!, res!.pts.at(-1)!) < 7, `${w.name}: its ends stay`);
+    for (let i = 0; i <= 100; i++) {
+      const at = (l: LngLat[], c: number[]) => pointAtKm(l, c, (c.at(-1)! * i) / 100),
+        away = distM(at(pts, cum), at(res!.pts, res!.cum));
+      assert(away < Math.min(60, 12 + cum.at(-1)! * 40), `${w.name}: ${away.toFixed(1)} m from where it was`);
+    }
   }
-  assert(matchedCount >= 25, `matched ${matchedCount} Swiss ways`);
+  assert(laid >= 35, `laid ${laid} Swiss ways`);
+  assert(better >= 12, `${better} that were beside the tracks are on them now`);
+});
+
+test('ways that nobody needs any more are let go, and there is a limit', () => {
+  const matched = new TrackMatched(),
+    pts = bernDecoded[0];
+  for (let i = 0; i < 30; i++) {
+    matched.turn = i;
+    matched.path(`way ${i}`, pts.slice(0, 3), Mode.RAIL, fullNet, null);
+  }
+  matched.keep(10);
+  eq(matched.count, 20);
+  matched.keep(10, 5);
+  eq(matched.count, 5);
 });
 
 finish();
