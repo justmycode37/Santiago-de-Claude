@@ -322,11 +322,15 @@ private struct CardPan: UIGestureRecognizerRepresentable {
         let way: CGFloat = isRightToLeft ? -1 : 1
         switch pan.state {
         case .began:
-            pan.setTranslation(.zero, in: pan.view) // (from where it is now: the card does not jump to the finger)
+            let dx = SwipeRules.beyondTap(pan.translation(in: pan.view).x)
+            pan.setTranslation(CGPoint(x: dx, y: 0), in: pan.view)
             swipe.fingerDown()
             begins()
+            fallthrough
         case .changed: swipe.finger(moved: pan.translation(in: pan.view).x * way)
-        case .ended: ends(swipe.fingerUp(speed: pan.velocity(in: pan.view).x * way))
+        case .ended:
+            swipe.finger(moved: pan.translation(in: pan.view).x * way)
+            ends(swipe.fingerUp(speed: pan.velocity(in: pan.view).x * way))
         case .cancelled, .failed: ends(.closed)
         default: break
         }
@@ -350,7 +354,7 @@ final class CardPanRecognizer: UIPanGestureRecognizer {
     }
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
         if let t = touches.first?.location(in: nil),
-           hypot(t.x - began.x, t.y - began.y) >= 10 { swipe?.hasMoved = true }
+           hypot(t.x - began.x, t.y - began.y) >= SwipeRules.tapSlop { swipe?.hasMoved = true }
         super.touchesMoved(touches, with: event)
     }
 }
