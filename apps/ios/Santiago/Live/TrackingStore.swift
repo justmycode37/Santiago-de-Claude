@@ -79,7 +79,7 @@ final class TrackingStore {
     /// The trip as it was started: a new way is planned from this, whatever is on the timetable page meanwhile.
     @ObservationIgnored private(set) var own: FollowedTrip?
     /// The one of the journey left off, for when that starts again: the page has it from a place, not from where they are.
-    @ObservationIgnored private var resumed: (id: String, trip: FollowedTrip?)?
+    @ObservationIgnored private var resumed: (id: String, trip: FollowedTrip?, outcome: TripOutcome?)?
     /// One that goes on by itself: whether they are on it at all say the first good fixes (`checks`), for at a start nobody knows yet where they are.
     @ObservationIgnored private var unchecked: (id: String, kept: KeptTrip)?
     @ObservationIgnored private var checks: KeptTrip.Check?
@@ -238,12 +238,12 @@ final class TrackingStore {
         if !reminders.isDenied { feel.remember(t, alarms: reminders.rules, now: now) }
         reminders.run(reminders.rules.dropSnoozed(of: t))
         own = (resumed?.id == id ? resumed?.trip : nil) ?? app.journeys.followed(id)
+        var f = TripFollower(t, options: walking, destination: own?.to.coordinate,
+                             startsElsewhere: own?.startsHere == false)
+        // (before anything is booked)
+        if resumed?.id == id, let known = resumed?.outcome { f.restore(known) }
         resumed = nil
-        begin(
-            TripFollower(t, options: walking, destination: own?.to.coordinate,
-                         startsElsewhere: own?.startsHere == false),
-            id: j.id
-        )
+        begin(f, id: j.id)
         (checks, unchecked) = (unchecked?.id == id ? (unchecked?.kept).map { .init($0) } : nil, nil)
         ids.insert(id)
         for l in app.location.recentFixes { note(l) } // (where they are is known already)
@@ -327,6 +327,7 @@ final class TrackingStore {
         guard kept != nil else { return }
         keptState = KeptState(f)
         kept?.end = f.trip.end
+        kept?.outcome = f.outcome
         KeptTrip.keep(defaults) { [kept = kept!, trip = f.trip] in
             var k = kept
             k.plan = KeptJourney(trip, withLive: true)
@@ -431,7 +432,7 @@ final class TrackingStore {
             isResuming = false
             switch found {
             case .found(let j):
-                resumed = (j.id, k.trip)
+                resumed = (j.id, k.trip, k.outcome)
                 if automatically, !wantsAnotherWay { unchecked = (j.id, k) }
                 // Whatever is open by now, also what was opened in the meantime, stays in front, and the strip over it says that the journey goes on.
                 if automatically, !wantsAnotherWay, !(app.path + app.mapPath).isEmpty { return start(journeyID: j.id) }
@@ -563,6 +564,7 @@ final class TrackingStore {
             now: now
         ) }
         guard let f = follower else { return }
+        if kept != nil, kept?.outcome != f.outcome { keep(f) }
         if f.track?.arrived == true, f.arrivedForGood { arrivedAt = arrivedAt ?? now } else { arrivedAt = nil }
         if f.isOver(arrivedAt: arrivedAt, askedAt: askedAt, now: now) { return stop() }
         app.location.setTracking(f.gpsMode(
@@ -987,7 +989,8 @@ final class TrackingStore {
         let level = next.floor.map(model.levels.number)
         // (another walk, or none, by now)
         guard isMine(), walkingAt == i, follower?.version == f.version, follower?.track?.i == i else { return nil }
-        guard news == nil || live.own.walks() else { stationPlace = nil; return nil }
+        guard news == nil || live.own.walks(steps: reading.flatMap { $0.counts ? $0.steps : nil })
+        else { stationPlace = nil; return nil }
         if news != nil, let floor = next.floor, let p = next.last?.point.xy { stationPlace = .init(
             level: floor,
             coordinate: model.toCoordinate(p),

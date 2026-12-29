@@ -63,7 +63,7 @@ nonisolated struct OwnTracker: Sendable {
     private static let staysS = (planned: 600.0, long: 180.0, other: 75.0)
     /// So long after it came to the stop where they want to get off they have (s).
     /// …and in a train that may stand at a signal before it.
-    private static let getsOffS = (sure: 60.0, unsure: 150.0)
+    private static let getsOffS = (sure: 60.0, unsure: 600.0)
     /// For so long, and within so far of the place, they are not put back into the one they got out of: at the stop where they wanted to get off, and anywhere else.
     private static let staysOutS = 900.0, staysOutM = (exit: 800.0, other: 300.0)
 
@@ -76,6 +76,8 @@ nonisolated struct OwnTracker: Sendable {
         steps: 5.0,
         metres: 2.5
     )
+    /// The steps counted in the station as it began to speak while their train may be at a signal (`walks`): since when that stands.
+    private var inside: (since: Double, steps: Int)?
     /// So many steps a second somebody makes who walks slowly.
     private static let paceHz = 1.5
 
@@ -113,9 +115,19 @@ nonisolated struct OwnTracker: Sendable {
         return ride.middle < to.at - 60
     }
     /// They walk on the ways of a station: then they are out of it. - Returns: false: they cannot be, it goes with them
-    mutating func walks(at now: Double) -> Bool {
+    /// - Parameters:
+    ///   - steps: what the phone has counted there; nil: it does not say
+    ///   - isProven: it is known that they walk
+    mutating func walks(at now: Double, steps: Int? = nil, isProven: Bool = false) -> Bool {
         // (nor while nobody but its first metres says that they are in it: the station still has the walk from before)
         guard trial == nil, !isUnderWay(at: now) else { return false }
+        // (it may be held at a signal: a place on the station's ways is no walk there, only their steps are)
+        if !isProven, let ride, ride.isUnsure, let w = ride.waits {
+            guard let steps else { return false }
+            if inside?.since != w.since { inside = (w.since, steps) }
+            guard Double(steps - inside!.steps) >= Self.walksOff.unsure else { return false }
+        }
+        inside = nil
         leave(now, .onFoot)
         return true
     }
@@ -214,13 +226,21 @@ nonisolated struct OwnTracker: Sendable {
         if let w = waiting, detect.isMoving { waiting = nil; learn(w.all, at: max(w.t, min(t, w.t + 60))) }
         if var r = ride {
             let (id, way, length) = (r.id, r.way, r.length)
+            // (before they come to where they get off)
+            r.needsProof = r.id == plan?.id && !(exit.map { to in
+                r.waits?.seq == to || r.way.halts.first { $0.seq == to }.map { r.middle > $0.at - 60 } ?? false
+            } ?? false)
             r.take(fix) { stands(id, way, length, $0) }
             // (where they want to get off they do; on the ride of their journey, before they are there, they rather are in it all the same)
             let isExit = r.waits.map { $0.seq == exit } == true, isTheirs = r.id == plan?.id
             let stays = isExit ? Self.staysS.other : isTheirs ? Self.staysS.planned : r.waitsLong ? Self.staysS
                 .long : Self
                 .staysS.other
-            let isOver = r.isOver(t, by: stays) || isExit && r.isAt.map {
+            let isOver = r.isOver(
+                t,
+                by: stays,
+                unsure: isExit || isTheirs ? Self.getsOffS.unsure : 0
+            ) || isExit && r.isAt.map {
                 t - $0.since > (r.isSurelyAt == nil ? Self.getsOffS.unsure : Self.getsOffS.sure)
             } == true
             ride = r
@@ -231,7 +251,7 @@ nonisolated struct OwnTracker: Sendable {
                 for: ride.isSurelyAt == nil ? OwnDetect.Tuning.walksUnsureS : OwnDetect.Tuning.walksS
             ) { leave(t, .onFoot) }
             // (at a stop before that too, where they go away from its way: they have got off early)
-            if let ride, trial == nil, let w = ride.waits, w.seq != exit,
+            if let ride, trial == nil, let w = ride.waits, w.seq != exit || ride.isAt == nil,
                detect.isWalkingAway(from: ride.way, since: w.since) { leave(t, .onFoot) }
             // (nobody has left with them: it goes without them, and they may still get into it, or into the next one)
             if let ride,
@@ -434,7 +454,13 @@ nonisolated struct OwnTracker: Sendable {
     func isAboard(at now: Double) -> Bool {
         guard let ride else { return false }
         guard let exit else { return true }
-        return ride.waits?.seq != exit && (ride.isSeen(now) || ride.coastedTo?.seq != exit)
+        // (held before it they are still in it)
+        return (ride.waits?.seq != exit || ride.isUnsure) && (ride.isSeen(now) || ride.coastedTo?.seq != exit)
+    }
+
+    /// The vehicle they are in stands at a stop, as far as can be told (`OwnRide.standsLikely`): which, and which.
+    func stands(at now: Double) -> (id: String, seq: Int)? {
+        ride.flatMap { r in r.standsLikely(at: now).map { (r.id, $0) } }
     }
 
     /// What it thinks now, for a recorded ride (`RideLog`). The times are what it would say if it were asked now.

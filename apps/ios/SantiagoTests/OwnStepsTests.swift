@@ -170,7 +170,7 @@ struct OwnStepsTests {
         _ signal: Signal,
         length: Double
     ) {
-        var early = 0, late = 0, sure = 0
+        var early = 0, late = 0, sure = 0, known = 0
         for seed in 1 ... 24 {
             var d = Dice(71_800 + seed)
             let before = switch signal {
@@ -184,7 +184,7 @@ struct OwnStepsTests {
                 line, stops: stops, from: 100_000, cruise: 30, dwell: 90, halts: [(held, wait)]
             ), hops = real.hops(&d, off: 10, beside: 5), seat = 0.8 * length * (d.share() - 0.5)
             var tracker = OwnTracker(), t = real.dep[0] - 30, off = (east: 0.0, north: 0.0), steps = 0.0, out: Double?,
-                isSure = false
+                isSure = false, isKnown = false
             tracker.plan(.init(id: "own", hops: hops, length: length, isSure: true, from: 0, to: hops[1].nextSeq))
             let there = real.arr[2]
             tracker.step(0, at: t)
@@ -204,18 +204,96 @@ struct OwnStepsTests {
                 tracker.step(Int(steps), at: t)
                 _ = tracker.show(at: t)
                 if t > there - 300, t < there - 1, tracker.ride?.isSurelyAt?.seq == hops[1].nextSeq { isSure = true }
+                if t > there, tracker.ride?.isSurelyAt?.seq == hops[1].nextSeq { isKnown = true }
                 if t > there - 300, tracker.ride == nil { out = t - there }
             }
             if let out, out < 0 { early += 1 }
             if out.map({ $0 > 60 }) ?? true { late += 1 }
             if isSure { sure += 1 }
+            if isKnown { known += 1 }
         }
         print(
-            "OWN SIGNAL \(signal) \(whole(length)) m: let go before the stop \(early), late \(late), taken for there \(sure), of 24"
+            "OWN SIGNAL \(signal) \(whole(length)) m: let go before the stop \(early), late \(late), taken for there \(sure), known at the platform \(known), of 24"
         )
         #expect(early == 0)
         #expect(late == 0)
         #expect(sure == 0)
+        #expect(known >= 16)
+    }
+
+    /// Four or five minutes at a signal with its front along the platform, and the last stop anybody knows of: they stay in it. Neither the station nor the clock lets them go, it is not said to have come, and no notice comes long before.
+    @Test func aLongWaitAtASignalIsNotGettingOff() {
+        for seed in 1 ... 20 {
+            var d = Dice(71_850 + seed)
+            let line = RideLine.bends(10000), wait = 180 + 120 * d.share(), real = RealRide(
+                line, stops: [300, 4000, 8500], from: 100_000, cruise: 30, dwell: 90, halts: [(8430, wait)]
+            ), hops = real.hops(&d, off: 3, beside: 3), there = real.arr[2]
+            var tracker = OwnTracker(), t = real.dep[0] - 30, isHeard = false
+            tracker.plan(.init(id: "own", hops: hops, length: 100, isSure: true, from: 0, to: hops[1].nextSeq))
+            while t < there + 5 {
+                t += 1
+                tracker.take(LiveFix(
+                    coordinate: LiveGeo.offset(line.at(real.at(t)), east: d.bell(1), north: d.bell(1)),
+                    accuracy: 6, time: t * 1000, speed: real.speed(t),
+                    course: real.speed(t) > 0.5 ? line.course(real.at(t)) : nil
+                ))
+                _ = tracker.show(at: t)
+                #expect(tracker.ride != nil, "seed \(seed): \(Int(t - there))")
+                guard real.speed(t) == 0, abs(real.at(t) - 8430) < 1 else { continue }
+                // (twelve steps to the door, as the station's sensors count them)
+                isHeard = isHeard || tracker.walks(at: t, steps: 1000 + min(12, Int(t - there + wait)))
+                for x in tracker.times(at: t) where x.seq == hops[1].nextSeq { #expect(x.arr > t + 10, "seed \(seed)") }
+                if t < there - 45 { #expect(tracker.stands(at: t) == nil, "seed \(seed): \(Int(t - there))") }
+            }
+            #expect(!isHeard, "seed \(seed)")
+            #expect(tracker.gotOff == nil, "seed \(seed)")
+        }
+    }
+
+    /// In the rear of a train of 300 m, 120 m behind its middle, and nobody knows that yet: "Get off now" comes as it stands.
+    @Test(arguments: [0.0, 1]) func theRearOfALongTrainIsTold(before: Double) {
+        for seed in 1 ... 20 {
+            var d = Dice(71_880 + seed)
+            let stops = before == 0 ? [300.0, 5000] : [300, 4000, 9000], line = RideLine.bends(10000),
+                real = RealRide(line, stops: stops, from: 100_000, cruise: 30, dwell: 60),
+                hops = real.hops(&d, off: 3, beside: 3), there = real.arr.last!
+            var tracker = OwnTracker(), t = real.dep[0] + 40, first: Double?
+            tracker.plan(.init(id: "own", hops: hops, length: 300, isSure: true, from: 0, to: hops.last!.nextSeq))
+            while t < there + 40 {
+                t += 1
+                let at = real.at(t) - 120
+                tracker.take(LiveFix(
+                    coordinate: LiveGeo.offset(line.at(max(0, at)), east: d.bell(2), north: d.bell(2)),
+                    accuracy: 8, time: t * 1000, speed: real.speed(t), course: line.course(max(0, at))
+                ))
+                _ = tracker.show(at: t)
+                if first == nil, tracker.stands(at: t)?.seq == hops.last!.nextSeq { first = t - there }
+            }
+            #expect(first.map { $0 > -12 && $0 < 12 } == true, "seed \(seed): \(first ?? -999)")
+        }
+    }
+
+    /// Two minutes at the pace of somebody on foot, in a jam: they are still in it, and have not got off early.
+    @Test func whoCreepsAlongIsStillInIt() {
+        for seed in 1 ... 20 {
+            var d = Dice(71_890 + seed)
+            let line = RideLine.bends(5000), real = RealRide(
+                line, stops: [200, 1500, 4000], from: 100_000, cruise: 12, slower: [(2000, 2180, 1.5)]
+            ), hops = real.hops(&d, off: 3, beside: 3, mode: .tram)
+            var tracker = OwnTracker(), t = real.dep[0] - 30
+            tracker.plan(.init(id: "own", hops: hops, length: 36, isSure: true, from: 0, to: hops[1].nextSeq))
+            while t < real.arr[2] - 5 {
+                t += 1
+                tracker.take(LiveFix(
+                    coordinate: LiveGeo.offset(line.at(real.at(t)), east: d.bell(2), north: d.bell(2)),
+                    accuracy: 8, time: t * 1000, speed: real.speed(t),
+                    course: real.speed(t) > 0.5 ? line.course(real.at(t)) : nil
+                ))
+                _ = tracker.show(at: t)
+                if t > real.dep[0] + 40 { #expect(tracker.ride?.id == "own", "seed \(seed): \(Int(t - real.arr[2]))") }
+            }
+            #expect(tracker.gotOffEarly == nil, "seed \(seed)")
+        }
     }
 
     /// In the last coach of a long train: where that stands, 130 m behind its middle, is no light before the station.
