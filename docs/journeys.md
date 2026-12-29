@@ -669,9 +669,7 @@ journey is visible. It does not schedule alarms or post trip notifications.
   arrival and never before boarding. The live alert and the alarm share a record so you are alerted only once.
   See [the Android README](../apps/android/README.md)
   and the [background policy](android-parity.md#background-policy).
-- **iPhone.** `TripReminders` decides which alerts are due and `ReminderCenter` books them with iOS.
-  `TripNowMaker.swift` prepares the current step for the Live Activity. See [iPhone reminders](../apps/ios/docs/live.md#reminders-what-is-promised)
-  and the [Live Activity](../apps/ios/docs/live.md#the-live-activity).
+- **iPhone.** See the [iPhone app's README](../apps/ios/README.md) for current iOS scope and platform gaps.
 
 ## Departure boards: `apps/web/src/engine-departures.ts` (`KANTE_BOARD`)
 
