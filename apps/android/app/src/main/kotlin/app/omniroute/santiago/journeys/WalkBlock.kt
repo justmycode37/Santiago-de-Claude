@@ -66,6 +66,9 @@ internal val Journey.hasEstimatedWalk: Boolean
 internal val Journey.hasUncheckedStairs: Boolean
     get() = legsList.any { it.hasWalk() && it.walk.approximate && !it.walk.directionsUnavailable }
 
+/** "Fewer stairs" is chosen in the settings: a walk that was not looked at for stairs says so. */
+internal val LocalFewerStairs = compositionLocalOf { false }
+
 internal val Walk.uncertain: Boolean
     get() =
         approximate ||
@@ -575,7 +578,6 @@ internal fun WalkBlock(
     change: Transfer? = null,
     transferMarginS: Int = 0,
     focused: Boolean = false,
-    fewerStairs: Boolean = false,
 ) {
     val kj = kjColors()
     val walk = part.walk
@@ -811,8 +813,8 @@ internal fun WalkBlock(
             )
         } else if (stepFree && !walk.stepFree && doorIssue == null && warnings.none { it.stationWarning }) {
             Notice(tr("Step-free access could not be confirmed"))
-        } else if (fewerStairs && !stepFree && walk.approximate) {
-            Notice(tr("Not checked for stairs"))
+        } else if (!stepFree && LocalFewerStairs.current && walk.uncertain) {
+            Notice(tr("Stairs not checked: part of this walk is not mapped"))
         }
         for (alert in warnings) {
             if (alert.severityValue >= AlertSeverity.ALERT_SEVERITY_WARNING_VALUE) {

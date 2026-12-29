@@ -52,6 +52,9 @@ internal sealed interface EngineTask {
 
     class Is(val state: LocalEngine.State) : EngineTask
 
+    /** Whether the footpaths for few stairs and none are here. */
+    class Paths(val state: LocalEngine.Paths) : EngineTask
+
     class Tidy(val release: String) : EngineTask
 
     class Log(val what: String) : EngineTask
@@ -90,9 +93,7 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
             } catch (_: OutOfMemoryError) {
                 // (no memory for an answer: there is none; and the rest it can do without)
                 if (said[0] in SAID..SERVERS) {
-                    val answer =
-                        if (said[0] == NOT_NOW && said[1] == 1L) LocalEngine.Answer.Later
-                        else LocalEngine.Answer.None
+                    val answer = if (said[0] == NOT_NOW) notNow(said[1]) else LocalEngine.Answer.None
                     return EngineTask.Said(said[2], answer)
                 }
                 return EngineTask.More
@@ -120,26 +121,47 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
                 val answer =
                     if (buffer != null) {
                         val close = if (ptr != 0L) ({ KanteNative.freeTask(ptr, len) }) else null
-                        LocalEngine.Answer.Done(buffer.asReadOnlyBuffer(), isLive = code == 1L, onClose = close)
+                        LocalEngine.Answer.Done(
+                            buffer.asReadOnlyBuffer(),
+                            isLive = code == 1L,
+                            isLate = code == 2L,
+                            onClose = close,
+                        )
                     } else {
-                        LocalEngine.Answer.Done(EMPTY_BUFFER.duplicate(), isLive = code == 1L)
+                        LocalEngine.Answer.Done(
+                            EMPTY_BUFFER.duplicate(),
+                            isLive = code == 1L,
+                            isLate = code == 2L,
+                        )
                     }
                 EngineTask.Said(id, answer)
             }
             7L -> EngineTask.Said(id, LocalEngine.Answer.Refused(code.toInt(), text()))
-            NOT_NOW -> EngineTask.Said(id, if (code == 1L) LocalEngine.Answer.Later else LocalEngine.Answer.None)
+            NOT_NOW -> EngineTask.Said(id, notNow(code))
             SERVERS -> EngineTask.Said(id, LocalEngine.Answer.Servers)
             10L -> EngineTask.Is(LocalEngine.State.entries[code.toInt()])
             11L -> EngineTask.Tidy(text())
             12L -> EngineTask.Log(text())
-            else -> EngineTask.Ended
+            14L -> EngineTask.Paths(LocalEngine.Paths.entries[code.toInt()])
+            ENDED -> EngineTask.Ended
+            // (what a newer engine says besides is nothing to stop for)
+            else -> EngineTask.More
         }
     }
+
+    private fun notNow(code: Long) =
+        when (code) {
+            1L -> LocalEngine.Answer.Later
+            2L -> LocalEngine.Answer.PathsLater
+            3L -> LocalEngine.Answer.PathsHeld
+            else -> LocalEngine.Answer.None
+        }
 
     companion object {
         private const val SAID = 6L
         private const val NOT_NOW = 8L
         private const val SERVERS = 9L
+        private const val ENDED = 13L
         private val EMPTY_BYTES = ByteArray(0)
         private val EMPTY_BUFFER: ByteBuffer = ByteBuffer.allocate(0).asReadOnlyBuffer()
 

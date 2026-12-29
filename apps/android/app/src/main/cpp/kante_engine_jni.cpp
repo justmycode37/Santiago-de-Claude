@@ -9,7 +9,34 @@ extern "C" {
 
 namespace {
 
-// Pinned view of a Java byte array with no copy on ART when the call makes no JNI requests and does not block.
+// The bytes of an array for as long as one call takes. (They may be a copy: for what is small.)
+class Bytes {
+public:
+    Bytes(JNIEnv *env, jbyteArray array) : env_(env), array_(array) {
+        if (array == nullptr) return;
+        size_ = static_cast<size_t>(env->GetArrayLength(array));
+        data_ = env->GetByteArrayElements(array, nullptr);
+    }
+    ~Bytes() {
+        if (data_ != nullptr) env_->ReleaseByteArrayElements(array_, data_, JNI_ABORT);
+    }
+    Bytes(const Bytes &) = delete;
+    Bytes &operator=(const Bytes &) = delete;
+    // There is an array, but no memory for it: that is thrown when the call returns.
+    bool failed() const { return array_ != nullptr && data_ == nullptr; }
+    // Null only where there is no array.
+    const uint8_t *data() const { return reinterpret_cast<const uint8_t *>(data_); }
+    size_t size() const { return size_; }
+
+private:
+    JNIEnv *env_;
+    jbyteArray array_;
+    jbyte *data_ = nullptr;
+    size_t size_ = 0;
+};
+
+// The array itself, for a file of many MB. Until this ends the garbage collector may have to wait, so what is called
+// meanwhile may only take its copy: no JNI, nothing that waits, no long work.
 class CriticalBytes {
 public:
     CriticalBytes(JNIEnv *env, jbyteArray array) : env_(env), array_(array) {
@@ -73,7 +100,7 @@ KANTE(jlong, open)(JNIEnv *env, jobject, jstring folder, jbyteArray noted, jint 
     // (each looked at before the next: with something thrown nothing more may be asked of Java)
     Text place(env, folder);
     if (place.failed()) return 0;
-    CriticalBytes data(env, noted);
+    Bytes data(env, noted);
     if (data.failed()) return 0;
     KanteSession *session = kante_session_new(
         place.chars(), data.data(), data.size(), static_cast<size_t>(threads), static_cast<size_t>(ways), now);
@@ -91,13 +118,13 @@ KANTE(void, memoryIsShort)(JNIEnv *, jobject, jlong handle, jlong now) { kante_s
 KANTE(void, ask)(JNIEnv *env, jobject, jlong handle, jlong id, jstring method, jbyteArray request, jboolean alone, jlong now) {
     Text name(env, method);
     if (name.failed()) return;
-    CriticalBytes data(env, request);
+    Bytes data(env, request);
     if (data.failed()) return;
     kante_session_ask(engine(handle), static_cast<uint64_t>(id), name.chars(), data.data(), data.size(), alone, now);
 }
 
 KANTE(void, prepare)(JNIEnv *env, jobject, jlong handle, jbyteArray request, jboolean wakes, jlong now) {
-    CriticalBytes data(env, request);
+    Bytes data(env, request);
     if (!data.failed()) kante_session_prepare(engine(handle), data.data(), data.size(), wakes, now);
 }
 
@@ -136,6 +163,7 @@ KANTE(jobject, next)(JNIEnv *env, jobject, jlong handle, jlong now, jlongArray s
             return nullptr;
         }
         jobject buffer = env->NewDirectByteBuffer(task.data, static_cast<jlong>(task.len));
+        // (thrown, as there is no memory for it: EngineLibrary says that there is no answer)
         if (buffer == nullptr) kante_task_free(task);
         return buffer;
     }
@@ -159,7 +187,7 @@ KANTE(void, freeTask)(JNIEnv *, jobject, jlong ptr, jlong len) {
 KANTE(jbyteArray, rules)(JNIEnv *env, jobject, jbyteArray question) {
     KanteTask task = {};
     {
-        CriticalBytes data(env, question);
+        Bytes data(env, question);
         if (data.failed()) return nullptr;
         task = kante_rules(data.data(), data.size());
     }

@@ -202,7 +202,7 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
                 } else {
                     val asked = swissDate(model.time ?: (EngineClock.nowMs() / 1_000).toInt())
                     outOfCoverage = asked !in model.coverage
-                    waitingForTimetable = !outOfCoverage && error == LOADING_TIMETABLE
+                    waitingForTimetable = !outOfCoverage && isStillLoading(error)
                     message = if (outOfCoverage) coverageText(model.coverage) else tr(error ?: "No connections found")
                     showLeaveNow = model.time != null
                     constraintsSummary = activeConstraintsSummary(prefs)

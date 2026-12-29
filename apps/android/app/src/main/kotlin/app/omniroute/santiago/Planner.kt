@@ -465,7 +465,7 @@ constructor(
         get() = !searchBusy && searchReply?.offline == true && networkReturns > searchSince
 
     val routeWaitsForNetwork
-        get() = !loading && (planError == NOT_REACHED || planError == LOADING_TIMETABLE) && networkReturns > routeSince
+        get() = !loading && (planError == NOT_REACHED || isStillLoading(planError)) && networkReturns > routeSince
 
     var retryMap by mutableIntStateOf(0)
     var reminderRevision by mutableIntStateOf(0)
@@ -2477,19 +2477,24 @@ private const val UNREADABLE = "This shared journey could not be read."
 internal const val NOT_REACHED = "Could not reach the journey planner. Check your connection."
 internal const val NO_STORAGE = "Not enough storage space for the timetable. Free up some space and try again."
 internal const val UPDATE_NEEDED = "Update the app to load the timetable."
-internal const val LOADING_TIMETABLE = "Loading the timetable…"
+internal const val NO_MEMORY = "Not enough free memory for the timetable. Close other apps and try again."
+internal const val TIMETABLE_LATER = "The timetable is still loading on this device. Try again in a moment."
+internal const val PATHS_LATER =
+    "The paths with few or no stairs are still loading on this device. Try again in a moment."
+
+/** One of the messages for what comes by itself: it is asked for again once it is there. */
+internal fun isStillLoading(message: String?) = message == TIMETABLE_LATER || message == PATHS_LATER
 
 internal fun LocalEngine.ClosedReason.readable(): String? =
     when (this) {
         LocalEngine.ClosedReason.NoStorage -> NO_STORAGE
         LocalEngine.ClosedReason.UpdateNeeded -> UPDATE_NEEDED
-        LocalEngine.ClosedReason.LowMemory,
+        LocalEngine.ClosedReason.LowMemory -> NO_MEMORY
         LocalEngine.ClosedReason.None -> null
     }
 
 internal fun IOException.readable(): String {
     val kante = this as? KanteException
-    if (kante?.notReady == true) return LOADING_TIMETABLE
     kante?.closedReason?.readable()?.let {
         return it
     }
@@ -2497,7 +2502,10 @@ internal fun IOException.readable(): String {
         3 -> "No connections found. Check the stops and travel options."
         5 -> "This stop or journey is no longer available."
         8 -> "The journey planner is busy. Try again in a moment."
-        NOT_READY -> "The timetable is still loading on this device. Try again in a moment."
+        NOT_READY -> TIMETABLE_LATER
+        PATHS_NOT_READY -> PATHS_LATER
+        NO_PATHS ->
+            "The paths with few or no stairs could not be loaded on this device. Check the connection and free storage."
         11 -> "Choose a date within the current timetable."
         else -> NOT_REACHED
     }

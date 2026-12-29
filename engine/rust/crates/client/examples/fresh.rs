@@ -87,7 +87,7 @@ impl Phone {
                     return Some(Said::No(format!("refused {code}: {}", String::from_utf8_lossy(&data))))
                 }
                 8 if Some(of) == id => {
-                    return Some(Said::No(if code == 1 { "not ready yet" } else { "nothing" }.into()))
+                    return Some(Said::No(if code > 0 { "not ready yet" } else { "nothing" }.into()))
                 }
                 9 if Some(of) == id => return Some(Said::No("only the server".into())),
                 12 => eprintln!("  log: {}", String::from_utf8_lossy(&data)),

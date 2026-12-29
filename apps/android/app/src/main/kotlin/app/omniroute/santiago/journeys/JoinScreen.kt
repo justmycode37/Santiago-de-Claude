@@ -25,12 +25,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.omniroute.santiago.LOADING_TIMETABLE
 import app.omniroute.santiago.Planner
+import app.omniroute.santiago.TIMETABLE_LATER
 import app.omniroute.santiago.asPlace
 import app.omniroute.santiago.community.searchCommunity
 import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.kante.NOT_READY
 import app.omniroute.santiago.map.findStops
 import app.omniroute.santiago.readable
 import app.omniroute.santiago.search.coordinatePlace
@@ -153,7 +154,7 @@ private fun JoinSheet(model: Planner, friend: Journey, from: Place?, to: Place, 
                     val list = rememberLazyListState()
                     var more by remember { mutableStateOf(false) }
                     LaunchedEffect(localState, errorText) {
-                        if (errorText == LOADING_TIMETABLE && localState == LocalEngine.State.Open) attempt++
+                        if (errorText == TIMETABLE_LATER && localState == LocalEngine.State.Open) attempt++
                     }
                     LaunchedEffect(attempt) {
                         try {
@@ -167,7 +168,7 @@ private fun JoinSheet(model: Planner, friend: Journey, from: Place?, to: Place, 
                                         throw KanteException(14, "", closedReason = reason)
                                     }
                                     loadingTimetable = true
-                                    if (openWaits++ >= 1) throw KanteException(14, LOADING_TIMETABLE, notReady = true)
+                                    if (openWaits++ >= 1) throw KanteException(NOT_READY, "")
                                     local.again()
                                     val changed =
                                         withTimeoutOrNull(20_000L) {
@@ -176,7 +177,7 @@ private fun JoinSheet(model: Planner, friend: Journey, from: Place?, to: Place, 
                                                     state == LocalEngine.State.Open ||
                                                         why != LocalEngine.ClosedReason.None
                                                 }
-                                        } ?: throw KanteException(14, LOADING_TIMETABLE, notReady = true)
+                                        } ?: throw KanteException(NOT_READY, "")
                                     if (changed.second != LocalEngine.ClosedReason.None) {
                                         throw KanteException(14, "", closedReason = changed.second)
                                     }
@@ -207,7 +208,7 @@ private fun JoinSheet(model: Planner, friend: Journey, from: Place?, to: Place, 
                             val kante = e as? KanteException
                             errorText =
                                 when {
-                                    kante?.notReady == true -> LOADING_TIMETABLE
+                                    kante?.notReady == true -> kante.readable()
                                     kante?.closedReason?.readable() != null -> kante.closedReason.readable()
                                     else -> local?.closedReason?.value?.readable() ?: "Journeys unavailable right now."
                                 }

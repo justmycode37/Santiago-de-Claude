@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.i18n.instructionText
+import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.transfers.stationWarning
 import app.omniroute.santiago.ui.tr
 import kante.v1.AlertSeverity

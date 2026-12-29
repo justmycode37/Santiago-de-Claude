@@ -1,12 +1,13 @@
 package app.omniroute.santiago.journeys
 
-import app.omniroute.santiago.LOADING_TIMETABLE
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.kante.NOT_READY
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.asOriginRef
 import app.omniroute.santiago.kante.asRef
+import app.omniroute.santiago.kante.askWithin
 import app.omniroute.santiago.kante.parseBuffer
 import app.omniroute.santiago.live.retimeWalks
 import app.omniroute.santiago.storage.metres
@@ -49,11 +50,12 @@ internal class JoinPlanner(
     private suspend fun <T : MessageLite> request(method: String, question: MessageLite, parser: Parser<T>): T? =
         gate.withPermit {
             if (failed.get() >= 6) return@withPermit null
-            val answer = withTimeoutOrNull(8_000) { ask(method, question.toByteArray(), true) }
+            val answer = askWithin(9_000) { ask(method, question.toByteArray(), true) }
             when (answer) {
                 is LocalEngine.Answer.Done,
                 is LocalEngine.Answer.Refused -> failed.set(0)
-                is LocalEngine.Answer.Later -> {
+                LocalEngine.Answer.Later,
+                LocalEngine.Answer.PathsLater -> {
                     notReady.set(true)
                     failed.incrementAndGet()
                 }
@@ -262,7 +264,7 @@ internal class JoinPlanner(
             val together = refresh(ways(friend, query), options)
             val alone = solo.await()
             if (together.isEmpty() && alone == null) {
-                if (notReady.get()) throw KanteException(14, LOADING_TIMETABLE, notReady = true)
+                if (notReady.get()) throw KanteException(NOT_READY, "The timetable is still loading.")
                 throw IOException("No cached plan")
             }
             val rows = rank(together, alone?.journeysList.orEmpty().map { JoinOption(it, checked = it.hasSaid()) })
@@ -270,7 +272,7 @@ internal class JoinPlanner(
             val fromNow = choosing(query.toBuilder().clearTime().setArriveBy(false).build(), lessOutside)
             val later =
                 plan(fromNow)
-                    ?: if (notReady.get()) throw KanteException(14, LOADING_TIMETABLE, notReady = true)
+                    ?: if (notReady.get()) throw KanteException(NOT_READY, "The timetable is still loading.")
                     else throw IOException("No cached plan")
             (later.journeysList + listOfNotNull(later.walkOnly.takeIf { later.hasWalkOnly() }))
                 .map { JoinOption(it, checked = it.hasSaid()) }

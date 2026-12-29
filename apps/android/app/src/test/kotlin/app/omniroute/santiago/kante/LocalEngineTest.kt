@@ -1,8 +1,8 @@
 package app.omniroute.santiago.kante
 
 import android.content.ComponentCallbacks2
-import app.omniroute.santiago.LOADING_TIMETABLE
 import app.omniroute.santiago.NO_STORAGE
+import app.omniroute.santiago.TIMETABLE_LATER
 import app.omniroute.santiago.UPDATE_NEEDED
 import app.omniroute.santiago.kante.LocalEngine.Answer
 import app.omniroute.santiago.kante.LocalEngine.ClosedReason
@@ -19,6 +19,7 @@ import kante.v1.TripRequest
 import kante.v1.Via
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -26,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -286,6 +288,26 @@ class LocalEngineTest {
         val later = refusal { client.cachedPlan(direct) }
         assertEquals(NOT_READY, later.code)
         assertEquals("The timetable is still loading on this device. Try again in a moment.", later.readable())
+        // Only the footpaths without stairs are missing.
+        for ((answer, said) in
+            listOf(Answer.PathsLater to "still loading", Answer.PathsHeld to "could not be loaded")) {
+            w.replies = mapOf("CachedPlan" to answer)
+            val e = refusal { client.cachedPlan(direct) }
+            assertTrue(!e.refused && e.readable().startsWith("The paths with few or no stairs $said"))
+        }
+    }
+
+    @Test
+    fun aFileThatCannotBeKeptIsReportedAsSuch() = runBlocking {
+        val w = world()
+        val e = w.opened()
+        // (a file is where its folder should be)
+        File(w.own, RELEASE).apply { parentFile!!.mkdirs() }.writeText("")
+        w.says += EngineTask.Paths(LocalEngine.Paths.Loading)
+        w.wants = listOf("footpaths/few")
+        e.said("Plan")
+        assertEquals(listOf("footpaths/few 507 file"), w.got.toList())
+        assertTrue(e.isReady)
     }
 
     @Test
@@ -730,6 +752,37 @@ class LocalEngineTest {
     }
 
     @Test
+    fun anAnswerThatComesTooLateGivesItsMemoryBack() = runBlocking {
+        val closed = AtomicInteger()
+        fun answer() = Answer.Done(ByteBuffer.allocateDirect(4), isLive = false) { closed.incrementAndGet() }
+        assertNull(
+            askWithin(20) {
+                withContext(NonCancellable) { delay(60) }
+                answer()
+            },
+        )
+        assertEquals(1, closed.get())
+        val taken = askWithin(5_000) { answer() }
+        assertEquals(1, closed.get())
+        taken!!.close()
+        taken.close()
+        assertEquals(2, closed.get())
+    }
+
+    @Test
+    fun theFirstUnpackingNeedsMoreMemory() {
+        val folder = Files.createTempDirectory("kante").toFile()
+        assertFalse(EngineRoom.isUnpacked(folder))
+        val old = File(folder, "old").apply { mkdirs() }
+        File(old, "base.kept").writeText("")
+        assertTrue(EngineRoom.isUnpacked(folder))
+        old.setLastModified(1_000_000L)
+        File(folder, "new").mkdirs()
+        assertFalse(EngineRoom.isUnpacked(folder))
+        folder.deleteRecursively()
+    }
+
+    @Test
     fun closedReasonAndNotReadyAreReportedHonestly() = runBlocking {
         val w = world()
         val e = w.opened()
@@ -754,7 +807,7 @@ class LocalEngineTest {
         w.replies = mapOf("CachedPlan" to Answer.Later)
         val waitErr = refusal { client.cachedPlan(PlanRequest.getDefaultInstance()) }
         assertTrue(waitErr.notReady)
-        assertEquals(LOADING_TIMETABLE, waitErr.readable())
+        assertEquals(TIMETABLE_LATER, waitErr.readable())
     }
 
     @Test
@@ -791,6 +844,8 @@ class LocalEngineTest {
                 is Answer.Refused -> "refused ${answer.code} ${answer.said}"
                 Answer.None -> "none"
                 Answer.Later -> "later"
+                Answer.PathsLater -> "paths later"
+                Answer.PathsHeld -> "no paths"
                 Answer.Servers -> "the server's"
             }
     }

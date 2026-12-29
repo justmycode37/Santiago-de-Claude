@@ -12,6 +12,7 @@ import app.omniroute.santiago.journeys.swissZone
 import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.asOriginRef
 import app.omniroute.santiago.kante.asRef
+import app.omniroute.santiago.kante.askWithin
 import app.omniroute.santiago.kante.parseBuffer
 import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.sharing.buildShare
@@ -25,7 +26,6 @@ import kante.v1.PlanRequest
 import kante.v1.PlanResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -189,11 +189,11 @@ internal suspend fun NowQuery.loadOutcome(
         val request = prior?.let { base.toBuilder().setPage(it.earlier).build() } ?: base
         val chosen = choosing(request, lessOutside, saved?.rides, prior?.choice)
         // Even a normal local Plan can download map pieces specific to a private address.
-        val result = withTimeoutOrNull(8_000) { ask("CachedPlan", chosen.toByteArray(), true) }
+        val result = askWithin(9_000) { ask("CachedPlan", chosen.toByteArray(), true) }
         if (result is LocalEngine.Answer.Refused && result.code == 5) {
             return NowLoad.Ready(NowAnswer(this, prior ?: PlanResponse.getDefaultInstance(), live, page))
         }
-        if (result is LocalEngine.Answer.Later) return NowLoad.NotReady
+        if (result == LocalEngine.Answer.Later || result == LocalEngine.Answer.PathsLater) return NowLoad.NotReady
         if (result !is LocalEngine.Answer.Done) return NowLoad.Unavailable()
         val response =
             try {

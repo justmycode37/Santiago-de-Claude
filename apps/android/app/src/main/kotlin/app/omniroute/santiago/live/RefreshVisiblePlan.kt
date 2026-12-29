@@ -7,9 +7,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import app.omniroute.santiago.LOADING_TIMETABLE
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
+import app.omniroute.santiago.TIMETABLE_LATER
 import app.omniroute.santiago.journeys.sameAs
 import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.tracking.FollowState
@@ -72,7 +72,7 @@ internal fun RefreshVisiblePlan(model: Planner, follow: FollowState?) {
     val readyAgain =
         visible == Panel.Results &&
             !model.loading &&
-            model.planError == LOADING_TIMETABLE &&
+            model.planError == TIMETABLE_LATER &&
             localState == LocalEngine.State.Open
     LaunchedEffect(readyAgain) { if (readyAgain) model.routeAgain() }
     if (model.loading || model.active == null || visible != Panel.Results && visible != Panel.Details) return

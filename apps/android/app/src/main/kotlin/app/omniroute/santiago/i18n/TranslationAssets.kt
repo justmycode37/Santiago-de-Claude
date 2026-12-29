@@ -120,6 +120,7 @@ internal val BUILTIN_STATIC_UI_KEYS: Set<String> =
         "The journey planner is busy. Try again in a moment.",
         "Choose a date within the current timetable.",
         "Could not reach the journey planner. Check your connection.",
+        "Not enough free memory for the timetable. Close other apps and try again.",
         "Not enough storage space for the timetable. Free up some space and try again.",
         "Update the app to load the timetable.",
         "Loading the timetable…",

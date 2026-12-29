@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /** [isTimetable]: by the timetable alone, without live data. */
@@ -150,9 +149,11 @@ internal class EngineSides(
         withinMs: Long,
         read: (ByteBuffer) -> T,
     ): Event<T> =
-        when (val said = withTimeoutOrNull(withinMs) { local.ask(method, request, timetable) }) {
+        when (val said = askWithin(withinMs) { local.ask(method, request, timetable) }) {
             null,
             LocalEngine.Answer.Later,
+            LocalEngine.Answer.PathsLater,
+            LocalEngine.Answer.PathsHeld,
             LocalEngine.Answer.None -> Event("miss")
             LocalEngine.Answer.Servers -> Event("unavailable")
             is LocalEngine.Answer.Refused -> Event("refused", error = KanteException(said.code, said.said))

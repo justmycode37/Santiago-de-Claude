@@ -42,7 +42,7 @@ the [local session](../../../engine/client/README.md#who-answers) reopens only f
 ## Memory, data, battery
 
 - Runs on every supported phone (Android 8.0+, including 2 GB, low-RAM and 32-bit `armeabi-v7a` devices), opening whenever 150 MB are free beyond the
-  point where Android begins to end apps. On low-RAM devices or phones below 3.5 GB it uses 1 worker thread and a 75,000-way cap; below 5.3 GB 150,000
+  point where Android begins to end apps (250 MB for a timetable that is not unpacked yet: that takes 178 MB for a moment). On low-RAM devices or phones below 3.5 GB it uses 1 worker thread and a 75,000-way cap; below 5.3 GB 150,000
   ways; at 5.3 GB and above the engine default (300,000 ways).
 - Open while the app is in front: starts right after the first frame (at most 250 ms after `onStart`), or at once when somebody asks without a server;
   closed 5 s after leaving the screen (or immediately on background `onTrimMemory`).
@@ -55,7 +55,10 @@ the [local session](../../../engine/client/README.md#who-answers) reopens only f
   the footpath files and line shapes in the same order as on the iPhone; a new trip takes 3 to 4 MB of map. With less than 200 MB of storage free it is not
   loaded. All of it is in `cache/Kante/<server>/`, which Android may empty. With Data Saver on a metered network nothing is loaded; switching to an
   unmetered network or turning Data Saver off wakes it automatically.
-- Large answers cross JNI as a direct `ByteBuffer` parsed off the UI thread and freed right after parsing, avoiding intermediate copies on the Java heap.
+- Answers cross JNI as a direct `ByteBuffer`, parsed off the UI thread. The library's memory is given back right after, also when nobody waits for the
+  answer any more (`askWithin`): do not call `ask` within a time limit of your own.
+- Stops picked by where the phone is are answered by this engine only. While the timetable is on its way the board says so and comes by itself;
+  without live data it says "Timetable only".
 
 ## Checking it
 

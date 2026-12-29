@@ -32,6 +32,9 @@ internal object EngineRoom {
     const val FREE_BYTES = 150_000_000L
     const val SPARE_BYTES = 80_000_000L
 
+    /** To unpack a timetable the first time takes more for a moment (178 MB) than to open one that is unpacked. */
+    const val UNPACK_BYTES = 250_000_000L
+
     /** For the timetable (14 MB), unpacked files (~100 MB), footpaths and line shapes, with margin. */
     const val STORAGE_BYTES = 200_000_000L
 
@@ -62,7 +65,13 @@ internal object EngineRoom {
         return if (now.lowMemory) 0L else (now.availMem - now.threshold).coerceAtLeast(0L)
     }
 
-    fun isFree(app: Context) = left(app) >= FREE_BYTES
+    fun isFree(app: Context, isUnpacked: Boolean) = left(app) >= if (isUnpacked) FREE_BYTES else UNPACK_BYTES
+
+    /** The newest release in the engine's [folder] was unpacked before. */
+    fun isUnpacked(folder: File): Boolean =
+        folder.listFiles()?.filter(File::isDirectory)?.maxByOrNull(File::lastModified)?.let {
+            File(it, "base.kept").exists()
+        } == true
 
     /** (since Android 14 nobody tells an app on the screen that memory is short: it has to look) */
     fun isShort(app: Context) = left(app) < SPARE_BYTES
@@ -117,7 +126,7 @@ internal object OwnEngine {
                     )
                 },
                 get = EngineFiles(app, server)::get,
-                hasRoom = { EngineRoom.isFree(app) },
+                hasRoom = { EngineRoom.isFree(app, EngineRoom.isUnpacked(folder.value)) },
                 hasStorage = {
                     (folder.value.takeIf(File::exists)?.usableSpace ?: app.cacheDir.usableSpace) >=
                         EngineRoom.STORAGE_BYTES
@@ -140,7 +149,8 @@ internal class EngineFiles(private val app: Context, private val server: String)
             .followSslRedirects(false)
             .cookieJar(CookieJar.NO_COOKIES)
             .cache(null)
-            .callTimeout(180, TimeUnit.SECONDS) // (what only trickles ends)
+            // (however slowly the timetable comes: it ends once nothing has come for a while)
+            .callTimeout(0, TimeUnit.SECONDS)
             .addInterceptor {
                 val ms = it.request().tag(Pause::class.java)?.ms ?: 20_000
                 it.withConnectTimeout(ms.coerceAtMost(8_000), TimeUnit.MILLISECONDS)

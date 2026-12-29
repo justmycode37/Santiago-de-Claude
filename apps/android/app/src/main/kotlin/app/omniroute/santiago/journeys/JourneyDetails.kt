@@ -951,7 +951,6 @@ fun JourneyDetails(
                                             next = parts.getOrNull(i + 1) as? Part.Ride,
                                             long = part.index in longWalkLegs,
                                             stepFree = stepFree,
-                                            fewerStairs = fewerStairs,
                                             transfer = inlineTransfer != null || transfer != null,
                                             warnings = alerts.byWalk[part.index].orEmpty(),
                                             activeStep = if (focusedLeg == part.index) focusedStep else -1,

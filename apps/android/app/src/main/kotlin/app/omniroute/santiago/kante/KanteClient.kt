@@ -12,7 +12,6 @@ import java.util.concurrent.TimeUnit
 import kante.v1.*
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.channels.trySendBlocking
@@ -114,42 +113,36 @@ internal constructor(
     suspend fun plan(request: PlanRequest): PlanResponse =
         unary("Plan", request, PlanResponse.parser(), request.timeoutMs).held()
 
-    /** Ask immediately so the engine can wake or decline. Opening has its own limit (55 s), matching the session. */
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private suspend fun LocalEngine.planLocally(
-        method: String,
-        requestBytes: ByteArray,
-        timeoutMs: Long,
-    ): LocalEngine.Answer = coroutineScope {
-        val answer = async { ask(method, requestBytes, alone = true) }
-        val timeout = async {
-            val opened = withTimeoutOrNull(OPEN_WAIT_MS) { state.first { it == LocalEngine.State.Open } }
-            if (opened != null) {
-                delay(timeoutMs)
-                if (state.value == LocalEngine.State.Open) LocalEngine.Answer.None
-                else if (closedReason.value == LocalEngine.ClosedReason.None) LocalEngine.Answer.Later
-                else LocalEngine.Answer.None
-            } else if (closedReason.value == LocalEngine.ClosedReason.None) {
-                LocalEngine.Answer.Later
-            } else {
-                LocalEngine.Answer.None
-            }
-        }
-        var chosen: LocalEngine.Answer? = null
+    /** Ask immediately so the engine can wake or decline. Opening has its own limit, as in sides.rs. */
+    private suspend fun LocalEngine.planLocally(method: String, request: ByteArray): LocalEngine.Answer {
+        var came: LocalEngine.Answer? = null
+        var said: LocalEngine.Answer? = null
         try {
-            chosen =
-                select<LocalEngine.Answer> {
-                    answer.onAwait { it }
-                    timeout.onAwait { it }
+            said = coroutineScope {
+                val answer = async { ask(method, request, alone = true).also { came = it } }
+                val timeout = async {
+                    // (the engine says itself after 55 s that it is not ready yet)
+                    val opened = withTimeoutOrNull(60_000) { state.first { it == LocalEngine.State.Open } }
+                    if (opened == null && closedReason.value == LocalEngine.ClosedReason.None) LocalEngine.Answer.Later
+                    else {
+                        if (opened != null) delay(60_000)
+                        LocalEngine.Answer.None
+                    }
                 }
-            chosen
-        } finally {
-            answer.cancel()
-            timeout.cancel()
-            if (answer.isCompleted && !answer.isCancelled) {
-                val late = runCatching { answer.getCompleted() }.getOrNull()
-                if (late != null && late !== chosen) late.close()
+                try {
+                    select<LocalEngine.Answer> {
+                        answer.onAwait { it }
+                        timeout.onAwait { it }
+                    }
+                } finally {
+                    answer.cancel()
+                    timeout.cancel()
+                }
             }
+            return said
+        } finally {
+            // (one that came when nobody waited any more)
+            if (came !== said) came?.close()
         }
     }
 
@@ -163,19 +156,21 @@ internal constructor(
         val local = sides?.local ?: throw KanteException(14, "No local timetable.")
         val requestBytes = withContext(Dispatchers.Default) { request.toByteArray() }
         val answer =
-            if (request is PlanRequest) local.planLocally(method, requestBytes, request.timeoutMs)
-            else withTimeoutOrNull(8_000) { local.ask(method, requestBytes, alone = true) }
-        if (answer is LocalEngine.Answer.Refused) throw KanteException(answer.code, answer.said)
+            if (request is PlanRequest) local.planLocally(method, requestBytes)
+            else askWithin(9_000) { local.ask(method, requestBytes, alone = true) }
         val reason = local.closedReason.value
-        if (
-            answer is LocalEngine.Answer.Later ||
-                answer == null && local.state.value != LocalEngine.State.Open && reason == LocalEngine.ClosedReason.None
-        ) {
-            throw KanteException(14, "Loading the timetable…", notReady = true)
+        when (answer) {
+            is LocalEngine.Answer.Refused -> throw KanteException(answer.code, answer.said)
+            LocalEngine.Answer.PathsLater ->
+                throw KanteException(PATHS_NOT_READY, "The paths without stairs are still loading.")
+            LocalEngine.Answer.PathsHeld -> throw KanteException(NO_PATHS, "The paths without stairs are missing.")
+            LocalEngine.Answer.Later ->
+                throw KanteException(NOT_READY, "The timetable is still loading.", closedReason = reason)
+            else -> {}
         }
-        if (answer !is LocalEngine.Answer.Done) {
-            throw KanteException(14, "No cached answer.", closedReason = reason)
-        }
+        if (answer == null && local.state.value != LocalEngine.State.Open && reason == LocalEngine.ClosedReason.None)
+            throw KanteException(NOT_READY, "The timetable is still loading.")
+        if (answer !is LocalEngine.Answer.Done) throw KanteException(14, "No cached answer.", closedReason = reason)
         if (liveOnly && !answer.isLive) {
             answer.close()
             throw KanteException(14, "No cached answer.")
@@ -342,10 +337,6 @@ internal constructor(
     }
         .buffer(1)
         .flowOn(Dispatchers.IO)
-
-    private companion object {
-        const val OPEN_WAIT_MS = 55_000L
-    }
 }
 
 /** Parses a direct or heap [ByteBuffer] without copying its bytes into an intermediate [ByteArray]. */
