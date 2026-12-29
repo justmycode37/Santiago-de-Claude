@@ -32,7 +32,7 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
     var path: [WatchPage] = []
     var isInFront = false { didSet { if isInFront, !oldValue { phone.askForNews() } } }
 
-    let trip = TripStore()
+    let trip: TripStore
     let position = Position()
     let ways: WaysStore
     let boards: BoardStore
@@ -51,6 +51,9 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
         (ways, boards) = (WaysStore(own: own), BoardStore(store: store))
         news = own.data(forKey: WatchNews.key).flatMap { try? JSONDecoder().decode(WatchNews.self, from: $0) }
         phone = PhoneLink()
+        trip = TripStore(store: store, phone: phone)
+        trip.notices.opened = { [weak self] in self?.path = [.trip] }
+        if let news { trip.take(news) }
         phone.heard = { [weak self] in self?.take($0) }
         phone.heardTrip = { [weak self] in self?.take($0) }
         phone.start()
@@ -63,17 +66,21 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
     /// What the iPhone says takes the place of what it said before; an older letter that comes late does not.
     func take(_ new: WatchNews) {
         guard new.at >= news?.at ?? 0 else { return }
+        var new = new
+        // (what the trip says may have come by itself, after this was written)
+        if let said = news?.trip, said.at > max(new.at, new.trip?.at ?? 0) { new.trip = said }
         news = new
         own.set(try? JSONEncoder().encode(new), forKey: WatchNews.key)
         var changed = store.tell(new.state)
-        changed = store.tell(new.journeys) || changed
+        trip.take(new)
         if let stop = new.stops.first, store.lastStop != stop { store.remember(stop); changed = true }
         if changed { WidgetCenter.shared.reloadAllTimelines() }
     }
     func take(_ trip: WatchTrip?) {
-        guard var n = news, trip?.at ?? .infinity >= n.trip?.at ?? 0 else { return }
+        guard var n = news, let trip, trip.at >= n.trip?.at ?? n.at else { return }
         n.trip = trip
         news = n
+        self.trip.take(n)
     }
 
     /// A tap on a complication (`OutsideLink`).
@@ -184,6 +191,12 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
             if made.staysHome { return false }
         #endif
         return tripPage != nil
+    }
+    /// Where another trip goes to that ends when this one is started, wherever it is followed; nil: none does.
+    func replaces(_ journey: OutsideJourney) -> String? {
+        guard let page = tripPage, page.now.tone != .arrived, page.now.tone != .trouble,
+              page.journey.map({ $0.rides.map(\.ask) != journey.rides.map(\.ask) }) ?? true else { return nil }
+        return page.words.destination
     }
     func start(_ journey: OutsideJourney) {
         WKInterfaceDevice.current().play(.start)

@@ -12,16 +12,19 @@ struct BoardScreen: View {
             let rows = board?.ahead(now) ?? [], first = rows.first { !$0.cancelled && !$0.isTooSoon(walk, now) }
             List {
                 VStack(alignment: .leading, spacing: 2) {
-                    FittedName(name: stop.name, size: 22 * WatchSize.k).accessibilityAddTraits(.isHeader)
-                    if let walk { WalkNote(minutes: walk, words: words) }
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        FittedName(name: stop.name, size: 20 * WatchSize.k).accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 0)
+                        if let walk { WalkNote(minutes: walk, words: words) }
+                    }
                     if let age = age(board, now) { Age(age, at: board?.at?.timeIntervalSince1970, words) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .plainRow(top: 0, bottom: 2)
+                .plainRow(top: -6, bottom: -2)
                 if let board, rows.isEmpty { Says(text: board.empty(words)).plainRow() } else if board == nil { BoardWaits().plainRow() }
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, d in
                     // (they are not there in time for it)
-                    DepartureRow(departure: d, now: now, words: words, isFirst: d == first).opacity(d.isTooSoon(walk, now) ? 0.45 : 1).plainRow(top: 4, bottom: 4)
+                    DepartureRow(departure: d, now: now, words: words, isFirst: d == first).opacity(d.isTooSoon(walk, now) ? 0.45 : 1).plainRow(top: 1, bottom: 1)
                 }
             }
             .listStyle(.plain)
@@ -66,7 +69,7 @@ struct DepartureRow: View {
 
     var body: some View {
         let d = departure
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 7) {
                 TripBadge(badge: d.badge(words)).opacity(d.cancelled ? 0.5 : 1)
                 Late(minutes: d.cancelled ? 0 : d.late).font(.callout)

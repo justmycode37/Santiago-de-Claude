@@ -4,6 +4,7 @@ import SwiftUI
 struct TripStepsPage: View {
     let journey: OutsideJourney
     let words: TripNowWords
+    var isSilent = false
     @Environment(WatchModel.self) private var model
     @State private var isAsking = false
 
@@ -17,6 +18,7 @@ struct TripStepsPage: View {
                         .onChange(of: current, initial: true) { if let current, current > 0 { scroll.scrollTo(current, anchor: .top) } }
                 }
                 .padding(.horizontal, WatchSize.side)
+                if isSilent { Says(text: model.watchWords.noNotices, symbol: "bell.slash").padding(.horizontal, WatchSize.side).padding(.top, 12) }
                 // (at the end of everything, and it asks: nobody ends a trip by chance)
                 Button { isAsking = true } label: { Text(verbatim: words.end).frame(maxWidth: .infinity) }
                     .padding(.horizontal, WatchSize.side).padding(.top, 16).id("end")

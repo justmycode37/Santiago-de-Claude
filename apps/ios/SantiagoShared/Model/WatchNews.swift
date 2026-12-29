@@ -38,6 +38,8 @@ nonisolated struct WatchTrip: Codable, Equatable, Sendable {
     var at: Double
     var now: TripNow
     var words: TripNowWords
+    /// When following it began, by the same clock: of two trips the one that was started last counts, and an "End" from the watch is only for what was followed by then.
+    var since: Double?
 }
 
 /// What the watch asks of the iPhone.
@@ -53,6 +55,8 @@ nonisolated enum WatchAsk: Codable, Equatable, Sendable {
 /// How the two put it into a message: one entry, so that what a later version adds does not disturb.
 nonisolated enum WatchParcel {
     static let news = "news", trip = "trip", ask = "ask"
+    /// When it was asked (Unix seconds), beside what may arrive much later (`transferUserInfo`): "End" is not for a trip that was begun after it.
+    static let at = "at"
     static func pack<T: Encodable>(_ value: T, as key: String) -> [String: Any] {
         (try? JSONEncoder().encode(value)).map { [key: $0] } ?? [:]
     }

@@ -13,6 +13,10 @@
         var staysHome = false
         /// It asks whether to end the trip.
         var isAsking = false
+        /// watchOS may not show notifications.
+        var isSilent = false
+        /// Start asks whether to end the other trip.
+        var isReplacing = false
         /// As the display that is always on draws it, with the wrist down.
         var isDimmed = false
     }
@@ -24,10 +28,10 @@
             "home", "home-trip", "home-down", "home-first", "home-refused", "home-old", "home-waits",
             "trip-before", "trip-walk", "trip-tight", "trip-wait", "trip-ride", "trip-now", "trip-change", "trip-moved", "trip-last", "trip-long",
             "trip-old", "trip-cancelled", "trip-missed", "trip-skipped", "trip-arrived", "trip-none", "trip-steps", "trip-end", "trip-ask",
-            "trip-change-dim", "trip-ride-dim",
+            "trip-change-dim", "trip-ride-dim", "trip-own", "trip-silent",
             "board", "board-walk", "board-late", "board-bus", "board-old", "board-waits", "board-empty", "board-failed", "board-down",
             "ways", "ways-off", "ways-old", "ways-waits", "ways-none", "ways-offline", "ways-refused", "ways-foot",
-            "way", "way-down", "search", "search-found", "search-nothing",
+            "way", "way-down", "way-instead", "search", "search-found", "search-nothing",
         ]
 
         private static var asked: String? { ProcessInfo.processInfo.environment["SANTIAGO_SCENE"] }
@@ -35,7 +39,7 @@
         static func model() -> WatchModel {
             guard asked != nil, let own = UserDefaults(suiteName: "scene") else { return WatchModel() }
             own.removePersistentDomain(forName: "scene")
-            return WatchModel(own: own)
+            return WatchModel(store: OutsideStore(defaults: own, isShared: false), own: own)
         }
 
         static func run(_ model: WatchModel) {
@@ -54,8 +58,12 @@
             model.boards.make(boards(state, now: now, words: words))
             if state == "refused" { model.made.position = .refused }
             if scene == "board-walk" { model.made.position = .at(CLLocationCoordinate2D(latitude: 46.9474, longitude: 7.4435), metres: 8) }
-            if page == "trip", state != "none" { model.made.trip = .sample(state.isEmpty ? "walk" : state, now: now, words, model.watchWords) }
+            model.made.isSilent = state == "silent"
+            // (as it is once Start was tapped here, all of it by the store)
+            if state == "own" || state == "silent" { model.trip.start(.sample(now: now)) } else if page == "trip", state != "none" { model.made.trip = .sample(state.isEmpty ? "walk" : state, now: now, words, model.watchWords) }
             if scene == "home-trip" { model.made.trip = .sample("change", now: now, words, model.watchWords) }
+
+            if state == "instead" { (model.made.trip, model.made.isReplacing) = (.sample("ride", now: now, words, model.watchWords), true) }
 
             let home = model.place(OutsidePlace.home), bern = OutsideStop(uic: "8507000", name: "Bern")
             switch page {

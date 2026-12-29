@@ -1,19 +1,29 @@
 import SwiftUI
+import UserNotifications
 
 /// The trip under way: what to do now, and by the crown its steps.
 struct TripScreen: View {
     @Environment(WatchModel.self) private var model
     enum Part { case now, steps }
     @State private var part = Part.now
+    /// A trip that was started here, and watchOS may not show when to get off.
+    @State private var isSilent = false
 
     var body: some View {
         if let page = model.tripPage {
             if page.now.tone == .arrived || page.now.tone == .trouble { TripEnds(page: page) } else {
                 TabView(selection: $part) {
-                    TripNowPage(page: page).tag(Part.now)
-                    if let journey = page.journey { TripStepsPage(journey: journey, words: page.words).tag(Part.steps) }
+                    TripNowPage(page: page, isSilent: isSilent).tag(Part.now)
+                    if let journey = page.journey { TripStepsPage(journey: journey, words: page.words, isSilent: isSilent).tag(Part.steps) }
                 }
                 .tabViewStyle(.verticalPage)
+                .task(id: model.isInFront) {
+                    let settings = await UNUserNotificationCenter.current().notificationSettings()
+                    isSilent = !model.trip.isPhones && settings.authorizationStatus == .denied
+                    #if DEBUG
+                        isSilent = model.made.isSilent
+                    #endif
+                }
                 #if DEBUG
                     .onAppear { if model.made.isDown { part = .steps } }
                 #endif
@@ -25,11 +35,12 @@ struct TripScreen: View {
 /// What to do, where, how long until then, with which line, and how far along the trip is: each at the same place in every state, to be read while walking.
 struct TripNowPage: View {
     let page: TripPage
+    var isSilent = false
+    @Environment(WatchModel.self) private var model
     @Environment(\.isLuminanceReduced) private var isDimmed
 
     var body: some View {
-        let until = page.now.until?.timeIntervalSince1970
-        Ticking(turns: until.map { [$0 - TripNow.secondsS + 0.1, $0] } ?? []) { now in
+        Ticking(turns: page.turns) { now in
             ViewThatFits(in: .vertical) {
                 all(now, hasLine: true)
                 all(now, hasLine: false)
@@ -41,7 +52,13 @@ struct TripNowPage: View {
 
     private func all(_ now: Double, hasLine: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            TripTask(page: page)
+            HStack(spacing: 4) {
+                TripTask(page: page)
+                if isSilent {
+                    Spacer(minLength: 0)
+                    Image(systemName: "bell.slash").font(.footnote).foregroundStyle(Palette.small).accessibilityLabel(Text(verbatim: model.watchWords.noNotices))
+                }
+            }
             TripPlace(now: page.now, isDimmed: isDimmed)
             TripTime(page: page, at: now, isDimmed: isDimmed)
             Spacer(minLength: 0)

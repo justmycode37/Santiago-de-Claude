@@ -8,7 +8,7 @@ struct HomeScreen: View {
         let words = model.words, w = model.watchWords, near = model.near.stops,
             // (the iPhone names the one opened last first, then those with a star)
             told = model.news?.stops ?? [], others = (told.dropFirst() + told.prefix(1)).filter { s in !near.contains { $0.id == s.uic } }
-        Ticking { now in
+        Ticking(turns: model.tripPage?.turns ?? []) { now in
             List {
                 if let trip = model.tripPage {
                     NavigationLink(value: WatchPage.trip) { TripCard(page: trip) }.plainRow(top: 0, bottom: 10)

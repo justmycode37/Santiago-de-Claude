@@ -165,6 +165,28 @@
         }
       }
     },
+    "Arrived": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Angekommen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrivé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrivato"
+          }
+        }
+      }
+    },
     "As of %@": {
       "localizations": {
         "de": {
@@ -315,6 +337,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Soppresso"
+          }
+        }
+      }
+    },
+    "Change at %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Umsteigen: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changez à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambia a %@"
           }
         }
       }
@@ -583,6 +627,28 @@
         }
       }
     },
+    "Get off at %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aussteigen: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descendez à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scendi a %@"
+          }
+        }
+      }
+    },
     "Get off now": {
       "localizations": {
         "de": {
@@ -667,6 +733,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fretta: meno di 1 min di margine"
+          }
+        }
+      }
+    },
+    "Instead of the journey to %@?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Statt der Reise nach %@?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "À la place du trajet vers %@ ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al posto del viaggio per %@?"
           }
         }
       }
@@ -1085,6 +1173,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tempo insufficiente per cambiare a %@"
+          }
+        }
+      }
+    },
+    "Notifications are off": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mitteilungen sind aus"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les notifications sont désactivées"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le notifiche sono disattivate"
           }
         }
       }
@@ -1617,6 +1727,28 @@
         }
       }
     },
+    "Time to leave": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeit zum Losgehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il est temps de partir"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "È ora di partire"
+          }
+        }
+      }
+    },
     "Tomorrow": {
       "localizations": {
         "de": {
@@ -1789,6 +1921,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sei arrivato"
+          }
+        }
+      }
+    },
+    "Your ride leaves soon": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Fahrt beginnt bald"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre trajet commence bientôt"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La corsa parte tra poco"
           }
         }
       }

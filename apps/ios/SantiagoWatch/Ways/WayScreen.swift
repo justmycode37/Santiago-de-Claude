@@ -4,6 +4,8 @@ import SwiftUI
 struct WayScreen: View {
     let journey: OutsideJourney
     @Environment(WatchModel.self) private var model
+    /// It asks whether to end the other trip.
+    @State private var isAsking = false
     /// Of the ways to a place it is asked for with them: here it has its times of now.
     private var latest: OutsideJourney {
         model.placeOnShow.flatMap { model.ways.kept[$0.spot]?.latest(journey) } ?? journey
@@ -29,13 +31,19 @@ struct WayScreen: View {
                     if off != nil {
                         Text(verbatim: j.said(words, now: now).title).font(.callout.weight(.semibold)).foregroundStyle(Palette.alert).padding(.top, 8)
                     } else if !j.isOnFoot {
-                        MainButton(title: model.watchWords.start) { model.start(j) }.padding(.top, 12)
+                        MainButton(title: model.watchWords.start) { if model.replaces(j) == nil { model.start(j) } else { isAsking = true } }.padding(.top, 12)
+                            .confirmationDialog(
+                                Text(verbatim: OutsideWords.fill(model.watchWords.insteadOf, model.replaces(j) ?? "")), isPresented: $isAsking, titleVisibility: .visible
+                            ) { Button { model.start(j) } label: { Text(verbatim: model.watchWords.start) } }
                     }
                     StepsList(steps: WatchStep.all(j, now: now), words: words).padding(.top, 18).id("end")
                 }
             }
             .padding(.horizontal, WatchSize.side)
         }
+        #if DEBUG
+            .onAppear { isAsking = model.made.isReplacing }
+        #endif
         .task(id: model.isOnShow(.way(journey))) {
             if model.isOnShow(.way(journey)), let place = model.placeOnShow { await model.ways.keep(place) { model.ask(place) } }
         }
