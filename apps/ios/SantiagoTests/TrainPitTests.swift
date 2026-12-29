@@ -79,7 +79,9 @@ import Testing
         Case(station: "baden", track: 0, shown: -1, isHere: false),
         Case(station: "hardbruecke", track: 0, shown: -1, isHere: false),
         Case(station: "zurich", track: 0, shown: -4, isHere: false),
-        Case(station: "zurich", track: -5, shown: -4, isHere: false),
+        Case(station: "zurich", track: -5, shown: -3, isHere: false),
+        Case(station: "zurich", track: -3, shown: -5, isHere: false),
+        Case(station: "zurich", track: -5, shown: -5, isHere: true),
         Case(station: "zurich", track: -4, shown: -4, isHere: true)
     ]
 
@@ -89,7 +91,7 @@ import Testing
         let s = try await LevelWordsTests.scene(c.station), fleet = try #require(VehicleRosterTests.fleet),
             shown = s.floor(of: c.shown), sight = LevelSight(scene: s, floor: shown),
             way = try #require(Way(s, track: s.floor(of: c.track), pit: shown))
-        print("WAY \(c.station) \(c.track) \(c.shown): pit \(way.from) … \(way.to), plan \(way.plan)")
+        print("LEVELS \(c.station) \(s.levels.map(\.id)) \(shown)")
         for name in ["rabe511-6", "dpz"] {
             let make = try #require(fleet.make(name)), long = make.length, n = make.parts.count
             var last: [Float]?, was: (isHere: Bool, whole: Float)?, most: Float = 0, least: Float = 1

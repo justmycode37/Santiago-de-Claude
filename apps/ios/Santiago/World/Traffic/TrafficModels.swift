@@ -144,6 +144,7 @@ final class TrafficModels {
         cars.withUnsafeBytes { tables[i].buffer.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
         tables[current].until = ring.frame
         (current, isStale) = (i, false)
+        for k in kinds where k.born == .infinity { k.born = now }
     }
 
     /// Something is on its way, or comes in: another frame has to follow.
@@ -390,7 +391,8 @@ final class TrafficModels {
                 turnsAt: c.turns?.z ?? 0
             )
         }
-        (k.state, k.coming, k.born, k.hasFailed, isStale) = (.there, nil, now, false, true)
+        (k.state, k.coming, k.born, k.hasFailed, isStale) = (.there, nil, .infinity, false, true)
+        // (it comes in from the frame on in which the shaders know its page: `write`)
     }
 
     /// Another part needs memory: what has not been seen for a while goes.
