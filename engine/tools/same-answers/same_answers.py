@@ -360,7 +360,7 @@ def data(args):
     """What is asked about: a release made from public sources, once, and kept. Then what a program needs in a form of its own."""
     out, own = Path(args.out), Path(args.own)
     programs = {'old': Path(args.old), 'new': Path(args.new)}
-    raw = Path(args.raw)
+    raw = Path(args.raw).resolve()  # (the script that fetches it works from another folder)
 
     def make(where):
         raw_data(raw)
