@@ -137,6 +137,14 @@ final class PlacesStore {
 
     // MARK: The whole set
 
+    /// What is here already is used at once, with or without a network.
+    func lookOnDevice() async {
+        guard setState != .whole, let saved = await files.saved(),
+              await files.missing(of: saved).isEmpty else { return }
+        adopt(saved)
+        setState = .whole
+    }
+
     /// Loads the whole set, once a build, and looks for a newer build. Until that is whole the one before it stays in use.
     /// - Parameters:
     ///   - rounds: how often what could not be loaded is tried
@@ -155,15 +163,17 @@ final class PlacesStore {
             guard let new = await files.published() else { continue }
             guard new.index.version != using?.version else { return }
             if using == nil {
-                await files.use(new.index, new.data)
+                guard await files.use(new.index, new.data) else { continue }
                 adopt(new.index)
             }
-            let outcome = await files.load(new.index)
+            var outcome = await files.load(new.index)
+            if outcome == .whole, await !files.missing(of: new.index).isEmpty { outcome = .failed }
             guard !Task.isCancelled else { return }
             switch outcome {
             case .whole:
                 if using != nil {
-                    await files.use(new.index, new.data)
+                    // (all of it is here: only now does it take the other's place)
+                    guard await files.use(new.index, new.data) else { continue }
                     adopt(new.index)
                 }
                 setState = .whole

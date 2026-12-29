@@ -58,6 +58,12 @@ nonisolated struct PlaceShown: Hashable, Sendable, Identifiable {
         }
     }
 
+    /// Under the way: how sure it is, and as of when, or from where.
+    func foot(_ w: OutsideWords) -> String? {
+        let all = [way?.note(w), asOf ?? way?.ride?.stop].compactMap(\.self)
+        return all.isEmpty ? nil : all.joined(separator: " · ")
+    }
+
     func spoken(_ w: OutsideWords) -> String {
         guard let way else { return isSet || detail.isEmpty ? title : "\(title), \(detail)" }
         let ride = way.ride
@@ -69,6 +75,7 @@ nonisolated struct PlaceShown: Hashable, Sendable, Identifiable {
             way.ride == nil ? w.walk : "\(w.leaveAt) \(OutsideClock.hm(Date(timeIntervalSince1970: way.leave)))",
             ride,
             "\(w.arrival) \(OutsideClock.hm(Date(timeIntervalSince1970: way.arrive)))",
+            way.note(w),
             asOf
         ]
         .compactMap(\.self).joined(separator: ", ")
@@ -153,6 +160,13 @@ nonisolated extension OutsideState {
 }
 
 private extension OutsideWay {
+    nonisolated func note(_ w: OutsideWords) -> String? {
+        let all = [guess == true ? w.walkEstimated : nil, unchecked == true ? w.stairsUnchecked : nil]
+            .compactMap(\.self)
+        return all.isEmpty ? nil : all.joined(separator: " · ")
+    }
+    /// Where there is no room for the words.
+    var about: String { guess == true || unchecked == true ? "≈ " : "" }
     func badge(_ w: OutsideWords) -> TripNow.Badge? {
         ride.map { TripNow.Badge($0.line, word: w.mode($0.line.mode)) }
     }
@@ -221,10 +235,9 @@ struct PlaceSmall: View {
                 }
                 .font(.callout).monospacedDigit()
                 .padding(.top, 2)
-                if let foot = place.asOf ?? way.ride?
-                    .stop
-                {
-                    Text(verbatim: foot).font(.footnote).foregroundStyle(ink.quiet).lineLimit(1)
+                if let foot = place.foot(words) {
+                    Text(verbatim: foot).font(.footnote).foregroundStyle(ink.quiet)
+                        .lineLimit(way.about.isEmpty ? 1 : 2)
                         .minimumScaleFactor(0.75).privacySensitive().padding(
                             .top,
                             3
@@ -324,7 +337,8 @@ struct PlacesWide: View {
             if let badge = way.badge(words) { TripBadge(badge: badge, isCompact: true) }
             else { Text(verbatim: words.walk) }
             if let r = way.ride {
-                Text(verbatim: OutsideClock.hm(Date(timeIntervalSince1970: r.dep))).monospacedDigit().fixedSize()
+                Text(verbatim: (hasStop ? "" : way.about) + OutsideClock.hm(Date(timeIntervalSince1970: r.dep)))
+                    .monospacedDigit().fixedSize()
                 if r
                     .late >
                     0
@@ -332,7 +346,10 @@ struct PlacesWide: View {
                     Text(verbatim: "+\(r.late)").fontWeight(.semibold).monospacedDigit().foregroundStyle(ink.alert)
                         .fixedSize()
                 }
-                if hasStop { FittedLine(text: r.stop, size: 15).privacySensitive() }
+                if hasStop {
+                    FittedLine(text: [way.note(words), r.stop].compactMap(\.self).joined(separator: " · "), size: 15)
+                        .privacySensitive()
+                }
             }
             if hasStop {
                 Spacer(minLength: 0)
@@ -386,7 +403,7 @@ struct PlaceRectangle: View {
                         Text(verbatim: r.line.label).fontWeight(.bold).fixedSize()
                         Text(verbatim: OutsideClock.hm(Date(timeIntervalSince1970: r.dep))).monospacedDigit()
                             .fixedSize()
-                        FittedLine(text: place.asOf ?? r.stop, size: 13, grows: false).foregroundStyle(ink.quiet)
+                        FittedLine(text: place.foot(words) ?? r.stop, size: 13, grows: false).foregroundStyle(ink.quiet)
                             .privacySensitive()
                     }
                     .font(.system(size: 13))
@@ -413,7 +430,7 @@ struct PlaceLine: View {
                    .ride
             {
                 Text(
-                    verbatim: "\(place.title) \(OutsideClock.hm(Date(timeIntervalSince1970: way.leave))), \(r.line.label)"
+                    verbatim: "\(place.title) \(way.about)\(OutsideClock.hm(Date(timeIntervalSince1970: way.leave))), \(r.line.label)"
                 )
                 .privacySensitive(place.isPrivate)
             } else { Text(verbatim: place.title).privacySensitive(place.isPrivate) }

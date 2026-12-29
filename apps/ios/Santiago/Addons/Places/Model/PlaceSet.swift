@@ -54,15 +54,18 @@ nonisolated struct PlaceSet: Sendable {
         return (index, got.data)
     }
     /// From now on this is the one in use: another build's tiles are of no use with it.
-    @concurrent func use(_ index: PlaceIndex, _ data: Data) async {
+    /// - Returns: false where it could not be kept: then nothing has changed
+    @discardableResult
+    @concurrent func use(_ index: PlaceIndex, _ data: Data) async -> Bool {
         let fm = FileManager.default
         try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        try? data.write(to: savedIndex, options: .atomic)
+        guard (try? data.write(to: savedIndex, options: .atomic)) != nil else { return false }
         for url in (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
             where url.lastPathComponent != index.version && url.lastPathComponent != "index.json"
         {
             try? fm.removeItem(at: url)
         }
+        return true
     }
 
     // MARK: The tiles
@@ -116,8 +119,9 @@ nonisolated struct PlaceSet: Sendable {
             guard let places = try? PlaceParsing.places(tile: key, data: got.data, index: index)
             else { return (nil, .updated) }
             try? FileManager.default.createDirectory(at: folder(index), withIntermediateDirectories: true)
-            try? got.data.write(to: file, options: .atomic)
-            return (places, .whole)
+            let isKept = (try? got.data.write(to: file, options: .atomic)) != nil
+            // (for the map it is enough to have it; the set is only whole with all of it on this device)
+            return (places, isKept || !sparing ? .whole : .failed)
         } catch {
             return (nil, (error as? URLError)?.networkUnavailableReason == .constrained ? .heldBack : .failed)
         }

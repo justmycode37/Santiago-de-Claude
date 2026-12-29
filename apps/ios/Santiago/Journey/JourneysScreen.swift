@@ -123,7 +123,7 @@ struct JourneysScreen: View {
         switch store.phase {
         case .idle: idle
         case .loading where store.all.isEmpty || !(refreshing || isSameTrip):
-            if let stand = store.waitsFor { EngineProgress(stand: stand) } else { busy }
+            if let stand = store.waitsFor { EngineNote(stand: stand) } else { busy }
             if let copy = store.copy { JourneyCopyCard(copy: copy) }
             JourneySkeleton()
         case .noRoute:
@@ -135,10 +135,15 @@ struct JourneysScreen: View {
             onboardHere
         case .failed(let message):
             // (planned by itself once the timetable is there)
-            if let stand = store.failedFor, stand != .offline, stand != .away, app.engine.stand != .ready {
-                EngineNote()
+            // (by how it is now, not as it was when the trip failed)
+            if let why = store.failedFor, let now = app.engine.now(why), now != .away,
+               now != .offline || store.isOnline
+            {
+                EngineNote(stand: now)
             } else {
-                SheetNote(verbatim: message, symbol: store.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
+                SheetNote(verbatim: store.failedFor != nil && !store.isOnline ? JourneyTrip.Message.offline : message,
+                          symbol: store.isOnline ? "exclamationmark.triangle" : "wifi.slash")
+                {
                     if store.canRetry { Button("Try again") { store.plan() }.mainButton() } else { leaveNow }
                 }
             }
@@ -163,7 +168,7 @@ struct JourneysScreen: View {
                 }
             } else {
                 if store.phase == .loading, !refreshing {
-                    if let stand = store.waitsFor { EngineProgress(stand: stand) } else { busy }
+                    if let stand = store.waitsFor { EngineNote(stand: stand) } else { busy }
                 }
                 results.opacity(store.phase == .loading && !refreshing ? 0.5 : 1)
                     .disabled(store.phase == .loading && !refreshing) // (those of the time before are not to be opened)

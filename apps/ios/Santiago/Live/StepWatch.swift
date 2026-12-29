@@ -6,7 +6,7 @@ final class StepWatch {
     private var pedometer: CMPedometer?, altimeter: CMAltimeter?, steps = 0, up: Double?
 
     /// - Parameter took: so many steps in all since it began, the height above where it began (m), and as of when
-    func run(_ on: Bool, _ took: @escaping (Int, Double?, Date) -> Void) {
+    func run(_ on: Bool, _ took: @escaping @MainActor (Int, Double?, Date) -> Void) {
         guard on != (pedometer != nil) else { return }
         guard on, CMPedometer.isStepCountingAvailable(), CMPedometer.authorizationStatus() == .authorized else {
             pedometer?.stopUpdates()
@@ -19,10 +19,10 @@ final class StepWatch {
         // (it is called on a queue of its own)
         p.startUpdates(from: .now) { @Sendable [weak self] data, _ in
             guard let data, case let (n, at) = (data.numberOfSteps.intValue, data.endDate) else { return }
-            Task { @MainActor in
-                guard let self, pedometer != nil else { return }
-                steps = n
-                took(n, up, at)
+            Task { @MainActor [weak self] in
+                guard let self, self.pedometer != nil else { return }
+                self.steps = n
+                took(n, self.up, at)
             }
         }
         // (what it tells of first are steps from here on)

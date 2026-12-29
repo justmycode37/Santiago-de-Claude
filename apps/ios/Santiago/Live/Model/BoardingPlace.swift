@@ -15,18 +15,33 @@ nonisolated struct BoardingPlace: Sendable {
     }
     private struct Answer: Decodable { var state: String, there: Bool }
 
-    private var state: String?
+    private var state: String?, key: String?
     /// The ride at whose place they are.
     private(set) var ride: Int?
 
-    mutating func look(_ q: Question, ride n: Int) {
+    /// - Parameter before: the fixes until now. Where the place is a new one (they have just pressed Start, or found another way) they may stand there for long.
+    mutating func look(_ q: Question, ride n: Int, before: [Fix]) {
+        if key != q.key {
+            reset()
+            key = q.key
+            if !q.matched {
+                for f in before {
+                    var then = q
+                    (then.fix, then.now) = (f, f.at)
+                    ask(then, n)
+                }
+            }
+        }
+        ask(q, n)
+    }
+    private mutating func ask(_ q: Question, _ n: Int) {
         var q = q
         q.state = state
-        guard let a = Rules.ask("boarding", q, as: Answer.self) else { (state, ride) = (nil, nil); return }
+        guard let a = Rules.ask("boarding", q, as: Answer.self) else { reset(); return }
         (state, ride) = (a.state, a.there ? n : nil)
     }
     mutating func reset() {
-        (state, ride) = (nil, nil)
+        (state, ride, key) = (nil, nil, nil)
     }
 }
 
@@ -42,6 +57,8 @@ nonisolated extension TripFollower {
         return n == (trip.steps[i].kind == .ride ? trip.steps[i].ride : trip.steps[i].nextRide)
     }
 
+    /// So long ago (ms) a fix still says that they stand there.
+    private static let standsMs = 45000.0
     /// The place the ride of step `r` is boarded at: another platform is another one.
     func boardingKey(_ r: Int) -> String? {
         guard trip.steps.indices.contains(r), trip.steps[r].kind == .ride,
@@ -86,7 +103,8 @@ nonisolated extension TripFollower {
             elsewhere: match?.isElsewhere == true,
             fix: fresh ? .init(at: here.time, p: at(here.coordinate), acc: here.accuracy, speed: here.speed) : nil
         )
-        boarding.look(q, ride: n)
+        boarding.look(q, ride: n, before: recent.filter { $0.time < here.time && $0.time > here.time - Self.standsMs }
+            .map { .init(at: $0.time, p: at($0.coordinate), acc: $0.accuracy, speed: $0.speed) })
     }
 
     /// Stairs, a ramp or a lift are ahead of them. (A fix through the roof may have them on the ride already, whose line passes over the walk.)

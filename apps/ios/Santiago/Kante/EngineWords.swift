@@ -26,6 +26,10 @@ nonisolated extension EngineStand {
             )
         case .outdated:
             String(localized: "This version of Santiago cannot read the new timetable. Please update the app.")
+        case .waysComing: String(localized: "The ways without stairs are still loading.")
+        case .waysHeldBack:
+            String(localized: "Low Data Mode is on. To avoid stairs, the app needs to load once where they are.")
+        case .waysFailed: String(localized: "The ways without stairs could not be loaded.")
         case .nothingThere, .unfit:
             String(
                 localized: "Trips from your location or to a saved place cannot be planned on this iPhone right now."
@@ -36,7 +40,7 @@ nonisolated extension EngineStand {
     /// What is still possible.
     var stillWorks: String? {
         switch self {
-        case .ready, .away, .opening, .loading: nil
+        case .ready, .away, .opening, .loading, .waysComing: nil
         default: String(localized: "Trips between two stops that you pick in the search still work.")
         }
     }
@@ -44,9 +48,11 @@ nonisolated extension EngineStand {
     /// The button beside it; nil where nothing can be done here.
     var button: String? {
         switch self {
-        case .heldBack: String(localized: "Load 14 MB")
-        case .offline, .noStorage, .closed, .leftAlone, .nothingThere: String(localized: "Try again")
-        case .ready, .away, .opening, .loading, .outdated, .unfit: nil
+        // (the timetable, and where the stairs are)
+        case .heldBack: String(localized: "Load 18 MB")
+        case .waysHeldBack: String(localized: "Load 4 MB")
+        case .offline, .noStorage, .closed, .leftAlone, .nothingThere, .waysFailed: String(localized: "Try again")
+        case .ready, .away, .opening, .loading, .waysComing, .outdated, .unfit: nil
         }
     }
 }

@@ -78,10 +78,7 @@ struct PrivacyScreen: View {
                     "The stops whose departures you open, the vehicles you tap, and the trains of a journey you open, for the order of their coaches."
                 )
                 paragraph(
-                    "The stops nearest to you, but only while this iPhone cannot work out their departures itself, because its timetable is not ready or it has no live data: about every 30 seconds while the Now page is open. From these stops one can tell roughly where you are."
-                )
-                paragraph(
-                    "While the app is open, it loads the timetable, the delays and the lines of all Switzerland: the same files for everybody. Of the map of footpaths it loads only the parts for journeys between two stops that you picked, in squares 1 to 8 km wide. They stay on this iPhone until iOS needs the space or the app is deleted."
+                    "While the app is open, it loads the timetable, the delays, the lines and where the stairs are for all Switzerland: the same files for everybody. Of the map of footpaths itself it loads only the parts for journeys between two stops that you picked, in squares 1 to 8 km wide. They stay on this iPhone until iOS needs the space or the app is deleted."
                 )
                 paragraph(
                     "From the camera, only which departures to show: the stop that Scan recognised."

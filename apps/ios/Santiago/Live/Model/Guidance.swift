@@ -422,23 +422,30 @@ nonisolated extension TripFollower {
         // (inside a station: what they look for next is the stairs, the escalator or the lift, and where that goes)
         if let next = stationCue(t, now: now) { cue = next }
         // (below the street, and for a while nobody has seen how far along it they are: no metres are said then, and nobody is hurried)
-        let isGuess = isBelow(t) && !isStationMatched(i, now: now)
+        let isMatched = isStationMatched(i, now: now), isGuess = isBelow(t) && !isMatched
+        // (nor are there metres by a fix that is rough or old)
+        let metres = isGuess || !isMatched && !tellsMetres(now: now) ? nil : left
         guard !st.isFinal, let n = st.nextRide else {
             var g = Guidance(kind: .gps, action: .walk, key: "walk|end|\(i)", step: i)
-            (g.place, g.metres, g.cue) = (st.toName, isGuess ? nil : left, cue)
+            (g.place, g.metres, g.cue) = (st.toName, metres, cue)
             return g
         }
         let waiting = waits(t, left: left, now: now)
         var g = boarding(n, step: i, left: left, waiting: waiting, now: now)
         if !waiting {
-            g.cue = cue
-            if isGuess { g.metres = nil; return g }
+            (g.cue, g.metres) = (cue, metres)
+            if isGuess { return g }
             let stay = trip.via == nil ? 0 : viaStayLeft(t, now: now),
                 s = (trip.rides[n].from.live(arrival: false) ?? now) - now - stay
             if s > -30, s <= Self.hurryLeadS { g.hurry = LiveText.runOrWait(leftS: s, walkS: walkS(i, left: left)) }
             if g.hurry?.level == .ok { g.hurry = nil }
         }
         return g
+    }
+
+    /// The last fix is as good and as new as metres have to be that somebody goes by.
+    private func tellsMetres(now: Double) -> Bool {
+        isOffUnseen || (taken?.accuracy ?? .infinity) <= T.metresAcc && fixAge(now: now) <= T.metresMs
     }
 
     /// The next change of floor on a station's way, in the way's own words. The changes are gone through in their order: one lift may follow another at the same place.

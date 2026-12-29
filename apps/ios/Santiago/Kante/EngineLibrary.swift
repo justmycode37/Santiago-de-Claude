@@ -177,7 +177,11 @@ extension LocalEngine {
             config.httpCookieAcceptPolicy = .never
             config.waitsForConnectivity = false
             config.timeoutIntervalForResource = 180 // (what only trickles ends)
-            let session = URLSession(configuration: config), folder = URL.cachesDirectory.appending(path: "Kante")
+            // (the timetable may take an hour on a slow line: it ends only where nothing comes for a while, `timeoutInterval` of its request)
+            let slow = config.copy() as! URLSessionConfiguration
+            slow.timeoutIntervalForResource = 3600
+            let session = URLSession(configuration: config), large = URLSession(configuration: slow),
+                folder = URL.cachesDirectory.appending(path: "Kante")
             let log = Logger(subsystem: "app.omniroute.santiago", category: "Engine")
             return LocalEngine(.init(
                 server: server,
@@ -189,7 +193,7 @@ extension LocalEngine {
                     return (data, http)
                 },
                 getLarge: { r, part in
-                    let (data, response) = try await session.data(for: r, upTo: 64 << 20, part: part)
+                    let (data, response) = try await large.data(for: r, upTo: 64 << 20, part: part)
                     guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
                     return (data, http)
                 },

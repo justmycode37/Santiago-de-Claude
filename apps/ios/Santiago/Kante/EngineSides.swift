@@ -32,14 +32,19 @@ nonisolated final class EngineSides: Sendable {
 
     /// Private requests never enter the server race. A miss, including a missing map file, ends the request.
     /// Before the timetable is there a plan waits for it, anything else only as long as its answer may take.
+    /// - Parameter waits: false: not at all, for who asks again by itself
     func cached<T: Sendable>(_ method: String, _ request: Data, liveOnly: Bool, within seconds: Double,
+                             waits: Bool = true,
                              read: @Sendable (Data) throws -> T) async throws -> T
     {
         try Task.checkCancellation()
         // (a held ride may ask while the phone is locked: the session knows about that)
         if !local.isReady, method != "CachedRefresh" {
             let isPlan = method == "CachedPlan"
-            let stand = await local.comes(within: isPlan ? Self.comesS : seconds, tries: isPlan ? Self.tries : 1)
+            let stand = !waits ? local.stand : await local.comes(
+                within: isPlan ? Self.comesS : seconds,
+                tries: isPlan ? Self.tries : 1
+            )
             try Task.checkCancellation()
             guard stand == .ready else {
                 throw KanteError(reason: stand.mayCome ? .notYet : .private, stand: stand)
@@ -50,7 +55,10 @@ nonisolated final class EngineSides: Sendable {
         switch event {
         case .here(let value, let timetable) where !liveOnly || !timetable: return value
         case .refused(let why): throw why
-        case .notYet: throw KanteError(reason: .notYet, stand: local.isReady ? .loading(nil) : local.stand)
+        case .notYet:
+            // (a plan waits for nothing else once it is open)
+            let missing = method == "CachedPlan" ? local.ways ?? .waysComing : .loading(nil)
+            throw KanteError(reason: .notYet, stand: local.isReady ? missing : local.stand)
         default: throw KanteError(reason: .private)
         }
     }

@@ -61,6 +61,7 @@ import XCTest
         (d.tripID, d.headsign, d.live, d.dep) = ("t", "Thun", true, UInt32(Fx.at(20)))
         d.line = Fx.s3
         res.departures = [d]
+        res.realtime = true
         return res
     }()
     private nonisolated static let departures = DepartureBoard.board(response)
@@ -100,6 +101,16 @@ import XCTest
         await boards.answer()
         await refresh.value
         XCTAssertEqual(shown(m), "live")
+    }
+
+    func testWithoutLiveDataTheBoardSaysSo() async {
+        var response = Self.response
+        response.realtime = false
+        for (answer, isTimetable) in [(response, true), (Self.response, false)] {
+            let m = NearbyDepartures(now: { [unowned self] in time }, boards: DepartureBoardLoader { _ in answer })
+            await m.refresh(near: bern, directory: stops)
+            XCTAssertEqual(m.stops.first.flatMap(m.board)?.isTimetable, isTimetable)
+        }
     }
 
     /// Lifts and small stops: there is nothing to try again.

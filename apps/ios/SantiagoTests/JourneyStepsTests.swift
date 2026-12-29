@@ -241,6 +241,34 @@ final class JourneyStepsTests: XCTestCase {
         XCTAssertNil(l.requay(), "only once")
     }
 
+    /// Nobody knows its way: nothing is said of its floors, and to another platform it is estimated anew, once.
+    func testAChangeWhoseWayIsNotKnown() {
+        var api = twoRides().api
+        api.legs[2].walk.approximate = true
+        api.legs[3].ride.from.quay.level = -1
+        let j = Journey(api)
+        var l = JourneyTimeline(j, destination: "Home"), watch = WalkWatch(l)
+        XCTAssertTrue(l.steps[2].isWayUnknown)
+        XCTAssertFalse(l.steps[2].isGuess, "its time is the timetable's")
+        XCTAssertNil(l.levelChange(2))
+        watch.answered(2, nil, in: &l, speed: 1.3)
+        XCTAssertFalse(l.steps[2].estimated, "nothing has moved")
+        l.apply(
+            trip(j, 1) {
+                $0[0].quay.label = "9"; $0[0].quay.id = "q9"; $0[0].quay.pos = Kante_V1_Coord(self.north(5300))
+            },
+            ride: 1,
+            leg: 0,
+            at: Date()
+        )
+        XCTAssertEqual(l.requay(), [2])
+        XCTAssertEqual(watch.due(l), [2])
+        watch.answered(2, nil, in: &l, speed: 1.3)
+        XCTAssertEqual(l.steps[2].walkS!, 300 * 1.35 * 1.25 / 1.3, accuracy: 1)
+        XCTAssertTrue(l.steps[2].isGuess)
+        XCTAssertEqual(watch.due(l), [])
+    }
+
     func testALongerWalkToTheFirstPlatformStartsEarlier() {
         let j = Journey(Fx.direct("a", dep: 10))
         var l = JourneyTimeline(j, destination: "Home")
