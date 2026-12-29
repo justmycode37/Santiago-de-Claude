@@ -1,3 +1,4 @@
+import * as nowForget from './now-forget.ts';
 import './map-layers.ts';
 import { SETTINGS } from './settings.ts';
 import './walk-pace.ts';
@@ -208,13 +209,30 @@ function startSubpageLazy(kind: string, button: string, name: string, fetchPage:
       wantOpen = true;
       mod && settingsPage.classList.contains('open')
         ? mod.show(true)
-        : void settings.then(ensure).then(
-            (m) => wantOpen && m.show(true),
+        : void settings.then(
+            () =>
+              ensure().then(
+                (m) => wantOpen && m.show(true),
+                (e) => {
+                  if (!wantOpen) return;
+                  failed(e);
+                  layer.closed(); // (the address names the page: Settings is what is open)
+                },
+              ),
             () => {},
           );
       return true;
     },
   });
+  const failed = (e: unknown) => {
+    wantOpen = false;
+    const note = reloadNote(e, `to open ${name}`);
+    showToast(
+      note ?? `Could not open ${name}. Check your connection and try again.`,
+      6000,
+      note ? reloadAction() : undefined,
+    );
+  };
   const ensure = () =>
     (loading ??= fetchPage()
       .then((m) => ((mod = m), m.start(layer), m))
@@ -222,20 +240,9 @@ function startSubpageLazy(kind: string, button: string, name: string, fetchPage:
   byId(button).addEventListener('click', () => {
     if (mod) return;
     wantOpen = true;
-    void ensure().then(
-      (m) => {
-        if (wantOpen && settingsPage.classList.contains('open')) m.show(true), layer.open({ h: `settings/${kind}` });
-      },
-      (e) => {
-        wantOpen = false;
-        const note = reloadNote(e, `to open ${name}`);
-        showToast(
-          note ?? `Could not open ${name}. Check your connection and try again.`,
-          6000,
-          note ? reloadAction() : undefined,
-        );
-      },
-    );
+    void ensure().then((m) => {
+      if (wantOpen && settingsPage.classList.contains('open')) m.show(true), layer.open({ h: `settings/${kind}` });
+    }, failed);
   });
   SETTINGS.onOpen(() => void ensure().catch(() => {}));
 }
@@ -310,6 +317,7 @@ export function bootApp(look13: boolean, swNewer = false) {
     () => savedPlaces.start(),
     () => lastWayHome.start(),
     startSubpagesLazy,
+    () => nowForget.start(SETTINGS),
   ].forEach((fn) => fn());
   startExtensions(overlays.firstView);
   overlays.firstView.then(() => {
