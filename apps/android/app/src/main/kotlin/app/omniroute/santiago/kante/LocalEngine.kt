@@ -49,6 +49,11 @@ internal class LocalEngine(private val parts: Parts) {
         /** Something is missing that cannot be had now: a file, or live data (unless `alone`). */
         data object None : Answer
 
+        /**
+         * Not ready yet: what it needs is still on its way, so ask again in a moment. Only for what is asked `alone`.
+         */
+        data object Later : Answer
+
         /** Only the server can answer this. */
         data object Servers : Answer
     }

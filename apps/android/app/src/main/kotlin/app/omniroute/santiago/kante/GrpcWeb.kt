@@ -13,6 +13,9 @@ import okhttp3.RequestBody
 import okhttp3.Response
 import okio.BufferedSink
 
+/** The code of a [KanteException] where the engine in the app is not ready yet (gRPC: aborted, try again). */
+internal const val NOT_READY = 10
+
 /** gRPC status code. A refused request (e.g. no route) does not mean the engine is down. */
 class KanteException(
     val code: Int,
