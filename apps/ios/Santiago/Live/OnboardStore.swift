@@ -92,15 +92,15 @@ final class OnboardStore {
         let id = generation
         let fixes = app.location.recentFixes.compactMap(LiveFix.init)
         let nowMs = AppClock.now.timeIntervalSince1970 * 1000
-        guard let newest = fixes.last, nowMs - newest.time <= OnboardTuning.maxAgeMs,
-              newest.accuracy <= OnboardTuning.maxAcc
+        // Require a usable phone location before looking up vehicles around it.
+        guard let newest = fixes.last, nowMs - newest.time <= 30_000, newest.accuracy <= 100
         else {
             state = .fail(.gps, line: nil)
             return
         }
         state = .busy(planning: false)
-        let win = RideDetect.recentFixes(fixes, now: nowMs)
-        let speed = RideDetect.motion(win, now: nowMs)?.speed ?? 0
+        guard let window = RideDetect.detect(fixes, now: nowMs) else { state = .fail(.down, line: nil); return }
+        let speed = window.motion?.speed ?? 0
         let me = newest.coordinate
         var request = Kante_V1_VehiclesRequest()
         request.bbox = OnboardModel.box(around: me, half: OnboardModel.halfBox(speed: speed)).proto
@@ -112,7 +112,7 @@ final class OnboardStore {
         let keys = NearVehicles.pick(
             answer.vehicles,
             near: me,
-            heading: RideDetect.headingOf(win),
+            heading: window.heading,
             onboard: true,
             toward: app.to?.coordinate
         ).vehicles.map(\.tripKey)
@@ -120,11 +120,12 @@ final class OnboardStore {
         guard id == generation else { return }
         if got.isEmpty, !keys.isEmpty { state = .fail(.down, line: nil); return }
         let at = AppClock.now.timeIntervalSince1970
-        let byKey = Dictionary(got.map { ("\($0.tripID)|\($0.serviceDate)", $0) }, uniquingKeysWith: { a, _ in a })
-        let cands = got.compactMap(OnboardModel.candidate)
-        let ranking = RideDetect.rank(fixes, cands, now: nowMs, dest: app.to?.coordinate)
+        let options = got.compactMap { trip in OnboardModel.candidate(trip).map { (trip: trip, cand: $0) } }
+        guard let ranking = RideDetect.rank(fixes, options.map(\.cand), now: nowMs, dest: app.to?.coordinate)
+        else { state = .fail(.down, line: nil); return }
         let picks = ranking.ranked.compactMap { x -> Pick? in
-            guard let trip = byKey[x.cand.key] else { return nil }
+            guard options.indices.contains(x.index), options[x.index].cand.key == x.match.key else { return nil }
+            let trip = options[x.index].trip
             return Pick(
                 trip: trip,
                 at: at,

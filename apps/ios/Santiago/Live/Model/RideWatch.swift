@@ -45,7 +45,7 @@ nonisolated struct RideWatch: Sendable {
     /// The vehicle the journey goes by in place of the planned one, and what is said of it.
     private(set) var taken: (key: String, title: String)?
 
-    private var near: [RideCandidate] = [], trips: [String: NearTrip] = [:]
+    private var near: [(cand: RideCandidate, source: NearTrip)] = []
     private var isLooking = false, nextLook = 0.0, idle = 0.0, hit = false, crowded = false, hasLooked = false
 
     /// Only fixes after those that were there at the start count.
@@ -68,43 +68,42 @@ nonisolated struct RideWatch: Sendable {
         let fixes = f.recent.filter { $0.time >= fixesFrom }
         guard let at = fixes.last?.time, at > lastFixAt else { return nil }
         lastFixAt = at
-        let ms = now * 1000, win = RideDetect.recentFixes(fixes, now: ms)
-        guard let motion = RideDetect.motion(win, now: ms) else { seen = nil; return nil }
         let planned = Self.planned(f, now: now)
-        switch RideDetect.decide(fixes, planned, now: ms) {
-        case .planned(let key, let score) where score < RideTuning.rivalS:
-            // (the way on from the vehicle the ride goes by now stays offered)
+        let own = Set(f.trip.rides.flatMap { $0.legs.map(Self.key) }), first = Set(planned.map(\.key))
+        let others = hasLooked ? near.filter { !own.contains($0.cand.key) || first.contains($0.cand.key) } : []
+        guard let result = RideDetect.detect(fixes, planned + others.map(\.cand), now: now * 1000,
+                                             seen: seen, fixAt: at, crowded: hasLooked && crowded),
+              let motion = result.motion else { seen = nil; return nil }
+        seen = result.seen
+        if result.local.strong == true, let key = result.local.key {
+            // The way on from the vehicle the ride goes by now stays offered.
             if offer?.key == key, taken?.key == key { offer!.heldAt = now } else { offer = nil }
-            seen = nil
             return nil
-        case .unsure: (seen, offer) = (nil, nil); return nil
-        default: break
         }
+        if result.local.kind == .unsure { offer = nil; return nil }
         var look: Want?
-        if offer == nil, !isHidden, !isLooking, now >= nextLook, let z = win.last {
+        if offer == nil, !isHidden, !isLooking, now >= nextLook,
+           let last = result.indices.last, fixes.indices.contains(last) {
             idle = hasLooked ? (hit ? 0 : idle + 1) : idle
             (hit, isLooking) = (false, true)
             look = .look(Look(
-                center: z.coordinate,
-                heading: RideDetect.headingOf(win),
+                center: fixes[last].coordinate,
+                heading: result.heading,
                 half: NearVehicles.half(speed: motion.speed)
             ))
         }
-        let own = Set(f.trip.rides.flatMap { $0.legs.map(Self.key) }), first = Set(planned.map(\.key))
-        let others = hasLooked ? near.filter { !own.contains($0.key) || first.contains($0.key) } : []
-        let d = hasLooked && crowded ? RideDecision.unsure : RideDetect.decide(fixes, planned + others, now: ms)
-        switch d {
-        case .unsure: hit = true
-        case .ride(let c, _) where !dismissed.contains(c.key) && failed[c.key] ?? 0 <= now: hit = true
-        default: break
-        }
-        let sure: Bool
-        (seen, sure) = RideDetect.confirm(seen, d, fixAt: at)
-        guard case .ride(let c, let match) = d else { return look }
+        let d = result.decision
+        if d.kind == .unsure { hit = true }
+        guard d.kind == .ride, let index = d.index, index >= planned.count,
+              others.indices.contains(index - planned.count), let match = d.match else { return look }
+        let (c, had) = others[index - planned.count]
+        guard c.key == match.key else { return look }
+        let allowed = !dismissed.contains(c.key) && (failed[c.key] ?? 0) <= now
+        if allowed { hit = true }
         named = (c.key, now)
         if offer?.key == c.key { (offer!.proposal.match, offer!.heldAt) = (match, now) }
-        guard sure, !isTaking, let had = trips[c.key] else { return look }
-        let isWanted = !isPlanning && !dismissed.contains(c.key) && failed[c.key] ?? 0 <= now
+        guard result.sure, !isTaking else { return look }
+        let isWanted = !isPlanning && allowed
         if !own.contains(c.key), let n = Self.ride(on: had.trip, match, f) {
             let plansOn = isWanted && n < f.trip.rides.count - 1
             taken = (c.key, RideOfferText.title(f.trip.rides[n].line, trip: had.trip, insteadOf: f.trip.rides[n]))
@@ -135,9 +134,11 @@ nonisolated struct RideWatch: Sendable {
         isLooking = false
         nextLook = now + Self.lookS * (1 + min(2, idle))
         guard let got else { hasLooked = false; return }
-        let cands = got.trips.compactMap { OnboardModel.candidate($0.trip) }
-        (near, crowded, hasLooked) = (cands, got.crowded || got.missing > 0 || cands.count != got.trips.count, true)
-        trips = Dictionary(got.trips.map { ($0.trip.tripKey, $0) }) { a, _ in a }
+        near = got.trips.compactMap { source in
+            OnboardModel.candidate(source.trip).map { ($0, source) }
+        }
+        crowded = got.crowded || got.missing > 0 || near.count != got.trips.count
+        hasLooked = true
     }
 
     /// The way on from the trip; nil: none.
@@ -187,7 +188,7 @@ nonisolated struct RideWatch: Sendable {
     /// Another plan for the same trip is followed from here.
     mutating func replanned() {
         (offer, seen, taken, isPlanning, isTaking, isLooking) = (nil, nil, nil, false, false, false)
-        (near, trips, hasLooked, crowded, hit) = ([], [:], false, false, false)
+        (near, hasLooked, crowded, hit) = ([], false, false, false)
     }
 
     // MARK: Whether it makes sense
