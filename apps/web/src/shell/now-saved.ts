@@ -1,6 +1,5 @@
 // The journeys you saved, as cards of the page Now (docs/look-13.md): each its own rides and times, not the place it goes to. Tapped, that very journey opens; pinned,
-// it stands on top; removed, it is a saved journey no more. Their live times are asked for by the rides, seldom while it is long until then.
-import { KANTE } from '../engine.ts';
+// it stands on top; removed, it is a saved journey no more. Each asks for its live times in one question, seldom while it is long until then.
 import { nowMs } from '../now.ts';
 import { SAVED_JOURNEYS, type SavedJourney } from '../saved-places.ts';
 import { viasOf } from '../shared-journey.ts';
@@ -14,21 +13,9 @@ import { glide, plain, quietRow, quoted, steady } from './now-bits.ts';
 import { cardShell } from './now-card.ts';
 import { clock, online, passes, secs } from './now-cards.ts';
 import { nowIcon } from './now-icons.ts';
-import { rideOf } from './now-option.ts';
 import { questions } from './now-rules.ts';
-import {
-  goesOf,
-  isDue,
-  isOld,
-  placed,
-  restOf,
-  ridesIn,
-  saysOf,
-  whenOf,
-  type Heard,
-  type SavedCard,
-  type SavedRide,
-} from './now-saved-rules.ts';
+import { goesOf, isDue, isOld, placed, restOf, whenOf, type SavedCard, type SavedRide } from './saved-card.ts';
+import { savedTimes } from './saved-times.ts';
 import type { Swipes } from './now-swipe.ts';
 /** The pinned ones, by their id: kept apart from the pinned places, which go by what is there. */
 export const JOURNEY_PINS_KEY = storedList('now-journey-pins-v1', (v) =>
@@ -43,50 +30,40 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
     below = h('div', 'look-cards now-saved'),
     more = h('div', 'now-more'),
     made = new Map<string, ReturnType<typeof elementOf>>();
-  const heard = new Map<string, Heard>(),
-    tried = new Map<string, number>(),
+  const times = new Map<string, ReturnType<typeof savedTimes>>(),
     asks = questions({ secs, passes });
   let shown: SavedCard[] = [],
     all = false;
   const isPinned = (id: string) => JOURNEY_PINS_KEY.get().some((p) => p.id === id);
   const setPins = (ids: string[]) => JOURNEY_PINS_KEY.set(ids.map((id) => ({ id })));
-  const cardsNow = (now: number): SavedCard[] =>
-    SAVED_JOURNEYS.list(now * 1000).map((s) => ({
-      s,
-      says: saysOf(s, heard.get(s.id) ?? null, now),
-      pinned: isPinned(s.id),
-    }));
+  const same = (s: SavedJourney, other?: SavedJourney) =>
+    other?.id === s.id && other.t === s.t && other.snapshot === s.snapshot;
+  function cardsNow(now: number): SavedCard[] {
+    const saved = SAVED_JOURNEYS.list(now * 1000);
+    for (const [id, t] of times)
+      if (!saved.some((s) => same(s, t.saved))) {
+        times.delete(id);
+        asks.forget(id);
+      }
+    return saved.map((s) => {
+      const t = times.get(s.id) ?? times.set(s.id, savedTimes(s)).get(s.id)!;
+      return { s, says: t.says(now), pinned: isPinned(s.id) };
+    });
+  }
 
-  /** What is on show and has rides to ask for, where its answer is old by now. */
   async function refresh() {
     if (!online()) return;
     const now = nowS();
     await Promise.all(
-      shown
-        .filter(
-          ({ s, says }) =>
-            asks.isDue(s.id) ||
-            isDue(says, { asked: heard.get(s.id)?.at ?? null, tried: tried.get(s.id) ?? null }, now),
-        )
-        .map(async ({ s }) => {
-          const rides = ridesIn(s.j.rides);
-          tried.set(s.id, now);
-          if (!rides.length) return void heard.set(s.id, { rides: [], at: now });
-          // (a ride the engine does not know, for it is too far ahead, is none to ask for again at once)
-          const got = await asks.ask(s.id, () =>
-            Promise.all(
-              rides.map((r) =>
-                KANTE.trip(r).then(rideOf, (e) => {
-                  if (passes(e)) throw e;
-                  return null;
-                }),
-              ),
-            ),
-          );
-          if (got) heard.set(s.id, { rides: got.answer, at: now });
-          draw();
-          if (!got) wake();
-        }),
+      shown.map(async ({ s, says }) => {
+        const t = times.get(s.id);
+        if (!t?.available || says.is === 'there' || !(asks.isDue(s.id) || isDue(says, t, now))) return;
+        const current = () => times.get(s.id) === t && same(s, find(s.id));
+        const got = await asks.ask(s.id, () => t.refresh(now, current));
+        if (!current()) return;
+        draw();
+        if (!got) wake();
+      }),
     );
   }
 
@@ -146,7 +123,8 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
           !!first.late && v.is !== 'there' && [' ', kDelay(first.late)],
         ),
       );
-    if (v.is === 'ahead' && first?.planned)
+    else if (s.j.description) out.push(line(plain(h('span', null, s.j.description))));
+    if (v.is === 'ahead' && first?.planned && first.quay)
       out.push(
         h(
           'small',
@@ -184,7 +162,8 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
           ),
         ),
       );
-    const at = heard.get(s.id)?.at ?? null;
+    else if (v.tight) out.push(h('small', 'now-alert', nowIcon('warning', 16), h('span', null, 'Tight connection')));
+    const at = times.get(s.id)?.asked ?? null;
     if (isOld(v, at, now))
       out.push(
         h(
@@ -198,7 +177,7 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
   function paint(el: ReturnType<typeof elementOf>, now: number) {
     const { s, says, pinned } = el.card,
       w = whenOf(says, now),
-      at = heard.get(s.id)?.at ?? null,
+      at = times.get(s.id)?.asked ?? null,
       key = JSON.stringify([
         s.j.description,
         says,
@@ -238,7 +217,7 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
       all_ = cardsNow(now),
       at = placed(all_, now, all),
       cards = [...at.above, ...at.below],
-      isNew = cards.some((c) => !shown.some((o) => o.s.id === c.s.id)),
+      isNew = cards.some((c) => !shown.some((o) => same(c.s, o.s))),
       focus = document.activeElement as HTMLElement | null;
     shown = cards;
     for (const c of cards) (made.get(c.s.id) ?? made.set(c.s.id, elementOf(c)).get(c.s.id)!).card = c;
@@ -345,16 +324,17 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
     refresh,
     KEY: SAVED_JOURNEYS.KEY,
     /** Seconds until one of them is asked again. */
-    next: () =>
-      online()
-        ? Math.min(
-            asks.next(shown.map((c) => c.s.id)),
-            ...shown.map(({ s, says }) => {
-              const at = heard.get(s.id)?.at;
-              return at == null ? Infinity : Math.max(20, restOf(says, nowS()) - (nowS() - at));
-            }),
-          )
-        : Infinity,
+    next: () => {
+      if (!online()) return Infinity;
+      const active = shown.filter(({ s, says }) => says.is !== 'there' && times.get(s.id)?.available);
+      return Math.min(
+        asks.next(active.map((c) => c.s.id)),
+        ...active.map(({ s, says }) => {
+          const at = times.get(s.id)?.asked;
+          return at == null ? Infinity : Math.max(20, restOf(says, nowS()) - (nowS() - at));
+        }),
+      );
+    },
     goes: () => shown.flatMap((c) => goesOf(c.says)),
   };
 }

@@ -1,92 +1,27 @@
-// What the page Now says of a journey you saved, which of them it shows and when it asks for their live times (SavedCard.swift of the iPhone app). Nothing of the
-// page in here; times are Unix seconds.
+// Placement, presentation and refresh intervals for saved journeys on Now. Times are Unix seconds.
 import { distM } from '../geo.ts';
 import type { SavedJourney } from '../saved-places.ts';
 import { GRACE_S, minutesTo, otherDay } from './now-rules.ts';
-export type RideOff = 'cancelled' | 'from' | 'to';
+
 export interface SavedRide {
   label: string;
   from: string;
   to: string;
   dep: number;
-  arr: number;
   late: number;
-  category?: string;
+  category: string;
   quay?: string;
   planned?: string;
-  off?: RideOff;
 }
-/** `rides`: as they were heard at `at`, null for one the engine does not know (any more). */
-export interface Heard {
-  rides: (SavedRide | null)[];
-  at: number;
-}
-
-/** The rides to ask for, each by its name (`ridesOf`). */
-export const ridesIn = (rides: string) => rides.split(' ').filter(Boolean);
-const hm = (s: string) => {
-  const m = /(\d\d?):(\d\d)/.exec(s);
-  return m ? +m[1] * 3600 + +m[2] * 60 : null;
-};
-/** From one time of day to a later one, over midnight too. */
-const gap = (a: number | null, b: number | null) =>
-  a == null || b == null ? 0 : (((b - a) % 86_400) + 86_400) % 86_400;
-/** What was written down as it was saved ("14:05 – 15:10 · IC 8", then a line a ride): its rides, and how long the walks to the first and from the last take. */
-export function writtenOf({ j, dep }: Pick<SavedJourney, 'j' | 'dep'>): {
-  rides: SavedRide[];
-  before: number;
-  after: number;
-} {
-  const [head = '', ...lines] = (j.description ?? '').split('\n'),
-    [start, end] = head.split(' – ').map(hm);
-  const rides = lines.flatMap((line): SavedRide[] => {
-    const m = /^(\d\d?:\d\d) (.*) → (\d\d?:\d\d) (.*) · (.*)$/.exec(line);
-    if (!m) return [];
-    const at = dep + gap(start, hm(m[1]));
-    return [{ label: m[5], from: m[2], to: m[4], dep: at, arr: at + gap(hm(m[1]), hm(m[3])), late: 0 }];
-  });
-  const last = lines.length ? /→ (\d\d?:\d\d) /.exec(lines[lines.length - 1]) : null;
-  const before = rides.length ? gap(start, hm(lines[0])) : 0;
-  // (a minute is none: the ride was a little late as it was saved)
-  return { rides, before: before < 120 ? 0 : before, after: last ? gap(hm(last[1]), end) : 0 };
-}
-
 export type SavedSays = {
-  /** `walk`: it begins on foot, so it is you who leaves. `gone`: its first ride has left. `there`: it has arrived. */
   is: 'ahead' | 'gone' | 'there';
   walk: boolean;
   leave: number;
   arrive: number;
   rides: SavedRide[];
-  /** What it cannot be made for any more. */
-  off: { why: RideOff; ride: SavedRide } | { why: 'missed'; ride: SavedRide } | null;
+  off: { why: 'missed' | 'cancelled' | 'from' | 'to'; ride: SavedRide } | null;
+  tight: boolean;
 };
-export function saysOf(s: SavedJourney, heard: Heard | null, now: number): SavedSays {
-  const w = writtenOf(s),
-    n = Math.max(w.rides.length, heard?.rides.length ?? 0),
-    rides = Array.from({ length: n }, (_, i) => {
-      const told = heard?.rides[i],
-        was = w.rides[i];
-      // (a vehicle's trip may only say "S": the line keeps the name it was saved with)
-      return told ? { ...told, label: was?.label || told.label } : was;
-    }).filter((r) => !!r);
-  const first: SavedRide | undefined = rides[0],
-    last = rides[rides.length - 1];
-  const leave = rides.length ? first.dep - w.before : s.dep,
-    arrive = heard?.rides.length && heard.rides[n - 1] ? last.arr + w.after : Math.max(s.arr, leave);
-  // (a ride that has left took them along, whatever is heard of it now; where they get off matters until then)
-  const off = rides.find((r) => r.off && (r.off === 'to' ? r.arr : r.dep + GRACE_S) > now),
-    at = rides.findIndex((r, i) => i > 0 && !r.off && r.dep > now && r.dep < rides[i - 1].arr);
-  return {
-    is: arrive <= now ? 'there' : (first?.dep ?? leave) <= now - GRACE_S ? 'gone' : 'ahead',
-    walk: w.before > 0,
-    leave,
-    arrive,
-    rides,
-    off: arrive <= now ? null : off ? { why: off.off!, ride: off } : at > 0 ? { why: 'missed', ride: rides[at] } : null,
-  };
-}
-
 /** How many there are without "Show all", and from when before it leaves one stands above Home and Work: before that they are what the page is opened for. */
 export const MOST = 3,
   SOON_S = 3 * 3600;

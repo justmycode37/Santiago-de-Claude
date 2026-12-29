@@ -217,7 +217,12 @@ function applyTrip(ride: JourneyRide, n: number, trip: Trip) {
     if (!s.skipped) for (const t of ['arr', 'dep'] as const) if (s[t] != null) s[t] = prev = Math.max(prev, s[t]!);
 }
 /** What the engine answered of the trip of leg `n`, if there is news of it (`Refresh`). */
-function take(ride: JourneyRide, n: number, answer: RefreshResponse | null | undefined, now: number): boolean {
+function take(
+  ride: JourneyRide,
+  n: number,
+  answer: Pick<RefreshResponse, 'trips' | 'realtime'> | null | undefined,
+  now: number,
+): boolean {
   const { tripId, serviceDate } = ride.legs[n],
     trip = answer?.trips.find((t) => t.tripId === tripId && t.serviceDate === serviceDate),
     k = ride.live[n];

@@ -157,6 +157,8 @@ export const SAVED_PLACES = { KEY, list, get, find, label, matching, count, notS
 export interface SavedJourney {
   id: string;
   j: SharedJourney;
+  /** Local only, outside the shared journey. An unreadable snapshot leaves the written description intact. */
+  snapshot?: string;
   dep: number;
   arr: number;
   t: number;
@@ -182,7 +184,8 @@ function cleanJourney(v: unknown): SavedJourney | null {
     (arr as number) < (dep as number)
   )
     return null;
-  return { id, j, dep: dep as number, arr: arr as number, t: t as number };
+  const snapshot = typeof o.snapshot === 'string' ? o.snapshot : undefined;
+  return { id, j, dep: dep as number, arr: arr as number, t: t as number, snapshot };
 }
 const J_KEY = storedList('saved-journeys-v1', cleanJourney);
 const near = (a: LngLat, b: LngLat) => Math.abs(a[0] - b[0]) < 1e-4 && Math.abs(a[1] - b[1]) < 1e-4;
@@ -213,9 +216,9 @@ export const SAVED_JOURNEYS = {
   find: (j: SharedJourney, now = Date.now()): SavedJourney | null =>
     listJourneys(now).find((e) => sameJourney(e.j, j)) ?? null,
   count: (now = Date.now()) => listJourneys(now).length,
-  add(j: SharedJourney, dep: number, arr: number, now = Date.now()): boolean {
+  add(j: SharedJourney, dep: number, arr: number, now = Date.now(), snapshot?: string): boolean {
     const t = Math.round(now),
-      e = cleanJourney({ id: newJourneyId(), j, dep, arr, t }),
+      e = cleanJourney({ id: newJourneyId(), j, dep, arr, t, snapshot }),
       items = listJourneys(t);
     return (
       !!e &&

@@ -1,6 +1,8 @@
 // The journeys you saved, as cards of the page Now (docs/look-13.md): which are shown and where, what one says, when its live times are asked for, and what
 // "Remove" and "Undo" do. The cases are those of the iPhone app's SavedCardTests.
-//   node apps/web/tests/test_look_now_saved.mts
+//   node --experimental-test-module-mocks apps/web/tests/test_look_now_saved.mts
+import { create } from '@bufbuild/protobuf';
+import * as PB from '../src/gen/kante/v1/engine_pb.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { SAVED_JOURNEYS, type SavedJourney } from '../src/saved-places.ts';
@@ -11,13 +13,10 @@ import {
   isOld,
   placed,
   restOf,
-  ridesIn,
-  saysOf,
   whenOf,
-  writtenOf,
   type SavedCard,
-  type SavedRide,
-} from '../src/shell/now-saved-rules.ts';
+  type SavedSays,
+} from '../src/shell/saved-card.ts';
 import { useBackend } from '../src/store.ts';
 import {
   ROOT,
@@ -28,6 +27,8 @@ import {
   finish,
   group,
   memStorage,
+  loadMod,
+  defer,
   test,
   testAsync,
   withMocks,
@@ -57,56 +58,237 @@ const saved = (
       description,
     },
   }) as SavedJourney;
-const ride = (from: string, to: string, dep: number, arr: number, more: Partial<SavedRide> = {}): SavedRide => ({
-  label: 'IC 8',
-  from,
-  to,
-  dep: T + dep * MIN,
-  arr: T + arr * MIN,
-  late: 0,
-  ...more,
-});
-const both = (a: Partial<SavedRide> = {}, b: Partial<SavedRide> = {}) => ({
-  at: T,
-  rides: [ride('Bern', 'Olten', 0, 27, a), ride('Olten', 'Zürich HB', 35, 65, b)],
-});
-
-group('What was written down with it');
-test('its rides, for the questions to the engine; none on foot', () => {
-  deepEq([ridesIn(saved().j.rides), ridesIn('')], [['st:a|1|st:b|IC8', 'st:b|2|st:c|107'], []]);
-});
-test('lines, stops and times without any answer, and the walks at both ends', () => {
-  const w = writtenOf(saved());
-  deepEq(w, {
-    rides: [ride('Bern', 'Olten', 0, 27), { ...ride('Olten', 'Zürich HB', 35, 65), label: '107' }],
-    before: 0,
-    after: 0,
+// The old card compared trip times without the walk between platforms.
+const asked: PB.HeldJourney[][] = [],
+  plans: PB.PlanRequest[] = [];
+let refresh = async () => create(PB.RefreshResponseSchema, { realtime: true }),
+  planned = create(PB.PlanResponseSchema);
+const engine = {
+  refresh(held: PB.HeldJourney[], remote = false) {
+    assert(!remote, 'private refresh');
+    asked.push(held);
+    return refresh();
+  },
+  async plan(body: PB.PlanRequest, remote = false) {
+    assert(!remote, 'private plan');
+    plans.push(body);
+    return planned;
+  },
+};
+let savedTimes: (s: SavedJourney) => {
+    available: boolean;
+    says(now: number): SavedSays;
+    refresh(now: number, current: () => boolean): Promise<void>;
+  },
+  snapshot: (j: PB.Journey, station?: boolean, live?: PB.RefreshResponse) => string;
+await withMocks(
+  [
+    ['engine.ts', { KANTE: engine }, SRC_URL],
+    ['settings.ts', { SETTINGS: { prefs: () => ({ walkKmh: 4.7 }), transportations: () => [] } }, SRC_URL],
+  ],
+  async () => {
+    ({ savedTimes } = await loadMod('shell/saved-times.ts', SRC_URL));
+    const { journeyOf, KanteJourney } = await loadMod('engine-journey.ts', SRC_URL),
+      { hear } = await loadMod('said.ts', SRC_URL),
+      { snapshotOf } = await loadMod('saved-snapshot.ts', SRC_URL);
+    snapshot = (j, station = false, live) => {
+      const conn = journeyOf(j);
+      if (live) {
+        KanteJourney.take(conn.parts[1], 0, live, (T - 900) * 1000);
+        hear(conn, live.said[0]);
+      }
+      return snapshotOf(conn, station);
+    };
+  },
+);
+const whenSaved = (s: SavedJourney, now: number) => savedTimes(s).says(now);
+const says = (now: number) => whenSaved(saved(), now);
+const date = '2026-12-27';
+const trip = (id = 'original') =>
+  create(PB.JourneySchema, {
+    id,
+    dep: T - 300,
+    arr: T + 3900,
+    legs: [
+      { kind: { case: 'walk', value: { kind: PB.WalkKind.ACCESS, dep: T - 300, durationS: 300, distanceM: 450 } } },
+      {
+        kind: {
+          case: 'ride',
+          value: {
+            tripId: id,
+            serviceDate: date,
+            line: { category: 'IC', name: 'IC 8' },
+            from: { seq: 1, dep: T, quay: { stationName: 'Bern', label: '4', pos: { latE7: 469123456 } } },
+            to: { seq: 2, arr: T + 1500, quay: { stationName: 'Olten' } },
+          },
+        },
+      },
+      { kind: { case: 'walk', value: { kind: PB.WalkKind.TRANSFER, dep: T + 1500, durationS: 420, distanceM: 510 } } },
+      {
+        kind: {
+          case: 'ride',
+          value: {
+            tripId: 'second',
+            serviceDate: date,
+            line: { category: 'S', name: 'S 2' },
+            from: { seq: 3, dep: T + 1800, quay: { stationName: 'Olten' } },
+            to: { seq: 4, arr: T + 3900, quay: { stationName: 'Zürich HB' } },
+          },
+        },
+      },
+    ],
+    said: {
+      leave: T - 300,
+      beThere: T,
+      arrive: T + 3900,
+      rides: [
+        { firstLeg: 1, lastLeg: 1 },
+        { firstLeg: 3, lastLeg: 3 },
+      ],
+    },
   });
-  const walked = writtenOf(saved('a', T - 10 * MIN, '13:55 – 15:16 · IC 8\n14:05 Bern → 15:10 Zürich HB · IC 8'));
-  deepEq([walked.before, walked.after, walked.rides[0].dep], [600, 360, T]);
-  const night = writtenOf(saved('a', T, '23:50 – 00:20 · S1\n23:58 Bern → 00:20 Thun · S1'));
-  deepEq([night.before, night.after, night.rides[0].arr - night.rides[0].dep], [480, 0, 22 * MIN]);
-  eq(
-    writtenOf(saved('a', T, '14:04 – 15:10 · IC 8\n14:05 Bern → 15:10 Zürich HB · IC 8')).before,
-    0,
-    'a minute is no walk',
-  );
-  deepEq(writtenOf(saved('a', T, 'whatever it was')), { rides: [], before: 0, after: 0 });
+const live = (lateMin: number) =>
+  create(PB.RefreshResponseSchema, {
+    realtime: true,
+    trips: [
+      {
+        tripId: 'original',
+        serviceDate: date,
+        calls: [
+          { seq: 1, dep: T + lateMin * 60, quay: { stationName: 'Bern', label: '7' } },
+          { seq: 2, arr: T + 1560, quay: { stationName: 'Olten' } },
+        ],
+      },
+    ],
+    said: [
+      {
+        leave: T - 300 + lateMin * 60,
+        beThere: T + lateMin * 60,
+        arrive: T + 3950,
+        lateMin,
+        rides: [
+          { firstLeg: 1, lastLeg: 1, board: { movedFrom: '4' } },
+          { firstLeg: 3, lastLeg: 3 },
+        ],
+        changes: [{ level: PB.ChangeLevel.MISSED }],
+      },
+    ],
+  });
+const current = () => true;
+group('Saved journey and its live answer');
+await testAsync(
+  'a positive gap can still miss the connection. One local refresh sends the walk and displays what Rust said',
+  async () => {
+    useBackend(memStorage());
+    try {
+      const s = saved('a', T - 300, 'Written fallback without times'),
+        now = (T - H) * 1000;
+      assert(SAVED_JOURNEYS.add(s.j, s.dep, s.arr, now, snapshot(trip())));
+      const stored = SAVED_JOURNEYS.list(now)[0];
+      assert(
+        stored.snapshot && !stored.snapshot.includes('469123456') && !JSON.stringify(stored.j).includes('original'),
+      );
+      const card = savedTimes(stored);
+      refresh = async () => live(4);
+      await card.refresh(T - 600, current);
+      const a = card.says(T - 600);
+      deepEq(
+        [asked.length, asked[0].length, asked[0][0].legs.map((l) => l.kind.case)],
+        [1, 1, ['walk', 'ride', 'walk', 'ride']],
+      );
+      deepEq(
+        [
+          a.leave,
+          a.arrive,
+          a.off?.why,
+          a.off?.ride.from,
+          a.rides[0].late,
+          a.rides[0].quay,
+          a.rides[0].planned,
+          a.rides[0].label,
+        ],
+        [T - 60, T + 3950, 'missed', 'Olten', 4, '7', '4', 'IC 8'],
+      );
+      assert(a.walk && whenOf(a, T - 600).word === 'Leave at');
+      refresh = async () =>
+        create(PB.RefreshResponseSchema, { realtime: true, trips: [{ tripId: 'second', serviceDate: date }] });
+      await card.refresh(T - 500, current);
+      refresh = async () => create(PB.RefreshResponseSchema, { realtime: true });
+      await card.refresh(T - 400, current);
+      const known = asked.at(-1)![0].legs[1].kind;
+      assert(known.case === 'ride' && known.value.lastDep === T + 240 && known.value.dep === T);
+      deepEq(card.says(T - 400), a, 'no news keeps the delay, platform and assessment');
+      const pending = defer<PB.RefreshResponse>();
+      refresh = () => pending.p;
+      let here = true;
+      const p = card.refresh(T - 300, () => here);
+      here = false;
+      pending.res(live(11));
+      await p;
+      deepEq(card.says(T - 300), a, 'a removed or re-saved card ignores late replies');
+    } finally {
+      useBackend(null);
+    }
+  },
+);
+await testAsync(
+  'a delay already known at save survives reopening. A saved station starts at the platform',
+  async () => {
+    const card = savedTimes({ ...saved(), snapshot: snapshot(trip(), true, live(5)) });
+    const view = card.says(T - 600);
+    deepEq([view.walk, view.leave, view.rides[0].late, view.rides[0].quay], [false, T + 300, 5, '7']);
+    refresh = async () => create(PB.RefreshResponseSchema, { realtime: true });
+    await card.refresh(T - 600, current);
+    const leg = asked.at(-1)![0].legs[1].kind;
+    assert(leg.case === 'ride' && leg.value.lastDep === T + 300 && leg.value.lastAt === T - 900 && leg.value.dep === T);
+  },
+);
+await testAsync('a reissued trip ID is recovered once by wanted, never best or a network request', async () => {
+  const missing = Object.assign(new Error('unknown'), { code: 5 });
+  refresh = async () => {
+    throw missing;
+  };
+  for (const found of [false, true]) {
+    const s = { ...saved(), snapshot: snapshot(trip()) },
+      card = savedTimes(s);
+    plans.length = 0;
+    planned = create(PB.PlanResponseSchema, {
+      journeys: [trip('different'), trip('reissued')],
+      choice: { best: 'different', wanted: found ? 'reissued' : undefined },
+    });
+    await card.refresh(T - 600, current);
+    eq(card.available, found, 'only an exact replacement can be refreshed again');
+    await card.refresh(T - 500, current);
+    assert(!card.available && !card.says(T - 500).rides.length, 'an unknown service falls back to the written trip');
+    const r = asked.at(-1)![0].legs[1].kind;
+    assert(r.case === 'ride' && r.value.tripId === (found ? 'reissued' : 'original'));
+    deepEq([plans.length, plans[0].choose?.wanted?.rides], [1, s.j.rides]);
+  }
 });
-
+test('missing, damaged or walking-only snapshots keep the written fallback and make no request', () => {
+  for (const data of [
+    undefined,
+    'bad',
+    snapshot(create(PB.JourneySchema, { legs: [{ kind: { case: 'walk', value: { durationS: 300 } } }] })),
+  ]) {
+    const s = { ...saved(), snapshot: data },
+      card = savedTimes(s);
+    assert(!card.available);
+    deepEq([card.says(T).leave, card.says(T).arrive, card.says(T).rides], [s.dep, s.arr, []]);
+  }
+});
 group('What a card says');
-const says = (now: number, heard = null as ReturnType<typeof both> | null, s = saved()) => saysOf(s, heard, now);
 test('when it leaves: in minutes when it is near, else the time and the day', () => {
   const when = (min: number, s = saved()) => {
     const now = T - min * MIN;
-    return whenOf(says(now, null, s), now);
+    return whenOf(whenSaved(s, now), now);
   };
   deepEq(when(12), { word: 'Leaves in', min: 12 });
   deepEq(when(0), { word: 'Leaves in', min: 0 });
   deepEq(when(120), { word: 'Leaves at', at: T, day: null });
   deepEq(when(24 * 60), { word: 'Leaves at', at: T, day: 'tomorrow' });
-  const walk = saved('a', T - 10 * MIN, '13:55 – 15:10 · IC 8\n14:05 Bern → 15:10 Zürich HB · IC 8');
-  deepEq(when(22, walk), { word: 'Leave in', min: 12 }, 'it begins on foot: it is you who leaves');
+  const walk = { ...saved(), snapshot: snapshot(trip()) };
+  deepEq(when(17, walk), { word: 'Leave in', min: 12 }, 'it begins on foot: it is you who leaves');
   deepEq(
     [when(-1), when(-66)],
     [
@@ -115,43 +297,10 @@ test('when it leaves: in minutes when it is near, else the time and the day', ()
     ],
   );
 });
-test('late: it leaves and arrives later, and the walk goes with it', () => {
-  const v = says(T, both({ dep: T + 4 * MIN, late: 4 }, { arr: T + 70 * MIN }));
-  deepEq([v.is, v.leave, v.arrive, whenOf(v, T)], ['ahead', T + 4 * MIN, T + 70 * MIN, { word: 'Leaves in', min: 4 }]);
-  const walk = saved('a', T - 10 * MIN, '13:55 – 15:16 · IC 8\n14:05 Bern → 15:10 Zürich HB · IC 8'),
-    w = saysOf(walk, { at: T, rides: [ride('Bern', 'Zürich HB', 5, 70)] }, T - H);
-  deepEq([w.leave, w.arrive], [T - 5 * MIN, T + 76 * MIN]);
-});
-test('cancelled, a stop left out, a change that is missed: said, and not counted down to', () => {
-  const off = (h: ReturnType<typeof both>, now = T - 12 * MIN) => {
-    const v = says(now, h);
-    return [v.off?.why ?? null, v.off?.ride.from ?? null, whenOf(v, now).word];
-  };
-  deepEq(off(both()), [null, null, 'Leaves in']);
-  deepEq(off(both({ off: 'cancelled' })), ['cancelled', 'Bern', 'Leaves at']);
-  deepEq(off(both({}, { off: 'to' })), ['to', 'Olten', 'Leaves at']);
-  deepEq(off(both({ arr: T + 36 * MIN, late: 9 })), ['missed', 'Olten', 'Leaves at']);
-  deepEq(off(both({ arr: T + 35 * MIN })), [null, null, 'Leaves in'], 'to the minute it is still one');
-  deepEq(off(both({ off: 'cancelled' }), T + 10 * MIN)[0], null, 'it has left by now, whatever is said of it');
-  deepEq(off(both({ off: 'to' }), T + 10 * MIN)[0], 'to', 'on the way there it matters where it stops');
-});
-test('a line keeps the name it was saved with: the vehicle\'s trip may only say "S"', () => {
-  deepEq(
-    says(T, both({ label: 'IC' }, { label: '' })).rides.map((r) => r.label),
-    ['IC 8', '107'],
-  );
-});
-test('a ride the engine does not know is told as it was saved', () => {
-  const v = says(T - H, { at: T, rides: [null, ride('Olten', 'Zürich HB', 35, 68)] } as unknown as ReturnType<
-    typeof both
-  >);
-  deepEq([v.leave, v.arrive, v.rides[0].label], [T, T + 68 * MIN, 'IC 8']);
-});
-
 group('Which are shown, and where');
 const card = (id: string, inH: number, pinned = false, now = T): SavedCard => {
   const s = saved(id, now + inH * H);
-  return { s, says: saysOf(s, null, now), pinned };
+  return { s, says: whenSaved(s, now), pinned };
 };
 const at = (cards: SavedCard[], all = false) => {
   const p = placed(cards, T, all);
@@ -212,63 +361,6 @@ test('often in the last hour and on the way, seldom before, once long before, ne
     [false, true, false],
   );
 });
-await testAsync("a vehicle's trip as a ride: its times, platform, delay and what is off", async () => {
-  await withMocks(
-    [
-      ['engine-journey.ts', { runs: () => true }, SRC_URL],
-      ['ride-trouble.ts', { rideTrouble: () => null }],
-      [
-        'journey-steps.ts',
-        {
-          buildSteps: () => [],
-          endOf: () => 0,
-          isRide: () => true,
-          spareOf: () => ({}),
-          startOf: () => 0,
-          lineLabel: (l: { name: string }) => l.name,
-          liveMs: (c: Record<string, number> | undefined, w: string) => (c?.[w] == null ? null : c[w] * 1000),
-          stopName: (c: { quay: { stationName: string } }) => c.quay.stationName,
-          lateMin: (c: { dep: number; aimedDep: number }) => Math.round((c.dep - c.aimedDep) / 60),
-        },
-      ],
-    ],
-    async () => {
-      const { rideOf } = (await import(`${new URL('../src/shell/now-option.ts', import.meta.url).href}`)) as {
-        rideOf(t: unknown): SavedRide | null;
-      };
-      const call = (seq: number, stationName: string, more = {}) => ({
-        seq,
-        quay: { stationName, label: '7' },
-        dep: 700,
-        aimedDep: 520,
-        arr: 690,
-        ...more,
-      });
-      const trip = {
-        cancelled: false,
-        fromSeq: 2,
-        toSeq: 3,
-        line: { name: 'IC 8', category: 'IC' },
-        calls: [call(1, 'Thun'), call(2, 'Bern', { plannedLabel: '4' }), call(3, 'Olten', { arr: 900 })],
-      };
-      deepEq(rideOf(trip), {
-        label: 'IC 8',
-        from: 'Bern',
-        to: 'Olten',
-        dep: 700,
-        arr: 900,
-        late: 3,
-        category: 'IC',
-        quay: '7',
-        planned: '4',
-      });
-      eq(rideOf({ ...trip, cancelled: true })?.off, 'cancelled');
-      eq(rideOf({ ...trip, calls: [trip.calls[1], { ...trip.calls[2], skipped: true }] })?.off, 'to');
-      eq(rideOf({ ...trip, toSeq: 9 }), null, 'a stop it does not make at all');
-    },
-  );
-});
-
 group('Removed, and back');
 test('"Undo" brings the very journey back, and not twice', () => {
   useBackend(memStorage());
@@ -306,6 +398,7 @@ test('its words are in all three languages', () => {
     'Saved journeys',
     'Show all',
     'Show fewer',
+    'Tight connection',
     'is cancelled',
     'no longer stops at',
     'Not enough time to change at',
