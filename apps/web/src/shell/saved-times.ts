@@ -4,7 +4,8 @@ import { KanteJourney, journeyOf, type Journey, type JourneyRide, type RideTripL
 import { CODE, ChangeLevel, type Journey as Plan } from '../kante-api.ts';
 import { held, hear, saidChange, saidLate, saidOf, saidWith } from '../said.ts';
 import { sharedQuery } from '../shared-journey.ts';
-import type { SavedJourney } from '../saved-places.ts';
+import { SAVED_JOURNEYS, type SavedJourney } from '../saved-places.ts';
+import { snapshotOf } from '../saved-snapshot.ts';
 import { lineLabel } from '../app/line-ui.ts';
 import { rideTrouble } from '../app/ride-trouble.ts';
 import { GRACE_S } from './now-rules.ts';
@@ -34,25 +35,32 @@ export function savedTimes(s: SavedJourney) {
   let plan = resume(s),
     retried = false,
     busy = false;
+  const stamps = () => (plan ? rides(plan.conn).flatMap((r) => r.live.map((k) => k.at / 1000)) : []);
   const state = {
     saved: s,
-    asked: null as number | null,
+    asked: Math.max(0, ...stamps()) || null,
+    // A partial answer can postpone the next poll, but cannot freshen a missing ride.
+    get heard() {
+      return plan ? Math.min(...stamps()) || null : null;
+    },
     tried: null as number | null,
     get available() {
       return !!plan && !busy;
     },
-    says: (now: number) => saysOf(s, plan, now),
+    says: (now: number): SavedSays => saysOf(state.saved, plan, now),
     async refresh(now: number, current: () => boolean) {
       if (!plan || busy || !current()) return;
       busy = true;
       state.tried = now;
       const { conn } = plan;
       try {
-        const answer = await KANTE.refresh([held(conn)]);
-        if (!current() || !answer?.realtime) return;
-        for (const r of rides(conn)) r.legs.forEach((_, n) => KanteJourney.take(r, n, answer, now * 1000));
-        hear(conn, answer.said[0]);
-        if (answer.trips.length || answer.said[0]?.leave) state.asked = now;
+        const answer = await KANTE.refresh([held(conn)]),
+          said = answer?.said[0],
+          parts = rides(conn);
+        if (!current() || !answer?.realtime || !said?.leave || said.rides.length !== parts.length) return;
+        const news = parts.flatMap((r) => r.legs.map((_, n) => KanteJourney.take(r, n, answer, now * 1000)));
+        if (!news.some(Boolean)) return;
+        hear(conn, said);
       } catch (e) {
         if ((e as KanteError)?.code !== CODE.NotFound || !current()) throw e;
         if (retried) return void (plan = null);
@@ -61,12 +69,17 @@ export function savedTimes(s: SavedJourney) {
         const j = s.j,
           options = await KanteJourney.plans(j.from.lngLat, j.to, sharedQuery(j), { rides: j.rides }, j.via);
         if (!current()) return;
-        if (!options?.shared || !rides(options.shared).length) return void (plan = null);
+        if (!options?.shared || !saidWith(rides(options.shared)[0])?.leave) return void (plan = null);
         plan = { conn: options.shared, station: plan.station };
-        state.asked = now;
       } finally {
         busy = false;
       }
+      state.asked = now;
+      const snapshot = snapshotOf(plan.conn, plan.station, state.saved.snapshot);
+      if (snapshot)
+        state.saved =
+          SAVED_JOURNEYS.refresh(state.saved, snapshot, plan.conn.said?.arrive || plan.conn.arr, now * 1000) ??
+          state.saved;
     },
   };
   return state;

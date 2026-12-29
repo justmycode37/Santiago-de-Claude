@@ -76,7 +76,11 @@ const engine = {
   },
 };
 let savedTimes: (s: SavedJourney) => {
+    saved: SavedJourney;
     available: boolean;
+    heard: number | null;
+    asked: number | null;
+    tried: number | null;
     says(now: number): SavedSays;
     refresh(now: number, current: () => boolean): Promise<void>;
   },
@@ -232,6 +236,76 @@ await testAsync(
   },
 );
 await testAsync(
+  'a confirmed delay survives reload. Partial news cannot freshen the missing ride or loop on storage',
+  async () => {
+    useBackend(memStorage());
+    const s = { ...saved(), snapshot: snapshot(trip()) },
+      full = live(4);
+    full.trips.push(
+      create(PB.TripSchema, {
+        tripId: 'second',
+        serviceDate: date,
+        calls: [
+          { seq: 3, dep: T + 1800 },
+          { seq: 4, arr: T + 3950 },
+        ],
+      }),
+    );
+    SAVED_JOURNEYS.KEY.set([s]);
+    let writes = 0;
+    const off = SAVED_JOURNEYS.KEY.onChange(() => writes++);
+    try {
+      const card = savedTimes(s);
+      refresh = async () => full;
+      await card.refresh(T - 600, current);
+      const read = () => SAVED_JOURNEYS.list((T - 500) * 1000)[0],
+        reopened = savedTimes(read());
+      deepEq(card.saved, read());
+      eq(read().arr, T + 3950);
+      deepEq(reopened.says(T - 500), card.says(T - 500));
+      assert(!isDue(reopened.says(T - 599), reopened, T - 599));
+      const zero = live(11);
+      zero.said[0].leave = 0;
+      for (const reply of [full, zero, { ...live(11), realtime: false }, { ...live(11), trips: [] }]) {
+        refresh = async () => reply;
+        await reopened.refresh(T - 500, current);
+      }
+      eq(writes, 1, 'unchanged or unconfirmed answers do not notify storage listeners');
+      deepEq(reopened.says(T - 500), card.says(T - 500));
+      const partial = live(4);
+      partial.trips = [structuredClone(full.trips[1])];
+      partial.trips[0].calls[1].arr = partial.said[0].arrive = T + 4000;
+      refresh = async () => partial;
+      await reopened.refresh(T - 400, current);
+      const again = savedTimes(read()),
+        view = again.says(T - 400);
+      deepEq([writes, view.rides[0].late, view.arrive, again.heard, again.asked], [2, 4, T + 4000, T - 500, T - 400]);
+    } finally {
+      off();
+      useBackend(null);
+    }
+  },
+);
+await testAsync('a pending reply cannot overwrite deletion, re-save or timetable renewal', async () => {
+  useBackend(memStorage());
+  try {
+    const s = { ...saved(), snapshot: snapshot(trip()) };
+    for (const newer of [[], [{ ...s, t: 2 }], [{ ...s, snapshot: snapshot(trip('renewed')) }]]) {
+      SAVED_JOURNEYS.KEY.set([s]);
+      const pending = defer<PB.RefreshResponse>();
+      refresh = () => pending.p;
+      const p = savedTimes(s).refresh(T - 600, current);
+      SAVED_JOURNEYS.KEY.set(newer);
+      const before = SAVED_JOURNEYS.KEY.get();
+      pending.res(live(11));
+      await p;
+      deepEq(SAVED_JOURNEYS.KEY.get(), before);
+    }
+  } finally {
+    useBackend(null);
+  }
+});
+await testAsync(
   'a delay already known at save survives reopening. A saved station starts at the platform',
   async () => {
     const card = savedTimes({ ...saved(), snapshot: snapshot(trip(), true, live(5)) });
@@ -248,21 +322,28 @@ await testAsync('a reissued trip ID is recovered once by wanted, never best or a
   refresh = async () => {
     throw missing;
   };
-  for (const found of [false, true]) {
-    const s = { ...saved(), snapshot: snapshot(trip()) },
-      card = savedTimes(s);
-    plans.length = 0;
-    planned = create(PB.PlanResponseSchema, {
-      journeys: [trip('different'), trip('reissued')],
-      choice: { best: 'different', wanted: found ? 'reissued' : undefined },
-    });
-    await card.refresh(T - 600, current);
-    eq(card.available, found, 'only an exact replacement can be refreshed again');
-    await card.refresh(T - 500, current);
-    assert(!card.available && !card.says(T - 500).rides.length, 'an unknown service falls back to the written trip');
-    const r = asked.at(-1)![0].legs[1].kind;
-    assert(r.case === 'ride' && r.value.tripId === (found ? 'reissued' : 'original'));
-    deepEq([plans.length, plans[0].choose?.wanted?.rides], [1, s.j.rides]);
+  useBackend(memStorage());
+  try {
+    for (const found of [false, true]) {
+      const s = { ...saved(), snapshot: snapshot(trip()) },
+        card = savedTimes(s);
+      SAVED_JOURNEYS.KEY.set([s]);
+      plans.length = 0;
+      planned = create(PB.PlanResponseSchema, {
+        journeys: [trip('different'), trip('reissued')],
+        choice: { best: 'different', wanted: found ? 'reissued' : undefined },
+      });
+      await card.refresh(T - 600, current);
+      eq(card.available, found, 'only an exact replacement can be refreshed again');
+      eq(SAVED_JOURNEYS.KEY.get()[0].snapshot, found ? snapshot(trip('reissued')) : s.snapshot);
+      await card.refresh(T - 500, current);
+      assert(!card.available && !card.says(T - 500).rides.length, 'an unknown service falls back to the written trip');
+      const r = asked.at(-1)![0].legs[1].kind;
+      assert(r.case === 'ride' && r.value.tripId === (found ? 'reissued' : 'original'));
+      deepEq([plans.length, plans[0].choose?.wanted?.rides], [1, s.j.rides]);
+    }
+  } finally {
+    useBackend(null);
   }
 });
 test('missing, damaged or walking-only snapshots keep the written fallback and make no request', () => {

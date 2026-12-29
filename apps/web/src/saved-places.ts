@@ -188,6 +188,8 @@ function cleanJourney(v: unknown): SavedJourney | null {
   return { id, j, dep: dep as number, arr: arr as number, t: t as number, snapshot };
 }
 const J_KEY = storedList('saved-journeys-v1', cleanJourney);
+export const sameSave = (s: SavedJourney, other?: SavedJourney) =>
+  other?.id === s.id && other.t === s.t && other.snapshot === s.snapshot;
 const near = (a: LngLat, b: LngLat) => Math.abs(a[0] - b[0]) < 1e-4 && Math.abs(a[1] - b[1]) < 1e-4;
 const station = (v: { kanteId?: string }) => (v.kanteId?.startsWith('st:') ? v.kanteId : null);
 const sameStart = (a: SharedJourney['from'], b: SharedJourney['from']) =>
@@ -227,6 +229,15 @@ export const SAVED_JOURNEYS = {
       items.length < MAX_JOURNEYS &&
       J_KEY.set([...items, e])
     );
+  },
+  /** A reply for a removed, replaced or already refreshed card no longer owns its slot. */
+  refresh(s: SavedJourney, snapshot: string, arr: number, now: number) {
+    const items = listJourneys(now),
+      old = items.find((x) => sameSave(s, x));
+    if (!old) return;
+    const next = { ...old, snapshot, arr: Number.isSafeInteger(arr) ? Math.max(old.arr, arr) : old.arr };
+    if (next.snapshot === old.snapshot && next.arr === old.arr) return old;
+    if (J_KEY.set(items.map((x) => (x === old ? next : x)))) return next;
   },
   extend(id: string, arr: number, now = Date.now()): boolean {
     const items = listJourneys(now),

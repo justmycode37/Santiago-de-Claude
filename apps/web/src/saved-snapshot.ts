@@ -4,7 +4,7 @@ import { held } from './said.ts';
 
 /** Keep the plan's walk legs and grouped rides, without paths, coordinates or intermediate stops.
  * The two calls last heard from each trip let the normal live journey code resume where it left off. */
-export function snapshotOf(conn: Journey | null, station: boolean) {
+export function snapshotOf(conn: Journey | null, station: boolean, previous?: string) {
   if (!conn?.legs?.length) return;
   const question = held(conn),
     calls = conn.parts.flatMap((r) => (r.type === 'ride' ? r.legs.map((leg, n) => ({ leg, known: r.live[n] })) : []));
@@ -42,5 +42,8 @@ export function snapshotOf(conn: Journey | null, station: boolean) {
       };
     return { kind: { case: 'ride', value } };
   });
-  return JSON.stringify({ dep: conn.dep, arr: conn.arr, legs, said: question.said, station });
+  const saved = { dep: conn.dep, arr: conn.arr, legs, said: question.said, station };
+  // Poll timestamps alone should not wake the other tabs watching this storage key.
+  const content = (v: unknown) => JSON.stringify(v, (k, value) => (k === 'at' ? undefined : value));
+  return previous && content(JSON.parse(previous)) === content(saved) ? previous : JSON.stringify(saved);
 }

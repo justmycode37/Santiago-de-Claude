@@ -1,7 +1,7 @@
 // The journeys you saved, as cards of the page Now (docs/look-13.md): each its own rides and times, not the place it goes to. Tapped, that very journey opens; pinned,
 // it stands on top; removed, it is a saved journey no more. Each asks for its live times in one question, seldom while it is long until then.
 import { nowMs } from '../now.ts';
-import { SAVED_JOURNEYS, type SavedJourney } from '../saved-places.ts';
+import { SAVED_JOURNEYS, sameSave, type SavedJourney } from '../saved-places.ts';
 import { viasOf } from '../shared-journey.ts';
 import { storedList } from '../store.ts';
 import { showToast } from '../toast.ts';
@@ -36,12 +36,10 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
     all = false;
   const isPinned = (id: string) => JOURNEY_PINS_KEY.get().some((p) => p.id === id);
   const setPins = (ids: string[]) => JOURNEY_PINS_KEY.set(ids.map((id) => ({ id })));
-  const same = (s: SavedJourney, other?: SavedJourney) =>
-    other?.id === s.id && other.t === s.t && other.snapshot === s.snapshot;
   function cardsNow(now: number): SavedCard[] {
     const saved = SAVED_JOURNEYS.list(now * 1000);
     for (const [id, t] of times)
-      if (!saved.some((s) => same(s, t.saved))) {
+      if (!saved.some((s) => sameSave(s, t.saved))) {
         times.delete(id);
         asks.forget(id);
       }
@@ -58,7 +56,7 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
       shown.map(async ({ s, says }) => {
         const t = times.get(s.id);
         if (!t?.available || says.is === 'there' || !(asks.isDue(s.id) || isDue(says, t, now))) return;
-        const current = () => times.get(s.id) === t && same(s, find(s.id));
+        const current = () => times.get(s.id) === t && sameSave(t.saved, find(s.id));
         const got = await asks.ask(s.id, () => t.refresh(now, current));
         if (!current()) return;
         draw();
@@ -163,7 +161,7 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
         ),
       );
     else if (v.tight) out.push(h('small', 'now-alert', nowIcon('warning', 16), h('span', null, 'Tight connection')));
-    const at = times.get(s.id)?.asked ?? null;
+    const at = times.get(s.id)?.heard ?? null;
     if (isOld(v, at, now))
       out.push(
         h(
@@ -177,7 +175,7 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
   function paint(el: ReturnType<typeof elementOf>, now: number) {
     const { s, says, pinned } = el.card,
       w = whenOf(says, now),
-      at = times.get(s.id)?.asked ?? null,
+      at = times.get(s.id)?.heard ?? null,
       key = JSON.stringify([
         s.j.description,
         says,
@@ -217,7 +215,7 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
       all_ = cardsNow(now),
       at = placed(all_, now, all),
       cards = [...at.above, ...at.below],
-      isNew = cards.some((c) => !shown.some((o) => same(c.s, o.s))),
+      isNew = cards.some((c) => !shown.some((o) => sameSave(c.s, o.s))),
       focus = document.activeElement as HTMLElement | null;
     shown = cards;
     for (const c of cards) (made.get(c.s.id) ?? made.set(c.s.id, elementOf(c)).get(c.s.id)!).card = c;
