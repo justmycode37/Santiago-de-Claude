@@ -57,11 +57,14 @@ struct LevelFan: View {
                 list(s)
                 // (as wide as the names are, for they are tapped too, with room for the glass's own shadow; above and below it ends where the room does)
                 ScrollViewReader { lines in
-                    ScrollView { list(s).padding(.horizontal, Self.edge) }.scrollIndicators(.hidden)
+                    ScrollView { list(s).padding(.horizontal, Self.edge).padding(.bottom, SoftEdges.foot) }
+                        .scrollIndicators(.hidden)
                         .onAppear { if let l = levels.level ?? levels.here { lines.scrollTo(l, anchor: .center) } }
                 }
-                .fixedSize(horizontal: true, vertical: false).padding(.horizontal, -Self.edge)
+                .fixedSize(horizontal: true, vertical: false)
                 .frame(maxHeight: room.map(MapButtons.listEnd))
+                .mask { SoftEdges(side: Self.edge) }
+                .padding(.horizontal, -Self.edge)
             }
             .frame(maxHeight: room.map { max(RoundGlassButton.size, $0) }, alignment: .top)
         }
@@ -125,6 +128,27 @@ struct LevelFan: View {
         .accessibilityLabel(spoken)
         .accessibilityValue(value ?? Text(verbatim: ""))
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// Where a list goes on below it fades, and at its sides the shadows of its glass do.
+private struct SoftEdges: View {
+    /// How high it fades. (The last line can be scrolled clear of it.)
+    static let foot: CGFloat = 28
+    let side: CGFloat
+
+    var body: some View {
+        HStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: side)
+            Color.black
+            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: side)
+        }
+        .mask {
+            VStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: Self.foot)
+            }
+        }
     }
 }
 
