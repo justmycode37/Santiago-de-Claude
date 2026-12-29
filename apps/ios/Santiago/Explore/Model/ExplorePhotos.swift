@@ -192,7 +192,7 @@ nonisolated struct ExplorePhotos: Decodable, Sendable {
 
     /// Snow lies in the mountains from December to April; a green meadow then would promise what is not there.
     static func season(_ day: Date) -> ExplorePhoto.Season {
-        [12, 1, 2, 3, 4].contains(SwissTime.calendar.component(.month, from: day)) ? .winter : .summer
+        ExploreQuestion.season(day)?.winter == true ? .winter : .summer
     }
 
     /// Those of the season first, then those that say none, the other season's last.
