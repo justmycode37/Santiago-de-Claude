@@ -144,6 +144,9 @@ final class KanteClientTests: XCTestCase {
         var unknown = Kante_V1_HeldJourney.with { $0.legs = [.with { $0.ride.tripID = "ride" }] }
         unknown.said.first = try Kante_V1_SaidChange(serializedBytes: Data([0x78, 1]))
         _ = try? await c.refresh([unknown], localOnly: false)
+        unknown.said.first = .init()
+        unknown.said.first.stationWalk.board.pos = try Kante_V1_Coord(serializedBytes: Data([0x78, 1]))
+        _ = try? await c.refresh([unknown], localOnly: false)
         _ = try? await c.cachedVehicles(.with { $0.bbox.southWest.latE7 = 469_500_000 })
         let point = trip.via[0].place.pos
         _ = try? await c.due(.with { $0.near = point })

@@ -497,22 +497,25 @@ private nonisolated extension Kante_V1_HeldJourney {
     /// Held rides carry public stops and platform points, timing and walk lengths, never the traveller’s position.
     /// A newer engine may have added fields to its live assessment. Keep those on the phone.
     var canRefreshOnline: Bool {
-        guard unknownFields == .init(), legs.contains(where: { !$0.ride.tripID.isEmpty }),
-              legs.allSatisfy({ $0.unknownFields == .init() && $0.walk.unknownFields == .init()
-                      && $0.ride.unknownFields == .init() }) else { return false }
+        let empty = SwiftProtobuf.UnknownStorage()
+        guard unknownFields == empty, legs.contains(where: { !$0.ride.tripID.isEmpty }) else { return false }
+        for leg in legs {
+            guard leg.unknownFields == empty, leg.walk.unknownFields == empty, leg.ride.unknownFields == empty
+            else { return false }
+        }
+        func knownEnd(_ end: Kante_V1_StationWalk.End) -> Bool {
+            end.unknownFields == empty && end.pos.unknownFields == empty
+        }
         func known(_ change: Kante_V1_SaidChange) -> Bool {
-            guard change.unknownFields == .init() else { return false }
+            guard change.unknownFields == empty else { return false }
             guard change.hasStationWalk else { return true }
             let walk = change.stationWalk
-            return walk.unknownFields == .init() && [walk.alight, walk.board].allSatisfy {
-                $0.unknownFields == .init() && $0.pos.unknownFields == .init()
-            }
+            return walk.unknownFields == empty && knownEnd(walk.alight) && knownEnd(walk.board)
         }
-        return said.unknownFields == .init() && known(said.first)
-            && said.changes.allSatisfy(known)
-            && said.rides.allSatisfy {
-                $0.unknownFields == .init() && $0.board.unknownFields == .init() && $0.alight.unknownFields == .init()
-            }
+        guard said.unknownFields == empty, known(said.first), said.changes.allSatisfy(known) else { return false }
+        return said.rides.allSatisfy {
+            $0.unknownFields == empty && $0.board.unknownFields == empty && $0.alight.unknownFields == empty
+        }
     }
 }
 
