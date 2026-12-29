@@ -752,7 +752,7 @@ mod tests {
                 route_type: 0,
                 agency: 0,
             }],
-            patterns: vec![Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 1 }],
+            patterns: vec![Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 1 }].into(),
             pattern_stops: vec![0, 1].into(),
             pattern_flags: vec![0, 0].into(),
             trips: vec![Trip {
@@ -768,7 +768,7 @@ mod tests {
             }]
             .into(),
             stop_pattern_off: vec![0, 1, 2].into(),
-            stop_patterns: vec![(0, 0), (0, 1)],
+            stop_patterns: vec![(0, 0), (0, 1)].into(),
             ..Default::default()
         };
         tt.set_times(&[36_000, 36_000, 39_600, 39_600]);

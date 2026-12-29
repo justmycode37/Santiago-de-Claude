@@ -118,6 +118,7 @@ pub struct Line {
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[repr(C)]
 pub struct Pattern {
     pub line: LineIdx,
     pub stops_off: u32,
@@ -208,6 +209,7 @@ pub struct Continuation {
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[repr(C)]
 pub struct OfficialTransfer {
     pub from: StopIdx,
     pub to: StopIdx,
@@ -223,7 +225,8 @@ pub struct Timetable {
     pub lines: Vec<Line>,
     pub stations: Vec<Station>,
     pub stops: Vec<Stop>,
-    pub patterns: Vec<Pattern>,
+    #[serde(with = "crate::flat::inline")]
+    pub patterns: Arr<Pattern>,
     pub pattern_stops: Arr<StopIdx>,
     pub pattern_flags: Arr<u8>,
     pub trips: Arr<Trip>,
@@ -233,9 +236,11 @@ pub struct Timetable {
     pub service_words: u32,
     pub service_bits: Arr<u64>,
     pub stop_pattern_off: Arr<u32>,
-    pub stop_patterns: Vec<(PatternIdx, u16)>,
+    #[serde(with = "crate::flat::inline")]
+    pub stop_patterns: Arr<(PatternIdx, u16)>,
     pub continuations: Arr<Continuation>,
-    pub official_transfers: Vec<OfficialTransfer>,
+    #[serde(with = "crate::flat::inline")]
+    pub official_transfers: Arr<OfficialTransfer>,
     /// The trips' ids in short, where they are not among the `strings` (in a browser).
     #[serde(skip)]
     pub ids: Option<Arc<TripIds>>,
@@ -404,3 +409,53 @@ impl Timetable {
 crate::flat_struct!(Trip: u32, u32, u32, u32, u32, u32, u16, u8, u8);
 crate::flat_struct!(Continuation: u32, u32, u32);
 crate::flat_struct!(TripTimes: u32, i32);
+
+// SAFETY: `Pattern` is `#[repr(C)]`, `Copy`, has all-bits-valid integer fields, and `write_slice` zeroes padding.
+unsafe impl crate::flat::Flat for Pattern {
+    fn write_slice(slice: &[Self], w: &mut impl std::io::Write) -> std::io::Result<()> {
+        const SZ: usize = std::mem::size_of::<Pattern>();
+        const O_LINE: usize = std::mem::offset_of!(Pattern, line);
+        const O_SO: usize = std::mem::offset_of!(Pattern, stops_off);
+        const O_NS: usize = std::mem::offset_of!(Pattern, n_stops);
+        const O_TO: usize = std::mem::offset_of!(Pattern, trips_off);
+        const O_NT: usize = std::mem::offset_of!(Pattern, n_trips);
+        let mut buf = [0u8; 4000];
+        for chunk in slice.chunks(buf.len() / SZ) {
+            let n = chunk.len() * SZ;
+            buf[..n].fill(0);
+            for (i, p) in chunk.iter().enumerate() {
+                let b = i * SZ;
+                buf[b + O_LINE..b + O_LINE + 4].copy_from_slice(&p.line.to_ne_bytes());
+                buf[b + O_SO..b + O_SO + 4].copy_from_slice(&p.stops_off.to_ne_bytes());
+                buf[b + O_NS..b + O_NS + 2].copy_from_slice(&p.n_stops.to_ne_bytes());
+                buf[b + O_TO..b + O_TO + 4].copy_from_slice(&p.trips_off.to_ne_bytes());
+                buf[b + O_NT..b + O_NT + 4].copy_from_slice(&p.n_trips.to_ne_bytes());
+            }
+            w.write_all(&buf[..n])?;
+        }
+        Ok(())
+    }
+}
+
+// SAFETY: `OfficialTransfer` is `#[repr(C)]`, `Copy`, has all-bits-valid integer fields, and `write_slice` zeroes padding.
+unsafe impl crate::flat::Flat for OfficialTransfer {
+    fn write_slice(slice: &[Self], w: &mut impl std::io::Write) -> std::io::Result<()> {
+        const SZ: usize = std::mem::size_of::<OfficialTransfer>();
+        const O_FROM: usize = std::mem::offset_of!(OfficialTransfer, from);
+        const O_TO: usize = std::mem::offset_of!(OfficialTransfer, to);
+        const O_SECS: usize = std::mem::offset_of!(OfficialTransfer, secs);
+        let mut buf = [0u8; 4080];
+        for chunk in slice.chunks(buf.len() / SZ) {
+            let n = chunk.len() * SZ;
+            buf[..n].fill(0);
+            for (i, o) in chunk.iter().enumerate() {
+                let b = i * SZ;
+                buf[b + O_FROM..b + O_FROM + 4].copy_from_slice(&o.from.to_ne_bytes());
+                buf[b + O_TO..b + O_TO + 4].copy_from_slice(&o.to.to_ne_bytes());
+                buf[b + O_SECS..b + O_SECS + 2].copy_from_slice(&o.secs.to_ne_bytes());
+            }
+            w.write_all(&buf[..n])?;
+        }
+        Ok(())
+    }
+}

@@ -56,6 +56,21 @@ fn main() -> anyhow::Result<()> {
         of(mem::heap_peak()),
         t.elapsed().as_secs_f64()
     );
+    if std::env::var_os("REOPEN").is_some() {
+        if let Some(f) = std::env::var_os("KEEP") {
+            let id = u64::from_str_radix(release.file_name().unwrap().to_str().unwrap(), 16)?;
+            drop(e);
+            mem::reset_peak();
+            let t = Instant::now();
+            e = pool.install(|| Engine::in_folder(Path::new(&f), id, None))?.unwrap();
+            println!(
+                "reopen: {:.0} MB, at most {:.0}, {:.1} ms",
+                of(mem::heap()),
+                of(mem::heap_peak()),
+                t.elapsed().as_secs_f64() * 1e3
+            );
+        }
+    }
     if std::env::var_os("SIZES").is_some() {
         let tt = &e.app.tt;
         let strings = |v: &mut dyn Iterator<Item = usize>| v.sum::<usize>();
@@ -65,15 +80,11 @@ fn main() -> anyhow::Result<()> {
             ("times", tt.times.len(), tt.times.heap_bytes()),
             ("strings", tt.strings.len(), tt.strings.heap_bytes()),
             ("service_bits", tt.service_bits.len(), tt.service_bits.heap_bytes()),
-            ("patterns", tt.patterns.len(), tt.patterns.capacity() * size_of_val(&tt.patterns[0])),
+            ("patterns", tt.patterns.len(), tt.patterns.heap_bytes()),
             ("pattern_stops", tt.pattern_stops.len(), tt.pattern_stops.heap_bytes()),
-            ("stop_patterns", tt.stop_patterns.len(), tt.stop_patterns.capacity() * 8),
+            ("stop_patterns", tt.stop_patterns.len(), tt.stop_patterns.heap_bytes()),
             ("continuations", tt.continuations.len(), tt.continuations.heap_bytes()),
-            (
-                "transfers",
-                tt.official_transfers.len(),
-                tt.official_transfers.capacity() * size_of_val(&tt.official_transfers[0]),
-            ),
+            ("transfers", tt.official_transfers.len(), tt.official_transfers.heap_bytes()),
             ("lines", tt.lines.len(), tt.lines.capacity() * size_of_val(&tt.lines[0])),
             (
                 "stops",
@@ -94,7 +105,7 @@ fn main() -> anyhow::Result<()> {
                             .map(|s| s.gtfs_id.capacity() + s.name.capacity() + s.stops.capacity() * 4),
                     ),
             ),
-            ("ids", tt.trips.len(), tt.ids.as_ref().map_or(0, |i| i.keys.heap_bytes() + i.numbers.heap_bytes())),
+            ("ids", tt.trips.len(), tt.ids.as_ref().map_or(0, |i| i.heap_bytes())),
             ("footpaths", e.app.fp_normal.edges.len(), e.app.fp_normal.edges.heap_bytes()),
             (
                 "station_norm",

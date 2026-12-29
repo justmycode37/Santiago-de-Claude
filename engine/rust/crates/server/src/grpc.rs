@@ -611,7 +611,7 @@ mod tests {
                 route_type: 0,
                 agency: 0,
             }];
-            tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 1 }];
+            tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 1 }].into();
             (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 2].into(), vec![0; 3].into());
             tt.trips = vec![Trip {
                 pattern: 0,
@@ -627,7 +627,7 @@ mod tests {
             .into();
             tt.set_times(&[600, 610, 620].iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
             tt.service_bits = vec![0b010].into();
-            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3].into(), vec![(0, 0), (0, 1), (0, 2)]);
+            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3].into(), vec![(0, 0), (0, 1), (0, 2)].into());
         });
         let at_m = Moment::try_from(time::to_unix(today, 9 * 3600)).unwrap();
         for next_seq in [Some(0), Some(1), None] {
@@ -688,7 +688,7 @@ mod tests {
                 route_type: 0,
                 agency: 0,
             }];
-            tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 2 }];
+            tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 2 }].into();
             (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 2].into(), vec![0; 3].into());
             let trip = |gtfs_id| Trip {
                 pattern: 0,
@@ -704,7 +704,7 @@ mod tests {
             tt.trips = vec![trip(1), trip(2)].into();
             tt.set_times(&mins.iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
             tt.service_bits = vec![0b010, 0b010].into();
-            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3].into(), vec![(0, 0), (0, 1), (0, 2)]);
+            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3].into(), vec![(0, 0), (0, 1), (0, 2)].into());
         })
     }
 
@@ -739,7 +739,8 @@ mod tests {
             tt.patterns = vec![
                 Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 1 },
                 Pattern { line: 0, stops_off: 2, n_stops: 2, trips_off: 1, n_trips: 1 },
-            ];
+            ]
+            .into();
             (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 1, 2].into(), vec![0; 4].into());
             let trip = |pattern, service, gtfs_id| Trip {
                 pattern,
@@ -755,7 +756,8 @@ mod tests {
             tt.trips = vec![trip(0, 0, 1), trip(1, 1, 2)].into();
             tt.set_times(&times.iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
             tt.service_bits = days.to_vec().into();
-            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 3, 4].into(), vec![(0, 0), (0, 1), (1, 0), (1, 1)]);
+            (tt.stop_pattern_off, tt.stop_patterns) =
+                (vec![0, 1, 3, 4].into(), vec![(0, 0), (0, 1), (1, 0), (1, 1)].into());
             edit(tt);
         })
     }
@@ -1051,7 +1053,8 @@ mod tests {
             tt.patterns = vec![
                 Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 2 },
                 Pattern { line: 0, stops_off: 3, n_stops: 2, trips_off: 2, n_trips: 1 },
-            ];
+            ]
+            .into();
             (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 2, 0, 3].into(), vec![0; 5].into());
             let trip = |pattern, gtfs_id| Trip {
                 pattern,
@@ -1070,7 +1073,7 @@ mod tests {
             );
             tt.service_bits = vec![0b010; 3].into();
             (tt.stop_pattern_off, tt.stop_patterns) =
-                (vec![0, 2, 3, 4, 5].into(), vec![(0, 0), (1, 0), (0, 1), (0, 2), (1, 1)]);
+                (vec![0, 2, 3, 4, 5].into(), vec![(0, 0), (1, 0), (0, 1), (0, 2), (1, 1)].into());
         });
         let at_m = |m: i32| time::to_unix(today, m * 60) as u32;
         let walks_to = |r: &pb::PlanResponse| -> Vec<(i32, String)> {
