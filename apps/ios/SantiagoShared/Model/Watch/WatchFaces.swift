@@ -177,7 +177,7 @@ nonisolated extension OutsideWays {
     /// The complication would say the same with the other ones, and not begin to call them old while these are not.
     func looks(like other: OutsideWays, now: Double) -> Bool {
         let mine = ahead(now), others = other.ahead(now)
-        return abs(asked - other.asked) < WatchTripRules.oldS && !mine.isEmpty && mine.count == others.count
+        return abs(asked - other.asked) < Self.freshS && !mine.isEmpty && mine.count == others.count
             && zip(mine, others).allSatisfy { $0.looks(like: $1) }
     }
     /// The one to take now and the one after it, which is drawn ahead.
@@ -304,10 +304,13 @@ nonisolated struct WatchFaceTrips: Equatable, Sendable {
         }
     }
 
-    /// Its live times are of a while ago, and matter by now: the watch app's rule (`WatchTrips.shown`), for the saved ones too.
+    /// From this age on (s) the times are grey and say as of when they are. watchOS lets a complication ask every quarter of an hour: younger ones are as new as they can be, and one that
+    /// was nearly always grey would say nothing by it.
+    static let oldS = 1200.0
+    /// Its live times are of a while ago, and matter by now.
     static func isOld(_ j: OutsideJourney, now: Double) -> Bool {
         let known = j.asOf ?? 0
-        return j.leave - now < 3600 && now - known >= WatchTripRules.oldS && j.rides.contains {
+        return j.leave - now < 3600 && now - known >= oldS && j.rides.contains {
             $0.ask != nil && ($0.arr > now || known < $0.arr - WatchTripRules.againS)
         }
     }
@@ -318,7 +321,7 @@ nonisolated struct WatchFaceTrips: Equatable, Sendable {
         guard let last = every.last else { return [now] }
         let near = all.filter(\.isFollowed).flatMap(\.rides).map { $0.arr - WatchTripRules.soonS }
         // (where there is one within the minute after it that one says it: the turns themselves are not put off)
-        let old = all.map { ($0.asOf ?? 0) + WatchTripRules.oldS }
+        let old = all.map { ($0.asOf ?? 0) + Self.oldS }
             .filter { t in !every.contains { $0 >= t && $0 < t + OutsideJourney.apartS } }
         let more = (near + old).filter { $0 > now && $0 < last }
         let out = Set(every + more).sorted().reduce(into: [now]) { out, t in
@@ -404,8 +407,8 @@ nonisolated enum WatchRelevance {
         watchTrips: WatchTrips,
         now: Double
     ) -> Bool {
-        // A trip started on the watch has no iPhone Live Activity.
-        guard watchTrips.own == nil else { return false }
+        // A trip started on the watch has no iPhone Live Activity, and that of an iPhone that stayed behind is out of reach.
+        guard !watchTrips.isTelling else { return false }
         if journey.isFollowed { return true }
         if let phoneJourney = watchTrips.followed(now: now), WatchTripRules.isSame(phoneJourney, journey) {
             return true

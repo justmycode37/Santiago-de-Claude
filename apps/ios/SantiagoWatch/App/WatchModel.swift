@@ -95,6 +95,7 @@ nonisolated enum WatchPage: Hashable, Sendable {
     }
     private func show(_ isForComplications: Bool) {
         if let new = inbox.heard.news {
+            if news?.last != nil, new.last == nil { boards.forget(but: Set(new.stops.map(\.uic))) }
             if news != new { news = new }
             trip.take(new)
             faces.take(new)

@@ -91,8 +91,8 @@ come up beside it. A tap on the Live Activity opens the watch app (`WKSupportsLi
 - **The followed trip** says what the watch app says of it, by its times (`WatchFaceTrips`, `WatchTripRules.said`): also "Get off now", and that a train does not run once it
   should have left. In the circle the line below the minutes is what they are about: the stop where you get off, else the line that leaves.
 - **Another day** is named in every size, short where there is little room ("Thu 31").
-- **Old times** are grey from four minutes on (`WatchTripRules.oldS`), and say from when they are wherever a word has room; VoiceOver always says it. The complications ask every
-  15 to 30 minutes, so with the app closed they are grey for most of that time.
+- **Old times** are grey, and say from when they are wherever a word has room; VoiceOver always says it. The complications ask every 15 to 30 minutes, so what counts as old there
+  is not the four minutes of the app's pages: a trip after 20 minutes (`WatchFaceTrips.oldS`), departures after 15 and ways after 5, as on the iPhone.
 - **While the watch is locked** no stop and no starred place is shown or read out.
 - **What the app tells them** (`WatchFaceTeller`): the ways to the saved places as `WaysStore` has them, after each answer, and drawn again only where they would say something
   else; the starred stops with their place from the list of stops. The iPhone's letter tells the rest (`WatchInbox`). What is gone there is gone here too: once the history is

@@ -451,8 +451,8 @@ struct WatchFacesTests {
     @Test func thePictureChangesWhenItsTimesGetOldAndWhenItIsTimeToGetOff() {
         var j = journey(OutsideJourney.followed)
         j.asOf = noon
-        let trips = WatchFaceTrips([j], now: noon), dates = trips.dates(from: noon)
-        #expect(dates.first == noon && dates.contains(noon + WatchTripRules.oldS))
+        let trips = WatchFaceTrips([j], now: noon), dates = trips.dates(from: noon), old = WatchFaceTrips.oldS
+        #expect(dates.first == noon && dates.contains { $0 >= noon + old && $0 < noon + old + OutsideJourney.apartS })
         #expect(dates.contains(at(34) - WatchTripRules.soonS) && dates.contains(at(99) - WatchTripRules.soonS))
         #expect(zip(dates, dates.dropFirst()).allSatisfy { $1 - $0 >= OutsideJourney.apartS })
         #expect(dates.count <= OutsideJourney.maxEntries && (dates.last ?? 0) >= j.arrive)
@@ -464,7 +464,7 @@ struct WatchFacesTests {
     @Test func oldTimesSayAsOfWhenTheyAre() {
         var j = journey()
         j.asOf = noon
-        #expect(!WatchFaceTrips.isOld(j, now: noon + 239) && WatchFaceTrips.isOld(j, now: noon + 240))
+        #expect(!WatchFaceTrips.isOld(j, now: at(19)) && WatchFaceTrips.isOld(j, now: at(20)))
         // Long before nothing is known but the timetable's times.
         #expect(!WatchFaceTrips.isOld(j, now: at(-90)))
         var unheard = j

@@ -30,6 +30,12 @@ import Observation
         }
     }
 
+    /// All but those of these stops: the history was cleared.
+    func forget(but kept: Set<String>) {
+        guard !isMadeUp else { return }
+        boards = boards.filter { kept.contains($0.key) }
+    }
+
     /// Once, now: a pull.
     func ask(_ stop: OutsideStop, engine: String) async {
         guard !isMadeUp else { return }

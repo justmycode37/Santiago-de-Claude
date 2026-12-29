@@ -39,6 +39,8 @@ import WidgetKit
     @ObservationIgnored private var askRound = 0
     @ObservationIgnored private var askTask: Task<Void, Never>?
     @ObservationIgnored private var askedPhone = 0.0
+    /// How new the trip's times were when the complication was drawn last.
+    @ObservationIgnored private var drawn = 0.0
     /// Up to here what has come was seen to; nil: not on screen.
     @ObservationIgnored private var felt: Double?
     /// Since when the iPhone has been out of reach with the app in front (`PhoneClock.steady`); nil: it is not.
@@ -210,12 +212,15 @@ import WidgetKit
     private func tell(_ t: Double, isOthers: Bool) {
         let trip = trips.followed(now: t), before = store.journeys
         let all = [trip].compactMap(\.self) + saved.filter { s in trip.map { !WatchTripRules.isSame($0, s) } ?? true }
-        // (when it was heard of is no reason to draw them again)
+        // (when it was heard of is no reason to draw them again, before they would call it old)
         func rides(_ all: [OutsideJourney]) -> [OutsideJourney] {
             all.map { var j = $0; j.asOf = nil; return j }
         }
-        let isNews = store.tell(all) && rides(store.journeys) != rides(before)
-        if isNews || isOthers { WidgetCenter.shared.reloadTimelines(ofKind: OutsideKind.nextTrip) }
+        let asOf = trip?.asOf ?? 0, isOther = store.tell(all) && rides(store.journeys) != rides(before)
+        guard isOther || isOthers || asOf - drawn >= WatchFaceTrips.oldS / 2 else { return }
+        drawn = asOf
+        WidgetCenter.shared.reloadTimelines(ofKind: OutsideKind.nextTrip)
+        if isOther || isOthers { WidgetCenter.shared.invalidateRelevance(ofKind: OutsideKind.nextTrip) }
     }
 
     // MARK: Live times
