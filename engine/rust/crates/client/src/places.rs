@@ -1,7 +1,7 @@
 //! Places in a browser: what is at a point as the server says it, and a search by name over the parts of the index the
 //! words need, which knows a little less than the server's (`kante_search::shards`).
 use kante_answer::{file, places::Places};
-use kante_core::{BBox, Ground, LatLon};
+use kante_core::{flat::Aside, BBox, Ground, LatLon};
 use kante_search::{
     near::{NearCatalog, NearPlaces},
     shards::{Catalog, LocalIndex, Shard},
@@ -35,10 +35,10 @@ impl Local {
         let text = text.map(|catalog| Text { catalog, parts: HashMap::new(), now: None, release });
         Local { parts: Arc::new(RwLock::new(Parts { near, text })), sources: Arc::new(sources), ground }
     }
-    pub fn add(&self, file: &str, data: &[u8], release: u64) -> anyhow::Result<()> {
+    pub fn add(&self, file: &str, data: &[u8], release: u64, aside: &Aside) -> anyhow::Result<()> {
         let mut p = self.parts.write().unwrap();
         match (file.strip_prefix("search/").and_then(|k| k.parse().ok()), p.near.as_mut()) {
-            (None, Some(near)) => near.add(file, file::read_one(data, release)?),
+            (None, Some(near)) => near.add(file, file::read_one(data, release)?, aside),
             (Some(key), _) => {
                 if let Some(t) = &mut p.text {
                     file::read_one::<Shard>(data, release)?; // (kept as it came, which is smaller, but only if it is whole)

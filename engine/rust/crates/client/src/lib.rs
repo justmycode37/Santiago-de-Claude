@@ -280,7 +280,7 @@ impl Engine {
                         };
                         *(if rest == "few" { &mut self.app.fp_few } else { &mut self.app.fp_step_free }) = paths;
                     }
-                    "near" | "search" => self.places.add(name, data, self.release)?,
+                    "near" | "search" => self.places.add(name, data, self.release, &self.aside)?,
                     _ => bail!("no such file"),
                 }
             }
