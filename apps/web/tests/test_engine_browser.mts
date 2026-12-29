@@ -40,7 +40,10 @@ const frame = (flag: number, b: Uint8Array) => [
 const META = create(MetaSchema, { validFrom: '2026-12-13', realtime: {} });
 
 /** A page with both engines. `here`: what the browser's says; the server is `up`, hangs or is gone. */
-function both(here: (m: EngineAsk & { type: 'ask' }) => Partial<EngineSaid & { type: 'answer' }> | null) {
+function both(
+  here: (m: EngineAsk & { type: 'ask' }) => Partial<EngineSaid & { type: 'answer' }> | null,
+  isStarted = true,
+) {
   const st = {
     server: 'up' as 'up' | 'hangs' | 'gone',
     /** One that hangs answers. */
@@ -91,8 +94,10 @@ function both(here: (m: EngineAsk & { type: 'ask' }) => Partial<EngineSaid & { t
     'kante.wasm',
     () => st.alone++,
   );
-  rpc.local!.start();
-  say({ type: 'ready' });
+  if (isStarted) {
+    rpc.local!.start();
+    say({ type: 'ready' });
+  }
   const took = () => {
     const t = [st.fetched.splice(0).join(), st.asked.splice(0).join()];
     return t;
@@ -333,6 +338,18 @@ await testAsync('a question that is called off stops both', async () => {
   ctl.abort();
   eq(await p, 'Canceled');
   deepEq([took(), st.stopped], [['Departures', 'Departures'], 1]);
+});
+await testAsync('without the server the browser starts at once, and who asked waits for it', async () => {
+  const { st, client, took, local, say } = both((m) => (m.alone ? { ...done(m), live: false } : {}), false);
+  await client.departures(AT);
+  deepEq([took(), st.workers], [['Departures', ''], 0], 'not for a server that answers');
+  st.server = 'gone';
+  eq(await code(client.departures(AT)), 'answered');
+  deepEq([took(), st.workers], [['Departures', 'Departures alone'], 1]);
+  local.start();
+  eq(st.workers, 1, 'once');
+  say({ type: 'off', why: 'no files', isSoon: false });
+  eq(await code(client.departures(AT)), 'Unknown');
 });
 await testAsync('when the browser gives up, the server is there', async () => {
   const { st, client, took, say, local } = both(() => null);

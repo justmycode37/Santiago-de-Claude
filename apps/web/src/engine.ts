@@ -427,7 +427,10 @@ export const KANTE = {
     call((rpc, o) => rpc.search(req, o), { timeout: 3000, quiet }),
   /** What is at a point, or a station ("st:…"). */
   reverse: (at: Coord | string) =>
-    call((rpc, o) => rpc.reverse(typeof at === 'string' ? { station: at } : { pos: at }, o), { timeout: 3000 }),
+    call((rpc, o) => rpc.reverse(typeof at === 'string' ? { station: at } : { pos: at }, o), {
+      // (a link was opened: without the server the engine in the browser has to start first)
+      timeout: typeof at === 'string' ? 12_000 : 3000,
+    }),
   departures: (req: KanteAsk<typeof DeparturesRequestSchema>) =>
     call((rpc, o) => rpc.departures({ ...req, time: req.time ?? CLOCK.simS() }, o)),
   /** `id`: a trip's, with its day, or a ride's name (`ridesOf`) alone. */
