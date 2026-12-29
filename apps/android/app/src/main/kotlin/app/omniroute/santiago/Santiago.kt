@@ -61,8 +61,6 @@ import app.omniroute.santiago.community.CommunitySheet
 import app.omniroute.santiago.community.communityPins
 import app.omniroute.santiago.community.isCommunityPin
 import app.omniroute.santiago.community.rememberCommunityLayers
-import app.omniroute.santiago.compat.ClassicHandoff
-import app.omniroute.santiago.compat.ClassicTarget
 import app.omniroute.santiago.explore.ExploreScreen
 import app.omniroute.santiago.fares.FaresScreen
 import app.omniroute.santiago.hiking.HikingSheet
@@ -326,7 +324,6 @@ internal fun Santiago(
     val prefs = settings.prefs
     val follow by Follow.state.collectAsStateWithLifecycle()
     // The window manager honors this flag only while the activity is visible.
-    // A second Activity (for example the classic map) keeps its own policy.
     val view = androidx.compose.ui.platform.LocalView.current
     if (follow != null)
         DisposableEffect(view) {
@@ -359,7 +356,6 @@ internal fun Santiago(
             model.onStartupSettled()
         }
     }
-    // Also covers a language restored from Classic after an upgrade.
     LaunchedEffect(startupSettled, settings.language) {
         if (startupSettled)
             withContext(Dispatchers.IO) {
@@ -466,7 +462,6 @@ internal fun Santiago(
                                         model.push(Panel.TripInfo(it))
                                     },
                                     onBack = { model.back() },
-                                    onWeb = { model.classic() },
                                     modifier = Modifier.fillMaxSize(),
                                     accuracyMeters = model.fix?.accuracy,
                                     positionAgeMillis = model.fix?.ageMillis,
@@ -796,7 +791,6 @@ private fun MapAndPages(
                                 model.settings.prefs.fareTracking,
                                 { model.settings.update(model.settings.prefs.copy(fareTracking = it)) },
                                 { model.back() },
-                                { model.classic() },
                                 Modifier.fillMaxSize(),
                             )
                         else -> Unit
@@ -950,7 +944,7 @@ private fun StationNavigation(model: Planner, panel: Panel.Station) {
         panel.to,
         prefs.needsStepFree,
         onBack = { model.back() },
-        onOpenWeb = { model.openClassicStation(panel.id) },
+        onDepartures = { model.openStationDepartures(panel.id) },
         modifier = Modifier.fillMaxSize(),
         from = panel.fromPoint ?: panel.fromQuay?.stationPoint(),
         to = panel.toPoint ?: panel.toQuay?.stationPoint(),
@@ -989,10 +983,6 @@ private fun StationNavigation(model: Planner, panel: Panel.Station) {
                 onStop = {},
                 onTrip = {},
                 onBack = { scanning = false },
-                onWeb = {
-                    scanning = false
-                    model.classic()
-                },
                 modifier = Modifier.fillMaxSize(),
                 accuracyMeters = fix?.accuracy,
                 positionAgeMillis = fix?.ageMillis,
@@ -1730,9 +1720,11 @@ private fun MapWorkspace(
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        if (model.mapError == NO_MAP_RUNTIME)
-                            TextButton(onClick = { model.classic() }) { Text(tr("Classic map")) }
-                        else if (model.mapError != null)
+                        if (model.waitingFor != null) ActionIcon(Icons.Rounded.Close, "Cancel") { model.back() }
+                        else if (model.mapError == NO_MAP_RUNTIME) {
+                            if (home && !exploring)
+                                TextButton(onClick = model::launchDepartures) { Text(tr("Departures")) }
+                        } else if (model.mapError != null)
                             TextButton(
                                 onClick = {
                                     model.mapError = null
@@ -1742,7 +1734,6 @@ private fun MapWorkspace(
                             ) {
                                 Text(tr("Retry"))
                             }
-                        else if (model.waitingFor != null) ActionIcon(Icons.Rounded.Close, "Cancel") { model.back() }
                     }
                 }
             }
@@ -1757,7 +1748,6 @@ private fun MapWorkspace(
                         { model.trails = it },
                         model::sportDirections,
                         { model.back() },
-                        { model.classic() },
                         Modifier.fillMaxSize(),
                         fix?.point,
                         mapTap,
@@ -1957,10 +1947,6 @@ private fun SheetBody(model: Planner, target: SheetTarget, follow: FollowState?,
                         },
                         onDirections = { model.choose(it) },
                         onClose = { model.back() },
-                        onWeb = { id ->
-                            val target = id?.let { ClassicTarget.Hike(it) } ?: ClassicTarget.Hikes
-                            model.classic(ClassicHandoff.fragment(target))
-                        },
                         modifier = content,
                         language = model.settings.language,
                         initialHikeId = panel.hikeId,
@@ -1985,12 +1971,6 @@ private fun SheetBody(model: Planner, target: SheetTarget, follow: FollowState?,
                         onPlaces = { model.pins = it },
                         onDirections = { model.choose(it) },
                         onClose = { model.back() },
-                        onWeb = { event, place ->
-                            val target =
-                                event?.let { ClassicTarget.Event(it) }
-                                    ?: place?.let { ClassicTarget.Destination(it.pos.lat, it.pos.lon, it.name) }
-                            model.classic(ClassicHandoff.fragment(target))
-                        },
                         modifier = content,
                         selected = panel.selected,
                         newcomer = model.settings.prefs.newcomer,

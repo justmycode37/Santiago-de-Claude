@@ -49,7 +49,6 @@ internal fun SkiDayScreen(
     host: SkiDayHost,
     draft: SkiDayDraft,
     nearby: Coord?,
-    onWeb: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier,
 ) {
@@ -93,7 +92,6 @@ internal fun SkiDayScreen(
             title = tr("Ski day"),
             subtitle = info.shortName,
             onBack = { if (editing) editing = false else c.back() },
-            onWeb = onWeb,
             onClose = onClose,
         )
         Column(

@@ -81,7 +81,6 @@ internal fun SportsHeaderBar(
     subtitle: String = "",
     onBack: (() -> Unit)? = null,
     leadingGlyph: String? = null,
-    onWeb: (() -> Unit)? = null,
     onClose: () -> Unit,
     onTransport: (() -> Unit)? = null,
     transportTime: String = "",
@@ -145,15 +144,6 @@ internal fun SportsHeaderBar(
                     contentDescriptionOverride = transportSpoken,
                 )
             }
-            if (onWeb != null) {
-                SportsCircleButton(
-                    glyphPath = SportsGlyphs.ExternalLink,
-                    contentDescriptionText = tr("Open the web version"),
-                    onClick = onWeb,
-                    iconSize = 17.dp,
-                    stroke = 2.1f,
-                )
-            }
             SportsCircleButton(
                 glyphPath = SportsGlyphs.Close,
                 contentDescriptionText = tr("Close"),
@@ -184,7 +174,6 @@ internal fun AreasScreen(
     centerLon: Double,
     centerLat: Double,
     view: GeoBox?,
-    onWeb: () -> Unit,
     onClose: () -> Unit,
     onTransport: (() -> Unit)? = null,
     transportTime: String = "",
@@ -212,7 +201,6 @@ internal fun AreasScreen(
         SportsHeaderBar(
             title = tr(if (bike) "Mountain biking" else "Ski areas"),
             leadingGlyph = if (bike) SportsGlyphs.Bike else SportsGlyphs.Ski,
-            onWeb = onWeb,
             onClose = onClose,
             onTransport = onTransport,
             transportTime = transportTime,
@@ -303,7 +291,6 @@ internal fun AreaScreen(
     c: SportsController,
     onDirections: (Endpoint) -> Unit,
     onLink: (String) -> Unit,
-    onWeb: () -> Unit,
     onClose: () -> Unit,
     onTransport: (() -> Unit)? = null,
     transportTime: String = "",
@@ -315,7 +302,7 @@ internal fun AreaScreen(
     val area = c.area
     val draft = c.skiDay
     if (area != null && draft != null && dayHost != null) {
-        SkiDayScreen(c, info, area, dayHost, draft, nearby, onWeb, onClose, modifier)
+        SkiDayScreen(c, info, area, dayHost, draft, nearby, onClose, modifier)
         return
     }
     var viewing by remember { mutableStateOf<Pair<PisteMap, DoubleArray?>?>(null) }
@@ -334,7 +321,6 @@ internal fun AreaScreen(
             title = info.shortName,
             subtitle = stats,
             onBack = { c.closeArea() },
-            onWeb = onWeb,
             onClose = onClose,
             onTransport = onTransport,
             transportTime = transportTime,
@@ -847,7 +833,6 @@ private fun SelectionCard(c: SportsController, area: Area, p: Pick, onDirections
 internal fun RouteScreen(
     c: SportsController,
     onDirections: (Endpoint) -> Unit,
-    onWeb: (() -> Unit)? = null,
     onClose: () -> Unit = { c.closeArea() },
     onTransport: (() -> Unit)? = null,
     transportTime: String = "",
@@ -876,7 +861,6 @@ internal fun RouteScreen(
             title = routeHeading,
             subtitle = routeSubtitle,
             onBack = { c.back() },
-            onWeb = onWeb,
             onClose = onClose,
             onTransport = onTransport,
             transportTime = transportTime,

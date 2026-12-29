@@ -1024,7 +1024,6 @@ class MapChromeTest {
                         onPlaces = {},
                         onDirections = {},
                         onClose = {},
-                        onWeb = { _, _ -> },
                         modifier = Modifier.height(360.dp),
                     )
                     Box(Modifier.weight(1f).testTag("test-chrome-bar"), contentAlignment = Alignment.BottomCenter) {

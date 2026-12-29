@@ -11,7 +11,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.rounded.ConfirmationNumber
-import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Tune
@@ -1584,7 +1583,6 @@ internal fun JourneyMoreSheet(
     onFares: (() -> Unit)? = null,
     onOptions: () -> Unit,
     onTime: () -> Unit,
-    onClassic: () -> Unit,
 ) {
     val kj = kjColors()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1614,7 +1612,6 @@ internal fun JourneyMoreSheet(
             onFares = onFares,
             onOptions = onOptions,
             onTime = onTime,
-            onClassic = onClassic,
         )
     }
 }
@@ -1639,7 +1636,6 @@ internal fun JourneyMoreSheetContent(
     onFares: (() -> Unit)? = null,
     onOptions: () -> Unit,
     onTime: () -> Unit,
-    onClassic: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val kj = kjColors()
@@ -1846,15 +1842,6 @@ internal fun JourneyMoreSheetContent(
                     onClick = {
                         onDismiss()
                         onTime()
-                    },
-                )
-                HorizontalDivider(Modifier.padding(start = 52.dp), thickness = 1.dp, color = kj.line)
-                JourneySheetActionRow(
-                    icon = Icons.Rounded.Layers,
-                    title = tr("Classic map"),
-                    onClick = {
-                        onDismiss()
-                        onClassic()
                     },
                 )
             }

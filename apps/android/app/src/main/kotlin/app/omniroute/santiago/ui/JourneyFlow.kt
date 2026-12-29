@@ -769,7 +769,6 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                 } else null,
             onOptions = { openJourneyOptions(model, journey, from, to, isSportDetail) },
             onTime = { openJourneyTime(model, journey, from, to, isSportDetail) },
-            onClassic = { model.classic() },
         )
     }
 }
