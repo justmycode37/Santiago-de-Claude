@@ -108,6 +108,9 @@ Awake is not busy: out of sight and before its last half an hour, the trip is lo
 **The screen** stays on from five minutes before the start, while they walk, wait, change and are soon to get off (`keepsScreenOn`). On a ride with more than three minutes to go the phone locks as
 it always does; in Low Power Mode also while they wait.
 
+`RideWatch` sends recent fixes and candidate trips to the [local Rust rules](../../../engine/rust/crates/rules/src/ride.rs).
+It keeps the confirmation between fixes. The same rules rank the trips for “Which train am I on?”.
+
 **On another vehicle of the planned line** (`RideWatch`, the rules of [journeys.md](../../../docs/journeys.md), "Another vehicle than planned") that stops at the same stops from where they board to where
 they get off, the ride goes by that one's own times and platforms from then on (`JourneyRide.on`, `JourneyTimeline.ride(_:with:at:)`): arrival, step rows, alarm, Live Activity, widgets, "Replan" and
 what is kept for after the app was ended. It is not asked, only said once. Its trip was asked for to tell the vehicle, and takes the planned one's place in the live times. With a change to come the way

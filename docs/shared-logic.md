@@ -15,7 +15,7 @@ The table records the original scope. Line counts are from 28 December 2026, bef
 | **Ways through stations**. The graph search, boarding-point changes and measured transfer limits are in `kante-ways` | 1060: `station-route` | 2000: `StationRouter…` (six files) | 2000: `StationRouter`, `transfers/` |
 | **Search**. Local Rust ranks public results and mixes in personal rows by index | 540: `search-places`, `search-history` | 1100: `SearchRank`, `SearchSession`, `SearchHistory` | 920: `SearchRank`, `Search` |
 | **AR camera**: which stop a sign names, which departure a vehicle's display shows, following a vehicle in the picture, what to say about it. Not the camera, the reading of text or the models. Matching and following across pictures run in Rust ([ar-matching.md](ar-matching.md)). Boarding decisions remain in the apps | 3200: `stopvision`, `artrack`, `signloc` | 3100: `AR/Model`, of it `VehicleTracker`, `ScanSession`, `VehicleDecision` 1500 | 1200: `StopReader`, `VehicleDisplay`, `VehicleTracker`, `CameraGuidance`, `StopReferences`, `CameraGeometry` |
-| **Live guidance**. Rust decides when to reroute a walk. Each app tracks rides and progress. The native apps schedule reminders. | 1200: `tracking`, `live-line`, `ride-detect`, `walk-reroute` | 2100: `TripFollower`, `Guidance`, `RideDetect`, `TripReminders`, `WalkReroute` | 3200: `Follow`, `FollowGuidance`, `TripModel`, `Tracker`, `RideDetect`, `Progress`, `WalkReroute`, `FollowText`, `FollowAlarm` |
+| **Live guidance**. Rust recognises rides, ranks nearby trips and decides when to reroute a walk. Each app tracks progress. The native apps schedule reminders. | 1200: `tracking`, `live-line`, `ride-detect`, `walk-reroute` | 2100: `TripFollower`, `Guidance`, `RideDetect`, `TripReminders`, `WalkReroute` | 3200: `Follow`, `FollowGuidance`, `TripModel`, `Tracker`, `RideDetect`, `Progress`, `WalkReroute`, `FollowText`, `FollowAlarm` |
 
 ## What runs where
 
@@ -42,7 +42,9 @@ The table records the original scope. Line counts are from 28 December 2026, bef
 4. **Search.** The engine ranks the public matches. The local rules combine them with saved places and recent searches.
    The response contains indices so the apps can keep the original records and actions. GPS and saved pins keep local labels.
    Stored cards no longer cause remote identity lookups. Category searches around a private point use local places.
-5. **Live guidance.** Rust keeps track of repeated fixes, uncertainty and time since the last reroute, and rejects replies
+5. **Live guidance.** The [ride rules](../engine/rust/crates/rules/src/ride.rs) match recent fixes against planned and
+   nearby trips. The apps keep the fixes, candidate trips and confirmation between calls. Only the local engine looks up
+   vehicles and trips selected by position. For walking, Rust keeps track of repeated fixes, uncertainty and time since the last reroute, and rejects replies
    for the wrong walk. The app still measures distance to the line, obtains fixes and requests a new walk. Keeping coordinates
    out of all those transport requests is tracked in #778.
 6. **AR camera.** `kante-sight` matches signs and displays, follows detections across frames and connects delayed text reads to

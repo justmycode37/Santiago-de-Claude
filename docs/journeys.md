@@ -488,7 +488,8 @@ Update the times?" (the same line to the same stop with other stops between, the
 planned stop). Closing it leaves that vehicle alone for the rest of the trip; it goes by itself once the vehicle has
 not fitted for a minute.
 
-What decides is the pure `apps/web/src/app/ride-detect.ts` (tested on made-up tracks: `apps/web/tests/test_live_transit.mts`), on the
+All three apps use the [Rust ride rules](../engine/rust/crates/rules/src/ride.rs)
+([example tracks](../engine/rust/crates/rules/src/ride/tests.rs)). They compare the
 fixes of the last two minutes since the last gap of more than 30 s and since you last stood still for 45 s (waiting
 at the stop), each within 60 m:
 
@@ -524,8 +525,8 @@ tapped. Then:
 1. **Which vehicle.** The vehicles around you (`Vehicles`, a box of 3 to 8 km across by your speed), those
    whose way passes within 800 m of you, and the trips of up to twelve, nearest first and those going your way before
    the others (`ride-near.ts`). The fixes of the last two and a half minutes are kept from the start (`recentFixList()`
-   in `location.ts`), so a tap made while riding has them. `rank()` in `ride-detect.ts` orders the trips: those moving
-   with you (the same `match()` as above) come before all others; then the rest by the newest fix alone (`nearby()`,
+   in `location.ts`), so a tap made while riding has them. The same Rust rules order the trips: those moving
+   with you (the same test as above) come before all others; then the rest by the newest fix alone (`nearby()`,
    at most 90 s old and 400 m out): within 800 m of the trip's way (twice the fix's accuracy when that is more), its
    vehicle within 7 minutes of you by its live times. Lower comes first: the seconds between you and its vehicle, half
    a second for every metre off its way, a twentieth of a second for every metre its vehicle is from you, and its
