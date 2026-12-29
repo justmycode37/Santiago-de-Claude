@@ -24,13 +24,12 @@ The table records the original scope. Line counts are from 28 December 2026, bef
    change how tight it is, also for a trip that is already open, with the newest live data. The words and their translations stay in the apps.
    Done since 28 December 2026: `Journey.said` with every trip planned, `Refresh` for one that is open ([journeys.md](journeys.md), "The engine says it"). The
    website (`said.ts`), the iPhone app (`JourneySaid.swift`) and Android (`JourneySaid.kt`) read it and have no such rules of their own any more, but for what the table below names. Of a change nothing is said of,
-   such as for the second after one has taken another train, they say no more than that it is tight. A trip the app puts together itself (`join-trip.ts`, `JoinTrip.swift`) is asked of the engine too. What an
+   such as for the second after one has taken another train, they say no more than that it is tight. Joined journeys and saved cards use the same answer, including the time to walk between rides. What an
    app still works out:
 
    | What stays | For what | Until |
    | --- | --- | --- |
    | Android `Journey.cancelled` and `leftOut` | read off the rides as the engine's trips have them, not worked out: the screens name the ride and the stop too | stays |
-   | A saved journey's card on the first page: website `now-saved-rules.ts`, iPhone `SavedCard.swift` | cancelled, a stop left out, a change that is missed (the next ride leaves before the other is there), off the trips themselves: only these are kept with it, no walks | it asks `Refresh` too |
    | Android `isPlatformChanged` | the planned platform against the one now, by the engine's rule. The departures, a vehicle's own stops and those one only passes need it too: of them no trip says anything | the engine says it of every stop |
    | Website `lateMin`, iPhone and Android `lateMinutes` | the minutes beside any stop: two times shown, one less the other. The engine says it only of where one gets on and off | stays |
 2. **Prices.** Done on 28 December 2026. What somebody has travelled stays on the phone: small rules like these are asked through a door of their own, without the engine's files

@@ -66,4 +66,8 @@ together from them ([`plan/restore.rs`](../engine/rust/crates/answer/src/plan/re
 
 The names of the ends come from `Reverse`: with `station` for a station, with a position for a point.
 
-A saved journey's card asks `GetTrip` with a ride's name as `id` and no date: the answer says in `from_seq` and `to_seq` where one gets on and off.
+The Now card keeps a local copy of the journey, including its walks. Each time the card needs news, the app asks
+the local engine to `Refresh` the whole journey. The engine's `said` covers cancellations, skipped stops and missed
+connections, including the time needed to walk between platforms. If a timetable update has changed the trip IDs,
+the app can use the ride names in the bookmark to find the same journey again. Only the requested match counts.
+Without a match, the written bookmark remains available. The local copy never becomes part of the shared link.
