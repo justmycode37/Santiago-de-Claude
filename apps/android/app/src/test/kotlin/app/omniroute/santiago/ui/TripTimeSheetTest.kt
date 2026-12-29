@@ -87,6 +87,31 @@ class TripTimeSheetTest {
     }
 
     @Test
+    fun overnightArrivalSearchUsesTheEndAsItsAnchor() {
+        var submitted: Triple<Int, Boolean, Int>? = null
+        launch {
+            SantiagoTheme("en", dark = false) {
+                TripTimeEditor(
+                    initialDraft = TripTimeDraft(LocalDate.of(2026, 12, 17), LocalTime.of(23, 40), true),
+                    nowMs = Instant.parse("2026-12-17T08:15:00Z").toEpochMilli(),
+                    coverage = TimetableWindow(LocalDate.of(2026, 12, 10), LocalDate.of(2027, 1, 10)),
+                    hasDestination = true,
+                    onClose = {},
+                    onLeaveNow = {},
+                    onSubmit = { _, _ -> error("Expected a range") },
+                    onRange = { time, arrive, span -> submitted = Triple(time, arrive, span) },
+                )
+            }
+        }
+        ui.onNodeWithText("Time range").performScrollTo().performClick()
+        ui.onNodeWithText("Until tomorrow").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithTag("trip-time-submit").performScrollTo().performClick()
+        ui.runOnIdle {
+            assertEquals(Triple(Instant.parse("2026-12-17T23:40:00Z").epochSecond.toInt(), true, 3600), submitted)
+        }
+    }
+
+    @Test
     fun editorMatchesWebControlsCalendarClockAndSubmitsSwissEpoch() {
         val nowMs = Instant.parse("2026-12-17T08:15:00Z").toEpochMilli() // 09:15 CET
         val initial = TripTimeDraft(LocalDate.of(2026, 12, 17), LocalTime.of(9, 15), arriveBy = false)

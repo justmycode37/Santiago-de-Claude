@@ -200,28 +200,40 @@ class ChangeStop(_message.Message):
     def __init__(self, alight: _Optional[_Union[StopCall, _Mapping]] = ..., board: _Optional[_Union[StopCall, _Mapping]] = ..., walk_s: _Optional[int] = ..., spare_s: _Optional[int] = ..., planned: bool = ...) -> None: ...
 
 class Choice(_message.Message):
-    __slots__ = ["best", "changes", "offers", "wanted"]
+    __slots__ = ["best", "changes", "offers", "ranked", "wanted"]
     BEST_FIELD_NUMBER: _ClassVar[int]
     CHANGES_FIELD_NUMBER: _ClassVar[int]
     OFFERS_FIELD_NUMBER: _ClassVar[int]
+    RANKED_FIELD_NUMBER: _ClassVar[int]
     WANTED_FIELD_NUMBER: _ClassVar[int]
     best: str
     changes: _containers.RepeatedCompositeFieldContainer[WantedChange]
     offers: _containers.RepeatedCompositeFieldContainer[Offer]
+    ranked: bool
     wanted: str
-    def __init__(self, offers: _Optional[_Iterable[_Union[Offer, _Mapping]]] = ..., best: _Optional[str] = ..., wanted: _Optional[str] = ..., changes: _Optional[_Iterable[_Union[WantedChange, _Mapping]]] = ...) -> None: ...
+    def __init__(self, offers: _Optional[_Iterable[_Union[Offer, _Mapping]]] = ..., best: _Optional[str] = ..., wanted: _Optional[str] = ..., changes: _Optional[_Iterable[_Union[WantedChange, _Mapping]]] = ..., ranked: bool = ...) -> None: ...
 
 class Choose(_message.Message):
-    __slots__ = ["after_seq", "less_outside", "shown", "wanted"]
+    __slots__ = ["after_seq", "fewer_changes", "flatter", "less_outside", "less_walking", "shown", "strict_walk", "wanted", "window_s"]
     AFTER_SEQ_FIELD_NUMBER: _ClassVar[int]
+    FEWER_CHANGES_FIELD_NUMBER: _ClassVar[int]
+    FLATTER_FIELD_NUMBER: _ClassVar[int]
     LESS_OUTSIDE_FIELD_NUMBER: _ClassVar[int]
+    LESS_WALKING_FIELD_NUMBER: _ClassVar[int]
     SHOWN_FIELD_NUMBER: _ClassVar[int]
+    STRICT_WALK_FIELD_NUMBER: _ClassVar[int]
     WANTED_FIELD_NUMBER: _ClassVar[int]
+    WINDOW_S_FIELD_NUMBER: _ClassVar[int]
     after_seq: int
+    fewer_changes: bool
+    flatter: bool
     less_outside: bool
+    less_walking: bool
     shown: Choice
+    strict_walk: bool
     wanted: Wanted
-    def __init__(self, less_outside: bool = ..., wanted: _Optional[_Union[Wanted, _Mapping]] = ..., shown: _Optional[_Union[Choice, _Mapping]] = ..., after_seq: _Optional[int] = ...) -> None: ...
+    window_s: int
+    def __init__(self, less_outside: bool = ..., wanted: _Optional[_Union[Wanted, _Mapping]] = ..., shown: _Optional[_Union[Choice, _Mapping]] = ..., after_seq: _Optional[int] = ..., window_s: _Optional[int] = ..., less_walking: bool = ..., flatter: bool = ..., fewer_changes: bool = ..., strict_walk: bool = ...) -> None: ...
 
 class Coord(_message.Message):
     __slots__ = ["lat_e7", "lon_e7"]

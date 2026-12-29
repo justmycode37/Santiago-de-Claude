@@ -19,8 +19,11 @@ import kante.v1.StopCall
 import kante.v1.Trip
 import kante.v1.Walk
 import kante.v1.WalkStepKind
+import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import org.json.JSONObject
 
 /** A GPX track, a ski route or another path in travel order; colors are six-digit CSS hex. */
@@ -207,6 +210,97 @@ private fun ridePath(path: String, geometry: String): List<Coord>? {
     return decoded(path) ?: decoded(geometry)
 }
 
+internal const val TUNNEL_RAMP_M = 40.0
+private const val TUNNEL_RAMP_STEPS = 16
+
+internal data class TunnelSlice(val points: List<Coord>, val deep: Double)
+
+/**
+ * Splits an underground ride stretch into short portal fade slices (0 < deep < 1) over [TUNNEL_RAMP_M] metres from each
+ * surface portal and a single interior stretch (deep = 1), matching the web and iPhone line transition.
+ */
+internal fun tunnelRampSlices(
+    points: List<Coord>,
+    fromSurface: Boolean,
+    toSurface: Boolean,
+): List<TunnelSlice> {
+    if (points.size < 2 || (!fromSurface && !toSurface)) return listOf(TunnelSlice(points, 1.0))
+    val cum = DoubleArray(points.size)
+    val latScale = 111_195.0
+    for (i in 1 until points.size) {
+        val a = points[i - 1]
+        val b = points[i]
+        val lonScale = latScale * cos(Math.toRadians((a.lat + b.lat) * 0.5))
+        cum[i] = cum[i - 1] + hypot((b.lon - a.lon) * lonScale, (b.lat - a.lat) * latScale)
+    }
+    val total = cum.last()
+    if (total <= 0.0) return listOf(TunnelSlice(points, 1.0))
+    val maxEach = if (fromSurface && toSurface) total / 2.0 else total
+    val cuts = ArrayList<Double>(TUNNEL_RAMP_STEPS * 2 + 2)
+    cuts.add(0.0)
+    if (fromSurface) {
+        val end = min(TUNNEL_RAMP_M, maxEach)
+        val steps = max(1, ((end / TUNNEL_RAMP_M) * TUNNEL_RAMP_STEPS).roundToInt())
+        for (k in 1..steps) cuts.add(end * k / steps)
+    }
+    if (toSurface) {
+        val span = min(TUNNEL_RAMP_M, maxEach)
+        val start = total - span
+        val steps = max(1, ((span / TUNNEL_RAMP_M) * TUNNEL_RAMP_STEPS).roundToInt())
+        for (k in 0 until steps) {
+            val d = start + span * k / steps
+            if (d > cuts.last() + 1e-3) cuts.add(d)
+        }
+    }
+    if (total > cuts.last() + 1e-3) cuts.add(total) else cuts[cuts.lastIndex] = total
+
+    fun atDistance(d: Double): Coord {
+        if (d <= 0.0) return points.first()
+        if (d >= total) return points.last()
+        var lo = 1
+        var hi = cum.lastIndex
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (cum[mid] < d) lo = mid + 1 else hi = mid
+        }
+        val seg = cum[lo] - cum[lo - 1]
+        val f = if (seg > 0.0) ((d - cum[lo - 1]) / seg).coerceIn(0.0, 1.0) else 0.0
+        val a = points[lo - 1]
+        val b = points[lo]
+        return coord(a.lat + (b.lat - a.lat) * f, a.lon + (b.lon - a.lon) * f)
+    }
+
+    val slices = ArrayList<TunnelSlice>(cuts.size - 1)
+    for (s in 0 until cuts.lastIndex) {
+        val a = cuts[s]
+        val b = cuts[s + 1]
+        if (b - a < 1e-4) continue
+        val pA = atDistance(a)
+        val pB = atDistance(b)
+        val slice = ArrayList<Coord>()
+        slice.add(pA)
+        var i = 1
+        while (i < points.lastIndex && cum[i] <= a + 1e-4) i++
+        while (i < points.lastIndex && cum[i] < b - 1e-4) slice.add(points[i++])
+        if (slice.last() != pB) slice.add(pB)
+        if (slice.size < 2) continue
+        val mid = (a + b) * 0.5
+        val near =
+            min(
+                if (fromSurface) mid else Double.POSITIVE_INFINITY,
+                if (toSurface) total - mid else Double.POSITIVE_INFINITY,
+            )
+        val deep =
+            if (near >= TUNNEL_RAMP_M) 1.0
+            else {
+                val t = (near / TUNNEL_RAMP_M).coerceIn(0.0, 1.0)
+                ((t * t * (3.0 - 2.0 * t)) * 1000.0).roundToInt() / 1000.0
+            }
+        slices.add(TunnelSlice(slice, deep))
+    }
+    return slices.ifEmpty { listOf(TunnelSlice(points, 1.0)) }
+}
+
 private fun Features.ride(
     service: Line,
     headsign: String,
@@ -225,9 +319,22 @@ private fun Features.ride(
     if (parts.isEmpty()) {
         line(coords ?: stops.map { it.quay.pos }, "kind" to "ride", "color" to color, "opacity" to opacity)
     } else
-        for (part in parts) {
-            val kind = if (part.underground) "ride-tunnel" else "ride"
-            line(part.points, "kind" to kind, "color" to color, "opacity" to opacity)
+        for ((index, part) in parts.withIndex()) {
+            if (part.underground) {
+                // Only a portal that was found is one: next to it the tracks may just not be known.
+                val fromPortal = index > 0 && parts[index - 1].portalAtEnd
+                for (slice in tunnelRampSlices(part.points, fromPortal, part.portalAtEnd)) {
+                    line(
+                        slice.points,
+                        "kind" to "ride-tunnel",
+                        "color" to color,
+                        "opacity" to opacity,
+                        "deep" to slice.deep,
+                    )
+                }
+            } else {
+                line(part.points, "kind" to "ride", "color" to color, "opacity" to opacity)
+            }
             if (part.portalAtEnd) point(part.points.last(), "kind" to "portal", "opacity" to opacity)
         }
     stops.forEachIndexed { index, stop ->

@@ -127,8 +127,9 @@ struct JourneysScreen: View {
             if let copy = store.copy { JourneyCopyCard(copy: copy) }
             JourneySkeleton()
         case .noRoute:
-            SheetNote(verbatim: JourneyTrip.Message.noWay,
-                      symbol: "point.topleft.down.to.point.bottomright.curvepath")
+            SheetNote(verbatim: store.query.windowS == nil ? JourneyTrip.Message.noWay :
+                String(localized: "No journeys in this range. Try a wider time range or change your walking limit."),
+                symbol: "point.topleft.down.to.point.bottomright.curvepath")
             {
                 leaveNow
             }
@@ -349,6 +350,7 @@ struct JourneysScreen: View {
                 Button { open(row.id) } label: {
                     JourneyRow(
                         row: row,
+                        comparison: store.comparison(row),
                         isOnMap: !isPage && store.selected?.id == row.id,
                         scale: row.meeting.flatMap { JoinScale($0, among: shown) }
                     )
@@ -504,7 +506,7 @@ extension SheetContext {
             now: now.timeIntervalSince1970,
             stepFree: s.stepFree,
             fewerStairs: s.fewerStairs,
-            lessOutside: s.lessOutside,
+            lessOutside: store.routePreferences.lessOutside,
             maxWalkMin: Int(s.maxWalkMin),
             origin: store.plannedFrom.map { JourneyEnd($0).title } ?? JourneyEnd.yourLocation,
             onboard: journey != nil && store.onboardJourney?.id == journey?.id,

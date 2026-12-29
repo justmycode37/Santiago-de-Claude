@@ -4359,6 +4359,18 @@ public nonisolated struct Kante_V1_Choose: Sendable {
   /// Clears the value of `afterSeq`. Subsequent reads from it will return its default value.
   public mutating func clearAfterSeq() {self._afterSeq = nil}
 
+  /// Inclusive interval in seconds after time for departures or before time for arrivals. Zero keeps ordinary paging.
+  public var windowS: UInt32 = 0
+
+  public var lessWalking: Bool = false
+
+  public var flatter: Bool = false
+
+  public var fewerChanges: Bool = false
+
+  /// Enforce max_walk_min for each walk, including walking the whole way.
+  public var strictWalk: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -4412,6 +4424,9 @@ public nonisolated struct Kante_V1_Choice: Sendable {
 
   /// What is no longer as it was in the wanted one, to be told in any case: rides that run at another time by now, or no more.
   public var changes: [Kante_V1_WantedChange] = []
+
+  /// The engine understood the time window and route preferences.
+  public var ranked: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -10456,7 +10471,7 @@ nonisolated extension Kante_V1_PlanRequest: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension Kante_V1_Choose: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Choose"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}less_outside\0\u{2}\u{2}wanted\0\u{1}shown\0\u{3}after_seq\0\u{c}\u{2}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}less_outside\0\u{2}\u{2}wanted\0\u{1}shown\0\u{3}after_seq\0\u{3}window_s\0\u{3}less_walking\0\u{1}flatter\0\u{3}fewer_changes\0\u{3}strict_walk\0\u{c}\u{2}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -10468,6 +10483,11 @@ nonisolated extension Kante_V1_Choose: SwiftProtobuf.Message, SwiftProtobuf._Mes
       case 3: try { try decoder.decodeSingularMessageField(value: &self._wanted) }()
       case 4: try { try decoder.decodeSingularMessageField(value: &self._shown) }()
       case 5: try { try decoder.decodeSingularUInt32Field(value: &self._afterSeq) }()
+      case 6: try { try decoder.decodeSingularUInt32Field(value: &self.windowS) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.lessWalking) }()
+      case 8: try { try decoder.decodeSingularBoolField(value: &self.flatter) }()
+      case 9: try { try decoder.decodeSingularBoolField(value: &self.fewerChanges) }()
+      case 10: try { try decoder.decodeSingularBoolField(value: &self.strictWalk) }()
       default: break
       }
     }
@@ -10490,6 +10510,21 @@ nonisolated extension Kante_V1_Choose: SwiftProtobuf.Message, SwiftProtobuf._Mes
     try { if let v = self._afterSeq {
       try visitor.visitSingularUInt32Field(value: v, fieldNumber: 5)
     } }()
+    if self.windowS != 0 {
+      try visitor.visitSingularUInt32Field(value: self.windowS, fieldNumber: 6)
+    }
+    if self.lessWalking != false {
+      try visitor.visitSingularBoolField(value: self.lessWalking, fieldNumber: 7)
+    }
+    if self.flatter != false {
+      try visitor.visitSingularBoolField(value: self.flatter, fieldNumber: 8)
+    }
+    if self.fewerChanges != false {
+      try visitor.visitSingularBoolField(value: self.fewerChanges, fieldNumber: 9)
+    }
+    if self.strictWalk != false {
+      try visitor.visitSingularBoolField(value: self.strictWalk, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -10498,6 +10533,11 @@ nonisolated extension Kante_V1_Choose: SwiftProtobuf.Message, SwiftProtobuf._Mes
     if lhs._wanted != rhs._wanted {return false}
     if lhs._shown != rhs._shown {return false}
     if lhs._afterSeq != rhs._afterSeq {return false}
+    if lhs.windowS != rhs.windowS {return false}
+    if lhs.lessWalking != rhs.lessWalking {return false}
+    if lhs.flatter != rhs.flatter {return false}
+    if lhs.fewerChanges != rhs.fewerChanges {return false}
+    if lhs.strictWalk != rhs.strictWalk {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -10535,7 +10575,7 @@ nonisolated extension Kante_V1_Wanted: SwiftProtobuf.Message, SwiftProtobuf._Mes
 
 nonisolated extension Kante_V1_Choice: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Choice"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}offers\0\u{1}best\0\u{1}wanted\0\u{1}changes\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}offers\0\u{1}best\0\u{1}wanted\0\u{1}changes\0\u{1}ranked\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -10547,6 +10587,7 @@ nonisolated extension Kante_V1_Choice: SwiftProtobuf.Message, SwiftProtobuf._Mes
       case 2: try { try decoder.decodeSingularStringField(value: &self._best) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self._wanted) }()
       case 4: try { try decoder.decodeRepeatedMessageField(value: &self.changes) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.ranked) }()
       default: break
       }
     }
@@ -10569,6 +10610,9 @@ nonisolated extension Kante_V1_Choice: SwiftProtobuf.Message, SwiftProtobuf._Mes
     if !self.changes.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.changes, fieldNumber: 4)
     }
+    if self.ranked != false {
+      try visitor.visitSingularBoolField(value: self.ranked, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -10577,6 +10621,7 @@ nonisolated extension Kante_V1_Choice: SwiftProtobuf.Message, SwiftProtobuf._Mes
     if lhs._best != rhs._best {return false}
     if lhs._wanted != rhs._wanted {return false}
     if lhs.changes != rhs.changes {return false}
+    if lhs.ranked != rhs.ranked {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
