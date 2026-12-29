@@ -66,7 +66,7 @@ final class JourneySheetTests: XCTestCase {
         items.map {
             switch $0 {
             case .place(let p): return "\(p.kind) \(p.clock) \(p.name)"
-            case .walk(let w): return "\(w.lead) \(w.target)"
+            case .walk(let w): return w.target.isEmpty ? w.lead : "\(w.lead) \(w.target)"
             case .ladder: return "ladder"
             case .ride(let r): return r.line.label
             }
@@ -107,6 +107,11 @@ final class JourneySheetTests: XCTestCase {
                 "to 13:13 Home"
             ]
         )
+        let emptyDest = JourneyTimeline(Journey(api()), destination: "", extraMin: 0)
+        let lastWalk = emptyDest.items(ctx(0)).compactMap { if case .walk(let w) = $0 { return w } else { return nil } }
+            .last
+        XCTAssertEqual(lastWalk?.lead, "Walk to your destination")
+        XCTAssertEqual(lastWalk?.target, "")
         XCTAssertEqual(timeline().head(ctx(0)).times, "12:04 – 13:13")
         XCTAssertEqual(timeline().head(ctx(0)).summary, "1 h 09 min · 1 change")
     }

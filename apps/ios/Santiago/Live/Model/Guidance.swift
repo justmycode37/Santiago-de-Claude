@@ -79,7 +79,7 @@ nonisolated struct Guidance: Sendable, Equatable {
 
     /// The first line: what to do, or what is wrong.
     var title: String {
-        let place = place ?? "", line = line?.label ?? ""
+        let place = place ?? "", line = line.map(LiveNews.name) ?? ""
         return switch action {
         case .walk: place
             .isEmpty ? String(localized: "Walk to your destination") : String(localized: "Walk to \(place)")
@@ -118,6 +118,9 @@ nonisolated struct Guidance: Sendable, Equatable {
         toward.map { section ? String(localized: "Board the section for \($0)") : String(localized: "to \($0)") }
     }
     var movedText: String? { moved.map { "\(Self.sign($0.kind, $0.from)) → \($0.to)" } }
+    private var movedSpoken: String? {
+        moved.map { String(localized: "\(Self.sign($0.kind, $0.to)), changed from \($0.from)") }
+    }
     var departureText: String? {
         switch departure {
         case .left(let t): String(localized: "It left at \(Self.clock(t))")
@@ -161,7 +164,8 @@ nonisolated struct Guidance: Sendable, Equatable {
     }
     /// All of it, for VoiceOver.
     var spoken: String {
-        SignedNumber.spoken(([headline] + details + [hurry?.text].compactMap { $0 }).joined(separator: " · "))
+        let items = details.map { $0 == movedText ? movedSpoken ?? $0 : $0 }
+        return SignedNumber.spoken(([headline] + items + [hurry?.text].compactMap { $0 }).joined(separator: " · "))
     }
 
     static func clock(_ t: Double) -> String {

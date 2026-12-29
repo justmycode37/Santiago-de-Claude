@@ -79,7 +79,7 @@ final class LiveTripNowTests: XCTestCase {
         XCTAssertEqual(n.tone, .trouble)
         XCTAssertNil(n.until)
         XCTAssertEqual(n.left(now: .now), .none)
-        XCTAssertEqual(n.title, "10 is cancelled")
+        XCTAssertEqual(n.title, "Bus 10 is cancelled")
     }
 
     func testAStepToComeIsShownWithItsTimeAndPlatform() throws {
@@ -429,7 +429,7 @@ final class LiveTripNowTests: XCTestCase {
         let n = try now(m)
         XCTAssertEqual(
             [n.verb, n.place, n.sign, n.badge?.label, n.detail],
-            ["Change here", "Platform", "41/42", "S15", "to Uster"]
+            ["Transfer", "Platform", "41/42", "S15", "to Uster"]
         )
         XCTAssertTrue(try XCTUnwrap(n.how).hasPrefix("level −3 · "), n.how ?? "")
         XCTAssertEqual(

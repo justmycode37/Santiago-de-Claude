@@ -360,7 +360,10 @@ nonisolated extension JourneyTimeline {
             st.walkS ?? 0
         )
         let target = walkTarget(i), spare = spare(at: i, now: c.now),
-            lead = change ? String(localized: "Change to") : String(localized: "Walk to")
+            emptyDestination = !change && st.toName.isEmpty && (st.isFinal || st.nextRide == nil),
+            lead = emptyDestination ? String(localized: "Walk to your destination") :
+            change ? String(localized: "Change to") : String(localized: "Walk to"),
+            targetText = emptyDestination ? "" : target.text
         if change {
             let a = rides[st.from!], b = rides[st.next!], p = QuayInfo(a, arrival: true), q = QuayInfo(
                 b,
@@ -403,7 +406,7 @@ nonisolated extension JourneyTimeline {
         if let level { meta.append(level.short) }
         if !feats.text.isEmpty { meta.append(feats.text.joined(separator: ", ")) }
         if let spare, spare.easy { meta.append(spare.text) }
-        var spoken = "\(lead) \(target.text), \(dur(seconds))"
+        var spoken = "\(targetText.isEmpty ? lead : "\(lead) \(targetText)"), \(dur(seconds))"
         if let platforms { spoken += ", \(platforms)" }
         if metres > 0 { spoken += ", \(Self.distance(Double(metres)))" }
         if climb > 0 { spoken += ", \(String(localized: "\(climb) m uphill"))" }
@@ -426,7 +429,7 @@ nonisolated extension JourneyTimeline {
             step: i,
             isChange: change,
             lead: lead,
-            target: target.text,
+            target: targetText,
             targetIsName: target.isName,
             duration: dur(seconds),
             meta: meta,

@@ -34,15 +34,18 @@ final class LiveStripTests: XCTestCase {
             ) },
             ["Walk to Platform 7", "120 m · in 4 min"]
         )
+        var moved = Guidance(kind: .gps, action: .wait, key: "k")
+        (moved.place, moved.leaves, moved.moved) = (
+            "Platform 5",
+            "in 2 min",
+            .init(kind: .platform, from: "7", to: "5")
+        )
         XCTAssertEqual(
-            words(.gps, .wait) { ($0.place, $0.leaves, $0.moved) = (
-                "Platform 5",
-                "in 2 min",
-                .init(kind: .platform, from: "7", to: "5")
-            ) },
+            [moved.strip(now: now, destination: "Home").title, moved.strip(now: now, destination: "Home").detail],
             ["Platform 5", "Platform 7 → 5 · in 2 min"],
             "what has changed comes first"
         )
+        XCTAssertTrue(moved.spoken.contains("Platform 5, changed from 7"), moved.spoken)
     }
 
     func testWhatIsWrongAndTheEnd() {

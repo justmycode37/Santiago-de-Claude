@@ -192,7 +192,12 @@ nonisolated struct StationRide: Identifiable, Sendable {
             if c.bike { out.append(String(localized: "bikes")) }
             if c.family { out.append(String(localized: "family zone")) }
             if let to = c.goesTo { out.append(String(localized: "goes to \(to)")) }
-            if !c.sectors.isEmpty { out.append(String(localized: "sector \(c.sectors.formatted(.list(type: .and)))")) }
+            if !c.sectors.isEmpty {
+                let list = c.sectors.formatted(.list(type: .and))
+                out
+                    .append(c.sectors
+                        .count > 1 ? String(localized: "sectors \(list)") : String(localized: "sector \(list)"))
+            }
             if car
                 .mine
             {

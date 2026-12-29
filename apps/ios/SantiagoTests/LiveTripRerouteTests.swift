@@ -287,7 +287,7 @@ final class LiveTripRerouteTests: XCTestCase {
         m = town(live: false)
         m.now = DEP + 60
         m.live(state: .observed, observed: 1)
-        XCTAssertEqual(m.fix(300, 3, DEP + 100).says?.title, "Missed 10?")
+        XCTAssertEqual(m.fix(300, 3, DEP + 100).says?.title, "Missed Bus 10?")
         XCTAssertEqual(m.says?.details, ["It left at \(Guidance.clock(DEP))"])
         for (live, ok, missed) in [(true, 120.0, 250.0), (false, 420, 485)] {
             m = town(live: live)
