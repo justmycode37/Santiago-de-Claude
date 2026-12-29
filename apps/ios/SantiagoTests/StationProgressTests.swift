@@ -1013,6 +1013,36 @@ nonisolated struct StationProgressTests {
             .joined == nil)
     }
 
+    /// They say that they are a level below: the way goes on from there at once, near to where they were, also without the sensors, and the journey's old level does not take them back.
+    @Test func whoSaysTheirLevelIsThereAtOnce() throws {
+        let m = try LevelTests.model("thun").0, a = try Self.node(m, "1", 0.1), g = StationRouter.prepare(m),
+            c = m.toCoordinate(g.nodes[a].xy), to = Station3DPoint.platform(uic: nil, ref: "3"),
+            from = Station3DPoint.coordinate(latitude: c.latitude, longitude: c.longitude, level: 0)
+        let r = try #require(StationRouter.route(
+            m,
+            from: from.endpoint(in: m),
+            to: to.endpoint(in: m),
+            prefs: Self.day
+        )),
+            low = try #require(r.points.firstIndex { $0.level == -1 }), here = r.points[low]
+        // (ten metres before the stairs)
+        let flat = zip(r.points[...low], r.points[1 ... low]).reduce(0) { $0 + hypot($1.0.x - $1.1.x, $1.0.y - $1.1.y) }
+        var s = StationProgress()
+        for k in 0 ... 5 { _ = s.look(
+            Self.look(m, r.point(at: max(0, flat - 25 + Double(k) * 1.3)), from, to, accuracy: 5, now: Double(k)),
+            in: m
+        ) }
+        var look = Self.look(m, here, from, to, accuracy: 5, now: 6)
+        look.told = .init(level: -1, n: 1)
+        #expect(s.look(look, in: m) != nil && s.floor == -1)
+        #expect(s.last.map { m.levels.floor(of: $0.point.level) } == -1)
+        for k in 7 ... 20 {
+            look.now = Double(k)
+            _ = s.look(look, in: m)
+            #expect(s.floor == -1, "\(k) s")
+        }
+    }
+
     /// Another platform on the way: it goes on from where they are. Behind them is where they went, with its levels.
     @Test func anotherPlatformIsReachedFromWhereTheyAre() throws {
         let m = try LevelTests.model("thun").0, a = try Self.node(m, "1", 0.1), g = StationRouter.prepare(m),
