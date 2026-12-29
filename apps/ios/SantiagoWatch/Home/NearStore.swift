@@ -20,6 +20,12 @@ import Observation
         let found = NearStops.find(at: c, in: pack, limit: Self.most)
         if found != stops { stops = found }
     }
+    /// It is no longer known where they are: these may be the stops of another town.
+    func forget() {
+        guard !isMadeUp else { return }
+        at = nil
+        if !stops.isEmpty { stops = [] }
+    }
 
     #if DEBUG
         func make(_ all: [NearStop]) {

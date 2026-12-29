@@ -43,12 +43,27 @@ nonisolated enum NearFix {
     static let freshS = 120.0, roughM = 500.0
     /// With one as good as this it is not looked for any longer, and after this long not with any.
     static let enoughM = 100.0, looksS = 30.0
+    /// On a page that stays on show it is looked for anew from this age on, so that there is a new one before the old one says nothing any more.
+    static let againS = 60.0
 
     static func isGood(_ l: CLLocation, now: Date) -> Bool {
         abs(now.timeIntervalSince(l.timestamp)) < freshS && (0 ... roughM).contains(l.horizontalAccuracy)
     }
     static func isEnough(_ l: CLLocation, now: Date) -> Bool {
         isGood(l, now: now) && l.horizontalAccuracy <= enoughM
+    }
+    /// The one known still counts: while it is looked for anew a bit longer than one that has just been found, or it would be gone for some seconds each time.
+    static func isHeld(_ l: CLLocation, now: Date) -> Bool {
+        abs(now.timeIntervalSince(l.timestamp)) < freshS + looksS && (0 ... roughM).contains(l.horizontalAccuracy)
+    }
+    /// It is looked for (anew).
+    static func isDue(_ known: CLLocation?, now: Date) -> Bool {
+        guard let known else { return true }
+        return !isEnough(known, now: now) || abs(now.timeIntervalSince(known.timestamp)) >= againS
+    }
+    /// Whether what was just found is taken. (One that is good enough also in place of a better one that is older: with that the search is over.)
+    static func takes(_ new: CLLocation, over known: CLLocation?, now: Date) -> Bool {
+        isBetter(new, than: known, now: now) || (isDue(known, now: now) && !isDue(new, now: now))
     }
     /// Whether `new` takes the place of the one known: a rougher one does only once they may be somewhere else.
     static func isBetter(_ new: CLLocation, than old: CLLocation?, now: Date) -> Bool {

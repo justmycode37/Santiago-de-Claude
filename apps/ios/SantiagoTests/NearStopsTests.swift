@@ -72,17 +72,33 @@ struct NearStopsTests {
         ).isEmpty)
     }
 
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private func fix(_ metres: Double, age: Double = 0, lat: Double = 47) -> CLLocation {
+        CLLocation(
+            coordinate: .init(latitude: lat, longitude: 8),
+            altitude: 0,
+            horizontalAccuracy: metres,
+            verticalAccuracy: -1,
+            timestamp: now.addingTimeInterval(-age)
+        )
+    }
+
+    /// On a page that stays on show: from a minute on it is looked for again, and what is known stays until there is a new one or none was found.
+    @Test func itIsLookedForAgainBeforeTheOldOneIsOfNoUse() {
+        #expect(NearFix.isDue(nil, now: now) && !NearFix.isDue(fix(50, age: 59), now: now))
+        #expect(NearFix.isDue(fix(50, age: 60), now: now) && NearFix.isDue(fix(300), now: now))
+        #expect(NearFix.isHeld(fix(50, age: 149), now: now) && !NearFix.isHeld(fix(50, age: 150), now: now))
+        #expect(!NearFix.isHeld(fix(600), now: now))
+        // (a bit rougher than the old one, but good enough: the search is over)
+        #expect(NearFix.takes(fix(90), over: fix(20, age: 70), now: now))
+        #expect(!NearFix.takes(fix(90), over: fix(20, age: 10), now: now))
+        #expect(!NearFix.takes(fix(300), over: fix(20, age: 70), now: now))
+        // (what the system still had from before is no new one)
+        #expect(!NearFix.takes(fix(50, age: 80), over: fix(20, age: 70), now: now))
+        #expect(NearFix.takes(fix(300), over: nil, now: now))
+    }
+
     @Test func aPositionIsGoodEnough() {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        func fix(_ metres: Double, age: Double = 0, lat: Double = 47) -> CLLocation {
-            CLLocation(
-                coordinate: .init(latitude: lat, longitude: 8),
-                altitude: 0,
-                horizontalAccuracy: metres,
-                verticalAccuracy: -1,
-                timestamp: now.addingTimeInterval(-age)
-            )
-        }
         #expect(NearFix.isGood(fix(400, age: 100), now: now) && !NearFix.isEnough(fix(400), now: now) && NearFix
             .isEnough(
                 fix(100),

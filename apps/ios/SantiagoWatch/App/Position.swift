@@ -4,9 +4,11 @@ import Observation
 /// Where the watch is, asked for only while a page needs it, and no longer than until it is known well enough (`NearFix`): on a watch it costs most of all.
 @Observable final class Position: NSObject {
     enum State: Equatable {
-        /// Nobody has asked yet, or it was not to be found: `want` looks again.
+        /// Nobody has asked yet.
         case unknown
         case asking
+        /// It was looked for long enough. While a page needs it, it is looked for again now and then, and this stays until there is one.
+        case missing
         /// They have said no, or somebody has for them (Screen Time).
         case refused
         /// "Precise Location" is off: what there is is kilometres wide, no place to leave from.
@@ -15,7 +17,8 @@ import Observation
 
         static func == (a: State, b: State) -> Bool {
             switch (a, b) {
-            case (.unknown, .unknown), (.asking, .asking), (.refused, .refused), (.imprecise, .imprecise): true
+            case (.unknown, .unknown), (.asking, .asking), (.missing, .missing), (.refused, .refused),
+                 (.imprecise, .imprecise): true
             case (.at(let p, let m), .at(let q, let n)): p.latitude == q.latitude && p.longitude == q
                 .longitude && m == n
             default: false
@@ -23,6 +26,8 @@ import Observation
         }
     }
     private(set) var state = State.unknown
+    /// They are nowhere to be found any more; `isRefused`: it may not be known.
+    @ObservationIgnored var lost: ((_ isRefused: Bool) -> Void)?
 
     @ObservationIgnored private var pages: Set<String> = []
     @ObservationIgnored private var known: CLLocation?
@@ -40,10 +45,25 @@ import Observation
     }
 
     /// A page that needs it is on show (it asks for the permission the first time), or no longer. Said once more it looks again where what is known is older
-    /// than two minutes: a page that is looked at for long, or "Try again".
+    /// than a minute: a page that is looked at for long.
     /// - Parameter page: who says so, as one page comes before the other has gone. (Two in one file need a name each.)
     func want(_ isWanted: Bool, for page: String = #fileID) {
-        if isWanted { pages.insert(page); look() } else if pages.remove(page) != nil, pages.isEmpty { rest() }
+        if isWanted { pages.insert(page); look() } else if pages.remove(page) != nil, pages.isEmpty {
+            rest()
+            if state == .asking || state == .missing { say(.unknown) }
+        }
+    }
+    /// "Try again", for the pages that need it.
+    func retry() {
+        guard !pages.isEmpty else { return }
+        if state == .missing { say(.asking) }
+        look()
+    }
+    /// The app is back after a while: where they were then says nothing.
+    func forgetOld() {
+        guard let known, !NearFix.isHeld(known, now: Date()) else { return }
+        self.known = nil
+        if case .at = state { say(.unknown) }
     }
 
     private func look() {
@@ -54,13 +74,16 @@ import Observation
         case .authorizedWhenInUse, .authorizedAlways:
             guard manager.accuracyAuthorization == .fullAccuracy else { return stop(.imprecise) }
             let now = Date()
-            if let last = manager.location, NearFix.isBetter(last, than: known, now: now) { known = last }
-            if let known, NearFix.isGood(known, now: now) { say(known) } else { known = nil; say(.asking) }
-            guard known.map({ !NearFix.isEnough($0, now: now) }) ?? true, looking == nil else { return }
+            if let last = manager.location, NearFix.takes(last, over: known, now: now) { known = last }
+            if let known, NearFix.isHeld(known, now: now) { say(known) } else {
+                known = nil
+                if state != .missing { say(.asking) }
+            }
+            guard NearFix.isDue(known, now: now), looking == nil else { return }
             manager.startUpdatingLocation()
             looking = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(NearFix.looksS))
-                if !Task.isCancelled { self?.rest() }
+                if !Task.isCancelled { self?.giveUp() }
             }
         default: stop(.refused)
         }
@@ -68,10 +91,10 @@ import Observation
 
     private func take(_ l: CLLocation) {
         let now = Date()
-        guard looking != nil, NearFix.isBetter(l, than: known, now: now) else { return }
+        guard looking != nil, NearFix.takes(l, over: known, now: now) else { return }
         known = l
         say(l)
-        if NearFix.isEnough(l, now: now) { rest() }
+        if !NearFix.isDue(l, now: now) { rest() }
     }
 
     /// Looks no longer; what is known by now stays.
@@ -79,12 +102,22 @@ import Observation
         looking?.cancel()
         looking = nil
         manager.stopUpdatingLocation()
-        if state == .asking { say(.unknown) }
+    }
+    /// The time is up. What was known before stays while it is good.
+    private func giveUp() {
+        rest()
+        if let known, NearFix.isGood(known, now: Date()) { return }
+        known = nil
+        guard state != .missing else { return }
+        say(.missing)
+        lost?(false)
     }
     private func stop(_ why: State) {
         rest()
         known = nil
+        guard state != why else { return }
         say(why)
+        lost?(true)
     }
     private func say(_ l: CLLocation) {
         say(.at(l.coordinate, metres: l.horizontalAccuracy))
