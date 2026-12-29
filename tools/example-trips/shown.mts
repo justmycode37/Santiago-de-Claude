@@ -12,8 +12,8 @@ import {
 } from '../../apps/web/src/gen/kante/v1/engine_pb.js';
 import type { PlanRequest, PlanResponse, RefreshResponse, Trip } from '../../apps/web/src/kante-api.ts';
 import { APP_URL, ROOT, SRC_URL, loadMod, nothing } from '../../apps/web/tests/test-util.mts';
-import { type FEl, type FNode, setupTranslateDom } from '../../apps/web/tests/test_translate_sweep.mts';
-import { installSheetMocks } from '../../apps/web/tests/test_translate_names.mts';
+import { type FEl, type FNode, setupTranslateDom } from '../../apps/web/tests/translation-dom.mts';
+import { installSheetMocks } from '../../apps/web/tests/journey-sheet.mts';
 
 export const FOLDER = path.join(ROOT, 'shared', 'example-trips');
 export interface End {
@@ -94,103 +94,40 @@ export function stored(name: string): Stored {
 }
 
 // ---- The website, without a page ----
-const { body, el } = setupTranslateDom();
+const dom = setupTranslateDom();
 (globalThis as unknown as { location: object }).location = { href: 'https://app.test/', search: '', hash: '' };
 let clock = Date.now();
 Date.now = () => clock;
 const { DEFAULTS } = await loadMod('settings-store.ts', SRC_URL),
   prefs: Record<string, unknown> = { ...DEFAULTS };
 const UI = await loadMod('line-ui.ts');
-const marker = { remove: nothing, setLngLat: nothing, _map: null };
 let plan: (q: PlanRequest) => Promise<PlanResponse> = async () => {
   throw new Error('nothing is asked for');
 };
 const layer = { isOpen: () => false, open: nothing, opened: nothing, close: nothing, closed: nothing };
-const { journeyEl } = installSheetMocks(body, el, {
-  'map.ts': {
-    map: { getZoom: () => 16, isZooming: () => false, on: nothing },
-    dropPadding: nothing,
-    CH_BOUNDS: [
-      [5.9, 45.8],
-      [10.5, 47.9],
-    ],
-    LAST_LOCATION_KEY: { set: nothing },
+const { journeyEl } = installSheetMocks(
+  dom,
+  {
+    base: 'https://engine.test',
+    ok: () => true,
+    failure: (e: { reason?: string }) => e.reason ?? 'down',
+    plan: (q: object) => plan(create(PlanRequestSchema, q)),
   },
-  'search.ts': {
-    destMarker: { ...marker, getLngLat: () => ({ toArray: () => [0, 0] }) },
-    startMarker: marker,
-    inputs: { from: {} },
-    wrap: null,
-  },
-  'trip-ends.ts': {
-    blurSearch: nothing,
-    setField: nothing,
-    setFollowing: nothing,
-    setPlanOpen: nothing,
-    setVia: nothing,
-    dropVia: nothing,
-    closeTimeSheet: nothing,
-    updateWhenChip: nothing,
-    openVia: nothing,
-    rememberMode: nothing,
-    topUiBottom: () => 0,
-  },
-  'last-way-home.ts': { wayBack: () => null },
-  'live-vehicles.ts': {
-    vehShowsTrip: () => false,
-    vehUpdate: nothing,
-    levelShort: UI.levelShort,
-    platformOf: UI.platformOf,
-    platformWord: UI.platformWord,
-    splitPlatform: UI.splitPlatform,
-    cap: UI.cap,
-    compassWord: UI.compassWord,
-  },
-  'platforms.ts': { PLATFORMS: new Map(), platformKey: () => '' },
-  'pill.ts': {
-    candidateOf: () => null,
-    fitJourney: nothing,
-    fitStep: nothing,
-    goToStep: nothing,
-    keepShown: nothing,
-    leaveFromHere: nothing,
-    nearTrips: async () => null,
-    renderBar: nothing,
-    renderJourney: nothing,
-    retryJourney: nothing,
-    startJourney: nothing,
-    tripKey: () => '',
-    updatePillTimes: nothing,
-    updateProgress: nothing,
-  },
-  'ride-detect.ts': {
-    RIDE_DETECT: {
-      rank: () => ({ ranked: [], pace: 'still' }),
-      detect: () => ({ win: [], heading: null }),
-      snapshot: () => null,
+  {
+    'live-vehicles.ts': {
+      levelShort: UI.levelShort,
+      platformOf: UI.platformOf,
+      platformWord: UI.platformWord,
+      splitPlatform: UI.splitPlatform,
+      cap: UI.cap,
+      compassWord: UI.compassWord,
     },
+    '../layers.ts': { LAYERS: { kind: () => layer, top: () => '', onChange: () => nothing } },
+    '../toast.ts': { appSettingsAction: () => null },
+    '../settings.ts': { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } },
+    '../shell/trip.ts': { openJourney: nothing },
   },
-  '../layers.ts': { LAYERS: { kind: () => layer, top: () => '', onChange: () => nothing } },
-  '../toast.ts': { showToast: nothing, hideToast: nothing, appSettingsAction: () => null },
-  '../engine.ts': {
-    KANTE: {
-      base: 'https://engine.test',
-      available: () => true,
-      ok: () => true,
-      uicOf: () => null,
-      walk: () => new Promise(nothing),
-      failure: (e: { reason?: string }) => e.reason ?? 'down',
-      plan: (q: object) => plan(create(PlanRequestSchema, q)),
-    },
-  },
-  '../settings.ts': { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } },
-  '../station3d.ts': {
-    Station3D: { loadData: () => Promise.resolve({}), preload: nothing, setUser: nothing },
-    indoor: { nav: null },
-    stationRouter: () => ({ route: () => null, toLngLat: nothing }),
-  },
-  '../shell/trip.ts': { openJourney: nothing },
-});
+);
 type Ride = { type: string; legs: { tripId: string; serviceDate: string }[]; live: object[] };
 type Conn = { id: string; t0: number; parts: Ride[]; viaLeftOut?: boolean };
 type Options = { list: Conn[]; walk: Conn | null; best: Conn };

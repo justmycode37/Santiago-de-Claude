@@ -10,10 +10,10 @@ import { placeWords } from '../src/station-route.ts';
 import { SRC_URL, check, chosen, finish, group, loadMod, loadStation, namesKept, nothing } from './test-util.mts';
 import { publicPoint } from '../src/public-points.ts';
 import { fromSwiss, nextDay, swissDate } from '../src/swiss-time.ts';
-import { FEl, setupTranslateDom, type FNode } from './test_translate_sweep.mts';
-import { installSheetMocks, mkQuay, mkWalkLeg, type PointInit } from './test_translate_names.mts';
+import { FEl, setupTranslateDom, type FNode } from './translation-dom.mts';
+import { installSheetMocks, mkQuay, mkWalkLeg, type PointInit } from './journey-sheet.mts';
 
-const { body, el, asked, files, wait } = setupTranslateDom({
+const dom = setupTranslateDom({
   STATION_LAYOUT_IDS: ['8599999'],
   getComputedStyle: () => ({ getPropertyValue: () => '', bottom: '' }),
   ResizeObserver: class {
@@ -21,6 +21,7 @@ const { body, el, asked, files, wait } = setupTranslateDom({
     disconnect = nothing;
   },
 });
+const { body, asked, files, wait } = dom;
 const mapOf: Record<string, unknown> = {
   getZoom: () => 5,
   getLayersOrder: () => [],
@@ -47,109 +48,44 @@ const plan = async (q: { to: { pos: { lonE7: number; latE7: number } }; via?: un
     answers.find((a) => Math.hypot(a.to[0] - to[0], a.to[1] - to[1]) < 1e-6 && a.via === !!q.via?.length)?.res ?? null,
   );
 };
-const marker = { remove: nothing, setLngLat: nothing, _map: null };
-const { journeyEl } = installSheetMocks(body, el, {
-  'map.ts': {
-    map,
-    dropPadding: nothing,
-    CH_BOUNDS: [
-      [5.9, 45.8],
-      [10.5, 47.9],
-    ],
-    LAST_LOCATION_KEY: { set: nothing },
-  },
-  'search.ts': {
-    destMarker: { ...marker, getLngLat: () => ({ toArray: () => [0, 0] }) },
-    startMarker: marker,
-    inputs: { from: {} },
-    wrap: null,
-  },
-  'trip-ends.ts': {
-    dropVia: nothing,
-    blurSearch: nothing,
-    setField: nothing,
-    setFollowing: nothing,
-    setPlanOpen: nothing,
-    setVia: (v: unknown) => {
-      viaSet.push(v);
+const { journeyEl } = installSheetMocks(
+  dom,
+  { plan },
+  {
+    'map.ts': { map },
+    'trip-ends.ts': {
+      setVia: (v: unknown) => {
+        viaSet.push(v);
+      },
+      sameEnds: G.sameEnds,
+      showDestinationJourney: (d: object) => ((S.journey.dest = d), true),
     },
-    topUiBottom: () => 0,
-    sameEnds: G.sameEnds,
-    showDestinationJourney: (d: object) => ((S.journey.dest = d), true),
-    closeTimeSheet: nothing,
-    updateWhenChip: nothing,
-    openVia: nothing,
-    rememberMode: nothing,
-  },
-  'last-way-home.ts': { wayBack: () => null },
-  'platforms.ts': {
-    platformKey: () => '',
-    addMapTap: () => nothing,
-    platformPopup,
-    PLATFORMS: new Map([['8599999', { mode: 'train', name: STATION }]]),
-  },
-  'terrain.ts': { overDraped: () => undefined },
-  '../extensions/ski/day-sheet.ts': { startDay: nothing }, // (its own page parts are not loaded here)
-  'pill.ts': {
-    candidateOf: () => null,
-    fitJourney: nothing,
-    fitStep: nothing,
-    goToStep: nothing,
-    keepShown: nothing,
-    leaveFromHere: nothing,
-    nearTrips: async () => null,
-    renderBar: nothing,
-    renderJourney: nothing,
-    retryJourney: nothing,
-    startJourney: nothing,
-    tripKey: () => '',
-    updatePillTimes: nothing,
-    updateProgress: nothing,
-  },
-  'ride-detect.ts': {
-    RIDE_DETECT: {
-      rank: () => ({ ranked: [], pace: 'still' }),
-      detect: () => ({ win: [], heading: null }),
-      snapshot: () => null,
+    'platforms.ts': {
+      addMapTap: () => nothing,
+      platformPopup,
+      PLATFORMS: new Map([['8599999', { mode: 'train', name: STATION }]]),
+    },
+    'terrain.ts': { overDraped: () => undefined },
+    '../extensions/ski/day-sheet.ts': { startDay: nothing }, // (its own page parts are not loaded here)
+    '../lazy.ts': { LoadError: Error, load: () => new Promise(nothing), reloadNote: () => '' }, // (this page has no list of the bundle's files)
+    '../toast.ts': { showToast: (t: unknown) => (toasts.push(t), 0) },
+    '../station3d.ts': {
+      Station3D: {
+        loadData: () => Promise.resolve({}),
+        preload: nothing,
+        setUser: nothing,
+        has: () => null,
+        on: () => nothing,
+        open: nothing,
+        close: nothing,
+      },
+      hasSolid: () => false,
+      loadScript: () => Promise.resolve(),
+      loadSolid: () => Promise.resolve(),
+      readySolid: () => false,
     },
   },
-  '../layers.ts': {
-    LAYERS: {
-      kind: () => ({ isOpen: () => false, open: nothing, opened: nothing, close: nothing, closed: nothing }),
-      top: () => '',
-      onChange: () => nothing,
-    },
-  },
-  '../lazy.ts': { LoadError: Error, load: () => new Promise(nothing), reloadNote: () => '' }, // (this page has no list of the bundle's files)
-  '../toast.ts': { showToast: (t: unknown) => (toasts.push(t), 0), hideToast: nothing },
-  '../engine.ts': {
-    KANTE: {
-      base: '',
-      available: () => true,
-      uicOf: () => null,
-      failure: () => null,
-      plan,
-      walk: () => new Promise(nothing),
-    },
-  },
-  '../station3d.ts': {
-    Station3D: {
-      loadData: () => Promise.resolve({}),
-      preload: nothing,
-      setUser: nothing,
-      has: () => null,
-      on: () => nothing,
-      open: nothing,
-      close: nothing,
-    },
-    indoor: { nav: null },
-    stationRouter: () => ({ route: () => null, toLngLat: nothing }),
-    hasSolid: () => false,
-    loadScript: () => Promise.resolve(),
-    loadSolid: () => Promise.resolve(),
-    readySolid: () => false,
-  },
-});
+);
 
 type Options = { list: object[]; best: object };
 const J: { plans(fromLL: LngLat, dest: { lngLat: LngLat }, query?: object): Promise<Options | null> } = (

@@ -4,93 +4,21 @@
 import { create } from '@bufbuild/protobuf';
 import { ChangeStopSchema, LegSchema, PlanResponseSchema, RideLegSchema } from '../src/gen/kante/v1/engine_pb.js';
 import { LiveState, Mode, WalkKind, coord, type Leg, type Quay } from '../src/kante-api.ts';
-import { SRC_URL, chosen, deepEq, eq, finish, group, loadMod, nothing, test, testAsync } from './test-util.mts';
-import { setupTranslateDom, type FEl } from './test_translate_sweep.mts';
-import { installSheetMocks, mkQuay, mkWalkLeg } from './test_translate_names.mts';
+import { SRC_URL, chosen, deepEq, eq, finish, group, loadMod, test, testAsync } from './test-util.mts';
+import { setupTranslateDom, type FEl } from './translation-dom.mts';
+import { destinationMarker, installSheetMocks, mkQuay, mkWalkLeg } from './journey-sheet.mts';
 
-const { body, el } = setupTranslateDom();
+const dom = setupTranslateDom();
 const HB: LngLat = [8.5392, 47.3779],
   at = (e: number, n: number): LngLat => [HB[0] + e / 75300, HB[1] + n / 111195];
-const marker = { remove: nothing, setLngLat: nothing, _map: null };
 let planned: object | null = null;
-const { journeyEl } = installSheetMocks(body, el, {
-  'map.ts': {
-    map: { getZoom: () => 16, isZooming: () => false, on: nothing },
-    dropPadding: nothing,
-    CH_BOUNDS: [
-      [5.9, 45.8],
-      [10.5, 47.9],
-    ],
-    LAST_LOCATION_KEY: { set: nothing },
+const { journeyEl } = installSheetMocks(
+  dom,
+  { plan: async () => chosen(planned) },
+  {
+    'search.ts': { destMarker: destinationMarker(HB) },
   },
-  'search.ts': {
-    destMarker: { ...marker, getLngLat: () => ({ toArray: () => HB }) },
-    startMarker: marker,
-    inputs: { from: {} },
-    wrap: null,
-  },
-  'trip-ends.ts': {
-    blurSearch: nothing,
-    setField: nothing,
-    setFollowing: nothing,
-    setPlanOpen: nothing,
-    setVia: nothing,
-    dropVia: nothing,
-    closeTimeSheet: nothing,
-    updateWhenChip: nothing,
-    openVia: nothing,
-    rememberMode: nothing,
-    topUiBottom: () => 0,
-  },
-  'last-way-home.ts': { wayBack: () => null },
-  'platforms.ts': { PLATFORMS: new Map(), platformKey: () => '' },
-  'pill.ts': {
-    candidateOf: () => null,
-    fitJourney: nothing,
-    fitStep: nothing,
-    goToStep: nothing,
-    keepShown: nothing,
-    leaveFromHere: nothing,
-    nearTrips: async () => null,
-    renderBar: nothing,
-    renderJourney: nothing,
-    retryJourney: nothing,
-    startJourney: nothing,
-    tripKey: () => '',
-    updatePillTimes: nothing,
-    updateProgress: nothing,
-  },
-  'ride-detect.ts': {
-    RIDE_DETECT: {
-      rank: () => ({ ranked: [], pace: 'still' }),
-      detect: () => ({ win: [], heading: null }),
-      snapshot: () => null,
-    },
-  },
-  '../layers.ts': {
-    LAYERS: {
-      kind: () => ({ isOpen: () => false, open: nothing, opened: nothing, close: nothing, closed: nothing }),
-      top: () => '',
-      onChange: () => nothing,
-    },
-  },
-  '../toast.ts': { showToast: nothing, hideToast: nothing },
-  '../engine.ts': {
-    KANTE: {
-      base: '',
-      available: () => true,
-      uicOf: () => null,
-      failure: () => null,
-      plan: async () => chosen(planned),
-      walk: () => new Promise(nothing),
-    },
-  },
-  '../station3d.ts': {
-    Station3D: { loadData: () => Promise.resolve({}), preload: nothing, setUser: nothing },
-    indoor: { nav: null },
-    stationRouter: () => ({ route: () => null, toLngLat: nothing }),
-  },
-});
+);
 type End = { title: string; lngLat: LngLat; kanteId?: string };
 type Via = End & { stayS: number; next?: Via };
 const G: { lengthKm(cs: LngLat[]): number } = await loadMod('geo.ts', SRC_URL);
