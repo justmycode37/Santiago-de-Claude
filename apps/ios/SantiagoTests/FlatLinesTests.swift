@@ -40,7 +40,8 @@ import Testing
                 height: side,
                 mipmapped: false
             )
-            (d.usage, d.storageMode) = (.renderTarget, .shared)
+            // (a depth texture is the GPU's alone: the simulator ends the app otherwise)
+            (d.usage, d.storageMode) = (.renderTarget, format == WorldGPU.colour ? .shared : .private)
             return try #require(device.makeTexture(descriptor: d))
         }
         let picture = try texture(WorldGPU.colour), depth = try texture(.depth32Float_stencil8),
