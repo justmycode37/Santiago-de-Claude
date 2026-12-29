@@ -346,6 +346,9 @@ struct Scratch {
     improved: Vec<(StopIdx, u32)>,
     queue: Vec<PatternIdx>,
     acc_stops: Vec<(StopIdx, u32, Secs, Secs)>,
+    /// Compact: what leaves from the stop that is looked at.
+    here: Vec<Boardable>,
+    due: Vec<(Secs, u32)>,
     boards: Vec<Board>,
     seeds: Vec<Seed>,
     cont_done: FxHashMap<(TripIdx, i8), u8>,
@@ -492,7 +495,7 @@ pub(crate) fn plan(rt: &Router, q: &Query) -> Vec<Journey> {
     if (q.egress.is_empty() && !via_end) || (q.onboard.is_none() && q.access.is_empty() && !via_start) {
         return Vec::new();
     }
-    let days = rt.days.set(&rt.tt, &rt.pat_span, q.date);
+    let days = rt.days.set(rt, q.date);
     if q.via.is_empty() {
         SCRATCH.with(|s| run::<1>(rt, &days, q, s))
     } else {
@@ -514,7 +517,7 @@ fn run<const N: usize>(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -
     debug_assert_eq!(N == 1, vias.is_empty());
     let anchor_stop = q.access.first().or_else(|| q.egress.first()).map_or(0, |&(st, _)| st as usize);
     let anchor_pat = if anchor_stop < tt.stops.len() {
-        days.boardable(anchor_stop as StopIdx).first().map_or(0, |b| b.pattern as usize)
+        days.boardable(tt, anchor_stop as StopIdx).next().map_or(0, |b| b.pattern as usize)
     } else {
         0
     };
@@ -777,17 +780,17 @@ impl<'a> Engine<'a> {
                 let col = self.days.column(self.tt, h, d, i);
                 let target = sub_shift(lo, shift);
                 let mut first_slot = None;
-                for j in col.first_at(target)..col.trips.len() {
+                for j in col.first_at(target).into_iter().flat_map(|j| col.from(j)) {
                     let sd = col.at(j) + shift;
                     if sd >= best_dep.saturating_add(early) {
                         break;
                     }
-                    let l = lv.trip(date, col.trips[j]);
+                    let l = lv.trip(date, col.trip(j));
                     let Some(ld) = live_dep(l, i, sd) else { continue };
                     if ld >= t {
                         let slot = *first_slot.get_or_insert(j);
                         if ld < best_dep {
-                            (best_dep, best) = (ld, Some((col.trips[j], d, slot, l)));
+                            (best_dep, best) = (ld, Some((col.trip(j), d, slot, l)));
                         }
                     }
                 }
@@ -803,11 +806,10 @@ impl<'a> Engine<'a> {
                 }
                 let col = self.days.column(self.tt, h, d, i);
                 let target = sub_shift(t, shift);
-                let j = col.first_at(target);
-                if j < col.trips.len() {
+                if let Some(j) = col.first_at(target) {
                     let dep = col.at(j) + shift;
                     if dep < best_dep {
-                        (best_dep, best) = (dep, Some((col.trips[j], d, j, None)));
+                        (best_dep, best) = (dep, Some((col.trip(j), d, j, None)));
                     }
                     if self.live.is_none() && !wraps {
                         break;
@@ -843,16 +845,18 @@ impl<'a> Engine<'a> {
     #[inline(always)]
     fn prev_dep_ge(&self, h: &PatDays, i: usize, c: &Cur<'a>, r: Secs) -> bool {
         let d = (c.day + 1) as usize;
-        if c.slot > 0 {
-            return self.days.column(self.tt, h, d, i).at(c.slot as usize - 1) + c.shift >= r;
+        let col = self.days.column(self.tt, h, d, i);
+        if let Some(j) = col.before(c.slot as usize) {
+            return col.at(j) + c.shift >= r;
         }
         for dd in (0..d).rev() {
             let shift = self.days.shift(dd as i32 - 1);
             if h.max + shift < r {
                 return false;
             }
-            if h.m[dd] > 0 {
-                return self.days.column(self.tt, h, dd, i).at(h.m[dd] as usize - 1) + shift >= r;
+            let col = self.days.column(self.tt, h, dd, i);
+            if let Some(j) = col.last() {
+                return col.at(j) + shift >= r;
             }
         }
         false
@@ -870,14 +874,14 @@ impl<'a> Engine<'a> {
             }
             let (col, date) = (self.days.column(self.tt, h, d, i), self.q.date + d as Date - 1);
             let target = sub_shift(slo, shift);
-            for j in col.first_at(target)..col.trips.len() {
+            for j in col.first_at(target).into_iter().flat_map(|j| col.from(j)) {
                 let sd = col.at(j) + shift;
                 if sd > shi {
                     break;
                 }
-                let Some(ld) = live_dep(live.and_then(|l| l.trip(date, col.trips[j])), i, sd) else { continue };
+                let Some(ld) = live_dep(live.and_then(|l| l.trip(date, col.trip(j))), i, sd) else { continue };
                 if ld >= lo && ld <= hi {
-                    f(col.trips[j], d as i8 - 1, ld);
+                    f(col.trip(j), d as i8 - 1, ld);
                 }
             }
         }
@@ -1289,18 +1293,21 @@ impl<'a> Engine<'a> {
             let start = if day == first.day && i == first.pos as usize && first.slot != NONE {
                 first.slot as usize
             } else {
-                col.first_at(lo)
+                match col.first_at(lo) {
+                    Some(j) => j,
+                    None => continue,
+                }
             };
             let mut reference = *first;
             let mut end = first_end;
             let mut scheduled = false;
-            for j in start..col.trips.len() {
+            for j in col.from(start) {
                 let earliest_dep = col.at(j) + shift - early;
                 let cutoff = before.min(self.target_best[k]);
                 if earliest_dep >= cutoff {
                     break;
                 }
-                let trip = col.trips[j];
+                let trip = col.trip(j);
                 if trip == first.trip && day == first.day {
                     scheduled |= first.live.is_none() && first_end == last;
                     continue;
@@ -1354,7 +1361,7 @@ impl<'a> Engine<'a> {
         let pat = &self.patterns[p as usize];
         let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
         let (stops, flags, times) = (&self.pattern_stops[off..off + n], &self.pattern_flags[off..off + n], self.times);
-        let h = self.days.pat(p);
+        let h = &self.days.pat(self.rt, p);
         if h.mode & self.q.modes == 0 {
             return;
         }
@@ -1426,7 +1433,7 @@ impl<'a> Engine<'a> {
         let pat = &self.patterns[p as usize];
         let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
         let (stops, flags, times) = (&self.pattern_stops[off..off + n], &self.pattern_flags[off..off + n], self.times);
-        let h = self.days.pat(p);
+        let h = &self.days.pat(self.rt, p);
         if h.mode & self.q.modes == 0 {
             return;
         }
@@ -1520,6 +1527,56 @@ impl<'a> Engine<'a> {
         }
     }
 
+    /// The patterns with a departure from `s` between `ready` and `bound`, by day and time, no more than `budget` departures: `false` if there are more.
+    /// (Compact: found pattern by pattern, as `DayData::stop_departures` has them in a list.)
+    fn list_due(
+        &mut self,
+        s: StopIdx,
+        here: &[Boardable],
+        ready: Secs,
+        bound: Secs,
+        mut found: impl FnMut(PatternIdx, u16, &mut PatPos),
+    ) -> bool {
+        let (mut budget, mut due) = (2 * here.len() + 8, std::mem::take(&mut self.s.due));
+        let mut fits = true;
+        for d in 0..3usize {
+            let shift = self.days.shift(d as i32 - 1);
+            let (back, ahead) = match self.live {
+                Some(_) => self.stop_back(d, s).map_or((0, 0), |b| (b, self.bounds[d].early_departure(s))),
+                None => (0, 0),
+            };
+            let (from, to) =
+                (sub_shift(ready.saturating_sub(back), shift).max(0), sub_shift(bound.saturating_add(ahead), shift));
+            due.clear();
+            for (n, b) in here.iter().enumerate() {
+                let h = self.days.pat(self.rt, b.pattern);
+                if h.max < from || h.min >= to {
+                    continue;
+                }
+                let col = self.days.column(self.tt, &h, d, b.pos as usize);
+                let Some(first) = col.first_at(from) else { continue };
+                // (one more than there is room for says that there are more)
+                due.extend(col.from(first).map(|j| (col.at(j), n as u32)).take_while(|x| x.0 < to).take(budget + 1));
+            }
+            due.sort_unstable();
+            for &(_, n) in &due {
+                if budget == 0 {
+                    fits = false;
+                    break;
+                }
+                budget -= 1;
+                count!(2);
+                let b = here[n as usize];
+                found(b.pattern, b.pos, &mut self.s.queue_pos);
+            }
+            if !fits {
+                break;
+            }
+        }
+        self.s.due = due;
+        fits
+    }
+
     #[inline(never)]
     fn scan_round<const N: usize>(&mut self, k: usize) {
         self.ride_stamp = self.next_stamp();
@@ -1539,7 +1596,27 @@ impl<'a> Engine<'a> {
             14,
             for &(s, slot) in &marked {
                 let s = if N == 1 { s } else { s % self.s.n_stops as u32 };
-                let (all, si) = (days.boardable(s), slot as usize);
+                let si = slot as usize;
+                if crate::COMPACT {
+                    let bound = self.s.hot[si].bound;
+                    let mut here = std::mem::take(&mut self.s.here);
+                    here.clear();
+                    here.extend(days.boardable(tt, s));
+                    let ready = self.s.lab[si][k - 1].ready;
+                    if bound == INF
+                        || here.len() <= 1
+                        || !self.list_due(s, &here, ready, bound, |p, pos, qp| enqueue(qp, &mut queue, p, pos))
+                    {
+                        for &Boardable { pattern: p, pos, mode } in &here {
+                            if mode & modes != 0 {
+                                enqueue(&mut self.s.queue_pos, &mut queue, p, pos);
+                            }
+                        }
+                    }
+                    self.s.here = here;
+                    continue;
+                }
+                let all = days.boardable_made(s);
                 let bound = self.s.hot[si].bound;
                 let mut listed = bound != INF && all.len() > 1;
                 if listed {
@@ -1547,7 +1624,7 @@ impl<'a> Engine<'a> {
                         (self.s.lab[si][k - 1].ready, 2 * all.len() + 8, tt.stop_patterns(s));
                     'days: for d in 0..3usize {
                         let (day, shift) = (&days.days[d], days.shift(d as i32 - 1));
-                        let Some(deps) = day.stop_departures(tt, s) else {
+                        let Some(deps) = day.stop_departures(s) else {
                             listed = false;
                             break;
                         };
@@ -1725,7 +1802,7 @@ impl<'a> Engine<'a> {
         self.ride::<N>(1, &mut cur, sd.pos as usize);
         if self.q.window <= 0 {
             let p = self.trips[sd.trip as usize].pattern;
-            let h = self.days.pat(p);
+            let h = &self.days.pat(self.rt, p);
             if self.needs_alternatives(h, p) {
                 self.ride_alternatives::<N>(1, h, p, sd.pos as usize, &first, sd.tau..INF);
             }
@@ -1736,11 +1813,11 @@ impl<'a> Engine<'a> {
     fn seeds_at(&self, s: StopIdx, a: Secs, walk: Secs, layer: u8, vstart: bool, seeds: &mut Vec<Seed>) {
         let (q, window) = (self.q, self.q.window.max(0));
         let r0 = q.from.saturating_add(walk);
-        for &Boardable { pattern: p, pos, mode } in self.days.boardable(s) {
+        for Boardable { pattern: p, pos, mode } in self.days.boardable(self.tt, s) {
             if mode & q.modes == 0 {
                 continue;
             }
-            let (i, h) = (pos as usize, self.days.pat(p));
+            let (i, h) = (pos as usize, &self.days.pat(self.rt, p));
             if window == 0 {
                 if let Some(first) = self.earliest(h, p, i, r0, INF) {
                     seeds.push(Seed { tau: r0, trip: first.trip, pos, day: first.day, lv: lv(layer, vstart) });
