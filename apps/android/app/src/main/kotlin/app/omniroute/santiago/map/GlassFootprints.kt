@@ -1,5 +1,6 @@
 package app.omniroute.santiago.map
 
+import app.omniroute.santiago.stations.XY
 import app.omniroute.santiago.terrain.BuildingCell
 import app.omniroute.santiago.terrain.Mercator
 import kotlin.math.abs
@@ -117,14 +118,67 @@ private constructor(
         /** ~2.7 cm true metres: heals triangulation seams without spilling into adjacent city blocks. */
         internal const val SEAM_EPS = 0.04
 
-        fun of(meshes: List<StationMesh>, check: () -> Unit = {}): GlassFootprints {
-            if (meshes.isEmpty()) return EMPTY
-            val built = ArrayList<StationFootprint>(meshes.size)
+        fun of(
+            meshes: List<StationMesh>,
+            levelCut: Pair<StationFrame, List<List<XY>>>? = null,
+            check: () -> Unit = {},
+        ): GlassFootprints {
+            if (meshes.isEmpty() && levelCut == null) return EMPTY
+            val built = ArrayList<StationFootprint>(meshes.size + if (levelCut != null) 1 else 0)
             for (mesh in meshes) {
                 check()
                 extractStation(mesh)?.let(built::add)
             }
+            if (levelCut != null) {
+                check()
+                extractCut(levelCut.first, levelCut.second)?.let(built::add)
+            }
             return if (built.isEmpty()) EMPTY else GlassFootprints(built.toTypedArray())
+        }
+
+        private fun extractCut(frame: StationFrame, rings: List<List<XY>>): StationFootprint? {
+            if (rings.isEmpty() || !frame.x.isFinite() || !frame.y.isFinite()) return null
+            val shapes = ArrayList<PlateShape>(rings.size)
+            var stMinX = Double.POSITIVE_INFINITY
+            var stMinY = Double.POSITIVE_INFINITY
+            var stMaxX = Double.NEGATIVE_INFINITY
+            var stMaxY = Double.NEGATIVE_INFINITY
+            for (ring in rings) {
+                if (ring.size < 3) continue
+                val xy = DoubleArray(ring.size * 2)
+                var minX = Double.POSITIVE_INFINITY
+                var minY = Double.POSITIVE_INFINITY
+                var maxX = Double.NEGATIVE_INFINITY
+                var maxY = Double.NEGATIVE_INFINITY
+                for (i in ring.indices) {
+                    val mx = frame.x(ring[i].x)
+                    val my = frame.y(ring[i].y)
+                    if (!mx.isFinite() || !my.isFinite()) continue
+                    xy[2 * i] = mx
+                    xy[2 * i + 1] = my
+                    if (mx < minX) minX = mx
+                    if (mx > maxX) maxX = mx
+                    if (my < minY) minY = my
+                    if (my > maxY) maxY = my
+                }
+                if (!minX.isFinite()) continue
+                shapes.add(PlateShape(minX, minY, maxX, maxY, arrayOf(PlateRing(minX, minY, maxX, maxY, xy))))
+                if (minX < stMinX) stMinX = minX
+                if (minY < stMinY) stMinY = minY
+                if (maxX > stMaxX) stMaxX = maxX
+                if (maxY > stMaxY) stMaxY = maxY
+            }
+            if (shapes.isEmpty()) return null
+            return StationFootprint(
+                frameX = frame.x,
+                frameY = frame.y,
+                minX = stMinX - SEAM_EPS,
+                minY = stMinY - SEAM_EPS,
+                maxX = stMaxX + SEAM_EPS,
+                maxY = stMaxY + SEAM_EPS,
+                plates = shapes.toTypedArray(),
+                roofs = null,
+            )
         }
 
         private fun extractStation(mesh: StationMesh): StationFootprint? {

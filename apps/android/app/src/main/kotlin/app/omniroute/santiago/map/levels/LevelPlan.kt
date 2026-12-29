@@ -161,7 +161,9 @@ internal object LevelPlanBuilder {
         val features = JSONArray()
         for (sign in signs) {
             if (sign.kind == LevelSignKind.PLATFORM && sign.ref in hiddenPlatformRefs) continue
-            val props = JSONObject().put("kind", sign.kind.id).put("text", sign.text).put("minZoom", sign.minZoom)
+            val kindId =
+                if (sign.kind == LevelSignKind.PLATFORM && sign.minZoom < 17.5) "platform-solo" else sign.kind.id
+            val props = JSONObject().put("kind", kindId).put("text", sign.text).put("minZoom", sign.minZoom)
             if (sign.maxZoom != null) props.put("maxZoom", sign.maxZoom)
             if (sign.kind == LevelSignKind.PLATFORM || sign.kind == LevelSignKind.ISLAND) {
                 val uic = sign.uic.ifEmpty { primaryUic }

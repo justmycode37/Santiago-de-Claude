@@ -93,6 +93,13 @@ internal class MarkerScene : MarkerPicture {
     var carI = IntArray(CAR_I * 32)
         private set
 
+    private var carZ = FloatArray(32)
+    private var bellowsZ = FloatArray(32)
+    private var discZ = FloatArray(8)
+    private var focusZ = FloatArray(2)
+    private var badgeZ = FloatArray(64)
+    private var hasElevation = false
+
     var cars = 0
         private set
 
@@ -194,6 +201,7 @@ internal class MarkerScene : MarkerPicture {
         focuses = 0
         sectors = 0
         badges = 0
+        hasElevation = false
         estimatedSprite = -1
         rideSprite = -1
         gpsSprite = -1
@@ -238,11 +246,23 @@ internal class MarkerScene : MarkerPicture {
     fun latitude(y: Double) = Math.toDegrees(atan(sinh((originY + y) / RADIUS)))
 
     /** Opens a coach of [n] corners; [corner] follows for each. */
-    fun car(n: Int, height: Float, alpha: Float, alphaRaised: Float, fill: Int, edge: Int, under: Boolean) {
+    fun car(
+        n: Int,
+        height: Float,
+        alpha: Float,
+        alphaRaised: Float,
+        fill: Int,
+        edge: Int,
+        under: Boolean,
+        baseZ: Float = 0f,
+    ) {
         if ((cars + 1) * CAR_F > carF.size) {
             carF = carF.copyOf(carF.size * 2)
             carI = carI.copyOf(carI.size * 2)
         }
+        if (cars >= carZ.size) carZ = carZ.copyOf(carZ.size * 2)
+        carZ[cars] = baseZ
+        if (baseZ != 0f) hasElevation = true
         val f = cars * CAR_F
         carF[f + 16] = height
         carF[f + 17] = alpha
@@ -263,8 +283,11 @@ internal class MarkerScene : MarkerPicture {
         carF[f + 1] = y.toFloat()
     }
 
-    fun bellows(x0: Double, y0: Double, x1: Double, y1: Double, alpha: Float) {
+    fun bellows(x0: Double, y0: Double, x1: Double, y1: Double, alpha: Float, baseZ: Float = 0f) {
         if ((bellows + 1) * BELLOWS_F > bellowsF.size) bellowsF = bellowsF.copyOf(bellowsF.size * 2)
+        if (bellows >= bellowsZ.size) bellowsZ = bellowsZ.copyOf(bellowsZ.size * 2)
+        bellowsZ[bellows] = baseZ
+        if (baseZ != 0f) hasElevation = true
         val f = bellows++ * BELLOWS_F
         bellowsF[f] = x0.toFloat()
         bellowsF[f + 1] = y0.toFloat()
@@ -273,11 +296,14 @@ internal class MarkerScene : MarkerPicture {
         bellowsF[f + 4] = alpha
     }
 
-    fun disc(x: Double, y: Double, alpha: Float, fill: Int, edge: Int) {
+    fun disc(x: Double, y: Double, alpha: Float, fill: Int, edge: Int, baseZ: Float = 0f) {
         if ((discs + 1) * DISC_F > discF.size) {
             discF = discF.copyOf(discF.size * 2)
             discI = discI.copyOf(discI.size * 2)
         }
+        if (discs >= discZ.size) discZ = discZ.copyOf(discZ.size * 2)
+        discZ[discs] = baseZ
+        if (baseZ != 0f) hasElevation = true
         val f = discs * DISC_F
         discF[f] = x.toFloat()
         discF[f + 1] = y.toFloat()
@@ -287,11 +313,14 @@ internal class MarkerScene : MarkerPicture {
         discs++
     }
 
-    fun focus(x: Double, y: Double, color: Int) {
+    fun focus(x: Double, y: Double, color: Int, baseZ: Float = 0f) {
         if ((focuses + 1) * FOCUS_F > focusF.size) {
             focusF = focusF.copyOf(focusF.size * 2)
             focusI = focusI.copyOf(focusI.size * 2)
         }
+        if (focuses >= focusZ.size) focusZ = focusZ.copyOf(focusZ.size * 2)
+        focusZ[focuses] = baseZ
+        if (baseZ != 0f) hasElevation = true
         focusF[focuses * FOCUS_F] = x.toFloat()
         focusF[focuses * FOCUS_F + 1] = y.toFloat()
         focusI[focuses++] = color
@@ -318,11 +347,15 @@ internal class MarkerScene : MarkerPicture {
         pill: Int,
         headsign: Int,
         aside: Boolean,
+        baseZ: Float = 0f,
     ) {
         if ((badges + 1) * BADGE_F > badgeF.size) {
             badgeF = badgeF.copyOf(badgeF.size * 2)
             badgeI = badgeI.copyOf(badgeI.size * 2)
         }
+        if (badges >= badgeZ.size) badgeZ = badgeZ.copyOf(badgeZ.size * 2)
+        badgeZ[badges] = baseZ
+        if (baseZ != 0f) hasElevation = true
         val f = badges * BADGE_F
         badgeF[f] = x.toFloat()
         badgeF[f + 1] = y.toFloat()
@@ -405,7 +438,8 @@ internal class MarkerScene : MarkerPicture {
      * moved outside the [limit] of this scene, then and now, does not count.
      */
     fun differsVisibly(other: MarkerScene, maxDeltaMercatorM: Float): Boolean {
-        if (atlasGeneration != other.atlasGeneration || dark != other.dark) return true
+        if (atlasGeneration != other.atlasGeneration || dark != other.dark || hasElevation != other.hasElevation)
+            return true
         if (originX.toRawBits() != other.originX.toRawBits() || originY.toRawBits() != other.originY.toRawBits())
             return true
         val nCars = cars
@@ -527,6 +561,13 @@ internal class MarkerScene : MarkerPicture {
             val dy = bdgF[f + 1] - obdgF[f + 1]
             if (!(dx * dx + dy * dy < maxSq) && !away(bdgF, obdgF, f, 1)) return true
         }
+        if (hasElevation) {
+            for (c in 0 until nCars) if (carZ[c].toRawBits() != other.carZ[c].toRawBits()) return true
+            for (b in 0 until nBel) if (bellowsZ[b].toRawBits() != other.bellowsZ[b].toRawBits()) return true
+            for (d in 0 until nDisc) if (discZ[d].toRawBits() != other.discZ[d].toRawBits()) return true
+            for (r in 0 until nFoc) if (focusZ[r].toRawBits() != other.focusZ[r].toRawBits()) return true
+            for (b in 0 until nBdg) if (badgeZ[b].toRawBits() != other.badgeZ[b].toRawBits()) return true
+        }
         val fol = followF
         val ofol = other.followF
         if (estimatedSprite >= 0) for (i in 0..2) if (fol[i].toRawBits() != ofol[i].toRawBits()) return true
@@ -595,6 +636,13 @@ internal class MarkerScene : MarkerPicture {
         val bdgI = badgeI
         val bdgILen = nBdg * BADGE_I
         for (i in 0 until bdgILen) h = (h xor bdgI[i].toLong()) * prime
+        if (hasElevation) {
+            for (c in 0 until nCars) if (carZ[c].toRawBits() != other.carZ[c].toRawBits()) return true
+            for (b in 0 until nBel) if (bellowsZ[b].toRawBits() != other.bellowsZ[b].toRawBits()) return true
+            for (d in 0 until nDisc) if (discZ[d].toRawBits() != other.discZ[d].toRawBits()) return true
+            for (r in 0 until nFoc) if (focusZ[r].toRawBits() != other.focusZ[r].toRawBits()) return true
+            for (b in 0 until nBdg) if (badgeZ[b].toRawBits() != other.badgeZ[b].toRawBits()) return true
+        }
         val fol = followF
         h = (h xor estimatedSprite.toLong()) * prime
         if (estimatedSprite >= 0) for (i in 0..2) h = (h xor fol[i].toRawBits().toLong()) * prime
@@ -603,6 +651,13 @@ internal class MarkerScene : MarkerPicture {
         h = (h xor gpsSprite.toLong()) * prime
         h = (h xor coneSprite.toLong()) * prime
         if (gpsSprite >= 0) for (i in 6..10) h = (h xor fol[i].toRawBits().toLong()) * prime
+        if (hasElevation) {
+            for (c in 0 until nCars) h = (h xor carZ[c].toRawBits().toLong()) * prime
+            for (b in 0 until nBel) h = (h xor bellowsZ[b].toRawBits().toLong()) * prime
+            for (d in 0 until nDisc) h = (h xor discZ[d].toRawBits().toLong()) * prime
+            for (r in 0 until nFoc) h = (h xor focusZ[r].toRawBits().toLong()) * prime
+            for (b in 0 until nBdg) h = (h xor badgeZ[b].toRawBits().toLong()) * prime
+        }
         return h
     }
 
@@ -623,6 +678,7 @@ internal class MarkerScene : MarkerPicture {
                     bellowsF[f + 3].toDouble(),
                     width,
                     MarkerBatch.rgba(color, bellowsF[f + 4]),
+                    if (hasElevation && raised) bellowsZ[b].toDouble() else 0.0,
                 )
             }
             if (raised) paintRaised(pen) else paintFlat(pen)
@@ -636,6 +692,7 @@ internal class MarkerScene : MarkerPicture {
                     MarkerRules.DISC_STROKE_PX,
                     MarkerBatch.rgba(discI[d * DISC_I], alpha),
                     MarkerBatch.rgba(discI[d * DISC_I + 1], alpha),
+                    if (hasElevation && raised) discZ[d].toDouble() else 0.0,
                 )
             }
         }
@@ -647,6 +704,7 @@ internal class MarkerScene : MarkerPicture {
                 MarkerRules.FOCUS_STROKE_PX,
                 MarkerBatch.rgba(focusI[r], MarkerRules.FOCUS_FILL_ALPHA),
                 MarkerBatch.rgba(focusI[r], MarkerRules.FOCUS_STROKE_ALPHA),
+                if (hasElevation && raised) focusZ[r].toDouble() else 0.0,
             )
         }
         if (table != null) paintBadges(pen, atlas, table, zoom, raised)
@@ -701,7 +759,8 @@ internal class MarkerScene : MarkerPicture {
                 mx += cf[f + 2 * k]
                 my += cf[f + 2 * k + 1]
             }
-            val w = camera.projectW(mx / n, my / n, 0.0).toFloat()
+            val bz = if (hasElevation) carZ[c].toDouble() else 0.0
+            val w = camera.projectW(mx / n, my / n, bz).toFloat()
             depth[c] = w
             order[c] = c
             if (w > prevW) sorted = false
@@ -727,7 +786,8 @@ internal class MarkerScene : MarkerPicture {
             val c = order[k]
             val f = c * CAR_F
             val i = c * CAR_I
-            pen.prism(cf, f, ci[i], cf[f + 16].toDouble(), ci[i + 1], cf[f + 18])
+            val bz = if (hasElevation) carZ[c].toDouble() else 0.0
+            pen.prism(cf, f, ci[i], cf[f + 16].toDouble(), ci[i + 1], cf[f + 18], bz)
         }
     }
 
@@ -815,7 +875,7 @@ internal class MarkerScene : MarkerPicture {
             pen.sprite(
                 badgeF[b * BADGE_F].toDouble(),
                 badgeF[b * BADGE_F + 1].toDouble(),
-                0.0,
+                if (hasElevation && raised) badgeZ[b].toDouble() else 0.0,
                 sprite,
                 if (pill) scale else 0.8,
                 0.5,
@@ -833,7 +893,7 @@ internal class MarkerScene : MarkerPicture {
             pen.sprite(
                 badgeF[b * BADGE_F].toDouble(),
                 badgeF[b * BADGE_F + 1].toDouble(),
-                0.0,
+                if (hasElevation && raised) badgeZ[b].toDouble() else 0.0,
                 sprite,
                 1.0,
                 0.5,

@@ -67,6 +67,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.omniroute.santiago.map.glass.MapGlass
 import app.omniroute.santiago.map.glass.rememberGlassAllowed
+import app.omniroute.santiago.map.levels.LevelPickerState
 import app.omniroute.santiago.rendering.glass.GlassStyle
 import app.omniroute.santiago.tracking.FollowState
 import app.omniroute.santiago.ui.LocalGlassAppearance
@@ -115,7 +116,20 @@ class SantiagoMapState internal constructor(internal val snapshot: Bundle) {
         if (surface.get() === view) {
             surface.clear()
             stationCredits = emptyList()
+            levels = null
         }
+    }
+
+    internal fun chooseLevel(floorId: Double?) {
+        surface.get()?.chooseLevel(floorId)
+    }
+
+    internal fun toggleLevelsExpanded() {
+        surface.get()?.toggleLevelsExpanded()
+    }
+
+    internal fun closeLevelsExpanded() {
+        surface.get()?.closeLevelsExpanded()
     }
 
     internal fun tunnelSnapshot(): TunnelNetwork? = surface.get()?.railTunnels
@@ -131,6 +145,8 @@ class SantiagoMapState internal constructor(internal val snapshot: Bundle) {
     internal val popup = MapPopup()
     // Active 3D station mesh credits reported by MapSurface, shared with relocated attribution.
     internal var stationCredits by mutableStateOf<List<String>>(emptyList())
+    // Active multi-level station state for the edge level picker (updated only on discrete level transitions).
+    internal var levels by mutableStateOf<LevelPickerState?>(null)
     // Measured bottom-start credit size, shared when attribution is elevated above overlays.
     internal var creditSize by mutableStateOf(IntSize.Zero)
 }
@@ -322,6 +338,7 @@ fun SantiagoMap(
             glass = glass,
             covered = covered,
             sheetHeight = sheetHeight,
+            onLevels = { next -> if (state.levels != next) state.levels = next },
         )
     Box(modifier) {
         key(state) {
@@ -697,6 +714,8 @@ internal class MapFrame(
     val covered: Boolean = false,
     /** How much of the map's lower part a sheet stands over, as good as opaque: what moves under it is not seen. */
     val sheetHeight: Dp = 0.dp,
+    /** Discrete updates to the active multi-level station picker state. */
+    val onLevels: (LevelPickerState?) -> Unit = {},
 ) {
     val theme =
         when {

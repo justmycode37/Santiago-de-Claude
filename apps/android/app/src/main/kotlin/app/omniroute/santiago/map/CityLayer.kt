@@ -9,11 +9,15 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import app.omniroute.santiago.map.levels.ActiveLevel
+import app.omniroute.santiago.map.levels.LevelGlScene
+import app.omniroute.santiago.map.levels.LevelShared
 import app.omniroute.santiago.rendering.CityPrepareState
 import app.omniroute.santiago.rendering.MapLayerBridge
 import app.omniroute.santiago.rendering.MapLayerFrame
 import app.omniroute.santiago.rendering.MapLayerRenderer
 import app.omniroute.santiago.rendering.MapLayerTarget
+import app.omniroute.santiago.stations.XY
 import app.omniroute.santiago.terrain.BuildingSource
 import app.omniroute.santiago.terrain.TerrainNet
 import app.omniroute.santiago.terrain.WorldFrame
@@ -72,6 +76,8 @@ internal class CityLayer(context: Context) {
 
     /** The stations and walks to draw (StationLayer fills it in, then asks for [repaint]). */
     val stations = StationShared()
+    /** The opened station level to draw as an open 3D pit inside the city layer. */
+    val levels = LevelShared()
     /** With [onUnsupported]: nothing of the stations is drawn either, so none must count as shown. */
     var onStationsOff: (() -> Unit)? = null
 
@@ -104,7 +110,7 @@ internal class CityLayer(context: Context) {
             main.post { holeChanged() }
         }
     private val scene =
-        CityScene(shared, renderer, StationScene(stations), density, ::repaint, ::later) {
+        CityScene(shared, renderer, StationScene(stations), LevelGlScene(levels), density, ::repaint, ::later) {
             main.post { unsupported() }
         }
     private val bridge = MapLayerBridge(scene) { main.post { unsupported() } }
@@ -120,6 +126,7 @@ internal class CityLayer(context: Context) {
     private var lines = HashMap<String, String?>()
     private var linesJob: Job? = null
     private var stationMeshes: List<StationMesh> = emptyList()
+    private var levelCut: Pair<StationFrame, List<List<XY>>>? = null
     private var stationsJob: Job? = null
     private var appliedHole: CityHole? = null
     private var filterBase: Expression? = null
@@ -152,6 +159,7 @@ internal class CityLayer(context: Context) {
         shared.saver = saver
         shared.animate = ValueAnimator.areAnimatorsEnabled()
         stations.animate = shared.animate
+        levels.animate = shared.animate
         if (wasOn && !on) {
             idleSource()
             shared.hole = null
@@ -171,6 +179,7 @@ internal class CityLayer(context: Context) {
         if (released) return
         shared.theme = theme
         stations.dark = theme != BaseMap.DAY
+        levels.theme = theme
         if (style.getLayer(LAYER) != null) return
         val layer = bridge.layer(LAYER)
         if (layer == null) {
@@ -224,9 +233,28 @@ internal class CityLayer(context: Context) {
         val snap = if (meshes.isEmpty()) emptyList() else meshes.toList()
         if (sameStations(snap, stationMeshes)) return
         stationMeshes = snap
+        rebuildFootprints()
+    }
+
+    /** Updates the open station level (or null for "From above"), suppressing the glass shell and buildings over it. */
+    fun setActiveLevel(active: ActiveLevel?) {
+        if (released) return
+        levels.active = active
+        stations.hideKey = active?.scene?.key
+        val nextCut = active?.let { it.scene.frame to it.floor.field.outlineRings }
+        if (levelCut?.first !== nextCut?.first || levelCut?.second !== nextCut?.second) {
+            levelCut = nextCut
+            rebuildFootprints()
+        }
+        repaint()
+    }
+
+    private fun rebuildFootprints() {
+        val snap = stationMeshes
+        val cut = levelCut
         stationsJob?.cancel()
         stationsJob = null
-        if (snap.isEmpty()) {
+        if (snap.isEmpty() && cut == null) {
             val hadGlass = !shared.glass.footprints.isEmpty
             shared.glass = GlassSnapshot(shared.stationsVersion.incrementAndGet(), GlassFootprints.EMPTY)
             if (hadGlass) repaint()
@@ -236,9 +264,9 @@ internal class CityLayer(context: Context) {
         stationsJob = scope.launch {
             val built =
                 withContext(Dispatchers.Default) {
-                    GlassFootprints.of(snap) { ensureActive() }
+                    GlassFootprints.of(snap, cut) { ensureActive() }
                 }
-            if (released || !sameStations(snap, stationMeshes)) return@launch
+            if (released || !sameStations(snap, stationMeshes) || levelCut !== cut) return@launch
             shared.glass = GlassSnapshot(version, built)
             repaint()
         }
@@ -300,6 +328,7 @@ internal class CityLayer(context: Context) {
         shared.paused = false
         shared.animate = ValueAnimator.areAnimatorsEnabled()
         stations.animate = shared.animate
+        levels.animate = shared.animate
         holeChanged()
         repaint()
     }
@@ -329,8 +358,11 @@ internal class CityLayer(context: Context) {
         shared.paused = true
         shared.enabled = false
         stations.enabled = false
+        stations.hideKey = null
         stations.shown = emptyList()
         stations.walks = emptyList()
+        levels.active = null
+        levelCut = null
         stationsJob?.cancel()
         stationsJob = null
         stationMeshes = emptyList()
@@ -462,6 +494,7 @@ private class CityScene(
     private val shared: CityShared,
     private val buildings: CityBuildingsRenderer,
     private val stations: StationScene,
+    private val levels: LevelGlScene,
     private val density: Float,
     private val repaint: () -> Unit,
     /** Asks for a frame in so many ms. */
@@ -475,6 +508,7 @@ private class CityScene(
     private val viewportFallback = IntArray(4)
     private var buildingsReady = false
     private var stationsReady = false
+    private var levelsReady = false
     private var pass = NONE
     private var lastDrawn = 0L
     private var letGoAsked = false
@@ -485,6 +519,7 @@ private class CityScene(
         target.contextCreated()
         buildingsReady = buildings.init()
         stationsReady = stations.init()
+        levelsReady = levels.init()
         pass = NONE
         if (!buildingsReady) unsupported()
     }
@@ -513,7 +548,7 @@ private class CityScene(
 
     /** Draws what stands into the target; [DRAWN] when there is a picture to lay over the map. */
     private fun scene(frame: MapLayerFrame): Int {
-        if (shared.paused || !(buildingsReady || stationsReady)) return EMPTY
+        if (shared.paused || !(buildingsReady || stationsReady || levelsReady)) return EMPTY
         view.set(
             frame.values,
             8,
@@ -529,6 +564,7 @@ private class CityScene(
             trim = false
             buildings.trim()
             stations.trim()
+            levels.trim()
             target.trim()
         }
         val cityOn = buildingsReady && buildings.wants(view)
@@ -538,8 +574,9 @@ private class CityScene(
                 if (buildingsReady) buildings.plan(view, now)
                 false
             }
+        val levelsOn = levelsReady && levels.plan(view, now)
         val stationsOn = stationsReady && stations.hasVisible(view, now)
-        if (!city && !stationsOn) {
+        if (!city && !levelsOn && !stationsOn) {
             // Nothing on screen: no state is queried, no MSAA target is cleared or resolved, and it goes after a while.
             stations.pruneUnused()
             if (target.width != 0) {
@@ -550,26 +587,39 @@ private class CityScene(
                     later(TARGET_IDLE_MS)
                 }
             }
-            if (buildings.more || stations.more) repaint()
+            if (buildings.more || stations.more || levels.more) repaint()
             return EMPTY
         }
         if (!surface()) {
-            if (buildings.more || stations.more) repaint()
+            if (buildings.more || stations.more || levels.more) repaint()
             return EMPTY
         }
         val hasMask = city && buildings.wantsMask()
         var drawn = false
         state.save(
-            withBlend = hasMask || stationsOn,
-            withStencil = stationsOn,
-            withTexture = hasMask || stationsOn,
-            withArrayBuffer = hasMask || stationsOn,
+            withBlend = hasMask || stationsOn || levelsOn,
+            withStencil = stationsOn || levelsOn,
+            withTexture = hasMask || stationsOn || levelsOn,
+            withArrayBuffer = hasMask || stationsOn || levelsOn,
         )
         try {
             if (target.ensure(size[0], size[1], shared.lowMemory)) {
                 val masked = hasMask && buildings.drawMask(view, density, size[0], size[1])
+                val nearPx =
+                    when {
+                        city && levelsOn -> minOf(buildings.depthNear, levels.depthNear)
+                        levelsOn -> levels.depthNear
+                        else -> buildings.depthNear
+                    }
+                val farPx =
+                    when {
+                        city && levelsOn -> maxOf(buildings.depthFar, levels.depthFar)
+                        levelsOn -> levels.depthFar
+                        else -> buildings.depthFar
+                    }
                 target.begin()
-                if (city) buildings.draw(view, masked, size[0], size[1])
+                if (city) buildings.draw(view, masked, size[0], size[1], nearPx, farPx)
+                if (levelsOn) levels.draw(view, nearPx, farPx)
                 if (stationsOn) stations.draw(view, now, density, size[0], size[1])
                 target.end()
                 drawn = true
@@ -579,12 +629,13 @@ private class CityScene(
                 // (no target on this GPU: the blocks have to stay)
                 buildingsReady = false
                 stationsReady = false
+                levelsReady = false
                 unsupported()
             }
         } finally {
             state.restore()
         }
-        if (buildings.more || (stationsOn && stations.more)) repaint()
+        if (buildings.more || (stationsOn && stations.more) || (levelsOn && levels.more)) repaint()
         return if (drawn) DRAWN else EMPTY
     }
 
@@ -610,18 +661,22 @@ private class CityScene(
     override fun contextLost() {
         buildings.contextLost()
         stations.contextLost()
+        levels.contextLost()
         target.contextLost()
         buildingsReady = false
         stationsReady = false
+        levelsReady = false
         pass = NONE
     }
 
     override fun contextDestroyed() {
         buildings.contextDestroyed()
         stations.contextDestroyed()
+        levels.contextDestroyed()
         target.release()
         buildingsReady = false
         stationsReady = false
+        levelsReady = false
         pass = NONE
     }
 

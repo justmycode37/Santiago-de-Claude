@@ -6,6 +6,8 @@ import android.os.SystemClock
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
+import app.omniroute.santiago.map.levels.ActiveLevelFilter
+import app.omniroute.santiago.map.levels.VehicleLevelSight
 import java.util.concurrent.atomic.AtomicLong
 import kante.v1.BBox
 import kante.v1.Coord
@@ -150,6 +152,7 @@ internal class VehicleDrawing(
         var expired = false
         var dim = false
         var aside = false
+        var hiddenByLevel = false
         var anchorLat = 0.0
         var anchorLon = 0.0
 
@@ -440,6 +443,7 @@ internal class VehicleDrawing(
         nightMap: Boolean = dark,
         edgeMarginM: Double = -1.0,
         openBounds: BBox? = visibleBounds,
+        levelFilter: ActiveLevelFilter? = null,
     ): VehicleStep {
         stepped = false
         animating = false
@@ -498,6 +502,7 @@ internal class VehicleDrawing(
             item.moving = false
             item.speedMps = 0.0
             item.backMetres = 0.0
+            item.hiddenByLevel = false
             item.expired =
                 if (item.motion.sourceTrip != null) {
                     isTripSubstituteExpired(item.motion.sourceTrip, receivedAt, nowMs, engineNowS)
@@ -601,6 +606,8 @@ internal class VehicleDrawing(
             if (item.expired || !item.near) continue
             val state = item.shownState ?: continue
 
+            var baseZ = 0f
+            var inOpenLevel = false
             if (buildBodies) {
                 state.rec.owner.sampleBody(
                     hop = state.rec,
@@ -613,9 +620,46 @@ internal class VehicleDrawing(
                 item.sampledBody = true
                 item.anchorLat = item.sampledCoords[0]
                 item.anchorLon = item.sampledCoords[1]
+            }
 
+            if (levelFilter != null) {
+                val sampleCount = if (item.sampledBody) (item.motion.body.cars + 1) else 1
+                val sampleBuf =
+                    if (item.sampledBody) item.sampledCoords else doubleArrayOf(item.anchorLat, item.anchorLon)
+                val sampleOff = if (item.sampledBody) 2 else 0
+                val probeCoords =
+                    if (sampleOff == 0) sampleBuf
+                    else {
+                        val slice = DoubleArray(sampleCount * 2)
+                        System.arraycopy(sampleBuf, sampleOff, slice, 0, min(slice.size, sampleBuf.size - sampleOff))
+                        slice
+                    }
+                val isTunnel =
+                    tunnels != null && item.motion.rail && item.sampledBody && tunnels.onTunnel(item.sampledCoords, 2)
+                when (
+                    val sight =
+                        levelFilter.classify(
+                            mode = item.motion.vehicle.line.mode,
+                            coordsLatLon = probeCoords,
+                            coordCount = sampleCount,
+                            onTunnel = isTunnel,
+                        )
+                ) {
+                    VehicleLevelSight.Hide -> {
+                        item.hiddenByLevel = true
+                        continue
+                    }
+                    is VehicleLevelSight.Show -> {
+                        inOpenLevel = true
+                        baseZ = sight.baseZ.toFloat()
+                    }
+                    VehicleLevelSight.Outside -> Unit
+                }
+            }
+
+            if (buildBodies) {
                 if (item.motion.hasDirection) {
-                    val emittedAnyCar = addBody(item, minBodyWidthM, dark, tunnels, scene)
+                    val emittedAnyCar = addBody(item, minBodyWidthM, dark, tunnels, scene, inOpenLevel, baseZ)
                     if (emittedAnyCar) {
                         // Anchor badge at the middle carriage or joint between middle carriages.
                         val cars = item.motion.body.cars
@@ -631,10 +675,10 @@ internal class VehicleDrawing(
                             item.anchorLon = item.sampledCoords[jIdx + 1]
                         }
                     } else {
-                        addDisc(item, dark, scene)
+                        addDisc(item, dark, scene, baseZ)
                     }
                 } else {
-                    addDisc(item, dark, scene)
+                    addDisc(item, dark, scene, baseZ)
                 }
 
                 // Selected vehicle platform sector letters at zoom >= 17.
@@ -679,7 +723,7 @@ internal class VehicleDrawing(
 
             val x = scene.x(item.anchorLon)
             val y = scene.y(item.anchorLat)
-            if (item.motion.selected) scene.focus(x, y, item.focus(dark))
+            if (item.motion.selected) scene.focus(x, y, item.focus(dark), baseZ)
 
             val iconOpacity =
                 when {
@@ -696,6 +740,7 @@ internal class VehicleDrawing(
                 pill = if (needPill && !item.aside) item.resolvePill(sprites, atlasGen, dark) else -1,
                 headsign = if (needHeadsign && !item.aside) item.resolveHeadsign(sprites, atlasGen, nightMap) else -1,
                 aside = item.aside,
+                baseZ = baseZ,
             )
         }
 
@@ -711,14 +756,14 @@ internal class VehicleDrawing(
         )
     }
 
-    private fun addDisc(item: Drawn, dark: Boolean, scene: MarkerScene) {
+    private fun addDisc(item: Drawn, dark: Boolean, scene: MarkerScene, baseZ: Float = 0f) {
         val alpha =
             when {
                 item.aside -> 0.30f
                 item.dim -> 0.55f
                 else -> 1.0f
             }
-        scene.disc(scene.x(item.anchorLon), scene.y(item.anchorLat), alpha, item.fill(dark), item.edge(dark))
+        scene.disc(scene.x(item.anchorLon), scene.y(item.anchorLat), alpha, item.fill(dark), item.edge(dark), baseZ)
     }
 
     /**
@@ -731,6 +776,8 @@ internal class VehicleDrawing(
         dark: Boolean,
         tunnels: TunnelNetwork?,
         scene: MarkerScene,
+        inOpenLevel: Boolean = false,
+        baseZ: Float = 0f,
     ): Boolean {
         val body = item.motion.body
         val cars = body.cars
@@ -792,7 +839,7 @@ internal class VehicleDrawing(
             val by = uy * backInset
             val fx = ux * (span - frontInset)
             val fy = uy * (span - frontInset)
-            val under = onRails && tunnels.onTunnel(coords, frontIdx)
+            val under = !inOpenLevel && onRails && tunnels.onTunnel(coords, frontIdx)
             val carAlpha = if (under) baseAlpha * 0.5f else baseAlpha
             // Standing, a coach is one of three strengths, as its three extrusion layers were.
             val raisedAlpha =
@@ -818,6 +865,7 @@ internal class VehicleDrawing(
                     prevRearX,
                     prevRearY,
                     if (under || prevUnder) baseAlpha * 0.5f else baseAlpha,
+                    baseZ,
                 )
             }
 
@@ -838,6 +886,7 @@ internal class VehicleDrawing(
                 fill = fill,
                 edge = edge,
                 under = under,
+                baseZ = baseZ,
             )
             var corner = 0
 
@@ -907,7 +956,7 @@ internal class VehicleDrawing(
         if (hitCandidates.size < pieces.size) hitCandidates = IntArray(pieces.size)
         for (i in pieces.indices) {
             val item = pieces[i]
-            if (!item.expired && item.near) {
+            if (!item.expired && item.near && !item.hiddenByLevel) {
                 hitCandidates[candCount++] = i
             }
         }
