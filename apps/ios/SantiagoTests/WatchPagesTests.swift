@@ -3,10 +3,12 @@ import Foundation
 @testable import Santiago
 import Testing
 
-/// What the pages of the watch say and when they ask (docs/watch.md): `WatchAsks`, `KeptWays`, `WatchStep`, `WatchMinutes`, `WatchWords`.
-@Suite struct WatchPagesTests {
+/// What the pages of the watch say and when they ask (docs/watch.md): `WatchAsks`, `KeptWays`, `WaysStore`, `BoardStore`, `HeardStore`, `WatchStep`, `WatchMinutes`,
+/// `WatchWords`.
+@MainActor @Suite struct WatchPagesTests {
     private let now = 1_800_000_000.0
     private let bern = WatchSpot(latitude: 46.9490, longitude: 7.4390)
+    private var here: WatchWhere { .at(bern) }
     private struct NoAnswer: Error {}
 
     private func ride(_ dep: Double, _ arr: Double, _ trouble: OutsideJourney.Ride.Trouble? = nil) -> OutsideJourney
@@ -25,6 +27,22 @@ import Testing
                      after: Double = 0) -> OutsideJourney
     {
         OutsideJourney(id: id, rides: rides, before: before * 60, after: after * 60, destination: "Thun", day: "")
+    }
+
+    private func north(_ metres: Double) -> WatchSpot {
+        WatchSpot(latitude: bern.latitude + metres / 111_200, longitude: bern.longitude)
+    }
+    private func left(_ k: KeptWays, _ t: Double? = nil) -> [String] {
+        k.left(t ?? now, here).map(\.id)
+    }
+    private func best(_ k: KeptWays) -> OutsideJourney? {
+        k.shown(.own, here, now: now).best(now)
+    }
+    private func hm(_ t: Double) -> String {
+        OutsideClock.hm(Date(timeIntervalSince1970: t))
+    }
+    private func asOf(_ t: Double) -> String {
+        OutsideWords.fill(OutsideWords.own.asOf, hm(t))
     }
 
     // MARK: When
@@ -51,7 +69,49 @@ import Testing
         #expect(WatchAsks.next(board(45, fails: 3), now: now) == now + 30)
         var unknown = board(5)
         unknown.isUnknown = true
-        #expect(WatchAsks.next(unknown, now: now) == .infinity)
+        #expect(WatchAsks.next(unknown, now: now) == now + 6 * 3600)
+        // (the clock was put back since: what was asked for "later" holds nothing up)
+        #expect(WatchAsks.next(board(5), now: now - 3600) <= now - 3600)
+    }
+
+    @Test func aBoardSaysWhyThereIsNothingOnlyWhereItKnows() {
+        let w = OutsideWords.own, at = Date(timeIntervalSince1970: now)
+        func after(_ all: Error..., then t: Double = 0) -> String? {
+            all.reduce(KeptBoard(tried: at)) { $0.after(.failure($1), now: at) }.nothing(w, now: now + t)
+        }
+        let offline = URLError(.notConnectedToInternet)
+        // (once is not worth a word: it is asked again two seconds later. And what failed a while ago is being asked for again)
+        #expect(after(NoAnswer()) == nil && after(offline) == nil)
+        #expect(after(NoAnswer(), NoAnswer()) == w.failed && after(offline, offline) == w.offline)
+        #expect(after(offline, offline, then: 600) == nil)
+        #expect(after(OutsideBoardError.unknownStop) == w.unknown)
+        #expect(after(OutsideBoardError.unknownStop, then: 7 * 3600) == nil)
+        let none = KeptBoard(at: at, tried: at)
+        #expect(none.nothing(w, now: now + 60) == w.noDepartures && none.nothing(w, now: now + 600) == nil)
+        #expect(none.age(w, now: now + 60) == nil && none.age(w, now: now + 200) == asOf(now))
+        let lost = none.after(.failure(offline), now: at).after(.failure(offline), now: at)
+        #expect(lost.nothing(w, now: now) == w.offline)
+        #expect(lost.age(w, now: now) == OutsideWords.fill(w.offlineAsOf, hm(now)))
+    }
+
+    @Test func aServerThatTakesTooLongIsNoMissingConnection() {
+        #expect(WatchAsks.isOffline(URLError(.notConnectedToInternet)) && !WatchAsks.isOffline(URLError(.timedOut)))
+        #expect(!WatchAsks.isOffline(NoAnswer()))
+    }
+
+    @Test func aSavedJourneyIsAskedForOftenOnlyBeforeItLeaves() {
+        func next(_ hours: Double, _ heard: OutsideHeard?) -> Double {
+            var r = ride(hours * 60, hours * 60 + 20)
+            r.ask = "t"
+            return WatchAsks.next(way("a", [r]), heard, now: now)
+        }
+        #expect(next(1, nil) <= now)
+        #expect(next(0.5, .init(tried: now)) == now + 90)
+        #expect(next(3, .init(tried: now)) == now + 600)
+        #expect(next(30, .init(tried: now)) == now + 3600)
+        #expect(next(30, .init(tried: now, fails: 1)) == now + 2 && next(30, .init(tried: now, fails: 3)) == now + 90)
+        // (it is over, or none of its rides can be asked for)
+        #expect(next(-1, nil) == .infinity && WatchAsks.next(way("b", [ride(5, 9)]), nil, now: now) == .infinity)
     }
 
     @Test func aBoardGoesAnHourAheadAndHasAFewRowsAtASmallStopToo() {
@@ -98,12 +158,46 @@ import Testing
         var a = ride(10, 30), b = ride(40, 60)
         (a.from, a.to, b.from, b.to) = ("Bern", "Olten", "Olten", "Zürich HB")
         let j = way("a", [a, b])
-        #expect(j.nextStop(now) == "Bern")
-        #expect(j.nextStop(now + 15 * 60) == "Olten")
-        #expect(j.nextStop(now + 35 * 60) == "Olten")
-        #expect(j.nextStop(now + 50 * 60) == "Zürich HB")
-        #expect(j.nextStop(now + 90 * 60) == "Zürich HB")
-        #expect(way("b", []).nextStop(now) == nil)
+        typealias On = OutsideJourney.GoesOn
+        #expect(j.goesOn(now) == On(stop: "Bern"))
+        #expect(j.goesOn(now + 15 * 60) == On(stop: "Olten", at: now + 30 * 60, isAboard: true))
+        #expect(j.goesOn(now + 35 * 60) == On(stop: "Olten"))
+        #expect(j.goesOn(now + 50 * 60) == On(stop: "Zürich HB", at: now + 60 * 60, isAboard: true))
+        #expect(j.goesOn(now + 90 * 60) == On(stop: "Zürich HB"))
+        #expect(way("b", []).goesOn(now) == nil)
+        // (they walk to the first stop: from there once they are there)
+        let far = way("a", [a, b], before: 6)
+        #expect(far.goesOn(now) == On(stop: "Bern", at: now + 6 * 60))
+        #expect(far.goesOn(now + 5 * 60) == On(stop: "Bern", at: now + 10 * 60))
+        // (what does not run took nobody along)
+        a.trouble = .cancelled
+        #expect(way("a", [a, b]).goesOn(now + 15 * 60) == On(stop: "Bern"))
+        a.trouble = nil
+        a.arr = now + 42 * 60
+        #expect(way("a", [a, b]).goesOn(now + 43 * 60) == On(stop: "Olten"))
+        b.trouble = .to
+        #expect(way("a", [ride(10, 30), b]).goesOn(now + 50 * 60)?.stop == "Zürich HB")
+    }
+
+    @Test func fromWhereTheyGoOn() {
+        let olten = WatchSpot(latitude: 47.352, longitude: 7.9077)
+        var there = WatchPlace(title: "Uster", symbol: "house", spot: north(9000))
+        func start(_ here: WatchSpot?, _ t: Double = 0) -> [Double?]? {
+            there.start(here: here, now: now + t).map { [$0.spot == olten ? 1 : 0, $0.time] }
+        }
+        #expect(start(nil) == nil && start(bern) == [0, nil])
+        // (on board: where the train is now says nothing until they are there)
+        there.from = .init(name: "Olten", spot: olten, at: now + 600, isAboard: true)
+        #expect(start(bern) == [1, now + 600] && start(nil) == [1, now + 600])
+        #expect(start(bern, 601) == [0, nil] && start(nil, 601) == [1, nil])
+        there.from?.isAboard = false
+        #expect(start(bern) == [0, nil] && start(nil) == [1, now + 600])
+        #expect(there.key != WatchPlace(title: "Uster", symbol: "house", spot: north(9000)).key)
+    }
+
+    @Test func nobodyLooksForAWayToWhereTheyAre() {
+        #expect(WatchAsks.isThere(bern, north(200)) && !WatchAsks.isThere(bern, north(300)))
+        #expect(!WatchAsks.isThere(nil, bern))
     }
 
     @Test func keptWaysAreReadBackAsTheyWere() throws {
@@ -119,6 +213,7 @@ import Testing
         #expect(k.nextAsk(now, here: bern) == now + 90)
         #expect(k.nextAsk(now, here: on) == now + 15)
         #expect(k.nextAsk(now + 6 * 60, here: bern) == now + 15)
+        #expect(k.nextAsk(now - 3600, here: bern) <= now - 3600)
         #expect(k.after(.failure(NoAnswer()), to: "Thun", from: bern, now: now).nextAsk(now, here: bern) == now + 2)
     }
 
@@ -135,15 +230,15 @@ import Testing
             ],
             from: bern, at: now, tried: now
         )
-        #expect(k.left(now).map(\.id) == ["best", "off", "slow", "later"])
-        #expect(k.best(now)?.id == "best")
-        #expect(KeptWays(ways: [way("off", [ride(2, 20, .cancelled)])], at: now).best(now) == nil)
+        #expect(left(k) == ["best", "off", "slow", "later"])
+        #expect(best(k)?.id == "best")
+        #expect(best(KeptWays(ways: [way("off", [ride(2, 20, .cancelled)])], at: now)) == nil)
     }
 
     @Test func theEnginesChoiceIsOnTopUntilItHasGone() {
         let k = KeptWays(ways: [way("a", [ride(2, 20)]), way("b", [ride(8, 30)])], chosen: "b", at: now)
-        #expect(k.best(now)?.id == "b" && k.left(now).map(\.id) == ["b", "a"])
-        #expect(KeptWays(ways: [way("a", [ride(2, 20)]), way("b", [ride(-8, 30)])], chosen: "b", at: now).best(now)?
+        #expect(best(k)?.id == "b" && left(k) == ["b", "a"])
+        #expect(best(KeptWays(ways: [way("a", [ride(2, 20)]), way("b", [ride(-8, 30)])], chosen: "b", at: now))?
             .id == "a")
     }
 
@@ -154,58 +249,298 @@ import Testing
         let k = KeptWays(ways: [way("b", [ride(9, 40)]), late], at: now)
         #expect(k.latest(early)?.id == "x")
         #expect(k.latest(way("a", [ride(5, 30)])) == nil)
+        // (the newest answer has it no more: it stays as it was heard of last, with that time)
+        let last = WayHeard(journey: way("a", [ride(5, 30)]), at: now - 90)
+        #expect(k.heard(last) == last && k.heard(.init(journey: early)) == WayHeard(journey: late, at: now))
+        #expect(k.age(last, here, .own, now: now) == asOf(now - 90))
+        #expect(k.age(k.heard(.init(journey: early)), here, .own, now: now) == nil)
+    }
+
+    @Test func whatHasLeftIsNotStarted() {
+        var j = way("a", [ride(5, 30)], before: 3)
+        #expect(j.goesAt == now + 120 && !j.hasLeft(now + 150) && j.hasLeft(now + 151))
+        // (by the time to the second, not the minute that is shown)
+        j.exact = now + 170
+        #expect(j.goesAt == now + 170 && !j.hasLeft(now + 200) && j.hasLeft(now + 201))
+        #expect(left(KeptWays(ways: [j], at: now), now + 190) == ["a"])
+        // (its rides were heard of anew: the train is later)
+        j.rides[0].dep += 300
+        #expect(j.goesAt == now + 420)
+        #expect(!way("walk", [], before: 14).hasLeft(now + 7200))
+    }
+
+    @Test func anotherDayIsSaid() {
+        // (nine in the morning in Switzerland)
+        func day(_ hours: Double) -> String? {
+            var j = way("a", [ride(hours * 60, hours * 60 + 30)])
+            j.day = "Sun 17 Jan"
+            return j.otherDay(.own, now)
+        }
+        #expect(day(0.5) == nil && day(14) == nil && day(16) == OutsideWords.own.tomorrow && day(40) == "Sun 17 Jan")
+        #expect(way("walk", [], before: 14).otherDay(.own, now) == nil)
     }
 
     @Test func whereTheEngineWouldWalkThatIsOnTop() {
         let walk = OutsidePlan.Walk(leave: now, arrive: now + 14 * 60, metres: 1100), bus = way("bus", [ride(3, 12)])
         let foot = KeptWays().after(.success(.init(ways: [bus], walk: walk)), to: "Thun", from: bern, now: now)
-        #expect(foot.left(now).map(\.id) == [KeptWays.walk, "bus"])
-        #expect(foot.best(now)?.end(now) == now + 14 * 60 && foot.best(now)?.destination == "Thun")
+        #expect(left(foot) == [KeptWays.walk, "bus"])
+        #expect(best(foot)?.end(now) == now + 14 * 60 && best(foot)?.destination == "Thun")
         let ride = KeptWays().after(
             .success(.init(ways: [bus], walk: walk, best: "bus")),
             to: "Thun",
             from: bern,
             now: now
         )
-        #expect(ride.left(now).map(\.id) == ["bus", KeptWays.walk])
+        #expect(left(ride) == ["bus", KeptWays.walk])
         // (no way at all: it is asked again, but not every few seconds)
         let none = KeptWays().after(.success(.init()), to: "Thun", from: bern, now: now)
-        #expect(none.left(now).isEmpty && none.nextAsk(now, here: bern) == now + WatchAsks.waysS)
+        #expect(left(none).isEmpty && none.nextAsk(now, here: bern) == now + WatchAsks.waysS)
     }
 
     @Test func ofTwoThatArriveTogetherTheLaterStart() {
         let k = KeptWays(ways: [way("early", [ride(2, 40)]), way("late", [ride(12, 40)])], at: now)
-        #expect(k.best(now)?.id == "late")
+        #expect(best(k)?.id == "late")
     }
 
     @Test func onFootOneLeavesWhenever() {
         let k = KeptWays(ways: [way("walk", [], before: 14), way("bus", [ride(3, 20)])], at: now)
-        #expect(k.best(now)?.id == "walk")
-        #expect(k.best(now)?.end(now) == now + 14 * 60)
-        #expect(k.left(now + 3600).map(\.id) == ["walk"])
+        #expect(best(k)?.id == "walk")
+        #expect(best(k)?.end(now) == now + 14 * 60)
+        #expect(left(k, now + 3600) == ["walk"])
+        // (from where, nobody knows)
+        #expect(k.left(now, .looking).map(\.id) == ["bus"] && k.left(now, .missing).map(\.id) == ["bus"])
     }
 
     @Test func farFromWhereTheyWereAskedNothingIsLeft() {
         let k = KeptWays(ways: [way("a", [ride(5, 30)])], from: bern, at: now, tried: now)
-        #expect(!k.left(now, here: bern).isEmpty)
-        #expect(k.left(now, here: WatchSpot(latitude: 46.97, longitude: 7.439)).isEmpty)
+        #expect(left(k) == ["a"] && k.left(now, .at(north(2000))).isEmpty)
+        #expect(k.shown(.own, .at(north(2000)), now: now) == WaysShown(why: .asking))
+    }
+
+    @Test func aBitFurtherOnTheyArePaleAndSayTheirAge() {
+        let k = KeptWays(ways: [way("a", [ride(5, 30)])], from: bern, at: now, tried: now),
+            near = k.shown(.own, .at(north(150)), now: now), on = k.shown(.own, .at(north(330)), now: now)
+        #expect(near.age == nil && !near.isPale)
+        #expect(on.age == asOf(now) && on.isPale && on.best(now)?.id == "a")
+    }
+
+    @Test func afterThreeHoursNoneIsLeft() {
+        let k = KeptWays(
+            ways: [way("a", [ride(300, 330)]), way("walk", [], before: 14)],
+            from: bern,
+            at: now,
+            tried: now
+        )
+        #expect(left(k, now + 3 * 3600 - 1).count == 2 && left(k, now + 3 * 3600).isEmpty)
+        #expect(k.shown(.own, here, now: now + 3 * 3600).why == .asking)
+    }
+
+    @Test func withoutTheirPositionNothingOfBeforeIsShown() {
+        let k = KeptWays(ways: [way("a", [ride(5, 30)])], from: bern, at: now, tried: now)
+        #expect(k.shown(.own, .refused, now: now) == WaysShown(why: .refused))
+        #expect(k.shown(.own, .looking, now: now).best(now)?.id == "a")
+    }
+
+    @Test func thereIsNoWayOnlyWhereTheLastAnswerSaysSo() {
+        func why(_ k: KeptWays, _ at: WatchWhere? = nil, _ t: Double = 0) -> WaysShown.Why? {
+            k.shown(.own, at ?? here, now: now + t).why
+        }
+        func after(_ e: Error, _ n: Int, _ k: KeptWays = KeptWays()) -> KeptWays {
+            (0 ..< n).reduce(k) { k, _ in k.after(.failure(e), to: "Thun", from: bern, now: now) }
+        }
+        let none = KeptWays().after(.success(.init()), to: "Thun", from: bern, now: now),
+            offline = URLError(.notConnectedToInternet)
+        #expect(why(KeptWays()) == .asking && why(KeptWays(), .looking) == .locating)
+        #expect(why(KeptWays(), .missing) == .missing)
+        #expect(why(none) == .noWay && why(none, .at(north(400))) == .asking && why(none, nil, 600) == .asking)
+        #expect(why(after(NoAnswer(), 1)) == .asking && why(after(NoAnswer(), 2)) == .failed)
+        #expect(why(after(offline, 2)) == .offline && why(after(URLError(.timedOut), 2)) == .failed)
+        #expect(why(after(NoAnswer(), 2, none)) == .failed && why(after(offline, 2), nil, 600) == .asking)
+        // (all of them have gone: the next ones are being asked for)
+        #expect(why(KeptWays(ways: [way("a", [ride(-9, 30)])], from: bern, at: now, tried: now)) == .asking)
     }
 
     @Test func aFailureKeepsWhatWasKnownAndSaysItsAge() {
-        let w = OutsideWords.own
-        var k = KeptWays().after(.success(.init(ways: [way("a", [ride(25, 50)])])), to: "Thun", from: bern, now: now)
-        #expect(k.status(w, now: now) == nil)
-        #expect(k.status(w, now: now + 200) == OutsideWords.fill(
-            w.asOf,
-            OutsideClock.hm(Date(timeIntervalSince1970: now))
-        ))
-        k = k.after(.failure(URLError(.notConnectedToInternet)), to: "Thun", from: bern, now: now + 10)
-        #expect(k.ways.count == 1 && k.status(w, now: now + 10) == nil)
-        k = k.after(.failure(URLError(.notConnectedToInternet)), to: "Thun", from: bern, now: now + 12)
-        #expect(k.status(w, now: now + 12) == OutsideWords.fill(
-            w.offlineAsOf,
-            OutsideClock.hm(Date(timeIntervalSince1970: now))
-        ))
+        let w = OutsideWords.own, offline = URLError(.notConnectedToInternet)
+        let k = KeptWays().after(.success(.init(ways: [way("a", [ride(25, 50)])])), to: "Thun", from: bern, now: now)
+        func age(_ k: KeptWays, _ t: Double) -> String? {
+            k.shown(w, here, now: now + t).age
+        }
+        #expect(age(k, 0) == nil && age(k, 200) == asOf(now))
+        let once = k.after(.failure(offline), to: "Thun", from: bern, now: now + 10),
+            twice = once.after(.failure(offline), to: "Thun", from: bern, now: now + 12)
+        #expect(once.ways.count == 1 && age(once, 10) == nil)
+        #expect(age(twice, 12) == OutsideWords.fill(w.offlineAsOf, hm(now)))
+        // (a while later that says nothing of now any more: only how old they are)
+        #expect(age(twice, 600) == asOf(now))
+        let server = k.after(.failure(NoAnswer()), to: "Thun", from: bern, now: now + 10)
+            .after(.failure(NoAnswer()), to: "Thun", from: bern, now: now + 12)
+        #expect(age(server, 12) == asOf(now))
+    }
+
+    // MARK: The stores
+
+    /// In place of the line to the engine: it says that there is no way and no such stop, or nothing at all.
+    private final class Line {
+        private(set) var asks = 0
+        var takesS = 0.05
+        var error: Error?
+        func send(_ r: URLRequest) async throws -> (Data, URLResponse) {
+            asks += 1
+            try await Task.sleep(for: .seconds(takesS))
+            if let error { throw error }
+            let url = try #require(r.url), head = ["Content-Type": "application/grpc-web+proto", "grpc-status": "3"]
+            return (Data(), try #require(HTTPURLResponse(
+                url: url,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: head
+            )))
+        }
+    }
+    private func withDefaults(_ body: (UserDefaults) async throws -> Void) async throws {
+        let name = "watch-pages-\(UUID().uuidString)", d = try #require(UserDefaults(suiteName: name))
+        defer { d.removePersistentDomain(forName: name) }
+        try await body(d)
+    }
+    private func ways(_ d: UserDefaults, _ line: Line) -> WaysStore {
+        let s = WaysStore(store: OutsideStore(defaults: d, isShared: false), own: d)
+        s.send = { try await line.send($0) }
+        return s
+    }
+    private func until(_ isSo: () -> Bool) async throws {
+        while !isSo() { try await Task.sleep(for: .milliseconds(5)) }
+    }
+    private var thun: WatchPlace { WatchPlace(title: "Thun", symbol: "house", spot: north(-20000)) }
+    private var how: WaysStore.Ask { WaysStore.Ask(from: bern, engine: "https://engine.example") }
+
+    @Test(.timeLimit(.minutes(1))) func twoPagesOfOnePlaceAskOnce() async throws {
+        try await withDefaults { d in
+            let line = Line(), store = ways(d, line), place = thun, how = how
+            let pages = (0 ..< 2).map { _ in Task { await store.keep(place) { how } } }
+            try await until { store.kept[place.key]?.at != nil }
+            // (whoever came second does not ask for what has just come)
+            try await Task.sleep(for: .seconds(0.8))
+            pages.forEach { $0.cancel() }
+            for p in pages { await p.value }
+            #expect(line.asks == 1 && store.kept[place.key]?.fails == 0)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func theOtherPageAsksWhereTheFirstHasGone() async throws {
+        try await withDefaults { d in
+            let line = Line(), store = ways(d, line), place = thun, how = how
+            line.takesS = 0.3
+            let first = Task { await store.keep(place) { how } }
+            try await until { line.asks == 1 }
+            let second = Task { await store.keep(place) { how } }
+            first.cancel()
+            try await until { store.kept[place.key]?.at != nil }
+            second.cancel()
+            #expect(line.asks == 2 && store.kept[place.key]?.fails == 0)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aPullWaitsForWhatIsBeingAskedFor() async throws {
+        try await withDefaults { d in
+            let line = Line(), store = ways(d, line), place = thun, how = how
+            line.takesS = 0.3
+            let page = Task { await store.keep(place) { how } }
+            try await until { line.asks == 1 }
+            await store.ask(place, how)
+            #expect(line.asks == 1 && store.kept[place.key]?.at != nil)
+            await store.ask(place, how)
+            #expect(line.asks == 2)
+            page.cancel()
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func whatIsKeptGoesWithItsPlaceAndWithThePosition() async throws {
+        try await withDefaults { d in
+            let line = Line(), store = ways(d, line), place = thun, how = how
+            var on = place
+            on.from = .init(name: "Olten", spot: north(9000))
+            store.take(saved: [place.spot])
+            await store.ask(place, how)
+            await store.ask(on, how)
+            #expect(store.kept.count == 2 && ways(d, line).kept.keys.map(\.to) == [place.spot])
+            // (one that is on show stays there, but not on the watch)
+            store.take(saved: [], onShow: place.spot)
+            #expect(store.kept.count == 2 && ways(d, line).kept.isEmpty)
+            store.take(saved: [place.spot])
+            await store.ask(place, how)
+            // (the app starts anew, and the place has been removed meanwhile)
+            let next = ways(d, line)
+            #expect(next.kept.count == 1)
+            next.take(saved: [])
+            #expect(next.kept.isEmpty && ways(d, line).kept.isEmpty)
+            store.forget()
+            #expect(store.kept.keys.map(\.from) == [on.from?.spot] && ways(d, line).kept.isEmpty)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func whatWasAskedForBeforeThePositionWentIsNotKept() async throws {
+        try await withDefaults { d in
+            let line = Line(), store = ways(d, line), place = thun, how = how
+            line.takesS = 0.2
+            store.take(saved: [place.spot])
+            let pull = Task { await store.ask(place, how) }
+            try await until { line.asks == 1 }
+            store.forget()
+            await pull.value
+            #expect(store.kept.isEmpty && ways(d, line).kept.isEmpty)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func allOfItIsByTheTimetablesClock() async throws {
+        try await withDefaults { d in
+            let line = Line(), store = ways(d, line), place = thun
+            OutsideStore(defaults: d, isShared: false).tell(clockError: 600)
+            await store.ask(place, how)
+            let at = try #require(store.kept[place.key]?.at)
+            #expect(abs(at - Date.now.timeIntervalSince1970 - 600) < 60)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aBoardIsAskedForOnceByTwo() async throws {
+        try await withDefaults { d in
+            let line = Line(), store = BoardStore(store: OutsideStore(defaults: d, isShared: false)),
+                bern = OutsideStop(uic: "8507000", name: "Bern"), engine = how.engine
+            store.send = { try await line.send($0) }
+            let pages = (0 ..< 2).map { _ in Task { await store.keep(bern, engine: engine) } }
+            try await until { store.boards[bern.uic] != nil }
+            try await Task.sleep(for: .seconds(0.8))
+            pages.forEach { $0.cancel() }
+            // (each of the ids it may have)
+            #expect(line.asks == bern.stations.count && store.boards[bern.uic]?.isUnknown == true)
+            line.error = URLError(.timedOut)
+            await store.ask(bern, engine: engine)
+            #expect(store.boards[bern.uic]?.isOffline == false && store.boards[bern.uic]?.fails == 2)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aSavedJourneyIsShownWithWhatIsKnownOfIt() async throws {
+        try await withDefaults { d in
+            let shared = OutsideStore(defaults: d, isShared: false), line = Line(), store = HeardStore(store: shared),
+                t = Date.now.timeIntervalSince1970, w = OutsideWords.own
+            var j = way("a", [ride(0, 0)])
+            (j.rides[0].dep, j.rides[0].arr, j.rides[0].ask, j.asOf) = (t + 1200, t + 2400, "t", t - 900)
+            var later = j.rides[0]
+            later.dep += 180
+            shared.tell([j])
+            shared.keep(OutsideHeard(rides: [later], at: t - 600, tried: t - 600), of: "a")
+            #expect(store.latest(j) == j && store.age(j, w, now: t) == asOf(t - 900))
+            store.look("a")
+            #expect(store.latest(j).rides[0].dep == t + 1380)
+            #expect(store.age(store.latest(j), w, now: t) == asOf(t - 600))
+            // (tomorrow's has the timetable's times, and needs none)
+            #expect(store.age(j, w, now: t - 86_400) == nil)
+            store.send = { try await line.send($0) }
+            let journey = j, engine = how.engine, page = Task { await store.keep(journey, engine: engine) }
+            try await until { (store.heard["a"]?.at ?? 0) >= t }
+            page.cancel()
+            #expect(line.asks == 1 && store.heard["a"]?.fails == 0)
+        }
     }
 
     // MARK: The steps

@@ -5,35 +5,50 @@ struct HomeScreen: View {
     @Environment(WatchModel.self) private var model
 
     var body: some View {
-        let words = model.words, w = model.watchWords, near = model.near.stops,
+        let words = model.words, w = model.watchWords, near = model.near.stops, error = model.clockError,
             // (the starred ones, then the one that was opened last on the iPhone)
             last = model.news?.last,
             others = ((model.news?.stops ?? []).filter { $0 != last } + [last].compactMap(\.self))
             .filter { s in !near.contains { $0.id == s.uic } }
-        Ticking(turns: model.tripPage?.turns ?? []) { now in
+        // (read here, so that a change of them draws the page: what is in `Ticking` is made later)
+        let _ = model.whereabouts
+        let turns = (model.tripPage?.turns ?? []).map { $0 + error }
+            + model.ways.kept.values.flatMap(\.ways).map { $0.goesAt + OutsideJourney.grace + 0.1 }
+        Ticking(turns: turns, error: error) { now in
             List {
+                // (what the trip says is by the watch's clock)
                 if let trip = model.tripPage {
-                    NavigationLink(value: WatchPage.trip) { TripCard(page: trip, at: now) }.plainRow(top: -4, bottom: 6)
+                    NavigationLink(value: WatchPage.trip) { TripCard(page: trip, at: now - error) }
+                        .plainRow(top: -4, bottom: 6)
                 }
-                let ways = targets(now)
-                    .map { p in (place: p, best: model.ways.kept[p.spot]?.best(now, here: model.here)) },
-                    first = ways.first { $0.best?.isOnFoot == false }?.place
-                ForEach(ways, id: \.place.spot) { w in
+                let ways = ordered(now).map { (place: $0, shown: model.shown($0, now: now)) },
+                    first = ways.first { $0.shown.best(now)?.isOnFoot == false }?.place
+                ForEach(ways, id: \.place) { w in
                     NavigationLink(value: WatchPage.ways(w.place)) { PlaceRow(
                         place: w.place,
-                        best: w.best,
+                        best: w.shown.best(now),
                         now: now,
                         words: words,
-                        isFirst: w.place == first
+                        isFirst: w.place == first,
+                        isPale: w.shown.isPale
                     ) }
                     .plainRow(top: w.place == first && model.tripPage == nil ? -4 : 5)
                 }
-                if let (age, at) = ages(now) { Age(age, at: at, words).plainRow() }
+                // (once for all of them)
+                if let old = ways.first(where: { $0.shown.age != nil }), let age = old.shown.age {
+                    Age(age, at: model.ways.kept[old.place.key]?.at, words).plainRow()
+                } else if let why = none(ways.map(\.shown.why)) {
+                    Says(text: why.text, symbol: why.symbol).plainRow()
+                }
                 if let why = model.noPosition { Says(text: why, symbol: "location.slash").plainRow() }
-                // (which town they are in they know)
-                ForEach(near) { StopRow(stop: $0.stop, name: $0.shortName, walk: WatchMinutes.walk($0.metres)) }
+                // (which town they are in they know. How far a stop is only while it is known where they are)
+                ForEach(near) { StopRow(
+                    stop: $0.stop,
+                    name: $0.shortName,
+                    walk: model.here == nil ? nil : WatchMinutes.walk($0.metres)
+                ) }
                 ForEach(others, id: \.uic) { StopRow(stop: $0, symbol: $0 == last ? "clock" : "star") }
-                if places.isEmpty { Says(text: w.noPlace, symbol: "iphone").plainRow() }
+                if hasNoPlace { Says(text: w.noPlace, symbol: "iphone").plainRow() }
             }
             .listStyle(.plain)
             .environment(\.defaultMinListRowHeight, 10)
@@ -48,10 +63,13 @@ struct HomeScreen: View {
                 .accessibilityLabel(Text(verbatim: w.search))
             }
         }
-        .task(id: [model.isHomeOnShow, model.here != nil]) {
-            guard model.isHomeOnShow else { return }
+        .task(id: asked) {
+            guard let asked else { return }
             await withTaskGroup(of: Void.self) { all in
-                for p in places { all.addTask { await model.ways.keep(p) { model.ask(p) } } }
+                for spot in asked {
+                    guard let p = places.first(where: { $0.spot == spot }) else { continue }
+                    all.addTask { await model.ways.keep(p) { model.ask(p) } }
+                }
             }
         }
         .task(id: model.here) {
@@ -59,20 +77,24 @@ struct HomeScreen: View {
         }
     }
 
-    private var places: [WatchPlace] { [OutsidePlace.home, OutsidePlace.work].compactMap(model.place) }
-    /// Work first in the morning, else Home; none where they are already.
-    private func targets(_ now: Double) -> [WatchPlace] {
-        let hour = SwissMidnight.calendar.component(.hour, from: Date(timeIntervalSince1970: now)),
-            all = (3 ..< 12).contains(hour) ? places.reversed() : places
-        return all.filter { p in model.here.map { WatchAsks.metres($0, p.spot) > 250 } ?? true }
+    private var hasNoPlace: Bool { [OutsidePlace.home, OutsidePlace.work].allSatisfy { model.place($0) == nil } }
+    /// Those there is a way to: none where they are already.
+    private var places: [WatchPlace] {
+        [OutsidePlace.home, OutsidePlace.work].compactMap(model.place)
+            .filter { !WatchAsks.isThere(model.here, $0.spot) }
     }
-    /// Since when nothing new has come: once for both.
-    private func ages(_ now: Double) -> (String, Double?)? {
-        targets(now).lazy
-            .compactMap { p in model.ways.kept[p.spot].flatMap { k in k.status(model.words, now: now).map { (
-                $0,
-                k.at
-            ) } } }.first
+    /// Work first in the morning, else Home.
+    private func ordered(_ now: Double) -> [WatchPlace] {
+        let hour = SwissMidnight.calendar.component(.hour, from: Date(timeIntervalSince1970: now))
+        return (3 ..< 12).contains(hour) ? places.reversed() : places
+    }
+    /// Where to ask the ways to while the page is on show, each place once; nil: it is not. (One that is set, moved or removed on the iPhone meanwhile makes it another.)
+    private var asked: Set<WatchSpot>? { model.isHomeOnShow ? Set(places.map(\.spot)) : nil }
+    /// Why there are no times, where it is worth a word here: once for all of them.
+    private func none(_ all: [WaysShown.Why?]) -> (text: String, symbol: String?)? {
+        if all.contains(.missing) { return (model.watchWords.noPosition, "location.slash") }
+        if all.contains(.offline) { return (model.words.offline, "wifi.slash") }
+        return all.contains(.failed) ? (model.watchWords.failed, nil) : nil
     }
 }
 
@@ -162,11 +184,22 @@ struct PlaceRow: View {
     let words: OutsideWords
     /// It says what the minutes are, for those below it too.
     var isFirst = false
+    /// The minutes are those from somewhere else.
+    var isPale = false
+    @Environment(\.layoutDirection) private var direction
+
+    /// "Leave in", "Tomorrow · Leave at"
+    private var label: String? {
+        guard let best else { return nil }
+        let what = WatchMinutes.counts(best.leave, now) ? words.leaveIn : words.leaveAt
+        let all = [best.otherDay(words, now), isFirst ? what : nil].compactMap(\.self).joined(separator: " · ")
+        return all.isEmpty ? nil : LineOrder.line(all, isRightToLeft: direction == .rightToLeft)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if isFirst, let best {
-                Text(verbatim: WatchMinutes.counts(best.leave, now) ? words.leaveIn : words.leaveAt)
+            if let label {
+                Text(verbatim: label).lineLimit(1).minimumScaleFactor(0.7)
                     .font(.footnote).foregroundStyle(Palette.small).frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(
                         .bottom,
@@ -177,7 +210,11 @@ struct PlaceRow: View {
                 FittedLine(text: place.title, size: 22, weight: .bold)
                 Spacer(minLength: 0)
                 if let best {
-                    Minutes(until: best.isOnFoot ? best.end(now) : best.leave, now: now, words: words, size: 24)
+                    Group {
+                        if best.isOnFoot { Minutes(lasting: best.walkMin, words: words, size: 24) }
+                        else { Minutes(until: best.leave, now: now, words: words, size: 24) }
+                    }
+                    .foregroundStyle(isPale ? Palette.small : Palette.ink)
                 } else {
                     Image(symbol: place.symbol).font(.title3).foregroundStyle(Palette.accent).accessibilityHidden(true)
                 }

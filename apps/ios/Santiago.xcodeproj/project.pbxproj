@@ -223,6 +223,8 @@
 				Model/OutsideWay.swift,
 				Model/StopSearch.swift,
 				Model/TripNow.swift,
+				Model/Watch/BoardStore.swift,
+				Model/Watch/HeardStore.swift,
 				Model/Watch/NearStops.swift,
 				Model/Watch/OutsidePlan.swift,
 				Model/Watch/WatchAsks.swift,
@@ -232,6 +234,7 @@
 				Model/Watch/WatchSteps.swift,
 				Model/Watch/WatchTripRules.swift,
 				Model/Watch/WatchWords.swift,
+				Model/Watch/WaysStore.swift,
 				TripActivity.swift,
 				Views/BoardViews.swift,
 				Views/NextTripViews.swift,
@@ -245,6 +248,8 @@
 		D85344A83F47550EE513A5D0 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				Model/Watch/BoardStore.swift,
+				Model/Watch/HeardStore.swift,
 				Model/Watch/NearStops.swift,
 				Model/Watch/OutsidePlan.swift,
 				Model/Watch/WatchAsks.swift,
@@ -254,6 +259,7 @@
 				Model/Watch/WatchSteps.swift,
 				Model/Watch/WatchTripRules.swift,
 				Model/Watch/WatchWords.swift,
+				Model/Watch/WaysStore.swift,
 				Views/WatchFaceViews.swift,
 			);
 			target = E6EC460F9AEB5306F90080F4 /* SantiagoWidgets */;

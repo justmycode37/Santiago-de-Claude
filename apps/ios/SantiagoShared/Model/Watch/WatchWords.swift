@@ -11,6 +11,8 @@ nonisolated struct WatchWords: Codable, Hashable, Sendable {
     var way, otherWay, nothing, locating, noTrip, noNotices: String
     /// With "%@" where the other trip goes to.
     var insteadOf: String
+    /// The ways to a place: the server did not answer. With "%@" the stop they leave from, where that is not where one is.
+    var failed, from: String
 
     static var own: WatchWords {
         let x = "%@"
@@ -38,7 +40,8 @@ nonisolated struct WatchWords: Codable, Hashable, Sendable {
             nothing: String(localized: "No results"), locating: String(localized: "Finding where you are…"),
             noTrip: String(localized: "No journey is being followed."),
             noNotices: String(localized: "Notifications are off"),
-            insteadOf: String(localized: "Instead of the journey to \(x)?")
+            insteadOf: String(localized: "Instead of the journey to \(x)?"),
+            failed: String(localized: "Connections could not be loaded"), from: String(localized: "from \(x)")
         )
     }
 }
@@ -62,5 +65,6 @@ nonisolated extension WatchWords {
         read(.arrived, \.arrived); read(.changeAt, \.changeAt); read(.getOffAt, \.getOffAt)
         read(.way, \.way); read(.otherWay, \.otherWay); read(.nothing, \.nothing); read(.locating, \.locating)
         read(.noTrip, \.noTrip); read(.noNotices, \.noNotices); read(.insteadOf, \.insteadOf)
+        read(.failed, \.failed); read(.from, \.from)
     }
 }

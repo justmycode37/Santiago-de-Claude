@@ -264,7 +264,14 @@ nonisolated private extension OutsidePlan {
         var trouble: OutsideJourney.Ride.Trouble? { isCancelled ? .cancelled : skipsFrom ? .from : skipsTo ? .to : nil }
     }
 
-    /// Journey: id 1, dep 2, arr 3, legs 8 (ride 1, walk 2), said 11 (JourneySaid: leave 1, free_at 4, rides 6).
+    /// SaidChange: level 1.
+    static func isMissed(_ message: PbReader) throws -> Bool {
+        var r = message, level: UInt64 = 0
+        while let f = try r.next() { if f.number == 1 { level = f.varint } }
+        return level == 3
+    }
+
+    /// Journey: id 1, dep 2, arr 3, legs 8 (ride 1, walk 2), said 11 (JourneySaid: leave 1, free_at 4, rides 6, changes 7).
     struct Found {
         var id = "", dep: UInt32 = 0, arr: UInt32 = 0
         /// Every part of it is there (`JourneyPlanning.isWhole`).
@@ -273,6 +280,8 @@ nonisolated private extension OutsidePlan {
         /// The walks before the first ride and after the last one. (Those between two rides are in the rides' times.)
         private var before: [Foot] = [], after: [Foot] = []
         private var leave: UInt32 = 0, freeAt: UInt32?, said: [Int: Said] = [:]
+        /// Of the change from each ride to the next: whether it takes longer than there is.
+        private var missed: [Bool] = []
 
         init(_ message: PbReader) throws {
             var r = message, legs = 0, whole = 0, isOpen = false
@@ -309,6 +318,7 @@ nonisolated private extension OutsidePlan {
                         case 6:
                             let ride = try Said(g.message())
                             if said[ride.leg] == nil { said[ride.leg] = ride }
+                        case 7: missed.append(try OutsidePlan.isMissed(g.message()))
                         default: break
                         }
                     }
@@ -347,7 +357,11 @@ nonisolated private extension OutsidePlan {
                ) }),
                foot.hasDoor || there.map({ Double(walk.dep) > $0 }) == true || after.reduce(0, { $0 + $1.minutes }) > 0
             { end = ((from + Double(foot.seconds)) / 60).rounded() * 60 }
-            let shown = rides.map { r in ride(r, start: minute(start), end: minute(end)) }
+            var shown = rides.map { r in ride(r, start: minute(start), end: minute(end)) }
+            // (as `Journey.saidChange`: nothing where it says nothing of one of the two rides)
+            for (i, isMissed) in zip(rides.indices.dropFirst(), missed) where isMissed {
+                if said[rides[i - 1].first] != nil, said[rides[i].first] != nil { shown[i].isMissed = true }
+            }
             return OutsideJourney(
                 id: id,
                 rides: shown,
@@ -355,7 +369,8 @@ nonisolated private extension OutsidePlan {
                 after: max(0, minute(end) - shown[shown.count - 1].arr),
                 destination: destination,
                 day: OutsideClock.day(Date(timeIntervalSince1970: start)),
-                asOf: asOf
+                asOf: asOf,
+                exact: start
             )
         }
 

@@ -35,7 +35,9 @@
             "board", "board-walk", "board-late", "board-bus", "board-old", "board-waits", "board-empty", "board-failed",
             "board-down",
             "ways", "ways-off", "ways-old", "ways-waits", "ways-none", "ways-offline", "ways-refused", "ways-foot",
-            "way", "way-down", "way-instead", "search", "search-found", "search-nothing",
+            "ways-failed", "ways-missing", "ways-moved", "ways-from",
+            "way", "way-down", "way-instead", "way-left", "way-old", "way-day",
+            "search", "search-found", "search-nothing",
         ]
 
         private static var asked: String? { ProcessInfo.processInfo.environment["SANTIAGO_SCENE"] }
@@ -62,7 +64,9 @@
             model.near.make(state == "refused" ? [] : NearStop.sample)
             model.ways.make(ways(state, now: now))
             model.boards.make(boards(state, now: now, words: words))
+            model.heard.isMadeUp = true
             if state == "refused" { model.made.position = .refused }
+            if state == "missing" { model.made.position = .missing }
             if scene == "board-walk" { model.made.position = .at(
                 CLLocationCoordinate2D(latitude: 46.9474, longitude: 7.4435),
                 metres: 8
@@ -95,11 +99,11 @@
                     uic: "8590001",
                     name: "Bern, Schweizerische Nationalbank"
                 ) : bern)]
-            case "ways": model.path = home.map { [.ways($0)] } ?? []
-            case "way": model.path = [.way(state == "instead" ? .wayHome(now: now, ahead: 12 * 60, id: "h") : .sample(
-                    now: now,
-                    ahead: 12 * 60
-                ))]
+            case "ways":
+                var there = home
+                if state == "from" { there?.from = olten(now) }
+                model.path = there.map { [.ways($0)] } ?? []
+            case "way": model.path = [way(state, now: now, home)]
             case "search":
                 model.typed = state == "found" ? "zürich" : state == "nothing" ? "xyzzy" : ""
                 model.path = [.search]
@@ -107,9 +111,29 @@
             }
         }
 
+        /// Where the train gets to in half an hour.
+        private static func olten(_ now: Double) -> WatchPlace.Start {
+            .init(
+                name: "Olten",
+                spot: WatchSpot(latitude: 47.3520, longitude: 7.9077),
+                at: now + 32 * 60,
+                isAboard: true
+            )
+        }
+        /// One of the ways home, or a saved journey: under way by now, heard of a while ago, or tomorrow's.
+        private static func way(_ state: String, now: Double, _ home: WatchPlace?) -> WatchPage {
+            let ahead: [String: Double] = ["left": -20, "day": 25 * 60]
+            guard state != "instead"
+            else { return .way(.wayHome(now: now, ahead: 12 * 60, id: "h"), to: home) }
+            // (with an id that is none of the saved ones', or it would be shown as that one is known)
+            var j = OutsideJourney.sample(now: now, ahead: (ahead[state] ?? 12) * 60, id: "way")
+            if state == "old" { j.asOf = now - 14 * 60 }
+            return .way(j, to: ["left", "old", "day"].contains(state) ? nil : home)
+        }
+
         /// The ways home and to work.
-        private static func ways(_ state: String, now: Double) -> [WatchSpot: KeptWays] {
-            guard state != "waits" else { return [:] }
+        private static func ways(_ state: String, now: Double) -> [WatchPlace.Key: KeptWays] {
+            guard state != "waits", state != "missing" else { return [:] }
             let here = WatchSpot(latitude: 46.9490, longitude: 7.4390), news = WatchNews.sample(now: now)
             var home = [12.0, 27, 42, 57].enumerated().map { OutsideJourney.wayHome(
                 now: now,
@@ -128,13 +152,26 @@
             case "old": (kept.at, kept.fails, kept.isOffline) = (now - 14 * 60, 2, true)
             case "none": home = []
             case "offline": (home, kept.at, kept.fails, kept.isOffline) = ([], nil, 2, true)
+            case "failed": (home, kept.at, kept.fails) = ([], nil, 2)
+            case "moved": kept.from?.latitude += 0.003 // (330 m)
+            case "from":
+                kept.from = olten(now).spot
+                home = [38.0, 53, 68].enumerated().map { OutsideJourney.wayHome(
+                    now: now,
+                    ahead: $1 * 60,
+                    id: "o\($0)",
+                    isDirect: true
+                ) }
             case "refused": return [:]
             default: break
             }
             kept.ways = home
             var work = KeptWays(from: here, at: kept.at, tried: now, fails: kept.fails, isOffline: kept.isOffline)
             work.ways = [.wayHome(now: now, ahead: 31 * 60, id: "w", isDirect: true)]
-            return [news.spots["home"]!: kept, news.spots["work"]!: work]
+            return [
+                WatchPlace.Key(to: news.spots["home"]!, from: state == "from" ? olten(now).spot : nil): kept,
+                WatchPlace.Key(to: news.spots["work"]!): work,
+            ]
         }
 
         private static func boards(_ state: String, now: Double, words: OutsideWords) -> [String: KeptBoard] {

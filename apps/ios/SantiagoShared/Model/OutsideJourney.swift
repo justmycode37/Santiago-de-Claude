@@ -24,6 +24,8 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
         var trouble: Trouble?
         /// What to ask the engine for: how the ride is named (docs/shared-trips.md). nil: it cannot be asked for.
         var ask: String?
+        /// The engine says that the change to it takes longer than there is, whatever the two times look like. nil: it does not say.
+        var isMissed: Bool?
     }
 
     /// The saved journey's, or `followed`.
@@ -37,6 +39,8 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
     var day: String
     /// When its live times were heard last; nil: never yet, they are the timetable's.
     var asOf: Double?
+    /// When to set out to the second, where that is known: the times above are cut to the minute (`goesAt`).
+    var exact: Double?
 
     var isFollowed: Bool { id == Self.followed }
     /// When to set out; without a walk when the first ride leaves.
@@ -72,8 +76,12 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
             why,
             i
         ) }
-        return rides.indices.dropFirst().first { rides[$0].dep > now && rides[$0].dep < rides[$0 - 1].arr }
-            .map { .missed($0) }
+        return rides.indices.dropFirst().first { rides[$0].dep > now && isMissed($0) }.map { .missed($0) }
+    }
+
+    /// The change to this ride cannot be made: by the times, or as the engine says it, which knows how long the way there is.
+    func isMissed(_ i: Int) -> Bool {
+        i > 0 && (rides[i].dep < rides[i - 1].arr || rides[i].isMissed == true)
     }
 
     // MARK: When
