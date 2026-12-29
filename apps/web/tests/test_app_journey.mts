@@ -1122,7 +1122,7 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
         ['state.ts', { journey: journeyLs, tracking: {} }],
         ['engine.ts', { KANTE: {} }, SRC_URL],
         ['live.ts', { KANTE_LIVE: {} }, SRC_URL],
-        ['engine-journey.ts', { KanteJourney: {} }, SRC_URL],
+        ['engine-journey.ts', { KanteJourney: {}, walkQuay: nothing }, SRC_URL],
         [
           'announce.ts',
           {
@@ -1554,7 +1554,7 @@ await testAsync('live-engine: features asked for at once when back online, vehic
             },
             SRC_URL,
           ],
-          ['engine-journey.ts', { KanteJourney: {} }, SRC_URL],
+          ['engine-journey.ts', { KanteJourney: {}, walkQuay: nothing }, SRC_URL],
           ['announce.ts', { announce: nothing }, SRC_URL],
           ['now.ts', { nowMs: () => Date.now() }, SRC_URL],
           ['trip-reminders.ts', { seeRides: nothing }],
@@ -1635,6 +1635,7 @@ await testAsync('categories: time-of-day chip ordering & stale load toast isolat
             NEAR_PHRASE: /$^/,
             fold: (s: string) => s.toLowerCase(),
             searchOrigin: () => [7.44, 46.95],
+            loadPlaces: () => Promise.resolve(),
             searchPlaces: () => ({ kinds: [] }),
             searchPlacesOnline: () => online.p,
           },
@@ -1651,7 +1652,6 @@ await testAsync('categories: time-of-day chip ordering & stale load toast isolat
           },
         ],
         ['trip-ends.ts', { closeSearch: nothing, setField: nothing }],
-        ['map-places.ts', { loadPlaces: () => Promise.resolve() }],
         ['geo.ts', { distKm: () => 0 }, SRC_URL],
         ['routing.ts', { endJourney: nothing }],
         ['search-history-ui.ts', { rememberCategory: nothing }],

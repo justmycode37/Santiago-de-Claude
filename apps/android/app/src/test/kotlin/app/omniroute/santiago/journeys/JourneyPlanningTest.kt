@@ -13,6 +13,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneyPlanningTest {
+    @get:org.junit.Rule val rules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val request = PlanRequest.getDefaultInstance()
     private val direct = trip("direct", ride("A", 20, 900))
     private val cancelled = trip("cancelled", ride("B", 100, 500) { setCancelled(true) })
