@@ -103,7 +103,9 @@ nonisolated extension TripFollower {
             elsewhere: match?.isElsewhere == true,
             fix: fresh ? .init(at: here.time, p: at(here.coordinate), acc: here.accuracy, speed: here.speed) : nil
         )
-        boarding.look(q, ride: n, before: recent.filter { $0.time < here.time && $0.time > here.time - Self.standsMs }
+        // (in the train that has just brought them they did not stand there, nor had they left its platform)
+        let since = max(here.time - Self.standsMs, (rodeAt.filter { $0.key < r }.values.max() ?? 0) * 1000)
+        boarding.look(q, ride: n, before: recent.filter { $0.time < here.time && $0.time > since }
             .map { .init(at: $0.time, p: at($0.coordinate), acc: $0.accuracy, speed: $0.speed) })
     }
 
