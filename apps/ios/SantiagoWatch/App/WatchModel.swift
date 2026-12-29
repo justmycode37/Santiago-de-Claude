@@ -36,6 +36,7 @@ nonisolated enum WatchPage: Hashable, Sendable {
     let boards: BoardStore
     let heard: HeardStore
     let near = NearStore()
+    private let faces: WatchFaceTeller
     /// What was typed or said for the search.
     var typed = ""
     #if DEBUG
@@ -50,6 +51,7 @@ nonisolated enum WatchPage: Hashable, Sendable {
         self.store = store
         inbox = WatchInbox(store: store, own: own)
         (ways, boards, heard) = (WaysStore(store: store, own: own), BoardStore(store: store), HeardStore(store: store))
+        faces = WatchFaceTeller(store: store, ways: ways)
         phone = PhoneLink()
         trip = TripStore(store: store, phone: phone)
         trip.send = WatchLine.send
@@ -95,6 +97,7 @@ nonisolated enum WatchPage: Hashable, Sendable {
         if let new = inbox.heard.news {
             if news != new { news = new }
             trip.take(new)
+            faces.take(new)
             ways.take(saved: Set(new.spots.values), onShow: placeOnShow?.spot)
         }
         if isForComplications { WidgetCenter.shared.reloadAllTimelines() }
@@ -115,13 +118,7 @@ nonisolated enum WatchPage: Hashable, Sendable {
         case .home: ways(OutsidePlace.home)
         case .work: ways(OutsidePlace.work)
         case .saved(let id): ways(id)
-        case .board(let uic):
-            path =
-                [.board((news.map { $0.stops + [$0.last].compactMap(\.self) } ?? [])
-                            .first { $0.uic == uic } ?? OutsideStop(
-                                uic: uic,
-                                name: words.departures
-                            ))]
+        case .board(let uic): openBoard(uic)
         case .journey(let id):
             if id == OutsideJourney.followed { return path = [.trip] }
             // (a saved one is shown with its steps and Start, and with what the complication has heard of it)

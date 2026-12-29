@@ -75,6 +75,18 @@ By WatchConnectivity. `WatchTeller` tells, `WatchInbox` takes.
 leaves, departures near a starred stop, Home and Work where the ways are known. A trip followed on the iPhone is there as its Live Activity already, so *Next trip* does not
 come up beside it. A tap on the Live Activity opens the watch app (`WKSupportsLiveActivityLaunchAttributeTypes`).
 
+- **The followed trip** says what the watch app says of it, by its times (`WatchFaceTrips`, `WatchTripRules.said`): also "Get off now", and that a train does not run once it
+  should have left. In the circle the line below the minutes is what they are about: the stop where you get off, else the line that leaves.
+- **Another day** is named in every size, short where there is little room ("Thu 31").
+- **Old times** are grey from four minutes on (`WatchTripRules.oldS`), and say from when they are wherever a word has room; VoiceOver always says it. The complications ask every
+  15 to 30 minutes, so with the app closed they are grey for most of that time.
+- **While the watch is locked** no stop and no starred place is shown or read out.
+- **What the app tells them** (`WatchFaceTeller`): the ways to the saved places as `WaysStore` has them, after each answer, and drawn again only where they would say something
+  else; the starred stops with their place from the list of stops. The iPhone's letter tells the rest (`WatchInbox`). What is gone there is gone here too: once the history is
+  cleared also each stop that was only looked at on the watch.
+- **One picture** asks over one connection and waits 25 s for all of it together (`WatchFaceLine`). watchOS promises no time: if it stops the extension before that, the picture of
+  before stays.
+
 ## Build and test
 
 Xcode needs the watchOS platform once, also for the iPhone app, as the watch app is inside it: `xcodebuild -downloadPlatform watchOS`.
@@ -88,4 +100,5 @@ gh workflow run iOS --ref <branch> -f only=watch -f scenes="all; trip --size 46 
 
 The texts are in the app's catalog like all others; the watch and its complications have copies of those they use, for the time before the iPhone has told them its words.
 
-Only a real watch shows: notifications and haptics with the wrist down, how soon the iPhone's word arrives, the questions for permission, and how often watchOS wakes the app.
+Only a real watch shows: notifications and haptics with the wrist down, how soon the iPhone's word arrives, the questions for permission, how often watchOS wakes the app, and
+how long it lets a complication ask.

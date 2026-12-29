@@ -295,6 +295,39 @@ struct WatchInboxTests {
         }
     }
 
+    @Test func theComplicationsAreToldTheStopsAndTheWords() {
+        let d = defaults(), store = OutsideStore(defaults: d), i = inbox(d, defaults())
+        var first = news(0, stops: [uster, bern], last: uster)
+        first.words.arrived = "Angekommen"
+        i.take(first)
+        #expect(store.starredStops == [uster, bern] && store.faceTexts.watch.arrived == "Angekommen")
+        // (what they offer is asked anew once)
+        #expect(store.takeNewFaces() && !store.takeNewFaces())
+        i.take(news(1, stops: [uster, bern], last: uster))
+        #expect(!store.takeNewFaces())
+        store.tell(stopPins: [uster, bern].map { WatchStopPin(stop: $0, latitude: 47, longitude: 8) })
+        i.take(news(2, stops: [uster], last: uster))
+        #expect(store.starredStops == [uster] && store.stopPins.map(\.stop) == [uster] && store.takeNewFaces())
+    }
+
+    @Test func aStopThatIsNoLongerNamedIsForgottenAlsoWhereItWasOnlyLookedAtHere() {
+        let d = defaults(), store = OutsideStore(defaults: d), i = inbox(d, defaults())
+        let olten = OutsideStop(uic: "8500218", name: "Olten")
+        i.take(news(0, stops: [uster, bern], last: uster))
+        for stop in [bern, olten] { store.rememberKnown(stop) }
+        // The star of Bern is taken away; Olten was looked at on the watch, and there is a history.
+        i.take(news(1, stops: [uster], last: uster))
+        #expect(store.knownStop(uic: bern.uic) == nil && store.knownStop(uic: olten.uic) == olten)
+        // Without one nothing stays but what is starred, however often it is said.
+        for at in [2.0, 3] {
+            store.rememberKnown(olten)
+            store.keep(KeptBoard(tried: .now), of: olten.uic)
+            i.take(news(at, stops: [uster]))
+            #expect(store.knownStop(uic: olten.uic) == nil && store.board(of: olten.uic) == nil)
+            #expect(store.knownStop(uic: uster.uic) == uster)
+        }
+    }
+
     // MARK: Before the unlock
 
     @Test func whatComesBeforeTheUnlockIsNotLostAndTakesNothingAway() {

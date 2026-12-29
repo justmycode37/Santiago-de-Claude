@@ -80,6 +80,7 @@ nonisolated struct WatchInbox {
             if let last = new.last { store.remember(last) } else { store.forgetStops() }
             isNews = true
         }
+        store.tellFaces(new, was: old, isNews: isNews)
         return isNews
     }
     /// - Returns: whether it counts
