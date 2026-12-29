@@ -10,7 +10,7 @@ The APK uses Kotlin, Compose and MapLibre. The app reads station, sports, Explor
 | Join a friend's shared trip from where you are | yes | yes | Compare routes from an on-device start, see the friend's route on the map and start guidance for the selected route. |
 | Bell that hears of delays on every page of the app, with "5 more minutes" and "Find another way" | yes | no | The bell hears of them only while its trip is on screen |
 | Next step and "Find another way" on the trip notification | yes | no | Only "Stop guidance" |
-| Widgets for the next trip and saved places | yes | no | Only departures |
+| Widgets for the next trip and saved places | yes | no | Departure boards opened from public stations. Camera and nearby results stay local, so those boards cannot pin a widget that refreshes online. |
 | Trip in the calendar | yes | yes | no |
 | "Walk uphill" or "Walk downhill" at the start of a walk | yes | yes | Needs full-resolution heights from a previous 3D terrain view and loaded streets |
 | Hills, trees, landmarks and real vehicle models on the main map | yes | yes | Hillshade, buildings and stations. Raised ground and bridge decks are in 3D terrain. Individual trees, landmarks and fleet models remain open (#783). |
