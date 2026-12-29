@@ -1,7 +1,7 @@
 # The engine in the app
 
 The team's engine (Kante) also runs in the Android app: the server's own answering code (`engine/rust/crates/answer`), compiled for the phone, as in the
-[iPhone app](../../ios/docs/engine.md) and the [browser](../../../engine/client/README.md). It answers from those parts of the timetable and the map that a
+[iPhone app](../../ios/README.md) and the [browser](../../../engine/client/README.md). It answers from those parts of the timetable and the map that a
 question needs, which it loads from the server. Where the server has no such files (`client/release.json` is not there), the app asks it everything, and
 looks for them again every 30 minutes at most.
 

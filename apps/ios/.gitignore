@@ -3,4 +3,3 @@ DerivedData/
 build/
 *.xcuserstate
 .swiftpm/
-KanteEngine/KanteEngine.xcframework
