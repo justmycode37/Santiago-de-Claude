@@ -517,12 +517,20 @@ draws the route as the flat map does: no walk at its floors' heights, no ride un
 changes as icons only. The terrain, the buildings in 3D (stations among them), the vehicles and bridges in 3D and the
 road tunnel icons stay (a train on a bridge is at its deck's height either way).
 
-## Trains on their own tracks (`apps/web/src/track-net.ts`, `apps/web/src/rail-tracks.ts`)
+## Trains on their own tracks (`apps/web/src/track-net.ts`, `apps/web/src/rail-tracks.ts`, `apps/web/src/app/rail-lay.ts`, `apps/web/src/app/rail-desk.ts`)
 
 The web's port of the iPhone's `TrackNet`: a train's way is laid on the surveyed tracks, and one that stands is put at its platform.
 It is worked out in the lines worker, not on the page. The build cuts the iPhone's `rails.bin` into tiles of zoom 10
 (`railTileFiles`: 1.4 MB in all, the largest 120 KB); only those near the vehicles are loaded, together with `platform-tracks.bin`.
 Without them, or where a way fits no track, a train goes as before.
+
+- **When:** only in the new look, tilted, from the zoom at which bridges are drawn; going flat takes the trains off the tracks again. The files load
+  only on the public map.
+- **Page and worker:** `RailLay` (page) asks for tiles, four at once, and for ways, one batch at a time and always the newest. `RailDesk`
+  (worker) lays only what is new or got better tracks, 12 ms at a time so that roads get through, and sends back only what changed.
+- **A file that fails** is asked for again after 5 s, then twice as long each time, up to 5 minutes. The platforms have their own readiness:
+  once they are there, what was laid without them is laid again.
+- **Memory:** ways nobody asked for in 40 batches are forgotten, and there are never more than 1500.
 
 ## What is dug into the ground (`apps/web/src/app/map13-dug.ts`, `apps/web/src/dug.ts`, `apps/web/scripts/dug.mts`)
 
@@ -530,16 +538,21 @@ Underpasses, tunnel mouths, retaining walls and quays, from the iPhone's `tunnel
 look, tilted, from zoom 15.5 and up to 1100 m from the middle of the map (less at a lower `level()`).
 
 - **Files:** the build makes one for each square of zoom 12 (683 files, 4.9 MB; the largest 58 KB, 17 KB packed) and a list of them. A
-  square is loaded when it comes into view. Lines are simplified to 25 cm (quays) and 10 cm (retaining walls).
+  square is loaded when it comes into view, only on the public map; what is there already is drawn on every map. Lines are simplified to
+  25 cm (quays) and 10 cm (retaining walls), and cut into pieces of 40 m at most, so that a long wall is not lost at a square's edge.
 - **Holes:** MapLibre's land has none and is too coarse to be cut. So the pieces of it that lie over something dug (`lids`) are marked
   in the stencil where they are seen, their depth is set to the farthest, and what lies below is drawn as if there were no land. Lids
   are tested two metres nearer to the eye, as the land is drawn some decimetres off; nothing but land is in the depth by then.
 - **Heights:** everything goes by the land as it is drawn, and is made again when that becomes finer. A front moves by -3.5 to +1.5 m so that its
   top meets the land behind it; a way down goes on for up to 24 m, at 13 % at most if there is room, until it has come up. A tube never
-  comes out of the land. A wall that was measured in quite another land than the drawn one is left out.
-- **Vehicles:** `wayDown()` gives them the height of the way they drive on, before the front and in the tube.
+  comes out of the land. A front or a wall is drawn whole or, until the land under all of it is there, not at all. A wall that was measured in quite another land than the drawn one is left out.
+- **A journey's line** lies on the land, which a lid takes away. So where one goes through a square in view, the picture of the land is
+  copied before the lids, and the floors take their colour from the place of the land right above them.
+- **Vehicles:** `wayDown()` gives them the height of the floor as it is drawn, before the front and in the tube. Of all ways down the best
+  one counts: rail for trains, road for the rest, the right direction, the nearest. The height comes in over 4 m and goes out over 12 m in the tube.
 - **Cost:** shapes are made 2 ms at a time (`digging`). 1300 to 4900 triangles in view. Phone's size, processor slowed four times, the
   layer on and off in turns on one page (29 December 2026, a busy computer), middle value of a whole picture: Bern 23.4 and 22.5 ms, Zürich 17.9 and 17.7 ms.
+  The copy for a journey's line costs about 2 ms more (1350 × 960, a Mac), only while one goes through a square in view.
 - **Not drawn:** the roofs of galleries. The land's own waves along a cutting stay. Android has none of this yet.
 
 ## Road tunnel icons (`apps/web/src/app/xray.ts`, `tunnelPortals()`)
