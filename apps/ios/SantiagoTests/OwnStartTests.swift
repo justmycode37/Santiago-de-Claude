@@ -318,7 +318,7 @@ struct OwnStartTests {
                 )
             case .know(let near): tracker.know(near, at: at)
             case .plan(let p): tracker.plan(p)
-            case .walks: _ = tracker.walks(at: at)
+            case .walks: _ = tracker.walks(at: at, isProven: true)
             case .steps(let n, let up): tracker.step(n, up: up, at: at)
             case .reset:
                 let plan = tracker.plan

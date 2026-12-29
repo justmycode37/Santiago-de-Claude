@@ -136,7 +136,7 @@ struct TripReplay {
         case .live(let trip): known["\(trip.tripID)|\(trip.serviceDate)"] = trip
         case .walks:
             // (the station's model said so from the phone's motion, which is not in a recording: only where the trip has them on foot now as well)
-            if let i = m?.f.track?.i, m?.f.trip.steps[i].isFoot == true { _ = tracker.walks(at: t) }
+            if let i = m?.f.track?.i, m?.f.trip.steps[i].isFoot == true { _ = tracker.walks(at: t, isProven: true) }
         case .front(let on):
             isHidden = !on
             guard let f = m?.f else { return }
@@ -353,7 +353,7 @@ struct TripReplay {
         )
         if let p = progress.stairs { await climbs?(p, t) }
         guard news != nil else { return }
-        guard tracker.walks(at: t) else { inside = nil; return }
+        guard tracker.walks(at: t, steps: reading.flatMap { $0.counts ? $0.steps : nil }) else { inside = nil; return }
         if progress.floor != nil, let p = progress.last?.point.xy { inside = (model.toCoordinate(p), t) }
         switch news {
         case .on(let metres):

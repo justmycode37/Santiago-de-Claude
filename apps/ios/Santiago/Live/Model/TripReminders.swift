@@ -401,7 +401,8 @@ nonisolated struct TripReminders: Sendable, Equatable {
             guard st.kind == .ride, let t1 = st.t1 else { continue }
             let r = f.trip.rides[st.ride!], key = Self.stopKey(r), had = stops[key]
             keys.insert(key)
-            let want = wanted && t?.arrived != true && i >= from && !f.hasLeftWithout(i) && r.trouble() == nil
+            let want = wanted && t?.arrived != true && i >= from && !f.hasLeftWithout(i) && f
+                .trouble(ofRide: st.ride!) == nil
             let basis: Stop.Basis? = !isBlind ? nil : r.to.hasForecast(arrival: true) ? .lastKnown : .planned
             let departure = r.lastDepartureIndex.flatMap { r.stops[$0].live(arrival: false) } ?? st.t0 ?? 0
             let on = f.activeTrack(now: now).flatMap { $0.i == i ? $0 : nil }
@@ -537,7 +538,9 @@ nonisolated struct TripReminders: Sendable, Equatable {
     /// The app goes out of sight: what is on its screen is known.
     mutating func hidden(_ f: TripFollower, now: Double) {
         (seen, told, missed) = ([:], [:], nil)
-        for r in f.trip.rides { seen[r.legs[0].vehicle] = Seen(platform: r.from.quay.label, trouble: r.trouble()) }
+        for (n, r) in f.trip.rides.enumerated() {
+            seen[r.legs[0].vehicle] = Seen(platform: r.from.quay.label, trouble: f.trouble(ofRide: n))
+        }
         missed = Self.lost(f, now: now)?.key
     }
     /// It is on screen again.
@@ -554,7 +557,7 @@ nonisolated struct TripReminders: Sendable, Equatable {
             let r = f.trip.rides[st.ride!], key = r.legs[0].vehicle, was = seen[key]
             let new = Seen(
                 platform: r.from.quay.label.isEmpty ? was?.platform ?? "" : r.from.quay.label,
-                trouble: r.trouble()
+                trouble: f.trouble(ofRide: st.ride!)
             )
             keys.insert(key)
             seen[key] = new

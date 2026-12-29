@@ -228,13 +228,16 @@ nonisolated extension TripFollower {
             (g.line, g.replan) = (line, true)
             return g
         }
+        // (without a position what was known last still holds, and not the timetable: the notices go by the same)
+        let isBlind = t == nil && now <= trip.end + Self.endedS
+        if isBlind, leftEarly != nil { return off(.offRoute, "off") }
         if let t, t.off {
             var g = off(.offRoute, "off")
             // (off it early they may still be beside its line: how far that is says nothing)
             g.metres = leftEarly == nil ? t.d : nil
             return g
         }
-        if let t, let m = t.missed {
+        if let m = t?.missed ?? (isBlind ? keptMissed(now: now) : nil) {
             let n = trip.steps[m].ride!, r = trip.rides[n]
             var g = off(.missed, "missed|\(n)", step: m, line: r.line)
             let at = trip.steps[m].t0 ?? 0
@@ -243,7 +246,7 @@ nonisolated extension TripFollower {
         }
         for (i, st) in trip.steps.enumerated() where st.kind == .ride && (t == nil || i >= t!.i) {
             let n = st.ride!, r = trip.rides[n]
-            guard let what = r.trouble(aboard: riding.contains(n)),
+            guard let what = trouble(ofRide: n),
                   now < st.t1 ?? 0 || (what == .to && t?.i == i) else { continue }
             var g = off(what == .cancelled ? .cancelled : .skipped, "\(what)|\(n)", step: i, line: r.line)
             if what != .cancelled { g.place = (what == .from ? r.from : r.to).stopName }
