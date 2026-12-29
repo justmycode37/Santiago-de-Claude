@@ -57,8 +57,7 @@ Swift handles the requests, timers and cancellation. The app announces when it f
   of the app. 5 s after the last question it gives back what it can, and after a minute without one everything: it sleeps, and opens again with the next
   question, or when a trip is being chosen. How much it takes: [`engine/client/README.md`](../../../engine/client/README.md#memory).
 - When iOS says that memory is short, it gives back what it can; when iOS says so again within a minute, it closes until the app comes to the front again.
-- Which phones (`EngineRoom`): with 6 GB of memory or more as much of the map as in the browser; with 4 GB (iPhone 11 to 13, SE 3) half of that;
-  with 3 GB (SE 2) the server answers everything. It also waits while iOS leaves the app less than 450 MB.
+- Every iPhone may open it, with no limit on the map one question needs (`EngineRoom`). It waits while iOS leaves the app less than 200 MB.
 - When the app ended twice within a week with the engine open on the screen, it stays off for the rest of the week, or until the next build (`EngineEnds`).
 - The timetable is loaded once for each release (14 MB; where the stairs are, two more files of 2 MB each), a new trip takes 3 to 4 MB of map. In Low Data Mode only the small files are
   loaded (which release there is, the delays of now); the timetable after a tap on "Load 18 MB", with where the stairs are; these alone after "Load 4 MB". A load that breaks off starts from the beginning.

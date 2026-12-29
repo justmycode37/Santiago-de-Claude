@@ -24,9 +24,8 @@ import okhttp3.Response
 
 /** Memory and storage gates for the on-device engine. Measured: docs/engine.md. */
 internal object EngineRoom {
-    /** (a phone sold with 4 GB says 3.7; below this, pass tighter working limits instead of locking it out) */
+    /** (a phone sold with 4 GB says 3.7; below this, one thread) */
     const val SMALL_BYTES = 3_500_000_000L
-    const val PLENTY_BYTES = 5_300_000_000L
 
     /** Headroom above Android's low-memory threshold to open the engine and to keep it open. */
     const val FREE_BYTES = 150_000_000L
@@ -42,17 +41,6 @@ internal object EngineRoom {
      * Every supported phone (Android 8.0+, including 2 GB, low-RAM and 32-bit) may open the engine when memory is free.
      */
     fun isIn(isSmall: Boolean, bytes: Long) = bytes > 0L
-
-    /**
-     * How much of the map one question may need before falling back to the server or estimated walks; 0: engine default
-     * (300,000).
-     */
-    fun ways(isSmall: Boolean, bytes: Long) =
-        when {
-            isSmall || bytes < SMALL_BYTES -> 75_000
-            bytes < PLENTY_BYTES -> 150_000
-            else -> 0
-        }
 
     /** Worker threads for the engine's Rayon pool: 1 on low-RAM / < 4 GB phones to limit stack and scratch memory. */
     fun threads(isSmall: Boolean, bytes: Long, cores: Int = Runtime.getRuntime().availableProcessors()): Int =
@@ -121,7 +109,7 @@ internal object OwnEngine {
                         dir,
                         noted,
                         EngineRoom.threads(isSmall, memory.totalMem),
-                        EngineRoom.ways(isSmall, memory.totalMem),
+                        0, // as much of the map as a question needs
                         now,
                     )
                 },

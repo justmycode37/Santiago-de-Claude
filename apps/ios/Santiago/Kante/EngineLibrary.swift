@@ -58,7 +58,8 @@ nonisolated enum EngineTask {
             // (two cores stay for the map)
             let threads = min(4, max(1, ProcessInfo.processInfo.activeProcessorCount - 2))
             handle = Self.bytes(noted ?? Data()) {
-                kante_session_new(folder.path(percentEncoded: false), $0, $1, threads, EngineRoom.ways, now)
+                kante_session_new(folder.path(percentEncoded: false), $0, $1, threads, 0,
+                                  now) // (0: as much of the map as a question needs)
             }
         }
         deinit { kante_session_free(handle) }
@@ -152,21 +153,12 @@ nonisolated enum EngineTask {
     #endif
 #endif
 
-/// Whether a phone has the memory for it. Measured: docs/engine.md.
+/// Whether a phone has room for it now. Every iPhone may open it. Measured: docs/engine.md.
 nonisolated enum EngineRoom {
-    /// (a phone sold with 4 GB says 3.7)
-    static let leastBytes: UInt64 = 3_500_000_000, plentyBytes: UInt64 = 5_300_000_000, freeBytes = 450_000_000
+    static let freeBytes = 200_000_000
     /// For the timetable (14 MB) and what is unpacked of it (100 MB), with something left.
     static let storageBytes: Int64 = 300_000_000
 
-    static func isIn(_ bytes: UInt64) -> Bool {
-        bytes >= leastBytes
-    }
-    /// How much of the map one question may need, beyond which the server answers it: 0 is as much as the engine finds right.
-    static func ways(_ bytes: UInt64) -> Int {
-        bytes >= plentyBytes ? 0 : 150_000
-    }
-    static var ways: Int { ways(ProcessInfo.processInfo.physicalMemory) }
     /// What iOS leaves this app now is enough for a large question. (0: it does not say, as in the simulator.)
     static var isFree: Bool {
         #if os(iOS)
@@ -179,14 +171,13 @@ nonisolated enum EngineRoom {
 }
 
 extension LocalEngine {
-    /// The engine in the app, with the files of `server`; nil where it is not to run: on a phone with little memory, in the tests, and with `-santiago.engine server`.
+    /// The engine in the app, with the files of `server`; nil where it is not to run: in the tests, and with `-santiago.engine server`.
     nonisolated static func own(of server: URL) -> LocalEngine? {
         #if canImport(KanteEngine)
             #if DEBUG
                 guard NSClassFromString("XCTestCase") == nil else { return nil }
             #endif
             guard UserDefaults.standard.string(forKey: "santiago.engine") != "server" else { return nil }
-            guard EngineRoom.isIn(ProcessInfo.processInfo.physicalMemory) else { return nil }
             let config = URLSessionConfiguration.ephemeral
             config.urlCache = nil // (it keeps its files itself)
             config.httpShouldSetCookies = false
