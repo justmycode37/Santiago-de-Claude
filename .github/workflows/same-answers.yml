@@ -28,12 +28,12 @@ permissions:
   actions: read # (the release is an artifact of an earlier run, perhaps of another branch)
 
 concurrency:
-  group: same-answers-${{ github.ref }}-${{ inputs.old }}-${{ inputs.new }}-${{ inputs.fault }}
+  group: same-answers-${{ github.ref }}-${{ inputs.old }}-${{ inputs.new }}-${{ inputs.fault || contains(github.event.head_commit.message, '[fault]') }}
   cancel-in-progress: true
 
 env:
   # The release that is asked about: made once and kept. Another word here makes a new one.
-  DATA: 2026-12
+  DATA: 2026-12-b
 
 jobs:
   which:
@@ -45,6 +45,7 @@ jobs:
       old_code: ${{ steps.which.outputs.old_code }}
       new_code: ${{ steps.which.outputs.new_code }}
       title: ${{ steps.which.outputs.title }}
+      fault: ${{ steps.which.outputs.fault }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -55,7 +56,7 @@ jobs:
         env:
           OLD: ${{ inputs.old }}
           NEW: ${{ inputs.new }}
-          FAULT: ${{ inputs.fault }}
+          FAULT: ${{ inputs.fault || contains(github.event.head_commit.message, '[fault]') }}
         run: |
           commit() { git rev-parse --verify --quiet "origin/$1^{commit}" || git rev-parse --verify --quiet "$1^{commit}" || { echo "::error::no commit $1" >&2; return 1; }; }
           new=$(commit "${NEW:-$GITHUB_SHA}")
@@ -67,7 +68,7 @@ jobs:
             done | sort -n | head -n 1 | cut -d' ' -f2)
           fi
           code() { git ls-tree "$1" engine/rust engine/proto | sha256sum | cut -c1-16; }
-          { echo "old=$old"; echo "new=$new"; echo "old_code=$(code "$old")"; echo "new_code=$(code "$new")$([ "$FAULT" = true ] && echo -fault)"
+          { echo "old=$old"; echo "new=$new"; echo "fault=$FAULT"; echo "old_code=$(code "$old")"; echo "new_code=$(code "$new")$([ "$FAULT" = true ] && echo -fault)"
             echo "title=${old:0:9} (old) and ${new:0:9} (new$([ "$FAULT" = true ] && echo ', with faults put in'))"; } | tee -a "$GITHUB_OUTPUT"
 
   programs:
@@ -93,7 +94,7 @@ jobs:
           path: source
       - if: steps.made.outputs.cache-hit != 'true'
         env:
-          FAULT: ${{ matrix.side == 'new' && inputs.fault && '--fault' || '' }}
+          FAULT: ${{ matrix.side == 'new' && needs.which.outputs.fault == 'true' && '--fault' || '' }}
         run: |
           rustup toolchain install stable --profile minimal && rustup default stable
           pip install --quiet protobuf==6.33.0
@@ -153,9 +154,9 @@ jobs:
       - name: Packed for this run and all after it
         if: steps.made.outputs.is_there == ''
         run: |
-          mkdir packed
-          tar -C release -I 'zstd -T0 -1' -cf packed/client.tar.zst client live about.json
-          tar -C release -I 'zstd -T0 -6' -cf packed/server.tar.zst server made-up.siri.xml
+          mkdir packed # (posix: with the exact times, by which the server knows that its files are as they were built)
+          tar --format=posix -C release -I 'zstd -T0 -1' -cf packed/client.tar.zst client live about.json
+          tar --format=posix -C release -I 'zstd -T0 -6' -cf packed/server.tar.zst server made-up.siri.xml
           ls -l packed
       - uses: actions/upload-artifact@v7
         if: steps.made.outputs.is_there == ''

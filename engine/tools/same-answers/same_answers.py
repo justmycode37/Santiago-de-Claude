@@ -36,11 +36,29 @@ def estimated(q, old, new):
     return bool(walks) and all(any(w.approximate for w in ws) for ws in walks)
 
 
+def equally_good(q, old, new):
+    """Guesses with the very same score in another order; of the last score perhaps others, where the list is cut at five."""
+    if q.method != 'Identify' or (old.kind, new.kind, old.code, old.live) != ('done', 'done', new.code, new.live):
+        return False
+    a, b = (read(ANSWERS, 'Identify', s.data) for s in (old, new))
+    if a is None or b is None or [c.score for c in a.candidates] != [c.score for c in b.candidates]:
+        return False
+    cut = a.candidates[-1].score if len(a.candidates) == 5 else None
+    sure = [sorted(c.SerializeToString(deterministic=True) for c in m.candidates if c.score != cut) for m in (a, b)]
+    for m in (a, b):
+        m.ClearField('candidates')
+    return sure[0] == sure[1] and a.SerializeToString(deterministic=True) == b.SerializeToString(deterministic=True)
+
+
 # Each with its reason. Whatever is not here fails.
 INTENDED = {
     'estimated walks': (
         estimated,
         'engine/local-answers (#860): without a piece of the map a plan is answered with estimated walks, not left without an answer',
+    ),
+    'equally good guesses': (
+        equally_good,
+        'Identify puts vehicles with the same score in no fixed order, also when the same program is asked twice',
     ),
 }
 
@@ -138,12 +156,14 @@ class Pair:
         asked = Asked(type_, METHOD.get(method, method), request, mode)
         lines = differences(asked, old, new)
         why = next((name for name, (is_it, _) in INTENDED.items() if lines and is_it(asked, old, new)), None)
+        answer = read(ANSWERS, asked.method, old.data) if old.kind == 'done' and asked.method in ANSWERS else None
+        kind = 'empty' if asked.method == 'Plan' and answer is not None and not answer.journeys else old.kind
         self.rows[type_].append(
-            (old.kind, bool(lines), why, *(x for s in said for x in (s.ms, s.own_mb, s.rss_mb, s.files)))
+            (kind, bool(lines), why, *(x for s in said for x in (s.ms, s.own_mb, s.rss_mb, s.files)))
         )
         if lines and not why:
             self.write(asked, method, lines)
-        return read(ANSWERS, asked.method, old.data) if old.kind == 'done' and asked.method in ANSWERS else None
+        return answer
 
     def write(self, q, method, lines):
         self.samples += 1
@@ -466,7 +486,7 @@ def main():
     )
     command(build, 'source', 'out', fault=False)
     command(data, 'old', 'new', 'out', 'own', 'raw')
-    command(run, 'old', 'new', 'data', 'own', 'out', 'set', part=0, seed=1, questions=400, minutes=8.0)
+    command(run, 'old', 'new', 'data', 'own', 'out', 'set', part=0, seed=1, questions=1500, minutes=8.0)
     command(report, 'results', 'out', parts=1, title='')
     args = p.parse_args()
     args.f(args)

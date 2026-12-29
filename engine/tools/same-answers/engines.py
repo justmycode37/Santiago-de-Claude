@@ -299,9 +299,15 @@ class Server:
             with contextlib.suppress(KanteError):
                 if not siri or self.engine.ask('GetMeta', {}).get('realtime', {}).get('trips'):
                     self.engine.ask('GetMeta', {})
-                    return
+                    break
             time.sleep(0.25)
-        raise RuntimeError(f'the server does not answer, see {log}')
+        else:
+            raise RuntimeError(f'the server does not answer, see {log}')
+        # It also runs without the files that `kante build` made, only with other answers: that would prove little.
+        without = [x.strip() for x in Path(log).read_text().splitlines() if 'was changed since' in x] if log else []
+        if without:
+            self.close()
+            raise RuntimeError('the server does not use its files: ' + '; '.join(without))
 
     def ask(self, method, request, mode='files'):
         said, t = None, time.perf_counter()
