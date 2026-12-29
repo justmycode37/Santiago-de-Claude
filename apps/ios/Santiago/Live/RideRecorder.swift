@@ -41,7 +41,11 @@ final class RideRecorder {
 
     /// The app starts: what is too old goes, now and whenever it comes into sight again.
     func appStarts(_ center: NotificationCenter = .default) {
-        clean()
+        // (the app's first picture does not wait for the folder to be looked through)
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            self?.clean()
+        }
         for (n, isInFront) in [
             (UIApplication.willEnterForegroundNotification, true),
             (UIApplication.didEnterBackgroundNotification, false)
