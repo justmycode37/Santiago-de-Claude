@@ -14,14 +14,38 @@ nonisolated struct WatchNews: Codable, Equatable, Sendable {
     var spots: [String: WatchSpot] = [:]
     /// The followed one and the next of the saved ones.
     var journeys: [OutsideJourney] = []
-    /// The stops that are starred, and the one opened last.
+    /// The stops to show: the one opened last, then the starred ones.
     var stops: [OutsideStop] = []
+    /// The one opened last on the iPhone, which the complication shows; nil: there is none, or the history was cleared. (Never a starred one in its place.)
+    var last: OutsideStop?
     /// How one likes to travel: the engine's `PlanOptions` as the iPhone sends them itself, put into the watch's own requests as they are.
     var options = Data()
     /// What the followed trip says now; nil: none is followed.
     var trip: WatchTrip?
 
     static let key = "news.v1"
+    /// So many stops at most; of the journeys as many as the widgets are told (`OutsideStore.maxJourneys`).
+    static let maxStops = 12
+}
+
+/// The two apps are not always of the same version: what the other one does not know yet, or no longer, is left out, entry by entry, and the rest is still read.
+nonisolated extension WatchNews {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self), state = try c.decode(OutsideState.self, forKey: .state)
+        let ids = Set(state.places.map(\.id))
+        self.init(
+            at: try c.decode(Double.self, forKey: .at),
+            state: state,
+            words: (try? c.decode(WatchWords.self, forKey: .words)) ?? .own,
+            // (of a place that is not there nobody has to know where it is)
+            spots: (c.readable(byName: WatchSpot.self, forKey: .spots) ?? [:]).filter { ids.contains($0.key) },
+            journeys: c.readable(forKey: .journeys, most: OutsideStore.maxJourneys),
+            stops: c.readable(forKey: .stops, most: Self.maxStops),
+            last: try? c.decode(OutsideStop.self, forKey: .last),
+            options: (try? c.decode(Data.self, forKey: .options)) ?? Data(),
+            trip: try? c.decode(WatchTrip.self, forKey: .trip)
+        )
+    }
 }
 
 /// Where a saved place is.
@@ -42,6 +66,14 @@ nonisolated struct WatchTrip: Codable, Equatable, Sendable {
     var since: Double?
 }
 
+/// What the iPhone says of its trip between two letters.
+nonisolated struct WatchTripWord: Codable, Equatable, Sendable {
+    /// When it was said, by the same clock as the letters.
+    var at: Double
+    /// nil: it follows none any more.
+    var trip: WatchTrip?
+}
+
 /// What the watch asks of the iPhone.
 nonisolated enum WatchAsk: Codable, Equatable, Sendable {
     /// Everything anew: the answer is a `WatchNews`.
@@ -50,13 +82,26 @@ nonisolated enum WatchAsk: Codable, Equatable, Sendable {
     case end
     /// Open this in the app, once the iPhone is in hand (a notification there: an app cannot come to the front by itself).
     case open(OutsideLink)
+
+    /// Of two that wait for the iPhone the later one counts, where they are of one kind.
+    func isSameKind(as other: WatchAsk) -> Bool {
+        switch (self, other) {
+        case (.news, .news), (.end, .end), (.open, .open): true
+        default: false
+        }
+    }
 }
 
 /// How the two put it into a message: one entry, so that what a later version adds does not disturb.
 nonisolated enum WatchParcel {
+    /// A `WatchNews`, a `WatchTripWord`, a `WatchAsk`.
     static let news = "news", trip = "trip", ask = "ask"
     /// When it was asked (Unix seconds), beside what may arrive much later (`transferUserInfo`): "End" is not for a trip that was begun after it.
     static let at = "at"
+    /// What the system hands over off the main thread, one after the other, is taken in the same order. (Of two `Task`s nobody knows which is first.)
+    static func inOrder(_ take: @escaping @MainActor @Sendable () -> Void) {
+        DispatchQueue.main.async { MainActor.assumeIsolated { take() } }
+    }
     static func pack<T: Encodable>(_ value: T, as key: String) -> [String: Any] {
         (try? JSONEncoder().encode(value)).map { [key: $0] } ?? [:]
     }

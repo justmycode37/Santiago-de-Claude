@@ -3,8 +3,13 @@ import WatchConnectivity
 
 /// The line to the iPhone (docs/watch.md, "Between iPhone and watch"). Nothing here waits for it: without the iPhone the watch goes by what it heard last.
 final class PhoneLink: NSObject {
-    var heard: ((WatchNews) -> Void)?
-    var heardTrip: ((WatchTrip?) -> Void)?
+    /// What has come, in the order it came. `asked`: what `mark` was when the watch asked for it.
+    var heard: ((_ news: WatchNews, _ asked: Int?) -> Void)?
+    var heardTrip: ((WatchTripWord) -> Void)?
+    /// How much has been heard up to now (`WatchHeard.count`).
+    var mark: (() -> Int)?
+    /// The iPhone can be asked again.
+    var isBack: (() -> Void)?
     private var session: WCSession? { WCSession.isSupported() ? .default : nil }
 
     func start() {
@@ -23,29 +28,48 @@ final class PhoneLink: NSObject {
     @discardableResult
     func ask(_ what: WatchAsk) -> Bool {
         guard let session, isNear else { return false }
-        session.sendMessage(WatchParcel.pack(what, as: WatchParcel.ask)) { @Sendable answer in
-            guard let news: WatchNews = WatchParcel.open(answer, WatchParcel.news) else { return }
-            Task { @MainActor in self.heard?(news) }
-        }
+        let asked = mark?(), at = Date.now.timeIntervalSince1970
+        session.sendMessage(Self.parcel(what, at), replyHandler: { @Sendable answer in
+            self.take(answer, asked: asked)
+        }, errorHandler: { @Sendable _ in
+            // (it went away in that moment: it is told later. For news it is asked again.)
+            if what != .news { WatchParcel.inOrder { self.leave(what, at: at) } }
+        })
         return true
     }
 
-    /// For later, where it is not near: watchOS hands it over once it is, also when this app no longer runs. (One that still waits is of an earlier trip.)
+    /// For later, where it is not near: watchOS hands it over once it is, also when this app no longer runs. (One of the same kind that still waits is of an earlier trip.)
     func leave(_ what: WatchAsk) {
+        leave(what, at: Date.now.timeIntervalSince1970)
+    }
+    private func leave(_ what: WatchAsk, at: Double) {
         guard let session, session.activationState == .activated else { return }
-        for t in session.outstandingUserInfoTransfers where t.userInfo[WatchParcel.ask] != nil { t.cancel() }
-        var parcel = WatchParcel.pack(what, as: WatchParcel.ask)
-        parcel[WatchParcel.at] = Date.now.timeIntervalSince1970
-        session.transferUserInfo(parcel)
+        for t in session.outstandingUserInfoTransfers {
+            let waiting: WatchAsk? = WatchParcel.open(t.userInfo, WatchParcel.ask)
+            if waiting?.isSameKind(as: what) == true { t.cancel() }
+        }
+        session.transferUserInfo(Self.parcel(what, at))
+    }
+    private static func parcel(_ what: WatchAsk, _ at: Double) -> [String: Any] {
+        WatchParcel.pack(what, as: WatchParcel.ask).merging([WatchParcel.at: at]) { $1 }
     }
 
-    private nonisolated func take(_ message: [String: Any]) {
+    /// watchOS has woken the app for what the iPhone sent, and puts it to sleep again after this: all of it is taken by then.
+    func settle() async {
+        for _ in 0 ..< 50 {
+            if let session, session.activationState == .activated, !session.hasContentPending { break }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        await withCheckedContinuation { done in WatchParcel.inOrder { done.resume() } }
+    }
+
+    private nonisolated func take(_ message: [String: Any], asked: Int? = nil) {
         let news: WatchNews? = WatchParcel.open(message, WatchParcel.news),
-            trip: WatchTrip? = WatchParcel.open(message, WatchParcel.trip)
-        guard news != nil || trip != nil else { return }
-        Task { @MainActor in
-            if let news { heard?(news) }
-            if let trip { heardTrip?(trip) }
+            word: WatchTripWord? = WatchParcel.open(message, WatchParcel.trip)
+        guard news != nil || word != nil else { return }
+        WatchParcel.inOrder {
+            if let news { self.heard?(news, asked) }
+            if let word { self.heardTrip?(word) }
         }
     }
 }
@@ -54,8 +78,12 @@ extension PhoneLink: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState,
                              error: Error?)
     {
+        guard state == .activated else { return }
         take(session.receivedApplicationContext)
-        Task { @MainActor in askForNews() }
+        WatchParcel.inOrder { self.askForNews() }
+    }
+    nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+        if session.isReachable { WatchParcel.inOrder { self.isBack?() } }
     }
     nonisolated func session(_: WCSession, didReceiveApplicationContext context: [String: Any]) {
         take(context)
