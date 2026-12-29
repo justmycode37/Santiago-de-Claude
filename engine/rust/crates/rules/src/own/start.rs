@@ -183,7 +183,7 @@ fn mean(all: &[Fix]) -> Place {
 pub fn pull(f: &Fix, stood: f64) -> Option<f64> {
     let v = f.speed.filter(|_| f.accuracy < 25.0 && f.speed_accuracy.unwrap_or(0.0) < 2.0)?;
     let dt = f.t() - stood;
-    (4.0..7.0).contains(&dt).then(|| (v - 0.5) / dt)
+    (4.0..7.0).contains(&dt).then_some((v - 0.5) / dt)
 }
 
 /// So a car sets off, and nothing of the street's that people stand in.
