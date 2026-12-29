@@ -485,7 +485,13 @@ struct VehicleLayerTests {
         model.levels.choose(level)
         #expect(await until { let p = draw(); return p.open == 1 && p.isMasked })
         model.levels.choose(nil)
-        #expect(await until { let p = draw(); if p.open > 0 { #expect(p.isHere) }; return p.open < 0.9 })
+        var isAlwaysHere = true
+        let isClosing = await until {
+            let p = draw()
+            if p.open > 0, !p.isHere { isAlwaysHere = false }
+            return p.open < 0.9
+        }
+        #expect(isClosing && isAlwaysHere)
         let before = layer.debugPit("a")
         model.setCamera(center: LiveGeo.offset(c, east: 40, north: 0), duration: 0)
         let after = draw()
