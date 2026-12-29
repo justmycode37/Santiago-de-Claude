@@ -137,7 +137,7 @@ test('the engine’s own times hold again once its place makes none, and are wha
     makes = (arr: number) => {
       own.times = { id, isSeen: true, times: [{ seq: 2, arr: T0 / 1000 + arr, dep: null }] };
       correctTimes([ride]);
-      return ride.live[0].trip.calls[2].arr - T0 / 1000;
+      return ride.live[0]!.trip!.calls[2]!.arr! - T0 / 1000;
     };
   eq([makes(300), asked()], [300, T0 / 1000 + 200]);
   own.times = null;
