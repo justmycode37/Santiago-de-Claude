@@ -11,7 +11,6 @@ import type {
   PlanRequestSchema,
   RefreshRequestSchema,
   SearchRequestSchema,
-  SharedJourneySchema,
   VehiclesResponse,
   WalkRequestSchema,
 } from './gen/kante/v1/engine_pb.js';
@@ -426,10 +425,16 @@ export const KANTE = {
   meta: () => call((rpc, o) => rpc.getMeta({}, o)),
   search: (req: KanteAsk<typeof SearchRequestSchema>, { quiet = false } = {}) =>
     call((rpc, o) => rpc.search(req, o), { timeout: 3000, quiet }),
-  reverse: (pos: Coord) => call((rpc, o) => rpc.reverse({ pos }, o), { timeout: 3000 }),
+  /** What is at a point, or a station ("st:…"). */
+  reverse: (at: Coord | string) =>
+    call((rpc, o) => rpc.reverse(typeof at === 'string' ? { station: at } : { pos: at }, o), {
+      // (a link was opened: without the server the engine in the browser has to start first)
+      timeout: typeof at === 'string' ? 12_000 : 3000,
+    }),
   departures: (req: KanteAsk<typeof DeparturesRequestSchema>) =>
     call((rpc, o) => rpc.departures({ ...req, time: req.time ?? CLOCK.simS() }, o)),
-  trip: (id: string, date: string) => call((rpc, o) => rpc.getTrip({ id, date, t: CLOCK.simS() }, o)),
+  /** `id`: a trip's, with its day, or a ride's name (`ridesOf`) alone. */
+  trip: (id: string, date = '') => call((rpc, o) => rpc.getTrip({ id, date, t: CLOCK.simS() }, o)),
   /** Of a ride whose delay is known: not by the timetable alone. */
   liveTrip: (id: string, date: string) => call((_, o, rpc) => rpc.liveTrip({ id, date, t: CLOCK.simS() }, o)),
   refresh: (journeys: KanteAsk<typeof RefreshRequestSchema>['journeys']) =>
@@ -449,8 +454,5 @@ export const KANTE = {
     call((rpc, o) => rpc.planWalk(req.time != null ? req : { ...req, time: CLOCK.simS() }, o)),
   formation: (evu: string, date: string, train: string) =>
     call((rpc, o) => rpc.getFormation({ evu, date, train }, o), { quiet: true }),
-  shareSave: (journey: KanteAsk<typeof SharedJourneySchema>) =>
-    call((rpc, o) => rpc.saveShare(journey, o), { timeout: 2500 }),
-  shareGet: (id: string) => call((rpc, o) => rpc.getShare({ id }, o)),
 };
 ready(false, true);

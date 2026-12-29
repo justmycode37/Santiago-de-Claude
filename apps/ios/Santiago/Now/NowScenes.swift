@@ -93,6 +93,8 @@ enum NowScenes {
             "now-saved-days": { app, _ in SearchScenes.fill(); app.page = .now },
             "now-saved-off": { app, _ in SearchScenes.fill(); app.page = .now },
             "now-saved-pinned": { app, _ in SearchScenes.fill(); app.page = .now },
+            // long names
+            "now-saved-long": { app, _ in SearchScenes.fill(); app.page = .now },
             // the last way home, two hours ahead and with a quarter of an hour to go
             "now-last-way": { app, _ in SearchScenes.fill(); app.page = .now; lastWay(in: 7200) },
             "now-last-way-near": { app, _ in SearchScenes.fill(); app.page = .now; lastWay(in: 15 * 60 + 30) },
@@ -278,7 +280,8 @@ enum NowScenes {
                 to: sceneEnd(last.to),
                 arriveBy: false,
                 at: dep,
-                rides: "\(id)|2026-01-01|1|2",
+                rides: rides.map { "st:\($0.from)|\(Int($0.dep))|st:\($0.to)|\($0.line)".filter { $0 != " " } }
+                    .joined(separator: " "),
                 description: text.joined(separator: "\n")
             )
             if let via { j.via = JourneyVia(place: sceneEnd(via), stayS: 0) }
@@ -330,6 +333,12 @@ enum NowScenes {
                     at: now
                 )
                 heard["4"] = SavedHeard(rides: [gone.heard(now, "IR", "3", off: .cancelled)], at: now)
+            case "now-saved-long":
+                list = [
+                    sceneJourney("5", [SceneRide("Bern", 12, "Herzogenbuchsee", 39, "IR 17")], now),
+                    sceneJourney("6", [SceneRide("Rapperswil", 24, "Interlaken Ost", 122, "IC 61")], now),
+                    sceneJourney("7", [SceneRide("Niederweningen", 31, "Oberdiessbach", 160, "S 4")], now)
+                ]
             default: break
             }
             store.show(list, heard: heard, pinned: pinned)

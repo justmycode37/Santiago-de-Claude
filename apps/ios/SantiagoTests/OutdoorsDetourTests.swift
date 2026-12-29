@@ -18,9 +18,7 @@ final class OutdoorsDetourTests: XCTestCase {
                 ready: { .init() },
                 plan: { r in self.lock.withLock { self._asked.append(r) }; return Fx.chosen(try self.plan(r), for: r) },
                 walk: { _ in throw KanteError(reason: .down) },
-                trip: { _ in throw KanteError(reason: .down) },
-                saveShare: { _ in throw KanteError(reason: .down) },
-                share: { _ in throw KanteError(reason: .down) }
+                trip: { _ in throw KanteError(reason: .down) }
             )
         }
     }

@@ -19,4 +19,21 @@ nonisolated enum MapButtons: CaseIterable {
             where CGFloat(all.count) * (size + gap) - gap > room { all.removeAll { $0 == least } }
         return all
     }
+
+    /// How high the list under them may be, points: it ends over what covers the map's foot, the sheet or the strip.
+    /// - Parameters:
+    ///   - top: where the buttons begin on the screen
+    ///   - covered: how much of the screen is covered from below
+    static func listRoom(screen: CGFloat, covered: CGFloat, top: CGFloat, shown: Int) -> CGFloat {
+        screen - covered - gap - top - CGFloat(shown) * (size + gap)
+    }
+    /// Where a list that is longer than its room ends, points: in the middle of a line, so that one sees that it goes on.
+    static func listEnd(room: CGFloat) -> CGFloat {
+        let line = size + gap
+        return max(size, ((room - size / 2) / line).rounded(.down) * line + size / 2)
+    }
+    /// How far it is from their outer edge to the screen's other side, points: they stand on the right, in Arabic on the left.
+    static func reach(from low: CGFloat, to high: CGFloat, screen: CGFloat, isRightToLeft: Bool) -> CGFloat {
+        isRightToLeft ? screen - low : high
+    }
 }

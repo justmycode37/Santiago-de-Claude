@@ -1,13 +1,5 @@
 import { swissParts } from './swiss-time.ts';
-import {
-  TimeMode,
-  coord as posOf,
-  ll,
-  type PlanOptionsSchema,
-  type SharedJourney as SharedMessage,
-  type SharedJourneySchema,
-} from './kante-api.ts';
-import type { MessageInitShape } from '@bufbuild/protobuf';
+import { rulesNow } from './rules.ts';
 import { sameEnds } from './geo.ts';
 export { sameEnds };
 export interface JourneyDest {
@@ -33,19 +25,16 @@ export const chainVias = (vias: readonly JourneyVia[]) =>
 /** No via in `now` that `was` did not have. */
 export const viasKept = (now: JourneyVia | null, was: JourneyVia | null) =>
   viasOf(now).every((v) => viasOf(was).some((w) => v === w || sameEnds(v, w)));
-export type SharedOptions = MessageInitShape<typeof PlanOptionsSchema>;
 export interface SharedJourney {
   from: JourneyDest;
   to: JourneyDest;
   mode: 'dep' | 'arr';
   at: number;
+  /** As `ridesOf` names them; "" on foot. */
   rides: string;
   description?: string;
-  options?: SharedOptions;
-  core?: string;
   via?: JourneyVia;
 }
-export const shareId = (hash: string) => /^#s=([0-9A-Za-z]{10})$/.exec(hash)?.[1] || null;
 export function linkPage(href: string, appUrl?: unknown): string {
   try {
     return typeof appUrl === 'string' && /^https?:\/\//i.test(appUrl) ? new URL(appUrl).href : href;
@@ -53,10 +42,6 @@ export function linkPage(href: string, appUrl?: unknown): string {
     return href;
   }
 }
-export const shortShareUrl = (page: string, app: string, engine: string, id: string): string =>
-  ((url) => (url.origin + url.pathname === app ? `${engine}/s/${id}` : Object.assign(url, { hash: 's=' + id }).href))(
-    new URL(page),
-  );
 const senders = (title: string) => title === 'Your location' || title === 'Map centre';
 /** `s` for whoever opens it, to whom "Your location" is their own: the stop it boards or gets off at instead, if given. */
 export const namedForAll = (s: SharedJourney, board?: JourneyDest, alight?: JourneyDest): SharedJourney => ({
@@ -64,59 +49,35 @@ export const namedForAll = (s: SharedJourney, board?: JourneyDest, alight?: Jour
   ...(senders(s.from.title) && { from: board || { ...s.from, title: 'Shared start' } }),
   ...(senders(s.to.title) && { to: alight || { ...s.to, title: 'Shared destination' } }),
 });
-const recordEnd = (e: JourneyDest) => ({
-  title: e.title,
-  subtitle: e.subtitle,
-  kanteId: e.kanteId,
-  pos: posOf(e.lngLat),
-});
-export const shareRecord = (s: SharedJourney): MessageInitShape<typeof SharedJourneySchema> => ({
-  from: recordEnd(s.from),
-  to: recordEnd(s.to),
-  mode: s.mode === 'arr' ? TimeMode.ARRIVE : TimeMode.DEPART,
-  at: s.at,
+/** A trip as the rules write it into a link and read it out of one (docs/shared-trips.md). */
+export interface LinkEnd {
+  id?: string;
+  lat?: number;
+  lon?: number;
+  title?: string;
+}
+export interface LinkTrip {
+  from: LinkEnd;
+  to: LinkEnd;
+  via: (LinkEnd & { stay: number })[];
+  /** null: a link of before December 2026 does not say which. */
+  rides: string | null;
+  at: number;
+  arrive_by: boolean;
+}
+const linkEnd = ({ kanteId: id, lngLat: [lon, lat] }: JourneyDest): LinkEnd =>
+  id?.startsWith('st:') ? { id } : { lat, lon };
+export const linkTrip = (s: SharedJourney) => ({
+  from: linkEnd(s.from),
+  to: linkEnd(s.to),
+  via: viasOf(s.via).map((v) => ({ ...linkEnd(v), stay: Math.round(v.stayS) })),
   rides: s.rides,
-  description: s.description || '',
-  options: s.options,
-  core: s.core || undefined,
-  via: s.via && recordEnd(s.via),
-  viaStayS: s.via?.stayS || 0,
+  at: Math.floor(s.at),
 });
-export function sharedFromRecord(m: SharedMessage | null | undefined): SharedJourney | null {
-  if (!m?.from || !m.to) return null;
-  const end = (e: NonNullable<SharedMessage['from']>): JourneyDest => ({
-    title: e.title,
-    subtitle: e.subtitle,
-    kanteId: e.kanteId,
-    lngLat: ll(e.pos),
-  });
-  return valid({
-    from: end(m.from),
-    to: end(m.to),
-    mode: (m.mode === TimeMode.ARRIVE ? 'arr' : m.mode === TimeMode.DEPART ? 'dep' : null) as SharedJourney['mode'],
-    at: m.at,
-    rides: m.rides,
-    description: m.description || undefined,
-    options: m.options,
-    core: m.core,
-    via: m.via && ({ ...end(m.via), stayS: m.viaStayS } as JourneyVia),
-  });
-}
-export const sameRides = (rides: string, shared: string) =>
-  shared.includes('|') ? rides === shared : ridesKey(rides) === shared;
-export function makesRides(rides: string, shared: string) {
-  if (sameRides(rides, shared)) return true;
-  if (!shared.includes('|')) return false;
-  const have = rides.split(' ');
-  let at = 0;
-  return shared.split(' ').every((r) => (at = have.indexOf(r, at)) >= 0 && ++at > 0);
-}
-export function ridesKey(rides: string): string {
-  if (!rides) return '';
-  let h = 0x811c9dc5;
-  for (let i = 0; i < rides.length; i++) h = Math.imul(h ^ rides.charCodeAt(i), 0x01000193);
-  return (h >>> 0).toString(36);
-}
+/** The short address for restoring a trip from the timetable. */
+export const linkOf = (s: SharedJourney): string | null =>
+  rulesNow()?.('share', { write: { trip: linkTrip(s) } }) ?? null;
+export const isLink = (hash: string) => /^#(j1[.]|r=|(?!settings$)[0-9A-Za-z]{6,}$)/.test(hash);
 export const withoutDistance = (sub: string | undefined): string | undefined =>
   sub == null
     ? sub
@@ -124,47 +85,12 @@ export const withoutDistance = (sub: string | undefined): string | undefined =>
         .split(' · ')
         .filter((p) => !/^\d+(?:[.,']\d+)*\s?k?m$/.test(p.trim()))
         .join(' · ') || undefined;
-const SEP = '~',
-  coord = (n: number) => String(Math.round(n * 1e6) / 1e6),
-  dec = (s: string) => decodeURIComponent(s.replace(/\+/g, ' '));
 const endpoint = ({ title, lngLat, kanteId, subtitle }: JourneyDest): JourneyDest => ({
   title,
   lngLat,
   kanteId,
   subtitle: withoutDistance(subtitle),
 });
-const enc = (s: string | undefined) =>
-  encodeURIComponent(s || '')
-    .replace(/%2C/g, ',')
-    .replace(/%3A/g, ':')
-    .replace(/%2F/g, '/')
-    .replace(/%20/g, '+')
-    .replace(/~/g, '%7E');
-const stId = (id: string | undefined) => (id?.startsWith('st:') ? id : '');
-export function sharedJourneyUrl(page: string, shared: SharedJourney): string {
-  const { from, to, via } = shared,
-    put = <T extends JourneyDest>(e: T): T => ({ ...e, lngLat: e.lngLat.map((n) => Number(coord(n))) as LngLat });
-  const sent = put(from),
-    bare = { ...sent, kanteId: undefined };
-  const vias = viasOf(via),
-    fromId =
-      stId(from.kanteId) && [to, ...vias].some((e) => !!e && !sameEnds(put(e), sent) && sameEnds(put(e), bare))
-        ? [enc(from.kanteId)]
-        : [];
-  const fields = [
-    (shared.mode === 'arr' ? 'a' : 'd') + shared.at.toString(36),
-    enc(shared.rides.includes('|') ? ridesKey(shared.rides) : shared.rides),
-    enc(from.title),
-    enc(withoutDistance(from.subtitle)),
-    enc(to.title),
-    enc(withoutDistance(to.subtitle)),
-    enc(stId(to.kanteId)),
-    ...fromId,
-    ...[...from.lngLat, ...to.lngLat].map(coord),
-    ...vias.flatMap((v) => [enc(v.title), enc(stId(v.kanteId)), v.stayS.toString(36), ...v.lngLat.map(coord)]),
-  ];
-  return Object.assign(new URL(page), { search: '', hash: 'r=' + fields.join(SEP) }).href;
-}
 const validEnd = (end: JourneyDest | null) =>
   !!end &&
   typeof end.title === 'string' &&
@@ -186,8 +112,6 @@ export function valid(s: SharedJourney): SharedJourney | null {
     !Number.isFinite(new Date(s.at * 1000).getTime()) ||
     typeof s.rides !== 'string' ||
     (s.description !== undefined && typeof s.description !== 'string') ||
-    (s.core !== undefined && typeof s.core !== 'string') ||
-    (s.options !== undefined && (!s.options || typeof s.options !== 'object' || Array.isArray(s.options))) ||
     (s.via !== undefined &&
       !(
         validEnd(s.via) &&
@@ -204,62 +128,13 @@ export function valid(s: SharedJourney): SharedJourney | null {
     at: s.at,
     rides: s.rides,
     description: s.description || undefined,
-    options: s.options,
-    core: s.core || undefined,
     ...(s.via ? { via: chainVias(vias.map((v) => ({ ...endpoint(v), stayS: v.stayS })))! } : {}),
   };
 }
-function readShort(body: string): SharedJourney | null {
-  const f = (body.includes(SEP) ? body : body.replace(/%7E/gi, SEP)).split(SEP),
-    fromId = f.length > 11 && f.length % 5 === 2 ? dec(f.splice(7, 1)[0]) : undefined;
-  if (
-    (fromId !== undefined && !fromId.startsWith('st:')) ||
-    f.length < 11 ||
-    f.length % 5 !== 1 ||
-    !/^[da][0-9a-z]+$/.test(f[0]) ||
-    !/^[0-9a-z]*$/.test(f[1])
-  )
-    return null;
-  const num = (c: string) => (/^-?\d+(\.\d+)?$/.test(c) ? Number(c) : NaN),
-    [flng, flat, tlng, tlat] = f.slice(7).map(num);
-  const vias = Array.from(
-    { length: (f.length - 11) / 5 },
-    (_, i): JourneyVia =>
-      (([title, id, stay, lng, lat]) => ({
-        title: dec(title),
-        kanteId: dec(id) || undefined,
-        stayS: /^[0-9a-z]+$/.test(stay) ? parseInt(stay, 36) : NaN,
-        lngLat: [num(lng), num(lat)],
-      }))(f.slice(11 + 5 * i)),
-  );
-  return valid({
-    from: { title: dec(f[2]), subtitle: dec(f[3]) || undefined, kanteId: fromId, lngLat: [flng, flat] },
-    to: { title: dec(f[4]), subtitle: dec(f[5]) || undefined, kanteId: dec(f[6]) || undefined, lngLat: [tlng, tlat] },
-    mode: f[0][0] === 'a' ? 'arr' : 'dep',
-    at: parseInt(f[0].slice(1), 36),
-    rides: f[1],
-    ...(vias.length ? { via: chainVias(vias)! } : {}),
-  });
-}
-export function readSharedJourney(hash: string): SharedJourney | null {
-  try {
-    return hash.startsWith('#r=')
-      ? readShort(hash.slice(3))
-      : hash.startsWith('#journey=')
-        ? valid(JSON.parse(decodeURIComponent(hash.slice(9))) as SharedJourney)
-        : null;
-  } catch {
-    return null;
-  }
-}
-export function sharedQuery(
-  s: SharedJourney,
-  shiftMin = 0,
-): { mode: 'dep' | 'arr'; date: string; time: string; at: number } {
-  const at = s.at + (s.mode === 'arr' ? 1 : -1) * shiftMin * 60,
-    ms = (s.mode === 'arr' ? Math.ceil(at / 60) : Math.floor(at / 60)) * 60000;
-  const { date, time } = swissParts(ms);
-  return { mode: s.mode, date, time, at: ms };
+export function sharedQuery(s: SharedJourney): { mode: 'dep' | 'arr'; date: string; time: string; at: number } {
+  const at = (s.mode === 'arr' ? Math.ceil(s.at / 60) : Math.floor(s.at / 60)) * 60000,
+    { date, time } = swissParts(at);
+  return { mode: s.mode, date, time, at };
 }
 // Parser for shared places (geo: links, map URLs, coordinates, DMS, and Swiss addresses).
 export interface SharedPlace {

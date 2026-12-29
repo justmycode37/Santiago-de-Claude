@@ -398,12 +398,14 @@ import XCTest
         // (allowed since: nothing left to say or to tap)
         app.location.changed(.authorizedWhenInUse, isPrecise: true)
         fix(app.location, accuracy: 10)
-        for _ in 0 ..< 50 where m.isRough { try await Task.sleep(for: .milliseconds(100)) }
-        func isSaid() -> Bool {
-            VoiceOverTree.labels(in: window).contains { $0.hasPrefix("Your location is only") }
+        func showsPreciseStops() -> Bool {
+            guard !m.isRough, let first = m.stops.first else { return false }
+            let labels = VoiceOverTree.labels(in: window)
+            return labels.contains { $0.hasPrefix(first.stop.name) }
+                && !labels.contains { $0.hasPrefix("Your location is only") }
         }
-        for _ in 0 ..< 50 where isSaid() { try await Task.sleep(for: .milliseconds(100)) }
-        XCTAssertFalse(isSaid())
+        for _ in 0 ..< 50 where !showsPreciseStops() { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertTrue(showsPreciseStops(), "\(VoiceOverTree.labels(in: window))")
     }
 
     func testAfterAFailureItIsAskedAtOnce() async {

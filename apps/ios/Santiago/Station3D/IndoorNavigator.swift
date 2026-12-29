@@ -6,7 +6,7 @@ import UIKit
 /// Keeps track of where you are in the station that is open in 3D, with the phone's motion sensors, barometer, compass and
 /// GPS, and with the signs the AR camera reads. It goes on for ten minutes after the view was closed, so that opening it
 /// again knows your floor. Out of sight it rests, also while a journey keeps the app running. Nothing leaves the phone.
-final class IndoorNavigator {
+@MainActor final class IndoorNavigator {
     static let shared = IndoorNavigator()
     private static let signKeptS = 120.0
 

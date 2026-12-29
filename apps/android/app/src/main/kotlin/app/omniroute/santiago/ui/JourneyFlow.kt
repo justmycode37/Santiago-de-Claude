@@ -23,6 +23,7 @@ import app.omniroute.santiago.board.TripSheet
 import app.omniroute.santiago.journeys.*
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.search.coordinatePlace
+import app.omniroute.santiago.sharing.SentRide
 import app.omniroute.santiago.sharing.bookmarkFor
 import app.omniroute.santiago.sharing.ticketUrl
 import app.omniroute.santiago.sports.SportsConnections
@@ -57,6 +58,7 @@ private class ResultsExitHolder {
     var outOfCoverage: Boolean = false
     var showLeaveNow: Boolean = false
     var constraintsSummary: String = ""
+    var sent: List<SentRide> = emptyList()
 
     fun recordPlan(
         plan: PlanResponse,
@@ -105,6 +107,7 @@ private class ResultsExitHolder {
         outOfCoverage: Boolean,
         showLeaveNow: Boolean,
         constraintsSummary: String,
+        sent: List<SentRide>,
     ) {
         this.plan = null
         this.selected = null
@@ -114,6 +117,7 @@ private class ResultsExitHolder {
         this.outOfCoverage = outOfCoverage
         this.showLeaveNow = showLeaveNow
         this.constraintsSummary = constraintsSummary
+        this.sent = sent
     }
 }
 
@@ -130,7 +134,6 @@ private class DetailExitHolder {
     var stepFree: Boolean = false
     var collapsed: Boolean = false
     var transferMarginS: Int = 0
-    var senderTiming: Boolean = false
     var faresEnabled: Boolean = false
     var fareTracking: Boolean = false
     var hasFollow: Boolean = false
@@ -154,6 +157,47 @@ private class DetailExitHolder {
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+/** The planned rides a link came with, while the trip cannot be looked up. */
+@Composable
+private fun SentTimetable(rides: List<SentRide>) {
+    val kj = kjColors()
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = kj.card,
+        border = BorderStroke(1.dp, kj.line),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val day = dayLabel(swissDate(rides[0].dep), swissDate(EngineClock.nowS()))
+            Text(
+                phrase("The timetable as it was shared · {1}", day),
+                color = kj.ink,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            for (ride in rides) {
+                Column {
+                    Text(
+                        "${swissTime(ride.dep)} ${ride.line} · ${sentStop(ride.from, ride.fromPlatform)}",
+                        color = kj.ink,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        "${swissTime(ride.arr)} ${sentStop(ride.to, ride.toPlatform)}",
+                        color = kj.ink2,
+                        fontSize = 14.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun sentStop(name: String, platform: String): String =
+    if (platform.isEmpty()) name else "$name, ${tr(if (platform[0].isDigit()) "Platform" else "Bay")} $platform"
+
 @Composable
 internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
     val exiting = LocalSheetExiting.current
@@ -177,19 +221,29 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
                 val message: String
                 val showLeaveNow: Boolean
                 val constraintsSummary: String
+                val sent: List<SentRide>
                 if (exiting) {
                     outOfCoverage = holder.outOfCoverage
                     message = holder.errorMessage.orEmpty()
                     showLeaveNow = holder.showLeaveNow
                     constraintsSummary = holder.constraintsSummary
+                    sent = holder.sent
                 } else {
                     val asked = swissDate(model.time ?: (EngineClock.nowMs() / 1_000).toInt())
                     outOfCoverage = asked !in model.coverage
                     message = if (outOfCoverage) coverageText(model.coverage) else tr(error ?: "No connections found")
                     showLeaveNow = model.time != null
                     constraintsSummary = activeConstraintsSummary(prefs)
+                    sent = if (outOfCoverage) emptyList() else model.sentTimetable
                     SideEffect {
-                        holder.recordError(headerDestination, message, outOfCoverage, showLeaveNow, constraintsSummary)
+                        holder.recordError(
+                            headerDestination,
+                            message,
+                            outOfCoverage,
+                            showLeaveNow,
+                            constraintsSummary,
+                            sent,
+                        )
                     }
                 }
 
@@ -268,6 +322,7 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
                             }
                         }
                     }
+                    if (sent.isNotEmpty()) SentTimetable(sent)
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = kj.card,
@@ -429,10 +484,10 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
         }
     }
     val bookmark =
-        remember(record, journey, model.senderTiming) {
-            record?.let { bookmarkFor(it, journey, model.senderTiming) }
+        remember(record, journey) {
+            record?.let { bookmarkFor(it, journey) }
         }
-    val savedTrip = if (exiting) null else bookmark?.let { model.library.findTrip(it.share) }
+    val savedTrip = if (exiting) null else bookmark?.let { model.library.findTrip(it.trip) }
     val saved = if (exiting) holder.saved else savedTrip != null
     if (!exiting) {
         LaunchedEffect(savedTrip?.id, bookmark?.arr) {
@@ -455,12 +510,11 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
             model.arriveBy,
             prefs.lessOutside,
             prefs.maxWalkMin,
-            model.senderTiming,
             isSportDetail,
             inCurrentPlan,
             exiting,
         ) {
-            if (exiting || model.senderTiming || isSportDetail || !inCurrentPlan) null
+            if (exiting || isSportDetail || !inCurrentPlan) null
             else
                 findViableAlternative(
                     plan = model.plan,
@@ -544,7 +598,6 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
             holder.stepFree = prefs.needsStepFree
             holder.collapsed = liveCollapsed
             holder.transferMarginS = liveTransferMarginS
-            holder.senderTiming = model.senderTiming
             holder.faresEnabled = liveFaresEnabled
             holder.fareTracking = prefs.fareTracking
             holder.hasFollow = following || (from != null && to != null)
@@ -704,7 +757,6 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
     val shownStepFree = if (exiting) holder.stepFree else prefs.needsStepFree
     val shownCollapsed = if (exiting) holder.collapsed else liveCollapsed
     val shownTransferMarginS = if (exiting) holder.transferMarginS else liveTransferMarginS
-    val shownSenderTiming = if (exiting) holder.senderTiming else model.senderTiming
     val shownFaresEnabled = if (exiting) holder.faresEnabled else liveFaresEnabled
     val shownFareTracking = if (exiting) holder.fareTracking else prefs.fareTracking
     JourneyDetails(
@@ -728,7 +780,6 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
         collapsed = shownCollapsed,
         onExpand = if (exiting) NoOp else model::expand,
         transferMarginS = shownTransferMarginS,
-        onOwnTiming = if (shownSenderTiming) (if (exiting) NoOp else ({ model.route() })) else null,
         fare = {
             app.omniroute.santiago.fares.JourneyFare(
                 journey,
@@ -909,7 +960,6 @@ internal fun replanJourneyPreservingConstraints(
             model.arriveBy &&
             disrupted &&
             !model.loading &&
-            !model.senderTiming &&
             currentPlan?.earlier?.isNotEmpty() == true &&
             onDetailsOverResults -> {
             model.back()

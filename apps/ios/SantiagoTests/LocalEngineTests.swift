@@ -239,6 +239,19 @@ struct LocalEngineTests {
         #expect(w.has("\(own)/ground/4000.bin") && w.has("\(own)/ground/3498.bin"))
     }
 
+    @Test(arguments: [true, false]) func whoHasNoServerDoesNotWaitForThePageToBeDrawn(opens: Bool) async {
+        let w = World(), e = w.engine()
+        w.change { $0.isOff = true }
+        let app = Task {
+            await e.notYet(60)
+            await e.isInFront(opens)
+        }
+        #expect(await e.ask("Plan", Data(), alone: false) == .none)
+        let answer = await e.ask("Plan", Data(), alone: true)
+        if case .done(_, let isLive) = answer { #expect(opens && !isLive) } else { #expect(!opens && answer == .none) }
+        await app.value
+    }
+
     @Test func whenItEndsNobodyWaitsForIt() async {
         let w = World(), e = await w.opened()
         w.change { ($0.wants, $0.slowMs) = (["ground/1"], 500) }

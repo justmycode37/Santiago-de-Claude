@@ -20,7 +20,7 @@ struct JourneysScreen: View {
     /// The other journeys of a link whose own is not offered any more.
     @State private var showOthers = false
     @State private var pulled = false
-    @State private var share: JourneySharing.Share?
+    @State private var share: ShareItems?
     /// Not shown yet: whatever the map showed before, it is fitted to the trip.
     @State private var isNew = true
     @Environment(\.dynamicTypeSize) private var size
@@ -124,7 +124,7 @@ struct JourneysScreen: View {
         case .idle: idle
         case .loading where store.all.isEmpty || !(refreshing || isSameTrip):
             busy
-            if let copy = store.copy { JourneyCopyCard(copy: copy) }
+            if let copy = store.copy { JourneyCopyCard(title: copy.title, rides: copy.rides) }
             JourneySkeleton()
         case .noRoute:
             SheetNote(verbatim: JourneyTrip.Message.noWay,
@@ -138,7 +138,11 @@ struct JourneysScreen: View {
                 if store.canRetry { Button("Try again") { store.plan() }.mainButton() } else { leaveNow }
             }
             if !store.canRetry { onboardHere }
-            if store.canRetry, let copy = store.copy { JourneyCopyCard(copy: copy) }
+            if store.canRetry {
+                if !store.sent.isEmpty {
+                    JourneyCopyCard(title: SentRide.title(store.sent), rides: store.sent.map(\.shown))
+                } else if let copy = store.copy { JourneyCopyCard(title: copy.title, rides: copy.rides) }
+            }
         default:
             if store.isSharedMissing, !showOthers {
                 SheetNote(
@@ -149,11 +153,11 @@ struct JourneysScreen: View {
                     WrapLayout(spacing: 8, lineSpacing: 8) {
                         Button("See available routes") { withAnimation(.snappy) { showOthers = true } }
                             .buttonStyle(.chip())
-                        Button { share = .init { await store.shareShared() } } label: { Label(
+                        Button { share = store.shareShared() } label: { Label(
                             "Share journey",
                             systemImage: "square.and.arrow.up"
                         ) }
-                        .buttonStyle(.chip()).disabled(share != nil)
+                        .buttonStyle(.chip())
                     }
                 }
             } else {
@@ -500,14 +504,14 @@ extension SheetContext {
     }
 }
 
-/// The journey as it was when the app was last left, while there is no answer.
+/// The journey as it was when the app was last left, or as its link has it, while there is no answer.
 struct JourneyCopyCard: View {
-    let copy: JourneyCopy
+    let title: String, rides: [JourneyCopy.Ride]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: copy.title).font(.headline)
-            ForEach(Array(copy.rides.enumerated()), id: \.offset) { _, r in
+            Text(verbatim: title).font(.headline)
+            ForEach(Array(rides.enumerated()), id: \.offset) { _, r in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(
                         "\(Text(verbatim: r.dep).monospacedDigit()) \(Text(verbatim: r.line).bold()) from \(place(r.from, r.fromAt))"

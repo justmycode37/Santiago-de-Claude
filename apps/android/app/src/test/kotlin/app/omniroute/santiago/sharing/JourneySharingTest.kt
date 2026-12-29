@@ -1,44 +1,42 @@
 package app.omniroute.santiago.sharing
 
+import app.omniroute.santiago.SITE
 import app.omniroute.santiago.journeys.shownArr
-import app.omniroute.santiago.kante.ENGINE
+import app.omniroute.santiago.journeys.swissTime
+import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.Rules
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
-import app.omniroute.santiago.kante.lat
-import app.omniroute.santiago.kante.lon
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
+import java.io.IOException
 import java.time.Instant
 import java.util.TimeZone
-import kante.v1.Hills
 import kante.v1.Journey
 import kante.v1.Leg
 import kante.v1.Line
 import kante.v1.Mode
 import kante.v1.Place
 import kante.v1.PlaceKind
-import kante.v1.PlanOptions
 import kante.v1.Quay
 import kante.v1.RideLeg
-import kante.v1.ShareEnd
-import kante.v1.SharedJourney
-import kante.v1.Stairs
 import kante.v1.StopCall
-import kante.v1.TimeMode
+import kante.v1.Via
 import kante.v1.Walk
 import kante.v1.WalkKind
 import kante.v1.WalkPoint
-import org.json.JSONArray
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 class JourneySharingTest {
+    @get:Rule val rules = SharedRules.use()
     private lateinit var originalTimeZone: TimeZone
 
     @Before
@@ -51,720 +49,154 @@ class JourneySharingTest {
         TimeZone.setDefault(originalTimeZone)
     }
 
-    // Exact fixture from apps/web/tests/test_shared_journey.mts
-    private val fixtureAtSec = Instant.parse("2026-12-02T22:59:40Z").epochSecond // 23:59:40 in Europe/Zurich
-    private val fixtureRides = "1.TA.91-8-B-j26-1.1.H|2026-12-02|3|5 1.TA.31-6-j26-1.12.R|2026-12-02|14|22"
-    private val fixtureDescription =
-        "23:59 – 00:41 · IC 8 → Tram 6\n" +
-            "23:59 Bern → 00:56 Zürich HB · IC 8\n" +
-            "01:02 Zürich HB → 01:10 Kunsthaus · Tram 6"
+    // The trips and links of engine/rust/crates/share/src/tests.rs: whoever changes these breaks the links that were
+    // sent.
+    private val now = 1_798_400_000
+    private val dep = 1_798_461_900
 
-    private fun webFullJson(): JSONObject =
-        JSONObject()
-            .put(
-                "from",
-                JSONObject()
-                    .put("title", "Bern, Bahnhof")
-                    .put("lngLat", JSONArray().put(7.4391346).put(46.9488312))
-                    .put("kanteId", "st:8507000"),
-            )
-            .put(
-                "to",
-                JSONObject()
-                    .put("title", "Café A&B #1 ~ (Nord)")
-                    .put("subtitle", "Entrée · Zürich")
-                    .put("lngLat", JSONArray().put(8.54021).put(47.37806))
-                    .put("kanteId", "st:test"),
-            )
-            .put("mode", "dep")
-            .put("at", fixtureAtSec)
-            .put("rides", fixtureRides)
-            .put("description", fixtureDescription)
+    private fun station(n: Int) =
+        Place.newBuilder()
+            .setId("$SLOID$n")
+            .setName("Stop $n")
+            .setPos(coord(47.0, 8.0))
+            .setKind(PlaceKind.PLACE_KIND_STATION)
+            .build()
 
-    @Test
-    fun webJsonRoundTripStripsUnrelatedFieldsAndLeaksNoCustomKeys() {
-        val withExtras =
-            webFullJson().apply {
-                getJSONObject("from").put("photo", "x.jpg").put("origin", "kante")
-                put("extraRoot", "ignored")
-            }
-
-        val parsed = parseShareJson(withExtras)
-        assertNotNull(parsed)
-        shareChecks(parsed!!)
-
-        // Wire round-trip through protobuf binary (SaveShare / GetShare equivalent)
-        val fromWire = validShare(SharedJourney.parseFrom(parsed.toByteArray()))
-        assertEquals(parsed, fromWire)
-
-        val serialized = shareJson(parsed)
-        assertEquals(
-            listOf("at", "description", "from", "mode", "rides", "to"),
-            serialized.keys().asSequence().toList().sorted(),
-        )
-        assertEquals(
-            listOf("kanteId", "lngLat", "title"),
-            serialized.getJSONObject("from").keys().asSequence().toList().sorted(),
-        )
-        assertEquals(
-            listOf("kanteId", "lngLat", "subtitle", "title"),
-            serialized.getJSONObject("to").keys().asSequence().toList().sorted(),
-        )
-        assertEquals("dep", serialized.getString("mode"))
-        assertEquals(fixtureAtSec, serialized.getLong("at"))
-        assertEquals(fixtureRides, serialized.getString("rides"))
-        assertEquals(fixtureDescription, serialized.getString("description"))
-    }
-
-    private fun shareChecks(share: SharedJourney) {
-        assertEquals("Bern, Bahnhof", share.from.title)
-        assertFalse(share.from.hasSubtitle())
-        assertEquals("st:8507000", share.from.kanteId)
-        assertEquals(7.4391346, share.from.pos.lon, 1e-7)
-        assertEquals(46.9488312, share.from.pos.lat, 1e-7)
-
-        assertEquals("Café A&B #1 ~ (Nord)", share.to.title)
-        assertEquals("Entrée · Zürich", share.to.subtitle)
-        assertEquals("st:test", share.to.kanteId)
-        assertEquals(8.54021, share.to.pos.lon, 1e-7)
-        assertEquals(47.37806, share.to.pos.lat, 1e-7)
-
-        assertEquals(TimeMode.TIME_MODE_DEPART, share.mode)
-        assertEquals(fixtureAtSec, Integer.toUnsignedLong(share.at))
-        assertEquals(fixtureRides, share.rides)
-        assertEquals(fixtureDescription, share.description)
-        assertFalse(share.hasOptions())
-        assertFalse(share.hasCore())
-    }
-
-    @Test
-    fun compactRLinkMatchesWebFormatAndRoundTripsIdempotently() {
-        val full = parseShareJson(webFullJson())!!
-        val link = shareLink(full)
-
-        assertTrue(link.startsWith("https://justmycode37.github.io/Santiago-de-Claude/#r="))
-        assertTrue("link ends in a digit so chat apps keep it", link.last().isDigit())
-
-        val key = ridesKey(fixtureRides)
-        assertEquals("1tj1izf", key)
-        val expectedHash =
-            "#r=dtpfx7g~1tj1izf~Bern,+Bahnhof~~" +
-                "Caf%C3%A9+A%26B+%231+%7E+(Nord)~Entr%C3%A9e+%C2%B7+Z%C3%BCrich~st:test~" +
-                "7.439135~46.948831~8.54021~47.37806"
-        assertEquals("https://justmycode37.github.io/Santiago-de-Claude/$expectedHash", link)
-
-        // Accepted as full URL, URL with query params, #r= fragment, and bare r= fragment
-        val fromFullUrl = readShareLink(link)
-        val fromOtherPage = readShareLink("https://app.test/sub/?engine=off$expectedHash")
-        val fromHash = readShareLink(expectedHash)
-        val fromBare = readShareLink(expectedHash.removePrefix("#"))
-
-        assertNotNull(fromFullUrl)
-        assertEquals(fromFullUrl, fromOtherPage)
-        assertEquals(fromFullUrl, fromHash)
-        assertEquals(fromFullUrl, fromBare)
-
-        val opened = fromFullUrl!!
-        assertEquals(key, opened.rides)
-        assertEquals("", opened.description)
-        assertFalse(opened.from.hasKanteId())
-        assertEquals("st:test", opened.to.kanteId)
-        assertEquals(7.439135, opened.from.pos.lon, 1e-7)
-        assertEquals(46.948831, opened.from.pos.lat, 1e-7)
-
-        // Idempotent when re-shared from an opened #r= link
-        assertEquals(link, shareLink(opened))
-    }
-
-    @Test
-    fun walkAndNonStationDestinationInCompactLink() {
-        val base = parseShareJson(webFullJson())!!
-        val walkShare =
-            base
-                .toBuilder()
-                .setMode(TimeMode.TIME_MODE_ARRIVE)
-                .setRides("")
-                .setTo(base.to.toBuilder().setKanteId("poi:42").build())
-                .build()
-
-        val url = shareLink(walkShare)
-        val opened = readShareLink(url)
-        assertNotNull(opened)
-        assertEquals(TimeMode.TIME_MODE_ARRIVE, opened!!.mode)
-        assertEquals("", opened.rides)
-        assertFalse("non-station kanteId is not included in #r= links", opened.to.hasKanteId())
-    }
-
-    @Test
-    fun distanceStrippedFromSubtitlesOnBuildJsonAndLegacyLinks() {
-        assertEquals("Train", withoutDistance("Train · 158.8 km"))
-        assertEquals("Restaurant · Spitalgasse 4, Bern", withoutDistance("Restaurant · 620 m · Spitalgasse 4, Bern"))
-        assertNull(withoutDistance("1'250 m"))
-        assertNull(withoutDistance(""))
-        assertNull(withoutDistance(null))
-
-        val base = parseShareJson(webFullJson())!!
-        val withDistances =
-            base
-                .toBuilder()
-                .setFrom(base.from.toBuilder().setSubtitle("Train · 158.8 km"))
-                .setTo(base.to.toBuilder().setSubtitle("Restaurant · 620 m · Spitalgasse 4, Bern"))
-                .build()
-
-        val fromLink = readShareLink(shareLink(withDistances))!!
-        assertEquals("Train", fromLink.from.subtitle)
-        assertEquals("Restaurant · Spitalgasse 4, Bern", fromLink.to.subtitle)
-
-        // Link crafted by an older build that still carried a distance in field 5
-        val fields = shareLink(base).substringAfter('#').split('~').toMutableList()
-        fields[5] = "Train+%C2%B7+1.2+km"
-        val legacyOpened = readShareLink("#" + fields.joinToString("~"))!!
-        assertEquals("Train", legacyOpened.to.subtitle)
-    }
-
-    @Test
-    fun legacyJourneyJsonLinksOpenWithOrWithoutUrlAndPreserveLiteralPlus() {
-        val jsonWithExtras =
-            webFullJson().apply {
-                getJSONObject("from").put("photo", "x.jpg")
-                put("description", "14:05 +3 min · IC 8")
-            }
-        // encodeURIComponent leaves '+' as '%2B', or raw '+' in an unencoded JSON fragment must stay '+'
-        val percentEncoded =
-            URLEncoder.encode(jsonWithExtras.toString(), StandardCharsets.UTF_8.name()).replace("+", "%20")
-
-        val fromHash = readShareLink("#journey=$percentEncoded")
-        val fromBare = readShareLink("journey=$percentEncoded")
-        val fromUrl = readShareLink("https://justmycode37.github.io/Santiago-de-Claude/#journey=$percentEncoded")
-        val fromRawPlus = readShareLink("#journey=" + jsonWithExtras.toString().replace(" ", "%20"))
-
-        assertNotNull(fromHash)
-        assertEquals(fromHash, fromBare)
-        assertEquals(fromHash, fromUrl)
-        assertEquals(fromHash, fromRawPlus)
-        assertEquals("14:05 +3 min · IC 8", fromHash!!.description)
-        assertEquals("st:8507000", fromHash.from.kanteId)
-    }
-
-    @Test
-    fun savedJourneysV1FixtureCompatibilityAndInvalidEntriesRejected() {
-        val s0 = Instant.parse("2026-12-13T08:00:00Z").epochSecond
-        val hour = 3600L
-
-        fun savedTripJson(rides: String): JSONObject =
-            JSONObject()
-                .put(
-                    "from",
-                    JSONObject()
-                        .put("title", "Bern")
-                        .put("lngLat", JSONArray().put(7.4391).put(46.9490))
-                        .put("kanteId", "st:8507000"),
-                )
-                .put(
-                    "to",
-                    JSONObject()
-                        .put("title", "Zürich HB")
-                        .put("lngLat", JSONArray().put(8.5402).put(47.3782))
-                        .put("kanteId", "st:8503000"),
-                )
-                .put("mode", "dep")
-                .put("at", s0 + hour)
-                .put("rides", rides)
-                .put("description", "$rides · IC 8\n…")
-                .put(
-                    "options",
-                    JSONObject()
-                        .put("walkSpeed", 1.2)
-                        .put("transferMarginS", 0)
-                        .put("modes", JSONArray().put(Mode.MODE_RAIL_VALUE)),
-                )
-                .put("core", "ic|1")
-
-        val parsed = parseShareJson(savedTripJson("ic|1"))
-        assertNotNull(parsed)
-        assertEquals(1.2f, parsed!!.options.walkSpeed, 1e-6f)
-        assertTrue(parsed.options.hasTransferMarginS())
-        assertEquals(0, parsed.options.transferMarginS)
-        assertEquals(listOf(Mode.MODE_RAIL), parsed.options.modesList)
-        assertFalse(parsed.options.hasMaxTransfers())
-        assertEquals("ic|1", parsed.core)
-
-        // Re-encoding walkSpeed 1.2f must produce clean 1.2 in JSON, not float32->64 noise 1.2000000476837158
-        val reencoded = shareJson(parsed)
-        val optsOut = reencoded.getJSONObject("options")
-        assertEquals("1.2", optsOut.get("walkSpeed").toString())
-        assertEquals(0, optsOut.getInt("transferMarginS"))
-        assertFalse(optsOut.has("maxTransfers"))
-
-        // Legacy string mode names from shares.rs fixture ("modes": ["rail", "ondemand"])
-        val legacyModesJson =
-            savedTripJson("ic|1").apply {
-                put("options", JSONObject().put("walkSpeed", 1.5).put("modes", JSONArray().put("rail").put("ondemand")))
-            }
-        val legacyParsed = parseShareJson(legacyModesJson)
-        assertNotNull(legacyParsed)
-        assertEquals(listOf(Mode.MODE_RAIL, Mode.MODE_ON_DEMAND), legacyParsed!!.options.modesList)
-
-        // Invalid JSON fixtures (from test_shared_journey.mts and test_saved_journeys.mts)
-        val badJsons =
-            listOf(
-                JSONObject(),
-                savedTripJson("ic|1").apply { put("mode", "x") },
-                savedTripJson("ic|1").apply { put("mode", 1) },
-                savedTripJson("ic|1").apply { put("at", s0 + 0.5) },
-                savedTripJson("ic|1").apply { put("at", -1) },
-                savedTripJson("ic|1").apply { put("at", 1e16) },
-                savedTripJson("ic|1").apply { put("at", "soon") },
-                savedTripJson("ic|1").apply { put("rides", JSONObject.NULL) },
-                savedTripJson("ic|1").apply { put("description", 42) },
-                savedTripJson("ic|1").apply { put("options", JSONObject.NULL) },
-                savedTripJson("ic|1").apply { put("options", JSONArray()) },
-                savedTripJson("ic|1").apply { put("options", "fast") },
-                savedTripJson("ic|1").apply { put("core", 123) },
-                savedTripJson("ic|1").apply { getJSONObject("from").put("title", "   ") },
-                savedTripJson("ic|1").apply { getJSONObject("from").put("lngLat", JSONArray().put(999).put(46)) },
-                savedTripJson("ic|1").apply { getJSONObject("to").put("lngLat", JSONArray().put(200).put(95)) },
-                savedTripJson("ic|1").apply { getJSONObject("to").put("lngLat", JSONArray().put(8.5)) },
-                savedTripJson("ic|1").apply { getJSONObject("to").put("subtitle", JSONObject.NULL) },
-                savedTripJson("ic|1").apply { getJSONObject("to").put("kanteId", 8503000) },
-            )
-        for (bad in badJsons) {
-            assertNull("Expected null for invalid JSON: $bad", parseShareJson(bad))
-        }
-
-        // Invalid link fixtures from test_shared_journey.mts
-        val validUrl = shareLink(parseShareJson(webFullJson())!!)
-        val validHash = "#" + validUrl.substringAfter('#')
-        val key = ridesKey(fixtureRides)
-        val badLinks =
-            listOf(
-                "",
-                "#settings",
-                "#s=Ab3dE6fG9h",
-                "$ENGINE/s/Ab3dE6fG9h",
-                "#journey=%",
-                "#journey=null",
-                "#journey={}",
-                "#journey=[]",
-                "#r=",
-                "#r=d1~a",
-                validHash.dropLast(12),
-                validHash.replace("~$key~", "~X~"),
-                "$validHash~1",
-                "not a url $validHash",
-                "#r=dtpb6es~~%FF~sub~To~~st:1~7.4~46.9~8.5~47.3",
-                "#r=dtpb6es~~From~~To~~~200~95~8.5~47.3",
-            )
-        for (bad in badLinks) {
-            assertNull("Expected null for invalid link: $bad", readShareLink(bad))
-        }
-
-        // Invalid protobuf records (sharedFromRecord checks)
-        assertNull(validShare(null))
-        assertNull(validShare(parsed.toBuilder().setMode(TimeMode.TIME_MODE_UNSPECIFIED).build()))
-        assertNull(validShare(parsed.toBuilder().clearTo().build()))
-        val outOfBoundsPos = kante.v1.Coord.newBuilder().setLatE7(950_000_000).setLonE7(2_000_000_000).build()
-        assertNull(
-            validShare(
-                parsed.toBuilder().setTo(ShareEnd.newBuilder().setTitle("x").setPos(outOfBoundsPos)).build(),
-            ),
-        )
-    }
-
-    @Test
-    fun buildShareCoreOptionsMatchingAndPlaceConversion() {
-        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
-
-        val fromPlace =
-            Place.newBuilder()
-                .setId("addr:bern-1")
-                .setKind(PlaceKind.PLACE_KIND_ADDRESS)
-                .setName("Kramgasse 49")
-                .setDetail("Address · 340 m · Bern")
-                .setPos(coord(46.94798, 7.45142))
-                .build()
-        val toPlace =
-            Place.newBuilder()
-                .setId("st:Parentch:1:sloid:3000")
-                .setKind(PlaceKind.PLACE_KIND_STATION)
-                .setName("Zürich, Kunsthaus")
-                .setDetail("Stop · 96.4 km")
-                .setPos(coord(47.37025, 8.54842))
-                .build()
-
-        val t0 = Instant.parse("2026-12-02T13:00:00Z").epochSecond.toInt() // 14:00 Swiss
-        val busLeg =
+    private fun ride(from: Int, at: Int, to: Int, line: String, late: Int = 0): Leg {
+        val leg =
             rideLeg(
-                tripId = "bus12",
-                date = "2026-12-02",
-                mode = Mode.MODE_BUS,
-                category = "B",
-                name = "00012",
-                fromName = "Bern, Zytglogge",
-                fromId = "st:Parentch:1:sloid:7001",
-                fromSeq = 4,
-                dep = t0 + 120, // 14:02
-                toName = "Bern",
-                toId = "st:Parentch:1:sloid:7000",
-                toSeq = 6,
-                arr = t0 + 360, // 14:06
+                "t$from",
+                "20261228",
+                Mode.MODE_RAIL,
+                "IC",
+                line,
+                "Stop $from",
+                "$SLOID$from",
+                1,
+                at,
+                "Stop $to",
+                "$SLOID$to",
+                2,
+                at + 1200,
             )
-        val trainLeg1 =
-            rideLeg(
-                tripId = "ic8a",
-                date = "2026-12-02",
-                mode = Mode.MODE_RAIL,
-                category = "IC",
-                name = "IC8",
-                fromName = "Bern",
-                fromId = "st:Parentch:1:sloid:7000",
-                fromSeq = 3,
-                dep = t0 + 600, // 14:10
-                toName = "Olten",
-                toId = "st:Parentch:1:sloid:213",
-                toSeq = 4,
-                arr = t0 + 2160, // 14:36
-            )
-        val trainLeg2Stay =
-            rideLeg(
-                tripId = "ic8b",
-                date = "2026-12-02",
-                mode = Mode.MODE_RAIL,
-                category = "IC",
-                name = "IC81",
-                fromName = "Olten",
-                fromId = "st:Parentch:1:sloid:213",
-                fromSeq = 1,
-                dep = t0 + 2280, // 14:38
-                toName = "Zürich HB",
-                toId = "st:Parentch:1:sloid:3000",
-                toSeq = 5,
-                arr = t0 + 4080, // 15:08
-                stayOnBoard = true,
-            )
-        val tramLeg =
-            rideLeg(
-                tripId = "tram6",
-                date = "2026-12-02",
-                mode = Mode.MODE_TRAM,
-                category = "T",
-                name = "6",
-                fromName = "Zürich, Bahnhofplatz/HB",
-                fromId = "st:Parentch:1:sloid:3001",
-                fromSeq = 14,
-                dep = t0 + 4440, // 15:14
-                toName = "Zürich, Kunsthaus",
-                toId = "st:Parentch:1:sloid:3099",
-                toSeq = 18,
-                arr = t0 + 4920, // 15:22
-            )
+        val from = leg.ride.from.toBuilder().setDep(at + late).setPlannedLabel("7")
+        return leg.toBuilder().setRide(leg.ride.toBuilder().setFrom(from)).build()
+    }
 
-        val accessWalk =
-            Leg.newBuilder()
-                .setWalk(
-                    Walk.newBuilder()
-                        .setKind(WalkKind.WALK_KIND_ACCESS)
-                        .setDep(t0)
-                        .setArr(t0 + 120)
-                        .setDurationS(120)
-                        .setDistanceM(140)
-                        .setFrom(WalkPoint.newBuilder().setName("Kramgasse 49").setPos(fromPlace.pos)),
-                )
-                .build()
+    private fun journey(vararg legs: Leg): Journey =
+        Journey.newBuilder()
+            .setDep(legs.first().ride.from.dep)
+            .setArr(legs.last().ride.to.arr)
+            .addAllLegs(legs.asList())
+            .build()
 
-        val zeroTransferWalk =
-            Leg.newBuilder()
-                .setWalk(
-                    Walk.newBuilder()
-                        .setKind(WalkKind.WALK_KIND_TRANSFER)
-                        .setDep(t0 + 360)
-                        .setArr(t0 + 360)
-                        .setDurationS(0)
-                        .setDistanceM(0),
-                )
-                .build()
+    private val three =
+        arrayOf(ride(3000, dep, 218, "IC 8"), ride(218, dep + 2400, 7000, "IC1"), ride(7000, dep + 6000, 8590, "12"))
 
-        val journey =
-            Journey.newBuilder()
-                .setId("j1")
-                .setDep(t0)
-                .setArr(t0 + 4920)
-                .setTransfers(2)
-                .addLegs(accessWalk)
-                .addLegs(busLeg)
-                .addLegs(zeroTransferWalk)
-                .addLegs(trainLeg1)
-                .addLegs(trainLeg2Stay)
-                .addLegs(tramLeg)
-                .build()
+    private fun link(from: Place, to: Place, journey: Journey, vararg vias: Pair<Place, Int>) =
+        sentTrip(buildShare(from, to, journey, vias = vias.map { viaOf(it.first, it.second) }), journey).link
 
-        val options =
-            PlanOptions.newBuilder()
-                .setWalkSpeed(1.306f)
-                .setStairs(Stairs.STAIRS_AVOID)
-                .setEscalators(true)
-                .setWheelchair(false)
-                .setHills(Hills.HILLS_NORMAL)
-                .setFlatterChanges(true)
-                .setTransferMarginS(60)
-                .setMaxWalkMin(20f)
-                .addModes(Mode.MODE_RAIL)
-                .addModes(Mode.MODE_TRAM)
-                .addModes(Mode.MODE_BUS)
-                .setMaxTransfers(4)
-                .build()
-
-        val share = buildShare(fromPlace, toPlace, journey, arriveBy = false, options = options)
-
-        assertEquals(
-            "bus12|2026-12-02|4|6 ic8a|2026-12-02|3|4 ic8b|2026-12-02|1|5 tram6|2026-12-02|14|18",
-            share.rides,
-        )
-        assertTrue(share.hasCore())
-        assertEquals("ic8a|2026-12-02|3|4 ic8b|2026-12-02|1|5", share.core)
-        assertEquals(
-            "14:00 – 15:22 · 12 → IC 8 → 6\n" +
-                "14:02 Bern, Zytglogge → 14:06 Bern · 12\n" +
-                "14:10 Bern → 15:08 Zürich HB · IC 8\n" +
-                "15:14 Zürich, Bahnhofplatz/HB → 15:22 Zürich, Kunsthaus · 6",
-            share.description,
-        )
-        assertEquals("Address · Bern", share.from.subtitle)
-        assertEquals("Stop", share.to.subtitle)
-        assertEquals(options, share.options)
-
-        // shareFrom / shareTo reconstruct Places without distance clutter
-        val rebuiltFrom = shareFrom(share)
-        assertEquals("Kramgasse 49", rebuiltFrom.name)
-        assertEquals("Address · Bern", rebuiltFrom.detail)
-        assertEquals("addr:bern-1", rebuiltFrom.id)
-        assertEquals(PlaceKind.PLACE_KIND_ADDRESS, rebuiltFrom.kind)
-        assertEquals(fromPlace.pos, rebuiltFrom.pos)
-
-        val rebuiltTo = shareTo(share)
-        assertEquals("Zürich, Kunsthaus", rebuiltTo.name)
-        assertEquals("Stop", rebuiltTo.detail)
-        assertEquals("st:Parentch:1:sloid:3000", rebuiltTo.id)
-        assertEquals(PlaceKind.PLACE_KIND_STATION, rebuiltTo.kind)
-        assertEquals(toPlace.pos, rebuiltTo.pos)
-
-        // Matching: exact, extra feeder, core replacement feeder, compact link, and non-matches
-        assertTrue(matchesShare(journey, share))
-
-        val compactShare = readShareLink(shareLink(share))!!
-        assertTrue(matchesShare(journey, compactShare))
-
-        val differentFeederBus =
-            rideLeg(
-                tripId = "bus10",
-                date = "2026-12-02",
-                mode = Mode.MODE_BUS,
-                category = "B",
-                name = "10",
-                fromName = "Bern, Rathaus",
-                fromId = "st:Parentch:1:sloid:7002",
-                fromSeq = 2,
-                dep = t0 + 60,
-                toName = "Bern",
-                toId = "st:Parentch:1:sloid:7000",
-                toSeq = 5,
-                arr = t0 + 300,
-            )
-        val coreMatchedJourney =
-            Journey.newBuilder()
-                .setDep(t0 + 60)
-                .setArr(t0 + 4800)
-                .setTransfers(1)
-                .addLegs(differentFeederBus)
-                .addLegs(trainLeg1)
-                .addLegs(trainLeg2Stay)
-                .build()
-        assertTrue(
-            "different local bus to the same core train matches full share",
-            matchesShare(coreMatchedJourney, share),
-        )
-        assertFalse("compact #r= link matches only the exact rides", matchesShare(coreMatchedJourney, compactShare))
-
-        val extraLeadingWalkBusJourney =
-            Journey.newBuilder()
-                .setDep(t0 - 300)
-                .setArr(t0 + 4920)
-                .setTransfers(3)
-                .addLegs(differentFeederBus)
-                .addLegs(busLeg)
-                .addLegs(trainLeg1)
-                .addLegs(trainLeg2Stay)
-                .addLegs(tramLeg)
-                .build()
-        assertTrue(matchesShare(extraLeadingWalkBusJourney, share))
-
-        val otherTrainJourney =
-            Journey.newBuilder()
-                .setDep(t0 + 600)
-                .setArr(t0 + 4500)
-                .addLegs(
-                    rideLeg(
-                        tripId = "ir15",
-                        date = "2026-12-02",
-                        mode = Mode.MODE_RAIL,
-                        category = "IR",
-                        name = "IR15",
-                        fromName = "Bern",
-                        fromId = "st:Parentch:1:sloid:7000",
-                        fromSeq = 1,
-                        dep = t0 + 600,
-                        toName = "Zürich HB",
-                        toId = "st:Parentch:1:sloid:3000",
-                        toSeq = 4,
-                        arr = t0 + 4500,
-                    ),
-                )
-                .build()
-        assertFalse(matchesShare(otherTrainJourney, share))
-
-        // Selection priority: exact rides > all shared rides with extra feeder > core rides
-        assertEquals(
-            journey,
-            selectSharedJourney(listOf(coreMatchedJourney, extraLeadingWalkBusJourney, journey), share),
-        )
-        assertEquals(
-            extraLeadingWalkBusJourney,
-            selectSharedJourney(listOf(coreMatchedJourney, extraLeadingWalkBusJourney), share),
-        )
-        assertEquals(
-            coreMatchedJourney,
-            selectSharedJourney(listOf(otherTrainJourney, coreMatchedJourney), share),
-        )
-
-        // All-local journey has no separate core; default options are omitted
-        val localOnly = Journey.newBuilder().setDep(t0).setArr(t0 + 360).addLegs(busLeg).build()
-        val localShare =
-            buildShare(fromPlace, toPlace, localOnly, arriveBy = true, options = PlanOptions.getDefaultInstance())
-        assertFalse(localShare.hasCore())
-        assertFalse(localShare.hasOptions())
-        assertEquals(TimeMode.TIME_MODE_ARRIVE, localShare.mode)
-        assertEquals(t0 + 360, localShare.at)
-
-        // Walk-only journey
-        val walkOnly = Journey.newBuilder().setDep(t0).setArr(t0 + 600).addLegs(accessWalk).build()
-        val walkShare =
-            buildShare(fromPlace, toPlace, walkOnly, arriveBy = false, options = PlanOptions.getDefaultInstance())
-        assertEquals("", walkShare.rides)
-        assertFalse(walkShare.hasCore())
-        assertEquals("14:00 – 14:10 · On foot", walkShare.description)
-        assertTrue(matchesShare(walkOnly, walkShare))
-        assertFalse(matchesShare(localOnly, walkShare))
-        assertFalse(matchesShare(walkOnly, localShare))
-
-        // Sender pace options merge pace fields without overriding receiver accessibility needs
-        val receiverBase =
-            PlanOptions.newBuilder()
-                .setWalkSpeed(0.9f)
-                .setStairs(Stairs.STAIRS_NEVER)
-                .setWheelchair(true)
-                .setEscalators(false)
-                .setHills(Hills.HILLS_AVOID)
-                .setMaxWalkMin(10f)
-                .build()
-        val mergedPace = sharePaceOptions(share, receiverBase)
-        assertNotNull(mergedPace)
-        assertEquals(1.306f, mergedPace!!.walkSpeed, 1e-4f)
-        assertEquals(20f, mergedPace.maxWalkMin, 1e-4f)
-        assertEquals(60, mergedPace.transferMarginS)
-        assertEquals(Stairs.STAIRS_NEVER, mergedPace.stairs)
-        assertTrue(mergedPace.wheelchair)
-        assertFalse(mergedPace.escalators)
-        assertEquals(Hills.HILLS_AVOID, mergedPace.hills)
+    @Test
+    fun aRideIsCalledByItsStopsItsTimetabledTimeAndItsLine() {
+        assertEquals("${SLOID}3000|$dep|${SLOID}218|IC8", ride(3000, dep, 218, "IC 8", late = 300).ride.rideName())
+        val unnamed = ride(1, dep, 2, "").ride
+        assertEquals("${SLOID}1|$dep|${SLOID}2|IC", unnamed.rideName())
+        assertEquals("", ridesOf(Journey.getDefaultInstance()))
+        assertEquals(three.joinToString(" ") { it.ride.rideName() }, ridesOf(journey(*three)))
     }
 
     @Test
-    fun swissTimezoneShiftingAndAutumnDstFallbackMatchWebFixtures() {
-        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"))
-
-        val full = parseShareJson(webFullJson())!!
-        val fullArr = full.toBuilder().setMode(TimeMode.TIME_MODE_ARRIVE).build()
-
-        // Unshifted outward minute rounding (23:59:40 -> 23:59 for dep, 00:00 next day for arr)
-        assertEquals(
-            SharedQuery(false, "2026-12-02", "23:59", Instant.parse("2026-12-02T22:59:00Z").epochSecond),
-            sharedQuery(full),
-        )
-        assertEquals(
-            SharedQuery(true, "2026-12-03", "00:00", Instant.parse("2026-12-02T23:00:00Z").epochSecond),
-            sharedQuery(fullArr),
-        )
-
-        // Shifted queries from apps/web/tests/test_shared_journey.mts (10 min earlier for dep, 30 min later for arr)
-        assertEquals(
-            SharedQuery(false, "2026-12-02", "23:49", Instant.parse("2026-12-02T22:49:00Z").epochSecond),
-            sharedQuery(full, shiftMinutes = 10),
-        )
-        assertEquals(
-            SharedQuery(true, "2026-12-03", "00:30", Instant.parse("2026-12-02T23:30:00Z").epochSecond),
-            sharedQuery(fullArr, shiftMinutes = 30),
-        )
-
-        // Second 02:45 of the autumn DST night (2026-10-25 01:45 UTC = 02:45 CET after clocks went back)
-        val second0245 = Instant.parse("2026-10-25T01:45:00Z").epochSecond
-        for (mode in listOf(TimeMode.TIME_MODE_DEPART, TimeMode.TIME_MODE_ARRIVE)) {
-            val dstShare = full.toBuilder().setMode(mode).setAt(second0245.toInt()).build()
-            val q = sharedQuery(dstShare, shiftMinutes = 0)
-            assertEquals("2026-10-25", q.date)
-            assertEquals("02:45", q.time)
-            assertEquals(second0245, q.epochSeconds)
+    fun theLinksAreThoseOfAllApps() {
+        for ((n, said) in listOf("Jsru3aQDnx5", "RFZc5nLA2Kx5D4nM", "1fF1mzIXP0Qw9FW6LhfwYX").withIndex()) {
+            val rides = three.copyOf(n + 1).requireNoNulls()
+            val to = rides.last().ride.to.quay.stationId
+            val goal = station(1).toBuilder().setId(to).build()
+            // (no client is asked: a link is written without a connection)
+            val url = requireNotNull(link(station(3000), goal, journey(*rides)))
+            assertTrue(url, url.startsWith("$SITE#j1.$said."))
+            val sent = sentRides(requireNotNull(readShareLink(url.substringAfter('#'), now)).getJSONArray("timetable"))
+            assertEquals(
+                rides.map { it.ride }.map { listOf(it.line.name, it.from.quay.stationName, it.to.quay.stationName) },
+                sent.map { listOf(it.line, it.from, it.to) },
+            )
+            assertEquals(
+                rides.map { listOf(it.ride.from.aimedDep, it.ride.to.aimedArr) },
+                sent.map { listOf(it.dep, it.arr) },
+            )
+            assertEquals(rides.map { "7" to "" }, sent.map { it.fromPlatform to it.toPlatform })
+            val read = requireNotNull(readShareLink(said, now))
+            assertEquals(
+                "${SLOID}3000" to to,
+                read.getJSONObject("from").getString("id") to read.getJSONObject("to").getString("id"),
+            )
+            assertEquals(dep - 60, read.getInt("at"))
+            assertEquals(n + 1, read.getString("rides").split(' ').size)
         }
     }
 
     @Test
-    fun unicodeAndNearZeroCoordinatesRoundTripWithoutScientificNotation() {
-        val origin =
-            Place.newBuilder()
-                .setName("Genève-Aéroport · Quai 1+2 ~ 🚆")
-                .setDetail("Gare / Voie: 3, Süd")
-                .setPos(coord(0.000001, -0.0005))
-                .build()
-        val dest =
-            Place.newBuilder()
-                .setId("st:Parentch:1:sloid:7000")
-                .setName("Zürich (Hardbrücke) 'Nord' ! *")
-                .setDetail("Bahnhof ~ Ost · 12.4 km")
-                .setPos(coord(47.0, 8.0))
-                .build()
+    fun viasAndPlacesThatAreNoStationsAreInTheLink() {
+        val home = Place.newBuilder().setName("Home").setPos(coord(46.9481, 7.447425)).build()
+        val trip = journey(three[0], three[1])
+        val url = requireNotNull(link(home, station(7000), trip, station(218) to 600))
+        val read = requireNotNull(readShareLink(url.substringAfter('#'), now))
+        assertEquals(46.9481, read.getJSONObject("from").getDouble("lat"), 1e-6)
+        val via = read.getJSONArray("via").getJSONObject(0)
+        assertEquals("${SLOID}218" to 600, via.getString("id") to via.getInt("stay"))
+    }
 
-        val walk =
-            Journey.newBuilder()
-                .setDep(1_800_000_000)
-                .setArr(1_800_000_600)
-                .addLegs(
-                    Leg.newBuilder()
-                        .setWalk(
-                            Walk.newBuilder()
-                                .setKind(WalkKind.WALK_KIND_DIRECT)
-                                .setDep(1_800_000_000)
-                                .setArr(1_800_000_600)
-                                .setDurationS(600),
-                        ),
-                )
-                .build()
+    @Test
+    fun whatNoLinkCanSayIsSentWithoutOne() {
+        val abroad = Place.newBuilder().setName("Oslo").setPos(coord(60.0, 8.0)).build()
+        val sent = sentTrip(buildShare(abroad, station(218), journey(three[0])), journey(three[0]))
+        assertNull(sent.link)
+        assertTrue(sent.description.contains("Stop 3000 → "))
+        Rules.forTests = { null } // (a phone with 32 bits)
+        assertNull(link(station(3000), station(218), journey(three[0])))
+        assertNull(readShareLink("Jsru3aQDnx5", now))
+    }
 
-        val share = buildShare(origin, dest, walk, arriveBy = false, options = PlanOptions.getDefaultInstance())
-        val link = shareLink(share)
+    @Test
+    fun aLinkThatIsNotWholeIsNotRead() {
+        for (bad in
+            listOf("", "-", "a b", "s=Ab3dE6fG9h", "r=", "r=d1~2", "journey=%7B%7D", "z".repeat(5000))) assertNull(
+            bad,
+            readShareLink(bad, now),
+        )
+    }
 
-        val coordFields = link.substringAfter("#r=").split('~').takeLast(4)
-        assertEquals(listOf("-0.0005", "0.000001", "8", "47"), coordFields)
-        assertTrue("must not contain scientific notation", coordFields.none { it.contains('e', ignoreCase = true) })
+    @Test
+    fun anOlderLinkBringsItsNamesAndAsksNobody() = runBlocking {
+        val old =
+            "r=dtqqrk0~1549ulj~Bern+Bahnhof~Bern~Z%C3%BCrich%2C+HB~~st:Parentch:1:sloid:3000~7.439~46.949~8.54~47.378" +
+                "~Olten~~5k~7.9~47.35"
+        val silent = KanteClient(http = OkHttpClient.Builder().addInterceptor { throw IOException("asked") }.build())
+        val trip = requireNotNull(silent.sharedTrip(requireNotNull(readShareLink(old, now))))
+        assertNull("it does not say which trains", trip.rides)
+        assertEquals("Bern Bahnhof" to "Zürich, HB", trip.from.name to trip.to.name)
+        assertEquals("${SLOID}3000" to PlaceKind.PLACE_KIND_STATION, trip.to.id to trip.to.kind)
+        assertEquals("Olten" to 200, trip.vias.single().let { it.place.name to it.stayS })
+        assertEquals("tqqrk0".toInt(36), trip.at)
+    }
 
-        val decoded = readShareLink(link)
-        assertNotNull(decoded)
-        assertEquals(origin.name, decoded!!.from.title)
-        assertEquals("Gare / Voie: 3, Süd", decoded.from.subtitle)
-        assertEquals(dest.name, decoded.to.title)
-        assertEquals("Bahnhof ~ Ost", decoded.to.subtitle)
-        assertEquals("st:Parentch:1:sloid:7000", decoded.to.kanteId)
-        assertEquals(-0.0005, decoded.from.pos.lon, 1e-7)
-        assertEquals(0.000001, decoded.from.pos.lat, 1e-7)
-        assertEquals(8.0, decoded.to.pos.lon, 1e-7)
-        assertEquals(47.0, decoded.to.pos.lat, 1e-7)
+    @Test
+    fun aKeptTripIsReadAsItWasWrittenAndOneOfTheOldNamesIsNot() {
+        val from = station(3000).toBuilder().setDetail("Train · 158.8 km").build()
+        val vias = listOf(viaOf(station(218), 0), viaOf(station(1), 600))
+        val trip = buildShare(from, station(8590), journey(*three), arriveBy = true, vias = vias)
+        val json = JSONObject(trip.json().toString())
+        assertFalse(json.toString().contains("158.8"))
+        val read = requireNotNull(readTrip(json))
+        assertEquals("Train", read.from.detail)
+        assertEquals(trip.copy(from = read.from), read)
+        assertEquals(vias.map { it.place.id to it.stayS }, read.vias.map { it.place.id to it.stayS })
+        assertEquals("", readTrip(JSONObject(json.toString()).put("rides", ""))?.rides)
+        for (old in listOf("1.TA.91-8-B-j26-1.1.H|2026-12-02|3|5", "1549ulj", "train|20270115|1|4")) assertNull(
+            old,
+            readTrip(JSONObject(json.toString()).put("rides", old)),
+        )
+        assertNull(readTrip(JSONObject(json.toString()).apply { remove("to") }))
+        assertNull(readTrip(JSONObject()))
     }
 
     @Test
@@ -979,14 +411,7 @@ class JourneySharingTest {
                         ),
                 )
                 .build()
-        val saved =
-            requireNotNull(
-                bookmarkFor(
-                    buildShare(privateStart, target, home, false, PlanOptions.getDefaultInstance()),
-                    home,
-                    false,
-                ),
-            )
+        val saved = requireNotNull(bookmarkFor(buildShare(privateStart, target, home), home))
         assertEquals(home.shownArr, saved.arr)
         assertEquals(0, saved.arr % 60)
     }
@@ -994,112 +419,108 @@ class JourneySharingTest {
     @Test
     fun bookmarkUsesBoardingStationAndScheduledTimeWithoutPersistingGps() {
         val journey = testJourney()
-        val settings = PlanOptions.newBuilder().setWalkSpeed(1.15f).build()
-        val original = buildShare(privateStart, target, journey, false, settings)
-        val saved = requireNotNull(bookmarkFor(original, journey, false))
-        assertEquals("Bern", saved.share.from.title)
-        assertEquals("st:Parentch:1:sloid:7000", saved.share.from.kanteId)
-        assertEquals(boarding, saved.share.from.pos)
-        assertEquals(PlaceKind.PLACE_KIND_STATION, shareFrom(saved.share).kind)
-        assertEquals(exampleDep - 60, saved.share.at)
+        val original = buildShare(privateStart, target, journey)
+        val saved = requireNotNull(bookmarkFor(original, journey))
+        assertEquals("Bern", saved.trip.from.name)
+        assertEquals("${SLOID}7000", saved.trip.from.id)
+        assertEquals(boarding, saved.trip.from.pos)
+        assertEquals(PlaceKind.PLACE_KIND_STATION, saved.trip.from.kind)
+        assertEquals(exampleDep - 60, saved.trip.at)
         assertEquals(exampleDep + 120, saved.dep)
         assertEquals(journey.arr, saved.arr)
-        assertTrue(saved.share.description.startsWith("15:33 – "))
-        assertFalse(saved.share.hasOptions())
-        val text = shareJson(saved.share).toString()
+        val text = saved.trip.json().toString()
         assertFalse(text.contains("GPS") || text.contains("46.942111") || text.contains("7.422222"))
         assertEquals(original.from.pos, privateStart.pos)
-        assertTrue(original.hasOptions())
+        // The website lists none without a description (saved-places.ts), and would then remove it from here too.
+        val lines = saved.trip.json().getString("description").lines()
+        assertTrue(lines[0], lines[0].startsWith("${swissTime(exampleDep + 120)} – ${swissTime(journey.arr)} · "))
+        assertEquals(2, lines.size)
+        assertEquals(saved.trip, readTrip(saved.trip.json()))
         val elsewhere = privateStart.toBuilder().setName("Map centre").setPos(coord(46.96, 7.46)).build()
-        val second = buildShare(elsewhere, target, journey, false, settings)
-        assertEquals(saved, bookmarkFor(second, journey, false))
+        assertEquals(saved, bookmarkFor(buildShare(elsewhere, target, journey), journey))
     }
 
     @Test
-    fun arrivalBookmarkAndSenderPaceArePreservedAndExplicitStartStaysPut() {
+    fun aTripPlannedFromOnBoardStartsAtTheStopPassedLast() {
+        val ride = testJourney().legsList.last()
+        val journey =
+            Journey.newBuilder()
+                .setDep(exampleDep + 600)
+                .setArr(exampleDep + 3360)
+                .addLegs(ride.toBuilder().setRide(ride.ride.toBuilder().setOnboard(true)))
+                .build()
+        val aboard = Place.newBuilder().setName("On board IC 1 to Zürich").setPos(coord(47.2, 7.9)).build()
+        val trip = buildShare(aboard, target, journey)
+        assertEquals("Bern" to "${SLOID}7000", trip.from.name to trip.from.id)
+        // off at the next stop, which is where the ride on board begins: the link goes on from there
+        val next = journey.legsList.first { it.hasRide() }.ride
+        val off = next.toBuilder().setOnboard(true).setTo(next.from)
+        val on = journey(Leg.newBuilder().setRide(off).build(), ride(7000, exampleDep + 600, 3000, "IC 8"))
+        assertEquals("${SLOID}7000|${exampleDep + 600}|${SLOID}3000|IC8", ridesOf(on))
+        requireNotNull(sentTrip(buildShare(aboard, station(3000), on), on).link)
+    }
+
+    @Test
+    fun arrivalBookmarkIsPreservedAndAnExplicitStartStaysPut() {
         val journey = testJourney()
-        val options = PlanOptions.newBuilder().setWalkSpeed(1.25f).build()
-        val arrival = buildShare(privateStart, target, journey, true, options)
-        val saved = requireNotNull(bookmarkFor(arrival, journey, true))
-        assertEquals(journey.arr, saved.share.at)
-        assertEquals(options, saved.share.options)
-        val explicit =
-            buildShare(
-                privateStart.toBuilder().setName("Dropped pin").build(),
-                target,
-                journey,
-                false,
-                options,
-            )
-        val kept = requireNotNull(bookmarkFor(explicit, journey, false))
-        assertEquals(explicit.from, kept.share.from)
-        assertEquals(journey.dep, kept.dep)
-        assertEquals(journey.dep, kept.share.at)
+        val arrival = buildShare(privateStart, target, journey, arriveBy = true)
+        assertEquals(journey.arr, bookmarkFor(arrival, journey)?.trip?.at)
+        val explicit = buildShare(privateStart.toBuilder().setName("Dropped pin").build(), target, journey)
+        val kept = requireNotNull(bookmarkFor(explicit, journey))
+        assertEquals("15:21 – 16:27 · IC 1\n15:33 Bern → 16:27 Zürich HB · IC 1", kept.trip.description)
+        assertEquals(
+            JourneyBookmark(explicit, journey.dep, journey.shownArr),
+            kept.copy(trip = kept.trip.copy(description = null)),
+        )
+        assertEquals(journey.dep, explicit.at)
     }
 
     @Test
     fun aMissingBoardingPointCannotCauseTheGpsFixToBePersistedInstead() {
         val journey = testJourney(quayPos = false)
-        val share = buildShare(privateStart, target, journey, false, PlanOptions.getDefaultInstance())
-        assertNull(bookmarkFor(share, journey, false))
+        val share = buildShare(privateStart, target, journey)
+        assertNull(bookmarkFor(share, journey))
         val walk = journey.getLegs(0).walk.toBuilder().setTo(WalkPoint.newBuilder().setPos(boarding))
         val withEnd = journey.toBuilder().setLegs(0, Leg.newBuilder().setWalk(walk)).build()
-        assertEquals(boarding, bookmarkFor(share, withEnd, false)?.share?.from?.pos)
+        assertEquals(boarding, bookmarkFor(share, withEnd)?.trip?.from?.pos)
     }
 
     @Test
     fun aSharedJourneyStartsAndEndsAtItsStopsAndNotWhereTheSenderIs() {
         val journey = testJourney()
-        val sent =
-            shareForAll(buildShare(privateStart, target, journey, false, PlanOptions.getDefaultInstance()), journey)
-        assertEquals("Bern", sent.from.title)
-        assertEquals(boarding, sent.from.pos)
-        assertEquals(exampleDep - 60, sent.at)
-        assertFalse(shareLink(sent).contains("46.942111"))
-        // nowhere to board: the name at least is not the reader's own location
-        val walk =
-            shareForAll(
-                buildShare(
-                    privateStart,
-                    target,
-                    Journey.newBuilder().setDep(exampleDep).setArr(exampleDep + 600).build(),
-                    false,
-                    PlanOptions.getDefaultInstance(),
-                ),
-                Journey.getDefaultInstance(),
-            )
-        assertEquals("Shared start", walk.from.title)
-        val home =
-            shareForAll(buildShare(target, privateStart, journey, false, PlanOptions.getDefaultInstance()), journey)
-        assertFalse(home.to.title == "Your location")
-        val named = buildShare(target, target, journey, false, PlanOptions.getDefaultInstance())
-        assertEquals(named, shareForAll(named, journey))
+        val at = exampleDep - 86_400
+        val sent = sentTrip(buildShare(privateStart, target, journey), journey)
+        assertEquals("15:33 – 16:27 · IC 1\n15:33 Bern → 16:27 Zürich HB · IC 1", sent.description)
+        val read = requireNotNull(readShareLink(requireNotNull(sent.link).substringAfter('#'), at))
+        assertEquals("${SLOID}7000", read.getJSONObject("from").getString("id"))
+        val home = sentTrip(buildShare(target, privateStart, journey), journey)
+        val goal = requireNotNull(readShareLink(requireNotNull(home.link).substringAfter('#'), at)).getJSONObject("to")
+        assertFalse("where the sender is", goal.has("lat"))
     }
 
-    /** The links are the website's own (sharedJourneyUrl()). */
     @Test
-    fun theStopInBetweenOfASharedJourneyIsKept() {
-        val ends = "d1k2~abc~A~~B~~st:Parentch:1:sloid:3000~7.4~46.9~8.5~47.3"
-        val stop = "Olten~st:Parentch:1:sloid:218~xc~7.9~47.35"
-        val one = requireNotNull(readShareLink("#r=$ends~$stop"))
-        assertEquals("Olten", one.via.title)
-        assertEquals("st:Parentch:1:sloid:218", one.via.kanteId)
-        assertEquals(1200, one.viaStayS)
-        assertTrue(shareLink(one).endsWith("~$stop"))
-        assertEquals(one, parseShareJson(shareJson(one)))
-        assertEquals(one, validShare(one))
-        assertEquals(one, readShareLink("#r=" + "$ends~$stop".replace("~", "%7E")))
-        assertEquals(
-            "st:Parentch:1:sloid:7000",
-            readShareLink("#r=" + ends.replace("~7.4~", "~st:Parentch:1:sloid:7000~7.4~") + "~$stop")!!.from.kanteId,
-        )
-        // several: only the web app can open those, and a saved one is not read (and so not rewritten) without them
-        assertNull(readShareLink("#r=$ends~$stop~$stop"))
-        assertTrue(hasSeveralVias("r=$ends~$stop~$stop"))
-        assertFalse(hasSeveralVias("r=$ends~$stop") || hasSeveralVias("r=$ends"))
-        val several =
-            shareJson(one).apply { getJSONObject("via").put("next", getJSONObject("via").toString().let(::JSONObject)) }
-        assertNull(parseShareJson(several))
+    fun aPlaceOnTheWalkToTheFirstStopKeepsTheStartAndAWalkIsSharedAtItsDeparture() {
+        fun from(journey: Journey, arriveBy: Boolean = false, vias: List<Via> = emptyList()): JSONObject {
+            val sent = sentTrip(buildShare(privateStart, target, journey, arriveBy, vias), journey)
+            return requireNotNull(readShareLink(requireNotNull(sent.link).substringAfter('#'), exampleDep))
+        }
+        val journey = testJourney()
+        val access = journey.getLegs(0).walk
+        val byCafe =
+            journey
+                .toBuilder()
+                .setLegs(0, Leg.newBuilder().setWalk(access.toBuilder().setKind(WalkKind.WALK_KIND_TO_VIA)))
+                .addLegs(1, Leg.newBuilder().setWalk(access.toBuilder().setKind(WalkKind.WALK_KIND_FROM_VIA)))
+                .build()
+        val cafe = Place.newBuilder().setName("Café").setPos(boarding).build()
+        assertTrue(from(byCafe, vias = listOf(viaOf(cafe, 600))).getJSONObject("from").has("lat"))
+        val atStop = viaOf(station(7000), 600)
+        assertTrue(from(journey, vias = listOf(atStop)).getJSONObject("from").has("lat"))
+        assertFalse(from(journey, vias = listOf(viaOf(station(218), 600))).getJSONObject("from").has("lat"))
+        val onFoot = journey.toBuilder().clearLegs().addLegs(journey.getLegs(0)).build()
+        val walk = from(onFoot, arriveBy = true)
+        assertEquals("" to onFoot.dep, walk.getString("rides") to walk.getInt("at"))
+        assertFalse(walk.optBoolean("arrive_by"))
     }
 
     private fun rideLeg(
@@ -1142,3 +563,5 @@ class JourneySharingTest {
             )
             .build()
 }
+
+private const val SLOID = "st:Parentch:1:sloid:"

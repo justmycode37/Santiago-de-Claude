@@ -375,14 +375,12 @@ final class SkiDayStore {
     private static func shared(_ j: Journey?, from: JourneyEnd, to: JourneyEnd, arriveBy: Bool,
                                at: Date) -> SharedJourney
     {
-        let core = j?.coreKey ?? ""
-        return SharedJourney(
+        SharedJourney(
             from: from,
             to: to,
             arriveBy: arriveBy,
             at: Int(at.timeIntervalSince1970),
-            rides: j?.ridesKey ?? "",
-            core: core.isEmpty ? nil : core
+            rides: j?.ridesKey ?? ""
         )
     }
 

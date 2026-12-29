@@ -77,7 +77,7 @@ macro_rules! timed {
 
 const INF: Secs = Secs::MAX;
 const R: usize = MAX_RIDES + 1;
-const MAX_CONT_GAP: Secs = 3 * 3600;
+pub const MAX_CONT_GAP: Secs = 3 * 3600;
 const MAX_PACKED_TIME: Secs = 1 << (32 - ENT_BITS);
 const MAX_KEEP_SLOTS: usize = 32_768;
 const MAX_KEEP_BOARDS: usize = 131_072;
@@ -1484,13 +1484,17 @@ impl<'a> Engine<'a> {
                 }
                 let si = self.s.stop_slot.get(vs) as usize;
                 let (r, bound) = (self.s.lab[si][k - 1].ready, self.s.hot[si].bound);
+                let again = j > 0 && self.s.sflags.get(vs - n_st) & F_VIA != 0;
                 if check_others {
-                    if let Some(c) = cur.as_ref() {
+                    if let Some(c) = cur.as_mut() {
+                        // Alternatives skip this trip. Prefer boarding it at the via to riding past and back.
+                        if again && !c.skipped(i) && (r..bound).contains(&c.dep(times, i)) {
+                            *c = Cur { pos: i as u16, blay: j as u8, rec: NONE, slot: NONE, ..*c };
+                        }
                         self.ride_alternatives::<L>(k, h, p, i, c, r..bound);
                         continue;
                     }
                 }
-                let again = j > 0 && self.s.sflags.get(vs - n_st) & F_VIA != 0;
                 let upper = cur.as_ref().map_or(bound, |c| bound.min(c.dep(times, i) + again as Secs));
                 let worth = match cur {
                     Some(c) if plain && c.slot != NONE && !again => self.prev_dep_ge(h, i, c, r),

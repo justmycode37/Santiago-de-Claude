@@ -4,6 +4,7 @@ import {
   fareRow,
   journeyDescription,
   journeyForAll,
+  shareUrl,
   journeyHeadline,
   overview,
   shareJourney,
@@ -34,7 +35,6 @@ import { SLOTS } from '../extensions/slots.ts';
 import { LAYERS } from '../layers.ts';
 import { nowMs } from '../now.ts';
 import { PRICING_HISTORY } from '../pricing-history.ts';
-import { linkPage, sharedJourneyUrl } from '../shared-journey.ts';
 import { fromSwiss } from '../swiss-time.ts';
 import { icon } from './icons.ts';
 import { calendarFile } from './trip-calendar.ts';
@@ -81,14 +81,14 @@ function saveToCalendar() {
   if (!trip || !journey.conn) return;
   const start = connStart(journey.conn),
     end = Math.max(start + 60000, journey.conn.arr * 1000),
-    url = sharedJourneyUrl(linkPage(location.href, window.APP_CONFIG?.appUrl), trip);
+    url = shareUrl(trip);
   const file = calendarFile({
     title: `${trip.from.title} → ${trip.to.title}`,
     start,
     end,
     place: trip.from.title,
-    notes: `${journeyDescription()}\n${url}`,
-    url,
+    notes: [journeyDescription(), url].filter(Boolean).join('\n'),
+    ...(url && { url }),
     id: `${start}-${end}@santiago`,
     made: Date.now(),
   });

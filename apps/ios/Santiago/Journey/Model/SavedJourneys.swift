@@ -20,16 +20,18 @@ nonisolated struct SavedJourney: Identifiable, Hashable, Codable, Sendable {
         ([j.from] + (j.via?.all.map(\.place) ?? []) + [j.to]).withoutRepeats.map { JourneyEnd.shown($0.title) }
     }
     /// "Bern → Zürich HB", for a title on two lines: the arrow stands with the second name.
-    /// - Parameter isRoomy: a short name has a line of its own, and is not broken
-    func ends(isRoomy: Bool = true) -> String {
+    /// A short name has a line of its own, and is not broken. (With large text it may be: `TwoEnds`.)
+    var ends: String {
         func whole(_ s: String) -> String {
-            !isRoomy || s.count > 20 ? s : s.replacingOccurrences(
+            s.count > 20 ? s : s.replacingOccurrences(
                 of: " ",
                 with: "\u{A0}"
             )
         }
         return names.count < 2 ? names[0] : "\(whole(names[0])) →\u{A0}\(whole(names[names.count - 1]))"
     }
+    /// "Bern", "Zürich HB"; one name where both are the same.
+    var endNames: [String] { names.count < 2 ? names : [names[0], names[names.count - 1]] }
     /// "via Olten, Zürich HB", what `ends` leaves out.
     var viaText: String? {
         guard names.count > 2 else { return nil }
@@ -109,6 +111,12 @@ nonisolated struct SavedJourneyLog: Sendable {
             e.arr = arr
             return e
         }
+    }
+
+    /// A ride of `j` leaves at another minute by now: it is kept as it is.
+    mutating func renew(_ j: SharedJourney, _ d: SavedJourneyDraft) {
+        guard let i = items.firstIndex(where: { Self.same($0.j, j) }) else { return }
+        (items[i].j, items[i].dep, items[i].arr) = (d.journey, d.dep, d.arr)
     }
 
     /// Brings a removed one back as it was ("Undo"); false when it is over, saved again meanwhile, or there is no room.

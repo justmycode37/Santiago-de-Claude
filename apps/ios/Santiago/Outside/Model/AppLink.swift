@@ -21,11 +21,11 @@ nonisolated enum AppLink: Equatable, Sendable {
     init?(_ url: URL) {
         guard !url.isFileURL, let scheme = url.scheme?.lowercased() else { return nil }
         if scheme == "geo" { self = .share(.init(text: url.absoluteString)); return }
-        if SharedJourney.isLink(url) { self = .journey(url); return }
         guard scheme == OutsideLink.scheme || url.host() == Self.web else { return nil }
         if let page = url.fragment(percentEncoded: true).flatMap(Self.init(pageHash:)) { self = page; return }
         if let go = url.fragment(percentEncoded: true)
             .flatMap({ OutsideLink(hash: "#" + $0) }) { self = .go(go); return }
+        if SharedJourney.isLink(url) { self = .journey(url); return }
         guard let shared = SharedPlace.shared(url: url) else { return nil }
         self = .share(shared)
     }
