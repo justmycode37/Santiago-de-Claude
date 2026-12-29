@@ -98,27 +98,9 @@ nonisolated enum LineColors {
     static func color(for line: ShownLine, table: Table = bundled) -> LineColor {
         let cat = line.category.uppercased(), num = line.number
         let numbered = num.contains { $0.isLetter || $0.isNumber }
-        let refs = longDistance.contains(cat) || !numbered ? [] : [cat + num, num]
+        let refs = LineCategories.longDistance.contains(cat) || !numbered ? [] : [cat + num, num]
         return colorOf(operator: line.operator, refs: refs, to: line.to, table: table)
     }
-
-    private static let longDistance: Set<String> = [
-        "IC",
-        "ICE",
-        "ICN",
-        "EC",
-        "IR",
-        "RJ",
-        "RJX",
-        "TGV",
-        "NJ",
-        "EN",
-        "PE",
-        "GEX",
-        "BEX",
-        "VAE",
-        "EXT"
-    ]
 
     /// The colour of a line of `operator` (as the timetable names it) that goes by one of `refs` (the first the table
     /// has counts: "S7" before "7").
@@ -218,33 +200,10 @@ nonisolated enum LineColors {
     /// The mode a timetable category stands for; any other category is a bus.
     static func categoryMode(_ category: String?) -> LineMode {
         let c = (category ?? "").uppercased()
-        if [
-            "IC",
-            "ICE",
-            "ICN",
-            "IR",
-            "IRE",
-            "EC",
-            "EN",
-            "EXT",
-            "NJ",
-            "RE",
-            "R",
-            "RB",
-            "S",
-            "SN",
-            "PE",
-            "TGV",
-            "RJ",
-            "RJX",
-            "GEX",
-            "BEX",
-            "VAE",
-            "TER"
-        ].contains(c) { return .train }
-        if ["T", "TRAM", "M"].contains(c) { return .tram }
-        if ["BAT", "FAE", "BAV"].contains(c) { return .boat }
-        if ["FUN", "PB", "GB", "SL", "LB", "ASC"].contains(c) { return .cable }
+        if LineCategories.train.contains(c) { return .train }
+        if LineCategories.tram.contains(c) { return .tram }
+        if LineCategories.boat.contains(c) { return .boat }
+        if LineCategories.cable.contains(c) { return .cable }
         return .bus
     }
 
@@ -254,9 +213,9 @@ nonisolated enum LineColors {
         var n = number.contains { $0.isLetter || $0.isNumber } ? number : ""
         while n.count > 1, n.hasPrefix("0"), n.dropFirst().first?.isNumber == true { n.removeFirst() }
         if n.isEmpty { return c }
-        if ["S", "SN"].contains(c) { return c + n }
-        if ["R", "RE", "IR", "IC", "EC", "ICE"].contains(c) { return "\(c) \(n)" }
-        if ["B", "T", "BUS", "TRAM"].contains(c) { return n }
+        if LineCategories.joined.contains(c) { return c + n }
+        if LineCategories.spaced.contains(c) { return "\(c) \(n)" }
+        if LineCategories.unprefixed.contains(c) { return n }
         return "\(c) \(n)".trimmingCharacters(in: .whitespaces)
     }
 }

@@ -44,7 +44,14 @@ internal object JourneyData {
             val table = JSONObject(assets.open("line-colors.json").bufferedReader().use { it.readText() })
             val palette =
                 table.getJSONObject("palette").mapValues { c ->
-                    LineColors(c.getString("bg"), c.getString("fg"), c.getString("line"), c.getString("dline"), c.getString("edge"), c.getString("dedge"))
+                    LineColors(
+                        c.getString("bg"),
+                        c.getString("fg"),
+                        c.getString("line"),
+                        c.getString("dline"),
+                        c.getString("edge"),
+                        c.getString("dedge"),
+                    )
                 }
             val operators = table.getJSONObject("operators")
             operators.mapValues { entries ->

@@ -186,6 +186,7 @@ const REAL = new Set(
     'toast.ts',
     'announce.ts',
     'line-colors.ts',
+    '../../../shared/lines/categories.mts',
     '../../../shared/lines/palette.mts',
     '../../../shared/lines/operators.mts',
     'dom.ts',

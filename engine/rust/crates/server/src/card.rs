@@ -7,7 +7,7 @@ pub const H: u32 = 630;
 /// With more rides than this, the changes in between are only counted.
 const MOST_RIDES: usize = 4;
 const GROUND: &str = "#151719";
-const PETROL: &str = "176B87";
+
 pub struct Ride {
     /// "IC 1", "S3", "9"
     pub label: String,
@@ -44,6 +44,7 @@ struct Catalogue {
     operators: HashMap<String, HashMap<String, Vec<Choice>>>,
     trams: HashMap<String, HashMap<String, String>>,
     palette: HashMap<String, Color>,
+    fallback: Color,
 }
 
 /// The same palette as the apps, compiled for the card's background by shared/lines/build.mts.
@@ -91,7 +92,7 @@ pub fn color_of(operator: &str, category: &str, number: &str, tram: bool, to: &s
         }
     }
     let default = || lines?.get("*")?.first().map(|c| &c.color);
-    &COLORS.palette[key.or_else(default).map_or(PETROL, String::as_str)]
+    key.or_else(default).and_then(|key| COLORS.palette.get(key)).unwrap_or(&COLORS.fallback)
 }
 
 pub fn escape(s: &str) -> String {
@@ -266,7 +267,7 @@ mod tests {
         assert_eq!(bern.fg, "14161A");
         assert_eq!(color_of("Verkehrsbetriebe Zürich", "T", "06", true, "").bg, "D89D3E");
         assert_eq!(color_of(SBB, "IC", "1", false, "").bg, "DD3327");
-        assert_eq!(color_of("Nobody", "B", "1", false, "").bg, PETROL);
+        assert_eq!(color_of("Nobody", "B", "1", false, "").bg, "176B87");
         assert_eq!(color_of("PostAuto AG", "B", "1", false, "Delémont, gare").bg, "305FEF");
     }
 }

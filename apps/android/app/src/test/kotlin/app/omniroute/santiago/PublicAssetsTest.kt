@@ -1,10 +1,10 @@
 package app.omniroute.santiago
 
 import android.content.Context
+import androidx.compose.ui.graphics.Color
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.i18n.TranslationAssetSource
 import app.omniroute.santiago.i18n.TranslationAssets
-import androidx.compose.ui.graphics.Color
 import app.omniroute.santiago.journeys.JourneyData
 import app.omniroute.santiago.journeys.badgeEdgeColor
 import app.omniroute.santiago.map.platformPack

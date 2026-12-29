@@ -22,3 +22,5 @@ shared/lines/operators.mts linguist-generated=true
 apps/android/app/src/main/kotlin/app/omniroute/santiago/community/PlaceCatalog.kt linguist-generated=true
 apps/ios/SantiagoTests/Station3DFixture.swift linguist-generated=true
 apps/ios/SantiagoTests/Station3DParityData.swift linguist-generated=true
+apps/ios/SantiagoShared/Model/LineCategories.swift linguist-generated=true
+apps/android/app/src/main/kotlin/app/omniroute/santiago/journeys/LineCategories.kt linguist-generated=true

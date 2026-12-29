@@ -16,29 +16,43 @@ const WHITE = '#FFFFFF',
   SBB_RED = '#EB0000',
   PLAIN = '#5B6370';
 const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-const luminance = (hex: string) =>
-  ((r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b)(
-    ...(channels(hex).map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)) as [
-      number,
-      number,
-      number,
-    ]),
-  );
-const mix = (a: string, b: string, t: number, divisor = 1) =>
-  ((ca, cb) =>
+function luminance(hex: string) {
+  const [r, g, b] = channels(hex)
+    .map((v) => v / 255)
+    .map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+export function contrast(a: string, b: string) {
+  const x = luminance(a),
+    y = luminance(b);
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+function mix(a: string, b: string, t: number, divisor = 1) {
+  const target = channels(b);
+  return (
     '#' +
-    ca
+    channels(a)
       .map((v, i) =>
-        Math.round(v + ((cb[i] - v) * t) / divisor)
+        Math.round(v + ((target[i] - v) * t) / divisor)
           .toString(16)
           .padStart(2, '0'),
       )
       .join('')
-      .toUpperCase())(channels(a), channels(b));
-const grey = (hex: string) => ((c) => Math.max(...c) - Math.min(...c) < 30)(channels(hex));
-function onGround(colour: string, fg: string, ground: string, to: string, enough: number, target: number, android: boolean) {
+      .toUpperCase()
+  );
+}
+function onGround(
+  colour: string,
+  fg: string,
+  ground: string,
+  to: string,
+  enough: number,
+  target: number,
+  android: boolean,
+) {
   if (contrast(colour, ground) >= enough) return colour;
-  if (grey(colour)) return contrast(fg, ground) >= 3 ? fg : to;
+  const rgb = channels(colour);
+  if (Math.max(...rgb) - Math.min(...rgb) < 30) return contrast(fg, ground) >= 3 ? fg : to;
   // Keep the original rounding at half-channel boundaries on each platform.
   for (let i = 1, t = 0.1; i < 10; i++, t += 0.1) {
     const c = mix(colour, to, android ? i : t, android ? 10 : 1);
@@ -46,17 +60,16 @@ function onGround(colour: string, fg: string, ground: string, to: string, enough
   }
   return to;
 }
-export const contrast = (a: string, b: string) =>
-  ((la, lb) => (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05))(luminance(a), luminance(b));
 export function colorsOf(bg: string, text?: string | null, android = false): LineColor {
   const minimum = android ? 3 : 4.5,
-    fg = text && contrast(bg, text) >= minimum
-      ? text
-      : contrast(bg, WHITE) >= minimum
-        ? WHITE
-        : android || contrast(bg, INK) >= minimum
-          ? INK
-          : '#000000';
+    fg =
+      text && contrast(bg, text) >= minimum
+        ? text
+        : contrast(bg, WHITE) >= minimum
+          ? WHITE
+          : android || contrast(bg, INK) >= minimum
+            ? INK
+            : '#000000';
   return {
     bg,
     fg,
@@ -85,3 +98,11 @@ for (const op of [VBZ, VBG, VBZ_INFO]) {
   }
 }
 trams[VBZ]['6'] = trams[VBZ_INFO]['6'] = 'D89D3E';
+
+// Keep the order of alternatives. When a train splits, two destinations can match.
+export function choices(entry: string) {
+  return entry.split('|').map((row) => {
+    const [color, ends] = row.split('@');
+    return { color, ends: ends?.split(';') };
+  });
+}

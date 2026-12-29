@@ -504,7 +504,7 @@ checked in, never edited by hand, and `npm run check` fails when one is not what
 | Data | The one copy |
 |---|---|
 | the address of the server | `shared/server.json` |
-| line colours | `shared/lines/operators.mts` |
+| line colours and categories | [`shared/lines/`](line-colours.md) |
 | what is over each boarding point | `engine/rust/crates/answer/src/shelter.json` (built into the engine) |
 | stops and platforms | `data/stops/platforms.js` |
 | Web and Android search categories and languages | `shared/catalogs/categories.mts`, `shared/catalogs/languages.mts` |

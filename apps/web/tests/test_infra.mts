@@ -686,7 +686,7 @@ test('external host allowlist, i18n dictionaries & bar-targets', () => {
   const srcDir = path.join(ROOT, 'apps/web/src'),
     found = new Set<string>();
   const files = [
-    ...[srcDir, path.join(ROOT, 'shared/catalogs')].flatMap((dir) =>
+    ...[srcDir, path.join(ROOT, 'shared/catalogs'), path.join(ROOT, 'shared/lines')].flatMap((dir) =>
       fs
         .readdirSync(dir, { recursive: true, encoding: 'utf8' })
         .filter((f) => /\.m?ts$/.test(f) && !/^gen[\\/]/.test(f))

@@ -1,18 +1,24 @@
+import { categories } from '../../../shared/lines/categories.mts';
 import { LINE_COLOR_DATA } from '../../../shared/lines/operators.mts';
-import { colorsOf, contrast, FALLBACK, trams, type LineColor, type LineKind } from '../../../shared/lines/palette.mts';
+import {
+  choices,
+  colorsOf,
+  contrast,
+  FALLBACK,
+  trams,
+  type LineColor,
+  type LineKind,
+} from '../../../shared/lines/palette.mts';
 import { Mode } from './kante-api.ts';
 export { colorsOf, contrast, type LineColor };
-export const categoryMode = (category: string | null | undefined): 'train' | 'tram' | 'bus' | 'boat' | 'cable' =>
-  ((c) =>
-    /^(IC|ICE|ICN|IR|IRE|EC|EN|EXT|NJ|RE|R|RB|S|SN|PE|TGV|RJ|RJX|GEX|BEX|VAE|TER)$/.test(c)
-      ? 'train'
-      : /^(T|TRAM|M)$/.test(c)
-        ? 'tram'
-        : /^(BAT|FAE|BAV)$/.test(c)
-          ? 'boat'
-          : /^(FUN|PB|GB|SL|LB|ASC)$/.test(c)
-            ? 'cable'
-            : 'bus')((category || '').toUpperCase());
+export function categoryMode(category: string | null | undefined): 'train' | 'tram' | 'bus' | 'boat' | 'cable' {
+  const c = (category || '').toUpperCase();
+  if (categories.train.includes(c)) return 'train';
+  if (categories.tram.includes(c)) return 'tram';
+  if (categories.boat.includes(c)) return 'boat';
+  if (categories.cable.includes(c)) return 'cable';
+  return 'bus';
+}
 const APP_MODE: Partial<Record<Mode, ReturnType<typeof categoryMode>>> = {
   [Mode.RAIL]: 'train',
   [Mode.RACK]: 'train',
@@ -45,12 +51,6 @@ function zurichTramColor(operator: string, ref: string) {
   const num = tram && /^(?:T(?:RAM)?|M)(\d+)$/.exec(refOf(ref))?.[1];
   return num ? tram[refOf(num)] : undefined;
 }
-const lineTo = (entry: string, to: string | null | undefined) =>
-  ((ends) =>
-    entry
-      .split('|')
-      .map((l) => l.split('@'))
-      .find(([, places]) => places.split(';').some((p) => ends.includes(p)))?.[0] || '')((to || '').split(' | '));
 export function lineColorOf(
   operator: string | null | undefined,
   refs: string[],
@@ -60,9 +60,16 @@ export function lineColorOf(
   const op = (operator || '').trim().toLowerCase(),
     of = LINE_COLOR_DATA[op];
   let entry = (refs.length && zurichTramColor(op, refs[0])) || (of && refs.map((r) => of[refOf(r)]).find(Boolean));
-  if (entry?.includes('@')) entry = lineTo(entry, to);
+  if (entry?.includes('@')) {
+    const destinations = (to || '').split(' | ');
+    entry = choices(entry).find(({ ends }) => ends?.some((p) => destinations.includes(p)))?.color;
+  }
   entry ||= of?.['*'];
   if (!entry) return FALLBACK[kind];
+  const cached = known.get(entry);
+  if (cached) return cached;
   const [bg, text] = entry.split(' ');
-  return known.get(entry) ?? known.set(entry, colorsOf('#' + bg, text ? '#' + text : null)).get(entry)!;
+  const color = colorsOf('#' + bg, text && '#' + text);
+  known.set(entry, color);
+  return color;
 }
