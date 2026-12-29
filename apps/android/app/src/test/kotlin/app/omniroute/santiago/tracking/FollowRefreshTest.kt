@@ -7,9 +7,8 @@ import android.content.Context
 import android.os.Looper
 import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
-import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.*
 import app.omniroute.santiago.transfers.directionsUnavailable
-import com.google.protobuf.MessageLite
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -23,6 +22,9 @@ import kante.v1.RefreshResponse
 import kante.v1.SaidRide
 import kante.v1.Trip
 import kante.v1.WalkRequest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -32,7 +34,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -42,6 +46,8 @@ import org.robolectric.shadows.ShadowAlarmManager
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class FollowRefreshTest {
+    @get:Rule val folder = TemporaryFolder()
+
     /** Drive the paused Android looper while the local HTTP interceptor and routing coroutine run. */
     private fun pumpUntil(ready: () -> Boolean) {
         val main = shadowOf(Looper.getMainLooper())
@@ -127,10 +133,7 @@ class FollowRefreshTest {
         }
     }
 
-    /**
-     * A Refresh answer changes the platform and arrival time. Hold the first PlanWalk response until new mobility
-     * settings cause a replacement request. All requests stay in-process.
-     */
+    /** A platform change affects the private access walk. Only public ride updates may reach HTTP. */
     @Test
     fun platformMoveWaitsForTheLatestAccessibleRouteAndReschedulesItsAlarm() {
         val app = ApplicationProvider.getApplicationContext<Application>()
@@ -166,34 +169,38 @@ class FollowRefreshTest {
                 .addCalls(ride.to.toBuilder().setArr(ride.to.arr + 120))
                 .build()
         val requests = CopyOnWriteArrayList<WalkRequest>()
-        val release = CountDownLatch(1)
+        val local =
+            LocalEngine(
+                LocalEngine.Parts(
+                    folder.root,
+                    { _, _, _ ->
+                        WalkSession { request ->
+                            requests.add(request)
+                            val points = TestTrips.line(TestTrips.walkStart, changed.pos.ll(), 4)
+                            walk
+                                .toBuilder()
+                                .setStepFree(true)
+                                .setDistanceM(if (requests.size == 1) 111 else 222)
+                                .setGeometry(TestTrips.encode(points))
+                                .setNetwork(Range.newBuilder().setTo(4))
+                                .addAllLevels(points.map { Floor.newBuilder().setLevel(0f).build() })
+                                .setTo(walk.to.toBuilder().setQuay(changed).setPos(changed.pos))
+                                .build()
+                                .toByteArray()
+                        }
+                    },
+                    { _, _, _ -> error("unexpected fetch") },
+                ),
+            )
+        val sent = CopyOnWriteArrayList<String>()
         val http =
             OkHttpClient.Builder()
                 .addInterceptor { chain ->
                     val req = chain.request()
-                    val result: MessageLite =
-                        when (req.url.pathSegments.last()) {
-                            "Refresh" -> refreshed(trip, start.dep, walk.arr)
-                            "PlanWalk" -> {
-                                val body = Buffer().also { req.body!!.writeTo(it) }
-                                body.skip(5)
-                                val query = WalkRequest.parseFrom(body.readByteArray())
-                                requests.add(query)
-                                val first = requests.size == 1
-                                if (first) release.await(8, TimeUnit.SECONDS)
-                                val points = TestTrips.line(TestTrips.walkStart, changed.pos.ll(), 4)
-                                walk
-                                    .toBuilder()
-                                    .setStepFree(true)
-                                    .setDistanceM(if (first) 111 else 222)
-                                    .setGeometry(TestTrips.encode(points))
-                                    .setNetwork(Range.newBuilder().setTo(4))
-                                    .addAllLevels(points.map { Floor.newBuilder().setLevel(0f).build() })
-                                    .setTo(walk.to.toBuilder().setQuay(changed).setPos(changed.pos))
-                                    .build()
-                            }
-                            else -> throw java.io.IOException("Unexpected method")
-                        }
+                    val method = req.url.pathSegments.last()
+                    sent.add(method)
+                    if (method != "Refresh") throw java.io.IOException("Unexpected method")
+                    val result = refreshed(trip, start.dep, walk.arr)
                     val bytes = Buffer().writeByte(0).writeInt(result.serializedSize).write(result.toByteArray())
                     val status = "grpc-status:0\r\n".toByteArray()
                     bytes.writeByte(128).writeInt(status.size).write(status)
@@ -213,7 +220,9 @@ class FollowRefreshTest {
         fun saved() = Journey.parseFrom(Base64.decode(store.getString("journey", null), Base64.NO_WRAP))
         val previousClient = Follow.client
         try {
-            Follow.client = KanteClient("https://example.invalid/", http)
+            local.isInFront(true)
+            runBlocking { withTimeout(2_000) { local.state.first { it == LocalEngine.State.Open } } }
+            Follow.client = KanteClient("https://example.invalid/", http, EngineSides(local))
             Follow.preferences(false, true, false, app, initial)
             Follow.setAppVisible(true)
             Follow.start(app, start, "Start", "Gamma")
@@ -228,19 +237,60 @@ class FollowRefreshTest {
             Follow.preferences(false, true, false, app, accessible)
             pumpUntil { requests.size == 2 }
             assertEquals(accessible, requests[1].options)
-            release.countDown()
             pumpUntil { Follow.state.value!!.journey.getLegs(0).walk.distanceM == 222 }
+            assertEquals(setOf("Refresh"), sent.toSet())
             assertEquals(222, saved().getLegs(0).walk.distanceM)
             assertEquals(2, saved().legsCount)
             assertEquals(changed, saved().getLegs(0).walk.to.quay)
             assertEquals(old + 120_000L, alarms.scheduledAlarms.single().triggerAtMs)
         } finally {
-            release.countDown()
             Follow.stop(app)
+            local.isInFront(false)
             Follow.setAppVisible(false)
             Follow.client = previousClient
             ShadowAlarmManager.setAutoSchedule(true)
             http.dispatcher.executorService.shutdown()
         }
+    }
+
+    /** Hold the first walk until a new mobility setting prompts the second. Return the obsolete answer last. */
+    private class WalkSession(val answer: (WalkRequest) -> ByteArray) : EngineSession {
+        private val tasks = ArrayDeque<EngineTask>()
+        private var held: EngineTask.Said? = null
+
+        override fun front(on: Boolean, now: Long) {
+            tasks += if (on) EngineTask.Is(LocalEngine.State.Open) else EngineTask.Ended
+        }
+
+        override fun ask(id: Long, method: String, request: ByteArray, alone: Boolean, now: Long) {
+            if (method != "CachedWalk" || !alone) {
+                tasks += EngineTask.Said(id, LocalEngine.Answer.None)
+                return
+            }
+            val completed = EngineTask.Said(id, LocalEngine.Answer.Done(answer(WalkRequest.parseFrom(request)), true))
+            val first = held
+            if (first == null) held = completed
+            else {
+                tasks += completed
+                tasks += first
+                held = null
+            }
+        }
+
+        override fun next(now: Long) = tasks.removeFirstOrNull() ?: EngineTask.Wait(-1)
+
+        override fun again(online: Boolean, now: Long) {}
+
+        override fun memoryIsShort(now: Long) {}
+
+        override fun prepare(request: ByteArray, wakes: Boolean, now: Long) = error("unexpected prepare")
+
+        override fun cancel(id: Long, now: Long) {}
+
+        override fun room(memory: Boolean, storage: Boolean) {}
+
+        override fun got(id: Long, file: EngineFile, came: Long, now: Long) {}
+
+        override fun free() {}
     }
 }
