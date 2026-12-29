@@ -93,7 +93,8 @@ nonisolated extension JourneyPlanning {
     /// The request for a trip: from a position to a position (a station found by the engine's search goes as its id,
     /// so the trip ends at the station, not at a door near its middle), at a time ("leave at" or "arrive by"; nil:
     /// now), with the traveller's routing options.
-    static func request(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D, toKanteID: String?, at time: Date?,
+    static func request(from: CLLocationCoordinate2D, fromStation: String? = nil,
+                        to: CLLocationCoordinate2D, toKanteID: String?, at time: Date?,
                         arriveBy: Bool,
                         options: Kante_V1_PlanOptions, via: JourneyVia? = nil) -> Kante_V1_PlanRequest
     {
@@ -115,6 +116,12 @@ nonisolated extension JourneyPlanning {
             v.stayS = UInt32(clamping: via.stayS)
             v.place = via.place.ref
             return v
+        }
+        // Public timetable searches need no coordinates, including on subsequent pages.
+        if let fromStation, fromStation.hasPrefix("st:"), dest.hasID, r.via.allSatisfy({ $0.place.hasID }) {
+            r.from = .with { $0.id = fromStation }
+            r.to.clearPos()
+            for i in r.via.indices { r.via[i].place.clearPos() }
         }
         return r
     }

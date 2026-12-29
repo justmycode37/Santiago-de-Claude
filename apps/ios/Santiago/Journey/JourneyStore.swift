@@ -496,6 +496,7 @@ final class JourneyStore {
         let last = try await JourneyPlanner(plan: engine.plan)
             .lastConnection(
                 from: from.coordinate,
+                fromStation: join == nil ? JourneyEnd(from).station : nil,
                 to: to.coordinate,
                 toKanteID: to.kanteID,
                 date: day,

@@ -73,7 +73,8 @@ nonisolated struct LastConnection: Sendable {
 }
 
 nonisolated extension JourneyPlanner {
-    @concurrent func lastConnection(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D, toKanteID: String? = nil,
+    @concurrent func lastConnection(from: CLLocationCoordinate2D, fromStation: String? = nil,
+                                    to: CLLocationCoordinate2D, toKanteID: String? = nil,
                                     date: String,
                                     options: Kante_V1_PlanOptions,
                                     lessOutside: Bool = false) async throws -> LastConnection
@@ -81,6 +82,7 @@ nonisolated extension JourneyPlanner {
         guard let night = LastConnection.night(date) else { return LastConnection() }
         let request = JourneyPlanning.request(
             from: from,
+            fromStation: fromStation,
             to: to,
             toKanteID: toKanteID,
             at: night.arriveBy,

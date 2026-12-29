@@ -91,7 +91,52 @@ final class LiveSessionTests: XCTestCase {
         }
     }
 
-    /// The engine over the wire: one journey to every plan, one answer for every ride, and no internet for all the rest.
+    /// Private plans and refreshed journeys must reach this session, even when a followed trip is restored.
+    private nonisolated final class Device: EngineSession {
+        private var tasks: [EngineTask] = []
+        func front(_ on: Bool, _ now: Int64) { tasks.append(.state(on ? .open : .closed)) }
+        func next(_ now: Int64) -> EngineTask { tasks.isEmpty ? .wait(till: -1) : tasks.removeFirst() }
+        func ask(_ id: UInt64, _ method: String, _ request: Data, alone: Bool, _ now: Int64) {
+            let answer: Data?
+            switch method {
+            case "CachedPlan":
+                guard let r = try? Kante_V1_PlanRequest(serializedBytes: request) else {
+                    return tasks.append(.said(id, .none))
+                }
+                Wire.plans.append(r)
+                guard !Wire.hasNoPlan else { return tasks.append(.said(id, .none)) }
+                answer = try? Fx.chosen(
+                    .with { $0.journeys = Wire.knowsNoWay ? [] : [Wire.journey] }, for: r
+                ).serializedData()
+            case "CachedRefresh":
+                answer = Wire.trip.flatMap { t in
+                    (try? Kante_V1_RefreshRequest(serializedBytes: request)).flatMap {
+                        try? SaidStandIn.refresh($0.journeys, [t]).serializedData()
+                    }
+                }
+            case "CachedVehicles":
+                guard let b = (try? Kante_V1_VehiclesRequest(serializedBytes: request))?.bbox else {
+                    return tasks.append(.said(id, .none))
+                }
+                Wire.boxes.append(LiveBox(
+                    south: b.southWest.coordinate.latitude, west: b.southWest.coordinate.longitude,
+                    north: b.northEast.coordinate.latitude, east: b.northEast.coordinate.longitude
+                ))
+                answer = try? Wire.vehicles?.serializedData()
+                if answer == nil { Wire.vehiclesFailed += 1 }
+            default: answer = nil
+            }
+            tasks.append(.said(id, answer.map { .done($0, isLive: true) } ?? .none))
+        }
+        func again(online: Bool, _ now: Int64) {}
+        func memoryIsShort(_ now: Int64) {}
+        func prepare(_ request: Data, wakes: Bool, _ now: Int64) {}
+        func cancel(_ id: UInt64, _ now: Int64) {}
+        func room(memory: Bool, storage: Bool) {}
+        func got(_ id: UInt64, _ file: EngineFile, _ now: Int64) {}
+    }
+
+    /// These journeys have private ends. Only public ride data should come over the wire.
     private nonisolated final class Wire: URLProtocol {
         nonisolated(unsafe) static var journey = Kante_V1_Journey() // (set before anything is asked)
         nonisolated(unsafe) static var trip: Kante_V1_Trip? // (nil: no internet for that either)
@@ -109,44 +154,16 @@ final class LiveSessionTests: XCTestCase {
             request
         }
         override func stopLoading() {}
-        /// What was sent, without the five bytes before it.
-        private var sent: Data {
-            guard let s = request.httpBodyStream
-            else { return request.httpBody.map { Data($0.dropFirst(5)) } ?? Data() }
-            var all = Data(), part = [UInt8](repeating: 0, count: 4096)
-            s.open()
-            defer { s.close() }
-            while case let n = s.read(&part, maxLength: part.count), n > 0 { all.append(contentsOf: part[..<n]) }
-            return Data(all.dropFirst(5))
-        }
         override func startLoading() {
-            if request.url?.lastPathComponent == "Plan",
-               let r = try? Kante_V1_PlanRequest(serializedBytes: sent) { Self.plans.append(r) }
-            if request.url?.lastPathComponent == "Vehicles",
-               let b = (try? Kante_V1_VehiclesRequest(serializedBytes: sent))?.bbox
-            { Self.boxes.append(LiveBox(
-                south: b.southWest.coordinate.latitude,
-                west: b.southWest.coordinate.longitude,
-                north: b.northEast.coordinate.latitude,
-                east: b.northEast.coordinate.longitude
-            )) }
+            let privateCalls = ["Plan", "PlanWalk", "Refresh", "Vehicles", "StreamVehicles", "Due", "Identify", "Reverse"]
+            if let method = request.url?.lastPathComponent, method.hasPrefix("Cached") || privateCalls.contains(method) {
+                XCTFail("Private journey request reached the wire: \(method)")
+            }
             let answer: Data? = switch request.url?.lastPathComponent {
-            case "Plan" where Self.hasNoPlan: nil
-            case "Plan": try? Fx.chosen(
-                    .with { $0.journeys = Self.knowsNoWay ? [] : [Self.journey] },
-                    for: Self.plans.last ?? .init()
-                ).serializedData()
             case "GetTrip": try? Self.trip?.serializedData()
-            case "Refresh": Self.trip.flatMap { t in
-                    (try? Kante_V1_RefreshRequest(serializedBytes: sent)).flatMap {
-                        try? SaidStandIn.refresh($0.journeys, [t]).serializedData()
-                    }
-                }
-            case "Vehicles": try? Self.vehicles?.serializedData()
             default: nil
             }
             guard let answer else {
-                if request.url?.lastPathComponent == "Vehicles" { Self.vehiclesFailed += 1 }
                 client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
                 return
             }
@@ -173,9 +190,18 @@ final class LiveSessionTests: XCTestCase {
     private let suite = "live-session-tests"
     /// When the test began. (XCTest makes the tests' objects long before: all of them at the start of the run.)
     private var now = 0.0
+    private var device: LocalEngine!
 
     override func setUp() async throws {
         now = AppClock.now.timeIntervalSince1970
+        device = LocalEngine(.init(
+            server: URL(string: "https://engine.test")!,
+            folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString),
+            session: { _, _ in Device() },
+            get: { _, _ in XCTFail("Unexpected download"); throw URLError(.notConnectedToInternet) }
+        ))
+        await device.isInFront(true)
+        await until("the device engine opens") { self.device.isReady }
         defaults = UserDefaults(suiteName: suite)
         defaults.removePersistentDomain(forName: suite)
         app = made()
@@ -298,6 +324,33 @@ final class LiveSessionTests: XCTestCase {
         // (30 s and more, as the UI tests' `until`: a Mac that stands still for 15 s is no fault of the app)
         for _ in 0 ..< 3000 { if await holds() { return }; try? await Task.sleep(for: .milliseconds(10)) }
         XCTFail("never: \(what())") // (as it is by then)
+    }
+
+    func testJoiningKeepsTheStartOnDeviceThroughTheSoloFallback() async throws {
+        (Wire.plans, Wire.hasNoPlan, Wire.knowsNoWay, Wire.trip) = ([], false, true, nil)
+        defer { Wire.knowsNoWay = false }
+        let trip = JourneyTrip(
+            from: JourneyEnd(title: "Bern", at: Town.at(0, 0), kanteID: "st:Bern"),
+            to: JourneyEnd(title: "Zug", at: Town.at(20_000, 0), kanteID: "st:Zug"),
+            query: .init(), options: .init(), friend: Journey(journey("friend", in: 10))
+        )
+        _ = try await trip.plan(JourneyEngine(wired))
+        XCTAssertTrue(Wire.plans.contains { $0.arriveBy })
+        XCTAssertEqual(Wire.plans.last?.arriveBy, false)
+        XCTAssertTrue(Wire.plans.allSatisfy { $0.from.hasPos })
+    }
+
+    func testAnOpenEngineMissNeverRetriesPrivatePointsOnTheServer() async {
+        let client = wired, p = Kante_V1_Coord(Town.at(0, 0))
+        Wire.hasNoPlan = true
+        defer { Wire.hasNoPlan = false }
+        _ = try? await client.plan(.with { $0.from.pos = p; $0.page = "later" })
+        _ = try? await client.planWalk(.with { $0.from.pos = p })
+        _ = try? await client.refresh([.init()])
+        _ = try? await client.cachedVehicles(.with { $0.bbox.southWest = p })
+        _ = try? await client.due(.with { $0.near = p })
+        _ = try? await client.identify(.with { $0.pos = p })
+        _ = try? await client.reverse(.with { $0.pos = p })
     }
 
     func testAnAnswerForTheJourneyBeforeIsNotForTheNewOne() async throws {
@@ -3403,7 +3456,8 @@ final class LiveSessionTests: XCTestCase {
     private var wired: KanteClient {
         let wired = URLSessionConfiguration.ephemeral
         wired.protocolClasses = [Wire.self]
-        return KanteClient(baseURL: URL(string: "https://engine.test")!, session: URLSession(configuration: wired))
+        return KanteClient(baseURL: URL(string: "https://engine.test")!, session: URLSession(configuration: wired),
+                           local: device)
     }
     /// An app that asks its engine over the `Wire`.
     private func wire() {

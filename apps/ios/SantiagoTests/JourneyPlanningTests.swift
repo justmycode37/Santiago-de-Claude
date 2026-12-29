@@ -183,6 +183,18 @@ final class JourneyPlanningTests: XCTestCase {
 
     // MARK: The request
 
+    func testPublicStationTripHasNoCoordinatesEvenAtAVia() {
+        let point = CLLocationCoordinate2D(latitude: 46.95, longitude: 7.44)
+        let r = JourneyPlanning.request(
+            from: point, fromStation: "st:Bern", to: point, toKanteID: "st:Thun",
+            at: nil, arriveBy: false, options: .init(),
+            via: JourneyVia(place: JourneyEnd(title: "Münsingen", at: point, kanteID: "st:M"), stayS: 60)
+        )
+        let places = [r.from, r.via.first?.place ?? .init(), r.to]
+        XCTAssertEqual(places.map(\.id), ["st:Bern", "st:M", "st:Thun"])
+        XCTAssertFalse(places.contains(where: \.hasPos))
+    }
+
     func testTheRequestSendsAStationByItsIdAndTheTimeAsGiven() {
         var o = Kante_V1_PlanOptions(); o.walkSpeed = 1.3
         let here = CLLocationCoordinate2D(latitude: 46.95, longitude: 7.44), there = CLLocationCoordinate2D(

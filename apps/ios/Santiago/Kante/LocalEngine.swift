@@ -72,9 +72,9 @@ actor LocalEngine {
     func again(atOnce: Bool = false) {
         tell { $0.again(online: atOnce, $1) }
     }
-    /// Loads and works out ahead what a trip from or to the places of a `PlanRequest` needs. A question stops it. `wakes`: also when it is asleep.
-    func prepare(_ request: Data, wakes: Bool) {
-        tell { $0.prepare(request, wakes: wakes, $1) }
+    /// The engine may have fallen asleep since the place was chosen.
+    func prepare(_ request: Data) {
+        tell { $0.prepare(request, wakes: false, $1) }
     }
 
     /// - Parameter alone: the server does not answer, so by the timetable alone where there is no live data

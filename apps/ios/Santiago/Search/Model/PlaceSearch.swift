@@ -296,7 +296,7 @@ nonisolated struct PlaceSearch: Sendable {
 
     /// What stands at a point, for a pin on the map: the place it is on, else the nearest address ("Kramgasse 12"), "Near …"
     /// when that is some way off; nil when nothing is known there.
-    @concurrent func reverse(_ at: LatLon) async throws -> String? {
+    @concurrent func reverse(_ at: LatLon, publicMap: Bool = false) async throws -> String? {
         if engine.isAvailable {
             var req = Kante_V1_ReverseRequest()
             req.pos = Kante_V1_Coord(at.coordinate)
@@ -306,6 +306,7 @@ nonisolated struct PlaceSearch: Sendable {
                 return p.distM > 80 ? String(localized: "Near \(name)") : name
             }
         }
+        guard publicMap else { return nil }
         return PhotonSearch.reverseTitle(
             try await PhotonSearch
                 .answer(PhotonSearch.reverseURL(at, language: PhotonSearch.language), web: web, memory: memory),

@@ -27,8 +27,19 @@ nonisolated final class EngineSides: Sendable {
         Task { await local.again(atOnce: true) }
     }
 
-    func prepare(_ request: Data, wakes: Bool) {
-        if local.isReady { Task { await local.prepare(request, wakes: wakes) } }
+    /// Private requests never enter the server race. A miss, including a missing map file, ends the request.
+    func cached<T: Sendable>(_ method: String, _ request: Data, liveOnly: Bool,
+                             read: @Sendable (Data) throws -> T) async throws -> T
+    {
+        try Task.checkCancellation()
+        guard local.state == .open else { throw KanteError(reason: .down) }
+        let event = await here(method, request, isAlone: true, within: 8, read)
+        try Task.checkCancellation()
+        switch event {
+        case .here(let value, let timetable) where !liveOnly || !timetable: return value
+        case .refused(let why): throw why
+        default: throw KanteError(reason: .down)
+        }
     }
 
     /// Passed from one decision to the next, for this question alone.

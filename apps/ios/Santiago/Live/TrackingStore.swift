@@ -1038,7 +1038,7 @@ final class TrackingStore {
 
     private func look(_ l: RideWatch.Look, _ isMine: () -> Bool) async {
         let engine = engine
-        guard let around = try? await app.kante.vehicles(.with { $0.bbox = OnboardModel.box(
+        guard let around = try? await app.kante.cachedVehicles(.with { $0.bbox = OnboardModel.box(
             around: l.center,
             half: l.half
         ).proto }), isMine() else {

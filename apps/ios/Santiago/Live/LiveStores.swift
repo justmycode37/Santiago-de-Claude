@@ -15,6 +15,7 @@ struct LiveStores: ViewModifier {
     /// What decides whether the vehicles are asked for again: where the map is, whether it is seen and has been drawn, and whether Settings has them on.
     private struct Wanted: Equatable {
         var region: RegionKey?
+        var publicMap: Bool
         var on: Bool
         var isAsleep: Bool
         var isAway: Bool
@@ -24,6 +25,7 @@ struct LiveStores: ViewModifier {
     private var wanted: Wanted {
         Wanted(
             region: app.map.region.map { RegionKey($0) },
+            publicMap: app.publicPlaceMap,
             on: app.settings.settings.liveVehicles,
             isAsleep: app.map.isAsleep,
             isAway: app.map.isAway,

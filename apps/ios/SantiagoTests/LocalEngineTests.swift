@@ -31,7 +31,9 @@ struct LocalEngineTests {
         func ask(_ id: UInt64, _ method: String, _ request: Data, alone: Bool, _ now: Int64) {
             line.append(Question(id: id, method: method, alone: alone))
         }
-        func prepare(_ request: Data, wakes: Bool, _ now: Int64) {}
+        func prepare(_ request: Data, wakes: Bool, _ now: Int64) {
+            world.change { $0.prepared.append(wakes) }
+        }
         func cancel(_ id: UInt64, _ now: Int64) {
             world.change { $0.calledOff += 1 }
             line.removeAll { $0.id == id }
@@ -82,6 +84,7 @@ struct LocalEngineTests {
         struct State {
             var isOff = false, etag = "", slowMs = 0, t = 1000.0, restS = 0.0
             var wants: [String] = [], replies: [String: LocalEngine.Answer] = [:]
+            var prepared: [Bool] = []
             /// What it says before anything else.
             var says: [EngineTask] = []
             var asked: [String] = [], loaded: [String] = [], etags: [String?] = [], got: [String: EngineFile] = [:]
@@ -307,6 +310,28 @@ struct LocalEngineTests {
     }
     private static func text(_ d: Data) -> String {
         String(decoding: d, as: UTF8.self)
+    }
+
+    @Test func personalRequestsUseOnlyTheOpenSession() async throws {
+        let w = World(), e = await w.opened(), c = KanteClient(baseURL: nil, local: e)
+        w.change {
+            $0.replies = ["CachedPlan": .done(Data(), isLive: false), "CachedWalk": .done(Data(), isLive: false),
+                          "CachedRefresh": .servers, "CachedVehicles": .none, "CachedDue": .none,
+                          "CachedIdentify": .none, "CachedReverse": .none]
+        }
+        c.prepare(.with { $0.from.pos.latE7 = 469_500_000 })
+        await Self.until { !w.now.prepared.isEmpty }
+        #expect(w.now.prepared == [false])
+        _ = try await c.plan(.with { $0.from.pos.latE7 = 469_500_000; $0.page = "later" })
+        _ = try await c.planWalk(.with { $0.from.pos.lonE7 = 74_000_000 })
+        await #expect(throws: KanteError.self) { try await c.refresh([.init()]) }
+        await #expect(throws: KanteError.self) { try await c.cachedVehicles(.init()) }
+        await #expect(throws: KanteError.self) { try await c.due(.with { $0.near = .init() }) }
+        await #expect(throws: KanteError.self) { try await c.identify(.init()) }
+        await #expect(throws: KanteError.self) { try await c.reverse(.init()) }
+        #expect(w.now.asked == ["CachedPlan", "CachedWalk", "CachedRefresh", "CachedVehicles",
+                                "CachedDue", "CachedIdentify", "CachedReverse"])
+        #expect(w.now.loaded.isEmpty)
     }
 
     @Test func aPlanStartsLocallyWhenTheServerHasNotAnswered() async throws {
