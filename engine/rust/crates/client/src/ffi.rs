@@ -112,6 +112,9 @@ impl Core for Handle {
     fn set(&self) -> Vec<String> {
         self.engine.set()
     }
+    fn is_over(&self) -> bool {
+        self.engine.is_over()
+    }
 }
 
 /// What it unpacks lies in a folder of the app, in one for each release.

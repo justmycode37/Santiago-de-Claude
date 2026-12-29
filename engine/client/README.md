@@ -64,7 +64,7 @@ A personal question (`Cached…`) that is asked while the release is checked or 
 | footpaths on their way | all that is missing are the two files for few stairs and none: ask again in a moment | `code` 2 | `code` "PathsLater" |
 | footpaths missing | the same, but they are not being loaded now: that failed, or there is no room | `code` 3 | `code` "PathsHeld" |
 
-While it is open the session also says how those two files stand, each time that it changes: kind 14 (`KANTE_PATHS`, `code` 0 held, 1 loading, 2 there), as
+While it is open or asleep the session also says how those two files stand, each time that it changes: kind 14 (`KANTE_PATHS`, `code` 0 held, 1 loading, 2 there), as
 `Task` "paths" with "Held", "Loading" or "There". With "there" a trip is worth asking for again.
 
 The website asks a plan again by itself for up to a minute, then says what is still loading.
@@ -72,6 +72,9 @@ The website asks a plan again by itself for up to a minute, then says what is st
 Why it could not be opened (storage, another format, nothing on the server, a bad timetable, broken twice) may be over by the time the app comes back to the
 front: the release is asked for at once then, who asks waits for that, and it ends open or with another "closed". Only a timetable that is no good is not loaded
 again for half an hour. Where the server has just replaced a release while its timetable was being loaded (404), the newest one is looked up once more at once.
+
+Where a newer release is no good, the one of before is opened again for that half hour, if it is still on the device (it is not fetched) and its last day is not
+over. The app is not told "closed" then, only "open" once more. Otherwise it is closed.
 
 ### Live data
 
@@ -127,7 +130,8 @@ first place in the list of a search (`apps/web/src/app/ahead.ts`).
 
 One set of files is the same for everybody (`Engine::set`: 68 files, 17 MB): the footpaths without stairs and with few, then the lines
 (`shapes/…`, 66 pieces). It begins by itself once the timetable is open in front, four at a time and always in the same order, whatever is asked, and stays
-until the next release. When all of it is there the note says `"set":true` and it is not looked at again.
+until the next release. When all of it is there the note says `"set":true` and it is not looked at again. Where one of these files is
+gone after all (the system clears what apps keep), all of the set is asked for once more in a session, and the app takes from its storage what is still there.
 
 Not in it: places by kind (`Search` with `tags`), which only the server's index has. For them `kante client` would have to write one more file for each
 release, `kinds.bin` with id, name, kinds and position of every such place, which then goes at the end of the set.

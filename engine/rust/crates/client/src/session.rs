@@ -94,6 +94,8 @@ pub trait Core {
     fn rest(&mut self) -> Result<(), Fault>;
     /// The files that are loaded all or not at all, in this order: `footpaths/…`, then `shapes/0` and so on.
     fn set(&self) -> Vec<String>;
+    /// Its timetable ended before today.
+    fn is_over(&self) -> bool;
 }
 
 pub trait Source {
@@ -642,6 +644,9 @@ impl<S: Source> Session<S> {
                         self.no_storage();
                     } else {
                         self.opening = Opening::No;
+                        if self.wanted.is_none() && self.is_put_back(&release) {
+                            return self.no_put_back();
+                        }
                         // (not closed over the one of last time while there is a newer one)
                         if self.wanted.is_some() {
                         } else if status == 404 && self.gone.as_ref() != Some(&release) {
@@ -862,7 +867,11 @@ impl<S: Source> Session<S> {
 
     fn get(&mut self, what: For, path: String, etag: String, pause: i64, within: i64) {
         self.ids += 1;
-        let kept_only = matches!(what, For::Kept(_));
+        // (the server may not have the one of last time any more: what is here has to do)
+        let kept_only = match &what {
+            For::Base(release) => self.is_put_back(release),
+            what => matches!(what, For::Kept(_)),
+        };
         self.gets.push(Get { id: self.ids, what, till: self.now + within });
         self.out.push_back(Do::Get { id: self.ids, path, etag, pause, kept_only });
     }
@@ -906,7 +915,11 @@ impl<S: Source> Session<S> {
             return self.close();
         }
         if self.is_bad(&next.1) {
-            return self.is_off("the timetable is no good");
+            // (the one of before is open, or sleeps)
+            if self.state == State::Closed {
+                self.put_back();
+            }
+            return;
         }
         if self.state == State::Closed || self.release.as_ref() != Some(&next.1) {
             if matches!(&self.opening, Opening::Check(r, _) if *r != next.1) {
@@ -917,6 +930,27 @@ impl<S: Source> Session<S> {
     }
     fn is_bad(&self, release: &str) -> bool {
         self.bad.as_ref().is_some_and(|(r, at)| r == release && self.now - at < CHECK)
+    }
+    /// The one of before, in the place of a newer one that is no good.
+    fn is_put_back(&self, release: &str) -> bool {
+        self.release.as_deref() == Some(release)
+            && self.bad.as_ref().is_some_and(|(r, _)| r != release && self.is_bad(r))
+    }
+    /// The newest release is no good: the one of before goes on for so long, where it is still here.
+    fn put_back(&mut self) {
+        match self.release.clone() {
+            Some(r) if self.is_put_back(&r) => {
+                (self.may_open, self.checked) = (true, self.now);
+                self.log("The newest timetable is no good: the one of before is opened again");
+                self.want(Some(r));
+            }
+            _ => self.is_off("the timetable is no good"),
+        }
+    }
+    /// Nor is that one: it is not looked for again.
+    fn no_put_back(&mut self) {
+        (self.core, self.release) = (None, None);
+        self.is_off("the timetable is no good, nor is there another one");
     }
     /// It cannot be opened for a while, or not with what there is.
     fn is_off(&mut self, why: &str) {
@@ -969,6 +1003,11 @@ impl<S: Source> Session<S> {
         };
         if self.core.is_none() && (base.is_none() || storage) {
             match self.source.open(&release, base.as_deref()) {
+                Ok(Some(core)) if core.is_over() && self.is_put_back(&release) => {
+                    drop(core);
+                    self.no_put_back();
+                    return true;
+                }
                 Ok(Some(core)) => {
                     self.core = Some(core);
                     self.is_open(release);
@@ -978,8 +1017,12 @@ impl<S: Source> Session<S> {
                     // (not tried again soon: it is 14 MB each time)
                     self.source.forget(&release);
                     self.out.push_back(Do::Drop(format!("client/{release}/base.bin")));
-                    self.bad = Some((release, self.now));
-                    self.is_off("the timetable is no good");
+                    if self.is_put_back(&release) {
+                        self.no_put_back();
+                    } else {
+                        self.bad = Some((release, self.now));
+                        self.put_back();
+                    }
                     return true;
                 }
                 _ if self.state == State::Asleep && self.current_method().and_then(cached_method).is_some() => {
@@ -1250,7 +1293,11 @@ impl<S: Source> Session<S> {
         if status != 200 {
             // (not loaded again and again where it cannot be written)
             let pause = if status == NOT_KEPT { CHECK } else { NO_SET };
-            (s.next, s.goes, s.failed, s.pause) = (s.next.min(n), false, self.now, pause);
+            (s.next, s.goes) = (s.next.min(n), false);
+            // (of several that were on their way the one that has to wait longest counts)
+            if self.now + pause >= s.failed + s.pause {
+                (s.failed, s.pause) = (self.now, pause);
+            }
             if status == 404 {
                 self.hint();
             }
@@ -1275,12 +1322,11 @@ impl<S: Source> Session<S> {
     /// Whether a file of the set that is not kept is still to come. Where another start had them all, they are loaded once more.
     fn will_come(&mut self, name: &str) -> Option<usize> {
         self.whole_set();
-        let s = self.set.as_mut()?;
-        let n = s.names.iter().position(|x| x == name)?;
-        if s.times == 0 {
-            (s.next, s.times) = (0, 1);
-            s.paths.fill(false);
+        let n = self.set.as_ref()?.names.iter().position(|x| x == name)?;
+        if self.set.as_ref()?.times == 0 {
+            self.set_again();
         }
+        let s = self.set.as_ref()?;
         let (is_next, release) = (n >= s.next, s.release.clone());
         (is_next || self.is_on_its_way(&release, Some(n))).then_some(n)
     }
@@ -1290,15 +1336,20 @@ impl<S: Source> Session<S> {
         for name in names {
             self.out.push_back(Do::Drop(self.path(&name)));
         }
-        if let Some(s) = self.set.as_mut() {
-            s.paths.fill(false);
-            if s.times < SET_AT_MOST {
-                (s.next, s.times) = (0, s.times + 1);
-            }
+        self.set_again();
+    }
+    /// It is not all here any more: from the first one on, unless that was done so often already. (What is still kept the app takes from there.)
+    fn set_again(&mut self) -> bool {
+        let Some(s) = self.set.as_mut() else { return false };
+        s.paths.fill(false);
+        let may = s.times < SET_AT_MOST;
+        if may {
+            (s.next, s.times) = (0, s.times + 1);
         }
         if let Some(release) = self.whole.take() {
             self.note(&release);
         }
+        may
     }
 
     /// The question it is at misses its `n`th file.
@@ -1307,7 +1358,12 @@ impl<S: Source> Session<S> {
         let (name, cached, is_trip) = (q.files[n].0.clone(), q.is_cached(), cached_method(&q.method) == Some(TRIP));
         if cached && !q.ahead && (name.starts_with(LINES) || name.starts_with(PATHS)) {
             let is_path = name.starts_with(PATHS);
-            let coming = self.will_come(&name);
+            let mut coming = self.will_come(&name);
+            // It came and is gone again: the system cleared what was kept, while the app was suspended for example. (A trip has looked twice by then.)
+            let is_sure = !is_trip || name.starts_with(LINES) || self.work.as_ref().is_some_and(|q| q.again);
+            if coming.is_none() && is_sure && self.set_again() {
+                coming = self.will_come(&name);
+            }
             let q = self.work.as_mut().unwrap();
             if is_trip && name.starts_with(LINES) {
                 q.files.remove(n);
@@ -1325,10 +1381,6 @@ impl<S: Source> Session<S> {
                 }
                 if !is_path {
                     return self.answer_work(Said::None);
-                }
-                // It came, and is gone again.
-                if let Some(s) = &mut self.set {
-                    s.paths.fill(false);
                 }
                 return self.answer_work(Said::PathsHeld);
             };
