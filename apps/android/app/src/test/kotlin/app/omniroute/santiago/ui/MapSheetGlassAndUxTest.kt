@@ -2,7 +2,6 @@ package app.omniroute.santiago.ui
 
 import android.content.Context
 import android.graphics.Color as AndroidColor
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -42,7 +41,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -51,6 +49,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.storage.NativeStorage
 import app.omniroute.santiago.storage.Settings
@@ -62,43 +61,19 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class MapSheetGlassAndUxTest {
-    @get:Rule val ui = createEmptyComposeRule()
-
-    private lateinit var host: ActivityController<ComponentActivity>
-
-    @Before
-    fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-    }
-
-    @After
-    fun tearDown() {
-        if (::host.isInitialized) {
-            host.pause().stop().destroy()
-        }
-    }
-
+class MapSheetGlassAndUxTest : ComposeActivityTest() {
     @Test
     fun pureSheetPositionsAccessibilityCompactAndElasticClampContracts() {
         val a = SheetPositions(available = 800f, peek = 116f, middle = 0.5f, inset = 12f)

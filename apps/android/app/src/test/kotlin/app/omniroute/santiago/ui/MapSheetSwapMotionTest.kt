@@ -1,7 +1,6 @@
 package app.omniroute.santiago.ui
 
 import android.graphics.Color as AndroidColor
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,35 +21,24 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.Panel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class MapSheetSwapMotionTest {
-    @get:Rule val ui = createEmptyComposeRule()
-
-    private lateinit var host: ActivityController<ComponentActivity>
-
+class MapSheetSwapMotionTest : ComposeActivityTest() {
     private var panel by mutableStateOf<Panel?>(Panel.Details)
     private var fraction by mutableFloatStateOf(0.5f)
     private var reduced by mutableStateOf(false)
@@ -58,15 +46,9 @@ class MapSheetSwapMotionTest {
     private val actions = mutableListOf<Panel>()
     private val reports = mutableListOf<Rect?>()
 
-    @Before
-    fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-    }
-
     @After
     fun tearDown() {
         ui.mainClock.autoAdvance = true
-        if (::host.isInitialized) host.pause().stop().destroy()
     }
 
     private fun mount() {

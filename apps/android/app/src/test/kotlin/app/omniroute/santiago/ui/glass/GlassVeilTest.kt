@@ -2,7 +2,6 @@ package app.omniroute.santiago.ui.glass
 
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -25,10 +24,10 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.rendering.glass.GlassMaterial
 import app.omniroute.santiago.rendering.glass.GlassStyle
@@ -54,24 +53,14 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /** The matched veil between a surface's frosted look and the map's live glass. One pixel is one dp. */
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class GlassVeilTest {
-    @get:Rule val ui = createEmptyComposeRule()
-    private lateinit var host: ActivityController<ComponentActivity>
-
+class GlassVeilTest : ComposeActivityTest() {
     private lateinit var glass: GlassRegistry
     private var compositions = 0
     private var backdrop by mutableStateOf(Color.White)
@@ -87,15 +76,9 @@ class GlassVeilTest {
     private var cover by mutableStateOf<(() -> Rect?)?>(null)
     private val shift = mutableFloatStateOf(0f)
 
-    @Before
-    fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-    }
-
     @After
     fun tearDown() {
         ui.mainClock.autoAdvance = true
-        if (::host.isInitialized) host.pause().stop().destroy()
     }
 
     /** A 300 x 60 surface at (40, 40) in the root, over a plain [backdrop]. */

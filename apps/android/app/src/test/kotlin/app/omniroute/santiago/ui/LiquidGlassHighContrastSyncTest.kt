@@ -5,7 +5,6 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.ContextWrapper
 import android.provider.Settings as SystemSettings
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +23,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
@@ -32,6 +30,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.map.glass.readGlassConditions
 import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.storage.NativeStorage
@@ -46,28 +45,17 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
-class LiquidGlassHighContrastSyncTest {
-    @get:Rule val ui = createEmptyComposeRule()
-
-    private lateinit var host: ActivityController<ComponentActivity>
-
+class LiquidGlassHighContrastSyncTest : ComposeActivityTest() {
     private val highTextContrastUri
         get() = SystemSettings.Secure.getUriFor("high_text_contrast_enabled")
 
     @Before
     fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = host.get()
         activity.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE).edit().clear().commit()
         SystemSettings.Secure.putInt(activity.contentResolver, "high_text_contrast_enabled", 0)
@@ -78,7 +66,7 @@ class LiquidGlassHighContrastSyncTest {
 
     @After
     fun tearDown() {
-        if (::host.isInitialized) {
+        if (hasHost) {
             val activity = host.get()
             runCatching {
                 Shadows.shadowOf(activity.applicationContext.contentResolver)
@@ -92,7 +80,6 @@ class LiquidGlassHighContrastSyncTest {
                     Shadows.shadowOf(uiMode).setContrast(0f)
                 }
             }
-            host.pause().stop().destroy()
         }
     }
 

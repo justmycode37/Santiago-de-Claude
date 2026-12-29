@@ -6,7 +6,6 @@ import android.content.Intent
 import android.os.PowerManager
 import android.provider.Settings as SystemSettings
 import android.view.View
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -20,12 +19,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.map.glass.GlassBounds
 import app.omniroute.santiago.map.glass.GlassDrawLedger
 import app.omniroute.santiago.map.glass.GlassLayer
@@ -50,27 +49,16 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
-class SantiagoMapGlassStartupTest {
-    @get:Rule val ui = createEmptyComposeRule()
-
-    private lateinit var host: ActivityController<ComponentActivity>
-
+class SantiagoMapGlassStartupTest : ComposeActivityTest() {
     @Before
     fun setUp() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = host.get()
         activity.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE).edit().clear().commit()
         SystemSettings.Secure.putInt(activity.contentResolver, "high_text_contrast_enabled", 0)
@@ -86,7 +74,7 @@ class SantiagoMapGlassStartupTest {
     @After
     fun tearDown() {
         ui.mainClock.autoAdvance = true
-        if (::host.isInitialized) {
+        if (hasHost) {
             val activity = host.get()
             runCatching {
                 SystemSettings.Secure.putInt(activity.contentResolver, "high_text_contrast_enabled", 0)
@@ -102,7 +90,6 @@ class SantiagoMapGlassStartupTest {
                 }
             }
             runCatching { Shadows.shadowOf(activity).setInMultiWindowMode(false) }
-            host.pause().stop().destroy()
         }
     }
 

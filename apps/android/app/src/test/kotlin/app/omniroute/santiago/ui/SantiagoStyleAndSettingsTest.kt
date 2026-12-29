@@ -25,7 +25,6 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -39,6 +38,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
@@ -59,20 +59,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
-class SantiagoStyleAndSettingsTest {
-    @get:Rule val ui = createEmptyComposeRule()
-
-    private lateinit var host: ActivityController<ComponentActivity>
+class SantiagoStyleAndSettingsTest : ComposeActivityTest() {
     private lateinit var model: Planner
 
     private val bern: Place =
@@ -86,7 +78,6 @@ class SantiagoStyleAndSettingsTest {
 
     @Before
     fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = host.get()
         activity.getSharedPreferences("santiago.shared", 0).edit().clear().commit()
         activity.getSharedPreferences(PrefsValues.FILE, 0).edit().clear().commit()
@@ -107,7 +98,6 @@ class SantiagoStyleAndSettingsTest {
     @After
     fun tearDown() {
         if (::model.isInitialized) model.home()
-        if (::host.isInitialized) host.pause().stop().destroy()
     }
 
     @Test

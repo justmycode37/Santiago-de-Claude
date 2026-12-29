@@ -2,7 +2,6 @@ package app.omniroute.santiago.ui
 
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,23 +27,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.LayoutDirection
+import app.omniroute.santiago.ComposeActivityTest
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -52,13 +46,9 @@ import org.robolectric.annotation.GraphicsMode
  * The Settings page on its way over the map. The map is black and white bands, the hardest thing to hide, and the page
  * one plain colour, so whatever shows through the page tells the two bands apart. One pixel is one dp.
  */
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class SettingsPageOpacityTest {
-    @get:Rule val ui = createEmptyComposeRule()
-
-    private lateinit var host: ActivityController<ComponentActivity>
+class SettingsPageOpacityTest : ComposeActivityTest() {
     private lateinit var scope: CoroutineScope
     private val peek = SettingsPeekState()
     private var glass by mutableStateOf(true)
@@ -71,7 +61,6 @@ class SettingsPageOpacityTest {
 
     @Before
     fun mount() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         host.get().setContent {
             CompositionLocalProvider(
                 LocalLiquidGlassEnabled provides glass,
@@ -118,7 +107,6 @@ class SettingsPageOpacityTest {
     @After
     fun tearDown() {
         ui.mainClock.autoAdvance = true
-        if (::host.isInitialized) host.pause().stop().destroy()
     }
 
     private fun shot(): Bitmap = ui.onNodeWithTag(SCENE).captureToImage().asAndroidBitmap()

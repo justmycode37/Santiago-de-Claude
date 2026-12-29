@@ -2,7 +2,6 @@ package app.omniroute.santiago.ui
 
 import android.os.Bundle
 import android.os.Looper
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,7 +18,6 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -29,6 +27,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.BOTTOM_ATTRIBUTION_TAG
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.MapAttributionPlacement
 import app.omniroute.santiago.MapControlsPlacement
 import app.omniroute.santiago.Panel
@@ -73,22 +72,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class MapControlsAndAttributionLayoutTest {
-    @get:Rule val ui = createEmptyComposeRule()
-    private lateinit var host: ActivityController<ComponentActivity>
+class MapControlsAndAttributionLayoutTest : ComposeActivityTest() {
     private lateinit var model: Planner
 
     private val swissZone = ZoneId.of("Europe/Zurich")
@@ -212,7 +203,6 @@ class MapControlsAndAttributionLayoutTest {
 
     @Before
     fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         host.get().getSharedPreferences("santiago.shared", 0).edit().clear().commit()
         model = Planner(host.get().application, offlineApi())
         model.ready = true
@@ -223,7 +213,6 @@ class MapControlsAndAttributionLayoutTest {
     fun tearDown() {
         over.countDown()
         if (::model.isInitialized) model.home()
-        if (::host.isInitialized) host.pause().stop().destroy()
     }
 
     private fun assertNoOverlap(aName: String, a: Rect, bName: String, b: Rect) {

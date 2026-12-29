@@ -1,6 +1,5 @@
 package app.omniroute.santiago.journeys
 
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
@@ -15,13 +14,13 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.ui.SantiagoTheme
@@ -33,38 +32,18 @@ import kante.v1.RideLeg
 import kante.v1.StopCall
 import kante.v1.Walk
 import kante.v1.WalkKind
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class JourneyResultsLayoutTest {
+class JourneyResultsLayoutTest : ComposeActivityTest() {
     @get:org.junit.Rule val rules = app.omniroute.santiago.kante.SharedRules.use()
-
-    @get:Rule val ui = createEmptyComposeRule()
-    private lateinit var host: ActivityController<ComponentActivity>
-
-    @Before
-    fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-    }
-
-    @After
-    fun tearDown() {
-        if (::host.isInitialized) host.pause().stop().destroy()
-    }
 
     private fun awaitDictionary(language: String) {
         val engine = AppLocalization.engine(host.get())

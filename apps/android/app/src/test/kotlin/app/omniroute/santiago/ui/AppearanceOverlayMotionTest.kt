@@ -1,7 +1,6 @@
 package app.omniroute.santiago.ui
 
 import android.content.Context
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
@@ -31,7 +30,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -40,6 +38,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.storage.GlassAppearance
 import app.omniroute.santiago.storage.GlassTone
 import app.omniroute.santiago.storage.NATIVE_GLASS_APPEARANCE_KEY
@@ -53,12 +52,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -68,13 +63,9 @@ private const val PAGE_TAG = "overlay-page"
  * [AppearanceOverlay] under interrupts, on a paused clock: turning round never drops the sheet, only the side the
  * overlay is heading to can be reached, and the editor leaves the composition once it has slid away.
  */
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class AppearanceOverlayMotionTest {
-    @get:Rule val ui = createEmptyComposeRule()
-
-    private lateinit var host: ActivityController<ComponentActivity>
+class AppearanceOverlayMotionTest : ComposeActivityTest() {
     private lateinit var settings: Settings
     private lateinit var overlay: AppearanceOverlay
     private var open by mutableStateOf(false)
@@ -84,7 +75,6 @@ class AppearanceOverlayMotionTest {
 
     @Before
     fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         host.get().getSharedPreferences("santiago.shared", Context.MODE_PRIVATE).edit().clear().commit()
         settings = Settings(NativeStorage(host.get())).apply { load() }
     }
@@ -92,7 +82,6 @@ class AppearanceOverlayMotionTest {
     @After
     fun tearDown() {
         ui.mainClock.autoAdvance = true
-        if (::host.isInitialized) host.pause().stop().destroy()
     }
 
     /** Buttons take keyboard focus only outside touch mode, which Robolectric does not leave by itself. */

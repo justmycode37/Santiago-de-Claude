@@ -1,7 +1,6 @@
 package app.omniroute.santiago.ui
 
 import android.content.Context
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.getValue
@@ -15,10 +14,10 @@ import androidx.compose.ui.test.KeyInjectionScope
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.requestFocus
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.storage.GlassAppearance
 import app.omniroute.santiago.storage.NATIVE_GLASS_APPEARANCE_KEY
 import app.omniroute.santiago.storage.NativeStorage
@@ -27,12 +26,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -40,13 +34,9 @@ import org.robolectric.annotation.GraphicsMode
  * A hardware keyboard on [AppearanceTuningSlider]: one key gesture saves once, and an interrupted one saves nothing.
  */
 @OptIn(ExperimentalTestApi::class)
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class AppearanceTuningSliderKeyTest {
-    @get:Rule val ui = createEmptyComposeRule()
-
-    private lateinit var host: ActivityController<ComponentActivity>
+class AppearanceTuningSliderKeyTest : ComposeActivityTest() {
     private lateinit var settings: Settings
 
     /** Every callback of the two bare sliders, in order. */
@@ -64,7 +54,6 @@ class AppearanceTuningSliderKeyTest {
 
     @Before
     fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         raw.edit().clear().commit()
         settings = Settings(NativeStorage(host.get())).apply { load() }
     }
@@ -72,7 +61,6 @@ class AppearanceTuningSliderKeyTest {
     @After
     fun tearDown() {
         ui.mainClock.autoAdvance = true
-        host.pause().stop().destroy()
     }
 
     private fun showPair() {

@@ -2,7 +2,6 @@ package app.omniroute.santiago.ui.glass
 
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -20,37 +19,26 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.ui.LocalGlassLight
 import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /** The neck between the bar and the rising Map layers panel. Two pixels are one dp. */
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class GlassNeckTest {
-    @get:Rule val ui = createEmptyComposeRule()
-    private lateinit var host: ActivityController<ComponentActivity>
-
+class GlassNeckTest : ComposeActivityTest() {
     private val progress = mutableFloatStateOf(0f)
     private var glass by mutableStateOf(true)
     private var light by mutableStateOf(false)
@@ -58,16 +46,6 @@ class GlassNeckTest {
     private var rtl by mutableStateOf(false)
     private var width by mutableStateOf(304.dp)
     private var compositions = 0
-
-    @Before
-    fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-    }
-
-    @After
-    fun tearDown() {
-        if (::host.isInitialized) host.pause().stop().destroy()
-    }
 
     /** The bar's top edge is the scene's lower edge, 40 dp down. */
     private fun show() {

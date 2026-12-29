@@ -1,6 +1,5 @@
 package app.omniroute.santiago.ui.glass
 
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
@@ -13,8 +12,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.map.glass.GlassBounds
 import app.omniroute.santiago.map.glass.GlassDrawLedger
 import app.omniroute.santiago.map.glass.GlassSnapshot
@@ -22,38 +21,17 @@ import app.omniroute.santiago.map.glass.MapGlass
 import app.omniroute.santiago.map.glass.layoutGlass
 import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h800dp-mdpi")
-class GlassRegistrationTest {
-    @get:Rule val ui = createEmptyComposeRule()
-    private lateinit var host: ActivityController<ComponentActivity>
-
-    @Before
-    fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-    }
-
-    @After
-    fun tearDown() {
-        if (::host.isInitialized) host.pause().stop().destroy()
-    }
-
+class GlassRegistrationTest : ComposeActivityTest() {
     private fun show(content: @Composable () -> Unit) {
         host.get().setContent(content = content)
         ui.waitForIdle()

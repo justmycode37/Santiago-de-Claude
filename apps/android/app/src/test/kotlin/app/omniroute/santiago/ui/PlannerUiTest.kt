@@ -3,16 +3,15 @@ package app.omniroute.santiago.ui
 import android.Manifest
 import android.graphics.Bitmap
 import android.os.SystemClock
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.*
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.community.CommunityEngine
 import app.omniroute.santiago.incoming.PanelLink
 import app.omniroute.santiago.journeys.*
@@ -36,12 +35,7 @@ import okio.Buffer
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -49,12 +43,9 @@ import org.robolectric.annotation.GraphicsMode
  * Exercises the actual Compose launcher offline. Inspection mode omits the native MapLibre GL surface only. Kante
  * replies use protobuf frames at OkHttp's boundary for public requests and a local engine session for private plans.
  */
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class PlannerUiTest {
-    @get:Rule val ui = createEmptyComposeRule()
-    private lateinit var host: ActivityController<ComponentActivity>
+class PlannerUiTest : ComposeActivityTest() {
     private lateinit var model: Planner
     private val sent = java.util.concurrent.CopyOnWriteArrayList<PlanRequest>()
     private val cache = CachedPlanSession { LocalEngine.Answer.Done(offer().toByteArray(), false) }
@@ -204,7 +195,6 @@ class PlannerUiTest {
 
     @Before
     fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = host.get()
         model = Planner(activity.application, api())
         model.ready = true
@@ -222,7 +212,6 @@ class PlannerUiTest {
     @After
     fun tearDown() {
         if (::model.isInitialized) model.home()
-        if (::host.isInitialized) host.pause().stop().destroy()
     }
 
     private fun screenshot(name: String) {

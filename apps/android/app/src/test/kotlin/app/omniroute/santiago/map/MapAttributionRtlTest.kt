@@ -1,7 +1,6 @@
 package app.omniroute.santiago.map
 
 import android.content.Context
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,7 +13,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -26,6 +24,7 @@ import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import app.omniroute.santiago.ComposeActivityTest
 import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.ui.SantiagoTheme
 import org.junit.After
@@ -34,29 +33,19 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class MapAttributionRtlTest {
-    @get:Rule val ui = createEmptyComposeRule()
-
-    private lateinit var host: ActivityController<ComponentActivity>
+class MapAttributionRtlTest : ComposeActivityTest() {
     private val bidiControlChars = Regex("[\u200E\u200F\u202A-\u202E\u2066-\u2069]")
 
     private data class MeasuredText(val node: SemanticsNode, val layout: TextLayoutResult)
 
     @Before
     fun setup() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = host.get()
         activity.getSharedPreferences("santiago.i18n", Context.MODE_PRIVATE).edit().clear().commit()
         AppLocalization.setLanguage(activity, "en")
@@ -64,9 +53,8 @@ class MapAttributionRtlTest {
 
     @After
     fun tearDown() {
-        if (::host.isInitialized) {
+        if (hasHost) {
             AppLocalization.setLanguage(host.get(), "en")
-            host.pause().stop().destroy()
         }
     }
 

@@ -1,6 +1,5 @@
 package app.omniroute.santiago.terrain
 
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -16,10 +15,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.ComposeActivityTest
 import kante.v1.Mode
 import kante.v1.Place
 import org.junit.After
@@ -27,27 +26,17 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class TerrainStopsAndroidTest {
-    @get:Rule val ui = createEmptyComposeRule()
-
-    private lateinit var host: ActivityController<ComponentActivity>
+class TerrainStopsAndroidTest : ComposeActivityTest() {
     private var sceneToClose: TerrainScene? = null
 
     @Before
     fun setUp() {
-        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         TerrainStopIndexCache.overrideForTest(
             TerrainStopIndex.fromSeeds(
                 listOf(
@@ -86,7 +75,6 @@ class TerrainStopsAndroidTest {
         TerrainStopIndexCache.overrideForTest(null)
         sceneToClose?.close()
         sceneToClose = null
-        if (::host.isInitialized) host.pause().stop().destroy()
     }
 
     @Test
