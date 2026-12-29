@@ -298,11 +298,90 @@ struct OutsideJourneyTests {
                 "Bus 10 is cancelled"
         )
         #expect(says(0, journey(first: { $0.trouble = .cancelled })).tone == .trouble)
-        #expect(says(25, journey(first: { $0.trouble = .cancelled })).tone == .ride, "it has left: they are on it")
+        #expect(says(25, journey(first: { $0.trouble = .from })).tone == .ride, "it has left: they are on it")
         #expect(says(25, journey(first: { $0.trouble = .to })).title == "S3 no longer stops at Bern")
         #expect(says(0, journey(first: { $0.arr += 10 * 60 })).title == "Not enough time to change at Bern")
         #expect(says(0, journey(first: { ($0.platform, $0.planned) = ("4", "2") })).warning == "Platform 4, not 2")
         #expect(says(12, journey(first: { $0.late = 3 })).untilLate == "+3")
+    }
+
+    /// Nobody is told to get off a train that does not run: it is off until it should have arrived, whenever that was heard.
+    @Test func aCancelledRideIsOffUntilItShouldHaveArrived() {
+        for heard in [0.0, 19, 21, 30] {
+            var j = journey(first: { $0.trouble = .cancelled })
+            j.asOf = at(heard)
+            for m in [heard, 20.4, 21, 25, 33.9] where m >= heard {
+                #expect(says(m, j).tone == .trouble && says(m, j).title == "S3 is cancelled", "\(heard) \(m)")
+                #expect(says(m, j).verb == nil && says(m, j).until == nil, "\(heard) \(m)")
+            }
+            #expect(says(34, j).verb == "Transfer")
+        }
+        let second = journey(second: { $0.trouble = .cancelled })
+        for m in [0.0, 25, 36, 44, 98] { #expect(says(m, second).title == "IC 8 is cancelled", "\(m)") }
+        #expect(says(99, second).tone != .trouble)
+        // (the pictures made ahead change as it is over)
+        let first = journey(first: { $0.trouble = .cancelled })
+        #expect(OutsideJourney.dates(of: [first], from: at(0)).contains { $0 >= at(34) && $0 <= at(35) })
+    }
+
+    /// The widget's own asks and the app's news come in any order: only an answer that has the ride running again takes it back.
+    @Test func aCancellationIsNotLostWithLaterNews() throws {
+        let plain = journey(), off = journey(first: { $0.trouble = .cancelled })
+        func says(_ j: OutsideJourney, _ m: Double) -> TripNow.Tone {
+            self.says(m, j).tone
+        }
+        // heard before it was to leave, and again after that
+        for m in [15.0, 25] {
+            let j = plain.with(OutsideHeard(rides: off.rides, at: at(m), tried: at(m)))
+            #expect(j.asOf == at(m) && says(j, 26) == .trouble, "\(m)")
+        }
+        // then the engine knows that ride no more, or none of them
+        let known = plain.with(OutsideHeard(rides: off.rides, at: at(15), tried: at(15)))
+        let filled = try #require(known.filled([nil, plain.rides[1]]))
+        #expect(says(plain.with(OutsideHeard(rides: filled, at: at(25), tried: at(25))), 26) == .trouble)
+        #expect(known.filled([nil, nil]) == nil)
+        // it runs after all
+        let again = try #require(known.filled([plain.rides[0], nil]))
+        #expect(says(plain.with(OutsideHeard(rides: again, at: at(25), tried: at(25))), 26) == .ride)
+        // the app heard it after the widget, within the step in which it says when
+        var app = off
+        (app.id, app.asOf) = (OutsideJourney.followed, at(10))
+        let runs = OutsideHeard(rides: plain.rides, at: at(12), tried: at(12))
+        #expect(says(app.with(runs), 25) == .trouble)
+        #expect(says(app.with(OutsideHeard(rides: plain.rides, at: at(20), tried: at(20))), 25) == .ride)
+    }
+
+    @Test func anAnswerWithoutTheRideLeavesItCancelled() async throws {
+        let s = store(), off = journey(first: { $0.trouble = .cancelled }), unknown = HTTPURLResponse(
+            url: ok.url!,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: ["grpc-status": "5"]
+        )!
+        s.tell([journey()])
+        s.keep(OutsideHeard(rides: off.rides, at: at(5), tried: at(5)), of: "a")
+        let heard = await OutsideTrip.ask(s, now: at(22)) { _ in (Data(), unknown) }
+        let h = try #require(heard["a"])
+        #expect(h.at == at(5) && h.tried == at(22) && h.fails == 0)
+        #expect(says(25, journey().with(h)).title == "S3 is cancelled")
+    }
+
+    /// The Lock Screen's smallest: a trip of another day says so, and the time of getting off has the stop beside it, not the next line.
+    @Test func theSmallestSaysTheDayAndTheStop() {
+        func shown(_ m: Double, _ j: OutsideJourney? = nil) -> TripShown {
+            TripShown([j ?? journey()], words: w, now: at(m))
+        }
+        #expect([shown(0).circle, shown(0).line] == ["S3", "12:10 Münchenbuchsee"])
+        #expect([shown(-24 * 60).circle, shown(-24 * 60).line] == ["Tomorrow", "Tomorrow 12:10 Münchenbuchsee"])
+        #expect([shown(-72 * 60).circle, shown(-72 * 60).line] == ["Tue 8 Dec", "Tue 8 Dec 12:10 Münchenbuchsee"])
+        // just before midnight: what runs down is the line's, the time alone needs its day
+        let night = shown(12 * 60 - 20, journey(by: 12 * 60 - 5))
+        #expect([night.circle, night.line] == ["S3", "Tomorrow 00:05 Münchenbuchsee"])
+        #expect(shown(25).circle == "Bern" && shown(25).isStopInCircle && !shown(0).isStopInCircle)
+        #expect(shown(36).circle == "IC 8" && shown(60).circle == "IC 8")
+        #expect(shown(100).circle == "Uster" && shown(100).isStopInCircle)
+        #expect(shown(25, journey(first: { $0.to = "Bern, Weissenbühl" })).circle == "Weissenbühl")
+        #expect(OutsideJourney.Stop(name: "Bern,").short == "Bern,")
     }
 
     /// Whenever iOS looks: the picture on show counts down to nothing that has gone, and once all are over there is none.

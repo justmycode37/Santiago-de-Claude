@@ -31,7 +31,11 @@ nonisolated enum OutsideTrip {
         for j in OutsideJourney.due(of: store.journeys.map({ $0.with(heard[$0.id]) }), heard: heard, now: now) {
             var h = heard[j.id] ?? OutsideHeard(tried: now)
             h.tried = now
-            do { (h.rides, h.at, h.fails) = (try await load(j, engine: engine, send: send), now, 0) } catch {
+            do {
+                let new = try await load(j, engine: engine, send: send)
+                if let all = j.filled(new) { (h.rides, h.at) = (all, now) }
+                h.fails = 0
+            } catch {
                 h.fails += 1
             }
             store.keep(h, of: j.id)

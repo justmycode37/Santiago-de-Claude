@@ -48,7 +48,7 @@ nonisolated extension OutsideJourney {
         guard let first = rides.first, let last = rides.last else { return nil }
         // (when it was heard last: in steps, for the same reason)
         let heard = t.rides.flatMap(\.live).filter { $0.trip != nil }.map(\.at.timeIntervalSince1970).max()
-            .map { ($0 / 600).rounded(.down) * 600 }
+            .map { ($0 / Self.heardStepS).rounded(.down) * Self.heardStepS }
         self.init(
             id: Self.followed,
             rides: rides,

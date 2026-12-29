@@ -106,7 +106,10 @@ struct OutsideViewsTests {
             words: .own,
             now: now.addingTimeInterval(901)
         )
-        #expect(old.isOld && old.asOf == "As of \(OutsideClock.hm(now))")
+        let read = OutsideClock.hm(now), leaves = d(40).time
+        #expect(old.isOld && old.asOf == "As of \(read)" && old.asOfTime == read)
+        #expect(shown.line == "S15 \(d(9).time) Rapperswil" && old.line == "S15 \(leaves) · As of \(read)")
+        #expect(old.spoken(d(40)).hasSuffix("As of \(read)") && shown.spoken(d(9)) == d(9).spoken(.own))
     }
 
     /// iOS cuts a Live Activity at 160 points, on the narrow iPhones and with large text too.
