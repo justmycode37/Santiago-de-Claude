@@ -127,6 +127,7 @@ import {
 } from './trip-ends.ts';
 import { inputs, startMarker } from './search.ts';
 import { engineFailure, engineMessage, startPlatforms } from './platforms.ts';
+import { publicRoute } from '../public-points.ts';
 import { warmStations } from './station-walk.ts';
 import { jBody, jHandle, jHead, journeyEl, refreshRouteHighlight, setRoute, friendPaths } from './journey-map.ts';
 import { focusOn } from '../announce.ts';
@@ -1186,15 +1187,17 @@ export async function startJourney(
   if (join) joinPlanned();
   const from = journey.origin.ll,
     asked = journey.origin.query || journey.query,
-    via = journey.via;
+    via = journey.via,
+    publicTrip = !shared && !restore && publicRoute(from, r.lngLat, viasOf(via));
   try {
     startPlatforms();
     const planned = join
       ? joinPlans(from, r, join.friend)
       : on
         ? planAboard(on, r, via)
-        : KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core }, via);
-    warmStations([from, ...viasOf(via).map((v) => v.lngLat), r.lngLat], asked.date, planned);
+        : KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core }, via, publicTrip);
+    if (publicTrip && !join && !on)
+      warmStations([from, ...viasOf(via).map((v) => v.lngLat), r.lngLat], asked.date, planned);
     let opts = await planned;
     if (stale()) return;
     if (shared && !opts?.shared) {
@@ -1293,6 +1296,11 @@ export async function startJourney(
     livePoll();
   } catch (e) {
     if (stale()) return;
+    if (KANTE?.failure(e) === 'private') {
+      const msg = 'This trip needs data that is not available on this device. Try choosing two stops in search.';
+      if (back) return (back(), void showToast(msg, 8000));
+      return showPlanFail(msg, true, restore, true);
+    }
     const refusal = viaRefusal(e),
       why = engineFailure(e),
       days = noTimetable(e),

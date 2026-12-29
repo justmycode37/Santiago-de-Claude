@@ -1,4 +1,5 @@
 import { mapSpace } from './map-space.ts';
+import { publicPoint } from '../public-points.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { pinTap } from './pins.ts';
@@ -226,7 +227,7 @@ const directionsButton = (id: string, st: { name: string; mode: PlatformMode; ed
         showDestinationJourney({
           title: st.name,
           subtitle: MODE_WORD[st.mode],
-          lngLat: edgeCentre(st.edges),
+          lngLat: publicPoint(edgeCentre(st.edges)),
           ...(kanteId ? { kanteId, origin: 'kante' } : {}),
         }))(KANTE?.stationIdOf(id) || undefined),
     GO_SVG,

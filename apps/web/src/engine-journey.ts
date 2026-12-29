@@ -97,7 +97,7 @@ export interface JourneyOptions {
   later: boolean;
   /** Planned through these: the trip's vias may be fewer by now (those behind you are gone). */
   via?: JourneyVia | null;
-  request: { body: PlanBody; earlier?: string | null; later?: string | null; choose?: Choose };
+  request: { body: PlanBody; earlier?: string | null; later?: string | null; choose?: Choose; publicTrip?: boolean };
 }
 export interface JourneyEdge {
   ref: string;
@@ -401,14 +401,14 @@ export function request(
   }
   return body;
 }
-export async function ask(body: PlanAsk): Promise<PlanResponse | null> {
+export async function ask(body: PlanAsk, publicTrip = false): Promise<PlanResponse | null> {
   if (!KANTE) throw Object.assign(new Error('engine.js not loaded'), { reason: 'off' });
   try {
-    return await KANTE.plan(body);
+    return await KANTE.plan(body, publicTrip);
   } catch (e) {
     if (body.via?.length === 1 && viaAtEnd(e)) {
       delete body.via;
-      const res = await ask(body);
+      const res = await ask(body, publicTrip);
       for (const j of res ? [...res.journeys, res.walkOnly] : []) if (j) (j as Journey).viaLeftOut = true;
       return res;
     }
@@ -437,6 +437,7 @@ async function plans(
   query?: TimeQuery | null,
   want?: SharedRides & { options?: RoutingOptions },
   via?: ViaAsk,
+  publicTrip = false,
 ): Promise<JourneyOptions | null> {
   const body = request(fromLL, dest, query, want?.options, via);
   if (!body) return null;
@@ -445,7 +446,7 @@ async function plans(
     asSent: !!want?.options,
     ...(want ? { wanted: { rides: want.rides, core: want.core } } : {}),
   };
-  const res = await ask({ ...body, choose }),
+  const res = await ask({ ...body, choose }, publicTrip),
     choice = res?.choice;
   if (!choice) return null;
   const walk = res.walkOnly ? journeyOf(res.walkOnly) : null,
@@ -460,7 +461,7 @@ async function plans(
       via,
       earlier: !!res.earlier,
       later: !!res.later,
-      request: { body, earlier: res.earlier, later: res.later, choose: { ...choose, shown: choice } },
+      request: { body, earlier: res.earlier, later: res.later, choose: { ...choose, shown: choice }, publicTrip },
     }
   );
 }
@@ -491,7 +492,7 @@ async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'late
   const r = o?.request,
     page = r?.[dir];
   if (!o || !r || !page) return false;
-  const res = await ask({ ...r.body, page, choose: r.choose ?? {} }),
+  const res = await ask({ ...r.body, page, choose: r.choose ?? {} }, r.publicTrip),
     choice = res?.choice;
   if (choice) {
     const of = outOf([...o.list, o.walk, ...res.journeys.map(journeyOf)]);

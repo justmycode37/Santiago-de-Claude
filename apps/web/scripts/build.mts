@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
+import { scanPack } from './scan-pack.mts';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -853,6 +854,8 @@ function namedData(release: boolean): { made: Made[]; define: Record<string, str
     );
   for (const [name, def, from, make] of NAMED_DATA)
     addFile(name, def, mtimes(from), () => (make ? make(release) : readBin(from[0])));
+  const photos = dirFiles('data/stop-images/p', /\.js$/);
+  addFile('stop-references.bin', '__STOP_REFERENCES__', mtimes(photos), () => scanPack(photos.map(readText)));
   const rules = rulesWasm();
   addFile('rules.wasm', '__RULES__', String(fs.statSync(rules).mtimeMs), () => fs.readFileSync(rules));
   for (const [dir, def, from, make] of NAMED_DIRS) {

@@ -177,7 +177,7 @@ export async function livePoll() {
     mine = (asking = { id, on: were });
   seeLive(conn);
   polling++;
-  const answer = await KANTE.refresh([question]).catch(() => null);
+  const answer = await KANTE.refresh([question], journey.options?.request?.publicTrip).catch(() => null);
   polling--;
   if (asking === mine) asking = null;
   if (!same(mine)) return; // (another trip is open by now, or they are on another vehicle: that has been asked for)
