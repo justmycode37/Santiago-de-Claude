@@ -66,7 +66,6 @@ nonisolated enum LevelShader {
         return mix(c, dark ? float3(0.55) : float3(0.55), stripe(across, 0.952, 1.048, dy) * mix(1.0, 0.5, smoothstep(0.15, 1.2, dy)));
     }
 
-    constant float kFieldReach = \(255.0 / 127 * Double(LevelField.reach));
 
     /// `near`: the picture that says how far a place is from the next thing that stands on the floor; 0: there is none.
     inline float3 levelColour(Out in, constant World& w, texture2d_array<float> cut, int near) {

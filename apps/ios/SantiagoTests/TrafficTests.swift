@@ -259,7 +259,7 @@ import Testing
         part.blend = { 1 }
         (d.textureType, d.pixelFormat, d.width, d.height, d.usage) = (.type2DArray, .r8Unorm, 1, 1, .shaderRead)
         let mask = try #require(MTLCreateSystemDefaultDevice()?.makeTexture(descriptor: d))
-        func side(_ dim: Double?, _ flags: UInt32) async throws -> SIMD3<Double> {
+        func side(_ dim: Double?, isOn: Bool = false) async throws -> SIMD3<Double> {
             p.renderer.context.cut = dim.map { WorldCut(
                 frame: LocalFrame(Self.bern),
                 low: SIMD2(900, 900),
@@ -272,26 +272,30 @@ import Testing
                 dim: $0
             ) }
             traffic.begin(round: Self.bern)
-            traffic.add(Self.train(4, east: -51.8, north: 12, sea: 540, flags: flags))
+            traffic.add(Self.train(4, east: -51.8, north: 12, sea: 540).map {
+                var c = $0
+                if isOn { (c.cut, c.clear) = (0, (1, 1)) }
+                return c
+            })
             part.drive(traffic)
             for _ in 0 ..< 3 { await p.draw(camera) }
             let f = try #require(p.renderer.frame)
             return p.colour(try #require(f.point(f.metres(LocalFrame(Self.bern).place(SIMD2(-20, 10.4)), height: 541))))
         }
-        let ever = try await side(nil, 0), pale = try await side(LevelPart.dim, 0), clear = try await side(
+        let ever = try await side(nil), pale = try await side(LevelPart.dim), clear = try await side(
             LevelPart.dim,
-            Traffic.Coach.clear
+            isOn: true
         )
         #expect(
             simd_distance(clear, ever) < 0.02 && Self.saturation(pale) < 0.7 * Self.saturation(ever),
             "\(ever) \(pale) \(clear)"
         )
         // (what one shape is while it takes another's place is kept beside it)
-        var c = Traffic.Coach(flags: Traffic.Coach.clear | Traffic.Coach.tail | 7 << 16)
+        var c = Traffic.Coach(flags: Traffic.Coach.tail | 7 << 16)
         for mix: UInt32 in [0, 255, 128] {
             c
                 .mix = mix; #expect(abs(Int(c.mix) - Int(mix)) < 3 && c.model == 6 && c.flags & 0x1ff == Traffic.Coach
-                    .clear | Traffic.Coach.tail)
+                    .tail)
         }
         c.mix = 255
         #expect(c.mix == 255)

@@ -78,15 +78,13 @@ struct LevelStationTests {
                 front: SIMD3(t.x + 1, t.y, Float(up - 0.9)),
                 height: 4
             )
+            let sight = LevelSight(scene: s, floor: n), own = sight.seen([car], round: s.frame, on: 1)
             #expect(
-                LevelSight(scene: s, floor: n).seen([car], round: s.frame)
-                    .map { $0.flags & Traffic.Coach.clear } == [Traffic.Coach.clear],
+                sight.has([car], round: s.frame) && own.map(\.cut) == [0] && own.allSatisfy { $0.clear == (1, 1) },
                 "track \(ref)"
             )
-            #expect(LevelSight(scene: s, floor: n).seen(
-                [Traffic.Coach(rear: SIMD3(5000, 5000, 400), width: 3, front: SIMD3(5010, 5000, 400), height: 4)],
-                round: s.frame
-            ).map(\.flags) == [0])
+            let far = Traffic.Coach(rear: SIMD3(5000, 5000, 400), width: 3, front: SIMD3(5010, 5000, 400), height: 4)
+            #expect(!sight.has([far], round: s.frame) && sight.out([far], round: s.frame) == 1)
             // on the flat map, where nobody knows how high it is: there on its own level, on no other one that is open there
             for other in s.levels.indices {
                 let on = LevelSight(scene: s, floor: other)
@@ -243,17 +241,18 @@ struct LevelStationTests {
             height: 4,
             colour: 0xff20_4060
         ) }
-        let seen = LevelSight(scene: s, floor: n).seen(train, round: s.frame)
-        #expect(seen.count == 8 && seen.allSatisfy { $0.flags & Traffic.Coach.clear != 0 }, "\(seen.count)")
+        let sight = LevelSight(scene: s, floor: n), seen = sight.seen(train, round: s.frame, on: 1)
+        #expect(sight.has(train, round: s.frame) && seen.count == 8 && seen.allSatisfy { $0.cut == 0 })
+        // (as clear as the level in there, and as pale as its tunnel further on, without a step from one coach to the next)
+        #expect(seen[0].clear == (1, 1) && seen[7].clear == (0, 0))
+        #expect(zip(seen, seen.dropFirst()).allSatisfy { abs($0.clear.front - $1.clear.rear) < 0.01 })
         #expect(
             zip(seen, seen.dropFirst()).allSatisfy { abs($0.front.z - $1.rear.z) < 0.7 },
             "\(seen.map { [$0.rear.z, $0.front.z] })"
         )
-        let other = LevelSight(scene: s, floor: s.floor(of: 0)).seen(train, round: s.frame)
-        #expect(other.allSatisfy { !s.mesh.floors[s.floor(of: 0)].field.contains(SIMD2(
-            Double($0.rear.x + $0.front.x),
-            Double($0.rear.y + $0.front.y)
-        ) / 2) })
+        // on another level none of its coaches goes: the shaders end it at the rim
+        let other = LevelSight(scene: s, floor: s.floor(of: 0))
+        #expect(!other.has(train, round: s.frame) && other.seen(train, round: s.frame, on: 0).map(\.cut) == Array(repeating: 1, count: 8))
     }
 
     /// Into the open level, metre by metre: whole from the first to the last, in one piece, and no part of it jumps, however far its tunnel's survey is from the station's tracks.
@@ -297,9 +296,9 @@ struct LevelStationTests {
         }
         var last: [Traffic.Coach]?, most: Float = 0, clearFrom: Double?
         for x in stride(from: 150.0, through: -60, by: -1) {
-            let seen = sight.seen(train(x), round: s.frame)
+            let isClear = sight.has(train(x), round: s.frame),
+                seen = sight.seen(train(x), round: s.frame, on: isClear ? 1 : 0)
             #expect(seen.count == 8, "\(seen.count) parts \(x) m before the track")
-            let isClear = seen.allSatisfy { $0.flags & Traffic.Coach.clear != 0 }
             if isClear, clearFrom == nil { clearFrom = x }
             #expect(clearFrom == nil || isClear, "\(x)")
             #expect(zip(seen, seen.dropFirst()).allSatisfy { abs($0.front.z - $1.rear.z) < 0.01 })

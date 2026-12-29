@@ -120,6 +120,8 @@ final class TrafficPart: WorldPart {
     // how much of a plain shape it is; and how large a metre of it is there, in pixels (0: it is not in the picture).
     private var picks: [Int32] = [], others: [Int32] = [], plains: [Plain] = [], nears: [Float] = [], spot: [Int32] = []
     private enum Plain: UInt8 { case none, all, going }
+    /// How much of its own shape and paint each has: the same for all cars of a vehicle, or a train would be half a model and half a plain shape.
+    private var comes: [Float] = []
     private var lengths: [Int32] = [], kindsSeen: [Bool] = [], touched: [Int] = []
     /// From how many pixels a metre on cars get a shape of their own, and all of it: more while there are too many.
     private var reach = (shaped: ModelReach(), whole: ModelReach())
@@ -147,6 +149,7 @@ final class TrafficPart: WorldPart {
                 Array(repeating: 0, count: n * 2)
             )
             (nears, plains) = (Array(repeating: 0, count: n * 2), Array(repeating: .none, count: n * 2))
+            comes = Array(repeating: 0, count: n * 2)
         }
         if lengths.count != models.levels.count * 2 { lengths = Array(
             repeating: 0,
@@ -158,11 +161,22 @@ final class TrafficPart: WorldPart {
         let eye = frame.anchor.place(SIMD2(frame.eye.x, frame.eye.y))
         t.order(from: t.zero.metres(eye)) {
             var c = t.coaches[$1]
-            if let car = c.model, !hasModels || !models.has(car) { c.flags &= 0xffff }
             c.mix = 255
             room.values[$0] = c
             spot[$1] = Int32($0)
         }
+        for v in t.vehicles {
+            // (one file that is missing: a plain shape in its line's colour, all of it)
+            let isOwn = hasModels && v.allSatisfy { t.coaches[$0].model.map(models.has) ?? true },
+                share = !isOwn ? 0 : v.reduce(1) { min($0, t.coaches[$1].model.map(models.share) ?? 1) }
+            for j in v {
+                let i = Int(spot[j])
+                if !isOwn { room.values[i].flags &= 0xffff }
+                (comes[i], room.values[i].paint) = (share, share)
+            }
+        }
+        // (what a level that is wide open leaves out altogether is not drawn at all)
+        let sight = world.cut.map { $0.share >= 1 } == true ? world.levelSight : nil
 
         // Which are in the picture, and how large.
         let place = frame.place(t.zero), c = frame.clip,
@@ -182,11 +196,12 @@ final class TrafficPart: WorldPart {
             let coach = room.values[i], a = coach.rear, b = coach.front
             let m = (a + b) / 2 * SIMD3(place.scale, place.scale, place.rise) + place.offset,
                 r = simd_distance(a, b) / 2 + coach.width + coach.height
-            let isSeen = simd_dot(edges.0, m) > -r && simd_dot(edges.1, m) > -r && simd_dot(edges.2, m) > -r &&
+            let isIn = simd_dot(edges.0, m) > -r && simd_dot(edges.1, m) > -r && simd_dot(edges.2, m) > -r &&
                 simd_dot(
                     edges.3,
                     m
                 ) > -r && simd_dot(w, m) > -r
+            let isSeen = isIn && sight?.covers(coach, round: t.zero) != true
             nears[i] = isSeen ? pixels / max(1, simd_dot(w, m) - r / 2) : 0
             (picks[i], others[i], plains[i]) = (-1, -1, isSeen ? .all : .none)
             // (its shade, and what lets it through where it is hidden)
@@ -219,9 +234,8 @@ final class TrafficPart: WorldPart {
         for i in stride(from: n - 1, through: 0, by: -1) where plains[i] == .all {
             counts.plain += 1
             guard let car = room.values[i].model else { continue }
-            kindsSeen[models.kindOf[car]] = true
             guard let l = models.levels[car] else { continue }
-            let there = reach.shaped.share(nears[i], from.shaped) * models.share(car), all = reach.whole.share(
+            let there = reach.shaped.share(nears[i], from.shaped) * comes[i], all = reach.whole.share(
                 nears[i],
                 from.whole
             ), size = (near: l.near.count / 3, middle: l.middle.count / 3)
@@ -266,13 +280,11 @@ final class TrafficPart: WorldPart {
             (plains[bar], room.values[bar].mix) = (plains[own], room.values[own].mix)
             counts.plain -= 1
         }
-        // (whose file could not be read has lost its model above, and still waits for it)
-        if models
-            .hasFailed
-        {
-            for (j, c) in t.coaches.enumerated()
-                where nears[Int(spot[j])] >
-                0 { if let car = c.model, models.kindOf.indices.contains(car) { kindsSeen[models.kindOf[car]] = true } }
+        // (all of a vehicle of which any is in the picture; also whose file could not be read: it has lost its model above, and still waits for it)
+        for v in t.vehicles where v.contains(where: { nears[Int(spot[$0])] > 0 }) {
+            for j in v { if let car = t.coaches[j].model, models.kindOf.indices.contains(car) {
+                kindsSeen[models.kindOf[car]] = true
+            } }
         }
         models.want(kindsSeen, world)
         // (as many draws as there are: the houses leave them room from the next frame on)
@@ -326,9 +338,10 @@ final class TrafficPart: WorldPart {
                         front: b.rear + on + up,
                         height: high - low,
                         colour: a.colour,
-                        flags: a.flags & (0xffff_0000 | Traffic.Coach.clear) | Traffic.Coach.joint,
+                        flags: a.flags & 0xffff_0000 | Traffic.Coach.joint,
                         before: min(a.before, b.before)
                     )
+                    (joint.cut, joint.clear) = (a.cut, (a.clear.front, b.clear.rear))
                     joint.mix = plains[own] == .going ? room.values[own].mix : 255
                     room.values[all] = joint
                     put(all, false)

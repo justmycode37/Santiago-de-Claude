@@ -17,8 +17,8 @@ final class TrafficModels {
         var join = SIMD4<Float>()
         /// What turns to stay level: how far before its middle each axle is.
         var turns = SIMD4<Float>()
-        /// Its page, below 0: not there yet; since when it is (`WorldUniforms.time`); and how high those axles are.
-        var page: Float = -1, born: Float = 0, turnsAt: Float = 0, a: Float = 0
+        /// Its page, below 0: not there yet; and how high those axles are.
+        var page: Float = -1, turnsAt: Float = 0, a: Float = 0, b: Float = 0
     }
     /// One level of a car in its kind's buffer.
     nonisolated struct Level: Sendable { var corners: Int, numbers: Int, count: Int }
@@ -158,7 +158,7 @@ final class TrafficModels {
 
     /// How much of a car's own shape is there, 0…1: it takes the plain one's place little by little.
     func share(_ car: Int) -> Float {
-        kinds[kindOf[car]].born
+        levels[car] == nil ? 0 : kinds[kindOf[car]].born
             .map { Float(min(1, max(0, (now - $0) / Self.comes))) } ?? 1
     }
 
@@ -334,10 +334,7 @@ final class TrafficModels {
     /// Copies one page of what has come: 0.6 MB are all a frame uploads.
     func before(_ commands: any MTLCommandBuffer, _ world: WorldContext) {
         for k in kinds where k.born != nil && now - k.born! > Self.comes + 0.1 {
-            // (the shaders' clock begins anew every hour: from here on it does not matter)
             k.born = nil
-            for n in k.cars { cars[n].born = -10 }
-            isStale = true
         }
         defer { if isStale { write(world.gpu.ring) } }
         guard let k = kinds.first(where: { $0.state == .copying }), let o = k.coming,
@@ -366,7 +363,6 @@ final class TrafficModels {
             k.made.append(world.gpu.ring.frame)
         }
         guard k.made.count == k.pages.count else { return }
-        let born = Float(now.truncatingRemainder(dividingBy: 3600))
         for (c, p) in zip(o.head.cars, o.places) {
             guard let q = k.names.firstIndex(of: c.name) else { continue }
             func four(_ a: [Float]?) -> SIMD4<Float> {
@@ -391,7 +387,6 @@ final class TrafficModels {
                 join: SIMD4(c.join[0], c.join[1], c.join[2], c.lean),
                 turns: SIMD4(c.turns.map { $0.x + Array(repeating: 0, count: 4 - $0.x.count) } ?? [0, 0, 0, 0]),
                 page: Float(k.pages[c.page]),
-                born: born,
                 turnsAt: c.turns?.z ?? 0
             )
         }
