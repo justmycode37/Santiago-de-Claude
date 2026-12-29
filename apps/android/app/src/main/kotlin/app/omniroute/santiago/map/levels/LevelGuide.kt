@@ -24,8 +24,8 @@ import kotlin.math.min
  *   stair/ramp/lift transition has been covered, requiring [BACK_M] (6 m) back before reverting.
  * - Waiting to board a ride (`!onBoard`): picks the departure platform's level in [LevelScene].
  * - On board a vehicle (`onBoard`): returns `null` ("From above") so the rider sees the outside map.
- * - Manual choice via the level picker overrides automatic selection until the traveller moves to another walk
- *   step/leg, leaves the station, or taps their current `here` level to hand control back.
+ * - Manual choice via the level picker overrides automatic selection until another step of the journey begins, the map
+ *   leaves the station, or the level is chosen that the map would show anyway.
  */
 internal class LevelGuide {
     /** One constant-level or transition run along a walk polyline (in metres from walk start). */
@@ -46,7 +46,8 @@ internal class LevelGuide {
 
     private var stationKey: String? = null
     private var lastLegIndex: Int = -1
-    private var lastWalkKey: Int = 0
+    private var lastWalk: Walk? = null
+    private var lastWay: Way? = null
     private var currentHere: Double? = null
     private var peakAlongM: Double = 0.0
     private var manualFloor: Double? = null
@@ -55,10 +56,12 @@ internal class LevelGuide {
     val isManual: Boolean
         get() = hasManual
 
-    /** User tapped a floor (or `null` for "From above"). Tapping `currentHere` returns to automatic selection. */
+    /** User tapped a floor (or `null` for "From above"). What would be shown anyway returns to automatic selection. */
     fun pickByHand(floorId: Double?) {
         val norm = floorId?.let(LevelNumbers::normZero)
-        if (norm != null && currentHere != null && abs(norm - currentHere!!) < 0.05) {
+        val own = currentHere
+        val isOwn = if (norm == null || own == null) norm == own else abs(norm - own) < 0.05
+        if (isOwn) {
             hasManual = false
             manualFloor = null
             return
@@ -71,7 +74,8 @@ internal class LevelGuide {
     fun reset() {
         stationKey = null
         lastLegIndex = -1
-        lastWalkKey = 0
+        lastWalk = null
+        lastWay = null
         currentHere = null
         peakAlongM = 0.0
         manualFloor = null
@@ -90,7 +94,8 @@ internal class LevelGuide {
         if (stationKey != scene.key) {
             stationKey = scene.key
             lastLegIndex = -1
-            lastWalkKey = 0
+            lastWalk = null
+            lastWay = null
             currentHere = null
             peakAlongM = 0.0
             hasManual = false
@@ -114,8 +119,8 @@ internal class LevelGuide {
         }
         val leg = journey.getLegs(legIndex)
 
-        // Switching to a new leg releases a stale manual override so the next walk/platform opens automatically.
-        if (lastLegIndex != -1 && lastLegIndex != legIndex) {
+        // Another step, the first one too, releases what was chosen by hand: its own walk or platform opens.
+        if (lastLegIndex != legIndex) {
             hasManual = false
             manualFloor = null
             currentHere = null
@@ -150,12 +155,6 @@ internal class LevelGuide {
                 else -> null
             }
 
-        val prevHere = currentHere
-        if (autoHere != null && prevHere != null && abs(autoHere - prevHere) > 0.05) {
-            // Automatic walk progression crossed to a new floor: hand back control from an old manual pick.
-            hasManual = false
-            manualFloor = null
-        }
         currentHere = autoHere
 
         val chosen = if (hasManual) manualFloor else autoHere
@@ -168,20 +167,18 @@ internal class LevelGuide {
         position: Coord?,
         legProgress: Float,
     ): Double? {
-        val walkKey = walk.geometry.hashCode() * 31 + walk.levelsCount
-        if (walkKey != lastWalkKey) {
-            lastWalkKey = walkKey
-            peakAlongM = 0.0
+        if (lastWalk !== walk || lastWay?.scene !== scene) {
+            // (another walk at the same step: what was behind them on the old one is not on this one)
+            if (lastWalk != walk) peakAlongM = 0.0
+            lastWalk = walk
+            lastWay = wayOf(scene, walk)
         }
-        val pts = decodePath(walk.geometry).takeIf { it.size >= 2 && it.all(Coord::usable) } ?: return null
-        if (walk.levelsCount <= 0) return null
-
-        val cumulative = DoubleArray(pts.size)
-        for (i in 1 until pts.size) {
-            cumulative[i] = cumulative[i - 1] + distanceM(pts[i - 1], pts[i])
-        }
+        val way = lastWay ?: return null
+        val pts = way.pts
+        val cumulative = way.cumulative
+        val runs = way.runs
+        if (runs.isEmpty()) return null
         val totalM = cumulative.last()
-        if (totalM < 0.5) return null
 
         // Determine traveller distance along the walk (prefer projected GPS/follow position if near the path).
         val alongM =
@@ -196,12 +193,23 @@ internal class LevelGuide {
         val sampleCoord = interpolateAt(pts, cumulative, alongM)
         if (!scene.containsApprox(sampleCoord.lat, sampleCoord.lon, padM = 35.0)) return null
 
-        val runs = buildRuns(scene, pts, cumulative, walk)
-        if (runs.isEmpty()) return null
-
         val picked = pickFromRuns(runs, alongM, currentHere, peakAlongM)
         peakAlongM = max(peakAlongM, alongM)
         return picked
+    }
+
+    /** The walk as it lies in the station, worked out once: a position comes every second. */
+    private class Way(val scene: LevelScene, val pts: List<Coord>, val cumulative: DoubleArray, val runs: List<Run>)
+
+    private fun wayOf(scene: LevelScene, walk: Walk): Way? {
+        if (walk.levelsCount <= 0) return null
+        val pts = decodePath(walk.geometry).takeIf { it.size >= 2 && it.all(Coord::usable) } ?: return null
+        val cumulative = DoubleArray(pts.size)
+        for (i in 1 until pts.size) {
+            cumulative[i] = cumulative[i - 1] + distanceM(pts[i - 1], pts[i])
+        }
+        if (cumulative.last() < 0.5) return null
+        return Way(scene, pts, cumulative, buildRuns(scene, pts, cumulative, walk))
     }
 
     companion object {

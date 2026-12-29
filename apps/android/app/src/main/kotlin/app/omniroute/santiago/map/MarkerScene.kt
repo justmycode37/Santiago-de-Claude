@@ -636,13 +636,6 @@ internal class MarkerScene : MarkerPicture {
         val bdgI = badgeI
         val bdgILen = nBdg * BADGE_I
         for (i in 0 until bdgILen) h = (h xor bdgI[i].toLong()) * prime
-        if (hasElevation) {
-            for (c in 0 until nCars) if (carZ[c].toRawBits() != other.carZ[c].toRawBits()) return true
-            for (b in 0 until nBel) if (bellowsZ[b].toRawBits() != other.bellowsZ[b].toRawBits()) return true
-            for (d in 0 until nDisc) if (discZ[d].toRawBits() != other.discZ[d].toRawBits()) return true
-            for (r in 0 until nFoc) if (focusZ[r].toRawBits() != other.focusZ[r].toRawBits()) return true
-            for (b in 0 until nBdg) if (badgeZ[b].toRawBits() != other.badgeZ[b].toRawBits()) return true
-        }
         val fol = followF
         h = (h xor estimatedSprite.toLong()) * prime
         if (estimatedSprite >= 0) for (i in 0..2) h = (h xor fol[i].toRawBits().toLong()) * prime

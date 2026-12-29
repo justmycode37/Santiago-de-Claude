@@ -15,8 +15,10 @@ import app.omniroute.santiago.tracking.FollowState
 import kante.v1.Coord
 import kante.v1.Mode
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
@@ -120,6 +122,8 @@ internal class LevelLayer(
     private var lastCenter: Coord? = null
     private var lastLanguage: String = "en"
     private var lastFollow: FollowState? = null
+    private var guidedFollow: FollowState? = null
+    private var shapesJob: Job? = null
     private var lastHiddenRefs: Set<String> = emptySet()
     private var planVisible: Boolean = false
     private var planSourceJson: String = LevelPlanBuilder.EMPTY_COLLECTION
@@ -209,6 +213,7 @@ internal class LevelLayer(
                     return@launch
                 }
                 val decision = guide.update(chosenScene, lastFollow)
+                guidedFollow = lastFollow
                 hereId = decision.here
                 byHand = decision.byHand
                 activeFloor = decision.chosen?.let(chosenScene::floor)
@@ -234,6 +239,9 @@ internal class LevelLayer(
         lastFollow = follow
         lastHiddenRefs = hiddenPlatformRefs
         val scene = activeScene ?: return
+        // (the map is bound far more often than there is news of the journey)
+        if (follow === guidedFollow && !refsChanged) return
+        guidedFollow = follow
         val decision = guide.update(scene, follow)
         val nextFloor = decision.chosen?.let(scene::floor)
         val changed =
@@ -281,6 +289,7 @@ internal class LevelLayer(
         released = true
         loadJob?.cancel()
         loadJob = null
+        shapesJob?.cancel()
         activeScene = null
         activeFloor = null
         expanded = false
@@ -322,27 +331,40 @@ internal class LevelLayer(
         city?.setActiveLevel(if (scene != null && floor != null) ActiveLevel(scene, floor, now) else null)
         syncVehicleFilter()
         if (forceGeoJson) {
-            if (scene != null && floor != null) {
-                planSourceJson = scene.planGeoJson(floor.id)
-                signsSourceJson =
-                    LevelPlanBuilder.signsGeoJson(
-                        stationName = scene.name,
-                        primaryUic = scene.primaryUic,
-                        signs = scene.signs(floor.id, lastLanguage),
-                        hiddenPlatformRefs = lastHiddenRefs,
-                    )
-            } else {
-                planSourceJson = LevelPlanBuilder.EMPTY_COLLECTION
-                signsSourceJson = LevelPlanBuilder.EMPTY_COLLECTION
-            }
+            shapesJob?.cancel()
+            planSourceJson = LevelPlanBuilder.EMPTY_COLLECTION
+            signsSourceJson = LevelPlanBuilder.EMPTY_COLLECTION
             style?.let { loaded ->
                 applyStyleSources(loaded)
                 applyPlanVisibility(loaded)
                 applyPlatformSuppression(loaded)
             }
+            if (scene != null && floor != null) loadShapes(scene, floor)
         }
         onCutChanged()
         emitUiState()
+    }
+
+    /** The plan and the signs of a large station are long: they are written off the main thread. */
+    private fun loadShapes(scene: LevelScene, floor: LevelFloor) {
+        val language = lastLanguage
+        val hidden = lastHiddenRefs
+        shapesJob = scope.launch {
+            val (plan, signs) =
+                withContext(Dispatchers.Default) {
+                    scene.planGeoJson(floor.id) to
+                        LevelPlanBuilder.signsGeoJson(
+                            stationName = scene.name,
+                            primaryUic = scene.primaryUic,
+                            signs = scene.signs(floor.id, language),
+                            hiddenPlatformRefs = hidden,
+                        )
+                }
+            if (released || activeFloor !== floor) return@launch
+            planSourceJson = plan
+            signsSourceJson = signs
+            style?.let(::applyStyleSources)
+        }
     }
 
     private fun syncVehicleFilter() {

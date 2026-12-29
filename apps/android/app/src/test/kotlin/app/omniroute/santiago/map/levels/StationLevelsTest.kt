@@ -14,7 +14,7 @@ import kante.v1.Leg
 import kante.v1.Line
 import kante.v1.Mode
 import kante.v1.Quay
-import kante.v1.Ride
+import kante.v1.RideLeg
 import kante.v1.StopCall
 import kante.v1.Walk
 import org.json.JSONObject
@@ -254,7 +254,7 @@ class StationLevelsTest {
                 .addLevels(Floor.newBuilder().setLevel(0f))
                 .build()
         val ride =
-            Ride.newBuilder()
+            RideLeg.newBuilder()
                 .setLine(Line.newBuilder().setMode(Mode.MODE_RAIL).setName("IC 1"))
                 .setFrom(
                     StopCall.newBuilder()
@@ -313,6 +313,27 @@ class StationLevelsTest {
             )
         assertEquals(-1.0, dBack.chosen!!, 1e-6)
         assertFalse(dBack.byHand)
+
+        // What was looked at before the journey began does not hold its first step back.
+        val fresh = LevelGuide()
+        fresh.update(scene, null)
+        fresh.pickByHand(null)
+        assertFalse(fresh.isManual)
+        fresh.pickByHand(1.0)
+        assertTrue(fresh.update(scene, null).byHand)
+        val dFirst =
+            fresh.update(
+                scene,
+                FollowState(
+                    journey = journey,
+                    legIndex = 0,
+                    position = coord(p0.first, p0.second),
+                    bearing = null,
+                    legProgress = 0.05f,
+                ),
+            )
+        assertEquals(-1.0, dFirst.chosen!!, 1e-6)
+        assertFalse(dFirst.byHand)
 
         // Waiting for ride at platform 1 chooses level 0; boarding clears back to From above (null).
         val dWait =
