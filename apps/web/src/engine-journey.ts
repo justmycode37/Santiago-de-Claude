@@ -60,8 +60,9 @@ export interface RoutingOptions {
   maxTransfers?: number;
 }
 /** How the engine is to choose what to show. */
-interface Choose {
-  lessOutside?: boolean;
+interface Choose extends Partial<RoutePreferences> {
+  strictWalk?: boolean;
+  windowS?: number;
   wanted?: { rides: string };
   /** What it chose before, with the next page. */
   shown?: Pick<Choice, 'offers' | 'best' | 'wanted'>;
@@ -366,7 +367,27 @@ const cancelled = (j: ApiJourney) => j.legs.some((l) => !!rideLeg(l)?.cancelled)
 const missed = (j: ApiJourney) => (j.alerts || []).some((a) => a.kind === AlertKind.MISSED_CONNECTION);
 /** Neither cancelled nor with a connection missed. */
 export const runs = (j: ApiJourney) => !cancelled(j) && !missed(j);
-type TimeQuery = KanteTimeQuery & { at?: number };
+export interface RoutePreferences {
+  lessWalking: boolean;
+  flatter: boolean;
+  fewerChanges: boolean;
+  lessOutside: boolean;
+}
+export function routeDefaults(): RoutePreferences {
+  const p = SETTINGS.prefs();
+  return {
+    lessWalking: !!p.lessWalking,
+    flatter: !!p.avoidHills,
+    fewerChanges: !!p.fewerChanges,
+    lessOutside: !!p.lessOutside,
+  };
+}
+type TimeQuery = KanteTimeQuery & {
+  at?: number;
+  strictWalk?: boolean;
+  windowS?: number;
+  preferences?: RoutePreferences;
+};
 type ViaAsk = JourneyVia | null | undefined;
 const placeRef = (p: { lngLat: LngLat; kanteId?: string }): KanteAsk<typeof PlaceRefSchema> => ({
   pos: coord(p.lngLat),
@@ -410,7 +431,11 @@ export function request(
 export async function ask(body: PlanAsk, publicTrip = false): Promise<PlanResponse | null> {
   if (!KANTE) throw Object.assign(new Error('engine.js not loaded'), { reason: 'off' });
   try {
-    return await KANTE.plan(body, publicTrip);
+    const res = await KANTE.plan(body, publicTrip),
+      c = body.choose;
+    if (res && (c?.windowS || c?.lessWalking || c?.flatter || c?.fewerChanges) && !res.choice?.ranked)
+      throw new Error('This engine does not support flexible journeys yet.');
+    return res;
   } catch (e) {
     if (body.via?.length === 1 && viaAtEnd(e)) {
       delete body.via;
@@ -437,18 +462,25 @@ async function plans(
 ): Promise<JourneyOptions | null> {
   const body = request(from, dest, query, undefined, via);
   if (!body) return null;
-  return planned(body, publicTrip, want, via);
+  const prefs = query?.preferences ?? routeDefaults();
+  if (query?.preferences) {
+    if (prefs.flatter) body.options.hills = Hills.AVOID;
+    else if (body.options.hills === Hills.AVOID) body.options.hills = Hills.NORMAL;
+  }
+  const choose: Choose = {
+    ...(!want || query?.windowS || query?.preferences
+      ? { ...prefs, strictWalk: query?.strictWalk || !!query?.windowS || !!query?.preferences, windowS: query?.windowS }
+      : { lessOutside: prefs.lessOutside }),
+    ...(want && { wanted: { rides: want.rides } }),
+  };
+  return planned(body, publicTrip, choose, via);
 }
 async function planned(
   body: PlanBody,
   publicTrip: boolean,
-  want?: { rides: string },
+  choose: Choose,
   via?: ViaAsk,
 ): Promise<JourneyOptions | null> {
-  const choose: Choose = {
-    lessOutside: !!SETTINGS.prefs().lessOutside,
-    ...(want && { wanted: { rides: want.rides } }),
-  };
   const res = await ask({ ...body, choose }, publicTrip),
     choice = res?.choice;
   if (!choice) return null;
@@ -460,7 +492,7 @@ async function planned(
       list: choice.offers.flatMap((o) => of(o.id) ?? []),
       walk,
       best,
-      shared: want ? of(choice.wanted) : undefined,
+      shared: choose.wanted ? of(choice.wanted) : undefined,
       changes: choice.changes,
       realtime: res.realtime,
       via,
@@ -471,8 +503,10 @@ async function planned(
   );
 }
 /** The same question once more, for the rides as `conn` has them now. */
-const again = (o: JourneyOptions, conn: Journey) =>
-  planned(o.request.body, o.request.publicTrip === true, { rides: ridesOf(conn) }, o.via);
+function again(o: JourneyOptions, conn: Journey) {
+  const { shown: _, ...choose } = o.request.choose ?? {};
+  return planned(o.request.body, o.request.publicTrip === true, { ...choose, wanted: { rides: ridesOf(conn) } }, o.via);
+}
 async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'later') {
   const r = o?.request,
     page = r?.[dir];

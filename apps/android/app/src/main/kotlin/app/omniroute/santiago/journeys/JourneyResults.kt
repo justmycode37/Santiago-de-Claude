@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -95,7 +94,6 @@ fun JourneyResults(
     onPage: ((String) -> Unit)? = null,
     loading: Boolean = false,
     lessOutside: Boolean = false,
-    onLessOutside: ((Boolean) -> Unit)? = null,
     arriveBy: Boolean = false,
     onClose: (() -> Unit)? = null,
     onOnboard: (() -> Unit)? = null,
@@ -106,6 +104,8 @@ fun JourneyResults(
     transferMarginS: Int = 0,
     stepFree: Boolean = false,
     onTime: (() -> Unit)? = null,
+    onOptions: (() -> Unit)? = null,
+    preferences: kante.v1.Choose? = null,
 ) {
     val kj = kjColors()
     val chosen = selected ?: remember(plan, arriveBy) { preferredJourney(plan, arriveBy) }
@@ -142,7 +142,7 @@ fun JourneyResults(
                 maxWidth >= (if (onTime != null) 400.dp else 360.dp)
         val listEarlier = earlier && !allowInlineEarlier
         val headerItems =
-            (if (onLessOutside != null) 1 else 0) + (if (onOnboard != null) 1 else 0) + (if (listEarlier) 1 else 0)
+            (if (onOptions != null) 1 else 0) + (if (onOnboard != null) 1 else 0) + (if (listEarlier) 1 else 0)
         val state =
             rememberLazyListState(
                 initialFirstVisibleItemIndex = if (tab == ResultsTab.PT && index > 1) index + headerItems else 0,
@@ -294,14 +294,9 @@ fun JourneyResults(
                 contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 0.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (onLessOutside != null) {
-                    item(key = "less-outside") {
-                        LessOutsideToggleChip(
-                            checked = lessOutside,
-                            enabled = !loading,
-                            onCheckedChange = onLessOutside,
-                            modifier = Modifier.padding(horizontal = 4.dp),
-                        )
+                if (onOptions != null) {
+                    item(key = "options") {
+                        androidx.compose.material3.TextButton(onClick = onOptions) { Text(tr("Options")) }
                     }
                 }
                 if (onOnboard != null) {
@@ -409,6 +404,8 @@ fun JourneyResults(
                         JourneyOption(
                             item,
                             item.sameAs(chosen),
+                            preferences,
+                            item.id == plan.choice.best && item.id != plan.choice.wanted,
                             lessOutside,
                             now,
                             transferMarginS,
@@ -521,57 +518,6 @@ private fun ResultsTabButton(
                     .height(3.dp)
                     .graphicsLayer { alpha = indicatorAlpha.value }
                     .background(kj.ink, RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)),
-            )
-        }
-    }
-}
-
-/** Matches `.chip.toggle` for "Less outside" with thermometer icon and navy active fill. */
-@Composable
-private fun LessOutsideToggleChip(
-    checked: Boolean,
-    enabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val kj = kjColors()
-    val reduced = reduceJourneyMotion()
-    val bg by
-        animateColorAsState(
-            targetValue = if (checked) kj.navy else kj.tonal,
-            animationSpec = if (reduced) snap() else tween(180, easing = KjEase),
-            label = "outsideChipBg",
-        )
-    val fg by
-        animateColorAsState(
-            targetValue = if (checked) Color.White else kj.ink,
-            animationSpec = if (reduced) snap() else tween(180, easing = KjEase),
-            label = "outsideChipFg",
-        )
-    Box(
-        modifier =
-            modifier
-                .heightIn(min = 44.dp)
-                .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange)
-                .alpha(if (enabled) 1f else 0.5f),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Row(
-            modifier =
-                Modifier.heightIn(min = 30.dp)
-                    .background(bg, RoundedCornerShape(999.dp))
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Icon(KIcons.Temp, contentDescription = null, modifier = Modifier.size(16.dp), tint = fg)
-            Text(
-                text = tr("Less outside"),
-                color = fg,
-                fontSize = 13.5.sp,
-                lineHeight = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
             )
         }
     }
@@ -889,6 +835,8 @@ internal fun departureMessage(journey: Journey, now: Long): String {
 private fun JourneyOption(
     journey: Journey,
     shown: Boolean,
+    preferences: kante.v1.Choose?,
+    recommended: Boolean,
     lessOutside: Boolean,
     now: Long,
     transferMarginS: Int,
@@ -1180,6 +1128,23 @@ private fun JourneyOption(
                 }
             }
 
+            if (preferences != null) {
+                val detail = buildList {
+                    val preferred =
+                        preferences.lessWalking || preferences.flatter || preferences.fewerChanges || lessOutside
+                    if (
+                        recommended &&
+                            (preferences.windowS > 0 || preferred) &&
+                            !disrupted &&
+                            leftOut == null &&
+                            journey.alertsList.none { it.kind == AlertKind.ALERT_KIND_MISSED_CONNECTION }
+                    )
+                        add(tr(if (preferred) "Recommended" else "Fastest"))
+                    if (preferences.lessWalking) add(phrase("{1} min walking", (journey.walkS / 60.0).roundToInt()))
+                    if (preferences.flatter) add("↑ " + journey.legsList.sumOf { it.walk.climbM } + " m")
+                }
+                if (detail.isNotEmpty()) Text(detail.joinToString(" · "), color = kj.ink, fontSize = 14.sp)
+            }
             // Line 5 (.jrow-out): "Less outside" exposure minutes with thermometer icon
             if (outside != null) {
                 Row(

@@ -2558,6 +2558,35 @@ export declare type Choose = Message<"kante.v1.Choose"> & {
    * @generated from field: optional uint32 after_seq = 5;
    */
   afterSeq?: number | undefined;
+
+  /**
+   * Inclusive interval in seconds after time for departures or before time for arrivals. Zero keeps ordinary paging.
+   *
+   * @generated from field: uint32 window_s = 6;
+   */
+  windowS: number;
+
+  /**
+   * @generated from field: bool less_walking = 7;
+   */
+  lessWalking: boolean;
+
+  /**
+   * @generated from field: bool flatter = 8;
+   */
+  flatter: boolean;
+
+  /**
+   * @generated from field: bool fewer_changes = 9;
+   */
+  fewerChanges: boolean;
+
+  /**
+   * Enforce max_walk_min for each walk, including walking the whole way.
+   *
+   * @generated from field: bool strict_walk = 10;
+   */
+  strictWalk: boolean;
 };
 
 /**
@@ -2616,6 +2645,13 @@ export declare type Choice = Message<"kante.v1.Choice"> & {
    * @generated from field: repeated kante.v1.WantedChange changes = 4;
    */
   changes: WantedChange[];
+
+  /**
+   * The engine understood the time window and route preferences.
+   *
+   * @generated from field: bool ranked = 5;
+   */
+  ranked: boolean;
 };
 
 /**

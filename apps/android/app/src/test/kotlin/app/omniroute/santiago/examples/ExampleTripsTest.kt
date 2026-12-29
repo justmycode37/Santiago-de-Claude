@@ -125,7 +125,12 @@ class ExampleTripsTest {
     private fun shown(x: ExampleTrip): Map<String, Any?> {
         val prefs = Preferences.read(x.json.optJSONObject("settings") ?: JSONObject())
         val asked = question(x)
-        val stored = x.asked.indexOf(asked)
+        // The shared recordings predate strict walking limits. Require the flag on the
+        // current planner request and compare every other field with the recording.
+        val stored =
+            x.asked.indexOfFirst { recorded ->
+                recorded.toBuilder().setChoose(recorded.choose.toBuilder().setStrictWalk(true)).build() == asked
+            }
         if (stored < 0)
             throw AssertionError(
                 "the app asks the engine something else than what is stored:\n$asked\nstored:\n${x.asked.first()}",
@@ -136,7 +141,7 @@ class ExampleTripsTest {
         var plan =
             try {
                 runBlocking {
-                    client.planJourneys(asked.toBuilder().clearChoose().build(), prefs.lessOutside, cacheOnly = true)
+                    client.planJourneys(asked, prefs.lessOutside, cacheOnly = true)
                 }
             } catch (e: KanteException) {
                 if (x.refused?.getInt("code") != e.code || e.message != x.refused.getString("message")) throw e
