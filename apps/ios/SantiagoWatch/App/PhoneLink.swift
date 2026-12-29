@@ -11,6 +11,14 @@ final class PhoneLink: NSObject {
     /// The iPhone can be asked again.
     var isBack: (() -> Void)?
     private var session: WCSession? { WCSession.isSupported() ? .default : nil }
+    private let store: OutsideStore
+
+    init(store: OutsideStore) {
+        self.store = store
+        super.init()
+    }
+    /// The timetable's time: the only clock both devices know.
+    private var time: Double { Date.now.timeIntervalSince1970 + store.clockError }
 
     func start() {
         guard let session else { return }
@@ -24,11 +32,12 @@ final class PhoneLink: NSObject {
     func askForNews() {
         ask(.news)
     }
+    /// - Parameter at: when it was asked for, by the timetable's clock; nil: now
     /// - Returns: whether the iPhone could be asked at all
     @discardableResult
-    func ask(_ what: WatchAsk) -> Bool {
+    func ask(_ what: WatchAsk, at: Double? = nil) -> Bool {
         guard let session, isNear else { return false }
-        let asked = mark?(), at = Date.now.timeIntervalSince1970
+        let asked = mark?(), at = at ?? time
         session.sendMessage(Self.parcel(what, at), replyHandler: { @Sendable answer in
             self.take(answer, asked: asked)
         }, errorHandler: { @Sendable _ in
@@ -39,16 +48,13 @@ final class PhoneLink: NSObject {
     }
 
     /// For later, where it is not near: watchOS hands it over once it is, also when this app no longer runs. (One of the same kind that still waits is of an earlier trip.)
-    func leave(_ what: WatchAsk) {
-        leave(what, at: Date.now.timeIntervalSince1970)
-    }
-    private func leave(_ what: WatchAsk, at: Double) {
+    func leave(_ what: WatchAsk, at: Double? = nil) {
         guard let session, session.activationState == .activated else { return }
         for t in session.outstandingUserInfoTransfers {
             let waiting: WatchAsk? = WatchParcel.open(t.userInfo, WatchParcel.ask)
             if waiting?.isSameKind(as: what) == true { t.cancel() }
         }
-        session.transferUserInfo(Self.parcel(what, at))
+        session.transferUserInfo(Self.parcel(what, at ?? time))
     }
     private static func parcel(_ what: WatchAsk, _ at: Double) -> [String: Any] {
         WatchParcel.pack(what, as: WatchParcel.ask).merging([WatchParcel.at: at]) { $1 }

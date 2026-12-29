@@ -168,6 +168,15 @@ nonisolated struct WatchTripAttackTests {
         var deliveredAt: Double
         var about: Double
         var viaForeground: Bool
+        var platform: String?, leaves: Double?
+        /// "Platform 5, not 2".
+        var isMoved: Bool
+
+        init(_ n: WatchNotice, at: Double, viaForeground: Bool) {
+            (id, kind, deliveredAt, about) = (n.id, n.kind, at, n.about)
+            (platform, leaves, self.viaForeground) = (n.platform, n.leaves, viaForeground)
+            isMoved = n.kind != .trouble && n.title.contains(", " + OutsideWords.fill(OutsideWords.own.instead, ""))
+        }
     }
 
     private struct SimulatedNoticeSystem {
@@ -179,13 +188,7 @@ nonisolated struct WatchTripAttackTests {
             for n in due {
                 pending[n.id] = nil
                 if sight != .front {
-                    delivered.append(DeliveredNotice(
-                        id: n.id,
-                        kind: n.kind,
-                        deliveredAt: n.at,
-                        about: n.about,
-                        viaForeground: false
-                    ))
+                    delivered.append(DeliveredNotice(n, at: n.at, viaForeground: false))
                 }
             }
         }
@@ -200,13 +203,7 @@ nonisolated struct WatchTripAttackTests {
             if let from = felt {
                 for n in trips.due(after: from, by: now) {
                     pending[n.id] = nil
-                    delivered.append(DeliveredNotice(
-                        id: n.id,
-                        kind: n.kind,
-                        deliveredAt: max(from, min(now, n.at)),
-                        about: n.about,
-                        viaForeground: true
-                    ))
+                    delivered.append(DeliveredNotice(n, at: max(from, min(now, n.at)), viaForeground: true))
                 }
                 felt = now
             }
@@ -216,22 +213,10 @@ nonisolated struct WatchTripAttackTests {
                 case .book(let n):
                     if n.at <= now, sight == .front {
                         pending[n.id] = nil
-                        delivered.append(DeliveredNotice(
-                            id: n.id,
-                            kind: n.kind,
-                            deliveredAt: now,
-                            about: n.about,
-                            viaForeground: true
-                        ))
+                        delivered.append(DeliveredNotice(n, at: now, viaForeground: true))
                     } else if n.at <= now {
                         pending[n.id] = nil
-                        delivered.append(DeliveredNotice(
-                            id: n.id,
-                            kind: n.kind,
-                            deliveredAt: now,
-                            about: n.about,
-                            viaForeground: false
-                        ))
+                        delivered.append(DeliveredNotice(n, at: now, viaForeground: false))
                     } else {
                         pending[n.id] = n
                     }
@@ -269,6 +254,9 @@ nonisolated struct WatchTripAttackTests {
         mode: Int
     ) -> WatchTrip {
         let stamped = truthTime + phoneClockOffset
+        // (the iPhone knows how things are, whatever the watch was told of when it heard)
+        var j = j
+        j.asOf = truthTime
         var n: TripNow
         switch mode {
         case 0:
@@ -408,7 +396,7 @@ nonisolated struct WatchTripAttackTests {
 
             var inFlight: [(deliverAt: Double, heard: OutsideHeard, fails: Bool)] = []
             var truthAsOf: Double? = pj.planned.asOf
-            var lastDeliveredAbout: [String: Double] = [:]
+            var lastDelivered: [String: DeliveredNotice] = [:]
             var prevRank: (step: Int, sub: Int)?
             var prevWasTrouble = false
             var endedByTime = false
@@ -432,9 +420,13 @@ nonisolated struct WatchTripAttackTests {
                         if item.fails {
                             asked.fails += 1
                         } else {
+                            let had = trips.own?.journey.rides ?? []
                             if trips.took(item.heard) {
                                 newData = true
-                                if let at = item.heard.at { truthAsOf = max(truthAsOf ?? 0, at) }
+                                // (with a ride that is still ahead and that the engine has just not known, all of it is as old as it was)
+                                if let at = item.heard.at, truthAsOf == nil || !zip(had, item.heard.rides)
+                                    .contains(where: { $0.ask != nil && $0.arr > at && $1 == nil })
+                                { truthAsOf = max(truthAsOf ?? 0, at) }
                             }
                             asked.fails = 0
                         }
@@ -526,21 +518,24 @@ nonisolated struct WatchTripAttackTests {
 
                 while let d = notices.delivered.first {
                     notices.delivered.removeFirst()
-                    if d.kind != .trouble {
-                        #expect(d.deliveredAt <= d.about + 0.001, "seed \(seed): notice \(d.id) delivered after about")
+                    if d.kind == .trouble { continue }
+                    let last = lastDelivered.updateValue(d, forKey: d.id)
+                    if d.isMoved {
+                        #expect(d.deliveredAt < d.leaves ?? 0, "seed \(seed): platform of \(d.id) told after it left")
+                        #expect(
+                            d.platform != nil && d.platform != last?.platform,
+                            "seed \(seed): \(d.id) same platform"
+                        )
+                        continue
                     }
+                    #expect(d.deliveredAt <= d.about + 0.001, "seed \(seed): notice \(d.id) delivered after about")
                     if d.kind == .leave {
-                        #expect(lastDeliveredAbout[d.id] == nil, "seed \(seed): trip.leave delivered more than once")
-                    } else if d.kind == .off || d.kind == .change {
-                        if let prevAbout = lastDeliveredAbout[d.id] {
-                            #expect(
-                                d.about - prevAbout >= WatchTripRules.againS,
-                                "seed \(seed): \(d.id) delivered twice for about \(prevAbout) then \(d.about)"
-                            )
-                        }
-                    }
-                    if d.kind != .trouble {
-                        lastDeliveredAbout[d.id] = d.about
+                        #expect(last == nil, "seed \(seed): trip.leave delivered more than once")
+                    } else if let last {
+                        #expect(
+                            d.about - last.about >= WatchTripRules.againS,
+                            "seed \(seed): \(d.id) delivered twice for about \(last.about) then \(d.about)"
+                        )
                     }
                 }
 
@@ -595,13 +590,7 @@ nonisolated struct WatchTripAttackTests {
                 if let from = felt {
                     for n in trips.due(after: from, by: t) {
                         notices.pending[n.id] = nil
-                        notices.delivered.append(DeliveredNotice(
-                            id: n.id,
-                            kind: n.kind,
-                            deliveredAt: max(from, min(t, n.at)),
-                            about: n.about,
-                            viaForeground: true
-                        ))
+                        notices.delivered.append(DeliveredNotice(n, at: max(from, min(t, n.at)), viaForeground: true))
                     }
                     felt = t
                 }
@@ -682,7 +671,10 @@ nonisolated struct WatchTripAttackTests {
             var asked = WatchTrips.Asked()
             var lastNews: WatchNews?
             var lastPhoneTruthAt: Double = 0
-            var lastJourneyTruthAsOf: Double? = live.asOf
+            // When the iPhone heard the live times last, and when what the watch has of them is from.
+            var phoneAsOf = live.asOf, lastJourneyTruthAsOf: Double?
+            // (a letter that is read again once its trip was forgotten: when it came nobody knows any more, and an iPhone's clock that is ahead makes it younger by that)
+            var slack = 0.0
             var silentUntil: Double = startTime
             var prevRank: (step: Int, sub: Int)?
             var prevWasTrouble = false
@@ -722,19 +714,19 @@ nonisolated struct WatchTripAttackTests {
                     if isFullNews {
                         var j = live
                         let phoneHasServer = r.chance(0.75)
-                        if phoneHasServer {
-                            let q = (t / 600).rounded(.down) * 600
-                            j.asOf = q
-                            lastJourneyTruthAsOf = t
-                        } else {
-                            j.asOf = lastJourneyTruthAsOf.map { ($0 / 600).rounded(.down) * 600 }
+                        if phoneHasServer { phoneAsOf = t }
+                        // (by its own clock, and in steps of ten minutes)
+                        j.asOf = phoneAsOf.map { (($0 + phoneOffset) / 600).rounded(.down) * 600 }
+                        let includeJourney = r.chance(0.92), saysWhen = r.chance(0.8)
+                        if includeJourney {
+                            lastJourneyTruthAsOf = [lastJourneyTruthAsOf, phoneAsOf].compactMap(\.self).max()
                         }
-                        let includeJourney = r.chance(0.92)
                         news = WatchNews(
                             at: t + phoneOffset,
                             state: .none,
                             words: .own,
                             journeys: includeJourney ? [j] : [],
+                            heard: saysWhen ? phoneAsOf.map { $0 + phoneOffset } : nil,
                             trip: r.chance(0.9) ? w : nil
                         )
                     } else {
@@ -743,6 +735,7 @@ nonisolated struct WatchTripAttackTests {
                     }
                     lastNews = news
                     if !w.now.isAhead { lastPhoneTruthAt = max(lastPhoneTruthAt, t) }
+                    if !isFullNews, trips.phones == nil { slack = max(0, phoneOffset) }
                     _ = trips.hear(news, now: t)
                     newData = true
                 }
@@ -763,6 +756,7 @@ nonisolated struct WatchTripAttackTests {
                 if r.chance(0.015) {
                     trips = try roundTrip(trips)
                     if let kept = lastNews {
+                        if trips.phones == nil { slack = max(0, phoneOffset) }
                         _ = trips.hear(kept, now: t)
                     }
                 }
@@ -791,16 +785,15 @@ nonisolated struct WatchTripAttackTests {
                                 "seed \(seed): phone word shown fresh \(t - lastPhoneTruthAt)s after last real word"
                             )
                         } else if !s.isPhones, let j = s.journey {
-                            // `OutsideJourney.asOf` from the iPhone is quantized to 10-min buckets (599 s max uncertainty).
-                            let upperKnown = lastJourneyTruthAsOf.map { $0 + 599 } ?? 0
+                            let known = (lastJourneyTruthAsOf ?? 0) + slack
                             let hasOpen = j.rides
                                 .contains {
-                                    $0.ask != nil && ($0.arr > t || upperKnown < $0.arr - WatchTripRules.againS)
+                                    $0.ask != nil && ($0.arr > t || known < $0.arr - WatchTripRules.againS)
                                 }
                             if j.leave - t < 3600 && hasOpen {
                                 let age = lastJourneyTruthAsOf.map { t - $0 } ?? .infinity
                                 #expect(
-                                    age < WatchTripRules.oldS + 600,
+                                    age < WatchTripRules.oldS + slack,
                                     "seed \(seed): fallback shown fresh when real journey live age is \(age)s (asOf=\(String(describing: j.asOf)), truth=\(String(describing: lastJourneyTruthAsOf))) at t=\(t)"
                                 )
                             }
@@ -1172,6 +1165,80 @@ nonisolated struct WatchTripAttackTests {
             if let u = sample.until {
                 #expect(shifted.until == u.addingTimeInterval(-skew))
             }
+        }
+    }
+
+    // MARK: Attack 7 — The iPhone goes away on the way: every stop still to come is told once, and nothing once it is back (250 seeds)
+
+    @Test func attackTheIPhoneGoesAwayOnTheWay() {
+        var rng = RNG(seed: 0xA77A_C007)
+        let texts = WatchTexts()
+
+        for trial in 0 ..< 250 {
+            let seed = rng.next()
+            var r = RNG(seed: seed)
+            let anchor = pickAnchor(&r)
+            var j = makeJourney(
+                &r,
+                id: "away-\(trial)",
+                base: anchor,
+                forceAsk: true,
+                forceAsOf: true,
+                asOfAt: anchor
+            ).planned
+            j.id = OutsideJourney.followed
+            func news(_ t: Double) -> WatchNews {
+                let w = makePhoneWord(
+                    journey: j,
+                    texts: texts,
+                    truthTime: t,
+                    phoneClockOffset: 0,
+                    since: anchor,
+                    mode: 0
+                )
+                return WatchNews(at: t, state: .none, words: .own, journeys: [j], heard: t, trip: w)
+            }
+            // Its last word, somewhere under way.
+            let last = anchor + Double(r.int(0 ... max(0, Int((j.arrive - anchor) / 60) - 1))) * 60
+            let back: Double? = r.chance(0.4) ? last + Double(r.int(3 ... 60)) * 60 : nil
+            var trips = WatchTrips()
+            _ = trips.hear(news(last), now: last)
+            var notices = SimulatedNoticeSystem()
+            var felt: Double? = last, taken: Double?
+            var told: [String: Int] = [:]
+
+            var t = last
+            while t <= j.arrive + WatchTripRules.unheardS + 120 {
+                notices.firePending(upTo: t, sight: .front)
+                if t == back { _ = trips.hear(news(t), now: t) }
+                if trips.takeOver(alone: t == back ? nil : t - last, now: t) { taken = t }
+                notices.apply(trips: &trips, texts: texts, now: t, sight: .front, felt: &felt)
+                for d in notices.delivered {
+                    told[d.id, default: 0] += 1
+                    #expect(d.deliveredAt <= d.about, "seed \(seed): \(d.id) told after it")
+                }
+                notices.delivered = []
+                if t == back {
+                    #expect(!trips.isTelling, "seed \(seed): both tell")
+                    #expect(notices.pending.isEmpty, "seed \(seed): still booked though the iPhone is back")
+                    break
+                }
+                t += 60
+            }
+
+            #expect(told[WatchTrips.leaveID] == nil, "seed \(seed): told to leave under way")
+            for (i, ride) in j.rides.enumerated() {
+                let count = told[WatchTrips.offID(i)] ?? 0
+                #expect(count <= 1, "seed \(seed): ride \(i) told \(count) times")
+                // (the iPhone told what was due before it went away)
+                let due = max(ride.arr - WatchTripRules.soonS, ride.dep)
+                if back == nil, let taken, due > last, ride.arr > taken {
+                    #expect(count == 1, "seed \(seed): ride \(i) not told")
+                } else if due <= last {
+                    #expect(count == 0, "seed \(seed): ride \(i) told again")
+                }
+            }
+            if back == nil { #expect(notices.pending.isEmpty, "seed \(seed): pending notices left") }
         }
     }
 

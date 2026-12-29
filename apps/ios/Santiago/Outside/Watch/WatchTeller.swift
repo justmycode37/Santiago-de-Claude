@@ -24,6 +24,8 @@ final class WatchTeller {
     /// Of the messages while the watch app is in front.
     private var tripPace = ActivityPace()
     private var isWatching = false, hasGone = false
+    /// When the live times of the followed trip were heard last, as its rides were written down (`OutsideJourneys.follow`).
+    private var heard: Double?
     private var watching: Task<Void, Never>?
     private var observer: (any NSObjectProtocol)?
     private var looking: Task<Void, Never>?
@@ -116,6 +118,7 @@ final class WatchTeller {
             words: .own,
             spots: own.spots,
             journeys: store.journeys,
+            heard: following.isOn == nil ? pace.told?.heard : heard,
             stops: WatchNews.stops(last: last, starred: own.starred),
             last: last,
             options: own.options,
@@ -162,6 +165,7 @@ final class WatchTeller {
     func follow(_ trip: JourneyTimeline?) {
         let was = following
         following.follow(trip?.journey.ridesKey, now: tracking.now)
+        heard = trip?.heard(now: tracking.now)
         guard post.isThere else { return }
         guard trip == nil else {
             if was.isOn != true || was.followed?.since != following.followed?.since { goRound() }
@@ -187,7 +191,8 @@ final class WatchTeller {
             at: now,
             now: TripNow(f, g, stale: tracking.stale?.text, now: tracking.now),
             words: .own(destination: f.trip.destination),
-            since: following.followed?.since
+            since: following.followed?.since,
+            rides: following.followed?.rides
         )
     }
 
@@ -228,13 +233,12 @@ final class WatchTeller {
         case .end:
             Task {
                 // (another one is under way by now: that goes on, and the watch hears of it)
-                let ahead = tracking.now - Date.now.timeIntervalSince1970
-                if following.isMeant(at: asked.at + ahead) { await TripActivityActions.end?() }
+                if following.isMeant(at: asked.at) { await TripActivityActions.end?() }
                 asked.answer?(message)
             }
         case .open(let link):
             Task {
-                if !WatchAsk.isOld(at: asked.at, now: Date.now.timeIntervalSince1970) {
+                if !WatchAsk.isOld(at: asked.at, now: tracking.now) {
                     await open.open(link, named: await name(of: link))
                 }
                 asked.answer?([:])

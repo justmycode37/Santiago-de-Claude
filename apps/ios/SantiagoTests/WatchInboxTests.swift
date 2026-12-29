@@ -66,13 +66,13 @@ struct WatchInboxTests {
         OutsideJourney(id: id, rides: [.init(label: "IC 8", from: "Bern", to: "Uster", dep: t0 + 600, arr: t0 + 3600)],
                        destination: "Uster", day: "Fri 15 Jan")
     }
-    private func trip(_ at: Double, _ title: String = "Get on") -> WatchTrip {
+    private func trip(_ at: Double, _ title: String = "Get on", since: Double? = 0, rides: String? = nil) -> WatchTrip {
         WatchTrip(at: t0 + at, now: TripNow(
             tone: .ride, symbol: "tram", title: title, until: Date(timeIntervalSince1970: t0 + 600), clock: .departure,
             haste: .tight, start: Date(timeIntervalSince1970: t0), end: Date(timeIntervalSince1970: t0 + 3600),
             arrival: "13:27"
         ), words: TripNowWords(destination: "Uster", next: "Next", end: "End", stale: "Old", arrival: "Arrival"),
-        since: t0)
+        since: since.map { t0 + $0 }, rides: rides)
     }
     private func word(_ at: Double, _ trip: WatchTrip? = nil) -> WatchTripWord {
         WatchTripWord(at: t0 + at, trip: trip)
@@ -99,7 +99,9 @@ struct WatchInboxTests {
     }
 
     @Test func whatIsNotThereYetOrNoLongerIsLeftOut() throws {
-        let all = news(1, places: [place("home", .home)], journeys: ["j"], stops: [bern], last: bern, trip: trip(1))
+        var all = news(1, places: [place("home", .home)], journeys: ["j"], stops: [bern], last: bern, trip: trip(1))
+        all.heard = t0
+        all.trip?.rides = "a b"
         let less = try read(all) {
             var words = try #require($0["words"] as? [String: Any]),
                 state = try #require($0["state"] as? [String: Any]),
@@ -108,12 +110,20 @@ struct WatchInboxTests {
             (said["home"], said["new"]) = ("Zuhause", 5)
             state["words"] = said
             ($0["words"], $0["state"], $0["new"]) = (words, state, 1)
-            for key in ["spots", "journeys", "stops", "last", "options", "trip"] { $0[key] = nil }
+            for key in ["spots", "journeys", "heard", "stops", "last", "options", "trip"] { $0[key] = nil }
         }
         #expect(less.words.nearby == WatchWords.own.nearby && less.words.search == "Suchen")
         #expect(less.state.words.home == "Zuhause" && less.state.places == all.state.places && less.at == all.at)
         #expect(less.spots.isEmpty && less.journeys.isEmpty && less.stops.isEmpty && less.last == nil && less
             .trip == nil)
+        #expect(less.heard == nil && all.heard != nil)
+        // (one that says it in another way)
+        let other = try read(all) {
+            var trip = try #require($0["trip"] as? [String: Any])
+            trip["rides"] = nil
+            ($0["heard"], $0["trip"]) = ("12:00", trip)
+        }
+        #expect(other.heard == nil && other.trip?.rides == nil && other.trip?.since == t0 && other.journeys.count == 1)
         #expect(try read(all) { $0["words"] = nil }.words == .own)
         #expect(try read(all) { _ in } == all)
     }
@@ -217,6 +227,26 @@ struct WatchInboxTests {
         #expect(WatchParcel.open(sent, WatchParcel.trip) == word(110))
         #expect(WatchParcel.open([WatchParcel.trip: Data(#"{"at": 3, "trip": {"now": 1}}"#.utf8)], WatchParcel.trip,
                                  as: WatchTripWord.self) == nil)
+    }
+
+    /// To the same place, half an hour later: the word is there before the letter with the new trains.
+    @Test func theTrainsOfAnotherTripGoWithItsFirstWord() {
+        func after(_ first: WatchTrip, _ then: WatchTrip) -> [String]? {
+            let h = Heard()
+            h.hear(news(100, journeys: [OutsideJourney.followed, "j"], trip: first))
+            #expect(h.hear(word(then.at - t0, then)))
+            return h.news?.journeys.map(\.id)
+        }
+        #expect(after(trip(100), trip(110)) == [OutsideJourney.followed, "j"], "the same trip")
+        #expect(after(trip(100), trip(110, since: 105)) == ["j"], "begun after it")
+        #expect(after(trip(100, rides: "a b"), trip(110, rides: "a b")) == [OutsideJourney.followed, "j"])
+        #expect(after(trip(100, rides: "a b"), trip(110, rides: "a c")) == ["j"], "another way on the same trip")
+        // (an app that does not say it is taken at its word)
+        #expect(after(trip(100, since: nil), trip(110, since: 105, rides: "a c")) == [OutsideJourney.followed, "j"])
+        // (nobody knew of one before)
+        let h = Heard()
+        h.hear(news(100, journeys: ["j"]))
+        #expect(h.hear(word(110, trip(110))) && h.news?.journeys.map(\.id) == ["j"])
     }
 
     /// The trip's own rules hear the same: an end by itself takes the trip away.

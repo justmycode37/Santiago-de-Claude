@@ -1,35 +1,33 @@
 import SwiftUI
-import UserNotifications
 
 /// The trip under way: what to do now, and by the crown its steps.
 struct TripScreen: View {
     @Environment(WatchModel.self) private var model
     enum Part { case now, steps }
     @State private var part = Part.now
-    /// A trip that was started here, and watchOS may not show when to get off.
-    @State private var isSilent = false
 
     var body: some View {
         if let page = model.tripPage {
-            if page.now.tone == .arrived || page.now.tone == .trouble { TripEnds(page: page) } else {
+            let isTrouble = page.now.tone == .trouble
+            if page.now.tone == .arrived { TripEnds(page: page) } else {
                 TabView(selection: $part) {
-                    TripNowPage(page: page, isSilent: isSilent).tag(Part.now)
+                    Group {
+                        if isTrouble { TripEnds(page: page) } else {
+                            TripNowPage(page: page, isSilent: model.isSilent)
+                        }
+                    }
+                    .tag(Part.now)
                     if let journey = page.journey { TripStepsPage(
                         journey: journey,
                         words: page.words,
-                        isSilent: isSilent
+                        isSilent: model.isSilent
                     ).tag(Part.steps) }
                 }
                 .tabViewStyle(.verticalPage)
-                .task(id: model.isInFront) {
-                    let settings = await UNUserNotificationCenter.current().notificationSettings()
-                    isSilent = !model.trip.isPhones && settings.authorizationStatus == .denied
-                    #if DEBUG
-                        isSilent = model.made.isSilent
-                    #endif
-                }
+                // (whoever looks at the steps is to see it too)
+                .onChange(of: isTrouble) { _, isTrouble in if isTrouble { part = .now } }
                 #if DEBUG
-                .onAppear { if model.made.isDown { part = .steps } }
+                    .onAppear { if model.made.isDown { part = .steps } }
                 #endif
             }
         } else { NoTrip() }
@@ -84,7 +82,7 @@ private struct TripTask: View {
     let page: TripPage
 
     var body: some View {
-        let now = page.now, how = page.isStale ? now.asOfText.map { [$0] } ?? [] : now.how.map(TripNow.shorter) ?? []
+        let now = page.now, how = page.isStale ? page.age.map { [$0] } ?? [] : now.how.map(TripNow.shorter) ?? []
         ViewThatFits(in: .horizontal) {
             ForEach(how, id: \.self) { line(now.verb, $0).fixedSize() }
             line(now.verb).fixedSize()
@@ -245,6 +243,7 @@ private struct TripLineOf: View {
 private struct TripEnds: View {
     let page: TripPage
     @Environment(WatchModel.self) private var model
+    @State private var isAsking = false
 
     var body: some View {
         // (the way out is to be seen without the crown)
@@ -256,6 +255,7 @@ private struct TripEnds: View {
         }
         // (the corners leave the button room enough)
         .ignoresSafeArea(.container, edges: .bottom)
+        .modifier(AsksToEnd(words: page.words, isAsking: $isAsking))
     }
 
     private func all(_ size: CGFloat) -> some View {
@@ -276,10 +276,21 @@ private struct TripEnds: View {
                 said(isTrouble ? now.detail ?? "" : now.verb ?? "")
             }
             .font(.callout).padding(.top, 3)
+            if let age = page.age {
+                Text(verbatim: page.words.line(age)).font(.footnote).foregroundStyle(Palette.small).padding(.top, 2)
+            }
             MainButton(title: isTrouble ? page.words.otherWay ?? model.watchWords.otherWay : page.words.end) {
                 if isTrouble { model.findOtherWay() } else { model.endTrip() }
             }
-            .padding(.top, 14 * size).padding(.bottom, 8)
+            .padding(.top, 14 * size).padding(.bottom, isTrouble ? 2 : 8)
+            // (it may work after all, or they go on without the app)
+            if isTrouble {
+                Button { isAsking = true } label: {
+                    Text(verbatim: page.words.end).font(.callout.weight(.semibold)).foregroundStyle(Palette.accent)
+                        .frame(maxWidth: .infinity).padding(.vertical, 7).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).padding(.bottom, 2)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, WatchSize.side)
@@ -290,6 +301,23 @@ private struct TripEnds: View {
             if page.now.tone == .trouble, let badge = page.now.badge,
                !page.now.title.contains(badge.label) { TripBadge(badge: badge) }
             Text(verbatim: page.words.line(s)).foregroundStyle(Palette.small)
+        }
+    }
+}
+
+/// Nobody ends a trip by chance.
+struct AsksToEnd: ViewModifier {
+    let words: TripNowWords
+    @Binding var isAsking: Bool
+    @Environment(WatchModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            Text(verbatim: words.destination),
+            isPresented: $isAsking,
+            titleVisibility: .visible
+        ) {
+            Button(role: .destructive) { model.endTrip() } label: { Text(verbatim: words.end) }
         }
     }
 }

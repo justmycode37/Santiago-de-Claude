@@ -146,6 +146,8 @@ private struct TripCard: View {
                 }
             }
             .font(.footnote).monospacedDigit()
+            if let age = page
+                .age { Text(verbatim: page.words.line(age)).font(.footnote).foregroundStyle(Palette.small) }
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)

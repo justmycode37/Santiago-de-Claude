@@ -554,7 +554,7 @@ import Testing
         #expect(all.map(\.kind) == [
             .walk(6),
             .ride(j.rides[0]),
-            .change(10, isMissed: false),
+            .change(10, isMissed: false, at: "Bern"),
             .ride(j.rides[1]),
             .walk(4),
             .there("Thun")
@@ -568,7 +568,7 @@ import Testing
 
     @Test func aChangeWithoutTimeIsMissed() {
         let all = WatchStep.all(way("a", [ride(10, 42), ride(40, 60)]), now: now)
-        #expect(all[1].kind == .change(0, isMissed: true))
+        #expect(all[1].kind == .change(0, isMissed: true, at: "Bern"))
         #expect(all[1].from <= all[1].to)
     }
 

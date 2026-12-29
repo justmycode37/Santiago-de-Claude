@@ -184,6 +184,13 @@ struct OutsideJourneyTests {
             journey().with(OutsideHeard(rides: [nil], at: at(5), tried: at(5))) == journey(),
             "another journey's by now"
         )
+        // As new as what is still to come: with a ride the engine has just not known it stays as old as it was, but for one that is over.
+        var known = journey()
+        known.asOf = at(1)
+        #expect(known.with(OutsideHeard(rides: got, at: at(5), tried: at(5))).rides[0].late == 2)
+        #expect(known.with(OutsideHeard(rides: got, at: at(5), tried: at(5))).asOf == at(1))
+        let later = known.rides[0].arr + 60
+        #expect(known.with(OutsideHeard(rides: [nil, known.rides[1]], at: later, tried: later)).asOf == later)
         var newer = journey()
         newer.asOf = at(6)
         #expect(newer.with(OutsideHeard(rides: got, at: at(5), tried: at(5))) == newer, "the app knew it later")
@@ -439,6 +446,39 @@ struct OutsideJourneyTests {
         #expect(j.isFollowed && j.destination == "Uster" && j.rides.count == 1)
         #expect(j.rides[0].ask == timeline(0).journey.ridesKey)
         #expect(OutsideJourney(followed: timeline(20)) == j && OutsideJourney(followed: timeline(90)) != j)
+    }
+
+    /// The watch must know how old the times are to the second.
+    @Test func whenTheFollowedTripWasHeardOfLast() {
+        let a = Fx.call(1, "Bern", dep: Fx.at(20)), b = Fx.call(2, "Olten", arr: Fx.at(46)),
+            c = Fx.call(1, "Olten", dep: Fx.at(55)), d = Fx.call(2, "Zürich HB", arr: Fx.at(90))
+        var t = JourneyTimeline(Journey(Fx.journey("t", [
+            Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: a, to: b),
+            Fx.ride("s", line: Fx.s3, headsign: "Zürich HB", from: c, to: d)
+        ])), destination: "Zürich HB")
+        func hear(_ ride: Int, _ m: Double) {
+            t.apply(.with { $0.calls = ride == 0 ? [a, b] : [c, d] }, ride: ride, leg: 0,
+                    at: Date(timeIntervalSince1970: at(m)))
+        }
+        func heard(_ m: Double) -> Double? {
+            t.heard(now: at(m)).map { ($0 - noon) / min }
+        }
+        #expect(heard(5) == nil)
+        hear(0, 10); hear(1, 10.5)
+        #expect(heard(11) == 10)
+        // The engine did not know the first one any more: all of it is as old as that.
+        hear(1, 12)
+        #expect(heard(13) == 10)
+        hear(0, 14)
+        #expect(heard(15) == 12)
+        // The first one should be over, and nothing was heard of it since.
+        hear(1, 47)
+        #expect(heard(48) == 14)
+        // Now it is behind them.
+        hear(0, 47); hear(1, 60)
+        #expect(heard(61) == 60)
+        hear(1, 91)
+        #expect(heard(92) == 91)
     }
 
     // MARK: When to leave for Home and Work

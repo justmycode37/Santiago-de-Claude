@@ -249,7 +249,6 @@ nonisolated struct WatchFaceTrips: Equatable, Sendable {
                 j = mine
                 if let own = trips.own { was = own.lost ?? was } else if let p = trips.phones {
                     was = p.lost ?? was
-                    if p.known > 0 { j.asOf = p.known }
                     if let n = p.word?.now { (step, isGetOff) = (WatchTripRules.step(of: n, in: j), n.tone == .getOff) }
                 }
             }

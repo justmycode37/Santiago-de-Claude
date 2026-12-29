@@ -31,7 +31,8 @@ All of them say it the same way (`WatchAsks.age`, `WaysShown`, `KeptBoard.nothin
 - Ways are shown for three hours at most. From 200 m away from where they were asked they are pale and say their time, from 1 km away they are gone.
 - Without the permission for the exact position nothing is shown that was asked for from there, and nothing of it stays on the watch. While the position is only being looked for,
   the last ways stay, but no way on foot.
-- All times are by the timetable's clock (`OutsideStore.clockError`); only what the trip says is by the watch's.
+- All times are by the timetable's clock (`OutsideStore.clockError`); only what the trip says is by the watch's. Every answer says what time it is (`WatchLine`): from 20 s on
+  the watch's clock counts as off, and an answer that took over 5 s says nothing.
 
 The position is looked for only while a page needs it, and only until it is good enough (`NearFix`). On a page that stays open it is looked for again after a minute; the old one
 counts until there is a new one, or none was found within half a minute.
@@ -45,11 +46,23 @@ from when.
 
 It comes from the iPhone, or it was started on the watch. `WatchTrips` holds both and decides (`WatchTripRules.swift`); `TripStore` does what it says.
 
-- **Followed on the iPhone**: the iPhone knows where you are, so its word counts, for four minutes (two on foot and at the platform). Without a newer one the watch goes on by the
-  journey's times, which it asks for itself, and says how old they are. The notifications are the iPhone's: iOS shows them on the watch by itself when the iPhone is locked.
+- **Followed on the iPhone**: the iPhone knows where you are, so its word counts, for four minutes (two on foot, at the platform and off the route). Without a newer one the watch
+  goes on by the journey's times, which it asks for itself, and says how old they are. The notifications are the iPhone's: iOS shows them on the watch by itself when the iPhone
+  is locked.
+- **The iPhone stays away** (at home, or its battery is empty): once its word has run out and it was out of reach for 10 s with the watch app in front, the watch books the
+  notifications itself, by the times it knows. The next word of the iPhone takes them back. This is judged only in front, because in the background an iPhone in the pocket is out
+  of reach too, and both would tell.
 - **Started on the watch**: it goes by its times, not by your position. The notifications are the watch's own, booked ahead: time to leave (1 min before), change and get off
-  (90 s before the arrival), and when the trip no longer works. Never both devices for one trip, or each would be told twice.
-- Of two trips the one that was started last counts. "End" on the watch ends it on the iPhone too, at once or as soon as the two meet, but never a trip that was begun after the tap.
+  (90 s before the arrival), and when the trip no longer works. Another platform is told as long as the ride has not left. Never both devices for one trip, or each would be told
+  twice.
+- With the trip's page lit a notification is only felt; everywhere else it comes as a banner. Where watchOS may not show any, a crossed-out bell says so.
+- What is booked comes after a while, not at a time of day. Where the clock was found to be off, all of it is booked again.
+- How old the times are is known to the second (`WatchNews.heard`); a word about where you are makes them no younger. From four minutes on the trip's page and its card on Home say
+  it.
+- "Arrived" is said only once the last ride was heard of. Until then what came before it stays, without a countdown, for half an hour at most.
+- In trouble the page has "Find another way" and "End", and the steps by the crown. A cancelled ride and a missed change stay; a change is missed by the times, or because the
+  engine says so.
+- Of two trips the one that was started last counts. "End" on the watch ends it on the iPhone too, at once or as soon as the two meet, but never a trip that was begun after the tap (by the timetable's clock).
 
 With the app closed, watchOS wakes it now and then (`scheduleBackgroundRefresh`), at best about four times an hour. A delay that comes up in between is told late: this is why
 the iPhone's trip is the better one where both are there.

@@ -23,7 +23,7 @@ nonisolated struct WatchPace: Sendable {
         // (a trip that has begun or is over is said at once)
         if told.trip?.since != new.trip?.since || (told.trip == nil) != (new.trip == nil) { return 0 }
         var rest = told
-        (rest.at, rest.trip) = (new.at, new.trip)
+        (rest.at, rest.trip, rest.heard) = (new.at, new.trip, new.heard)
         if rest != new { return left(Self.leastS, now) }
         guard let old = told.trip, let trip = new.trip, old != trip else { return nil }
         return left(old.words != trip.words || isNews(trip.now, old.now) ? Self.tripS : Self.againS, now)

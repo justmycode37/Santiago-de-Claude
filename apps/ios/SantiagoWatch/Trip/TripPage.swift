@@ -7,6 +7,8 @@ struct TripPage: Equatable {
     /// Its rides and times; nil: they are not known here.
     var journey: OutsideJourney?
     var isStale = false
+    /// "As of 13:20", where nothing new has come for a while.
+    var age: String? { isStale ? now.asOfText : nil }
     /// When it is drawn in another way: from then on to the second, and once the time has come.
     var turns: [Double] {
         now.until.map { [$0.timeIntervalSince1970 - TripNow.secondsS + 0.1, $0.timeIntervalSince1970] } ?? []
@@ -27,6 +29,13 @@ extension WatchModel {
                 isStale: trip.isStale
             )
         }
+    }
+    /// The watch would tell when to get off, and watchOS may not show it.
+    var isSilent: Bool {
+        #if DEBUG
+            if made.isSilent { return true }
+        #endif
+        return trip.isSilent
     }
 }
 

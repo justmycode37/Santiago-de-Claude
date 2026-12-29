@@ -11,8 +11,10 @@ import WidgetKit
     private(set) var words: TripNowWords?
     /// Its rides and times, for the steps. (By the timetable's clock.)
     private(set) var journey: OutsideJourney?
-    /// The iPhone follows it, and knows where one is; else it goes by the times.
-    private(set) var isPhones = false
+    /// It was started here; else the iPhone follows it.
+    private(set) var isOwn = false
+    /// The watch would tell when to get off, and watchOS may not show it.
+    private(set) var isSilent = false
     /// Nothing new has come for a while.
     private(set) var isStale = false
     /// When this was looked at, by the watch's clock: for `\.shownAt`. "24 min" becomes "4:12" and the traveller moves on along the line with it, also where `now` stays the same.
@@ -20,11 +22,9 @@ import WidgetKit
 
     /// Its name for watchOS, which wakes the app for it.
     static let refreshID = "trip"
-    /// A first connection may take the server 15 s, the answers after it a tenth: whoever gives up before that has none all day.
-    private static let timeoutS = 30.0
-    /// The app's one connection to the engine.
-    @ObservationIgnored var send: (URLRequest) async throws -> (Data, URLResponse) = OutsideBoard.send
     @ObservationIgnored let notices = TripNotices()
+    /// The trip's page is the one on show.
+    @ObservationIgnored var isOnPage: () -> Bool = { false }
 
     @ObservationIgnored private let store: OutsideStore
     @ObservationIgnored private let phone: PhoneLink
@@ -39,18 +39,22 @@ import WidgetKit
     @ObservationIgnored private var askRound = 0
     @ObservationIgnored private var askTask: Task<Void, Never>?
     @ObservationIgnored private var askedPhone = 0.0
-    /// Up to here what has come was felt; nil: not on screen.
+    /// Up to here what has come was seen to; nil: not on screen.
     @ObservationIgnored private var felt: Double?
+    /// Since when the iPhone has been out of reach with the app in front (`PhoneClock.steady`); nil: it is not.
+    @ObservationIgnored private var aloneFrom: Double?
     @ObservationIgnored private var clock: Task<Void, Never>?
 
     init(store: OutsideStore, phone: PhoneLink) {
         (self.store, self.phone, trips) = (store, phone, store.watchTrips)
         kept = trips
+        notices.isFelt = { [weak self] in self?.isFelt ?? false }
         notices.attach()
     }
 
     /// The timetable's time.
     private var time: Double { Date.now.timeIntervalSince1970 + store.clockError }
+    private var isFelt: Bool { WatchTrips.isFelt(sight, isOnPage: isOnPage(), isDenied: notices.isDenied) }
 
     // MARK: From outside
 
@@ -85,7 +89,7 @@ import WidgetKit
                 asked.isHasty = true
                 // (a complication may have asked meanwhile)
                 hearComplications()
-                Task { await notices.check { (trips.ahead(now: time), time) } }
+                settle(asks: false)
             }
             look()
             if sight == .away { refreshLater() }
@@ -98,10 +102,15 @@ import WidgetKit
         cancelAsk()
         asked = WatchTrips.Asked(isHasty: true)
         look()
-        guard trips.own != nil else { return }
+        if trips.own != nil { settle(asks: true) }
+    }
+    /// What is booked is what is to come, and whether watchOS may show it.
+    /// - Parameter asks: they are asked for it, where they never were
+    private func settle(asks: Bool) {
         Task {
-            await notices.allow()
+            if asks { await notices.allow() }
             await notices.check { (trips.ahead(now: time), time) }
+            showSilence()
         }
     }
     /// Follow no more, wherever it was started.
@@ -118,37 +127,36 @@ import WidgetKit
     }
     /// (should it get lost, the iPhone's next letter still has the trip, and it is told again)
     private func tellEnd() {
-        if !phone.ask(.end) { phone.leave(.end) }
+        let at = trips.ended?.at
+        if !phone.ask(.end, at: at) { phone.leave(.end, at: at) }
     }
 
     // MARK: Now
 
-    /// Goes through all of it for this moment, and again when it says something else.
-    private func look() {
-        let t = time
+    /// Goes through all of it for this moment, and again when it says something else. Also when the watch has found out that its clock was off, whoever asked (`WatchLine`).
+    func look() {
+        let t = time, steady = PhoneClock.steady
+        // (it was ahead, and has been put right: nothing was asked for later than now)
+        (asked.last, askedPhone) = (asked.last.map { min($0, t) }, min(askedPhone, t))
+        if let again = trips.rebook(clock: t - steady, now: t) {
+            if felt != nil { felt = t }
+            carry(again, t)
+        }
         if let from = felt {
-            for n in trips.due(after: from, by: t) {
-                notices.cancelPending(n.id)
-                notices.feel(n)
-            }
+            for n in trips.due(after: from, by: t) where isFelt { feel(n) }
             felt = t
         }
+        // (only in front: in the background an iPhone in the pocket is out of reach too)
+        aloneFrom = sight != .front || phone.isNear ? nil : aloneFrom ?? steady
+        let alone = aloneFrom.map { steady - $0 }
+        if trips.takeOver(alone: alone, now: t) { settle(asks: true) }
         trips.tidy(now: t)
-        for order in trips.sync(texts, now: t) {
-            switch order {
-            case .book(let n):
-                if n.at <= t, sight == .front {
-                    notices.cancelPending(n.id)
-                    notices.feel(n)
-                } else {
-                    notices.book(n, now: t)
-                }
-            case .cancel(let id): notices.cancel(id)
-            }
-        }
+        carry(trips.sync(texts, now: t, clock: t - steady), t)
         show(t)
-        tell(t)
+        // (the complications read whose trip it is: kept before they are drawn)
+        let isOthers = (trips.own != nil) != (kept.own != nil)
         if trips != kept { store.keep(trips); kept = trips }
+        tell(t, isOthers: isOthers)
         clock?.cancel()
         clock = nil
         guard sight != .away else { return }
@@ -158,13 +166,27 @@ import WidgetKit
             askedPhone = t
             phone.askForNews()
         }
-        guard let next = [trips.turn(after: t), ask.flatMap { $0 > t ? $0 : nil }].compactMap(\.self).min()
-        else { return }
+        let later = [ask, trips.takesOver(alone: alone, now: t)].compactMap(\.self).filter { $0 > t }
+        guard let next = (later + [trips.turn(after: t)].compactMap(\.self)).min() else { return }
         clock = Task { [weak self] in
             // (a moment later, so that it is past then)
             try? await Task.sleep(for: .seconds(next - t + 0.05), tolerance: .seconds(0.2))
             if !Task.isCancelled { self?.look() }
         }
+    }
+
+    private func carry(_ orders: [WatchTrips.Order], _ t: Double) {
+        for order in orders {
+            switch order {
+            case .book(let n): if n.at <= t, isFelt { feel(n) } else { notices.book(n, now: t) }
+            case .cancel(let id): notices.cancel(id)
+            }
+        }
+    }
+    /// In place of its notification.
+    private func feel(_ n: WatchNotice) {
+        notices.cancel(n.id)
+        notices.feel(n)
     }
 
     /// (only what is another than before: each change draws the page again)
@@ -173,21 +195,27 @@ import WidgetKit
         if now != said { now = said }
         if words != s?.words { words = s?.words }
         if journey != s?.journey { journey = s?.journey }
-        if isPhones != s?.isPhones ?? false { isPhones = s?.isPhones ?? false }
+        if isOwn != (trips.own != nil) { isOwn = trips.own != nil }
         if isStale != s?.isStale ?? false { isStale = s?.isStale ?? false }
         if s != nil { at = Date(timeIntervalSince1970: t - off) }
+        showSilence()
+    }
+    private func showSilence() {
+        let s = trips.isTelling && notices.isDenied
+        if isSilent != s { isSilent = s }
     }
 
     /// The complications have the trip as the followed one, wherever it was started, and after it the saved ones.
-    private func tell(_ t: Double) {
+    /// - Parameter isOthers: the same rides may be the watch's own by now, or the iPhone's
+    private func tell(_ t: Double, isOthers: Bool) {
         let trip = trips.followed(now: t), before = store.journeys
         let all = [trip].compactMap(\.self) + saved.filter { s in trip.map { !WatchTripRules.isSame($0, s) } ?? true }
-        guard store.tell(all) else { return }
         // (when it was heard of is no reason to draw them again)
         func rides(_ all: [OutsideJourney]) -> [OutsideJourney] {
             all.map { var j = $0; j.asOf = nil; return j }
         }
-        if rides(store.journeys) != rides(before) { WidgetCenter.shared.reloadTimelines(ofKind: OutsideKind.nextTrip) }
+        let isNews = store.tell(all) && rides(store.journeys) != rides(before)
+        if isNews || isOthers { WidgetCenter.shared.reloadTimelines(ofKind: OutsideKind.nextTrip) }
     }
 
     // MARK: Live times
@@ -198,14 +226,9 @@ import WidgetKit
         isAsking = true
         asked.isHasty = false
         do {
-            let rides = try await OutsideTrip.load(j, engine: engine) { [send, store] request in
-                var request = request
-                request.timeoutInterval = Self.timeoutS
-                let sent = PhoneClock.steady, (data, response) = try await send(request)
-                Self.compare(store, response, tookS: PhoneClock.steady - sent)
-                return (data, response)
-            }
+            let rides = try await OutsideTrip.load(j, engine: engine)
             guard askRound == round else { return }
+            // (the clock it was sent by may have been put right by the answer)
             let at = sent + (store.clockError - errorBefore)
             trips.took(OutsideHeard(rides: rides, at: at, tried: at))
             asked.fails = 0
@@ -215,15 +238,6 @@ import WidgetKit
         }
         (asked.last, isAsking, askTask) = (time, false, nil)
         look()
-    }
-    /// The watch's clock beside the engine's: nobody else on the watch looks.
-    private static func compare(_ store: OutsideStore, _ response: URLResponse, tookS: Double) {
-        let date = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Date"), now = PhoneClock.wall
-        if let e = WatchTripRules
-            .clockError(date: date, sent: now - tookS, received: now, was: store.clockError)
-        {
-            store.tell(clockError: e)
-        }
     }
     private func hearComplications() {
         if let h = store.heard[OutsideJourney.followed] { trips.took(h) }
@@ -244,6 +258,8 @@ import WidgetKit
         // (first the next one: watchOS may end the app before there is an answer)
         refreshLater()
         hearComplications()
+        // (one that was still open when the app was put to sleep gets no answer any more)
+        cancelAsk()
         look()
         await ask()
         refreshLater()

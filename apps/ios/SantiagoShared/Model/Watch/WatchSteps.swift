@@ -6,8 +6,8 @@ nonisolated struct WatchStep: Hashable, Identifiable, Sendable {
         /// Minutes on foot, to the first ride or from the last one.
         case walk(Int)
         case ride(OutsideJourney.Ride)
-        /// Minutes between two rides; without enough of them the next one is missed.
-        case change(Int, isMissed: Bool)
+        /// Minutes between two rides, and where the next one leaves; without enough of them it is missed.
+        case change(Int, isMissed: Bool, at: String)
         case there(String)
     }
     enum When: Hashable, Sendable {
@@ -44,7 +44,8 @@ nonisolated struct WatchStep: Hashable, Identifiable, Sendable {
         for (i, r) in j.rides.enumerated() {
             if i > 0 {
                 let before = j.rides[i - 1].arr
-                add(.change(max(0, minutes(r.dep - before)), isMissed: r.dep < before), min(before, r.dep), r.dep)
+                add(.change(max(0, minutes(r.dep - before)), isMissed: j.isMissed(i), at: r.from), min(before, r.dep),
+                    r.dep)
             }
             add(.ride(r), r.dep, r.arr)
         }

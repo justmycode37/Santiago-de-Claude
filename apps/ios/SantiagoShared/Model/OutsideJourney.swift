@@ -408,17 +408,26 @@ nonisolated struct OutsideHeard: Codable, Equatable, Sendable {
 }
 
 nonisolated extension OutsideJourney {
-    /// It with what was heard of it, where that is newer than what the app knew. The names stay as they were saved.
+    /// It with what was heard of it, where that is newer than what the app knew. The names stay as they were saved. It is as new as the oldest of what is still to come:
+    /// with a ride the engine has just not known, no newer than it was. (Where it was never heard of, there is nothing older to say.)
     func with(_ heard: OutsideHeard?) -> OutsideJourney {
         guard let heard, let at = heard.at, at > asOf ?? 0, heard.rides.count == rides.count,
               heard.rides.contains(where: { $0 != nil }) else { return self }
         var j = self
-        j.asOf = at
+        if asOf == nil || !zip(rides, heard.rides)
+            .contains(where: { $0.ask != nil && $0.arr > at && $1 == nil }) { j.asOf = at }
         for (i, r) in heard.rides.enumerated() {
             guard var r else { continue }
             guard let ask = r.ask, ask == rides[i].ask else { return self }
             (r.label, r.from, r.to, r.ask) = (rides[i].label, rides[i].from, rides[i].to, rides[i].ask)
             j.rides[i] = r
+        }
+        // (what is heard of a ride says nothing of the change to it: that stays missed until there is a minute more for it than when the engine said so)
+        for i in rides.indices.dropFirst() where rides[i].isMissed == true {
+            func room(_ j: OutsideJourney) -> Double {
+                j.rides[i].dep - j.rides[i - 1].arr
+            }
+            j.rides[i].isMissed = room(j) < room(self) + 60 ? true : nil
         }
         return j
     }

@@ -61,6 +61,18 @@ nonisolated extension OutsideJourney {
     }
 }
 
+nonisolated extension JourneyTimeline {
+    /// When its live times were heard last, to the second: of the rides still to come, or not heard of since they should be over, the one that was heard longest ago. nil: never yet.
+    func heard(now: Double) -> Double? {
+        // (of a ride that goes on as another trip only the one under way is asked for)
+        let all = rides.compactMap { r in
+            r.live.filter { $0.trip != nil && $0.at != .distantPast }.map(\.at.timeIntervalSince1970).max()
+                .map { (there: r.to.live(arrival: true) ?? 0, at: $0) }
+        }
+        return all.filter { $0.there > min(now, $0.at) }.map(\.at).min() ?? all.map(\.at).max()
+    }
+}
+
 nonisolated extension OutsideWay {
     /// nil for one that says no stop's name (an answer kept by an earlier version).
     init?(_ o: NowOption) {
