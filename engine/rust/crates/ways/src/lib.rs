@@ -2,14 +2,18 @@
 //! The calling app owns the model and all labels, instructions and drawing.
 mod change;
 mod ends;
+mod floor;
 mod moved;
 mod search;
+mod shape;
 pub use change::{Change, Limits, Timing};
 pub use ends::End;
+pub use floor::floor_of;
 pub use moved::Quay;
 pub use search::Route;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+pub use shape::Shape;
 
 type Point = [f64; 3];
 fn distance(a: Point, b: Point) -> f64 {
@@ -174,6 +178,7 @@ pub struct Station {
     closures: Vec<(Value, Vec<usize>)>,
     outgoing: Vec<Vec<usize>>,
     incoming: Vec<Vec<usize>>,
+    floors: floor::Floors,
 }
 fn root(comp: &mut [usize], mut n: usize) -> usize {
     while comp[n] != n {
@@ -243,6 +248,7 @@ impl Station {
             stop_nodes: vec![],
             closures: vec![],
             incoming: vec![vec![]; n],
+            floors: Default::default(),
             outgoing: vec![vec![]; n],
             stops: list(&model["stops"]).to_vec(),
             entrances: list(&model["entrances"]).to_vec(),
@@ -339,6 +345,7 @@ impl Station {
         station.stop_nodes = station.stops.iter().map(|s| station.platform_nodes(s)).collect();
         station.sectors.sort_by_key(|s| label(&s["name"]));
         station.match_closures(model);
+        station.floors = floor::Floors::new(model, |l| station.z(l));
         Ok(station)
     }
 

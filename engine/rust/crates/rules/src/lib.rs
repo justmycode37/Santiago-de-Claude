@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+mod boarding;
 mod explore;
 mod fares;
 mod geo;
@@ -27,6 +28,7 @@ mod web;
 #[derive(Deserialize)]
 #[serde(rename_all = "kebab-case")]
 enum Question {
+    Boarding(boarding::Question),
     Explore(explore::Question),
     Fares(fares::Question),
     GetOff(get_off::Question),
@@ -47,6 +49,7 @@ enum Question {
 
 pub fn answer(question: &str) -> String {
     let said = match serde_json::from_str(question) {
+        Ok(Question::Boarding(q)) => Ok(json(q.next())),
         Ok(Question::Explore(q)) => Ok(json(q.choose())),
         Ok(Question::Fares(q)) => Ok(fares::answer(q)),
         Ok(Question::GetOff(q)) => Ok(get_off::answer(q)),

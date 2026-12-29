@@ -686,6 +686,8 @@ final class ARGuidanceStore {
 
     private func loadDepartures(_ c: ScanSession.Candidate) {
         let uic = c.uic, stop = c.stop, asked = scan.generation
+        // (a stop is asked of the server only once the camera has recognised it, not for being near)
+        let isRecognised = scan.recognised(c, Self.now()) != nil
         scan.update(uic) { $0.departuresBusy = true }
         Task { [weak self] in
             guard let kante = self?.kante else { return }
@@ -696,7 +698,14 @@ final class ARGuidanceStore {
                     var r = Kante_V1_DeparturesRequest()
                     r.station = station
                     r.limit = 200
-                    do { answer = try await kante.departures(r); failure = nil } catch let e as KanteError {
+                    do {
+                        do { answer = try await kante.nearbyDepartures(r) } catch {
+                            guard isRecognised else { throw error }
+                            answer = try await kante.departures(r)
+                        }
+                        if let a = answer { answer = await DeparturesModel.shared.marked(a) }
+                        failure = nil
+                    } catch let e as KanteError {
                         failure = e
                         if e.reason != .refused { break }
                     } catch { failure = KanteError(reason: .down); break }
@@ -1009,15 +1018,29 @@ final class ARGuidanceStore {
 /// The models are let go two minutes after the camera has closed: opened again within that time, it finds them ready.
 enum EyesRest {
     private static var task: Task<Void, Never>?
+    static var isWaiting: Bool { task != nil }
 
     static func soon() {
         task?.cancel()
         task = Task {
             try? await Task.sleep(for: .seconds(120))
             guard !Task.isCancelled else { return }
-            await VehicleDetector.shared.release()
-            await PhotoReader.shared.release()
+            task = nil
+            await release()
         }
+    }
+
+    private static func release() async {
+        await VehicleDetector.shared.release()
+        await PhotoReader.shared.release()
+    }
+
+    /// The memory is short: closed as the camera is, it does not wait for the two minutes. - Returns: whether they waited
+    @discardableResult static func memoryIsShort() -> Bool {
+        guard task != nil else { return false }
+        cancel()
+        Task { await release() }
+        return true
     }
 
     static func cancel() {

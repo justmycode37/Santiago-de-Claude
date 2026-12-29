@@ -152,11 +152,13 @@ nonisolated final class IndoorFilter {
 
     /// Starts anew: near a place, on some floors, or anywhere.
     @discardableResult
-    func start(x: Double? = nil, y: Double? = nil, r: Double = 20, floors: [Int]? = nil) -> IndoorEstimate? {
+    func start(x: Double? = nil, y: Double? = nil, r: Double = 20, floors: [Int]? = nil,
+               on places: [IndoorModel.Place] = []) -> IndoorEstimate?
+    {
         guard !model.elen.isEmpty else { return nil }
         let set = floors.flatMap { $0.isEmpty ? nil : $0 }
-        var cand: [IndoorModel.Place] = []
-        if let x, let y {
+        var cand = places
+        if !cand.isEmpty {} else if let x, let y {
             cand = (set.map { $0.map(Optional.some) } ?? [nil]).flatMap { Self.places(model.near(x, y, li: $0, r: r)) }
         } else if let set {
             for e in model.ea.indices where set.contains(model.li[model.ea[e]]) {
@@ -343,7 +345,10 @@ nonisolated final class IndoorFilter {
 
     @discardableResult
     func gps(t: Double, x: Double, y: Double, accuracy: Double?) -> IndoorEstimate? {
-        let acc = accuracy.flatMap { $0 > 0 ? $0 : nil } ?? 30, sg = max(o.gpsMinSigma, acc * 1.2), r0 = min(80, sg * 2)
+        let acc = accuracy.flatMap { $0 > 0 ? $0 : nil } ?? 30, open = max(o.gpsMinSigma, acc * 1.2), r0 = min(
+            80,
+            open * 2
+        )
         guard prepare(t) else {
             guard !model.near(x, y, li: nil, r: r0).isEmpty else { return nil }
             start(x: x, y: y, r: r0)
@@ -351,16 +356,22 @@ nonisolated final class IndoorFilter {
             for i in 0 ..< N { w[i] *= gpsFloor(i, acc) }
             return emit()
         }
-        let temper = lastGpsT.map { Self.clamp((t - $0) / 8, 0.1, 1) } ?? 1,
-            outlier = acc < 15 ? 0.01 : acc < 50 ? 0.05 : o.gpsOutlier
+        // (they are below ground by the air pressure since a place that was known: a fix comes through the roof there, tens of metres off and said to be better. It tells roughly where they
+        // are, and nothing of the level; a really good one is had only outside)
+        let isBelow = acc >= Self.outside && isBelowGround
+        let sg = isBelow ? max(Self.throughRoof, 2 * acc) : open
+        let temper = min(
+            isBelow ? Self.belowWeight : 1,
+            lastGpsT.map { Self.clamp((t - $0) / 8, 0.1, 1) } ?? 1
+        ), outlier = acc < 15 ? 0.01 : acc < 50 ? 0.05 : o.gpsOutlier
         lastGpsT = t
         var best = 0.0
         for i in 0 ..< N {
             let p = at(i), g = Self.gauss(hypot(p.x - x, p.y - y), sg)
             best = max(best, g)
-            w[i] *= pow((outlier + g) * gpsFloor(i, acc), temper)
+            w[i] *= pow((outlier + g) * (isBelow ? 1 : gpsFloor(i, acc)), temper)
         }
-        gpsMiss = best < 0.01 && acc < 20 ? gpsMiss + 1 : 0
+        gpsMiss = best < 0.01 && acc < 20 && !isBelow ? gpsMiss + 1 : 0
         if gpsMiss >= 3 {
             let mass = w.reduce(0, +), near = Self.places(model.near(x, y, li: nil, r: min(60, sg * 2)))
             if !near.isEmpty { inject(
@@ -371,6 +382,13 @@ nonisolated final class IndoorFilter {
             gpsMiss = 0
         }
         return emit()
+    }
+
+    /// As good (m) no fix is below ground; how far off one there is at least taken to be (m), and how much it counts.
+    private static let outside = 12.0, throughRoof = 40.0, belowWeight = 0.15
+    private var isBelowGround: Bool {
+        guard knowsHeight else { return false }
+        return (0 ..< N).reduce(0) { $0 + (at($1).z < -2.5 ? w[$1] : 0) } > 0.7
     }
 
     /// Something seen that stands at one of these places (a sign).
@@ -409,6 +427,13 @@ nonisolated final class IndoorFilter {
             r: r,
             floors: li.map { [$0] }
         )
+    }
+
+    /// Anywhere on these places, and as likely within `r` metres of the one that was said.
+    @discardableResult
+    func prior(on places: [IndoorModel.Place], li: Int, x: Double, y: Double, r: Double) -> IndoorEstimate? {
+        let close = Self.places(model.near(x, y, li: li, r: r))
+        return start(on: places + (close.isEmpty ? [] : places.indices.map { close[$0 * close.count / places.count] }))
     }
 
     /// The app was away for `dt` seconds: you may have walked on.

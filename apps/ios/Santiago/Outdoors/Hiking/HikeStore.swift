@@ -9,7 +9,10 @@ final class HikeStore {
     // MARK: The list
 
     /// Yours, the newest first.
-    private(set) var mine: [Hike] = []
+    var mine: [Hike] { readOnce(); return kept }
+    private var kept: [Hike] = []
+    /// They are read when somebody first asks for them, or a moment after the app's first picture, which needs none of them.
+    @ObservationIgnored private var isRead = false
     /// What is typed in the list's search field.
     var query = "" { didSet { if query != oldValue { look(after: .milliseconds(300)) } } }
     /// The signed routes in view, or by that name.
@@ -103,7 +106,23 @@ final class HikeStore {
         file = folder.appendingPathComponent("hikes.json")
         self.inbox = inbox
         self.fetch = ServiceCall(ask: fetch)
+        Task { [weak self, file] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard self?.isRead == false, let read = await Self.read(file) else { return }
+            // (nobody asked meanwhile: what was read is still what is there)
+            if let self, !isRead { isRead = true; take(read) }
+        }
+    }
+
+    private func readOnce() {
+        guard !isRead else { return }
+        isRead = true
         readMine()
+    }
+
+    /// nil: there is no file, or it cannot be read now: then who asks looks for himself.
+    @concurrent private static func read(_ file: URL) async -> (hikes: [Hike], isWhole: Bool)? {
+        (try? Data(contentsOf: file)).map(Hike.list)
     }
 
     /// A damaged file is set aside before anything is written, so what is in it is not lost.
@@ -111,14 +130,20 @@ final class HikeStore {
         isUnread = false
         guard FileManager.default.fileExists(atPath: file.path) else { return }
         guard let data = try? Data(contentsOf: file) else { isUnread = true; return }
-        let (hikes, isWhole) = Hike.list(data)
+        take(Hike.list(data))
+    }
+
+    private func take(_ read: (hikes: [Hike], isWhole: Bool)) {
+        let (hikes, isWhole) = read
         if !isWhole {
             let aside = file.deletingLastPathComponent()
                 .appendingPathComponent("hikes-damaged-\(UUID().uuidString.prefix(8)).json")
             do { try FileManager.default.copyItem(at: file, to: aside) } catch { isUnread = true }
         }
-        mine += hikes.filter { h in !mine.contains { $0.id == h.id } }
-        if !isWhole, !isUnread { _ = save(mine) }
+        // (nothing to tell anybody where there are none)
+        let new = hikes.filter { h in !kept.contains { $0.id == h.id } }
+        if !new.isEmpty { kept += new }
+        if !isWhole, !isUnread { _ = save(kept) }
     }
 
     nonisolated static func ask(_ request: URLRequest) async throws -> Data {
@@ -330,7 +355,7 @@ final class HikeStore {
     private func change(_ new: ([Hike]) -> [Hike], of id: String, failing text: String) -> Bool {
         let list = new(mine)
         guard unsaved.contains(id) || save(list) else { message = text; return false }
-        mine = list
+        kept = list
         return true
     }
 
@@ -360,6 +385,7 @@ final class HikeStore {
 
     /// Reads a GPX file, keeps the hike and opens it.
     func importFile(_ url: URL) async {
+        readOnce()
         if isUnread { readMine() }
         switch await Self.read(url, inbox: inbox) {
         case .hike(let hike): keep(hike)
@@ -405,7 +431,7 @@ final class HikeStore {
             message =
                 String(localized: "Not enough room on this device to keep it: it is here until you close the app.")
         }
-        mine.insert(hike, at: 0)
+        kept.insert(hike, at: 0)
         opening?.cancel()
         isLoading = false
         show(hike)

@@ -77,11 +77,17 @@ nonisolated enum QuayText {
         return SignedNumber.kept(n < 0 ? "−\(-n)" : String(n), isRightToLeft: isRightToLeft)
     }
 
+    /// "sector B" or "sectors A–D".
+    static func sectorText(_ sectors: String) -> String {
+        sectors.trimmingCharacters(in: .whitespaces).count == 1
+            ? String(localized: "sector \(sectors)") : String(localized: "sectors \(sectors)")
+    }
+
     /// "Platform 7", "Bay B": where a ride is boarded; nil where the engine only knows the stop.
     static func title(_ stop: Kante_V1_StopCall, line: ShownLine) -> String? {
         guard let p = label(stop) else { return nil }
         let (num, sectors) = split(p)
-        return "\(noun(for: line)) \(num)\(sectors.isEmpty ? "" : " · \(String(localized: "sectors \(sectors)"))")"
+        return "\(noun(for: line)) \(num)\(sectors.isEmpty ? "" : " · \(Self.sectorText(sectors))")"
     }
 
     /// The rest of what is known of the point: its floor (when not street level) and the side of the street.

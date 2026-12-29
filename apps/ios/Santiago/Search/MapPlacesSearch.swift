@@ -12,8 +12,9 @@ final class MapPlacesSearch: SearchTiles {
     }
 
     var kinds: [MapPlaceCategory] { store.kinds }
-    func load(_ box: GeoBox) async {
-        await store.loadBox(box)
+    var setState: PlaceSet.State { store.setState }
+    func load(_ box: GeoBox, onlyKept: Bool) async {
+        await store.loadBox(box, onlyKept: onlyKept)
     }
 
     func searchIndex() async -> BundledPlaces.Index {

@@ -18,6 +18,8 @@ nonisolated extension Guidance {
                 stopsText,
                 arrivesAt.map(Self.clock),
                 late >= 2 ? SwissTime.delay(late) : nil,
+                // (where nobody knows how far it still is: what to look for. After the times, for the line may be cut off at its end)
+                metres == nil && action == .walk ? cue : nil,
                 second
             ].compactMap { $0 }
         }

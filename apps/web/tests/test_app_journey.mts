@@ -2,6 +2,8 @@
 // journey-map rail tunnels, ski-season, categories, trip-ends, pins, location outside CH & search labels.
 import fs from 'node:fs';
 import { mock } from 'node:test';
+import { GeoJSONVT } from '@maplibre/geojson-vt';
+import { featureFilter, type FilterSpecification } from '@maplibre/maplibre-gl-style-spec';
 import { gzipSync } from 'node:zlib';
 import { Mode } from '../src/kante-api.ts';
 import { packPlatforms } from '../src/platform-pack.ts';
@@ -19,6 +21,7 @@ import {
   fakeEl,
   finish,
   group,
+  near,
   noOwnVehicle,
   nothing,
   stubExports,
@@ -967,12 +970,127 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
           ['settings.ts', { SETTINGS: { prefs: () => ({ stations3dMap: true }), onChange: () => 0 } }, SRC_URL],
         ],
         async () => {
-          const { setRoute } = await import(new URL('journey-map.ts?t6', APP_URL).href);
+          const { setRoute, routeLayers, refreshRouteHighlight, TUNNEL_OPACITY, TUNNEL_FEATHER } = await import(
+            new URL('journey-map.ts?t6', APP_URL).href
+          );
           const flush = () => {
             const fn = scheduled;
             scheduled = undefined;
             fn?.();
           };
+          const painted = new Map<string, unknown>();
+          Object.assign(map, {
+            getLayer: () => ({}),
+            getPitch: () => 0,
+            setPaintProperty: (id: string, prop: string, val: unknown) => painted.set(`${id}:${prop}`, val),
+            setGlobalStateProperty: nothing,
+          });
+          // Tunnel layers: no casing in deep tunnels, solid pale soft-rimmed line with portal fade.
+          for (const theme of ['light', 'dark'] as const) {
+            const below = routeLayers(theme).below,
+              by = (id: string) =>
+                below.find((l: { id: string }) => l.id === id) as {
+                  id: string;
+                  filter?: unknown;
+                  layout?: Record<string, unknown>;
+                  paint?: Record<string, unknown>;
+                };
+            const casing = by('route-ride-casing'),
+              casingUnder = by('route-ride-casing-under'),
+              tunnel = by('route-ride-tunnel'),
+              ride = by('route-ride');
+            assert(
+              below.indexOf(casing as never) < below.indexOf(casingUnder as never) &&
+                below.indexOf(casingUnder as never) < below.indexOf(tunnel as never) &&
+                below.indexOf(tunnel as never) < below.indexOf(ride as never),
+              `${theme}: tunnel draws over fading casing and under surface ride`,
+            );
+            assert(JSON.stringify(casingUnder.filter).includes('"deep"'), `${theme}: deep tunnels skip casing`);
+            assert(!('line-dasharray' in (tunnel.paint ?? {})), `${theme}: no dashes in tunnel`);
+            const blur = tunnel.paint?.['line-blur'] as unknown[];
+            assert(
+              Array.isArray(blur) && blur[0] === 'interpolate' && JSON.stringify(blur).includes('"deep"'),
+              `${theme}: soft rim blur uses top-level zoom interpolate`,
+            );
+            assert(
+              JSON.stringify(tunnel.paint?.['line-opacity']).includes(String(1 - TUNNEL_OPACITY)) &&
+                TUNNEL_FEATHER === 0.25,
+              `${theme}: pale tunnel opacity and soft rim ratio`,
+            );
+          }
+          refreshRouteHighlight();
+          assert(
+            JSON.stringify(painted.get('route-ride-tunnel:line-opacity')).includes('"deep"') &&
+              JSON.stringify(painted.get('route-ride-casing-under:line-opacity')).includes('"deep"'),
+            'refreshRouteHighlight preserves deep portal fade on tunnel & casing',
+          );
+          const { tunnelRampSlices } = await import(new URL('live-lines.ts', SRC_URL).href);
+          const longTunnel: LngLat[] = [
+            [7.44, 46.95],
+            [7.44 + 0.005, 46.95],
+          ];
+          const both = tunnelRampSlices(longTunnel, true, true);
+          assert(
+            both.length > 10 &&
+              both[0].deep > 0 &&
+              both[0].deep < 0.05 &&
+              both.some((s: { deep: number }) => s.deep === 1) &&
+              both.at(-1)!.deep > 0 &&
+              both.at(-1)!.deep < 0.05,
+            'tunnelRampSlices fades smoothly at both portals and holds deep=1 inside',
+          );
+          for (let k = 1; k < both.length; k++)
+            assert(
+              both[k].coords[0][0] === both[k - 1].coords.at(-1)![0] &&
+                both[k].coords[0][1] === both[k - 1].coords.at(-1)![1],
+              'adjacent ramp slices meet cleanly',
+            );
+          const closed = tunnelRampSlices(longTunnel, false, false);
+          assert(closed.length === 1 && closed[0].deep === 1, 'no surface portal: single deep=1 stretch');
+          const shortTunnel: LngLat[] = [
+            [7.44, 46.95],
+            [7.44 + 0.00025, 46.95],
+          ];
+          const shortSlices = tunnelRampSlices(shortTunnel, true, true);
+          assert(
+            shortSlices.length >= 2 && shortSlices.every((s: { deep: number }) => s.deep > 0 && s.deep < 0.5),
+            'short underpass dips smoothly without jumping to 1',
+          );
+          // Through MapLibre's tiler: at no zoom is a stretch missing, or drawn twice.
+          const { tunnelPieces } = await import(new URL('live-lines.ts', SRC_URL).href);
+          const tunnelFilter = routeLayers('light').below.find((l: { id: string }) => l.id === 'route-ride-tunnel')
+              .filter as FilterSpecification,
+            drawnIn = featureFilter(tunnelFilter, 'layers[0].filter');
+          for (const lon of [0.0002, 0.0008, 0.005]) {
+            const line: LngLat[] = [
+              [7.4401, 46.9501],
+              [7.4401 + lon, 46.9501],
+            ];
+            const pieces = tunnelPieces(line, true, true) as { coords: LngLat[]; deep: number; tier?: string }[];
+            const index = new GeoJSONVT(
+              {
+                type: 'FeatureCollection',
+                features: pieces.map(({ coords, ...rest }) => ({
+                  type: 'Feature' as const,
+                  properties: { kind: 'ride', step: 0, under: true, ...rest },
+                  geometry: { type: 'LineString' as const, coordinates: coords },
+                })),
+              },
+              { maxZoom: 18, extent: 8192, tolerance: 0.8 * 16, buffer: 0 }, // (as MapLibre asks for it, but without the border tiles share)
+            );
+            for (let z = 12; z <= 17; z++) {
+              const n = 2 ** z,
+                xs = line.map(([x]) => ((x + 180) / 360) * n),
+                y = Math.floor(((1 - Math.asinh(Math.tan((46.9501 * Math.PI) / 180)) / Math.PI) / 2) * n);
+              let units = 0;
+              for (let x = Math.floor(xs[0]); x <= Math.floor(xs[1]); x++)
+                for (const f of index.getTile(z, x, y)?.features ?? [])
+                  if (drawnIn.filter({ zoom: z }, { type: 2, properties: f.tags } as never))
+                    for (const part of f.geometry as [number, number][][])
+                      units += Math.abs(part.at(-1)![0] - part[0][0]);
+              near(units, (xs[1] - xs[0]) * 8192, 3, `zoom ${z}, ${Math.round(lon * 76000)} m`);
+            }
+          }
           setRoute([{ type: 'ride', path, stops: [], s: { legs: [{ line: { mode: Mode.TRAM } }] } }]);
           flush();
           eq(writes, 1);
@@ -1371,7 +1489,7 @@ await testAsync('trip-ends: Enter opens single place card, Back cancels & ignore
         ['journey-steps.ts', stub(['dayLabel', 'icon'])],
         ['now.ts', stub(['nowMs']), SRC_URL],
         ['store.ts', stub(['defineKey']), SRC_URL],
-        ['swiss-time.ts', stub(['fromSwiss', 'swissDate', 'swissHm']), SRC_URL],
+        ['swiss-time.ts', stub(['fromSwiss', 'nextDay', 'swissDate', 'swissHm']), SRC_URL],
         ['settings.ts', stub(['SETTINGS']), SRC_URL],
       ],
       async () => {
@@ -2118,6 +2236,7 @@ await testAsync(
       platforms = new Map<string, unknown>();
     let now = T,
       up = true,
+      isPlanOnly = false,
       loaded = false,
       list!: HomeEl;
     const auto: boolean[] = [],
@@ -2138,7 +2257,8 @@ await testAsync(
       Object.assign(h('button', cls, ...kids), { click: fn });
     const dep = (at: number, to: string) => ({
       time: at,
-      live: true,
+      live: !isPlanOnly,
+      isPlanOnly,
       cancelled: false,
       shown: line,
       headsign: to,
@@ -2259,13 +2379,22 @@ await testAsync(
               /Departures unavailable/.test(await online()) && !/as of/.test(list.textContent),
               `all left: ${list.textContent}`,
             );
-            [up, now] = [true, T];
+            [up, now, isPlanOnly] = [true, T, true];
+            assert(
+              /5 min.*Timetable only, no live data/.test(await online()) && !/Live|Try again/.test(list.textContent),
+              `by the timetable: ${list.textContent}`,
+            );
+            isPlanOnly = false;
             panned = true;
             assert(
-              /Live 5 min/.test(await online()) && !/as of|Try again/.test(list.textContent),
+              /Live 5 min/.test(await online()) && !/as of|Try again|Timetable/.test(list.textContent),
               `fresh again: ${list.textContent}`,
             );
-            eq(boards, ['local', 'local', 'local', 'local', 'public'], 'only a manual pan permits a server read');
+            eq(
+              boards,
+              ['local', 'local', 'local', 'local', 'local', 'public'],
+              'only a manual pan permits a server read',
+            );
           },
         ),
     );

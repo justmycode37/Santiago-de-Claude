@@ -7,6 +7,8 @@ nonisolated struct NearbyBoard: Sendable {
     var at: Date
     /// Restored from the last launch before a live refresh has answered: always shown with `asOf`, never as live.
     var isKept = false
+    /// By the timetable alone: there was no live data.
+    var isTimetable = false
 
     /// A departure stays this long after it has left: for who is running, and no longer.
     static let graceS = 30.0
@@ -46,6 +48,21 @@ nonisolated struct NearbyBoard: Sendable {
                 $0.id == $1.id && $0.api == $1.api && $0.platform == $1.platform && $0.plannedPlatform == $1
                     .plannedPlatform
             }
+    }
+
+    /// What stands at a stop whose board is `unavailable`.
+    enum Gap: Equatable {
+        /// It is on its way.
+        case coming
+        /// Nothing: the page says above what is missing for all of them, and asking again here is of no use.
+        case saidAbove
+        case noConnection, tryAgain
+    }
+    /// Only the engine on this device is asked for these boards: `stand` says whether it can answer.
+    static func gap(_ stand: EngineStand, isOnline: Bool) -> Gap {
+        if !isOnline { return .noConnection }
+        if stand.isComing { return .coming }
+        return stand == .ready || stand == .away ? .tryAgain : .saidAbove
     }
 
     /// - Parameters:

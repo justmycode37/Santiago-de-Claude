@@ -287,6 +287,46 @@ import Testing
         feed.rest()
     }
 
+    /// The memory is short: what pages come through goes back to the system, and is made again for the next one.
+    @Test func whatWasGivenBackIsMadeAgain() async throws {
+        let s = try await shelf { $0.camera(46.948, 7.449, 16, 55, 80) }
+        let key = TileKey(
+            15,
+            Int(LocalFrame.x(Self.bern.longitude) * Double(1 << 15)),
+            Int(LocalFrame.y(Self.bern.latitude) * Double(1 << 15))
+        )
+        let folder = try s.folder([key])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device)),
+            feed = TileFeed(folder: folder, fetch: { _ in throw URLError(.notConnectedToInternet) })
+        let world = WorldContext(gpu: gpu, feed: feed), maker = GroundMaker()
+        maker.styleHashes = await GroundMaker.resolvedStyleHashes()
+        #expect(maker.build(gpu) && maker.idle == 10 && maker.given == 0)
+        maker.giveBack()
+        #expect(maker.idle == 0 && maker.given == 10)
+        let camera = MapCamera(
+            middle: Self.bern,
+            zoom: 16,
+            pitch: 55,
+            bearing: 80,
+            size: CGSize(width: 402, height: 874)
+        ), frame = WorldFrame(camera, anchor: LocalFrame(Self.bern), shift: 540, rise: 1, time: 1)
+        let wishes = [GroundPages.Wish(key: key, rank: 1)]
+        var ready: [TileKey] = []
+        for _ in 0 ..< 4000 where ready.isEmpty {
+            _ = maker.prepare(Self.light, wishes, frame, world, isBusy: false)
+            maker.collectReady(wishes, into: &ready)
+            if ready.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        #expect(ready == [key] && maker.given == 9)
+        // (the page that waits to be copied keeps its own)
+        maker.giveBack()
+        #expect(maker.takeReady(key, frame: 1)?.length == GroundPages.full * GroundPages.full * 4)
+        #expect(maker.given == 9 && maker.idle == 0)
+        maker.clear()
+        feed.rest()
+    }
+
     /// A world nobody has any more goes, with all it holds, also after the ground has asked for its tiles.
     @Test func aWorldThatIsGoneFreesItsMemory() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-gone-\(UUID().uuidString)")

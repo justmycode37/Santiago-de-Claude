@@ -12,6 +12,8 @@ nonisolated struct CourseTracker: Sendable {
     static let need = CourseNeed(withinMs: 30_000, maxAcc: 30, minM: 8, courseMinV: 1)
     /// The GPS direction counts from a fix taken this recently.
     static let freshMs = 20_000.0
+    /// Nobody walks faster (m/s).
+    static let onFootV = 3.0
 
     private(set) var course: LiveCourse?
     /// The fix the next direction is measured from: the one the last direction was found at, or where a fix said you stand (as
@@ -29,7 +31,10 @@ nonisolated struct CourseTracker: Sendable {
         if let c = course, fix.time < c.at { return }
         let good = fix.accuracy <= Self.need.maxAcc ? fix : nil
         if let v = fix.speed, v.isFinite, v < 0.5 { course = nil; anchor = good; return } // standing
-        let k = Course.of(anchor.map { [$0, fix] } ?? [fix], need: Self.need)
+        // (on foot the phone's own course is no better than its place: below a roof both hop)
+        var seen = fix
+        if good == nil, (fix.speed ?? 0) < Self.onFootV { seen.course = nil }
+        let k = Course.of(anchor.map { [$0, seen] } ?? [seen], need: Self.need)
         if let k { course = k; anchor = good }
         else if let good,
                 anchor == nil || good.time - anchor!.time > Self.need.withinMs || good.time <= anchor!

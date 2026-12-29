@@ -17,8 +17,14 @@ struct MapIcon: Equatable {
     }
 
     private static let cache: NSCache<NSString, UIImage> = {
-        let c = NSCache<NSString, UIImage>(); c.countLimit = 1200; return c
+        let c = NSCache<NSString, UIImage>(); c.countLimit = 1200; c.totalCostLimit = CacheRoom.here.icons; return c
     }()
+
+    /// The pictures of the icons and names that are not on the map go: each is drawn again when it is needed.
+    static func memoryIsShort() {
+        cache.removeAllObjects()
+        MapNameStyle.forgetPictures()
+    }
 
     func image(_ theme: MapTheme) -> UIImage {
         let id = "\(key)|\(size.width)x\(size.height)|\(theme.dark)|\(theme.satellite)|\(theme.strong)" as NSString
@@ -31,9 +37,14 @@ struct MapIcon: Equatable {
                 theme
             ) }
         }
-        Self.cache.setObject(image, forKey: id)
+        Self.cache.setObject(image, forKey: id, cost: image.bytes)
         return image
     }
+}
+
+private extension UIImage {
+    /// What it takes in memory.
+    var bytes: Int { cgImage.map { $0.bytesPerRow * $0.height } ?? 0 }
 }
 
 /// A thing at a point of the map.
@@ -119,8 +130,11 @@ struct MapNameStyle: Hashable {
     static let place = MapNameStyle()
 
     private static let cache: NSCache<NSString, UIImage> = {
-        let c = NSCache<NSString, UIImage>(); c.countLimit = 800; return c
+        let c = NSCache<NSString, UIImage>(); c.countLimit = 800; c.totalCostLimit = CacheRoom.here.names; return c
     }()
+    fileprivate static func forgetPictures() {
+        cache.removeAllObjects()
+    }
     /// How far the halo reaches beyond the letters.
     static let halo: CGFloat = 2
 
@@ -191,7 +205,7 @@ struct MapNameStyle: Hashable {
             (text as NSString).draw(with: area, options: Self.options, attributes: edge, context: nil)
             (text as NSString).draw(with: area, options: Self.options, attributes: base, context: nil)
         }
-        Self.cache.setObject(image, forKey: id)
+        Self.cache.setObject(image, forKey: id, cost: image.bytes)
         return image
     }
 }

@@ -1670,6 +1670,8 @@ final class MapHost: NSObject {
 
     /// Where the vehicle the traveller is in has their dot, and how high (metres above the sea; nil: as high as the ground).
     private(set) var carried: (at: CLLocationCoordinate2D, sea: Double?)?
+    /// Where the dot is drawn now, on its way from fix to fix.
+    var seenDot: CLLocationCoordinate2D? { surfaces.lazy.compactMap { $0.markers["you"]?.seenAt }.first }
     /// With each frame of that vehicle; nil: the dot is where the fixes have it.
     func carry(_ to: (at: CLLocationCoordinate2D, sea: Double?)?) {
         carried = to

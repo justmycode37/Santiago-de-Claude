@@ -33,6 +33,11 @@ app already, so adding downloads nothing: the web's "Downloading…", "Try again
 `PlacesStore` loads the web app's `data/map-places/` tiles for the part of the map in view, keeps them in memory and on disk, and
 `PlaceLayout` thins them by zoom. An index with a rank outside 0 to 1000 (there are 1 to 5) is not used. Groups are switched in `MapLayersScreen` (`settings.mapHidden`).
 
+The whole set (`PlaceSet`, some 450 files, 7.3 MB) is loaded once for each build of the data, always all of it in the order of the index, four files at
+a time: while the app is in front, after the engine has what it asks for, not in Low Data Mode. It stays in `Caches/map-places`; what is there is not
+asked for again, so an interrupted load goes on, and the build before stays in use until the new one is whole. With a position or a trip the map and the
+search only read what is kept; a map moved by hand without either also loads the tiles in view at once.
+
 ## Fare optimizer
 
 `FareStore` keeps the trips and the travel profile. The journey screen's hook: `findConfirmed(id:)`, `routeFare(from:to:)` and

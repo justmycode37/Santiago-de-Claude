@@ -35,7 +35,8 @@ pub struct Ground {
     have: RwLock<FxHashSet<Cell>>,
     wants: Mutex<BTreeSet<String>>,
     used: Mutex<FxHashSet<Cell>>,
-    /// What is missing cannot be had: it is not noted, and an answer made with what there is holds.
+    /// The pieces of the map that are missing cannot be had: they are not noted, and an answer that guesses there holds. (What else is missing is noted as
+    /// ever: without the footpaths for few stairs an answer would be wrong, not rough.)
     pub is_all: AtomicBool,
 }
 
@@ -80,13 +81,14 @@ impl Ground {
         })
     }
     pub fn want(&self, file: String) {
-        if !self.is_all.load(Relaxed) {
+        if !self.is_all.load(Relaxed) || file.starts_with("footpaths/") || file.starts_with("shapes/") {
             self.wants.lock().unwrap().insert(file);
         }
     }
-    /// Whether something was missing since `take`: an answer made now is not to be used.
+    /// Whether something was missing since `take` that a trip or a walk depends on. (Not what is only shown with it: the lines, and how full it will be.)
     pub fn short(&self) -> bool {
-        !self.wants.lock().unwrap().is_empty()
+        let is_shown_only = |w: &String| w.starts_with("shapes/") || w.starts_with("occupancy/");
+        !self.wants.lock().unwrap().iter().all(is_shown_only)
     }
     /// The loaded squares that were looked at since the last call.
     pub fn take_used(&self) -> FxHashSet<Cell> {
@@ -108,6 +110,15 @@ mod tests {
         assert!(!g.covers(&origin) && g.short());
         assert_eq!(g.take(), ["ground/1000_0_-1", "ground/1000_0_0", "ground/2000_-1_0", "ground/4000_-1_-1"]);
         assert!(!g.short() && !g.holds(LatLon::from_xy(5., 5.)) && g.holds(LatLon::from_xy(-5000., 5.)));
+        g.is_all.store(true, Relaxed);
+        assert!(!g.covers(&origin) && !g.short());
+        g.want("footpaths/few".into());
+        assert!(g.short());
+        assert_eq!(g.take(), ["footpaths/few"]);
+        g.is_all.store(false, Relaxed);
+        g.want("shapes/3".into());
+        g.want("occupancy/20451".into());
+        assert!(!g.short() && g.take().len() == 2);
         g.set([(0, 0, 1000)]);
         assert!(g.holds(LatLon::from_xy(5., 5.)) && !g.covers(&origin));
         assert_eq!(g.take().len(), 3);

@@ -9,10 +9,18 @@ nonisolated extension OutsideJourney {
         self.init(followed: t)
         id = s.id
         asOf = s.heard ?? asOf
+        newest = [s.heard, newest].compactMap(\.self).max()
     }
 
     /// The one that is followed, to the minute, so that it is not news with every second. nil: on foot all the way.
-    init?(followed t: JourneyTimeline) {
+    /// - Parameters:
+    ///   - aboard: the rides they were seen on
+    ///   - now: rides that are over by then do not count for its age
+    init?(
+        followed t: JourneyTimeline,
+        aboard: Set<Int> = [],
+        now: Double = AppClock.now.timeIntervalSince1970
+    ) {
         func minute(_ s: Double) -> Double {
             (s / 60).rounded(.down) * 60
         }
@@ -24,7 +32,7 @@ nonisolated extension OutsideJourney {
             }
             return leg.key
         }
-        let rides = t.rides.map { r in
+        let rides = t.rides.enumerated().map { n, r in
             let q = QuayInfo(r, arrival: false)
             return Ride(
                 label: r.line.label,
@@ -41,14 +49,22 @@ nonisolated extension OutsideJourney {
                 platform: q.label.isEmpty ? nil : q.label,
                 planned: q.label.isEmpty ? nil : q.planned,
                 kind: OutsideDeparture.Kind(rawValue: q.kind.rawValue) ?? .platform,
-                trouble: r.trouble().flatMap { Ride.Trouble(rawValue: $0.rawValue) },
+                trouble: r.trouble(aboard: aboard.contains(n)),
+                skipsBoth: r.skippedStop(aboard: false) == .from && r.skippedStop(aboard: true) == .to ? true : nil,
+                isAboard: aboard.contains(n) ? true : nil,
                 ask: key(r)
             )
         }
         guard let first = rides.first, let last = rides.last else { return nil }
-        // (when it was heard last: in steps, for the same reason)
-        let heard = t.rides.flatMap(\.live).filter { $0.trip != nil }.map(\.at.timeIntervalSince1970).max()
-            .map { ($0 / 600).rounded(.down) * 600 }
+        // (in steps, for the same reason; the timetable alone is not heard: `JourneyTimeline.write`)
+        func heard(_ live: RideLive) -> Double? {
+            guard live.trip != nil, live.at > .distantPast else { return nil }
+            return (live.at.timeIntervalSince1970 / Self.heardStepS).rounded(.down) * Self.heardStepS
+        }
+        // It is as old as the oldest news of a ride still to come, and unknown while there is none of one of them.
+        let newest = t.rides.flatMap(\.live).compactMap(heard).max()
+        let ahead: [Double?] = zip(t.rides, rides).filter { $1.arr > now }.flatMap { $0.0.live.map(heard) }
+        let asOf = ahead.isEmpty ? newest : ahead.contains(nil) ? nil : ahead.compactMap(\.self).min()
         self.init(
             id: Self.followed,
             rides: rides,
@@ -56,7 +72,8 @@ nonisolated extension OutsideJourney {
             after: max(0, minute(t.end) - last.arr),
             destination: JourneyEnd.shown(t.destination),
             day: SwissTime.day(Date(timeIntervalSince1970: t.start)),
-            asOf: heard
+            asOf: asOf,
+            newest: newest
         )
     }
 }
@@ -64,7 +81,10 @@ nonisolated extension OutsideJourney {
 nonisolated extension OutsideWay {
     /// nil for one that says no stop's name (an answer kept by an earlier version).
     init?(_ o: NowOption) {
-        guard let line = o.line else { self.init(leave: o.leave, arrive: o.arrive); return }
+        guard let line = o.line else {
+            self.init(leave: o.leave, arrive: o.arrive, guess: o.guess, unchecked: o.unchecked)
+            return
+        }
         guard let stop = o.stop, let dep = o.dep else { return nil }
         self.init(
             leave: o.leave,
@@ -77,7 +97,9 @@ nonisolated extension OutsideWay {
                 toward: line.to,
                 stop: stop,
                 late: o.late
-            )
+            ),
+            guess: o.guess,
+            unchecked: o.unchecked
         )
     }
 }

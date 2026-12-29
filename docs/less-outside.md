@@ -1,9 +1,9 @@
 # Less outside
 
-Use **Options → Less time outside** when planning a trip on a cold, hot or wet day. While it is on (it stays on
-until switched off; the setting is `lessOutside`), the journey shown first is the one that keeps you outside least
-for little more time, and every journey says how many minutes of it are outside. It changes no route the engine
-finds: it asks for more of them and chooses among them differently.
+Choose **Options → Less outside** to reduce walking and waiting outdoors for this trip.
+Set a default in walking settings or use **Use as defaults** on Android. Each result shows how long
+you would spend outside. See [flexible times and route preferences](journeys.md#flexible-times-and-route-preferences)
+for how the planner combines priorities and compares journeys in a time range.
 
 What it is worth was measured before it was built: [engine/tools/outside/RESULTS.md](../engine/tools/outside/RESULTS.md)
 (3 000 trips replayed against the measured times of November and December 2026: 29 % less time outside for 1.8
@@ -25,7 +25,7 @@ choose ([journeys.md](journeys.md)); `apps/web/src/outside.ts` reads it:
 *Minutes outside* in the list and the journey header are the open and roofed ones. The choice weighs them as the
 cold does: open 1, roof ½, underground ¼, indoors and in a vehicle 0.
 
-## The journey shown first
+## Less outside alone at a single time
 
 `least_outside()` in `engine/rust/crates/answer/src/choose.rs`: of the journeys arriving at most 10 minutes after the quickest (with *Arrive by*: leaving at most
 10 minutes before the latest), the least `arrival + 2 × weighted time outside`, where leaving before the quickest costs

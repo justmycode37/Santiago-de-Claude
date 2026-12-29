@@ -480,7 +480,7 @@ internal fun journeyPillLiveBackdrop(
  *
  * Idle state is a single 46dp pill ("Search places") with the destination pin token on the left and the turn-right plan
  * button on the right. Tapping the plan button (or setting a start, destination, time or start pin) expands the card to
- * show the start row, swap button, and "Leave now" / "Less outside" / "Close" chips.
+ * show the start row, swap button, and "Leave now" / "Options" / "Close" chips.
  *
  * With a [shell] it draws no surface: it stands on the plate that the shell also carries into Search. [journeyMode] is
  * whether it heads a journey's sheet; the workspace holds on to it while Search covers the map.
@@ -733,7 +733,7 @@ internal fun PlannerBar(
                 }
             }
 
-            // .trip-chips: When chip, Less outside toggle, and Close (hidden in journey mode)
+            // .trip-chips: When chip, Options, and Close (hidden in journey mode)
             if (chipsVisibleState != null)
                 AnimatedVisibility(
                     visibleState = chipsVisibleState,
@@ -761,25 +761,40 @@ internal fun PlannerBar(
                                 )
                             }
                         } else {
-                            val prefs = model.settings.prefs
                             val whenClickLabel = tr("Choose when to leave or arrive")
                             val nowMs = EngineClock.nowMs()
                             val timeSeconds = model.time
                             val timeFormatted = if (timeSeconds != null) formatted(timeSeconds, "HH:mm") else ""
                             val dayFormatted = if (timeSeconds != null) formatted(timeSeconds, "EEE d MMM") else ""
                             val whenText =
-                                formatWhenChipText(
-                                    timeSeconds = timeSeconds,
-                                    arriveBy = model.arriveBy,
-                                    nowEpochSeconds = nowMs / 1000L,
-                                    timeFormatted = timeFormatted,
-                                    dayFormatted = dayFormatted,
-                                    leaveNowLabel = tr("Leave now"),
-                                    leavePrefix = tr("Leave"),
-                                    arriveByPrefix = tr("Arrive by"),
-                                    tomorrowLabel = tr("Tomorrow"),
-                                    yesterdayLabel = tr("Yesterday"),
-                                )
+                                if (model.windowS > 0 && timeSeconds != null) {
+                                    val from = timeSeconds - if (model.arriveBy) model.windowS else 0
+                                    val to = from + model.windowS
+                                    tr(if (model.arriveBy) "Arrive" else "Leave") +
+                                        " " +
+                                        formatted(from, "HH:mm") +
+                                        "–" +
+                                        formatted(to, "HH:mm") +
+                                        (if (formatted(from, "dd") != formatted(to, "dd")) " +1" else "") +
+                                        if (
+                                            formatted(from, "yyyy-MM-dd") !=
+                                                formatted((nowMs / 1000).toInt(), "yyyy-MM-dd")
+                                        )
+                                            " " + formatted(from, "EEE d MMM")
+                                        else ""
+                                } else
+                                    formatWhenChipText(
+                                        timeSeconds = timeSeconds,
+                                        arriveBy = model.arriveBy,
+                                        nowEpochSeconds = nowMs / 1000L,
+                                        timeFormatted = timeFormatted,
+                                        dayFormatted = dayFormatted,
+                                        leaveNowLabel = tr("Leave now"),
+                                        leavePrefix = tr("Leave"),
+                                        arriveByPrefix = tr("Arrive by"),
+                                        tomorrowLabel = tr("Tomorrow"),
+                                        yesterdayLabel = tr("Yesterday"),
+                                    )
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -831,53 +846,11 @@ internal fun PlannerBar(
                                         }
                                     }
 
-                                    // #outsideChip
-                                    val lessOutside = prefs.lessOutside
-                                    val outsideBgState =
-                                        animateColorAsState(
-                                            targetValue = if (lessOutside) palette.navy else palette.pressed,
-                                            animationSpec = tween(if (reducedMotion) 0 else 200),
-                                            label = "outsideBg",
-                                        )
-                                    val outsideFgState =
-                                        animateColorAsState(
-                                            targetValue = if (lessOutside) Color.White else palette.barText,
-                                            animationSpec = tween(if (reducedMotion) 0 else 200),
-                                            label = "outsideFg",
-                                        )
-                                    val outsideStatus = if (lessOutside) tr("On") else tr("Off")
-                                    val outsidePress = remember { MutableInteractionSource() }
-                                    Box(
-                                        modifier =
-                                            Modifier.heightIn(min = 48.dp)
-                                                .clickable(
-                                                    interactionSource = outsidePress,
-                                                    indication = null,
-                                                    role = Role.Switch,
-                                                    onClick = {
-                                                        model.settings.update(prefs.copy(lessOutside = !lessOutside))
-                                                        if (model.destination != null) model.route()
-                                                    },
-                                                )
-                                                .semantics {
-                                                    selected = lessOutside
-                                                    stateDescription = outsideStatus
-                                                },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Row(
-                                            modifier =
-                                                Modifier.chipPress(outsidePress, reducedMotion)
-                                                    .heightIn(min = 30.dp)
-                                                    .clip(RoundedCornerShape(15.dp))
-                                                    .drawBehind { drawRect(outsideBgState.value) }
-                                                    .padding(start = 9.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        ) {
-                                            LessOutsideChipContent(outsideFgState)
-                                        }
-                                    }
+                                    QuietChip(
+                                        label = tr("Options"),
+                                        palette = palette,
+                                        onClick = { model.push(Panel.Options) },
+                                    )
                                 }
 
                                 if (!inJourneyMode) {
@@ -921,26 +894,6 @@ internal fun PlannerBar(
             content = content,
         )
     }
-}
-
-@Composable
-private fun LessOutsideChipContent(colorState: State<Color>) {
-    val fg = colorState.value
-    Icon(
-        painter = painterResource(R.drawable.chrome_less_outside),
-        contentDescription = null,
-        modifier = Modifier.size(16.dp),
-        tint = fg,
-    )
-    Text(
-        text = tr("Less outside"),
-        color = fg,
-        fontSize = 14.sp,
-        lineHeight = 18.sp,
-        fontWeight = FontWeight.SemiBold,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
 }
 
 /** The planner's own surface, for a planner without the shell it shares with Search. */
