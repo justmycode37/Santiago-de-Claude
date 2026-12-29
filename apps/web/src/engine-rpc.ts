@@ -220,6 +220,7 @@ function withLocal(
     new Promise<EngineSaid & { type: 'answer' }>((ok) => {
       const id = ++ids,
         stop = () => (tell({ type: 'abort', id }), done(none(id)));
+      if (!worker) return ok({ ...none(id), elsewhere: true });
       const timer = setTimeout(stop, ms);
       const done = (a: EngineSaid & { type: 'answer' }) => (
         clearTimeout(timer), signal?.removeEventListener('abort', stop), waiting.delete(id), ok(a)
