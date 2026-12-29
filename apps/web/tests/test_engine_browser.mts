@@ -10,8 +10,22 @@ import {
   PlanResponseSchema,
   SearchResponseSchema,
 } from '../src/gen/kante/v1/engine_pb.js';
+import { loadRules } from '../src/rules.ts';
 import { useBackend } from '../src/store.ts';
-import { SRC_URL, assert, deepEq, eq, finish, group, testAsync, tick, withGlobals, withMocks } from './test-util.mts';
+import {
+  SRC_URL,
+  assert,
+  deepEq,
+  defer,
+  eq,
+  finish,
+  group,
+  testAsync,
+  tick,
+  withGlobals,
+  withMocks,
+  withRules,
+} from './test-util.mts';
 
 const RESPONSE = {
   Departures: DeparturesResponseSchema,
@@ -26,7 +40,10 @@ const frame = (flag: number, b: Uint8Array) => [
 const META = create(MetaSchema, { validFrom: '2026-12-13', realtime: {} });
 
 /** A page with both engines. `here`: what the browser's says; the server is `up`, hangs or is gone. */
-function both(here: (m: EngineAsk & { type: 'ask' }) => Partial<EngineSaid & { type: 'answer' }> | null) {
+function both(
+  here: (m: EngineAsk & { type: 'ask' }) => Partial<EngineSaid & { type: 'answer' }> | null,
+  isStarted = true,
+) {
   const st = {
     server: 'up' as 'up' | 'hangs' | 'gone',
     /** One that hangs answers. */
@@ -77,8 +94,10 @@ function both(here: (m: EngineAsk & { type: 'ask' }) => Partial<EngineSaid & { t
     'kante.wasm',
     () => st.alone++,
   );
-  rpc.local!.start();
-  say({ type: 'ready' });
+  if (isStarted) {
+    rpc.local!.start();
+    say({ type: 'ready' });
+  }
   const took = () => {
     const t = [st.fetched.splice(0).join(), st.asked.splice(0).join()];
     return t;
@@ -119,7 +138,46 @@ async function stillTime(fn: (pass: (ms: number) => Promise<void>) => Promise<vo
 }
 
 group('The engine in the browser and the server');
-await testAsync('both are asked at once, and the first answer counts', () =>
+withRules();
+await testAsync('while the rules load the server can already answer', () =>
+  stillTime(async (pass) => {
+    const download = defer<Response>();
+    let loads = 0;
+    await withGlobals({ fetch: () => (loads++, download.p) }, async () => {
+      try {
+        const { client, took } = both(done);
+        eq(loads, 1, 'the worker started the download');
+        let result = '';
+        void code(client.departures(AT)).then((c) => (result = c));
+        await pass(1);
+        deepEq([result, took()], ['answered', ['Departures', '']]);
+      } finally {
+        download.res(new Response(null, { status: 503 }));
+        await pass(1);
+      }
+    });
+  }),
+);
+await testAsync('a failed request can use the rules that were loading when it started', async () => {
+  const download = defer<Response>();
+  const wasm = fetch((globalThis as unknown as { __RULES__: string }).__RULES__);
+  await withGlobals({ fetch: () => download.p }, async () => {
+    const { client, st, took } = both(done);
+    st.server = 'gone';
+    const result = code(client.departures(AT));
+    await tick(1);
+    download.res(await wasm);
+    eq(await result, 'answered');
+    deepEq(took(), ['Departures', 'Departures']);
+  });
+});
+await loadRules();
+await testAsync('a plan that cannot be encoded fails even when the browser starts later', async () => {
+  const { client } = both(done);
+  const result = await code(client.plan({ time: -1 }));
+  assert(result !== 'answered');
+});
+await testAsync('departures ask both at once, a plan gives the server a head start, and the first answer counts', () =>
   stillTime(async (pass) => {
     let id = 0;
     const { st, client, took, say, local } = both((m) => ((id = m.id), null));
@@ -127,11 +185,25 @@ await testAsync('both are asked at once, and the first answer counts', () =>
     deepEq([took(), st.stopped], [['Departures', 'Departures'], 1], 'the server: the browser stops');
     st.server = 'hangs';
     const p = client.plan({});
-    await pass(10);
+    await pass(500);
     deepEq(took(), ['Plan', 'Plan']);
     say({ type: 'answer', id, live: true, ...done({ method: 'Plan' } as EngineAsk & { type: 'ask' }) });
     await p;
     assert(!local.alone() && !st.alone, 'the browser: with delays');
+  }),
+);
+await testAsync('a plan answered or canceled during the head start never reaches the browser', () =>
+  stillTime(async (pass) => {
+    const { st, client, took } = both(done),
+      ctl = new AbortController();
+    await client.plan({});
+    st.server = 'hangs';
+    const pending = code(client.plan({}, { signal: ctl.signal }));
+    await pass(100);
+    ctl.abort();
+    eq(await pending, 'Canceled');
+    await pass(8000);
+    deepEq(took(), ['Plan,Plan', '']);
   }),
 );
 await testAsync('of two answers in the same moment one counts, also for what is said of it', async () => {
@@ -149,39 +221,6 @@ await testAsync('of two answers in the same moment one counts, also for what is 
     eq(st.alone, 0);
   }
 });
-await testAsync('that one has no answer or says no is not the end while the other may have one', () =>
-  stillTime(async (pass) => {
-    let id = 0;
-    const { st, client, took, say } = both((m) => ((id = m.id), null)),
-      ask = () => code(client.departures(AT));
-    // The browser has none, the server is there a little later.
-    for (const says of [{}, { code: 'NotFound' }, { code: 'InvalidArgument' }, { elsewhere: true }]) {
-      st.server = 'hangs';
-      const p = ask();
-      await pass(100);
-      say({ type: 'answer', id, live: true, ...says });
-      await pass(100);
-      st.late();
-      eq(await p, 'answered', JSON.stringify(says));
-      deepEq(took(), ['Departures', 'Departures']);
-    }
-    // The other way round.
-    st.server = 'up';
-    for (const status of [8, 5]) {
-      st.status = status;
-      const p = ask();
-      await pass(100);
-      say({ type: 'answer', id, live: true, ...done({ method: 'Departures' } as EngineAsk & { type: 'ask' }) });
-      eq(await p, 'answered', `status ${status}`);
-      deepEq(took(), ['Departures', 'Departures']);
-      await pass(31e3);
-    }
-    const p = ask();
-    await pass(100);
-    say({ type: 'answer', id, live: true });
-    eq(await p, 'NotFound', 'neither has one');
-  }),
-);
 await testAsync('without the server a refusal by the browser is what counts', async () => {
   const { st, client, took } = both(() => ({ code: 'NotFound', message: 'no' }));
   st.server = 'gone';
@@ -206,78 +245,16 @@ await testAsync(
     deepEq([took()[0], local.alone()], ['Departures', false]);
   },
 );
-await testAsync('a server that is late gets the timetable beside it, and is still waited for', () =>
-  stillTime(async (pass) => {
-    let hasIt = true;
-    const { st, client, took, local } = both((m) => (m.alone && hasIt ? { ...done(m), live: false } : {})),
-      out: string[] = [],
-      ask = () => void code(client.departures(AT)).then((c) => out.push(c));
-    st.server = 'hangs';
-    ask();
-    await pass(3400);
-    deepEq([out, took()], [[], ['Departures', 'Departures']], 'not yet');
-    await pass(200);
-    deepEq([out, took(), st.alone], [['answered'], ['', 'Departures alone'], 1]);
-    await pass(31e3);
-    // Where there is no timetable either.
-    hasIt = false;
-    ask();
-    await pass(3600);
-    await pass(4000);
-    deepEq([out.length, took()], [1, ['Departures', 'Departures,Departures alone']]);
-    st.late();
-    await pass(1);
-    deepEq([out.length, local.alone()], [2, false]);
-  }),
-);
-await testAsync('a server that was away is asked second, soon enough for whoever waits', () =>
-  stillTime(async (pass) => {
-    const { st, client, took, local } = both(() => null),
-      out: string[] = [],
-      ask = () => void code(client.departures(AT)).then((c) => out.push(c));
-    st.server = 'gone';
-    void code(client.reverse({}));
-    await pass(100);
-    took();
-    st.server = 'up';
-    ask();
-    await pass(1700);
-    deepEq([out, took()], [[], ['', 'Departures alone']]);
-    await pass(100);
-    deepEq([out, took()], [['answered'], ['Departures', '']], 'and the browser is not cut short for it');
-    // The device has a connection again.
-    st.server = 'gone';
-    void code(client.reverse({}));
-    await pass(100);
-    took();
-    st.server = 'up';
-    local.online();
-    ask();
-    await pass(1);
-    deepEq(took()[0], 'Departures');
-  }),
-);
-await testAsync('a ride whose delay is known is not answered by the timetable', () =>
-  stillTime(async (pass) => {
-    const { st, rpc, took } = both((m) => (m.alone ? { ...done(m), live: false } : {})),
-      out: string[] = [];
-    for (let i = 0; i < 2; i++) {
-      // (the second time the server is known to have been late or away)
-      st.server = 'hangs';
-      void code(rpc.liveTrip({ id: 't' })).then((c) => out.push(c));
-      await pass(4000);
-      st.late();
-      await pass(1);
-      deepEq([out.splice(0), took()], [['answered'], ['GetTrip', 'GetTrip']]);
-      st.server = 'gone';
-      eq(await code(rpc.liveTrip({ id: 't' })), 'Unknown');
-      deepEq(took(), ['GetTrip', 'GetTrip']);
-    }
-  }),
-);
+await testAsync('a timetable sent in reply to a live request cannot replace a known delay', async () => {
+  const { st, rpc, took, local } = both(() => ({ done: new Uint8Array(), live: false }));
+  st.server = 'gone';
+  eq(await code(rpc.liveTrip({ id: 't' })), 'Unknown');
+  deepEq(took(), ['GetTrip', 'GetTrip']);
+  assert(!local.alone() && !st.alone);
+});
 await testAsync('what cannot be read is no answer, and other failures of the server than its refusals are none', () =>
   stillTime(async (pass) => {
-    const { st, client } = both((m) => (m.method === 'Departures' ? { done: new Uint8Array([255]) } : null)),
+    const { st, client, took } = both((m) => (m.method === 'Departures' ? { done: new Uint8Array([255]) } : null)),
       out: string[] = [];
     st.server = 'hangs';
     void code(client.departures(AT)).then((c) => out.push(c));
@@ -286,6 +263,10 @@ await testAsync('what cannot be read is no answer, and other failures of the ser
     st.late();
     await pass(1);
     deepEq(out, ['answered']);
+    took();
+    st.server = 'gone';
+    eq(await code(client.departures(AT)), 'Unknown');
+    deepEq(took(), ['Departures', 'Departures'], 'an unreadable answer is not tried again');
     const { st: other, client: asks } = both((m) => (m.alone ? done(m) : {}));
     other.status = Code.DataLoss;
     eq(await code(asks.plan({})), 'answered');
@@ -330,17 +311,6 @@ await testAsync(
       assert(!local.alone(), 'back');
     }),
 );
-await testAsync('a server that hangs is not waited for', () =>
-  stillTime(async (pass) => {
-    const { st, client, took, local } = both((m) => ({ ...done(m), live: false }));
-    st.server = 'hangs';
-    const p = client.search({ q: 'Bern' });
-    await pass(1900);
-    await p;
-    deepEq(took(), ['Search', 'Search alone']);
-    assert(!local.alone() && !st.alone, 'a search has no delays to lack');
-  }),
-);
 await testAsync('a trip through other places is given its time, and what only the server does is not cut short', () =>
   stillTime(async (pass) => {
     const { st, client, took } = both(done),
@@ -349,9 +319,9 @@ await testAsync('a trip through other places is given its time, and what only th
     st.server = 'hangs';
     void code(client.vehicles({}, { signal: ctl.signal })).then((c) => out.push(`vehicles ${c}`));
     const p = client.plan(create(PlanRequestSchema, { via: [{ station: 'st:1' }] })).then(() => out.push('plan'));
-    await pass(11e3);
+    await pass(1000);
     deepEq([out, took()], [[], ['Vehicles,Plan', '']], 'still waiting');
-    await pass(1100);
+    await pass(22e3);
     await p;
     deepEq([out, took()], [['plan'], ['', 'Plan alone']]);
     ctl.abort();
@@ -368,6 +338,18 @@ await testAsync('a question that is called off stops both', async () => {
   ctl.abort();
   eq(await p, 'Canceled');
   deepEq([took(), st.stopped], [['Departures', 'Departures'], 1]);
+});
+await testAsync('without the server the browser starts at once, and who asked waits for it', async () => {
+  const { st, client, took, local, say } = both((m) => (m.alone ? { ...done(m), live: false } : {}), false);
+  await client.departures(AT);
+  deepEq([took(), st.workers], [['Departures', ''], 0], 'not for a server that answers');
+  st.server = 'gone';
+  eq(await code(client.departures(AT)), 'answered');
+  deepEq([took(), st.workers], [['Departures', 'Departures alone'], 1]);
+  local.start();
+  eq(st.workers, 1, 'once');
+  say({ type: 'off', why: 'no files', isSoon: false });
+  eq(await code(client.departures(AT)), 'Unknown');
 });
 await testAsync('when the browser gives up, the server is there', async () => {
   const { st, client, took, say, local } = both(() => null);

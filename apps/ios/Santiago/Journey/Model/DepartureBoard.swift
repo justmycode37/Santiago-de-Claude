@@ -21,9 +21,9 @@ nonisolated struct BoardDeparture: Identifiable, Sendable {
     /// When it is expected to leave.
     var date: Date { Date(kante: api.dep) }
     var cancelled: Bool { api.cancelled }
-    /// Whole minutes late, rounded down so that the planned time plus the delay is the time shown; 0 without live data.
+    /// Difference of the displayed minutes, 0 without live data or when early.
     var lateMinutes: Int {
-        api.live && api.hasAimedDep ? max(0, Int(floor(Double(Int(api.dep) - Int(api.aimedDep)) / 60))) : 0
+        api.live && api.hasAimedDep ? max(0, OutsideClock.delay(api.dep, api.aimedDep)) : 0
     }
     var headsign: String { api.headsign }
     var changedPlatform: Bool { plannedPlatform != nil }

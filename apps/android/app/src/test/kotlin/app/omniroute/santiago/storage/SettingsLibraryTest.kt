@@ -10,8 +10,11 @@ import app.omniroute.santiago.community.communityGroupKeys
 import app.omniroute.santiago.community.communityLayersFlow
 import app.omniroute.santiago.hiking.FileHikeStore
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.sharing.SharedTrip
+import app.omniroute.santiago.sharing.json
 import app.omniroute.santiago.sports.Sport
 import app.omniroute.santiago.sports.SportsStore
+import kante.v1.Place
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -74,33 +77,34 @@ class SettingsLibraryTest {
         assertFalse(Settings(db).apply { load() }.prefs.women)
     }
 
+    private fun kept(from: String, to: String, at: Int, rides: String) =
+        SharedTrip(
+            Place.newBuilder().setName(from).setPos(coord(46.95, 7.44)).build(),
+            Place.newBuilder().setName(to).setPos(coord(47.13, 7.24)).build(),
+            at,
+            rides,
+        )
+
     @Test
-    fun unreadableUpcomingJourneysSurviveEditsOfOtherJourneys() {
+    fun journeysUnderTheOldNamesOfTheirRidesAreDroppedAndTheOthersStay() {
         val db = WebStorage(app)
-        val future = System.currentTimeMillis() / 1000 + 86_400
-        db["saved-journeys-v1"] =
-            JSONObject()
-                .put("v", 1)
-                .put(
-                    "items",
-                    org.json
-                        .JSONArray()
-                        .put(
-                            JSONObject()
-                                .put("id", "newer")
-                                .put("j", JSONObject().put("format", 9))
-                                .put("dep", future)
-                                .put("arr", future),
-                        )
-                        .put(JSONObject().put("id", "gone").put("j", JSONObject()).put("dep", 1).put("arr", 2)),
-                )
-                .toString()
+        val now = (System.currentTimeMillis() / 1000).toInt()
+        val trip = kept("Bern", "Biel", now + 60, "st:1|${now + 60}|st:2|IC1")
+        fun entry(id: String, j: JSONObject) =
+            JSONObject().put("id", id).put("j", j).put("dep", now + 60).put("arr", now + 3600)
+        val old = trip.json().put("rides", "1.TA.91-8-B-j26-1.1.H|2026-12-28|3|5")
+        val items = listOf(entry("old", old), entry("other", JSONObject().put("format", 9)), entry("new", trip.json()))
+        db["saved-journeys-v1"] = JSONObject().put("v", 1).put("items", org.json.JSONArray(items)).toString()
         val library = Library(db).apply { load() }
-        assertTrue(library.trips.isEmpty())
-        library.removeTrip("missing")
-        val kept = db.json("saved-journeys-v1").getJSONArray("items")
-        assertEquals(1, kept.length())
-        assertEquals("newer", kept.getJSONObject(0).getString("id"))
+        assertEquals(listOf("new"), library.trips.map { it.id })
+        assertEquals(trip, library.trips.single().trip)
+        // Seen again under a new timetable: the same entry, by its new name.
+        val moved = trip.copy(rides = "st:1|${now + 180}|st:2|IC1")
+        // (opened by a link, whose places the engine has described)
+        val opened = trip.copy(from = trip.from.toBuilder().setDetail("Bern").build())
+        library.renewTrip(opened, moved, now + 180, now + 3700)
+        assertEquals(moved, Library(db).apply { load() }.trips.single().trip)
+        assertNull(library.findTrip(trip))
     }
 
     @Test
@@ -108,14 +112,7 @@ class SettingsLibraryTest {
         val db = WebStorage(app)
         val now = (System.currentTimeMillis() / 1000).toInt()
         val library = Library(db).apply { load() }
-        val journey =
-            kante.v1.SharedJourney.newBuilder()
-                .setFrom(kante.v1.ShareEnd.newBuilder().setTitle("Bern").setPos(coord(46.95, 7.44)))
-                .setTo(kante.v1.ShareEnd.newBuilder().setTitle("Biel").setPos(coord(47.13, 7.24)))
-                .setMode(kante.v1.TimeMode.TIME_MODE_DEPART)
-                .setAt(now + 60)
-                .setRides("train|20270115|1|4")
-                .build()
+        val journey = kept("Bern", "Biel", now + 60, "st:1|${now + 60}|st:2|IC1")
         val arrival = now + 2400
         assertTrue(library.saveTrip(journey, now + 90, arrival))
         val entry = requireNotNull(library.findTrip(journey))

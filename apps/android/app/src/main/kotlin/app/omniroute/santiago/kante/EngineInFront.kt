@@ -78,10 +78,10 @@ internal class EngineInFront private constructor(private val app: Context, priva
         turn {
             mark()
             // (not before the page has what it starts with)
-            if (!engine.isReady) delay(AFTER_MS)
+            if (!engine.isReady) engine.notYet(AFTER_MS)
             val ends = ends ?: startedEnds().also { ends = it }
+            engine.isInFront(!ends.isTooOften)
             if (ends.isTooOften) return@turn
-            engine.isInFront(true)
             while (isActive) {
                 delay(LOOK_MS)
                 if (isOpen && EngineRoom.isShort(app)) engine.memoryIsShort()

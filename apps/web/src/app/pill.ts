@@ -2,7 +2,7 @@ import * as maplibregl from 'maplibre-gl';
 import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
 import { bearingDeg, boxAround, cumKm, distM, mercX, mercY, projectOnto } from '../geo.ts';
-import { ll, lls, modeOf as engineMode, type Line, type StopCall, type Trip } from '../kante-api.ts';
+import { ll, lls, type Line, type StopCall, type Trip, type WantedChange } from '../kante-api.ts';
 import {
   RIDE_DETECT,
   RIDE,
@@ -26,7 +26,7 @@ import {
   type RoutingOptions,
 } from '../engine-journey.ts';
 import { joinPlans, meetingOf } from '../join-trip.ts';
-import { makesRides, sharedQuery, viasOf, type SharedJourney, type SharedOptions } from '../shared-journey.ts';
+import { viasOf, type SharedJourney } from '../shared-journey.ts';
 import { showToast } from '../toast.ts';
 import {
   fixComing,
@@ -853,31 +853,15 @@ export function updatePillTimes() {
   el.textContent = fmtTime(live);
   el.classList.toggle('late', TRIP.look ? arrivesLate(journey.steps) > 0 : live - journey.conn!.t1 >= 60000);
 }
-function paceOf(s: SharedOptions | undefined): RoutingOptions | null {
-  if (!s) return null;
-  const pace: RoutingOptions = { ...KanteJourney.options() },
-    num = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
-  let any = false;
-  for (const [k, lo, hi, rnd] of [
-    ['walkSpeed', 0.3, 3, false],
-    ['maxWalkMin', 1, 180, true],
-    ['transferMarginS', 0, 1800, true],
-  ] as const)
-    if (num(s[k], lo, hi)) [pace[k], any] = [rnd ? Math.round(s[k] as number) : (s[k] as number), true];
-  const modes = Array.isArray(s.modes)
-    ? (s.modes as unknown[]).map((m) => (typeof m === 'number' ? m : engineMode(String(m))))
-    : null;
-  if (modes?.length && modes.every((m) => m > 0)) [pace.modes, any] = [modes, true];
-  else if (!modes?.length) delete pace.modes;
-  return any ? pace : null;
-}
+const changeText = ({ stop, dep, depNow, lineNow }: WantedChange) =>
+  depNow == null
+    ? `The ${fmtTime(dep * 1000)} from ${stop} no longer runs.`
+    : lineNow != null
+      ? `The ${fmtTime(dep * 1000)} from ${stop} is now line ${lineNow}`
+      : `Now leaves ${stop} at ${fmtTime(depNow * 1000)} instead of ${fmtTime(dep * 1000)}`;
 export function renderJourney(conn: Journey, destTitle: string) {
   stopFollowing();
-  const sh = journey.shared,
-    theirs = journey.options?.shared;
-  if (sh && !makesRides(ridesOf(conn), sh.rides) && !(sh.core && makesRides(ridesOf(conn), sh.core)))
-    journey.shared = null;
-  if (!journey.shared && !(theirs && ridesOf(theirs) === ridesOf(conn))) journey.sharedBySender = null;
+  if (journey.shared && journey.shared.rides !== ridesOf(conn)) journey.shared = null;
   journey.conn = conn;
   journey.steps = buildSteps(conn, destTitle);
   rowTimesInto(conn, journey.steps);
@@ -904,7 +888,7 @@ function drawJourney() {
 }
 /** The journey on show as it is now; what it returns puts it back, once planning it again (`replan()`) got no answer. */
 export function keepShown() {
-  const { conn, steps, options, shared, sharedBySender, origin, from, query, platKey, join, list } = journey,
+  const { conn, steps, options, shared, origin, from, query, platKey, join, list } = journey,
     { track } = tracking;
   const start = searchState.tripStart,
     opened = tripLayer.isOpen();
@@ -914,7 +898,6 @@ export function keepShown() {
       steps,
       options,
       shared,
-      sharedBySender,
       origin,
       from,
       query,
@@ -1096,7 +1079,6 @@ export async function startJourney(
   Object.assign(journey, {
     dest: r,
     shared: (!restore && shared) || null,
-    sharedBySender: null,
     conn: null,
     steps: [],
     options: null,
@@ -1190,63 +1172,10 @@ export async function startJourney(
       ? joinPlans(from, r, join.friend)
       : on
         ? planAboard(on, r, via)
-        : KanteJourney.plans(
-            from,
-            r,
-            { ...asked, strictWalk: true },
-            shared && { rides: shared.rides, core: shared.core },
-            via,
-          );
+        : KanteJourney.plans(from, r, { ...asked, strictWalk: true }, shared, via);
     warmStations([from, ...viasOf(via).map((v) => v.lngLat), r.lngLat], asked.date, planned);
-    let opts = await planned;
+    const opts = await planned;
     if (stale()) return;
-    if (shared && !opts?.shared && !asked.windowS) {
-      const own = opts,
-        dir = shared.mode === 'arr' ? 'earlier' : 'later',
-        pace = paceOf(shared.options);
-      const tries: [number, RoutingOptions?][] = [
-        ...(shared.rides ? ([[0], [20], [60]] as [number][]) : []),
-        ...(pace
-          ? ([
-              [0, pace],
-              [30, pace],
-            ] as [number, RoutingOptions][])
-          : []),
-      ];
-      for (const [shift, routing] of tries) {
-        const query = sharedQuery(shared, shift),
-          already = !shift && !routing && (!restore || JSON.stringify(query) === JSON.stringify(journey.query));
-        const again = already
-          ? own
-          : await KanteJourney.plans(
-              from,
-              r,
-              query,
-              { rides: shared.rides, core: shared.core, options: routing },
-              via,
-            ).catch((e) => {
-              if (noTimetable(e)) return null;
-              throw e;
-            });
-        if (stale()) return;
-        if (again && !again.shared && again[dir]) await KanteJourney.more(again, dir);
-        if (stale()) return;
-        const found = again?.shared;
-        if (!again || !found) continue;
-        journey.sharedBySender = (routing && shared.options) || null;
-        // Opened again: found from its own time, it joins the list of the time picked, which stays (own itself may have been read on to it)
-        if (!routing && !(restore && own && again !== own)) {
-          [opts, journey.query] = [again, restore ? journey.query : query];
-          updateWhenChip();
-        } else {
-          const isWalk = found === again.walk;
-          opts = own
-            ? KanteJourney.joined(own, again)
-            : { ...again, list: isWalk ? [] : [found], walk: isWalk ? found : null, earlier: false, later: false };
-        }
-        break;
-      }
-    }
     if (!opts && back) return back();
     if (viaLeftOut(opts)) sayViaLeftOut();
     if (!opts) {
@@ -1265,7 +1194,12 @@ export async function startJourney(
       );
     }
     const found = !!(shared && opts.shared),
-      selected = shared && !restore ? opts.shared : found ? opts.shared : opts.best;
+      // (a station that is no more has no name to say)
+      changes = ((shared && opts.changes) || []).filter((c) => c.stop),
+      gone = changes.filter((c) => c.depNow == null).map(changeText)[0];
+    // (a link says no more of a line than to know it by)
+    if (journey.shared && opts.shared) journey.shared = { ...journey.shared, rides: ridesOf(opts.shared) };
+    const selected = shared && !restore ? opts.shared : found ? opts.shared : opts.best;
     if (selected) {
       // its line first: the list and MapLibre's own line take far longer
       try {
@@ -1281,7 +1215,7 @@ export async function startJourney(
       journey.query = opts.request.body.arriveBy ? join.query : { mode: 'dep', date: '', time: '' };
       updateWhenChip();
     }
-    if (!selected) return setMsg('The shared connection is no longer offered.');
+    if (!selected) return setMsg(gone || 'The shared connection is no longer offered.');
     const nowFollowing = bodyCls.contains('following');
     Object.assign(journey, {
       tab: selected === opts.walk ? 'walk' : 'pt',
@@ -1295,7 +1229,8 @@ export async function startJourney(
       placeSheet(overSearch() ? 'full' : 'mid', true);
     renderJourney(selected, r.title);
     if (join && !opts.list.some(meetingOf)) showToast('You can’t catch their trains from here');
-    if (restore) restored(found);
+    if (restore) restored(found, false, gone);
+    if (found && changes.length) showToast(changeText(changes[0]), 8000);
     refineJourney(id);
     livePoll();
   } catch (e) {
@@ -1373,7 +1308,6 @@ function listGone() {
     !query.time &&
     !origin?.query &&
     !journey.shared &&
-    !journey.sharedBySender &&
     !journey.join &&
     !bodyCls.contains('following') &&
     !vehicleFollowing() &&

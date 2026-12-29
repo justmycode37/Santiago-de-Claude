@@ -405,7 +405,7 @@ fun JourneyResults(
                             item,
                             item.sameAs(chosen),
                             preferences,
-                            item.id == plan.choice.best,
+                            item.id == plan.choice.best && item.id != plan.choice.wanted,
                             lessOutside,
                             now,
                             transferMarginS,

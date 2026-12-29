@@ -30,7 +30,7 @@ macro_rules! impl_finite {
 }
 impl_finite!(
     none: MetaRequest, SearchRequest, ReverseRequest, DeparturesRequest, TripRequest,
-    FormationRequest, VehiclesRequest, StreamVehiclesRequest, MatchRequest, GetShareRequest, RefreshRequest
+    FormationRequest, VehiclesRequest, StreamVehiclesRequest, MatchRequest, RefreshRequest
 );
 impl_finite! {
     PlanOptions { f: [walk_speed, max_walk_min] }
@@ -39,7 +39,6 @@ impl_finite! {
     ReachRequest { n: [from, options] }
     DueRequest { f: [radius] }
     IdentifyRequest { f: [bearing, radius] }
-    SharedJourney { n: [options] }
 }
 impl Finite for pb::PlanRequest {
     fn finite(&mut self) {
@@ -170,8 +169,6 @@ mod tests {
             DueRequest,
             IdentifyRequest,
             MatchRequest,
-            SharedJourney,
-            GetShareRequest,
             RefreshRequest
         );
         let mut checked = 0;
@@ -193,6 +190,6 @@ mod tests {
                 checked += 1;
             }
         }
-        assert!(checked >= 17, "only {checked} floats found in the requests");
+        assert!(checked >= 15, "only {checked} floats found in the requests");
     }
 }

@@ -19,16 +19,16 @@ def otherEngine = providers.gradleProperty('santiagoEngine').orNull?.replaceAll(
 if (otherEngine != null && !(otherEngine ==~ /https:\/\/[a-z0-9.-]+(:\d+)?/)) {
     throw new GradleException('-PsantiagoEngine is an address such as https://host:port')
 }
-// What a build asks, and whose short links (/s/…) open it.
-def asks = { build, String engine ->
-    build.buildConfigField 'String', 'ENGINE', "\"${engine}\""
-    def address = new URI(engine)
-    build.manifestPlaceholders.shareHost = address.host
-    build.manifestPlaceholders.sharePort = address.port // (-1, as Android has it too: none named)
-}
-// The team's engine as a library (tools/build-engine.sh), for the ABIs it was built for; without it the app asks the server everything.
+// What a build asks.
+def asks = { build, String engine -> build.buildConfigField 'String', 'ENGINE', "\"${engine}\"" }
+// tools/build-engine.sh builds both release ABIs. Keep 32-bit debug builds available for development.
 def engineLibraries = file('../engine')
-def engineAbis = ['arm64-v8a', 'x86_64'].findAll { new File(engineLibraries, "$it/libkante_client.a").isFile() }
+def supportedAbis = ['arm64-v8a', 'x86_64']
+def allAbis = supportedAbis + ['armeabi-v7a', 'x86']
+if (singleAbi != null && !(singleAbi in allAbis)) throw new GradleException('Unsupported ABI')
+def debugAbis = singleAbi == null ? allAbis : [singleAbi]
+def releaseAbis = singleAbi == null ? supportedAbis : [singleAbi]
+def engineAbis = supportedAbis.findAll { new File(engineLibraries, "$it/libkante_client.a").isFile() }
 def otherAssets = layout.buildDirectory.dir('santiagoOtherAssets')
 
 android {
@@ -45,10 +45,6 @@ android {
         asks(it, server)
         testApplicationId = 'app.omniroute.santiago.androidtest'
         testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
-        if (singleAbi != null) {
-            if (!(singleAbi in ['arm64-v8a', 'x86_64', 'armeabi-v7a', 'x86'])) throw new GradleException('Unsupported ABI')
-            ndk { abiFilters += singleAbi }
-        }
         externalNativeBuild {
             // (KANTE_ABIS is only there so that CMake looks again when a library was added)
             cmake { arguments '-DANDROID_STL=c++_static', "-DKANTE_ENGINE=${engineLibraries.absolutePath.replace('\\', '/')}", "-DKANTE_ABIS=${engineAbis.join('+')}" }
@@ -78,9 +74,12 @@ android {
     }
     buildTypes {
         debug {
+            ndk { abiFilters += debugAbis }
             if (otherEngine) asks(it, otherEngine)
         }
         release {
+            ndk { abiFilters += releaseAbis }
+            externalNativeBuild.cmake.arguments '-DKANTE_REQUIRED=ON'
             if (localSigning) signingConfig = signingConfigs.debug
             minifyEnabled = true
             shrinkResources = true
@@ -97,12 +96,25 @@ android {
         inputs.dir(rootProject.file('../../shared/example-fares')).withPropertyName('exampleFares').withPathSensitivity(PathSensitivity.RELATIVE)
         // (the camera's tests: what was read on signs, and the rules all apps share, which answer in kante/SharedRules.kt)
         inputs.dir(rootProject.file('../../shared/ar-cases')).withPropertyName('arCases').withPathSensitivity(PathSensitivity.RELATIVE)
-        inputs.files(['rules', 'sight', 'fares', 'text'].collect { rootProject.file("../../engine/rust/crates/$it/src") }).withPropertyName('sharedRules').withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.files(['rules', 'sight', 'fares', 'text', 'share'].collect { rootProject.file("../../engine/rust/crates/$it/src") }).withPropertyName('sharedRules').withPathSensitivity(PathSensitivity.RELATIVE)
         // (GitHub's machines are refused by Maven's own server now and then: .github/workflows/android.yml names a mirror)
         systemProperty 'robolectric.dependency.repo.url', providers.gradleProperty('santiagoMaven').getOrElse('https://repo.maven.apache.org/maven2')
         maxParallelForks = providers.gradleProperty('santiagoTestForks').getOrElse('1').toInteger()
         if (providers.gradleProperty('santiagoScreens').isPresent()) {
             systemProperty 'santiago.uiDir', file('build/reports/screens').absolutePath
+        }
+    }
+}
+
+// Check only the variant being built, so a missing release library never blocks debug or project sync.
+[Debug: debugAbis, Release: releaseAbis].each { variant, abis ->
+    def missing = abis - engineAbis
+    if (!missing) return
+    tasks.matching { it.name == "pre${variant}Build" }.configureEach {
+        doFirst {
+            def message = "Missing Kante engine for ${missing.join(', ')}. apps/android/tools/build-engine.sh builds only ${supportedAbis.join(' and ')}."
+            if (variant == 'Release') throw new GradleException(message)
+            logger.warn("WARNING: $message Debug builds for these ABIs lack on-device planning, prices and camera recognition.")
         }
     }
 }

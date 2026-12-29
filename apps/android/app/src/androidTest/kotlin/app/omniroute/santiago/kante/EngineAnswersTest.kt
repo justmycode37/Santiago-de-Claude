@@ -119,14 +119,14 @@ class EngineAnswersTest {
                     }
                 to.write("$method $hex $one $said $two $tookMs $serverMs $base $peak $isSteady\n")
             }
-            // As in the app: both at once, and then without the server.
+            // As in the app: with the server, and then without the server.
             val trips = questions.map { it.split(' ') }.filter { it[0] == "Plan" }.take(30)
             for (what in listOf("both", "alone")) {
                 val sides = EngineSides(engine, log = { to.write("$what $it\n") })
                 for ((method, hex) in trips) {
                     val request = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
                     try {
-                        sides.answer(method, request, isServers = false, read = ::text) {
+                        sides.answer(method, request, read = ::text) {
                             if (what == "alone") throw KanteException(14, "away")
                             runInterruptible(Dispatchers.IO) { server(url, method, request) }
                         }

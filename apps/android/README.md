@@ -7,7 +7,7 @@ Classic, then use Android Back to return. See the [feature and upgrade guide](..
 
 ## Install an update
 
-Use Android 8.0 or newer. Leave Santiago installed, open the new APK and choose
+Release APKs require 64-bit Android 8.0 or newer (`arm64-v8a` or `x86_64`). Leave Santiago installed, open the new APK and choose
 **Update**. A local update must match the package `app.omniroute.santiago` and the
 signing certificate of the copy on the phone. Check it against your earlier APK with
 [Verify-Apk.ps1](tools/Verify-Apk.ps1). Keep the existing installation and its data
@@ -50,16 +50,13 @@ The app asks the server named in [`shared/server.json`](../../shared/server.json
 .\gradlew.bat :app:assembleDebug "-PsantiagoEngine=https://my-engine.example:8480"
 ```
 
-Classic and the short links of that server go with it. Release builds do not read the property.
+Classic goes with it. Release builds do not read the property.
 
 ## The engine in the app
 
-`tools/build-engine.sh` (Git Bash on Windows; needs [Rust](https://rustup.rs)) builds the team's engine for the phone, and the next build of the app
-takes it in: trips are then planned on the phone, with the server beside it. Without it the app asks the server everything.
-[How it works](docs/engine.md).
-
-The same library answers the rules all apps share, such as what the AR camera makes of a sign or a vehicle's display
-([docs/ar-matching.md](../../docs/ar-matching.md)). Without it, or on a phone with 32 bits, the camera names nothing it reads.
+Before building a release, run `tools/build-engine.sh` (Git Bash on Windows, needs [Rust](https://rustup.rs)).
+Debug builds warn for each ABI missing [the engine](docs/engine.md), including both 32-bit ABIs. On those devices
+the server plans trips, prices are unavailable and the [camera](../../docs/ar-matching.md) cannot identify stops or departures.
 The unit tests ask the same Rust code on the computer (`SharedRules.kt` builds it), so they need Rust too.
 
 ## Code and checks

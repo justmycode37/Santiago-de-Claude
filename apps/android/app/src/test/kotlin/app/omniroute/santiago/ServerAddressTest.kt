@@ -5,7 +5,6 @@ import android.net.Uri
 import app.omniroute.santiago.community.repoRoot
 import app.omniroute.santiago.kante.ENGINE
 import java.io.File
-import java.net.URI
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -15,7 +14,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** The one address the app asks, and whose short links open it: shared/server.json. */
+/** The one address the app asks (shared/server.json), and the one whose links open it. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
 class ServerAddressTest {
@@ -38,19 +37,10 @@ class ServerAddressTest {
     }
 
     @Test
-    fun onlyTheServersShortLinksOpenTheApp() {
-        val host = URI(ENGINE).host
-        assertEquals(MainActivity::class.java.name, opens("$ENGINE/s/Ab3dE6fG9h"))
-        assertNull(opens("https://$host:8481/s/Ab3dE6fG9h"))
-        assertNull(opens("https://engine.example/s/Ab3dE6fG9h"))
-        assertNull(opens("$ENGINE/kante.v1.Engine/Plan"))
-    }
-
-    @Test
-    fun classicOpensOnlyTheServersShortLinksToo() {
-        fun local(link: String) = WebActivity.appLink(Uri.parse(link))
-        assertEquals("https://localhost/#s=Ab3dE6fG9h", local("$ENGINE/s/Ab3dE6fG9h"))
-        assertNull(local("https://${URI(ENGINE).host}:8481/s/Ab3dE6fG9h"))
-        assertNull(local("https://engine.example/s/Ab3dE6fG9h"))
+    fun aTripsLinkOpensTheAppAndTheServersAddressDoesNot() {
+        assertEquals(MainActivity::class.java.name, opens("$SITE#Jsru3aQDnx5"))
+        assertEquals("https://localhost/#Jsru3aQDnx5", WebActivity.appLink(Uri.parse("$SITE#Jsru3aQDnx5")))
+        assertNull(opens("$ENGINE/s/Ab3dE6fG9h"))
+        assertNull(WebActivity.appLink(Uri.parse("$ENGINE/s/Ab3dE6fG9h")))
     }
 }

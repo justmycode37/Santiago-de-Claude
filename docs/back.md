@@ -8,8 +8,8 @@ Anything that opens over the map is a **layer**, and every layer has a **history
 - An empty planner shares its entry with the first planned trip. Pending place and journey requests can be dismissed immediately. A response arriving later must leave the user's new screen alone.
 - **A close button (✕, "back to the list", Escape, a tap on the map) leaves the same history as Back would have.** The page goes back in the history itself, so you never meet an entry for something already closed.
 - **Forward opens again** what the entry had, where that can be done (see [below](#what-reopens)).
-- **A reload keeps your place.** You get the same Settings page, event page or place card, and the same trip planned again with the same journey open. If you had pressed Start, it is followed again. The time picked, or "Leave now", stays too: a journey not among the first ones then (it has left, or was reached with "Later") is looked for at its own time and put into that list.
-- **The address says where you are**: `#settings`, `#settings/language`, `#settings/addons`, `#event/<id>`. While one journey is on show, the address is its shared link `#r=…` (the [shared-journey format](../apps/web/src/shared-journey.ts), the same one Share sends). Copying the address therefore copies the journey.
+- **A reload keeps your place.** You get the same Settings page, event page or place card, and the same trip planned again with the same journey open. If you had pressed Start, it is followed again. The time picked, or "Leave now", stays too: a journey not among the first ones then (it has left, or was reached with "Later") is asked for by its rides and stands in that list.
+- **The address says where you are**: `#settings`, `#settings/language`, `#settings/addons`, `#event/<id>`. While one journey is on show, the address is its link `#Jsru3aQDnx5` ([shared-trips.md](shared-trips.md)), the same one Share sends. Copying the address therefore copies the journey.
 
 ## The mechanism
 
@@ -59,7 +59,7 @@ L.out();            // it gave way under layers that stay open: only its entry g
 
 For add-ons, `ctx.layer(kind, spec)` and `ctx.readAddress(rank, read)` do the same, and both are undone when the add-on is switched off ([extensions.md](extensions.md)): only its own layers go, and Settings over them stays. Add-ons start after the page does. Until `settle()`, a reload's layers and a link that belong to an add-on wait for it. A link to an add-on that is off opens Settings › Add-ons and offers to get it (`onUnclaimed`).
 
-The old deep links work as before: `#settings`, `#event/<id>`, `#s=`/`#r=`/`#journey=`, `?kante`, `?dev`, `?intro`, `?ar…` and the manifest's `start_url`.
+The old deep links work as before: `#settings`, `#event/<id>`, `#r=`, `?kante`, `?dev`, `?intro`, `?ar…` and the manifest's `start_url`.
 
 ## What reopens
 
@@ -115,7 +115,7 @@ The browser checks ran at phone size (412×915):
   - the time picker
   - the menu over a trip
 - **Links.**
-  - a `#r=` link typed into the bar (floor), then Back to the trip before
+  - a journey's link typed into the bar (floor), then Back to the trip before
   - a fresh `#settings/language` link
   - `#event/<id>`, with the add-on off (offered) and on (reloads too)
 - **Place card.** Pizza list → card → Back → Forward → Back → Back.

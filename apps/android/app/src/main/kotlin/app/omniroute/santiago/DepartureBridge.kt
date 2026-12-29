@@ -4,8 +4,8 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import androidx.core.app.NotificationManagerCompat
+import app.omniroute.santiago.sharing.SharedTrip
 import kante.v1.Journey
-import kante.v1.SharedJourney
 import org.json.JSONObject
 
 /**
@@ -21,12 +21,8 @@ internal object DepartureBridge {
     private fun prefs(app: Context) = app.getSharedPreferences(STORE, Context.MODE_PRIVATE)
 
     // tripId() on the web uses the first scheduled train, even if it now runs late.
-    internal fun classicId(trip: SharedJourney, departureMs: Long, station: String): String {
-        val first = trip.rides.substringBefore(' ')
-        if (first.isEmpty()) return "${trip.to.title}|$departureMs|"
-        val train = first.substringBeforeLast('|').substringBeforeLast('|')
-        return "${trip.to.title}|${train.substringBeforeLast('|')}@${train.substringAfterLast('|')}|$station"
-    }
+    internal fun classicId(trip: SharedTrip, departureMs: Long, station: String): String =
+        trip.boarding().let { if (it == null) "${trip.to.name}|$departureMs|" else "${trip.to.name}|$it|$station" }
 
     private fun classicAlarm(app: Context): PendingIntent? =
         PendingIntent.getBroadcast(
@@ -84,7 +80,7 @@ internal object DepartureBridge {
         return state.getString("trip", null)?.takeIf { classicAlarm(app) != null }
     }
 
-    fun matches(app: Context, trip: SharedJourney, journey: Journey): Boolean {
+    fun matches(app: Context, trip: SharedTrip, journey: Journey): Boolean {
         val id = active(app) ?: return false
         val call = journey.legsList.firstOrNull { it.hasRide() }?.ride?.from
         return id == classicId(trip, journey.dep * 1000L, call?.quay?.stationName.orEmpty())

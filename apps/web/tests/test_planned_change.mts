@@ -269,15 +269,22 @@ const heard = (r: JourneyRide, which: 'arr' | 'dep', s: number) => {
 };
 
 group('A change with too little time: tight while the engine holds it for one that can be made, else missed');
-await testAsync('a fallback row still warns about a missed change without recommending it', async () => {
+await testAsync('shared and missed journeys do not get a recommendation badge', async () => {
   const j = await journey();
-  const row = (lessWalking: boolean) => {
+  const row = (lessWalking: boolean, shared = false) => {
     j.says();
-    S.journey.options = { best: j.conn, list: [j.conn], request: { choose: { windowS: 600, lessWalking } } };
+    S.journey.options = {
+      best: j.conn,
+      shared: shared ? j.conn : null,
+      list: [j.conn],
+      request: { choose: { windowS: 600, lessWalking } },
+    };
     return ROW.connectionRow(j.conn, clock).textContent;
   };
   assert(row(false).includes('Fastest'));
   assert(row(true).includes('Recommended'));
+  assert(!row(false, true).includes('Fastest'));
+  assert(!row(true, true).includes('Recommended'));
   j.news(60, 0, false);
   for (const preferred of [false, true]) {
     const text = row(preferred);

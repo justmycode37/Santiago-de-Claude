@@ -15,24 +15,57 @@ flock -n 9 || exit 0
 name=$(basename "$(readlink "$FROM/current")")
 data=$(find "$FROM/occupancy/" "$FROM/profiles/" -type f ! -name '*.part*' -printf '%f %T@ %s\n' | sort | sha256sum | cut -c1-16)
 new() { [[ $2 != "$(cat "$STATE/$1" 2>/dev/null)" ]]; }
-new data "$data" || new release "$name" || exit 0
+# Only a successful switch advances "release". Keep a refusal separate, so a later
+# release can go straight through and a bad one never blocks new forecasts.
+ready() {
+  local refused count after
+  record=$STATE/$1-refused key=$2 tries=0
+  if [[ -s $record ]] && read -r refused count after <"$record" && [[ $refused == "$key" ]]; then
+    tries=$count
+    ((after > 0 && after <= $(date +%s)))
+    return
+  fi
+  return 0
+}
+release=0
+if new release "$name" && ready release "$name"; then
+  release=1
+elif ! new data "$data" || ! ready data "$data"; then
+  exit 0
+fi
+
+refused() {
+  local rc=$1 delays=(600 1800 7200) after=0
+  # A broken connection is still tried next minute. Only the receiver can refuse a release.
+  ((rc == 75 || rc == 2)) || exit "$rc"
+  if ((rc == 75 && tries < ${#delays[@]})); then
+    after=$(($(date +%s) + delays[tries]))
+    echo "$key: retry in ${delays[tries]} s" >&2
+  else
+    echo "$key: waiting for a new version or manual retry" >&2
+  fi
+  echo "$key $((tries + 1)) $after" >"$record"
+  # When nothing was admitted, don't immediately retry the same transfer for its data.
+  if [[ $2 == begin ]] && ((release)) && new data "$data"; then
+    echo "$data $((tries + 1)) $after" >"$STATE/data-refused"
+  fi
+  exit "$rc"
+}
 
 # (links are left out: they lead to what is this machine's own; and downloads under way. The dates go along: by them the
 # engine knows its prepared files, and one with another date is a new file there, not a new date on the running release's.)
-copy() { rsync -rt --exclude="*.part*" --exclude=/data/{raw,secrets,shares,state,occupancy,profiles} --no-links --no-specials --no-devices --delete --compress --compress-choice=zstd --compress-level=1 --timeout=120 -e "$SSH" "$FROM/$1/" "$server:$2/"; }
-$SSH "$server" begin
+copy() { rsync -rt --exclude="*.part*" --exclude=/data/{raw,secrets,state,occupancy,profiles} --no-links --no-specials --no-devices --delete --compress --compress-choice=zstd --compress-level=1 --timeout=120 -e "$SSH" "$FROM/$1/" "$server:$2/"; }
+$SSH "$server" begin || refused "$?" begin
 if new data "$data"; then
   copy occupancy occupancy
   copy profiles profiles
   $SSH "$server" data
   echo "$data" >"$STATE/data"
+  rm -f "$STATE/data-refused"
 fi
-if new release "$name"; then
+if ((release)); then
   copy "releases/$name" release
-  rc=0
-  $SSH "$server" "switch $name" || rc=$?
-  ((rc == 0 || rc == 2)) || exit 1
-  # (one the server refused is not sent again; the next one is)
+  $SSH "$server" "switch $name" || refused "$?" switch
   echo "$name" >"$STATE/release"
-  exit "$rc"
+  rm -f "$STATE/release-refused"
 fi

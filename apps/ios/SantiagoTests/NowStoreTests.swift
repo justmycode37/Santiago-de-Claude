@@ -32,9 +32,7 @@ final class NowStoreTests: XCTestCase {
             }, walk: { _ in throw KanteError(reason: .down) }, trip: { r in
                 self.lock.withLock { self._trips.append(r.id) }
                 throw KanteError(reason: .refused)
-            },
-            saveShare: { _ in throw KanteError(reason: .down) },
-            share: { _ in throw KanteError(reason: .down) })
+            })
         }
     }
     private nonisolated struct Down: Error {}
@@ -135,7 +133,7 @@ final class NowStoreTests: XCTestCase {
             to: end,
             arriveBy: false,
             at: t + 1200,
-            rides: "ic|2026-12-08|1|3",
+            rides: "st:be|1|st:th|IC6",
             description: "12:20 – 12:40 · IC 6\n12:20 Bern → 12:40 Thun · IC 6"
         )
         let kept = SavedJourneyStore(defaults: defaults)
@@ -145,7 +143,7 @@ final class NowStoreTests: XCTestCase {
         await s.refreshAll()
         XCTAssertEqual(s.cards.map(\.id), ["home", "work"])
         XCTAssertEqual(answers.asked.count, 2, "no plan for it")
-        XCTAssertEqual(answers.trips, ["ic"])
+        XCTAssertEqual(answers.trips, ["st:be|1|st:th|IC6"])
         let shown = s.journeys.placed(now: Double(t))
         XCTAssertEqual(shown.above.map(\.saved.title), ["Bern → Thun"])
         XCTAssertEqual(shown.above.first?.says.when(now: Double(t)), .minutes(20))

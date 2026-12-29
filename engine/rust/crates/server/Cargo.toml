@@ -45,6 +45,7 @@ tonic-prost-build = { version = "0.14", default-features = false }
 protox = "0.10"
 
 [dev-dependencies]
+kante-share.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"

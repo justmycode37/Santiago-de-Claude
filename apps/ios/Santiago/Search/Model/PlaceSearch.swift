@@ -304,25 +304,31 @@ nonisolated struct PlaceSearch: Sendable {
 
     // MARK: What stands at a point
 
-    private static let subNumber = Rx(#"(\s[0-9]+\s?[a-z]?)\.[0-9]+\z"#, ignoringCase: true)
-
     /// What stands at a point, for a pin on the map: the place it is on, else the nearest address ("Kramgasse 12"), "Near …"
     /// when that is some way off; nil when nothing is known there.
     @concurrent func reverse(_ at: LatLon) async throws -> String? {
         if engine.isAvailable {
             var req = Kante_V1_ReverseRequest()
             req.pos = Kante_V1_Coord(at.coordinate)
-            if let p = try? await engine.reverse(req), p.hasDistM {
-                if p.name.isEmpty { return nil }
-                let name = p.kind == .poi || !p.tag.isEmpty ? p.name : Self.subNumber.replace(p.name) { $0[1] ?? "" }
-                return p.distM > 80 ? String(localized: "Near \(name)") : name
-            }
+            if let p = try? await engine.reverse(req), p.hasDistM { return p.nameAtPoint }
         }
         return PhotonSearch.reverseTitle(
             try await PhotonSearch
                 .answer(PhotonSearch.reverseURL(at, language: PhotonSearch.language), web: web, memory: memory),
             at: at
         )
+    }
+}
+
+nonisolated extension Kante_V1_Place {
+    private static let subNumber = Rx(#"(\s[0-9]+\s?[a-z]?)\.[0-9]+\z"#, ignoringCase: true)
+
+    /// What a point is called where the engine found this (`reverse`); nil when nothing is known there.
+    var nameAtPoint: String? {
+        // (without a distance its name only stands for "nothing")
+        if name.isEmpty || !hasDistM { return nil }
+        let name = kind == .poi || !tag.isEmpty ? name : Self.subNumber.replace(name) { $0[1] ?? "" }
+        return distM > 80 ? String(localized: "Near \(name)") : name
     }
 }
 

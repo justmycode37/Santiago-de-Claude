@@ -24,7 +24,9 @@ import {
   type RefreshResponse,
   type Trip,
   type Walk,
+  type WantedChange,
 } from './kante-api.ts';
+import { rideName } from './ride-name.ts';
 import { hear, unsay } from './said.ts';
 import { SETTINGS, type TransportMode } from './settings.ts';
 import type { JourneyChangeStep, JourneyStep, JourneyWalkStep } from './app/journey-steps.ts';
@@ -60,8 +62,7 @@ export interface RoutingOptions {
 interface Choose extends Partial<RoutePreferences> {
   strictWalk?: boolean;
   windowS?: number;
-  asSent?: boolean;
-  wanted?: { rides: string; core?: string };
+  wanted?: { rides: string };
   /** What it chose before, with the next page. */
   shown?: Pick<Choice, 'offers' | 'best' | 'wanted'>;
   afterSeq?: number;
@@ -84,15 +85,13 @@ export interface JourneyRide {
   seqIdx: Map<number, number>[];
   live: RideTripLive[];
 }
-export interface SharedRides {
-  rides: string;
-  core?: string;
-}
 export interface JourneyOptions {
   list: Journey[];
   walk: Journey | null;
   best: Journey;
   shared?: Journey | null;
+  /** What is no longer as it was in the shared one. */
+  changes?: WantedChange[];
   earlier: boolean;
   later: boolean;
   /** Planned through these: the trip's vias may be fewer by now (those behind you are gone). */
@@ -116,10 +115,8 @@ export const viaLeftOut = (o: JourneyOptions | null | undefined) =>
 export const rideLeg = (l: Leg | null | undefined): RideLeg | null => (l?.kind.case === 'ride' ? l.kind.value : null);
 export const walkLeg = (l: Leg | null | undefined): Walk | null => (l?.kind.case === 'walk' ? l.kind.value : null);
 export const rideLegs = (j: { legs: Leg[] }): RideLeg[] => j.legs.map(rideLeg).filter((l): l is RideLeg => !!l);
-export const ridesOf = (j: { legs: Leg[] }) =>
-  rideLegs(j)
-    .map((l) => `${l.tripId}|${l.serviceDate}|${l.from?.seq}|${l.to?.seq}`)
-    .join(' ');
+/** Its rides, each by its name. */
+export const ridesOf = (j: { legs: Leg[] }) => rideLegs(j).map(rideName).join(' ');
 export const noTimetable = (e: unknown) => KANTE.failure(e) === 'refused' && (e as KanteError).code === CODE.OutOfRange;
 const ENGINE_MODES: Record<TransportMode, Mode[]> = {
   train: [Mode.RAIL, Mode.RACK],
@@ -430,16 +427,6 @@ export async function ask(body: PlanAsk): Promise<PlanResponse | null> {
     throw e;
   }
 }
-const LOCAL = new Set<Mode>([Mode.BUS, Mode.TRAM, Mode.METRO, Mode.ON_DEMAND]);
-function coreOf(j: { legs: Leg[] }) {
-  const legs = j.legs.filter((l) => !!rideLeg(l)),
-    mode = (l: Leg) => rideLeg(l)?.line?.mode ?? Mode.UNSPECIFIED;
-  let a = 0,
-    b = legs.length;
-  while (a < b && LOCAL.has(mode(legs[a]))) a++;
-  while (b > a && LOCAL.has(mode(legs[b - 1]))) b--;
-  return a >= b || (a === 0 && b === legs.length) ? '' : ridesOf({ legs: legs.slice(a, b) });
-}
 const outOf = (js: (Journey | null)[]) =>
   (
     (by) => (id: string | undefined) =>
@@ -449,13 +436,13 @@ async function plans(
   fromLL: LngLat | null | undefined,
   dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined,
   query?: TimeQuery | null,
-  want?: SharedRides & { options?: RoutingOptions },
+  want?: { rides: string },
   via?: ViaAsk,
 ): Promise<JourneyOptions | null> {
-  const body = request(fromLL, dest, query, want?.options, via);
+  const body = request(fromLL, dest, query, undefined, via);
   if (!body) return null;
   const prefs = query?.preferences ?? routeDefaults();
-  if (!want?.options && query?.preferences) {
+  if (query?.preferences) {
     if (prefs.flatter) body.options.hills = Hills.AVOID;
     else if (body.options.hills === Hills.AVOID) body.options.hills = Hills.NORMAL;
   }
@@ -463,8 +450,7 @@ async function plans(
     ...(!want || query?.windowS || query?.preferences
       ? { ...prefs, strictWalk: query?.strictWalk || !!query?.windowS || !!query?.preferences, windowS: query?.windowS }
       : { lessOutside: prefs.lessOutside }),
-    asSent: !!want?.options,
-    ...(want ? { wanted: { rides: want.rides, core: want.core } } : {}),
+    ...(want && { wanted: { rides: want.rides } }),
   };
   const res = await ask({ ...body, choose }),
     choice = res?.choice;
@@ -478,35 +464,13 @@ async function plans(
       walk,
       best,
       shared: want ? of(choice.wanted) : undefined,
+      changes: choice.changes,
       via,
       earlier: !!res.earlier,
       later: !!res.later,
       request: { body, earlier: res.earlier, later: res.later, choose: { ...choose, shown: choice } },
     }
   );
-}
-/** `own` with the journey found in `other`, which is the one to show first: its pages know of it too. */
-function joined(own: JourneyOptions, other: JourneyOptions): JourneyOptions {
-  const found = other.shared!,
-    isWalk = found === other.walk,
-    { choose } = own.request,
-    offer = other.request.choose?.shown?.offers.filter((o) => o.id === found.id) ?? [];
-  return {
-    ...own,
-    best: found,
-    shared: found,
-    walk: isWalk ? found : own.walk,
-    list: isWalk ? own.list : [...own.list, found].sort((a, b) => a.dep - b.dep),
-    request: {
-      ...own.request,
-      ...(choose && {
-        choose: {
-          ...choose,
-          shown: { offers: [...(choose.shown?.offers ?? []), ...offer], best: found.id, wanted: found.id },
-        },
-      }),
-    },
-  };
 }
 async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'later') {
   const r = o?.request,
@@ -694,8 +658,6 @@ export const KanteJourney = {
   line: lineOf,
   plans,
   prepare,
-  joined,
-  coreOf,
   more,
   onboard,
   at,

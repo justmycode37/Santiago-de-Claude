@@ -2179,8 +2179,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
 function buildBody() {
   if (journey.list && journey.options) return listBody();
   const frag = document.createDocumentFragment(),
-    shared = journey.shared,
-    senderNote = "Timed with the sender's settings: your walks and changes may take longer.";
+    shared = journey.shared;
   const notice = (cls: string, ...kids: Kids[]) =>
     h('p', cls ? 'notice ' + cls : 'notice', kIcon('alert', 16), sp(null, ...kids));
   if (shared) {
@@ -2194,11 +2193,10 @@ function buildBody() {
         h('strong', null, 'Shared journey'),
         said,
         shared.to.subtitle ? nameSpan(shared.to.subtitle) : null,
-        journey.conn && journey.sharedBySender ? sp(null, senderNote) : null,
         canJoin() ? joinBtn('pill-btn join-btn') : null,
       ),
     );
-  } else if (journey.conn && journey.sharedBySender) frag.append(h('p', 'foot-note', senderNote));
+  }
   if (!journey.conn) {
     if (shared)
       frag.append(

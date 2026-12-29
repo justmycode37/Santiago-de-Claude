@@ -148,9 +148,6 @@ past another takes that one off, and says so. `journey.via` is the first via and
 has the others behind it (`JourneyVia.next`; `viasOf()`, `chainVias()` in `apps/web/src/shared-journey.ts`), so whatever passes
 the via on passes all: the history, a saved journey, a link, a plan from on board. The stays together are 12 h at most. `placeVias()` in `apps/web/src/app/journey-steps.ts` finds each in the
 journey, in order, and marks its steps with its count from the last (the ones you have been to go from the front).
-A short link's record holds one via only, so a trip with several is always shared with its `#r=` link (five fields per
-via), which a version of the app from before them refuses rather than leaving one out.
-
 Where the trip gets on or off at the via anyway, that stop's own row says so under its name: "Via", or "Via · Stay
 30 min" (`viaHost()` in `apps/web/src/app/via-host.ts`), and there is no second row and no pin on the map beside the stop's mark.
 It is the via's stop by its id, else by its name: "Zürich HB" and the trams at "Zürich, Bahnhofquai/HB" are one station
@@ -161,10 +158,8 @@ Passed seated, it is said under the ride ("Via Olten 10:02"), or by its stop whi
 the vehicle goes on as another line there (`viaStep()` in `apps/web/src/app/journey-steps.ts`). The map shows a smaller pin for
 both. The title of a saved journey names a station once (`placeNames()`). Walking all the way is not offered
 (it goes through no station), and such journeys have no other ways or other change stops (below). Shared links, saved journeys and a reload keep the via (`SharedJourney.via`,
-`viaStayS`; a `#r=` link has five fields more; a saved journey is another one through another via or with another
-stay), and a recent trip or place, or an app-icon shortcut, goes without one. Ski and bike add-ons' rows to a lift's
-top plan through it too. A version of the app from before
-the via (a phone's cached copy) refuses a `#r=` link with them; the short `#s=` link opens there without the via.
+`stay`; a saved journey is another one through another via or with another stay), and a recent trip or place, or an app-icon shortcut, goes without one. Ski and bike add-ons' rows to a lift's
+top plan through it too.
 
 Every plan asks for all of the via's stay; the app never shortens it, nor drops the via on its own. Once GPS has you
 done with it (`viaDone()` in `apps/web/src/app/tracking.ts`, by `viaNow()` in `apps/web/src/app/journey-steps.ts`: past it, or there
@@ -196,8 +191,7 @@ stay, then the walk on; the map draws both walks and the via pin at the place. `
 via by those walks, not by a station: on the way it is past once the walk on from it leaves, its stay counted from
 the end of the walk to it. Late there by the live times, the walk on leaves the whole stay later (to a ride: not before
 the engine has it leave), and a ride it can then no longer catch is said as a missed change is (`viaSpareOf()`).  The list's rows and the journey's header mark where it stops at the via with a yellow
-ring (`chainVia()` in `apps/web/src/app/sheet-content.ts`). A `#r=` link keeps the place's name and position (its id field
-empty); the links and saved journeys through a station from before still open as they were.
+ring (`chainVia()` in `apps/web/src/app/sheet-content.ts`). A link keeps the place's position.
 
 **While you are on a vehicle** a via added, changed (its stay too) or removed plans on from that vehicle, not from the
 middle of its line (`replanVia()` in `apps/web/src/app/pill.ts`, through `KanteJourney.onboard()` as in "Another vehicle than
@@ -807,14 +801,9 @@ in its place. A card that grew or shrank is fitted on the screen again, unless y
 
 ## Sharing a journey: `apps/web/src/shared-journey.ts`
 
-Share sends the journey to the engine, which keeps it whole (both ends, the time, the exact rides, the
-description) under a 10-character id (`engine/rust/crates/server/src/main.rs`). The link is the engine's
-page for it, `<the engine's address>/s/<id>` (about 55 characters). It names the journey for link previews and
-leads to the app at `#s=<id>`, which asks the engine for the journey and plans it again, picking the same connection
-by its rides. Without the engine, the link carries the journey itself (`#r=`, about 150 characters, without the
-description). Links from before (`#journey=`) still open. "Your location" and "Map centre" would mean the reader's own,
-so a link starts at the first stop instead (its name and place, not where you are; "Shared start" on foot, `namedForAll()`), and links from before open that way.
-A link that cannot be read (cut off) says so; one whose `~` a messenger turned into `%7E` opens.
+The link says the whole journey in some 11 to 22 characters, and no server keeps anything of it: [shared-trips.md](shared-trips.md) has the format, how the engine finds the very rides again
+after a new timetable, and what is said of one that has moved or is gone. "Your location" and "Map centre" would mean the reader's own,
+so a link starts at the first stop instead (not where you are; the point itself as "Shared start" on foot, or where a place one goes by comes before that stop or is it, `namedForAll()`). The address bar shows the same link while a journey is on show.
 
 ## Joining a friend's trip: `apps/web/src/join-trip.ts`, `joinTrip()` (`apps/web/src/app/journey-nav.ts`)
 

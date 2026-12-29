@@ -130,7 +130,6 @@ private class DetailExitHolder {
     var stepFree: Boolean = false
     var collapsed: Boolean = false
     var transferMarginS: Int = 0
-    var senderTiming: Boolean = false
     var faresEnabled: Boolean = false
     var fareTracking: Boolean = false
     var hasFollow: Boolean = false
@@ -422,10 +421,10 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
         }
     }
     val bookmark =
-        remember(record, journey, model.senderTiming) {
-            record?.let { bookmarkFor(it, journey, model.senderTiming) }
+        remember(record, journey) {
+            record?.let { bookmarkFor(it, journey) }
         }
-    val savedTrip = if (exiting) null else bookmark?.let { model.library.findTrip(it.share) }
+    val savedTrip = if (exiting) null else bookmark?.let { model.library.findTrip(it.trip) }
     val saved = if (exiting) holder.saved else savedTrip != null
     if (!exiting) {
         LaunchedEffect(savedTrip?.id, bookmark?.arr) {
@@ -448,12 +447,11 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
             model.arriveBy,
             prefs.lessOutside,
             prefs.maxWalkMin,
-            model.senderTiming,
             isSportDetail,
             inCurrentPlan,
             exiting,
         ) {
-            if (exiting || model.senderTiming || isSportDetail || !inCurrentPlan) null
+            if (exiting || isSportDetail || !inCurrentPlan) null
             else
                 findViableAlternative(
                     plan = model.plan,
@@ -537,7 +535,6 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
             holder.stepFree = prefs.needsStepFree
             holder.collapsed = liveCollapsed
             holder.transferMarginS = liveTransferMarginS
-            holder.senderTiming = model.senderTiming
             holder.faresEnabled = liveFaresEnabled
             holder.fareTracking = prefs.fareTracking
             holder.hasFollow = following || (from != null && to != null)
@@ -697,7 +694,6 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
     val shownStepFree = if (exiting) holder.stepFree else prefs.needsStepFree
     val shownCollapsed = if (exiting) holder.collapsed else liveCollapsed
     val shownTransferMarginS = if (exiting) holder.transferMarginS else liveTransferMarginS
-    val shownSenderTiming = if (exiting) holder.senderTiming else model.senderTiming
     val shownFaresEnabled = if (exiting) holder.faresEnabled else liveFaresEnabled
     val shownFareTracking = if (exiting) holder.fareTracking else prefs.fareTracking
     JourneyDetails(
@@ -721,7 +717,6 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
         collapsed = shownCollapsed,
         onExpand = if (exiting) NoOp else model::expand,
         transferMarginS = shownTransferMarginS,
-        onOwnTiming = if (shownSenderTiming) (if (exiting) NoOp else ({ model.route() })) else null,
         fare = {
             app.omniroute.santiago.fares.JourneyFare(
                 journey,
@@ -902,7 +897,6 @@ internal fun replanJourneyPreservingConstraints(
             model.arriveBy &&
             disrupted &&
             !model.loading &&
-            !model.senderTiming &&
             currentPlan?.earlier?.isNotEmpty() == true &&
             onDetailsOverResults -> {
             model.back()

@@ -310,9 +310,16 @@ export declare const SearchResponseSchema: GenMessage<SearchResponse>;
  */
 export declare type ReverseRequest = Message<"kante.v1.ReverseRequest"> & {
   /**
+   * A point, or in its place a station "st:…".
+   *
    * @generated from field: kante.v1.Coord pos = 1;
    */
   pos?: Coord | undefined;
+
+  /**
+   * @generated from field: optional string station = 2;
+   */
+  station?: string | undefined;
 };
 
 /**
@@ -916,6 +923,8 @@ export declare const DeparturesResponseSchema: GenMessage<DeparturesResponse>;
  */
 export declare type TripRequest = Message<"kante.v1.TripRequest"> & {
   /**
+   * A trip_id and its service_date. Or one ride as Wanted.rides names it, without a date: the trip it is by the timetable of now (from_seq, to_seq).
+   *
    * @generated from field: string id = 1;
    */
   id: string;
@@ -1020,6 +1029,18 @@ export declare type Trip = Message<"kante.v1.Trip"> & {
    * @generated from field: bool extra = 16;
    */
   extra: boolean;
+
+  /**
+   * Asked for by a ride: StopCall.seq of the stops one gets on and off at.
+   *
+   * @generated from field: optional uint32 from_seq = 17;
+   */
+  fromSeq?: number | undefined;
+
+  /**
+   * @generated from field: optional uint32 to_seq = 18;
+   */
+  toSeq?: number | undefined;
 };
 
 /**
@@ -2518,14 +2539,7 @@ export declare type Choose = Message<"kante.v1.Choose"> & {
   lessOutside: boolean;
 
   /**
-   * The options are those of whoever sent the journey: only what they find, no second search.
-   *
-   * @generated from field: bool as_sent = 2;
-   */
-  asSent: boolean;
-
-  /**
-   * The journey to find again. It is the best one if it is found.
+   * The journey to show again. If its rides still run it is there, whatever else would be found, and is the best one.
    *
    * @generated from field: kante.v1.Wanted wanted = 3;
    */
@@ -2586,18 +2600,12 @@ export declare const ChooseSchema: GenMessage<Choose>;
  */
 export declare type Wanted = Message<"kante.v1.Wanted"> & {
   /**
-   * "trip_id|service_date|from.seq|to.seq" of each ride, joined by spaces, or the short hash of that in a link. Empty: the walk.
+   * Of each ride "station|departure|station|line", joined by spaces: from.quay.station_id, from.aimed_dep, to.quay.station_id and line.name (or its category),
+   * without spaces, or what a link has of it ("~17"). They stay the same with a new timetable, as a trip_id does not (docs/shared-trips.md). Empty: the walk.
    *
    * @generated from field: string rides = 1;
    */
   rides: string;
-
-  /**
-   * The rides that matter, when the ones to and from them may be others.
-   *
-   * @generated from field: optional string core = 2;
-   */
-  core?: string | undefined;
 };
 
 /**
@@ -2632,9 +2640,16 @@ export declare type Choice = Message<"kante.v1.Choice"> & {
   wanted?: string | undefined;
 
   /**
+   * What is no longer as it was in the wanted one, to be told in any case: rides that run at another time by now, or no more.
+   *
+   * @generated from field: repeated kante.v1.WantedChange changes = 4;
+   */
+  changes: WantedChange[];
+
+  /**
    * The engine understood the time window and route preferences.
    *
-   * @generated from field: bool ranked = 4;
+   * @generated from field: bool ranked = 5;
    */
   ranked: boolean;
 };
@@ -2644,6 +2659,43 @@ export declare type Choice = Message<"kante.v1.Choice"> & {
  * Use `create(ChoiceSchema)` to create a new message.
  */
 export declare const ChoiceSchema: GenMessage<Choice>;
+
+/**
+ * @generated from message kante.v1.WantedChange
+ */
+export declare type WantedChange = Message<"kante.v1.WantedChange"> & {
+  /**
+   * Where one gets on, and when it left there.
+   *
+   * @generated from field: string stop = 1;
+   */
+  stop: string;
+
+  /**
+   * @generated from field: uint32 dep = 2;
+   */
+  dep: number;
+
+  /**
+   * Not set: it does not run any more.
+   *
+   * @generated from field: optional uint32 dep_now = 3;
+   */
+  depNow?: number | undefined;
+
+  /**
+   * It is of another line by now, at the same minute.
+   *
+   * @generated from field: optional string line_now = 4;
+   */
+  lineNow?: string | undefined;
+};
+
+/**
+ * Describes the message kante.v1.WantedChange.
+ * Use `create(WantedChangeSchema)` to create a new message.
+ */
+export declare const WantedChangeSchema: GenMessage<WantedChange>;
 
 /**
  * A journey, as far as choosing among it and those of the next page needs it.
@@ -4108,135 +4160,6 @@ export declare type Counts = Message<"kante.v1.Counts"> & {
 export declare const CountsSchema: GenMessage<Counts>;
 
 /**
- * @generated from message kante.v1.SharedJourney
- */
-export declare type SharedJourney = Message<"kante.v1.SharedJourney"> & {
-  /**
-   * @generated from field: kante.v1.ShareEnd from = 1;
-   */
-  from?: ShareEnd | undefined;
-
-  /**
-   * @generated from field: kante.v1.ShareEnd to = 2;
-   */
-  to?: ShareEnd | undefined;
-
-  /**
-   * @generated from field: kante.v1.TimeMode mode = 3;
-   */
-  mode: TimeMode;
-
-  /**
-   * @generated from field: uint32 at = 4;
-   */
-  at: number;
-
-  /**
-   * @generated from field: string rides = 5;
-   */
-  rides: string;
-
-  /**
-   * @generated from field: string description = 6;
-   */
-  description: string;
-
-  /**
-   * @generated from field: kante.v1.PlanOptions options = 7;
-   */
-  options?: PlanOptions | undefined;
-
-  /**
-   * @generated from field: optional string core = 8;
-   */
-  core?: string | undefined;
-
-  /**
-   * @generated from field: kante.v1.ShareEnd via = 9;
-   */
-  via?: ShareEnd | undefined;
-
-  /**
-   * @generated from field: uint32 via_stay_s = 10;
-   */
-  viaStayS: number;
-};
-
-/**
- * Describes the message kante.v1.SharedJourney.
- * Use `create(SharedJourneySchema)` to create a new message.
- */
-export declare const SharedJourneySchema: GenMessage<SharedJourney>;
-
-/**
- * @generated from message kante.v1.ShareEnd
- */
-export declare type ShareEnd = Message<"kante.v1.ShareEnd"> & {
-  /**
-   * @generated from field: string title = 1;
-   */
-  title: string;
-
-  /**
-   * @generated from field: optional string subtitle = 2;
-   */
-  subtitle?: string | undefined;
-
-  /**
-   * @generated from field: kante.v1.Coord pos = 3;
-   */
-  pos?: Coord | undefined;
-
-  /**
-   * @generated from field: optional string kante_id = 4;
-   */
-  kanteId?: string | undefined;
-};
-
-/**
- * Describes the message kante.v1.ShareEnd.
- * Use `create(ShareEndSchema)` to create a new message.
- */
-export declare const ShareEndSchema: GenMessage<ShareEnd>;
-
-/**
- * @generated from message kante.v1.SaveShareResponse
- */
-export declare type SaveShareResponse = Message<"kante.v1.SaveShareResponse"> & {
-  /**
-   * @generated from field: string id = 1;
-   */
-  id: string;
-
-  /**
-   * @generated from field: string app = 2;
-   */
-  app: string;
-};
-
-/**
- * Describes the message kante.v1.SaveShareResponse.
- * Use `create(SaveShareResponseSchema)` to create a new message.
- */
-export declare const SaveShareResponseSchema: GenMessage<SaveShareResponse>;
-
-/**
- * @generated from message kante.v1.GetShareRequest
- */
-export declare type GetShareRequest = Message<"kante.v1.GetShareRequest"> & {
-  /**
-   * @generated from field: string id = 1;
-   */
-  id: string;
-};
-
-/**
- * Describes the message kante.v1.GetShareRequest.
- * Use `create(GetShareRequestSchema)` to create a new message.
- */
-export declare const GetShareRequestSchema: GenMessage<GetShareRequest>;
-
-/**
  * @generated from enum kante.v1.Mode
  */
 export enum Mode {
@@ -5402,31 +5325,6 @@ export enum Feed {
 export declare const FeedSchema: GenEnum<Feed>;
 
 /**
- * @generated from enum kante.v1.TimeMode
- */
-export enum TimeMode {
-  /**
-   * @generated from enum value: TIME_MODE_UNSPECIFIED = 0;
-   */
-  UNSPECIFIED = 0,
-
-  /**
-   * @generated from enum value: TIME_MODE_DEPART = 1;
-   */
-  DEPART = 1,
-
-  /**
-   * @generated from enum value: TIME_MODE_ARRIVE = 2;
-   */
-  ARRIVE = 2,
-}
-
-/**
- * Describes the enum kante.v1.TimeMode.
- */
-export declare const TimeModeSchema: GenEnum<TimeMode>;
-
-/**
  * @generated from service kante.v1.Engine
  */
 export declare const Engine: GenService<{
@@ -5549,22 +5447,6 @@ export declare const Engine: GenService<{
     methodKind: "unary";
     input: typeof MatchRequestSchema;
     output: typeof MatchResponseSchema;
-  },
-  /**
-   * @generated from rpc kante.v1.Engine.SaveShare
-   */
-  saveShare: {
-    methodKind: "unary";
-    input: typeof SharedJourneySchema;
-    output: typeof SaveShareResponseSchema;
-  },
-  /**
-   * @generated from rpc kante.v1.Engine.GetShare
-   */
-  getShare: {
-    methodKind: "unary";
-    input: typeof GetShareRequestSchema;
-    output: typeof SharedJourneySchema;
   },
 }>;
 

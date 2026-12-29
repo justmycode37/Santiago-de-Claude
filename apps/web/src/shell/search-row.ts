@@ -67,6 +67,7 @@ export function connectionRow(conn: Journey, now: number): HTMLElement {
   if (
     (prefs?.windowS || preferred) &&
     journey.options?.best.id === conn.id &&
+    journey.options.shared?.id !== conn.id &&
     runs(conn) &&
     !notes.cancelled &&
     !trouble &&

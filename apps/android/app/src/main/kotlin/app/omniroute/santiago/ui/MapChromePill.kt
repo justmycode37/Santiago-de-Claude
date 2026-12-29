@@ -136,6 +136,7 @@ import app.omniroute.santiago.journeys.arrival
 import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.journeys.shownArr
+import app.omniroute.santiago.journeys.shownMinutes
 import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.rendering.glass.GlassKind
@@ -1151,11 +1152,8 @@ internal fun pillMarkerX(segs: List<PillBarSegment>, nowSec: Long, t0: Long, t1:
 /** The bar is laid out left-to-right; in RTL it is drawn and hit-tested mirrored. */
 internal fun mirrorPillX(x: Float, width: Float, rtl: Boolean): Float = if (rtl) width - x else x
 
-/** Whole minutes the live arrival is behind the plan; 0 below the one-minute threshold. */
-internal fun pillLateMinutes(plannedArrSec: Int, liveArrSec: Int): Int {
-    val delta = liveArrSec - plannedArrSec
-    return if (delta >= 60) delta / 60 else 0
-}
+internal fun pillLateMinutes(plannedArrSec: Int, liveArrSec: Int): Int =
+    shownMinutes(plannedArrSec, liveArrSec).coerceAtLeast(0)
 
 /** Spoken time for the arrival button, e.g. "Arrival 12:40, 5 min late". */
 internal fun pillArrivalDescription(label: String, time: String, lateMinutes: Int, lateTemplate: String): String =

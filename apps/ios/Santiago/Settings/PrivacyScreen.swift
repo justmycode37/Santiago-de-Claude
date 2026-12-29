@@ -101,15 +101,11 @@ struct PrivacyScreen: View {
             }
             Section {
                 paragraph(
-                    "When you share a journey, our server keeps it for 400 days so that the link works: its start and end with their names and exact positions, the stops you added on the way, its times and rides, and of your settings the walking speed, longest walk, extra change time and transport types. Your accessibility settings are not part of it. Anyone who has the link can see it."
+                    "A shared journey is its link and nothing else: our server keeps nothing of it. The link says where the journey starts and ends, the stops you added on the way, and its rides with their times. Anyone who has the link can see it. Whoever opens it asks our server for these trains and for the names of the places."
                 )
                 paragraph(
-                    "If you shared from your location, the start is where you stood. Tapping Share saves it, also when you then cancel."
+                    "A journey from your location starts in the link at the stop where you get on. On foot all the way, or with a via stop before the first ride, it starts where you stand."
                 )
-                paragraph(
-                    "To limit misuse, the server remembers for an hour, in memory only, which IP addresses shared a journey."
-                )
-                if AppContact.ours.isReachable { paragraph("Send us the link and we delete the journey.") }
             } header: { Text("Shared journeys") }
             Section {
                 ForEach(PrivacyNotice.others, content: row)

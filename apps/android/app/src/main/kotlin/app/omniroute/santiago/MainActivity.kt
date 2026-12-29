@@ -28,6 +28,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.omniroute.santiago.camera.cameraRotationSensor
 import app.omniroute.santiago.compat.ClassicHandoff
 import app.omniroute.santiago.i18n.AppLocalization
+import app.omniroute.santiago.incoming.isJourney
 import app.omniroute.santiago.incoming.sharedIn
 import app.omniroute.santiago.incoming.sharedInApprovedLink
 import app.omniroute.santiago.kante.EngineInFront
@@ -35,8 +36,6 @@ import app.omniroute.santiago.live.EngineReady
 import app.omniroute.santiago.map.BaseMap
 import app.omniroute.santiago.map.MapStyles
 import app.omniroute.santiago.map.StyleKey
-import app.omniroute.santiago.sharing.hasSeveralVias
-import app.omniroute.santiago.sharing.readShareLink
 import app.omniroute.santiago.sports.Sport
 import app.omniroute.santiago.sports.SportsSpeed
 import app.omniroute.santiago.sports.toSportsFix
@@ -382,15 +381,7 @@ class MainActivity : ComponentActivity() {
         if (model.panel == Panel.Intro && hash.isNotBlank()) model.stack.removeAt(model.stack.lastIndex)
         when {
             screen != null -> model.openPanelLink(screen)
-            hash.matches(Regex("s=[a-zA-Z0-9]{10}")) -> model.openShareId(hash.drop(2))
-            hash.startsWith("r=") || hash.startsWith("journey=") -> {
-                val shared = runCatching { readShareLink("#$hash") }.getOrNull()
-                when {
-                    shared != null -> model.openShared(shared)
-                    hasSeveralVias(hash) -> openClassic(classicLink(source))
-                    else -> model.tell("Invalid journey link")
-                }
-            }
+            isJourney(hash) -> model.openLink(hash)
             go == "home" || go == "work" || go == "recent" -> model.launchShortcut(go, uri.getQueryParameter("id"))
             go == "board" -> uri.getQueryParameter("id")?.let(model::station)
             go == "departures" -> model.launchDepartures()
@@ -444,7 +435,12 @@ class MainActivity : ComponentActivity() {
 
     private fun deliver(effect: Effect) {
         when (effect) {
-            is Effect.Message -> Toast.makeText(this, AppLocalization.message(effect.text), Toast.LENGTH_SHORT).show()
+            is Effect.Message -> {
+                val text = AppLocalization.message(effect.text)
+                // (two seconds are enough for one line)
+                val shown = if (text.length > 40) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
+                Toast.makeText(this, text, shown).show()
+            }
             is Effect.Classic -> {
                 val target = Intent(this, WebActivity::class.java)
                 if (effect.fragment.startsWith("#"))
