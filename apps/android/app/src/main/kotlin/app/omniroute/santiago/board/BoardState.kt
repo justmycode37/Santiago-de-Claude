@@ -3,7 +3,9 @@ package app.omniroute.santiago.board
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.omniroute.santiago.TIMETABLE_LATER
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.kante.KanteException
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -740,6 +742,7 @@ internal class BoardSessionController(
                     val message =
                         when {
                             offlineNow -> "No connection"
+                            (err as? KanteException)?.notReady == true -> TIMETABLE_LATER
                             classifyRpcFailure(err) == RpcFailureKind.NOT_FOUND -> "Stop not found"
                             else -> "Departures could not be loaded."
                         }

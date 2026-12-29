@@ -5,11 +5,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import app.omniroute.santiago.NOT_REACHED
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
+import app.omniroute.santiago.TIMETABLE_LATER
 import app.omniroute.santiago.journeys.sameAs
+import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.tracking.FollowState
 import kotlin.random.Random
 import kotlinx.coroutines.currentCoroutineContext
@@ -64,8 +66,15 @@ internal suspend fun runVisiblePlanRefresh(
 internal fun RefreshVisiblePlan(model: Planner, follow: FollowState?) {
     val visible = model.panel
     WatchNetworkReturns { model.networkReturns++ }
+    val localState = model.client.sides?.local?.state?.collectAsStateWithLifecycle()?.value
     val again = visible == Panel.Results && model.routeWaitsForNetwork
     LaunchedEffect(again) { if (again) model.routeAgain() }
+    val readyAgain =
+        visible == Panel.Results &&
+            !model.loading &&
+            model.planError == TIMETABLE_LATER &&
+            localState == LocalEngine.State.Open
+    LaunchedEffect(readyAgain) { if (readyAgain) model.routeAgain() }
     if (model.loading || model.active == null || visible != Panel.Results && visible != Panel.Details) return
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle

@@ -83,6 +83,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.omniroute.santiago.TIMETABLE_LATER
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.live.networkAvailability
@@ -96,6 +97,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+
+private const val TIMETABLE_AGAIN_MS = 2_000L
 
 private enum class BoardBodyPhase {
     LOADING,
@@ -307,6 +310,24 @@ internal fun internalBoardSheet(
                     )
                     .join()
                 ok
+            }
+        }
+    }
+
+    // The board of a stop nearby is the phone's own: it comes by itself as soon as the timetable is there.
+    val waitsForTimetable = uiState.error == TIMETABLE_LATER
+    LaunchedEffect(controller, lifecycleOwner, waitsForTimetable) {
+        if (!waitsForTimetable) return@LaunchedEffect
+        lifecycleOwner.whileStarted {
+            while (controller.uiState.error == TIMETABLE_LATER) {
+                delay(TIMETABLE_AGAIN_MS)
+                controller
+                    .launchRefresh(
+                        scope = this,
+                        silent = true,
+                        onLoaded = { loadedAt -> nowMs = maxOf(nowMs, loadedAt) },
+                    )
+                    .join()
             }
         }
     }
