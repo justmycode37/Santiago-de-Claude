@@ -19,6 +19,7 @@ import type {
 import * as SKI from '../src/extensions/ski/route.ts';
 import type { AreaMaps, PisteMap, RadarLift, RadarResort } from '../src/extensions/ski/route.ts';
 import { loadRules } from '../src/rules.ts';
+import { publicPoint } from '../src/public-points.ts';
 import * as DAY from '../src/extensions/ski/day.ts';
 import * as SC from '../src/extensions/sport-core.ts';
 import type {
@@ -2042,6 +2043,7 @@ await testAsync('skiSeason, rideEnd & firstIn (sport-core / sport-area)', async 
   );
   const appStubs: [string, string[]][] = [
     ['map.ts', ['map']],
+    ['search-map.ts', ['publicMap']],
     ['platforms.ts', ['addMapTap', 'platformPopup']],
     ['state.ts', ['journey', 'popup', 'sameOrigin', 'searchState']],
     ['pill.ts', ['startJourney']],
@@ -2109,14 +2111,16 @@ await testAsync('skiSeason, rideEnd & firstIn (sport-core / sport-area)', async 
 
 await testAsync('a ski route from where you are waits for a new position in place of an old one', async () => {
   const here = [7.75, 46.02],
-    dest = { title: 'Hut', ll: [7.76, 46.03] },
+    dest = { title: 'Hut', ll: publicPoint([7.76, 46.03]) },
     area = { n: 'Zermatt', b: [7.7, 46, 7.8, 46.1], lifts: [], places: [] },
     any = anyProxy();
   let down = true,
     lately: number[] | null = here,
     go: (() => void) | null = null,
     tap = nothing;
-  const from: number[][] = [],
+  const requests: string[] = [],
+    statusStarts: (number[] | null)[] = [],
+    from: number[][] = [],
     parts: Record<string, (x: object) => unknown> = {};
   const all = (names: string) => stubExports(names.split(' '));
   await withGlobals(
@@ -2130,6 +2134,7 @@ await testAsync('a ski route from where you are waits for a new position in plac
       HTMLInputElement: class {},
       fetch: async (url: string) => {
         if (down) throw new TypeError('Failed to fetch');
+        requests.push(new URL(url).pathname);
         return {
           ok: true,
           json: async () => (url.endsWith('areas.json') ? [{ id: 'z', n: area.n, b: area.b }] : area),
@@ -2140,6 +2145,7 @@ await testAsync('a ski route from where you are waits for a new position in plac
       withMocks(
         [
           ['map.ts', { map: any }],
+          ['search-map.ts', { publicMap: () => false }],
           ['platforms.ts', all('addMapTap platformPopup')],
           ['pill.ts', all('startJourney')],
           ['terrain.ts', all('overDraped')],
@@ -2195,7 +2201,7 @@ await testAsync('a ski route from where you are waits for a new position in plac
                   defaultSpeed: { kmh: 20 },
                   track: any,
                   areasAt: (list: object[]) => list,
-                  beforePlan: undefined,
+                  beforePlan: (_: object, begin: number[] | null) => statusStarts.push(begin),
                   routeOptions: (_: object, p: number[]) => (from.push(p), []),
                 } as Record<string, unknown>,
                 { get: (o, k) => (k in o ? o[k as string] : any) },
@@ -2211,6 +2217,8 @@ await testAsync('a ski route from where you are waits for a new position in plac
           );
           down = false;
           await start();
+          parts.position({ ll: here });
+          eq(requests, ['/ski/areas.json'], 'a fix must not download the area around it');
           parts['place.actions']({ title: dest.title, lngLat: dest.ll, where: 'popup' });
           tap();
           await settle();
@@ -2219,6 +2227,8 @@ await testAsync('a ski route from where you are waits for a new position in plac
           go!();
           await settle();
           eq(from, [[7.77, 46.05]], 'from the new one');
+          eq(statusStarts, [null], 'lift status must not select a resort by GPS');
+          eq(requests, ['/ski/areas.json', '/ski/z.json'], 'an explicit public destination can load its area');
           lately = null;
           tap();
           go!();

@@ -6,6 +6,7 @@ import { StopCover } from '../src/kante-api.ts';
 import { openState, parseOpeningHours, publicHoliday, todayLine, weekLines } from '../src/opening-hours.ts';
 import { swissWallDate, fromSwiss } from '../src/swiss-time.ts';
 import { fmtDist } from '../src/util.ts';
+import { publicPoint, publicRoute } from '../src/public-points.ts';
 import { sharedIn, sharedPlace, withoutShare } from '../src/shared-journey.ts';
 import { outside } from '../src/outside.ts';
 import {
@@ -653,12 +654,13 @@ await testAsync('a place tapped on the map: its hours in words, raw only when th
     't.c.json': tileFile('v', rows),
   };
   let manual = false;
+  const destinations: LngLat[] = [];
   const fetched: string[] = [];
   await withMocks(
     [
       ['map.ts', { map: {} }],
       ['search-map.ts', { publicMap: () => manual }],
-      ['trip-ends.ts', { showDestinationJourney: nothing }],
+      ['trip-ends.ts', { showDestinationJourney: (p: { lngLat: LngLat }) => destinations.push(p.lngLat) }],
       ['platforms.ts', { platformPopup: popupFake }],
       ['toast.ts', { showToast: nothing, reloadAction: nothing }, SRC_URL],
     ],
@@ -682,6 +684,9 @@ await testAsync('a place tapped on the map: its hours in words, raw only when th
           eq(await request(), ['t']);
           eq(fetched, ['map-places/index.json', 'map-places/t.c.json']);
           hours.forEach((_, i) => mod.openPlace(i));
+          shown[0].querySelector('.pl-go')!.click();
+          assert(publicRoute(publicPoint([8, 47]), destinations[0]), 'the directory POI is public');
+          assert(!publicRoute([8, 47], destinations[0]), 'the same destination cannot make a GPS origin public');
         },
       ),
   );

@@ -1,5 +1,6 @@
 import { map } from './map.ts';
 import { publicMap } from './search-map.ts';
+import { publicPoint } from '../public-points.ts';
 import { reloadAction, showToast } from '../toast.ts';
 import { showDestinationJourney } from './trip-ends.ts';
 import { platformPopup } from './platforms.ts';
@@ -191,7 +192,7 @@ export function openPlace(i: number) {
   const [lon, lat, ci, name, x = {}] = row,
     [g, glyph, , label] = PLACES!.cats[ci],
     group = GROUP_BY_KEY[g],
-    dest = { title: name || label, lngLat: [lon, lat] as LngLat };
+    dest = { title: name || label, lngLat: publicPoint([lon, lat]) };
   [popup.req, popup.place] = [popup.req + 1, g];
   const dot = Object.assign(mk('span', 'pl-dot'), {
     innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MAP_LAYERS.GLYPHS[glyph]}"/></svg>`,

@@ -2,6 +2,8 @@ import * as maplibregl from 'maplibre-gl';
 import { mk } from '../../dom.ts';
 import { h, kBtn } from '../../app/sheet.ts';
 import { map } from '../../app/map.ts';
+import { publicMap } from '../../app/search-map.ts';
+import { publicPoint } from '../../public-points.ts';
 import { mapBarSpace } from '../../app/map-bar.ts';
 import { mapSpace } from '../../app/map-space.ts';
 import { overDraped } from '../../app/terrain.ts';
@@ -522,6 +524,10 @@ export function activate(ctx: ExtensionContext): void {
     if (!isOpen() || shownCard) return;
     const text = search.value.trim();
     drawMine();
+    if (!text && !publicMap()) {
+      listAsk.drop();
+      return drawFound('On the map', [], 'Search hiking routes');
+    }
     if (!text && map.getZoom() < 9) {
       listAsk.drop();
       return drawFound('On the map', [], 'Zoom in to see the hiking routes here, or search for one.');
@@ -553,6 +559,7 @@ export function activate(ctx: ExtensionContext): void {
     search.blur();
   });
   const onMove = () => {
+    if (isOpen() && !shownCard) showNetwork(publicMap());
     if (!loading && !search.value.trim() && !document.body.classList.contains('places-open')) loadRoutes();
   };
   ctx.listen(importBtn, 'click', () => file.click());
@@ -736,7 +743,10 @@ export function activate(ctx: ExtensionContext): void {
   async function loadHeights(hk: Hike) {
     heightsAre = 'loading';
     const fileHeights = ((hs) => measured(hs, hs.length ? ownKms(hk.points) : []))(ownHeights(hk.points));
-    if (fileHeights.hs.length && hk.points.filter((p) => p[2] != null).length > hk.points.length * 0.8)
+    if (
+      isGpx(hk.id) ||
+      (fileHeights.hs.length && hk.points.filter((p) => p[2] != null).length > hk.points.length * 0.8)
+    )
       return setHeights(hk, fileHeights);
     drawProfile(hk);
     drawStats(hk);
@@ -763,9 +773,7 @@ export function activate(ctx: ExtensionContext): void {
       !isGpx(hk.id),
       0,
     ];
-    cardNote.textContent = hk.id.startsWith('s:')
-      ? ATTRIBUTION
-      : 'From your GPX file. Heights © swisstopo where the file has none.';
+    cardNote.textContent = isGpx(hk.id) ? 'GPX' : ATTRIBUTION;
     const s = signFor(hk.id, 'hk-sign big');
     cardSign.replaceChildren(...(s ? [s] : []));
     if (detent === 'peek') setDetent('mid');
@@ -823,10 +831,11 @@ export function activate(ctx: ExtensionContext): void {
     const hk = shownCard;
     if (!hk) return;
     closeAll(true);
+    const start: LngLat = [hk.points[0][0], hk.points[0][1]];
     if (
       !showDestinationJourney({
         title: isGpx(hk.id) ? 'Start of hike' : `Start of ${hk.name}`,
-        lngLat: [hk.points[0][0], hk.points[0][1]],
+        lngLat: isGpx(hk.id) ? start : publicPoint(start),
       })
     )
       openHikes();
@@ -840,7 +849,7 @@ export function activate(ctx: ExtensionContext): void {
     listHeader();
     body.replaceChildren(listView);
     drawMine();
-    showNetwork(true);
+    showNetwork(publicMap());
     drawTrail(null);
     loadRoutes();
   }
@@ -992,6 +1001,7 @@ export function activate(ctx: ExtensionContext): void {
   });
   ensureLayers();
   mapOn(ctx, map, [
+    ['movestart', () => netShown && showNetwork(false)],
     ['moveend', onMove],
     ['styledata', ensureLayers],
   ]);
