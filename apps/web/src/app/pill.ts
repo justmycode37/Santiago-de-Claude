@@ -127,7 +127,7 @@ import {
 } from './trip-ends.ts';
 import { inputs, startMarker } from './search.ts';
 import { engineFailure, engineMessage, startPlatforms } from './platforms.ts';
-import { publicRoute } from '../public-points.ts';
+import { linkedStation, publicRoute } from '../public-points.ts';
 import { warmStations } from './station-walk.ts';
 import { jBody, jHandle, jHead, journeyEl, refreshRouteHighlight, setRoute, friendPaths } from './journey-map.ts';
 import { focusOn } from '../announce.ts';
@@ -1170,15 +1170,16 @@ export async function startJourney(
   const from = journey.origin.ll,
     asked = journey.origin.query || journey.query,
     via = journey.via,
-    publicTrip = !shared && !restore && publicRoute(from, r.lngLat, viasOf(via));
+    station = restore ? undefined : linkedStation(from, r, via),
+    publicPoints = !shared && !restore && publicRoute(from, r.lngLat, viasOf(via));
   try {
     startPlatforms();
     const planned = join
       ? joinPlans(from, r, join.friend)
       : on
         ? planAboard(on, r, via)
-        : KanteJourney.plans(from, r, asked, shared, via, publicTrip);
-    if (publicTrip && !join && !on)
+        : KanteJourney.plans(station ?? from, r, asked, shared, via, !!station || publicPoints);
+    if (publicPoints && !join && !on)
       warmStations([from, ...viasOf(via).map((v) => v.lngLat), r.lngLat], asked.date, planned);
     const opts = await planned;
     if (stale()) return;

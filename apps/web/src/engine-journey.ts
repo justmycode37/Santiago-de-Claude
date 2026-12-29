@@ -375,19 +375,21 @@ export const viaRefusal = (e: unknown) =>
       ? 'Two via stops in a row are within walking distance of each other. Keep one of them, with a stay long enough for both.'
       : null;
 export function request(
-  fromLL: LngLat | null | undefined,
+  from: LngLat | string | null | undefined,
   dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined,
   query?: TimeQuery | null,
   routing?: RoutingOptions,
   via?: ViaAsk,
 ) {
-  if (!fromLL || !dest?.lngLat) return null;
+  if (!from || !dest?.lngLat) return null;
+  // In a station link, exact includes the walk from the station's published point to the platform.
+  const ref = typeof from === 'string' ? (p: { kanteId?: string }) => ({ id: p.kanteId }) : placeRef;
   const body: PlanBody = {
-    start: { case: 'from', value: { pos: coord(fromLL) } },
-    to: placeRef({ lngLat: dest.lngLat, kanteId: dest.kanteId }),
+    start: { case: 'from', value: typeof from === 'string' ? { id: from, exact: true } : { pos: coord(from) } },
+    to: ref({ lngLat: dest.lngLat, kanteId: dest.kanteId }),
     options: routing || options(),
   };
-  if (via) body.via = viasOf(via).map((v) => ({ place: placeRef(v), stayS: v.stayS }));
+  if (via) body.via = viasOf(via).map((v) => ({ place: ref(v), stayS: v.stayS }));
   const { mode, date, time, at: atMs } = query || {};
   if (date || time) {
     const now = swissParts(nowMs()),
@@ -419,14 +421,14 @@ const outOf = (js: (Journey | null)[]) =>
       by.get(id!) ?? null
   )(new Map(js.flatMap((j) => (j ? [[j.id, j] as const] : []))));
 async function plans(
-  fromLL: LngLat | null | undefined,
+  from: LngLat | string | null | undefined,
   dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined,
   query?: TimeQuery | null,
   want?: { rides: string },
   via?: ViaAsk,
   publicTrip = false,
 ): Promise<JourneyOptions | null> {
-  const body = request(fromLL, dest, query, undefined, via);
+  const body = request(from, dest, query, undefined, via);
   if (!body) return null;
   const choose: Choose = {
     lessOutside: !!SETTINGS.prefs().lessOutside,

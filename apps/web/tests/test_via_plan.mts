@@ -174,6 +174,7 @@ const REAL = new Set(
     'app/state.ts',
     'layers.ts',
     'engine-journey.ts',
+    'public-points.ts',
     'ride-name.ts',
     'shared-journey.ts',
     'kante-api.ts',
@@ -206,8 +207,11 @@ let reverseFails = 'refused';
 let refuseVia: boolean | ((b: { options?: { walkSpeed?: number; maxWalkMin?: number } }) => boolean) = false;
 const STATIONS = new Map<string, [number, number]>(),
   bodies: PlanBody[] = [];
+let publicPlan = false;
 type End = { id?: string; pos?: { latE7: number; lonE7: number } };
 type PlanBody = {
+  start?: { case: string; value: End };
+  to?: End;
   via?: { place?: object; station?: string; stayS: number }[];
   time?: number;
   arriveBy?: boolean;
@@ -269,7 +273,8 @@ const given: Record<string, Record<string, unknown>> = {
       base: 'https://engine.test',
       ok: () => metaKnown,
       ready: async () => null,
-      plan: async (b: PlanBody) => {
+      plan: async (b: PlanBody, publicTrip = false) => {
+        publicPlan = publicTrip;
         bodies.push(structuredClone(b));
         if (
           (b.via?.length && (typeof refuseVia === 'function' ? refuseVia(b as never) : refuseVia)) ||
@@ -288,7 +293,7 @@ const given: Record<string, Record<string, unknown>> = {
       liveTrip: async () => (tripsAsked++, trip),
       refresh: async () => null,
       reverse: async (id: string) => {
-        const stop = [qQ, qR].find((q) => q.stationId === id);
+        const stop = [qQ, qR, quay('v', V, 'Via')].find((q) => q.stationId === id);
         if (stop) return { name: stop.stationName, pos: stop.pos };
         throw Object.assign(new Error('engine: unknown station'), { reason: reverseFails });
       },
@@ -297,6 +302,7 @@ const given: Record<string, Record<string, unknown>> = {
     },
   },
   '../outside.ts': { outside: () => null },
+  '../places.ts': { PlaceSearch: { reverse: async () => null } },
   '../settings.ts': { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } },
   '../live.ts': {
     KANTE_LIVE: {
@@ -1306,6 +1312,7 @@ group('20-23: links & shared trips');
   answer = fromHere(O, [dep]);
   for (const h of [hash, hash.replaceAll('~', '%7E')]) {
     await openLink(h);
+    check(!publicPlan, '21. an old link with coordinates stays local');
     check(
       !said.includes(UNREAD) &&
         endsNow() === `Shared start > ${DEST.title}` &&
@@ -1322,6 +1329,34 @@ group('20-23: links & shared trips');
     theirs = fromHere(Q, [dep - 60, dep + 600]),
     [found, next] = theirs.journeys,
     offers = theirs.journeys.map(({ id, dep }) => ({ id, dep }));
+  const stations = `#r=d${dep.toString(36)}~1abc~Start~~End~~st:r~st:q~${here}~${there}~Via~st:v~50~7.9~47.35`;
+  const withVia = (v: object) => `#${rules('share', { write: { trip: { ...trip, via: [{ ...v, stay: 180 }] } } })}`;
+  for (const h of [stations, withVia({ id: 'st:v' })]) {
+    await openLink(h);
+    const b = bodies[0];
+    deepEq(
+      [publicPlan, b.start, b.to, b.via],
+      [
+        true,
+        { case: 'from', value: { id: 'st:q', exact: true } },
+        { id: 'st:r' },
+        [{ place: { id: 'st:v' }, stayS: 180 }],
+      ],
+      '21. a station link asks by ID alone, including the walk to the first platform',
+    );
+  }
+  const saved = S.journey.shared as { from: object; to: object };
+  await choose({ ...saved.from, lngLat: O }, saved.to, saved);
+  check(bodies.length === 1 && !publicPlan, '21. replacing a link’s start with a private point keeps it local');
+  await choose(saved.from, saved.to, saved, true);
+  check(bodies.length === 1 && !publicPlan, '21. restoring the same station trip stays local');
+  const local = structuredClone(saved);
+  await choose(local.from, local.to, local);
+  check(bodies.length === 1 && !publicPlan, '21. station IDs read back from history stay local');
+  for (const h of [stations.replace('st:r', ''), stations.replace('st:q', ''), withVia({ lon: V[0], lat: V[1] })]) {
+    await openLink(h);
+    check(bodies.length === 1 && !publicPlan, '21. a coordinate end or via keeps the entire link local');
+  }
   const text = `${new Date(dep * 1000).toLocaleTimeString('de-CH', { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit' })}`,
     then = `${new Date(dep * 1000 + 120000).toLocaleTimeString('de-CH', { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit' })}`;
   for (const [what, choice, says] of [
@@ -1345,6 +1380,7 @@ group('20-23: links & shared trips');
     answer = { ...theirs, choice: { offers, ...choice } } as never;
     await openLink(link);
     const ask = bodies[0];
+    check(publicPlan, '21a. a station link can use the server');
     check(
       bodies.length === 1 &&
         /^st:q\|\d+\|st:r\|~\d+$/.test(ask.choose!.wanted!.rides) &&
