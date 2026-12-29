@@ -52,7 +52,7 @@
                 .font(.system(size: size, weight: weight))
                 .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.58)
         }
     }
 
@@ -69,7 +69,7 @@
             let at = shownAt ?? .now
             let isFar = isDimmed || until.timeIntervalSince(at) >= TripNow.countsS
             VStack(spacing: isFar ? 1 : -2) {
-                WatchCount(until: until, size: 19, farSize: 13, weight: .semibold, tint: tint)
+                WatchCount(until: until, size: 19, farSize: 12, weight: .semibold, tint: tint)
                 Text(verbatim: label)
                     .font(.system(size: 10.5, weight: .semibold))
                     .lineLimit(1)
@@ -146,11 +146,11 @@
             return isLoud ? ink.accent : ink.ink
         }
 
-        func watchLabel(_ w: OutsideWords, at: Date?) -> String {
+        func watchLabel(_ w: OutsideWords, at: Date?, isDimmed: Bool = false) -> String {
             if let day { return day }
             switch clock {
-            case .leave: return counts(at) ? w.leaveIn : w.leaveAt
-            case .departure where verb == w.getOn: return counts(at) ? w.leavesIn : w.leavesAt
+            case .leave: return (!isDimmed && counts(at)) ? w.leaveIn : w.leaveAt
+            case .departure where verb == w.getOn: return (!isDimmed && counts(at)) ? w.leavesIn : w.leavesAt
             default: return verb ?? ""
             }
         }
@@ -246,7 +246,8 @@
                         .foregroundStyle(ink.alert)
                         .widgetAccentable()
                 } else if let until = n.until {
-                    WatchCount(until: until, size: 19, farSize: 12.5, weight: .bold, tint: n.watchClockColor(ink))
+                    WatchCount(until: until, size: 19, farSize: 10.5, weight: .bold, tint: n.watchClockColor(ink))
+                        .padding(.horizontal, 2)
                         .widgetCurvesContent()
                 } else {
                     Image(systemName: n.symbol)
@@ -263,20 +264,21 @@
         }
     }
 
-    /// Rectangular complication and Smart Stack card: stop + countdown, line badge + detail/warning/age + platform, and progress line.
+    /// Rectangular complication and Smart Stack card: stop + countdown, line badge + detail/warning + platform, and progress line (or age when stale).
     struct WatchTripRectangle: View {
         let shown: TripShown
         @Environment(\.tripInk) private var ink
         @Environment(\.shownAt) private var at
+        @Environment(\.isLuminanceReduced) private var isDimmed
 
         var body: some View {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2.5) {
                 if let n = shown.now {
                     if n.tone == .trouble {
                         trouble(n)
                     } else {
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            FittedName(name: shown.stop.name, size: 16, isOneLine: true)
+                            FittedName(name: shown.stop.name, size: 15.5, isOneLine: true)
                                 .foregroundStyle(ink.ink)
                                 .widgetAccentable()
                                 .privacySensitive()
@@ -288,7 +290,7 @@
                                     .padding(.trailing, -2)
                             }
                             if let until = n.until {
-                                WatchHeaderClock(until: until, words: shown.words, size: 16)
+                                WatchHeaderClock(until: until, words: shown.words, size: 15.5)
                                     .foregroundStyle(n.watchClockColor(ink))
                                     .layoutPriority(1)
                             }
@@ -311,8 +313,17 @@
                         .font(.system(size: 12))
                         .monospacedDigit()
                         .lineLimit(1)
-                        TripLineMark(now: n, isStale: shown.isOld, thick: 4)
-                            .frame(height: 11)
+                        if shown.isOld, let age = n.asOfText {
+                            Text(verbatim: age)
+                                .font(.system(size: 11))
+                                .monospacedDigit()
+                                .foregroundStyle(ink.quiet)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                        } else {
+                            TripLineMark(now: n, isStale: shown.isOld, thick: 4)
+                                .frame(height: 14)
+                        }
                     }
                 } else {
                     HStack(alignment: .top, spacing: 6) {
@@ -322,10 +333,10 @@
                             .widgetAccentable()
                             .padding(.top, 1)
                         Text(verbatim: shown.says)
-                            .font(.footnote)
+                            .font(.system(size: 11.5))
                             .foregroundStyle(ink.quiet)
                             .lineLimit(3)
-                            .minimumScaleFactor(0.78)
+                            .minimumScaleFactor(0.75)
                     }
                 }
             }
@@ -335,11 +346,7 @@
         }
 
         @ViewBuilder private func detailLine(_ n: TripNow) -> some View {
-            if shown.isOld, let age = n.asOfText {
-                Text(verbatim: age)
-                    .foregroundStyle(ink.quiet)
-                    .minimumScaleFactor(0.72)
-            } else if let warning = n.warning {
+            if let warning = n.warning {
                 Text(verbatim: LineOrder.line(warning, isRightToLeft: shown.isRightToLeft))
                     .fontWeight(.semibold)
                     .foregroundStyle(ink.alert)
@@ -365,7 +372,7 @@
         private func details(_ n: TripNow) -> [String] {
             let rest = shown.stop.isThen ? "" : (n.detail ?? "").components(separatedBy: " · ").first ?? ""
             let isTime = rest.first?.isNumber == true
-            let text = [n.day, isTime ? rest : n.day == nil ? n.watchLabel(shown.words, at: at) : nil]
+            let text = [n.day, isTime ? rest : n.day == nil ? n.watchLabel(shown.words, at: at, isDimmed: isDimmed) : nil]
                 .compactMap(\.self)
                 .joined(separator: " · ")
             return TripNow.shorter(text).map { LineOrder.line($0, isRightToLeft: shown.isRightToLeft) }
@@ -483,7 +490,8 @@
 
         @ViewBuilder var cornerContent: some View {
             if let d = shown.first {
-                WatchCount(until: d.date, size: 19, farSize: 12.5, weight: .bold)
+                WatchCount(until: d.date, size: 19, farSize: 10.5, weight: .bold)
+                    .padding(.horizontal, 2)
                     .widgetCurvesContent()
             } else if shown.rows.first != nil {
                 Image(systemName: "exclamationmark.triangle")
@@ -529,10 +537,10 @@
                 }
                 if let empty = shown.empty {
                     Text(verbatim: empty)
-                        .font(.footnote)
+                        .font(.system(size: 11.5))
                         .foregroundStyle(ink.quiet)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.75)
+                        .lineLimit(3)
+                        .minimumScaleFactor(0.72)
                     if shown.isOld, !shown.status.isEmpty {
                         ageLine
                     }
@@ -638,8 +646,9 @@
             ride.map { TripNow.Badge($0.line, word: w.mode($0.line.mode)) }
         }
 
-        func watchLabel(_ w: OutsideWords, at: Date?) -> String {
-            ride == nil ? w.walk : leave - (at ?? .now).timeIntervalSince1970 >= TripNow.countsS ? w.leaveAt : w.leaveIn
+        func watchLabel(_ w: OutsideWords, at: Date?, isDimmed: Bool = false) -> String {
+            ride == nil ? w.walk
+                : (isDimmed || leave - (at ?? .now).timeIntervalSince1970 >= TripNow.countsS) ? w.leaveAt : w.leaveIn
         }
     }
 
@@ -708,7 +717,8 @@
         @ViewBuilder var cornerContent: some View {
             if let way = place.way {
                 if way.ride != nil {
-                    WatchCount(until: Date(timeIntervalSince1970: way.leave), size: 19, farSize: 12.5, weight: .bold)
+                    WatchCount(until: Date(timeIntervalSince1970: way.leave), size: 19, farSize: 10.5, weight: .bold)
+                        .padding(.horizontal, 2)
                         .widgetCurvesContent()
                 } else {
                     Text(verbatim: "\(WatchWayClock.walkMinutes(way))")
@@ -732,6 +742,7 @@
         let words: OutsideWords
         @Environment(\.tripInk) private var ink
         @Environment(\.shownAt) private var at
+        @Environment(\.isLuminanceReduced) private var isDimmed
         @Environment(\.layoutDirection) private var direction
 
         var body: some View {
@@ -756,7 +767,7 @@
                 if let way = place.way {
                     if let r = way.ride {
                         HStack(spacing: 4) {
-                            Text(verbatim: way.watchLabel(words, at: at))
+                            Text(verbatim: way.watchLabel(words, at: at, isDimmed: isDimmed))
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundStyle(ink.accent)
                                 .lineLimit(1)

@@ -100,11 +100,13 @@
 
                 ZStack {
                     Color.black.ignoresSafeArea()
-                    VStack(spacing: 7) {
+                    VStack(spacing: 5) {
                         Text(verbatim: "\(metrics.tag) · \(kind)")
                             .font(.system(size: 9, weight: .medium, design: .monospaced))
                             .foregroundStyle(Color.white.opacity(0.45))
-                            .padding(.top, 18)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.leading, 14)
+                            .padding(.top, 9)
 
                         switch base {
                         case "trip":
@@ -118,7 +120,7 @@
                         default:
                             tripScene(flags: flags, look: look, metrics: metrics, words: words, now: now)
                         }
-                        Spacer(minLength: 4)
+                        Spacer(minLength: 0)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -147,10 +149,10 @@
                     j.rides[1].trouble = .cancelled
                     return TripShown([j], words: words, now: t)
                 }()
-                VStack(spacing: 8) {
+                VStack(spacing: 4) {
                     rectTile(metrics, look: look) { WatchTripRectangle(shown: cancelled) }
                     rectTile(metrics, look: look) { WatchTripRectangle(shown: empty) }
-                    HStack(spacing: 14) {
+                    HStack(spacing: 12) {
                         circleTile(metrics, look: look) { WatchTripCircle(shown: cancelled) }
                         circleTile(metrics, look: look) { WatchTripCircle(shown: empty) }
                         circleTile(metrics, look: look) {
@@ -170,6 +172,7 @@
                     }
                     if flags.contains("old") {
                         var j = OutsideJourney.sample(now: t, ahead: 18 * 60)
+                        j.rides[0].ask = "sample"
                         j.asOf = t - 2400
                         return TripShown([j], words: words, now: t)
                     }
@@ -206,7 +209,7 @@
             if flags.contains("old") {
                 let offline = BoardShown.sample(now: now, words: words, isOffline: true)
                 let noStop = BoardShown(stop: nil, board: nil, words: words, now: now)
-                VStack(spacing: 8) {
+                VStack(spacing: 4) {
                     rectTile(metrics, look: look) { WatchBoardRectangle(shown: offline) }
                     rectTile(metrics, look: look) { WatchBoardRectangle(shown: noStop) }
                     HStack(spacing: 14) {
@@ -269,7 +272,7 @@
                     ),
                     isSet: false
                 )
-                VStack(spacing: 8) {
+                VStack(spacing: 4) {
                     rectTile(metrics, look: look) { WatchPlaceRectangle(place: walkPlace, words: words) }
                     rectTile(metrics, look: look) { WatchPlaceRectangle(place: unset, words: words) }
                     HStack(spacing: 14) {
@@ -431,21 +434,22 @@
         let color: Color
 
         var body: some View {
-            let shown = String(text.prefix(18))
+            let shown = text.count > 22 ? String(text.prefix(21)) + "…" : text
             let chars = Array(shown)
             let mid = Double(max(1, chars.count - 1)) / 2
-            HStack(spacing: 0) {
+            HStack(spacing: 0.2) {
                 ForEach(Array(chars.enumerated()), id: \.offset) { i, ch in
                     let norm = (Double(i) - mid) / max(1, mid)
                     Text(verbatim: String(ch))
-                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
                         .foregroundStyle(color)
-                        .rotationEffect(.degrees(norm * 14))
-                        .offset(y: abs(norm) * abs(norm) * 5)
+                        .rotationEffect(.degrees(norm * 12))
+                        .offset(y: abs(norm) * abs(norm) * 4)
                 }
             }
+            .padding(.vertical, 4)
             .lineLimit(1)
-            .minimumScaleFactor(0.75)
+            .minimumScaleFactor(0.7)
         }
     }
 

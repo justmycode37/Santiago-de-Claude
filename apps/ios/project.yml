@@ -71,7 +71,7 @@ targets:
         excludes: [SantiagoWidgets.entitlements]
       - path: SantiagoShared
         type: syncedFolder
-        excludes: [Model/WatchNews.swift, Model/WatchWords.swift, Model/WatchTripRules.swift, Model/WatchFaces.swift, Model/OutsidePlan.swift, Model/NearStops.swift, Views/WatchFaceViews.swift] # (watch-only)
+        excludes: [Model/WatchNews.swift, Model/WatchWords.swift, Model/WatchTripRules.swift, Model/WatchInbox.swift, Model/WatchFaces.swift, Model/OutsidePlan.swift, Model/NearStops.swift, Views/WatchFaceViews.swift] # (watch-only)
       - path: Santiago/Design/Palette.swift
         group: SantiagoExtensions
       - path: Santiago/Journey/Model/LineColors.swift
@@ -109,7 +109,7 @@ targets:
         excludes: [SantiagoShare.entitlements]
       - path: SantiagoShared
         type: syncedFolder
-        excludes: [Intents/**, Views/**, TripActivity.swift, Model/StopSearch.swift, Model/TripNow.swift, Model/OutsideJourney.swift, Model/OutsideTrip.swift, Model/OutsideWay.swift, Model/WatchNews.swift, Model/WatchWords.swift, Model/WatchTripRules.swift, Model/OutsidePlan.swift, Model/NearStops.swift, Model/WatchFaces.swift] # (needed by the app and the widgets only)
+        excludes: [Intents/**, Views/**, TripActivity.swift, Model/StopSearch.swift, Model/TripNow.swift, Model/OutsideJourney.swift, Model/OutsideTrip.swift, Model/OutsideWay.swift, Model/WatchNews.swift, Model/WatchWords.swift, Model/WatchTripRules.swift, Model/WatchInbox.swift, Model/OutsidePlan.swift, Model/NearStops.swift, Model/WatchFaces.swift] # (needed by the app and the widgets only)
       - path: Santiago/Design/Palette.swift
         group: SantiagoExtensions
       - path: Santiago/Journey/Model/LineColors.swift

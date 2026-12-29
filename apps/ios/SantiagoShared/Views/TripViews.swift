@@ -688,18 +688,27 @@ struct TripLineMark: View {
     }
 
     private var ball: some View {
-        ZStack {
-            if ink.isPlain { Circle().fill(.primary).frame(width: 13, height: 13) }
+        #if os(watchOS)
+            let isCompact = thick <= 4
+            let halo: CGFloat = isCompact ? 14 : 20
+            let ring: CGFloat = isCompact ? 10 : 13
+            let core: CGFloat = isCompact ? 6.5 : 9
+            let stroke: CGFloat = isCompact ? 2 : 2.5
+        #else
+            let halo: CGFloat = 20, ring: CGFloat = 13, core: CGFloat = 9, stroke: CGFloat = 2.5
+        #endif
+        return ZStack {
+            if ink.isPlain { Circle().fill(.primary).frame(width: ring, height: ring) }
             else if isStale { Circle().fill(TripGround.color).frame(
-                width: 13,
-                height: 13
-            ); Circle().strokeBorder(ink.quiet, lineWidth: 2.5).frame(width: 12, height: 12) } else {
-                if !isDimmed { Circle().fill(Palette.accent.opacity(0.24)).frame(width: 20, height: 20) }
-                Circle().fill(.white).frame(width: 13, height: 13)
-                Circle().fill(Palette.accent).frame(width: 9, height: 9)
+                width: ring,
+                height: ring
+            ); Circle().strokeBorder(ink.quiet, lineWidth: stroke).frame(width: ring - 1, height: ring - 1) } else {
+                if !isDimmed { Circle().fill(Palette.accent.opacity(0.24)).frame(width: halo, height: halo) }
+                Circle().fill(.white).frame(width: ring, height: ring)
+                Circle().fill(Palette.accent).frame(width: core, height: core)
             }
         }
-        .frame(width: 20, height: 20)
+        .frame(width: 20, height: halo)
     }
 }
 
