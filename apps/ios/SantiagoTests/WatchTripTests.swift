@@ -106,9 +106,14 @@ struct WatchTripTests {
     private func now(_ t: WatchTrips, _ m: Double) -> TripNow? {
         t.shown(texts, now: at(m))?.now
     }
-    private func heard(_ j: OutsideJourney, _ m: Double) -> OutsideHeard {
+    /// (a delay is heard with live data, unless it is said otherwise)
+    private func heard(_ j: OutsideJourney, _ m: Double, isLive: Bool = true) -> OutsideHeard {
         OutsideHeard(
-            rides: j.rides,
+            rides: j.rides.map { r in
+                var r = r
+                if isLive, r.late > 0 || r.lateArr > 0 { r.isLive = true }
+                return r
+            },
             at: at(m),
             tried: at(m)
         )
@@ -338,7 +343,10 @@ struct WatchTripTests {
         let t = own()
         #expect(now(t, 5)?.clock == .leave && now(t, 12)?.verb == texts.words.getOn)
         #expect(now(t, 25)?.place == "Bern" && now(t, 25)?.isNow == nil)
-        let off = try #require(now(t, 32.5))
+        // Get ready; and now, but not before it is about to halt there: the stop before may be a minute away.
+        let ready = try #require(now(t, 32.5)), off = try #require(now(t, 33.9))
+        #expect(ready.tone == .getOff && ready.isNow == nil && ready.verb == texts.words.getOff)
+        #expect(now(t, 33.8)?.isNow == nil && t.turn(after: at(33.8)) == at(34) - WatchTripRules.offS)
         #expect(off.tone == .getOff && off.isNow == true && off.verb == texts.watch.getOffNow && off.verbShort == texts
             .words.getOff)
         #expect(off.place == "Bern" && off.isThen == true)
@@ -368,7 +376,7 @@ struct WatchTripTests {
         // Heard after it should have been there: 26 minutes late.
         late.rides[0].arr = at(120)
         #expect(t.took(heard(late, 96)) == true)
-        #expect(now(t, 97)?.until == Date(timeIntervalSince1970: at(120)) && now(t, 119)?.isNow == true)
+        #expect(now(t, 97)?.until == Date(timeIntervalSince1970: at(120)) && now(t, 119.9)?.isNow == true)
         #expect(t.took(heard(late, 118)) == true)
         #expect(now(t, 121)?.tone == .arrived)
         // The iPhone saw them get off and walk: they are there by the times.
@@ -452,7 +460,7 @@ struct WatchTripTests {
         #expect(orders.count == 1)
         guard case .book(let n)? = orders.first else { Issue.record("not booked"); return }
         #expect(n.id == "trip.off.0" && n.at == at(35.5) && n.title.contains("Bern"))
-        #expect(now(t, 33)?.tone == .ride && now(t, 36)?.isNow == true)
+        #expect(now(t, 33)?.tone == .ride && now(t, 36.9)?.isNow == true)
         #expect(t.sync(texts, now: at(21)) == [])
         // An older answer that comes after it, and one of another trip, change nothing.
         #expect(t.took(heard(journey(), 20)) == false)
@@ -506,6 +514,68 @@ struct WatchTripTests {
         // Cancelled once it should have left: nobody is told to get off it, as on the iPhone.
         t.took(heard(journey({ _ in }, { $0.trouble = .cancelled }), 50))
         #expect(now(t, 60)?.tone == .trouble && now(t, 100)?.tone == .trouble)
+    }
+
+    @Test func theTimetableAloneTakesNoDelayAway() throws {
+        // The IC is ten minutes late. Then the engine's live data stops, and it goes on by the timetable.
+        let late = journey({ _ in }, { ($0.dep, $0.arr, $0.late, $0.lateArr) = (at(53), at(109), 10, 10) })
+        var t = own()
+        #expect(t.took(heard(late, 60)) == true && t.took(heard(journey(), 70)) == false)
+        #expect(now(t, 72)?.until == Date(timeIntervalSince1970: at(109)) && t.own?.journey.asOf == at(60))
+        #expect(t.shown(texts, now: at(72))?.isStale == true && now(t, 106)?.place == "Zürich HB")
+        #expect(t.notices(texts, now: at(72)).last?.at == at(109) - WatchTripRules.soonS)
+        // On time again, and heard live.
+        #expect(t.took(heard(journey({ $0.isLive = true }, { $0.isLive = true }), 73)) == true)
+        #expect(now(t, 74)?.until == Date(timeIntervalSince1970: at(99)) && t.own?.journey.asOf == at(73))
+
+        // A change without enough time stays one.
+        var missed = own()
+        missed.took(heard(journey({ $0.arr += 12 * 60; $0.lateArr = 12 }), 22))
+        #expect(books(missed.sync(texts, now: at(22))).contains { $0.kind == .trouble })
+        #expect(missed.took(heard(journey(), 25)) == false && now(missed, 25)?.tone == .trouble)
+        #expect(missed.sync(texts, now: at(25)) == [])
+
+        // Of data that is no longer live the times are taken, but they are not of now.
+        var stale = own()
+        stale.took(heard(journey({ $0.isLive = true }, { $0.isLive = true }), 60))
+        #expect(stale.took(heard(late, 70, isLive: false)) == true)
+        #expect(stale.own?.journey.arrive == at(115) && stale.own?.journey.asOf == at(60))
+        var first = journey()
+        first.asOf = nil
+        var never = own(first)
+        #expect(never.took(heard(late, 40, isLive: false)) == true && never.own?.journey.asOf == at(35))
+
+        // A ride that never had any goes by its timetable, and that is of now. Another platform stays, too.
+        var plain = own()
+        #expect(plain.took(heard(journey(), 40)) == true && plain.own?.journey.asOf == at(40))
+        var moved = own(journey({ _ in }, { ($0.platform, $0.planned) = ("9", "7") }))
+        moved.took(heard(journey(), 38))
+        #expect(now(moved, 39)?.sign == "9")
+    }
+
+    @Test func aTroubleThatItsRidesShowGoesAwayWithThem() throws {
+        // The S3 is late, and the change in Bern too short, says the iPhone. Then its battery is empty.
+        let late = journey({ $0.arr += 12 * 60; $0.lateArr = 12 })
+        var w = word(22, .trouble)
+        w.now.title = OutsideWords.fill(texts.words.noTime, "Bern")
+        var t = phones(w, late, m: 22)
+        #expect(t.phones?.isShown == true && t.broken?.title == w.now.title)
+        #expect(t.takeOver(alone: 20, now: at(27)) == true)
+        #expect(!books(t.sync(texts, now: at(27))).contains { $0.kind == .trouble }) // (it has said that)
+        #expect(now(t, 27)?.title == w.now.title)
+        // The train has caught up: they change in Bern, and are told so.
+        t.took(heard(journey({ $0.isLive = true }), 28))
+        #expect(now(t, 28)?.tone != .trouble && t.broken == nil)
+        let orders = t.sync(texts, now: at(28))
+        #expect(orders.contains(.cancel("trip.trouble")) && books(orders).map(\.id).contains("trip.off.0"))
+        // The letter is read again, as at each start: the same.
+        _ = t.hear(letter(22, late, w), now: at(29))
+        #expect(t.phones?.isShown == true && now(t, 29)?.tone != .trouble)
+        // What only the iPhone knows stays.
+        w.now.title = "Missed S3?"
+        let missed = phones(w, late, m: 22)
+        #expect(missed.phones?.isShown == nil && missed.broken?.title == "Missed S3?" && now(missed, 60)?
+            .title == "Missed S3?")
     }
 
     @Test func aStopLeftOut() {

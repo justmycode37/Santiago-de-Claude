@@ -164,7 +164,7 @@ import WidgetKit
         carry(trips.sync(texts, now: t, clock: t - steady), t)
         show(t)
         // (the complications read whose trip it is: kept before they are drawn)
-        let isOthers = (trips.own != nil) != (kept.own != nil)
+        let isOthers = (trips.own != nil) != (kept.own != nil) || trips.broken?.title != kept.broken?.title
         if trips != kept {
             trips.stamp(steady: steady)
             store.keep(trips)
@@ -220,7 +220,7 @@ import WidgetKit
     }
 
     /// The complications have the trip as the followed one, wherever it was started, and after it the saved ones.
-    /// - Parameter isOthers: the same rides may be the watch's own by now, or the iPhone's
+    /// - Parameter isOthers: the same rides may be the watch's own by now, or the iPhone's, or that knows of something wrong with them
     private func tell(_ t: Double, isOthers: Bool) {
         let trip = trips.followed(now: t), before = store.journeys
         let all = [trip].compactMap(\.self) + saved.filter { s in trip.map { !WatchTripRules.isSame($0, s) } ?? true }

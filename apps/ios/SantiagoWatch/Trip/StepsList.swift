@@ -74,6 +74,8 @@ private struct StepRow: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
+        // (the dot that shows where they are says nothing)
+        .accessibilityAddTraits(step.isNow ? .isSelected : [])
     }
 
     @ViewBuilder private var content: some View {
@@ -105,7 +107,7 @@ private struct StepRow: View {
 
     private func ride(_ r: OutsideJourney.Ride) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            stop(r.from, r.dep, r.late, isOff: r.off?.takesNobody == true)
+            stop(r.from, r.dep, r.late, isOff: r.off?.takesNobody == true, of: r)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 7) {
                     TripBadge(badge: r.badge(words)); toward(r).fixedSize(); Spacer(minLength: 0); sign(r)
@@ -115,7 +117,7 @@ private struct StepRow: View {
                     toward(r).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            stop(r.to, r.arr, r.lateArr, isOff: r.trouble == .cancelled || r.off == .to || r.skipsBoth == true)
+            stop(r.to, r.arr, r.lateArr, isOff: r.trouble == .cancelled || r.off == .to || r.skipsBoth == true, of: r)
         }
     }
 
@@ -130,9 +132,18 @@ private struct StepRow: View {
         }
     }
 
-    private func stop(_ name: String, _ t: Double, _ late: Int, isOff: Bool) -> some View {
+    private func stop(
+        _ name: String,
+        _ t: Double,
+        _ late: Int,
+        isOff: Bool,
+        of r: OutsideJourney.Ride
+    ) -> some View {
+        // (that it is struck through is only seen; that all of the ride is cancelled is a word beside its line)
+        let said = isOff && r.trouble != .cancelled ? OutsideWords.fill(words.skips, r.name(words), name) : name
         func title(_ k: Double) -> some View {
             Text(verbatim: name).font(.system(size: letters * k, weight: .semibold)).strikethrough(isOff)
+                .accessibilityLabel(Text(verbatim: said))
         }
         return ViewThatFits(in: .horizontal) {
             ForEach([1, 0.9], id: \.self) { k in

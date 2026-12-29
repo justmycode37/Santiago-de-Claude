@@ -423,12 +423,32 @@ struct WatchFacesTests {
         // Known before it should have left: nobody is on it, also once its time is past.
         let off = try both(journey(first: { $0.trouble = .cancelled }), 25)
         #expect(off.face == off.app && off.face.tone == .trouble)
-        // Time to get off.
-        let near = try both(journey(), 33)
-        #expect(near.face.tone == .getOff && near.face.isNow == true)
+        // Time to get ready, and to get off.
+        let near = try both(journey(), 33), there = try both(journey(), 33.9)
+        #expect(near.face.tone == .getOff && near.face.isNow == nil && there.face == there.app)
+        #expect(there.face.isNow == true)
         // Of a saved one nobody knows whether they are on it.
         let saved = WatchFaceTrips([journey()], now: at(33))
         #expect(saved.said(saved.all[0], t, now: at(33)).now.tone == .ride)
+    }
+
+    @Test func whatOnlyTheIPhoneKnowsToBeWrongIsSaidToo() throws {
+        let j = journey(OutsideJourney.followed), t = WatchTexts(), day = Date(timeIntervalSince1970: noon)
+        let word = TripNow(
+            tone: .trouble,
+            symbol: "exclamationmark.triangle",
+            title: "Missed S3?",
+            start: day,
+            end: day,
+            arrival: ""
+        )
+        var trips = WatchTrips()
+        _ = trips.hear(WatchNews(at: at(22), state: .none, words: .own, journeys: [j], trip: WatchTrip(
+            at: at(22), now: word, words: WatchTripRules.words(t, destination: j.destination)
+        )), now: at(22))
+        let followed = try #require(trips.followed(now: at(30))),
+            faces = WatchFaceTrips([followed], trips: trips, now: at(30))
+        #expect(faces.said(followed, t, now: at(30)).now.title == "Missed S3?")
     }
 
     @Test func aRideThatDoesNotRunIsRememberedWithoutTheApp() throws {

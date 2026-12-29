@@ -239,6 +239,8 @@ nonisolated struct WatchFaceTrips: Equatable, Sendable {
     private(set) var lost: [String: Int] = [:]
     /// Of the followed one: they were seen to be as far as this.
     private var step = 0, isGetOff = false
+    /// What is wrong with it where only the iPhone knows it.
+    private var broken: TripNow?
 
     /// - Parameters:
     ///   - trips: what the watch app knows of the followed one
@@ -256,6 +258,7 @@ nonisolated struct WatchFaceTrips: Equatable, Sendable {
                 if let own = trips.own { was = own.lost ?? was } else if let p = trips.phones {
                     was = p.lost ?? was
                     if let n = p.word?.now { (step, isGetOff) = (WatchTripRules.step(of: n, in: j), n.tone == .getOff) }
+                    broken = trips.broken
                 }
             }
             lost[j.id] = WatchTripRules.lost(j, was: was, at: j.asOf ?? now)
@@ -270,6 +273,7 @@ nonisolated struct WatchFaceTrips: Equatable, Sendable {
 
     /// What it says of one of them, and the stop that is about.
     func said(_ j: OutsideJourney, _ t: WatchTexts, now: Double) -> (now: TripNow, stop: OutsideJourney.Stop) {
+        if j.isFollowed, let broken { return (broken, Self.stop(broken, in: j, now: now)) }
         let lost = lost[j.id]
         // (of a saved one nobody knows whether they are on it: no "Get off now")
         let n = if j.isFollowed {
