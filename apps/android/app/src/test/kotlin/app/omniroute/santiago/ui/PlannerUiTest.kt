@@ -870,7 +870,7 @@ class PlannerUiTest {
         ui.runOnIdle {
             model.library.load()
             assertEquals(1, model.library.trips.size)
-            assertEquals(zurich.name, model.library.trips.single().share.to.title)
+            assertEquals(zurich.name, model.library.trips.single().trip.to.name)
             assertTrue(model.back())
             assertEquals(Panel.Results, model.panel)
         }

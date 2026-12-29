@@ -35,7 +35,6 @@ import kante.v1.Coord
 import kante.v1.Mode
 import kante.v1.Place
 import kante.v1.PlaceKind
-import kante.v1.PlanOptions
 import kante.v1.PlanRequest
 import kante.v1.PlanResponse
 import kante.v1.Quay
@@ -688,9 +687,7 @@ class RouteViewportRestoreTest {
         seedStorage(mapOf("onboarding" to "done"))
         val cold = Planner(app, offlineClient())
         runBlocking { cold.initialize(app) }
-        val share =
-            buildShare(bern, zurich, journeyOffer().journeysList.single(), false, PlanOptions.getDefaultInstance())
-        cold.openShared(share)
+        cold.openShared(buildShare(bern, zurich, journeyOffer().journeysList.single()))
         awaitPlanDone(cold)
         val coldFit = requireNotNull(cold.camera)
         assertTrue(coldFit.fit)

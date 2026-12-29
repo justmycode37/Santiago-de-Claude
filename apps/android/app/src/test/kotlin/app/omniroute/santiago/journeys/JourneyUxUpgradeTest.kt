@@ -45,7 +45,6 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
-import app.omniroute.santiago.kante.asRef
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.ui.LocalReducedMotion
 import app.omniroute.santiago.ui.SantiagoTheme
@@ -91,7 +90,6 @@ import org.robolectric.Shadows
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import santiago.android.v1.SessionSnapshot
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w360dp-h800dp-mdpi")
@@ -827,7 +825,7 @@ class JourneyUxUpgradeTest {
     }
 
     @Test
-    fun replanSafetyGuardsHealthyTripsDetachedStackLoadingAndSenderTiming() {
+    fun replanSafetyGuardsHealthyTripsDetachedStackAndLoading() {
         val requests = CopyOnWriteArrayList<PlanRequest>()
         val bern =
             Place.newBuilder()
@@ -974,33 +972,7 @@ class JourneyUxUpgradeTest {
         assertEquals("", requests.last().page)
         assertTrue(requests.last().arriveBy)
 
-        // 5. Disrupted arrive-by from a shared link (senderTiming=true) replans with user options, not sender's page
-        // cursor
-        val senderReq = PlanRequest.newBuilder().setTo(zurich.asRef()).setTime(arriveTarget).setArriveBy(true).build()
-        val snapshot =
-            SessionSnapshot.newBuilder()
-                .setPlan(reply)
-                .setSelection(1)
-                .setOrigin(bern)
-                .setDestination(zurich)
-                .setTime(arriveTarget)
-                .setArriveBy(true)
-                .setRequest(senderReq)
-                .setSenderTiming(true)
-                .build()
-        model.stack.clear()
-        model.restoreTask(snapshot, listOf(Panel.Results, Panel.Details))
-        val countBeforeSender = requests.size
-        replanJourneyPreservingConstraints(model, cancelled, bern, zurich, nowSec = now)
-        ui.waitUntil(12_000) {
-            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-            requests.size > countBeforeSender && !model.loading
-        }
-        assertEquals("", requests.last().page)
-        assertTrue(requests.last().arriveBy)
-        assertEquals(Stairs.STAIRS_NEVER, requests.last().options.stairs)
-
-        // 6. Disrupted arrive-by directly over Results pops to Results and pages earlier cursor
+        // 5. Disrupted arrive-by directly over Results pops to Results and pages earlier cursor
         model.time = arriveTarget
         model.arriveBy = true
         model.plan = reply

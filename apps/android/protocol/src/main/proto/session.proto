@@ -33,9 +33,15 @@ message SessionSnapshot {
   double zoom = 21;
   double tilt = 22;
   double bearing = 23;
-  bool sender_timing = 24;
+  reserved 24;
   optional bool public_endpoints = 25;
   bool public_request = 26;
+  // Resume the part that was pending. After resolving the places, request holds every via and stay.
+  oneof retry {
+    string shared_link = 27; // Decoded link JSON before its places are known.
+    string wanted_rides = 28; // The empty string explicitly requests a walk.
+    kante.v1.PlanOptions custom_options = 29;
+  }
 }
 
 message SessionPage {

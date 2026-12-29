@@ -134,32 +134,6 @@ class KanteClientTest {
     }
 
     @Test
-    fun saveShareIsOneShotAndGetShareReadsTheFullJourney() = runBlocking {
-        val share =
-            SharedJourney.newBuilder()
-                .setFrom(ShareEnd.newBuilder().setTitle("Bern").setPos(coord(46.9488, 7.4391)))
-                .setTo(ShareEnd.newBuilder().setTitle("Thun").setPos(coord(46.755, 7.629)))
-                .setMode(TimeMode.TIME_MODE_ARRIVE)
-                .setAt(1_800_000_000)
-                .setOptions(PlanOptions.newBuilder().setWheelchair(true))
-                .setRides("train|2026-12-16|1|4")
-                .build()
-        val saved = SaveShareResponse.newBuilder().setId("123456789A").build()
-        val requests = mutableListOf<Request>()
-        val api = client { request ->
-            requests.add(request)
-            val result = if (request.url.pathSegments.last() == "SaveShare") saved else share
-            response(request, data(result) + ok).build()
-        }
-        val id = api.saveShare(share).id
-        assertEquals(saved.id, id)
-        assertEquals(share, api.getShare(GetShareRequest.newBuilder().setId(id).build()))
-        assertEquals(listOf("SaveShare", "GetShare"), requests.map { it.url.pathSegments.last() })
-        assertTrue(requests.first().body!!.isOneShot())
-        assertFalse(requests.last().body!!.isOneShot())
-    }
-
-    @Test
     fun finalErrorSupersedesUnaryPayload() = runBlocking {
         val bytes = data(meta) + trailer("grpc-status: 11\r\ngrpc-message: beyond%20timetable")
         val api = client { response(it, bytes).build() }

@@ -1,7 +1,6 @@
 package app.omniroute.santiago.incoming
 
 import app.omniroute.santiago.SITE
-import app.omniroute.santiago.kante.ENGINE
 import java.math.BigDecimal
 import java.net.URI
 import java.net.URLEncoder
@@ -9,10 +8,8 @@ import kante.v1.Place
 
 private val shareKeys = setOf("title", "text", "url")
 private val published = URI(SITE)
-private val engine = URI(ENGINE)
 private const val HTTPS_PORT = 443
-private val shortJourney = Regex("""/s/[0-9A-Za-z]{10}/?""")
-private val journeyHash = Regex("""^(?:s|r|journey)=""")
+private val tripLink = Regex("r=.*|[0-9A-Za-z]{6,}")
 private val httpsToken = Regex("""https://[^\s<>"]+""", RegexOption.IGNORE_CASE)
 
 // A field can use nine characters per BMP character after being percent-encoded. Bound the
@@ -65,15 +62,12 @@ fun withoutShare(search: String): String {
 
 internal fun String.stripTrailingPunctuation() = trimEnd('.', ',', ';', ':', '!', '?', ')', '\'', '"', ']')
 
-/** An https address is the server's: its host and its port (-1: none named). */
-internal fun isServers(host: String, port: Int): Boolean {
-    fun known(port: Int) = if (port == -1) HTTPS_PORT else port
-    return host.equals(engine.host, true) && known(port) == known(engine.port)
-}
+/** What comes after the "#" of a link may be a trip (docs/shared-trips.md): letters and digits, but no word we know. */
+internal fun isJourney(fragment: String) = tripLink.matches(fragment) && panelLink(fragment) == null
 
 /**
  * URI parsing and authority checks only. Never ask a browser or a resolver to open an intent. Validate the same
- * authority OkHttp will see, with no user info, escapes or alternate ports; only the server may have a port of its own.
+ * authority OkHttp will see, with no user info, escapes or alternate ports.
  */
 internal fun approvedHttps(raw: String): URI? {
     if (raw.length > MAX_PAGE || !raw.startsWith("https://", true) || !raw.wellFormed()) return null
@@ -84,8 +78,7 @@ internal fun approvedHttps(raw: String): URI? {
             return null
         }
     val host = parsed.host ?: return null
-    if (parsed.rawUserInfo != null || parsed.port != -1 && parsed.port != HTTPS_PORT && !isServers(host, parsed.port))
-        return null
+    if (parsed.rawUserInfo != null || parsed.port != -1 && parsed.port != HTTPS_PORT) return null
     if (!parsed.rawAuthority.equals(host, true) && !parsed.rawAuthority.equals("$host:${parsed.port}", true))
         return null
     return parsed
@@ -106,26 +99,16 @@ fun sharedInApprovedLink(link: String): SharedFields? {
     if (!parsed.publishedSite()) return null
     val fragment = parsed.rawFragment.orEmpty()
     if (fragment.startsWith("go=") && fragment != "go=share" && !fragment.startsWith("go=share&")) return null
-    if (journeyHash.containsMatchIn(fragment)) return null
+    if (isJourney(fragment)) return null
     return sharedIn(fragment, parsed.rawQuery.orEmpty())
 }
 
 /** The app accepts only its own published paths, even in text sent by another app. */
-internal fun appFragment(raw: String): String? {
-    val link = approvedHttps(raw) ?: return null
-    return when {
-        link.publishedSite() -> link.rawFragment.orEmpty()
-        isServers(link.host, link.port) && shortJourney.matches(link.rawPath) ->
-            "s=" + link.rawPath.removePrefix("/s/").trimEnd('/')
-        else -> null
-    }
-}
+internal fun appFragment(raw: String): String? =
+    approvedHttps(raw)?.takeIf { it.publishedSite() }?.let { it.rawFragment.orEmpty() }
 
 internal fun embeddedJourney(text: String): String? =
-    httpsToken
-        .findAll(text)
-        .mapNotNull { appFragment(it.value.stripTrailingPunctuation()) }
-        .firstOrNull { journeyHash.containsMatchIn(it) }
+    httpsToken.findAll(text).mapNotNull { appFragment(it.value.stripTrailingPunctuation()) }.firstOrNull(::isJourney)
 
 internal fun containsJourney(text: String) = embeddedJourney(text) != null
 

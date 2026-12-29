@@ -61,7 +61,9 @@ class SportsPlanningTest {
         assertTrue(compare(client, draft.startAtStation(station, privateArea = true)).partial)
         assertTrue(sent.isEmpty())
         compare(client, draft.startAtStation(station, privateArea = false))
-        assertEquals(station.pos, sent.single().from.pos)
+        assertEquals(station.id, sent.single().from.id)
+        assertTrue(sent.single().from.exact)
+        assertFalse(sent.single().from.hasPos())
         assertFalse(sent.single().from.hasName())
     }
 

@@ -171,7 +171,7 @@ function cleanJourney(v: unknown): SavedJourney | null {
   const okTime = (n: unknown, ms: number) =>
     Number.isSafeInteger(n) && (n as number) > 0 && Number.isFinite(new Date((n as number) * ms).getTime());
   if (
-    !j?.rides ||
+    !j?.rides.startsWith('st:') ||
     !j.description ||
     typeof id !== 'string' ||
     !id ||

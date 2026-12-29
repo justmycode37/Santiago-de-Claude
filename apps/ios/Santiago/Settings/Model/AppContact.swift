@@ -1,7 +1,7 @@
 import Foundation
 
 /// Who stands behind the app and how to reach them: the one place for it. Settings › About has the mail, Settings › Privacy says who is
-/// responsible and that a shared journey is deleted on request. Until name and mail are filled in the app shows none of it, and
+/// responsible. Until name and mail are filled in the app shows none of it, and
 /// `scripts/dev.sh archive` says that it is missing.
 nonisolated struct AppContact: Equatable, Sendable {
     var name: String

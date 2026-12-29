@@ -16,7 +16,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** The one address the app asks, and whose short links open it: shared/server.json. */
+/** The one address the app asks (shared/server.json), and the one whose links open it. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
 class ServerAddressTest {
@@ -39,19 +39,20 @@ class ServerAddressTest {
     }
 
     @Test
-    fun onlyTheServersShortLinksOpenTheApp() {
+    fun publishedTripLinksOpenTheAppAndServerPathsDoNot() {
         val host = URI(ENGINE).host
-        assertEquals(MainActivity::class.java.name, opens("$ENGINE/s/Ab3dE6fG9h"))
+        assertEquals(MainActivity::class.java.name, opens("$SITE#Jsru3aQDnx5"))
+        assertNull(opens("$ENGINE/s/Ab3dE6fG9h"))
         assertNull(opens("https://$host:8481/s/Ab3dE6fG9h"))
         assertNull(opens("https://engine.example/s/Ab3dE6fG9h"))
         assertNull(opens("$ENGINE/kante.v1.Engine/Plan"))
     }
 
     @Test
-    fun onlyAcceptShortLinksFromTheServer() {
-        fun local(link: String) = appFragment(link)
-        assertEquals("s=Ab3dE6fG9h", local("$ENGINE/s/Ab3dE6fG9h"))
-        assertNull(local("https://${URI(ENGINE).host}:8481/s/Ab3dE6fG9h"))
-        assertNull(local("https://engine.example/s/Ab3dE6fG9h"))
+    fun onlyThePublishedSiteSuppliesTripFragments() {
+        assertEquals("Jsru3aQDnx5", appFragment("$SITE#Jsru3aQDnx5"))
+        assertNull(appFragment("$ENGINE/s/Ab3dE6fG9h"))
+        assertNull(appFragment("https://${URI(ENGINE).host}:8481/s/Ab3dE6fG9h"))
+        assertNull(appFragment("https://engine.example/s/Ab3dE6fG9h"))
     }
 }

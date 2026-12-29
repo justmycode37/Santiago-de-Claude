@@ -46,7 +46,7 @@ The app asks the server named in [`shared/server.json`](../../shared/server.json
 .\gradlew.bat :app:assembleDebug "-PsantiagoEngine=https://my-engine.example:8480"
 ```
 
-The debug build also handles that server's short links. Release builds use the shared server.
+Release builds use the shared server.
 
 ## The engine in the app
 

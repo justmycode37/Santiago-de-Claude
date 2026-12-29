@@ -95,7 +95,9 @@ internal constructor(
     suspend fun search(request: SearchRequest): SearchResponse =
         unary("Search", request, SearchResponse.parser(), 3_000)
 
-    suspend fun reverse(request: ReverseRequest): Place = cached("CachedReverse", request, Place.parser())
+    suspend fun reverse(request: ReverseRequest): Place =
+        if (!request.hasPos() && request.station.startsWith("st:")) unary("Reverse", request, Place.parser(), 3_000)
+        else cached("CachedReverse", request, Place.parser())
 
     /** (through several places it takes the server many searches) */
     /** With what the engine is asked with again kept as it came: what is measured here never goes to it. */
@@ -104,7 +106,7 @@ internal constructor(
 
     /** No remote fallback or geographic file downloads, even if the local engine is sleeping. */
     private suspend fun <T : MessageLite> cached(method: String, request: MessageLite, parser: Parser<T>): T {
-        val local = sides?.local?.takeIf { it.isReady } ?: throw KanteException(14, "No local timetable.")
+        val local = sides?.local ?: throw KanteException(14, "No local timetable.")
         val answer = withTimeoutOrNull(8_000) { local.ask(method, request.toByteArray(), alone = true) }
         if (answer is LocalEngine.Answer.Refused) throw KanteException(answer.code, answer.said)
         if (answer !is LocalEngine.Answer.Done || method == "CachedRefresh" && !answer.isLive)
@@ -166,11 +168,6 @@ internal constructor(
         cached("CachedIdentify", request, IdentifyResponse.parser())
 
     suspend fun match(request: MatchRequest): MatchResponse = unary("Match", request, MatchResponse.parser())
-
-    suspend fun saveShare(request: SharedJourney): SaveShareResponse =
-        unary("SaveShare", request, SaveShareResponse.parser(), 2_500)
-
-    suspend fun getShare(request: GetShareRequest): SharedJourney = unary("GetShare", request, SharedJourney.parser())
 
     private suspend fun <T : MessageLite> unary(
         method: String,

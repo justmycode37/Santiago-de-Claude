@@ -12,10 +12,8 @@ import app.omniroute.santiago.journeys.swissZone
 import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.asOriginRef
 import app.omniroute.santiago.kante.asRef
+import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.sharing.buildShare
-import app.omniroute.santiago.sharing.ridesKey
-import app.omniroute.santiago.sharing.ridesOf
-import app.omniroute.santiago.sharing.shareVia
 import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalTime
@@ -24,9 +22,6 @@ import kante.v1.Place
 import kante.v1.PlanOptions
 import kante.v1.PlanRequest
 import kante.v1.PlanResponse
-import kante.v1.SharedJourney
-import kante.v1.TimeMode
-import kante.v1.Via
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -61,15 +56,15 @@ internal data class NowQuery(
     val options: PlanOptions,
     val lessOutside: Boolean,
     val evening: Evening? = null,
-    val saved: SharedJourney? = null,
+    val saved: SharedTrip? = null,
 ) {
     fun request(): PlanRequest {
         val request = PlanRequest.newBuilder().setFrom(from.asOriginRef()).setTo(to.asRef()).setOptions(options)
         if (evening != null) request.setTime(evening.arriveBy).setArriveBy(true)
         if (saved != null) {
-            request.setTime(saved.at).setArriveBy(saved.mode == TimeMode.TIME_MODE_ARRIVE)
-            if (saved.hasVia()) {
-                request.addVia(Via.newBuilder().setPlace(shareVia(saved).asRef()).setStayS(saved.viaStayS))
+            request.setTime(saved.at).setArriveBy(saved.arriveBy)
+            for (via in saved.vias) {
+                request.addVia(via.toBuilder().setPlace(via.place.toBuilder().clearName()))
             }
         }
         return request.build()
@@ -77,8 +72,8 @@ internal data class NowQuery(
 }
 
 internal data class NowSelection(val query: NowQuery, val journey: Journey) {
-    val share: SharedJourney
-        get() = query.saved ?: buildShare(query.from, query.to, journey, false, query.options)
+    val trip: SharedTrip
+        get() = query.saved ?: buildShare(query.from, query.to, journey, vias = journey.viaList)
 }
 
 internal data class Reading(
@@ -116,26 +111,15 @@ internal class NowAnswer(
         }
 
     fun read(now: Int): Reading? {
-        query.saved?.let { share ->
-            // A bookmark names specific rides. Never replace a missing connection with the best alternative.
+        query.saved?.let { trip ->
+            // The engine can restore a retimed or renamed ride. Its best alternative is not the saved trip.
+            if (trip.rides == null || !plan.choice.hasWanted()) return null
+            val wanted = plan.choice.wanted
             val match =
-                if (share.rides.isEmpty()) walk
-                else
-                    plan.journeysList.firstOrNull {
-                        val rides = ridesOf(it)
-                        rides == share.rides || ridesKey(rides) == share.rides
-                    }
-            if (match == null) return null
-            // The engine omits the requested stopover. Keep the stored name on the device for the detail view.
+                plan.journeysList.firstOrNull { it.id == wanted } ?: walk?.takeIf { it.id == wanted } ?: return null
             val exact =
-                if (!share.hasVia() || match.viaCount > 0) match
-                else {
-                    val stop =
-                        Via.newBuilder()
-                            .setPlace(shareVia(share).asRef().toBuilder().setName(share.via.title))
-                            .setStayS(share.viaStayS)
-                    match.toBuilder().addVia(stop).build()
-                }
+                if (trip.vias.isEmpty()) match
+                else match.toBuilder().clearVia().addAllVia(trip.vias).build()
             return Reading(NowSelection(query, exact), null, match.arr, false, false, 90)
         }
         val data = JSONObject().put("now", now).put("ways", options)
@@ -179,7 +163,7 @@ internal suspend fun NowQuery.load(
     var page = 0
     while (true) {
         val request = prior?.let { base.toBuilder().setPage(it.earlier).build() } ?: base
-        val chosen = choosing(request, lessOutside, saved, prior?.choice)
+        val chosen = choosing(request, lessOutside, saved?.rides, prior?.choice)
         // Even a normal local Plan can download map pieces specific to a private address.
         val result = withTimeoutOrNull(8_000) { ask("CachedPlan", chosen.toByteArray(), true) }
         if (result is LocalEngine.Answer.Refused && result.code == 5) {

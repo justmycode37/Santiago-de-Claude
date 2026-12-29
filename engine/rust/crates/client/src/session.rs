@@ -317,6 +317,11 @@ impl<S: Source> Session<S> {
         }
     }
 
+    /// It is being opened, or another one is.
+    fn is_at_it(&self) -> bool {
+        self.wanted.is_some() || !matches!(self.opening, Opening::No)
+    }
+
     /// It is worth another try before long, where it is closed.
     pub fn may_open(&self) -> bool {
         self.may_open
@@ -330,7 +335,7 @@ impl<S: Source> Session<S> {
             (true, false) => HINT,
             (true, true) => 0,
         };
-        let is_at_it = self.wanted.is_some() || !matches!(self.opening, Opening::No);
+        let is_at_it = self.is_at_it();
         if self.is_front && self.state == State::Closed && !is_at_it && now - self.checked > pause {
             self.check();
         }
@@ -358,11 +363,12 @@ impl<S: Source> Session<S> {
     pub fn ask(&mut self, id: u64, method: &str, request: Vec<u8>, alone: bool, now: i64) {
         self.now = now;
         let cached = cached_method(method).is_some();
+        // A private request can wait for a timetable already opening. It never starts a download or wakes it.
         if cached {
-            if self.state != State::Open {
+            if self.state != State::Open && !(self.state == State::Closed && self.is_at_it()) {
                 return self.out.push_back(Do::Answer(id, Said::None));
             }
-        } else if self.state == State::Closed {
+        } else if self.state == State::Closed && !(alone && self.is_at_it()) {
             self.again(false, now);
             return self.out.push_back(Do::Answer(id, Said::None));
         } else {
@@ -501,8 +507,7 @@ impl<S: Source> Session<S> {
     /// At most one call of the engine. False: there is nothing to do now.
     fn work_on(&mut self) -> bool {
         if self.work.is_none() {
-            let is_at_it = self.wanted.is_some() || !matches!(self.opening, Opening::No);
-            if self.state == State::Asleep && !(self.line.is_empty() && self.left.is_none()) && !is_at_it {
+            if self.state == State::Asleep && !(self.line.is_empty() && self.left.is_none()) && !self.is_at_it() {
                 self.wanted = self.release.clone();
             }
             if self.open() || self.take_live() {

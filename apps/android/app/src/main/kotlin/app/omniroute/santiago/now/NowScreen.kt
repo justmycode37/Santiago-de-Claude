@@ -26,8 +26,7 @@ import app.omniroute.santiago.inSwitzerland
 import app.omniroute.santiago.journeys.*
 import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.search.coordinatePlace
-import app.omniroute.santiago.sharing.shareFrom
-import app.omniroute.santiago.sharing.shareTo
+import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.storage.metres
 import app.omniroute.santiago.system.hasLocation
 import app.omniroute.santiago.tracking.Follow
@@ -43,9 +42,14 @@ import app.omniroute.santiago.ui.placeIcon
 import app.omniroute.santiago.ui.tr
 import org.json.JSONArray
 
-/** Used as a panel. The planner's selected trip, time, history and departure alarm stay untouched. */
+/** Reading cards never runs the planner. Only a tap on a restored bookmark opens its shared journey. */
 @Composable
-internal fun NowScreen(model: Planner, modifier: Modifier = Modifier, onBack: () -> Unit = { model.back() }) {
+internal fun NowScreen(
+    model: Planner,
+    modifier: Modifier = Modifier,
+    openShared: (SharedTrip) -> Unit = model::openShared,
+    onBack: () -> Unit = { model.back() },
+) {
     val context = LocalContext.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val now = journeyNow().toInt()
@@ -92,33 +96,34 @@ internal fun NowScreen(model: Planner, modifier: Modifier = Modifier, onBack: ()
     }
     @Composable
     fun Saved(card: Bookmark) {
-        val trip = card.trip
-        val share = trip.share
-        val from = shareFrom(share)
-        val to = shareTo(share)
-        val query = NowQuery(from, to, options, prefs.lessOutside, saved = share)
+        val saved = card.trip
+        val trip = saved.trip
+        val query = NowQuery(trip.from, trip.to, options, prefs.lessOutside, saved = trip)
         val result = session.plan(query, card.refresh)
         val pick = result?.reading?.selected
         val whenText =
             when {
                 card.arrived -> tr("Arrived")
-                card.left -> phrase("Left at {1}", swissTime(trip.dep))
-                card.minutes == null -> tr("Leaves at") + " " + dated(trip.dep, now)
+                card.left -> phrase("Left at {1}", swissTime(saved.dep))
+                card.minutes == null -> tr("Leaves at") + " " + dated(saved.dep, now)
                 card.minutes == 0 -> tr("Leaves now")
                 else -> phrase("Leaves in {1} min", card.minutes)
             }
-        val via = if (share.hasVia()) " · " + tr("Via") + " " + share.via.title else ""
-        val title = from.displayName() + " → " + to.displayName()
+        val via =
+            if (trip.vias.isEmpty()) ""
+            else " · " + tr("Via") + " " + trip.vias.joinToString(" → ") { it.place.name }
+        val title = trip.from.displayName() + " → " + trip.to.displayName()
         Group {
             Entry(
                 title,
                 Icons.Rounded.Bookmark,
                 if (pick == null) {
-                    whenText + " · " + swissTime(trip.dep) + " – " + swissTime(trip.arr) + via + "\n" + tr("Timetable")
+                    val times = swissTime(saved.dep) + " – " + swissTime(saved.arr)
+                    whenText + " · " + times + via + "\n" + tr("Timetable")
                 } else {
                     journeyText(pick, result, now) + via
                 },
-                onClick = { if (pick != null) selected = pick else written = trip.id },
+                onClick = { if (pick != null) openShared(pick.trip) else written = saved.id },
             ) {
                 Pin(card.key)
             }

@@ -49,12 +49,6 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="${shareHost}" android:port="${sharePort}" android:pathPrefix="/s/" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="justmycode37.github.io" android:pathPrefix="/Santiago-de-Claude" />
             </intent-filter>
             <!-- A place shared from another app (the share sheet), or an address tapped there (geo:): the trip

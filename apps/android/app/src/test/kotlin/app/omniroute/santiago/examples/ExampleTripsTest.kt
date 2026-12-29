@@ -23,6 +23,7 @@ import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.live.PlanLive
+import app.omniroute.santiago.sharing.viaOf
 import app.omniroute.santiago.storage.Preferences
 import app.omniroute.santiago.transfers.StationTransfers
 import app.omniroute.santiago.transfers.StreetRequests
@@ -37,8 +38,6 @@ import kante.v1.Place
 import kante.v1.PlaceKind
 import kante.v1.PlanRequest
 import kante.v1.PlanResponse
-import kante.v1.ShareEnd
-import kante.v1.SharedJourney
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -258,17 +257,12 @@ class ExampleTripsTest {
         model.arriveBy = by.isNotEmpty()
         x.json.optJSONArray("via")?.objects()?.single()?.let { via ->
             // (this app has no field for a via: it takes one from a shared trip)
-            val end = place(via)
-            val share =
-                SharedJourney.newBuilder()
-                    .setViaStayS(via.optInt("stayMin") * 60)
-                    .setVia(ShareEnd.newBuilder().setTitle(end.name).setPos(end.pos).setKanteId(end.id))
-                    .build()
+            val vias = listOf(viaOf(place(via), via.optInt("stayMin") * 60))
             Planner::class
                 .java
-                .getDeclaredField("sharedVia")
+                .getDeclaredField("sharedVias")
                 .apply { isAccessible = true }
-                .set(model, model.destination to share)
+                .set(model, model.destination to vias)
         }
         model.route()
         ui.waitUntil(12_000) {

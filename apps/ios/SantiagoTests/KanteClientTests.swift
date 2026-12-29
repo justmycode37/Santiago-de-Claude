@@ -115,7 +115,7 @@ final class KanteClientTests: XCTestCase {
     }
 
     private var publicTrip: Kante_V1_PlanRequest {
-        .with { $0.from.id = "st:Bern"; $0.to.id = "st:Thun" }
+        .with { $0.from.id = "st:Bern"; $0.from.exact = true; $0.to.id = "st:Thun" }
     }
 
     func testPrivateRequestsNeverGoOverTheWireWithoutALocalEngine() async throws {
@@ -138,12 +138,15 @@ final class KanteClientTests: XCTestCase {
         _ = try? await c.due(.with { $0.near = point })
         _ = try? await c.identify(.with { $0.pos = point })
         _ = try? await c.reverse(.with { $0.pos = point })
+        _ = try? await c.reverse(.with { $0.station = "st:Bern"; $0.pos = point })
         XCTAssertEqual(wire.asked, [])
         let answer = try await c.plan(publicTrip)
         XCTAssertEqual(answer.later, "p")
         XCTAssertEqual(wire.asked.first, "Plan")
         _ = try? await c.due(.with { $0.station = "st:Bern" })
         XCTAssertTrue(wire.asked.contains("Due"))
+        _ = try? await c.reverse(.with { $0.station = "st:Bern" })
+        XCTAssertTrue(wire.asked.contains("Reverse"))
     }
 
     // MARK: How long it waits

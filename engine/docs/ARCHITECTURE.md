@@ -512,8 +512,8 @@ and from points near them.
 
 Calls: `GetMeta`, `Search`, `Reverse`, `Plan`, `PlanWalk`, `Reach` (the stops walked to from a place, for comparing
 engine builds: `engine/tools/compare`), `Departures`, `GetTrip`, `Refresh`, `GetFormation`, `Vehicles`, `StreamVehicles`, `Due`,
-`Identify`, `Match`, `SaveShare` and `GetShare`. Shared journeys (`engine/rust/crates/server/src/main.rs`) are kept in
-`<data>/shares`; `GET /s/{id}` is the short link's page, which leads to the app (`--share-app`) at `#s={id}`.
+`Identify` and `Match`. Of shared journeys the engine keeps nothing: the link says it all, and `Plan` puts the trip together again from its rides
+([shared-trips.md](../../docs/shared-trips.md)).
 The server also serves the built app (`--app`, default `app/dist`).
 
 ## Product rules that cut across crates

@@ -9,6 +9,7 @@ import app.omniroute.santiago.board.BoardingCoaches
 import app.omniroute.santiago.community.CommunityEngine
 import app.omniroute.santiago.community.eventPlace
 import app.omniroute.santiago.explore.ExploreState
+import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.incoming.Incoming
 import app.omniroute.santiago.incoming.PanelLink
 import app.omniroute.santiago.incoming.SharedFields
@@ -16,14 +17,15 @@ import app.omniroute.santiago.incoming.resolveIncoming
 import app.omniroute.santiago.indoor.RecentStationSigns
 import app.omniroute.santiago.journeys.JoinPreview
 import app.omniroute.santiago.journeys.JourneyData
-import app.omniroute.santiago.journeys.Part
 import app.omniroute.santiago.journeys.closeJoinPreview
 import app.omniroute.santiago.journeys.lists
 import app.omniroute.santiago.journeys.mergeJourneyPage
-import app.omniroute.santiago.journeys.parts
 import app.omniroute.santiago.journeys.planJourneys
 import app.omniroute.santiago.journeys.preferredJourney
+import app.omniroute.santiago.journeys.publicOriginRef
 import app.omniroute.santiago.journeys.sameAs
+import app.omniroute.santiago.journeys.stationIdOnly
+import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.*
 import app.omniroute.santiago.live.PlanLive
 import app.omniroute.santiago.live.networkAvailability
@@ -51,6 +53,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
+import org.json.JSONObject
 import santiago.android.v1.SessionSnapshot
 
 /**
@@ -197,7 +200,7 @@ internal sealed interface Effect {
 
     data class Follow(val journey: Journey, val from: Place, val to: Place) : Effect
 
-    data class Reminder(val trip: SharedJourney, val journey: Journey) : Effect
+    data class Reminder(val trip: SharedTrip, val journey: Journey) : Effect
 }
 
 internal fun Coord.inSwitzerland(): Boolean = withinSwissMap(lat, lon)
@@ -291,9 +294,6 @@ constructor(
     var trip by mutableStateOf<Trip?>(null)
     var loading by mutableStateOf(false)
     var planError by mutableStateOf<String?>(null)
-    var senderTiming by mutableStateOf(false)
-        private set
-
     var coverage by mutableStateOf(TimetableWindow.unknown)
         private set
 
@@ -325,24 +325,10 @@ constructor(
 
     var plannedFrom by mutableStateOf<Place?>(null)
     var plannedTo by mutableStateOf<Place?>(null)
-    /** The stop in between of a shared journey, with the destination it was opened with: gone with another one. */
-    private var sharedVia: Pair<Place, SharedJourney>? = null
+    /** The places on the way of a shared journey, with the destination it was opened with: gone with another one. */
+    private var sharedVias: Pair<Place, List<Via>>? = null
 
-    private fun viaRecord(via: Via, trip: Journey): SharedJourney {
-        val end =
-            ShareEnd.newBuilder()
-                .setPos(via.place.pos)
-                .setTitle(
-                    via.place.name.ifBlank {
-                        trip.parts().firstNotNullOfOrNull { (it as? Part.Ride)?.via?.name?.ifBlank { null } }
-                            ?: "Dropped pin"
-                    },
-                )
-        if (via.place.id.isNotEmpty()) end.setKanteId(via.place.id)
-        return SharedJourney.newBuilder().setVia(end).setViaStayS(via.stayS).build()
-    }
-
-    private fun viaTo(to: Place) = sharedVia?.takeIf { it.first === to }?.second
+    private fun viasTo(to: Place) = sharedVias?.takeIf { it.first === to }?.second.orEmpty()
 
     var travelOptions by mutableStateOf<PlanOptions?>(null)
     var highlightedLeg by mutableStateOf<Int?>(null)
@@ -404,7 +390,7 @@ constructor(
     var waitingFor by mutableStateOf<Locate?>(null)
     private var mapChosen by mutableStateOf(false)
     val privateViewport: Boolean
-        get() = !mapChosen || (plannedTo != null && !publicRequest)
+        get() = !mapChosen || joinPreview != null || (plannedTo != null && !publicRequest)
 
     val explorer = VehicleExplorer()
     val recentSigns = RecentStationSigns()
@@ -461,7 +447,9 @@ constructor(
 
     var retryMap by mutableIntStateOf(0)
     var reminderRevision by mutableIntStateOf(0)
-    private var lastShared: SharedJourney? = null
+    private var lastShared: SharedTrip? = null
+    /** What a link says whose places could not be asked for yet. */
+    private var lastLink: JSONObject? = null
     private var lastCustom: PlanOptions? = null
     private var moveId = 0L
     private var viewportKnown = false
@@ -489,8 +477,7 @@ constructor(
         get() = lastRequest
 
     private var previousConnection: Triple<Journey?, Place?, Place?>? = null
-    // A shared link may supply its own options. Compare the user's preferences
-    // at planning time, not those link options, when returning from settings.
+    // Compare the preferences at planning time when returning from settings.
     private var plannedPreferences: Pair<PlanOptions, Boolean>? = null
 
     private fun routingPreferences() = settings.prefs.options() to settings.prefs.lessOutside
@@ -564,7 +551,7 @@ constructor(
         if (ready) taskStore.schedule(snapshot())
     }
 
-    private fun snapshot(): SessionSnapshot {
+    internal fun snapshot(): SessionSnapshot {
         val saved =
             SessionSnapshot.newBuilder()
                 .setKey(taskKey)
@@ -589,19 +576,21 @@ constructor(
         val result = plan
         val connection = previousConnection
         val selected = connection?.first ?: active
+        lastRequest?.let(saved::setRequest)
+        saved.publicRequest = publicRequest
+        lastLink?.let { saved.sharedLink = it.toString() }
+        lastShared?.rides?.let(saved::setWantedRides)
+        lastCustom?.let(saved::setCustomOptions)
         if (result != null && selected != null) {
             val index = result.journeysList.indexOfFirst { it.sameAs(selected) }
             if (index >= 0 || result.hasWalkOnly() && result.walkOnly.sameAs(selected)) {
                 saved.setPlan(result).setSelection(index).setFreshAtMs(lastRefreshMs)
                 (connection?.second ?: plannedFrom)?.let(saved::setPlannedFrom)
                 (connection?.third ?: plannedTo)?.let(saved::setPlannedTo)
-                lastRequest?.let(saved::setRequest)
-                saved.publicRequest = publicRequest
-                saved.senderTiming = senderTiming
                 plannedPreferences?.let { (options, outside) ->
                     saved.setRoutingPreferences(options).setLessOutside(outside)
                 }
-                highlightedLeg?.let(saved::setFocusedLeg)
+                if (joinPreview == null) highlightedLeg?.let(saved::setFocusedLeg)
             }
         }
         return saved.build()
@@ -651,26 +640,28 @@ constructor(
         onLine = state.onLine
         time = state.time.takeIf { state.hasTime() }
         arriveBy = time != null && state.arriveBy
+        lastRequest = state.request.takeIf { state.hasRequest() }
+        val vias = lastRequest?.viaList.orEmpty()
+        val end = destination ?: state.plannedTo.takeIf { state.hasPlannedTo() }
+        sharedVias = end?.let { it to vias }
+        lastLink = if (state.hasSharedLink()) runCatching { JSONObject(state.sharedLink) }.getOrNull() else null
+        lastCustom = state.customOptions.takeIf { state.hasCustomOptions() }
+        lastShared =
+            if (state.hasWantedRides() && state.hasOrigin() && end != null && state.hasTime())
+                SharedTrip(state.origin, end, state.time, state.wantedRides, vias, state.arriveBy)
+            else null
         if (state.hasPlan() && state.hasSelection()) {
             val result = state.plan
             val selection =
                 if (state.selection == -1 && result.hasWalkOnly()) result.walkOnly
                 else result.journeysList.getOrNull(state.selection)
             if (selection != null) {
-                publicRequest = state.publicRequest
+                publicRequest = state.publicRequest && publicEnds && vias.all(::publicVia)
                 setSchedule(result, state.freshAtMs)
                 active = selection
                 plannedFrom = if (state.hasPlannedFrom()) state.plannedFrom else result.from
                 plannedTo = if (state.hasPlannedTo()) state.plannedTo else result.to
-                lastRequest = state.request.takeIf { state.hasRequest() }
-                senderTiming = state.senderTiming
-                // (the trip through a place that someone shared: to share, save or plan it again as it is)
-                val via = lastRequest?.viaList?.firstOrNull()
-                val end = destination?.takeIf { it == plannedTo } ?: plannedTo
-                if (via != null && via.place.hasPos() && end != null) {
-                    plannedTo = end
-                    sharedVia = end to viaRecord(via, selection)
-                }
+                if (end != null && end == plannedTo) plannedTo = end
                 travelOptions = lastRequest?.options ?: settings.prefs.options()
                 plannedPreferences =
                     if (state.hasRoutingPreferences()) state.routingPreferences to state.lessOutside
@@ -691,7 +682,7 @@ constructor(
             val page = saved.restorePage() ?: break
             if (page == Panel.FollowRide && Follow.state.value == null) continue
             if (page == Panel.Results && plan == null) {
-                if (destination != null && (origin != null || onboard != null)) route()
+                if (lastLink != null || destination != null && (origin != null || onboard != null)) routeAgain()
                 break
             }
             if (page == Panel.Details && active == null) continue
@@ -884,6 +875,9 @@ constructor(
 
     fun clearResult() {
         joinPreview = null
+        lastLink = null
+        lastShared = null
+        lastCustom = null
         if (plannedTo != null) {
             recentSigns.clear()
             clearSigns?.cancel()
@@ -893,7 +887,6 @@ constructor(
         highlightedLeg = null
         loading = false
         planError = null
-        senderTiming = false
         plan = null
         timetable = null
         liveStaleAt = null
@@ -932,21 +925,31 @@ constructor(
             (place.id.startsWith("st:") ||
                 place.id.startsWith("pl:") ||
                 place.id.startsWith("sports:") && ":point:" !in place.id) &&
-            library.places.none { samePlace(it.place, place) }
+            library.places.none { samePlace(it.place, place) || place.hasPos() && it.place.pos == place.pos }
+
+    private fun publicVia(via: Via): Boolean {
+        val ref = via.place
+        if (!ref.id.startsWith("st:")) return false
+        val stop = Place.newBuilder().setId(ref.id).setName(ref.name)
+        if (ref.hasPos()) stop.pos = ref.pos
+        return publicEnd(stop.build())
+    }
 
     private val publicEnds: Boolean
-        get() {
-            if (endpointAccess == false || !publicEnd(origin) || !publicEnd(destination)) return false
-            val via = destination?.let(::viaTo) ?: return true
-            return publicEnd(shareVia(via))
-        }
+        get() =
+            endpointAccess != false &&
+                publicEnd(origin) &&
+                publicEnd(destination) &&
+                destination?.let(::viasTo).orEmpty().all(::publicVia)
 
     val publicSportsTrip: Boolean
         get() =
             publicRequest &&
                 publicEnds &&
                 lastRequest?.let {
-                    it.viaCount == 0 && it.from == origin?.asOriginRef() && it.to == destination?.asRef()
+                    it.viaCount == 0 &&
+                        it.from == origin?.publicOriginRef() &&
+                        it.to == destination?.asRef()?.stationIdOnly()
                 } == true
 
     fun sportDirections(place: Place) {
@@ -984,15 +987,13 @@ constructor(
         origin = trip.from
         destination = trip.to
         onboard = null
-        sharedVia = null
+        sharedVias = null
         time = trip.request.time
         arriveBy = trip.request.arriveBy
-        lastShared = null
-        lastCustom = null
         routeSince = networkReturns
         plannedFrom = trip.from
         plannedTo = trip.to
-        publicRequest = trip.publicTrip
+        publicRequest = trip.publicTrip && publicEnds && trip.request.viaList.all(::publicVia)
         lastRequest = trip.request
         travelOptions = trip.request.options
         plannedPreferences = routingPreferences()
@@ -1773,15 +1774,12 @@ constructor(
         storage["mapView"] = if (satellite) "satellite" else "map"
     }
 
-    /** The last [route] once more, with the shared trip or the options it was for. */
-    fun isSharedJourney(journey: Journey): Boolean = lastShared?.let { matchesShare(journey, it) } == true
+    fun isSharedJourney(journey: Journey): Boolean = lastShared?.rides?.let { it == ridesOf(journey) } == true
 
-    fun routeAgain() = route(lastShared, lastCustom)
+    /** The last [route] once more, with the shared trip or the options it was for; or the last link. */
+    fun routeAgain() = lastLink?.let(::openLink) ?: route(lastShared, lastCustom)
 
-    fun route(shared: SharedJourney? = null, custom: PlanOptions? = null) {
-        lastShared = shared
-        lastCustom = custom
-        routeSince = networkReturns
+    fun route(shared: SharedTrip? = null, custom: PlanOptions? = null) {
         val to =
             destination
                 ?: run {
@@ -1799,22 +1797,20 @@ constructor(
             locate(Locate.PlanStart(fallback))
             return
         }
-        val cacheOnly = !publicEnds
+        val cacheOnly = ride != null || !publicEnds
         val options = custom ?: settings.prefs.options()
         val request =
             PlanRequest.newBuilder()
                 .apply {
-                    if (ride != null) setOnboard(ride) else setFrom(requireNotNull(from).asOriginRef())
-                    setTo(to.asRef())
+                    if (ride != null) setOnboard(ride)
+                    else
+                        setFrom(
+                            if (cacheOnly) requireNotNull(from).asOriginRef()
+                            else requireNotNull(from).publicOriginRef(),
+                        )
+                    setTo(if (cacheOnly) to.asRef() else to.asRef().stationIdOnly())
                     setOptions(options)
-                    if (ride == null)
-                        viaTo(to)?.let {
-                            addVia(
-                                Via.newBuilder()
-                                    .setPlace(shareVia(it).asRef().toBuilder().setName(shareVia(it).name))
-                                    .setStayS(it.viaStayS),
-                            )
-                        }
+                    if (ride == null) addAllVia(viasTo(to))
                     this@Planner.time?.let { setTime(it).setArriveBy(this@Planner.arriveBy) }
                 }
                 .build()
@@ -1822,6 +1818,9 @@ constructor(
         val hike = hikePins?.takeIf { it.includes(to) }
         val routeLines = trails
         clearForPlan(to.takeIf { shared == null })
+        lastShared = shared
+        lastCustom = custom
+        routeSince = networkReturns
         if (hike != null) {
             hikePins = hike
             trails = routeLines
@@ -1841,37 +1840,20 @@ constructor(
         planJob = viewModelScope.launch {
             val prefs = settings.prefs
             try {
-                suspend fun load(query: PlanRequest) =
+                val result =
                     client.planJourneys(
-                        query,
+                        request,
                         prefs.lessOutside,
-                        shared,
+                        shared?.rides,
                         context = getApplication(),
                         cacheOnly = cacheOnly,
                     )
-                var result = load(request)
-                var chosen = shared?.let { s -> result.journeysList.find { matchesShare(it, s) } }
-                if (shared != null && chosen == null && shared.rides.isNotBlank()) {
-                    val retry = request.toBuilder().setTime(request.time + if (request.arriveBy) 900 else -900)
-                    if (shared.hasOptions() && !prefs.needsStepFree && !prefs.noEscalators)
-                        retry.setOptions(shared.options)
-                    val other =
-                        try {
-                            load(retry.build())
-                        } catch (_: IOException) {
-                            ensureActive()
-                            null
-                        }
-                    ensureActive()
-                    chosen = other?.journeysList?.find { matchesShare(it, shared) }
-                    if (chosen != null && other != null) {
-                        lastRequest = retry.build()
-                        senderTiming = retry.options != request.options
-                        travelOptions = retry.options
-                        result = other
-                    } else tell("That connection is no longer available. Here are the alternatives.")
-                }
+                val chosen =
+                    (result.journeysList + listOfNotNull(result.walkOnly.takeIf { result.hasWalkOnly() })).find {
+                        result.choice.hasWanted() && it.id == result.choice.wanted
+                    }
                 ensureActive()
+                if (shared != null) tellChanges(shared, chosen, result)
                 plannedFrom = from ?: result.from
                 setSchedule(result)
                 val pick = chosen ?: preferredJourney(result, arriveBy)
@@ -1881,9 +1863,7 @@ constructor(
                     refreshCoverage()
                 } else {
                     moveRouteFit()
-                    if (chosen != null || (shared != null && shared.rides.isEmpty() && result.hasWalkOnly())) {
-                        details(chosen ?: result.walkOnly)
-                    }
+                    if (chosen != null) details(chosen)
                 }
             } catch (e: IOException) {
                 ensureActive()
@@ -1904,7 +1884,7 @@ constructor(
         val current = plan ?: return
         val request = lastRequest ?: return
         if (cursor.isEmpty() || loading) return
-        val cacheOnly = !publicRequest
+        val cacheOnly = !publicRequest || !publicEnds || !request.viaList.all(::publicVia)
         loading = true
         planJob = viewModelScope.launch {
             try {
@@ -1929,10 +1909,11 @@ constructor(
                         val pattern =
                             if (earlier) "No earlier journeys. The timetable starts on {1}."
                             else "No later journeys. The timetable ends on {1}."
-                        tell(app.omniroute.santiago.i18n.AppLocalization.format(pattern, day.toString()))
+                        tell(AppLocalization.format(pattern, day.toString()))
                     }
                 }
                 ensureActive()
+                publicRequest = !cacheOnly
                 setSchedule(merged)
                 active = plan?.journeysList?.firstOrNull { it.sameAs(active) } ?: active
             } catch (e: IOException) {
@@ -1955,11 +1936,15 @@ constructor(
         lastRefreshMs = freshAt
         timetable = result
         plan = result
-        liveReader =
-            PlanLive(if (publicRequest) client::refresh else client::cachedRefresh) { trip, options ->
-                refineTransfers(getApplication(), trip, options, client)
-            }
+        liveReader = planReader()
         liveStaleAt = null
+    }
+
+    private fun planReader(): PlanLive {
+        val remote = publicRequest
+        return PlanLive(if (remote) client::refresh else client::cachedRefresh) { trip, options ->
+            refineTransfers(getApplication(), trip, options, client.takeIf { remote })
+        }
     }
 
     /**
@@ -1968,7 +1953,12 @@ constructor(
      */
     suspend fun refreshTimes(force: Boolean = false, now: Long = System.currentTimeMillis()): Boolean {
         val selected = active ?: return true
+        if (joinPreview != null) return true
         if (previousConnection != null && !publicSportsTrip) return true
+        if (publicRequest && !publicEnds) {
+            publicRequest = false
+            liveReader = planReader()
+        }
         val reader = liveReader ?: return true
         val rows = plan
         val visible = panel
@@ -1983,7 +1973,15 @@ constructor(
                 force = force,
             )
         currentCoroutineContext().ensureActive()
-        if (selected !== active || rows !== plan || reader !== liveReader || panel != visible || loading) return true
+        if (
+            joinPreview != null ||
+                selected !== active ||
+                rows !== plan ||
+                reader !== liveReader ||
+                panel != visible ||
+                loading
+        )
+            return true
         if (result.answered == null) {
             liveStaleAt = null
             return true
@@ -2045,29 +2043,30 @@ constructor(
         }
     }
 
-    fun shareRecord(): SharedJourney? {
+    fun shareRecord(): SharedTrip? {
+        if (joinPreview != null) return null
         val from = plannedFrom ?: return null
         val to = plannedTo ?: return null
         val journey = active ?: return null
         val listed = plan?.lists(journey) == true
-        val via = viaTo(to)
         return buildShare(
             from,
             to,
             journey,
             arriveBy && listed,
-            travelOptions ?: settings.prefs.options(),
-            via?.via,
-            via?.viaStayS ?: 0,
+            journey.viaList.ifEmpty { viasTo(to) },
         )
     }
 
+    /** The journey on show as others get it: without where the traveller is. */
+    private fun sent(): SentTrip? = shareRecord()?.let { trip -> active?.let { sentTrip(trip, it) } }
+
     fun save() {
         val record = shareRecord() ?: return
-        val bookmark = bookmarkFor(record, active ?: return, senderTiming) ?: return
-        val previous = library.findTrip(bookmark.share)
+        val bookmark = bookmarkFor(record, active ?: return) ?: return
+        val previous = library.findTrip(bookmark.trip)
         if (previous == null) {
-            if (library.saveTrip(bookmark.share, bookmark.dep, bookmark.arr)) tell("Journey saved")
+            if (library.saveTrip(bookmark.trip, bookmark.dep, bookmark.arr)) tell("Journey saved")
             else tell("Could not save this journey. You can keep up to 20 at a time.")
         } else {
             library.removeTrip(previous.id)
@@ -2075,46 +2074,92 @@ constructor(
         }
     }
 
-    fun share() {
-        val share = shareForAll(shareRecord() ?: return, active ?: return)
-        viewModelScope.launch {
-            val url =
-                try {
-                    val id = client.saveShare(share).id
-                    if (id.matches(Regex("[a-zA-Z0-9]{10}"))) "$ENGINE/s/$id" else shareLink(share)
-                } catch (_: IOException) {
-                    shareLink(share)
+    /** What is no longer as it was in [shared]; then its rides are called as they are now. */
+    private fun tellChanges(shared: SharedTrip, found: Journey?, answer: PlanResponse) {
+        val isEmpty = answer.journeysCount == 0 && !answer.hasWalkOnly()
+        val changes =
+            answer.choice.changesList
+                .filter { it.stop.isNotEmpty() }
+                .map {
+                    val dep = swissTime(it.dep)
+                    when {
+                        !it.hasDepNow() -> AppLocalization.format("The {1} from {2} no longer runs.", dep, it.stop)
+                        it.hasLineNow() ->
+                            AppLocalization.format("The {1} from {2} is now line {3}", dep, it.stop, it.lineNow)
+                        else ->
+                            AppLocalization.format(
+                                "Now leaves {1} at {2} instead of {3}",
+                                it.stop,
+                                swissTime(it.depNow),
+                                dep,
+                            )
+                    }
                 }
-            send(Effect.Share(share.description, url))
+        when {
+            // (with nothing to choose from, the page says so)
+            changes.isEmpty() && isEmpty -> {}
+            shared.rides == null -> tell("This older link doesn’t say which trains. These leave around its time.")
+            changes.isNotEmpty() -> tell(changes.joinToString("\n"))
+            found == null -> tell("That connection is no longer available. Here are the alternatives.")
         }
+        val now = if (found == null) null else shared.copy(rides = ridesOf(found))
+        // (an older link, once it has been opened, is a search as any other)
+        lastShared = now ?: shared.takeIf { it.rides != null }
+        if (now == null || found == null || now == shared) return
+        bookmarkFor(now, found)?.let { library.renewTrip(shared, it.trip, it.dep, it.arr) }
     }
 
-    fun openShared(share: SharedJourney) {
-        if (!share.hasFrom() || !share.hasTo() || share.at <= 0) {
-            tell("Invalid journey link")
-            return
-        }
-        origin = shareFrom(share)
-        destination = shareTo(share)
-        tripEnds = if (library.findTrip(share) != null) TripEnds(origin, destination, false) else null
-        sharedVia = if (share.hasVia()) destination?.let { it to share } else null
+    fun share() {
+        val sent = sent() ?: return
+        send(Effect.Share(sent.description, sent.link.orEmpty()))
+    }
+
+    fun openShared(trip: SharedTrip) {
+        origin = trip.from
+        destination = trip.to
+        sharedVias = trip.to to trip.vias
+        tripEnds = if (library.findTrip(trip) != null) TripEnds(origin, destination, false) else null
         onboard = null
-        time = share.at
-        arriveBy = share.mode == TimeMode.TIME_MODE_ARRIVE
-        route(share)
+        time = trip.at
+        arriveBy = trip.arriveBy
+        route(trip)
     }
 
-    fun openShareId(id: String) {
-        linkJob?.cancel()
-        linkJob = viewModelScope.launch {
-            try {
-                val shared = client.getShare(GetShareRequest.newBuilder().setId(id).build())
-                linkJob = null
-                openShared(shared)
-            } catch (e: IOException) {
-                tell(e.readable())
+    /** A link to a trip, by what comes after its "#". */
+    fun openLink(fragment: String) {
+        val said = readShareLink(fragment, EngineClock.nowS())
+        if (said == null) tell(UNREADABLE) else openLink(said)
+    }
+
+    private fun openLink(said: JSONObject) {
+        clearForPlan(null)
+        lastLink = said
+        sharedVias = null
+        tripEnds = null
+        routeSince = networkReturns
+        origin = null
+        destination = null
+        onboard = null
+        time = null
+        showResults(Follow.state.value != null)
+        loading = true
+        // (not at once: an older link needs no answer, and its plan would be there before this job)
+        planJob =
+            viewModelScope.launch(Dispatchers.Main) {
+                try {
+                    val trip = client.sharedTrip(said)
+                    ensureActive()
+                    if (trip != null) return@launch openShared(trip)
+                    lastLink = null
+                    closeResults()
+                    tell(UNREADABLE)
+                } catch (e: IOException) {
+                    ensureActive()
+                    planError = e.readable()
+                } finally {
+                    if (isActive) loading = false
+                }
             }
-        }
     }
 
     fun cancelPendingLink() {
@@ -2255,6 +2300,7 @@ constructor(
     }
 }
 
+private const val UNREADABLE = "This shared journey could not be read."
 internal const val NOT_REACHED = "Could not reach the journey planner. Check your connection."
 
 internal fun IOException.readable() =

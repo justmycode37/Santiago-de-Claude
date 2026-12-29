@@ -2,13 +2,15 @@ package app.omniroute.santiago.journeys
 
 import android.content.Context
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.asOriginRef
 import app.omniroute.santiago.transfers.stationTransfers
 import kante.v1.Choice
 import kante.v1.Choose
 import kante.v1.Journey
+import kante.v1.Place
+import kante.v1.PlaceRef
 import kante.v1.PlanRequest
 import kante.v1.PlanResponse
-import kante.v1.SharedJourney
 import kante.v1.Via
 import kante.v1.WalkKind
 import kante.v1.Wanted
@@ -17,53 +19,66 @@ import kotlinx.coroutines.withContext
 
 /**
  * The engine chooses which journeys are shown, in what order and which one first, alike in every app
- * (docs/journeys.md): its answer has a `choice`. [shared]: a journey to find again. [shown]: the choice so far, for a
- * further page.
+ * (docs/journeys.md): its answer has a `choice`. [wanted]: the rides of a journey to show again (docs/shared-trips.md).
+ * [shown]: the choice so far, for a further page.
  */
 suspend fun KanteClient.planJourneys(
     request: PlanRequest,
     lessOutside: Boolean = false,
-    shared: SharedJourney? = null,
+    wanted: String? = null,
     shown: Choice? = null,
     context: Context? = null,
     cacheOnly: Boolean = false,
 ): PlanResponse =
     withContext(Dispatchers.Default) {
-        val query = choosing(request.withoutNames(), lessOutside, shared, shown)
-        val answer = (if (cacheOnly) cachedPlan(query) else plan(query)).asked(request.viaList)
-        context
-            ?.let { stationTransfers(it, if (cacheOnly) null else this@planJourneys) }
-            ?.refine(answer, request.options) ?: answer
+        val local = cacheOnly || request.viaList.any { !it.place.id.startsWith("st:") }
+        val query = choosing(request.forPlanning(local), lessOutside, wanted, shown)
+        val answer = (if (local) cachedPlan(query) else plan(query)).asked(request.viaList)
+        context?.let { stationTransfers(it, if (local) null else this@planJourneys) }?.refine(answer, request.options)
+            ?: answer
     }
 
-/** What a place on the way is called is for the traveller to read: the engine needs only where it is. */
-private fun PlanRequest.withoutNames(): PlanRequest =
-    if (viaList.none { it.place.hasName() }) this
-    else
-        toBuilder()
-            .clearVia()
-            .addAllVia(viaList.map { it.toBuilder().setPlace(it.place.toBuilder().clearName()).build() })
-            .build()
+/** The engine can start the walk to the platform at the station's canonical point. */
+internal fun Place.publicOriginRef(): PlaceRef =
+    if (id.startsWith("st:")) PlaceRef.newBuilder().setId(id).setExact(hasPos()).build() else asOriginRef()
+
+internal fun PlaceRef.stationIdOnly(): PlaceRef =
+    if (id.startsWith("st:")) PlaceRef.newBuilder().setId(id).build() else this
+
+/** Display names and the precise positions that accompany public station IDs stay on the phone. */
+private fun PlanRequest.forPlanning(cacheOnly: Boolean): PlanRequest {
+    fun PlaceRef.endpoint(start: Boolean = false): PlaceRef {
+        if (cacheOnly || !id.startsWith("st:")) return if (hasName()) toBuilder().clearName().build() else this
+        return if (start && (exact || hasPos())) PlaceRef.newBuilder().setId(id).setExact(true).build()
+        else stationIdOnly()
+    }
+    val request = toBuilder()
+    if (hasFrom()) request.from = from.endpoint(start = true)
+    if (hasTo()) request.to = to.endpoint()
+    viaList.forEachIndexed { index, via -> request.setVia(index, via.toBuilder().setPlace(via.place.endpoint())) }
+    return request.build()
+}
 
 /** The engine does not say of a journey where it was asked to go through. */
-private fun PlanResponse.asked(vias: List<Via>): PlanResponse =
-    if (vias.isEmpty()) this
-    else toBuilder().clearJourneys().addAllJourneys(journeysList.map { it.toBuilder().addAllVia(vias).build() }).build()
+private fun PlanResponse.asked(vias: List<Via>): PlanResponse {
+    if (vias.isEmpty()) return this
+    fun Journey.withVias() = toBuilder().clearVia().addAllVia(vias)
+    val answer = toBuilder()
+    journeysList.forEachIndexed { index, journey -> answer.setJourneys(index, journey.withVias()) }
+    if (hasWalkOnly()) answer.setWalkOnly(walkOnly.withVias())
+    return answer.build()
+}
 
 /** [request] with what the engine chooses by. */
 internal fun choosing(
     request: PlanRequest,
     lessOutside: Boolean,
-    shared: SharedJourney? = null,
+    wanted: String? = null,
     shown: Choice? = null,
 ): PlanRequest {
     val choose = Choose.newBuilder().setLessOutside(lessOutside)
     if (shown != null) choose.setShown(shown)
-    if (shared != null) {
-        choose
-            .setAsSent(shared.hasOptions() && shared.options == request.options)
-            .setWanted(Wanted.newBuilder().setRides(shared.rides).apply { if (shared.hasCore()) setCore(shared.core) })
-    }
+    if (wanted != null) choose.setWanted(Wanted.newBuilder().setRides(wanted))
     return request.toBuilder().setChoose(choose).build()
 }
 

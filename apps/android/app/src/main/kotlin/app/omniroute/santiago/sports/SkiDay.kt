@@ -6,7 +6,9 @@ import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.leftOut
 import app.omniroute.santiago.journeys.mergeJourneyPage
 import app.omniroute.santiago.journeys.missed
+import app.omniroute.santiago.journeys.publicOriginRef
 import app.omniroute.santiago.journeys.shownArr
+import app.omniroute.santiago.journeys.stationIdOnly
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.Rules
@@ -190,10 +192,10 @@ internal class DayPlan(
     fun open(j: Journey) = SkiDayJourney(from, to, request, result, j, publicTrip)
 }
 
-private fun SkiDayHost.request(from: Place, to: Place, time: Int, arrive: Boolean) =
+private fun SkiDayHost.request(from: Place, to: Place, time: Int, arrive: Boolean, publicTrip: Boolean) =
     PlanRequest.newBuilder()
-        .setFrom(from.asOriginRef())
-        .setTo(to.asRef())
+        .setFrom(if (publicTrip) from.publicOriginRef() else from.asOriginRef())
+        .setTo(if (publicTrip) to.asRef().stationIdOnly() else to.asRef())
         .setOptions(options)
         .setTime(time)
         .setArriveBy(arrive)
@@ -245,7 +247,14 @@ internal suspend fun compareValleys(
                                 coord(lift.line.firstLat, lift.line.firstLon),
                                 lift.name.ifBlank { SportsText.liftKind(lift.kind) },
                             )
-                        val request = host.request(from, to, if (draft.soonest) now else deadline, !draft.soonest)
+                        val request =
+                            host.request(
+                                from,
+                                to,
+                                if (draft.soonest) now else deadline,
+                                !draft.soonest,
+                                draft.publicTrip,
+                            )
                         try {
                             val result =
                                 host.client.sportsPlan(request, draft.publicTrip, host.lessOutside, context = context)
@@ -325,7 +334,7 @@ internal suspend fun skiHome(context: Context?, host: SkiDayHost, day: LocalDate
     val from = choice.trip.to
     val to = choice.trip.from
     val next = day.plusDays(1)
-    val request = host.request(from, to, next.atHour(5), true)
+    val request = host.request(from, to, next.atHour(5), true, choice.trip.publicTrip)
     val publicTrip = choice.trip.publicTrip
     suspend fun load(prior: PlanResponse?) =
         host.client.sportsPlan(

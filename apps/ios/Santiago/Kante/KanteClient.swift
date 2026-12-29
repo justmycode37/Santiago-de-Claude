@@ -151,7 +151,8 @@ nonisolated final class KanteClient: @unchecked Sendable {
     func reverse(_ r: Kante_V1_ReverseRequest) async throws
         -> Kante_V1_Place
     {
-        try await cached("CachedReverse", r)
+        if !r.hasPos, r.station.hasPrefix("st:") { return try await unary("Reverse", r, timeout: 3) }
+        return try await cached("CachedReverse", r)
     }
     /// Only a trip between public stops can go to the server. Check the full request again on every page and retry.
     func plan(_ r: Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse {
@@ -232,16 +233,6 @@ nonisolated final class KanteClient: @unchecked Sendable {
     }
     func match(_ r: Kante_V1_MatchRequest) async throws -> Kante_V1_MatchResponse {
         try await unary("Match", r)
-    }
-    func saveShare(_ r: Kante_V1_SharedJourney) async throws -> Kante_V1_SaveShareResponse {
-        try await unary(
-            "SaveShare",
-            r,
-            timeout: 2.5
-        )
-    }
-    func share(_ r: Kante_V1_GetShareRequest) async throws -> Kante_V1_SharedJourney {
-        try await unary("GetShare", r)
     }
 
     /// The live vehicles as a stream: one `VehiclesResponse` per update, until the task is cancelled.
@@ -494,10 +485,10 @@ private nonisolated final class PartsReader: NSObject, URLSessionDataDelegate, S
 
 private nonisolated extension Kante_V1_PlanRequest {
     var stationsOnly: Bool {
-        func station(_ p: Kante_V1_PlaceRef) -> Bool {
-            p.id.hasPrefix("st:") && !p.hasPos && !p.hasName && !p.hasHeading && !p.hasQuay && !p.exact
+        func station(_ p: Kante_V1_PlaceRef, origin: Bool = false) -> Bool {
+            p.id.hasPrefix("st:") && !p.hasPos && !p.hasName && !p.hasHeading && !p.hasQuay && (origin || !p.exact)
         }
-        return station(from) && station(to) && via.allSatisfy { station($0.place) && $0.station.isEmpty }
+        return station(from, origin: true) && station(to) && via.allSatisfy { station($0.place) && $0.station.isEmpty }
     }
 }
 

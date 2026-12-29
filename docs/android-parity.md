@@ -6,8 +6,8 @@ The APK uses Kotlin, Compose and MapLibre. The app reads station, sports, Explor
 
 | | iPhone | Website | Android today |
 | --- | --- | --- | --- |
-| Stops on the way, with time to stay | yes | yes | Shared trips and replanning still need the full stop list (#768) |
-| Join a friend's shared trip from where you are | yes | yes | Compare routes from an on-device start. Map overlays and guidance for joined routes remain open (#783). |
+| Stops on the way, with time to stay | yes | yes | Shared trips keep their stops. Replanning during guidance still goes straight to the destination. |
+| Join a friend's shared trip from where you are | yes | yes | Compare routes from an on-device start, see the friend's route on the map and start guidance for the selected route. |
 | Bell that hears of delays on every page of the app, with "5 more minutes" and "Find another way" | yes | no | The bell hears of them only while its trip is on screen |
 | Next step and "Find another way" on the trip notification | yes | no | Only "Stop guidance" |
 | Widgets for the next trip and saved places | yes | no | Only departures |
@@ -36,7 +36,7 @@ Small differences in how the same trip is shown are in [shared/example-trips/kno
 | 3D stations, indoor walk, platform view | The 3D stations add-on includes translucent station models on the tilted map, indoor routes, sign matching, first-person walks and coach selection. | Both use measured station data. Coach shapes, windows and fittings are schematic. Sector signs guide boarding because precise door positions are unavailable. |
 | Scan stop signs, AR camera | Yes, with the AR camera add-on. In 32-bit debug builds it names no stop and no departure (#756) | The gallery can identify a stop but cannot establish your indoor position. |
 | Saved places, saved trips, history | Local preferences | See settings and history below |
-| Share a trip or place, receive a share | Yes | Unknown fragments show an unavailable-link message. |
+| Share a trip or place, receive a share | A [trip link](shared-trips.md) can be created offline. On 32-bit phones the app sends text only. | Unknown fragments show an unavailable-link message. |
 | Fares and trip history | The journey shows a 2nd-class quote when available. Half Fare is in Settings. With the fare add-on, only confirmed journeys enter the fare history. | No web address, see routes |
 | Hiking, events | Hiking includes imported GPX files and an interactive height profile. Event search matches original and translated words using the on-device catalogue. | Both have a web address, see routes |
 | Places on the map, ski, MTB | Add-ons. Ski and bike routes keep the selected area and alternative across a public transport lookup in the same session. The piste viewer can zoom and reset the operator’s image on supported maps. | No dedicated web address, see routes |
@@ -51,14 +51,14 @@ Small differences in how the same trip is shown are in [shared/example-trips/kno
 | Incoming | Result |
 | --- | --- |
 | `#settings`, `#settings/language`, `#skiday/<area>[/YYYY-MM-DD]`, `#settings/addons`, `#hikes`, `#hike/<id>`, `#event/<id>` | Native panel. An add-on that is off is offered first |
-| `#s=<10 characters>`, `#r=…`, `#journey=…` | Native shared journey. A bad one says "Invalid journey link" |
+| Letters and digits (`#Jsru3aQDnx5`), older `#r=…` | Native [shared trip](shared-trips.md), after the words below. A bad one says "This shared journey could not be read." |
 | `#go=home`, `#go=work`, `#go=recent` | Native shortcut trip |
 | `#go=board&id=<UIC>`, `#go=departures` | Native stop board. Departures opens the nearest board within 1 km. It waits up to five seconds for a permitted location fix, then uses the map centre. **Search places → Departures** opens the list directly. |
 | `#go=share…`, `geo:`, shared text | Native place and trip. Outside Switzerland the pin is refused |
 | Any other non-empty fragment | Unavailable-link message |
 | Notification Follow action, departure reminder tap | Native follow panel or journey |
 
-Accepted hosts are `/s/…` on the server in [`shared/server.json`](../shared/server.json), with its port, and `justmycode37.github.io/Santiago-de-Claude`, plus `text/plain` shares and `geo:`. They are not verified app links, so Android opens them here once "Open supported links" is on. Shortened Google Maps links are followed for their coordinates (`incoming/MapsRedirects.kt`).
+Accepted are `justmycode37.github.io/Santiago-de-Claude`, plus `text/plain` shares and `geo:`. They are not verified app links, so Android opens them here once "Open supported links" is on. Shortened Google Maps links are followed for their coordinates (`incoming/MapsRedirects.kt`).
 
 ## Settings and history
 
@@ -80,7 +80,7 @@ Release APKs require Android 8.0 (API 26) or later on arm64-v8a or x86_64. Setti
 
 - Native uses the platform `LocationManager` with no Play services. The visible map prefers the fused provider on Android 12 and later and otherwise GPS and network. Approximate permission is accepted.
 - The service asks for fused, otherwise GPS when precise and network at five seconds or slower. `FixPolicy` rejects stale or out-of-order samples and the visible map drops fixes older than two minutes.
-- A position goes to the server only inside a request, such as a trip start, and as the squares of the map that the [engine in the app](../apps/android/docs/engine.md) loads. Live vehicles are asked for by map area.
+- Plans from GPS or saved places, including later pages and private walking routes, use the [engine in the app](../apps/android/docs/engine.md). A missing local answer cannot trigger a server retry or a route-specific download. Vehicle lookups around the phone use the same local session. The map itself loads tiles for the visible area.
 - Fare lookup sends station ids and scheduled times. A place share carries a name and a pin only. Cleartext HTTP is off.
 - Sign recognition runs on the phone. The camera loads ONNX Runtime when processing frames. Its automatic telemetry provider is removed and telemetry is disabled on the runtime environment. Up to five confirmed live sign readings are eligible for the next station view for two minutes. The indoor tracker requires a recent, accurate fix near that station to use them. It can compare a line and destination against cached departures. Neither camera frames nor sign text are uploaded by this flow.
 
@@ -88,7 +88,7 @@ Release APKs require Android 8.0 (API 26) or later on arm64-v8a or x86_64. Setti
 
 | Source | Used by native for |
 | --- | --- |
-| Kante engine, on the server in [`shared/server.json`](../shared/server.json) | Trips, walks, live, departures, search, formation, short journey links |
+| Kante engine, on the server in [`shared/server.json`](../shared/server.json) | Trips, walks, live, departures, search, formation |
 | swisstopo vector tiles | Streets, place names and the main map’s fallback buildings |
 | swisstopo 3D Tiles | Surveyed buildings in close tilted views on the main map and in 3D terrain, when Buildings in 3D is enabled |
 | swisstopo WMTS and Mapterhorn | The 3D terrain screen and the hiking route layer |

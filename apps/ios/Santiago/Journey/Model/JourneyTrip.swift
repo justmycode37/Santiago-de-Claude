@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// One trip as it is planned (`startJourney` of apps/web/src/app/pill.ts): what is asked for, and which of the ways to ask fits: plain, the journey of a link, or onto a friend's trains.
+// One trip as it is planned (`startJourney` of apps/web/src/app/pill.ts): what is asked for, and which of the ways to ask fits: plain, or onto a friend's trains.
 
 nonisolated extension JourneyEnd {
     init(_ p: AppPlace) {
@@ -40,8 +40,8 @@ nonisolated struct JourneyEngine: Sendable {
     var trip: @Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip
     /// Journeys as they run now, and what each of them says.
     var refresh: @Sendable ([Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse
-    var saveShare: @Sendable (Kante_V1_SharedJourney) async throws -> Kante_V1_SaveShareResponse
-    var share: @Sendable (Kante_V1_GetShareRequest) async throws -> Kante_V1_SharedJourney
+    /// What a place is called: a station, or what stands at a point.
+    var reverse: @Sendable (Kante_V1_ReverseRequest) async throws -> Kante_V1_Place
     /// `trip` for a ride whose times are known already: it fails where only the timetable is there. nil: as `trip`.
     var newsOfTrip: (@Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip)?
 
@@ -57,10 +57,8 @@ nonisolated struct JourneyTrip: Sendable {
     var via: JourneyVia?
     var options: Kante_V1_PlanOptions
     var lessOutside = false
-    /// The journey a link or a saved one asks for.
-    var wanted: SharedJourney?
-    /// `wanted` is opened again, not from a link: the time picked (`query`) stays, wherever it is found.
-    var isReopened = false
+    /// The rides of a link or a saved journey: the engine shows it again, whatever the time.
+    var wanted: String?
     /// The friend's journey to get onto.
     var friend: Journey?
 
@@ -68,7 +66,6 @@ nonisolated struct JourneyTrip: Sendable {
         var result: PlanResult?
         /// The time it is for, where that is not the one asked for.
         var query: JourneyTimeQuery?
-        var bySender = false
         var meetings: [String: Meeting] = [:]
     }
 
@@ -110,19 +107,7 @@ nonisolated struct JourneyTrip: Sendable {
                 query: leaveNow
             )
         }
-        if var wanted {
-            wanted.via = via
-            let f = try await planner.find(
-                wanted,
-                at: isReopened ? query : nil,
-                from: from.coordinate,
-                fromStation: from.station,
-                options: options,
-                lessOutside: lessOutside
-            )
-            return Outcome(result: f.result, query: f.query, bySender: f.bySender)
-        }
-        return Outcome(result: try await planner.journeys(request(query), lessOutside: lessOutside))
+        return Outcome(result: try await planner.journeys(request(query), lessOutside: lessOutside, wanted: wanted))
     }
 
     /// "Arrive by" when the friend does, to the whole minute.

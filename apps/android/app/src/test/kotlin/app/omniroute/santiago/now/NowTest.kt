@@ -4,8 +4,9 @@ import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
-import app.omniroute.santiago.sharing.ridesKey
+import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.sharing.ridesOf
+import app.omniroute.santiago.sharing.viaOf
 import app.omniroute.santiago.storage.SavedPlace
 import app.omniroute.santiago.storage.SavedTrip
 import java.time.LocalDate
@@ -27,8 +28,17 @@ class NowTest {
             RideLeg.newBuilder()
                 .setTripId(id)
                 .setServiceDate("2026-03-28")
-                .setFrom(StopCall.newBuilder().setDep(dep).setSeq(1))
-                .setTo(StopCall.newBuilder().setArr(dep + 150).setSeq(2))
+                .setLine(Line.newBuilder().setName("IC 1"))
+                .setFrom(
+                    StopCall.newBuilder()
+                        .setQuay(Quay.newBuilder().setStationId("st:A"))
+                        .setAimedDep(dep)
+                        .setDep(dep)
+                        .setSeq(1),
+                )
+                .setTo(
+                    StopCall.newBuilder().setQuay(Quay.newBuilder().setStationId("st:B")).setArr(dep + 150).setSeq(2),
+                )
                 .setCancelled(cancelled)
         return Journey.newBuilder()
             .setId(id)
@@ -41,15 +51,31 @@ class NowTest {
     @Test
     fun aCommonTrainDoesNotReplaceTheSavedFeeder() {
         val train = ride("IC")
-        val plan = PlanResponse.newBuilder().addJourneys(train).build()
-        val core = ridesOf(train)
-        fun match(rides: String): Journey? {
-            val saved = SharedJourney.newBuilder().setRides(rides).setCore(core).build()
-            return NowAnswer(query.copy(saved = saved), plan, true, 0).read(100)?.selected?.journey
+        val choice = Choice.newBuilder().setBest(train.id)
+        val plan = PlanResponse.newBuilder().addJourneys(train)
+        val saved = SharedTrip(here, home, 60, "st:C|90|st:A|B2 " + ridesOf(train))
+        fun match(trip: SharedTrip): Journey? {
+            val response = plan.setChoice(choice).build()
+            return NowAnswer(query.copy(saved = trip), response, true, 0).read(100)?.selected?.journey
         }
-        assertNull(match("bus|2026-03-28|1|2 " + core))
-        assertEquals(train, match(core))
-        assertEquals(train, match(ridesKey(core)))
+        assertNull(match(saved))
+        assertNull(match(saved.copy(rides = ridesOf(train))))
+        choice.setWanted("missing")
+        assertNull(match(saved))
+        choice.setWanted(train.id)
+        assertNull(match(saved.copy(rides = null)))
+        assertEquals(train, match(saved.copy(rides = ridesOf(train))))
+    }
+
+    @Test
+    fun aWalkAlsoNeedsTheEnginesConfirmation() {
+        val saved = query.copy(saved = SharedTrip(here, home, 100, ""))
+        val walk = Walk.newBuilder().setKind(WalkKind.WALK_KIND_DIRECT).setDep(100).setArr(250)
+        val direct = Journey.newBuilder().setId("walk").setDep(100).setArr(250).addLegs(Leg.newBuilder().setWalk(walk))
+        val plan = PlanResponse.newBuilder().setWalkOnly(direct)
+        assertNull(NowAnswer(saved, plan.build(), false, 0).read(100))
+        plan.setChoice(Choice.newBuilder().setWanted("walk"))
+        assertEquals("walk", NowAnswer(saved, plan.build(), false, 0).read(100)?.selected?.journey?.id)
     }
 
     @Test
@@ -129,24 +155,49 @@ class NowTest {
     }
 
     @Test
-    fun savedTripRetainsTimeDirectionAndViaWithoutItsName() {
-        val share =
-            SharedJourney.newBuilder()
-                .setAt(123456)
-                .setMode(TimeMode.TIME_MODE_ARRIVE)
-                .setVia(ShareEnd.newBuilder().setTitle("Private stop").setPos(here.pos))
-                .setViaStayS(600)
+    fun savedTripKeepsAllStopsPrivateAndUsesTheRestoredRideEvenWhenItsTimeChanged() = runBlocking {
+        val first = Place.newBuilder().setId("st:V").setName("Private stop").setPos(coord(46.97, 7.51)).build()
+        val second = Place.newBuilder().setName("Second stop").setPos(coord(46.99, 7.71)).build()
+        val vias = listOf(viaOf(first, 600), viaOf(second, 120))
+        val saved = SharedTrip(here, home, 123456, ridesOf(ride("old")), vias, arriveBy = true)
+        val alternative = ride("other", dep = 180)
+        val restored = ride("restored", dep = 270)
+        val plan =
+            PlanResponse.newBuilder()
+                .addJourneys(alternative)
+                .addJourneys(restored)
+                .setChoice(Choice.newBuilder().setBest(alternative.id).setWanted(restored.id))
                 .build()
-        val request = query.copy(saved = share).request()
-        assertEquals(123456, request.time)
-        assertTrue(request.arriveBy)
-        assertEquals(600, request.getVia(0).stayS)
-        assertFalse(request.getVia(0).place.hasName())
-        val train = ride("IC")
-        val plan = PlanResponse.newBuilder().addJourneys(train).build()
-        val stored = share.toBuilder().setRides(ridesOf(train)).build()
-        val result = NowAnswer(query.copy(saved = stored), plan, true, 0).read(100)
-        assertEquals("Private stop", result?.selected?.journey?.getVia(0)?.place?.name)
+        val requestForCard = query.copy(saved = saved)
+        val answer =
+            requestForCard.load(100) { method, bytes, alone ->
+                assertEquals("CachedPlan", method)
+                assertTrue(alone)
+                val request = PlanRequest.parseFrom(bytes)
+                assertEquals(123456, request.time)
+                assertTrue(request.arriveBy)
+                assertEquals("st:A|150|st:B|IC1", request.choose.wanted.rides)
+                assertFalse(request.from.hasName() || request.to.hasName())
+                assertEquals(listOf(600, 120), request.viaList.map { it.stayS })
+                assertEquals(first.id, request.getVia(0).place.id)
+                assertEquals(second.pos, request.getVia(1).place.pos)
+                assertTrue(request.viaList.none { it.place.hasName() })
+                LocalEngine.Answer.Done(plan.toByteArray(), false)
+            }
+        val selected = requireNotNull(answer?.read(100)?.selected)
+        assertEquals(restored.id, selected.journey.id)
+        assertEquals(vias, selected.journey.viaList)
+        assertEquals(saved, selected.trip)
+        var calls = 0
+        val miss =
+            requestForCard.load(100) { method, _, alone ->
+                calls++
+                assertEquals("CachedPlan", method)
+                assertTrue(alone)
+                LocalEngine.Answer.Servers
+            }
+        assertNull(miss)
+        assertEquals(1, calls)
     }
 
     @Test
@@ -156,7 +207,7 @@ class NowTest {
         val saved =
             SavedTrip(
                 "one",
-                SharedJourney.newBuilder().setTo(ShareEnd.newBuilder().setPos(home.pos)).build(),
+                SharedTrip(here, home, now + 720, ridesOf(ride("IC", dep = now + 720))),
                 now + 720,
                 now + 1800,
                 1L,

@@ -25,6 +25,7 @@ import {
   tick,
   withGlobals,
   withMocks,
+  withRules,
   type FakeEl,
   type MockSpec,
   sayer,
@@ -40,6 +41,7 @@ const mkBus = () => {
 };
 const stub = (names: string[], extra?: Record<string, unknown>) => stubExports(names, extra, anyProxy());
 
+withRules();
 group('App journey UI');
 
 const say = await sayer();
@@ -108,6 +110,7 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
         SRC_URL,
       ],
       ['toast.ts', { showToast: (m: string) => toasts.push(m) }, SRC_URL],
+      ['places.ts', { PlaceSearch: {} }, SRC_URL],
       ['engine.ts', { KANTE: {} }, SRC_URL],
       ['engine-journey.ts', { KanteJourney: {}, ridesOf: () => '' }, SRC_URL],
       ['map.ts', { map: { getZoom: () => 13, jumpTo: nothing } }],
@@ -137,6 +140,7 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
         {
           overview: nothing,
           onboardStart: nothing,
+          journeyForAll: (s: object) => s,
           shownJourney: () => shown,
           startFollowing: () => (followed++, calls.startFollowing++),
           copyGone: nothing,
@@ -204,7 +208,7 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
       };
       layers.trip.open = true;
       nav.openSaved(saved);
-      assert(!layers.trip.open && !!nav.restoring() && nav.restoring()!.rides !== 'ic|1', 'openSaved');
+      assert(!layers.trip.open && !!nav.restoring() && nav.restoring()!.rides === 'ic|1', 'openSaved');
 
       await withGlobals({ location: { href: 'https://example.ch/' } }, async () => {
         nav.planClosed();
@@ -260,7 +264,14 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
           via: v,
           query: { mode: 'dep', date: '', time: '' },
         };
-        const fd = { from: ends.from, to: ends.to, mode: 'dep', at: 1800000000, rides: 'x', via: v };
+        const fd = {
+          from: ends.from,
+          to: ends.to,
+          mode: 'dep',
+          at: 1800000000,
+          rides: 'st:a|1800000060|st:b|S1',
+          via: v,
+        };
         layers.plan.open = layers.follow.open = true;
         layers.plan.reopen!({ d: pd });
         layers.follow.reopen!({ d: fd });
@@ -268,15 +279,13 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
         nav.viaDropped();
         const p = layers.plan.part as { d?: { via?: unknown }; h?: string },
           f = layers.follow.part as { d?: { via?: unknown }; h?: string };
-        const fh = (await import(new URL('shared-journey.ts', SRC_URL).href)).readSharedJourney(`#${f?.h}`);
         assert(
           !!p &&
             !p.d?.via &&
             !p.h &&
             !!f &&
             !f.d?.via &&
-            !!fh &&
-            !fh.via &&
+            f.h === undefined && // (no link of where you are)
             !(nav.restoring() as { via?: unknown } | undefined)?.via,
           'viaDropped rewrites',
         );
@@ -336,7 +345,7 @@ await testAsync('saved-places-ui: bookmark saving, removal, cap, expiry, delay e
     depLL: [7.4391, 46.949] as number[] | undefined,
     s: { from: { quay, planned: T0 + 8 * MIN } },
   };
-  const journey = { conn: {}, steps: [{ type: 'walk' }, ride], sharedBySender: null as object | null };
+  const journey = { conn: {}, steps: [{ type: 'walk' }, ride] };
   interface FakeBtn {
     on: boolean;
     removed: boolean;
@@ -452,14 +461,13 @@ await testAsync('saved-places-ui: bookmark saving, removal, cap, expiry, delay e
             from: { title: string; lngLat: number[]; kanteId?: string };
             at: number;
             description: string;
-            options?: unknown;
             via?: { title?: string; kanteId?: string };
           };
         };
         const keep = (s: object): SavedEntry => {
           saved = [];
           toasts.length = 0;
-          shown = { rides: 'ic|1', to: { title: 'Thun', lngLat: [7.63, 46.755] }, options: { walk: 2 }, ...s };
+          shown = { rides: 'ic|1', to: { title: 'Thun', lngLat: [7.63, 46.755] }, ...s };
           ui.saveButton()!.tap();
           return saved[0] as SavedEntry;
         };
@@ -473,8 +481,7 @@ await testAsync('saved-places-ui: bookmark saving, removal, cap, expiry, delay e
             k.dep === (T0 + 10 * MIN) / 1000 &&
             k.arr === (T0 + HOUR) / 1000 &&
             k.j.at === (T0 + 8 * MIN) / 1000 - 60 &&
-            k.j.description === '07:10 · IC 8\nwalk 10 min' &&
-            k.j.options === undefined,
+            k.j.description === '07:10 · IC 8\nwalk 10 min',
           'from Your location',
         );
         const via = (kanteId: string) => ({ title: 'V', lngLat: [7, 46], kanteId, stayS: 600 });
@@ -516,17 +523,11 @@ await testAsync('saved-places-ui: bookmark saving, removal, cap, expiry, delay e
         );
         ride.depLL = [7.4391, 46.949];
         quay.stationId = 'st:8507000';
-        journey.sharedBySender = { walk: 2 };
         k = keep({ from: BERN, mode: 'dep', at: AT });
         assert(
-          k.j.from === BERN &&
-            k.j.at === AT &&
-            k.dep === T0 / 1000 &&
-            k.j.description.startsWith('07:00 ') &&
-            !!k.j.options,
+          k.j.from === BERN && k.j.at === AT && k.dep === T0 / 1000 && k.j.description.startsWith('07:00 '),
           'named start',
         );
-        journey.sharedBySender = null;
 
         saved = [];
         toasts.length = 0;
@@ -824,11 +825,7 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
         ['sheet-content.ts', stub(['renderSheet', 'walkDirections'])],
         ['pill.ts', stub(['fitCoords', 'fitJourney', 'goToStep', 'mapPadding'])],
         ['geo.ts', stub(['lengthKm']), SRC_URL],
-        [
-          'shared-journey.ts',
-          stub(['linkPage', 'namedForAll', 'shareRecord', 'sharedJourneyUrl', 'shortShareUrl'], { viasOf }),
-          SRC_URL,
-        ],
+        ['shared-journey.ts', stub(['linkOf', 'linkPage', 'namedForAll'], { viasOf }), SRC_URL],
         ['engine.ts', stub(['KANTE']), SRC_URL],
         ['pricing-history.ts', stub(['PRICING_HISTORY']), SRC_URL],
         ['extensions/slots.ts', stub(['SLOTS']), SRC_URL],
@@ -1144,7 +1141,6 @@ await testAsync('categories: time-of-day chip ordering & stale load toast isolat
           'search-places.ts',
           {
             NEAR_PHRASE: /$^/,
-            loadPlaces: () => Promise.resolve(),
             fold: (s: string) => s.toLowerCase(),
             searchOrigin: () => [7.44, 46.95],
             loadPlaces: () => Promise.resolve(),

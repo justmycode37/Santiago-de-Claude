@@ -2,7 +2,6 @@ package app.omniroute.santiago.now
 
 import app.omniroute.santiago.journeys.swissZone
 import app.omniroute.santiago.kante.Rules
-import app.omniroute.santiago.sharing.shareTo
 import app.omniroute.santiago.storage.Recent
 import app.omniroute.santiago.storage.SavedPlace
 import app.omniroute.santiago.storage.SavedTrip
@@ -85,13 +84,13 @@ internal fun nowPage(
         )
     }
     val saved = JSONArray()
-    for (trip in trips) {
+    for (item in trips) {
         saved.put(
             JSONObject()
-                .put("leave", trip.dep)
-                .put("arrive", trip.arr)
-                .put("group", group(shareTo(trip.share)))
-                .put("pinned", pin("trip:" + trip.id)),
+                .put("leave", item.dep)
+                .put("arrive", item.arr)
+                .put("group", group(item.trip.to))
+                .put("pinned", pin("trip:" + item.id)),
         )
     }
     val page =

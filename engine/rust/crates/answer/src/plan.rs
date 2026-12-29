@@ -14,6 +14,9 @@ use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::sync::{atomic::AtomicBool, Arc, OnceLock};
 
+pub mod restore;
+use restore::Wanted;
+
 const LONG_WALK_SAVES: Secs = 30 * 60;
 const FARTHEST_REACH: Secs = 90 * 60;
 const LONGEST_WALK_M: f32 = 20_000.0;
@@ -995,6 +998,7 @@ impl App {
         req: &pb::PlanRequest,
         time: Option<Moment>,
         page: Option<Page>,
+        wanted: Option<&Wanted>,
     ) -> Result<pb::PlanResponse, String> {
         const FARTHEST: Secs = 60 * 60;
         let (opt, nothing) = (wire::options(req.options.as_ref()), |r: &Result<pb::PlanResponse, String>| match r {
@@ -1002,7 +1006,7 @@ impl App {
             Err(e) => e == NO_STOP,
         });
         let asked = longest_walk(&opt);
-        let first = self.plan_within(req, &opt, time, page, asked);
+        let first = self.plan_within(req, &opt, time, page, wanted, asked);
         if !nothing(&first) {
             return first;
         }
@@ -1010,13 +1014,23 @@ impl App {
         for reach in [2 * asked, FARTHEST] {
             if reach > tried && reach <= FARTHEST {
                 tried = reach;
-                let r = self.plan_within(req, &opt, time, page, reach);
+                let r = self.plan_within(req, &opt, time, page, wanted, reach);
                 if !nothing(&r) {
                     return r;
                 }
             }
         }
         first
+    }
+
+    /// A station origin marked exact means its published point on the map. Include the walk to the
+    /// boarding platform without asking the caller for coordinates. Destinations keep station semantics.
+    fn plan_end(&self, place: &pb::PlaceRef, to_here: bool) -> Result<Endpoint, String> {
+        let mut end = self.resolve(&place.clone().into())?;
+        if !to_here && place.exact {
+            end.station = None;
+        }
+        Ok(end)
     }
 
     /// Works out ahead of the question what a trip from or to the places in it begins with.
@@ -1029,7 +1043,7 @@ impl App {
             _ => None,
         };
         for (place, to_here) in [(from, false), (req.to.as_ref(), true)] {
-            if let Some(Ok(ep)) = place.map(|p| self.resolve(&p.clone().into())) {
+            if let Some(Ok(ep)) = place.map(|p| self.plan_end(p, to_here)) {
                 self.reach_and_beyond(&ep, &profile, reach, far, to_here);
             }
         }
@@ -1118,6 +1132,7 @@ impl App {
         opt: &wire::PlanOptions,
         time: Option<Moment>,
         pg: Option<Page>,
+        wanted: Option<&Wanted>,
         reach: Secs,
     ) -> Result<pb::PlanResponse, String> {
         let (t0, tt, now) = (Instant::now(), &self.tt, Moment::now());
@@ -1142,11 +1157,11 @@ impl App {
             _ => None,
         };
         let from_ep: Option<Result<Endpoint, String>> = onboard.is_none().then(|| match &req.start {
-            Some(pb::plan_request::Start::From(f)) => self.resolve(&f.clone().into()),
+            Some(pb::plan_request::Start::From(f)) => self.plan_end(f, false),
             _ => Err("from is required".to_string()),
         });
         let same = |v: &Endpoint, e: &Endpoint| match v.station {
-            Some(st) => e.station == Some(st),
+            Some(st) => e.station == Some(st) || e.place.id == v.place.id,
             None => v.pos.dist_m(&e.pos) < 10.0,
         };
         if via_ep.iter().any(|v| same(v, &to_ep) || matches!(&from_ep, Some(Ok(e)) if same(v, e))) {
@@ -1546,7 +1561,7 @@ impl App {
             Dir::ArriveBy(t) => Some(t),
             _ => None,
         };
-        let journeys = self.finish_journeys(
+        let mut journeys = self.finish_journeys(
             &refs,
             &lw,
             &from_end,
@@ -1563,6 +1578,44 @@ impl App {
             Dir::After(t) => t,
             Dir::Before(t) | Dir::ArriveBy(t) => journeys.last().map_or(t, |j| i64::from(j.dep)),
         };
+        if let Some(rides) = wanted.filter(|_| pg.is_none()).and_then(|w| w.rides.as_ref()) {
+            let ends = restore::Ends {
+                from: (&from_end, from_ep.station),
+                to: (&to_end, to_ep.station),
+                access: [&access.stops, &far_access],
+                egress: [&egress.stops, &far_egress],
+                vias: &via_ends,
+                walks: via_reach
+                    .iter()
+                    .map(|((to, far_to), (on, far_on))| {
+                        [[to.stops.as_slice(), far_to.as_slice()], [on.stops.as_slice(), far_on.as_slice()]]
+                    })
+                    .collect(),
+                direct: (first_walk, last_walk),
+                profile: &profile,
+            };
+            if let Some(j) = self.put_together(rides, &ends, &lw) {
+                let mut own = self.journey(
+                    &j,
+                    qdate,
+                    &from_end,
+                    &to_end,
+                    from_ep.station,
+                    to_ep.station,
+                    &profile,
+                    margin,
+                    opt.flatter_changes,
+                    max_walk,
+                    live,
+                    None,
+                    &via_ends,
+                );
+                self.add_leeway(&j, &mut own, &lw);
+                let of = crate::choose::rides_of(&own);
+                journeys.retain(|j| crate::choose::rides_of(j) != of);
+                journeys.push(own);
+            }
+        }
         let walk_only =
             (pg.is_none() && via.is_empty()).then(|| self.direct_walk(&from_end, &to_end, start, &profile)).flatten();
         Ok(pb::PlanResponse {
@@ -2420,6 +2473,28 @@ mod tests {
     const H: Secs = 3600;
     const M: Secs = 60;
 
+    #[test]
+    fn exact_station_start_includes_the_walk_from_the_published_position() {
+        let pos = kante_core::geo::LatLon::from_deg(46.948, 7.439);
+        let mut tt = kante_core::Timetable::default();
+        tt.stations.push(kante_core::Station {
+            gtfs_id: "one".into(),
+            name: "Station".into(),
+            pos,
+            didok: 0,
+            stops: vec![],
+            weight: 0,
+            modes: 0,
+        });
+        let app = App::bare(tt);
+        let mut place = pb::PlaceRef { id: Some("st:one".into()), exact: true, ..Default::default() };
+        let from = app.plan_end(&place, false).unwrap();
+        assert_eq!((from.pos, from.station), (pos, None));
+        assert_eq!(app.plan_end(&place, true).unwrap().station, Some(0));
+        place.exact = false;
+        assert_eq!(app.plan_end(&place, false).unwrap().station, Some(0));
+    }
+
     fn j(dep: Secs, arr: Secs, transfers: u8) -> Journey {
         Journey { dep, arr, transfers, legs: vec![] }
     }
@@ -2939,7 +3014,7 @@ mod tests {
             to: Some(pref("st:stB")),
             ..Default::default()
         };
-        let deps: Vec<u32> = app.plan(&req, Some(at), None).unwrap().journeys.iter().map(|j| j.dep).collect();
+        let deps: Vec<u32> = app.plan(&req, Some(at), None, None).unwrap().journeys.iter().map(|j| j.dep).collect();
         assert_eq!(
             deps,
             vec![

@@ -2,6 +2,7 @@ package app.omniroute.santiago.kante
 
 import java.io.File
 import kante.v1.PlanRequest
+import kante.v1.ReverseRequest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 
@@ -15,6 +16,7 @@ internal class CachedPlanSession(private val respond: (PlanRequest) -> LocalEngi
         return EngineSides(local)
     }
 
+    var reverse: ((ReverseRequest) -> LocalEngine.Answer)? = null
     val queries = mutableListOf<PlanRequest>()
     private val tasks = ArrayDeque<EngineTask>()
 
@@ -28,7 +30,9 @@ internal class CachedPlanSession(private val respond: (PlanRequest) -> LocalEngi
                 val query = PlanRequest.parseFrom(request)
                 queries += query
                 respond(query)
-            } else LocalEngine.Answer.None
+            } else if (method == "CachedReverse" && alone)
+                reverse?.invoke(ReverseRequest.parseFrom(request)) ?: LocalEngine.Answer.None
+            else LocalEngine.Answer.None
         tasks += EngineTask.Said(id, answer)
     }
 

@@ -32,7 +32,8 @@ nonisolated final class EngineSides: Sendable {
                              read: @Sendable (Data) throws -> T) async throws -> T
     {
         try Task.checkCancellation()
-        guard local.state == .open else { throw KanteError(reason: .down) }
+        // A link opened at launch can arrive before isInFront. LocalEngine waits for that decision.
+        guard local.state != .asleep else { throw KanteError(reason: .down) }
         let event = await here(method, request, isAlone: true, within: 8, read)
         try Task.checkCancellation()
         switch event {

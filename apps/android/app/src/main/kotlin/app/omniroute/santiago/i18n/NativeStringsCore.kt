@@ -164,7 +164,6 @@ No connections found. Check the stops and travel options. || Keine Verbindungen 
 This stop or journey is no longer available. || Diese Haltestelle oder Verbindung ist nicht mehr verfügbar. || Cet arrêt ou ce trajet n’est plus disponible. || Questa fermata o questo viaggio non è più disponibile.
 The journey planner is busy. Try again in a moment. || Der Verbindungsplaner ist ausgelastet. Gleich nochmals versuchen. || Le planificateur de trajets est occupé. Réessayez dans un instant. || Il pianificatore di viaggi è occupato. Riprova tra un attimo.
 This link is unavailable || Dieser Link ist nicht verfügbar || Ce lien est indisponible || Link non disponibile
-Invalid journey link || Ungültiger Verbindungslink || Lien de trajet non valide || Link del viaggio non valido
 No app can open this link || Keine App kann diesen Link öffnen || Aucune application ne peut ouvrir ce lien || Nessuna app può aprire questo link
 No place found in what was shared. || Im Geteilten wurde kein Ort gefunden. || Aucun lieu trouvé dans ce qui a été partagé. || Nessun luogo trovato in ciò che è stato condiviso.
 Sharing is unavailable || Teilen ist nicht verfügbar || Le partage n’est pas disponible || La condivisione non è disponibile

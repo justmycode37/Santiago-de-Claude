@@ -7,15 +7,14 @@ import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
-import app.omniroute.santiago.sharing.parseShareJson
-import app.omniroute.santiago.sharing.shareJson
+import app.omniroute.santiago.sharing.SharedTrip
+import app.omniroute.santiago.sharing.json
+import app.omniroute.santiago.sharing.readTrip
 import java.text.Normalizer
 import java.util.UUID
 import kante.v1.Coord
 import kante.v1.Place
 import kante.v1.PlaceKind
-import kante.v1.ShareEnd
-import kante.v1.SharedJourney
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -40,7 +39,22 @@ internal data class SavedPlace(
         get() = name.ifBlank { place.name }
 }
 
-internal data class SavedTrip(val id: String, val share: SharedJourney, val dep: Int, val arr: Int, val time: Long)
+internal data class SavedTrip(val id: String, val trip: SharedTrip, val dep: Int, val arr: Int, val time: Long)
+
+private fun close(a: Coord, b: Coord) = abs(a.lat - b.lat) < 0.0001 && abs(a.lon - b.lon) < 0.0001
+
+/** The order and duration of every stay matter. A station and a pin at its entrance are distinct stops. */
+internal fun SharedTrip.sameVias(other: SharedTrip): Boolean =
+    vias.size == other.vias.size &&
+        vias.indices.all { i ->
+            val a = vias[i]
+            val b = other.vias[i]
+            when {
+                a.stayS != b.stayS -> false
+                a.place.id.startsWith("st:") || b.place.id.startsWith("st:") -> a.place.id == b.place.id
+                else -> close(a.place.pos, b.place.pos)
+            }
+        }
 
 internal data class Recent(
     val id: String,
@@ -238,32 +252,18 @@ internal class Library(private val storage: NativeStorage) {
         scope.launch(Dispatchers.Default) { rows.forEach { it.json } }
     }
 
-    // Preserve unreadable upcoming journeys when saving or removing another trip.
-    private var unreadTrips: List<JSONObject> = emptyList()
-
     fun refreshTrips(now: Long = EngineClock.nowMs()) {
-        val unread = mutableListOf<JSONObject>()
         trips =
             items(tripsKey)
                 .mapNotNull { o ->
                     val end = o.optInt("arr")
                     if (end.toLong() + 7200 <= now / 1000) return@mapNotNull null
-                    val share = o.optJSONObject("j")?.let { runCatching { parseShareJson(it) }.getOrNull() }
-                    if (share == null) {
-                        if (o.optString("id").isNotBlank() && o.has("j")) unread += o
-                        return@mapNotNull null
-                    }
-                    SavedTrip(o.optString("id"), share, o.optInt("dep"), end, o.optLong("t"))
+                    val trip = o.optJSONObject("j")?.let(::readTrip) ?: return@mapNotNull null
+                    SavedTrip(o.optString("id"), trip, o.optInt("dep"), end, o.optLong("t"))
                 }
                 .distinctBy { it.id }
                 .sortedBy { it.dep }
                 .take(MAX_TRIPS)
-        val shown = trips.mapTo(mutableSetOf()) { it.id }
-        unreadTrips =
-            unread
-                .distinctBy { it.optString("id") }
-                .filter { it.optString("id") !in shown }
-                .take((MAX_TRIPS - trips.size).coerceAtLeast(0))
     }
 
     fun savePlace(place: Place, role: String, name: String = ""): Boolean {
@@ -306,34 +306,32 @@ internal class Library(private val storage: NativeStorage) {
         )
     }
 
-    fun findTrip(share: SharedJourney): SavedTrip? = trips.find {
-        val old = it.share
-        fun close(a: Coord, b: Coord) = abs(a.lat - b.lat) < 0.0001 && abs(a.lon - b.lon) < 0.0001
-        fun ShareEnd.station() = kanteId.takeIf { it.startsWith("st:") }
-        val sameVia =
-            old.hasVia() == share.hasVia() &&
-                old.viaStayS == share.viaStayS &&
-                (!share.hasVia() ||
-                    old.via.station() == share.via.station() &&
-                        (share.via.station() != null || close(old.via.pos, share.via.pos)))
-        old.rides == share.rides &&
-            sameVia &&
-            close(old.to.pos, share.to.pos) &&
-            (close(old.from.pos, share.from.pos) ||
-                (share.from.kanteId.startsWith("st:") && share.from.kanteId == old.from.kanteId))
+    fun findTrip(trip: SharedTrip): SavedTrip? = trips.find {
+        val old = it.trip
+        fun same(a: Place, b: Place) = (a.id.startsWith("st:") && a.id == b.id) || close(a.pos, b.pos)
+        old.rides == trip.rides &&
+            same(old.from, trip.from) &&
+            same(old.to, trip.to) &&
+            old.sameVias(trip)
     }
 
-    fun saveTrip(share: SharedJourney, dep: Int, arr: Int): Boolean {
+    fun saveTrip(trip: SharedTrip, dep: Int, arr: Int): Boolean {
         refreshTrips()
         if (
-            share.rides.isEmpty() ||
-                trips.size + unreadTrips.size >= MAX_TRIPS ||
+            trip.rides.isNullOrEmpty() ||
+                trips.size >= MAX_TRIPS ||
                 arr.toLong() + 7200 <= EngineClock.nowMs() / 1000 ||
-                findTrip(share) != null
+                findTrip(trip) != null
         )
             return false
-        saveTrips(trips + SavedTrip(newId(), share, dep, arr, System.currentTimeMillis()))
+        saveTrips(trips + SavedTrip(newId(), trip, dep, arr, System.currentTimeMillis()))
         return true
+    }
+
+    /** [old] was opened, and its rides have other names by now: [now]. */
+    fun renewTrip(old: SharedTrip, now: SharedTrip, dep: Int, arr: Int) {
+        val id = findTrip(old)?.id ?: return
+        saveTrips(trips.map { if (it.id == id) it.copy(trip = now, dep = dep, arr = arr) else it })
     }
 
     /** Keep the bookmark until two hours after the latest known arrival (saved-journeys.ts). */
@@ -352,11 +350,11 @@ internal class Library(private val storage: NativeStorage) {
             trips.map {
                 JSONObject()
                     .put("id", it.id)
-                    .put("j", shareJson(it.share))
+                    .put("j", it.trip.json())
                     .put("dep", it.dep)
                     .put("arr", it.arr)
                     .put("t", it.time)
-            } + unreadTrips,
+            },
         )
     }
 

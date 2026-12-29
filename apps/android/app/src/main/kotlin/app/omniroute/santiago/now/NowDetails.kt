@@ -21,34 +21,34 @@ import app.omniroute.santiago.canNotify
 import app.omniroute.santiago.isReminderSet
 import app.omniroute.santiago.journeys.JourneyActions
 import app.omniroute.santiago.journeys.JourneyDetails
+import app.omniroute.santiago.journeys.duration
+import app.omniroute.santiago.journeys.phrase
 import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.sharing.bookmarkFor
-import app.omniroute.santiago.sharing.shareFrom
-import app.omniroute.santiago.sharing.shareTo
 import app.omniroute.santiago.storage.SavedTrip
 import app.omniroute.santiago.toggleReminder
 import app.omniroute.santiago.ui.TopBar
 import app.omniroute.santiago.ui.displayName
 import app.omniroute.santiago.ui.tr
 
-/** Back dismisses the preview. Never openShared/route from here: those can send both endpoints to the server. */
+/** A private preview from here or the time picker uses the cached answer without planning again. */
 @Composable
 internal fun NowDetails(model: Planner, selection: NowSelection, close: () -> Unit) {
     val context = LocalContext.current
     val journey = selection.journey
     val query = selection.query
-    val share = remember(selection) { selection.share }
-    val bookmark = remember(selection) { bookmarkFor(share, journey, senderTiming = false) }
-    val existing = model.library.findTrip(share) ?: bookmark?.let { model.library.findTrip(it.share) }
-    val reminded = remember(selection, model.reminderRevision) { context.isReminderSet(share) }
+    val trip = remember(selection) { selection.trip }
+    val bookmark = remember(selection) { bookmarkFor(trip, journey) }
+    val existing = bookmark?.let { model.library.findTrip(it.trip) }
+    val reminded = remember(selection, model.reminderRevision) { context.isReminderSet(trip) }
     fun bell() {
-        model.tell(context.toggleReminder(Effect.Reminder(share, journey)))
+        model.tell(context.toggleReminder(Effect.Reminder(trip, journey)))
         model.reminderRevision++
     }
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (!granted) model.tell("Allow notifications to receive a reminder")
-            else if (!context.isReminderSet(share)) bell()
+            else if (!context.isReminderSet(trip)) bell()
         }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
@@ -75,7 +75,7 @@ internal fun NowDetails(model: Planner, selection: NowSelection, close: () -> Un
                                     if (existing != null) {
                                         model.library.removeTrip(existing.id)
                                         model.tell("Journey removed")
-                                    } else if (model.library.saveTrip(item.share, item.dep, item.arr)) {
+                                    } else if (model.library.saveTrip(item.trip, item.dep, item.arr)) {
                                         model.tell("Journey saved")
                                     } else model.tell("Could not save this journey. You can keep up to 20 at a time.")
                                 }
@@ -87,15 +87,18 @@ internal fun NowDetails(model: Planner, selection: NowSelection, close: () -> Un
 }
 
 @Composable
-internal fun WrittenDetails(trip: SavedTrip, close: () -> Unit) {
-    val share = trip.share
+internal fun WrittenDetails(saved: SavedTrip, close: () -> Unit) {
+    val trip = saved.trip
     Dialog(onDismissRequest = close) {
         Surface {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                 TopBar(tr("Saved journeys"), close)
-                Text(shareFrom(share).displayName() + " → " + shareTo(share).displayName())
-                if (share.hasVia()) Text(tr("Via") + " " + share.via.title)
-                Text(share.description.ifBlank { swissTime(trip.dep) + " – " + swissTime(trip.arr) })
+                Text(trip.from.displayName() + " → " + trip.to.displayName())
+                for (via in trip.vias) {
+                    val stay = if (via.stayS > 0) " · " + phrase("Stay {1}", duration(via.stayS)) else ""
+                    Text(tr("Via") + " " + via.place.name + stay)
+                }
+                Text(trip.description.orEmpty().ifBlank { swissTime(saved.dep) + " – " + swissTime(saved.arr) })
                 Text(tr("No live data for this trip"), Modifier.padding(top = 12.dp))
             }
         }

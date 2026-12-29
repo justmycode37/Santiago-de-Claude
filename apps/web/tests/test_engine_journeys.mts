@@ -515,7 +515,7 @@ await testAsync(
     prefs = { ...prefs, lessOutside: true };
     try {
       {
-        const o = (await plan({ rides: 'x|2026-11-30|1|2' }))!,
+        const o = (await plan({ rides: 'st:x|1|st:y|1' }))!,
           first = [idsOf(o.list), o.best.id, o.shared, o.walk?.id, o.later];
         deepEq([asks.length, first], [1, [['c', 'a'], 'c', null, 'walk-1', true]]);
         const c = o.list[0];
@@ -524,7 +524,7 @@ await testAsync(
         deepEq([idsOf(o.list), o.best.id, o.shared?.id, o.later, o.list[1] === c], [['d', 'c'], 'd', 'd', false, true]);
         deepEq(
           [sent.lessOutside, sent.wanted?.rides, sent.shown?.offers.map((x) => x.id), sent.shown?.best],
-          [true, 'x|2026-11-30|1|2', ['c', 'a'], 'c'],
+          [true, 'st:x|1|st:y|1', ['c', 'a'], 'c'],
         );
       }
       pages[''] = { journeys: [], choice: { offers: [] } };
@@ -538,60 +538,43 @@ await testAsync(
   },
 );
 
-await testAsync(
-  'the next page: late trains take the place of what they were, and a journey found otherwise stays',
-  async () => {
-    const T = 1796025600,
-      was = prefs;
-    const j = (trip: string, dep: number, late = 0) =>
-      journey(
-        [
-          ride(line('IC1', 'IC'), 'X', call('A', 1, undefined, T + dep), call('B', 2, T + dep + 600 + late), {
-            tripId: trip,
-            serviceDate: '2026-11-30',
-          }),
-        ],
-        [],
-        `${trip}-${late}`,
-      );
-    const offer = (trip: string, dep: number, late = 0) => ({
-      id: `${trip}-${late}`,
-      rides: trip,
-      dep: T + dep,
-      arr: T + dep + 600 + late,
-    });
-    const asks: PlanRequest[] = [],
-      pages: Record<string, MessageInitShape<typeof PB.PlanResponseSchema>> = {};
-    planHandler = async (req) => (asks.push(req), create(PB.PlanResponseSchema, pages[req.page || '']));
-    const plan = (want?: unknown) => KanteJourney.plans([7.44, 46.95], { lngLat: [7.45, 46.96] }, null, want);
-    try {
-      prefs = { ...prefs, lessOutside: false };
-      pages[''] = { journeys: [j('a', 100)], later: 'l:1', choice: { offers: [offer('a', 100)], best: 'a-0' } };
-      pages['l:1'] = {
-        journeys: [j('a', 100, 300), j('b', 900)],
-        choice: { offers: [offer('a', 100, 300), offer('b', 900)], best: 'a-300' },
-      };
-      const o = (await plan())!;
-      await KanteJourney.more(o, 'later');
-      deepEq([idsOf(o.list), o.best.id], [['a-300', 'b-0'], 'a-300']);
-
-      // the journey of a link, found as its sender walks, among the reader's own: the pages know of it
-      const own = (await plan({ rides: 'z|2026-11-30|1|2' }))!;
-      pages[''] = { journeys: [j('z', 200)], choice: { offers: [offer('z', 200)], best: 'z-0', wanted: 'z-0' } };
-      const both = KanteJourney.joined(own, (await plan({ rides: 'z|2026-11-30|1|2', options: { maxWalkMin: 30 } }))!);
-      pages['l:1'] = {
-        journeys: [j('b', 900)],
-        choice: { offers: [offer('a', 100), offer('z', 200), offer('b', 900)], best: 'z-0', wanted: 'z-0' },
-      };
-      await KanteJourney.more(both, 'later');
-      const { shown } = asks.at(-1)!.choose!;
-      deepEq([idsOf(both.list), both.best.id, both.shared?.id], [['a-0', 'z-0', 'b-0'], 'z-0', 'z-0']);
-      deepEq([shown!.offers.map((x) => x.id), shown!.best, shown!.wanted], [['a-0', 'z-0'], 'z-0', 'z-0']);
-    } finally {
-      prefs = was;
-    }
-  },
-);
+await testAsync('the next page: late trains take the place of what they were', async () => {
+  const T = 1796025600,
+    was = prefs;
+  const j = (trip: string, dep: number, late = 0) =>
+    journey(
+      [
+        ride(line('IC1', 'IC'), 'X', call('A', 1, undefined, T + dep), call('B', 2, T + dep + 600 + late), {
+          tripId: trip,
+          serviceDate: '2026-11-30',
+        }),
+      ],
+      [],
+      `${trip}-${late}`,
+    );
+  const offer = (trip: string, dep: number, late = 0) => ({
+    id: `${trip}-${late}`,
+    rides: trip,
+    dep: T + dep,
+    arr: T + dep + 600 + late,
+  });
+  const pages: Record<string, MessageInitShape<typeof PB.PlanResponseSchema>> = {};
+  planHandler = async (req) => create(PB.PlanResponseSchema, pages[req.page || '']);
+  const plan = () => KanteJourney.plans([7.44, 46.95], { lngLat: [7.45, 46.96] });
+  try {
+    prefs = { ...prefs, lessOutside: false };
+    pages[''] = { journeys: [j('a', 100)], later: 'l:1', choice: { offers: [offer('a', 100)], best: 'a-0' } };
+    pages['l:1'] = {
+      journeys: [j('a', 100, 300), j('b', 900)],
+      choice: { offers: [offer('a', 100, 300), offer('b', 900)], best: 'a-300' },
+    };
+    const o = (await plan())!;
+    await KanteJourney.more(o, 'later');
+    deepEq([idsOf(o.list), o.best.id], [['a-300', 'b-0'], 'a-300']);
+  } finally {
+    prefs = was;
+  }
+});
 
 await testAsync(
   'KANTE_BOARD.recent() cache, expiry, the platforms’ own departures in one call & cancelled ones',

@@ -1,7 +1,6 @@
 package app.omniroute.santiago.incoming
 
 import app.omniroute.santiago.SITE
-import app.omniroute.santiago.kante.ENGINE
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -57,6 +56,7 @@ class PanelLinkTest {
         assertNull(appFragment(SITE + "other#settings"))
         assertNull(appFragment(SITE.replace("https://", "https://evil@") + "#settings"))
         assertNull(appFragment(SITE.replace("https://", "http://") + "#settings"))
-        assertEquals("s=Ab3dE6fG9h", embeddedJourney("https://maps.google.com/ then $ENGINE/s/Ab3dE6fG9h."))
+        assertNull(embeddedJourney(SITE + "#settings"))
+        assertEquals("Jsru3aQDnx5", embeddedJourney("https://maps.google.com/ then ${SITE}#Jsru3aQDnx5."))
     }
 }

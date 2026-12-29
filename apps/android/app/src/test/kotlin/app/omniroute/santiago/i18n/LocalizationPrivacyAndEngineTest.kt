@@ -1,5 +1,6 @@
 package app.omniroute.santiago.i18n
 
+import app.omniroute.santiago.SITE
 import app.omniroute.santiago.kante.ENGINE
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -308,7 +309,7 @@ class LocalizationPrivacyAndEngineTest {
                     "Walk to Alpenstrasse 17",
                     "Turn left onto Museumstrasse",
                     "46.94800, 7.44740",
-                    "$ENGINE/s/AbCdEf1234",
+                    "${SITE}#AbCdEf1234",
                     "secret.user@example.ch",
                     "620 m",
                     "CHF 16",

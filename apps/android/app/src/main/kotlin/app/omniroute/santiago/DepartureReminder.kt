@@ -9,7 +9,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import app.omniroute.santiago.i18n.AppLocalization
@@ -20,11 +19,15 @@ import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.journeys.missed
 import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.sharing.SharedTrip
+import app.omniroute.santiago.sharing.json
+import app.omniroute.santiago.sharing.readTrip
+import app.omniroute.santiago.storage.sameVias
 import java.util.UUID
 import kante.v1.AlertKind
 import kante.v1.Journey
-import kante.v1.SharedJourney
 import kotlin.math.abs
+import org.json.JSONObject
 
 // The bell belongs to one departure. It is independent of the alighting alarms in tracking/.
 private const val CHANNEL = "departures"
@@ -36,18 +39,21 @@ private const val LEAD_MS = 60_000L
 private const val MOVE_MS = 30_000L
 private const val TAP_WINDOW = 2 * 60 * 60_000L
 
+/** The first ride of a trip without where one gets off: "st:…@1798459620@IC1". Null on foot. */
+private fun SharedTrip.boarding(): String? {
+    val (station, dep, _, line) = rides?.substringBefore(' ')?.split('|')?.takeIf { it.size == 4 } ?: return null
+    return "$station@$dep@$line"
+}
+
 /** Keep the same bell through updates to the first ride's timing or later transfers. */
-internal fun sameDeparture(a: SharedJourney, b: SharedJourney): Boolean {
-    if (a.to.title != b.to.title || a.to.pos != b.to.pos) return false
-    if (a.rides.isEmpty() || b.rides.isEmpty()) {
-        return a.rides == b.rides && a.at == b.at && a.from.pos == b.from.pos
-    }
-    fun first(rides: String) = rides.substringBefore(' ').substringBeforeLast('|')
-    return first(a.rides) == first(b.rides)
+internal fun sameDeparture(a: SharedTrip, b: SharedTrip): Boolean {
+    if (a.to.name != b.to.name || a.to.pos != b.to.pos || !a.sameVias(b)) return false
+    val boarding = a.boarding()
+    return boarding == b.boarding() && (boarding != null || a.at == b.at && a.from.pos == b.from.pos)
 }
 
 internal data class DepartureBell(
-    val trip: SharedJourney,
+    val trip: SharedTrip,
     val leaveMs: Long, // Timetable clock, independent of the phone's time zone and clock skew.
     val fireMs: Long, // The actual wall-clock instant Android should ring.
     val line: String,
@@ -62,7 +68,7 @@ internal data class DepartureBell(
 
     fun body(): String =
         when {
-            board == 0 -> AppLocalization.format("Walk to {1}", trip.to.title)
+            board == 0 -> AppLocalization.format("Walk to {1}", trip.to.name)
             else ->
                 AppLocalization.format(
                     if (walk) "Leave now for {1} at {2} from {3}" else "{1} at {2} from {3}",
@@ -82,7 +88,7 @@ internal data class DepartureBell(
     fun due(now: Long) = !delivered && now - fireMs in -2_000L..LEAD_MS
 }
 
-internal fun departureFor(trip: SharedJourney, journey: Journey): DepartureBell {
+internal fun departureFor(trip: SharedTrip, journey: Journey): DepartureBell {
     val legs = journey.legsList
     val first = legs.firstOrNull()
     val ride = legs.firstOrNull { it.hasRide() }?.ride
@@ -95,7 +101,7 @@ internal fun departureFor(trip: SharedJourney, journey: Journey): DepartureBell 
         leaveMs,
         EngineClock.onPhone(leaveMs - LEAD_MS),
         ride?.let { lineLabel(it.line).ifBlank { it.headsign } }.orEmpty(),
-        ride?.from?.quay?.stationName?.ifBlank { trip.from.title }.orEmpty(),
+        ride?.from?.quay?.stationName?.ifBlank { trip.from.name }.orEmpty(),
         board,
         walk,
         UUID.randomUUID().toString(),
@@ -113,9 +119,8 @@ internal fun Context.keptDeparture(now: Long = System.currentTimeMillis()): Depa
         prefs.edit().clear().apply()
         return null
     }
-    val encoded = prefs.getString("journey", null) ?: return null
-    val trip =
-        runCatching { SharedJourney.parseFrom(Base64.decode(encoded, Base64.NO_WRAP)) }.getOrNull() ?: return null
+    val kept = prefs.getString("journey", null) ?: return null
+    val trip = runCatching { JSONObject(kept) }.getOrNull()?.let(::readTrip) ?: return null
     return DepartureBell(
         trip,
         prefs.getLong("leave", 0),
@@ -141,11 +146,11 @@ private fun Context.keep(item: DepartureBell) {
         .putString("stop", item.stop)
         .putBoolean("walk", item.walk)
         .putBoolean("delivered", item.delivered)
-        .putString("journey", Base64.encodeToString(item.trip.toByteArray(), Base64.NO_WRAP))
+        .putString("journey", item.trip.json().toString())
         .apply()
 }
 
-internal fun Context.isReminderSet(trip: SharedJourney): Boolean {
+internal fun Context.isReminderSet(trip: SharedTrip): Boolean {
     val kept = keptDeparture() ?: return false
     return !kept.delivered && kept.fireMs > System.currentTimeMillis() && sameDeparture(kept.trip, trip)
 }
@@ -157,7 +162,7 @@ internal fun DepartureBell.intent(context: Context, open: Boolean = false) =
         .setAction(if (open) OPEN_TRIP else ALARM)
         .setData(Uri.fromParts("santiago-reminder", token, null))
 
-internal fun Context.departureForTap(source: Intent): SharedJourney? {
+internal fun Context.departureForTap(source: Intent): SharedTrip? {
     if (source.action != OPEN_TRIP) return null
     val saved = keptDeparture() ?: return null
     return saved.trip.takeIf { saved.delivered && source.data == saved.intent(this, true).data }
@@ -180,7 +185,7 @@ private fun Context.cancelBell(saved: DepartureBell) {
 /** Backing out of a plan removes its alert. A new plan to the same destination can keep it. */
 internal fun Context.forgetDeparture(destination: String? = null, otherDestinations: Boolean = false): Boolean {
     val saved = keptDeparture() ?: return false
-    if (destination != null && (saved.trip.to.title == destination) == otherDestinations) return false
+    if (destination != null && (saved.trip.to.name == destination) == otherDestinations) return false
     cancelBell(saved)
     bellPrefs.edit().clear().apply()
     return true
@@ -263,7 +268,7 @@ internal fun Journey.boardingCancelled(): Boolean {
 }
 
 internal fun Context.syncDeparture(
-    trip: SharedJourney,
+    trip: SharedTrip,
     journey: Journey,
     onCancelled: () -> Unit = {},
 ): Boolean {

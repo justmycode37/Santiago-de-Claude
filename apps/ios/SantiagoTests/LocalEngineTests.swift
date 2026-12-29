@@ -242,6 +242,35 @@ struct LocalEngineTests {
         #expect(w.has("\(own)/ground/4000.bin") && w.has("\(own)/ground/3498.bin"))
     }
 
+    @Test(arguments: [true, false]) func whoHasNoServerDoesNotWaitForThePageToBeDrawn(opens: Bool) async {
+        let w = World(), e = w.engine()
+        w.change { $0.isOff = true }
+        let app = Task {
+            await e.notYet(60)
+            await e.isInFront(opens)
+        }
+        #expect(await e.ask("Plan", Data(), alone: false) == .none)
+        let answer = await e.ask("Plan", Data(), alone: true)
+        if case .done(_, let isLive) = answer { #expect(opens && !isLive) } else { #expect(!opens && answer == .none) }
+        await app.value
+    }
+
+    @Test func aPrivateLinkPointAtLaunchWaitsForTheLocalEngine() async throws {
+        let w = World(), e = w.engine(), client = KanteClient(baseURL: nil, local: e)
+        let place = Kante_V1_Place.with { $0.name = "Kramgasse" }
+        let data = try place.serializedData()
+        w.change { $0.replies["CachedReverse"] = .done(data, isLive: false) }
+        let app = Task {
+            await e.notYet(60)
+            await e.isInFront(true)
+        }
+        defer { app.cancel() }
+        let found = try await client.reverse(.with { $0.pos.latE7 = 469_500_000 })
+        #expect(found.name == place.name)
+        #expect(w.now.asked == ["CachedReverse"])
+        #expect(w.now.loaded.isEmpty)
+    }
+
     @Test func whenItEndsNobodyWaitsForIt() async {
         let w = World(), e = await w.opened()
         w.change { ($0.wants, $0.slowMs) = (["ground/1"], 500) }

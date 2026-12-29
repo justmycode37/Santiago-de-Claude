@@ -10,6 +10,7 @@ mod hike;
 mod join;
 mod now;
 mod ranking;
+mod share;
 mod sides;
 mod sight;
 mod ski_day;
@@ -29,6 +30,7 @@ enum Question {
     Join(join::Question),
     Now(now::Question),
     Ranking(ranking::Question),
+    Share(share::Question),
     Sides(sides::Question),
     Sight(sight::Question),
     SkiDay(ski_day::Question),
@@ -45,6 +47,7 @@ pub fn answer(question: &str) -> String {
         Ok(Question::Join(q)) => Ok(join::answer(q)),
         Ok(Question::Now(q)) => Ok(now::answer(q)),
         Ok(Question::Ranking(q)) => Ok(json(q.rank())),
+        Ok(Question::Share(q)) => Ok(share::answer(q)),
         Ok(Question::Sides(q)) => Ok(json(q.next())),
         Ok(Question::Sight(q)) => sight::answer(q),
         Ok(Question::SkiDay(q)) => Ok(q.answer()),

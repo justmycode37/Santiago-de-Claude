@@ -13,9 +13,10 @@ import app.omniroute.santiago.journeys.ride
 import app.omniroute.santiago.journeys.trip
 import app.omniroute.santiago.journeys.walk
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.sharing.SharedTrip
+import app.omniroute.santiago.sharing.viaOf
 import kante.v1.AlertKind
-import kante.v1.ShareEnd
-import kante.v1.SharedJourney
+import kante.v1.Place
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -39,14 +40,15 @@ class DepartureReminderTest {
         get() = app.getSystemService(NotificationManager::class.java)!!.activeNotifications
 
     private val start = (System.currentTimeMillis() / 1000).toInt() + 600 - T
+    private val board = T + start + 240
     private val a =
-        SharedJourney.newBuilder()
-            .setFrom(ShareEnd.newBuilder().setTitle("Lausanne").setPos(coord(46.52, 6.63)))
-            .setTo(ShareEnd.newBuilder().setTitle("Bern").setPos(coord(46.95, 7.44)))
-            .setRides("train|20270115|1|4 bus|20270115|3|5")
-            .setAt(T + start)
-            .build()
-    private val b = a.toBuilder().setRides("other|20270115|1|4").build()
+        SharedTrip(
+            Place.newBuilder().setName("Lausanne").setPos(coord(46.52, 6.63)).build(),
+            Place.newBuilder().setName("Bern").setPos(coord(46.95, 7.44)).build(),
+            T + start,
+            "st:1|$board|st:2|IC1 st:2|${board + 400}|st:3|12",
+        )
+    private val b = a.copy(rides = "st:1|$board|st:2|S3")
 
     private fun plan(offset: Int = 0) =
         trip(
@@ -71,14 +73,14 @@ class DepartureReminderTest {
 
     @Test
     fun identityFollowsTheBoardingCallAndDestinationAcrossLaterTransferChanges() {
-        assertTrue(sameDeparture(a, a.toBuilder().setRides("train|20270115|1|5 tram|20270115|2|7").build()))
+        assertTrue(sameDeparture(a, a.copy(rides = "st:1|$board|st:9|IC1 st:9|${board + 500}|st:3|T6")))
         assertFalse(sameDeparture(a, b))
-        assertFalse(sameDeparture(a, a.toBuilder().setRides("train|20270115|3|4").build()))
-        assertFalse(sameDeparture(a, a.toBuilder().setRides("train|20270116|1|4").build()))
-        assertFalse(sameDeparture(a, a.toBuilder().setTo(a.to.toBuilder().setTitle("Biel")).build()))
-        val onFoot = a.toBuilder().clearRides().build()
+        assertFalse(sameDeparture(a, a.copy(rides = "st:4|$board|st:2|IC1")))
+        assertFalse(sameDeparture(a, a.copy(rides = "st:1|${board + 86_400}|st:2|IC1")))
+        assertFalse(sameDeparture(a, a.copy(to = a.to.toBuilder().setName("Biel").build())))
+        val onFoot = a.copy(rides = "")
         assertTrue(sameDeparture(onFoot, onFoot))
-        assertFalse(sameDeparture(onFoot, onFoot.toBuilder().setAt(a.at + 100).build()))
+        assertFalse(sameDeparture(onFoot, onFoot.copy(at = a.at + 100)))
         assertFalse(sameDeparture(onFoot, a))
     }
 
@@ -90,7 +92,7 @@ class DepartureReminderTest {
         val direct = departureFor(a, trip("trip", ride("train", start, start + 300)))
         assertEquals("Your ride leaves soon", direct.heading)
         assertTrue(direct.body().contains("From"))
-        val walk = departureFor(a.toBuilder().clearRides().build(), trip("walk", walk(start, 150)))
+        val walk = departureFor(a.copy(rides = ""), trip("walk", walk(start, 150)))
         assertEquals("Walk to Bern", walk.body())
         assertTrue(walk.due(walk.fireMs))
         assertFalse(walk.due(walk.fireMs - 45_000))
@@ -245,8 +247,17 @@ class DepartureReminderTest {
     fun oldBroadcastOrTapCannotLaunchTheReplacementTrip() {
         app.toggleReminder(Effect.Reminder(a, plan()))
         val original = app.keptDeparture()!!
-        app.toggleReminder(Effect.Reminder(b, plan(120)))
+        val first = viaOf(Place.newBuilder().setName("Park").setPos(coord(46.6, 6.8)).build(), 60)
+        val stop = Place.newBuilder().setName("Station").setId("st:2").setPos(coord(46.7, 7.1)).build()
+        val second = viaOf(stop, 180)
+        val replacement = a.copy(vias = listOf(first, second))
+        app.toggleReminder(Effect.Reminder(replacement, plan(120)))
         val latest = app.keptDeparture()!!
+        assertEquals(replacement, latest.trip)
+        assertTrue(app.isReminderSet(replacement))
+        assertFalse(app.isReminderSet(a))
+        assertFalse(app.isReminderSet(replacement.copy(vias = listOf(second, first))))
+        assertFalse(app.syncDeparture(replacement.copy(vias = listOf(first, viaOf(stop, 300))), plan(240)))
         assertEquals(1, alarms.scheduledAlarms.size)
         val receiver = JourneyAlarm()
         val prefs = app.getSharedPreferences("native.reminder", Context.MODE_PRIVATE)
@@ -260,8 +271,10 @@ class DepartureReminderTest {
         val tap = shadowOf(notification.contentIntent).savedIntent
         assertEquals(MainActivity::class.java.name, tap.component?.className)
         assertNull(app.departureForTap(original.intent(app, open = true)))
-        assertEquals(b, app.departureForTap(tap))
-        assertFalse(app.isReminderSet(b))
+        assertEquals("santiago-reminder:${latest.token}", tap.dataString)
+        assertTrue(tap.extras?.isEmpty != false)
+        assertEquals(replacement, app.departureForTap(tap))
+        assertFalse(app.isReminderSet(replacement))
         assertTrue(JourneyAlarm.handles(tap))
         assertFalse(JourneyAlarm.handles(latest.intent(app)))
         app.getSystemService(NotificationManager::class.java)!!.cancelAll()
