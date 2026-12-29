@@ -195,16 +195,21 @@ const SOON_OFF_MS = 5 * 60000;
 /** As near by position: on a vehicle before the planned one, or ahead of its times, the stop comes sooner than they say. By the share of the way from
  *  the stop before that is left, of the time it takes. */
 export function isClose(st: JourneyRideStep, km: number, kms = stopKms(st)): boolean {
+  const l = lastWay(st, kms);
+  return !!l && (Math.max(0, kms.at(-1)! - km) / Math.max(0.001, l.km)) * l.ms <= SOON_OFF_MS;
+}
+/** How fast it goes from the stop before theirs to theirs, all in all (m/s). */
+export function lastSpeed(st: JourneyRideStep): number | null {
+  const l = lastWay(st, stopKms(st));
+  return l && l.km > 0 && l.ms > 0 ? (l.km * 1e6) / l.ms : null;
+}
+function lastWay(st: JourneyRideStep, kms: ReturnType<typeof stopKms>) {
   const { stops } = st.s,
     end = kms.length - 1,
     last = kms.findLastIndex((_, m) => m < end && !stops[st.stopIdx[m]].skipped);
   const arr = liveMs(st.s.to, 'arr'),
     dep = last < 0 ? null : liveMs(stops[st.stopIdx[last]], 'dep');
-  return (
-    arr != null &&
-    dep != null &&
-    (Math.max(0, kms[end] - km) / Math.max(0.001, kms[end] - kms[last])) * (arr - dep) <= SOON_OFF_MS
-  );
+  return arr != null && dep != null ? { km: kms[end] - kms[last], ms: arr - dep } : null;
 }
 // `ahead`: the stops still to come, without those left out; `km`: how far along its line, by position
 function onRide(

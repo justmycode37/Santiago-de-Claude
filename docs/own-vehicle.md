@@ -23,20 +23,22 @@ name times by the engine's clock, fixes and steps by the device's.
 | `plan` | `plan`: the ride of the followed journey with its hops, or null | status |
 | `fix` | `fix`: `at`, `accuracy`, `t`, `speed`, `course`, `speedAccuracy`; `shown`: how far along its hop the map has each vehicle; `dot`: where the map has them | status |
 | `step` | `n`: steps counted so far, `up`: metres climbed, `t` | status |
-| `walks` | they are on the ways of a station | `left`: they are out of it; status |
+| `walks` | they are on the ways of a station. `steps`: counted there so far; `isProven`: something else shows that they walk | `left`: they are out of it; status |
 | `show` | | where it is drawn now, and where in it they sit; null: in none |
 | `times` | | when it is at its next stops; null: in none |
 | `status`, `reset`, `forget` | | `reset` keeps the plan |
 
 The status has `id` (null until it is clear), `isGoing` (they go in some vehicle), `isLooking` (tell of the vehicles around), `isNearExit` (count steps now), `wantsGps`, `waits` (the stop
-where it stands), `out` and `gotOff`.
+where it stands), `stands` (the same, but only once nothing else explains it: a train may be held at a signal before the platform), `isAboard`, `out`, `gotOff` (at their stop) and `gotOffEarly`
+(on foot at one before it).
 
-`{"get-off":{"sync":{"state":…,"looks":[…],"now":…}}}` answers with the new `state` and `orders`: `book` a notice (`at`: null for at once) or `cancel` it.
+`{"get-off":{"sync":{"state":…,"looks":[…],"now":…}}}` answers with the new `state` and `orders`. A look's `seen` has the metres `left`, the `speed`, the `usual` speed on the last stretch, and how long (s) a train has `stood` of which the tracker knows nothing. Orders: `book` a notice (`at`: null for at once) or `cancel` it.
 
 ## The same as in Swift
 
 The iPhone's tests make up some 3,000 rides: beside a car, in tunnels, standing, in the wrong vehicle, walking away. [tests/own](../engine/rust/crates/rules/tests/own/README.md) records what Swift
-thinks at each moment, and Rust goes through the same. Of 2,966 rides with 225,493 moments one differs, by twelve seconds; the numbers differ by 0.0005 at most, the files' rounding.
+thinks at each moment, and Rust goes through the same. Of 3,039 rides with 169,128 moments one differs, by twelve seconds; the numbers differ by 0.0005 at most, the files' rounding.
+The Swift compared with is the one of 29 December 2026 (666c8723d).
 
 What is not the same, and why:
 

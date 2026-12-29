@@ -20,6 +20,6 @@ python3 make.py <checkout>/apps/ios <an empty folder> <a folder for the rides>
 OWN_GOLDEN=<the folder for the rides> cargo test -p kante-rules they_come --release -- --nocapture
 ```
 
-`make.py` puts the Swift files and their tests into a small package, with `OwnGolden.swift` in the tracker's place, which writes the rides down. It needs no Xcode project and takes some minutes. It makes about 3,000 rides (150 MB). A few of each kind stay here: small ones, 2 to 3 MB in all.
+`make.py` puts the Swift files and their tests into a small package, with `OwnGolden.swift` in the tracker's place, which writes the rides down. It needs no Xcode project and takes some minutes. It makes about 3,000 rides (130 MB). A few of each kind stay here: small ones, about 3 MB in all.
 
 A ride that uses what only the iPhone knows (the survey of the tracks, the tables of the trains, cable railways' loops) is left out, and the log says so.

@@ -75,6 +75,10 @@ export interface OwnStatus {
   isUnderWay: boolean;
   isNearExit: boolean;
   waits: { seq: number; since: number } | null;
+  /** The stop where it stands as far as can be told: not one before which a signal may hold it. */
+  stands: { seq: number } | null;
+  /** They are in it, and it does not stand where they get off. */
+  isAboard: boolean;
   out: string | null;
   gotOff: GotOff | null;
 }

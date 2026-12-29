@@ -27,7 +27,7 @@ const own: { status: object | null; times: object | null; plans: unknown[] } = {
 let news = 0,
   now = T0;
 const track = (kmIn: number, more = {}) => ({ i: 0, kmIn, km: kmIn, d: 2, cost: 0, off: false, ...more });
-const seen = { acc: 8, speed: 10 };
+const seen = { acc: 8, speed: 10, ll: east(ZERO, 2000) };
 fakeModule('own-vehicle.ts', {
   OWN: {
     get status() {
@@ -42,6 +42,7 @@ fakeModule('own-vehicle.ts', {
 fakeModule('tracking.ts', { tripLayout: () => ({ lens: [2, 0.3] }), tripLive: () => true, wasOnRide: () => true });
 fakeModule('live-line.ts', {
   isClose: (_: unknown, km: number) => km > 1,
+  lastSpeed: () => 10,
   waitingToBoard: () => false,
 });
 fakeModule('live-engine.ts', { ownTimesCame: () => news++ });
@@ -105,11 +106,11 @@ const id = `a|${DAY}`;
 
 group('The followed ride');
 test('"Get off now" comes once, as it comes into their stop', () => {
-  own.status = { id, isGoing: true, waits: null, gotOff: null };
+  own.status = { id, isGoing: true, stands: null, gotOff: null };
   const said: number[] = [];
   for (let t = 0; t < 230; t++) {
     tracking.track = track(Math.min(2, t / 100));
-    if (t === 200) own.status = { ...own.status, waits: { seq: 2, since: 0 } };
+    if (t === 200) own.status = { ...own.status, stands: { seq: 2 } };
     second();
     if (tracking.getOff === ride) said.push(t), (tracking.getOff = null);
   }
@@ -126,7 +127,7 @@ test('its place makes the times, and the engine’s own are what the next ones b
   eq(trip.calls[2].arr, T0 / 1000 + 200, 'the answer stays as it was');
 });
 test('off it: the ride is over for them, until they are in it again', () => {
-  own.status = { id: null, waits: null, gotOff: { id, seq: 2, t: now / 1000 - 3, at: [46.95, 7.4662] } };
+  own.status = { id: null, stands: null, gotOff: { id, seq: 2, t: now / 1000 - 3, at: [46.95, 7.4662] } };
   second();
   eq(tracking.gotOff === ride, true);
   eq(step.got, { at: now - 4000, ll: [7.4662, 46.95] });
