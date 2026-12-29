@@ -237,6 +237,10 @@ fn loop_returns_on_the_same_or_a_parallel_street_after_skipped_blocks() {
                 p
             })
             .collect();
+        // The outward pass must survive skipping the distant blocks before the return.
+        let passes = line::Line::new(&path).passes(point(3150.), 40.);
+        assert_eq!(passes.len(), 2);
+        assert!((passes[0].km - 3.15).abs() < 0.001 && (passes[1].km - 9.65).abs() < 0.01);
         let c = json!({"key":"loop","path":path,"stops":[{"seq":1,"km":0,"dep":0},{"seq":2,"km":12.8,"arr":1280}]});
         let fs: Vec<_> = (965..=1025).step_by(5).map(|s| fix(s, (1280 - s) as f64 * 10.)).collect();
         let r = detect(&fs, &[c]);
