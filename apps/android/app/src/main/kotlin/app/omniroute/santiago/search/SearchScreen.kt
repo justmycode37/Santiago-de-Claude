@@ -361,22 +361,38 @@ internal fun SearchScreen(
     HistoryUndoExpiry(library)
     val visibleRecents = library.recents
 
-    // Matched on the device only: a saved place's private label never leaves the device.
-    val saved =
-        remember(library.places, query, cat) {
-            if (cat == null && query.isNotBlank()) savedMatches(library.places, query) else emptyList()
-        }
-    val shownResults = remember(results, saved) { withoutSaved(results?.items.orEmpty(), saved) }
-
-    val typedHistory =
-        remember(visibleRecents, query, shownResults, saved, prefs.searchHistory, cat, search.role) {
-            if (!prefs.searchHistory || cat != null || search.role != null || query.isBlank()) emptyList()
-            else recentMatches(visibleRecents, query, shownResults, saved, System.currentTimeMillis())
-        }
+    val shownResults = results?.items.orEmpty()
 
     val matchedTypedCategory =
         remember(model.categories, query, cat) {
             if (cat != null || query.length < 2) null else matchCategory(model.categories, query)
+        }
+
+    val (saved, typedHistory) =
+        remember(
+            library.places,
+            visibleRecents,
+            query,
+            shownResults,
+            prefs.searchHistory,
+            cat,
+            search.role,
+            matchedTypedCategory,
+            endpoint,
+        ) {
+            val history =
+                if (!prefs.searchHistory || search.role != null || cat != null) emptyList()
+                else
+                    visibleRecents.filterNot {
+                        it.category != null && (endpoint || it.category == matchedTypedCategory?.id)
+                    }
+            suggestions(
+                query,
+                shownResults,
+                if (cat == null) library.places else emptyList(),
+                history,
+                System.currentTimeMillis(),
+            )
         }
 
     val suggested =
@@ -612,10 +628,10 @@ internal fun SearchScreen(
         }
     }
 
-    fun fill(place: Place, fillTitle: String = place.name) {
+    fun fill(place: Place, fillTitle: String = place.name, kept: Boolean = false) {
         val address = place.kind == PlaceKind.PLACE_KIND_ADDRESS
         val next = fillText(fillTitle, address, query)
-        val where = placeOf(address, place.detail)
+        val where = if (kept) null else placeOf(address, place.detail)
         if (address && where != null && next.trim() != place.name.trim()) {
             SearchFill.street = next.trim()
             SearchFill.place = where
@@ -1209,7 +1225,8 @@ internal fun SearchScreen(
                                             },
                                             onRemove = { library.forget(rec.id) },
                                             onFill =
-                                                if (to != null) ({ fill(to, localizedPlaceTitle(to, language)) })
+                                                if (to != null)
+                                                    ({ fill(to, localizedPlaceTitle(to, language), kept = true) })
                                                 else null,
                                         )
                                     }

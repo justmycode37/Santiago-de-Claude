@@ -6,6 +6,10 @@ import XCTest
 /// Changes of real journeys (the engine's answers for 25 and 28 December 2026, `Fixtures/change-walks.json`) in the real stations: as long as it is not known where the traveller
 /// is, the journey is one line. In Lucerne the walk was the 30 m between the nearest ends of the two platforms, 200 m from where the trains' lines ended.
 final class ChangeWalkTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private struct Change { var name: String, station: String, from: String, to: String, model: String }
     private static let changes = [
         Change(name: "Luzern 5 6", station: "Luzern", from: "5", to: "6", model: "luzern"), Change(

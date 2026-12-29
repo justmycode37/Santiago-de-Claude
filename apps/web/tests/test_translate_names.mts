@@ -25,8 +25,20 @@ import {
   TripSchema,
   WalkSchema,
 } from '../src/gen/kante/v1/engine_pb.js';
+import { loadRules } from '../src/rules.ts';
 import { announce, type Said } from '../src/announce.ts';
-import { check, chosen, fakeModule, fakePkg, finish, group, loadMod, namesKept, nothing } from './test-util.mts';
+import {
+  check,
+  chosen,
+  fakeModule,
+  fakePkg,
+  finish,
+  group,
+  loadMod,
+  namesKept,
+  nothing,
+  withRules,
+} from './test-util.mts';
 import { FEl, isEntry, setupTranslateDom, type FNode } from './test_translate_sweep.mts';
 
 const tripSaid: string[] = [];
@@ -204,6 +216,8 @@ export const mkWalkLeg = (
   });
 
 if (isEntry(import.meta.url)) {
+  withRules();
+  await loadRules();
   const VIA = 'Zqxvia Privatweg 7',
     DEST = 'Yqwziel Geheimgasse 3',
     FROM = 'Xqwstart Heimweg 1';

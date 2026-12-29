@@ -4,6 +4,7 @@
 //! It keeps what is made ready once (the stops around, the country's stops, the departures), so a picture brings only its text.
 
 use crate::display::{compare, observe, Board, Departure, Number, Observation, Reading, Shows, Vehicle};
+use crate::follow::Tracker;
 use crate::sign::{reach, read, By, Country, Here, Hit, Nearby, Service, SignRead, Stop};
 use crate::{Area, Seen};
 use serde::de::DeserializeOwned;
@@ -16,6 +17,9 @@ pub struct Door {
     nearby: Nearby,
     country: Option<Country>,
     board: Option<Board>,
+    displays: Vec<Option<String>>,
+    tracker: Tracker,
+    raw: bool,
 }
 
 /// x, y, width, height: shares of the picture from its top left.
@@ -98,6 +102,7 @@ struct SignIn {
 
 #[derive(Deserialize)]
 struct DeparturesIn {
+    at: Option<f64>,
     departures: Vec<DepartureIn>,
     wanted: Option<usize>,
     #[serde(default)]
@@ -130,6 +135,53 @@ struct VehicleIn {
 struct SeenIn {
     texts: Vec<Text>,
     quality: f64,
+}
+
+#[derive(Deserialize)]
+struct Detection {
+    #[serde(rename = "box")]
+    bounds: Box4,
+    score: f64,
+}
+#[derive(Deserialize)]
+struct Shift {
+    dx: f64,
+    dy: f64,
+}
+#[derive(Deserialize)]
+struct Frame {
+    at: f64,
+    dets: Vec<Detection>,
+    shift: Option<Shift>,
+    pan: Option<f64>,
+    #[serde(default)]
+    raw: bool,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Words {
+    at: f64,
+    captured_at: f64,
+    texts: Vec<Text>,
+    #[serde(default)]
+    remember: bool,
+    region: Option<Box4>,
+}
+#[derive(Deserialize)]
+struct Target {
+    at: f64,
+    road: bool,
+}
+
+#[derive(Deserialize)]
+struct Picture {
+    at: f64,
+    seen: SeenIn,
+}
+#[derive(Deserialize)]
+struct Window {
+    at: f64,
+    pictures: Vec<Picture>,
 }
 
 fn hit(h: &Hit) -> Value {
@@ -191,6 +243,38 @@ fn parse<T: DeserializeOwned>(data: &[u8]) -> Result<T, String> {
 }
 
 impl Door {
+    fn snapshot(&self) -> Value {
+        let alone = self.board.as_ref().is_none_or(|b| b.alone);
+        let tracks: Vec<_> = self
+            .tracker
+            .tracks
+            .iter()
+            .map(|t| {
+                let mut out = json!({"id":t.id,"index":t.index});
+                if t.contains {
+                    out["reason"] = json!("box_holds_another");
+                    return out;
+                }
+                let a = t.evidence.answer(alone);
+                if let Some(r) = a.reading {
+                    out["answer"] = reading(r);
+                    out["frames"] = json!(a.frames);
+                    out["until"] = json!(a.until);
+                } else {
+                    out["reason"] = json!(a.reason);
+                    if self.raw && matches!(a.reason, "display_unreadable" | "insufficient_temporal_evidence") {
+                        if let Some((until, raw)) = t.evidence.raw() {
+                            out["raw"] = json!(raw);
+                            out["until"] = json!(until);
+                        }
+                    }
+                }
+                out
+            })
+            .collect();
+        json!({ "tracks": tracks, "gyro": self.tracker.gyro, "visibleUntil": self.tracker.visible_until() })
+    }
+
     /// The answer, or why the question is no good.
     pub fn ask(&mut self, what: &str, data: &[u8]) -> Result<Value, String> {
         Ok(match what {
@@ -219,10 +303,46 @@ impl Door {
                 sign(&read(&texts, q.aspect, here, self.country.as_ref()))
             }
             "departures" => {
-                let (board, len) = parse::<DeparturesIn>(data)?.board();
+                let q: DeparturesIn = parse(data)?;
+                let at = q.at;
+                let (board, len) = q.board();
                 let displays = board.displays(len);
+                if let Some(at) = at {
+                    self.tracker.board(&board, &self.displays, &displays, at);
+                } else {
+                    self.tracker = Tracker::default();
+                }
                 self.board = Some(board);
-                json!({ "displays": displays })
+                self.displays = displays;
+                let mut out = self.snapshot();
+                out["displays"] = json!(self.displays);
+                out
+            }
+            "frame" => {
+                let q: Frame = parse(data)?;
+                let vehicles: Vec<_> =
+                    q.dets.into_iter().map(|d| Vehicle { at: area(d.bounds), score: d.score }).collect();
+                if vehicles.iter().any(|v| !v.at.is_real()) {
+                    return Err("invalid vehicle box".into());
+                }
+                self.raw = q.raw;
+                self.tracker.frame(q.at, &vehicles, q.shift.map_or([0.0; 2], |s| [s.dx, s.dy]), q.pan);
+                self.snapshot()
+            }
+            "words" => {
+                let q: Words = parse(data)?;
+                let board = self.board.as_ref().ok_or("no departures given")?;
+                let texts: Vec<_> = q.texts.into_iter().map(Seen::from).collect();
+                self.tracker.words(board, &texts, q.captured_at, q.at, q.remember, q.region.map(area));
+                self.snapshot()
+            }
+            "target" => {
+                let q: Target = parse(data)?;
+                json!({"index":self.tracker.target(q.at,q.road)})
+            }
+            "reset" => {
+                self.tracker = Tracker::default();
+                json!({})
             }
             "display" => {
                 let q: VehicleIn = parse(data)?;
@@ -230,6 +350,21 @@ impl Door {
                 let others: Vec<Area> = q.others.into_iter().map(area).collect();
                 let seen = observe(&texts, Vehicle { at: area(q.vehicle), score: q.score }, &others);
                 json!({ "texts": seen.texts.iter().map(Text::from).collect::<Vec<_>>(), "quality": seen.quality })
+            }
+            "consensus" => {
+                let q: Window = parse(data)?;
+                let board = self.board.as_ref().ok_or("no departures given")?;
+                let pics = q.pictures.into_iter().map(|p| {
+                    (
+                        p.at,
+                        Observation {
+                            texts: p.seen.texts.into_iter().map(Seen::from).collect(),
+                            quality: p.seen.quality,
+                        },
+                    )
+                });
+                crate::follow::consensus(board, q.at, pics)
+                    .map_or_else(|| json!({}), |(r, n)| json!({"answer":reading(&r),"frames":n}))
             }
             "compare" => {
                 let q: SeenIn = parse(data)?;

@@ -193,9 +193,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     }
 
     #if DEBUG
-        /// For the scenes: fixes as if from the phone; its own are left aside from then on.
-        func pretend(_ l: CLLocation, heading h: Double? = nil, isRough rough: Bool? = nil) {
+        /// For scenes and tests, supply a fix or no location and ignore subsequent device callbacks.
+        func pretend(_ l: CLLocation?, heading h: Double? = nil, isRough rough: Bool? = nil) {
             isPretending = true
+            guard let l else { forget(); return }
             take([l])
             if let rough { isRough = rough }
             if let h { (heading, headingAccuracy) = (h, 10) }

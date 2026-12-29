@@ -48,6 +48,7 @@ private fun Sight.displays(
     names: List<Pair<Display, List<String>>>,
     wanted: Int?,
     before: List<String>,
+    at: Double? = null,
 ): List<String?> {
     val departures = JSONArray()
     for ((name, vias) in names) {
@@ -56,7 +57,7 @@ private fun Sight.displays(
         )
     }
     val board = JSONObject().put("departures", departures).put("wanted", wanted).put("before", JSONArray(before))
-    return ask("departures", board)
+    return ask("departures", board.put("at", at))
         ?.getJSONArray("displays")
         ?.each { if (isNull(it)) null else getString(it) }
         .orEmpty()
@@ -69,7 +70,7 @@ internal fun Display.looksLike(other: Display): Boolean {
 }
 
 /** A board as its vehicles show it, ready to be compared with what is read on them. */
-internal class Displays(val board: DepartureBoard?, private val sight: Sight) {
+internal class Displays(val board: DepartureBoard?, sight: Sight, at: Double? = null) {
     private val ride = board?.ride
     private val runs = board?.runs.orEmpty()
     private val before = ride?.intermediateList.orEmpty().map { it.quay.stationName }
@@ -85,15 +86,10 @@ internal class Displays(val board: DepartureBoard?, private val sight: Sight) {
         }
         for (run in runs) add(run.display() to run.viasList)
     }
-    private val shown = sight.displays(names, if (ride == null) null else 0, before)
+    private val shown = sight.displays(names, if (ride == null) null else 0, before, at)
 
     /** What the ride one waits for shows, where that is known. */
     private val own = if (ride == null) null else shown.firstOrNull()
-    val knowsOwn
-        get() = own != null
-
-    /** Nothing here shows anything else, so nothing could prove a misreading wrong. */
-    val isAlone = shown.all { it == null || it == own }
 
     /** Every departure that shows the same as the ride one waits for stops here, and where one gets off. */
     val canBoard: Boolean = run {
@@ -112,36 +108,42 @@ internal class Displays(val board: DepartureBoard?, private val sight: Sight) {
             }
     }
 
-    /** What one picture of a vehicle says, as the answer to "display" gave it; null where that is nothing for sure. */
-    fun compare(at: Long, seen: JSONObject): Observation? {
-        val said = sight.ask("compare", seen) ?: return null
-        val sure = said.getDouble("sure").toFloat()
-        return when (val shows = said.getString("shows")) {
-            "outOfService" -> Observation(at, emptyList(), emptySet(), sure, closed = true)
-            "unlisted" -> if (board == null) null else Observation(at, emptyList(), emptySet(), sure, unlisted = true)
-            "wanted",
-            "other" -> {
-                val kinds = said.getJSONArray("departures").each { kind -> getJSONArray(kind).each { getInt(it) } }
-                val end = if (said.isNull("endsBefore")) null else before[said.getInt("endsBefore")]
-                Observation(
-                    at,
-                    // (by the name the board has for it, as only that can be opened)
-                    if (kinds.isEmpty()) listOfNotNull(end).map { Display(names[0].first.line, it) }
-                    else
-                        kinds.map { kind ->
-                            kind.map { names[it].first }.let { all -> all.firstOrNull(::isListed) ?: all[0] }
-                        },
-                    kinds.mapNotNull { shown[it[0]] }.toSet(),
-                    sure,
-                    yours = shows == "wanted",
-                    endsBefore = end,
-                )
-            }
-            else -> null
+    /** Indices in the shared answer refer to the board prepared above. Use its published names for taps. */
+    fun label(box: ViewBox, track: JSONObject, now: Long): VehicleLabel? {
+        if (shown.size != names.size || track.optDouble("until", -1.0) < now / 1000.0) return null
+        val said = track.optJSONObject("answer")
+        if (said == null) {
+            val raw = track.optString("raw")
+            return if (raw.isBlank()) null else VehicleLabel(box, emptyList(), Verdict.DISPLAY, raw)
         }
+        val frames = track.getInt("frames")
+        val shows = said.getString("shows")
+        val kinds = said.getJSONArray("departures").each { kind -> getJSONArray(kind).each { getInt(it) } }
+        val end = if (said.isNull("endsBefore")) null else before[said.getInt("endsBefore")]
+        val verdict =
+            when {
+                board?.fresh(now) != true || own == null -> Verdict.DISPLAY
+                shows == "wanted" -> if (canBoard) Verdict.YOURS else Verdict.DISPLAY
+                frames < 2 -> Verdict.DISPLAY
+                shows == "outOfService" -> Verdict.CLOSED
+                end != null -> Verdict.SHORT_TURN
+                else -> Verdict.OTHER
+            }
+        if (verdict == Verdict.DISPLAY && kinds.isEmpty()) return null
+        val titles =
+            if (kinds.isEmpty()) listOfNotNull(end).map { Display(names[0].first.line, it) }
+            else
+                kinds.map { kind ->
+                    kind.map { names[it].first }.let { all -> all.firstOrNull { board?.listed(it) == true } ?: all[0] }
+                }
+        return VehicleLabel(
+            box,
+            titles,
+            verdict,
+            observations = frames.coerceAtMost(2),
+            confidence = said.getDouble("sure").toFloat(),
+        )
     }
-
-    private fun isListed(name: Display) = board?.listed(name) == true
 }
 
 internal enum class Verdict {
@@ -150,45 +152,4 @@ internal enum class Verdict {
     OTHER,
     SHORT_TURN,
     CLOSED,
-}
-
-/** One independent display observation. Its confidence never includes the departure time. */
-internal data class Observation(
-    val at: Long,
-    /** The departures it can be, as the timetable names them, and what their displays are called ([Displays]). */
-    val names: List<Display>,
-    private val shown: Set<String>,
-    val confidence: Float,
-    val closed: Boolean = false,
-    /** Nothing that leaves here. It names no vehicle, and only speaks against what was read before. */
-    val unlisted: Boolean = false,
-    private val yours: Boolean = false,
-    /** The line one waits for, but it ends at this stop on the way. */
-    private val endsBefore: String? = null,
-) {
-    /** It ends too early by its display alone: the board has no such departure. */
-    val endsUnlisted
-        get() = endsBefore != null && shown.isEmpty()
-
-    fun agrees(other: Observation) =
-        closed == other.closed &&
-            unlisted == other.unlisted &&
-            endsBefore == other.endsBefore &&
-            (endsBefore != null || shown == other.shown)
-
-    /** [pictures] in a row said so, over [lasted] ms. */
-    fun verdict(displays: Displays?, now: Long, pictures: Int, lasted: Long): Verdict {
-        val repeated = pictures >= 2
-        return when {
-            displays?.board?.fresh(now) != true || !displays.knowsOwn -> Verdict.DISPLAY
-            closed -> if (repeated) Verdict.CLOSED else Verdict.DISPLAY
-            yours -> {
-                val enough = if (displays.isAlone) pictures >= 3 && lasted >= 800 else repeated || confidence >= .6f
-                if (enough && displays.canBoard) Verdict.YOURS else Verdict.DISPLAY
-            }
-            !repeated -> Verdict.DISPLAY
-            endsBefore != null -> Verdict.SHORT_TURN
-            else -> Verdict.OTHER
-        }
-    }
 }

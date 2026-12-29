@@ -199,23 +199,33 @@ internal fun bookmarkFor(trip: SharedTrip, journey: Journey): JourneyBookmark? {
 internal data class SentTrip(val description: String, val link: String?)
 
 /**
- * [trip] for whoever opens it: not from where the sender is but from the stop where one boards, and likewise to the
- * stop where one gets off, unless a place one goes by is on that walk or is that stop. No server is asked.
+ * [trip] for whoever opens it: not from where the sender is but from the stop where one boards, or from the place one
+ * goes by on the walk there or at that stop: the rides are the same. Likewise at the end. No server is asked.
  */
 internal fun sentTrip(trip: SharedTrip, journey: Journey): SentTrip {
-    fun StopCall.unlessVia(walks: List<Leg>) = takeIf {
-        walks.none { it.walk.kind == WalkKind.WALK_KIND_TO_VIA || it.walk.kind == WalkKind.WALK_KIND_FROM_VIA } &&
-            trip.vias.none { it.place.hasId() && it.place.id == quay.stationId }
-    }
+    fun StopCall.isBehind(via: Via, walks: List<Leg>) =
+        (via.place.hasId() && via.place.id == quay.stationId) ||
+            walks.any { it.walk.kind == WalkKind.WALK_KIND_TO_VIA || it.walk.kind == WalkKind.WALK_KIND_FROM_VIA }
     val legs = journey.legsList
+    val vias = trip.vias.toMutableList()
     val first = legs.firstOrNull { it.hasRide() }?.ride?.from?.takeIf { trip.from.isSenders() }
     val last = legs.lastOrNull { it.hasRide() }?.ride?.to?.takeIf { trip.to.isSenders() }
-    val start = first?.unlessVia(legs.takeWhile { it.hasWalk() })
-    val goal = last?.unlessVia(legs.takeLastWhile { it.hasWalk() })
-    val sent = trip.copy(from = start?.station() ?: trip.from, to = goal?.station() ?: trip.to, at = journey.dep)
-    val arr = if (goal == null) journey.shownArr else if (goal.hasArr()) goal.arr else goal.aimedArr
-    return SentTrip(describe(journey, start?.departure ?: journey.dep, arr), sent.fragment()?.let { SITE + it })
+    val early = vias.firstOrNull()?.takeIf { first?.isBehind(it, legs.takeWhile { leg -> leg.hasWalk() }) == true }
+    if (early != null) vias.removeAt(0)
+    val late = vias.lastOrNull()?.takeIf { last?.isBehind(it, legs.takeLastWhile { leg -> leg.hasWalk() }) == true }
+    if (late != null) vias.removeAt(vias.lastIndex)
+    val sent =
+        trip.copy(
+            from = early?.asPlace() ?: first?.station() ?: trip.from,
+            to = late?.asPlace() ?: last?.station() ?: trip.to,
+            at = journey.dep,
+            vias = vias,
+        )
+    val arr = if (last == null) journey.shownArr else if (last.hasArr()) last.arr else last.aimedArr
+    return SentTrip(describe(journey, first?.departure ?: journey.dep, arr), sent.fragment()?.let { SITE + it })
 }
+
+private fun Via.asPlace(): Place = Place.newBuilder().setId(place.id).setPos(place.pos).build()
 
 private fun StopCall.station(): Place = Place.newBuilder().setId(quay.stationId).setPos(quay.pos).build()
 

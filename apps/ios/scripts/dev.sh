@@ -89,6 +89,12 @@ emptied() { # simulator $1 (Santiago A or B, held by in_slot: only test data) as
   # A Live Activity a test left behind outlives the test. Installed again, the app is then started by the system for it, just before the
   # test starts it, and the test gets that process, without its environment: no scene, no test bundle ("hung before establishing connection").
   # With the app the activity goes too, and the settings, places and permissions of the run or picture before.
+  # After a test of the Lock Screen the simulator may go on believing that it is locked, and then iOS never asks for the location ("ignored, at lock-screen").
+  [ "$(limit 30 xcrun simctl spawn "$1" notifyutil -g com.apple.springboard.lockstate 2>/dev/null)" != "com.apple.springboard.lockstate 1" ] || {
+    echo "the simulator believes it is locked: started again"
+    xcrun simctl shutdown "$1"
+    up "$1"
+  }
   xcrun simctl ui "$1" content_size large
   xcrun simctl ui "$1" increase_contrast disabled
   xcrun simctl ui "$1" appearance light
@@ -105,7 +111,8 @@ opened_by() { # who had the app of simulator $1 opened first since $2: "from liv
 run_tests() { # run_tests <simulator> <log> <last: 1|> <xcodebuild arguments…>; 75: broken off, since the tests did not begin as they should
   local id=$1 log=$2 last=$3 from start=$SECONDS by= begun= why= began='^Test Case .* started|^◇ Test '; shift 3
   from=$(date '+%F %T')
-  limit "${TESTS_LIMIT:-900}" xcodebuild "$@" >"$log" 2>&1 &
+  # (one test of Swift Testing at a time: side by side they saw each other's language)
+  TEST_RUNNER_SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=1 limit "${TESTS_LIMIT:-900}" xcodebuild "$@" >"$log" 2>&1 &
   tests=$!
   while [ -z "$last" ] && kill -0 $tests 2>/dev/null; do
     [ -n "$by" ] || by=$(opened_by "$id" "$from")

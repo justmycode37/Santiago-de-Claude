@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import androidx.compose.ui.graphics.vector.PathParser
 import app.omniroute.santiago.community.PlaceCatalog
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.places.localizedPlaceTitle
 import app.omniroute.santiago.storage.SavedPlace
@@ -30,10 +31,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import sun.misc.Unsafe
 
 class SearchParityTest {
+    @get:Rule val rules = SharedRules.use()
 
     @Test
     fun foldFastMatchesStorageFoldedAcrossMultilingualInputs() {
@@ -307,30 +310,39 @@ class SearchParityTest {
                                     .build()
                             }
                         } else {
-                            listOf(
+                            (1..24).map { n ->
                                 Place.newBuilder()
-                                    .setId("st:1")
-                                    .setName("Migros Limmatplatz")
-                                    .setKind(PlaceKind.PLACE_KIND_STATION)
-                                    .setPos(coord(47.38, 8.53))
-                                    .build(),
-                                Place.newBuilder()
-                                    .setId("poi:m1")
-                                    .setName("Migros")
-                                    .setCategory("Supermarket")
-                                    .setIcon("grocery")
+                                    .setId("poi:far$n")
+                                    .setName("Migros $n")
+                                    .setProminence(100)
                                     .setKind(PlaceKind.PLACE_KIND_POI)
-                                    .setPos(coord(47.377, 8.541))
-                                    .build(),
-                                Place.newBuilder()
-                                    .setId("poi:m2")
-                                    .setName("Migros City")
-                                    .setCategory("Supermarket")
-                                    .setIcon("grocery")
-                                    .setKind(PlaceKind.PLACE_KIND_POI)
-                                    .setPos(coord(47.375, 8.538))
-                                    .build(),
-                            )
+                                    .setPos(coord(47.4 + n * 0.001, 8.52))
+                                    .build()
+                            } +
+                                listOf(
+                                    Place.newBuilder()
+                                        .setId("st:1")
+                                        .setName("Migros Limmatplatz")
+                                        .setKind(PlaceKind.PLACE_KIND_STATION)
+                                        .setPos(coord(47.38, 8.53))
+                                        .build(),
+                                    Place.newBuilder()
+                                        .setId("poi:m1")
+                                        .setName("Migros")
+                                        .setCategory("Supermarket")
+                                        .setIcon("grocery")
+                                        .setKind(PlaceKind.PLACE_KIND_POI)
+                                        .setPos(coord(47.377, 8.541))
+                                        .build(),
+                                    Place.newBuilder()
+                                        .setId("poi:m2")
+                                        .setName("Migros City")
+                                        .setCategory("Supermarket")
+                                        .setIcon("grocery")
+                                        .setKind(PlaceKind.PLACE_KIND_POI)
+                                        .setPos(coord(47.375, 8.538))
+                                        .build(),
+                                )
                         }
 
                     val payload = SearchResponse.newBuilder().addAllResults(items).build().toByteArray()
@@ -361,21 +373,30 @@ class SearchParityTest {
         val center = coord(47.3769, 8.5417)
         val toilets = Category("Toilets", listOf("toilet", "wc"), listOf("amenity:toilets"))
 
-        val catResult = lookup(client, dummyContext, "", center, category = toilets)
+        val catResult = lookup(client, dummyContext, "", center, category = toilets, publicMap = center)
         assertNotEquals("lookup must not block caller thread", callerThread, workerThread)
         assertEquals(24, catResult.items.size)
         assertEquals("ZüriWC Bahnhofplatz", catResult.items.first().name)
         assertNotNull(catResult.category)
 
         val area = BBox.newBuilder().setSouthWest(coord(47.35, 8.50)).setNorthEast(coord(47.40, 8.58)).build()
-        val areaResult = lookup(client, dummyContext, "", center, category = toilets, area = area)
+        val areaResult = lookup(client, dummyContext, "", center, category = toilets, area = area, publicMap = center)
         assertEquals(35, areaResult.items.size)
+        assertEquals(area, capturedRequests.last().within)
+
+        val sent = capturedRequests.size
+        lookup(client, dummyContext, "", center, category = toilets, area = area, here = center, publicMap = center)
+        lookup(client, dummyContext, "", center, category = toilets, area = area)
+        assertEquals("GPS and private viewports must stay local", sent, capturedRequests.size)
 
         // Synthetic "See N places on the map" category (empty tags) queries by name and keeps only POI destinations.
         val synthetic = Category("“Migros”", listOf("Migros"), emptyList())
-        val mapListResult = lookup(client, dummyContext, "", center, category = synthetic)
+        val mapListResult = lookup(client, dummyContext, "", center, category = synthetic, here = center)
+        assertFalse(capturedRequests.last().hasNear())
+        assertFalse(capturedRequests.last().hasWithin())
         assertEquals("Migros", capturedRequests.last().q)
-        assertEquals(listOf("Migros", "Migros City"), mapListResult.items.map { it.name })
+        assertEquals(24, mapListResult.items.size)
+        assertEquals(listOf("Migros", "Migros City"), mapListResult.items.take(2).map { it.name })
     }
 
     @Test
@@ -626,9 +647,9 @@ class SearchParityTest {
             distinctPlaces(listOf(kanteStop, offlineStop, kanteAddr, swisstopoAddr)),
         )
 
-        // Saved place from bundled source suppresses matching Kante result.
+        // Matching engine row keeps its details and star.
         val savedWc = listOf(SavedPlace("s1", bundledWcSameSpot, "fav", "Near HB", 1_000L))
-        assertEquals(listOf(kanteWc2), withoutSaved(listOf(kanteWc1, kanteWc2), savedWc))
+        assertTrue(suggestions("Near HB", listOf(kanteWc1, kanteWc2), savedWc, emptyList(), 2_000).first.isEmpty())
     }
 
     private fun allocateUninitializedContext(): Context {

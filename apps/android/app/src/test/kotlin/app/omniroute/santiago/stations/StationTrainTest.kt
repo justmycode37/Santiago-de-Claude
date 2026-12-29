@@ -14,6 +14,8 @@ import org.junit.Test
  * 22).
  */
 class StationTrainTest {
+    @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val F
         get() = StationRouterTest.F
 

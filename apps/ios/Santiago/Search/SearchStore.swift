@@ -55,9 +55,9 @@ final class SearchStore {
     /// The spot was tapped, and what stands there is being looked up.
     var isNamingSpot = false
     @ObservationIgnored var spotTask: Task<Void, Never>?
-    /// A pin of the trip that was moved (MovedPin.swift), until journeys go there; its name is still being looked up.
+    /// The moved pin stays on the map until journeys go there (MovedPin.swift).
     var moved: MovedPin?
-    @ObservationIgnored var isNamingMoved = false
+    @ObservationIgnored var isPlacingMoved = false
     @ObservationIgnored var moveTask: Task<Void, Never>?
     /// A short note over the sheet ("Home saved").
     private(set) var notice: SearchNotice?
@@ -216,11 +216,17 @@ final class SearchStore {
     var context: SearchContext {
         guard let app else { return .bern }
         let start = app.from.map { LatLon($0.coordinate) }, gps = app.location.location.map { LatLon($0.coordinate) }
-        guard let r = app.map.region else {
-            let c = SearchContext(around: LatLon(app.here))
-            return SearchContext(gps: gps, center: c.center, view: c.view, start: start)
+        if let r = app.map.region {
+            return SearchContext(
+                gps: gps,
+                center: LatLon(r.center),
+                view: SearchArea(r),
+                start: start,
+                byHand: app.publicPlaceMap
+            )
         }
-        return SearchContext(gps: gps, center: LatLon(r.center), view: SearchArea(r), start: start)
+        let c = SearchContext(around: LatLon(app.here))
+        return SearchContext(gps: gps, center: c.center, view: c.view, start: start)
     }
 
     // MARK: Typing
@@ -251,25 +257,22 @@ final class SearchStore {
         setQuery(session.fill(r))
     }
 
-    /// The saved places the typed text names, shown above the results.
-    var savedMatches: [SavedPlace] {
-        if assigning != nil || typed.isEmpty { return [] }
-        let found = Set(session.results.compactMap { saved.find($0.historyPlace)?.id })
-        return Array(saved.matching(typed, .max).filter { !found.contains($0.id) }.prefix(2))
-    }
+    var savedMatches: [SavedPlace] { suggestions.saved }
+    var historyMatches: [HistoryEntry] { suggestions.recent }
 
-    /// The history rows the typed text names, shown above the results (places only while Home or Work is being set).
-    var historyMatches: [HistoryEntry] {
-        if typed.isEmpty { return [] }
-        let filter = historyFilter
-        return Array(history.matching(typed, .max) { e in
-            guard filter(e) else { return false }
+    private var suggestions: (saved: [SavedPlace], recent: [HistoryEntry]) {
+        guard !typed.isEmpty else { return ([], []) }
+        let allowed = historyFilter
+        let recent = history.recent(.max) { e in
+            guard allowed(e) else { return false }
             switch e.item {
-            case .place(let p): return !self.session.results.contains { HistoryRules.samePlace(p, $0.historyPlace) }
+            case .place: return true
             case .category(let c): return self.typedCategory?.key != c.key
             case .trip: return !self.startIsPicked
             }
-        }.prefix(2))
+        }
+        return SearchRank.suggestions(typed, results: session.results, saved: assigning == nil ? saved.list : [],
+                                      recent: recent, now: SearchHistory.now())
     }
 
     /// What of the history is offered: nothing that is saved, and only places while Home or Work is being set.
@@ -683,5 +686,11 @@ extension SearchArea {
             east: r.center.longitude + r.span.longitudeDelta / 2,
             north: r.center.latitude + r.span.latitudeDelta / 2
         )
+    }
+}
+
+extension AppModel {
+    var publicPlaceMap: Bool {
+        map.wasPanned && location.location == nil && from == nil && to == nil && journeys.via == nil && !showsJourney
     }
 }

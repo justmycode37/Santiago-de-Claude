@@ -13,6 +13,11 @@ import { SIGNLOC } from '../../web/src/signloc.ts';
 import { StationRoute as SR, loadRailLayout, stationJourneyRoute } from '../../web/src/station-route.ts';
 import { doorsOf, layoutAtStop, layoutTrain, planCoach, planNearestDoor } from '../../web/src/train-layout.ts';
 
+import { loadRules } from '../../web/src/rules.ts';
+import { withRules } from '../../web/tests/test-util.mts';
+
+withRules();
+await loadRules();
 const PER = Number(process.env.PER ?? 5),
   KEYS = ['bern', 'zurich', 'basel', 'luzern', 'lausanne', 'geneve', 'wankdorf', 'aarau'];
 const ctx: any = { window: {} };

@@ -6,7 +6,7 @@ use kante_core::{ground::Cell, Ground};
 use kante_raptor::Router;
 use prost::Message;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{atomic::Ordering::Relaxed, Arc};
 
 pub mod base;
 #[cfg(not(target_arch = "wasm32"))]
@@ -367,6 +367,20 @@ impl Engine {
             Err(s) => Answer::Refused(s),
         })
     }
+    /// Where pieces of the map cannot be had: the trip that a `Plan` names by its rides, without the map (`Plan::known`). No other one.
+    pub fn ask_roughly(&mut self, request: &[u8]) -> Result<Option<Vec<u8>>> {
+        let asked = to(request)?;
+        self.give_up();
+        // (what is guessed is not kept with what was found)
+        let reaches = std::mem::take(self.app.reaches.get_mut());
+        let map = (self.app.walk.take(), self.app.doors.take());
+        self.ground.is_all.store(true, Relaxed);
+        let known = answers::Plan::asked(&self.app, asked).map(|p| p.known(&self.app));
+        self.ground.is_all.store(false, Relaxed);
+        (self.app.walk, self.app.doors) = map;
+        *self.app.reaches.get_mut() = reaches;
+        Ok(known.ok().flatten().map(|m| m.encode_to_vec()))
+    }
     fn drop_question(&mut self) {
         self.was = None;
         self.app.router.remember(false);
@@ -481,12 +495,12 @@ extern "C" {
 #[cfg(not(all(target_arch = "wasm32", feature = "mem")))]
 fn note(_: &str) {}
 
+fn to<M: Message + Default + Finite>(request: &[u8]) -> Result<M> {
+    let mut m = M::decode(request)?;
+    m.finite();
+    Ok(m)
+}
 fn answer(app: &App, method: &str, request: &[u8]) -> Result<Result<Vec<u8>, Status>> {
-    fn to<M: Message + Default + Finite>(request: &[u8]) -> Result<M> {
-        let mut m = M::decode(request)?;
-        m.finite();
-        Ok(m)
-    }
     fn bytes<M: Message>(r: Result<M, Status>) -> Result<Result<Vec<u8>, Status>> {
         Ok(r.map(|m| m.encode_to_vec()))
     }
@@ -567,6 +581,9 @@ mod web {
     impl Core for Engine {
         fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer, Fault> {
             Engine::ask(self, method, request).map_err(failed)
+        }
+        fn ask_roughly(&mut self, request: &[u8]) -> Result<Option<Vec<u8>>, Fault> {
+            Engine::ask_roughly(self, request).map_err(failed)
         }
         fn add(&mut self, name: &str, data: Option<&[u8]>) -> Result<(), Fault> {
             Engine::add(self, name, data).map_err(failed)
@@ -808,5 +825,14 @@ mod tests {
         (e.ways, e.stale) = (WAYS_KEPT + 1, false);
         e.rest();
         assert_eq!((e.ways, e.tiles.len()), (0, 0));
+    }
+
+    #[test]
+    fn what_was_asked_without_the_map_leaves_the_map_as_it_was() {
+        let mut e = engine();
+        assert_eq!(e.ask_roughly(&[]).unwrap(), None);
+        e.ground.want("ground/1".into());
+        assert!(e.app.walk.is_some() && e.app.doors.is_some() && e.ground.short());
+        assert!(e.ask_roughly(&[1]).is_err() && e.app.walk.is_some() && !e.ground.is_all.load(Relaxed));
     }
 }

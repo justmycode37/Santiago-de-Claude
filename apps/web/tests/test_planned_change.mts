@@ -1,11 +1,30 @@
 // A change with too little time for the walk as we measure it is missed only if the engine does not hold it for one that can be made as planned (engine/rust/crates/answer/src/said.rs),
-// or for a traveller who is on another way or late. Else it is tight (`isAsPlanned`, `spareLevel` in apps/web/src/app/journey-notes.ts, JourneyNotes.swift). Asked of everything that says it:
+// or for a traveller who is on another way or late. Else it is tight (engine/rust/crates/ways/src/change.rs). Asked of everything that says it:
 // the notes, the step, the sheet, the list's rows, Now, and the live line with its "Replan".
 //   node --experimental-test-module-mocks apps/web/tests/test_planned_change.mts
+import { loadRules } from '../src/rules.ts';
 import { create } from '@bufbuild/protobuf';
 import { LiveState, Mode, WalkKind, coord, type Leg, type Quay } from '../src/kante-api.ts';
 import { ChangeLevel, LegSchema, PlanResponseSchema, RideLegSchema } from '../src/gen/kante/v1/engine_pb.js';
-import { SRC_URL, assert, chosen, eq, finish, group, loadMod, nothing, sayer, testAsync } from './test-util.mts';
+import {
+  SRC_URL,
+  assert,
+  chosen,
+  eq,
+  finish,
+  group,
+  loadMod,
+  nothing,
+  sayer,
+  testAsync,
+  withRules,
+} from './test-util.mts';
+withRules();
+await testAsync('no invented transfer warning before the local rules arrive', async () => {
+  const { measuredChange } = await loadMod('journey-notes.ts');
+  eq(measuredChange(1800, 0, true).level, null);
+});
+await loadRules();
 import { FEl, setupTranslateDom } from './test_translate_sweep.mts';
 import { installSheetMocks, mkQuay, mkWalkLeg } from './test_translate_names.mts';
 

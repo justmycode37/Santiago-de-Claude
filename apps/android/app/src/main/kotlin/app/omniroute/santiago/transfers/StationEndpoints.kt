@@ -207,15 +207,7 @@ private fun Station3D.Model.validSection(
     prefs: StationRouter.Prefs,
 ): Boolean {
     val route = StationRouter.route(this, endpoint(from), endpoint(to), prefs) ?: return false
-    if (
-        route.same ||
-            route.points.size < 2 ||
-            route.seconds <= 0 ||
-            route.incomplete ||
-            route.throughClosed ||
-            route.relaxed.isNotEmpty() ||
-            route.closed.any { it.what == "stop" || it.what == "entrance" }
-    )
+    if (route.same || route.points.size < 2 || route.seconds <= 0 || route.blocked || route.relaxed.isNotEmpty())
         return false
     val onTargetPlatform =
         platform is StationPoint.Platform &&
@@ -247,7 +239,7 @@ private fun Station3D.Model.onGraph(
     val floor = walk.getLevels(index).takeIf { it.hasLevel() }?.level?.toDouble() ?: return null
     if (levels.none { it.id == floor }) return null
     val at = toLocal(p.lat, p.lon)
-    val hit = StationRouter.snapToGraph(graph, at.x, at.y, floor, graph.closed(day).mask) ?: return null
+    val hit = graph.rules.snap(at, floor, day) ?: return null
     if (hit.dist > .25 || abs(hit.point.level - floor) > .01) return null
     val label = end.name.ifBlank { if (incoming) "Start" else "Destination" }
     return StationPoint.Coordinate(p.lat, p.lon, floor, label)
@@ -317,14 +309,13 @@ private fun Station3D.Model.onFloor(
     if (!p.withinMetres(end.pos, 2.0)) return null
     val floor = walk.getLevels(index).takeIf { it.hasLevel() }?.level?.toDouble() ?: return null
     if (levels.none { it.id == floor }) return null
-    val closed = graph.closed(day).mask
     for (candidate in listOf(end.pos, p)) {
         val at = toLocal(candidate.lat, candidate.lon)
         val area =
             StationRouter.areasAt(graph, at.x, at.y, floor).firstOrNull {
                 it.kind == Station3D.AreaKind.FLOOR && it.closed?.active(day) != true
             } ?: continue
-        val hit = StationRouter.snapToGraph(graph, at.x, at.y, floor, closed) ?: continue
+        val hit = graph.rules.snap(at, floor, day) ?: continue
         if (
             graph.kind[hit.edge] != StationRouter.WALK ||
                 hit.dist > MAX_FLOOR_SNAP_M ||

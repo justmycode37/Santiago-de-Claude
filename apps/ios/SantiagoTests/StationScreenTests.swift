@@ -7,6 +7,10 @@ import simd
 /// What the station screen says and draws: camera, cutaway, labels, the card's texts, the choices of "Find your way" and the
 /// position within a station.
 final class StationScreenTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private typealias XY = Station3D.XY
     private typealias V3 = SIMD3<Float>
     private static let model: Station3D.Model = {

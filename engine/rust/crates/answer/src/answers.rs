@@ -477,6 +477,17 @@ impl Plan {
             .map(|r| r.journeys)
             .unwrap_or_default()
     }
+    /// Only the journey that is asked for by its rides, if they still run: for an engine without the map, whose walks are guessed
+    /// (`Walk.approximate`). They do for a trip somebody already has, not to choose one by.
+    pub fn known(&self, app: &App) -> Option<pb::PlanResponse> {
+        let mut res = self.answer(self.trips(app).ok()?, Vec::new());
+        let choice = res.choice.as_mut()?;
+        let id = choice.wanted.clone()?;
+        choice.offers.retain(|o| o.id == id);
+        res.journeys.retain(|j| j.id == id);
+        (res.walk_only, res.earlier, res.later) = (None, None, None);
+        (!res.journeys.is_empty()).then_some(res)
+    }
     pub fn answer(&self, trips: pb::PlanResponse, besides: Vec<pb::Journey>) -> pb::PlanResponse {
         if self.req.choose.is_some() {
             crate::choose::choose(&self.req, trips, besides, self.wanted.get().and_then(Option::as_ref))

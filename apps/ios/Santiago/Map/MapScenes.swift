@@ -45,6 +45,20 @@
                     heading: 30
                 )
             },
+            // the list of a station's levels, open beside the map: Zürich HB, or map-levels:lat,lon. (They are made first, in a build for testing for up to 50 s: --wait 60)
+            "map-levels": { app, at in
+                app.detent = .peek
+                go(
+                    app,
+                    at,
+                    or: CLLocationCoordinate2D(latitude: 47.3786, longitude: 8.5385),
+                    zoom: 17.2,
+                    pitch: 55
+                )
+                for _ in 0 ..< 480
+                    where app.map.levels.station == nil { try? await Task.sleep(for: .milliseconds(250)) }
+                app.map.levels.isListed = app.map.levels.station != nil
+            },
             // two taps on the map as it lies there, in 3D or flat: map-taps:47.05,8.3,9
             "map-taps": { app, at in
                 app.detent = .peek

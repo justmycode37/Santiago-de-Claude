@@ -17,13 +17,6 @@ import kante.v1.SaidChange
 internal fun Journey.saidChanges(): List<SaidChange> = if (hasSaid()) said.changesList else emptyList()
 
 /**
- * That it can be made as it was planned: with too little time by our own walk it is tight then, not missed. Nor is it
- * while nothing is said yet.
- */
-internal val SaidChange?.stands: Boolean
-    get() = this == null || hasSpareS() && !hasMissedOverS()
-
-/**
  * How late its first ride leaves (below 0: early), where the engine holds it worth a word in a list or at the top, else
  * 0. Null: no live time is known, or nothing is said yet.
  */

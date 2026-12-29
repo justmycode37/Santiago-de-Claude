@@ -1,5 +1,6 @@
 // Tests for via handling across replanning, history reload, GPS tracking & engine refusals (20 scenarios).
 //   node --experimental-test-module-mocks apps/web/tests/test_via_plan.mts
+import { loadRules } from '../src/rules.ts';
 import fs from 'node:fs';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import {
@@ -41,6 +42,8 @@ import {
   sayer,
   withRules,
 } from './test-util.mts';
+withRules();
+await loadRules();
 
 type LngLat = [number, number];
 const O: LngLat = [7.4405, 46.9485],
@@ -1101,7 +1104,8 @@ group('13-18: refusals, Earlier too, station point, valley/top, dropVia & no ans
   await planFrom(O, [t16]);
   NAV.followOpened();
   await settle();
-  check(viaLeft() === 'trip plan follow address', '16a. via in trip, layers & address');
+  // (it is on the walk to the first stop: the address begins there)
+  check(viaLeft() === 'trip plan follow', `16a. via in trip & layers (${viaLeft()})`);
   clock = t16 * 1000;
   await walkThere(t16 + 900, 0, 0);
   await walkThere(nowSec() + 900, 200, 120);
@@ -1398,11 +1402,12 @@ group('20-23: links & shared trips');
     S.journey.via = v;
     await JA.shareJourney();
     S.journey.via = null;
-    return linkIn(sent.pop()!.url).from;
+    return linkIn(sent.pop()!.url);
   };
+  const byStop = await viaAt({ title: 'Zytglogge', lngLat: Q, kanteId: 'st:q', stayS: 600 });
   check(
-    Math.abs((await viaAt({ title: 'Zytglogge', lngLat: Q, kanteId: 'st:q', stayS: 0 })).lat! - O[1]) < 1e-4,
-    '22. a via at that stop keeps the start',
+    byStop.from.id === 'st:q' && !byStop.via.length && byStop.rides === got.rides,
+    `22. a via at that stop is where it begins (${JSON.stringify(byStop)})`,
   );
   check(
     sent[0].title === `Bern, Zytglogge to ${DEST.title}` && JA.shownJourney().from.title === 'Your location',

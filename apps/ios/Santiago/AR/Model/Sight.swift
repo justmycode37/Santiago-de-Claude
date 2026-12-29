@@ -79,7 +79,7 @@ nonisolated final class Sight: Sendable {
 
     struct Departure: Encodable, Hashable, Sendable { var line: String, destination: String, vias: [String] = [] }
     /// `wanted`: which of them one waits for; `before`: its stops before one gets off.
-    struct Departures: Encodable { var departures: [Departure], wanted: Int, before: [String] = [] }
+    struct Departures: Encodable { var departures: [Departure], wanted: Int, before: [String] = [], at: Double? = nil }
     /// For each departure a name of what its display shows, the same for the same display.
     struct Displays: Decodable { var displays: [String?] }
 

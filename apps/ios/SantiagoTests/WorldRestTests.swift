@@ -106,25 +106,62 @@ import Testing
         #expect(hypot(a.x - b.x, a.y - b.y) < 1)
     }
 
-    /// Another page was in front of the map, and the world gave back what it could: the first frame after that is the last one before, all of it.
-    @Test func theWorldWakesAsItWas() async throws {
-        guard MTLCreateSystemDefaultDevice() != nil else { return }
-        // Hills, with a tile on every level down to the 12th. (The app's overview alone is too coarse here for the world to be shown.)
-        let hills = LandTests.tile(8, low: 500, high: 900) { x, y in 500 + 400 * sin(.pi * x) * sin(.pi * y) },
-            folder = Self.folder()
-        defer { try? FileManager.default.removeItem(at: folder) }
+    /// Hills, with a tile on every level down to the 12th. (The app's overview alone is too coarse here for the world to be shown.)
+    private static func hills(_ folder: URL) async -> (WorldPicture, LandPart)? {
+        let hills = LandTests.tile(8, low: 500, high: 900) { x, y in 500 + 400 * sin(.pi * x) * sin(.pi * y) }
         let feed = TileFeed(folder: folder, fetch: { url in
             guard url.path.hasSuffix(".terrain") else { return (Data(), 200) }
             return (url.pathComponents.dropLast(2).last.flatMap { Int($0) } ?? 99) <= 12 ? (hills, 200) : (Data(), 403)
         })
         // (a level grid at the height of the land in the middle: half of the picture is land, which without a map drawn on it has one colour)
-        let land = LandPart(pictures: 24 << 20), made = await WorldPicture(feed: feed) { $0.add(GridPart(
+        let land = LandPart(pictures: 24 << 20)
+        return await WorldPicture(feed: feed) { $0.add(GridPart(
             CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091),
             height: 545
-        )); $0.add(land) }, p = try #require(made), c = p.camera(46.5935, 7.9091, 14.2, 60, 180)
-        // Every 5th byte: all four of a pixel in turn.
+        )); $0.add(land) }.map { ($0, land) }
+    }
+    /// Every 5th byte: all four of a pixel in turn.
+    private static func seen(_ p: WorldPicture) -> [UInt8] {
+        let all = p.bytes
+        return stride(from: 0, to: all.count, by: 5).map { all[$0] }
+    }
+
+    /// Behind another page the map falls asleep as soon as the world says that it is done. All levels of the land may have come at once then: each waits for the one above it to come in, and
+    /// until its turn the picture stands still, although it is not the last one.
+    @Test func theWorldIsNotDoneBeforeItsLandHasComeIn() async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { return }
+        let folder = Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let made = await Self.hills(folder), (p, land) = try #require(made), c = p.camera(
+            46.5935,
+            7.9091,
+            14.2,
+            60,
+            180
+        )
+        #expect(await p.rest(c) { land.isThere && p.renderer.blend == 1 && p.renderer.isDone(alone: true) })
+        let last = Self.seen(p)
+        p.renderer.sleep()
+        try await Task.sleep(for: .milliseconds(1200))
+        await p.draw(c)
+        let other = zip(last, Self.seen(p)).count { abs(Int($0) - Int($1)) > 3 }
+        #expect(Double(other) < Double(last.count) * 0.001, "\(other) of \(last.count)")
+    }
+
+    /// Another page was in front of the map, and the world gave back what it could: the first frame after that is the last one before, all of it.
+    @Test func theWorldWakesAsItWas() async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { return }
+        let folder = Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let made = await Self.hills(folder), (p, land) = try #require(made), c = p.camera(
+            46.5935,
+            7.9091,
+            14.2,
+            60,
+            180
+        )
         func seen() -> [UInt8] {
-            let all = p.bytes; return stride(from: 0, to: all.count, by: 5).map { all[$0] }
+            Self.seen(p)
         }
         var last: [UInt8] = [], same = 0
         for n in 0 ..< 3000 where same < 3 {

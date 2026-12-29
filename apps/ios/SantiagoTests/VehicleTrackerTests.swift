@@ -2,8 +2,7 @@
 import XCTest
 @testable import Santiago
 
-/// Scripted replays through VehicleSession, the cases of the web app's tools/test_artrack.mts: after every event, what
-/// each vehicle on screen must show (nothing, its display text, green or red), and no green or red anywhere else.
+/// Native labels, board changes and orientation. VehicleReplayTests covers the full shared tracking sequences.
 final class VehicleTrackerTests: XCTestCase {
     override func setUpWithError() throws {
         try RulesDoor.open()
@@ -283,47 +282,6 @@ final class VehicleTrackerTests: XCTestCase {
         ])
     }
 
-    func testCrossingRevokesBoth() {
-        suite("Crossing", [
-            S(0, "board", board: board(), det: ["A": L, "B": R], expect: ["A": .none, "B": .none]),
-            S(0.3, "A is my 10", det: ["A": L, "B": R], words: (0.3, ["A": ruti]), expect: ["A": .green, "B": .none]),
-            S(0.6, "toward each other", det: ["A": mv(L, 0.1), "B": mv(R, -0.1)], expect: ["A": .green, "B": .none]),
-            S(0.9, "they overlap", det: ["A": mv(L, 0.2), "B": mv(R, -0.2)], expect: ["A": .none, "B": .none]),
-            S(1.2, "past each other", det: ["A": mv(L, 0.3), "B": mv(R, -0.3)], expect: ["A": .none, "B": .none]),
-            S(1.5, "apart again", det: ["A": mv(L, 0.45), "B": mv(R, -0.45)], expect: ["A": .none, "B": .none]),
-            S(
-                1.8,
-                "a read from before the crossing arrives late: nobody gets it",
-                det: ["A": mv(L, 0.45), "B": mv(R, -0.45)],
-                words: (0.45, ["A": ruti]),
-                expect: ["A": .none, "B": .none]
-            ),
-            S(2.1, "B leaves", det: ["A": mv(L, 0.45)], expect: ["A": .none]),
-            S(3.6, "gone for 1.5 s", det: ["A": mv(L, 0.45)], expect: ["A": .none]),
-            S(3.9, "a vehicle appears where B was, with a read", det: ["A": mv(L, 0.45), "C": mv(R, -0.45)],
-              words: (3.9, ["C": ruti]), expect: ["A": .none, "C": .green]),
-        ])
-    }
-
-    func testAmbiguousMatchRevokes() {
-        suite("Ambiguous match", [
-            S(0, "board", board: board(), det: ["A": TextBox(0.3, 0.3, 0.3, 0.4)], expect: ["A": .none]),
-            S(
-                0.3,
-                "A is my 10",
-                det: ["A": TextBox(0.3, 0.3, 0.3, 0.4)],
-                words: (0.3, ["A": ruti]),
-                expect: ["A": .green]
-            ),
-            S(
-                0.6,
-                "two boxes fit A equally",
-                det: ["A": TextBox(0.22, 0.3, 0.3, 0.4), "X": TextBox(0.38, 0.3, 0.3, 0.4)],
-                expect: ["A": .none, "X": .none]
-            ),
-        ])
-    }
-
     func testFastPanRevokesSlowOneKeeps() {
         suite("Pan", [
             S(0, "board", board: board(), det: ["A": L], expect: ["A": .none]),
@@ -352,30 +310,6 @@ final class VehicleTrackerTests: XCTestCase {
         XCTAssertEqual(s.labels(0.7).map(\.kind), [.green], "the board is still known")
     }
 
-    func testLateReadGoesToTheVehicleThatHeldIt() {
-        suite("Late read", [
-            S(0, "board; A on the left", board: board(), det: ["A": L], expect: ["A": .none]),
-            S(0.33, "A drives right", det: ["A": mv(L, 0.08)], expect: ["A": .none]),
-            S(0.66, "B arrives behind it", det: ["A": mv(L, 0.16), "B": mv(L, -0.1)], expect: ["A": .none, "B": .none]),
-            S(0.99, "both drive on", det: ["A": mv(L, 0.24), "B": mv(L, -0.02)], expect: ["A": .none, "B": .none]),
-            S(
-                1.32,
-                "B is about where A was",
-                det: ["A": mv(L, 0.32), "B": mv(L, 0.06)],
-                expect: ["A": .none, "B": .none]
-            ),
-            S(1.6, "the read of t=0.33 arrives: A, not B", det: ["A": mv(L, 0.32), "B": mv(L, 0.06)],
-              words: (0.33, ["A": ruti]), expect: ["A": .green, "B": .none]),
-            S(
-                7,
-                "a read 4.5 s late is dropped",
-                det: ["A": mv(L, 0.32), "B": mv(L, 0.06)],
-                words: (2.5, ["B": ruti]),
-                expect: ["B": .none]
-            ),
-        ])
-    }
-
     func testSmallFarVehicleKeepsItsRead() {
         let big = TextBox(0, 0.2, 0.6, 0.7), far = TextBox(0.7, 0.35, 0.2, 0.15)
         suite("Small far vehicle", [
@@ -402,21 +336,6 @@ final class VehicleTrackerTests: XCTestCase {
             S(0, "A is my 10", board: board(), det: ["A": L], words: (0, ["A": ruti]), expect: ["A": .green]),
             S(0.2, "the detector sees nothing", det: [:], expect: [:]),
             S(0.5, "B where A was", det: ["B": L], expect: ["B": .none]),
-        ])
-    }
-
-    func testTwoReadsOfOnePictureAreOneFrame() {
-        suite("One picture", [
-            S(0, "board", board: board(), det: ["A": L], expect: ["A": .none]),
-            S(0.5, "a read of t=0.3", det: ["A": L], words: (0.3, ["A": ("9", "Wabern")]), expect: ["A": .neutral]),
-            S(
-                0.7,
-                "another read 0.05 s apart: one frame",
-                det: ["A": L],
-                words: (0.35, ["A": ("9", "Wabern")]),
-                expect: ["A": .text(.neutral, "Display: 9")]
-            ),
-            S(0.9, "a later picture: red", det: ["A": L], words: (0.9, ["A": ("9", "Wabern")]), expect: ["A": .red]),
         ])
     }
 

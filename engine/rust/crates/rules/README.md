@@ -6,6 +6,15 @@ They cover [fares](../../../../docs/fares.md), [camera recognition](../../../../
 and [when to ask each engine](../../../client/README.md). For `sides`, pass the returned `state`
 back with the next event for that request. Its fields are `server` and `local` (strings) and `late` (a boolean).
 
+| Question | What the caller keeps |
+| --- | --- |
+| `ranking` | The original public, saved and recent rows. Rust returns their indices in display order. |
+| `guidance` | One state per walk. Send it back with each fix or reply, with the step and version that produced the event. |
+| `sight` | A camera identifier. Send `forget` when closing that camera to discard its detections and text. |
+| `ways` | The station model and its handle. Reload the model on `expired`. Rust caches four graphs and applies preferences per walk. |
+
+These calls are local. The apps must keep the inputs out of transport requests as well.
+
 A question goes in as JSON and names its crate, `{"fares":{"advise":{…}}}`. The answer comes out as JSON: `{"is":…}`, or `{"wrong":"why"}` for a question nobody can read.
 
 | Who | Asks through |
