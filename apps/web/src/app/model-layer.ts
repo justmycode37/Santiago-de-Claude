@@ -38,6 +38,7 @@ import { Rooms, Tunnels, coachesOf, drawnWidth, round, type Coach, type Traffic 
 import type { Deck, ModelAnswer, ModelAsk } from './models-worker.ts';
 import * as GL from './model-shaders.ts';
 import { Reach, mixture } from './model-levels.ts';
+import { aim, bindCut, cutNow, isCutAt, pixelwise, twin } from './levels/cut.ts';
 declare const __MODELS_WORKER__: string | undefined;
 
 export const [LANDMARKS, VEHICLES] = MODEL_LAYERS;
@@ -250,26 +251,17 @@ function readIndex() {
 export const fleet = () => S.fleet;
 
 // ---- The graphics chip ----------------------------------------------------------------------------------------------
+const LANDMARK = [
+  ...['u_matrix', 'u_sun', 'u_dark', 'u_eye', 'u_middle', 'u_tones', 'u_stretch', 'u_lift', 'u_wall', 'u_roof'],
+  ...['u_shown', 'u_bridge'],
+];
 const FRAME = ['u_matrix', 'u_sun', 'u_dark', 'u_eye', 'u_depth', 'u_rise', 'u_before'];
 function setup(g: WebGL2RenderingContext): boolean {
   if (S.box || S.broken || g.isContextLost()) return !!S.box;
   try {
     S.model = program(g, GL.MODEL_VS, GL.MODEL_FS, [...FRAME, 'u_size', 'u_turns', 'u_axle', 'u_page', 'u_fresh']);
     S.shade = program(g, GL.SHADE_VS, GL.SHADE_FS, FRAME);
-    S.landmark = program(g, GL.LANDMARK_VS, GL.LANDMARK_FS, [
-      'u_matrix',
-      'u_sun',
-      'u_dark',
-      'u_eye',
-      'u_middle',
-      'u_tones',
-      'u_stretch',
-      'u_lift',
-      'u_wall',
-      'u_roof',
-      'u_shown',
-      'u_bridge',
-    ]);
+    S.landmark = program(g, GL.LANDMARK_VS, GL.LANDMARK_FS, LANDMARK);
     S.box = program(g, GL.BOX_VS, GL.BOX_FS, [
       ...FRAME,
       'u_hidden',
@@ -956,15 +948,23 @@ function prepareLandmarks(g: WebGL2RenderingContext, main: ArrayLike<number>, no
     stats.landmarks++;
     const add = (k: number, shown: number) =>
       k >= 0 && s.meshes[k] && F.land.push({ s, level: k, shown, matrix: l.matrix, eye: l.eye });
-    add(s.level, t);
-    if (t < 1) add(s.before, -t);
+    // (one that stands over the level that is looked at goes as a whole, not only what of it is over that)
+    const cut = !e.bridge && isCutAt([e.lon, e.lat]) ? cutNow() : null;
+    if (cut) cut.share < 1 && !(cut.was && cut.now) && add(s.level, cut.now ? -cut.share : cut.share);
+    else {
+      add(s.level, t);
+      if (t < 1) add(s.before, -t);
+    }
   }
 }
 function drawLandmarks(g: WebGL2RenderingContext) {
   if (!F.land.length || !S.landmark) return;
   const look = lookNow(),
     dark = look.roof[0] < 0.5,
-    u = S.landmark.u; // (over the satellite map they are light in both themes, as the houses are)
+    p = twin(g, 'the landmarks', S.landmark, (cut) =>
+      program(g, GL.LANDMARK_VS, pixelwise(GL.LANDMARK_FS, 'v_p.xy'), [...LANDMARK, ...cut]),
+    ),
+    u = p.u; // (over the satellite map they are light in both themes, as the houses are)
   g.enable(g.DEPTH_TEST);
   g.depthFunc(g.LEQUAL);
   g.depthMask(true);
@@ -972,7 +972,8 @@ function drawLandmarks(g: WebGL2RenderingContext) {
   g.cullFace(g.BACK);
   g.frontFace(g.CCW);
   [g.BLEND, g.STENCIL_TEST, g.SCISSOR_TEST].forEach((c) => g.disable(c));
-  g.useProgram(S.landmark.p);
+  g.useProgram(p.p);
+  bindCut(g, p);
   setUniforms(g, u, { u_sun: [...SUN, dark ? 0.44 : 0.29], u_dark: +dark, u_wall: look.wall, u_roof: look.roof });
   g.uniform4fv(u.u_tones, tones(look, dark));
   for (const { s, level, shown, matrix, eye } of F.land) {
@@ -987,6 +988,7 @@ function drawLandmarks(g: WebGL2RenderingContext) {
       u_shown: shown,
       u_bridge: +!!s.entry.bridge,
     });
+    aim(g, p, [s.entry.lon, s.entry.lat]);
     g.bindVertexArray(m.vao);
     g.drawElements(g.TRIANGLES, m.count, g.UNSIGNED_SHORT, 0);
   }

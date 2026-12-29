@@ -41,10 +41,12 @@ where it stands), `stands` (the same, but only once nothing else explains it: a 
 
 The iPhone's tests make up some 3,000 rides: beside a car, in tunnels, standing, in the wrong vehicle, walking away. [tests/own](../engine/rust/crates/rules/tests/own/README.md) records what Swift
 thinks at each moment, and Rust goes through the same. Of 3,039 rides with 169,128 moments one differs, by twelve seconds; the numbers differ by 0.0005 at most, the files' rounding.
-The Swift compared with is the one of 29 December 2026 (666c8723d).
+The Swift compared with is the one of 29 December 2026 (666c8723d). What it changed that evening (b6189d2ed) is not in the Rust yet: a halt is held before the stop only until its time, who got off is not put back, and a tram that has gone is missed sooner.
 
 What is not the same, and why:
 
+- A train that goes on under another number is taken for the next one only at the stop where the number changes. The Swift does so as soon as the plan names it.
+- A vehicle whose time is over ends with the next question of any kind, even where no map draws it.
 - **That one ride.** A ride that is no longer the plan keeps, in Swift, the hop it was told of before it was one. The same answer then teaches it nothing, and its way lacks the piece it is on
   until something in the answer changes. Rust forgets that hop with the plan.
 - **Left out**, as only the iPhone has the data: tables of how each train type accelerates, tracks beyond a terminus, loops and ropes of funiculars, the side of the road, and where in a station each

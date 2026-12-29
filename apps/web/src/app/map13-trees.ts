@@ -24,6 +24,7 @@ import { currentTheme, root } from '../theme.ts';
 import { SETTINGS } from '../settings.ts';
 import { level, onLevel } from './map13-pace.ts';
 import { transitView } from './journey-map.ts';
+import { aim, bindCut, twin, whole } from './levels/cut.ts';
 import {
   FAR,
   FINE,
@@ -82,20 +83,24 @@ type Form = {
   index: WebGLBuffer | null;
   each: number;
 };
-const LAND = `uniform mat4 u_matrix; uniform vec3 u_eye; uniform float u_reach, u_shown;
+const LAND = `
+#ifndef STAYS
+#define STAYS(p) 1.0
+#endif
+uniform mat4 u_matrix; uniform vec3 u_eye; uniform float u_reach, u_shown;
 layout(location = 0) in vec3 a_foot; layout(location = 1) in vec4 a_size; layout(location = 2) in float a_seed; out vec3 v_colour, v_up, v_pos; uniform float u_dark;
-float grown() { float far = length(a_foot - u_eye) / u_reach, g = clamp((0.3 + 0.7 * a_seed / 255.0 - far) * 10.0, 0.0, 1.0); return g * g * (3.0 - 2.0 * g) * u_shown; }
+float grown() { float far = length(a_foot - u_eye) / u_reach, g = clamp((0.3 + 0.7 * a_seed / 255.0 - far) * 10.0, 0.0, 1.0); return g * g * (3.0 - 2.0 * g) * u_shown * STAYS(a_foot.xy); }
 float wide(float g) { float far = length(a_foot - u_eye) / u_reach; return a_size.y / 16.0 * g * min(1.4, inversesqrt(max(0.3, 1.0 - max(0.0, far - 0.3) / 0.7))); }
 vec3 tone(float z) { vec3 c = (u_dark > 0.5 ? vec3(0.215, 0.235, 0.215) : vec3(0.862, 0.888, 0.848)) * (0.98 + 0.04 * fract(a_size.w * 0.37)); return c * mix(0.94, 1.0, smoothstep(0.0, 0.6, z)); }`;
 const NEAR_VS = `#version 300 es
-precision highp float; precision highp sampler2D; ${LAND} uniform sampler2D u_points; uniform float u_each;
+precision highp float; precision highp sampler2D;${LAND} uniform sampler2D u_points; uniform float u_each;
 void main() { float g = grown(), h = a_size.x / 4.0 * g, b = wide(g), a = a_size.w / 256.0 * 6.28318, c = cos(a), d = sin(a); if (g <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   ivec2 at = ivec2(gl_VertexID * 2, int(a_size.z)); vec4 p = texelFetch(u_points, at, 0); vec3 up = texelFetch(u_points, at + ivec2(1, 0), 0).xyz;
   v_pos = a_foot + vec3(vec2(p.x * c - p.y * d, p.x * d + p.y * c) * b, p.z * h); v_up = normalize(vec3(vec2(up.x * c - up.y * d, up.x * d + up.y * c) / b, up.z / max(0.01, h)));
   v_colour = tone(p.z) * (p.w > 0.0 ? 0.93 : 1.0); gl_Position = u_matrix * vec4(v_pos, 1.0); }`;
 /** Far away: the half of the crown that one sees, a lid that always looks at the eye. */
 const FAR_VS = `#version 300 es
-precision highp float; ${LAND}
+precision highp float;${LAND}
 void main() { float g = grown(), b = wide(g); if (g <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } bool bush = a_size.z >= 6.0, fir = a_size.z >= 4.0 && !bush;
   float half_h = a_size.x / 4.0 * g * (bush ? 1.0 : 0.5), from = bush || fir ? 0.0 : 0.08; vec3 size = vec3(b, b, max(0.01, half_h * (1.0 - from))), mid = a_foot + vec3(0.0, 0.0, bush ? 0.0 : half_h * (1.0 + from));
   vec3 look = normalize((u_eye - mid) / size), side = normalize(cross(look, abs(look.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0))), top = cross(side, look); float a = float(gl_VertexID) / ${LID}.0 * 6.28318;
@@ -107,7 +112,7 @@ void main() { vec3 up = normalize(v_up); float sun = dot(up, SUN) * 0.5 + 0.5, l
   fragColor = vec4(mix(v_colour * light, u_ground, 0.65 * smoothstep(0.5, 1.0, length(v_pos.xy - u_middle) / u_radius)), 1.0); }`;
 /** The soft shade on the ground under a tree: it is what makes it stand. A little towards the eye, or the land it lies on would hide it. */
 const SHADE_VS = `#version 300 es
-precision highp float; ${LAND} out vec2 v_q; out float v_much;
+precision highp float;${LAND} out vec2 v_q; out float v_much;
 void main() { float g = grown(), away = length(a_foot - u_eye); v_much = g * (u_dark > 0.5 ? 0.42 : 0.24) * (1.0 - smoothstep(0.6, 1.0, away / ${SHADE_M}.0)); if (v_much <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   v_q = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0; vec3 p = a_foot + vec3(v_q * wide(g) * 1.3, 0.25); p = mix(p, u_eye, min(0.05, 0.7 / max(1.0, away))); gl_Position = u_matrix * vec4(p, 1.0); }`;
 const SHADE_FS = `#version 300 es
@@ -315,21 +320,26 @@ function draw(g: WebGL2RenderingContext) {
       u_middle: [mx, my],
       u_shown: rise * shown * shown * (3 - 2 * shown),
     });
+    aim(g, p, w.center);
   };
-  const use = (p: Program) => (
-    g.useProgram(p.p),
+  const twins = { near: [NEAR_VS, FS], far: [FAR_VS, FS], shade: [SHADE_VS, SHADE_FS] } as const;
+  const use = (name: keyof typeof twins) => {
+    const [vs, fs] = twins[name],
+      p = twin(g, `the trees (${name})`, prog![name], (cut) => program(g, whole(vs), fs, [...UNIFORMS, ...cut]));
+    g.useProgram(p.p);
+    bindCut(g, p);
     setUniforms(g, p.u, {
       u_reach: fit.reach,
       u_dark: dark,
       u_radius: fit.reach,
       u_ground: LOOKS[dark ? 'dark' : 'light'].ground,
-    }),
-    p
-  );
-  use(prog.shade);
+    });
+    return p;
+  };
+  const shade = use('shade');
   for (const { w, away } of frame)
     if (away < SHADE_M)
-      one(prog.shade, w),
+      one(shade, w),
         g.bindVertexArray(w.vaos[FAR]),
         g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, seenAt(w.count, away, fit.reach));
   g.disable(g.BLEND);
@@ -337,7 +347,7 @@ function draw(g: WebGL2RenderingContext) {
   for (const k of forms.keys()) {
     const these = frame.filter((f) => fineAt(f.away, fit.fine) === k),
       f = forms[k],
-      p = these.length ? use(k === FAR ? prog.far : prog.near) : null;
+      p = these.length ? use(k === FAR ? 'far' : 'near') : null;
     if (!p) continue;
     if (f.texture) g.activeTexture(g.TEXTURE0), g.bindTexture(g.TEXTURE_2D, f.texture), g.uniform1i(p.u.u_points, 0);
     for (const { w, away } of these) {

@@ -20,7 +20,6 @@ import { suggestions } from '../search-rank.ts';
 import { SAVED_PLACES, notSaved } from '../saved-places.ts';
 import { journey, searchState, type JourneyDest } from './state.ts';
 import {
-  clear,
   frequent,
   isOn,
   list as historyList,
@@ -33,6 +32,7 @@ import {
   type HistoryPlace,
 } from '../search-history.ts';
 import { mk } from '../dom.ts';
+import { clearHistory } from '../history-undo.ts';
 const RECENT = 4,
   FREQUENT = 3,
   words = (s: string) => mk('span', null, s);
@@ -168,7 +168,7 @@ export function head(title: string, withClear: boolean) {
   let armed = 0;
   onTap(b, () =>
     armed
-      ? (clearTimeout(armed), clear(), render())
+      ? (clearTimeout(armed), clearHistory(render))
       : ((b.textContent = 'Clear recent searches?'),
         b.classList.add('armed'),
         (armed = setTimeout(() => ((armed = 0), (b.textContent = 'Clear'), b.classList.remove('armed')), 4000))),
