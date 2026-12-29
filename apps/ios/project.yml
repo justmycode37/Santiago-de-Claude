@@ -108,7 +108,7 @@ targets:
         excludes: [SantiagoShare.entitlements]
       - path: SantiagoShared
         type: syncedFolder
-        excludes: [Intents/**, Views/**, TripActivity.swift, Model/StopSearch.swift, Model/TripNow.swift, Model/OutsideJourney.swift, Model/OutsideTrip.swift, Model/OutsideWay.swift, Model/WatchNews.swift, Model/WatchWords.swift] # (needed by the app and the widgets only)
+        excludes: [Intents/**, Views/**, TripActivity.swift, Model/StopSearch.swift, Model/TripNow.swift, Model/OutsideJourney.swift, Model/OutsideTrip.swift, Model/OutsideWay.swift, Model/WatchNews.swift, Model/WatchWords.swift, Model/OutsidePlan.swift, Model/NearStops.swift] # (needed by the app and the widgets only)
       - path: Santiago/Design/Palette.swift
         group: SantiagoExtensions
       - path: Santiago/Journey/Model/LineColors.swift

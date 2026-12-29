@@ -29,6 +29,8 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
     var path: [WatchPage] = []
     var isInFront = false { didSet { if isInFront, !oldValue { phone.askForNews() } } }
 
+    let trip = TripStore()
+    let position = Position()
     @ObservationIgnored let phone: PhoneLink
     private let own: UserDefaults
 

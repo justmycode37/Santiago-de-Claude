@@ -217,7 +217,9 @@
 			membershipExceptions = (
 				Intents/OpenIntents.swift,
 				Intents/OutsideEntities.swift,
+				Model/NearStops.swift,
 				Model/OutsideJourney.swift,
+				Model/OutsidePlan.swift,
 				Model/OutsideTrip.swift,
 				Model/OutsideWay.swift,
 				Model/StopSearch.swift,

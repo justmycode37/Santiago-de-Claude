@@ -12,6 +12,7 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 key="$(echo "$here" | shasum | cut -c1-8)"
 dd="${SANTIAGO_WATCH_DERIVED:-$HOME/Library/Developer/Xcode/DerivedData/SantiagoWatch-$key}"
+packages="$HOME/Library/Developer/Xcode/DerivedData/SantiagoWatch-packages" # (one for all checkouts: 0.7 GB)
 locks="${TMPDIR:-/tmp}/santiago-ios-locks"
 mkdir -p "$locks"
 bundle=app.omniroute.santiago.watchkitapp
@@ -22,7 +23,7 @@ limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 xcb() {
   local ok
   while :; do
-    lockf -kst 60 "$locks/watch-build" nice -n 10 xcodebuild -project "$here/Santiago.xcodeproj" -scheme SantiagoWatch -derivedDataPath "$dd" -jobs "${SANTIAGO_BUILD_JOBS:-2}" "$@" 2>&1
+    lockf -kst 60 "$locks/watch-build" nice -n 10 xcodebuild -project "$here/Santiago.xcodeproj" -scheme SantiagoWatch -derivedDataPath "$dd" -clonedSourcePackagesDirPath "$packages" -jobs "${SANTIAGO_BUILD_JOBS:-2}" "$@" 2>&1
     ok=$?
     [ $ok = 75 ] || return $ok
     echo "waits for another watch build $(date +%T)" >&2
