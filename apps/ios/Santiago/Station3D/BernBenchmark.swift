@@ -174,6 +174,9 @@
         {
             func sample(_ native: Bool) throws -> Double {
                 try autoreleasepool {
+                    // The worker has no run loop to flush SceneKit's implicit transaction.
+                    // Release the previous build before measuring the next one.
+                    defer { SCNTransaction.flush() }
                     let start = ContinuousClock.now
                     let world = native ? try rust(plan, look) : StationWorld.make(plan, look: look)
                     let built = try nodes(world, look)

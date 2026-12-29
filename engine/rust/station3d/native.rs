@@ -142,13 +142,18 @@ impl World {
                 let b = vertex(at(i + 1), base);
                 let c = vertex(at(i + 1), high);
                 let d = vertex(at(i), high);
-                let x = -(b[2] - a[2]) * (high - base) * 2.;
-                let z = (b[0] - a[0]) * (high - base) * 2.;
-                let length = (x * x + z * z).sqrt();
+                let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
+                let x = -dz * (high - base) * 2.;
+                // MeshData.quad adds two SIMD cross products. The first fuses
+                // dz*dx with the rounded -dx*dz, visible on long, thin walls.
+                let y = dz.mul_add(dx, -dx * dz);
+                let z = dx * (high - base) * 2.;
+                let length = (x * x + y * y + z * z).sqrt();
                 if length >= 1e-9 {
                     let start = self.body.positions.len() as u32;
+                    let normal = [x / length, y / length, z / length, 0.];
                     for p in [a, b, c, d] {
-                        self.body.point(p, [x / length, 0., z / length, 0.], side, true);
+                        self.body.point(p, normal, side, true);
                     }
                     self.body.indices.extend([0, 1, 2, 0, 2, 3].map(|i| i + start));
                 }
@@ -309,6 +314,16 @@ pub unsafe extern "C" fn kante_bern_free(owner: *mut c_void) {
 mod tests {
     use super::*;
     use std::mem::MaybeUninit;
+
+    #[test]
+    fn long_diagonal_matches_the_simd_normal_on_berns_lowest_slab() {
+        let mut w = World::default();
+        let ring = vec![[215.925, 48.775], [139.915, 128.065], [139.915, 48.775]];
+        w.prism(&[ring], -19.1, 0.4, [0.; 4], [0.; 4], [0.; 4]);
+        // Two triangle faces precede the first wall.
+        let y = w.body.normals[6][1];
+        assert!((y + 2.7366348e-6).abs() <= 1e-6, "{y}");
+    }
 
     #[test]
     fn closed_rings_keep_their_ids_and_hole() {
