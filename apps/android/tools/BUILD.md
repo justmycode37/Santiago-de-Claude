@@ -10,7 +10,7 @@ They need Windows PowerShell 5.1+, Node 22.18 or later, Git, a JDK 17, the Andro
 `apps/android/local.properties`, or `-SdkRoot`) and `npm ci` done in the repo root and in `apps/android/`.
 The SDK also needs the NDK 28.2.13676358 and CMake 3.22.1 (`sdkmanager "ndk;28.2.13676358" "cmake;3.22.1"`).
 Before building a release, run `apps/android/tools/build-engine.sh` in Git Bash from the repo root with [Rust](https://rustup.rs)
-installed. This builds the required libraries for `arm64-v8a` and `x86_64`. To build for just one, pass its name to
+installed. This builds the required libraries for `arm64-v8a`, `armeabi-v7a` and `x86_64`. To build for just one, pass its name to
 the shell script and the matching `-GradleArgs '-PsantiagoAbi=arm64-v8a'` to the PowerShell build.
 
 | Script | Does |

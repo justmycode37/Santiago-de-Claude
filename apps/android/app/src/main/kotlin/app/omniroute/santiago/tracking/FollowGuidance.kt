@@ -264,8 +264,8 @@ internal fun followWord(english: String, language: String, tr: (String) -> Strin
         "Hurry: about {1} min short" ->
             when (code) {
                 "de" -> "Beeilung: rund {1} min zu knapp"
-                "fr" -> "Se dépêcher : il manque environ {1} min"
-                else -> "Fretta: mancano circa {1} min"
+                "fr" -> "Dépêchez-vous : il manque environ {1} min"
+                else -> "Sbrigati: mancano circa {1} min"
             }
         "Hurry: {1} to spare" ->
             when (code) {

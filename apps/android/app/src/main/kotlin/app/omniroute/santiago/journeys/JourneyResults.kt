@@ -103,6 +103,7 @@ fun JourneyResults(
     onExpand: (() -> Unit)? = null,
     transferMarginS: Int = 0,
     stepFree: Boolean = false,
+    fewerStairs: Boolean = false,
     onTime: (() -> Unit)? = null,
     onOptions: (() -> Unit)? = null,
     preferences: kante.v1.Choose? = null,
@@ -306,7 +307,14 @@ fun JourneyResults(
                 }
                 if (tab == ResultsTab.WALK && walk != null) {
                     item(key = "walk-card") {
-                        WalkOnlyCard(walk = walk, shown = walk.sameAs(chosen)) { onSelect(walk) }
+                        WalkOnlyCard(
+                            walk = walk,
+                            shown = walk.sameAs(chosen),
+                            stepFree = stepFree,
+                            fewerStairs = fewerStairs,
+                        ) {
+                            onSelect(walk)
+                        }
                     }
                 } else {
                     if (listEarlier) {
@@ -410,6 +418,7 @@ fun JourneyResults(
                             now,
                             transferMarginS,
                             stepFree,
+                            fewerStairs,
                         ) {
                             onSelect(item)
                         }
@@ -567,7 +576,13 @@ private fun OnboardCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
 
 /** Matches `.kj .walkcard` on the "On foot" tab. */
 @Composable
-private fun WalkOnlyCard(walk: Journey, shown: Boolean, onClick: () -> Unit) {
+private fun WalkOnlyCard(
+    walk: Journey,
+    shown: Boolean,
+    stepFree: Boolean = false,
+    fewerStairs: Boolean = false,
+    onClick: () -> Unit,
+) {
     val kj = kjColors()
     val borderColor = if (shown) kj.accentInk.copy(alpha = if (kj.dark) 0.80f else 0.78f) else kj.line
     val cardColor =
@@ -617,6 +632,14 @@ private fun WalkOnlyCard(walk: Journey, shown: Boolean, onClick: () -> Unit) {
                 lineHeight = 18.sp,
                 style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
             )
+            if (walk.hasEstimatedWalk) {
+                Notice(tr("Walk estimated"))
+            }
+            if (stepFree && walk.hasUncheckedStairs) {
+                Notice(tr("Step-free access could not be confirmed"))
+            } else if (fewerStairs && walk.hasUncheckedStairs) {
+                Notice(tr("Not checked for stairs"))
+            }
             Row(
                 modifier = Modifier.padding(top = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -637,7 +660,12 @@ private fun WalkOnlyCard(walk: Journey, shown: Boolean, onClick: () -> Unit) {
 
 /** Keep the close button in place while the first answer or retry is in flight. */
 @Composable
-internal fun JourneyStatusHeader(destination: String, loading: Boolean, onClose: () -> Unit) {
+internal fun JourneyStatusHeader(
+    destination: String,
+    loading: Boolean,
+    onClose: () -> Unit,
+    loadingTimetable: Boolean = false,
+) {
     val kj = kjColors()
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, bottom = 8.dp),
@@ -658,7 +686,7 @@ internal fun JourneyStatusHeader(destination: String, loading: Boolean, onClose:
     }
     if (loading) {
         Text(
-            tr("Finding connections…"),
+            tr(if (loadingTimetable) "Loading the timetable…" else "Finding connections…"),
             Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp).semantics {
                 liveRegion = LiveRegionMode.Polite
             },
@@ -841,6 +869,7 @@ private fun JourneyOption(
     now: Long,
     transferMarginS: Int,
     stepFree: Boolean,
+    fewerStairs: Boolean = false,
     onClick: () -> Unit,
 ) {
     val kj = kjColors()
@@ -1126,6 +1155,12 @@ private fun JourneyOption(
                 } else {
                     Notice(message, severe = false, maxLines = if (largeOrRtl) 4 else 2)
                 }
+            }
+            if (journey.hasEstimatedWalk) {
+                Notice(tr("Walk estimated"), severe = false, maxLines = 2)
+            }
+            if (fewerStairs && !stepFree && journey.hasUncheckedStairs) {
+                Notice(tr("Not checked for stairs"), severe = false, maxLines = 2)
             }
 
             if (preferences != null) {

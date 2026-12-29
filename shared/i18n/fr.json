@@ -3441,5 +3441,10 @@
 "The list could not be loaded. Check the connection and try again.": "La liste n’a pas pu être chargée. Vérifiez la connexion et réessayez.",
 "The page could not be loaded. Check the connection and try again.": "La page n’a pas pu être chargée. Vérifiez la connexion et réessayez.",
 "Tap a platform on the map to see its station in 3D": "Touchez un quai sur la carte pour voir sa gare en 3D",
-"Tap a vehicle on the map to follow it": "Touchez un véhicule sur la carte pour le suivre"
+"Tap a vehicle on the map to follow it": "Touchez un véhicule sur la carte pour le suivre",
+"Not enough free memory for the timetable. Close other apps and try again.": "Pas assez de mémoire libre pour l’horaire. Fermez d’autres applications et réessayez.",
+"Not enough storage space for the timetable. Free up some space and try again.": "Pas assez d’espace de stockage pour l’horaire. Libérez un peu d’espace et réessayez.",
+"Update the app to load the timetable.": "Mettez à jour l’application pour charger l’horaire.",
+"Loading the timetable…": "Chargement de l’horaire…",
+"Not checked for stairs": "Non vérifié pour les escaliers"
 }

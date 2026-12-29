@@ -5,19 +5,29 @@ import app.omniroute.santiago.kante.KanteException
 import java.io.IOException
 import kante.v1.VehiclesResponse
 import kotlin.random.Random
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 internal const val STREAM_RECONNECT_MS = 1_500L
 internal const val STREAM_BACKOFF_BASE_MS = 4_000L
 internal const val STREAM_BACKOFF_MAX_MS = 60_000L
 internal const val STREAM_HEALTHY_MS = 30_000L
+internal const val STREAM_FIRST_LATE_MS = 7_000L
+internal const val STREAM_STALL_MS = 22_000L
 internal const val POOL_FALLBACK_POLLS = 4
 internal const val POOL_FALLBACK_INTERVAL_MS = 15_000L
+internal const val LOCAL_FAST_RETRY_MS = 2_500L
+internal const val LOCAL_FAST_RETRIES = 3
+
+private class StreamStalledException : IOException("Vehicle stream stalled")
 
 /**
  * Exponential backoff with symmetric jitter, capped at [maxMs]. [randomUnit] returns a value in [0.0, 1.0) so unit
@@ -54,6 +64,8 @@ internal suspend fun runVehicleFeedLoop(
     onError: (Boolean) -> Unit,
     clockMs: () -> Long = EngineClock::elapsedMs,
     randomUnit: () -> Double = { Random.nextDouble() },
+    firstLateMs: Long = STREAM_FIRST_LATE_MS,
+    stallMs: Long = STREAM_STALL_MS,
 ) {
     var lastPublished: VehiclesResponse? = null
     var lastDeliveredAt = Long.MIN_VALUE
@@ -117,13 +129,49 @@ internal suspend fun runVehicleFeedLoop(
         while (currentCoroutineContext().isActive) {
             val streamStartedAt = clockMs()
             var deliveredInStream = false
+            var lastStreamAt = Long.MIN_VALUE
+            var polledLate = false
             try {
-                stream().collect { snapshot ->
-                    deliveredInStream = true
-                    if (clockMs() - streamStartedAt >= STREAM_HEALTHY_MS) {
-                        failures = 0
+                coroutineScope {
+                    val collector = launch {
+                        stream().collect { snapshot ->
+                            deliveredInStream = true
+                            lastStreamAt = clockMs()
+                            if (lastStreamAt - streamStartedAt >= STREAM_HEALTHY_MS) {
+                                failures = 0
+                            }
+                            publish(snapshot)
+                        }
                     }
-                    publish(snapshot)
+                    val watchdog = launch {
+                        while (isActive) {
+                            val now = clockMs()
+                            val base = if (lastStreamAt == Long.MIN_VALUE) streamStartedAt else lastStreamAt
+                            val untilStall = (base + stallMs - now).coerceAtLeast(0L)
+                            val untilLate =
+                                if (!deliveredInStream && !polledLate) {
+                                    (streamStartedAt + firstLateMs - now).coerceAtLeast(0L)
+                                } else {
+                                    Long.MAX_VALUE
+                                }
+                            val wait = minOf(untilStall, untilLate)
+                            if (wait > 0L) delay(wait)
+                            val check = clockMs()
+                            if (!deliveredInStream && !polledLate && check - streamStartedAt >= firstLateMs) {
+                                polledLate = true
+                                tryPollIfDue()
+                            }
+                            val latest = if (lastStreamAt == Long.MIN_VALUE) streamStartedAt else lastStreamAt
+                            if (check - latest >= stallMs) {
+                                collector.cancel(CancellationException("stream stalled"))
+                                break
+                            }
+                        }
+                    }
+                    collector.join()
+                    watchdog.cancel()
+                    ensureActive()
+                    if (collector.isCancelled) throw StreamStalledException()
                 }
                 val healthy = deliveredInStream && (clockMs() - streamStartedAt) >= STREAM_HEALTHY_MS
                 if (healthy) {
@@ -162,11 +210,59 @@ internal suspend fun runVehicleFeedLoop(
                                 randomUnit = randomUnit,
                             )
                         failures = (failures + 1).coerceAtMost(10)
-                        val pollHealthy = if (!deliveredInStream) tryPollIfDue() else true
+                        val pollHealthy =
+                            if (!deliveredInStream || e is StreamStalledException) tryPollIfDue() else true
                         waitWithFallbackPolls(waitMs, pollHealthy)
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Polls live vehicles from the on-device engine while online. Keeps the previous snapshot on errors or offline so
+ * vehicles on the map dim at 45 s and disappear at 120 s instead of vanishing immediately.
+ */
+internal suspend fun runLocalVehicleLoop(
+    online: Flow<Boolean>,
+    poll: suspend () -> VehiclesResponse,
+    onSnapshot: (VehiclesResponse) -> Unit,
+    onError: (Boolean) -> Unit,
+    intervalMs: Long = POOL_FALLBACK_INTERVAL_MS,
+    fastRetryMs: Long = LOCAL_FAST_RETRY_MS,
+) {
+    var lastPublished: VehiclesResponse? = null
+    online.distinctUntilChanged().collectLatest { connected ->
+        if (!connected) {
+            onError(true)
+            return@collectLatest
+        }
+        var fastTries = 0
+        while (currentCoroutineContext().isActive) {
+            val ok =
+                try {
+                    val snapshot = poll()
+                    onError(false)
+                    if (snapshot != lastPublished) {
+                        lastPublished = snapshot
+                        onSnapshot(snapshot)
+                    }
+                    true
+                } catch (_: IOException) {
+                    onError(true)
+                    false
+                }
+            val stillEmpty = lastPublished == null || lastPublished!!.vehiclesCount == 0
+            val waitMs =
+                if ((!ok || stillEmpty) && fastTries < LOCAL_FAST_RETRIES) {
+                    fastTries++
+                    fastRetryMs
+                } else {
+                    if (ok && !stillEmpty) fastTries = 0
+                    intervalMs
+                }
+            delay(waitMs)
         }
     }
 }

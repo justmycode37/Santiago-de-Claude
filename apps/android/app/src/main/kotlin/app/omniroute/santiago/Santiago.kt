@@ -245,7 +245,8 @@ private fun Panel?.isMapPage(category: Boolean): Boolean =
         is Panel.Explore,
         Panel.Addons,
         Panel.Options,
-        Panel.Language -> true
+        Panel.Language,
+        Panel.Privacy -> true
         is Panel.Addon -> id == "fares"
         is Panel.Search -> !category
         else -> false
@@ -785,6 +786,7 @@ private fun MapAndPages(
                         is Panel.Explore -> ExploreScreen(model, current.state, full, model::exploreDirections)
                         Panel.Options -> OptionsScreen(model, full)
                         Panel.Language -> LanguageScreen(model, full)
+                        Panel.Privacy -> PrivacyScreen(model, full)
                         is Panel.Addon ->
                             FaresScreen(
                                 model.active,

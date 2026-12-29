@@ -52,8 +52,10 @@ private class ResultsExitHolder {
     var transferMarginS: Int = 0
     var lessOutside: Boolean = false
     var stepFree: Boolean = false
+    var fewerStairs: Boolean = false
     var errorMessage: String? = null
     var outOfCoverage: Boolean = false
+    var waitingForTimetable: Boolean = false
     var showLeaveNow: Boolean = false
     var constraintsSummary: String = ""
 
@@ -69,6 +71,7 @@ private class ResultsExitHolder {
         transferMarginS: Int,
         lessOutside: Boolean,
         stepFree: Boolean,
+        fewerStairs: Boolean,
     ) {
         this.plan = plan
         this.selected = selected
@@ -81,8 +84,10 @@ private class ResultsExitHolder {
         this.transferMarginS = transferMarginS
         this.lessOutside = lessOutside
         this.stepFree = stepFree
+        this.fewerStairs = fewerStairs
         this.errorMessage = null
         this.outOfCoverage = false
+        this.waitingForTimetable = false
         this.showLeaveNow = false
         this.constraintsSummary = ""
     }
@@ -94,6 +99,7 @@ private class ResultsExitHolder {
         this.to = to
         this.errorMessage = null
         this.outOfCoverage = false
+        this.waitingForTimetable = false
         this.showLeaveNow = false
         this.constraintsSummary = ""
     }
@@ -102,6 +108,7 @@ private class ResultsExitHolder {
         to: String,
         message: String,
         outOfCoverage: Boolean,
+        waitingForTimetable: Boolean,
         showLeaveNow: Boolean,
         constraintsSummary: String,
     ) {
@@ -111,6 +118,7 @@ private class ResultsExitHolder {
         this.to = to
         this.errorMessage = message
         this.outOfCoverage = outOfCoverage
+        this.waitingForTimetable = waitingForTimetable
         this.showLeaveNow = showLeaveNow
         this.constraintsSummary = constraintsSummary
     }
@@ -128,6 +136,7 @@ private class DetailExitHolder {
     var following: Boolean = false
     var lessOutside: Boolean = false
     var stepFree: Boolean = false
+    var fewerStairs: Boolean = false
     var collapsed: Boolean = false
     var transferMarginS: Int = 0
     var faresEnabled: Boolean = false
@@ -169,27 +178,43 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
         val showErrorCard = if (exiting) holder.errorMessage != null else !model.loading
         val headerDestination = if (exiting) holder.to else destination
         val headerLoading = !exiting && model.loading
+        val headerLoadingTimetable = !exiting && model.loadingTimetable
         val kj = kjColors()
         Column(modifier.verticalScroll(rememberScrollState())) {
-            JourneyStatusHeader(headerDestination, headerLoading, if (exiting) NoOp else model::closeResults)
+            JourneyStatusHeader(
+                headerDestination,
+                headerLoading,
+                if (exiting) NoOp else model::closeResults,
+                loadingTimetable = headerLoadingTimetable,
+            )
             if (showErrorCard) {
                 val outOfCoverage: Boolean
+                val waitingForTimetable: Boolean
                 val message: String
                 val showLeaveNow: Boolean
                 val constraintsSummary: String
                 if (exiting) {
                     outOfCoverage = holder.outOfCoverage
+                    waitingForTimetable = holder.waitingForTimetable
                     message = holder.errorMessage.orEmpty()
                     showLeaveNow = holder.showLeaveNow
                     constraintsSummary = holder.constraintsSummary
                 } else {
                     val asked = swissDate(model.time ?: (EngineClock.nowMs() / 1_000).toInt())
                     outOfCoverage = asked !in model.coverage
+                    waitingForTimetable = !outOfCoverage && isStillLoading(error)
                     message = if (outOfCoverage) coverageText(model.coverage) else tr(error ?: "No connections found")
                     showLeaveNow = model.time != null
                     constraintsSummary = activeConstraintsSummary(prefs)
                     SideEffect {
-                        holder.recordError(headerDestination, message, outOfCoverage, showLeaveNow, constraintsSummary)
+                        holder.recordError(
+                            headerDestination,
+                            message,
+                            outOfCoverage,
+                            waitingForTimetable,
+                            showLeaveNow,
+                            constraintsSummary,
+                        )
                     }
                 }
 
@@ -212,10 +237,11 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Icon(
-                                    imageVector = if (outOfCoverage) KIcons.Clock else KIcons.Alert,
+                                    imageVector =
+                                        if (outOfCoverage || waitingForTimetable) KIcons.Clock else KIcons.Alert,
                                     contentDescription = null,
                                     modifier = Modifier.padding(top = 1.dp).size(18.dp),
-                                    tint = if (outOfCoverage) kj.ink2 else kj.warn,
+                                    tint = if (outOfCoverage || waitingForTimetable) kj.ink2 else kj.warn,
                                 )
                                 Text(
                                     text = message,
@@ -323,6 +349,7 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
                     transferMarginS = liveTransferMarginS,
                     lessOutside = prefs.lessOutside,
                     stepFree = prefs.needsStepFree,
+                    fewerStairs = prefs.fewerStairs,
                 )
             }
         }
@@ -337,6 +364,7 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
         val shownTransferMarginS = if (exiting) holder.transferMarginS else liveTransferMarginS
         val shownLessOutside = if (exiting) holder.lessOutside else prefs.lessOutside
         val shownStepFree = if (exiting) holder.stepFree else prefs.needsStepFree
+        val shownFewerStairs = if (exiting) holder.fewerStairs else prefs.fewerStairs
 
         Column(modifier) {
             val ski = settings.addons["ski"] == true
@@ -363,6 +391,7 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
                 lessOutside = shownLessOutside,
                 arriveBy = shownArriveBy,
                 stepFree = shownStepFree,
+                fewerStairs = shownFewerStairs,
                 onOptions = if (!shownPlannerVisible && !exiting) ({ model.push(Panel.Options) }) else null,
                 preferences = model.request?.choose,
                 onClose = if (exiting) NoOp else model::closeResults,
@@ -552,6 +581,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
             holder.following = following
             holder.lessOutside = prefs.lessOutside
             holder.stepFree = prefs.needsStepFree
+            holder.fewerStairs = prefs.fewerStairs
             holder.collapsed = liveCollapsed
             holder.transferMarginS = liveTransferMarginS
             holder.faresEnabled = liveFaresEnabled
@@ -711,6 +741,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
     val toName = if (exiting) holder.toName else liveToName
     val shownLessOutside = if (exiting) holder.lessOutside else prefs.lessOutside
     val shownStepFree = if (exiting) holder.stepFree else prefs.needsStepFree
+    val shownFewerStairs = if (exiting) holder.fewerStairs else prefs.fewerStairs
     val shownCollapsed = if (exiting) holder.collapsed else liveCollapsed
     val shownTransferMarginS = if (exiting) holder.transferMarginS else liveTransferMarginS
     val shownFaresEnabled = if (exiting) holder.faresEnabled else liveFaresEnabled
@@ -735,6 +766,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
         onClose = if (exiting) NoOp else if (preview != null) model::closeJoinPreview else model::closeResults,
         following = following,
         stepFree = shownStepFree,
+        fewerStairs = shownFewerStairs,
         collapsed = shownCollapsed,
         onExpand = if (exiting) NoOp else model::expand,
         transferMarginS = shownTransferMarginS,

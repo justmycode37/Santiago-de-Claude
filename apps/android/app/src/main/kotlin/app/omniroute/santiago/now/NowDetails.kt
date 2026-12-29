@@ -63,6 +63,7 @@ internal fun NowDetails(model: Planner, selection: NowSelection, close: () -> Un
                 reminded = reminded,
                 lessOutside = query.lessOutside,
                 stepFree = model.settings.prefs.needsStepFree,
+                fewerStairs = model.settings.prefs.fewerStairs,
                 transferMarginS = query.options.transferMarginS,
                 actions =
                     JourneyActions(

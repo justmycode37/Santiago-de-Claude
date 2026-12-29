@@ -258,7 +258,7 @@ class FollowSheetTest {
         val itWords = TranslationAssets.immediateOfflineDictionary("it")
         val lateIt = computeHurryCue(lateState, nowMs, "it") { TranslateRules.resolveTranslation(it, itWords) ?: it }!!
         assertEquals(HurryLevel.LATE, lateIt.level)
-        assertEquals("Fretta: mancano circa 2 min", lateIt.text)
+        assertEquals("Sbrigati: mancano circa 2 min", lateIt.text)
 
         // Under 30 m remaining at the platform: hurry cue steps aside
         assertNull(computeHurryCue(base.copy(walk = walkGuidance.copy(leftM = 20)), nowMs, "en") { it })
@@ -769,7 +769,7 @@ class FollowSheetTest {
         // Full French ramp instruction is visible without truncation ('rez-de-chaussée')
         ui.onNodeWithText("rez-de-chaussée", substring = true).assertIsDisplayed()
         // No false-positive hurry alert in timetable-only upcoming state
-        ui.onAllNodesWithText("Se dépêcher", substring = true).assertCountEquals(0)
+        ui.onAllNodesWithText("Dépêchez-vous", substring = true).assertCountEquals(0)
         // Next step and onward route remain cleanly reachable in mid detent
         ui.onNodeWithText("Ensuite : Tournez franchement à droite et marchez 45 m le long du quai")
             .performScrollTo()
@@ -866,7 +866,7 @@ class FollowSheetTest {
         // Short landscape (640x280, 1.0x): full French instruction, genuine GPS hurry status, CTA strip, and onward
         // route all readable
         ui.onNodeWithText("rez-de-chaussée", substring = true).assertIsDisplayed()
-        ui.onNodeWithText("Se dépêcher : il manque environ 1 min").assertIsDisplayed()
+        ui.onNodeWithText("Dépêchez-vous\u00A0: il manque environ 1 min").assertIsDisplayed()
         ui.onNodeWithContentDescription("Arrêter le guidage").assertIsDisplayed()
         ui.onNodeWithContentDescription("Caméra RA").assertIsDisplayed()
         ui.onNodeWithText("Alpha → Gamma").performScrollTo().assertIsDisplayed()
@@ -880,7 +880,7 @@ class FollowSheetTest {
         }
         ui.waitForIdle()
         ui.onNodeWithText("rez-de-chaussée", substring = true).performScrollTo().assertIsDisplayed()
-        ui.onNodeWithText("Se dépêcher : il manque environ 1 min").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Dépêchez-vous\u00A0: il manque environ 1 min").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("Alpha → Gamma").performScrollTo().assertIsDisplayed()
         val stopLarge = ui.onNodeWithContentDescription("Arrêter le guidage").performScrollTo().assertIsDisplayed()
         assertTrue(stopLarge.fetchSemanticsNode().size.height >= 44)

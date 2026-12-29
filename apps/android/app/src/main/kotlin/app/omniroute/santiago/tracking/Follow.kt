@@ -14,6 +14,7 @@ import app.omniroute.santiago.journeys.saying
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.KanteException
+import app.omniroute.santiago.kante.OwnEngine
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.live.askRefresh
 import app.omniroute.santiago.live.isOver
@@ -84,7 +85,7 @@ object Follow {
     /** The engine client; made when first needed unless the app sets its own. */
     var client: KanteClient? = null
 
-    private fun kante(): KanteClient = client ?: KanteClient().also { client = it }
+    private fun kante(): KanteClient = client ?: KanteClient(sides = appCtx?.let(OwnEngine::of)).also { client = it }
 
     /**
      * Your usual walking pace (km/h) as measured, with "Adjust to how I walk" on (preferences(autoSpeed = true)).

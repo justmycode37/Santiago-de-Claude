@@ -31,6 +31,7 @@ import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.*
 import app.omniroute.santiago.live.PlanLive
 import app.omniroute.santiago.live.networkAvailability
+import app.omniroute.santiago.live.runLocalVehicleLoop
 import app.omniroute.santiago.live.runVehicleFeedLoop
 import app.omniroute.santiago.map.*
 import app.omniroute.santiago.places.withinBoardRange
@@ -53,6 +54,7 @@ import java.io.IOException
 import kante.v1.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import org.json.JSONObject
@@ -120,6 +122,8 @@ internal sealed interface Panel {
     }
 
     data object Language : Panel
+
+    data object Privacy : Panel
 
     data object Addons : Panel
 
@@ -202,7 +206,8 @@ internal sealed interface Effect {
 
     data class Follow(val journey: Journey, val from: Place, val to: Place) : Effect
 
-    data class Reminder(val trip: SharedTrip, val journey: Journey) : Effect
+    /** [publicTrip]: both its ends and what is on the way were picked as public stops, so the server may be asked. */
+    data class Reminder(val trip: SharedTrip, val journey: Journey, val publicTrip: Boolean = false) : Effect
 }
 
 internal fun Coord.inSwitzerland(): Boolean = withinSwissMap(lat, lon)
@@ -303,6 +308,7 @@ constructor(
     var active by mutableStateOf<Journey?>(null)
     var trip by mutableStateOf<Trip?>(null)
     var loading by mutableStateOf(false)
+    var loadingTimetable by mutableStateOf(false)
     var planError by mutableStateOf<String?>(null)
     var coverage by mutableStateOf(TimetableWindow.unknown)
         private set
@@ -469,7 +475,7 @@ constructor(
         get() = !searchBusy && searchReply?.offline == true && networkReturns > searchSince
 
     val routeWaitsForNetwork
-        get() = !loading && planError == NOT_REACHED && networkReturns > routeSince
+        get() = !loading && (planError == NOT_REACHED || isStillLoading(planError)) && networkReturns > routeSince
 
     var retryMap by mutableIntStateOf(0)
     var reminderRevision by mutableIntStateOf(0)
@@ -934,6 +940,7 @@ constructor(
         planJob = null
         highlightedLeg = null
         loading = false
+        loadingTimetable = false
         planError = null
         plan = null
         timetable = null
@@ -998,6 +1005,10 @@ constructor(
             plannedTo == destination &&
             journey.viaList.all(::publicVia) &&
             plan?.let { journey in it.journeysList || it.hasWalkOnly() && it.walkOnly == journey } == true
+
+    /** A bell for the journey on show is refreshed as this journey is: with the server only if it came from there. */
+    val publicReminder: Boolean
+        get() = joinPreview == null && previousConnection == null && active?.let(::publicSelection) == true
 
     // Permissions can return after the selection changed or a join preview closed.
     fun publicFollow(effect: Effect.Follow): Boolean =
@@ -1972,17 +1983,55 @@ constructor(
         showResults(Follow.state.value != null)
         if (time != null) refreshCoverage()
         loading = true
+        val local = if (cacheOnly) client.sides?.local else null
+        loadingTimetable =
+            local != null &&
+                local.state.value != LocalEngine.State.Open &&
+                local.closedReason.value == LocalEngine.ClosedReason.None
         if (settings.prefs.searchHistory && from != null && ride == null && shared == null) library.remember(to, from)
         planJob = viewModelScope.launch {
             try {
-                val result =
-                    client.planJourneys(
-                        request,
-                        prefs.lessOutside,
-                        shared?.rides,
-                        context = getApplication(),
-                        cacheOnly = cacheOnly,
-                    )
+                var openWaits = 0
+                var footpathRetries = 0
+                var result: PlanResponse
+                while (true) {
+                    try {
+                        result =
+                            client.planJourneys(
+                                request,
+                                prefs.lessOutside,
+                                shared?.rides,
+                                context = getApplication(),
+                                cacheOnly = cacheOnly,
+                            )
+                        break
+                    } catch (e: KanteException) {
+                        if (!e.notReady || local == null) throw e
+                        val reason = local.closedReason.value
+                        if (reason != LocalEngine.ClosedReason.None) {
+                            throw KanteException(14, e.message.orEmpty(), closedReason = reason)
+                        }
+                        loadingTimetable = true
+                        if (local.state.value != LocalEngine.State.Open) {
+                            if (openWaits++ >= 1) throw e
+                            local.again()
+                            val changed =
+                                withTimeoutOrNull(20_000L) {
+                                    combine(local.state, local.closedReason) { state, why -> state to why }
+                                        .first { (state, why) ->
+                                            state == LocalEngine.State.Open || why != LocalEngine.ClosedReason.None
+                                        }
+                                }
+                            if (changed == null) throw e
+                            if (changed.second != LocalEngine.ClosedReason.None) {
+                                throw KanteException(14, e.message.orEmpty(), closedReason = changed.second)
+                            }
+                        } else {
+                            if (footpathRetries++ >= 6) throw e
+                            delay(2_500L)
+                        }
+                    }
+                }
                 val chosen =
                     (result.journeysList + listOfNotNull(result.walkOnly.takeIf { result.hasWalkOnly() })).find {
                         result.choice.hasWanted() && it.id == result.choice.wanted
@@ -2007,7 +2056,10 @@ constructor(
                 ensureActive()
                 planError = e.readable()
             } finally {
-                if (isActive) loading = false
+                if (isActive) {
+                    loading = false
+                    loadingTimetable = false
+                }
             }
         }
     }
@@ -2450,16 +2502,12 @@ constructor(
         }
         val query = VehiclesRequest.newBuilder().setBbox(box).build()
         if (localOnly) {
-            while (currentCoroutineContext().isActive) {
-                try {
-                    live = client.cachedVehicles(query)
-                    liveError = false
-                } catch (_: IOException) {
-                    live = null
-                    liveError = true
-                }
-                delay(app.omniroute.santiago.live.POOL_FALLBACK_INTERVAL_MS)
-            }
+            runLocalVehicleLoop(
+                online = networkAvailability(getApplication()),
+                poll = { client.cachedVehicles(query, liveOnly = true) },
+                onSnapshot = { live = it },
+                onError = { liveError = it },
+            )
             return
         }
         runVehicleFeedLoop(
@@ -2474,19 +2522,39 @@ constructor(
 
 private const val UNREADABLE = "This shared journey could not be read."
 internal const val NOT_REACHED = "Could not reach the journey planner. Check your connection."
+internal const val NO_STORAGE = "Not enough storage space for the timetable. Free up some space and try again."
+internal const val UPDATE_NEEDED = "Update the app to load the timetable."
+internal const val NO_MEMORY = "Not enough free memory for the timetable. Close other apps and try again."
+internal const val TIMETABLE_LATER = "The timetable is still loading on this device. Try again in a moment."
+internal const val PATHS_LATER =
+    "The paths with few or no stairs are still loading on this device. Try again in a moment."
 
-internal fun IOException.readable() =
-    if (this is FlexiblePlanningUnavailable) "This engine does not support flexible journeys yet."
-    else
-        when ((this as? KanteException)?.code) {
-            3 -> "No connections found. Check the stops and travel options."
-            5 -> "This stop or journey is no longer available."
-            8 -> "The journey planner is busy. Try again in a moment."
-            NOT_READY -> "The timetable is still loading on this device. Try again in a moment."
-            PATHS_NOT_READY ->
-                "The paths with few or no stairs are still loading on this device. Try again in a moment."
-            NO_PATHS ->
-                "The paths with few or no stairs could not be loaded on this device. Check the connection and free storage."
-            11 -> "Choose a date within the current timetable."
-            else -> NOT_REACHED
-        }
+/** One of the messages for what comes by itself: it is asked for again once it is there. */
+internal fun isStillLoading(message: String?) = message == TIMETABLE_LATER || message == PATHS_LATER
+
+internal fun LocalEngine.ClosedReason.readable(): String? =
+    when (this) {
+        LocalEngine.ClosedReason.NoStorage -> NO_STORAGE
+        LocalEngine.ClosedReason.UpdateNeeded -> UPDATE_NEEDED
+        LocalEngine.ClosedReason.LowMemory -> NO_MEMORY
+        LocalEngine.ClosedReason.None -> null
+    }
+
+internal fun IOException.readable(): String {
+    if (this is FlexiblePlanningUnavailable) return "This engine does not support flexible journeys yet."
+    val kante = this as? KanteException
+    kante?.closedReason?.readable()?.let {
+        return it
+    }
+    return when (kante?.code) {
+        3 -> "No connections found. Check the stops and travel options."
+        5 -> "This stop or journey is no longer available."
+        8 -> "The journey planner is busy. Try again in a moment."
+        NOT_READY -> TIMETABLE_LATER
+        PATHS_NOT_READY -> PATHS_LATER
+        NO_PATHS ->
+            "The paths with few or no stairs could not be loaded on this device. Check the connection and free storage."
+        11 -> "Choose a date within the current timetable."
+        else -> NOT_REACHED
+    }
+}
