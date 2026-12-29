@@ -48,8 +48,15 @@ impl Heap {
     }
 }
 cdef!(usize; S_STAMP = 0, S_DIST = 1, S_VAR = 2, S_FIX = 3, S_PARC = 4, S_PNODE = 5, S_MARK = 6, S_H = 7,
-    PAGE = 1 << PAGE_BITS, MAX_PAGES = 2048, KEEP_PAGES = 256, MAX_SOURCES = 1 << 16);
-cdef!(u32; SEED_FWD = u32::MAX, SEED_BACK = u32::MAX - 1, PAGE_BITS = 10);
+    PAGE = 1 << PAGE_BITS, MAX_SOURCES = 1 << 16);
+cdef!(u32; SEED_FWD = u32::MAX, SEED_BACK = u32::MAX - 1);
+/// Where memory is scarce: small pages (a search touches few states of each), and few of them stay for the next search.
+const COMPACT: bool = cfg!(any(target_arch = "wasm32", target_os = "ios", target_os = "android", feature = "compact"));
+/// A page has 32 bytes for each state: 32 KB, or 2 KB.
+const PAGE_BITS: u32 = if COMPACT { 6 } else { 10 };
+/// 64 and 8 MB, or 4 and 1 MB.
+const MAX_PAGES: usize = 2048;
+const KEEP_PAGES: usize = if COMPACT { 512 } else { 256 };
 static ZERO: [u32; 8] = [0; 8];
 pub(crate) struct Pages {
     dir: Vec<u32>,
@@ -105,6 +112,10 @@ impl Pages {
         let slot = self.slot_page.len() as u32;
         self.slot_page.push(p as u32);
         self.slot_used.push(self.gen);
+        if COMPACT && self.pool.capacity() < self.pool.len() + PAGE {
+            // (not twice as much, as a `Vec` would by itself)
+            self.pool.reserve_exact((self.pool.len() / 4).max(16 * PAGE));
+        }
         self.pool.resize(self.pool.len() + PAGE, [0u32; 8]);
         self.dir[p] = slot;
         self.kept.set(self.pool.len() * 32);
