@@ -2214,6 +2214,7 @@ function buildBody() {
     );
   }
   if (!journey.conn) {
+    const sent = sheet.retry && sentTimetable();
     if (shared)
       frag.append(
         dv(
@@ -2237,11 +2238,11 @@ function buildBody() {
             : null,
           kBtn('pill-btn', null, shareJourney, kIcon('share', 18), 'Share journey'),
         ),
+        ...(sent ? [sentCard(sent)] : []),
       );
     else if (sheet.msg === 'Finding a connection…') frag.append(...Array.from({ length: 4 }, () => dv('skeleton')));
     else if (journey.dest) {
-      const sent = sheet.retry && sentTimetable(),
-        copy = sheet.retry && copyFor(journey.dest.title);
+      const copy = sheet.retry && copyFor(journey.dest.title);
       const node = sent
         ? sentCard(sent)
         : copy

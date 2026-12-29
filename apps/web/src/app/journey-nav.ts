@@ -298,7 +298,9 @@ async function journeyIn(link: string): Promise<{ s: SharedJourney; old: boolean
     mode = t.arrive_by ? 'arr' : 'dep';
   return { s: namedForAll({ from, to, mode, at: t.at, rides: t.rides ?? '', via }), old: t.rides == null };
 }
-/** The timetable in the link of the trip on show. */
+/** The link of the trip on show, where it has the timetable in it. */
+export const longLink = () => (link.startsWith('j1.') ? link : null);
+/** That timetable. */
 export const sentTimetable = () => timetableIn(link);
 /** What a link with the timetable says of its trip, where nobody else can. */
 function journeySaid({ trip: t, schedule: { from, to, rides } }: SentTimetable): SharedJourney | null {

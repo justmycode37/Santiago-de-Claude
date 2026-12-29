@@ -1327,7 +1327,7 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
         ['pricing-history.ts', stub(['PRICING_HISTORY']), SRC_URL],
         ['extensions/slots.ts', stub(['SLOTS']), SRC_URL],
         ['engine-journey.ts', stub(['KanteJourney', 'ridesOf']), SRC_URL],
-        ['journey-nav.ts', stub(['followOpened', 'stepLayer'])],
+        ['journey-nav.ts', stub(['followOpened', 'longLink', 'stepLayer'])],
         ['announce.ts', stub(['focusOn']), SRC_URL],
       ],
       async () => {

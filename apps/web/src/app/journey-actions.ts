@@ -45,7 +45,7 @@ import { fareWords } from './fare-words.ts';
 import { loadRules, rulesNow } from '../rules.ts';
 import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
 import { KanteJourney, ridesOf, type Journey } from '../engine-journey.ts';
-import { followOpened, stepLayer } from './journey-nav.ts';
+import { followOpened, longLink, stepLayer } from './journey-nav.ts';
 import { nowMs } from '../now.ts';
 import { focusOn } from '../announce.ts';
 import { Mode, ll, type StopCall } from '../kante-api.ts';
@@ -271,7 +271,7 @@ export async function shareJourney() {
     const title = `${shared.from.title} to ${shared.to.title}`;
     const text = `${title}: ${shared.description || sharedWhen(shared)}`;
     if (!rulesNow()) await loadRules().catch(() => {});
-    const url = shareUrl(shared, (conn && timetableLink(shared, conn.legs)) || undefined);
+    const url = shareUrl(shared, (conn ? timetableLink(shared, conn.legs) : longLink()) || undefined);
     sharing = false;
     try {
       if (navigator.share) await navigator.share({ title, text, ...(url && { url }) });
