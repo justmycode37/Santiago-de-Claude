@@ -19,7 +19,8 @@ nonisolated extension OutsideJourney {
         func key(_ ride: JourneyRide) -> String? {
             guard ride.legs.count == 1, let leg = ride.legs.first, leg.from.aimedDep > 0 else { return nil }
             for id in [leg.from.quay.stationID, leg.to.quay.stationID] {
-                guard id.hasPrefix("st:"), !id.contains("|"), !id.contains(where: { $0.isWhitespace }) else { return nil }
+                guard id.hasPrefix("st:"), !id.contains("|"),
+                      !id.contains(where: { $0.isWhitespace }) else { return nil }
             }
             return leg.key
         }
