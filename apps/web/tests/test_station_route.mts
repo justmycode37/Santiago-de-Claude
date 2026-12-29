@@ -1772,6 +1772,15 @@ await testAsync('a station the worker has let go of is loaded again', async () =
     [false, true],
   );
 });
+await testAsync('asked for again while it is being worked out: one question, the same answer', async () => {
+  const m = loadStation('olten.js'),
+    walk = [m, solidOf('olten'), st('2', '8500218'), st('12', '8500218')] as const;
+  await SR.shape(m, walk[1], st('4', '8500218'), st('12', '8500218'));
+  const n = beside.length;
+  eq(await Promise.all([SR.shape(...walk), SR.shape(...walk)]), [true, true]);
+  eq(beside.length - n, 1);
+  assert(SR.route(m, walk[2], walk[3])!.laid);
+});
 await testAsync('without a worker, or when it fails, the line stays as it was', async () => {
   const m = loadStation('olten.js'),
     solid = solidOf('olten'),

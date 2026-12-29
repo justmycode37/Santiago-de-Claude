@@ -835,6 +835,7 @@ function assumed(P: Prepared, stop: StationStop, pt: XYL, segs: Segment[], atSta
 }
 // ---------- The line somebody walks ----------
 const shapes = new WeakMap<StationModel, Map<string, StationShape>>(),
+  coming = new WeakMap<StationModel, Map<string, Promise<boolean>>>(),
   SHAPES = 30;
 type Asked = [from: RouteEnd, to: RouteEnd, prefs?: StationRoutePrefs | null];
 /** Has the line of a walk worked out beside the page; from then on route() gives it. False: route() stays as it was. */
@@ -844,11 +845,19 @@ async function shape(model: StationModel, solid: StationSolid, ...[from, to, pre
     key = JSON.stringify(query),
     known = shapes.get(model) ?? shapes.set(model, new Map()).get(model)!;
   if (known.has(key)) return false;
-  const line = await askShape(model, () => asked(model, floorOf(solid)), { what: 'walk', ...query });
-  if (!line) return false;
-  if (known.size >= SHAPES) known.delete(known.keys().next().value!);
-  known.set(key, line);
-  return true;
+  // (who asks again while it is being worked out waits for the same answer)
+  const open = coming.get(model) ?? coming.set(model, new Map()).get(model)!,
+    before = open.get(key);
+  if (before) return before;
+  const answer = askShape(model, () => asked(model, floorOf(solid)), { what: 'walk', ...query }).then((line) => {
+    open.delete(key);
+    if (!line) return false;
+    if (known.size >= SHAPES) known.delete(known.keys().next().value!);
+    known.set(key, line);
+    return true;
+  });
+  open.set(key, answer);
+  return answer;
 }
 /** The line as it is walked in the place of the graph's. Steps, metres and edges keep their parts of it. */
 function lay(r: StationRouteResult, { pts, segs }: StationShape, own: Segment[]) {
