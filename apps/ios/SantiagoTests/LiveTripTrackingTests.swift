@@ -493,24 +493,24 @@ final class LiveTripTrackingTests: XCTestCase {
         var m = line()
         m.fix(0, 0, NOW - 120)
         m.live { $0.calls[0].skipped = true }
-        XCTAssertEqual(m.says?.title, "10 no longer stops at Halt 0")
+        XCTAssertEqual(m.says?.title, "Bus 10 no longer stops at Halt 0")
         XCTAssertEqual(m.says?.kind, .trouble)
-        XCTAssertEqual(m.fix(3, 0, NOW + 30).says?.title, "10 no longer stops at Halt 0", "its time come: still so")
+        XCTAssertEqual(m.fix(3, 0, NOW + 30).says?.title, "Bus 10 no longer stops at Halt 0", "its time come: still so")
         XCTAssertEqual(m.fix(150, 0, NOW + 40).says?.title, "Get off at Halt 5", "on board: of no matter")
         m.wait(until: NOW + 140)
         XCTAssertEqual(m.says?.title, "Get off at Halt 5", "GPS lost since: still on board")
         m.live { $0.calls[5].skipped = true }
-        XCTAssertEqual(m.says?.title, "10 no longer stops at Halt 5")
+        XCTAssertEqual(m.says?.title, "Bus 10 no longer stops at Halt 5")
         XCTAssertEqual(
             m.fix(900, 0, NOW + 320).says?.title,
-            "10 no longer stops at Halt 5",
+            "Bus 10 no longer stops at Halt 5",
             "past its time, still on it"
         )
 
         m = line()
         m.wait(until: NOW - 600)
         m.live { $0.calls[0].skipped = true }
-        XCTAssertEqual(m.says?.title, "10 no longer stops at Halt 0")
+        XCTAssertEqual(m.says?.title, "Bus 10 no longer stops at Halt 0")
         m.wait(until: NOW + 30)
         XCTAssertEqual(m.says?.kind, .trouble)
     }

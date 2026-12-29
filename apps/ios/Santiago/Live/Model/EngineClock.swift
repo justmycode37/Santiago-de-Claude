@@ -62,8 +62,10 @@ nonisolated enum StreamWatch {
             .timeIntervalSince(lastAnswer ?? .distantPast) >= fresh
     }
 
+    private static let localS = 2.5
     /// How long until the engine is asked again (s): `usual` after an answer; after failures 2 s, then twice as long each time, up to `usual`.
-    static func pause(afterFails fails: Int, usual: Double) -> Double {
-        fails > 0 ? min(usual, pow(2, Double(min(fails, 6)))) : usual
+    /// - Parameter isLocal: the phone answers from its own files, and a miss asks nobody anything: it is tried again soon, as the files are just being loaded
+    static func pause(afterFails fails: Int, usual: Double, isLocal: Bool = false) -> Double {
+        fails > 0 ? min(usual, isLocal ? localS : .infinity, pow(2, Double(min(fails, 6)))) : usual
     }
 }

@@ -528,6 +528,76 @@ import Testing
         #expect(ModelReach().share(4.5, 4.5) == 0 && ModelReach().share(5.2, 4.5) == 1)
     }
 
+    /// A train that leads away from the eye: its first coach is large and its last small. All of it gets its model in the same moment, near or far, and also where the draws or the triangles are used up in the middle of it.
+    @MainActor @Test(arguments: [
+        "sbb-ic2000-8",
+        "sbb-giruno"
+    ]) func aLongTrainIsAllOneThing(name: String) async throws {
+        let s = try await Scene(), make = try #require(s.fleet.make(name)),
+            files = Array(Set(make.looks.map { s.fleet.cars[$0.car].file })), n = make.parts.count
+        s.show([try s.coaches(name, east: -20)])
+        await s.comes(files, at: 17)
+        let c = LocalFrame(Self.bern).place(SIMD2(20, 12))
+        func camera(_ zoom: Double) -> MapCamera {
+            s.picture.camera(c.latitude, c.longitude, zoom, 70, 90)
+        }
+        func isHalf() -> Bool {
+            let c = s.part.counts; return c.plain > 0 && c.whole + c.simple > 0
+        }
+        var halves: [Double] = [], seen: Set<Bool> = [], most = 0
+        for zoom in stride(from: 15.0, through: 19, by: 0.02) {
+            await s.picture.draw(camera(zoom))
+            let c = s.part.counts
+            most = max(most, c.plain + c.whole + c.simple)
+            if isHalf() { halves.append(zoom) }
+            if !s.part.isBetween { seen.insert(c.plain > 0) }
+        }
+        #expect(
+            halves.isEmpty && seen == [false, true] && most == n,
+            "\(halves.count): \(halves.prefix(3)), \(most) of \(n)"
+        )
+        // so many draws are left, from none to plenty
+        for _ in 0 ..< 3 { await s.picture.draw(camera(17.4)) }
+        let world = s.picture.renderer.context, frame = try #require(s.picture.renderer.frame)
+        var kinds: Set<Bool> = [], few: [Int] = []
+        for left in 0 ... 40 {
+            world.begin()
+            world.calls = world.quality.calls - left
+            _ = s.part.prepare(frame, world)
+            kinds.insert(s.part.counts.plain > 0)
+            if isHalf() { few.append(left) }
+        }
+        #expect(few.isEmpty && kinds.contains(false), "\(few)")
+        // and so many trains of its kind that there are not triangles for all: each is one thing
+        s.show(try (0 ..< 24).map { try s.coaches(name, east: -20, north: 12 + Double($0) * 5) })
+        await s.picture.draw(camera(17.4))
+        #expect(s.part.counts.plain % n == 0 || s.part.isBetween, "\(s.part.counts)")
+    }
+
+    /// The map lets go of the vehicles only once they are drawn here: not before it has handed any over, not while there are too many, and again a moment after that.
+    @MainActor @Test func theMapDrawsThemUntilTheyAreDrawn() async throws {
+        let s = try await Scene()
+        var heard: [Double] = []
+        s.part.gives = { heard.append(s.part.share) }
+        await s.picture.draw(s.camera())
+        #expect(s.part.share == 0 && !heard.contains(1), "none has been handed over: \(heard)")
+        let bus = try s.coaches(Self.bus)
+        s.show([bus])
+        #expect(s.part.share == 0, "not before they are in a frame")
+        await s.picture.draw(s.camera())
+        #expect(s.part.share == 1 && heard.last == 1)
+        // (nobody on the road for a while: that is no reason to change hands)
+        s.show([])
+        await s.picture.draw(s.camera())
+        #expect(s.part.share == 1)
+        s.show(Array(repeating: bus, count: 0x4000 / bus.count + 1))
+        await s.picture.draw(s.camera())
+        #expect(s.part.share == 0 && heard.last == 0, "too many: the map has them")
+        s.show([bus])
+        #expect(await s.picture.rest(s.camera(), within: 20) { s.part.share == 1 })
+        #expect(heard.last == 1 && s.part.canDraw)
+    }
+
     /// Where the draws are nearly used up the vehicles make do with what is left, as plain shapes: none is missing.
     @MainActor @Test func withFewDrawsLeftTheyArePlainer() async throws {
         let s = try await Scene(),

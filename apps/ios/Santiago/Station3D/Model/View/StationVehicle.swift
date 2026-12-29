@@ -90,9 +90,9 @@ nonisolated struct StationVehicle: Sendable {
         if !on.isEmpty {
             let secs = sector.map { [$0] } ?? Set(on.flatMap { $0.coach?.sectors ?? [] }).sorted(),
                 p = middle(on[(on.count - 1) / 2]) + layout.side * 3
-            let where_ = secs
-                .isEmpty ? "" :
-                String(localized: "sector \(secs.count > 1 ? "\(secs[0])–\(secs[secs.count - 1])" : secs[0])")
+            let where_ = secs.isEmpty ? "" :
+                secs.count > 1 ? String(localized: "sectors \(secs[0])–\(secs[secs.count - 1])") :
+                String(localized: "sector \(secs[0])")
             let what = alight ? String(localized: "You get off here") : nearest ? String(localized: "Nearest door") :
                 String(localized: "Get on here")
             out.append(add(.board, what, p, 99, up: 1.4, after: where_))

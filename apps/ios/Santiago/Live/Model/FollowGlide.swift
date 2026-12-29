@@ -206,6 +206,10 @@ nonisolated struct FollowGlide: Sendable {
         self.t = t
     }
     private var onRide: Bool
+    /// Where the camera was last, and whether with a vehicle; how far it still is from where it belongs since that has changed. Further than this it is there at once (m).
+    private var was: (at: CLLocationCoordinate2D, isCarried: Bool)?,
+                over: (since: Double, east: Double, north: Double)?
+    private static let overS = 1.2, goesOver = 400.0
     private static func heading(_ x: Double, _ onRide: Bool) -> ValueGlide {
         ValueGlide(
             x,
@@ -225,7 +229,7 @@ nonisolated struct FollowGlide: Sendable {
 
     /// Nothing of it changes from here on without a fix or another wish.
     func isStill(at now: Double) -> Bool {
-        other == nil && place.isStill(at: now) && heading.isThere && zoom
+        other == nil && over == nil && place.isStill(at: now) && heading.isThere && zoom
             .isThere && pitch.isThere
     }
 
@@ -259,8 +263,20 @@ nonisolated struct FollowGlide: Sendable {
     mutating func shot(at now: Double, with other: CLLocationCoordinate2D? = nil) -> MapShot {
         let dt = max(0, now - t), p = place.place(at: now)
         t = max(t, now)
+        let on = other ?? p
+        // (they have just been found in a vehicle, or got out of it: from where the camera was it goes over to that)
+        if let was, was.isCarried != (other != nil), dt <= 1, case let d = LiveGeo.xy(was.at, from: on),
+           hypot(d.x, d.y) < Self.goesOver { over = (now, d.x, d.y) }
+        if dt > 1 { over = nil }
+        var center = on
+        if let o = over {
+            let u = min(1, (now - o.since) / Self.overS), left = 1 - u * u * (3 - 2 * u)
+            center = LiveGeo.offset(on, east: o.east * left, north: o.north * left)
+            if u >= 1 { over = nil }
+        }
+        was = (center, other != nil)
         if dt > 1 { leap() } else { heading.step(dt); zoom.step(dt); pitch.step(dt) }
         if isTurning, abs(heading.wanted - heading.shown) < 0.4 { isTurning = false }
-        return MapShot(center: other ?? p, zoom: zoom.shown, heading: heading.shown, pitch: pitch.shown)
+        return MapShot(center: center, zoom: zoom.shown, heading: heading.shown, pitch: pitch.shown)
     }
 }

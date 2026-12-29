@@ -54,7 +54,7 @@ import { segDist } from '../geom2d.ts';
 import { lookIs13 } from '../shell/look.ts';
 import { Kept, isCovered, when3dWanted } from './map13-pace.ts';
 import { load } from '../lazy.ts';
-import type { Rect, Rooms, Sought, Tunnels } from './traffic.ts';
+import type { Coach, Rect, Rooms, Sought, Tunnels } from './traffic.ts';
 
 export interface LiveVehicle extends Vehicle {
   line: Line;
@@ -132,7 +132,12 @@ let drawnAny = false,
   vehHits: { i: number; cars: [Pt, Pt, number][] }[] = [];
 /** The new look's vehicles as they are (?look=13): from zoom 15 on that layer draws them, and this canvas only their badges and signs. */
 let solid: { layer: typeof import('./model-layer.ts'); tunnels: Tunnels; rooms: Rooms } | null = null;
-let drove: { at: number; placed: ReturnType<typeof layout.place>; heights: [number, number][][] } | null = null,
+let drove: {
+    at: number;
+    placed: ReturnType<typeof layout.place>;
+    heights: [number, number][][];
+    away: Map<string, boolean[]>;
+  } | null = null,
   zero: LngLat | null = null;
 let tramStops: Map<string, { uic: string; ref: string }> | undefined;
 function idler(step: (until: number) => boolean, minMs = 4) {
@@ -621,6 +626,9 @@ function underRoof([p, q]: [LngLat, LngLat]): boolean {
   return roofs.set(key, is, is || map.areTilesLoaded(), now);
 }
 /** Where each of them is in this frame of the map, for the layer that draws it (model-layer.ts); what this canvas draws in the same frame goes by the same places. */
+/** While one looks at a level of a station (levels/vehicles.ts) it changes a vehicle's parts, and says which are not there at all. */
+let lookInto: ((parts: Coach[], zero: LngLat) => boolean[] | null) | null = null;
+export const looksInto = (fn: typeof lookInto) => void (lookInto = fn);
 function drive() {
   drove = null;
   if (!solid || !vehList.length || document.hidden) return null;
@@ -663,11 +671,12 @@ function drive() {
   tunnels.begin(now, new Set(placed.map((P) => P.k)));
   roofsLeft = map.areTilesLoaded() ? ROOFS_A_FRAME : 1;
   const place = layer.round(zero),
+    away = new Map<string, boolean[]>(),
     coaches = placed.flatMap((P, i) => {
       const { v, make, k } = P,
         lc = lineColor(v.j),
         aside = !!focusKey && k !== focusKey;
-      return layer.coachesOf(
+      const parts = layer.coachesOf(
         {
           key: k,
           make,
@@ -691,14 +700,20 @@ function drive() {
             : [false],
         ),
       );
+      const gone = lookInto?.(parts, zero!);
+      if (gone) {
+        away.set(k, gone);
+        if (v3) heights[i] = parts.map((c): [number, number] => [c.az, c.bz]);
+      }
+      return parts;
     });
-  drove = { at: now, placed, heights };
+  drove = { at: now, placed, heights, away };
   return { zero, coaches, rise: v3 ? Math.max(0.02, layer.riseAt(map.getPitch())) : 0.02 };
 }
 /** What this canvas has over the vehicles that the map draws: the badges, and where they go. */
 function paintSolid(ctx: CanvasRenderingContext2D, zoom: number, now: number, project: (p: LngLat) => Pt) {
   if (!drove) return;
-  const { placed, heights } = drove,
+  const { placed, heights, away } = drove,
     dark = currentTheme() === 'dark',
     v3 = view3D(),
     pxPerM = 1 / metresPerPixel(map.getCenter().lat, zoom),
@@ -719,11 +734,14 @@ function paintSolid(ctx: CanvasRenderingContext2D, zoom: number, now: number, pr
     const roofs = (P.cars ?? [[s.ll, s.ll] as [LngLat, LngLat]]).map(
       ([p, q], j) => [at(p, (heights[n][j]?.[0] ?? 0) + up), at(q, (heights[n][j]?.[1] ?? 0) + up)] as const,
     );
-    const mids = roofs.map(([a, b]) => (a && b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : null));
+    const gone = away.get(k),
+      mids = roofs.map(([a, b], j) => (a && b && !gone?.[j] ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : null));
     vehHits.push({
       i,
-      cars: roofs.flatMap(([a, b]) =>
-        a && b ? [[a, b, ((widthM * pxPerM) / 2) * (middle / ((a.w + b.w) / 2)) + 2] as [Pt, Pt, number]] : [],
+      cars: roofs.flatMap(([a, b], j) =>
+        a && b && !gone?.[j]
+          ? [[a, b, ((widthM * pxPerM) / 2) * (middle / ((a.w + b.w) / 2)) + 2] as [Pt, Pt, number]]
+          : [],
       ),
     });
     if (k === focusKey) {

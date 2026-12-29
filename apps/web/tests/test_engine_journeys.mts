@@ -336,10 +336,13 @@ await testAsync('rowNotes, cancelled/missed lists, alerts, walk features, rides 
       !N.walkFeatures([{ approxTo: 3, facts: fl }], true).stepFree &&
       KanteJourney.routed(wv(walk(WalkKind.TRANSFER, T, 122, { stairsUp: 30 })))!.facts!.stairsUp === 30 &&
       KanteJourney.routed(wv(walk(WalkKind.ACCESS, T, 300, { approximate: true })))!.facts!.approximate &&
-      N.stepFreeUnknown([{ approxTo: 3 }], true) &&
-      N.stepFreeUnknown([{ approx: true }], true) &&
-      !N.stepFreeUnknown([{ approxTo: 3 }], false) &&
-      !N.stepFreeUnknown([{}], true) &&
+      /^Step-free access not checked/.test(
+        N.stairsUnknown([{ approxTo: 3 }], { stepFree: true, fewerStairs: true })!,
+      ) &&
+      N.stairsUnknown([{ approx: true }], { stepFree: true }) &&
+      /^Stairs not checked/.test(N.stairsUnknown([{ approx: true }], { fewerStairs: true })!) &&
+      !N.stairsUnknown([{ approxTo: 3 }], {}) &&
+      !N.stairsUnknown([{}], { stepFree: true, fewerStairs: true }) &&
       !N.continuesAs({ legs: [re1, sameR] }, lineName).length &&
       N.continuesAs({ legs: [re1, othR] }, lineName)[0] === othR &&
       N.ACCESS[QuayAccess.AUTONOMOUS]!.text === 'Step-free boarding' &&
@@ -762,6 +765,18 @@ await testAsync('nearby board retries stay local and a miss leaves public boards
   deepEq(asked, ['local st:Parentch:1:sloid:7009', 'local st:ch:1:sloid:7009']);
   await KANTE_BOARD.load('Parentch:1:sloid:7009', st);
   eq(asked.at(-1), 'public st:Parentch:1:sloid:7009');
+});
+await testAsync('a nearby board without live data is shown, and says that it is by the timetable', async () => {
+  const st = { name: 'Bern', edges: [] },
+    dep = { tripId: 't', dep: 2e9, quayId: 'q', headsign: 'There', line: { mode: Mode.BUS, name: '1' } };
+  for (const realtime of [true, false]) {
+    nearbyHandler = async () => ({ departures: [dep], quays: [], realtime });
+    const board = await KANTE_BOARD.nearby(realtime ? 'a' : 'b', st);
+    deepEq(
+      board.map((d: { isPlanOnly?: boolean }) => !!d.isPlanOnly),
+      [!realtime],
+    );
+  }
 });
 await testAsync('KANTE_BOARD.load(): only an unknown station is remembered as one', async () => {
   const st = { name: 'Bern', edges: [] },

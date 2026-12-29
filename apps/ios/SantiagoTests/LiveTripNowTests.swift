@@ -79,7 +79,7 @@ final class LiveTripNowTests: XCTestCase {
         XCTAssertEqual(n.tone, .trouble)
         XCTAssertNil(n.until)
         XCTAssertEqual(n.left(now: .now), .none)
-        XCTAssertEqual(n.title, "10 is cancelled")
+        XCTAssertEqual(n.title, "Bus 10 is cancelled")
     }
 
     func testAStepToComeIsShownWithItsTimeAndPlatform() throws {
@@ -384,9 +384,19 @@ final class LiveTripNowTests: XCTestCase {
         XCTAssertNil(n.isNow)
         XCTAssertEqual([n.verb, n.how], ["Get off", "Next stop"])
         XCTAssertEqual(n.untilText, Guidance.clock(start + 3000))
-        // 90 seconds before, as the alarm rings, all of it at once: the card is petrol, "now", and from which platform to which
+        // 90 seconds before, as the first notice comes: the same words as that, and from which platform to which
         m.wait(until: start + 2911)
         n = try now(m)
+        XCTAssertEqual(n.tone, .ride)
+        XCTAssertNil(n.isNow)
+        XCTAssertEqual([n.verb, n.how, n.place], ["Next stop", nil, "Zürich HB"])
+        XCTAssertEqual(n.title, "Next stop: Zürich HB")
+        XCTAssertTrue(try XCTUnwrap(n.detail).hasPrefix("Platform 11 → 41/42 · "))
+        // and with the second one all at once: the card is petrol, "now"
+        var g = try XCTUnwrap(m.says)
+        g.isGetOff = true
+        n = TripNow(m.f, g, now: m.now)
+        XCTAssertEqual(n.title, "Get off now: Zürich HB")
         XCTAssertEqual(n.tone, .getOff)
         XCTAssertEqual(n.isNow, true)
         XCTAssertTrue(try XCTUnwrap(n.detail).hasPrefix("Platform 11 → 41/42 · "))
@@ -394,30 +404,39 @@ final class LiveTripNowTests: XCTestCase {
         XCTAssertEqual(n.verbShort, "Get off", "beside the island's camera")
     }
 
-    /// The card, the island and the lock screen (`TripNow`), the strip (`Guidance.symbol`), the buzz and the notification change in the same second, by the clock as by position, on a train
+    /// The Live Activity (`TripNow`) says "Next stop" from the second of the buzz and the first notice, and it, the island and the strip (`Guidance.symbol`) "Get off now" from the second of the notice that says so; by the clock as by position, on a train
     /// that is on time, that is late without a word, and that is early; and the Live Activity is told at once.
-    func testAllOfThemSayGetOffAtTheSameMoment() throws {
+    func testAllOfThemSayTheSameAtTheSameMoment() throws {
         for (what, hasFix, late) in [
             ("by the clock", false, 0.0),
             ("by position", true, 0),
             ("late", true, 300),
             ("early", true, -120)
         ] {
-            var m = train(), p = Pocket(), pace = ActivityPace(), card: Double?, strip: Double?, told: Double?
-            for k in 0 ..< (1790 + Int(late)) {
+            var m = train(), p = Pocket(), pace = ActivityPace(), soon: Double?, card: Double?, strip: Double?,
+                told: Double?, off: Double?, both = TripReminders()
+            // (the notice comes some 8 s before the train is there)
+            for k in 0 ..< (1797 + Int(late)) {
                 let t = start + 1200 + Double(k)
                 if hasFix { m.fix(300 + 20_000 * Double(k) / (1800 + late), 0, t, speed: 11) } else { m.wait(until: t) }
                 p.look(m)
-                let g = try XCTUnwrap(m.says), n = TripNow(m.f, g, now: t)
+                _ = both.syncOffs(m.f, wanted: true, now: t)
+                if off == nil { off = both.offs.rides.first { $0.key.hasSuffix(">Zürich HB") }?.value.came }
+                var g = try XCTUnwrap(m.says)
+                g.isGetOff = both.isGetOff(m.f, g, now: t)
+                let n = TripNow(m.f, g, now: t)
+                if n.verb == "Next stop", soon == nil { soon = t }
                 XCTAssertEqual(n.isNow == true, n.tone == .getOff, what)
                 if n.isNow == true, card == nil { card = t }
-                if g.symbol(isSoonOff: g.isSoonOff(now: t)) == "figure.walk.departure", strip == nil { strip = t }
+                if g.symbol() == "figure.walk.departure", strip == nil { strip = t }
                 if pace.isDue(n, now: t) { pace.told(n, now: t); if n.isNow == true, told == nil { told = t } }
             }
             let rung = p.rung.filter { $0.stop == "Zürich HB" }.map(\.at)
             XCTAssertEqual(rung.count, 1, "\(what): \(rung)")
             XCTAssertEqual(start + 3000 + late - (rung.first ?? 0), 90, accuracy: late == 0 ? 3 : 16, what)
-            XCTAssertEqual(card ?? 0, rung.first ?? 1, accuracy: 1, what)
+            XCTAssertEqual(soon ?? 0, rung.first ?? 1, accuracy: 1, what)
+            XCTAssertEqual(card ?? 0, off ?? 1, accuracy: 1, what)
+            XCTAssertEqual(start + 3000 + late - (card ?? 0), 8, accuracy: late == 0 ? 3 : 10, what)
             XCTAssertEqual([strip, told], [card, card], what)
         }
     }
@@ -429,7 +448,7 @@ final class LiveTripNowTests: XCTestCase {
         let n = try now(m)
         XCTAssertEqual(
             [n.verb, n.place, n.sign, n.badge?.label, n.detail],
-            ["Change here", "Platform", "41/42", "S15", "to Uster"]
+            ["Transfer", "Platform", "41/42", "S15", "to Uster"]
         )
         XCTAssertTrue(try XCTUnwrap(n.how).hasPrefix("level −3 · "), n.how ?? "")
         XCTAssertEqual(

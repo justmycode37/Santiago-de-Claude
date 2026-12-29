@@ -9,6 +9,7 @@ import { tripHere } from './tracking.ts';
 import { currentTheme } from '../theme.ts';
 import { SETTINGS } from '../settings.ts';
 import { lookIs13 } from '../shell/look.ts';
+import { aim, bindCut, cutVersion, isCutAt, meetsCut, pixelwise, twin } from './levels/cut.ts';
 import { HOUSES, is3dWanted, level, onLevel, when3dWanted } from './map13-pace.ts';
 import { clamp, distM, metresPerPixel, type LngLat } from '../geo.ts';
 import {
@@ -72,7 +73,14 @@ const RETRY_MS = 20000,
 const SEE_THROUGH = 0.7,
   HIDDEN = 0.36,
   MASK_WIDTH = 22;
-type PartMeta = { centers: Float32Array; lowest: Float32Array; bases: Float32Array; keys: Float64Array };
+type PartMeta = {
+  centers: Float32Array;
+  lowest: Float32Array;
+  bases: Float32Array;
+  keys: Float64Array;
+  /** Those a level of a station reaches under while one looks at it: for which one, and a mark for each. */
+  open?: { of: number; marks: Float32Array };
+};
 type GpuPart = { vao: WebGLVertexArrayObject; vb: WebGLBuffer; ib: WebGLBuffer; count: number };
 type RouteSegs = {
   origin: LngLat;
@@ -727,6 +735,7 @@ void main() {
   float a = texture(u_mask, gl_FragCoord.xy / u_screen).r * u_see; fragColor = vec4(fragColor.rgb - a * u_behind, a);
 #endif
 }`;
+const SEE_FS = FS.replace('\n', `\n#define ${look13 ? 'FAINTLY' : 'SEE_THROUGH'}\n`);
 const MASK_VS = `#version 300 es
 precision highp float; uniform mat4 u_matrix; uniform vec2 u_half; uniform float u_width, u_near;
 layout(location = 0) in vec2 a_corner; layout(location = 1) in vec3 a_a; layout(location = 2) in vec3 a_b; out float v_across;
@@ -955,7 +964,7 @@ function setup(g: WebGL2RenderingContext): boolean {
   try {
     // one at a time, so releaseOwn() frees those made before a failing one
     S.prog = program(g, VS, FS, UNIFORMS);
-    S.seeProg = program(g, VS, FS.replace('\n', `\n#define ${look13 ? 'FAINTLY' : 'SEE_THROUGH'}\n`), UNIFORMS);
+    S.seeProg = program(g, VS, SEE_FS, UNIFORMS);
     S.maskProg = program(g, MASK_VS, MASK_FS, ['u_matrix', 'u_half', 'u_width', 'u_near']);
     S.corners = makeBuf(g, new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]));
     return true;
@@ -1139,7 +1148,11 @@ function draw(g: WebGL2RenderingContext) {
   // (the houses before the way come first where it shines through them: only the ground is behind them then)
   for (const see of look13 ? [true, false] : [false, true]) {
     if (see && !(S.masked && S.mask)) continue;
-    const p = see ? S.seeProg : S.prog,
+    const own = see ? S.seeProg : S.prog,
+      fs = see ? SEE_FS : FS,
+      p = twin(g, see ? 'the houses before the way' : 'the houses', own, (cut) =>
+        program(g, VS, pixelwise(fs), [...UNIFORMS, ...cut]),
+      ),
       { u } = p;
     useProg(g, p, {
       u_skirt: SKIRT,
@@ -1157,6 +1170,7 @@ function draw(g: WebGL2RenderingContext) {
         : {}),
     });
     if (see) g.activeTexture(g.TEXTURE0), g.bindTexture(g.TEXTURE_2D, S.mask!.tex), g.uniform1i(u.u_mask, 0);
+    bindCut(g, p);
     const faintly = see && look13;
     for (const depth of faintly ? [true, false] : [false]) {
       // (their depth alone, then their nearest walls once each)
@@ -1174,9 +1188,10 @@ function draw(g: WebGL2RenderingContext) {
             u_middle: [mx, my],
             u_eye: [mx + cam.east, my + cam.north, cam.up],
           });
+          aim(g, p, t.cell.center);
           t.gpu!.forEach(
             (part, k) => (
-              g.uniform4fv(u.u_base, t.parts[k].bases),
+              g.uniform4fv(u.u_base, basesOf(t, t.parts[k])),
               g.bindVertexArray(part.vao),
               g.drawElements(g.TRIANGLES, part.count, g.UNSIGNED_SHORT, 0)
             ),
@@ -1189,6 +1204,25 @@ function draw(g: WebGL2RenderingContext) {
   stats.crossed = crossed;
   if (S.masked) stats.maskFrames++;
   if (rising || S.sinceUpload) (S.sinceUpload = false), map.triggerRepaint();
+}
+const shownBases = new Float32Array(PART_BUILDINGS);
+/** A house a level reaches under goes whole, not in slices (the iPhone's `cutWhole`). */
+function basesOf(t: Tile, p: PartMeta): Float32Array {
+  if (!meetsCut(t.cell.center, t.cell.size)) return p.bases;
+  if (p.open?.of !== cutVersion()) {
+    const isOver = (x: number, y: number) => isCutAt(mercatorLngLat(t.cell.center, x, y)),
+      feet = FOOT_POINTS * 2;
+    const marks = p.bases.map((_, b) => {
+      if (b * 2 >= p.centers.length) return 0;
+      let is = isOver(p.centers[b * 2], p.centers[b * 2 + 1]);
+      for (let k = b * feet; !is && k < (b + 1) * feet; k += 2) is = isOver(p.lowest[k], p.lowest[k + 1]);
+      return is ? GONE_MARK : 0;
+    });
+    p.open = { of: cutVersion(), marks };
+  }
+  const { marks } = p.open;
+  for (let b = 0; b < p.bases.length; b++) shownBases[b] = p.bases[b] + marks[b];
+  return shownBases.subarray(0, p.bases.length);
 }
 const partBases = (p: PartMeta) => p.bases.subarray(0, p.centers.length / 2);
 export const stats = {

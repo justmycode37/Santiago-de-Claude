@@ -9,7 +9,11 @@ final class Station3DLoaderTests: XCTestCase {
         nonisolated(unsafe) static var body = Data()
         nonisolated(unsafe) static var mime = "application/javascript"
         nonisolated(unsafe) static var status = 200
+        /// (a model asks for its companion too, for the floors: that one is not counted, and there is none but where a test says so)
         nonisolated(unsafe) static var requests = 0
+        nonisolated(unsafe) static var hasCompanion = false
+        /// (or it never comes)
+        nonisolated(unsafe) static var companionHangs = false
         override class func canInit(with request: URLRequest) -> Bool {
             true
         }
@@ -17,10 +21,13 @@ final class Station3DLoaderTests: XCTestCase {
             request
         }
         override func startLoading() {
-            Stub.requests += 1
+            let isCompanion = request.url!.lastPathComponent.hasSuffix(".solid.js"),
+                isThere = !isCompanion || Stub.hasCompanion
+            if !isCompanion { Stub.requests += 1 }
+            if isCompanion, Stub.companionHangs { return }
             let r = HTTPURLResponse(
                 url: request.url!,
-                statusCode: Stub.status,
+                statusCode: isThere ? Stub.status : 404,
                 httpVersion: nil,
                 headerFields: ["Content-Type": Stub.mime]
             )!
@@ -47,6 +54,8 @@ final class Station3DLoaderTests: XCTestCase {
         config.protocolClasses = [Stub.self]
         loader = Station3DLoader(session: URLSession(configuration: config), directory: dir)
         Stub.requests = 0
+        Stub.hasCompanion = false
+        Stub.companionHangs = false
         Stub.status = 200
         Stub.mime = "application/javascript"
     }
@@ -128,6 +137,7 @@ final class Station3DLoaderTests: XCTestCase {
         try old("index.json", days: 6, Data(count: 100))
         try old("a.js", days: 1, bern)
         Stub.body = bern
+        Stub.hasCompanion = true
         _ = try await Station3DLoader(session: session, directory: dir, limit: 10).solid("bern")
         XCTAssertEqual(try there(), ["bern.js", "bern.solid.js", "index.json"])
     }
@@ -216,7 +226,33 @@ final class Station3DLoaderTests: XCTestCase {
         }
     }
 
+    /// The ways are laid on the companion's floors; without them the model is there all the same.
+    func testAModelHasItsFloorsWhereTheyCanBeHad() async throws {
+        Stub.body = bern
+        let bare = try await loader.model("bern")
+        XCTAssertNil(bare.floor)
+        await loader.letGo()
+        Stub.hasCompanion = true
+        let whole = try await loader.model("bern")
+        XCTAssertNotNil(whole.floor)
+        XCTAssertEqual(try there(), ["bern.js", "bern.solid.js"])
+    }
+
+    /// On a slow network the walk through the station does not wait for its floors, and one that failed is not waited for again at once.
+    func testAModelDoesNotWaitForItsFloors() async throws {
+        Stub.body = bern
+        Stub.companionHangs = true
+        let from = ContinuousClock.now, slow = try await loader.model("bern")
+        XCTAssertNil(slow.floor)
+        XCTAssertLessThan(ContinuousClock.now - from, .seconds(6))
+        XCTAssertEqual(Stub.requests, 1)
+        // (the model itself is kept)
+        _ = try await loader.model("bern")
+        XCTAssertEqual(Stub.requests, 1)
+    }
+
     func testACompanionWithNumbersNoStationHasIsNotKept() async {
+        Stub.hasCompanion = true
         for (number, other) in [
             (#""id":1,"z":6"#, #""id":1,"z":1e18"#),
             (#""width":4}"#, #""width":4,"steps":9223372036854775807}"#),

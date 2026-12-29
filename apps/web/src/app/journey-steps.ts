@@ -118,6 +118,8 @@ interface JourneyFootStep extends JourneyStepBase {
   floors?: KanteFloorChange[] | null;
   walkS?: number;
   walkEst?: boolean;
+  /** A platform changed: the way between the two is another one than planned. */
+  newWay?: boolean;
   kanteWalk?: boolean;
   engineWalks?: JourneyWalk[];
   ends?: [WalkEnd, WalkEnd][];
@@ -968,8 +970,6 @@ export function stepFeatures(steps: JourneyStep[], showTunnels: boolean) {
             roof = covered.has(j) && !under;
           if (j > a && (under !== lastUnder || roof !== lastCovered)) {
             emit(j);
-            if (under !== lastUnder && !isLift(l[j]))
-              pt(l[j], { kind: 'portal', step: i, img: 'portal', done: doneAt(i, at) });
             [start, runAt] = [j, at];
           }
           [lastUnder, lastCovered] = [under, roof];
@@ -1008,7 +1008,6 @@ export function stepFeatures(steps: JourneyStep[], showTunnels: boolean) {
               if (tier !== 'far') at += cumOf(coords).at(-1)!;
             }
           } else doneLine(part.coords, 'ride', i, km, colors);
-          if (part.portal) pt(part.coords[0], { kind: 'portal', step: i, img: 'portal', done: doneAt(i, km) });
           return km + cumOf(part.coords).at(-1)!;
         }, 0);
       else doneLine(st.path, 'ride', i, 0, colors);
@@ -1047,7 +1046,8 @@ export function stepFeatures(steps: JourneyStep[], showTunnels: boolean) {
       [previous, previousDone] = [st, !!p && i < p.i];
       if (!passed(0)) pt(st.depLL, { kind: 'sign', step: i, img: signId(st), sort: 10 });
     }
-    const lvl = st.floors ? null : levelChange(st),
+    // (where an estimated walk goes up or down is not known)
+    const lvl = st.floors || st.walks?.some((w) => w?.approx) ? null : levelChange(st),
       lvls = lvl?.at ? [{ at: lvl.at, from: lvl.from, to: lvl.to, connector: '' }] : st.floors || [];
     for (const m of lvls)
       pt(m.at, {
@@ -1077,3 +1077,8 @@ export const footPieces = (st: JourneyStep): WalkedPiece[] =>
       .filter(([x, y]) => y > x)
       .map(([x, y, guess]) => ({ coords: l.slice(x, y + 1), guess }));
   });
+/** What is known of the time of these ways. To a platform that changed, a guessed way has a time too, and is still not the way: said until there is a real one. */
+export function wayKnown(st: JourneyWalkStep | JourneyChangeStep, walks: readonly (RoutedWalk | null | undefined)[]) {
+  const walkEst = walks.some((w) => w?.walkS == null || (!!st.newWay && (!!w.approx || !!w.noPath)));
+  return { walkEst, ...(st.newWay && !walkEst && { newWay: false }) };
+}

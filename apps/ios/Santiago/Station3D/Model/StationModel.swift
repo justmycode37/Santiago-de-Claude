@@ -427,6 +427,8 @@ nonisolated enum Station3D {
         var graph: Graph
         /// min x, min y, max x, max y of the model, in local metres.
         var bbox: SIMD4<Double>
+        /// The floors as they are drawn, for the line of a walk; nil: without its companion, or none could be had.
+        var floor: Floor?
         /// Set on a layout (a station without a model): what is said of how it is drawn.
         var layout: [StationLayout.Note]?
         /// The same in words, in the app's language.

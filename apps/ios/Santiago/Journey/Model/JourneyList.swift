@@ -41,6 +41,10 @@ nonisolated struct JourneyRowModel: Identifiable, Sendable {
     var alert: (text: String, severity: Kante_V1_AlertSeverity)?
     /// Its text is not as the operator wrote it.
     var isAlertTranslated = false
+    /// "walk estimated": the engine did not know the way of one.
+    var guess: String?
+    /// "This walk was not checked for stairs", where few of them or none are asked for.
+    var stairs: String?
     /// "12 min outside", when asked for.
     var outside: String?
     var meeting: Meeting?
@@ -163,8 +167,7 @@ nonisolated extension JourneyTimeline {
     /// Its first ride has left, with the traveller on it as far as anyone knows. (One that is cancelled or left their stop out has not.)
     private func isUnderWay(now: Double) -> Bool {
         guard let first = rides.first, let dep = first.from.live(arrival: false), dep <= now else { return false }
-        let trouble = first.trouble()
-        return trouble != .cancelled && trouble != .from
+        return first.trouble()?.takesNobody != true
     }
     /// Whether another journey is offered in Start's place: this one cannot be made, and they have not set out on it. From a train that is late the way on
     /// is the trip itself with its "Replan", not a journey from the stop they have left.
@@ -226,6 +229,9 @@ nonisolated extension JourneyTimeline {
             flag: notes.flag,
             skipped: cancelled ? nil : trouble.map { $0.ride.words($0.what) },
             alert: notes.alert.map { ($0.text, $0.severity) },
+            guess: steps.contains(where: \.isGuess) ? JourneyNotes.guessText : nil,
+            stairs: (c.stepFree || c.fewerStairs) && steps.contains(where: \.isWayUnknown) ? JourneyNotes
+                .stairsUnknownText : nil,
             outside: outsideText(c), meeting: c.meeting,
             crowd: c.onboard ? nil : Crowding.row(rides)
         )
@@ -460,6 +466,8 @@ nonisolated extension JourneyRowModel {
             out.append(isAlertTranslated ? "\(alert.text) (\(String(localized: "Translated")))" : alert.text)
         }
         if let crowd { out.append(Crowding.text(crowd)) }
+        if let guess { out.append(guess) }
+        if let stairs { out.append(stairs) }
         if let outside { out.append(outside) }
         if let meeting {
             out

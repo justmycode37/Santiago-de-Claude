@@ -61,14 +61,15 @@ import { livePoll, liveStale, sayTripState } from './live-engine.ts';
 import { rideTrouble } from './ride-trouble.ts';
 import {
   ACCESS,
-  STEP_FREE_UNKNOWN,
+  NEW_WAY_UNKNOWN,
   continuesAs,
   earlyText,
   headwayText,
+  isGuessed,
   isOff,
   officialShort,
   rowNotes,
-  stepFreeUnknown,
+  stairsUnknown,
   topAlerts,
   walkAlerts,
   walkFeatures,
@@ -813,7 +814,8 @@ const walkClimb = (st: JourneyStep, m = (st.walks || []).reduce((sum, w) => sum 
 export function walkDirections(st: JourneyStep) {
   if (st._dirsV === tracking.geoVersion) return st._dirs!;
   const out = (st.walks || []).flatMap((w) => w?.dirs || []) as JourneyDirection[],
-    lvl = st.floors ? null : levelChange(st);
+    // (of an estimated walk nobody knows where it goes up or down, nor how)
+    lvl = st.floors || st.walks?.some((w) => w?.approx) ? null : levelChange(st);
   if (lvl) {
     const item: JourneyDirection = {
       kind: lvl.to < lvl.from ? 'stairs-down' : 'stairs-up',
@@ -1660,18 +1662,17 @@ function walkNotes(st: JourneyWalkStep | JourneyChangeStep, spare: ReturnType<ty
       ? earlyText(st.t1, liveMs(st.nextRide.s.from, 'dep'))
       : '';
   const said = journey.conn ? walkAlerts(journey.conn, legs) : [];
+  const unknown =
+    st.walks && !said.some((a) => a.severity > AlertSeverity.INFO) ? stairsUnknown(st.walks, SETTINGS.prefs()) : null;
   return [
+    st.newWay && st.walkEst ? qLine(true, 'alert', NEW_WAY_UNKNOWN) : null,
     official ? qLine(!spare || spare.easy, !spare || spare.easy ? 'alert' : null, official) : null,
     wait ? qLine(false, w!.refuge || w!.cover !== 'open' ? 'shelter' : 'temp', sp(null, wait)) : null,
     early ? qLine(false, null, `Leave by ${fmtTime(st.t0)} ${early}`) : null,
     ...said.map((a) =>
       qLine(a.severity > AlertSeverity.INFO, a.severity <= AlertSeverity.INFO ? 'info' : 'alert', sp(null, a.text)),
     ),
-    !said.some((a) => a.severity > AlertSeverity.INFO) &&
-    st.walks &&
-    stepFreeUnknown(st.walks, !!SETTINGS.prefs().stepFree)
-      ? qLine(true, 'alert', STEP_FREE_UNKNOWN)
-      : null,
+    unknown ? qLine(true, 'alert', unknown) : null,
   ].filter((x): x is HTMLDivElement => !!x);
 }
 function ladder(st: JourneyChangeStep, i: number) {
@@ -1758,11 +1759,22 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
   const rest =
     `, ${kDur(secs)}${dist ? ', ' + fmtDist(dist) : ''}${climb ? `, ${climb} m uphill` : ''}` +
     `${feats.text.length ? ', ' + feats.text.join(', ') : ''}${feats.stepFree ? ', step-free' : ''}. Show on map`;
+  // (the time of a change is the timetable's)
+  const guessed = !transfer && isGuessed(st);
   const line =
-    meta || feats.stepFree ? sp('walk-meta', meta || null, feats.stepFree ? tagEl('ok', 'Step-free') : null) : null;
-  if (target.name != null) line?.setAttribute('aria-hidden', 'true');
+    meta || feats.stepFree || guessed
+      ? sp(
+          'walk-meta',
+          meta || null,
+          guessed ? sp(null, meta ? ' · ' : null, sp(null, 'Walk estimated')) : null,
+          feats.stepFree ? tagEl('ok', 'Step-free') : null,
+        )
+      : null;
+  // (what is estimated is heard, too: a label would hide it)
+  const isLabelled = target.name == null && !guessed;
+  if (!isLabelled) line?.setAttribute('aria-hidden', 'true');
   const sum = withData(
-    target.name == null
+    isLabelled
       ? kBtn(
           'walk-sum',
           `${lead} ${target.words}${rest}`,
@@ -1774,8 +1786,13 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
           'walk-sum',
           null,
           () => goToStep(i),
-          h('strong', null, `${lead} `, nameSpan(target.name)),
+          h(
+            'strong',
+            null,
+            ...(target.name == null ? [`${lead} ${target.words}`] : [`${lead} `, nameSpan(target.name)]),
+          ),
           kSaid(rest),
+          guessed ? kSaid(' Walk estimated') : null,
           line,
         ),
     'step',

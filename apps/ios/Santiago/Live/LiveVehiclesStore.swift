@@ -109,9 +109,15 @@ final class LiveVehiclesStore {
         // (those of a followed trip, too, are for the map alone. Awake behind another page it is only making its picture: nothing begins for that, and what is
         // under way goes on until it sleeps, for a short look at another page)
         guard active, !app.map.isAsleep, !app.map.isAway || box != nil else { return false }
-        return watched != nil || line != nil || followedKey != nil || app.settings.settings.liveVehicles && app.map
-            .viewport != nil && app.map.zoom >= Self.minZoom
+        return watched != nil || line != nil || followedKey != nil || showsAll
     }
+    /// Settings has them on, and the map is close enough for all of them: also while a journey is followed.
+    private var showsAll: Bool {
+        app.settings.settings.liveVehicles && app.map.viewport != nil && app.map.region != nil && app.map.zoom >= Self
+            .minZoom
+    }
+    /// Only these are on the map: those of the journey that is followed, seen from further off than all of them are shown.
+    private var only: Set<String>? { line == nil && !showsAll ? watched : nil }
 
     /// Called whenever the map has moved, Settings changed or the app came back: the stream or poll is kept, moved to the
     /// new box, or stopped.
@@ -125,7 +131,7 @@ final class LiveVehiclesStore {
             return
         }
         getReady()
-        let trips = line == nil ? watched : nil, view: LiveBox
+        let trips = only, view: LiveBox
         if let b = line?.box { view = LiveBox(south: b.south, west: b.west, north: b.north, east: b.east) }
         else if let trips, !trips.isEmpty, let v = watchedView { view = v } else if let r = app.map.region {
             view = LiveBox(LiveRegion(
@@ -138,8 +144,8 @@ final class LiveVehiclesStore {
         let mode = line.map { "line:\($0.id)" } ?? trips
             .map { "trips:" + $0.sorted().joined(separator: ",") } ??
             (app.settings.settings.liveVehicles ? "map" : "one:\(followedKey ?? "")")
-        // Only a map moved by hand can stream. A followed ride or line can still have a box from an earlier fix.
-        let localBox = line != nil || trips != nil || followedKey != nil || !app.publicPlaceMap
+        // Only a map moved by hand can stream. A followed ride or line can still have a box from an earlier fix, and who follows a journey is never asked for beside it.
+        let localBox = line != nil || watched != nil || followedKey != nil || !app.publicPlaceMap
         let isGoing = mode == "map" && own.isGoing
         if mode == self.mode, localBox == self.localBox, let box,
            box
@@ -147,8 +153,11 @@ final class LiveVehiclesStore {
         {
             return
         } // still covered: the stream or poll goes on as it is
-        if mode != self.mode { stop() } else { cancelFetching() }
+        // (from the journey's vehicles to all and back what both have stays where it is)
+        let isJourney = watched != nil && line == nil && !self.mode.isEmpty && !self.mode.hasPrefix("line:")
+        if mode == self.mode || isJourney { cancelFetching() } else { stop() }
         self.mode = mode
+        if isJourney, let trips { leaveOut(but: trips) }
         self.localBox = localBox
         // (with a margin where the engine allows one: a long ride's box may be as large as it answers for)
         guard var padded = VehicleMotion.askable(view, line != nil ? 0 : trips != nil ? 0.3 : 0.35)
@@ -199,8 +208,15 @@ final class LiveVehiclesStore {
         watched = trips
         watchedView = view
         if line != nil { return }
-        if trips == nil { mode = ""; stop() }
+        if trips == nil, !showsAll || !active { mode = ""; stop() }
         update()
+    }
+    /// The others go from the map at once, not with the next answer.
+    private func leaveOut(but trips: Set<String>) {
+        let left = vehicles.filter { trips.contains($0.id) || $0.id == followedKey || $0.id == lasting?.id }
+        guard left.count < vehicles.count else { return }
+        answers = answers.filter { trips.contains($0.key) || $0.key == followedKey }
+        vehicles = left
     }
 
     /// The ride under way, whose vehicle is always on the map while the trip is watched, and is taken for the one they are in before any other; nil: none is.
@@ -246,6 +262,7 @@ final class LiveVehiclesStore {
                 isLive: p.isLive,
                 follows: p.follows,
                 isSure: p.isSure,
+                from: p.from,
                 to: p.to
             ))
             vehicles = withLasting(vehicles)
@@ -366,7 +383,11 @@ final class LiveVehiclesStore {
                 guard id == generation, !Task.isCancelled else { return }
                 fails = answer == nil ? fails + 1 : 0
                 if let answer { await apply(answer, id) }
-                try? await Task.sleep(for: .seconds(StreamWatch.pause(afterFails: fails, usual: Self.pollSeconds)))
+                try? await Task.sleep(for: .seconds(StreamWatch.pause(
+                    afterFails: fails,
+                    usual: Self.pollSeconds,
+                    isLocal: local
+                )))
             }
         }
     }
@@ -386,20 +407,21 @@ final class LiveVehiclesStore {
         var list = answer.vehicles.filter { v in
             if v.tripKey == followedKey { return true }
             if let line { return v.hasLine && LineSearch.key(v.line) == line.id }
-            return watched?.contains(v.tripKey) ?? app.settings.settings.liveVehicles
+            return only?
+                .contains(v.tripKey) ?? (app.settings.settings.liveVehicles || watched?.contains(v.tripKey) == true)
         }
-        // While a journey is followed the map has only its vehicles; but who is not in its train may be in another one.
-        others = watched != nil && own.isLooking ? near(answer, t) : []
         // the nearest the view's middle first, as many as a phone draws smoothly (the one followed is never left out)
         if list.count > Self.cap, let c = app.map.region?.center {
             let kx = cos(c.latitude * .pi / 180)
             func near(_ v: Kante_V1_Vehicle) -> Double {
-                if v.tripKey == followedKey || v.tripKey == selectedKey || v.tripKey == own.id { return -1 }
+                if isKept(v.tripKey) { return -1 }
                 let p = (v.hasPoint && !v.point.isZero ? v.point : v.from).coordinate
                 return pow((p.longitude - c.longitude) * kx, 2) + pow(p.latitude - c.latitude, 2)
             }
             list = list.sorted { near($0) < near($1) }.prefix(Self.cap).map { $0 }
         }
+        // From further off the map has only the journey's; but who is not in its train may be in another one.
+        others = watched != nil && own.isLooking ? near(answer, t, besides: Set(list.map(\.tripKey))) : []
         let hops = list.map { VehicleHop($0, t: t).likely(
             $0,
             isRidden: $0.tripKey == mineKey || $0.tripKey == own.id || watched?.contains($0.tripKey) == true
@@ -412,19 +434,32 @@ final class LiveVehiclesStore {
             others.map(\.0),
             others.map(\.1)
         ) }
+        // (the one they are in and those of their journey first: they do not wait for the tracks of all that go by)
+        let first = zip(list, hops).filter { isKept($0.0.tripKey) }
+        if !first.isEmpty, first.count < list.count {
+            let laid = await ways.lay(first.map(\.1))
+            guard id == generation, !Task.isCancelled else { return }
+            renew(made(first.map(\.0), laid))
+        }
         let laid = await ways.lay(hops)
         guard id == generation, !Task.isCancelled else { return }
-        show(list, laid)
+        MapCost.time("v answer") { show(list, laid) }
+    }
+
+    /// Never left out, however many there are: the one followed or open, the one they are in and those of their journey.
+    private func isKept(_ trip: String) -> Bool {
+        trip == followedKey || trip == selectedKey || trip == own.id || trip == mineKey || watched?
+            .contains(trip) == true
     }
 
     /// Those of an answer near the phone that the map does not have.
     @ObservationIgnored private var others: [OwnTracker.Near] = []
-    private func near(_ answer: Kante_V1_VehiclesResponse, _ t: Double) -> [OwnTracker.Near] {
+    private func near(_ answer: Kante_V1_VehiclesResponse, _ t: Double, besides: Set<String>) -> [OwnTracker.Near] {
         guard let here = app.location.location?.coordinate else { return [] }
         let lat = 0.04, lon = lat / max(0.2, cos(here.latitude * .pi / 180))
         return answer.vehicles.compactMap { v in
             let (a, b) = (v.from.coordinate, v.to.coordinate)
-            guard watched?.contains(v.tripKey) == false, min(a.latitude, b.latitude) - lat < here.latitude, max(
+            guard !besides.contains(v.tripKey), min(a.latitude, b.latitude) - lat < here.latitude, max(
                 a.latitude,
                 b.latitude
             ) + lat > here.latitude, min(a.longitude, b.longitude) - lon < here.longitude, max(
@@ -448,10 +483,17 @@ final class LiveVehiclesStore {
         }
     }
 
-    private func show(_ list: [Kante_V1_Vehicle], _ hops: [VehicleHop]) {
-        if line != nil, !lineAnswered { lineAnswered = true }
-        for v in list { answers[v.tripKey] = v }
-        vehicles = MapVehicle.merge(vehicles, zip(list, hops).map { v, hop in
+    /// What the map has of some vehicles, and what is known of the one they are in, before the rest of the answer is ready.
+    private func renew(_ some: [MapVehicle]) {
+        let new = Dictionary(some.map { ($0.id, $0) }) { a, _ in a }, had = Set(vehicles.map(\.id))
+        vehicles = vehicles.map { new[$0.id] ?? $0 } + some.filter { !had.contains($0.id) }
+        own.know(some)
+        if let v = new[own.id ?? ""] { mine = v }
+        tick()
+    }
+
+    private func made(_ list: [Kante_V1_Vehicle], _ hops: [VehicleHop]) -> [MapVehicle] {
+        zip(list, hops).map { v, hop in
             MapVehicle(
                 id: v.tripKey,
                 hop: hop,
@@ -468,13 +510,23 @@ final class LiveVehiclesStore {
                 live: v.liveInfo.state != .stale && v.liveInfo.state != .timetable,
                 extra: v.extra
             )
-        })
+        }
+    }
+
+    private func show(_ list: [Kante_V1_Vehicle], _ hops: [VehicleHop]) {
+        if line != nil, !lineAnswered { lineAnswered = true }
+        for v in list { answers[v.tripKey] = v }
+        vehicles = MapVehicle.merge(vehicles, made(list, hops))
         #if DEBUG
-            if let n = Self.crowd { vehicles = Self.crowd(of: n, vehicles) }
+            if let n = Self.crowd { vehicles = Self.crowd(of: n, vehicles, but: watched ?? []) }
         #endif
         let keys = Set(vehicles.map(\.id))
         answers = answers.filter { keys.contains($0.key) }
-        own.know(vehicles, others: others)
+        // (who is in the vehicle of their journey is not looked for in the others beside it)
+        own.know(
+            watched.map { w in own.isLooking ? vehicles : vehicles.filter { w.contains($0.id) } } ?? vehicles,
+            others: others
+        )
         if let v = vehicles.first(where: { $0.id == own.id }) { mine = v }
         vehicles = withLasting(vehicles)
         if isStale { isStale = false }
@@ -484,10 +536,12 @@ final class LiveVehiclesStore {
     #if DEBUG
         /// So many are known, whatever the time of day, to measure what they cost (`WorldScenes`): the last ones are left out, or all go again some seconds behind themselves.
         static var crowd: Int?
-        private static func crowd(of n: Int, _ all: [MapVehicle]) -> [MapVehicle] {
-            let real = all.filter { !$0.id.contains("~") }
-            guard !real.isEmpty else { return [] }
-            return (0 ..< n).map { i in
+        private static func crowd(of n: Int, _ all: [MapVehicle], but own: Set<String>) -> [MapVehicle] {
+            // (nobody sits in one of ten that are all theirs)
+            let mine = all.filter { own.contains($0.id) },
+                real = all.filter { !$0.id.contains("~") && !own.contains($0.id) }
+            guard !real.isEmpty else { return mine }
+            return mine + (0 ..< max(0, n - mine.count)).map { i in
                 var v = real[i % real.count]
                 let k = i / real.count
                 guard k > 0 else { return v }
@@ -556,7 +610,10 @@ final class LiveVehiclesStore {
     func carried() -> CLLocationCoordinate2D? {
         guard let id = own.id, let v = vehicles.first(where: { $0.id == id }) else { return nil }
         layout.step(one: v, at: engineNow(), clock: CACurrentMediaTime())
-        return layout.isGoing(id) ? own.place() : layout.middle(of: v, ahead: app.map.carried?.metres ?? 0)
+        return layout.isGoing(id) || own.isComing ? own.place() : layout.middle(
+            of: v,
+            ahead: app.map.carried?.metres ?? 0
+        )
     }
 
     /// Where it is shown now.
@@ -716,8 +773,9 @@ final class LiveVehiclesStore {
 
 extension LiveVehiclesStore: VehicleSource {
     var focusedVehicle: String? { followedKey ?? mineKey }
+    var stepsOthersBack: Bool { followedKey != nil }
     var openVehicle: String? { selectedKey }
-    var showsAtAnyZoom: Bool { watched != nil || line != nil || followedKey != nil }
+    var showsAtAnyZoom: Bool { only != nil || line != nil || followedKey != nil }
 
     /// The map's own knowledge, once it is read: where the trams halt, and the tunnels.
     func know(_ stops: StopIndex?, _ tunnels: RailTunnels?) {

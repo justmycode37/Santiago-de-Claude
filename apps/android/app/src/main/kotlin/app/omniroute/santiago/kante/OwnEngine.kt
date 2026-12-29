@@ -113,7 +113,8 @@ private class EngineFiles(private val app: Context, private val server: String) 
             .followSslRedirects(false)
             .cookieJar(CookieJar.NO_COOKIES)
             .cache(null)
-            .callTimeout(180, TimeUnit.SECONDS) // (what only trickles ends)
+            // (however slowly the timetable comes: it ends once nothing has come for a while)
+            .callTimeout(0, TimeUnit.SECONDS)
             .addInterceptor {
                 val ms = it.request().tag(Pause::class.java)?.ms ?: 20_000
                 it.withConnectTimeout(ms.coerceAtMost(8_000), TimeUnit.MILLISECONDS)

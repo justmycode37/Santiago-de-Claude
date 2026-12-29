@@ -266,6 +266,8 @@ struct ExplorePage: View {
         var newcomer: Bool
         var asksLifts: Bool
         var clock: Int
+        /// The engine on this device has opened: the travel times are asked for again.
+        var opened: Int
     }
 
     private var isShown: Bool { scene == .active && app.isOnShow(.explore, search) }
@@ -280,7 +282,7 @@ struct ExplorePage: View {
     }
     private var isBarrierFree: Bool { settings.settings.effective.stepFree }
     private var options: Int {
-        [settings.settings.planOptions.hashValue, settings.settings.lessOutside.hashValue].hashValue
+        [settings.settings.planOptions.hashValue, settings.settings.routePreferences.hashValue].hashValue
     }
     private var asksLifts: Bool { outdoors.ski.lifts?.isOn == true }
 
@@ -294,7 +296,8 @@ struct ExplorePage: View {
             tags: settings.settings.eventTags,
             newcomer: settings.settings.newcomer,
             asksLifts: asksLifts,
-            clock: app.clockEra
+            clock: app.clockEra,
+            opened: app.engine.opened
         )
     }
 
@@ -548,7 +551,8 @@ extension ExploreStore {
                     at: to.at.coordinate
                 ), query: query,
                 options: settings.planOptions,
-                lessOutside: settings.lessOutside).plan(engine).result?.best
+                lessOutside: settings.lessOutside,
+                preferences: settings.routePreferences).plan(engine).result?.best
             }
         }
     }

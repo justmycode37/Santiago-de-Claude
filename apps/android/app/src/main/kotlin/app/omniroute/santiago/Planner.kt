@@ -2493,6 +2493,11 @@ internal fun IOException.readable() =
             3 -> "No connections found. Check the stops and travel options."
             5 -> "This stop or journey is no longer available."
             8 -> "The journey planner is busy. Try again in a moment."
+            NOT_READY -> "The timetable is still loading on this device. Try again in a moment."
+            PATHS_NOT_READY ->
+                "The paths with few or no stairs are still loading on this device. Try again in a moment."
+            NO_PATHS ->
+                "The paths with few or no stairs could not be loaded on this device. Check the connection and free storage."
             11 -> "Choose a date within the current timetable."
             else -> NOT_REACHED
         }

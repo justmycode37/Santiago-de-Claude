@@ -118,9 +118,13 @@ internal constructor(
     ): LocalEngine.Answer = coroutineScope {
         val answer = async { ask(method, request.toByteArray(), alone = true) }
         val timeout = async {
-            val opened = withTimeoutOrNull(15_000) { state.first { it == LocalEngine.State.Open } }
-            if (opened != null) delay(request.timeoutMs)
-            LocalEngine.Answer.None
+            // (the engine says itself after 55 s that it is not ready yet)
+            val opened = withTimeoutOrNull(60_000) { state.first { it == LocalEngine.State.Open } }
+            if (opened == null) LocalEngine.Answer.Later
+            else {
+                delay(60_000)
+                LocalEngine.Answer.None
+            }
         }
         try {
             select<LocalEngine.Answer> {
@@ -133,7 +137,7 @@ internal constructor(
         }
     }
 
-    /** The engine in the app alone answers, also if it sleeps. It fetches the files it lacks. */
+    /** No remote fallback or geographic file downloads, even if the local engine is sleeping. */
     private suspend fun <T : MessageLite> cached(
         method: String,
         request: MessageLite,
@@ -143,8 +147,15 @@ internal constructor(
         val local = sides?.local ?: throw KanteException(14, "No local timetable.")
         val answer =
             if (request is PlanRequest) local.planLocally(method, request)
-            else withTimeoutOrNull(8_000) { local.ask(method, request.toByteArray(), alone = true) }
+            else withTimeoutOrNull(9_000) { local.ask(method, request.toByteArray(), alone = true) }
         if (answer is LocalEngine.Answer.Refused) throw KanteException(answer.code, answer.said)
+        when (answer) {
+            LocalEngine.Answer.Later -> throw KanteException(NOT_READY, "The timetable is still loading.")
+            LocalEngine.Answer.PathsLater ->
+                throw KanteException(PATHS_NOT_READY, "The paths without stairs are still loading.")
+            LocalEngine.Answer.PathsHeld -> throw KanteException(NO_PATHS, "The paths without stairs are missing.")
+            else -> {}
+        }
         if (answer !is LocalEngine.Answer.Done || liveOnly && !answer.isLive)
             throw KanteException(14, "No cached answer.")
         return parser.parseFrom(answer.data)

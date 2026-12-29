@@ -75,6 +75,29 @@ nonisolated extension Station3D {
     }
 }
 
+nonisolated extension Station3D {
+    /// What one can walk on, and what stands in the way (`crates/ways/src/floor.rs`): from the drawn station, so that a way lies on the floors one sees.
+    struct Floor: Encodable, Sendable {
+        struct Slab: Encodable, Sendable { var level: Double, rings: [[XY]] }
+        struct Block: Encodable, Sendable { var level: Double, ring: [XY] }
+        struct Line: Encodable, Sendable { var level: Double, line: [XY] }
+        var slabs: [Slab], blocks: [Block], walls: [Line], tracks: [Line]
+
+        init(_ s: Solid) {
+            slabs = s.slabs.map { .init(level: $0.level, rings: $0.rings) }
+            blocks = s.rooms.map { .init(level: $0.level, ring: $0.ring) }
+                + (s.inside?.pillars ?? []).map { .init(level: $0.level, ring: $0.ring) }
+            walls = s.walls.filter { $0.kind == "wall" || $0.kind == "rail" }
+                .map { .init(level: $0.level, line: $0.line) }
+                + (s.inside?.walls ?? []).map { .init(level: $0.level, line: $0.line) }
+            // (rails in a square; those of a platform lie in their bed, where no floor is)
+            tracks = s.tracks.compactMap { t in
+                s.levels.first { abs($0.z - t.z) < 0.3 }.map { .init(level: $0.id, line: t.line) }
+            }
+        }
+    }
+}
+
 nonisolated extension Station3D.Solid {
     /// Its numbers are those of a station. Asked once, when the file is read.
     var isPlausible: Bool {

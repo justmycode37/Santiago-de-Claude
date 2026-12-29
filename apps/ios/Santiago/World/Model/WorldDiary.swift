@@ -106,6 +106,32 @@ nonisolated struct WorldDiary: Codable, Equatable, Sendable {
     }
 }
 
+/// When the open diary is written down again: soon at first, for most falls come early, then ever more seldom. After a fall no more is missing than the last half of
+/// the time in 3D, and never more than a minute of it.
+nonisolated struct DiaryPace: Sendable {
+    /// Seconds until the second time, and the most between two.
+    static let first = 3.0, most = 60.0
+    /// So many more bytes of memory are written down at once: what the system ends the app for is what one wants to know afterwards.
+    static let grown: UInt64 = 64 << 20
+    private var at = 0.0, memory: UInt64 = 0, pause = first
+
+    /// It is opened.
+    mutating func begin() {
+        pause = Self.first
+    }
+    /// It has been written.
+    mutating func wrote(_ now: Double, memory: UInt64) {
+        (at, self.memory) = (now, memory)
+    }
+    /// Asked every few seconds.
+    mutating func isDue(_ now: Double, memory: UInt64) -> Bool {
+        if memory >= self.memory + Self.grown { return true }
+        guard now - at >= pause else { return false }
+        pause = min(Self.most, pause * 2)
+        return true
+    }
+}
+
 /// Whether the phone cannot keep up, however little is drawn: then the map goes flat. Counted only with the least detail and while the map moves.
 nonisolated struct WorldPatience: Sendable {
     /// Seconds of movement looked at together, and the share of late frames that is too much in them.

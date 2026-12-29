@@ -53,6 +53,44 @@ nonisolated final class Station3DLoader: Sendable {
             tasks.letGo { $0 == station || loading.contains($0) }
         }
     }
+    /// The floors of the stations' companions. Nobody waits long for them: a model is of use without.
+    private actor Floors {
+        private enum State { case loading, there(Station3D.Floor), failed(ContinuousClock.Instant) }
+        private var states = RecentValues<State>(limit: 6)
+        private var loading: Set<String> = []
+        /// So long after it failed it is not asked for again.
+        private static let again = Duration.seconds(20)
+
+        func begin(_ key: String, _ make: @escaping @Sendable () async -> Station3D.Floor?) {
+            switch states[key] {
+            case .loading, .there: return
+            case .failed(let at) where ContinuousClock.now - at < Self.again: return
+            case .failed, nil: break
+            }
+            states[key] = .loading
+            loading.insert(key)
+            Task {
+                let floor = await make()
+                loading.remove(key)
+                states[key] = floor.map { .there($0) } ?? .failed(.now)
+            }
+        }
+        /// nil: not there, and `isComing` or not.
+        func floor(_ key: String) -> (floor: Station3D.Floor?, isComing: Bool) {
+            switch states[key] {
+            case .there(let f): (f, false)
+            case .loading: (nil, true)
+            case .failed, nil: (nil, false)
+            }
+        }
+        func letGo(keeping station: String?) {
+            let loading = loading
+            states.letGo { $0 == station || loading.contains($0) }
+        }
+    }
+    private let floors = Floors()
+    /// So long the model waits for them.
+    private static let floorWait = Duration.milliseconds(1500)
     private let models = Memory<Station3D.Model>()
     private let solids = Memory<Station3D.Solid>()
     private let layouts = Memory<Layout>()
@@ -81,17 +119,27 @@ nonisolated final class Station3DLoader: Sendable {
         await models.letGo(keeping: station)
         await solids.letGo(keeping: station)
         await layouts.letGo(keeping: station)
+        await floors.letGo(keeping: station)
     }
 
-    /// The walking model (`<key>.js`) of a station; for "rail-<uic>" its layout, which has no walking graph.
+    /// The walking model (`<key>.js`) of a station, with the floors of its companion where they can be had soon (else one that is asked for later has them); for "rail-<uic>" its layout, which has no walking graph.
     func model(_ key: String) async throws -> Station3D.Model {
         if StationLayout.isKey(key) { return try await layout(key).model }
-        return try await models.value(key) { [self] in
+        await floors.begin(key) { [self] in try? await Station3D.Floor(solid(key)) }
+        var model = try await models.value(key) { [self] in
             try await load("\(key).js", key) { data in
                 let m = try StationScriptPayload.decode(Station3D.Model.self, from: data)
                 return m.key == key && m.isPlausible ? m : nil
             }
         }
+        let until = ContinuousClock.now + Self.floorWait
+        var state = await floors.floor(key)
+        while state.isComing, .now < until, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(30))
+            state = await floors.floor(key)
+        }
+        model.floor = state.floor
+        return model
     }
 
     /// The 3D companion (`<key>.solid.js`) of a station.

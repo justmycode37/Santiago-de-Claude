@@ -3,7 +3,7 @@ import Metal
 import MetalKit
 import simd
 
-/// The journey's lines on the flat map, drawn by the world's own program for them (`LineShader`): pale behind the traveller and softly in full colour from their dot on, a tube where a ride is under the
+/// The journey's lines on the flat map, drawn by the world's own program for them (`LineShader`): pale behind the traveller and softly in full colour from their dot on, pale and soft where a ride is under the
 /// ground. (MapLibre can do that only by making the line anew for each step of the way.) One layer of the map, where the first of these shapes would lie.
 final class FlatLines {
     static let identifier = "journey-lines"
@@ -37,7 +37,7 @@ final class FlatLines {
     /// The share of the distance from the eye two corners may be apart: closer than in the world, where nothing is seen as sharply.
     nonisolated static let share = 0.006
     /// How strong a line in a tunnel is; the first is for what is hidden, and here nothing is.
-    static let shares = SIMD2<Float>(1, 0.72)
+    static let shares = SIMD2<Float>(1, 0.36)
 
     init(device: (any MTLDevice)? = MTLCreateSystemDefaultDevice()) {
         self.device = device
@@ -108,7 +108,7 @@ final class FlatLines {
             metre: metre,
             length: d.lengths[i]
         )) }
-        // (Metal takes 4 KB along with the draw itself, 64 lines; no journey has more, but a buffer would do for one)
+        // (Metal takes 4 KB along with the draw itself, 51 lines; no journey has more, but a buffer would do for one)
         let bytes = looks.count * MemoryLayout<LineLook>.stride
         if bytes > 4096 { long = device.makeBuffer(
             bytes: looks,
@@ -200,7 +200,9 @@ extension LinePart.Line {
                 isRound: s.cap == .round,
                 passed: s.passed?.now(CACurrentMediaTime()),
                 pale: s.passed?.pale ?? 1,
-                paper: paper
+                paper: paper,
+                isEdge: s.isEdge,
+                piece: s.piece
             )
         }
     }

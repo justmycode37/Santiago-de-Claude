@@ -553,7 +553,7 @@ class JourneyUiParityTest {
 
         ui.onNodeWithText("Côté est de Bahnhofplatz").assertIsDisplayed()
         ui.onNodeWithContentDescription("Part vers l’est").assertExists()
-        ui.onNodeWithText("Correspondance à", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("Correspondance vers", substring = true).assertIsDisplayed()
         ui.onNodeWithText("Modifier →", substring = true).assertDoesNotExist()
     }
 }
