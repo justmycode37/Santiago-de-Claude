@@ -345,6 +345,8 @@ await testAsync('by the engine’s own walk it is what the engine says', async (
   const j = await journey(),
     own = (st: { s: number; step: string }) => [st.s, st.step].join();
   eq(own(j.says({ walkS: ENGINE_S })), '0,tight');
+  sayIt(j.conn, {}, [], [{ level: ChangeLevel.TIGHT, spareS: 0, stationWalk: { durationS: 191, spareS: -11 } }]);
+  eq(own(j.says({ walkS: ENGINE_S })), '-11,tight', 'show the measured spare while keeping the published limit');
   sayIt(j.conn, {}, [], [{ level: ChangeLevel.MISSED, spareS: 45, missedOverS: 100 }]);
   eq(own(j.says({ walkS: ENGINE_S })), '45,missed', 'and not what the times would make of it');
 });
@@ -385,5 +387,21 @@ await testAsync('a stay on the way: as planned it is tight, too late there it is
   S.journey.via = { title: 'Zürich HB', kanteId: 'st:q41', stayS: 600 };
   eq(roomy.says({}, { seen: (T + 30) * 1000 }).step, 'tight', "seen 30 s late: the engine's own walk still fits");
   eq(roomy.says({}, { seen: (T + 31) * 1000 }).step, 'missed', 'and then no more');
+  sayIt(
+    roomy.conn,
+    {},
+    [],
+    [
+      {
+        level: ChangeLevel.TIGHT,
+        spareS: 30,
+        stayS: 600,
+        tightOverS: 60,
+        stationWalk: { durationS: WALK_S, spareS: -11 },
+      },
+    ],
+  );
+  const held = roomy.says({ walkS: 150 }, { seen: (T + 25) * 1000 });
+  eq([held.s, held.step].join(), '-36,tight', 'observed delay uses the station walk and published allowance');
 });
 finish('planned_change');

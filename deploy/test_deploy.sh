@@ -76,6 +76,9 @@ fk_case() {
   return 0
 }
 F_ALL=match,due,walks-abroad,search-pictures
+fk_case "match,station-graphs" "" "" "echo features=match" 1 \
+  "station routing cannot silently disappear" \
+  "ERROR: 0123456 lacks features the running engine lists: station-graphs. Not switching"
 fk_case "$F_ALL" "" "" "echo features=$F_ALL,search-tags" 0 \
   "a release with every feature (and one more) is switched to" "0123456 lists every feature"
 fk_case "$F_ALL" "" "" "echo features=match,due,search-tags" 1 \

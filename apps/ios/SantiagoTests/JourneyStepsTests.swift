@@ -68,6 +68,16 @@ final class JourneyStepsTests: XCTestCase {
         XCTAssertEqual(result.spare, 0)
     }
 
+    func testEngineStationWalkDisplaysMeasuredSpare() throws {
+        var api = SaidStandIn.said(twoRides().api)
+        XCTAssertFalse(api.said.changes.isEmpty)
+        guard !api.said.changes.isEmpty else { return }
+        api.said.changes[0].stationWalk.durationS = 311
+        api.said.changes[0].stationWalk.spareS = 289
+        let timeline = JourneyTimeline(Journey(api), destination: "Home")
+        XCTAssertEqual(try XCTUnwrap(timeline.spare(at: 2, now: past)).seconds, 289)
+    }
+
     func testStepsOfAJourneyWithAChange() {
         let l = JourneyTimeline(twoRides(), destination: "Home")
         XCTAssertEqual(l.steps.map(\.kind), [.walk, .ride, .change, .ride, .walk, .arrive])

@@ -1468,7 +1468,7 @@ class Span(_message.Message):
     def __init__(self, start: _Optional[float] = ..., end: _Optional[float] = ...) -> None: ...
 
 class StationWalk(_message.Message):
-    __slots__ = ["alight", "board", "duration_s", "station_id"]
+    __slots__ = ["alight", "board", "duration_s", "spare_s", "station_id"]
     class End(_message.Message):
         __slots__ = ["label", "level_x2", "pos", "quay_id", "sectors", "seq", "service_date", "sloid", "trip_id"]
         LABEL_FIELD_NUMBER: _ClassVar[int]
@@ -1493,12 +1493,14 @@ class StationWalk(_message.Message):
     ALIGHT_FIELD_NUMBER: _ClassVar[int]
     BOARD_FIELD_NUMBER: _ClassVar[int]
     DURATION_S_FIELD_NUMBER: _ClassVar[int]
+    SPARE_S_FIELD_NUMBER: _ClassVar[int]
     STATION_ID_FIELD_NUMBER: _ClassVar[int]
     alight: StationWalk.End
     board: StationWalk.End
     duration_s: int
+    spare_s: int
     station_id: str
-    def __init__(self, station_id: _Optional[str] = ..., alight: _Optional[_Union[StationWalk.End, _Mapping]] = ..., board: _Optional[_Union[StationWalk.End, _Mapping]] = ..., duration_s: _Optional[int] = ...) -> None: ...
+    def __init__(self, station_id: _Optional[str] = ..., alight: _Optional[_Union[StationWalk.End, _Mapping]] = ..., board: _Optional[_Union[StationWalk.End, _Mapping]] = ..., duration_s: _Optional[int] = ..., spare_s: _Optional[int] = ...) -> None: ...
 
 class StopCall(_message.Message):
     __slots__ = ["aimed_arr", "aimed_dep", "arr", "dep", "live", "occupancy", "on_request", "planned_label", "quay", "seq", "skipped"]

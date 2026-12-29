@@ -2977,7 +2977,9 @@ export declare type SaidChange = Message<"kante.v1.SaidChange"> & {
   level: ChangeLevel;
 
   /**
-   * What is left after the walk and the stay. Not set, as all the times here: a time is not known.
+   * What is left after the published walk and the stay. This is the allowance
+   * for arriving late even when level uses a measured station walk.
+   * Absent when a time is unknown.
    *
    * @generated from field: optional int32 spare_s = 2;
    */
@@ -3045,6 +3047,13 @@ export declare type StationWalk = Message<"kante.v1.StationWalk"> & {
    * @generated from field: uint32 duration_s = 4;
    */
   durationS: number;
+
+  /**
+   * What is left after the measured walk and the stay.
+   *
+   * @generated from field: sint32 spare_s = 5;
+   */
+  spareS: number;
 };
 
 /**

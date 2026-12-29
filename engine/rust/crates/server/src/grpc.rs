@@ -50,6 +50,7 @@ pub fn features(app: &App) -> Vec<&'static str> {
     for (on, name) in [
         (app.occupancy.read().loaded(), "occupancy"),
         (app.walks_abroad, "walks-abroad"),
+        (app.stations.is_some(), "station-graphs"),
         (app.search.as_ref().is_some_and(|s| s.has_tags()) && has("liechtenstein"), "search-tags"),
         (app.search.as_ref().is_some_and(|s| s.has_tags()) && has("liechtenstein"), "reverse-poi"),
         (has("register"), "search-register"),

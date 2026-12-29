@@ -683,7 +683,15 @@ fn run_elevation(data: &Path, built: &Path) -> Result<()> {
     io::save(&slopes_path, SLOPES_SCHEMA, &Slopes::from_dense(graph_fingerprint(&graph), made.store.source, &edges))
 }
 
-const STATIONS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../data/stations3d");
+// The binary may be built elsewhere. Package the checkout being released.
+fn station_source() -> Result<PathBuf> {
+    let cwd = std::env::current_dir()?;
+    let root = cwd
+        .ancestors()
+        .find(|p| p.join("engine/rust/Cargo.toml").is_file())
+        .context("run kante build in a Santiago checkout to include station graphs")?;
+    Ok(root.join("data/stations3d"))
+}
 
 fn station_graphs(source: &Path, dest: &Path) -> Result<()> {
     use kante_answer::stations::Stations;
@@ -693,12 +701,17 @@ fn station_graphs(source: &Path, dest: &Path) -> Result<()> {
     let index = fs::read_to_string(source.join("index.js")).context("read station index.js")?;
     fs::create_dir_all(dest)?;
     let in_place = source == dest.canonicalize()?;
-    let stations = Stations::new(&index, move |key| Ok(fs::read_to_string(source.join(format!("{key}.js")))?))
+    let graphs = source.clone();
+    let stations = Stations::new(&index, move |key| Ok(fs::read_to_string(graphs.join(format!("{key}.js")))?))
         .context("parse station index.js")?;
     let write = |name: &str, data: &str| -> Result<()> {
         if !in_place {
             let path = dest.join(name);
-            fs::write(&path, data).with_context(|| format!("write {}", path.display()))?;
+            use std::io::Write;
+            let mut file = fs::File::create(&path).with_context(|| format!("create {}", path.display()))?;
+            file.write_all(data.as_bytes())?;
+            // rsync and the receiving server can reuse unchanged files across releases.
+            file.set_modified(source.join(name).metadata()?.modified()?)?;
         }
         Ok(())
     };
@@ -711,12 +724,13 @@ fn station_graphs_for_release() -> Result<()> {
     use serde_json::json;
     use std::fs;
 
-    let source = Path::new(STATIONS);
+    let source = station_source()?;
     let dest = std::env::temp_dir().join(format!("kante-stations-{}", std::process::id()));
     fs::create_dir(&dest)?;
-    station_graphs(source, &dest)?;
+    station_graphs(&source, &dest)?;
     assert!(fs::read_dir(&dest)?.count() >= 236); // index and 235 distinct models
     for name in ["index.js", "zurich.js"] {
+        assert_eq!(dest.join(name).metadata()?.modified()?, source.join(name).metadata()?.modified()?);
         assert!(fs::read(dest.join(name))? == fs::read(source.join(name))?, "{name}");
     }
     for name in ["zurich.solid.js", "solid-index.js", "_fixture.js"] {
@@ -754,7 +768,7 @@ pub fn run(args: &Args) -> Result<()> {
     let bbox_arg = args.get("walk-bbox").unwrap_or("").trim().to_string();
     let bbox = (!bbox_arg.is_empty()).then(|| parse_bbox(&bbox_arg)).transpose()?;
     if only.is_none() {
-        timed("station graphs", || station_graphs(Path::new(STATIONS), &data.join("stations3d")))?;
+        timed("station graphs", || station_graphs(&station_source()?, &data.join("stations3d")))?;
     }
     let mut b = Build {
         m: Manifest::read(&built),

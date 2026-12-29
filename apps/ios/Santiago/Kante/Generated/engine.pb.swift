@@ -4801,7 +4801,9 @@ public nonisolated struct Kante_V1_SaidChange: Sendable {
 
   public var level: Kante_V1_ChangeLevel = .unspecified
 
-  /// What is left after the walk and the stay. Not set, as all the times here: a time is not known.
+  /// What is left after the published walk and the stay. This is the allowance
+  /// for arriving late even when level uses a measured station walk.
+  /// Absent when a time is unknown.
   public var spareS: Int32 {
     get {_spareS ?? 0}
     set {_spareS = newValue}
@@ -4889,6 +4891,12 @@ public nonisolated struct Kante_V1_StationWalk: @unchecked Sendable {
   public var durationS: UInt32 {
     get {_storage._durationS}
     set {_uniqueStorage()._durationS = newValue}
+  }
+
+  /// What is left after the measured walk and the stay.
+  public var spareS: Int32 {
+    get {_storage._spareS}
+    set {_uniqueStorage()._spareS = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -11255,13 +11263,14 @@ nonisolated extension Kante_V1_SaidChange: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Kante_V1_StationWalk: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".StationWalk"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}station_id\0\u{1}alight\0\u{1}board\0\u{3}duration_s\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}station_id\0\u{1}alight\0\u{1}board\0\u{3}duration_s\0\u{3}spare_s\0")
 
   fileprivate class _StorageClass {
     var _stationID: String = String()
     var _alight: Kante_V1_StationWalk.End? = nil
     var _board: Kante_V1_StationWalk.End? = nil
     var _durationS: UInt32 = 0
+    var _spareS: Int32 = 0
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -11276,6 +11285,7 @@ nonisolated extension Kante_V1_StationWalk: SwiftProtobuf.Message, SwiftProtobuf
       _alight = source._alight
       _board = source._board
       _durationS = source._durationS
+      _spareS = source._spareS
     }
   }
 
@@ -11298,6 +11308,7 @@ nonisolated extension Kante_V1_StationWalk: SwiftProtobuf.Message, SwiftProtobuf
         case 2: try { try decoder.decodeSingularMessageField(value: &_storage._alight) }()
         case 3: try { try decoder.decodeSingularMessageField(value: &_storage._board) }()
         case 4: try { try decoder.decodeSingularUInt32Field(value: &_storage._durationS) }()
+        case 5: try { try decoder.decodeSingularSInt32Field(value: &_storage._spareS) }()
         default: break
         }
       }
@@ -11322,6 +11333,9 @@ nonisolated extension Kante_V1_StationWalk: SwiftProtobuf.Message, SwiftProtobuf
       if _storage._durationS != 0 {
         try visitor.visitSingularUInt32Field(value: _storage._durationS, fieldNumber: 4)
       }
+      if _storage._spareS != 0 {
+        try visitor.visitSingularSInt32Field(value: _storage._spareS, fieldNumber: 5)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -11335,6 +11349,7 @@ nonisolated extension Kante_V1_StationWalk: SwiftProtobuf.Message, SwiftProtobuf
         if _storage._alight != rhs_storage._alight {return false}
         if _storage._board != rhs_storage._board {return false}
         if _storage._durationS != rhs_storage._durationS {return false}
+        if _storage._spareS != rhs_storage._spareS {return false}
         return true
       }
       if !storagesAreEqual {return false}
