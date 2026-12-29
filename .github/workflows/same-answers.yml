@@ -1,0 +1,49 @@
+name: Same answers
+on:
+  push:
+    branches: ['engine/same-answers']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          E=$(python3 -c 'import json;print(json.load(open("shared/server.json"))["engine"])')
+          for i in 1 2 3 4 5; do curl -sS --retry 3 -m 200 -w '\n%{http_code} tls %{time_appconnect} total %{time_total}\n' $E/client/release.json; done
+          R=$(curl -sS --retry 5 -m 200 $E/client/release.json | python3 -c 'import json,sys;print(json.load(sys.stdin)["release"])')
+          curl -sS --retry 5 -m 600 -w '%{http_code} tls %{time_appconnect} total %{time_total} %{speed_download}\n' -o base.bin $E/client/$R/base.bin; ls -l base.bin
+          printf 'url="%s"\noutput="/dev/null"\n' $(for i in $(seq 0 65); do echo $E/client/$R/shapes/$i.bin; done) > /dev/null
+          time curl -sS --http2 -Z --parallel-max 6 --retry 5 -m 600 $(for i in $(seq 0 40); do echo "-o s$i $E/client/$R/shapes/$i.bin"; done); du -ch s* | tail -1
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: nproc; free -g; df -h .
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: programs
+        working-directory: engine/rust
+        run: |
+          export CARGO_PROFILE_RELEASE_DEBUG=0
+          time cargo build --release --locked -p kante-client
+          time cargo build --release --locked -p kante-server
+          ls -l target/release/*.so target/release/kante
+      - name: raw
+        working-directory: engine
+        run: |
+          (while sleep 30; do date; du -sh data/raw/* 2>/dev/null; done) & 
+          time KANTE_BORDER_MAX_SECONDS=1 KANTE_BIN=/none scripts/fetch-data.sh || true
+          scripts/fetch-data.sh --elevation || true
+          kill %1; du -sh data/raw/*
+      - name: built
+        working-directory: engine
+        run: |
+          for s in timetable osm doors links shapes search; do /usr/bin/time -v rust/target/release/kante build --only $s 2>&1 | grep -E 'Elapsed|Maximum|rror|^  ' | tail -12; done
+          time timeout 900 rust/target/release/kante build 2>&1 | tail -30
+          ls -l data/built
+          time rust/target/release/kante client --out data/client 2>&1 | tail
+          time tar -c data/built | zstd -T0 -3 | wc -c
