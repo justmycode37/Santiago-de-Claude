@@ -132,6 +132,7 @@ export function noOwnVehicle() {
   fakeModule('own-vehicle.ts', {
     OWN: { status: null, know: nothing, follow: nothing, show: () => null },
     ownMap: {},
+    ownOn: false,
     ownKey: () => null,
     ownShown: () => null,
     ownDrawn: () => null,

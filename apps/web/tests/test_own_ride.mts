@@ -37,6 +37,7 @@ fakeModule('own-vehicle.ts', {
     follow: (p: unknown) => own.plans.push(p),
     look: nothing,
   },
+  ownOn: true,
   ownKey: () => (own.status as { id?: string } | null)?.id ?? null,
 });
 fakeModule('tracking.ts', { tripLayout: () => ({ lens: [2, 0.3] }), tripLive: () => true, wasOnRide: () => true });
@@ -70,6 +71,7 @@ await (await loadMod('rules.ts', SRC_URL)).loadRules();
 mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
 const { journey, tracking } = await loadMod('state.ts', APP_URL);
 const { correctTimes, start } = await loadMod('own-ride.ts');
+const { held } = await loadMod('said.ts', SRC_URL);
 start();
 const second = () => ((now += 1000), mock.timers.tick(1000));
 
@@ -126,6 +128,80 @@ test('its place makes the times, and the engine’s own are what the next ones b
   eq(correctTimes([ride]), false, 'not of another vehicle');
   eq(trip.calls[2].arr, T0 / 1000 + 200, 'the answer stays as it was');
 });
+test('the engine’s own times hold again once its place makes none, and are what the engine is asked with', () => {
+  const asked = () =>
+      held({
+        parts: [ride],
+        legs: [{ kind: { case: 'ride', value: { from: calls[0], to: calls[2] } } }],
+      }).legs[0].kind.value.lastArr,
+    makes = (arr: number) => {
+      own.times = { id, isSeen: true, times: [{ seq: 2, arr: T0 / 1000 + arr, dep: null }] };
+      correctTimes([ride]);
+      return ride.live[0].trip.calls[2].arr - T0 / 1000;
+    };
+  eq([makes(300), asked()], [300, T0 / 1000 + 200]);
+  own.times = null;
+  eq(correctTimes([ride]), true);
+  eq([ride.live[0].trip === trip, ride.stops[2].arr, asked()], [true, T0 / 1000 + 200, T0 / 1000 + 200]);
+  eq(correctTimes([ride]), false);
+  eq([makes(260), makes(205)], [260, 200], 'as good as on time');
+});
+/** A ride of its own (nothing has been said of it), `arrives` seconds from now. */
+let rides = 0;
+function another(arrives: number) {
+  const stop = call(++rides + 10, 2000, (now - T0) / 1000 + arrives),
+    s = { ...ride, legs: [{ ...leg, to: stop }], to: stop };
+  Object.assign(journey, { steps: [{ ...step, s, t1: now + arrives * 1000 }, { type: 'walk' }] });
+  own.status = { id: null, stands: null, gotOff: null };
+  tracking.getOff = null;
+  return s;
+}
+test('what was said too early goes from the header, and what comes then is said anew', () => {
+  const s = another(20);
+  tracking.track = null;
+  for (let t = 0; t < 20 && !tracking.getOff; t++) second();
+  eq(tracking.getOff === s, true);
+  const no = tracking.getOffNo;
+  tracking.track = track(0.5);
+  journey.steps[0].t1 = now + 300_000;
+  second();
+  eq(tracking.getOff, null, 'far from there still');
+  for (let t = 0; t < 400 && !tracking.getOff; t++) (tracking.track = track(Math.min(2, 0.5 + t / 200))), second();
+  eq([tracking.getOff === s, tracking.getOffNo], [true, no + 1]);
+});
+test('off the route, or with a ride missed, none comes', () => {
+  for (const more of [{ off: true }, { missed: step }]) {
+    another(20);
+    tracking.track = null;
+    second();
+    tracking.track = track(1, more);
+    for (let t = 0; t < 60; t++) second();
+    eq(tracking.getOff, null);
+  }
+});
+test('after a sleep only what still holds is said', () => {
+  tracking.track = null;
+  another(60);
+  second();
+  now += 600_000;
+  second();
+  second();
+  eq(tracking.getOff, null, 'long over');
+  const s = another(60);
+  second();
+  now += 90_000;
+  second();
+  eq(tracking.getOff === s, true, 'it may stand there still');
+  another(60);
+  second();
+  now += 90_000;
+  journey.steps[0].t1 = now + 120_000;
+  second();
+  eq(tracking.getOff, null, 'it is late: booked again');
+  for (let t = 0; t < 125 && !tracking.getOff; t++) second();
+  eq(!!tracking.getOff, true);
+  Object.assign(journey, { steps: [step, { type: 'walk' }] });
+});
 test('off it: the ride is over for them, until they are in it again', () => {
   own.status = { id: null, stands: null, gotOff: { id, seq: 2, t: now / 1000 - 3, at: [46.95, 7.4662] } };
   second();
@@ -135,5 +211,16 @@ test('off it: the ride is over for them, until they are in it again', () => {
   own.status = { ...own.status, id };
   second();
   eq(tracking.gotOff, null);
+  own.status = { ...own.status, id: null };
+  second();
+  eq(tracking.gotOff === ride, true);
+  another(500);
+  second();
+  eq(tracking.gotOff, null, 'not in another journey');
+  Object.assign(journey, { conn: null, steps: [] });
+  own.plans.length = 0;
+  second();
+  eq(own.plans.at(-1), null, 'no journey: nothing is followed');
+  eq(own.plans.length > 0, true);
 });
 finish('own ride');

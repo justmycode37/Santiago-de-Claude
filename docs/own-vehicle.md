@@ -12,6 +12,9 @@ Positions are in no request, no log and no error.
 | Website | `apps/web/src/own.ts`, `app/own-vehicle.ts` (map), `app/own-ride.ts` (followed journey) | only while the page is open: [below](#on-the-website) |
 | Android | not yet: [android-parity.md](android-parity.md) | the notice before their stop only |
 
+**On the website and Android all of it is off** until it has proven itself on real rides: no detection, no other times, no other dot, no "Get off now", no faster GPS. On the website `?own=1` turns it on for a visit.
+[What is open before that](#open-before-switching-on).
+
 ## What is asked
 
 `{"own":{"tracker":1,"ask":"fix","with":{"engine":…,"device":…}}}`. `engine` is the engine's clock as the last answer has it, `device` the device's, both in seconds. Hops and plans
@@ -52,10 +55,18 @@ What is not the same, and why:
 ## On the website
 
 - It begins as soon as the page has fixes faster than a walk, or a journey is open. Without the rules' file, a fix or a vehicle near, all is as without it.
+- Without `?own=1` none of it begins (`ownOn` in `app/own-vehicle.ts`, `test_own_off.mts`).
 - Vehicles are known where the map asks for them: from zoom 14 on, and at any zoom those of an open journey. While one is followed the others stay on the map.
-- Somebody who goes in a vehicle looks at where they are: what the map asks for then is answered on the device, as it is while a journey is followed.
-- The followed ride goes by the place of its vehicle. What the engine answered is kept beside it, and holds again once they are off.
-- "Get off now" is in the header, said aloud, and buzzes where the browser can (not on an iPhone). With another app in front it is a notification, if those were allowed for the site.
+- Somebody who goes in a vehicle looks at where they are: what the map asks for then is answered on the device, where the timetable is open in the browser.
+- The followed ride goes by the place of its vehicle. What the engine answered is kept beside it (`answered` in `said.ts`): the engine is asked with that, and it holds again once the place makes no times any more.
+- "Get off now" is in the header, said aloud, and buzzes where the browser can (not on an iPhone). With another app in front it is a notification, if those were allowed for the site. Said too early, it goes from both, and comes again with a new word.
 - **A locked phone** puts the page to sleep: no fixes, no timers. The page keeps the screen on while a journey is followed, and says that it has to stay open. It promises nothing beyond that.
 - No steps are counted: browsers tell of none. Who has got off is known by the fixes.
 - Who gets off before their stop is not told so, as the iPhone does (#891).
+
+## Open before switching on
+
+- The parity with the iPhone is measured on made-up rides. No real ride has been made with the website or Android.
+- Who gets off before their stop is not told so (#891).
+- Without a followed journey a vehicle that no fix has confirmed is kept for half an hour, with one for an hour.
+- Words for the settings: "Vibrate before your stop" says nothing yet of the second notice, nor that the page has to stay open.

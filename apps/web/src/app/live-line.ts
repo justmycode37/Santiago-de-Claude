@@ -291,7 +291,7 @@ function onRide(
                 soon ? null : late,
               ]
             : [kBadge(j), ' Get off at ', to, ` · ${n} stops · ${at}`, late];
-  return { kind, alight: soon, alightKey: `${idx}|${j.name}|${dest}${isNow ? '|now' : ''}`, parts };
+  return { kind, alight: soon, alightKey: `${idx}|${j.name}|${dest}${isNow ? `|now${tracking.getOffNo}` : ''}`, parts };
 }
 const stopsAfter = (st: JourneyRideStep, km: number, kms = stopKms(st)) =>
   st.stopIdx.flatMap((k, m) => (kms[m] > km + 0.03 && !st.s.stops[k].skipped ? [st.s.stops[k]] : []));

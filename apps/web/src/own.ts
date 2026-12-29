@@ -247,7 +247,7 @@ export class OwnVehicle {
   private readonly tracker = ++trackers;
   private here: Fix | null = null;
   private plan: OwnPlan | null = null;
-  private said = '';
+  private said = 'null';
   private hops = new Map<number, Pick<KanteVehicleHop, 'from' | 'to' | 'dep' | 'arr' | 'way' | 'nextSeq'>>();
   private hopsOf = '';
   private readonly rules: () => Rules | undefined;

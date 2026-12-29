@@ -55,7 +55,7 @@ import { segDist } from '../geom2d.ts';
 import { lookIs13 } from '../shell/look.ts';
 import { Kept, isCovered, when3dWanted } from './map13-pace.ts';
 import { load } from '../lazy.ts';
-import { OWN, ownDrawn, ownKey, ownMap } from './own-vehicle.ts';
+import { OWN, ownDrawn, ownKey, ownMap, ownOn } from './own-vehicle.ts';
 import type { Rect, Rooms, Sought, Tunnels } from './traffic.ts';
 
 export interface LiveVehicle extends Vehicle {
@@ -280,7 +280,7 @@ function linesForView() {
 const journeyTrips = () =>
   journey.dest && journey.conn ? new Set(journey.conn.parts.filter(isRide).flatMap((s) => s.legs.map(vehKey))) : null;
 /** While a journey is followed the others stay on the map too, where Settings has vehicles on it and it is near enough. */
-const showsAll = () => document.body.classList.contains('following') && mapWants();
+const showsAll = () => ownOn && document.body.classList.contains('following') && mapWants();
 const journeyRides = (t = journeyTrips()) => (t?.size ? t : null),
   fitsBox = (b: KanteBbox, m: number) => distKm([b[0], b[1]], [b[2], b[3]]) * m <= KANTE_LIVE.MAX_BBOX_KM * 0.95;
 const smallBox = ([lon, lat]: LngLat): KanteBbox => [lon - 0.05, lat - 0.035, lon + 0.05, lat + 0.035];
@@ -349,8 +349,9 @@ export function vehUpdate() {
   if (!vehWanted()) return void ((vehBox || vehList.length) && vehStop());
   const { trips, line, one } = activeFilter(),
     shown = boundsBox();
-  // (who sits in one looks where they are, and that is asked for nowhere)
-  const publicView = !trips && !line && !focusKey && !OWN.status?.isGoing && publicMap();
+  // (who sits in one looks where they are, and that is asked for nowhere else: as long as it can be answered here)
+  const isPrivate = !!OWN.status?.isGoing && KANTE.isHere(),
+    publicView = !trips && !line && !focusKey && !isPrivate && publicMap();
   const mode = trips
     ? `${showsAll() ? 'all:' : ''}${[...trips].sort().join(',')}`
     : line
@@ -423,15 +424,16 @@ function vehSet(data: VehiclesResponse) {
   const c = map.getCenter(),
     kx = Math.cos((c.lat * Math.PI) / 180);
   const near = (v: Vehicle, p = ll(v.point || v.from)) =>
-    focusKey === vehKey(v) || trips?.has(vehKey(v)) || ownKey() === vehKey(v)
+    focusKey === vehKey(v) || (all && trips?.has(vehKey(v))) || ownKey() === vehKey(v)
       ? -1
       : ((p[0] - c.lng) * kx) ** 2 + (p[1] - c.lat) ** 2;
   vehAt = Date.now();
-  OWN.know(
-    (data?.vehicles || []).map((v) => ({ ...v, line: v.line || NO_LINE })),
-    (v) => lengthOf(layout.makes(v as LiveVehicle, ll(v.from))),
-    (v) => KANTE_LIVE.isLive(KANTE_LIVE.liveInfoOf(v as unknown as Vehicle)),
-  );
+  if (ownOn)
+    OWN.know(
+      (data?.vehicles || []).map((v) => ({ ...v, line: v.line || NO_LINE })),
+      (v) => lengthOf(layout.makes(v as LiveVehicle, ll(v.from))),
+      (v) => KANTE_LIVE.isLive(KANTE_LIVE.liveInfoOf(v as unknown as Vehicle)),
+    );
   const mine = ownKey(),
     had = vehList.find((v) => vehKey(v) === mine),
     all = !!trips && showsAll();
@@ -1197,8 +1199,9 @@ popupLayer(vehPopup, 'vehicle-popup');
 export const badge = (j: LineLike) => lineVars(mk('span', 'j-badge', lineLabel(j)), j);
 export { cap, compassWord, levelShort, nounOf, platformOf, platformWord, splitPlatform };
 export function start() {
-  layout.own = ownDrawn;
-  ownMap.isDrawn = (key) => Date.now() - vehAt < VEH_DIM_MS && drawnTrips.has(key);
+  if (ownOn) layout.own = ownDrawn;
+  // (it goes on by the phone, however old the answer is)
+  ownMap.isDrawn = (key) => drawnTrips.has(key);
   ownMap.shown = () =>
     Object.fromEntries(
       vehList.flatMap((v) => {
@@ -1214,7 +1217,7 @@ export function start() {
           .then((layer) => {
             solid = { layer, tunnels: new layer.Tunnels(), rooms: new layer.Rooms() };
             layout = new layer.MeetingLayout(layout);
-            layout.own = ownDrawn;
+            if (ownOn) layout.own = ownDrawn;
             layout.makes = (v, at) => layer.fleet()?.make(v.line, at, vehKey(v)) ?? makeOf(v.line);
             layer.start(drive);
           })

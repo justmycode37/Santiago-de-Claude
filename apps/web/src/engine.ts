@@ -456,6 +456,8 @@ export const KANTE = {
   timetableOnly: () => !!local?.alone(),
   onTimetableOnly: (fn: () => void) => void aloneListeners.add(fn),
   ok: () => !!meta,
+  /** What must not leave this device can be answered: the timetable is open here. */
+  isHere: () => !!local?.on(),
   ready: (force?: boolean) => ready(force),
   load: () => {
     if (BASE) client().catch(() => {});
