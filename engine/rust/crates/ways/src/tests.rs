@@ -257,7 +257,11 @@ fn a_walk_keeps_clear_of_an_opening_and_goes_straight_into_the_stairs() {
     let shape = walk.shape.as_ref().unwrap();
     assert_eq!(shape.pts.len(), shape.segs.len() + 1);
     let past: Vec<_> = shape.pts.iter().filter(|p| p[0] > 14. && p[0] < 26.).collect();
-    assert!(past.iter().all(|p| p[1] > 14.5 || p[1] < 5.5), "{past:?}");
+    assert!(past.iter().all(|p| room(&model, **p) > 1.1), "{past:?}");
+    // Past it in one wide bend, not from corner to corner.
+    let side = |w: &[Point]| (w[1][0] - w[0][0]) * (w[2][1] - w[1][1]) - (w[1][1] - w[0][1]) * (w[2][0] - w[1][0]);
+    let at: Vec<_> = shape.pts.iter().filter(|p| p[0] > 15. && p[0] < 25.).copied().collect();
+    assert!(at.windows(3).all(|w| side(w) <= 0.05), "{at:?}");
     // In line with the flight, which begins in the middle of its mouth.
     let k = shape.pts.iter().position(|p| *p == [36., 10., 0.]).unwrap();
     assert!((shape.pts[k - 1][1] - 10.).abs() < 0.3, "{:?}", shape.pts);

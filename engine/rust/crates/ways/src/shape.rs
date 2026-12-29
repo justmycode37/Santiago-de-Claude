@@ -7,8 +7,8 @@ use std::{cmp::Reverse, collections::BinaryHeap};
 
 /// People keep this far from an edge where there is room (m); each metre right
 /// beside one counts as `EDGE` metres more.
-const ROOM: f64 = 3.;
-const EDGE: f64 = 2.;
+const ROOM: f64 = 4.;
+const EDGE: f64 = 4.;
 /// Off the floor, where only the graph knows of a way.
 const OUTSIDE: f64 = 4.;
 /// So far from the graph's way it may go (m). Where that finds a much shorter
@@ -18,12 +18,21 @@ const SHORT: f64 = 0.85;
 /// Straight out of stairs (m), and at the very mouth of them without any bend.
 const LEAD: f64 = 2.4;
 const MOUTH: usize = 2;
-/// A bend has to save this much (m).
-const BEND: f64 = 0.6;
+/// A bend has to save this much (m), and so much more the sharper it is (m for
+/// one right about).
+const BEND: f64 = 1.;
+const TURN: f64 = 20.;
+/// How finely (m) and how often bends are rounded.
+const STEP: f64 = 0.8;
+const ROUNDS: usize = 120;
 
 type Flat = [f64; 2];
 fn dist(a: Flat, b: Flat) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
+}
+fn heading(a: Flat, b: Flat) -> Flat {
+    let l = dist(a, b).max(1e-9);
+    [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
 }
 fn mix(a: Flat, b: Flat, t: f64) -> Flat {
     [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]
@@ -111,7 +120,10 @@ impl Window {
         None
     }
     /// Of the cells' zigzag as few straight pieces as cost no more.
-    fn pull(&self, path: &[Flat]) -> Vec<Flat> {
+    fn pull(&self, path: &[Flat], from: Option<Flat>, to: Option<Flat>) -> Vec<Flat> {
+        if path.len() < 2 {
+            return path.to_vec();
+        }
         let every = (path.len() / 220).max(3);
         let mut some: Vec<_> = path.iter().copied().step_by(every).collect();
         if !(path.len() - 1).is_multiple_of(every) {
@@ -126,50 +138,80 @@ impl Window {
             })
             .collect();
         let n = some.len();
-        let (mut best, mut back) = (vec![f64::INFINITY; n], vec![0; n]);
-        best[0] = 0.;
+        // What the straight piece between any two costs, and the best way that
+        // ends with it: only so a bend can cost by its angle.
+        let at = |i: usize, j: usize| i * n + j;
+        let mut leg = vec![f64::INFINITY; n * n];
+        let mut head = vec![[0.; 2]; n * n];
         for j in 1..n {
-            for i in (0..j).rev() {
-                let c = match self.straight(some[i], some[j]) {
-                    Some(c) => c,
-                    None if i + 1 == j => own[i],
-                    None => continue,
-                } + best[i]
-                    + BEND;
-                if c < best[j] {
-                    (best[j], back[j]) = (c, i);
+            for i in 0..j {
+                let c = self.straight(some[i], some[j]).or((i + 1 == j).then(|| own[i]));
+                if let Some(c) = c {
+                    leg[at(i, j)] = c;
+                    head[at(i, j)] = heading(some[i], some[j]);
                 }
             }
         }
-        let mut out = vec![some[n - 1]];
+        let bend = |a: Flat, b: Flat| TURN * (1. - (a[0] * b[0] + a[1] * b[1])) / 2.;
+        let mut best = vec![f64::INFINITY; n * n];
+        let mut back = vec![usize::MAX; n * n];
+        for j in 1..n {
+            for i in 0..j {
+                let (c, h) = (leg[at(i, j)], head[at(i, j)]);
+                if c.is_infinite() {
+                    continue;
+                }
+                let (mut least, mut of) = (f64::INFINITY, usize::MAX);
+                if i == 0 {
+                    least = from.map_or(0., |d| bend(d, h));
+                }
+                for k in 0..i {
+                    let b = best[at(k, i)];
+                    if b + BEND < least {
+                        let b = b + BEND + bend(head[at(k, i)], h);
+                        if b < least {
+                            (least, of) = (b, k);
+                        }
+                    }
+                }
+                best[at(i, j)] = least + c + if j + 1 == n { to.map_or(0., |d| bend(h, d)) } else { 0. };
+                back[at(i, j)] = of;
+            }
+        }
         let mut j = n - 1;
-        while j > 0 {
+        let mut out = vec![some[j]];
+        let mut i = (0..j).min_by(|&a, &b| best[at(a, j)].total_cmp(&best[at(b, j)])).unwrap_or(0);
+        loop {
             // (where no straight line goes the cells do)
-            if self.straight(some[back[j]], some[j]).is_none() {
-                let (a, b) = (back[j] * every, (j * every).min(path.len() - 1));
+            if self.straight(some[i], some[j]).is_none() {
+                let (a, b) = (i * every, (j * every).min(path.len() - 1));
                 out.extend(path[a + 1..b].iter().rev());
             }
-            j = back[j];
-            out.push(some[j]);
+            out.push(some[i]);
+            let k = back[at(i, j)];
+            if k == usize::MAX {
+                break;
+            }
+            (i, j) = (k, i);
         }
         out.reverse();
         out
     }
     /// Bends as somebody walks them. No point leaves the floor or comes nearer
-    /// to an edge than half a metre where it had that much.
+    /// to an edge than 1.2 m where it had that much.
     fn round(&self, path: &[Flat], from: bool, to: bool) -> Vec<Flat> {
         let mut pts = vec![path[0]];
         for w in path.windows(2) {
-            let n = (dist(w[0], w[1]) / 0.5).ceil().max(1.) as usize;
+            let n = (dist(w[0], w[1]) / STEP).ceil().max(1.) as usize;
             pts.extend((1..=n).map(|k| mix(w[0], w[1], k as f64 / n as f64)));
         }
         let first = 1 + if from { MOUTH } else { 0 };
         let last = pts.len() - 1 - if to { MOUTH } else { 0 };
-        for _ in 0..60 {
+        for _ in 0..ROUNDS {
             for i in first..last.max(first) {
                 let q = mix(pts[i], mix(pts[i - 1], pts[i + 1], 0.5), 0.6);
                 let (was, now) = (self.room(pts[i]), self.room(q));
-                if now + 1e-9 >= was.min(1.)
+                if now + 1e-9 >= was.min(1.2)
                     && self.straight(pts[i - 1], q).is_some()
                     && self.straight(q, pts[i + 1]).is_some()
                 {
@@ -222,7 +264,8 @@ impl Station {
         };
         let (from, to) = (lead(a, before), lead(b, after));
         let path = g.cheapest(from.unwrap_or(a), to.unwrap_or(b))?;
-        let mut line = g.pull(&path);
+        let way = |p: Option<Flat>, d: Option<Flat>| p.and(d).map(|d| heading([0., 0.], d));
+        let mut line = g.pull(&path, way(from, before), way(to, after).map(|d| [-d[0], -d[1]]));
         if from.is_some() {
             line.insert(0, a);
         }
