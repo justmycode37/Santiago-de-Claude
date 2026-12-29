@@ -144,12 +144,12 @@ once both ends are prepared, else 0.3 s and four rounds, against 0.1 to 0.2 s on
 
 ## Memory
 
-| Measured on a desktop, 95 mixed questions with live data | Browser | Library on a phone's settings (`compact`, 4 threads) |
+| Measured on a desktop | Browser (95 mixed questions, live data) | Library on a phone's settings (420 made-up questions, macOS, 4 threads) |
 | --- | --- | --- |
-| open | 164 MB | 31 MB, and 106 MB in a file that the system reads as it needs it |
-| at most while the timetable is unpacked, once for each release | – | 40 MB, and `base.bin` itself |
-| in a pause | does not shrink | 115 to 190 MB |
-| at most | 390 to 430 MB | 360 to 430 MB |
+| open | 164 MB | 4 MB of its own, and what the system reads from files as it needs it |
+| at most while the timetable is unpacked, once for each release | – | 54 MB, and `base.bin` itself |
+| after all questions | does not shrink | 15 MB (the system counts 33 MB) |
+| at most | 390 to 430 MB | 40 to 64 MB; with a place on the way 73 MB (the system counts up to 75, and 85 MB) |
 
 - `rest` gives back what only makes a next question quicker: the searches' working memory, squares beyond the last places, lines of rides. The worker
   calls it 5 s after the last question.
