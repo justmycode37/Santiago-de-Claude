@@ -12,7 +12,8 @@ final class RideRecorder {
     private(set) var isOn = false
     private(set) var files: [Kept] = []
     /// It begins by itself here (`RideKeeping.isByItself`), and whether somebody turned that off.
-    private(set) var isByItself = false, isTurnedOff: Bool
+    private(set) var isByItself = false
+    private(set) var isTurnedOff: Bool
     struct Kept: Identifiable, Equatable { var url: URL, began: Date, bytes: Int; var id: URL { url } }
 
     /// The tracker begins anew with it, so that what is replayed begins as this one did (`OwnVehicle`).
