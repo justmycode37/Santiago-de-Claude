@@ -151,7 +151,7 @@ last touch (`finish`); without the switch none of the `map13-*.ts` files changes
 **When something fails:** without its chunk the look goes on with swisstopo's plain map and offers the reload (`orWithout` in `lazy.ts`); an error among
 the vehicles or landmarks turns their layers off for the visit (`safely` in `model-layer.ts`). Behind a page that covers the map nothing is drawn (`isCovered`).
 
-**For models on the map:** layers stand in the order `dug`, `trees`, `bridges`, `buildings`, `xray`; landmarks go before `trees`, vehicles
+**For models on the map:** layers stand in the order `dug`, `levels-land`, `trees`, `bridges`, `buildings`, `xray`; landmarks go before `trees`, vehicles
 after `xray`. All of them share MapLibre's depth and one light, from (-0.3807, 0.4568, 0.8037) in east, north, up (`SUN` in `CLAY`).
 
 **What it costs** (M-series Mac, `tools/perf/look13.mjs`; the phone's size at three pixels a point with the processor slowed four times).
