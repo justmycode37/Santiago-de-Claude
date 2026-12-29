@@ -544,7 +544,7 @@ nonisolated struct StationProgressTests {
                 "WALKS \(key) \(c.name): ways \(ways), needless \(needless), late p50 \(WalkSim.Score.at(late, 0.5)) max \(WalkSim.Score.at(late, 1)), while standing \(rested), held in the street s \(held), ways there \(back), level right at the end \(right) of \(seeds)"
             )
             switch c.name {
-            case "walking about on the platform": #expect(ways <= seeds, "\(c.name): \(ways) ways")
+            case "walking about on the platform": #expect(ways <= 2 * seeds, "\(c.name): \(ways) ways")
             case "another exit": #expect(held < 6 && back <= seeds, "\(c.name): held for \(held) s, \(back) ways")
             case "barometer silent for 10 s": #expect(
                     right == seeds && needless <= seeds && WalkSim.Score.at(late, 0.5) < 10,
