@@ -551,8 +551,10 @@ nonisolated struct JourneyTimeline: Sendable {
         let s: Double, isByTimes = st.reroute == nil && (!after || (end == st.t1 && there == end))
         let said = journey.saidChange(to: st.next!), laterS = arr - live
         // (the walk is the engine's own: so is all there is to say)
-        if let said, said.hasSpareS, isByTimes, laterS == 0, st.walkS == journey.engineWalkS(before: st.next!) {
-            return Spare(Double(said.spareS), estimated: st.estimated, extraMin: extraMin,
+        let planned = isByTimes && st.walkS == journey.engineWalkS(before: st.next!)
+        if let said, said.hasSpareS, planned, laterS == 0 {
+            let seconds = said.hasStationWalk ? said.stationWalk.spareS : said.spareS
+            return Spare(Double(seconds), estimated: st.estimated, extraMin: extraMin,
                          isAsPlanned: said.level != .missed, level: .init(said.level))
         }
         if isByTimes { s = dep - arr - stay - st.footS }
@@ -562,7 +564,10 @@ nonisolated struct JourneyTimeline: Sendable {
         let isLate = end.flatMap { e in st.t1.map { e > $0 } } ?? false,
             isSeen = st.reroute != nil || (!isByTimes && (st.got != nil || isLate))
         let room = dep - arr - stay
-        let timing = Spare.measured(room: room, walk: isByTimes ? st.footS : room - s,
+        let walk: Double
+        if planned, let said, said.hasStationWalk { walk = Double(said.stationWalk.durationS) }
+        else { walk = isByTimes ? st.footS : room - s }
+        let timing = Spare.measured(room: room, walk: walk,
                                     stay: stay, later: laterS, seen: isSeen, said: said)
         return Spare(
             timing.spare,

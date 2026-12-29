@@ -683,6 +683,77 @@ fn run_elevation(data: &Path, built: &Path) -> Result<()> {
     io::save(&slopes_path, SLOPES_SCHEMA, &Slopes::from_dense(graph_fingerprint(&graph), made.store.source, &edges))
 }
 
+// The binary may be built elsewhere. Package the checkout being released.
+fn station_source() -> Result<PathBuf> {
+    let cwd = std::env::current_dir()?;
+    let root = cwd
+        .ancestors()
+        .find(|p| p.join("engine/rust/Cargo.toml").is_file())
+        .context("run kante build in a Santiago checkout to include station graphs")?;
+    Ok(root.join("data/stations3d"))
+}
+
+fn station_graphs(source: &Path, dest: &Path) -> Result<()> {
+    use kante_answer::stations::Stations;
+    use std::fs;
+
+    let source = source.canonicalize().with_context(|| source.display().to_string())?;
+    let index = fs::read_to_string(source.join("index.js")).context("read station index.js")?;
+    fs::create_dir_all(dest)?;
+    let in_place = source == dest.canonicalize()?;
+    let graphs = source.clone();
+    let stations = Stations::new(&index, move |key| Ok(fs::read_to_string(graphs.join(format!("{key}.js")))?))
+        .context("parse station index.js")?;
+    let write = |name: &str, data: &str| -> Result<()> {
+        if !in_place {
+            let path = dest.join(name);
+            use std::io::Write;
+            let mut file = fs::File::create(&path).with_context(|| format!("create {}", path.display()))?;
+            file.write_all(data.as_bytes())?;
+            // rsync and the receiving server can reuse unchanged files across releases.
+            file.set_modified(source.join(name).metadata()?.modified()?)?;
+        }
+        Ok(())
+    };
+    stations.for_each_model(|key, data| write(&format!("{key}.js"), data))?;
+    write("index.js", &index)
+}
+
+#[test]
+fn station_graphs_for_release() -> Result<()> {
+    use serde_json::json;
+    use std::fs;
+
+    let source = station_source()?;
+    let dest = std::env::temp_dir().join(format!("kante-stations-{}", std::process::id()));
+    fs::create_dir(&dest)?;
+    station_graphs(&source, &dest)?;
+    assert!(fs::read_dir(&dest)?.count() >= 236); // index and 235 distinct models
+    for name in ["index.js", "zurich.js"] {
+        assert_eq!(dest.join(name).metadata()?.modified()?, source.join(name).metadata()?.modified()?);
+        assert!(fs::read(dest.join(name))? == fs::read(source.join(name))?, "{name}");
+    }
+    for name in ["zurich.solid.js", "solid-index.js", "_fixture.js"] {
+        assert!(!dest.join(name).exists());
+    }
+
+    // A local build may already be in the source directory. It must still validate the graphs.
+    station_graphs(&dest, &dest)?;
+    fs::write(dest.join("index.js"), r#"window.STATION3D_INDEX = {"8503000":"zurich"};"#)?;
+    let graph = dest.join("zurich.js");
+    for edges in [json!([]), json!([{"a":0,"b":1}])] {
+        let model = json!({"key":"zurich", "origin":[0,0], "stops":[], "graph":{"edges":edges}});
+        fs::write(&graph, format!(r#"station["zurich"] = {model};"#))?;
+        let error = station_graphs(&dest, &dest).unwrap_err();
+        assert!(error.to_string().contains("invalid station graph zurich.js"), "{error:#}");
+    }
+    fs::remove_file(graph)?;
+    let error = station_graphs(&dest, &dest).unwrap_err();
+    assert!(error.to_string().contains("read zurich.js"), "{error:#}");
+    fs::remove_dir_all(dest)?;
+    Ok(())
+}
+
 pub fn run(args: &Args) -> Result<()> {
     let (data, without_register) = (data_dir(args), args.has("without-register"));
     let built = data.join("built");
@@ -696,6 +767,9 @@ pub fn run(args: &Args) -> Result<()> {
     }
     let bbox_arg = args.get("walk-bbox").unwrap_or("").trim().to_string();
     let bbox = (!bbox_arg.is_empty()).then(|| parse_bbox(&bbox_arg)).transpose()?;
+    if only.is_none() {
+        timed("station graphs", || station_graphs(&station_source()?, &data.join("stations3d")))?;
+    }
     let mut b = Build {
         m: Manifest::read(&built),
         only,

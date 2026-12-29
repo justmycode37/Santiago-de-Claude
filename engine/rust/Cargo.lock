@@ -674,6 +674,7 @@ dependencies = [
  "kante-shapes",
  "kante-share",
  "kante-walk",
+ "kante-ways",
  "parking_lot",
  "prost",
  "prost-build",

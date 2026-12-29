@@ -776,11 +776,12 @@ export function spareOf(st: JourneyChangeStep) {
   const said = spareSaid(st.next),
     later = (arr - liveMs(st.prev.to, 'arr')!) / 1000;
   // (the walk is the engine's own: so is all there is to say)
-  if (said && byTimes && !later && walkS === st.engineWalks?.at(-1)?.durationS)
-    return spareFrom(said.s, !!st.walkEst, said.level !== 'missed', said.level);
+  const planned = byTimes && walkS === st.engineWalks?.at(-1)?.durationS;
+  if (said && planned && !later) return spareFrom(said.s, !!st.walkEst, said.level !== 'missed', said.level);
   // (from where the traveller is, on another way or late at the via or on the way to it, too little time is too little)
   const seen = !!st.reroute || (!byTimes && (!!st.got || end! > st.t1!));
-  const timing = measuredChange(wait, byTimes ? walkS : wait - s, seen, st.next, later, stayS);
+  const duration = planned ? (said?.walkS ?? walkS) : byTimes ? walkS : wait - s;
+  const timing = measuredChange(wait, duration, seen, st.next, later, stayS);
   return spareFrom(timing.spare, !!st.walkEst, timing.stands, timing.level);
 }
 export const viaOnward = (
