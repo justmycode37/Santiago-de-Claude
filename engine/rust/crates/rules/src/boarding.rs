@@ -20,7 +20,7 @@ pub(super) struct Question {
     /// The other platforms of the stop.
     #[serde(default)]
     others: Vec<Point>,
-    /// The platform a train has just brought them to, from its end back along the line.
+    /// The platform their last ride has just brought them to, from its end back along the line.
     #[serde(default)]
     came: Vec<Point>,
     /// Metres of the walk that are left, and whether stairs, a ramp or a lift are among them.
@@ -90,6 +90,8 @@ const LEAVES: f64 = 8000.;
 const FAR_OFF: f64 = 100.;
 /// So near its end (m) a walk is over.
 const END: f64 = 30.;
+/// Here it is over also for who still walks.
+const OVER: f64 = 15.;
 
 fn metres(o: Point, p: Point) -> (f64, f64) {
     let k = 111_195.08;
@@ -206,7 +208,7 @@ impl State {
             on.d <= reach && !came && (!q.climbs || acc <= CLIMBS) && !nearer(q, axis, on, acc)
         };
         // (the walk is over, by two fixes)
-        if q.left <= END && self.since(1000.).is_some_and(|some| some.iter().all(|f| near(&[*f]))) {
+        if q.left <= OVER && self.since(1000.).is_some_and(|some| some.iter().all(|f| near(&[*f]))) {
             return true;
         }
         let Some(some) = self.stood(MEASURED, BY_FIXES) else { return false };
@@ -407,7 +409,9 @@ mod tests {
     #[test]
     fn a_walk_that_is_over_is_over() {
         let mut p = Phone::new(json!({"left": 20.}));
-        assert!(!p.fix(-15., 5., 10., Some(1.3)));
-        assert!(p.fix(-14., 5., 10., Some(1.3)));
+        assert!(!p.fix(-20., 5., 10., Some(1.3)));
+        assert!(!p.fix(-19., 5., 10., Some(1.3)), "they still walk");
+        p.q["left"] = json!(12.);
+        assert!(p.fix(-12., 5., 10., Some(1.3)));
     }
 }
