@@ -624,6 +624,31 @@ fn memory_is_short() {
 }
 
 #[test]
+fn locked_phone_refreshes_held_rides_without_exposing_them_or_keeping_the_engine() {
+    let mut a = App::open();
+    a.s.front(false, a.t);
+    a.asked.clear();
+    let first = a.ask("CachedRefresh", true);
+    let second = a.ask("CachedRefresh", true);
+    assert_eq!(a.answer("CachedPlan", true).0, "None");
+    for id in [first, second] {
+        assert_eq!(a.told(id, 0).0, "Refresh  live");
+    }
+    assert_eq!(a.asked, ["live/now"]);
+    assert_eq!(a.is(), State::Closed);
+    assert!(a.s.core.is_none());
+    a.asked.clear();
+    a.w().kept.clear();
+    assert_eq!(a.answer("CachedRefresh", true).0, "None");
+    assert!(a.asked.is_empty());
+    a.w().kept.push(A.into());
+    a.s.memory_is_short(a.t);
+    a.s.memory_is_short(a.t);
+    assert_eq!(a.answer("CachedRefresh", true).0, "None");
+    assert!(a.asked.is_empty());
+}
+
+#[test]
 fn in_the_background_it_is_closed() {
     let mut a = App::open();
     a.w().wants = vec!["ground/1"];

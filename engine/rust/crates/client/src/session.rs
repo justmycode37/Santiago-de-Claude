@@ -213,6 +213,13 @@ enum Opening {
     Now(String, Option<Vec<u8>>, bool),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Visibility {
+    Inactive,
+    Foreground,
+    Background,
+}
+
 pub struct Session<S: Source> {
     source: S,
     rules: Rules,
@@ -220,7 +227,7 @@ pub struct Session<S: Source> {
     out: VecDeque<Do>,
     core: Option<S::Core>,
     state: State,
-    is_front: bool,
+    visibility: Visibility,
     /// What it is of, or was when it was open last (perhaps at another start).
     release: Option<String>,
     checked: i64,
@@ -279,7 +286,7 @@ impl<S: Source> Session<S> {
             out: VecDeque::new(),
             core: None,
             state: if is_there { State::Asleep } else { State::Closed },
-            is_front: false,
+            visibility: Visibility::Inactive,
             // (whether there is a newer one is found out a minute later)
             checked: if is_there { now - CHECK + HINT } else { NEVER },
             release: noted,
@@ -307,10 +314,13 @@ impl<S: Source> Session<S> {
     pub fn front(&mut self, on: bool, now: i64) {
         self.now = now;
         if !on {
-            self.is_front = false;
+            if self.visibility == Visibility::Foreground {
+                self.visibility =
+                    if self.state == State::Closed { Visibility::Inactive } else { Visibility::Background };
+            }
             return self.close();
         }
-        if !std::mem::replace(&mut self.is_front, true) {
+        if std::mem::replace(&mut self.visibility, Visibility::Foreground) != Visibility::Foreground {
             (self.short, self.busy) = (NEVER, now);
         }
         // (not asked each time what a server has that has nothing for it)
@@ -342,7 +352,11 @@ impl<S: Source> Session<S> {
             (true, true) => 0,
         };
         let is_at_it = self.is_at_it();
-        if self.is_front && self.state == State::Closed && !is_at_it && now - self.checked > pause {
+        if self.visibility == Visibility::Foreground
+            && self.state == State::Closed
+            && !is_at_it
+            && now - self.checked > pause
+        {
             self.check();
         }
     }
@@ -351,7 +365,7 @@ impl<S: Source> Session<S> {
     pub fn memory_is_short(&mut self, now: i64) {
         self.now = now;
         if now - std::mem::replace(&mut self.short, now) < SHORT {
-            self.is_front = false;
+            self.visibility = Visibility::Inactive;
             return self.close();
         }
         if self.core.is_none() {
@@ -368,6 +382,15 @@ impl<S: Source> Session<S> {
     /// `id`: of the app, for `Do::Answer` and `cancel`.
     pub fn ask(&mut self, id: u64, method: &str, request: Vec<u8>, alone: bool, now: i64) {
         self.now = now;
+        // While locked, wake only for held rides. Never open a new timetable or accept a planner request.
+        if self.visibility == Visibility::Background {
+            if method != "CachedRefresh" || !self.may_open || self.release.is_none() {
+                return self.out.push_back(Do::Answer(id, Said::None));
+            }
+            if self.state == State::Closed {
+                self.set(State::Asleep);
+            }
+        }
         let cached = cached_method(method).is_some();
         // A private question can wake a kept timetable or wait for one already opening.
         if cached {
@@ -402,7 +425,10 @@ impl<S: Source> Session<S> {
     /// Prepare a possible trip using only local data. `wakes` allows reopening a timetable still on the device.
     pub fn prepare(&mut self, request: Vec<u8>, wakes: bool, now: i64) {
         self.now = now;
-        if self.state == State::Closed || self.state == State::Asleep && !wakes {
+        if self.visibility == Visibility::Background
+            || self.state == State::Closed
+            || self.state == State::Asleep && !wakes
+        {
             return;
         }
         self.nothing_ahead();
@@ -514,6 +540,10 @@ impl<S: Source> Session<S> {
     /// At most one call of the engine. False: there is nothing to do now.
     fn work_on(&mut self) -> bool {
         if self.work.is_none() {
+            if self.visibility == Visibility::Background && self.line.is_empty() && self.state != State::Closed {
+                self.close();
+                return true;
+            }
             if self.state == State::Asleep && !(self.line.is_empty() && self.left.is_none()) && !self.is_at_it() {
                 self.wanted = self.release.clone();
             }
@@ -644,7 +674,7 @@ impl<S: Source> Session<S> {
         }
     }
     fn got_release(&mut self, status: u32, data: &[u8]) {
-        if !self.is_front {
+        if self.visibility != Visibility::Foreground {
             return;
         }
         // (what is no release is the page of a network that wants a sign-in)
