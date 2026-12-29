@@ -7,7 +7,7 @@ nonisolated enum OutsideTrip {
     static func load(
         _ j: OutsideJourney,
         engine: String,
-        send: (URLRequest) async throws -> (Data, URLResponse) = OutsideBoard.send
+        send: (URLRequest) async throws -> (Data, URLResponse)
     ) async throws -> [OutsideJourney.Ride?] {
         var out: [OutsideJourney.Ride?] = []
         for r in j.rides {
@@ -20,12 +20,19 @@ nonisolated enum OutsideTrip {
         return out
     }
 
+    /// The same over one line for all of them.
+    static func ask(_ store: OutsideStore, now: Double) async -> [String: OutsideHeard] {
+        let line = OutsideLine()
+        defer { line.close() }
+        return await ask(store, now: now, send: line.send)
+    }
+
     /// Asks for the journeys that need it now, and keeps what came. An ask that failed leaves what was known.
     /// - Returns: what is known of all of them
     static func ask(
         _ store: OutsideStore,
         now: Double,
-        send: (URLRequest) async throws -> (Data, URLResponse) = OutsideBoard.send
+        send: (URLRequest) async throws -> (Data, URLResponse)
     ) async -> [String: OutsideHeard] {
         let heard = store.heard, engine = store.state.engine
         for j in OutsideJourney.due(of: store.journeys.map({ $0.with(heard[$0.id]) }), heard: heard, now: now) {
@@ -33,7 +40,10 @@ nonisolated enum OutsideTrip {
             h.tried = now
             do {
                 let new = try await load(j, engine: engine, send: send)
-                if let all = j.filled(new) { (h.rides, h.at) = (all, now) }
+                if let all = j.filled(new) {
+                    let isWhole = j.isWhole(new, now: now)
+                    (h.rides, h.at, h.isPart, h.since) = (all, now, isWhole ? nil : true, isWhole ? nil : j.asOf)
+                }
                 h.fails = 0
             } catch {
                 h.fails += 1
