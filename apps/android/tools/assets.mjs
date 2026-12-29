@@ -1,10 +1,11 @@
-// Package one release build. The web activity and native screens read the same
-// station, place, terrain, language and camera assets from the installed APK.
+// Prepare only the data the native screens read. No website build or dist/ required.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { platformsBin } from '../../web/scripts/build.mts';
+import { cached, fetchModels, models } from '../../web/scripts/models.mts';
 import { LINE_COLOR_DATA } from '../../web/src/line-color-data.ts';
+import { hfFile } from '../../web/src/util.ts';
 import { bundleCommunity } from './community.mjs';
 import { bundleStations } from './stations.mjs';
 import { bundleTranslationKeys } from './translation-keys.mjs';
@@ -12,44 +13,54 @@ import { webValue } from './web-source.mjs';
 
 const android = fileURLToPath(new URL('../', import.meta.url));
 const root = path.resolve(android, '../..');
-const dist = path.join(root, 'apps/web/dist');
+const data = path.join(root, 'data');
 const assets = path.join(android, 'app/build/santiagoAssets');
 const output = path.join(assets, 'public');
-const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
-const html = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
-if (!html.includes('<head>')) throw new Error('Expected the release index.html');
-const commit = git('rev-parse', 'HEAD');
-const committed = git('log', '-1', '--format=%cI');
 fs.rmSync(assets, { recursive: true, force: true });
-fs.mkdirSync(assets, { recursive: true });
+fs.mkdirSync(output, { recursive: true });
 
-fs.cpSync(dist, output, {
-  recursive: true,
-  filter: (source) => {
-    const name = path.relative(dist, source).replaceAll('\\', '/');
-    return (
-      !name.endsWith('.map') &&
-      !/^(demo|profile-website|demo\.html|scan-bench\.html)$/.test(name) &&
-      !/^pages\/scan-bench-/.test(name) &&
-      !/^stations3d\/layouts\/\d{5}\.json$/.test(name) &&
-      !['stations3d/_fixture.js', 'stations3d/SCHEMA.md', 'config.js'].includes(name)
-    );
-  },
-});
-fs.copyFileSync(path.join(android, 'web-extra/android-bridge.js'), path.join(output, 'android-bridge.js'));
-fs.writeFileSync(
-  path.join(output, 'index.html'),
-  html.replace('<head>', '<head><script src="android-bridge.js"></script>'),
-);
-// (the engine in the browser is for the website)
-fs.writeFileSync(
-  path.join(output, 'config.js'),
-  "window.APP_CONFIG = { appUrl: 'https://justmycode37.github.io/Santiago-de-Claude/', kanteInBrowser: false };\n",
-);
-fs.writeFileSync(
-  path.join(output, 'version.js'),
-  'window.BUILD = ' + JSON.stringify({ commit, committed, repo: 'justmycode37/Santiago-de-Claude' }) + ';\n',
-);
+// Keep the prefixes used by Platforms, TranslationAssets and StationAssets. An APK ships one version of each.
+fs.writeFileSync(path.join(output, 'platforms-native.bin'), platformsBin());
+const dictionaries = path.join(output, 'i18n-native');
+fs.mkdirSync(dictionaries);
+for (const language of ['de', 'fr', 'it']) {
+  const name = language + '.json';
+  const words = JSON.parse(fs.readFileSync(path.join(root, 'shared/i18n', name), 'utf8'));
+  fs.writeFileSync(path.join(dictionaries, name), JSON.stringify(words));
+}
+
+function copy(source, name) {
+  const target = path.join(output, name);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.copyFileSync(source, target);
+}
+
+// StopReferences parses the JSON in the stop-image scripts. Explore reads only the bundled 480px JPEGs.
+const patterns = [
+  'bridges/*.json',
+  'ski/*.json',
+  'mtb/*.json',
+  'explore/*.json',
+  'explore/photos/*-480.jpg',
+  'stop-images/index.js',
+  'stop-images/pca.js',
+  'stop-images/p/*.js',
+  'stop-images/thumbs/*.webp',
+  'models/yolox/*.onnx',
+  'models/yolox/LICENSE',
+  'models/yolox/NOTICE.md',
+  'models/hf/NOTICE.md',
+];
+for (const pattern of patterns) {
+  const files = fs.globSync(pattern, { cwd: data });
+  if (!files.length) throw new Error(`Missing Android assets: data/${pattern}`);
+  for (const name of files) copy(path.join(data, name), name);
+}
+
+// OCR detector, recogniser and photo encoder. Verify the cached files even when building offline.
+await fetchModels();
+for (const model of models()) copy(cached(model), hfFile(model));
+
 fs.writeFileSync(path.join(assets, 'line-colors.json'), JSON.stringify(LINE_COLOR_DATA));
 const categories = webValue(root, 'apps/web/src/places.ts', 'CATEGORIES');
 const languages = webValue(root, 'apps/web/src/translate.ts', 'LANGS');
@@ -58,10 +69,11 @@ fs.writeFileSync(
   JSON.stringify(categories.map(({ label, words, tags, names }) => ({ label, words, tags, names: names?.source }))),
 );
 fs.writeFileSync(path.join(assets, 'languages.json'), JSON.stringify(languages));
-bundleCommunity(root, assets);
+const { missingImages } = bundleCommunity(root, assets);
+if (missingImages.length) throw new Error(`Missing event pictures: ${missingImages.join(', ')}`);
 bundleStations(root, output);
 bundleTranslationKeys(root, assets);
 // The app reads these names instead of calling AssetManager.list("public") (PublicAssets.kt).
 // Keep last: the steps above can still add to public/.
 fs.writeFileSync(path.join(assets, 'public-files.json'), JSON.stringify(fs.readdirSync(output).sort()));
-console.log('Prepared Android assets from ' + commit.slice(0, 8));
+console.log('Prepared native Android assets');

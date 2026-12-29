@@ -34,7 +34,6 @@ if (singleAbi != null && !(singleAbi in allAbis)) throw new GradleException('Uns
 def debugAbis = singleAbi == null ? allAbis : [singleAbi]
 def releaseAbis = singleAbi == null ? supportedAbis : [singleAbi]
 def engineAbis = supportedAbis.findAll { new File(engineLibraries, "$it/libkante_client.a").isFile() }
-def otherAssets = layout.buildDirectory.dir('santiagoOtherAssets')
 
 android {
     namespace = 'app.omniroute.santiago'
@@ -91,7 +90,6 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
-    if (otherEngine) sourceSets.debug.assets.srcDir otherAssets.get().asFile
     testOptions.unitTests.includeAndroidResources = true
     testOptions.unitTests.all {
         maxHeapSize = '2g'
@@ -126,25 +124,12 @@ android {
 
 tasks.register('checkSantiagoAssets') {
     doLast {
-        if (!generatedAssets.get().file('public/index.html').asFile.isFile()) {
+        def assets = generatedAssets.get()
+        if (!assets.file('public-files.json').asFile.isFile() || !assets.file('public/platforms-native.bin').asFile.isFile()) {
             throw new GradleException('Run npm ci at the repository root, then npm ci and npm run assets in apps/android/ before packaging.')
         }
     }
 }
-// Classic asks the developer's engine too: its config.js is the app's (tools/assets.mjs) with the address added.
-if (otherEngine) tasks.register('otherEngineConfig') {
-    inputs.property('engine', otherEngine)
-    def appConfig = generatedAssets.get().file('public/config.js').asFile
-    inputs.files(appConfig)
-    dependsOn 'checkSantiagoAssets'
-    outputs.dir(otherAssets)
-    doLast {
-        def config = otherAssets.get().file('public/config.js').asFile
-        config.parentFile.mkdirs()
-        config.text = appConfig.text + "window.APP_CONFIG.kanteUrl = '${otherEngine}';\n"
-    }
-}
-if (otherEngine) tasks.matching { it.name == 'preDebugBuild' }.configureEach { dependsOn 'otherEngineConfig' }
 
 tasks.matching { it.name.startsWith('merge') && it.name.endsWith('Assets') }.configureEach {
     dependsOn 'checkSantiagoAssets'
