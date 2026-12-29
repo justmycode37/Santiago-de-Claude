@@ -1,6 +1,5 @@
 // App UI tests: journey-nav, saved-journeys-ui, live-say, journey-copy,
 // journey-map rail tunnels, ski-season, categories, trip-ends, pins, location outside CH & search labels.
-import fs from 'node:fs';
 import { mock } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { Mode } from '../src/kante-api.ts';
@@ -20,6 +19,7 @@ import {
   finish,
   group,
   nothing,
+  namedImports,
   stubExports,
   testAsync,
   tick,
@@ -1890,22 +1890,10 @@ await testAsync('a fix the GPS filter leaves out does not turn the course', asyn
 group('Recovery after a failed load');
 /** Every module an app file imports, stubbed, but for the ones in `real`; `given` holds what a stub exports for real. */
 function stubsFor(file: string, given: Record<string, Record<string, unknown>>, real: string[] = []): MockSpec[] {
-  const from = new URL(file, APP_URL),
-    names = new Map<string, Set<string>>();
-  for (const m of fs.readFileSync(from, 'utf8').matchAll(/^import\s+(type\s+)?\{([^}]*)\}\s+from\s+'(\.[^']+)'/gm)) {
-    const href = new URL(m[3], from).href,
-      list = m[2]
-        .split(',')
-        .map((n) => n.trim())
-        .filter((n) => n && !n.startsWith('type '));
-    if (!m[1] && !real.some((r) => href.endsWith(r)))
-      names.set(href, new Set([...(names.get(href) ?? []), ...list.map((n) => n.split(/\s+as\s+/)[0])]));
-  }
-  return [...names].map(([href, list]) => [
-    href,
-    stub([...list], Object.entries(given).find(([f]) => href.endsWith(f))?.[1]),
-    SRC_URL,
-  ]);
+  const modules = namedImports([file], APP_URL);
+  return [...modules]
+    .filter(([href]) => !real.some((r) => href.endsWith(r)))
+    .map(([href, names]) => [href, stub([...names], Object.entries(given).find(([f]) => href.endsWith(f))?.[1])]);
 }
 const flushAll = async () => {
   for (let i = 0; i < 20; i++) await new Promise<void>((r) => setImmediate(r));

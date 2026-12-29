@@ -4,10 +4,9 @@
 import fs from 'node:fs';
 import { PositionState } from '../src/kante-api.ts';
 import {
-  APP_URL,
   SRC_URL,
   check,
-  fakeModule,
+  mockImports,
   fakePkg,
   finish,
   flat,
@@ -16,7 +15,6 @@ import {
   namesKept,
   nothing,
 } from './test-util.mts';
-
 import { FEl, setupTranslateDom } from './translation-dom.mts';
 
 async function run() {
@@ -116,26 +114,7 @@ async function run() {
     },
     'tracking.ts': { vehMarkerShows: () => false },
   };
-  const wanted = new Map<string, Set<string>>();
-  for (const f of [...TESTED, 'app/sheet.ts', 'toast.ts']) {
-    const href = new URL(f, SRC_URL).href;
-    for (const m of fs
-      .readFileSync(new URL(href), 'utf8')
-      .matchAll(/^import\s+(type\s+)?\{([^}]*)\}\s+from\s+'(\.[^']+)'/gm)) {
-      const to = new URL(m[3], href).href;
-      if (m[1] || REAL.has(to)) continue;
-      const names = m[2]
-        .split(',')
-        .map((n) => n.trim())
-        .filter((n) => n && !n.startsWith('type '))
-        .map((n) => n.split(/\s+as\s+/)[0]);
-      wanted.set(to, new Set([...(wanted.get(to) || []), ...names]));
-    }
-  }
-  for (const [href, names] of wanted) {
-    const own = Object.entries(given).find(([f]) => new URL(f, APP_URL).href === href)?.[1] || {};
-    fakeModule(href, Object.fromEntries([...names].map((n) => [n, n in own ? own[n] : any])), SRC_URL);
-  }
+  mockImports([...TESTED, 'app/sheet.ts', 'toast.ts'], REAL, given, any);
   class Marker {
     setLngLat = () => this;
     addTo = () => this;

@@ -1,7 +1,6 @@
 // Tests for via handling across replanning, history reload, GPS tracking & engine refusals (20 scenarios).
 //   node --experimental-test-module-mocks apps/web/tests/test_via_plan.mts
 import SERVER from '../../../shared/server.json' with { type: 'json' };
-import fs from 'node:fs';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import {
   LiveState,
@@ -33,7 +32,7 @@ import {
   deepEq,
   eq,
   fakeClassList,
-  fakeModule,
+  mockImports,
   fakePkg,
   finish,
   group,
@@ -402,24 +401,7 @@ const given: Record<string, Record<string, unknown>> = {
   '../extensions/slots.ts': { SLOTS: { render: nothing, forget: nothing, on: nothing } },
   '../now.ts': { nowMs: () => Date.now(), toNow: (t: number) => t, engineNow: () => Date.now() / 1000 },
 };
-const wanted = new Map<string, Set<string>>();
-for (const href of [...REAL, new URL('live-engine.ts', APP_URL).href])
-  for (const m of fs
-    .readFileSync(new URL(href), 'utf8')
-    .matchAll(/^import\s+(type\s+)?\{([^}]*)\}\s+from\s+'(\.[^']+\.ts)'/gm)) {
-    const to = !m[1] ? new URL(m[3], href).href : '';
-    if (!to || REAL.has(to)) continue;
-    const names = m[2]
-      .split(',')
-      .map((n) => n.trim())
-      .filter((n) => n && !n.startsWith('type '))
-      .map((n) => n.split(/\s+as\s+/)[0]);
-    wanted.set(to, new Set([...(wanted.get(to) || []), ...names]));
-  }
-for (const [href, names] of wanted) {
-  const own = Object.entries(given).find(([f]) => new URL(f, APP_URL).href === href)?.[1] || {};
-  fakeModule(href, Object.fromEntries([...names].map((n) => [n, n in own ? own[n] : any])), SRC_URL);
-}
+mockImports([...REAL, 'app/live-engine.ts'], REAL, given, any);
 class Marker {
   _map: object | null = null;
   setLngLat = () => this;

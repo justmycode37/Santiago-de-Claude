@@ -127,6 +127,40 @@ const mockOpts = (exports: Record<string, unknown>) =>
 export const fakeModule = (file: string, exports: Record<string, unknown>, base: URL = APP_URL) =>
   mock.module(new URL(file, base).href, mockOpts(exports));
 export const fakePkg = (name: string, exports: Record<string, unknown>) => mock.module(name, mockOpts(exports));
+
+/** Collect the web app's named imports and re-exports for tests that stub whole modules. */
+export function namedImports(files: string[], base = SRC_URL) {
+  const modules = new Map<string, Set<string>>();
+  for (const file of files) {
+    const url = new URL(file, base);
+    const source = fs.readFileSync(url, 'utf8');
+    for (const [, list, from] of source.matchAll(/^(?:import|export)\s*\{([^}]*)\}\s*from\s*['"](\.[^'"]+)['"]/gm)) {
+      const href = new URL(from, url).href;
+      const names = modules.get(href) ?? new Set<string>();
+      for (const item of list.split(',')) {
+        const name = item.trim().split(/\s+as\s+/)[0];
+        if (name && !name.startsWith('type ')) names.add(name);
+      }
+      if (names.size) modules.set(href, names);
+    }
+  }
+  return modules;
+}
+
+export function mockImports(
+  files: string[],
+  real: Set<string>,
+  given: Record<string, Record<string, unknown>>,
+  fallback: unknown,
+) {
+  const overrides = new Map(Object.entries(given).map(([file, values]) => [new URL(file, APP_URL).href, values]));
+  for (const [href, names] of namedImports(files)) {
+    if (real.has(href) || !href.endsWith('.ts')) continue;
+    const own = overrides.get(href) ?? {};
+    fakeModule(href, Object.fromEntries([...names].map((name) => [name, name in own ? own[name] : fallback])));
+  }
+}
+
 /** The next time src/rules.ts loads the shared rules, it gets those made from engine/rust. */
 export const withRules = () =>
   void Object.assign(globalThis, {

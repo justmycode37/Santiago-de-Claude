@@ -21,6 +21,7 @@ import {
   flat,
   group,
   loadMod,
+  namedImports,
   test,
   testAsync,
   tick,
@@ -65,19 +66,15 @@ test('a line without a colour of its own is petrol in the new look, and only the
 group('The trip on one line');
 /** Everything the given files import, as stand-ins, but for the modules of `real` and what `own` says. */
 function standIns(files: string[], real: string[], own: Record<string, Record<string, unknown>>): MockSpec[] {
-  const names = new Map<string, Record<string, unknown>>();
-  for (const f of files)
-    for (const [, list, from] of source(f).matchAll(/^import \{([^}]*)\} from '(\.[^']*)';/gm)) {
-      const at = path.posix.join(path.posix.dirname(f), from).replace(/^src\//, '');
-      if (real.includes(at)) continue;
-      const m = names.get(at) ?? names.set(at, {}).get(at)!;
-      for (const n of list
-        .split(',')
-        .map((x) => x.trim())
-        .filter((x) => x && !x.startsWith('type ')))
-        m[n.split(' as ')[0]] = anyProxy();
-    }
-  return [...names].map(([at, m]) => [at, { ...m, ...own[at] }, SRC_URL]);
+  const modules = namedImports(files, new URL('../', SRC_URL));
+  const mocks: MockSpec[] = [];
+  for (const [href, names] of modules) {
+    const key = href.slice(SRC_URL.href.length);
+    if (real.includes(key)) continue;
+    const stubs = Object.fromEntries([...names].map((name) => [name, anyProxy()]));
+    mocks.push([href, { ...stubs, ...own[key] }]);
+  }
+  return mocks;
 }
 await testAsync(
   'the arrival is red only where the last ride is forecast late, not where our own walk to the door takes a minute more',
