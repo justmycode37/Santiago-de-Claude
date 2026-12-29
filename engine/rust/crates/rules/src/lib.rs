@@ -5,11 +5,13 @@ use serde_json::{json, Value};
 
 mod explore;
 mod fares;
+mod geo;
 mod get_off;
 mod guidance;
 mod hike;
 mod join;
 mod now;
+mod own;
 mod ranking;
 mod ride;
 mod share;
@@ -32,6 +34,7 @@ enum Question {
     Hike(hike::Question),
     Join(join::Question),
     Now(now::Question),
+    Own(own::Question),
     Ranking(ranking::Question),
     Ride(ride::Question),
     Share(share::Question),
@@ -51,6 +54,7 @@ pub fn answer(question: &str) -> String {
         Ok(Question::Hike(q)) => Ok(q.answer()),
         Ok(Question::Join(q)) => Ok(join::answer(q)),
         Ok(Question::Now(q)) => Ok(now::answer(q)),
+        Ok(Question::Own(q)) => own::answer(q),
         Ok(Question::Ranking(q)) => Ok(json(q.rank())),
         Ok(Question::Ride(q)) => Ok(q.answer()),
         Ok(Question::Share(q)) => Ok(share::answer(q)),
