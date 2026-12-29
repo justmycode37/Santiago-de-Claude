@@ -192,9 +192,21 @@ nonisolated struct StationBelowTests {
         return stops.enumerated().filter { $0.offset % max(1, stops.count / 3) == 0 }.prefix(3).map(\.element)
     }
 
-    @Test(.timeLimit(.minutes(5)), arguments: [("zurich", "43"), ("zurich", "32"), ("bern", "2"), ("stadelhofen", "2")])
-    func theWayIsKeptWithAPoorPosition(_ key: String, _ ref: String) async throws {
-        guard let m = try? LevelTests.model(key).0 else { return }
+    /// What a change of the rules may not make worse, of the walks with the first seed: the means of the ways worked out anew, of the seconds with a wrong next step and on a wrong level, and the longest time with a wrong next step.
+    struct Limit: Sendable { var key: String, ref: String, ways: Double, wrongS: Double, levelS: Double,
+                                 longest: Double,
+                                 ends: Int
+    }
+    static let limits = [
+        Limit(key: "zurich", ref: "43", ways: 5.5, wrongS: 22, levelS: 15, longest: 95, ends: 8),
+        Limit(key: "zurich", ref: "32", ways: 5, wrongS: 56, levelS: 52, longest: 190, ends: 7),
+        Limit(key: "bern", ref: "2", ways: 4, wrongS: 20, levelS: 17, longest: 80, ends: 7),
+        Limit(key: "stadelhofen", ref: "2", ways: 3, wrongS: 8, levelS: 3, longest: 20, ends: 8)
+    ]
+
+    @Test(.timeLimit(.minutes(5)), arguments: limits)
+    func theWayIsKeptWithAPoorPosition(_ limit: Limit) async throws {
+        let (key, ref) = (limit.key, limit.ref), m = try LevelTests.model(key).0
         let env = ProcessInfo.processInfo.environment, seeds = env["WALK_SEEDS"].flatMap(Int.init) ?? 1
         var all: [Score] = []
         for end in Self.ends(m) {
@@ -205,11 +217,11 @@ nonisolated struct StationBelowTests {
                 }
             }
         }
+        func average(_ f: (Score) -> Double) -> Double {
+            all.map(f).reduce(0, +) / Double(max(1, all.count))
+        }
         func mean(_ f: (Score) -> Double) -> String {
-            String(
-                format: "%.1f",
-                all.map(f).reduce(0, +) / Double(max(1, all.count))
-            )
+            String(format: "%.1f", average(f))
         }
         print(
             "BELOW \(key) \(ref): \(all.count) walks of \(mean(\.seconds)) s; anew \(mean { Double($0.ways) }) (at most \(all.map(\.ways).max() ?? 0)); next step wrong \(mean { Double($0.wrong) }) times, \(mean(\.wrongS)) s, longest \(Int(all.map(\.longest).max() ?? 0)) s; level wrong \(mean(\.level)) s; back over itself \(mean(\.again)) m; street after \(mean { $0.outAfter ?? 60 }) s; ends right \(all.filter(\.ends).count)"
@@ -218,5 +230,12 @@ nonisolated struct StationBelowTests {
         // (with a place this poor some walks go wrong for a while; no way may be worked out again and again)
         #expect(all.allSatisfy { $0.ways <= 20 }, "\(all.map(\.ways))")
         #expect(all.filter(\.ends).count * 4 >= all.count * 3)
+        guard seeds == 1 else { return }
+        #expect(all.count == 9)
+        #expect(average { Double($0.ways) } <= limit.ways)
+        #expect(average(\.wrongS) <= limit.wrongS)
+        #expect(average(\.level) <= limit.levelS)
+        #expect((all.map(\.longest).max() ?? 0) <= limit.longest)
+        #expect(all.filter(\.ends).count >= limit.ends)
     }
 }

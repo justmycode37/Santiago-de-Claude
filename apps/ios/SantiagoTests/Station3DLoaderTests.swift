@@ -12,6 +12,8 @@ final class Station3DLoaderTests: XCTestCase {
         /// (a model asks for its companion too, for the floors: that one is not counted, and there is none but where a test says so)
         nonisolated(unsafe) static var requests = 0
         nonisolated(unsafe) static var hasCompanion = false
+        /// (or it never comes)
+        nonisolated(unsafe) static var companionHangs = false
         override class func canInit(with request: URLRequest) -> Bool {
             true
         }
@@ -22,6 +24,7 @@ final class Station3DLoaderTests: XCTestCase {
             let isCompanion = request.url!.lastPathComponent.hasSuffix(".solid.js"),
                 isThere = !isCompanion || Stub.hasCompanion
             if !isCompanion { Stub.requests += 1 }
+            if isCompanion, Stub.companionHangs { return }
             let r = HTTPURLResponse(
                 url: request.url!,
                 statusCode: isThere ? Stub.status : 404,
@@ -52,6 +55,7 @@ final class Station3DLoaderTests: XCTestCase {
         loader = Station3DLoader(session: URLSession(configuration: config), directory: dir)
         Stub.requests = 0
         Stub.hasCompanion = false
+        Stub.companionHangs = false
         Stub.status = 200
         Stub.mime = "application/javascript"
     }
@@ -232,6 +236,19 @@ final class Station3DLoaderTests: XCTestCase {
         let whole = try await loader.model("bern")
         XCTAssertNotNil(whole.floor)
         XCTAssertEqual(try there(), ["bern.js", "bern.solid.js"])
+    }
+
+    /// On a slow network the walk through the station does not wait for its floors, and one that failed is not waited for again at once.
+    func testAModelDoesNotWaitForItsFloors() async throws {
+        Stub.body = bern
+        Stub.companionHangs = true
+        let from = ContinuousClock.now, slow = try await loader.model("bern")
+        XCTAssertNil(slow.floor)
+        XCTAssertLessThan(ContinuousClock.now - from, .seconds(6))
+        XCTAssertEqual(Stub.requests, 1)
+        // (the model itself is kept)
+        _ = try await loader.model("bern")
+        XCTAssertEqual(Stub.requests, 1)
     }
 
     func testACompanionWithNumbersNoStationHasIsNotKept() async {
