@@ -31,6 +31,7 @@ For one ABI, build its library and pass e.g. `-PsantiagoAbi=arm64-v8a` to Gradle
 
 Debug builds warn for each missing ABI and still run. This includes `armeabi-v7a` and `x86`, which are debug-only.
 Without the library the server plans trips, prices are unavailable and the camera cannot identify stops or departures.
+Ski and mountain bike routing, lift wait estimates and measured pace also need the local library. Rebuild it after changing the [shared rules](../../../engine/rust/crates/rules/src/sport/).
 
 ## Who answers
 

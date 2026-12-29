@@ -1,3 +1,4 @@
+import { rulesNow } from '../rules.ts';
 import { Bikes, WalkKind, ll, type StopCall } from '../kante-api.ts';
 import { categoryMode } from '../line-colors.ts';
 import { fromSwiss, swissParts } from '../swiss-time.ts';
@@ -57,28 +58,7 @@ export interface Tracker {
   jump?: { t: number; ll: LngLat };
 }
 export const SKI_DIFFICULTIES: SkiDifficulty[] = ['novice', 'easy', 'intermediate', 'advanced', 'expert', 'freeride'];
-export const SKI_PACE: Record<SkiDifficulty, number> = {
-  novice: 1,
-  easy: 1,
-  intermediate: 0.9,
-  advanced: 0.75,
-  expert: 0.65,
-  freeride: 0.6,
-};
 export const RIDE_DOWN = new Set(['gondola', 'cable_car', 'mixed_lift', 'funicular']);
-export const LIFT_MS: Record<string, number> = {
-  chair_lift: 4,
-  gondola: 5.5,
-  cable_car: 8,
-  mixed_lift: 5,
-  funicular: 6,
-  drag_lift: 2.8,
-  't-bar': 2.8,
-  'j-bar': 2.8,
-  platter: 2.8,
-  rope_tow: 2,
-  magic_carpet: 0.6,
-};
 export const COMMON_LIFT_NAMES: Record<string, string> = {
   chair_lift: 'Chair lift',
   gondola: 'Gondola',
@@ -88,7 +68,6 @@ export const COMMON_LIFT_NAMES: Record<string, string> = {
 };
 export const JOIN_M = 40,
   REACH_M = 300,
-  STATION_M = 100,
   SNAP_M = 40,
   MAX_KMH = 120;
 export const MAX_ACC = 25,
@@ -96,14 +75,11 @@ export const MAX_ACC = 25,
   HOLD_S = 5,
   MAX_GAP_S = 20,
   TOP_WINDOW_S = 5,
-  MAX_DAYS = 100,
-  ENOUGH_S = 600;
+  MAX_DAYS = 100;
 export const cosLat = (lat: number) => Math.cos((lat * Math.PI) / 180);
 export const distM = (a: readonly number[], b: readonly number[]) =>
   Math.hypot((a[0] - b[0]) * cosLat((a[1] + b[1]) / 2), a[1] - b[1]) * 111_195;
 export const lengthM = (c: LngLat[]) => c.reduce((s, p, i) => (i ? s + distM(c[i - 1], p) : 0), 0);
-export const liftRide = (l: { k: string; c: LngLat[]; s?: number }, m = lengthM(l.c)) =>
-  l.s && l.s > 0 && Number.isFinite(l.s) ? l.s : m / (LIFT_MS[l.k] || 4);
 export const inBox = (p: LngLat, b: Box, m = 0) =>
   p[0] >= b[0] - m / cosLat(p[1]) && p[0] <= b[2] + m / cosLat(p[1]) && p[1] >= b[1] - m && p[1] <= b[3] + m;
 export function beside(c: readonly (readonly number[])[], p: LngLat) {
@@ -136,141 +112,6 @@ export function nearestWay<W extends { c: readonly (readonly number[])[] }>(
     if (b && b.d < best.d) best = { p: idx, ...b };
   });
   return best;
-}
-export function spatialGrid(pts: LngLat[], cellM = JOIN_M) {
-  const cell = cellM / 111_195,
-    grid = new Map<string, number[]>();
-  const key = (p: LngLat, dx = 0, dy = 0) => `${Math.floor(p[0] / cell) + dx}:${Math.floor(p[1] / cell) + dy}`;
-  pts.forEach((p, i) => (grid.get(key(p)) ?? grid.set(key(p), []).get(key(p))!).push(i));
-  return (p: LngLat, r: number, fn: (i: number, m: number) => void) => {
-    const span = Math.ceil(r / cellM / cosLat(p[1]));
-    for (let dx = -span; dx <= span; dx++)
-      for (let dy = -span; dy <= span; dy++)
-        for (const i of grid.get(key(p, dx, dy)) || []) ((m) => m <= r && fn(i, m))(distM(p, pts[i]));
-  };
-}
-export function makeVertices() {
-  const pts: LngLat[] = [],
-    ids = new Map<string, number>(),
-    owner: number[] = [];
-  const vertex = (p: readonly number[], f: number) => {
-    const k = p[0] + ',' + p[1],
-      prev = ids.get(k);
-    if (prev !== undefined) return (owner[prev] !== f && (owner[prev] = -2), prev);
-    const i = pts.push([p[0], p[1]]) - 1;
-    ids.set(k, i);
-    owner.push(f);
-    return i;
-  };
-  return { pts, owner, vertex };
-}
-export const addWalkJoins = <E>(
-  pts: LngLat[],
-  owner: number[],
-  out: E[][],
-  n: number,
-  foot: number,
-  edge: (i: number, j: number, m: number) => E,
-) => {
-  const within = spatialGrid(pts);
-  for (let i = 0; i < n; i++)
-    within(
-      pts[i],
-      JOIN_M,
-      (j, m) => j !== i && (owner[i] !== owner[j] || owner[i] === -2) && out[i].push(edge(i, foot + j, m)),
-    );
-  return within;
-};
-export function dijkstra<E extends { to: number; s: number }>(
-  out: E[][],
-  src: number,
-  stop = -1,
-  allow?: (e: E) => boolean,
-) {
-  const best = new Float64Array(out.length).fill(Infinity),
-    via: (E & { from: number })[] = new Array(out.length),
-    heap: [number, number][] = [[0, src]];
-  best[src] = 0;
-  while (heap.length) {
-    const [s, v] = heap[0],
-      last = heap.pop()!;
-    if (heap.length) {
-      heap[0] = last;
-      for (let i = 0, l = 1; l < heap.length; l = 2 * i + 1) {
-        const m = l + 1 < heap.length && heap[l + 1][0] < heap[l][0] ? l + 1 : l;
-        if (heap[m][0] >= heap[i][0]) break;
-        [[heap[m], heap[i]], i] = [[heap[i], heap[m]], m];
-      }
-    }
-    if (s > best[v]) continue;
-    if (v === stop) break;
-    for (const e of out[v]) {
-      const t = s + e.s;
-      if ((allow && !allow(e)) || t >= best[e.to]) continue;
-      [best[e.to], via[e.to]] = [t, { ...e, from: v }];
-      heap.push([t, e.to]);
-      for (let i = heap.length - 1, p = (i - 1) >> 1; i > 0 && heap[p][0] > heap[i][0]; i = p, p = (i - 1) >> 1)
-        [heap[p], heap[i]] = [heap[i], heap[p]];
-    }
-  }
-  return { best, via };
-}
-type BaseLegLike = { kind: string; name: string; what?: string; m: number; s: number; c: LngLat[] };
-const joinLeg = <L extends BaseLegLike, X extends { m: number; s: number; c: LngLat[] }>(
-  leg: L,
-  x: X,
-  extra?: (leg: L, x: X) => void,
-) => {
-  Object.assign(leg, { m: leg.m + x.m, s: leg.s + x.s });
-  leg.c.push(...x.c.slice(1));
-  extra?.(leg, x);
-};
-export function mergeLegs<L extends BaseLegLike>(legs: L[], extra?: (prev: L, cur: L) => void): L[] {
-  const merged: L[] = [];
-  for (const l of legs) {
-    const prev = merged.at(-1);
-    if (prev && l.kind !== 'walk' && l.kind === prev.kind && l.name && l.name === prev.name && l.what === prev.what)
-      joinLeg(prev, l, extra);
-    else merged.push(l);
-  }
-  return merged;
-}
-export function buildLegs<E extends { m: number; s: number; f: number; c: LngLat[]; j?: 1 }, L extends BaseLegLike>(
-  via: (E & { from: number })[],
-  S: number,
-  T: number,
-  make: (e: E) => L,
-  extend?: (leg: L, e: E) => void,
-  onMerge?: (prev: L, cur: L) => void,
-): L[] {
-  const edges: E[] = [],
-    legs: L[] = [];
-  for (let v = T; v !== S; v = via[v].from) edges.unshift(via[v]);
-  let lastF = NaN;
-  for (const e of edges) {
-    const leg = legs.at(-1);
-    leg && (e.f === lastF || e.j) ? joinLeg(leg, e, extend) : legs.push(make(e));
-    lastF = e.f;
-  }
-  return mergeLegs(legs, onMerge);
-}
-export function pickRouteOptions<D, R extends { s: number; hardest: D }>(
-  levels: readonly D[],
-  solve: (max: D) => R | null,
-  harder: (a: D, b: D) => boolean,
-): R[] {
-  const out: R[] = [];
-  for (const max of levels) {
-    const r = solve(max),
-      last = out.at(-1);
-    if (r && (!last || (r.s < last.s - 60 && harder(r.hardest, last.hardest)))) out.push(r);
-  }
-  return out;
-}
-export function dedupPoints<T>(items: T[], llOf: (x: T) => LngLat, max = Infinity): T[] {
-  const out: T[] = [];
-  for (const x of items) if (out.length < max && !out.some((y) => distM(llOf(y), llOf(x)) < STATION_M)) out.push(x);
-  return out;
 }
 export function sortAreas<A extends { id: string; b: Box }>(
   list: A[],
@@ -515,10 +356,11 @@ export function tally(h: History, days = Object.keys(h)): Partial<Record<SkiDiff
       mergeTally((out[d] ||= { s: 0, m: 0, top: 0 }), t);
   return out;
 }
-export const measuredKmh = (h: History): number | null =>
-  (([s, easyM]) => (s >= ENOUGH_S ? Math.min(80, Math.max(5, Math.round((easyM / s) * 3.6))) : null))(
-    (Object.entries(tally(h)) as [SkiDifficulty, Tally][]).reduce(
-      ([a, b], [d, t]) => [a + t.s, b + t.m / SKI_PACE[d]],
-      [0, 0],
-    ),
-  );
+export const measuredKmh = (h: History): number | null => {
+  const runs = (Object.entries(tally(h)) as [SkiDifficulty, Tally][]).map(([grade, { s, m }]) => ({
+    d: SKI_DIFFICULTIES.indexOf(grade),
+    s,
+    m,
+  }));
+  return rulesNow()!<number | null>('sport', { skiSpeed: runs });
+};

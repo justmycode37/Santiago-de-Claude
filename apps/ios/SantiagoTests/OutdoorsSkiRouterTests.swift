@@ -4,6 +4,10 @@ import XCTest
 
 /// The ski router, against the web's cases (apps/web/tests/test_extensions.mts).
 final class OutdoorsSkiRouterTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     let V = Out.p(8, 46), S = Out.p(8, 46.018), H = Out.p(8.012, 46.009), M = Out.p(8, 46.009), top = Out.p(8, 46.0178)
     static func east(_ t: Double) -> SportPoint {
         Out.p(8.012, 46.018 - t * 0.018)
@@ -123,6 +127,10 @@ final class OutdoorsSkiRouterTests: XCTestCase {
 
 /// Which area a place is in, and which one a way is looked for in.
 final class OutdoorsAreasTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     let big = SportAreaInfo(id: "big", name: "Big", box: SportBox(7.99, 46, 8.03, 46.03)), small = SportAreaInfo(
         id: "small",
         name: "Small",
@@ -239,11 +247,12 @@ final class OutdoorsAreasTests: XCTestCase {
             id: "a",
             sport: .mtb
         )
-        XCTAssertEqual(odd.lifts[0].rideSeconds(), 1112 / 5.5, accuracy: 1)
+        let ride = try XCTUnwrap(BikeRouter.route(odd, from: odd.lifts[0].bottom, to: odd.lifts[0].top))
+        XCTAssertEqual(ride.seconds, 1112 / 5.5 + BikeRouter.liftWait, accuracy: 1)
         XCTAssertTrue(odd.ways.isEmpty)
         XCTAssertTrue(try SportParsing.areas(Data(#"[{"id":"x","n":"A","b":[-1e300,46,1e300,46.1]}]"#.utf8)).isEmpty)
-        var found = 0
-        SportGrid([Out.p(7, 90), Out.p(7, 89.999)]).near(Out.p(7, 90), SportGeo.reachM) { _, _ in found += 1 }
-        XCTAssertGreaterThan(found, 0, "at the pole too, and soon")
+        let pole = Out.p(7, 90)
+        let polar = Out.area(ways: [Out.run("Pole", .easy, [pole, Out.p(7, 89.999)])])
+        XCTAssertGreaterThan(SkiRouter.reach(polar, from: [pole])[0].km, 0, "at the pole too, and soon")
     }
 }

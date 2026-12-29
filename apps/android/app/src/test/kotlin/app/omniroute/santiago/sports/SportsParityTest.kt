@@ -84,6 +84,8 @@ class PisteMapTest {
 }
 
 class SkiDownThereTest {
+    @get:org.junit.Rule val sportRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val saas by lazy { parseArea(Sport.SKI, real("ski/saas-fee.json"))!! }
     private val felskinnTop = LngLat(7.91612, 46.06893)
     private val village = LngLat(7.92817, 46.10606)
@@ -113,7 +115,7 @@ class SkiDownThereTest {
         assertTrue(st.isNotEmpty() && st.size <= 3)
         assertTrue(st.zipWithNext().all { (a, b) -> a.s <= b.s })
         for (i in st.indices) for (j in i + 1 until st.size) assertTrue(
-            distM(st[i].at, st[j].at) >= SkiRouter.STATION_M,
+            distM(st[i].at, st[j].at) >= 100.0,
         )
         assertTrue(SkiRouter.onSlopes(saas, village))
         assertFalse(SkiRouter.onSlopes(saas, LngLat(8.54, 47.37)))
@@ -226,6 +228,8 @@ class SkiDownThereTest {
 }
 
 class OverlapTest {
+    @get:org.junit.Rule val sportRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val a = AreaInfo("a", "A", 6.99, 45.99, 7.02, 46.02)
     private val b = AreaInfo("b", "B", 7.00, 46.00, 7.05, 46.05)
 
@@ -310,6 +314,8 @@ class OverlapTest {
 }
 
 class SpeedTrackingTest {
+    @get:org.junit.Rule val sportRules = app.omniroute.santiago.kante.SharedRules.use()
+
     /** Fixes every second down `t` at `kmh`, from `t0` ms. */
     private fun down(line: Line, kmh: Double, t0: Long, acc: Double = 5.0): List<SportsFix> {
         val out = ArrayList<SportsFix>()
@@ -481,5 +487,21 @@ class SpeedTrackingTest {
         sp2.delete()
         assertNull(c2.mineKmh)
         assertFalse(c.useMine)
+    }
+}
+
+class BikeRoutingParityTest {
+    @get:org.junit.Rule val sportRules = app.omniroute.santiago.kante.SharedRules.use()
+
+    @Test
+    fun equalTimesKeepTheSameTrailVerticesAndAscent() {
+        val saas = parseArea(Sport.BIKE, real("mtb/saas-fee.json"))!!
+        val way = MtbRouter.options(saas, LngLat(7.92383, 46.10124), LngLat(7.92991, 46.09792), 16.0, 600.0).first()
+        assertEquals(listOf(8, 35), way.legs.map { it.points.size })
+        val veysonnaz = parseArea(Sport.BIKE, real("mtb/veysonnaz.json"))!!
+        val descent =
+            MtbRouter.route(veysonnaz, LngLat(7.23182, 46.13779), LngLat(7.22566, 46.1311), MtbRouter.Prefs())!!
+        assertEquals(0.0, descent.up, 1e-7)
+        assertEquals(LegKind.WALK, descent.legs.first().kind)
     }
 }

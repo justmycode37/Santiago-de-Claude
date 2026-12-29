@@ -4,6 +4,10 @@ import XCTest
 
 /// The bike router, against the web's cases (apps/web/tests/test_extensions.mts).
 final class OutdoorsBikeRouterTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     let V = Out.p(8, 46), S = Out.p(8, 46.018), H = Out.p(8.004, 46.009), M = Out.p(8, 46.009), top = Out.p(8, 46.0178)
     let east = Out.east, degree = Out.degree
 

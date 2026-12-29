@@ -5,7 +5,7 @@ The Santiago de Claude app rewritten in Swift: SwiftUI, swisstopo's map drawn by
 Open `Santiago.xcodeproj` in Xcode 26 and run the **Santiago** scheme (iOS 26 or later). The project is generated from
 `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`xcodegen` in this folder); source folders are
 synced, so new files in `Santiago/` need no project change. Run `scripts/build-engine.sh` before building a release.
-Debug builds warn when [the engine](docs/engine.md) is missing.
+Debug builds warn when [the engine](docs/engine.md) is missing. Rebuild the library to try ski and mountain bike routing, lift wait estimates and measured pace.
 
 | Folder | What it is |
 |---|---|

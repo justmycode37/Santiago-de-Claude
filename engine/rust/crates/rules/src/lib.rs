@@ -16,6 +16,7 @@ mod sides;
 mod sight;
 mod ski_day;
 mod slope;
+mod sport;
 mod ways;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -37,6 +38,7 @@ enum Question {
     Sight(sight::Question),
     SkiDay(ski_day::Question),
     Slope(slope::Question),
+    Sport(Box<sport::Question>),
     Ways(ways::Question),
 }
 
@@ -55,6 +57,7 @@ pub fn answer(question: &str) -> String {
         Ok(Question::Sight(q)) => sight::answer(q),
         Ok(Question::SkiDay(q)) => Ok(q.answer()),
         Ok(Question::Slope(q)) => Ok(q.answer()),
+        Ok(Question::Sport(q)) => Ok(q.answer()),
         Ok(Question::Ways(q)) => ways::answer(q),
         Err(e) => Err(e.to_string()),
     };

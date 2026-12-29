@@ -2,7 +2,6 @@ package app.omniroute.santiago.sports
 
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -20,43 +19,6 @@ internal fun distM(lon1: Double, lat1: Double, lon2: Double, lat2: Double): Doub
 }
 
 internal fun distM(a: LngLat, b: LngLat) = distM(a.lon, a.lat, b.lon, b.lat)
-
-/** A growable list of doubles without boxing: a ski area has tens of thousands of vertices. */
-internal class DoubleList(capacity: Int = 16) {
-    private var data = DoubleArray(max(capacity, 4))
-    var size = 0
-        private set
-
-    fun add(v: Double) {
-        if (size == data.size) data = data.copyOf(size * 2)
-        data[size++] = v
-    }
-
-    operator fun get(i: Int) = data[i]
-
-    operator fun set(i: Int, v: Double) {
-        data[i] = v
-    }
-
-    fun toArray(): DoubleArray = data.copyOf(size)
-}
-
-internal class IntList(capacity: Int = 8) {
-    private var data = IntArray(max(capacity, 4))
-    var size = 0
-        private set
-
-    fun add(v: Int) {
-        if (size == data.size) data = data.copyOf(size * 2)
-        data[size++] = v
-    }
-
-    operator fun get(i: Int) = data[i]
-
-    operator fun set(i: Int, v: Int) {
-        data[i] = v
-    }
-}
 
 /** A polyline as parallel arrays; `z` is the terrain height of each vertex where the data has it (bike trails). */
 class Line(val lon: DoubleArray, val lat: DoubleArray, val z: DoubleArray? = null) {
@@ -124,37 +86,6 @@ internal fun pointAt(line: Line, i: Int, t: Double) =
         line.lon[i - 1] + (line.lon[i] - line.lon[i - 1]) * t,
         line.lat[i - 1] + (line.lat[i] - line.lat[i - 1]) * t,
     )
-
-/**
- * A grid of cells about `cellM` wide over a set of vertices, to find the ones within a radius without scanning them
- * all.
- */
-internal class VertexGrid(private val cellM: Double, private val xs: DoubleList, private val ys: DoubleList) {
-    private val cell = cellM / M_PER_DEG
-    private val cells = HashMap<Long, IntList>()
-
-    private fun key(ix: Long, iy: Long) = (ix shl 32) xor (iy and 0xffffffffL)
-
-    fun add(i: Int) {
-        val k = key(floor(xs[i] / cell).toLong(), floor(ys[i] / cell).toLong())
-        cells.getOrPut(k) { IntList() }.add(i)
-    }
-
-    /** Calls fn(vertex, metres) for each vertex within r metres of the point. */
-    fun within(lon: Double, lat: Double, r: Double, fn: (Int, Double) -> Unit) {
-        val span = Math.ceil(r / cellM / cos(lat * PI / 180)).toLong()
-        val cx = floor(lon / cell).toLong()
-        val cy = floor(lat / cell).toLong()
-        for (dx in -span..span) for (dy in -span..span) {
-            val list = cells[key(cx + dx, cy + dy)] ?: continue
-            for (n in 0 until list.size) {
-                val i = list[n]
-                val m = distM(lon, lat, xs[i], ys[i])
-                if (m <= r) fn(i, m)
-            }
-        }
-    }
-}
 
 /** A box widened by `m` metres, as inBox() in route.ts: the metres east-west counted at the point's latitude. */
 internal fun inBox(lon: Double, lat: Double, w: Double, s: Double, e: Double, n: Double, m: Double = 0.0): Boolean {

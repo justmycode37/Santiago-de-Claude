@@ -54,6 +54,8 @@ import {
   withRules,
 } from './test-util.mts';
 
+await skiRules();
+
 const relNear = (x: number, want: number, share = 0.03) => Math.abs(x / want - 1) <= share,
   dLat = 1 / 111_195,
   lonM = dLat / Math.cos((46 * Math.PI) / 180);
@@ -1204,6 +1206,18 @@ test('MTB tracking, history storage/sanitization, measured prefs, area overlap &
 });
 
 if (fs.existsSync('data/mtb/areas.json')) {
+  test('bike snapping and tied paths match the original web router', () => {
+    const area = (id: string): MtbArea => JSON.parse(fs.readFileSync(`data/mtb/${id}.json`, 'utf8'));
+    const morel = MTB.mtbRoute(area('morel'), [8.07399, 46.39201], [8.0802, 46.39689], MTB.DEFAULT_PREFS)!;
+    assert(Math.abs(morel.s - 1554.9880187471451) < 1e-7);
+    const [saas] = MTB.mtbRouteOptions(area('saas-fee'), [7.92383, 46.10124], [7.92991, 46.09792], 16, 600);
+    eq(
+      saas.legs.map((l) => l.c.length),
+      [2, 8, 6, 30, 2],
+    );
+    eq(MTB.mtbRoute(area('veysonnaz'), [7.23182, 46.13779], [7.22566, 46.1311], MTB.DEFAULT_PREFS)!.up, 0);
+  });
+
   test('real mtb/ areas: routing, walk bounds, options, place boxes, lift-trail joins', () => {
     const len = (c: ExtLL[]) => c.reduce((s, p, i) => (i ? s + SC.distM(c[i - 1], p) : 0), 0);
     const { all, boxes } = checkRealAreas<MtbArea>(

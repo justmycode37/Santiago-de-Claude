@@ -123,6 +123,10 @@ final class OutdoorsPisteMapTests: XCTestCase {
 
 /// LiftRadar's lifts and waits.
 final class OutdoorsLiftBusynessTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private let theirs = [
         LiftRadar.Lift(name: "P1 • Zermatt - Furi (Matterhorn-Express)", type: "gondola", status: "open"),
         .init(name: "O1 • Zermatt - Furi (Pendelbahn)", type: "cable_car", status: "open"),
@@ -379,6 +383,10 @@ final class OutdoorsLiftBusynessTests: XCTestCase {
 
 /// The words of ways and paces.
 final class OutdoorsTextTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     func testWays() {
         let path = [Out.p(8, 46), Out.p(8, 46.01)]
         let r = SportRoute(seconds: 3900, metres: 4200, up: 352, down: 118, legs: [

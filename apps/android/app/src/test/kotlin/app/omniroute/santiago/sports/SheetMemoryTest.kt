@@ -20,6 +20,8 @@ private const val M_AREA =
  "places":[{"n":"Hütte","k":"restaurant","c":[7.0,46.0052]}]}"""
 
 class SheetMemoryTest {
+    @get:org.junit.Rule val sportRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val files = mapOf("ski/areas.json" to M_LIST, "ski/testhorn.json" to M_AREA)
     private val reads = ArrayList<String>()
     private val repo =

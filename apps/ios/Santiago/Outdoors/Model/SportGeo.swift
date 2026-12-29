@@ -1,8 +1,7 @@
 import CoreLocation
 import Foundation
 
-// Plane geometry over a ski or bike area (apps/web/src/extensions/sport-core.ts): distances, the nearest point of a line, boxes and
-// a grid to find the points near one. The numbers are the web app's: a degree of latitude is 111 195 m.
+// Local geometry for tracking and picking an area. Routing uses the same units in kante-rules.
 
 /// A position in an area's files. (Not a `CLLocationCoordinate2D`: the routers look points up by their exact value.)
 nonisolated struct SportPoint: Hashable, Sendable {
@@ -43,12 +42,8 @@ nonisolated struct SportBox: Hashable, Sendable {
 nonisolated enum SportGeo {
     /// Metres a degree of latitude.
     static let mPerDeg = 111_195.0
-    /// Runs, trails and lifts this near each other are joined by a walk (m).
-    static let joinM = 40.0
     /// The longest walk at the start and the end of a route (m).
     static let reachM = 300.0
-    /// Lift stations nearer than this to each other are one (m).
-    static let stationM = 100.0
     /// `reachM` as degrees of latitude: the margin round an area's box.
     static let margin = reachM / mPerDeg
 
@@ -98,47 +93,5 @@ nonisolated enum SportGeo {
     /// The point a share t of the way along segment i of a line.
     static func point(_ c: [SportPoint], _ i: Int, _ t: Double) -> SportPoint {
         SportPoint(c[i - 1].lon + (c[i].lon - c[i - 1].lon) * t, c[i - 1].lat + (c[i].lat - c[i - 1].lat) * t)
-    }
-
-    /// Those not within `stationM` of one before them, at most `max`.
-    static func dedup<T>(_ items: [T], max: Int = .max, _ at: (T) -> SportPoint) -> [T] {
-        var out: [T] = []
-        for x in items
-            where out.count < max && !out.contains(where: { distM(at($0), at(x)) < stationM }) { out.append(x) }
-        return out
-    }
-}
-
-/// A grid over points, to find those near one.
-nonisolated struct SportGrid: Sendable {
-    private struct Key: Hashable { var x: Int, y: Int }
-    private let cell = SportGeo.joinM / SportGeo.mPerDeg
-    private var cells: [Key: [Int]] = [:]
-    private let points: [SportPoint]
-
-    init(_ points: [SportPoint]) {
-        self.points = points
-        for (i, p) in points.enumerated() { cells[key(p), default: []].append(i) }
-    }
-
-    private func key(_ p: SportPoint) -> Key {
-        Key(
-            x: Int((p.lon / cell).rounded(.down)),
-            y: Int((p.lat / cell).rounded(.down))
-        )
-    }
-
-    /// Calls `body` with each point within r metres of p, and how far it is.
-    func near(_ p: SportPoint, _ r: Double, _ body: (Int, Double) -> Void) {
-        // (at the poles a cell is no width at all)
-        let span = Int(min(100, r / SportGeo.joinM / SportGeo.cosLat(p.lat)).rounded(.up)), k = key(p)
-        for dx in -span ... span {
-            for dy in -span ... span {
-                for i in cells[Key(x: k.x + dx, y: k.y + dy)] ?? [] {
-                    let m = SportGeo.distM(p, points[i])
-                    if m <= r { body(i, m) }
-                }
-            }
-        }
     }
 }
