@@ -36,6 +36,8 @@ struct EngineInFront: ViewModifier {
                 .task { for await stand in engine.stands { app.engine.is(stand) } }
                 // (what had to do without it is asked for now; whatever is on show follows `opened` itself)
                 .onChange(of: app.engine.opened) { app.journeys.engineOpened() }
+                .task { for await ways in engine.waysNews { app.engine.waysAre(ways) } }
+                .onChange(of: app.engine.plansAgain) { app.journeys.engineOpened() }
                 .onChange(of: app.engine.asksAgain) { startAgain(engine) }
                 .task {
                     var isAsleep = false

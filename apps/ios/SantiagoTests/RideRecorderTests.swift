@@ -104,7 +104,8 @@ import UIKit
             try await Task.sleep(for: .milliseconds(200))
         }
         let took = began.duration(to: .now)
-        #expect(file.bytes > 0 && RideLog.read(try Data(contentsOf: url)).count == 1)
+        let lines = try RideLog.read(Data(contentsOf: url))
+        #expect(file.bytes > 0 && lines.count == 1)
         #expect(took > .seconds(RideFile.waitsS - 1) && took < .seconds(15), "\(took)")
         file.close()
         try FileManager.default.removeItem(at: folder)

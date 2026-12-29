@@ -494,7 +494,7 @@ final class LiveSessionTests: XCTestCase {
     /// The widget "Next trip" shows the followed trip as long as it is followed.
     func testTheWidgetHearsOfTheTripUntilItEnds() async {
         var told: [String?] = []
-        tracking.tellOutside = { told.append($0?.rides.first?.legs[0].tripID) }
+        tracking.tellOutside = { trip, _ in told.append(trip?.rides.first?.legs[0].tripID) }
         list("a", in: 5)
         tracking.start(journeyID: "a")
         await until("it is told") { told.contains("trip-a") }

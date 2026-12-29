@@ -84,6 +84,22 @@ final class LastConnectionTests: XCTestCase {
     private var s: Kante_V1_Journey { go("s", at("23:47", "2027-01-15"), 32) }
     private var first: Kante_V1_Journey { go("first", at("04:20"), 25) }
 
+    func testEveryPageIsAskedWithThePreferences() async throws {
+        let engine = Pages([.with { $0.journeys = [first]; $0.earlier = "e" }, .with { $0.journeys = [s] }])
+        let found = try await JourneyPlanner(plan: { await engine.plan($0) }).lastConnection(
+            from: .init(latitude: 46.95, longitude: 7.44),
+            to: .init(latitude: 46.75, longitude: 7.63),
+            date: "2027-01-15",
+            options: .init(),
+            preferences: .with { ($0.lessWalking, $0.lessOutside) = (true, true) }
+        )
+        XCTAssertEqual(found.last?.id, "s")
+        let asked = await engine.asked.map(\.choose)
+        XCTAssertEqual(asked.map(\.lessWalking), [true, true])
+        XCTAssertEqual(asked.map(\.lessOutside), [true, true])
+        XCTAssertEqual(asked.map(\.strictWalk), [false, false])
+    }
+
     func testAnEveningGoesOnToFourInTheMorning() {
         func evening(_ time: String,
                      _ day: String = "2027-01-16") -> String?

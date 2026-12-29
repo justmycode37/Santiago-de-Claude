@@ -123,22 +123,28 @@ struct JourneysScreen: View {
         switch store.phase {
         case .idle: idle
         case .loading where store.all.isEmpty || !(refreshing || isSameTrip):
-            if let stand = store.waitsFor { EngineProgress(stand: stand) } else { busy }
+            if let stand = store.waitsFor { EngineNote(stand: stand) } else { busy }
             if let copy = store.copy { JourneyCopyCard(copy: copy) }
             JourneySkeleton()
         case .noRoute:
-            SheetNote(verbatim: JourneyTrip.Message.noWay,
-                      symbol: "point.topleft.down.to.point.bottomright.curvepath")
+            SheetNote(verbatim: store.query.windowS == nil ? JourneyTrip.Message.noWay :
+                String(localized: "No journeys in this range. Try a wider time range or change your walking limit."),
+                symbol: "point.topleft.down.to.point.bottomright.curvepath")
             {
                 leaveNow
             }
             onboardHere
         case .failed(let message):
             // (planned by itself once the timetable is there)
-            if let stand = store.failedFor, stand != .offline, stand != .away, app.engine.stand != .ready {
-                EngineNote()
+            // (by how it is now, not as it was when the trip failed)
+            if let why = store.failedFor, let now = app.engine.now(why), now != .away,
+               now != .offline || store.isOnline
+            {
+                EngineNote(stand: now)
             } else {
-                SheetNote(verbatim: message, symbol: store.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
+                SheetNote(verbatim: store.failedFor != nil && !store.isOnline ? JourneyTrip.Message.offline : message,
+                          symbol: store.isOnline ? "exclamationmark.triangle" : "wifi.slash")
+                {
                     if store.canRetry { Button("Try again") { store.plan() }.mainButton() } else { leaveNow }
                 }
             }
@@ -163,7 +169,7 @@ struct JourneysScreen: View {
                 }
             } else {
                 if store.phase == .loading, !refreshing {
-                    if let stand = store.waitsFor { EngineProgress(stand: stand) } else { busy }
+                    if let stand = store.waitsFor { EngineNote(stand: stand) } else { busy }
                 }
                 results.opacity(store.phase == .loading && !refreshing ? 0.5 : 1)
                     .disabled(store.phase == .loading && !refreshing) // (those of the time before are not to be opened)
@@ -344,6 +350,7 @@ struct JourneysScreen: View {
                 Button { open(row.id) } label: {
                     JourneyRow(
                         row: row,
+                        comparison: store.comparison(row),
                         isOnMap: !isPage && store.selected?.id == row.id,
                         scale: row.meeting.flatMap { JoinScale($0, among: shown) }
                     )
@@ -499,7 +506,7 @@ extension SheetContext {
             now: now.timeIntervalSince1970,
             stepFree: s.stepFree,
             fewerStairs: s.fewerStairs,
-            lessOutside: s.lessOutside,
+            lessOutside: store.routePreferences.lessOutside,
             maxWalkMin: Int(s.maxWalkMin),
             origin: store.plannedFrom.map { JourneyEnd($0).title } ?? JourneyEnd.yourLocation,
             onboard: journey != nil && store.onboardJourney?.id == journey?.id,

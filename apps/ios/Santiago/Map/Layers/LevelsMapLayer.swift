@@ -194,7 +194,7 @@ final class LevelsMapLayer: MapLayer {
         guard let here, var start = here.start(at: at) else { return nil }
         guard let (i, off) = tracking.follower?.gotOff, i + 1 == here.step, let place = off.place else { return start }
         // (noticed late they have walked on since; once begun there it stays that walk)
-        if offAt != off.t, tracking.now / 1000 - off.t > Self.fresh { return start }
+        if offAt != off.t, tracking.now - off.t > Self.fresh { return start }
         offAt = off.t
         start.gotOff(at: place, within: off.sigma)
         return start

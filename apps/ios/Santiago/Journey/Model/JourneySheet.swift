@@ -257,7 +257,7 @@ nonisolated extension JourneyTimeline {
 
     /// Metres of a walk; nil where they are not known.
     func walkMetres(_ i: Int) -> Int? {
-        steps[i].lines.isEmpty ? 0 : steps[i].parts?.metres
+        steps[i].lines.isEmpty ? 0 : steps[i].parts?.metres ?? estimatedMetres(i)
     }
     func walkClimb(_ i: Int) -> Int {
         (steps[i].parts?.climb ?? 0) >= 10 ?
@@ -290,13 +290,13 @@ nonisolated extension JourneyTimeline {
     func directions(_ i: Int) -> [WalkDirection] {
         let st = steps[i], line = st.lines.flatMap { $0 }
         // (of a way that is not known only where it leads to: no turns)
-        if st.isGuess, let a = line.first, let b = line.last {
+        if st.isWayUnknown {
             let far = Double(walkMetres(i) ?? 0)
+            guard let a = line.first, let b = line.last, let head = WalkWords.towards(a, b) else { return [] }
             return [
                 WalkDirection(
                     kind: .depart,
-                    text: [WalkWords.towards(a, b), far > 0 ? Self.distance(far) : nil].compactMap(\.self)
-                        .joined(separator: " · "),
+                    text: [head, far > 0 ? Self.distance(far) : nil].compactMap(\.self).joined(separator: " · "),
                     coordinates: [a]
                 ),
                 WalkDirection(
@@ -366,7 +366,7 @@ nonisolated extension JourneyTimeline {
             return StepNote(icon: serious ? .alert : .info, warning: serious, text: a.text, isOperators: true)
         }
         // (none of it was looked at for stairs, however few of them are asked for)
-        if st.parts?.approximate == true, st.walks.contains(where: \.approximate), c.stepFree || c.fewerStairs {
+        if st.isWayUnknown, c.stepFree || c.fewerStairs {
             out.append(StepNote(icon: .alert, warning: c.stepFree, text: JourneyNotes.stairsUnknownText))
         } else if c.stepFree, st.parts?.isUnchecked == true,
                   !said.contains(where: { $0.severity.rawValue > Kante_V1_AlertSeverity.info.rawValue })

@@ -5701,6 +5701,19 @@ body.following.ride-note-on.pace-note-on .follow-card {
 :root[data-theme="dark"] .t-seg button.active {
   background: #636366;
 } /* (the bar's grey is darker than the track there: the choice looked unchosen) */
+.t-range {
+  --sp-off: color-mix(in srgb, var(--bar-text) 18%, transparent);
+  justify-content: space-between;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 8px;
+  padding-inline: 14px;
+  cursor: pointer;
+}
+.t-field[hidden] {
+  display: none;
+}
 .t-field {
   display: flex;
   flex-wrap: wrap;

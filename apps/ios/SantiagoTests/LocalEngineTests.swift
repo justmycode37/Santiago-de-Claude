@@ -419,12 +419,18 @@ struct LocalEngineTests {
             .serializedData()
         w.change { $0.replies["CachedDepartures"] = .done(data, isLive: true) }
         #expect(try await c.nearbyDepartures(.with { $0.station = "st:1" }).station.name == "Teststadt")
+        // without live data they are the timetable's
+        let planned = try Kante_V1_DeparturesResponse.with { $0.station.name = "Teststadt" }.serializedData()
+        w.change { $0.replies["CachedDepartures"] = .done(planned, isLive: false) }
+        let byTimetable = try await c.nearbyDepartures(.with { $0.station = "st:1" })
+        #expect(byTimetable.station.name == "Teststadt" && !byTimetable.realtime)
+        #expect(w.now.loaded.isEmpty)
         w.change { $0.replies["CachedDepartures"] = .refused(KanteError.notFound, "unknown station") }
         let refusal = await #expect(throws: KanteError.self) {
             try await c.nearbyDepartures(.with { $0.station = "st:2" })
         }
         #expect(refusal?.code == KanteError.notFound)
-        #expect(w.now.asked == ["CachedDepartures", "CachedDepartures"])
+        #expect(w.now.asked == ["CachedDepartures", "CachedDepartures", "CachedDepartures"])
     }
 
     @Test func aSavedRideWentOnlineAndLostTheLocalNotFound() async throws {

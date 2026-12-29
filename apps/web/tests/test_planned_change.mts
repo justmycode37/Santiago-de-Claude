@@ -287,6 +287,28 @@ const heard = (r: JourneyRide, which: 'arr' | 'dep', s: number) => {
 };
 
 group('A change with too little time: tight while the engine holds it for one that can be made, else missed');
+await testAsync('shared and missed journeys do not get a recommendation badge', async () => {
+  const j = await journey();
+  const row = (lessWalking: boolean, shared = false) => {
+    j.says();
+    S.journey.options = {
+      best: j.conn,
+      shared: shared ? j.conn : null,
+      list: [j.conn],
+      request: { choose: { windowS: 600, lessWalking } },
+    };
+    return ROW.connectionRow(j.conn, clock).textContent;
+  };
+  assert(row(false).includes('Fastest'));
+  assert(row(true).includes('Recommended'));
+  assert(!row(false, true).includes('Fastest'));
+  assert(!row(true, true).includes('Recommended'));
+  j.news(60, 0, false);
+  for (const preferred of [false, true]) {
+    const text = row(preferred);
+    assert(text.includes('Missed connection') && !/Recommended|Fastest/.test(text));
+  }
+});
 await testAsync(
   'Zürich HB 41/42 to 14, 180 s for a walk of 191 s: tight, as planned and by the live times',
   async () => {

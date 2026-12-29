@@ -16,6 +16,9 @@ nonisolated struct LastWay: Codable, Equatable, Sendable {
     /// The first ride: "S3", "Bern".
     var line = ""
     var stop = ""
+    /// A walk of it is only estimated; it was not checked for stairs, though few or none were asked for (`NowOption`).
+    var guess: Bool?
+    var unchecked: Bool?
 
     init(
         leave: Double,
@@ -36,7 +39,7 @@ nonisolated struct LastWay: Codable, Equatable, Sendable {
             stop
         )
     }
-    init(_ j: Journey, from: LatLon, to: LatLon, asked: Double) {
+    init(_ j: Journey, from: LatLon, to: LatLon, asked: Double, avoidsStairs: Bool = false) {
         self.init(
             leave: Double(j.dep),
             ride: LastConnection.rides(j).timeIntervalSince1970,
@@ -46,6 +49,9 @@ nonisolated struct LastWay: Codable, Equatable, Sendable {
             line: j.rides.first?.line.label ?? "",
             stop: j.rides.first?.from.stopName ?? ""
         )
+        let unknown = j.parts.compactMap(\.walk).filter(\.approximate)
+        guess = unknown.contains { $0.kind != .transfer } ? true : nil
+        unchecked = avoidsStairs && !unknown.isEmpty ? true : nil
     }
 
     /// This near to Home (m) there is no way home to speak of; so far away from where it was asked for, it is asked for anew.
@@ -97,7 +103,7 @@ nonisolated struct LastWayAsks: Sendable {
         var date: String
         var home: LatLon
         var options: Kante_V1_PlanOptions
-        var lessOutside = false
+        var preferences = Kante_V1_Choose()
     }
     /// Asked again after this long, and from the warning on, for the delays, or when the engine was down, after the shorter time.
     static let againS = 600.0, soonS = 60.0
@@ -110,6 +116,8 @@ nonisolated struct LastWayAsks: Sendable {
     private var key: Key?
     private var at = -Double.infinity
     private var isDown = false
+    /// The last question had no answer.
+    private var hasFailed = false
     private var turn = 0
 
     /// Whether it is to be asked now: which time that is, for `answered`.
@@ -119,7 +127,7 @@ nonisolated struct LastWayAsks: Sendable {
         // (of another evening, or to another Home)
         if key != self.key { last = nil }
         if !isSame { none = nil }
-        (self.from, self.key, at, isDown) = (from, key, now, false)
+        (self.from, self.key, at, isDown, hasFailed) = (from, key, now, false, false)
         turn += 1
         return turn
     }
@@ -142,11 +150,15 @@ nonisolated struct LastWayAsks: Sendable {
         case .found(let l): (last, none) = (l, l == nil ? .nothingGoes : nil)
         case .walk: (last, none) = (nil, .walk)
         case .failed(let down):
-            isDown = down
+            (isDown, hasFailed) = (down, true)
             // (what was known holds where they were, not here)
             if let from { last = last(from: from) }
         }
         return true
+    }
+    /// The engine on this device has opened: what had no answer is asked again at once, and what is known stays until then.
+    mutating func engineOpened() {
+        if hasFailed { at = -.infinity }
     }
     /// The question was given up: it is asked again at once.
     mutating func gaveUp(_ turn: Int) {
@@ -154,7 +166,7 @@ nonisolated struct LastWayAsks: Sendable {
     }
     /// Nothing to ask any more: what comes is not wanted.
     mutating func forget() {
-        (last, none, from, key, at, isDown) = (nil, nil, nil, nil, -.infinity, false)
+        (last, none, from, key, at, isDown, hasFailed) = (nil, nil, nil, nil, -.infinity, false, false)
         turn += 1
     }
 }
@@ -210,14 +222,15 @@ nonisolated struct LastWayReminder: Codable, Equatable, Sendable {
 
     var notice: TripNotice {
         let leave = Guidance.clock(way.leave), asked = Guidance.clock(way.asked)
+        let body = way.line.isEmpty || way.stop
+            .isEmpty ? String(localized: "Leave by \(leave). As of \(asked).")
+            :
+            String(
+                localized: "Leave by \(leave) for the \(way.line) at \(Guidance.clock(way.ride)) from \(way.stop). As of \(asked)."
+            )
         return .init(id: Self.id, kind: .home,
                      title: String(localized: "Last way home"),
-                     body: way.line.isEmpty || way.stop
-                         .isEmpty ? String(localized: "Leave by \(leave). As of \(asked).")
-                         :
-                         String(
-                             localized: "Leave by \(leave) for the \(way.line) at \(Guidance.clock(way.ride)) from \(way.stop). As of \(asked)."
-                         ),
+                     body: NowOption.note(guess: way.guess, unchecked: way.unchecked).map { "\(body) (\($0))" } ?? body,
                      at: comes)
     }
 

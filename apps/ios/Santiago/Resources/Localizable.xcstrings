@@ -6443,6 +6443,28 @@
         }
       }
     },
+    "Arrive between": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ankunft zwischen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrivée entre"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrivo tra"
+          }
+        }
+      }
+    },
     "Arrive by": {
       "localizations": {
         "de": {
@@ -16760,6 +16782,28 @@
         }
       }
     },
+    "Fastest": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schnellste"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le plus rapide"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Più veloce"
+          }
+        }
+      }
+    },
     "Federal office": {
       "extractionState": "manual",
       "localizations": {
@@ -16845,6 +16889,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Meno"
+          }
+        }
+      }
+    },
+    "Fewer changes": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weniger umsteigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moins de correspondances"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meno cambi"
           }
         }
       }
@@ -17378,6 +17444,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Più pianeggiante ai cambi"
+          }
+        }
+      }
+    },
+    "Flatter routes": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flachere Wege"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trajets plus plats"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Percorsi più pianeggianti"
           }
         }
       }
@@ -23446,6 +23534,28 @@
         }
       }
     },
+    "Leave between": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abfahrt zwischen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Départ entre"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partenza tra"
+          }
+        }
+      }
+    },
     "Leave by %@": {
       "localizations": {
         "de": {
@@ -24193,6 +24303,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Meno tempo all’aperto"
+          }
+        }
+      }
+    },
+    "Less walking": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weniger zu Fuss"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moins de marche"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meno a piedi"
           }
         }
       }
@@ -29322,6 +29454,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Niente Internet · aggiornato alle %@"
+          }
+        }
+      }
+    },
+    "No journeys in this range. Try a wider time range or change your walking limit.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Fahrt in diesem Zeitfenster. Zeitfenster vergrössern oder Gehlimit ändern."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun trajet dans cette plage. Élargissez la plage horaire ou modifiez la limite de marche."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun viaggio in questa fascia. Amplia la fascia oraria o modifica il limite a piedi."
           }
         }
       }
@@ -37076,6 +37230,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Riconosce le fermate dalle foto durante la scansione (ViT-S/14)."
+          }
+        }
+      }
+    },
+    "Recommended": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empfohlen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recommandé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consigliato"
           }
         }
       }
@@ -49164,6 +49340,28 @@
         }
       }
     },
+    "This engine does not support flexible journeys yet.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die flexible Suche ist noch nicht verfügbar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La recherche flexible n’est pas encore disponible."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La ricerca flessibile non è ancora disponibile."
+          }
+        }
+      }
+    },
     "This entrance": {
       "localizations": {
         "de": {
@@ -49314,6 +49512,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Questo viaggio è finito e non si può più salvare."
+          }
+        }
+      }
+    },
+    "This journey no longer works": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Verbindung klappt nicht mehr"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce trajet n’est plus possible"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo viaggio non è più possibile"
           }
         }
       }
@@ -49919,6 +50139,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ora"
+          }
+        }
+      }
+    },
+    "Time range": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeitfenster"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plage horaire"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fascia oraria"
           }
         }
       }
@@ -52247,6 +52489,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Non fissare più"
+          }
+        }
+      }
+    },
+    "Until": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bis"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jusqu’à"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fino alle"
+          }
+        }
+      }
+    },
+    "Until tomorrow": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bis morgen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jusqu’à demain"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fino a domani"
           }
         }
       }
@@ -61765,6 +62051,28 @@
         }
       }
     },
+    "walking": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zu Fuss"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "à pied"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "a piedi"
+          }
+        }
+      }
+    },
     "west": {
       "localizations": {
         "de": {
@@ -62303,25 +62611,25 @@
         }
       }
     },
-    "Low Data Mode is on. To plan from your location or to a saved place, the app needs to load the timetable once.": {
+    "Low Data Mode is on. For departures near you and trips from your location or to a saved place, the app needs to load the timetable once.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Der Datensparmodus ist eingeschaltet. Um ab Ihrem Standort oder zu einem gespeicherten Ort zu planen, muss die App den Fahrplan einmal laden."
+            "value": "Der Datensparmodus ist eingeschaltet. Für Abfahrten in Ihrer Nähe und Verbindungen ab Ihrem Standort oder zu einem gespeicherten Ort muss die App den Fahrplan einmal laden."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le mode Données réduites est activé. Pour planifier depuis votre position ou vers un lieu enregistré, l’app doit charger l’horaire une fois."
+            "value": "Le mode Données réduites est activé. Pour les départs près de vous et les trajets depuis votre position ou vers un lieu enregistré, l’app doit charger l’horaire une fois."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "La modalità Dati ridotti è attiva. Per pianificare dalla tua posizione o verso un luogo salvato, l’app deve caricare l’orario una volta."
+            "value": "La modalità Dati ridotti è attiva. Per le partenze vicino a te e i viaggi dalla tua posizione o verso un luogo salvato, l’app deve caricare l’orario una volta."
           }
         }
       }
@@ -62418,25 +62726,48 @@
         }
       }
     },
-    "Trips from your location or to a saved place cannot be planned on this iPhone right now.": {
+    "Without the timetable, the app cannot show departures near you or plan from your location.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verbindungen ab Ihrem Standort oder zu einem gespeicherten Ort können auf diesem iPhone zurzeit nicht geplant werden."
+            "value": "Ohne den Fahrplan kann die App weder Abfahrten in Ihrer Nähe zeigen noch ab Ihrem Standort planen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les trajets depuis votre position ou vers un lieu enregistré ne peuvent pas être planifiés sur cet iPhone pour le moment."
+            "value": "Sans l’horaire, l’app ne peut ni afficher les départs près de vous ni planifier depuis votre position."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Al momento su questo iPhone non si possono pianificare viaggi dalla tua posizione o verso un luogo salvato."
+            "value": "Senza l’orario l’app non può mostrare le partenze vicino a te né pianificare dalla tua posizione."
+          }
+        }
+      }
+    },
+    "Departures near you and trips from your location or to a saved place are not available on this iPhone right now.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abfahrten in Ihrer Nähe und Verbindungen ab Ihrem Standort oder zu einem gespeicherten Ort sind auf diesem iPhone zurzeit nicht verfügbar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les départs près de vous et les trajets depuis votre position ou vers un lieu enregistré ne sont pas disponibles sur cet iPhone pour le moment."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al momento su questo iPhone le partenze vicino a te e i viaggi dalla tua posizione o verso un luogo salvato non sono disponibili."
           }
         }
       }
@@ -62464,25 +62795,140 @@
         }
       }
     },
-    "Load 14 MB": {
+    "The ways without stairs are still loading.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "14 MB laden"
+            "value": "Die Wege ohne Treppen werden noch geladen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Charger 14 Mo"
+            "value": "Les chemins sans escaliers sont encore en cours de chargement."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Carica 14 MB"
+            "value": "I percorsi senza scale sono ancora in caricamento."
+          }
+        }
+      }
+    },
+    "Low Data Mode is on. To avoid stairs, the app needs to load once where they are.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Datensparmodus ist aktiviert. Um Treppen zu vermeiden, muss die App einmal laden, wo es welche gibt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le mode données réduites est activé. Pour éviter les escaliers, l’app doit charger une fois leur emplacement."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La modalità Dati ridotti è attiva. Per evitare le scale, l’app deve caricare una volta dove si trovano."
+          }
+        }
+      }
+    },
+    "The ways without stairs could not be loaded.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Wege ohne Treppen konnten nicht geladen werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les chemins sans escaliers n’ont pas pu être chargés."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è stato possibile caricare i percorsi senza scale."
+          }
+        }
+      }
+    },
+    "Load 18 MB": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "18 MB laden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Charger 18 Mo"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carica 18 MB"
+          }
+        }
+      }
+    },
+    "Load 4 MB": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4 MB laden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Charger 4 Mo"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carica 4 MB"
+          }
+        }
+      }
+    },
+    "By the timetable, no live data": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach Fahrplan, keine Echtzeitdaten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selon l’horaire, sans données en temps réel"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secondo l’orario, senza dati in tempo reale"
           }
         }
       }
@@ -62671,25 +63117,25 @@
         }
       }
     },
-    "When you plan between two stops that you picked in the search: these stops, those on the way and the time. While such a journey is shown or followed, also its trains, for their delays.": {
+    "When you plan between two stops that you picked in the search: these stops, those on the way and the time. While such a journey is shown or followed, also its trains, for their delays. While the app is open, also the trains of such a journey you have set a reminder for, if this iPhone cannot work out their delays itself.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wenn Sie zwischen zwei Haltestellen planen, die Sie in der Suche gewählt haben: diese Haltestellen, die Zwischenhalte und die Zeit. Solange eine solche Verbindung angezeigt oder verfolgt wird, auch ihre Züge, für die Verspätungen."
+            "value": "Wenn Sie zwischen zwei Haltestellen planen, die Sie in der Suche gewählt haben: diese Haltestellen, die Zwischenhalte und die Zeit. Solange eine solche Verbindung angezeigt oder verfolgt wird, auch ihre Züge, für die Verspätungen. Solange die App offen ist, auch die Züge einer solchen Verbindung, für die Sie eine Erinnerung eingestellt haben, wenn dieses iPhone die Verspätungen nicht selbst berechnen kann."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quand vous planifiez entre deux arrêts choisis dans la recherche : ces arrêts, ceux en chemin et l’heure. Tant qu’un tel trajet est affiché ou suivi, aussi ses trains, pour leurs retards."
+            "value": "Quand vous planifiez entre deux arrêts choisis dans la recherche : ces arrêts, ceux en chemin et l’heure. Tant qu’un tel trajet est affiché ou suivi, aussi ses trains, pour leurs retards. Tant que l’application est ouverte, aussi les trains d’un tel trajet pour lequel vous avez réglé un rappel, si cet iPhone ne peut pas calculer lui-même leurs retards."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quando pianifichi tra due fermate scelte nella ricerca: queste fermate, quelle intermedie e l’ora. Finché un viaggio così è visualizzato o seguito, anche i suoi treni, per i ritardi."
+            "value": "Quando pianifichi tra due fermate scelte nella ricerca: queste fermate, quelle intermedie e l’ora. Finché un viaggio così è visualizzato o seguito, anche i suoi treni, per i ritardi. Finché l’app è aperta, anche i treni di un viaggio così per cui hai impostato un promemoria, se questo iPhone non può calcolare da solo i ritardi."
           }
         }
       }
@@ -62763,48 +63209,25 @@
         }
       }
     },
-    "The stops nearest to you, but only while this iPhone cannot work out their departures itself, because its timetable is not ready or it has no live data: about every 30 seconds while the Now page is open. From these stops one can tell roughly where you are.": {
+    "While the app is open, it loads the timetable, the delays, the lines and where the stairs are for all Switzerland: the same files for everybody. Of the map of footpaths itself it loads only the parts for journeys between two stops that you picked, in squares 1 to 8 km wide. They stay on this iPhone until iOS needs the space or the app is deleted.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Haltestellen in Ihrer Nähe, aber nur, solange dieses iPhone deren Abfahrten nicht selbst berechnen kann, weil sein Fahrplan nicht bereit ist oder ihm Echtzeitdaten fehlen: etwa alle 30 Sekunden, solange die Seite «Jetzt» offen ist. Aus diesen Haltestellen lässt sich ungefähr erkennen, wo Sie sind."
+            "value": "Solange die App offen ist, lädt sie für die ganze Schweiz den Fahrplan, die Verspätungen, die Linien und wo es Treppen gibt: für alle dieselben Dateien. Von der Karte der Fusswege selbst lädt sie nur die Teile für Verbindungen zwischen zwei Haltestellen, die Sie gewählt haben, in Quadraten von 1 bis 8 km Breite. Sie bleiben auf diesem iPhone, bis iOS den Platz braucht oder die App gelöscht wird."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les arrêts les plus proches de vous, mais seulement tant que cet iPhone ne peut pas calculer lui-même leurs départs, parce que son horaire n’est pas prêt ou qu’il n’a pas de données en temps réel : environ toutes les 30 secondes tant que la page « Maintenant » est ouverte. Ces arrêts indiquent à peu près où vous êtes."
+            "value": "Tant que l’app est ouverte, elle charge pour toute la Suisse l’horaire, les retards, les lignes et l’emplacement des escaliers : les mêmes fichiers pour tout le monde. De la carte des chemins piétons elle-même, elle ne charge que les parties utiles aux trajets entre deux arrêts que vous avez choisis, par carrés de 1 à 8 km de côté. Elles restent sur cet iPhone jusqu’à ce qu’iOS ait besoin de la place ou que l’app soit supprimée."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le fermate più vicine a te, ma solo finché questo iPhone non può calcolarne da solo le partenze, perché il suo orario non è pronto o non ha dati in tempo reale: circa ogni 30 secondi mentre la pagina «Adesso» è aperta. Da queste fermate si capisce più o meno dove ti trovi."
-          }
-        }
-      }
-    },
-    "While the app is open, it loads the timetable, the delays and the lines of all Switzerland: the same files for everybody. Of the map of footpaths it loads only the parts for journeys between two stops that you picked, in squares 1 to 8 km wide. They stay on this iPhone until iOS needs the space or the app is deleted.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Solange die App offen ist, lädt sie den Fahrplan, die Verspätungen und die Linien der ganzen Schweiz: für alle dieselben Dateien. Von der Karte der Fusswege lädt sie nur die Teile für Verbindungen zwischen zwei Haltestellen, die Sie gewählt haben, in Quadraten von 1 bis 8 km Breite. Sie bleiben auf diesem iPhone, bis iOS den Platz braucht oder die App gelöscht wird."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tant que l’app est ouverte, elle charge l’horaire, les retards et les lignes de toute la Suisse : les mêmes fichiers pour tout le monde. De la carte des chemins piétons, elle ne charge que les parties utiles aux trajets entre deux arrêts que vous avez choisis, par carrés de 1 à 8 km de côté. Elles restent sur cet iPhone jusqu’à ce qu’iOS ait besoin de la place ou que l’app soit supprimée."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Finché l’app è aperta, carica l’orario, i ritardi e le linee di tutta la Svizzera: gli stessi file per tutti. Della mappa dei percorsi a piedi carica solo le parti per i viaggi tra due fermate che hai scelto, in quadrati larghi da 1 a 8 km. Restano su questo iPhone finché iOS non ha bisogno di spazio o l’app non viene eliminata."
+            "value": "Finché l’app è aperta, carica per tutta la Svizzera l’orario, i ritardi, le linee e dove si trovano le scale: gli stessi file per tutti. Della mappa dei percorsi a piedi vera e propria carica solo le parti per i viaggi tra due fermate che hai scelto, in quadrati larghi da 1 a 8 km. Restano su questo iPhone finché iOS non ha bisogno di spazio o l’app non viene eliminata."
           }
         }
       }

@@ -82,10 +82,10 @@ nonisolated extension JourneyPlanner {
                                     to: CLLocationCoordinate2D, toKanteID: String? = nil,
                                     date: String,
                                     options: Kante_V1_PlanOptions,
-                                    lessOutside: Bool = false) async throws -> LastConnection
+                                    preferences: Kante_V1_Choose = .init()) async throws -> LastConnection
     {
         guard let night = LastConnection.night(date) else { return LastConnection() }
-        let request = JourneyPlanning.request(
+        var request = JourneyPlanning.request(
             from: from,
             fromStation: fromStation,
             to: to,
@@ -94,6 +94,9 @@ nonisolated extension JourneyPlanner {
             arriveBy: true,
             options: options
         )
+        // (the longest walk stays a wish here: a last way with a longer one is better than none)
+        request.choose = preferences
+        let lessOutside = preferences.lessOutside
         guard var found = try await journeys(request, lessOutside: lessOutside) else { return LastConnection() }
         let walk = found.walk
         var page = 0

@@ -217,7 +217,7 @@ extension SearchStore {
                         String(localized: "No stop within 1 km of you."))
                 return
             }
-            self?.openDepartures(near.place)
+            self?.openDepartures(near.place.asNearest())
         }
     }
 

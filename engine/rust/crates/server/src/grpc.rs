@@ -783,6 +783,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn flexible_time_plans_from_both_ends_of_the_interval() {
+        let s = bern_b_c_at([600, 615, 630, 660, 665, 670]);
+        let at = |min| time::to_unix(time::from_unix(now_unix()).0, min * 60) as u32;
+        let req = |arrive_by, anchor, span| pb::PlanRequest {
+            start: Some(pb::plan_request::Start::From(st_ref("st").unwrap())),
+            to: st_ref("c"),
+            time: Some(at(anchor)),
+            arrive_by,
+            choose: Some(pb::Choose { strict_walk: true, window_s: span, ..Default::default() }),
+            ..Default::default()
+        };
+        for q in [req(false, 600, 3600), req(true, 670, 2400)] {
+            let answer = s.plan(Request::new(q)).await.unwrap().into_inner();
+            assert!(answer.earlier.is_none() && answer.later.is_none());
+            let choice = answer.choice.unwrap();
+            assert!(choice.ranked);
+            assert_eq!(answer.journeys.iter().map(|j| j.dep).collect::<Vec<_>>(), [at(660), at(600)]);
+            assert_eq!(choice.best.as_ref(), Some(&answer.journeys[0].id));
+        }
+        for q in [req(false, 601, 58 * 60), req(true, 669, 38 * 60)] {
+            assert!(dep_arr(&s, q).await.is_empty());
+        }
+        let mut q = req(false, 600, 3600);
+        q.time = None;
+        assert_eq!(s.plan(Request::new(q)).await.unwrap_err().code(), tonic::Code::InvalidArgument);
+        let mut q = req(true, 670, 3600);
+        q.page = Some(format!("l:{}", at(600)));
+        assert_eq!(s.plan(Request::new(q)).await.unwrap_err().code(), tonic::Code::InvalidArgument);
+    }
+
+    #[tokio::test]
     async fn via_validation_places_and_slacks() {
         let s = svc_of(|_| {});
         let feats = s.get_meta(Request::new(pb::MetaRequest {})).await.unwrap().into_inner().features;
@@ -1436,6 +1467,32 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_rescheduled_shared_trip_must_still_fit_the_requested_window() {
+        let s = bern_b_c_then([605, 610, 620, 640], [2, 2], |_| {});
+        let today = time::from_unix(now_unix()).0;
+        let at = |min| time::to_unix(today, min * 60) as u32;
+        let rides = format!("st:st|{}|st:b|1 st:b|{}|st:c|1", at(600), at(620));
+        for (window_s, fits) in [(300, true), (299, false)] {
+            let mut req = through_b(i64::from(at(600)), &[]);
+            req.choose = Some(pb::Choose {
+                wanted: Some(pb::Wanted { rides: rides.clone() }),
+                window_s,
+                strict_walk: true,
+                less_walking: true,
+                ..Default::default()
+            });
+            let r = s.plan(Request::new(req)).await.unwrap().into_inner();
+            let choice = r.choice.unwrap();
+            assert!(choice.ranked);
+            assert_eq!(choice.changes.len(), 1);
+            assert_eq!(choice.changes[0].dep_now, Some(at(605)));
+            assert_eq!(choice.wanted.is_some(), fits);
+            assert_eq!(choice.best, choice.wanted);
+            assert_eq!(!r.journeys.is_empty(), fits);
         }
     }
 

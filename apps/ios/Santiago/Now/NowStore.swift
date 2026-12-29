@@ -52,7 +52,7 @@ final class NowStore {
     @ObservationIgnored private var turn = 0
     /// The settings the answers were asked with.
     @ObservationIgnored private var askedWith: Kante_V1_PlanOptions?
-    @ObservationIgnored private var askedLess = false
+    @ObservationIgnored private var askedBy = Kante_V1_Choose()
 
     init(
         app: AppModel,
@@ -212,26 +212,43 @@ final class NowStore {
     }
 
     /// The engine on this device has opened: what had no answer without it is asked for now.
-    func engineOpened() async {
-        for i in cards.indices where cards[i].retry.isFailing || cards[i].asked == nil {
+    /// - Parameter times: how often it has since the start; each time counts once
+    func engineOpened(_ times: Int) async {
+        guard times > opened else { return }
+        opened = times
+        // (what still waits for it is answered by itself)
+        let waiting = Set(underWay.keys)
+        for i in cards.indices
+            where !waiting.contains(cards[i].id) && (cards[i].retry.isFailing || cards[i].asked == nil)
+        {
             (cards[i].retry, tried[cards[i].id]) = (NowRetry(), nil)
+            // (also with an answer of just before, which is no reason to wait)
+            owed.insert(cards[i].id)
         }
-        journeys.engineOpened()
-        await refreshAll()
+        let savedWaiting = journeys.engineOpened()
+        async let saved: Void = isOnline ? journeys.refresh(but: savedWaiting) : ()
+        await refresh(but: waiting)
+        await saved
     }
+    @ObservationIgnored private var opened = 0
+    /// The cards that had no answer without the engine, until they are asked for again.
+    @ObservationIgnored private var owed: Set<String> = []
+    /// The cards that are being asked for, with their turn.
+    @ObservationIgnored private var underWay: [String: Int] = [:]
 
-    /// Asks for the cards that need it, side by side; `all`: for every one (pulled down).
-    func refresh(all: Bool = false) async {
+    /// Asks for the cards that need it, side by side; `all`: for every one (pulled down); `but`: not for these.
+    func refresh(all: Bool = false, but others: Set<String> = []) async {
         #if DEBUG
             if isStandIn { return }
         #endif
         look()
         guard let from = here, isOnline else { return }
-        let options = app.settings.settings.planOptions, less = app.settings.settings.lessOutside,
+        let options = app.settings.settings.planOptions, preferences = app.settings.settings.routePreferences,
             t = now().timeIntervalSince1970
-        let isOther = askedWith.map { $0 != options || askedLess != less } ?? false
+        let isOther = askedWith.map { $0 != options || askedBy != preferences } ?? false
         let due = cards.filter { c in
-            if all || isOther || c.retry.isDue(secs()) { return true }
+            if others.contains(c.id) { return false }
+            if all || isOther || owed.contains(c.id) || c.retry.isDue(secs()) { return true }
             return NowOption.isDue(
                 c.options,
                 asked: c.asked,
@@ -244,6 +261,11 @@ final class NowStore {
         // (what is asked for before the history is cleared is not kept, whenever its answer comes: `update` may have taken note of that by then)
         let turn = self.turn, deletions = deletions
         var open = Set(due.map(\.id))
+        let wasOwed = owed.intersection(open)
+        owed.subtract(open)
+        for id in open { underWay[id] = turn }
+        defer { for c in due where underWay[c.id] == turn { underWay[c.id] = nil } }
+        let avoids = options.stairs != .ok
         await withTaskGroup(of: NowAnswer<[NowOption]>.self) { group in
             for c in due {
                 (tried[c.id], turns[c.id]) = (t, turn)
@@ -253,7 +275,8 @@ final class NowStore {
                     to: end,
                     query: JourneyTimeQuery(),
                     options: options,
-                    lessOutside: less
+                    lessOutside: preferences.lessOutside,
+                    preferences: preferences
                 )
                 let id = c.id
                 group.addTask { [engine] in
@@ -265,7 +288,7 @@ final class NowStore {
                                 .compactMap { NowOption(JourneyTimeline(
                                     $0,
                                     destination: ""
-                                )) })
+                                ), avoidsStairs: avoids) })
                         )
                     } catch { return NowAnswer(id: id, result: .failure(error)) }
                 }
@@ -274,6 +297,7 @@ final class NowStore {
                 let id = a.id
                 guard !Task.isCancelled, deletions == NowKept.deletions else { continue }
                 open.remove(id)
+                if underWay[id] == turn { underWay[id] = nil }
                 guard turns[id] == turn, let i = cards.firstIndex(where: { $0.id == id }) else { continue }
                 switch a.result {
                 case .success(let found):
@@ -288,10 +312,12 @@ final class NowStore {
                 }
             }
         }
-        for id in open
-            where turns[id] ==
-            turn { tried[id] = nil } // (cancelled, the page was left: asked for at once when it is back)
-        if open.isEmpty, turn == self.turn { (askedWith, askedLess) = (options, less) }
+        // (cancelled, the page was left: asked for at once when it is back)
+        for id in open where turns[id] == turn {
+            tried[id] = nil
+            if wasOwed.contains(id) { owed.insert(id) }
+        }
+        if open.isEmpty, turn == self.turn { (askedWith, askedBy) = (options, preferences) }
         if !due.isEmpty, !Task.isCancelled, deletions == NowKept.deletions { write(t) }
     }
 

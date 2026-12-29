@@ -23,6 +23,8 @@ nonisolated protocol EngineSession: AnyObject {
 nonisolated struct EngineFile: Sendable {
     var code: Int, data: Data, etag = "", date: Int64 = 0
     var came: Int64?
+    /// As `code`: it came, but could not be kept.
+    static let notKept = 507
     /// It was not asked for: the phone is in Low Data Mode.
     var isHeldBack = false
 }
@@ -36,6 +38,8 @@ nonisolated enum EngineTask {
     case drop(String), note(Data), room
     case said(UInt64, LocalEngine.Answer)
     case state(LocalEngine.State)
+    /// How the ways for few stairs and none stand, each time that it changes.
+    case ways(LocalEngine.Ways)
     case tidy(String), log(String)
     /// After a mistake in it: it does nothing any more.
     case ended
@@ -111,14 +115,26 @@ nonisolated enum EngineTask {
             case KANTE_DROP: return .drop(text)
             case KANTE_NOTE: return .note(data)
             case KANTE_ROOM: return .room
+            // (`code` 0 and 2, there is no live data or it was too slow: either way it is looked for again with the next question)
             case KANTE_SAID: return .said(t.id, .done(data, isLive: t.code == 1))
             case KANTE_SAID_NO: return .said(t.id, .refused(Int(t.code), text))
-            case KANTE_NOT_NOW: return .said(t.id, t.code == 1 ? .notYet : .none)
+            case KANTE_NOT_NOW:
+                switch t.code {
+                case 1: return .said(t.id, .notYet)
+                case 2: return .said(t.id, .noWays(.loading))
+                case 3: return .said(t.id, .noWays(.held))
+                default: return .said(t.id, .none)
+                }
             case KANTE_SERVERS: return .said(t.id, .servers)
             case KANTE_STATE: return .state(LocalEngine.State(rawValue: Int(t.code)) ?? .closed)
             case KANTE_TIDY: return .tidy(text)
             case KANTE_LOG: return .log(text)
-            default: return .ended
+            case KANTE_PATHS:
+                return LocalEngine.Ways(rawValue: Int(t.code))
+                    .map { EngineTask.ways($0) } ?? .log("Unknown: ways \(t.code)")
+            case KANTE_ENDED: return .ended
+            // (of a newer engine: nothing that this app has to do)
+            default: return .log("Unknown: kind \(t.kind)")
             }
         }
 
@@ -176,8 +192,12 @@ extension LocalEngine {
             config.httpShouldSetCookies = false
             config.httpCookieAcceptPolicy = .never
             config.waitsForConnectivity = false
-            config.timeoutIntervalForResource = 180 // (what only trickles ends)
-            let session = URLSession(configuration: config), folder = URL.cachesDirectory.appending(path: "Kante")
+            // (the timetable, and the set of files for everybody, may take as long as they need on a slow line: they end only where nothing comes for a while,
+            // `timeoutInterval` of their request)
+            let large = URLSession(configuration: config)
+            config.timeoutIntervalForResource = 180 // (of the others, what only trickles ends)
+            let session = URLSession(configuration: config),
+                folder = URL.cachesDirectory.appending(path: "Kante")
             let log = Logger(subsystem: "app.omniroute.santiago", category: "Engine")
             return LocalEngine(.init(
                 server: server,
@@ -189,7 +209,7 @@ extension LocalEngine {
                     return (data, http)
                 },
                 getLarge: { r, part in
-                    let (data, response) = try await session.data(for: r, upTo: 64 << 20, part: part)
+                    let (data, response) = try await large.data(for: r, upTo: 64 << 20, part: part)
                     guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
                     return (data, http)
                 },

@@ -459,6 +459,13 @@ impl Engine {
         let paths = ["footpaths/step-free", "footpaths/few"].map(String::from);
         paths.into_iter().chain((0..lines).map(|n| format!("shapes/{n}"))).collect()
     }
+    /// Its last day is over, by the clock of the device.
+    pub fn is_over(&self) -> bool {
+        Self::ended(&self.app.tt, kante_answer::moment::now_unix())
+    }
+    fn ended(tt: &kante_core::Timetable, now_s: i64) -> bool {
+        now_s >= kante_core::util::time::service_day_start_unix(tt.end_date() + 1)
+    }
     fn trim_shapes(&mut self, kept: usize) {
         if let Some(lazy) = self.app.shapes.as_mut().and_then(|s| s.lazy.as_mut()) {
             for b in self.shapes.drain(..self.shapes.len().saturating_sub(kept)) {
@@ -655,6 +662,9 @@ mod web {
         }
         fn set(&self) -> Vec<String> {
             Engine::set(self)
+        }
+        fn is_over(&self) -> bool {
+            Engine::is_over(self)
         }
     }
     pub struct Files;
@@ -986,6 +996,21 @@ mod tests {
         let plain = e.without_map(|app| answers::Plan::asked(app, asked.clone()).and_then(|p| p.whole(app))).unwrap();
         let ratio = walk.duration_s as f32 / direct(&plain).duration_s as f32;
         assert!((ratio - GUESSED).abs() < 0.01, "{ratio}");
+        // What the traveller prefers, the time range and the longest walk hold here, too.
+        let mut ranged = asked.clone();
+        ranged.choose = Some(pb::Choose {
+            window_s: 1800,
+            less_walking: true,
+            flatter: true,
+            strict_walk: true,
+            ..Default::default()
+        });
+        for (longest, is_there) in [(20.0, true), (2.0, false)] {
+            ranged.options = Some(pb::PlanOptions { max_walk_min: Some(longest), ..Default::default() });
+            let a = of(e.estimate(&ranged.encode_to_vec(), true).unwrap());
+            assert!(a.choice.as_ref().unwrap().ranked && a.earlier.is_none() && a.later.is_none());
+            assert_eq!(a.walk_only.is_some(), is_there, "at most {longest} min");
+        }
         // Stairs are not guessed: without the footpaths there is no answer, only what it wants.
         e.ground.take();
         asked.options = Some(pb::PlanOptions { stairs: pb::Stairs::Never as i32, ..Default::default() });
@@ -1020,6 +1045,9 @@ mod tests {
         }
         fn set(&self) -> Vec<String> {
             self.0.set()
+        }
+        fn is_over(&self) -> bool {
+            self.0.is_over()
         }
     }
     fn failed(e: anyhow::Error) -> session::Fault {
@@ -1086,6 +1114,13 @@ mod tests {
             assert!(matches!(said, Said::Done { .. }), "{is_first}: {said:?}");
             assert_eq!(looked, 2);
         }
+    }
+
+    #[test]
+    fn a_timetable_is_over_after_its_last_day() {
+        // (29 to 31 December 2026, by the clock of Switzerland)
+        let new_year = 1_798_758_000;
+        assert!(!Engine::ended(&two_stops(), new_year - 1) && Engine::ended(&two_stops(), new_year));
     }
 
     #[test]

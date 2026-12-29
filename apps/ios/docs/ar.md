@@ -55,7 +55,7 @@ VoiceOver passes the marks over: what matters of them is announced, and the card
 None of it runs on the main actor, nor does matching what was read (`VehicleWatch`, `SignMatcher`). A hot phone (thermal state serious: 2.5×, critical: 5×) or Low Power Mode (2×) reads less often. The
 models are let go two minutes after the camera closes.
 
-What leaves the phone: no picture, no text read and no position. The engine is asked for the departures of the stop Scan shows, what is due at
+What leaves the phone: no picture, no text read and no position. The engine on the phone is asked for the departures of the stop Scan shows, the server only once the camera has recognised it, what is due at
 the stop to board at, and the trip ridden, by their ids; the site for the reference photos' files of the area (tiles of about 2 km)
 and its small copy of the photo it shows, or Wikimedia Commons for one of theirs. Panoramax and Mapillary are only opened by a tap on the
 credit.
