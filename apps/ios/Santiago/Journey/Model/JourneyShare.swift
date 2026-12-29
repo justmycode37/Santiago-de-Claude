@@ -54,10 +54,10 @@ nonisolated extension JourneyTimeline {
     func forAll(_ s: SharedJourney) -> SharedJourney {
         let first = rides.first?.from, last = rides.last?.to
         var vias = s.via?.all ?? []
-        func end(_ c: Kante_V1_StopCall?) -> JourneyEnd? {
+        func placed(_ c: Kante_V1_StopCall?) -> JourneyEnd? {
             c.flatMap { $0.quay.hasPos && !$0.stopName.isEmpty ? JourneyEnd($0) : nil }
         }
-        var board = end(first), alight = end(last)
+        var board = placed(first), alight = placed(last)
         if s.from.isSenders, let first, let v = vias.first,
            v.place.kanteID == first.quay.stationID || viaSpot.map({ $0.i < firstRide ?? 0 }) == true
         {
