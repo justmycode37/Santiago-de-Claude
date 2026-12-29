@@ -6,6 +6,11 @@ use super::*;
 /// Metres of a cell. A door of 0.9 m stays open, Zürich HB's longest walk
 /// needs some 300,000 of them.
 pub(super) const CELL: f64 = 0.4;
+/// No list says where doors are: a wall is open where the graph, which knows
+/// who can pass, goes through it, and this far (m) to both sides. Nowhere else.
+const DOOR: f64 = 0.8;
+/// What is smaller (m2) is a pillar or a stand: nobody goes through it.
+const PILLAR: f64 = 6.;
 
 type Flat = [f64; 2];
 
@@ -107,23 +112,50 @@ impl Floors {
         if w * h > 4_000_000 {
             return None;
         }
-        let mut g = Window { x, y, w, h, open: vec![false; w * h], room: vec![], way: vec![f64::INFINITY; w * h] };
+        let mut g = Window {
+            x,
+            y,
+            w,
+            h,
+            open: vec![false; w * h],
+            wall: vec![false; w * h],
+            room: vec![],
+            way: vec![f64::INFINITY; w * h],
+        };
         for s in &l.slabs {
             g.fill(s, true);
         }
+        let mut walls: Vec<[Flat; 2]> = l.lines.iter().flat_map(|l| l.windows(2).map(|s| [s[0], s[1]])).collect();
+        let mut solid = vec![];
         for b in l.blocks.iter().filter(|b| b.len() > 2) {
-            // A hall drawn as a room, or a shop with two doors: the way goes through it.
-            if !way.windows(2).any(|w| crosses_ring(w[0], w[1], b)) {
+            // A shop with two doors: the way goes through it, by its doors.
+            let is_crossed = way.windows(2).any(|w| crosses_ring(w[0], w[1], b));
+            let has_end = inside(way[0], b) || inside(way[way.len() - 1], b);
+            if is_crossed && (has_end || area(b) > PILLAR) {
+                walls.extend((0..b.len()).map(|i| [b[i], b[(i + 1) % b.len()]]));
+            } else {
                 g.fill(std::slice::from_ref(b), false);
+                if is_crossed {
+                    solid.push(b);
+                }
             }
         }
         for (axis, half) in &l.flights {
             g.capsule(axis[0], axis[1], half + CELL / 2., |g, i| g.open[i] = false);
         }
-        for line in &l.lines {
-            for s in line.windows(2) {
-                g.capsule(s[0], s[1], CELL * 0.5, |g, i| g.open[i] = false);
-            }
+        for s in &walls {
+            g.capsule(s[0], s[1], CELL * 0.5, |g, i| (g.open[i], g.wall[i]) = (false, true));
+        }
+        for b in solid {
+            g.within(std::slice::from_ref(b), |g, i| g.wall[i] = true);
+        }
+        // (where the way begins and ends somebody stands, whatever is drawn there)
+        let mut doors = vec![way[0], way[way.len() - 1]];
+        for s in &walls {
+            doors.extend(way.windows(2).filter_map(|w| meets(w[0], w[1], s[0], s[1])));
+        }
+        for d in doors {
+            g.disc(d, DOOR, |g, i| g.wall[i] = false);
         }
         // The rails first: how far the way in the graph is from each place.
         g.measure_way(&way, margin);
@@ -170,6 +202,29 @@ fn crosses_ring(a: Flat, b: Flat, ring: &[Flat]) -> bool {
         })
 }
 
+fn area(ring: &[Flat]) -> f64 {
+    let twice = |i: usize| {
+        let (p, q) = (ring[i], ring[(i + 1) % ring.len()]);
+        p[0] * q[1] - q[0] * p[1]
+    };
+    ((0..ring.len()).map(twice).sum::<f64>() / 2.).abs()
+}
+/// Where the way from `a` to `b` goes through the wall from `c` to `d`, or
+/// touches it: a door is often a point of both, to a few centimetres.
+pub(super) fn meets(a: Flat, b: Flat, c: Flat, d: Flat) -> Option<Flat> {
+    let cross = |p: Flat, q: Flat, r: Flat| (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    let (s, t) = (cross(c, d, a), cross(c, d, b));
+    if (s > 0.) != (t > 0.) && (cross(a, b, c) > 0.) != (cross(a, b, d) > 0.) {
+        let k = s / (s - t);
+        return Some([a[0] + k * (b[0] - a[0]), a[1] + k * (b[1] - a[1])]);
+    }
+    let near = |p: Flat, a: Flat, b: Flat| {
+        let [p, a, b] = [p, a, b].map(|v| [v[0], v[1], 0.]);
+        distance(p, along(a, b, project(a, b, p))) < 0.05
+    };
+    [(a, c, d), (b, c, d), (c, a, b), (d, a, b)].into_iter().find(|&(p, a, b)| near(p, a, b)).map(|(p, ..)| p)
+}
+
 /// The part of a level round a way, as cells.
 pub(super) struct Window {
     x: f64,
@@ -178,6 +233,8 @@ pub(super) struct Window {
     pub h: usize,
     /// Somebody can walk here.
     pub open: Vec<bool>,
+    /// A wall or a railing is there, and no door.
+    pub wall: Vec<bool>,
     /// Metres to the next edge, wall or opening; 0 where nobody can stand.
     pub room: Vec<f64>,
     /// Metres to the way in the graph.
@@ -212,6 +269,9 @@ impl Window {
     }
     /// All cells whose middle lies in the rings (the first without the others).
     fn fill(&mut self, rings: &[Vec<Flat>], open: bool) {
+        self.within(rings, |g, i| g.open[i] = open);
+    }
+    fn within(&mut self, rings: &[Vec<Flat>], mut visit: impl FnMut(&mut Self, usize)) {
         let b = bounds(&rings[0]);
         for j in self.rows(b[1], b[3]) {
             let y = self.y + (j as f64 + 0.5) * CELL;
@@ -229,8 +289,19 @@ impl Window {
                 for i in self.columns(c[0] - CELL / 2., c[1] + CELL / 2.) {
                     let x = self.x + (i as f64 + 0.5) * CELL;
                     if x >= c[0] && x < c[1] {
-                        self.open[j * self.w + i] = open;
+                        visit(self, j * self.w + i);
                     }
+                }
+            }
+        }
+    }
+    fn disc(&mut self, c: Flat, r: f64, mut visit: impl FnMut(&mut Self, usize)) {
+        for j in self.rows(c[1] - r, c[1] + r) {
+            for i in self.columns(c[0] - r, c[0] + r) {
+                let id = j * self.w + i;
+                let p = self.centre(id);
+                if (p[0] - c[0]).hypot(p[1] - c[1]) <= r {
+                    visit(self, id);
                 }
             }
         }

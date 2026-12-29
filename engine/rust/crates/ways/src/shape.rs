@@ -53,8 +53,15 @@ impl Ord for Cost {
 }
 
 impl Window {
+    /// On the floor, or where the graph knows a way over what is drawn as none;
+    /// through a wall only where it has a door.
     fn can(&self, i: usize) -> bool {
-        self.open[i] || self.way[i] < floor::CELL
+        self.open[i] || self.way[i] < floor::CELL && !self.wall[i]
+    }
+    /// No wall and no railing between two places.
+    fn clear(&self, a: Flat, b: Flat) -> bool {
+        let n = (dist(a, b) / (floor::CELL / 2.)).ceil().max(1.) as usize;
+        (0..=n).all(|k| self.cell(mix(a, b, k as f64 / n as f64)).is_some_and(|i| !self.wall[i]))
     }
     fn weight(&self, room: f64) -> f64 {
         let near = (1. - room / ROOM).max(0.);
@@ -74,6 +81,9 @@ impl Window {
     }
     fn cheapest(&self, a: Flat, b: Flat) -> Option<Vec<Flat>> {
         let (from, to) = (self.cell(a)?, self.cell(b)?);
+        if from == to {
+            return Some(vec![a, b]);
+        }
         let mut cost = vec![f64::INFINITY; self.w * self.h];
         let mut back = vec![u32::MAX; self.w * self.h];
         let mut queue = BinaryHeap::from([(Reverse(Cost(0.)), from)]);
@@ -206,7 +216,7 @@ impl Window {
             pts.extend((1..=n).map(|k| mix(w[0], w[1], k as f64 / n as f64)));
         }
         let first = 1 + if from { MOUTH } else { 0 };
-        let last = pts.len() - 1 - if to { MOUTH } else { 0 };
+        let last = (pts.len() - 1).saturating_sub(if to { MOUTH } else { 0 });
         for _ in 0..ROUNDS {
             for i in first..last.max(first) {
                 let q = mix(pts[i], mix(pts[i - 1], pts[i + 1], 0.5), 0.6);
@@ -259,8 +269,14 @@ impl Station {
         let lead = |p: Flat, dir: Option<Flat>| {
             let d = dir?;
             let l = d[0].hypot(d[1]);
-            let q = [p[0] + d[0] / l * LEAD, p[1] + d[1] / l * LEAD];
-            (l > 0.2 && dist(a, b) > 2.5 * LEAD && g.cell(q).is_some_and(|i| g.open[i])).then_some(q)
+            if l <= 0.2 || dist(a, b) <= 2.5 * LEAD {
+                return None;
+            }
+            // Shorter where a railing or a wall stands in front of them.
+            [1., 0.7, 0.45]
+                .into_iter()
+                .map(|k| [p[0] + d[0] / l * LEAD * k, p[1] + d[1] / l * LEAD * k])
+                .find(|&q| g.cell(q).is_some_and(|i| g.open[i]) && g.clear(p, q))
         };
         let (from, to) = (lead(a, before), lead(b, after));
         let path = g.cheapest(from.unwrap_or(a), to.unwrap_or(b))?;
@@ -308,7 +324,8 @@ impl Station {
                     REACH.iter().find_map(|&reach| {
                         let line = self.lay(run, reach, before, after)?;
                         let new: f64 = line.windows(2).map(|w| dist(w[0], w[1])).sum();
-                        (new > SHORT * length - 2.).then_some(line)
+                        // (a round that ends where it began is no line: the graph's stays)
+                        (line.len() > 1 && new > (SHORT * length - 2.).max(floor::CELL)).then_some(line)
                     })
                 })
                 .flatten();
