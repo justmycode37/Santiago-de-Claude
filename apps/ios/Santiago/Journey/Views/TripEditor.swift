@@ -19,7 +19,10 @@ struct TripEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if isPage {
-                ends.padding(.vertical, 6).background(Palette.quiet, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                ends.padding(.vertical, 6).background(
+                    Palette.quiet,
+                    in: RoundedRectangle(cornerRadius: 26, style: .continuous)
+                )
             } else {
                 ends
             }
@@ -36,7 +39,13 @@ struct TripEditor: View {
         }
         #endif
         .onChange(of: store.join?.needsStart == true, initial: true) { was, asks in
-            if asks { if store.asksForStart() { app.tripSheet = .end(.from) } } else if was, app.tripSheet == .end(.from) { app.tripSheet = nil }
+            if asks { if store.asksForStart() { app.tripSheet = .end(.from) } } else if was,
+                                                                                        app
+                                                                                            .tripSheet ==
+                                                                                            .end(.from)
+            {
+                app.tripSheet = nil
+            }
         }
         .onChange(of: app.showSettings) { _, shown in
             guard app.page == page else { return } // (the timetable of a page that is not on show asks for nothing)
@@ -62,15 +71,29 @@ struct TripEditor: View {
 
     private var rows: some View {
         VStack(spacing: 0) {
-            row(.from, name: app.from?.shownName ?? String(localized: "Your location"), isPlaceholder: app.originID == nil)
+            row(
+                .from,
+                name: app.from?.shownName ?? String(localized: "Your location"),
+                isPlaceholder: app.originID == nil
+            )
             line
             ForEach(store.vias.rows) { v in
-                row(.via(v.i), name: v.via.place.title, detail: store.vias.count > 1 ? JourneyVia.stayText(v.via.stayS, chip: true) : nil, isPlaceholder: false,
-                    clear: { change { $0.drop(at: v.i) } })
-                    .modifier(ViaMoves(i: v.i, change: change))
+                row(
+                    .via(v.i),
+                    name: v.via.place.title,
+                    detail: store.vias.count > 1 ? JourneyVia.stayText(v.via.stayS, chip: true) : nil,
+                    isPlaceholder: false,
+                    clear: { change { $0.drop(at: v.i) } }
+                )
+                .modifier(ViaMoves(i: v.i, change: change))
                 line
             }
-            row(.to, name: app.to?.shownName ?? String(localized: "Where to?"), isPlaceholder: app.to == nil, clear: app.to == nil ? nil : { clear() })
+            row(
+                .to,
+                name: app.to?.shownName ?? String(localized: "Where to?"),
+                isPlaceholder: app.to == nil,
+                clear: app.to == nil ? nil : { clear() }
+            )
         }
     }
 
@@ -94,17 +117,26 @@ struct TripEditor: View {
         .accessibilityLabel("Swap start and destination")
     }
 
-    private var line: some View { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 34) }
+    private var line: some View {
+        Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 34)
+    }
 
     /// One end: it opens the search; the small ✕ at its end empties it.
-    private func row(_ end: TripEnd, name: String, detail: String? = nil, isPlaceholder: Bool, clear: (() -> Void)? = nil) -> some View {
+    private func row(
+        _ end: TripEnd,
+        name: String,
+        detail: String? = nil,
+        isPlaceholder: Bool,
+        clear: (() -> Void)? = nil
+    ) -> some View {
         let weight: Font.Weight = end == .to && !isPlaceholder ? .semibold : .regular
         return HStack(spacing: 0) {
             Button { app.tripSheet = .end(end) } label: {
                 HStack(spacing: 12) {
                     mark(end).frame(width: 22)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: name).font(.body.weight(weight)).foregroundStyle(isPlaceholder ? Color.secondary : Color.primary)
+                        Text(verbatim: name).font(.body.weight(weight))
+                            .foregroundStyle(isPlaceholder ? Color.secondary : Color.primary)
                             .lineLimit(size.isAccessibilitySize ? 2 : 1).multilineTextAlignment(.leading)
                         if let detail { Text(verbatim: detail).font(.footnote).foregroundStyle(.secondary) }
                     }
@@ -123,7 +155,10 @@ struct TripEditor: View {
             .accessibilityActions { if case .via(let i) = end { moves(i) } }
             if let clear {
                 Button(action: clear) {
-                    Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundStyle(.secondary).frame(
+                        width: 44,
+                        height: 44
+                    ).contentShape(Rectangle())
                 }
                 .buttonStyle(PressFade())
                 .accessibilityLabel(end.isVia ? "Remove the via stop" : "Clear the destination")
@@ -171,9 +206,11 @@ struct TripEditor: View {
             word(Text(verbatim: store.query.title), isOpening: true) { app.tripSheet = .time }
                 .accessibilityLabel(Text("Change the time: \(store.query.title)"))
             if let via = store.via, via.more.isEmpty {
-                word(Text(verbatim: JourneyVia.stayText(via.stayS, chip: true)), isOpening: true) { app.tripSheet = .options }
-                    .accessibilityLabel("Minimum stay at the via stop")
-                    .accessibilityValue(Text(verbatim: JourneyVia.stayText(via.stayS)))
+                word(Text(verbatim: JourneyVia.stayText(via.stayS, chip: true)), isOpening: true) {
+                    app.tripSheet = .options
+                }
+                .accessibilityLabel("Minimum stay at the via stop")
+                .accessibilityValue(Text(verbatim: JourneyVia.stayText(via.stayS)))
             }
             if store.takesAnotherVia {
                 word(Text("Via"), symbol: "plus") { app.tripSheet = .end(.via(store.vias.count)) }
@@ -186,7 +223,9 @@ struct TripEditor: View {
         .padding(.top, isPage ? 12 : 8)
     }
 
-    private func word(_ text: Text, symbol: String? = nil, isOpening: Bool = false, action: @escaping () -> Void) -> some View {
+    private func word(_ text: Text, symbol: String? = nil, isOpening: Bool = false,
+                      action: @escaping () -> Void) -> some View
+    {
         Button(action: action) {
             HStack(spacing: 5) {
                 if let symbol { Image(systemName: symbol).imageScale(.small) }
@@ -208,7 +247,10 @@ struct SantiagoPin: View {
                 Drop().fill(Palette.ink, style: FillStyle(eoFill: true))
             } else {
                 Drop(hasEye: false).stroke(Palette.ink, style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
-                GeometryReader { g in Circle().fill(Palette.ink).frame(width: g.size.width * 0.3).position(x: g.size.width / 2, y: g.size.width / 2) }
+                GeometryReader { g in Circle().fill(Palette.ink).frame(width: g.size.width * 0.3).position(
+                    x: g.size.width / 2,
+                    y: g.size.width / 2
+                ) }
             }
         }
         .accessibilityHidden(true)
@@ -221,10 +263,20 @@ struct SantiagoPin: View {
             let w = r.width / 2, c = CGPoint(x: r.midX, y: r.minY + w)
             var p = Path()
             p.addArc(center: c, radius: w, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
-            p.addCurve(to: CGPoint(x: c.x, y: r.maxY), control1: CGPoint(x: r.maxX, y: c.y + w * 0.7), control2: CGPoint(x: c.x + w * 0.35, y: r.maxY - w * 0.35))
-            p.addCurve(to: CGPoint(x: r.minX, y: c.y), control1: CGPoint(x: c.x - w * 0.35, y: r.maxY - w * 0.35), control2: CGPoint(x: r.minX, y: c.y + w * 0.7))
+            p.addCurve(
+                to: CGPoint(x: c.x, y: r.maxY),
+                control1: CGPoint(x: r.maxX, y: c.y + w * 0.7),
+                control2: CGPoint(x: c.x + w * 0.35, y: r.maxY - w * 0.35)
+            )
+            p.addCurve(
+                to: CGPoint(x: r.minX, y: c.y),
+                control1: CGPoint(x: c.x - w * 0.35, y: r.maxY - w * 0.35),
+                control2: CGPoint(x: r.minX, y: c.y + w * 0.7)
+            )
             p.closeSubpath()
-            if hasEye { p.addEllipse(in: CGRect(x: c.x - w * 0.36, y: c.y - w * 0.36, width: w * 0.72, height: w * 0.72)) }
+            if hasEye {
+                p.addEllipse(in: CGRect(x: c.x - w * 0.36, y: c.y - w * 0.36, width: w * 0.72, height: w * 0.72))
+            }
             return p
         }
     }
@@ -242,17 +294,20 @@ struct TripSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // (asked again once the network is back or the engine answers, while it has not said)
-            .task(id: "\(store.isOnline)|\(store.answers)") { await store.askFeatures() }
             .sheet(item: Bindable(app).tripSheet.only(isOn), onDismiss: {
                 if wantsSettings { wantsSettings = false; app.openSettings(at: .access) }
                 gone()
             }) { sheet in
                 switch sheet {
                 case .end(let end):
-                    PlacePicker(end: end, stationsOnly: end.isVia && !store.features.contains("via_place"), asksForStart: store.join?.needsStart == true) { pick(end, $0) }
+                    PlacePicker(end: end, asksForStart: store.join?.needsStart == true) { pick(end, $0) }
                 case .time:
-                    JourneyTimeSheet(query: store.query, meta: app.kante.knownMeta, journey: store.timeline, last: store.findLast) { Haptics.play(.select); store.query = $0; app.planTripAgain() }
+                    JourneyTimeSheet(
+                        query: store.query,
+                        meta: app.kante.knownMeta,
+                        journey: store.timeline,
+                        last: store.findLast
+                    ) { Haptics.play(.select); store.query = $0; app.planTripAgain() }
                 case .options:
                     TripOptionsSheet { wantsSettings = true; app.tripSheet = nil }
                 }
@@ -269,7 +324,9 @@ struct TripSheets: ViewModifier {
 private nonisolated struct ViaDrag: Codable, Transferable {
     var i: Int
     var title: String
-    static var transferRepresentation: some TransferRepresentation { CodableRepresentation(contentType: .json).visibility(.ownProcess) }
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: .json).visibility(.ownProcess)
+    }
 }
 
 /// One of several stops on the way: held, it is dragged to another's place, or moved from its menu; with VoiceOver by its actions (`moves`).
@@ -283,18 +340,21 @@ private struct ViaMoves: ViewModifier {
         let last = store.vias.count - 1
         if last < 1 { content } else {
             content
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.fill.quaternary).opacity(isTarget ? 1 : 0))
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.fill.quaternary)
+                    .opacity(isTarget ? 1 : 0))
                 .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .draggable(ViaDrag(i: i, title: store.vias.indices.contains(i) ? store.vias[i].place.title : ""))
                 .dropDestination(for: ViaDrag.self) { drags, _ in
                     // (the list may have changed under the finger)
-                    guard let d = drags.first, d.i != i, store.vias.indices.contains(d.i), store.vias[d.i].place.title == d.title else { return false }
+                    guard let d = drags.first, d.i != i, store.vias.indices.contains(d.i),
+                          store.vias[d.i].place.title == d.title else { return false }
                     change { $0.move(at: d.i, to: i) }
                     return true
                 } isTargeted: { isTarget = $0 }
                 .contextMenu {
                     if i > 0 { Button("Move up", systemImage: "arrow.up") { change { $0.move(at: i, to: i - 1) } } }
-                    if i < last { Button("Move down", systemImage: "arrow.down") { change { $0.move(at: i, to: i + 1) } } }
+                    if i <
+                        last { Button("Move down", systemImage: "arrow.down") { change { $0.move(at: i, to: i + 1) } } }
                     Button("Remove", systemImage: "trash", role: .destructive) { change { $0.drop(at: i) } }
                 }
         }
@@ -326,7 +386,8 @@ private struct TripOptionsSheet: View {
                         HStack {
                             Text("Walking and accessibility").foregroundStyle(.primary)
                             Spacer(minLength: 8)
-                            Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                            Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary)
                         }
                         .contentShape(Rectangle())
                     }
@@ -335,7 +396,9 @@ private struct TripOptionsSheet: View {
             }
             .navigationTitle(Text("Options"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
+            }
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)

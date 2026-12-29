@@ -6,19 +6,19 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
-import app.omniroute.santiago.rendering.MapLayerBridge
 import app.omniroute.santiago.rendering.GlassGround
+import app.omniroute.santiago.rendering.MapLayerBridge
 import app.omniroute.santiago.rendering.MapReplay
 import app.omniroute.santiago.rendering.glass.GlassBackdropTouch
 import app.omniroute.santiago.rendering.glass.GlassRegion
 import app.omniroute.santiago.rendering.glass.GlassRenderer
 import app.omniroute.santiago.ui.glass.GlassEntry
 import app.omniroute.santiago.ui.glass.GlassRegistry
-import org.maplibre.android.maps.Style
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import java.util.function.LongSupplier
+import org.maplibre.android.maps.Style
 
 private const val TAG = "GlassLayer"
 
@@ -46,7 +46,8 @@ internal const val GLASS_LAYER = "santiago-liquid-glass"
  *
  * A surface turns live only after GL swapped the frame that drew it ([GlassSwapRelay]) and one more UI frame
  * ([GlassReveal]), so the fallback never leaves before the glass is on screen. A live surface that changes so that its
- * glass no longer stands in for it is covered in the frame that shows the change ([serves]), not after the next [flush].
+ * glass no longer stands in for it is covered in the frame that shows the change ([serves]), not after the next
+ * [flush].
  *
  * A surface that leaves is flushed at once, but its glass stays on screen until the map's next frame is, which under
  * load is many UI frames later. [GlassExits] tells whoever stands in for it until then ([GlassEntry.exitGroup]): it
@@ -119,6 +120,7 @@ internal class GlassLayer(
     /** The glass on screen now, in MapView pixels (empty while nothing is live). */
     var liveRegions: List<GlassRegion> = emptyList()
         private set
+
     private var clip: Path? = null
     /** [liveRegions] changed: overlays drawn over the map must keep clear of the glass. */
     var onLiveRegionsChanged: () -> Unit = {}
@@ -140,30 +142,37 @@ internal class GlassLayer(
         /** Main thread only: frosted for pacing, and GL no longer gets the surfaces. */
         var withheld = false
         /** Main thread only: frosted for pacing, while GL still draws the glass under the veil. */
-        val veiled get() = pacing.frosted && !withheld
+        val veiled
+            get() = pacing.frosted && !withheld
+
         /** Withheld only for a while: the renderer keeps its targets through the frames without glass. */
         @Volatile var holdTargets = false
         val slowFrames = Runnable { slow(this@Installed) }
-        val relay = GlassSwapRelay { snapshot, mask, epoch -> commitDrawn(this, snapshot, mask, epoch) }
-            .also { it.queue = renderQueue }
-        val renderer = GlassRenderer(
-            regions = { readRegions(this) },
-            onLive = { on ->
-                if (!on) lost(this)
-                main.post { rendererLive(this, on) }
-            },
-            style = { reading.style },
-            onDrawn = { mask -> frameDrawn(this, mask) },
-            onFailure = { main.post { failed(this) } },
-            holdTargets = { holdTargets },
-        )
-        val bridge = MapLayerBridge(renderer) { main.post { failed(this) } }
-        val ground = object : GlassGround {
-            override fun tell(copy: Int, moved: Boolean, touched: GlassBackdropTouch) =
-                renderer.hintReplay(copy, moved, touched)
-            // (what the renderer reported for that frame must not count as shown)
-            override fun missed() = relay.forget()
+        val relay = GlassSwapRelay { snapshot, mask, epoch ->
+            commitDrawn(this, snapshot, mask, epoch)
         }
+            .also { it.queue = renderQueue }
+        val renderer =
+            GlassRenderer(
+                regions = { readRegions(this) },
+                onLive = { on ->
+                    if (!on) lost(this)
+                    main.post { rendererLive(this, on) }
+                },
+                style = { reading.style },
+                onDrawn = { mask -> frameDrawn(this, mask) },
+                onFailure = { main.post { failed(this) } },
+                holdTargets = { holdTargets },
+            )
+        val bridge = MapLayerBridge(renderer) { main.post { failed(this) } }
+        val ground =
+            object : GlassGround {
+                override fun tell(copy: Int, moved: Boolean, touched: GlassBackdropTouch) =
+                    renderer.hintReplay(copy, moved, touched)
+
+                // (what the renderer reported for that frame must not count as shown)
+                override fun missed() = relay.forget()
+            }
     }
 
     /** Render thread: the regions of this frame. Nothing counts as drawn until the renderer says what it drew. */
@@ -194,9 +203,9 @@ internal class GlassLayer(
     }
 
     /**
-     * Render thread: the context or the renderer went away, and with it everything drawn so far. Forgotten here, not
-     * on the main thread: the first frame of a new context must be swapped before anything turns live again, and by
-     * the time the main thread hears of the loss ([rendererLive]) that frame may be on screen.
+     * Render thread: the context or the renderer went away, and with it everything drawn so far. Forgotten here, not on
+     * the main thread: the first frame of a new context must be swapped before anything turns live again, and by the
+     * time the main thread hears of the loss ([rendererLive]) that frame may be on screen.
      *
      * So are the frame times and a verdict still on its way to the main thread: this thread makes both, so none of the
      * new context's can be among them. Input waiting for a frame goes too; the first frame has nothing to time it by.
@@ -279,8 +288,7 @@ internal class GlassLayer(
     fun cameraMoved() {
         val owner = installed ?: return
         if (!running) return
-        if (owner.pacing.moved(SystemClock.uptimeMillis())) frost(owner)
-        else if (withdrawal.moved()) withdraw(owner)
+        if (owner.pacing.moved(SystemClock.uptimeMillis())) frost(owner) else if (withdrawal.moved()) withdraw(owner)
     }
 
     /**
@@ -350,12 +358,21 @@ internal class GlassLayer(
     fun overlayClip(): Path? {
         val regions = liveRegions
         if (regions.isEmpty()) return null
-        return clip ?: Path().also { path ->
-            for (r in regions) {
-                path.addRoundRect(r.left, r.top, r.left + r.width, r.top + r.height, r.radius, r.radius, Path.Direction.CW)
+        return clip
+            ?: Path().also { path ->
+                for (r in regions) {
+                    path.addRoundRect(
+                        r.left,
+                        r.top,
+                        r.left + r.width,
+                        r.top + r.height,
+                        r.radius,
+                        r.radius,
+                        Path.Direction.CW,
+                    )
+                }
+                clip = path
             }
-            clip = path
-        }
     }
 
     /** A few comparisons for one surface, with no layout of the others, no snapshot and no repaint. */
@@ -383,7 +400,8 @@ internal class GlassLayer(
         val glass = link
         val owner = installed
         val withheld = owner != null && owner.withheld
-        val placed = if (glass == null || owner == null || withheld) emptyList()
+        val placed =
+            if (glass == null || owner == null || withheld) emptyList()
             else layoutGlass(glass.specs(), glass.bounds, glass.screen)
         val previous = published.get()
         val look = glass?.style ?: previous.style
@@ -484,8 +502,8 @@ internal class GlassLayer(
     private fun refreshLive() {
         if (released) return
         val owner = installed
-        val drawing = owner != null && owner.drawing && !owner.withheld && inStyle && running &&
-            link != null && repaint != null
+        val drawing =
+            owner != null && owner.drawing && !owner.withheld && inStyle && running && link != null && repaint != null
         var next = ledger.live(published.get(), drawing)
         if (flushPending && next.isNotEmpty()) next = stillServed(next)
         // Under a veil surfaces keep their glass but none gains it: a newcomer would be clear and unveiled.

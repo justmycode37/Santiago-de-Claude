@@ -26,7 +26,9 @@ nonisolated enum StationScriptPayload {
         var start = -1
         var j = i
         while j < n {
-            if bytes[j] == 0x3D, j + 1 < n, bytes[j + 1] != 0x3D, j == 0 || (bytes[j - 1] != 0x3D && bytes[j - 1] != 0x21) {
+            if bytes[j] == 0x3D, j + 1 < n, bytes[j + 1] != 0x3D,
+               j == 0 || (bytes[j - 1] != 0x3D && bytes[j - 1] != 0x21)
+            {
                 var k = j + 1
                 while k < n, bytes[k] == 0x20 || bytes[k] == 0x09 || bytes[k] == 0x0A || bytes[k] == 0x0D { k += 1 }
                 if k < n, bytes[k] == 0x7B || bytes[k] == 0x5B { start = k; break }
@@ -41,7 +43,7 @@ nonisolated enum StationScriptPayload {
         while k < n {
             let b = bytes[k]
             if inString {
-                if b == 0x5C { k += 2; continue }   // backslash: skip the escaped character
+                if b == 0x5C { k += 2; continue } // backslash: skip the escaped character
                 if b == 0x22 { inString = false }
             } else if b == 0x22 {
                 inString = true
@@ -49,7 +51,7 @@ nonisolated enum StationScriptPayload {
                 depth += 1
             } else if b == 0x7D || b == 0x5D {
                 depth -= 1
-                if depth == 0 { return Data(bytes[start...k]) }
+                if depth == 0 { return Data(bytes[start ... k]) }
             }
             k += 1
         }

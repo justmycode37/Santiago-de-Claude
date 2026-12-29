@@ -42,27 +42,25 @@ import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.map.Platforms
 import app.omniroute.santiago.map.platformIndex
+import java.util.concurrent.ConcurrentHashMap
 import kante.v1.Place
 import kante.v1.VehiclesResponse
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Stateful holder for the 3D terrain relief station label layer and tap hit-testing.
  *
- * Remembered by `TerrainScreen` (`val stops = remember { TerrainStops() }`) and queried by its
- * single-tap pointer handler via [hit] without intercepting or stealing pan/pinch/orbit gestures.
+ * Remembered by `TerrainScreen` (`val stops = remember { TerrainStops() }`) and queried by its single-tap pointer
+ * handler via [hit] without intercepting or stealing pan/pinch/orbit gestures.
  */
 internal class TerrainStops {
-    @Volatile
-    private var snapshot: TerrainStopHitSnapshot = TerrainStopHitSnapshot.EMPTY
+    @Volatile private var snapshot: TerrainStopHitSnapshot = TerrainStopHitSnapshot.EMPTY
 
-    @Volatile
-    internal var onStop: ((Place) -> Unit)? = null
+    @Volatile internal var onStop: ((Place) -> Unit)? = null
 
     internal val placer = TerrainStopPlacer()
     internal val previousIds = HashSet<String>(32)
@@ -105,18 +103,24 @@ internal class TerrainStops {
         val bx = (cam.targetX / bucketStep).roundToInt().toLong()
         val by = (cam.targetY / bucketStep).roundToInt().toLong()
         val tb = if (engineNowS.isFinite()) (engineNowS / 2.0).toLong() else 0L
-        if (traffic === cachedTraffic && bx == cachedTrafficBucketX && by == cachedTrafficBucketY && tb == cachedTrafficTimeBucket) {
+        if (
+            traffic === cachedTraffic &&
+                bx == cachedTrafficBucketX &&
+                by == cachedTrafficBucketY &&
+                tb == cachedTrafficTimeBucket
+        ) {
             return cachedVehiclePoints
         }
-        val extracted = TerrainStopObstacles.extractVehicleWorldPoints(
-            vehicles = traffic.vehiclesList,
-            frame = frame,
-            targetX = cam.targetX,
-            targetY = cam.targetY,
-            maxRadiusWorld = radiusWorld,
-            engineTime = traffic.t.takeIf { it > 0 },
-            engineNowS = engineNowS,
-        )
+        val extracted =
+            TerrainStopObstacles.extractVehicleWorldPoints(
+                vehicles = traffic.vehiclesList,
+                frame = frame,
+                targetX = cam.targetX,
+                targetY = cam.targetY,
+                maxRadiusWorld = radiusWorld,
+                engineTime = traffic.t.takeIf { it > 0 },
+                engineNowS = engineNowS,
+            )
         cachedTraffic = traffic
         cachedTrafficBucketX = bx
         cachedTrafficBucketY = by
@@ -131,11 +135,11 @@ internal class TerrainStops {
 }
 
 /**
- * Sparse, elevation-projected 3D Swiss transit station symbols and high-contrast haloed labels
- * sourced offline from the bundled ATLAS platform index.
+ * Sparse, elevation-projected 3D Swiss transit station symbols and high-contrast haloed labels sourced offline from the
+ * bundled ATLAS platform index.
  *
- * Placed before `Markers` in `TerrainScreen`. Attaches zero pointer-input modifiers so drag, pinch,
- * tilt, orbit, and double-tap gestures pass straight through untouched.
+ * Placed before `Markers` in `TerrainScreen`. Attaches zero pointer-input modifiers so drag, pinch, tilt, orbit, and
+ * double-tap gestures pass straight through untouched.
  */
 @Composable
 internal fun TerrainStopLabels(
@@ -184,62 +188,63 @@ internal fun TerrainStopLabels(
     val dp = density.coerceAtLeast(0.5f)
     val pathsVersion = scene.pathsVersion.get()
     val hasRoute = scene.paths.isNotEmpty()
-    val optionalButtons = (if (hasUserLocation) 1 else 0) +
-        (if (hasRoute) 1 else 0) +
-        (if (showQuickStopOrbit) 1 else 0)
+    val optionalButtons =
+        (if (hasUserLocation) 1 else 0) + (if (hasRoute) 1 else 0) + (if (showQuickStopOrbit) 1 else 0)
 
-    val hudBoxes = remember(
-        info.widthPx,
-        info.heightPx,
-        dp,
-        sysLeftPx,
-        sysTopPx,
-        sysRightPx,
-        sysBottomPx,
-        hasUserLocation,
-        hasRoute,
-        showQuickStopOrbit,
-        isRtl,
-        controlsExpanded,
-        bottomCardWidthPx,
-        bottomCardHeightPx,
-    ) {
-        if (info.widthPx <= 0 || info.heightPx <= 0) {
-            emptyList()
-        } else {
-            val availHeightDp = ((info.heightPx - sysTopPx - sysBottomPx) / dp).coerceAtLeast(1f).dp
-            val twoColumnRail = terrainRailLayout(
-                availableHeight = availHeightDp,
-                hasUserLocation = hasUserLocation,
-                hasRoute = hasRoute,
-                showQuickStopOrbit = showQuickStopOrbit,
-            ) == TerrainRailLayout.TwoColumn
-            TerrainStopObstacles.hudKeepouts(
-                widthPx = info.widthPx,
-                heightPx = info.heightPx,
-                density = dp,
-                sysLeftPx = sysLeftPx,
-                sysTopPx = sysTopPx,
-                sysRightPx = sysRightPx,
-                sysBottomPx = sysBottomPx,
-                twoColumnRail = twoColumnRail,
-                optionalRailButtons = optionalButtons,
-                isRtl = isRtl,
-                controlsExpanded = controlsExpanded,
-                bottomCardWidthPx = bottomCardWidthPx,
-                bottomCardHeightPx = bottomCardHeightPx,
-            )
+    val hudBoxes =
+        remember(
+            info.widthPx,
+            info.heightPx,
+            dp,
+            sysLeftPx,
+            sysTopPx,
+            sysRightPx,
+            sysBottomPx,
+            hasUserLocation,
+            hasRoute,
+            showQuickStopOrbit,
+            isRtl,
+            controlsExpanded,
+            bottomCardWidthPx,
+            bottomCardHeightPx,
+        ) {
+            if (info.widthPx <= 0 || info.heightPx <= 0) {
+                emptyList()
+            } else {
+                val availHeightDp = ((info.heightPx - sysTopPx - sysBottomPx) / dp).coerceAtLeast(1f).dp
+                val twoColumnRail =
+                    terrainRailLayout(
+                        availableHeight = availHeightDp,
+                        hasUserLocation = hasUserLocation,
+                        hasRoute = hasRoute,
+                        showQuickStopOrbit = showQuickStopOrbit,
+                    ) == TerrainRailLayout.TwoColumn
+                TerrainStopObstacles.hudKeepouts(
+                    widthPx = info.widthPx,
+                    heightPx = info.heightPx,
+                    density = dp,
+                    sysLeftPx = sysLeftPx,
+                    sysTopPx = sysTopPx,
+                    sysRightPx = sysRightPx,
+                    sysBottomPx = sysBottomPx,
+                    twoColumnRail = twoColumnRail,
+                    optionalRailButtons = optionalButtons,
+                    isRtl = isRtl,
+                    controlsExpanded = controlsExpanded,
+                    bottomCardWidthPx = bottomCardWidthPx,
+                    bottomCardHeightPx = bottomCardHeightPx,
+                )
+            }
         }
-    }
 
-    val activeZoom = cam != null && cam.zoom >= TerrainStopRules.MAJOR_MIN_ZOOM &&
-        info.widthPx > 0 && info.heightPx > 0
+    val activeZoom = cam != null && cam.zoom >= TerrainStopRules.MAJOR_MIN_ZOOM && info.widthPx > 0 && info.heightPx > 0
 
-    val requiredBounds = if (activeZoom && cam != null) {
-        TerrainStopFraming.requiredBounds(cam, scene.frame, info.widthPx, info.heightPx, dp)
-    } else {
-        null
-    }
+    val requiredBounds =
+        if (activeZoom && cam != null) {
+            TerrainStopFraming.requiredBounds(cam, scene.frame, info.widthPx, info.heightPx, dp)
+        } else {
+            null
+        }
 
     var window by remember(scene.frame) { mutableStateOf<TerrainStopWindow?>(null) }
 
@@ -248,9 +253,10 @@ internal fun TerrainStopLabels(
         val req = requiredBounds ?: return@LaunchedEffect
         if (window?.bounds?.covers(req) == true) return@LaunchedEffect
         val padded = TerrainStopFraming.paddedWindow(req)
-        window = withContext(Dispatchers.Default) {
-            idx.queryWindow(padded, scene.frame, AndroidStopTextMeasurer)
-        }
+        window =
+            withContext(Dispatchers.Default) {
+                idx.queryWindow(padded, scene.frame, AndroidStopTextMeasurer)
+            }
     }
 
     if (!activeZoom || cam == null) {
@@ -283,118 +289,123 @@ internal fun TerrainStopLabels(
     val paints = remember { StopDrawPaints() }
     val palette = remember(dark, satellite) { TerrainStopRules.palette(dark, satellite) }
 
-    val framePlan = remember(
-        info,
-        activeWindow,
-        demVersion,
-        pathsVersion,
-        traffic,
-        badgeConflictVersion,
-        dp,
-        hudBoxes,
-        scene.lowMemory,
-    ) {
-        val frame = scene.frame
-        val proj = Projector(cam.viewProjection(info.widthPx, info.heightPx, dp), info.widthPx, info.heightPx)
-        val routeBoxes = TerrainStopObstacles.routeEndKeepouts(
-            paths = scene.paths,
-            frame = frame,
-            cam = cam,
-            proj = proj,
-            density = dp,
-            heightMetres = { wx, wy -> scene.heights.metres(wx, wy, 13, 13) },
-        )
-        val baseHardObstacles = if (routeBoxes.isEmpty()) hudBoxes else hudBoxes + routeBoxes
-        TerrainOverlaySync.publishHudKeepouts(frame, info.widthPx, info.heightPx, hudBoxes, baseHardObstacles)
-
-        val liveUnfocused = ArrayList<ScreenRect>(TerrainFleetBadgeRules.MAX_BADGES)
-        val liveFocused = ArrayList<ScreenRect>(2)
-        val hasTraffic = traffic != null && traffic.vehiclesCount > 0 && TerrainFleetRules.visible(cam)
-        val sawLiveBadges = if (hasTraffic) {
-            TerrainOverlaySync.projectBadgeKeepouts(frame, cam, proj, dp, liveUnfocused, liveFocused)
-        } else {
-            true
-        }
-
-        val hardObstacles = if (liveFocused.isEmpty()) baseHardObstacles else baseHardObstacles + liveFocused
-        val softObstacles = when {
-            !hasTraffic -> emptyList()
-            sawLiveBadges -> liveUnfocused
-            else -> {
-                val vehiclePoints = stops.vehiclePointsFor(traffic, frame, cam)
-                TerrainStopObstacles.projectVehicleBadgeKeepouts(
-                    worldXY = vehiclePoints,
+    val framePlan =
+        remember(
+            info,
+            activeWindow,
+            demVersion,
+            pathsVersion,
+            traffic,
+            badgeConflictVersion,
+            dp,
+            hudBoxes,
+            scene.lowMemory,
+        ) {
+            val frame = scene.frame
+            val proj = Projector(cam.viewProjection(info.widthPx, info.heightPx, dp), info.widthPx, info.heightPx)
+            val routeBoxes =
+                TerrainStopObstacles.routeEndKeepouts(
+                    paths = scene.paths,
                     frame = frame,
                     cam = cam,
                     proj = proj,
                     density = dp,
                     heightMetres = { wx, wy -> scene.heights.metres(wx, wy, 13, 13) },
                 )
-            }
-        }
+            val baseHardObstacles = if (routeBoxes.isEmpty()) hudBoxes else hudBoxes + routeBoxes
+            TerrainOverlaySync.publishHudKeepouts(frame, info.widthPx, info.heightPx, hudBoxes, baseHardObstacles)
 
-        val fallbackFlat = demVersion == 0 || info.noElevation
-        val elevationWorldZ: (Double, Double) -> Double? = { wx, wy ->
-            val m = scene.heights.metres(wx, wy, 13, 13)
-            when {
-                m != null -> frame.z(m, wy)
-                fallbackFlat -> cam.targetZ
-                else -> null
-            }
-        }
+            val liveUnfocused = ArrayList<ScreenRect>(TerrainFleetBadgeRules.MAX_BADGES)
+            val liveFocused = ArrayList<ScreenRect>(2)
+            val hasTraffic = traffic != null && traffic.vehiclesCount > 0 && TerrainFleetRules.visible(cam)
+            val sawLiveBadges =
+                if (hasTraffic) {
+                    TerrainOverlaySync.projectBadgeKeepouts(frame, cam, proj, dp, liveUnfocused, liveFocused)
+                } else {
+                    true
+                }
 
-        stops.placer.plan(
-            candidates = activeWindow.items,
-            cam = cam,
-            proj = proj,
-            frame = frame,
-            density = dp,
-            lowMemory = scene.lowMemory,
-            elevationWorldZ = elevationWorldZ,
-            checkRidgeOcclusion = !fallbackFlat,
-            hardObstacles = hardObstacles,
-            softObstacles = softObstacles,
-            previousIds = stops.previousIds,
-            previousAnchors = stops.previousAnchors,
-        )
-        stops.previousIds.clear()
-        stops.previousAnchors.clear()
-        for (i in 0 until stops.placer.count) {
-            val s = stops.placer.placed[i]
-            val id = s.item?.record?.id
-            if (id != null) {
-                stops.previousIds.add(id)
-                stops.previousAnchors[id] = s.anchor
+            val hardObstacles = if (liveFocused.isEmpty()) baseHardObstacles else baseHardObstacles + liveFocused
+            val softObstacles =
+                when {
+                    !hasTraffic -> emptyList()
+                    sawLiveBadges -> liveUnfocused
+                    else -> {
+                        val vehiclePoints = stops.vehiclePointsFor(traffic, frame, cam)
+                        TerrainStopObstacles.projectVehicleBadgeKeepouts(
+                            worldXY = vehiclePoints,
+                            frame = frame,
+                            cam = cam,
+                            proj = proj,
+                            density = dp,
+                            heightMetres = { wx, wy -> scene.heights.metres(wx, wy, 13, 13) },
+                        )
+                    }
+                }
+
+            val fallbackFlat = demVersion == 0 || info.noElevation
+            val elevationWorldZ: (Double, Double) -> Double? = { wx, wy ->
+                val m = scene.heights.metres(wx, wy, 13, 13)
+                when {
+                    m != null -> frame.z(m, wy)
+                    fallbackFlat -> cam.targetZ
+                    else -> null
+                }
             }
-        }
-        TerrainOverlaySync.publishPlacedStops(
-            frame = frame,
-            placer = stops.placer,
-            widthPx = info.widthPx,
-            heightPx = info.heightPx,
-            density = dp,
-            sawLiveBadges = sawLiveBadges,
-        )
-        val snapshot = stops.placer.buildHitSnapshot(dp)
-        val drawList = Array(stops.placer.count) { idx ->
-            val s = stops.placer.placed[idx]
-            DrawnStop(
-                item = checkNotNull(s.item),
-                anchor = s.anchor,
-                scale = s.scale,
-                alpha = s.alpha,
-                symLeft = s.symLeft,
-                symTop = s.symTop,
-                symRight = s.symRight,
-                symBottom = s.symBottom,
-                txtLeft = s.txtLeft,
-                txtTop = s.txtTop,
-                txtRight = s.txtRight,
-                txtBottom = s.txtBottom,
+
+            stops.placer.plan(
+                candidates = activeWindow.items,
+                cam = cam,
+                proj = proj,
+                frame = frame,
+                density = dp,
+                lowMemory = scene.lowMemory,
+                elevationWorldZ = elevationWorldZ,
+                checkRidgeOcclusion = !fallbackFlat,
+                hardObstacles = hardObstacles,
+                softObstacles = softObstacles,
+                previousIds = stops.previousIds,
+                previousAnchors = stops.previousAnchors,
             )
+            stops.previousIds.clear()
+            stops.previousAnchors.clear()
+            for (i in 0 until stops.placer.count) {
+                val s = stops.placer.placed[i]
+                val id = s.item?.record?.id
+                if (id != null) {
+                    stops.previousIds.add(id)
+                    stops.previousAnchors[id] = s.anchor
+                }
+            }
+            TerrainOverlaySync.publishPlacedStops(
+                frame = frame,
+                placer = stops.placer,
+                widthPx = info.widthPx,
+                heightPx = info.heightPx,
+                density = dp,
+                sawLiveBadges = sawLiveBadges,
+            )
+            val snapshot = stops.placer.buildHitSnapshot(dp)
+            val drawList =
+                Array(stops.placer.count) { idx ->
+                    val s = stops.placer.placed[idx]
+                    DrawnStop(
+                        item = checkNotNull(s.item),
+                        anchor = s.anchor,
+                        scale = s.scale,
+                        alpha = s.alpha,
+                        symLeft = s.symLeft,
+                        symTop = s.symTop,
+                        symRight = s.symRight,
+                        symBottom = s.symBottom,
+                        txtLeft = s.txtLeft,
+                        txtTop = s.txtTop,
+                        txtRight = s.txtRight,
+                        txtBottom = s.txtBottom,
+                    )
+                }
+            FrameStopPlan(snapshot, drawList)
         }
-        FrameStopPlan(snapshot, drawList)
-    }
 
     SideEffect {
         stops.onStop = currentOnStop
@@ -421,8 +432,7 @@ internal fun TerrainStopLabels(
                 val wDp = ((rightPx - leftPx) / dp).coerceAtLeast(44f).dp
                 val hDp = ((bottomPx - topPx) / dp).coerceAtLeast(44f).dp
                 Spacer(
-                    Modifier
-                        .offset { IntOffset(leftPx, topPx) }
+                    Modifier.offset { IntOffset(leftPx, topPx) }
                         .size(wDp, hDp)
                         .semantics {
                             contentDescription = place.name
@@ -460,14 +470,11 @@ private class FrameStopPlan(
 
 /** Process-wide cache of [TerrainStopIndex] paired with the loaded [Platforms] singleton. */
 internal object TerrainStopIndexCache {
-    @Volatile
-    private var cachedPlatforms: Platforms? = null
+    @Volatile private var cachedPlatforms: Platforms? = null
 
-    @Volatile
-    private var cachedIndex: TerrainStopIndex? = null
+    @Volatile private var cachedIndex: TerrainStopIndex? = null
 
-    @Volatile
-    private var testOverride: TerrainStopIndex? = null
+    @Volatile private var testOverride: TerrainStopIndex? = null
     private val lock = Any()
 
     fun peek(): TerrainStopIndex? = testOverride ?: cachedIndex
@@ -484,19 +491,32 @@ internal object TerrainStopIndexCache {
         }
     }
 
-    suspend fun get(context: Context): TerrainStopIndex? = withContext(Dispatchers.Default) {
-        testOverride?.let { return@withContext it }
-        val platforms = platformIndex(context.applicationContext) ?: return@withContext null
-        cachedIndex?.takeIf { cachedPlatforms === platforms }?.let { return@withContext it }
-        synchronized(lock) {
-            testOverride?.let { return@synchronized it }
-            cachedIndex?.takeIf { cachedPlatforms === platforms }?.let { return@synchronized it }
-            TerrainStopIndex.fromPlatforms(platforms).also { built ->
-                cachedPlatforms = platforms
-                cachedIndex = built
+    suspend fun get(context: Context): TerrainStopIndex? =
+        withContext(Dispatchers.Default) {
+            testOverride?.let {
+                return@withContext it
+            }
+            val platforms = platformIndex(context.applicationContext) ?: return@withContext null
+            cachedIndex
+                ?.takeIf { cachedPlatforms === platforms }
+                ?.let {
+                    return@withContext it
+                }
+            synchronized(lock) {
+                testOverride?.let {
+                    return@synchronized it
+                }
+                cachedIndex
+                    ?.takeIf { cachedPlatforms === platforms }
+                    ?.let {
+                        return@synchronized it
+                    }
+                TerrainStopIndex.fromPlatforms(platforms).also { built ->
+                    cachedPlatforms = platforms
+                    cachedIndex = built
+                }
             }
         }
-    }
 }
 
 /** Thread-safe cached text-width measurer invoked on background window builds (zero UI-thread JNI). */
@@ -505,33 +525,38 @@ private object AndroidStopTextMeasurer : StopTextMeasurer {
     private val boldTypeface: Typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
     private val mediumTypeface: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 
-    private val boldPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
-        textSize = REF_SIZE
-        typeface = boldTypeface
-    }
-    private val mediumPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
-        textSize = REF_SIZE
-        typeface = mediumTypeface
-    }
+    private val boldPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
+            textSize = REF_SIZE
+            typeface = boldTypeface
+        }
+    private val mediumPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
+            textSize = REF_SIZE
+            typeface = mediumTypeface
+        }
     private val cache = ConcurrentHashMap<String, Float>(512)
     private val lock = Any()
 
     override fun measureWidthDp(text: String, fontSizeDp: Float, bold: Boolean): Float {
         if (text.isEmpty()) return 0f
         val key = if (bold) "B|$text" else "M|$text"
-        val unitEm = cache[key] ?: run {
-            val measured = try {
-                synchronized(lock) {
-                    val p = if (bold) boldPaint else mediumPaint
-                    p.measureText(text) / REF_SIZE
+        val unitEm =
+            cache[key]
+                ?: run {
+                    val measured =
+                        try {
+                            synchronized(lock) {
+                                val p = if (bold) boldPaint else mediumPaint
+                                p.measureText(text) / REF_SIZE
+                            }
+                        } catch (_: Throwable) {
+                            TerrainStopRules.estimateTextWidthDp(text, 10f) / 10f
+                        }
+                    if (cache.size > 2048) cache.clear()
+                    cache[key] = measured
+                    measured
                 }
-            } catch (_: Throwable) {
-                TerrainStopRules.estimateTextWidthDp(text, 10f) / 10f
-            }
-            if (cache.size > 2048) cache.clear()
-            cache[key] = measured
-            measured
-        }
         return unitEm * fontSizeDp + 2.5f
     }
 
@@ -541,10 +566,11 @@ private object AndroidStopTextMeasurer : StopTextMeasurer {
 /** Preallocated Canvas drawing paints and symbol bitmap blitter; performs zero per-frame allocations. */
 private class StopDrawPaints {
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
-        strokeJoin = Paint.Join.ROUND
-        strokeCap = Paint.Cap.ROUND
-    }
+    private val textPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
+            strokeJoin = Paint.Join.ROUND
+            strokeCap = Paint.Cap.ROUND
+        }
     private val dstRect = RectF()
 
     fun drawStop(
@@ -559,13 +585,14 @@ private class StopDrawPaints {
         val isMajor = record.eligibleMajorZoom
         val interchangePip = isMajor && record.modeCount >= 2
 
-        val sprite = TerrainStopSymbolCache.get(
-            mode = record.primaryMode,
-            major = isMajor,
-            interchangePip = interchangePip,
-            palette = palette,
-            dp = dp,
-        )
+        val sprite =
+            TerrainStopSymbolCache.get(
+                mode = record.primaryMode,
+                major = isMajor,
+                interchangePip = interchangePip,
+                palette = palette,
+                dp = dp,
+            )
         val marginPx = TerrainStopSymbolCache.SPRITE_MARGIN_DP * stop.scale * dp
         dstRect.set(
             stop.symLeft - marginPx,
@@ -594,14 +621,16 @@ private class StopDrawPaints {
         }
     }
 
-    private fun lineStartX(stop: DrawnStop, lineWidthPx: Float): Float = when (stop.anchor) {
-        StopLabelAnchor.RIGHT -> stop.txtLeft
-        StopLabelAnchor.LEFT -> stop.txtRight - lineWidthPx
-        StopLabelAnchor.BELOW, StopLabelAnchor.ABOVE -> {
-            val center = (stop.txtLeft + stop.txtRight) * 0.5f
-            (center - lineWidthPx * 0.5f).coerceAtLeast(stop.txtLeft)
+    private fun lineStartX(stop: DrawnStop, lineWidthPx: Float): Float =
+        when (stop.anchor) {
+            StopLabelAnchor.RIGHT -> stop.txtLeft
+            StopLabelAnchor.LEFT -> stop.txtRight - lineWidthPx
+            StopLabelAnchor.BELOW,
+            StopLabelAnchor.ABOVE -> {
+                val center = (stop.txtLeft + stop.txtRight) * 0.5f
+                (center - lineWidthPx * 0.5f).coerceAtLeast(stop.txtLeft)
+            }
         }
-    }
 
     private fun drawHaloedLine(
         canvas: AndroidCanvas,
@@ -639,8 +668,8 @@ private class StopDrawPaints {
 /**
  * Bounded cache of crisp Swiss transit station symbol sprites:
  * - Rounded-square BAV/SBB-style transit signs for rail stations & multimodal interchanges;
- * - Compact circular stop discs for z15.5+ local stops.
- * Uses dedicated private 24×24 paths so UI-thread rendering never contends with GL vehicle locks.
+ * - Compact circular stop discs for z15.5+ local stops. Uses dedicated private 24×24 paths so UI-thread rendering never
+ *   contends with GL vehicle locks.
  */
 private object TerrainStopSymbolCache {
     const val SPRITE_MARGIN_DP = 2.5f
@@ -654,10 +683,10 @@ private object TerrainStopSymbolCache {
         val densityBucket: Int,
     )
 
-    private val sprites = object : LinkedHashMap<Key, Bitmap>(24, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, Bitmap>?): Boolean =
-            size > MAX_SPRITES
-    }
+    private val sprites =
+        object : LinkedHashMap<Key, Bitmap>(24, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, Bitmap>?): Boolean = size > MAX_SPRITES
+        }
 
     @Synchronized
     fun clear() {
@@ -665,54 +694,82 @@ private object TerrainStopSymbolCache {
     }
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
+    private val strokePaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
     private val boxRect = RectF()
 
-    private val railBody = Path().apply {
-        addRoundRect(5.2f, 2.8f, 18.8f, 16.5f, 3.4f, 3.4f, Path.Direction.CW)
-        moveTo(5.2f, 10.0f); lineTo(18.8f, 10.0f)
-        moveTo(8.5f, 16.5f); lineTo(6.5f, 20.5f)
-        moveTo(15.5f, 16.5f); lineTo(17.5f, 20.5f)
-        moveTo(4.0f, 20.8f); lineTo(20.0f, 20.8f)
-    }
+    private val railBody =
+        Path().apply {
+            addRoundRect(5.2f, 2.8f, 18.8f, 16.5f, 3.4f, 3.4f, Path.Direction.CW)
+            moveTo(5.2f, 10.0f)
+            lineTo(18.8f, 10.0f)
+            moveTo(8.5f, 16.5f)
+            lineTo(6.5f, 20.5f)
+            moveTo(15.5f, 16.5f)
+            lineTo(17.5f, 20.5f)
+            moveTo(4.0f, 20.8f)
+            lineTo(20.0f, 20.8f)
+        }
 
-    private val tramBody = Path().apply {
-        addRoundRect(6.0f, 5.5f, 18.0f, 17.0f, 3.0f, 3.0f, Path.Direction.CW)
-        moveTo(6.0f, 11.4f); lineTo(18.0f, 11.4f)
-        moveTo(12.0f, 5.5f); lineTo(12.0f, 3.0f)
-        moveTo(8.8f, 3.0f); lineTo(15.2f, 3.0f)
-        moveTo(9.4f, 20.4f); lineTo(10.5f, 17.0f)
-        moveTo(14.6f, 20.4f); lineTo(13.5f, 17.0f)
-    }
+    private val tramBody =
+        Path().apply {
+            addRoundRect(6.0f, 5.5f, 18.0f, 17.0f, 3.0f, 3.0f, Path.Direction.CW)
+            moveTo(6.0f, 11.4f)
+            lineTo(18.0f, 11.4f)
+            moveTo(12.0f, 5.5f)
+            lineTo(12.0f, 3.0f)
+            moveTo(8.8f, 3.0f)
+            lineTo(15.2f, 3.0f)
+            moveTo(9.4f, 20.4f)
+            lineTo(10.5f, 17.0f)
+            moveTo(14.6f, 20.4f)
+            lineTo(13.5f, 17.0f)
+        }
 
-    private val busBody = Path().apply {
-        addRoundRect(5.0f, 4.0f, 19.0f, 17.0f, 2.6f, 2.6f, Path.Direction.CW)
-        moveTo(5.0f, 10.8f); lineTo(19.0f, 10.8f)
-        moveTo(3.2f, 6.5f); lineTo(3.2f, 9.5f)
-        moveTo(20.8f, 6.5f); lineTo(20.8f, 9.5f)
-    }
+    private val busBody =
+        Path().apply {
+            addRoundRect(5.0f, 4.0f, 19.0f, 17.0f, 2.6f, 2.6f, Path.Direction.CW)
+            moveTo(5.0f, 10.8f)
+            lineTo(19.0f, 10.8f)
+            moveTo(3.2f, 6.5f)
+            lineTo(3.2f, 9.5f)
+            moveTo(20.8f, 6.5f)
+            lineTo(20.8f, 9.5f)
+        }
 
-    private val boatBody = Path().apply {
-        moveTo(3.0f, 18.5f)
-        rCubicTo(1.5f, 1.4f, 3.0f, 1.4f, 4.5f, 0f)
-        rCubicTo(1.5f, -1.4f, 3.0f, -1.4f, 4.5f, 0f)
-        rCubicTo(1.5f, 1.4f, 3.0f, 1.4f, 4.5f, 0f)
-        rCubicTo(1.5f, -1.4f, 3.0f, -1.4f, 4.5f, 0f)
-        moveTo(5.2f, 15.0f); lineTo(4.2f, 11.0f); lineTo(19.8f, 11.0f); lineTo(18.8f, 15.0f)
-        moveTo(8.0f, 11.0f); lineTo(8.0f, 6.5f); lineTo(16.0f, 6.5f); lineTo(16.0f, 11.0f)
-        moveTo(12.0f, 6.5f); lineTo(12.0f, 4.0f)
-    }
+    private val boatBody =
+        Path().apply {
+            moveTo(3.0f, 18.5f)
+            rCubicTo(1.5f, 1.4f, 3.0f, 1.4f, 4.5f, 0f)
+            rCubicTo(1.5f, -1.4f, 3.0f, -1.4f, 4.5f, 0f)
+            rCubicTo(1.5f, 1.4f, 3.0f, 1.4f, 4.5f, 0f)
+            rCubicTo(1.5f, -1.4f, 3.0f, -1.4f, 4.5f, 0f)
+            moveTo(5.2f, 15.0f)
+            lineTo(4.2f, 11.0f)
+            lineTo(19.8f, 11.0f)
+            lineTo(18.8f, 15.0f)
+            moveTo(8.0f, 11.0f)
+            lineTo(8.0f, 6.5f)
+            lineTo(16.0f, 6.5f)
+            lineTo(16.0f, 11.0f)
+            moveTo(12.0f, 6.5f)
+            lineTo(12.0f, 4.0f)
+        }
 
-    private val cableBody = Path().apply {
-        moveTo(3.0f, 5.5f); lineTo(21.0f, 3.0f)
-        moveTo(12.0f, 4.3f); lineTo(12.0f, 8.0f)
-        addRoundRect(7.0f, 8.0f, 17.0f, 18.5f, 2.5f, 2.5f, Path.Direction.CW)
-        moveTo(7.0f, 13.0f); lineTo(17.0f, 13.0f)
-    }
+    private val cableBody =
+        Path().apply {
+            moveTo(3.0f, 5.5f)
+            lineTo(21.0f, 3.0f)
+            moveTo(12.0f, 4.3f)
+            lineTo(12.0f, 8.0f)
+            addRoundRect(7.0f, 8.0f, 17.0f, 18.5f, 2.5f, 2.5f, Path.Direction.CW)
+            moveTo(7.0f, 13.0f)
+            lineTo(17.0f, 13.0f)
+        }
 
     @Synchronized
     fun get(
@@ -724,7 +781,11 @@ private object TerrainStopSymbolCache {
     ): Bitmap {
         val bucket = (dp * 8f).roundToInt().coerceIn(4, 48)
         val key = Key(mode, major, interchangePip, palette.darkGround, bucket)
-        sprites[key]?.takeIf { !it.isRecycled }?.let { return it }
+        sprites[key]
+            ?.takeIf { !it.isRecycled }
+            ?.let {
+                return it
+            }
 
         val effDp = bucket / 8f
         val bodyDp = if (major) 20f else 15.5f
@@ -832,9 +893,10 @@ internal fun clearTerrainStopCaches(deep: Boolean) {
 @Composable
 private fun rememberTouchExplorationEnabled(context: Context): Boolean {
     val am = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
-    var enabled by remember(am) {
-        mutableStateOf(am?.let { it.isEnabled && it.isTouchExplorationEnabled } == true)
-    }
+    var enabled by
+        remember(am) {
+            mutableStateOf(am?.let { it.isEnabled && it.isTouchExplorationEnabled } == true)
+        }
     DisposableEffect(am) {
         if (am == null) return@DisposableEffect onDispose {}
         val a11yListener = AccessibilityManager.AccessibilityStateChangeListener { isOn ->

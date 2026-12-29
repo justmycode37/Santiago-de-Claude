@@ -40,10 +40,19 @@ nonisolated struct StationFollower: Sendable {
     var manualAt = -Double.infinity
 
     /// A new way: what was known of the old one is forgotten.
-    mutating func reset() { last = nil; along = nil; candidate = -1; seen = 0 }
+    mutating func reset() {
+        last = nil; along = nil; candidate = -1; seen = 0
+    }
 
     /// Takes a fix; gives the step to turn to, if you have reached another.
-    mutating func take(_ fix: Fix?, model: Station3D.Model, route: StationRouter.Route?, step current: Int, playing: Bool, now: Double) -> Int? {
+    mutating func take(
+        _ fix: Fix?,
+        model: Station3D.Model,
+        route: StationRouter.Route?,
+        step current: Int,
+        playing: Bool,
+        now: Double
+    ) -> Int? {
         guard let fix else { state = State(); if !playing { along = nil }; return nil }
         let b = model.bbox, p = fix.xy, acc = max(1, fix.accuracy.flatMap { $0.isFinite ? $0 : nil } ?? 25)
         if hypot(max(b.x - p.x, 0, p.x - b.z), max(b.y - p.y, 0, p.y - b.w)) > Self.nearM {
@@ -52,9 +61,16 @@ nonisolated struct StationFollower: Sendable {
             return nil
         }
         let sureLevel = fix.sure ? fix.level : nil
-        let snap = route.flatMap { $0.same ? nil : StationRouter.snap($0, p, hint: .init(last: last, level: sureLevel)) }
-        let sameFloor = snap.map { s in sureLevel.map { abs(s.point.level - $0) < 0.6 || !StationPlan.isWalk(route!.steps[s.step].kind) } ?? true } ?? true
-        let onWay = snap.map { sameFloor && acc <= Self.maxAccuracy && $0.dist <= max(10, min(acc, Self.onWayM)) } ?? false
+        let snap = route
+            .flatMap { $0.same ? nil : StationRouter.snap($0, p, hint: .init(last: last, level: sureLevel)) }
+        let sameFloor = snap
+            .map { s in
+                sureLevel
+                    .map { abs(s.point.level - $0) < 0.6 || !StationPlan.isWalk(route!.steps[s.step].kind) } ?? true
+            } ??
+            true
+        let onWay = snap
+            .map { sameFloor && acc <= Self.maxAccuracy && $0.dist <= max(10, min(acc, Self.onWayM)) } ?? false
         var turn: Int?
         if let snap, let route, onWay {
             last = snap
@@ -64,14 +80,31 @@ nonisolated struct StationFollower: Sendable {
                     if snap.step != current {
                         seen = snap.step == candidate ? seen + 1 : 1
                         candidate = snap.step
-                        if seen >= 2 || (snap.step > current && snap.along - route.dists[route.steps[snap.step].from] > 3) { turn = snap.step; candidate = -1; seen = 0 }
+                        if seen >= 2 ||
+                            (snap.step > current && snap.along - route.dists[route.steps[snap.step].from] > 3)
+                        {
+                            turn = snap.step; candidate = -1; seen = 0
+                        }
                     } else { seen = 0 }
                 }
             }
         } else if !playing { along = nil }
-        let shown = fix.level ?? (onWay ? snap!.point.level : state.level ?? (current >= 0 ? route.map { $0.steps[min(current, $0.steps.count - 1)].level } : nil) ?? 0)
-        state = State(visible: true, xy: p, level: fix.level, levelProb: fix.levelProb, levelProbs: fix.levelProbs ?? [:], accuracy: acc, onWay: onWay,
-                      step: onWay ? snap?.step : nil, shownLevel: shown, heading: fix.heading)
+        let shown = fix.level ?? (onWay ? snap!.point.level : state.level ?? (current >= 0 ? route.map { $0.steps[min(
+            current,
+            $0.steps.count - 1
+        )].level } : nil) ?? 0)
+        state = State(
+            visible: true,
+            xy: p,
+            level: fix.level,
+            levelProb: fix.levelProb,
+            levelProbs: fix.levelProbs ?? [:],
+            accuracy: acc,
+            onWay: onWay,
+            step: onWay ? snap?.step : nil,
+            shownLevel: shown,
+            heading: fix.heading
+        )
         return turn
     }
 }

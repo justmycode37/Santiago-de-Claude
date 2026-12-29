@@ -15,7 +15,12 @@ extension AppModel {
 
 extension View {
     /// Asks for a stop's board in turns: `open` as one begins, then `ask` at once and every half minute, only while the board is looked at.
-    func boardTurns(_ turn: BoardTurn, every seconds: Double = 30, open: @escaping () async -> Void, ask: @escaping () async -> Void) -> some View {
+    func boardTurns(
+        _ turn: BoardTurn,
+        every seconds: Double = 30,
+        open: @escaping () async -> Void,
+        ask: @escaping () async -> Void
+    ) -> some View {
         task(id: turn) {
             guard turn.asks else { return }
             await open()
@@ -33,9 +38,16 @@ struct Ticking<Content: View>: View {
     @Environment(\.page) private var page
     @Environment(\.route) private var route
 
-    init(every seconds: Double, @ViewBuilder content: @escaping (Date) -> Content) { (self.seconds, self.content) = (seconds, content) }
+    init(every seconds: Double, @ViewBuilder content: @escaping (Date) -> Content) {
+        (self.seconds, self.content) = (
+            seconds,
+            content
+        )
+    }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: seconds, paused: !app.isLookedAt(page, route, search))) { _ in content(AppClock.now) }
+        TimelineView(.animation(minimumInterval: seconds, paused: !app.isLookedAt(page, route, search))) { _ in
+            content(AppClock.now)
+        }
     }
 }

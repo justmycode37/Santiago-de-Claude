@@ -7,7 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WidgetTextTest {
-    @Test fun resolvesTheAppLanguageToABundledOneOrEnglish() {
+    @Test
+    fun resolvesTheAppLanguageToABundledOneOrEnglish() {
         assertEquals("de", WidgetText.resolve("de"))
         assertEquals("de", WidgetText.resolve("de-CH"))
         assertEquals("de", WidgetText.resolve(" DE_ch "))
@@ -20,7 +21,8 @@ class WidgetTextTest {
         }
     }
 
-    @Test fun englishIsWordForWordWhatTheWidgetAlwaysSaid() {
+    @Test
+    fun englishIsWordForWordWhatTheWidgetAlwaysSaid() {
         val t = WidgetText.of("en")
         assertEquals("Updating…", t.updating())
         assertEquals("Loading departures…", t.loading())
@@ -36,27 +38,54 @@ class WidgetTextTest {
         assertEquals("+5′", t.lateNote(5))
         assertEquals("Ask for the departures again", t.refresh())
         assertEquals("Departures", t.departures())
-        assertEquals("05:02, S7 to Thun, 5 min late, 12 not 11",
-            t.spoken("05:02", "S7", "Thun", false, 5, "12", "11", true))
+        assertEquals(
+            "05:02, S7 to Thun, 5 min late, 12 not 11",
+            t.spoken("05:02", "S7", "Thun", false, 5, "12", "11", true),
+        )
         assertEquals("05:02, S7 to Thun, cancelled, 12", t.spoken("05:02", "S7", "Thun", true, 0, "12", "", false))
         assertEquals("05:02, 63 to Bern", t.spoken("05:02", "63", "Bern", false, 0, "", "", false))
     }
 
-    @Test fun everyLanguageSaysEverythingAndKeepsTheEnginesWordsAsTheyAre() {
+    @Test
+    fun everyLanguageSaysEverythingAndKeepsTheEnginesWordsAsTheyAre() {
         for (lang in listOf("de", "fr", "it")) {
             val t = WidgetText.of(lang)
             val en = WidgetText.of("en")
             assertEquals(lang, t.language)
-            val all = listOf(
-                t.updating(), t.loading(), t.noStop(), t.noDepartures(), t.couldNotLoad(), t.refresh(), t.departures(),
-                t.cancelledNote(), t.at("05:02"), t.status(Phase.FAILED, ""), t.status(Phase.FAILED, "05:02"),
-                t.status(Phase.REFUSED, ""), t.empty(Phase.REFUSED), t.refreshWithTime("05:02"),
-            )
-            val english = listOf(
-                en.updating(), en.loading(), en.noStop(), en.noDepartures(), en.couldNotLoad(), en.refresh(), en.departures(),
-                en.cancelledNote(), en.at("05:02"), en.status(Phase.FAILED, ""), en.status(Phase.FAILED, "05:02"),
-                en.status(Phase.REFUSED, ""), en.empty(Phase.REFUSED), en.refreshWithTime("05:02"),
-            )
+            val all =
+                listOf(
+                    t.updating(),
+                    t.loading(),
+                    t.noStop(),
+                    t.noDepartures(),
+                    t.couldNotLoad(),
+                    t.refresh(),
+                    t.departures(),
+                    t.cancelledNote(),
+                    t.at("05:02"),
+                    t.status(Phase.FAILED, ""),
+                    t.status(Phase.FAILED, "05:02"),
+                    t.status(Phase.REFUSED, ""),
+                    t.empty(Phase.REFUSED),
+                    t.refreshWithTime("05:02"),
+                )
+            val english =
+                listOf(
+                    en.updating(),
+                    en.loading(),
+                    en.noStop(),
+                    en.noDepartures(),
+                    en.couldNotLoad(),
+                    en.refresh(),
+                    en.departures(),
+                    en.cancelledNote(),
+                    en.at("05:02"),
+                    en.status(Phase.FAILED, ""),
+                    en.status(Phase.FAILED, "05:02"),
+                    en.status(Phase.REFUSED, ""),
+                    en.empty(Phase.REFUSED),
+                    en.refreshWithTime("05:02"),
+                )
             for ((i, word) in all.withIndex()) {
                 assertTrue("$lang #$i is empty", word.isNotBlank())
                 assertFalse("$lang #$i still English: $word", word == english[i])
@@ -74,29 +103,41 @@ class WidgetTextTest {
         }
     }
 
-    @Test fun germanReadsWell() {
+    @Test
+    fun germanReadsWell() {
         val t = WidgetText.of("de")
         assertEquals("Stand 05:02", t.at("05:02"))
         assertEquals("Keine Verbindung · Stand 05:02", t.status(Phase.FAILED, "05:02"))
         assertEquals("Fällt aus", t.cancelledNote())
-        assertEquals("05:02, S7 nach Thun, 1 Minute Verspätung, 12 statt 11",
-            t.spoken("05:02", "S7", "Thun", false, 1, "12", "11", true))
-        assertEquals("05:02, S7 nach Thun, 7 Minuten Verspätung", t.spoken("05:02", "S7", "Thun", false, 7, "", "", false))
+        assertEquals(
+            "05:02, S7 nach Thun, 1 Minute Verspätung, 12 statt 11",
+            t.spoken("05:02", "S7", "Thun", false, 1, "12", "11", true),
+        )
+        assertEquals(
+            "05:02, S7 nach Thun, 7 Minuten Verspätung",
+            t.spoken("05:02", "S7", "Thun", false, 7, "", "", false),
+        )
         assertEquals("05:02, IC 8 nach Chur, fällt aus", t.spoken("05:02", "IC 8", "Chur", true, 0, "", "", false))
     }
 
-    @Test fun frenchAndItalianReadWell() {
+    @Test
+    fun frenchAndItalianReadWell() {
         val fr = WidgetText.of("fr")
-        assertEquals("05:02, S7 vers Thoune, 4 minutes de retard, 12 au lieu de 11",
-            fr.spoken("05:02", "S7", "Thoune", false, 4, "12", "11", true))
+        assertEquals(
+            "05:02, S7 vers Thoune, 4 minutes de retard, 12 au lieu de 11",
+            fr.spoken("05:02", "S7", "Thoune", false, 4, "12", "11", true),
+        )
         assertEquals("Supprimé", fr.cancelledNote())
         val ita = WidgetText.of("it")
-        assertEquals("05:02, S7 per Thun, 4 minuti di ritardo, 12 anziché 11",
-            ita.spoken("05:02", "S7", "Thun", false, 4, "12", "11", true))
+        assertEquals(
+            "05:02, S7 per Thun, 4 minuti di ritardo, 12 anziché 11",
+            ita.spoken("05:02", "S7", "Thun", false, 4, "12", "11", true),
+        )
         assertEquals("Soppresso", ita.cancelledNote())
     }
 
-    @Test fun phaseComesFromTheKindOrFromWhatAnOlderAppKept() {
+    @Test
+    fun phaseComesFromTheKindOrFromWhatAnOlderAppKept() {
         assertEquals(Phase.REFUSED, Phase.of("refused", null, 0, 0))
         assertEquals(Phase.FAILED, Phase.of("fail", "At 05:02", 5, 0))
         assertEquals(Phase.OK, Phase.of("ok", "No connection", 5, 3))
@@ -108,7 +149,8 @@ class WidgetTextTest {
         assertEquals(Phase.LOADING, Phase.of("nonsense", null, 0, 0))
     }
 
-    @Test fun shortcutLabelsFollowTheAppLanguage() {
+    @Test
+    fun shortcutLabelsFollowTheAppLanguage() {
         assertEquals("Departures", ShortcutText.departures("en").short)
         assertEquals("Abfahrten", ShortcutText.departures("de-CH").short)
         assertEquals("Départs", ShortcutText.departures("fr").short)

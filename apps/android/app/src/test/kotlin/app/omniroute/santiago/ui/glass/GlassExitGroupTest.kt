@@ -104,7 +104,7 @@ class GlassExitGroupTest {
     fun liveGlassAloneCountsUntilTheMapIsDetached() {
         val group = GlassExitGroup()
         show { CompositionLocalProvider(LocalGlassExitGroup provides group) { Control(GlassKind.BAR) } }
-        val map = GlassRegistry.Listener { }
+        val map = GlassRegistry.Listener {}
         glass.attach(map)
         glass.showLive(setOf(glass.registered.single().id))
         assertTrue(group.pending)

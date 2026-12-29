@@ -108,13 +108,5 @@
         }
       ]
     }
-  },
-  "differs": [
-    {
-      "app": "android",
-      "at": "opened.steps.1.lasts",
-      "shows": "< 1 min",
-      "known": "android-under-a-minute"
-    }
-  ]
+  }
 }

@@ -18,12 +18,23 @@ nonisolated struct JourneyStations: Sendable {
 
     static let nearKm = 0.5, platformNearKm = 0.8
 
-    init(_ t: JourneyTimeline?, user: CLLocationCoordinate2D? = nil, startIsChosen: Bool = false, destination: CLLocationCoordinate2D? = nil) {
+    init(
+        _ t: JourneyTimeline?,
+        user: CLLocationCoordinate2D? = nil,
+        startIsChosen: Bool = false,
+        destination: CLLocationCoordinate2D? = nil
+    ) {
         timeline = t; self.user = user; self.startIsChosen = startIsChosen; self.destination = destination
     }
 
-    private func km(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double { OutsideModel.distanceM(a, b) / 1000 }
-    private static func key(_ c: Kante_V1_StopCall) -> String? { Station3DCatalog.modelKey(for: c.uic) }
+    private func km(_ a: CLLocationCoordinate2D,
+                    _ b: CLLocationCoordinate2D) -> Double
+    {
+        GuidanceMath.distance(a, b) / 1000
+    }
+    private static func key(_ c: Kante_V1_StopCall) -> String? {
+        Station3DCatalog.modelKey(for: c.uic)
+    }
 
     // MARK: - Steps
 
@@ -33,11 +44,36 @@ nonisolated struct JourneyStations: Sendable {
         let st = t.steps[i], day = st.t0.map { SwissTime.date(Date(timeIntervalSince1970: $0)) }
         if let c = core(i, from: user) {
             var board: StationTrain?, alight: StationTrain?
-            if st.kind == .walk ? st.next != nil : st.next.flatMap({ Self.key(t.rides[$0].from) }) == c.key { board = st.nextRide.flatMap { train($0, .board) } }
-            if st.kind == .walk ? st.next == nil : st.from.flatMap({ Self.key(t.rides[$0].to) }) == c.key { alight = st.prevRide.flatMap { train($0, .alight) } }
-            return Station3DRequest(stationID: c.key, from: c.from, to: c.to, board: board, alight: alight, day: day, step: i)
+            if st.kind == .walk ? st.next != nil : st.next.flatMap({ Self.key(t.rides[$0].from) }) == c
+                .key
+            { board = st.nextRide.flatMap { train(
+                $0,
+                .board
+            ) } }
+            if st.kind == .walk ? st.next == nil : st.from.flatMap({ Self.key(t.rides[$0].to) }) == c
+                .key
+            { alight = st.prevRide.flatMap { train(
+                $0,
+                .alight
+            ) } }
+            return Station3DRequest(
+                stationID: c.key,
+                from: c.from,
+                to: c.to,
+                board: board,
+                alight: alight,
+                day: day,
+                step: i
+            )
         }
-        return layoutEnd(st, in: t).map { Station3DRequest(stationID: $0.key, title: $0.call.stopName, to: Self.edge($0.call), walk: walk(st, boarding: $0.boarding), day: day, step: i) }
+        return layoutEnd(st, in: t).map { Station3DRequest(
+            stationID: $0.key,
+            title: $0.call.stopName,
+            to: Self.edge($0.call),
+            walk: walk(st, boarding: $0.boarding),
+            day: day,
+            step: i
+        ) }
     }
 
     /// Whether a walk or a change has a station view, without working it out: where you are makes no difference to that.
@@ -46,11 +82,18 @@ nonisolated struct JourneyStations: Sendable {
         return core(i) != nil || layoutEnd(t.steps[i], in: t) != nil
     }
     /// The end of a walk that is at a station with a layout: where you get on, else where you got off.
-    private func layoutEnd(_ st: JourneyStep, in t: JourneyTimeline) -> (key: String, call: Kante_V1_StopCall, boarding: Bool)? {
+    private func layoutEnd(_ st: JourneyStep,
+                           in t: JourneyTimeline) -> (key: String, call: Kante_V1_StopCall, boarding: Bool)?
+    {
         for boarding in [true, false] {
             guard let n = boarding ? st.next : st.from else { continue }
-            let ride = t.rides[n], call = boarding ? ride.from : ride.to, mode = (boarding ? ride.legs.first : ride.legs.last)?.line.mode
-            if mode == .rail || mode == .rack, let key = Station3DCatalog.layoutKey(for: call.uic) { return (key, call, boarding) }
+            let ride = t.rides[n], call = boarding ? ride.from : ride.to,
+                mode = (boarding ? ride.legs.first : ride.legs.last)?.line.mode
+            if mode == .rail || mode == .rack, let key = Station3DCatalog.layoutKey(for: call.uic) { return (
+                key,
+                call,
+                boarding
+            ) }
         }
         return nil
     }
@@ -66,7 +109,9 @@ nonisolated struct JourneyStations: Sendable {
     static func part(ofStep i: Int, in t: JourneyTimeline) -> Int? {
         guard t.steps.indices.contains(i) else { return nil }
         let st = t.steps[i], parts = t.journey.parts
-        func ride(_ n: Int) -> Int? { parts.indices.filter { parts[$0].ride != nil }.dropFirst(n).first }
+        func ride(_ n: Int) -> Int? {
+            parts.indices.filter { parts[$0].ride != nil }.dropFirst(n).first
+        }
         switch st.kind {
         case .ride: return st.ride.flatMap(ride)
         case .walk, .change:
@@ -76,16 +121,33 @@ nonisolated struct JourneyStations: Sendable {
         }
     }
 
-    private static func edge(_ c: Kante_V1_StopCall) -> Point? { c.quay.label.isEmpty ? nil : .platform(uic: c.uic, ref: c.quay.label) }
+    private static func edge(_ c: Kante_V1_StopCall) -> Point? {
+        c.quay.label.isEmpty ? nil : .platform(
+            uic: c.uic,
+            ref: c.quay.label
+        )
+    }
 
     /// The walk as the journey has it, for a layout.
     private func walk(_ st: JourneyStep, boarding: Bool) -> StationJourneyWalk {
-        guard let p = st.parts else { return .init(parts: st.lines.map { .init(coords: $0, approx: true) }, boarding: boarding) }
+        guard let p = st.parts else { return .init(
+            parts: st.lines.map { .init(coords: $0, approx: true) },
+            boarding: boarding
+        ) }
         return Self.walk(p, boarding: boarding)
     }
     static func walk(_ p: WalkParts, boarding: Bool) -> StationJourneyWalk {
-        .init(parts: [.init(coords: p.coordinates, levels: p.levels, directions: p.directions.map { .init(coords: $0.coordinates, text: $0.text, connector: $0.connector) },
-                            approx: p.approximate || p.noPath, approxFrom: p.approxFrom, approxTo: p.approxTo)], boarding: boarding)
+        .init(
+            parts: [.init(
+                coords: p.coordinates,
+                levels: p.levels,
+                directions: p.directions.map { .init(coords: $0.coordinates, text: $0.text, connector: $0.connector) },
+                approx: p.approximate || p.noPath,
+                approxFrom: p.approxFrom,
+                approxTo: p.approxTo
+            )],
+            boarding: boarding
+        )
     }
 
     // MARK: - Platforms
@@ -103,22 +165,40 @@ nonisolated struct JourneyStations: Sendable {
             switch self {
             case .explore: String(localized: "3D view")
             case .route: String(localized: "3D route")
-            case .layout(_, let inJourney): inJourney ? String(localized: "3D view") : String(localized: "3D station layout")
+            case .layout(_, let inJourney): inJourney ? String(localized: "3D view") :
+                String(localized: "3D station layout")
             }
         }
     }
 
     /// The 3D view a platform (or, with `whole`, a station) offers. `step`: the journey's step you are at, looked at first.
-    func platform(uic: String, name: String, ref: String, at c: CLLocationCoordinate2D?, level: Double? = nil, whole: Bool = false, step: Int? = nil) -> PlatformView? {
-        let visit = visit(uic, ref, step), near = whole ? nil : c.flatMap { c in user.flatMap { km($0, c) < Self.platformNearKm ? $0 : nil } }
+    func platform(
+        uic: String,
+        name: String,
+        ref: String,
+        at c: CLLocationCoordinate2D?,
+        level: Double? = nil,
+        whole: Bool = false,
+        step: Int? = nil
+    ) -> PlatformView? {
+        let visit = visit(uic, ref, step),
+            near = whole ? nil : c.flatMap { c in user.flatMap { km($0, c) < Self.platformNearKm ? $0 : nil } }
         let here = near.map { Point.coordinate(latitude: $0.latitude, longitude: $0.longitude) }
         if let key = Station3DCatalog.modelKey(for: uic) {
             if let visit, let r = request(forStep: visit.step), r.stationID == key { return .route(r) }
-            let to = whole ? nil : ref.isEmpty ? c.map { Point.coordinate(latitude: $0.latitude, longitude: $0.longitude, level: level) } : Point.platform(uic: uic, ref: ref, at: c, level: level)
+            let to = whole ? nil : ref.isEmpty ? c.map { Point.coordinate(
+                latitude: $0.latitude,
+                longitude: $0.longitude,
+                level: level
+            ) } : Point.platform(uic: uic, ref: ref, at: c, level: level)
             return .explore(Station3DRequest(stationID: key, from: to == nil ? nil : here, to: to, explore: true))
         }
         guard let key = Station3DCatalog.layoutKey(for: uic) else { return nil }
-        var r = Station3DRequest(stationID: key, title: name, to: ref.isEmpty ? nil : .platform(uic: Station3DCatalog.uic(of: uic) ?? uic, ref: ref, at: c, level: level))
+        var r = Station3DRequest(
+            stationID: key,
+            title: name,
+            to: ref.isEmpty ? nil : .platform(uic: Station3DCatalog.uic(of: uic) ?? uic, ref: ref, at: c, level: level)
+        )
         if let visit, let t = timeline {
             r.walk = walk(t.steps[visit.step], boarding: visit.boarding)
             r.step = visit.step
@@ -131,7 +211,9 @@ nonisolated struct JourneyStations: Sendable {
     private func visit(_ uic: String, _ ref: String, _ step: Int?) -> (step: Int, boarding: Bool)? {
         guard let t = timeline, let uic = Station3DCatalog.uic(of: uic) else { return nil }
         let pk = StationRouter.platformKey
-        for i in [step].compactMap({ $0 }).filter(t.steps.indices.contains) + Array(t.steps.indices) where t.steps[i].isFoot {
+        for i in [step].compactMap({ $0 }).filter(t.steps.indices.contains) + Array(t.steps.indices)
+            where t.steps[i].isFoot
+        {
             for boarding in [true, false] {
                 guard let n = boarding ? t.steps[i].next : t.steps[i].from else { continue }
                 let call = boarding ? t.rides[n].from : t.rides[n].to
@@ -148,17 +230,31 @@ nonisolated struct JourneyStations: Sendable {
 
     /// The model and both ends of a walk or a change, as the journey has it: what `StationWalks` is asked for it. From where the traveller was when it was planned,
     /// to the metre: the walk's line begins at the next way, and from there the station can be entered on another floor.
-    func ends(ofWalk i: Int) -> (key: String, from: Point, to: Point)? { core(i, from: plannedFrom(i)).map { ($0.key, $0.from, $0.to) } }
+    func ends(ofWalk i: Int) -> (key: String, from: Point, to: Point)? {
+        core(i, from: plannedFrom(i)).map { (
+            $0.key,
+            $0.from,
+            $0.to
+        ) }
+    }
     private func plannedFrom(_ i: Int) -> CLLocationCoordinate2D? {
-        guard let t = timeline, let p = Self.part(ofStep: i, in: t), let w = t.journey.plannedParts[p].walk, w.from.hasPos else { return nil }
+        guard let t = timeline, let p = Self.part(ofStep: i, in: t), let w = t.journey.plannedParts[p].walk,
+              w.from.hasPos else { return nil }
         return w.from.pos.coordinate
     }
 
     private struct Core { var key: String; var from: Point; var to: Point }
 
-    private func at(_ c: CLLocationCoordinate2D, _ label: String?) -> Point { .coordinate(latitude: c.latitude, longitude: c.longitude, label: label) }
+    private func at(_ c: CLLocationCoordinate2D, _ label: String?) -> Point {
+        .coordinate(
+            latitude: c.latitude,
+            longitude: c.longitude,
+            label: label
+        )
+    }
     private func end(_ c: Kante_V1_StopCall, _ p: PlatformPoint?) -> Point {
-        let ref = QuayText.label(c) ?? p?.edge?.ref ?? "", pos = p?.coordinate ?? (c.quay.hasPos ? c.quay.pos.coordinate : nil), level = p?.edge?.level
+        let ref = QuayText.label(c) ?? p?.edge?.ref ?? "",
+            pos = p?.coordinate ?? (c.quay.hasPos ? c.quay.pos.coordinate : nil), level = p?.edge?.level
         if ref.isEmpty { return Point(latitude: pos?.latitude, longitude: pos?.longitude, level: level) }
         var out = Point.platform(uic: c.uic, ref: ref, at: pos, level: level)
         // (the ride's line on the map ends there, so the walk begins there: `pos` is the middle of its sectors, where they are known. Where only the station's
@@ -166,22 +262,31 @@ nonisolated struct JourneyStations: Sendable {
         out.isSpot = pos != nil && c.quay.precision == .edge
         return out
     }
-    private func rideStep(_ n: Int?) -> JourneyStep? { n.flatMap { n in timeline?.steps.first { $0.kind == .ride && $0.ride == n } } }
+    private func rideStep(_ n: Int?) -> JourneyStep? {
+        n.flatMap { n in
+            timeline?.steps.first { $0.kind == .ride && $0.ride == n }
+        }
+    }
 
     /// `from`: where the traveller is, for the walk at the start. Nil: that walk begins where its line does, as it does where the start was chosen.
     private func core(_ i: Int, from user: CLLocationCoordinate2D? = nil) -> Core? {
         guard let t = timeline else { return nil }
         let st = t.steps[i]
         if st.kind == .walk, let n = st.next {
-            let ride = t.rides[n], to = end(ride.from, rideStep(st.nextRide)?.depAt), here = startIsChosen || st.via != nil ? nil : user
+            let ride = t.rides[n], to = end(ride.from, rideStep(st.nextRide)?.depAt),
+                here = startIsChosen || st.via != nil ? nil : user
             guard let key = Self.key(ride.from), let start = here ?? st.lines.first?.first else { return nil }
             let far = to.coordinate.map { km(start, $0) > Self.nearKm } ?? false
-            let label = far ? String(localized: "the way in") : here != nil ? nil : st.via != nil ? t.vias(at: st).first?.place.title ?? String(localized: "Via") : String(localized: "the start")
+            let label = far ? String(localized: "the way in") : here != nil ? nil : st.via != nil ? t.vias(at: st)
+                .first?.place.title ?? String(localized: "Via") : String(localized: "the start")
             return Core(key: key, from: at(start, label), to: to)
         }
         if st.kind == .walk {
             guard let n = st.from, let key = Self.key(t.rides[n].to),
-                  let goal = (st.via == .to ? t.vias(at: st).first.map { CLLocationCoordinate2D(latitude: $0.place.latitude, longitude: $0.place.longitude) } ?? st.end : destination) ?? st.lines.last?.last else { return nil }
+                  let goal = (st.via == .to ? t.vias(at: st).first.map { CLLocationCoordinate2D(
+                      latitude: $0.place.latitude,
+                      longitude: $0.place.longitude
+                  ) } ?? st.end : destination) ?? st.lines.last?.last else { return nil }
             return Core(key: key, from: end(t.rides[n].to, rideStep(st.prevRide)?.arrAt), to: at(goal, st.toName))
         }
         guard st.kind == .change, let p = st.from, let n = st.next else { return nil }
@@ -201,44 +306,79 @@ nonisolated struct JourneyStations: Sendable {
         guard let first = p.first else { return nil }
         var to: CLLocationCoordinate2D?, run = 0.0
         for (a, b) in zip(p, p.dropFirst()) {
-            let d = OutsideModel.distanceM(a, b)
+            let d = GuidanceMath.distance(a, b)
             if d > 0, run + d >= m {
                 let k = (m - run) / d
-                to = .init(latitude: a.latitude + (b.latitude - a.latitude) * k, longitude: a.longitude + (b.longitude - a.longitude) * k)
+                to = .init(
+                    latitude: a.latitude + (b.latitude - a.latitude) * k,
+                    longitude: a.longitude + (b.longitude - a.longitude) * k
+                )
                 break
             }
             run += d; to = b
         }
-        guard let to, OutsideModel.distanceM(first, to) >= 1e-6 else { return nil }
+        guard let to, GuidanceMath.distance(first, to) >= 1e-6 else { return nil }
         return (LiveGeo.bearing(first, to) + (atEnd ? 180 : 0)).truncatingRemainder(dividingBy: 360)
     }
 
     /// A ride as the coach planning knows it, without the walks at its ends.
     func ride(_ n: Int, _ role: StationTrain.Role) -> StationTrain? {
-        guard let t = timeline, t.rides.indices.contains(n), let step = rideStep(n), let first = t.rides[n].legs.first, let last = t.rides[n].legs.last else { return nil }
+        guard let t = timeline, t.rides.indices.contains(n), let step = rideStep(n), let first = t.rides[n].legs.first,
+              let last = t.rides[n].legs.last else { return nil }
         let r = t.rides[n], mode: StationTrain.Mode
-        switch first.line.mode { case .rail: mode = .train; case .tram: mode = .tram; case .bus: mode = .bus; default: return nil }
+        switch first.line
+            .mode { case .rail: mode = .train; case .tram: mode = .tram; case .bus: mode = .bus; default: return nil }
         let bc = r.from, ac = r.to
         var bh = first.straightHops.contains(0) ? nil : Self.bearing(Polyline.decode(first.path), atEnd: false)
-        var ah = last.straightHops.contains(UInt32(last.intermediate.count)) ? nil : Self.bearing(Polyline.decode(last.path), atEnd: true)
+        var ah = last.straightHops.contains(UInt32(last.intermediate.count)) ? nil : Self.bearing(
+            Polyline.decode(last.path),
+            atEnd: true
+        )
         if mode != .train {
-            func line(_ a: CLLocationCoordinate2D?, _ b: CLLocationCoordinate2D?) -> Double? { a.flatMap { a in b.flatMap { a.isSame(as: $0) ? nil : LiveGeo.bearing(a, $0) } } }
+            func line(_ a: CLLocationCoordinate2D?, _ b: CLLocationCoordinate2D?) -> Double? {
+                a.flatMap { a in
+                    b.flatMap { a.isSame(as: $0) ? nil : LiveGeo.bearing(
+                        a,
+                        $0
+                    ) }
+                }
+            }
             let g0 = Polyline.decode(first.geometry), g1 = Polyline.decode(last.geometry)
             bh = bh ?? (first.hasBearing ? Double(first.bearing) : line(g0.first, g0.dropFirst().first))
             ah = ah ?? line(g1.dropLast().last, g1.last)
         }
         func end(_ c: Kante_V1_StopCall, _ p: PlatformPoint?, _ h: Double?) -> StationTrain.End {
-            .init(uic: c.uic, ref: c.quay.label, sectors: c.quay.hasSectors ? c.quay.sectors : "", name: c.stopName, at: p?.coordinate, heading: h)
+            .init(
+                uic: c.uic,
+                ref: c.quay.label,
+                sectors: c.quay.hasSectors ? c.quay.sectors : "",
+                name: c.stopName,
+                at: p?.coordinate,
+                heading: h
+            )
         }
-        let board = end(bc, step.depAt, bh), alight = end(ac, step.arrAt, ah), leg = role == .board ? first : last, section = TrainSplit(legs: r.legs)?.destination
-        func level(_ o: Kante_V1_OccupancyLevel) -> Int? { switch o { case .low: 1; case .medium: 2; case .high: 3; default: nil } }
-        let o1 = bc.hasOccupancy ? level(bc.occupancy.first) : nil, o2 = bc.hasOccupancy ? level(bc.occupancy.second) : nil
-        var out = StationTrain(id: [first.tripID, first.serviceDate, board.uic, alight.uic, section ?? ""].joined(separator: "|"), mode: mode, role: role, board: board, alight: alight)
+        let board = end(bc, step.depAt, bh), alight = end(ac, step.arrAt, ah), leg = role == .board ? first : last,
+            section = TrainSplit(legs: r.legs)?.destination
+        func level(_ o: Kante_V1_OccupancyLevel)
+            -> Int?
+        {
+            switch o { case .low: 1; case .medium: 2; case .high: 3; default: nil }
+        }
+        let o1 = bc.hasOccupancy ? level(bc.occupancy.first) : nil,
+            o2 = bc.hasOccupancy ? level(bc.occupancy.second) : nil
+        var out = StationTrain(
+            id: [first.tripID, first.serviceDate, board.uic, alight.uic, section ?? ""].joined(separator: "|"),
+            mode: mode,
+            role: role,
+            board: board,
+            alight: alight
+        )
         out.through = r.legs.count == 1
         out.number = leg.hasNumber ? leg.number : ""
         out.trip = leg.tripID.isEmpty ? nil : leg.tripID
         out.tripDay = leg.serviceDate.isEmpty ? nil : leg.serviceDate
-        out.operatorName = leg.line.operator; out.category = leg.line.category; out.line = leg.line.name; out.headsign = first.headsign
+        out.operatorName = leg.line.operator; out.category = leg.line.category; out.line = leg.line.name; out
+            .headsign = first.headsign
         out.section = section; out.day = first.serviceDate
         out.departure = (bc.timetabledDep ?? bc.expectedDep).map(Double.init)
         out.occupancy = o1 != nil || o2 != nil ? TrainCrowd(first: o1, second: o2) : nil
@@ -248,26 +388,40 @@ nonisolated struct JourneyStations: Sendable {
 
     /// The same with the walks at both ends, the train you come from and the trains in a row. (Which coach is best is asked for the platform as a whole.)
     func train(_ n: Int, _ role: StationTrain.Role, inChain: Bool = false) -> StationTrain? {
-        guard let t = timeline, var out = ride(n, role), out.mode != .train || !out.ref.isEmpty, let i = t.steps.firstIndex(where: { $0.kind == .ride && $0.ride == n }) else { return nil }
+        guard let t = timeline, var out = ride(n, role), out.mode != .train || !out.ref.isEmpty,
+              let i = t.steps.firstIndex(where: { $0.kind == .ride && $0.ride == n }) else { return nil }
         let before = i > 0 ? i - 1 : nil, after = i + 1 < t.steps.count ? i + 1 : nil
         out.board.key = Self.key(t.rides[n].from)
         out.alight.key = Self.key(t.rides[n].to)
         if let c = before.flatMap({ foot($0) }), c.key == out.board.key { out.board.walk = c.from.anywhere }
         if let c = after.flatMap({ foot($0) }), c.key == out.alight.key { out.alight.walk = c.to.anywhere }
-        if role == .board, !inChain, let before, t.steps[before].kind == .change, let p = t.steps[before].prevRide { out.board.via = train(p, .alight, inChain: true) }
+        if role == .board, !inChain, let before, t.steps[before].kind == .change,
+           let p = t.steps[before].prevRide
+        { out.board.via = train(
+            p,
+            .alight,
+            inChain: true
+        ) }
         if !inChain, out.mode == .train {
             let row = chain(i).map { train(t.steps[$0].ride!, .board, inChain: true) }
             if row.count > 1, !row.contains(where: { $0 == nil }) { out.chain = row.compactMap { $0 } }
         }
         return out
     }
-    private func foot(_ i: Int) -> Core? { timeline!.steps[i].isFoot ? core(i) : nil }
+    private func foot(_ i: Int) -> Core? {
+        timeline!.steps[i].isFoot ? core(i) : nil
+    }
 
     /// The trains that follow each other with only a change between.
     private func chain(_ i: Int) -> [Int] {
         let s = timeline!.steps, rides = timeline!.rides
-        func isTrain(_ k: Int) -> Bool { s.indices.contains(k) && s[k].kind == .ride && rides[s[k].ride!].legs.first?.line.mode == .rail }
-        func isChange(_ k: Int) -> Bool { s.indices.contains(k) && s[k].kind == .change }
+        func isTrain(_ k: Int) -> Bool {
+            s.indices.contains(k) && s[k].kind == .ride && rides[s[k].ride!].legs.first?
+                .line.mode == .rail
+        }
+        func isChange(_ k: Int) -> Bool {
+            s.indices.contains(k) && s[k].kind == .change
+        }
         var out = [i], j = i
         while isChange(j - 1), isTrain(j - 2) { j -= 2; out.insert(j, at: 0) }
         j = i

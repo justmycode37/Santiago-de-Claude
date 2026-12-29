@@ -5,16 +5,23 @@ import app.omniroute.santiago.storage.paces
 import kotlin.math.abs
 
 /**
- * The introduction for a first visit, as on the web (docs/onboarding.md, apps/web/src/onboarding.ts): a welcome page, the demo,
- * two questions (walking speed, access needs), then the map. Pure: no Compose, no Android. Every answer is written
- * straight into the settings by the caller; nothing here is kept on its own.
+ * The introduction for a first visit, as on the web (docs/onboarding.md, apps/web/src/onboarding.ts): a welcome page,
+ * the demo, two questions (walking speed, access needs), then the map. Pure: no Compose, no Android. Every answer is
+ * written straight into the settings by the caller; nothing here is kept on its own.
  */
-internal enum class IntroPage { Welcome, Demo, Speed, Access }
+internal enum class IntroPage {
+    Welcome,
+    Demo,
+    Speed,
+    Access,
+}
 
 /** What a button or the back gesture leads to. [Finish] leaves the introduction (Planner.back() marks it done). */
 internal sealed interface IntroStep {
     data class Show(val page: IntroPage) : IntroStep
+
     data object Finish : IntroStep
+
     /** Not ours to handle: the app's own Back (on the welcome page that closes the introduction, marked done). */
     data object Leave : IntroStep
 }
@@ -27,27 +34,30 @@ internal object IntroFlow {
     fun toQuestions(): IntroStep = IntroStep.Show(IntroPage.Speed)
 
     /** The primary button of each page. */
-    fun forward(page: IntroPage): IntroStep = when (page) {
-        IntroPage.Welcome -> showDemo()
-        IntroPage.Demo -> toQuestions()
-        IntroPage.Speed -> IntroStep.Show(IntroPage.Access)
-        IntroPage.Access -> IntroStep.Finish
-    }
+    fun forward(page: IntroPage): IntroStep =
+        when (page) {
+            IntroPage.Welcome -> showDemo()
+            IntroPage.Demo -> toQuestions()
+            IntroPage.Speed -> IntroStep.Show(IntroPage.Access)
+            IntroPage.Access -> IntroStep.Finish
+        }
 
     /** The back gesture (and the quiet "Back" buttons). During the demo it leads on, as its button does. */
-    fun back(page: IntroPage): IntroStep = when (page) {
-        IntroPage.Welcome -> IntroStep.Leave
-        IntroPage.Demo -> toQuestions()
-        IntroPage.Speed -> IntroStep.Show(IntroPage.Welcome)
-        IntroPage.Access -> IntroStep.Show(IntroPage.Speed)
-    }
+    fun back(page: IntroPage): IntroStep =
+        when (page) {
+            IntroPage.Welcome -> IntroStep.Leave
+            IntroPage.Demo -> toQuestions()
+            IntroPage.Speed -> IntroStep.Show(IntroPage.Welcome)
+            IntroPage.Access -> IntroStep.Show(IntroPage.Speed)
+        }
 
     /** "Question 1 of 2" etc.; null on the pages that are not a question. */
-    fun questionNumber(page: IntroPage): Int? = when (page) {
-        IntroPage.Speed -> 1
-        IntroPage.Access -> 2
-        else -> null
-    }
+    fun questionNumber(page: IntroPage): Int? =
+        when (page) {
+            IntroPage.Speed -> 1
+            IntroPage.Access -> 2
+            else -> null
+        }
 
     /** +1 when moving forward in the flow, -1 when going back, 0 when staying on the same page. */
     fun transitionDirection(from: IntroPage, to: IntroPage): Int = to.ordinal.compareTo(from.ordinal)
@@ -58,10 +68,14 @@ internal data class SpeedChoice(val label: String, val kmh: Double, val note: St
 
 internal object IntroChoices {
     private val labels = listOf("Slow", "Relaxed", "Normal", "Brisk", "Fast")
-    private val notes = listOf(
-        "A careful pace, or with small children", "A stroll", "The pace timetables assume",
-        "Walking with a purpose", "Almost a jog",
-    )
+    private val notes =
+        listOf(
+            "A careful pace, or with small children",
+            "A stroll",
+            "The pace timetables assume",
+            "Walking with a purpose",
+            "Almost a jog",
+        )
 
     val speeds: List<SpeedChoice> = paces.mapIndexed { i, kmh ->
         SpeedChoice(labels.getOrElse(i) { "$kmh km/h" }, kmh, if (paces.size == notes.size) notes[i] else "")
@@ -74,14 +88,15 @@ internal object IntroChoices {
     fun chooseSpeed(prefs: Preferences, index: Int): Preferences =
         prefs.copy(walkKmh = speeds[index.coerceIn(speeds.indices)].kmh)
 
-    fun formatKmh(kmh: Double): String =
-        (if (kmh % 1.0 == 0.0) kmh.toLong().toString() else kmh.toString()) + " km/h"
+    fun formatKmh(kmh: Double): String = (if (kmh % 1.0 == 0.0) kmh.toLong().toString() else kmh.toString()) + " km/h"
 }
 
 /** Optional 24×24 SVG circle element accompanying an access-need stroked path (`apps/web/src/onboarding.ts`, NEEDS). */
 internal data class NeedCircle(val cx: Float, val cy: Float, val r: Float, val filled: Boolean)
 
-/** The access needs asked for: switches of Settings › Walking and accessibility (`apps/web/src/onboarding.ts`, NEEDS). */
+/**
+ * The access needs asked for: switches of Settings › Walking and accessibility (`apps/web/src/onboarding.ts`, NEEDS).
+ */
 internal enum class Need(
     val title: String,
     val note: String,
@@ -122,31 +137,35 @@ internal enum class Need(
         iconCircle = NeedCircle(cx = 12f, cy = 12f, r = 3f, filled = false),
     );
 
-    fun isOn(p: Preferences): Boolean = when (this) {
-        Wheelchair -> p.wheelchair
-        StepFree -> p.stepFree
-        FewerStairs -> p.fewerStairs
-        NoEscalators -> p.noEscalators
-        LowVision -> p.lowVision
-    }
+    fun isOn(p: Preferences): Boolean =
+        when (this) {
+            Wheelchair -> p.wheelchair
+            StepFree -> p.stepFree
+            FewerStairs -> p.fewerStairs
+            NoEscalators -> p.noEscalators
+            LowVision -> p.lowVision
+        }
 
     /** A stricter need includes the milder ones (as in Settings): those show as on and can't be switched off. */
-    fun impliedIn(p: Preferences): Boolean = when (this) {
-        StepFree -> p.wheelchair
-        FewerStairs, NoEscalators -> p.needsStepFree
-        else -> false
-    }
+    fun impliedIn(p: Preferences): Boolean =
+        when (this) {
+            StepFree -> p.wheelchair
+            FewerStairs,
+            NoEscalators -> p.needsStepFree
+            else -> false
+        }
 
     /** What the switch shows: on when set, or when included in a stricter need. */
     fun shownOn(p: Preferences) = isOn(p) || impliedIn(p)
 
-    fun set(p: Preferences, on: Boolean): Preferences = when (this) {
-        Wheelchair -> p.copy(wheelchair = on)
-        StepFree -> p.copy(stepFree = on)
-        FewerStairs -> p.copy(fewerStairs = on)
-        NoEscalators -> p.copy(noEscalators = on)
-        LowVision -> p.copy(lowVision = on)
-    }
+    fun set(p: Preferences, on: Boolean): Preferences =
+        when (this) {
+            Wheelchair -> p.copy(wheelchair = on)
+            StepFree -> p.copy(stepFree = on)
+            FewerStairs -> p.copy(fewerStairs = on)
+            NoEscalators -> p.copy(noEscalators = on)
+            LowVision -> p.copy(lowVision = on)
+        }
 
     /** The switch flipped: nothing happens to a need included in a stricter one. */
     fun toggled(p: Preferences): Preferences = if (impliedIn(p)) p else set(p, !isOn(p))

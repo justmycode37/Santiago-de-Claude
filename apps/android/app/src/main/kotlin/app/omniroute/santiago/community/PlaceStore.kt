@@ -1,11 +1,11 @@
 package app.omniroute.santiago.community
 
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.hypot
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** Where the bundled files are read from: the app's assets, or a folder in the tests. */
 internal fun interface AssetSource {
@@ -28,7 +28,10 @@ internal class PlaceIndex(
     val tiles: List<PlaceTile>,
 )
 
-/** One place of a tile: where, its category (an index into the index's cats), its name and its details (see MapPlaceDetails). */
+/**
+ * One place of a tile: where, its category (an index into the index's cats), its name and its details (see
+ * MapPlaceDetails).
+ */
 internal class PlaceRow(
     val lon: Double,
     val lat: Double,
@@ -37,11 +40,11 @@ internal class PlaceRow(
     val details: Map<String, Any>?,
 ) {
     fun text(key: String): String? = (details?.get(key) as? String)?.takeIf { it.isNotEmpty() }
+
     fun flag(key: String): Boolean = (details?.get(key) as? Number)?.toInt() == 1
 }
 
-private fun packCoord(xMicro: Int, yMicro: Int): Long =
-    (xMicro.toLong() shl 32) or (yMicro.toLong() and 0xFFFF_FFFFL)
+private fun packCoord(xMicro: Int, yMicro: Int): Long = (xMicro.toLong() shl 32) or (yMicro.toLong() and 0xFFFF_FFFFL)
 
 private fun hashCoordSlot(key: Long, mask: Int): Int {
     var h = key
@@ -52,12 +55,12 @@ private fun hashCoordSlot(key: Long, mask: Int): Int {
 }
 
 /**
- * Compact, immutable open-addressing hash index from packed `(lon µ°, lat µ°)` coordinates to row
- * indices within a tile. Co-located rows form a singly-linked chain in ascending tile order via
- * [next] (allocated only when the tile has co-located rows). Built off-thread alongside the tile
- * and evicted together with it.
+ * Compact, immutable open-addressing hash index from packed `(lon µ°, lat µ°)` coordinates to row indices within a
+ * tile. Co-located rows form a singly-linked chain in ascending tile order via [next] (allocated only when the tile has
+ * co-located rows). Built off-thread alongside the tile and evicted together with it.
  */
-internal class CoordIndex private constructor(
+internal class CoordIndex
+private constructor(
     private val keys: LongArray,
     private val heads: IntArray,
     private val next: IntArray?,
@@ -138,9 +141,9 @@ private class DetailColumn(
 private val PARSE_ERROR = Any()
 
 /**
- * Single-pass streaming JSON parser for `<key>.c.json` tile files. Reads delta-encoded coordinates,
- * category runs, and detail step columns directly into primitive arrays without constructing
- * intermediate `JSONObject` / `JSONArray` trees or boxing integer elements.
+ * Single-pass streaming JSON parser for `<key>.c.json` tile files. Reads delta-encoded coordinates, category runs, and
+ * detail step columns directly into primitive arrays without constructing intermediate `JSONObject` / `JSONArray` trees
+ * or boxing integer elements.
  */
 private class TileJsonParser(private val src: String) {
     private val len = src.length
@@ -169,13 +172,14 @@ private class TileJsonParser(private val src: String) {
                 skipWs()
                 when (key) {
                     "v" -> {
-                        val vText = if (peek() == '"') {
-                            readString() ?: return null
-                        } else {
-                            val raw = readJsonValue(0)
-                            if (raw === PARSE_ERROR) return null
-                            raw?.toString().orEmpty()
-                        }
+                        val vText =
+                            if (peek() == '"') {
+                                readString() ?: return null
+                            } else {
+                                val raw = readJsonValue(0)
+                                if (raw === PARSE_ERROR) return null
+                                raw?.toString().orEmpty()
+                            }
                         if (vText != version) return null
                         hasV = true
                     }
@@ -363,20 +367,21 @@ private class TileJsonParser(private val src: String) {
         while (true) {
             val ch = peek()
             val nextCh = if (pos + 1 < len) src[pos + 1] else '\u0000'
-            val name: String? = when {
-                ch == '"' -> {
-                    val s = readString() ?: return null
-                    if (s.isEmpty()) null else s
+            val name: String? =
+                when {
+                    ch == '"' -> {
+                        val s = readString() ?: return null
+                        if (s.isEmpty()) null else s
+                    }
+                    ch == '0' && (nextCh == ',' || nextCh == ']' || isWs(nextCh)) -> {
+                        pos++
+                        null
+                    }
+                    else -> {
+                        if (!skipValue(0)) return null
+                        null
+                    }
                 }
-                ch == '0' && (nextCh == ',' || nextCh == ']' || isWs(nextCh)) -> {
-                    pos++
-                    null
-                }
-                else -> {
-                    if (!skipValue(0)) return null
-                    null
-                }
-            }
             if (size == buf.size) buf = buf.copyOf(buf.size shl 1)
             buf[size++] = name
             skipWs()
@@ -523,12 +528,13 @@ private class TileJsonParser(private val src: String) {
         var acc = 0
         for (k in 0 until 4) {
             val c = src[offset + k]
-            val d = when {
-                c in '0'..'9' -> c - '0'
-                c in 'a'..'f' -> c - 'a' + 10
-                c in 'A'..'F' -> c - 'A' + 10
-                else -> return -1
-            }
+            val d =
+                when {
+                    c in '0'..'9' -> c - '0'
+                    c in 'a'..'f' -> c - 'a' + 10
+                    c in 'A'..'F' -> c - 'A' + 10
+                    else -> return -1
+                }
             acc = (acc shl 4) or d
         }
         return acc
@@ -570,11 +576,13 @@ private class TileJsonParser(private val src: String) {
         val end = scanNumberEnd(start)
         if (end < 0) return false
         val token = src.substring(start, end)
-        val parsed = token.toLongOrNull() ?: run {
-            val d = token.toDoubleOrNull() ?: return false
-            if (!d.isFinite()) return false
-            d.toLong()
-        }
+        val parsed =
+            token.toLongOrNull()
+                ?: run {
+                    val d = token.toDoubleOrNull() ?: return false
+                    if (!d.isFinite()) return false
+                    d.toLong()
+                }
         pos = end
         lastLong = parsed
         return true
@@ -679,7 +687,8 @@ private class TileJsonParser(private val src: String) {
         if (depth > 64 || pos >= len) return PARSE_ERROR
         return when (src[pos]) {
             '"' -> readString() ?: PARSE_ERROR
-            '-', in '0'..'9' -> readNumberValue()
+            '-',
+            in '0'..'9' -> readNumberValue()
             't' -> if (matchLiteral("true")) true else PARSE_ERROR
             'f' -> if (matchLiteral("false")) false else PARSE_ERROR
             'n' -> if (matchLiteral("null")) null else PARSE_ERROR
@@ -756,7 +765,14 @@ private class TileJsonParser(private val src: String) {
                 '\\' -> {
                     if (pos >= len) return false
                     when (src[pos++]) {
-                        '"', '\\', '/', 'b', 'f', 'n', 'r', 't' -> Unit
+                        '"',
+                        '\\',
+                        '/',
+                        'b',
+                        'f',
+                        'n',
+                        'r',
+                        't' -> Unit
                         'u' -> {
                             if (pos + 4 > len || hex4(pos) < 0) return false
                             pos += 4
@@ -773,7 +789,8 @@ private class TileJsonParser(private val src: String) {
         if (depth > 64 || pos >= len) return false
         when (src[pos]) {
             '"' -> return skipString()
-            '-', in '0'..'9' -> {
+            '-',
+            in '0'..'9' -> {
                 val end = scanNumberEnd(pos)
                 if (end < 0) return false
                 pos = end
@@ -840,18 +857,24 @@ private class TileJsonParser(private val src: String) {
 internal object PlaceFiles {
     fun parseIndex(json: String): PlaceIndex {
         val o = JSONObject(json)
-        val cats = o.getJSONArray("cats").let { a ->
-            (0 until a.length()).map { i ->
-                val c = a.getJSONArray(i)
-                PlaceCategory(c.getString(0), c.getString(1), c.getInt(2), c.getString(3))
+        val cats =
+            o.getJSONArray("cats").let { a ->
+                (0 until a.length()).map { i ->
+                    val c = a.getJSONArray(i)
+                    PlaceCategory(c.getString(0), c.getString(1), c.getInt(2), c.getString(3))
+                }
             }
-        }
-        val tiles = o.getJSONArray("tiles").let { a ->
-            (0 until a.length()).map { i ->
-                val t = a.getJSONArray(i)
-                PlaceTile(t.getString(0), GeoBox(t.getDouble(1), t.getDouble(2), t.getDouble(3), t.getDouble(4)), t.getInt(5))
+        val tiles =
+            o.getJSONArray("tiles").let { a ->
+                (0 until a.length()).map { i ->
+                    val t = a.getJSONArray(i)
+                    PlaceTile(
+                        t.getString(0),
+                        GeoBox(t.getDouble(1), t.getDouble(2), t.getDouble(3), t.getDouble(4)),
+                        t.getInt(5),
+                    )
+                }
             }
-        }
         val sources = o.getJSONArray("sources").let { a -> (0 until a.length()).map { a.getString(it) } }
         return PlaceIndex(o.getString("version"), o.optString("about"), sources, cats, tiles)
     }
@@ -955,15 +978,19 @@ internal class PlaceStore(private val assets: AssetSource, private val keep: Int
     private val recent = ArrayDeque<String>() // oldest first; guarded by itself, never held while a file is read
 
     fun index(): PlaceIndex? {
-        loaded?.let { return it.index }
+        loaded?.let {
+            return it.index
+        }
         if (failed) return null
         return synchronized(indexLock) {
-            loaded?.index ?: if (failed) null else {
-                runCatching { PlaceFiles.parseIndex(assets.text("public/map-places/index.json")) }
-                    .onFailure { failed = true }
-                    .getOrNull()
-                    ?.also { parsed -> loaded = LoadedIndex(parsed, TileLookup(parsed.tiles)) }
-            }
+            loaded?.index
+                ?: if (failed) null
+                else {
+                    runCatching { PlaceFiles.parseIndex(assets.text("public/map-places/index.json")) }
+                        .onFailure { failed = true }
+                        .getOrNull()
+                        ?.also { parsed -> loaded = LoadedIndex(parsed, TileLookup(parsed.tiles)) }
+                }
         }
     }
 
@@ -989,13 +1016,19 @@ internal class PlaceStore(private val assets: AssetSource, private val keep: Int
     }
 
     private fun tileEntry(key: String): CachedTile? {
-        cache[key]?.let { touch(key); return it }
+        cache[key]?.let {
+            touch(key)
+            return it
+        }
         val idx = index() ?: return null
-        val entry = synchronized(tileLocks.computeIfAbsent(key) { Any() }) {
-            // (another caller may have read it while this one waited)
-            cache[key] ?: runCatching { PlaceFiles.parseTile(assets.text("public/map-places/$key.c.json"), idx.version) }
-                .getOrNull()?.also { cache[key] = it }
-        } ?: return null
+        val entry =
+            synchronized(tileLocks.computeIfAbsent(key) { Any() }) {
+                // (another caller may have read it while this one waited)
+                cache[key]
+                    ?: runCatching { PlaceFiles.parseTile(assets.text("public/map-places/$key.c.json"), idx.version) }
+                        .getOrNull()
+                        ?.also { cache[key] = it }
+            } ?: return null
         touch(key)
         return entry
     }
@@ -1010,7 +1043,8 @@ internal class PlaceStore(private val assets: AssetSource, private val keep: Int
         val idx = index() ?: return emptyList()
         val cx = box.centerLon
         val cy = box.centerLat
-        fun away(t: PlaceTile) = hypot(maxOf(t.box.west - cx, 0.0, cx - t.box.east), maxOf(t.box.south - cy, 0.0, cy - t.box.north))
+        fun away(t: PlaceTile) =
+            hypot(maxOf(t.box.west - cx, 0.0, cx - t.box.east), maxOf(t.box.south - cy, 0.0, cy - t.box.north))
         return idx.tiles.filter { it.box.intersects(box) }.sortedBy(::away)
     }
 
@@ -1021,7 +1055,8 @@ internal class PlaceStore(private val assets: AssetSource, private val keep: Int
         for (tile in tilesIn(box).take(maxTiles)) {
             val rows = tile(tile.key) ?: continue
             for (row in rows) {
-                if (box.contains(row.lon, row.lat)) out += LocatedPlace(row, idx.cats.getOrNull(row.category) ?: continue)
+                if (box.contains(row.lon, row.lat))
+                    out += LocatedPlace(row, idx.cats.getOrNull(row.category) ?: continue)
             }
         }
         return out
@@ -1030,10 +1065,10 @@ internal class PlaceStore(private val assets: AssetSource, private val keep: Int
     /**
      * The place at a point (the one a pin was made from), or null.
      *
-     * When [group] is non-null, only rows belonging to that category group can match (wrong group
-     * fails and returns null). When [expectedName] is non-blank, co-located rows in the matching
-     * group are disambiguated by name (or category label for unnamed places), falling back to a
-     * group-matching row at the same coordinate if no name matches.
+     * When [group] is non-null, only rows belonging to that category group can match (wrong group fails and returns
+     * null). When [expectedName] is non-blank, co-located rows in the matching group are disambiguated by name (or
+     * category label for unnamed places), falling back to a group-matching row at the same coordinate if no name
+     * matches.
      */
     fun placeAt(
         lon: Double,
@@ -1043,9 +1078,9 @@ internal class PlaceStore(private val assets: AssetSource, private val keep: Int
     ): LocatedPlace? = find(lon, lat, group, expectedName, load = true)
 
     /**
-     * The same as [placeAt] for what is in memory only: a pin comes from a tile the map has read, so this is nearly always
-     * the answer, and it costs an O(1) lock-free lookup, not a file. Null when the tile is not loaded (then [placeAt] on a
-     * background thread).
+     * The same as [placeAt] for what is in memory only: a pin comes from a tile the map has read, so this is nearly
+     * always the answer, and it costs an O(1) lock-free lookup, not a file. Null when the tile is not loaded (then
+     * [placeAt] on a background thread).
      */
     fun cachedPlaceAt(
         lon: Double,
@@ -1067,8 +1102,11 @@ internal class PlaceStore(private val assets: AssetSource, private val keep: Int
 
         val qLonLong = Math.round(lon * 1e6)
         val qLatLong = Math.round(lat * 1e6)
-        val canIndex = qLonLong >= Int.MIN_VALUE + 1L && qLonLong <= Int.MAX_VALUE - 1L &&
-            qLatLong >= Int.MIN_VALUE + 1L && qLatLong <= Int.MAX_VALUE - 1L
+        val canIndex =
+            qLonLong >= Int.MIN_VALUE + 1L &&
+                qLonLong <= Int.MAX_VALUE - 1L &&
+                qLatLong >= Int.MIN_VALUE + 1L &&
+                qLatLong <= Int.MAX_VALUE - 1L
         val qLon = qLonLong.toInt()
         val qLat = qLatLong.toInt()
         val dx = lon - qLon * 1e-6
@@ -1095,8 +1133,11 @@ internal class PlaceStore(private val assets: AssetSource, private val keep: Int
         val step = if (lookup.sorted) -1 else 1
         while (tileIdx >= 0 && tileIdx < tileCount) {
             if (lookup.sorted && lookup.prefixMaxEast[tileIdx] < minLon) break
-            if (lookup.west[tileIdx] <= maxLon && lookup.east[tileIdx] >= minLon &&
-                lookup.south[tileIdx] <= maxLat && lookup.north[tileIdx] >= minLat
+            if (
+                lookup.west[tileIdx] <= maxLon &&
+                    lookup.east[tileIdx] >= minLon &&
+                    lookup.south[tileIdx] <= maxLat &&
+                    lookup.north[tileIdx] >= minLat
             ) {
                 val key = lookup.keys[tileIdx]
                 val entry = if (load) tileEntry(key) else cache[key]

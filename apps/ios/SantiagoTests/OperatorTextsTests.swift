@@ -21,7 +21,9 @@ final class OperatorTextsTests: XCTestCase {
 
     func testAForeignTextIsTranslatedOnce() async {
         var asked = 0
-        let texts = OperatorTexts { text, from, _ in asked += 1; return .some("\(from.languageCode?.identifier ?? ""): \(text.prefix(8))") }
+        let texts = OperatorTexts { text, from, _ in
+            asked += 1; return .some("\(from.languageCode?.identifier ?? ""): \(text.prefix(8))")
+        }
         XCTAssertEqual(texts.shown(german), german, "as it was written until then")
         await texts.translate(german)
         await texts.translate(german)
@@ -42,7 +44,7 @@ final class OperatorTextsTests: XCTestCase {
             try? await Task.sleep(for: .milliseconds(100))
             return .some("There")
         }
-        let rows = (0..<3).map { _ in Task { await texts.translate(german); return texts.shown(german) } }
+        let rows = (0 ..< 3).map { _ in Task { await texts.translate(german); return texts.shown(german) } }
         for row in rows {
             let shown = await row.value
             XCTAssertEqual(shown, "There")

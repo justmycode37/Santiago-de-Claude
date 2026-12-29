@@ -1,7 +1,9 @@
 enum TrafficShader {
     /// Corners of the outline seen from above, and from further away; the triangles of one part.
     static let round = 16, rough = 8
-    static func triangles(_ round: Int) -> Int { 4 * round + round - 2 }
+    static func triangles(_ round: Int) -> Int {
+        4 * round + round - 2
+    }
     /// How much of a pixel what is hidden gets, 0…1; with Increase Contrast.
     static let hidden: Float = 0.5, strong: Float = 0.75
 

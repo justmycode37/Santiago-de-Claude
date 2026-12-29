@@ -12,7 +12,10 @@ nonisolated enum ClearerEnglish {
     /// Words with one meaning in all the app's texts, in this order (the second line: the text said already whose platform it is).
     private static let words: [(Regex<Substring>, String)] = [
         (#/\bplatform(?=s?\b)/#, "train platform"),
-        (#/\btrain train platform/#, "train platform"), (#/\btram train platform/#, "tram platform"), (#/\brailway train platform/#, "railway platform"),
+        (#/\btrain train platform/#, "train platform"), (#/\btram train platform/#, "tram platform"), (
+            #/\brailway train platform/#,
+            "railway platform"
+        ),
         (#/\bPlatform(?=s?\b)/#, "Train platform"),
         (#/\bBay\b/#, "Stopping point"), (#/\bbay\b/#, "stopping point"),
         (#/\bCoaches(?= (?:of|and|&))/#, "Carriages"), (#/\bcoaches\b/#, "train carriages"),

@@ -7,7 +7,8 @@ nonisolated enum StationSay {
 
     /// "Level −1, Underpass".
     static func level(_ id: Double, in levels: [Station3D.Level]) -> String {
-        guard let name = levels.first(where: { $0.id == id })?.name, !name.isEmpty else { return String(localized: "Level \(levels.tag(id))") }
+        guard let name = levels.first(where: { $0.id == id })?.name,
+              !name.isEmpty else { return String(localized: "Level \(levels.tag(id))") }
         return String(localized: "Level \(levels.tag(id)), \(StationRouter.placeName(name))")
     }
 
@@ -19,14 +20,16 @@ nonisolated enum StationSay {
         let n = changesOfFloor(r, in: levels).count, m = r.length, min = max(1, Int((Double(r.seconds) / 60).rounded()))
         if n == 1 { return String(localized: "\(m) m · \(min) min · 1 change of floor") }
         if n > 1 { return String(localized: "\(m) m · \(min) min · \(n) changes of floor") }
-        return layout ? String(localized: "\(m) m · \(min) min · station walk") : String(localized: "\(m) m · \(min) min · all on one floor")
+        return layout ? String(localized: "\(m) m · \(min) min · station walk") :
+            String(localized: "\(m) m · \(min) min · all on one floor")
     }
 
     /// "Escalator up to 1".
     static func change(_ s: Step, in levels: [Station3D.Level]) -> String {
         let to = levels.tag(s.toLevel), up = s.dir != "down"
         switch s.kind {
-        case .escalator: return up ? String(localized: "Escalator up to \(to)") : String(localized: "Escalator down to \(to)")
+        case .escalator: return up ? String(localized: "Escalator up to \(to)") :
+            String(localized: "Escalator down to \(to)")
         case .stairs: return up ? String(localized: "Stairs up to \(to)") : String(localized: "Stairs down to \(to)")
         case .elevator: return up ? String(localized: "Lift up to \(to)") : String(localized: "Lift down to \(to)")
         default: return up ? String(localized: "Ramp up to \(to)") : String(localized: "Ramp down to \(to)")
@@ -49,11 +52,14 @@ nonisolated enum StationSay {
 
     /// "Step 2 of 6 · level 0 → −1 · 25 m".
     static func step(_ i: Int, of r: Route, in levels: [Station3D.Level]) -> String {
-        let s = r.steps[i], a = levels.tag(s.level), b = levels.tag(s.toLevel), changes = levels.changes(in: s), n = r.steps.count
+        let s = r.steps[i], a = levels.tag(s.level), b = levels.tag(s.toLevel), changes = levels.changes(in: s),
+            n = r.steps.count
         if s.len > 0 {
-            return changes ? String(localized: "Step \(i + 1) of \(n) · level \(a) → \(b) · \(s.len) m") : String(localized: "Step \(i + 1) of \(n) · level \(a) · \(s.len) m")
+            return changes ? String(localized: "Step \(i + 1) of \(n) · level \(a) → \(b) · \(s.len) m") :
+                String(localized: "Step \(i + 1) of \(n) · level \(a) · \(s.len) m")
         }
-        return changes ? String(localized: "Step \(i + 1) of \(n) · level \(a) → \(b)") : String(localized: "Step \(i + 1) of \(n) · level \(a)")
+        return changes ? String(localized: "Step \(i + 1) of \(n) · level \(a) → \(b)") :
+            String(localized: "Step \(i + 1) of \(n) · level \(a)")
     }
 
     /// What is wrong with the way, if anything.
@@ -67,7 +73,12 @@ nonisolated enum StationSay {
         if r.same { return String(localized: "You are already there.") }
         if layout { return String(localized: "Your walk through \(station)") }
         if let s = r.toStop, s.mode == "train", !s.ref.isEmpty {
-            if let sectors = r.toSectors, !sectors.isEmpty { return String(localized: "The way to platform \(s.ref), sector \(sectors.joined(separator: "–"))") }
+            if let sectors = r.toSectors,
+               !sectors
+                   .isEmpty
+            {
+                return String(localized: "The way to platform \(s.ref), sector \(sectors.joined(separator: "–"))")
+            }
             return String(localized: "The way to platform \(s.ref)")
         }
         if let to = picked ?? label { return String(localized: "The way to \(to)") }
@@ -91,12 +102,28 @@ nonisolated enum StationSay {
         guard u.visible else { return nil }
         let acc = Int(u.accuracy.rounded())
         guard let level = u.level else {
-            let top = u.levelProbs.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.prefix(2).filter { $0.value >= 0.05 }
+            let top = u.levelProbs.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.prefix(2)
+                .filter { $0.value >= 0.05 }
             guard top.count > 1 else { return You(text: String(localized: "Floor unknown · ±\(acc) m"), sure: false) }
-            return You(text: String(localized: "Floor unsure: \(levels.tag(top[0].key)) \(percent(top[0].value)) or \(levels.tag(top[1].key)) \(percent(top[1].value)) · ±\(acc) m"), sure: false)
+            return You(
+                text: String(
+                    localized: "Floor unsure: \(levels.tag(top[0].key)) \(percent(top[0].value)) or \(levels.tag(top[1].key)) \(percent(top[1].value)) · ±\(acc) m"
+                ),
+                sure: false
+            )
         }
-        if let p = u.levelProb, p <= 0.6 { return You(text: String(localized: "Probably level \(levels.tag(level)) (\(percent(p))) · ±\(acc) m"), sure: false) }
-        return You(text: u.onWay ? String(localized: "You: level \(levels.tag(level)) · ±\(acc) m · on the way") : String(localized: "You: level \(levels.tag(level)) · ±\(acc) m"), sure: true)
+        if let p = u.levelProb, p <= 0.6 { return You(
+            text: String(localized: "Probably level \(levels.tag(level)) (\(percent(p))) · ±\(acc) m"),
+            sure: false
+        ) }
+        return You(
+            text: u
+                .onWay ? String(localized: "You: level \(levels.tag(level)) · ±\(acc) m · on the way") :
+                String(localized: "You: level \(levels.tag(level)) · ±\(acc) m"),
+            sure: true
+        )
     }
-    private static func percent(_ p: Double) -> String { "\(Int((p * 100).rounded())) %" }
+    private static func percent(_ p: Double) -> String {
+        "\(Int((p * 100).rounded())) %"
+    }
 }

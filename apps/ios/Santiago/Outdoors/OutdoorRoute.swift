@@ -61,7 +61,9 @@ struct OutdoorDestination: View {
 
 extension AppModel {
     /// Closes a card, and what was opened from it.
-    func close(_ route: OutdoorRoute) { if let i = path.lastIndex(of: .outdoor(route)) { path.removeSubrange(i...) } }
+    func close(_ route: OutdoorRoute) {
+        if let i = path.lastIndex(of: .outdoor(route)) { path.removeSubrange(i...) }
+    }
 
     /// Something of an outdoor map was tapped: its card, in place of the last one's.
     func openCard(_ route: OutdoorRoute) {
@@ -75,7 +77,9 @@ extension AppModel {
 
     /// A way on skis or by bike to a place, on its screen.
     func openWay(_ store: SportStore, to end: SportStore.End) {
-        if let i = mapPath.lastIndex(of: .outdoor(.way(store.sport))) { paths[.map].removeSubrange((i + 1)...); page = .map } else { open(.outdoor(.way(store.sport))) }
+        if let i = mapPath
+            .lastIndex(of: .outdoor(.way(store.sport))) { paths[.map].removeSubrange((i + 1)...); page = .map }
+        else { open(.outdoor(.way(store.sport))) }
         store.go(to: end)
     }
 
@@ -84,7 +88,9 @@ extension AppModel {
         let hadWay = store.way != nil && store.way?.trip == nil
         store.start(at: title, p)
         page = .map
-        if hadWay, let i = mapPath.lastIndex(of: .outdoor(.way(store.sport))) { paths[.map].removeSubrange((i + 1)...) } else { popToRoot() }
+        if hadWay,
+           let i = mapPath.lastIndex(of: .outdoor(.way(store.sport))) { paths[.map].removeSubrange((i + 1)...) }
+        else { popToRoot() }
     }
 
     /// Whether the map's sheet shows a journey: an add-on's part of it is on the map then.
@@ -100,10 +106,15 @@ extension AppModel {
 
 extension SportStore {
     /// The way is on the map: its card is open, or it is part of the journey on screen.
-    func isWayOnMap(_ app: AppModel) -> Bool { isOn && way != nil && (isShown || (way?.trip != nil && app.showsJourney)) }
+    func isWayOnMap(_ app: AppModel) -> Bool {
+        isOn && way != nil &&
+            (isShown || (way?.trip != nil && app.showsJourney))
+    }
 }
 
 extension Color {
     /// As drawn on the sheet, light or dark.
-    init(_ ink: SportInk) { self.init(light: ink.light, dark: ink.dark) }
+    init(_ ink: SportInk) {
+        self.init(light: ink.light, dark: ink.dark)
+    }
 }

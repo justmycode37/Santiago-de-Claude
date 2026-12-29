@@ -161,20 +161,6 @@
       ]
     }
   },
-  "differs": [
-    {
-      "app": "android",
-      "at": "opened.steps.4.notes",
-      "shows": null,
-      "known": "android-train-splits"
-    },
-    {
-      "app": "android",
-      "at": "opened.steps.4.turns.0",
-      "shows": "09:30 Stay on board · at Kerzers · S5 to Neuchâtel · 7 stops · 26 min",
-      "known": "android-train-splits"
-    }
-  ],
   "own": {
     "android": {
       "trips.0.gap": "12 min",

@@ -17,6 +17,7 @@ import app.omniroute.santiago.rendering.MapLayerTarget
 import app.omniroute.santiago.terrain.BuildingSource
 import app.omniroute.santiago.terrain.TerrainNet
 import app.omniroute.santiago.terrain.WorldFrame
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,14 +35,13 @@ import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.geojson.MultiPolygon
 import org.maplibre.geojson.Point
 import org.maplibre.geojson.Polygon
-import java.util.concurrent.atomic.AtomicBoolean
 
 private const val TAG = "CityLayer"
 
 /**
  * Everything that stands on the tilted map, drawn inside MapLibre's own frame as one style layer: swissBUILDINGS3D in
- * detail (docs/map-terrain.md, "Buildings in 3D"; the web app's apps/web/src/app/buildings.ts), the glass stations and the
- * raised walk. MapLibre calls the layer while it draws the map, with the matrix of that very frame, so what stands
+ * detail (docs/map-terrain.md, "Buildings in 3D"; the web app's apps/web/src/app/buildings.ts), the glass stations and
+ * the raised walk. MapLibre calls the layer while it draws the map, with the matrix of that very frame, so what stands
  * cannot lag behind the ground it stands on, and the map's names are drawn over it by the layers above.
  *
  * Wiring (MapSurface): [attach] the MapView once; set [map] in connect(); call [styleLoaded] for every style MapLibre
@@ -58,6 +58,7 @@ internal class CityLayer(context: Context) {
             value?.addOnCameraMoveStartedListener { moving = true }
             value?.addOnCameraIdleListener { onCameraIdle() }
         }
+
     /** This GPU cannot draw the buildings (told once, on the main thread): keep the block extrusions. */
     var onUnsupported: (() -> Unit)? = null
     /** [extrusionFilter] changed: set the block extrusions' filter again (main thread). */
@@ -65,8 +66,10 @@ internal class CityLayer(context: Context) {
     /** Changes whenever [extrusionFilter] would give another filter. */
     var extrusionVersion = 0
         private set
+
     var supported = true
         private set
+
     /** The stations and walks to draw (StationLayer fills it in, then asks for [repaint]). */
     val stations = StationShared()
     /** With [onUnsupported]: nothing of the stations is drawn either, so none must count as shown. */
@@ -83,18 +86,33 @@ internal class CityLayer(context: Context) {
     // Made on first need: a map never tilted opens no cache and starts no thread.
     private val sourceLazy: Lazy<BuildingSource> = lazy {
         val net = TerrainNet(context.applicationContext.cacheDir, if (lowRam) 16L shl 20 else 48L shl 20)
-        BuildingSource(io, net::fetchBuildings, FRAME, { shared.lowMemory }, { repaint() },
-            cpuContext = Dispatchers.Default, onPressure = { main.post { trim() } })
+        BuildingSource(
+            io,
+            net::fetchBuildings,
+            FRAME,
+            { shared.lowMemory },
+            { repaint() },
+            cpuContext = Dispatchers.Default,
+            onPressure = { main.post { trim() } },
+        )
     }
-    private val source: BuildingSource get() = sourceLazy.value
-    private val renderer = CityBuildingsRenderer(shared, { source }, FRAME, meshScope, { repaint() }) {
-        main.post { holeChanged() }
-    }
-    private val scene = CityScene(shared, renderer, StationScene(stations), density, ::repaint, ::later) {
-        main.post { unsupported() }
-    }
+    private val source: BuildingSource
+        get() = sourceLazy.value
+
+    private val renderer =
+        CityBuildingsRenderer(shared, { source }, FRAME, meshScope, { repaint() }) {
+            main.post { holeChanged() }
+        }
+    private val scene =
+        CityScene(shared, renderer, StationScene(stations), density, ::repaint, ::later) {
+            main.post { unsupported() }
+        }
     private val bridge = MapLayerBridge(scene) { main.post { unsupported() } }
-    private fun idleSource() { if (sourceLazy.isInitialized()) source.idle() }
+
+    private fun idleSource() {
+        if (sourceLazy.isInitialized()) source.idle()
+    }
+
     private var mapView: MapView? = null
     private var resumed = false
     private var released = false
@@ -120,7 +138,9 @@ internal class CityLayer(context: Context) {
     }
 
     /** The MapView whose frames tell when a new filter has reached the screen. */
-    fun attach(view: MapView) { mapView = view }
+    fun attach(view: MapView) {
+        mapView = view
+    }
 
     /** The user's choice ([enabled]: Settings' 3D buildings) and the data saver (or a followed ride). */
     fun bind(enabled: Boolean, saver: Boolean = false) {
@@ -144,8 +164,8 @@ internal class CityLayer(context: Context) {
 
     /**
      * MapLibre has loaded [style], which looks like [theme]: the layer goes into it, and from its first frame the
-     * buildings and stations wear this style's colours (not from when the choice was made, while the style before
-     * was still on the screen).
+     * buildings and stations wear this style's colours (not from when the choice was made, while the style before was
+     * still on the screen).
      */
     fun styleLoaded(style: Style, theme: BaseMap) {
         if (released) return
@@ -153,11 +173,17 @@ internal class CityLayer(context: Context) {
         stations.dark = theme != BaseMap.DAY
         if (style.getLayer(LAYER) != null) return
         val layer = bridge.layer(LAYER)
-        if (layer == null) { unsupported(); return }
+        if (layer == null) {
+            unsupported()
+            return
+        }
         try {
-            val place = CityLayerPlace.of(style.layers.map { l ->
-                CityLayerPlace.Entry(l.id, l is SymbolLayer) { l.visibility.value != Property.NONE }
-            })
+            val place =
+                CityLayerPlace.of(
+                    style.layers.map { l ->
+                        CityLayerPlace.Entry(l.id, l is SymbolLayer) { l.visibility.value != Property.NONE }
+                    },
+                )
             when {
                 place.above != null -> style.addLayerAbove(layer, place.above)
                 place.below != null -> style.addLayerBelow(layer, place.below)
@@ -176,7 +202,9 @@ internal class CityLayer(context: Context) {
         holeChanged()
     }
 
-    /** The GeoJSON MapSurface gives a source (its route or trails; null when emptied): kept out of the buildings' way. */
+    /**
+     * The GeoJSON MapSurface gives a source (its route or trails; null when emptied): kept out of the buildings' way.
+     */
     fun setLines(name: String, geojson: String?) {
         if (released || lines[name] == geojson) return
         if (geojson == null) lines.remove(name) else lines[name] = geojson
@@ -206,9 +234,10 @@ internal class CityLayer(context: Context) {
         }
         val version = shared.stationsVersion.incrementAndGet()
         stationsJob = scope.launch {
-            val built = withContext(Dispatchers.Default) {
-                GlassFootprints.of(snap) { ensureActive() }
-            }
+            val built =
+                withContext(Dispatchers.Default) {
+                    GlassFootprints.of(snap) { ensureActive() }
+                }
             if (released || !sameStations(snap, stationMeshes)) return@launch
             shared.glass = GlassSnapshot(version, built)
             repaint()
@@ -222,22 +251,37 @@ internal class CityLayer(context: Context) {
     }
 
     /**
-     * The block extrusions' filter: [base] where no detailed building stands, the same object until
-     * [extrusionVersion] changes.
+     * The block extrusions' filter: [base] where no detailed building stands, the same object until [extrusionVersion]
+     * changes.
      */
     fun extrusionFilter(base: Expression): Expression {
         val hole = appliedHole ?: return base
-        if (filterBase === base) filter?.let { return it }
+        if (filterBase === base)
+            filter?.let {
+                return it
+            }
         val boxes = ArrayList<Polygon>(hole.boxes.size)
         for (b in hole.boxes) {
-            boxes.add(Polygon.fromLngLats(listOf(listOf(
-                Point.fromLngLat(b[0], b[1]), Point.fromLngLat(b[2], b[1]), Point.fromLngLat(b[2], b[3]),
-                Point.fromLngLat(b[0], b[3]), Point.fromLngLat(b[0], b[1]),
-            ))))
+            boxes.add(
+                Polygon.fromLngLats(
+                    listOf(
+                        listOf(
+                            Point.fromLngLat(b[0], b[1]),
+                            Point.fromLngLat(b[2], b[1]),
+                            Point.fromLngLat(b[2], b[3]),
+                            Point.fromLngLat(b[0], b[3]),
+                            Point.fromLngLat(b[0], b[1]),
+                        ),
+                    ),
+                ),
+            )
         }
         // (a block that touches a box is 0 m from it)
         val outside = Expression.gt(Expression.distance(MultiPolygon.fromPolygons(boxes)), HOLE_CLEAR_M)
-        return Expression.all(base, outside).also { filterBase = base; filter = it }
+        return Expression.all(base, outside).also {
+            filterBase = base
+            filter = it
+        }
     }
 
     /** Asks MapLibre for a frame (any thread); a map at rest draws none on its own. */
@@ -315,8 +359,8 @@ internal class CityLayer(context: Context) {
     }
 
     /**
-     * The detailed buildings standing changed: the extrusions follow while the map rests (a new filter lays the
-     * tiles' buildings out again), or at once when blocks have to come back under buildings that are going
+     * The detailed buildings standing changed: the extrusions follow while the map rests (a new filter lays the tiles'
+     * buildings out again), or at once when blocks have to come back under buildings that are going
      * ([CityShared.urgent], [now]).
      */
     private fun holeChanged(now: Boolean = false) {
@@ -339,7 +383,8 @@ internal class CityLayer(context: Context) {
         // the new one may be already: the buildings of both stay on the map.
         shared.hidden = shared.hidden + (hole?.cells ?: emptySet())
         appliedHole = hole
-        filter = null; filterBase = null
+        filter = null
+        filterBase = null
         extrusionVersion++
         onExtrusionsChanged?.invoke()
         awaiting = true
@@ -348,8 +393,10 @@ internal class CityLayer(context: Context) {
             it.removeOnDidFinishRenderingFrameListener(frameListener)
             it.addOnDidFinishRenderingFrameListener(frameListener)
         }
-        main.removeCallbacks(quiet); main.postDelayed(quiet, ACK_QUIET_MS)
-        main.removeCallbacks(timeout); main.postDelayed(timeout, ACK_TIMEOUT_MS)
+        main.removeCallbacks(quiet)
+        main.postDelayed(quiet, ACK_QUIET_MS)
+        main.removeCallbacks(timeout)
+        main.postDelayed(timeout, ACK_TIMEOUT_MS)
     }
 
     /** MapLibre laying tiles out again draws partial frames; the first whole one after them shows the new filter. */
@@ -389,6 +436,7 @@ internal class CityLayer(context: Context) {
 /** Where in a style's layers the city goes. Pure, for the tests. */
 internal object CityLayerPlace {
     class Entry(val id: String, val symbol: Boolean, val visible: () -> Boolean)
+
     class Place(val above: String?, val below: String?)
 
     /** The topmost of the route's lines (MapStyles.routeLines): the buildings are see-through over the route. */
@@ -466,7 +514,16 @@ private class CityScene(
     /** Draws what stands into the target; [DRAWN] when there is a picture to lay over the map. */
     private fun scene(frame: MapLayerFrame): Int {
         if (shared.paused || !(buildingsReady || stationsReady)) return EMPTY
-        view.set(frame.values, 8, frame.longitude, frame.latitude, frame.zoom, frame.pitch, frame.height, frame.fieldOfView)
+        view.set(
+            frame.values,
+            8,
+            frame.longitude,
+            frame.latitude,
+            frame.zoom,
+            frame.pitch,
+            frame.height,
+            frame.fieldOfView,
+        )
         val now = SystemClock.uptimeMillis()
         if (trim) {
             trim = false
@@ -475,10 +532,12 @@ private class CityScene(
             target.trim()
         }
         val cityOn = buildingsReady && buildings.wants(view)
-        val city = if (cityOn) buildings.plan(view, now) else {
-            if (buildingsReady) buildings.plan(view, now)
-            false
-        }
+        val city =
+            if (cityOn) buildings.plan(view, now)
+            else {
+                if (buildingsReady) buildings.plan(view, now)
+                false
+            }
         val stationsOn = stationsReady && stations.hasVisible(view, now)
         if (!city && !stationsOn) {
             // Nothing on screen: no state is queried, no MSAA target is cleared or resolved, and it goes after a while.
@@ -529,13 +588,17 @@ private class CityScene(
         return if (drawn) DRAWN else EMPTY
     }
 
-    /** MapLibre's framebuffer in pixels (into [size]): its surface's own size, whatever viewport the last frame left. */
+    /**
+     * MapLibre's framebuffer in pixels (into [size]): its surface's own size, whatever viewport the last frame left.
+     */
     private fun surface(): Boolean {
         val display = EGL14.eglGetCurrentDisplay()
         val draw = EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW)
-        val known = display != EGL14.EGL_NO_DISPLAY && draw != EGL14.EGL_NO_SURFACE &&
-            EGL14.eglQuerySurface(display, draw, EGL14.EGL_WIDTH, size, 0) &&
-            EGL14.eglQuerySurface(display, draw, EGL14.EGL_HEIGHT, size, 1)
+        val known =
+            display != EGL14.EGL_NO_DISPLAY &&
+                draw != EGL14.EGL_NO_SURFACE &&
+                EGL14.eglQuerySurface(display, draw, EGL14.EGL_WIDTH, size, 0) &&
+                EGL14.eglQuerySurface(display, draw, EGL14.EGL_HEIGHT, size, 1)
         if (!known) {
             GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewportFallback, 0)
             size[0] = viewportFallback[2]

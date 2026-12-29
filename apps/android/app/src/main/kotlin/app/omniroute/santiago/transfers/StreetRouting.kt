@@ -20,9 +20,8 @@ import kotlin.math.cos
 import kotlin.math.hypot
 
 /**
- * Ask the same engine as the planner for a street link to one known model
- * entrance. With no approach, ask for a complete replacement after a live
- * move. Do not share the local name of a saved place or a location history.
+ * Ask the same engine as the planner for a street link to one known model entrance. With no approach, ask for a
+ * complete replacement after a live move. Do not share the local name of a saved place or a location history.
  */
 internal suspend fun StreetRequests.connect(
     approach: StationApproach?,
@@ -33,12 +32,12 @@ internal suspend fun StreetRequests.connect(
 ): StationPath? {
     val inside = approach?.inside?.walk
     val incoming = approach?.incoming
-    val entry = if (inside != null) {
-        val points = decodePath(inside.geometry)
-        if (points.size < 2) return null
-        PlaceRef.newBuilder().setExact(true)
-            .setPos(if (incoming == true) points.first() else points.last()).build()
-    } else null
+    val entry =
+        if (inside != null) {
+            val points = decodePath(inside.geometry)
+            if (points.size < 2) return null
+            PlaceRef.newBuilder().setExact(true).setPos(if (incoming == true) points.first() else points.last()).build()
+        } else null
     val from = (if (incoming == false) entry else original.from.ref(before)) ?: return null
     val to = (if (incoming == true) entry else original.to.ref(after)) ?: return null
     val start = (before?.arrival ?: original.dep) + if (incoming == false) inside?.durationS ?: 0 else 0
@@ -47,12 +46,17 @@ internal suspend fun StreetRequests.connect(
     if (before != null && after != null) {
         // Keep the requested buffer out of the time available for a detour.
         // A zero limit asks Kante for the quickest route even on a missed change.
-        val room = (after.departure ?: return null) - (before.arrival ?: return null) -
-            (inside?.durationS ?: 0) - options.transferMarginS
+        val room =
+            (after.departure ?: return null) -
+                (before.arrival ?: return null) -
+                (inside?.durationS ?: 0) -
+                options.transferMarginS
         query.limitS = room.coerceAtLeast(0).toFloat()
     }
     val street = get(query.build()) ?: return null
-    if (!street.suitable(options)) return null
+    // The engine's only way there may lead a few metres through what is closed at this hour. The whole walk then says
+    // so.
+    if (!street.suitable(options) || approach != null && street.closedM > 0) return null
     val points = decodePath(street.geometry)
     if (!street.complete(points)) return null
     if (incoming != false && !street.from.matches(from, points.first(), before)) return null
@@ -91,24 +95,55 @@ private fun WalkPoint.matches(ref: PlaceRef, end: Coord, call: StopCall?): Boole
 }
 
 private fun Walk.suitable(options: PlanOptions): Boolean {
-    if (durationS <= 0 || distanceM <= 0 || approximate || hasApproxStart() || hasApproxEnd() ||
-        unmappedLevelChanges > 0 || closedM > 0) return false
+    if (
+        durationS <= 0 ||
+            distanceM <= 0 ||
+            approximate ||
+            hasApproxStart() ||
+            hasApproxEnd() ||
+            unmappedLevelChanges > 0
+    )
+        return false
     val stepFree = options.wheelchair || options.stairs == Stairs.STAIRS_NEVER
-    if (stepFree && (!this.stepFree || stairsUp > 0 || stairsDown > 0 || noStepFreeDoor ||
-            stepsList.any { it.kind == WalkStepKind.WALK_STEP_KIND_STAIRS_UP ||
-                it.kind == WalkStepKind.WALK_STEP_KIND_STAIRS_DOWN })) return false
-    if ((stepFree || options.hasEscalators() && !options.escalators) &&
-        (escalators > 0 || stepsList.any { it.kind == WalkStepKind.WALK_STEP_KIND_ESCALATOR_UP ||
-            it.kind == WalkStepKind.WALK_STEP_KIND_ESCALATOR_DOWN })) return false
-    return !options.wheelchair || (door.wheelchair != Wheelchair.WHEELCHAIR_NO &&
-        startDoor.wheelchair != Wheelchair.WHEELCHAIR_NO)
+    if (
+        stepFree &&
+            (!this.stepFree ||
+                stairsUp > 0 ||
+                stairsDown > 0 ||
+                noStepFreeDoor ||
+                stepsList.any {
+                    it.kind == WalkStepKind.WALK_STEP_KIND_STAIRS_UP ||
+                        it.kind == WalkStepKind.WALK_STEP_KIND_STAIRS_DOWN
+                })
+    )
+        return false
+    if (
+        (stepFree || options.hasEscalators() && !options.escalators) &&
+            (escalators > 0 ||
+                stepsList.any {
+                    it.kind == WalkStepKind.WALK_STEP_KIND_ESCALATOR_UP ||
+                        it.kind == WalkStepKind.WALK_STEP_KIND_ESCALATOR_DOWN
+                })
+    )
+        return false
+    return !options.wheelchair ||
+        (door.wheelchair != Wheelchair.WHEELCHAIR_NO && startDoor.wheelchair != Wheelchair.WHEELCHAIR_NO)
 }
 
 private fun Walk.complete(points: List<Coord>): Boolean {
-    if (points.size < 2 || levelsCount != points.size || !hasNetwork() ||
-        network.from !in points.indices || network.to !in network.from..points.lastIndex) return false
+    if (
+        points.size < 2 ||
+            levelsCount != points.size ||
+            !hasNetwork() ||
+            network.from !in points.indices ||
+            network.to !in network.from..points.lastIndex
+    )
+        return false
     if (stepsCount == 0 || stepsList.first().from != 0 || stepsList.last().to != points.lastIndex) return false
-    if (stepsList.any { it.from !in points.indices || it.to !in it.from..points.lastIndex } ||
-        stepsList.zipWithNext().any { (a, b) -> a.to != b.from }) return false
+    if (
+        stepsList.any { it.from !in points.indices || it.to !in it.from..points.lastIndex } ||
+            stepsList.zipWithNext().any { (a, b) -> a.to != b.from }
+    )
+        return false
     return coveredList.all { it.from in points.indices && it.to in it.from..points.lastIndex }
 }

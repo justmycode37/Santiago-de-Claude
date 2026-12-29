@@ -50,14 +50,20 @@ final class StandingCell {
         typealias B = BuildingMesh.Block
         guard let head = blob.value(B.head.rawValue, as: BuildingMesh.Head.self) else { return nil }
         let parts = blob.array(B.parts.rawValue, as: BuildingMesh.Part.self)
-        func count(_ b: B, _ stride: Int) -> Int { blob.size(b.rawValue) / stride }
-        let (nv, ni, no) = (count(.vertices, MemoryLayout<BuildingVertex>.stride), count(.indices, 2), count(.infos, 16))
+        func count(_ b: B, _ stride: Int) -> Int {
+            blob.size(b.rawValue) / stride
+        }
+        let (nv, ni, no) = (
+            count(.vertices, MemoryLayout<BuildingVertex>.stride),
+            count(.indices, 2),
+            count(.infos, 16)
+        )
         @inline(__always) func spanFits(_ s: BuildingMesh.Span, _ limit: Int) -> Bool {
             Int(s.start) + Int(s.count) <= limit
         }
         guard !parts.isEmpty, parts.allSatisfy({ p in
             spanFits(p.vertices, nv) && spanFits(p.infos, no) &&
-            spanFits(p.near, ni) && spanFits(p.middle, ni) && spanFits(p.far, ni) && spanFits(p.block, ni)
+                spanFits(p.near, ni) && spanFits(p.middle, ni) && spanFits(p.far, ni) && spanFits(p.block, ni)
         }) else { return nil }
         let keys: [UInt64] = blob.array(B.keys.rawValue)
         let middles: [SIMD2<Float>] = blob.array(B.middles.rawValue)
@@ -65,7 +71,7 @@ final class StandingCell {
         let canopies: [Bool] = blob.read(B.infos.rawValue, as: BuildingInfo.self) { infoBuf in
             parts.map { p in
                 let start = Int(p.infos.start), end = start + Int(p.infos.count)
-                for i in start..<end where infoBuf[i].flags & BuildingInfo.canopy != 0 { return true }
+                for i in start ..< end where infoBuf[i].flags & BuildingInfo.canopy != 0 { return true }
                 return false
             }
         }
@@ -74,12 +80,18 @@ final class StandingCell {
         let indicesOffset = blob.offset(B.indices.rawValue)
         let infosOffset = blob.offset(B.infos.rawValue)
         let triangles = parts.reduce(into: SIMD4<Int32>()) {
-            $0 &+= SIMD4(Int32($1.near.count / 3), Int32($1.middle.count / 3), Int32($1.far.count / 3), Int32($1.block.count / 3))
+            $0 &+= SIMD4(
+                Int32($1.near.count / 3),
+                Int32($1.middle.count / 3),
+                Int32($1.far.count / 3),
+                Int32($1.block.count / 3)
+            )
         }
-        blob.data.withUnsafeBytes { if let base = $0.baseAddress { dest.copyMemory(from: base, byteCount: blob.bytes) } }
+        blob.data
+            .withUnsafeBytes { if let base = $0.baseAddress { dest.copyMemory(from: base, byteCount: blob.bytes) } }
         if let stations, no > 0 {
             let list = (dest + infosOffset).assumingMemoryBound(to: BuildingInfo.self)
-            for i in 0..<no {
+            for i in 0 ..< no {
                 let isOne = stations.contains(keys[i])
                 if isOne != (list[i].flags & BuildingInfo.station != 0) { list[i].flags ^= BuildingInfo.station }
             }
@@ -117,7 +129,8 @@ final class StandingCell {
 
     /// nil: a tile that is damaged.
     convenience init?(_ cell: BuildingCell, _ key: TileKey, _ blob: TileBlob, _ slice: WorldArena.Slice) {
-        guard let prepared = Self.prepareAndCopy(cell, key, blob, into: slice.contents, stations: nil, sets: nil) else { return nil }
+        guard let prepared = Self.prepareAndCopy(cell, key, blob, into: slice.contents, stations: nil, sets: nil)
+        else { return nil }
         self.init(prepared: prepared, slice: slice)
     }
 
@@ -128,35 +141,55 @@ final class StandingCell {
     /// The box its buildings are in.
     func box(_ f: WorldFrame) -> (low: SIMD3<Double>, high: SIMD3<Double>) {
         let c = SIMD2(frame.x - f.anchor.x, f.anchor.y - frame.y) / f.anchor.metre, r = SIMD2<Double>(head.reach)
-        return (SIMD3(c.x - r.x, c.y - r.y, f.up(head.level + Double(head.low))), SIMD3(c.x + r.x, c.y + r.y, f.up(head.level + Double(head.high))))
+        return (
+            SIMD3(c.x - r.x, c.y - r.y, f.up(head.level + Double(head.low))),
+            SIMD3(c.x + r.x, c.y + r.y, f.up(head.level + Double(head.high)))
+        )
     }
 
     /// Which levels of a station are under each of its houses, a bit for each level: worked out away from the main thread from what the graphics chip has of them.
     @concurrent fileprivate nonisolated static func floors(_ m: Memory, by o: WorldOpening) async -> [UInt32] {
         let base = UnsafeRawPointer(m.slice.buffer.contents()), t = o.from(m.frame)
-        let corners = (base + m.vertices).assumingMemoryBound(to: BuildingVertex.self), indices = (base + m.indices).assumingMemoryBound(to: UInt16.self)
+        let corners = (base + m.vertices).assumingMemoryBound(to: BuildingVertex.self),
+            indices = (base + m.indices).assumingMemoryBound(to: UInt16.self)
         var out = [UInt32](repeating: 0, count: m.count)
         for p in m.parts {
             let first = Int(p.vertices.start), last = Int(p.vertices.count), infos = Int(p.infos.start)
             func at(_ i: Int) -> (p: SIMD2<Double>, house: Int)? {
                 guard i < last else { return nil }
                 let v = corners[first + i]
-                return (t.offset + SIMD2(Double(v.x), Double(v.y)) * 0.1 * t.scale, infos + Int(v.building & ~BuildingVertex.foot))
+                return (
+                    t.offset + SIMD2(Double(v.x), Double(v.y)) * 0.1 * t.scale,
+                    infos + Int(v.building & ~BuildingVertex.foot)
+                )
             }
             for k in stride(from: Int(p.near.start), to: Int(p.near.start) + Int(p.near.count) - 2, by: 3) {
                 // (a damaged tile)
-                guard let a = at(Int(indices[k])), let b = at(Int(indices[k + 1])), let c = at(Int(indices[k + 2])), a.house < out.count else { continue }
+                guard let a = at(Int(indices[k])), let b = at(Int(indices[k + 1])), let c = at(Int(indices[k + 2])),
+                      a.house < out.count else { continue }
                 out[a.house] |= o.floors(a.p, b.p, c.p, known: out[a.house])
             }
         }
         return out
     }
-    nonisolated fileprivate struct Memory: @unchecked Sendable { let slice: WorldArena.Slice, frame: LocalFrame, parts: [BuildingMesh.Part], vertices: Int, indices: Int, count: Int }
-    fileprivate var memory: Memory { Memory(slice: slice, frame: frame, parts: parts, vertices: vertices, indices: indices, count: keys.count) }
+    nonisolated fileprivate struct Memory: @unchecked Sendable { let slice: WorldArena.Slice, frame: LocalFrame,
+                                                                     parts: [BuildingMesh.Part], vertices: Int,
+                                                                     indices: Int, count: Int
+    }
+    fileprivate var memory: Memory { Memory(
+        slice: slice,
+        frame: frame,
+        parts: parts,
+        vertices: vertices,
+        indices: indices,
+        count: keys.count
+    ) }
 
     // MARK: What is said of its houses
 
-    private var list: UnsafeMutablePointer<BuildingInfo> { (infos.buffer.contents() + infos.offset).assumingMemoryBound(to: BuildingInfo.self) }
+    private var list: UnsafeMutablePointer<BuildingInfo> {
+        (infos.buffer.contents() + infos.offset).assumingMemoryBound(to: BuildingInfo.self)
+    }
     /// `BuildingInfo.flags` of each.
     var flags: [UInt32] { let l = list; return keys.indices.map { l[$0].flags } }
     /// A frame is drawn with them.
@@ -165,12 +198,24 @@ final class StandingCell {
         e.setVertexBuffer(infos.buffer, offset: infos.offset, index: index)
     }
     /// (for the tests: as if one was)
-    func read() { isRead = true }
+    func read() {
+        isRead = true
+    }
 
     /// The levels of a station that reach under each of its houses (`floors`).
-    func open(_ floors: [UInt32], _ gpu: WorldGPU) { change(flags.enumerated().map { i, f in f & 0xffff | (i < floors.count ? floors[i] << 16 : 0) }, gpu) }
+    func open(_ floors: [UInt32], _ gpu: WorldGPU) {
+        change(
+            flags.enumerated().map { i, f in f & 0xffff | (i < floors.count ? floors[i] << 16 : 0) },
+            gpu
+        )
+    }
     /// Sets one of `BuildingInfo`'s flags for the buildings it holds for.
-    func mark(_ flag: UInt32, _ gpu: WorldGPU, _ holds: (Int) -> Bool) { change(flags.enumerated().map { i, f in holds(i) ? f | flag : f & ~flag }, gpu) }
+    func mark(_ flag: UInt32, _ gpu: WorldGPU, _ holds: (Int) -> Bool) {
+        change(
+            flags.enumerated().map { i, f in holds(i) ? f | flag : f & ~flag },
+            gpu
+        )
+    }
 
     /// What a frame on its way may still read stays as it is: a copy takes its place, and goes itself after the last frame that has it.
     private func change(_ new: [UInt32], _ gpu: WorldGPU) {
@@ -228,26 +273,40 @@ final class BuildingStore {
         guard let gpu, c.hides || !near.isEmpty || !replaced.isDisjoint(with: c.keys) else { return }
         c.hides = false
         c.mark(BuildingInfo.hidden, gpu) { i in
-            let isGone = replaced.contains(c.keys[i]) || !near.isEmpty && { let p = c.frame.place(SIMD2<Double>(c.middles[i])); return near.contains { $0.contains(p) } }()
+            let isGone = replaced.contains(c.keys[i]) || !near
+                .isEmpty &&
+                { let p = c.frame.place(SIMD2<Double>(c.middles[i])); return near.contains { $0.contains(p) } }()
             if isGone { c.hides = true }
             return isGone
         }
     }
 
-    init(sets: BuildingSets) { self.sets = sets }
+    init(sets: BuildingSets) {
+        self.sets = sets
+    }
 
-    func isKnown(_ k: TileKey) -> Bool { cells[k] != nil || empty.contains(k) || busy.contains(k) }
+    func isKnown(_ k: TileKey) -> Bool {
+        cells[k] != nil || empty.contains(k) || busy.contains(k)
+    }
 
     /// Synchronous put (used by unit tests). - Returns: false: there was no room for it
     func put(_ key: TileKey, _ blob: TileBlob?, _ gpu: WorldGPU, now: Double) -> Bool {
         guard cells[key] == nil, !busy.contains(key), let cell = sets.cell(key) else { return true }
         guard let blob else { nothing(at: key); return true }
-        if bytes + reservedBytes + blob.bytes > limit, !drop(bytes + reservedBytes + blob.bytes - limit, gpu, now: now) { return false }
+        if bytes + reservedBytes + blob.bytes > limit,
+           !drop(bytes + reservedBytes + blob.bytes - limit, gpu, now: now) { return false }
         var slice = gpu.arena.take(blob.bytes)
         // (what is dropped now is free in a frame or two: until then there is no room)
         if slice == nil, drop(blob.bytes, gpu, now: now) { slice = gpu.arena.take(blob.bytes) }
         guard let slice else { return false }
-        guard let prepared = StandingCell.prepareAndCopy(cell, key, blob, into: slice.contents, stations: stations, sets: sets) else {
+        guard let prepared = StandingCell.prepareAndCopy(
+            cell,
+            key,
+            blob,
+            into: slice.contents,
+            stations: stations,
+            sets: sets
+        ) else {
             gpu.arena.give(slice, after: gpu.ring.frame)
             nothing(at: key)
             return true
@@ -372,6 +431,10 @@ final class BuildingStore {
         for c in Array(cells.values) { take(c, gpu) }
     }
     /// All that is not drawn.
-    func shrink(_ gpu: WorldGPU, now: Double) { drop(.max, gpu, now: now) }
-    func makeRoom(_ size: Int, _ gpu: WorldGPU, now: Double) { drop(size, gpu, now: now) }
+    func shrink(_ gpu: WorldGPU, now: Double) {
+        drop(.max, gpu, now: now)
+    }
+    func makeRoom(_ size: Int, _ gpu: WorldGPU, now: Double) {
+        drop(size, gpu, now: now)
+    }
 }

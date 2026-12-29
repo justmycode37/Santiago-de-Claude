@@ -21,15 +21,31 @@ nonisolated struct NearbyBoard: Sendable {
         case departures([BoardDeparture], asOf: Date?)
     }
 
-    func isOld(_ now: Date, every: Double) -> Bool { isKept || abs(now.timeIntervalSince(at)) > every + Self.lateS } // (the clock can be set back)
+    func isOld(_ now: Date,
+               every: Double) -> Bool
+    {
+        isKept || abs(now.timeIntervalSince(at)) > every + Self
+            .lateS
+    } // (the clock can be set back)
 
     /// When something that is shown of it at `now` goes. (What moves up then goes with the minute, or with the next answer.)
-    func goes(after now: Date) -> [Date] { next(now).map { $0.date.addingTimeInterval(Self.graceS) } }
-    private func next(_ now: Date) -> [BoardDeparture] { DepartureBoard.services(departures, now: now.addingTimeInterval(-Self.graceS)) }
+    func goes(after now: Date) -> [Date] {
+        next(now).map { $0.date.addingTimeInterval(Self.graceS) }
+    }
+    private func next(_ now: Date) -> [BoardDeparture] {
+        DepartureBoard.services(
+            departures,
+            now: now.addingTimeInterval(-Self.graceS)
+        )
+    }
 
     /// Whether as much is shown of it at `now` as of another, whenever they were read.
     func looksLike(_ b: NearbyBoard, now: Date) -> Bool {
-        next(now).elementsEqual(b.next(now)) { $0.id == $1.id && $0.api == $1.api && $0.platform == $1.platform && $0.plannedPlatform == $1.plannedPlatform }
+        next(now)
+            .elementsEqual(b.next(now)) {
+                $0.id == $1.id && $0.api == $1.api && $0.platform == $1.platform && $0.plannedPlatform == $1
+                    .plannedPlatform
+            }
     }
 
     /// - Parameters:

@@ -6,11 +6,27 @@ const layer = LAYERS.kind('look-card', { close: () => open?.close() });
 let open: HTMLDialogElement | null = null;
 export function openCard(title: string, kids: (Node | string)[], cls = '') {
   open?.close();
-  const head = h('h2', null, title), el = h('dialog', `look-dialog ${cls}`.trim(),
-    h('div', 'look-dialog-in', h('div', 'look-dialog-head', head, kBtn('look-close', 'Close', () => el.close(), icon('close', 20))), ...kids));
+  const head = h('h2', null, title),
+    el = h(
+      'dialog',
+      `look-dialog ${cls}`.trim(),
+      h(
+        'div',
+        'look-dialog-in',
+        h(
+          'div',
+          'look-dialog-head',
+          head,
+          kBtn('look-close', 'Close', () => el.close(), icon('close', 20)),
+        ),
+        ...kids,
+      ),
+    );
   head.id = 'lookDialogTitle';
   el.setAttribute('aria-labelledby', head.id);
-  el.addEventListener('click', (e) => { if (e.target === el) el.close(); });
+  el.addEventListener('click', (e) => {
+    if (e.target === el) el.close();
+  });
   el.addEventListener('close', () => {
     el.remove();
     if (open !== el) return;

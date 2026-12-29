@@ -16,15 +16,30 @@ import org.robolectric.annotation.Config
 class MarkerAtlasTest {
     private fun bitmap(width: Int, height: Int) = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
 
-    @Test fun everySpriteGetsItsOwnPlaceOnceAndItsPixelsAreQueuedForTheRenderThread() {
+    @Test
+    fun everySpriteGetsItsOwnPlaceOnceAndItsPixelsAreQueuedForTheRenderThread() {
         val atlas = MarkerAtlas(initialSize = 256, maxSize = 256)
         var made = 0
-        val a = atlas.slot("a") { made++; Triple(bitmap(100, 40), 50f, 20f) }
-        val b = atlas.slot("b") { made++; Triple(bitmap(100, 40), 50f, 20f) }
+        val a =
+            atlas.slot("a") {
+                made++
+                Triple(bitmap(100, 40), 50f, 20f)
+            }
+        val b =
+            atlas.slot("b") {
+                made++
+                Triple(bitmap(100, 40), 50f, 20f)
+            }
         assertEquals(0, a)
         assertEquals(1, b)
         // A sprite already placed is not made again.
-        assertEquals(a, atlas.slot("a") { made++; null })
+        assertEquals(
+            a,
+            atlas.slot("a") {
+                made++
+                null
+            },
+        )
         assertEquals(2, made)
         assertEquals(-1, atlas.slot("none") { null })
 
@@ -57,7 +72,8 @@ class MarkerAtlasTest {
         assertTrue(ops.isEmpty())
     }
 
-    @Test fun aFullAtlasGrowsIntoANewGenerationAndForgetsTheOldPlaces() {
+    @Test
+    fun aFullAtlasGrowsIntoANewGenerationAndForgetsTheOldPlaces() {
         val atlas = MarkerAtlas(initialSize = 128, maxSize = 256)
         assertEquals(0, atlas.slot("a") { Triple(bitmap(100, 60), 50f, 30f) })
         assertEquals(1, atlas.slot("b") { Triple(bitmap(100, 60), 50f, 30f) })

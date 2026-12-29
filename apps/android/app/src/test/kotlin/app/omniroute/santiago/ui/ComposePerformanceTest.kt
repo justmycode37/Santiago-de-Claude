@@ -46,7 +46,6 @@ import app.omniroute.santiago.Santiago
 import app.omniroute.santiago.community.PrefsValues
 import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.kante.coord
-import kante.v1.BBox
 import app.omniroute.santiago.search.Category
 import app.omniroute.santiago.search.CategoryPlaceSheet
 import app.omniroute.santiago.search.SearchScreen
@@ -58,6 +57,7 @@ import app.omniroute.santiago.system.Fix
 import app.omniroute.santiago.ui.glass.GlassHost
 import app.omniroute.santiago.ui.glass.GlassRegistry
 import app.omniroute.santiago.ui.glass.LocalGlassRegistry
+import kante.v1.BBox
 import kotlinx.coroutines.CoroutineScope
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -73,15 +73,14 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Counts recompositions (via [Recomposer.runningRecomposers]), root draw passes, and [GlassRegistry]
- * notifications across real frame-driven gestures for Compose performance verification.
+ * Counts recompositions (via [Recomposer.runningRecomposers]), root draw passes, and [GlassRegistry] notifications
+ * across real frame-driven gestures for Compose performance verification.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ComposePerformanceTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -124,8 +123,7 @@ class ComposePerformanceTest {
         }
     }
 
-    private fun recomposerChanges(): Long =
-        Recomposer.runningRecomposers.value.sumOf { it.changeCount }
+    private fun recomposerChanges(): Long = Recomposer.runningRecomposers.value.sumOf { it.changeCount }
 
     private fun frame() {
         Snapshot.sendApplyNotifications()
@@ -184,10 +182,11 @@ class ComposePerformanceTest {
             val lat = 46.94 + i * 0.001
             val lon = 7.44 + i * 0.001
             ui.runOnUiThread {
-                model.bounds = BBox.newBuilder()
-                    .setSouthWest(coord(lat - 0.02, lon - 0.02))
-                    .setNorthEast(coord(lat + 0.02, lon + 0.02))
-                    .build()
+                model.bounds =
+                    BBox.newBuilder()
+                        .setSouthWest(coord(lat - 0.02, lon - 0.02))
+                        .setNorthEast(coord(lat + 0.02, lon + 0.02))
+                        .build()
                 model.zoom = 13.0 + i * 0.05
             }
             frame()
@@ -203,19 +202,20 @@ class ComposePerformanceTest {
         // Robolectric never draws the window. What asks for it is an invalidation that reaches the view around Compose,
         // and that comes only from views that have been drawn since the last one.
         var asked = 0
-        val around = object : FrameLayout(host.get()) {
-            override fun onDescendantInvalidated(child: View, target: View) {
-                asked++
-                super.onDescendantInvalidated(child, target)
-            }
+        val around =
+            object : FrameLayout(host.get()) {
+                override fun onDescendantInvalidated(child: View, target: View) {
+                    asked++
+                    super.onDescendantInvalidated(child, target)
+                }
 
-            @Deprecated("Deprecated in Java")
-            override fun invalidateChildInParent(location: IntArray?, dirty: Rect?): ViewParent? {
-                asked++
-                @Suppress("DEPRECATION")
-                return super.invalidateChildInParent(location, dirty)
+                @Deprecated("Deprecated in Java")
+                override fun invalidateChildInParent(location: IntArray?, dirty: Rect?): ViewParent? {
+                    asked++
+                    @Suppress("DEPRECATION")
+                    return super.invalidateChildInParent(location, dirty)
+                }
             }
-        }
         mountSantiago(around)
         ui.mainClock.advanceTimeBy(1600)
         val canvas = Canvas(Bitmap.createBitmap(412, 892, Bitmap.Config.ARGB_8888))
@@ -406,10 +406,12 @@ class ComposePerformanceTest {
         assertEquals(60_000L, msUntilNextMinute(60_000L))
         assertEquals(14_877L, msUntilNextMinute(60_000L * 28_000_000L + 45_123L))
 
-        val owner = object : LifecycleOwner {
-            val registry = LifecycleRegistry(this)
-            override val lifecycle: Lifecycle get() = registry
-        }
+        val owner =
+            object : LifecycleOwner {
+                val registry = LifecycleRegistry(this)
+                override val lifecycle: Lifecycle
+                    get() = registry
+            }
         ui.runOnUiThread { owner.registry.currentState = Lifecycle.State.STARTED }
 
         var fakeNowMs = 120_000L + 5_000L // 55 s before minute 3
@@ -420,14 +422,16 @@ class ComposePerformanceTest {
 
         host.get().setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides owner) {
-                pillNowState = rememberStartedClockMs(intervalMs = 5_000L) {
-                    pillCalls++
-                    fakeNowMs
-                }
-                minuteTickState = rememberOpeningHoursMinuteTick(active = true) {
-                    hoursCalls++
-                    fakeNowMs
-                }
+                pillNowState =
+                    rememberStartedClockMs(intervalMs = 5_000L) {
+                        pillCalls++
+                        fakeNowMs
+                    }
+                minuteTickState =
+                    rememberOpeningHoursMinuteTick(active = true) {
+                        hoursCalls++
+                        fakeNowMs
+                    }
             }
         }
         ui.waitForIdle()

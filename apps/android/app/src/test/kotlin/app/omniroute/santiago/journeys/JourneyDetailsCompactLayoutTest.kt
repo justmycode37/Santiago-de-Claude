@@ -58,6 +58,7 @@ import kante.v1.Walk
 import kante.v1.WalkKind
 import kante.v1.WalkStep
 import kante.v1.WalkStepKind
+import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -71,7 +72,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import kotlin.math.abs
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w360dp-h640dp-mdpi")
@@ -109,6 +109,7 @@ class JourneyDetailsCompactLayoutTest {
         collapsed: Boolean = false,
         onExpand: (() -> Unit)? = null,
         onFollow: (() -> Unit)? = {},
+        following: Boolean = false,
         fare: (@Composable () -> Unit)? = {
             Row(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 24.dp),
@@ -134,20 +135,22 @@ class JourneyDetailsCompactLayoutTest {
                                 journey = journey,
                                 onBack = {},
                                 modifier = Modifier.size(width = width, height = height),
-                                actions = JourneyActions(
-                                    onFollow = onFollow,
-                                    onTickets = {},
-                                    onShare = {},
-                                    onSave = {},
-                                    onMore = {},
-                                    onReminder = {},
-                                    onStation = {},
-                                    onTrain = {},
-                                    onLeg = {},
-                                    onStep = { _, _ -> },
-                                ),
+                                actions =
+                                    JourneyActions(
+                                        onFollow = onFollow,
+                                        onTickets = {},
+                                        onShare = {},
+                                        onSave = {},
+                                        onMore = {},
+                                        onReminder = {},
+                                        onStation = {},
+                                        onTrain = {},
+                                        onLeg = {},
+                                        onStep = { _, _ -> },
+                                    ),
                                 from = "Bahnhofplatz",
                                 onClose = {},
+                                following = following,
                                 collapsed = collapsed,
                                 onExpand = onExpand,
                                 fare = fare,
@@ -163,6 +166,14 @@ class JourneyDetailsCompactLayoutTest {
         if (language != "en") awaitDictionary(language)
     }
 
+    /** The dictionary's "Stop" is the place where a bus stops. */
+    @Test
+    fun theButtonThatEndsTheGuidanceDoesNotSayBusStop() {
+        showDetails(trip("followed", ride("a", 0, 600)), 360.dp, 640.dp, language = "de", following = true)
+        ui.onNodeWithText("Beenden", useUnmergedTree = true).assertIsDisplayed()
+        ui.onNodeWithText("Haltestelle", useUnmergedTree = true).assertDoesNotExist()
+    }
+
     private fun assertTextFitsWithoutOverflow(text: String, maxWidthPx: Float): SemanticsNode {
         val matcher = ui.onNodeWithText(text, useUnmergedTree = true)
         matcher.assertIsDisplayed()
@@ -176,8 +187,10 @@ class JourneyDetailsCompactLayoutTest {
             assertFalse("Text <$text> line $line must not be ellipsized", layout.isLineEllipsized(line))
         }
         val b = node.boundsInRoot
-        assertTrue("Text <$text> ($b) must stay within horizontal viewport 0..$maxWidthPx",
-            b.left >= -1f && b.right <= maxWidthPx + 1f)
+        assertTrue(
+            "Text <$text> ($b) must stay within horizontal viewport 0..$maxWidthPx",
+            b.left >= -1f && b.right <= maxWidthPx + 1f,
+        )
         return node
     }
 
@@ -203,23 +216,24 @@ class JourneyDetailsCompactLayoutTest {
         arr: Int? = null,
         aimedArr: Int? = arr,
         live: Boolean = false,
-    ): StopCall = StopCall.newBuilder()
-        .setQuay(
-            Quay.newBuilder()
-                .setStationName(stop)
-                .setStationId("st:${stop.lowercase()}")
-                .setId("ch:1:sloid:${stop.lowercase()}:$seq")
-                .setLabel(platform),
-        )
-        .setSeq(seq)
-        .setLive(live)
-        .apply {
-            if (dep != null) setDep(dep)
-            if (aimedDep != null) setAimedDep(aimedDep)
-            if (arr != null) setArr(arr)
-            if (aimedArr != null) setAimedArr(aimedArr)
-        }
-        .build()
+    ): StopCall =
+        StopCall.newBuilder()
+            .setQuay(
+                Quay.newBuilder()
+                    .setStationName(stop)
+                    .setStationId("st:${stop.lowercase()}")
+                    .setId("ch:1:sloid:${stop.lowercase()}:$seq")
+                    .setLabel(platform),
+            )
+            .setSeq(seq)
+            .setLive(live)
+            .apply {
+                if (dep != null) setDep(dep)
+                if (aimedDep != null) setAimedDep(aimedDep)
+                if (arr != null) setArr(arr)
+                if (aimedArr != null) setAimedArr(aimedArr)
+            }
+            .build()
 
     private fun bernToZurichJourney(
         now: Int,
@@ -228,53 +242,61 @@ class JourneyDetailsCompactLayoutTest {
         extraIntermediateCount: Int = 0,
     ): Journey {
         val start = now + 29 * 60 + 30
-        val access = Leg.newBuilder().setWalk(
-            Walk.newBuilder()
-                .setDep(start)
-                .setArr(start + 45)
-                .setDurationS(45)
-                .setDistanceM(39)
-                .setStairsUp(30)
-                .setKind(WalkKind.WALK_KIND_ACCESS)
-                .apply {
-                    for (step in 1..6) {
-                        addSteps(
-                            WalkStep.newBuilder()
-                                .setText("Walk segment $step")
-                                .setDistM(6)
-                                .setKind(WalkStepKind.WALK_STEP_KIND_WALK),
-                        )
-                    }
-                },
-        ).build()
+        val access =
+            Leg.newBuilder()
+                .setWalk(
+                    Walk.newBuilder()
+                        .setDep(start)
+                        .setArr(start + 45)
+                        .setDurationS(45)
+                        .setDistanceM(39)
+                        .setStairsUp(30)
+                        .setKind(WalkKind.WALK_KIND_ACCESS)
+                        .apply {
+                            for (step in 1..6) {
+                                addSteps(
+                                    WalkStep.newBuilder()
+                                        .setText("Walk segment $step")
+                                        .setDistM(6)
+                                        .setKind(WalkStepKind.WALK_STEP_KIND_WALK),
+                                )
+                            }
+                        },
+                )
+                .build()
         val rideDep = start + 120
         val rideArr = start + 3420
-        val ride = Leg.newBuilder().setRide(
-            RideLeg.newBuilder()
-                .setTripId("ic-81")
-                .setServiceDate("20261217")
-                .setLine(testLine(Mode.MODE_RAIL, "IC", "81", "SBB"))
-                .setHeadsign("Romanshorn")
-                .setTowards("Zürich HB")
-                .setBearing(65f)
-                .setFrom(
-                    liveCall(
-                        stop = "Bern",
-                        seq = 1,
-                        platform = platform,
-                        dep = rideDep,
-                        aimedDep = rideDep - 60,
-                        live = true,
-                    ),
+        val ride =
+            Leg.newBuilder()
+                .setRide(
+                    RideLeg.newBuilder()
+                        .setTripId("ic-81")
+                        .setServiceDate("20261217")
+                        .setLine(testLine(Mode.MODE_RAIL, "IC", "81", "SBB"))
+                        .setHeadsign("Romanshorn")
+                        .setTowards("Zürich HB")
+                        .setBearing(65f)
+                        .setFrom(
+                            liveCall(
+                                stop = "Bern",
+                                seq = 1,
+                                platform = platform,
+                                dep = rideDep,
+                                aimedDep = rideDep - 60,
+                                live = true,
+                            ),
+                        )
+                        .apply {
+                            for (i in 1..extraIntermediateCount) {
+                                val t = rideDep + i * 180
+                                addIntermediate(liveCall("Intermediate $i", seq = 1 + i, arr = t, dep = t + 30))
+                            }
+                        }
+                        .setTo(
+                            liveCall(stop = "Zürich HB", seq = 20, platform = "14", arr = rideArr, aimedArr = rideArr),
+                        ),
                 )
-                .apply {
-                    for (i in 1..extraIntermediateCount) {
-                        val t = rideDep + i * 180
-                        addIntermediate(liveCall("Intermediate $i", seq = 1 + i, arr = t, dep = t + 30))
-                    }
-                }
-                .setTo(liveCall(stop = "Zürich HB", seq = 20, platform = "14", arr = rideArr, aimedArr = rideArr)),
-        ).build()
+                .build()
         return trip(id, access, ride)
     }
 
@@ -418,8 +440,13 @@ class JourneyDetailsCompactLayoutTest {
 
         // Pinned compact action bar keeps Start + Ticket + Share + Save + More on one single row
         val startBefore = assertTextFitsWithoutOverflow("Start", 360f).boundsInRoot
-        val ticket = ui.onNodeWithContentDescription("Get a ticket for this journey on sbb.ch").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val share = ui.onNodeWithContentDescription("Share journey").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val ticket =
+            ui.onNodeWithContentDescription("Get a ticket for this journey on sbb.ch")
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
+        val share =
+            ui.onNodeWithContentDescription("Share journey").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val save = ui.onNodeWithContentDescription("Save journey").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val more = ui.onNodeWithContentDescription("More").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
 
@@ -444,14 +471,23 @@ class JourneyDetailsCompactLayoutTest {
         // Vertical scrolling brings the first ride and the fare into full view without moving pinned Start
         ui.onNodeWithText("Romanshorn").performScrollTo().assertIsDisplayed()
         val rideBounds = assertTextFitsWithoutOverflow("Romanshorn", 360f).boundsInRoot
-        assertTrue("Ride row ($rideBounds) must sit above pinned actions ($footerButtonsTop)", rideBounds.bottom <= footerButtonsTop)
+        assertTrue(
+            "Ride row ($rideBounds) must sit above pinned actions ($footerButtonsTop)",
+            rideBounds.bottom <= footerButtonsTop,
+        )
 
         ui.onNodeWithText("CHF 56").performScrollTo().assertIsDisplayed()
         val fareBounds = assertTextFitsWithoutOverflow("CHF 56", 360f).boundsInRoot
-        assertTrue("Scrolled fare ($fareBounds) must sit above pinned actions ($footerButtonsTop)", fareBounds.bottom <= footerButtonsTop)
+        assertTrue(
+            "Scrolled fare ($fareBounds) must sit above pinned actions ($footerButtonsTop)",
+            fareBounds.bottom <= footerButtonsTop,
+        )
 
         val startAfter = assertTextFitsWithoutOverflow("Start", 360f).boundsInRoot
-        assertTrue("Start button must remain pinned in place ($startBefore vs $startAfter)", abs(startAfter.top - startBefore.top) <= 1f)
+        assertTrue(
+            "Start button must remain pinned in place ($startBefore vs $startAfter)",
+            abs(startAfter.top - startBefore.top) <= 1f,
+        )
         ui.onNodeWithText("Start").performClick()
         assertTrue(startClicked)
     }
@@ -482,8 +518,15 @@ class JourneyDetailsCompactLayoutTest {
             fontScale = 1.7f,
         )
         assertTextFitsWithoutOverflow("Partir dans 29 min", 360f)
-        val frPlat = ui.onAllNodesWithContentDescription("Voie 43/44", useUnmergedTree = true).onFirst().fetchSemanticsNode().boundsInRoot
-        assertTrue("Platform badge ($frPlat) must stay inside 360dp viewport", frPlat.left >= -1f && frPlat.right <= 361f)
+        val frPlat =
+            ui.onAllNodesWithContentDescription("Voie 43/44", useUnmergedTree = true)
+                .onFirst()
+                .fetchSemanticsNode()
+                .boundsInRoot
+        assertTrue(
+            "Platform badge ($frPlat) must stay inside 360dp viewport",
+            frPlat.left >= -1f && frPlat.right <= 361f,
+        )
 
         ui.onNodeWithText("Marcher jusqu’à Voie 43/44").performScrollTo().assertIsDisplayed()
         assertTextFitsWithoutOverflow("Marcher jusqu’à Voie 43/44", 360f)
@@ -523,10 +566,10 @@ class JourneyDetailsCompactLayoutTest {
                 var open by remember { mutableStateOf(false) }
                 Column(Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clickable(role = Role.Button) { open = !open },
+                        modifier =
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) {
+                                open = !open
+                            },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text("CHF 56 · Fare options", fontWeight = FontWeight.Bold)
@@ -534,10 +577,10 @@ class JourneyDetailsCompactLayoutTest {
                     if (open) {
                         Spacer(Modifier.height(200.dp))
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clickable(role = Role.Button) { confirmed = true },
+                            modifier =
+                                Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) {
+                                    confirmed = true
+                                },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text("Confirm trip", fontWeight = FontWeight.Bold)
@@ -547,9 +590,13 @@ class JourneyDetailsCompactLayoutTest {
             },
         )
 
-        val toggleBefore = ui.onNodeWithText("CHF 56 · Fare options").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val toggleBefore =
+            ui.onNodeWithText("CHF 56 · Fare options").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val startOnFull = ui.onNodeWithText("Start").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("Pinned fare ($toggleBefore) starts below Start ($startOnFull)", toggleBefore.top >= startOnFull.bottom - 1f)
+        assertTrue(
+            "Pinned fare ($toggleBefore) starts below Start ($startOnFull)",
+            toggleBefore.top >= startOnFull.bottom - 1f,
+        )
 
         ui.onNodeWithText("CHF 56 · Fare options").performClick()
         ui.waitForIdle()
@@ -587,7 +634,10 @@ class JourneyDetailsCompactLayoutTest {
         val headerBefore = ui.onNodeWithText("Leave in 29 min").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val startBefore = ui.onNodeWithText("Start").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val fareBefore = ui.onNodeWithText("CHF 56").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("Pinned fare ($fareBefore) sits below Start ($startBefore)", fareBefore.top >= startBefore.bottom - 1f)
+        assertTrue(
+            "Pinned fare ($fareBefore) sits below Start ($startBefore)",
+            fareBefore.top >= startBefore.bottom - 1f,
+        )
 
         ui.onAllNodesWithText("15 stops", substring = true).onFirst().performClick()
         ui.waitForIdle()
@@ -595,7 +645,13 @@ class JourneyDetailsCompactLayoutTest {
 
         val headerAfter = ui.onNodeWithText("Leave in 29 min").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val fareAfter = ui.onNodeWithText("CHF 56").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("Header must stay pinned on tall device ($headerBefore vs $headerAfter)", abs(headerAfter.top - headerBefore.top) <= 1f)
-        assertTrue("Fare must stay pinned on tall device ($fareBefore vs $fareAfter)", abs(fareAfter.top - fareBefore.top) <= 1f)
+        assertTrue(
+            "Header must stay pinned on tall device ($headerBefore vs $headerAfter)",
+            abs(headerAfter.top - headerBefore.top) <= 1f,
+        )
+        assertTrue(
+            "Fare must stay pinned on tall device ($fareBefore vs $fareAfter)",
+            abs(fareAfter.top - fareBefore.top) <= 1f,
+        )
     }
 }

@@ -39,10 +39,10 @@
   <noscript><link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-gl.css" /></noscript>
   <!-- build: src/inline/text-zoom.ts -->
   <!-- build: src/inline/first-visit.ts -->
-  <!-- Open the connections the app needs while the page is still loading (map tiles; search and timetable: the engine.
-       swisstopo's search and Photon are only asked when the engine lacks their parts: src/places.ts) -->
+  <!-- Open the connections the app needs while the page is still loading (map tiles; search and timetable: the engine,
+       whose address the build writes from shared/server.json) -->
   <link rel="preconnect" href="https://vectortiles.geo.admin.ch" crossorigin />
-  <link rel="preconnect" href="https://kante.omniroute.app" crossorigin />
+  <link rel="preconnect" href="__ENGINE__" crossorigin />
   <!-- build: src/inline/start-guard.ts -->
   <!-- build: src/inline/early.ts -->
   <!-- build: src/inline/updated.ts -->
@@ -239,8 +239,8 @@
         </div>
         <!-- The place the trip goes through ("+ Via" below opens it), and the least time to stay there -->
         <div class="trip-row via">
-          <button class="pin-tok" type="button" data-pin="via" disabled aria-label="Via pin: drag it onto the map, or tap it and then tap the map"><span><svg class="pin-art via" viewBox="-2 -2 30 38" aria-hidden="true"><path d="M13 34C10 25 0 20 0 13A13 13 0 0 1 26 13C26 20 16 25 13 34Z"/><circle cx="13" cy="13" r="5"/></svg></span></button>
-          <input id="qVia" type="search" placeholder="Via station" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Via: search stations" />
+          <button class="pin-tok" type="button" data-pin="via" aria-label="Via pin: drag it onto the map, or tap it and then tap the map"><span><svg class="pin-art via" viewBox="-2 -2 30 38" aria-hidden="true"><path d="M13 34C10 25 0 20 0 13A13 13 0 0 1 26 13C26 20 16 25 13 34Z"/><circle cx="13" cy="13" r="5"/></svg></span></button>
+          <input id="qVia" type="search" placeholder="Via stop" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Via: search places" />
           <button class="clear" type="button" data-clear="via" aria-label="Remove the via stop"><span><svg viewBox="0 0 10 10" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></span></button>
         </div>
         <div class="trip-row to">

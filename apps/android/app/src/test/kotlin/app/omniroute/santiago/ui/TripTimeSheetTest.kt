@@ -62,8 +62,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class TripTimeSheetTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private var host: ActivityController<ComponentActivity>? = null
 
@@ -162,8 +161,8 @@ class TripTimeSheetTest {
 
         // Submit and verify exact Swiss epoch seconds
         ui.onNodeWithTag("trip-time-submit").performScrollTo().performClick()
-        val expectedSec = ZonedDateTime.of(LocalDate.of(2027, 1, 5), LocalTime.of(14, 45), swissZone)
-            .toEpochSecond().toInt()
+        val expectedSec =
+            ZonedDateTime.of(LocalDate.of(2027, 1, 5), LocalTime.of(14, 45), swissZone).toEpochSecond().toInt()
         assertEquals(expectedSec to true, submitted)
         assertFalse(leftNow)
         assertFalse(closed)
@@ -192,9 +191,7 @@ class TripTimeSheetTest {
         ui.onNodeWithTag("trip-time-coverage-notice")
             .assertIsDisplayed()
             .assertTextContains("The timetable covers trips from 2026-12-01 to 2026-12-31.")
-        ui.onNodeWithTag("trip-time-submit")
-            .assertTextContains("Done")
-            .assertIsNotEnabled()
+        ui.onNodeWithTag("trip-time-submit").assertTextContains("Done").assertIsNotEnabled()
 
         // Tap Today shortcut to return inside timetable coverage
         ui.onNodeWithTag("trip-time-shortcut-today").performClick()
@@ -222,9 +219,7 @@ class TripTimeSheetTest {
             }
         }
 
-        ui.onNodeWithTag("trip-time-dst-notice")
-            .assertIsDisplayed()
-            .assertTextContains("03:30", substring = true)
+        ui.onNodeWithTag("trip-time-dst-notice").assertIsDisplayed().assertTextContains("03:30", substring = true)
         ui.onNodeWithTag("trip-time-submit").performScrollTo().performClick()
         assertEquals(Instant.parse("2026-03-29T01:30:00Z").epochSecond.toInt(), submittedSec)
     }
@@ -541,25 +536,31 @@ class TripTimeSheetTest {
         ui.onNodeWithTag("trip-time-minute-input").performImeAction()
         ui.onNodeWithTag("trip-time-minute-input").assertIsNotFocused()
 
-        val summaryDesc = ui.onNodeWithTag("trip-time-summary")
-            .fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)?.singleOrNull().orEmpty()
+        val summaryDesc =
+            ui.onNodeWithTag("trip-time-summary")
+                .fetchSemanticsNode()
+                .config
+                .getOrNull(SemanticsProperties.ContentDescription)
+                ?.singleOrNull()
+                .orEmpty()
         assertTrue("Expected summary to contain 16:45, got: $summaryDesc", "16:45" in summaryDesc)
         ui.onNodeWithTag("trip-time-submit").performClick()
 
-        val expectedSec = ZonedDateTime.of(LocalDate.of(2026, 12, 17), LocalTime.of(16, 45), swissZone)
-            .toEpochSecond().toInt()
+        val expectedSec =
+            ZonedDateTime.of(LocalDate.of(2026, 12, 17), LocalTime.of(16, 45), swissZone).toEpochSecond().toInt()
         assertEquals(expectedSec to false, submitted)
     }
 
     @Test
     fun autumnOverlapClarifiesChosenDateTimeAndExposesExpandState() {
         val nowMs = Instant.parse("2026-10-24T12:00:00Z").toEpochMilli()
-        val overlapDraft = TripTimeDraft(
-            date = LocalDate.of(2026, 10, 25),
-            time = LocalTime.of(2, 30),
-            arriveBy = true,
-            preferLaterOverlap = true,
-        )
+        val overlapDraft =
+            TripTimeDraft(
+                date = LocalDate.of(2026, 10, 25),
+                time = LocalTime.of(2, 30),
+                arriveBy = true,
+                preferLaterOverlap = true,
+            )
         var submitted: Pair<Int, Boolean>? = null
 
         launch {
@@ -576,9 +577,14 @@ class TripTimeSheetTest {
             }
         }
 
-        val summaryDesc = ui.onNodeWithTag("trip-time-summary")
-            .assertIsDisplayed()
-            .fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)?.singleOrNull().orEmpty()
+        val summaryDesc =
+            ui.onNodeWithTag("trip-time-summary")
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .config
+                .getOrNull(SemanticsProperties.ContentDescription)
+                ?.singleOrNull()
+                .orEmpty()
         assertTrue("Expected Arrive by in summary: $summaryDesc", "Arrive by" in summaryDesc)
         assertTrue("Expected 02:30 in summary: $summaryDesc", "02:30" in summaryDesc)
         assertTrue("Expected UTC+1 in summary: $summaryDesc", "UTC+1" in summaryDesc)
@@ -597,10 +603,11 @@ class TripTimeSheetTest {
         assertEquals("Expanded", clockNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
 
         ui.onNodeWithTag("trip-time-submit").performScrollTo().performClick()
-        val expectedSec = ZonedDateTime.of(LocalDate.of(2026, 10, 25), LocalTime.of(2, 30), swissZone)
-            .withLaterOffsetAtOverlap()
-            .toEpochSecond()
-            .toInt()
+        val expectedSec =
+            ZonedDateTime.of(LocalDate.of(2026, 10, 25), LocalTime.of(2, 30), swissZone)
+                .withLaterOffsetAtOverlap()
+                .toEpochSecond()
+                .toInt()
         assertEquals(expectedSec to true, submitted)
     }
 }

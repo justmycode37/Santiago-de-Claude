@@ -12,8 +12,11 @@ import Testing
     /// MapLibre has WebKit read each credit of a style's sources on the main thread, for pictures that show none: the app stood still for it.
     @Test func noSourceOfAStyleCarriesACredit() throws {
         for name in ["ground-light", "ground-dark", "ground-kept", "ground-satellite"] {
-            let data = try Data(contentsOf: RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map/\(name).json"))
-            let sources = try #require((JSONSerialization.jsonObject(with: data) as? [String: Any])?["sources"] as? [String: [String: Any]])
+            let data = try Data(contentsOf: RepoFiles.root
+                .appending(path: "apps/ios/Santiago/Resources/Data/Map/\(name).json"))
+            let sources =
+                try #require((JSONSerialization
+                        .jsonObject(with: data) as? [String: Any])?["sources"] as? [String: [String: Any]])
             #expect(!sources.isEmpty)
             for (id, s) in sources { #expect(s["attribution"] == nil, "\(name) \(id)") }
         }
@@ -56,7 +59,8 @@ import Testing
     }
 
     private static func realStyle(_ dark: Bool) throws -> GroundStyle {
-        let data = try RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/\(dark ? "ground-dark" : "ground-light").json")
+        let data = try RepoFiles
+            .data("apps/ios/Santiago/Resources/Data/Map/\(dark ? "ground-dark" : "ground-light").json")
         return try GroundStyle(data).world(dark: dark)
     }
 
@@ -136,14 +140,14 @@ import Testing
         #expect(throws: VectorTile.Failure.self) { _ = try VectorTile.only(["water"], of: badVarint) }
 
         // Truncated fixed32 (field 2, wire 5) in Value
-        for len in 0..<4 {
+        for len in 0 ..< 4 {
             let val = [UInt8((2 << 3) | 5)] + [UInt8](repeating: 0x41, count: len)
             let d = wrapLayer(lenField(1, Array("water".utf8)) + lenField(4, val))
             #expect(throws: VectorTile.Failure.self) { _ = try VectorTile(d) }
             #expect(throws: VectorTile.Failure.self) { _ = try VectorTile.only(["water"], of: d) }
         }
         // Truncated fixed64 (field 3, wire 1) in Value
-        for len in 0..<8 {
+        for len in 0 ..< 8 {
             let val = [UInt8((3 << 3) | 1)] + [UInt8](repeating: 0x41, count: len)
             let d = wrapLayer(lenField(1, Array("water".utf8)) + lenField(4, val))
             #expect(throws: VectorTile.Failure.self) { _ = try VectorTile(d) }
@@ -199,10 +203,10 @@ import Testing
         let feat = lenField(2, [0, 0x9f, 0x8d, 0x06, 1, 0, 2, 1]) + [0x18, 2] + lenField(4, geom)
         let nanBits = Double.nan.bitPattern
         var nanVal: [UInt8] = [UInt8((3 << 3) | 1)]
-        for s in 0..<8 { nanVal.append(UInt8(truncatingIfNeeded: nanBits >> (s * 8))) }
+        for s in 0 ..< 8 { nanVal.append(UInt8(truncatingIfNeeded: nanBits >> (s * 8))) }
         let infBits = Double.infinity.bitPattern
         var infVal: [UInt8] = [UInt8((3 << 3) | 1)]
-        for s in 0..<8 { infVal.append(UInt8(truncatingIfNeeded: infBits >> (s * 8))) }
+        for s in 0 ..< 8 { infVal.append(UInt8(truncatingIfNeeded: infBits >> (s * 8))) }
         var layerBody = lenField(1, Array("transportation".utf8))
             + lenField(2, feat)
             + lenField(3, Array("class".utf8))
@@ -214,7 +218,7 @@ import Testing
             + lenField(4, lenField(1, Array("bridge".utf8))) // duplicate value entry
             + [0x28, 0] // extent = 0 -> must clamp to 1
         // Add many NaN values to ensure NaN pool handling is never quadratic.
-        for _ in 0..<256 { layerBody += lenField(4, nanVal) }
+        for _ in 0 ..< 256 { layerBody += lenField(4, nanVal) }
 
         // 2. Building polygon (bend == 0, straight-segment path): (0,0) -> (Int32.min,0) -> (5,5)
         //    Delta d.x == Int32.min at j == 1 (< upperBound - 1); traps if `abs(d.x)` is used instead of `d.x.magnitude`.
@@ -224,7 +228,7 @@ import Testing
         let bldgFeat = [0x18, 3] + lenField(4, bldgGeom)
         // Also add a line with many separate LineTo(1) commands to ensure geometric growth (non-quadratic).
         var manyLineTo = varint((1 << 3) | 1) + zig(10) + zig(10)
-        for _ in 0..<500 { manyLineTo += varint((1 << 3) | 2) + zig(1) + zig(0) }
+        for _ in 0 ..< 500 { manyLineTo += varint((1 << 3) | 2) + zig(1) + zig(0) }
         let lineFeat = [0x18, 2] + lenField(4, manyLineTo)
         let bldgLayer = lenField(1, Array("building".utf8)) + lenField(2, bldgFeat) + lenField(2, lineFeat)
 
@@ -258,7 +262,9 @@ import Testing
 
     /// Lines and areas that go far beyond their tile, near by, where the decks of bridges are looked up under each of them: drawn, and nothing is found out there.
     @Test func farOffCoordinatesAreLookedUpSafely() async throws {
-        let decks = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/bridges.bin"))))
+        let decks =
+            BridgeIndex(try #require(BridgeFile(try RepoFiles
+                    .data("apps/ios/Santiago/Resources/Data/Map/bridges.bin"))))
         // (one a bridge itself, one a road that may lie under a deck, one a bridge's area; all from a point on the page)
         let start = varint((1 << 3) | 1) + zig(2000) + zig(2000)
         let line = start + varint((1 << 3) | 2) + zig(120_000_000) + zig(0)
@@ -271,21 +277,46 @@ import Testing
             for key in ["brunnel", "class"] { layer += lenField(3, Array(key.utf8)) }
             for value in ["bridge", "motorway"] { layer += lenField(4, lenField(1, Array(value.utf8))) }
             layer += [5 << 3] + varint(extent)
-            let decoded = try VectorSource(name: "base").decode(wrapLayer(layer), TileKey(14, 8551, 5789)), blob = try #require(decoded)
-            let size = GroundPages.full * GroundPages.full * 4, raw = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16)
+            let decoded = try VectorSource(name: "base").decode(wrapLayer(layer), TileKey(14, 8551, 5789)),
+                blob = try #require(decoded)
+            let size = GroundPages.full * GroundPages.full * 4, raw = UnsafeMutableRawPointer.allocate(
+                byteCount: size,
+                alignment: 16
+            )
             defer { raw.deallocate() }
             let drawer = GroundDrawing([false: try Self.realStyle(false)])
-            _ = await drawer.map(TileKey(17, 8551 * 8 + 3, 5789 * 8 + 3), dark: false, decks: decks, base: blob, relief: nil, GroundMaker.Memory(to: raw))
+            _ = await drawer.map(
+                TileKey(17, 8551 * 8 + 3, 5789 * 8 + 3),
+                dark: false,
+                decks: decks,
+                base: blob,
+                relief: nil,
+                GroundMaker.Memory(to: raw)
+            )
         }
     }
 
     /// An aerial picture is kept as it came, unless its head states a size no tile has: it would be unpacked to that.
     @Test func aPictureOfAnAbsurdSizeIsRefused() async throws {
         func picture(_ side: Int) throws -> Data {
-            let c = try #require(CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            let c = try #require(CGContext(
+                data: nil,
+                width: side,
+                height: side,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            ))
             c.setFillColor(CGColor(red: 0.3, green: 0.5, blue: 0.2, alpha: 1))
             c.fill(CGRect(x: 0, y: 0, width: side, height: side / 2))
-            let image = try #require(c.makeImage()), out = NSMutableData(), to = try #require(CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil))
+            let image = try #require(c.makeImage()), out = NSMutableData(),
+                to = try #require(CGImageDestinationCreateWithData(
+                    out,
+                    "public.jpeg" as CFString,
+                    1,
+                    nil
+                ))
             CGImageDestinationAddImage(to, image, nil)
             #expect(CGImageDestinationFinalize(to))
             return out as Data
@@ -299,14 +330,20 @@ import Testing
         let at = try #require(good.range(of: Data([0xff, 0xc0]))?.upperBound) + 3
         for (height, width) in [(65_500, 65_500), (256, 65_500), (65_500, 256), (2049, 256), (0, 256)] {
             var bad = good
-            bad.replaceSubrange(at..<at + 4, with: [UInt8(height >> 8), UInt8(height & 255), UInt8(width >> 8), UInt8(width & 255)])
+            bad.replaceSubrange(
+                at ..< at + 4,
+                with: [UInt8(height >> 8), UInt8(height & 255), UInt8(width >> 8), UInt8(width & 255)]
+            )
             #expect(throws: TileBlob.Failure.damaged, "\(width) × \(height)") { _ = try PhotoSource().decode(bad, key) }
         }
         #expect(throws: TileBlob.Failure.damaged) { _ = try PhotoSource().decode(Data([0xff, 0xd8]), key) }
 
         // A cached photo blob read from disk (from before the side limit existed) must also be refused before pixel decode.
         var bad = good
-        bad.replaceSubrange(at..<at + 4, with: [UInt8(65_500 >> 8), UInt8(65_500 & 255), UInt8(65_500 >> 8), UInt8(65_500 & 255)])
+        bad.replaceSubrange(
+            at ..< at + 4,
+            with: [UInt8(65_500 >> 8), UInt8(65_500 & 255), UInt8(65_500 >> 8), UInt8(65_500 & 255)]
+        )
         var wBad = TileBlob.Writer(); wBad.add([UInt8](bad))
         let badBlob = try wBad.blob()
         let size = GroundPages.full * GroundPages.full * 4
@@ -353,7 +390,7 @@ import Testing
         let mem = GroundMaker.Memory(to: raw)
 
         // 1. Every truncation length of valid tile
-        for len in 0...good.count {
+        for len in 0 ... good.count {
             let cut = Data(good.prefix(len))
             _ = try? VectorTile.only(["transportation"], of: cut)
             _ = try? VectorTile(cut)
@@ -361,16 +398,17 @@ import Testing
 
         // 2. Seeded byte flips + header length blasts + random inputs
         var rng = SplitMix64(state: 0x51a7_c0de_2026_0002)
-        for _ in 0..<250 {
+        for _ in 0 ..< 250 {
             var mut = good
             let flips = Int(rng.next() % 4) + 1
-            for _ in 0..<flips {
+            for _ in 0 ..< flips {
                 let idx = Int(rng.next() % UInt64(mut.count))
                 mut[idx] ^= UInt8(truncatingIfNeeded: (rng.next() & 0xff) | 1)
             }
             _ = try? VectorTile.only(["transportation", "water"], of: mut)
             if let vt = try? VectorTile(mut), !vt.layers.isEmpty,
-               let blob = try? VectorSource(name: "base").decode(mut, page) {
+               let blob = try? VectorSource(name: "base").decode(mut, page)
+            {
                 _ = await drawer.map(page, dark: false, base: blob, relief: nil, mem)
             }
         }
@@ -378,7 +416,7 @@ import Testing
         // 3. Random noise blobs
         for len in [0, 1, 2, 7, 16, 64, 256, 1024] {
             var bytes = [UInt8](repeating: 0, count: len)
-            for i in 0..<len { bytes[i] = UInt8(truncatingIfNeeded: rng.next()) }
+            for i in 0 ..< len { bytes[i] = UInt8(truncatingIfNeeded: rng.next()) }
             let noise = Data(bytes)
             _ = try? VectorTile.only(["transportation"], of: noise)
             _ = try? VectorTile(noise)
@@ -393,7 +431,7 @@ import Testing
             _ = try? VectorTile.only(["transportation", "building", "water"], of: cut)
             _ = try? VectorTile(cut, names: ["transportation", "building", "water"])
         }
-        for _ in 0..<64 {
+        for _ in 0 ..< 64 {
             var mut = real
             let idx = Int(rng.next() % UInt64(mut.count))
             mut[idx] ^= UInt8(truncatingIfNeeded: (rng.next() & 0xff) | 1)
@@ -458,7 +496,15 @@ import Testing
         let raw = try RepoFiles.data("shared/fixtures/swisstopo-vt-14-8551-5789.pbf")
         let tile = try VectorTile(raw)
         let styles = [(false, try Self.realStyle(false)), (true, try Self.realStyle(true))]
-        let zooms = [12.0, 13.5, 14.0 - GroundDrawing.below, 15.0 - GroundDrawing.below, 16.0 - GroundDrawing.below, 17.0 - GroundDrawing.below, 18.0 - GroundDrawing.below]
+        let zooms = [
+            12.0,
+            13.5,
+            14.0 - GroundDrawing.below,
+            15.0 - GroundDrawing.below,
+            16.0 - GroundDrawing.below,
+            17.0 - GroundDrawing.below,
+            18.0 - GroundDrawing.below
+        ]
 
         var checked = 0
         for (dark, style) in styles {
@@ -478,30 +524,54 @@ import Testing
                             !l.isArea ? l.round.map { ("round.width", $0.width) } : nil,
                         ].compactMap { $0 }
 
-                        let memos = namedRules.map { ($0.0, $0.1, GroundDrawing.RuleMemo<MapValue>(rules: [$0.1], zoom: zoom, layer: layer, isOpen: isOpen)) }
-                        let paintMemo = GroundDrawing.RuleMemo<GroundDrawing.RawPaint>(rules: GroundDrawing.paintRules(l), zoom: zoom, layer: layer, isOpen: isOpen)
+                        let memos = namedRules.map { (
+                            $0.0,
+                            $0.1,
+                            GroundDrawing.RuleMemo<MapValue>(rules: [$0.1], zoom: zoom, layer: layer, isOpen: isOpen)
+                        ) }
+                        let paintMemo = GroundDrawing.RuleMemo<GroundDrawing.RawPaint>(
+                            rules: GroundDrawing.paintRules(l),
+                            zoom: zoom,
+                            layer: layer,
+                            isOpen: isOpen
+                        )
 
                         layer.tags.withUnsafeBufferPointer { tagsBuf in
                             let tagsP = tagsBuf.baseAddress, tagsCount = tagsBuf.count, valCount = layer.values.count
                             for (fi, f) in layer.features.enumerated() {
-                                let ok = f.tags.lowerBound >= 0 && f.tags.upperBound <= tagsCount && f.tags.lowerBound <= f.tags.upperBound
+                                let ok = f.tags.lowerBound >= 0 && f.tags.upperBound <= tagsCount && f.tags
+                                    .lowerBound <= f.tags.upperBound
                                 let lo = ok ? f.tags.lowerBound : 0, hi = ok ? f.tags.upperBound : 0
                                 let scene = GroundStyle.Scene(zoom: zoom, layer: layer, feature: f, isOpen: isOpen)
 
                                 for (ruleName, rule, memo) in memos {
-                                    let got = memo.get(f, tagsP: tagsP, tLo: lo, tHi: hi, valCount: valCount) { rule.value(scene) }
+                                    let got = memo
+                                        .get(f, tagsP: tagsP, tLo: lo, tHi: hi, valCount: valCount) { rule.value(scene)
+                                        }
                                     let want = rule.value(scene)
                                     if got != want {
-                                        Issue.record("Mismatch in \(dark ? "dark" : "light") z=\(zoom) isOpen=\(isOpen) layer=\(l.name) rule=\(ruleName) feat=\(fi): got=\(got) want=\(want)")
+                                        Issue
+                                            .record(
+                                                "Mismatch in \(dark ? "dark" : "light") z=\(zoom) isOpen=\(isOpen) layer=\(l.name) rule=\(ruleName) feat=\(fi): got=\(got) want=\(want)"
+                                            )
                                         return
                                     }
                                     checked += 1
                                 }
 
-                                let gotPaint = paintMemo.get(f, tagsP: tagsP, tLo: lo, tHi: hi, valCount: valCount) { GroundDrawing.evalRawPaint(l, scene) }
+                                let gotPaint = paintMemo
+                                    .get(f, tagsP: tagsP, tLo: lo, tHi: hi, valCount: valCount) {
+                                        GroundDrawing.evalRawPaint(
+                                            l,
+                                            scene
+                                        )
+                                    }
                                 let wantPaint = GroundDrawing.evalRawPaint(l, scene)
                                 if gotPaint != wantPaint {
-                                    Issue.record("RawPaint mismatch in \(dark ? "dark" : "light") z=\(zoom) isOpen=\(isOpen) layer=\(l.name) feat=\(fi): got=\(gotPaint) want=\(wantPaint)")
+                                    Issue
+                                        .record(
+                                            "RawPaint mismatch in \(dark ? "dark" : "light") z=\(zoom) isOpen=\(isOpen) layer=\(l.name) feat=\(fi): got=\(gotPaint) want=\(wantPaint)"
+                                        )
                                     return
                                 }
                             }

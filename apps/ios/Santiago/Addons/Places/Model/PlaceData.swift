@@ -67,7 +67,9 @@ nonisolated struct PlaceIndex: Decodable, Sendable {
     /// The tiles that touch the box, those nearest to its middle first.
     func tiles(touching box: GeoBox) -> [PlaceTile] {
         let x = (box.west + box.east) / 2, y = (box.south + box.north) / 2
-        func away(_ t: PlaceTile) -> Double { hypot(max(t.west - x, 0, x - t.east), max(t.south - y, 0, y - t.north)) }
+        func away(_ t: PlaceTile) -> Double {
+            hypot(max(t.west - x, 0, x - t.east), max(t.south - y, 0, y - t.north))
+        }
         return tiles.filter { $0.touches(box) }.map { ($0, away($0)) }.enumerated()
             .sorted { ($0.element.1, $0.offset) < ($1.element.1, $1.offset) }.map(\.element.0)
     }
@@ -75,22 +77,22 @@ nonisolated struct PlaceIndex: Decodable, Sendable {
 
 /// What is known of a place besides its name (every field may be missing).
 nonisolated struct MapPlaceDetails: Hashable, Sendable {
-    var a: String?     // address
-    var h: String?     // opening hours (OpenStreetMap's; "24/7" = day and night)
-    var w: String?     // wheelchair: getting to the place (yes, limited, no)
-    var tw: String?    // wheelchair toilet
-    var f: String?     // fee: no, yes, mixed
-    var pr: String?    // price: "CHF 1.00"
-    var ft: String?    // what the fee is for
-    var p: String?     // phone
-    var u: String?     // website
-    var l: String?     // floor
-    var d: String?     // description
-    var k: String?     // who may use it: customers, private, permissive, permit, key, wheelchair, unsure
-    var c: Int?        // 1 = changing table
-    var e: Int?        // 1 = Eurokey
-    var o: String?     // run by
-    var s: Int?        // source (index into the index's sources)
+    var a: String? // address
+    var h: String? // opening hours (OpenStreetMap's; "24/7" = day and night)
+    var w: String? // wheelchair: getting to the place (yes, limited, no)
+    var tw: String? // wheelchair toilet
+    var f: String? // fee: no, yes, mixed
+    var pr: String? // price: "CHF 1.00"
+    var ft: String? // what the fee is for
+    var p: String? // phone
+    var u: String? // website
+    var l: String? // floor
+    var d: String? // description
+    var k: String? // who may use it: customers, private, permissive, permit, key, wheelchair, unsure
+    var c: Int? // 1 = changing table
+    var e: Int? // 1 = Eurokey
+    var o: String? // run by
+    var s: Int? // source (index into the index's sources)
 
     mutating func set(_ key: String, _ value: PlaceTileFile.Value) {
         switch key {
@@ -175,11 +177,12 @@ nonisolated struct PlaceTileFile: Decodable, Sendable {
         for r in stride(from: 0, to: c.count, by: 2) {
             let run = c[r + 1]
             guard run > 0, run <= count - rows.count else { return nil }
-            for _ in 0..<run {
+            for _ in 0 ..< run {
                 let at = rows.count
                 lon &+= x[at]
                 lat &+= y[at]
-                guard (-180_000_000...180_000_000).contains(lon), (-90_000_000...90_000_000).contains(lat) else { return nil }
+                guard (-180_000_000 ... 180_000_000).contains(lon),
+                      (-90_000_000 ... 90_000_000).contains(lat) else { return nil }
                 rows.append(PlaceRow(lon: Double(lon) / 1e6, lat: Double(lat) / 1e6, cat: c[r], name: n[at].text))
             }
         }
@@ -213,8 +216,12 @@ nonisolated struct MapPlace: Identifiable, Hashable, Sendable {
     var title: String { row.name ?? ownName?.shown ?? "" }
     var ownName: OwnName? { row.name == nil ? .kind(word: category.label) : nil }
 
-    static func == (a: MapPlace, b: MapPlace) -> Bool { a.id == b.id }
-    func hash(into h: inout Hasher) { h.combine(id) }
+    static func == (a: MapPlace, b: MapPlace) -> Bool {
+        a.id == b.id
+    }
+    func hash(into h: inout Hasher) {
+        h.combine(id)
+    }
 
     init(tile: String, index: Int, row: PlaceRow, category: MapPlaceCategory) {
         id = "\(tile):\(index)"
@@ -230,27 +237,32 @@ nonisolated enum PlaceParsing {
     struct NoRank: Error {}
 
     /// Ranks a kind of place may have: far more than there are, and few enough to count with (`MapPlace.order`).
-    static let ranks = 0...1000
+    static let ranks = 0 ... 1000
 
     /// A build's version or a tile's key as a file name: letters, digits, `-`, `_` and `.` (never first), at most 64.
     /// Both come from the network and name files in the cache folder: anything else ("..", a "/") could leave it.
     static func isFileName(_ s: String) -> Bool {
         guard !s.isEmpty, s.utf8.count <= 64, s.utf8.first != UInt8(ascii: ".") else { return false }
         return s.utf8.allSatisfy { b in
-            (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) || b == 0x2D || b == 0x5F || b == 0x2E
+            (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) || b == 0x2D || b ==
+                0x5F ||
+                b == 0x2E
         }
     }
 
     /// The index; refused when its version or one of its tiles is not a plain file name, or a rank is none.
     static func index(_ data: Data) throws -> PlaceIndex {
         let index = try JSONDecoder().decode(PlaceIndex.self, from: data)
-        guard isFileName(index.version), index.version != "index.json", index.tiles.allSatisfy({ isFileName($0.key) }) else { throw UnsafeName() }
+        guard isFileName(index.version), index.version != "index.json",
+              index.tiles.allSatisfy({ isFileName($0.key) }) else { throw UnsafeName() }
         guard index.cats.allSatisfy({ ranks.contains($0.rank) }) else { throw NoRank() }
         return index
     }
 
     /// A tile's file name in `map-places/`.
-    static func fileName(tile key: String) -> String { "\(key).c.json" }
+    static func fileName(tile key: String) -> String {
+        "\(key).c.json"
+    }
 
     /// The places of a tile file; nil when it is of another build than the index (`version`), or not as it should be.
     static func places(tile key: String, data: Data, index: PlaceIndex) throws -> [MapPlace]? {

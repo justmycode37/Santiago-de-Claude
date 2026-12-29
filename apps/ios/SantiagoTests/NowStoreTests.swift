@@ -9,8 +9,13 @@ final class NowStoreTests: XCTestCase {
         private let lock = NSLock()
         private var _asked: [Kante_V1_PlanRequest] = [], _trips: [String] = []
         var trips: [String] { lock.withLock { _trips } }
-        var asked: [Kante_V1_PlanRequest] { get { lock.withLock { _asked } } set { lock.withLock { _asked = newValue } } }
-        var plan: (Kante_V1_PlanRequest) throws -> [Kante_V1_Journey] = { _ in [Fx.direct("a", dep: 10), Fx.direct("b", dep: 40)] }
+        var asked: [Kante_V1_PlanRequest] {
+            get { lock.withLock { _asked } } set { lock.withLock { _asked = newValue } }
+        }
+        var plan: (Kante_V1_PlanRequest) throws -> [Kante_V1_Journey] = { _ in [
+            Fx.direct("a", dep: 10),
+            Fx.direct("b", dep: 40)
+        ] }
         var now = Date(kante: Fx.noon), isOnline = true
         /// Instead of an answer.
         var failure: (any Error)?
@@ -23,12 +28,11 @@ final class NowStoreTests: XCTestCase {
                 let failure = self.failure
                 await self.gate?.wait()
                 if let failure { throw failure }
-                return .with { a in a.journeys = journeys }
+                return Fx.chosen(.with { $0.journeys = journeys }, for: r)
             }, walk: { _ in throw KanteError(reason: .down) }, trip: { r in
                 self.lock.withLock { self._trips.append(r.id) }
                 throw KanteError(reason: .refused)
-            },
-            saveShare: { _ in throw KanteError(reason: .down) }, share: { _ in throw KanteError(reason: .down) })
+            })
         }
     }
     private nonisolated struct Down: Error {}
@@ -45,18 +49,33 @@ final class NowStoreTests: XCTestCase {
         search.saved.setRole(.work, place("Work street", 46.9466, 7.4641))
         fix(46.9490, 7.4390)
     }
-    override func tearDown() async throws { defaults.removePersistentDomain(forName: suite) }
+    override func tearDown() async throws {
+        defaults.removePersistentDomain(forName: suite)
+    }
 
     private func place(_ name: String, _ lat: Double, _ lon: Double) -> HistoryPlace {
         HistoryPlace(title: name, sub: "", kind: "address", origin: "address", lat: lat, lon: lon, kanteID: nil)
     }
-    private func newStore(saved: SavedJourneyStore? = nil, looked: @escaping () -> Void = {}, tell: @escaping (NowKept) -> Void = { _ in }) -> NowStore {
+    private func newStore(
+        saved: SavedJourneyStore? = nil,
+        looked: @escaping () -> Void = {},
+        tell: @escaping (NowKept) -> Void = { _ in }
+    ) -> NowStore {
         let answers = answers
-        return NowStore(app: app, search: search, engine: answers.engine, shelter: .empty, defaults: defaults,
-                        savedJourneys: saved ?? SavedJourneyStore(defaults: defaults), now: { answers.now }, secs: { answers.now.timeIntervalSince1970 }, online: { looked(); return answers.isOnline }, tell: tell)
+        return NowStore(app: app, search: search, engine: answers.engine, defaults: defaults,
+                        savedJourneys: saved ?? SavedJourneyStore(defaults: defaults), now: { answers.now },
+                        secs: { answers.now.timeIntervalSince1970 }, online: { looked(); return answers.isOnline },
+                        tell: tell)
     }
-    private func pass(_ minutes: Double) { answers.now += minutes * 60 }
-    private func next(_ s: NowStore, _ i: Int = 0) -> NowOption? { NowOption.next(s.cards[i].options, now: answers.now.timeIntervalSince1970) }
+    private func pass(_ minutes: Double) {
+        answers.now += minutes * 60
+    }
+    private func next(_ s: NowStore, _ i: Int = 0) -> NowOption? {
+        NowOption.next(
+            s.cards[i].options,
+            now: answers.now.timeIntervalSince1970
+        )
+    }
 
     func testOnePlanACardAndTheWalkCounts() async {
         let s = newStore()
@@ -66,7 +85,11 @@ final class NowStoreTests: XCTestCase {
         XCTAssertEqual(answers.asked.count, 2)
         XCTAssertFalse(answers.asked[0].hasTime, "leaving now")
         let o = next(s)
-        XCTAssertEqual(o.flatMap { NowOption.minutes($0.leave, now: answers.now.timeIntervalSince1970) }, 7, "the train leaves in ten, the walk to it in seven")
+        XCTAssertEqual(
+            o.flatMap { NowOption.minutes($0.leave, now: answers.now.timeIntervalSince1970) },
+            7,
+            "the train leaves in ten, the walk to it in seven"
+        )
         XCTAssertEqual(o?.line?.category, "IC")
         XCTAssertEqual(o?.quay, .init(kind: .platform, label: "7"))
         XCTAssertEqual(o?.quay?.text, "Platform 7")
@@ -96,12 +119,23 @@ final class NowStoreTests: XCTestCase {
 
     /// A saved journey is asked for by its rides, not planned; the place it goes to, searched for often, has no second card, and has one again once it is deleted.
     func testASavedJourneyIsACardOfItsOwn() async {
-        let thun = place("Thun", 46.7549, 7.6295), end = JourneyEnd(thun.searchResult.appPlace), t = Int(answers.now.timeIntervalSince1970)
-        for hours in [3, 2, 1] as [Double] { search.history.record(place: thun, now: (answers.now.timeIntervalSince1970 - hours * 3600) * 1000) }
+        let thun = place("Thun", 46.7549, 7.6295), end = JourneyEnd(thun.searchResult.appPlace),
+            t = Int(answers.now.timeIntervalSince1970)
+        for hours in [3, 2, 1] as [Double] { search.history.record(
+            place: thun,
+            now: (answers.now.timeIntervalSince1970 - hours * 3600) * 1000
+        ) }
         let without = newStore()
         without.update()
         XCTAssertEqual(without.cards.map(\.target.to.title).last, "Thun")
-        let j = SharedJourney(from: JourneyEnd(place("Bern", 46.9488, 7.4391).searchResult.appPlace), to: end, arriveBy: false, at: t + 1200, rides: "ic|2026-12-08|1|3", description: "12:20 – 12:40 · IC 6\n12:20 Bern → 12:40 Thun · IC 6")
+        let j = SharedJourney(
+            from: JourneyEnd(place("Bern", 46.9488, 7.4391).searchResult.appPlace),
+            to: end,
+            arriveBy: false,
+            at: t + 1200,
+            rides: "st:be|1|st:th|IC6",
+            description: "12:20 – 12:40 · IC 6\n12:20 Bern → 12:40 Thun · IC 6"
+        )
         let kept = SavedJourneyStore(defaults: defaults)
         XCTAssertNotNil(kept.toggle(SavedJourneyDraft(journey: j, dep: t + 1200, arr: t + 2400), now: answers.now))
         let s = newStore(saved: kept)
@@ -109,7 +143,7 @@ final class NowStoreTests: XCTestCase {
         await s.refreshAll()
         XCTAssertEqual(s.cards.map(\.id), ["home", "work"])
         XCTAssertEqual(answers.asked.count, 2, "no plan for it")
-        XCTAssertEqual(answers.trips, ["ic"])
+        XCTAssertEqual(answers.trips, ["st:be|1|st:th|IC6"])
         let shown = s.journeys.placed(now: Double(t))
         XCTAssertEqual(shown.above.map(\.saved.title), ["Bern → Thun"])
         XCTAssertEqual(shown.above.first?.says.when(now: Double(t)), .minutes(20))
@@ -246,7 +280,8 @@ final class NowStoreTests: XCTestCase {
         await s.refresh()
         XCTAssertEqual(answers.asked.count, 6)
         XCTAssertNotNil(next(s))
-        guard case .option(_, note: nil, _) = s.shown(s.cards[0], now: t()) else { return XCTFail("nothing is said of it") }
+        guard case .option(_, note: nil, _) = s.shown(s.cards[0], now: t())
+        else { return XCTFail("nothing is said of it") }
     }
 
     /// With an answer from before: its age is not said for one lost one.
@@ -258,7 +293,8 @@ final class NowStoreTests: XCTestCase {
         pass(1.5)
         for why in [nil, NowShown.Note.Why.failed] {
             await s.refresh()
-            guard case .option(_, let note, _) = s.shown(s.cards[0], now: answers.now.timeIntervalSince1970) else { return XCTFail("it stays") }
+            guard case .option(_, let note, _) = s.shown(s.cards[0], now: answers.now.timeIntervalSince1970)
+            else { return XCTFail("it stays") }
             XCTAssertEqual(note?.why, why)
             answers.now += 2
         }
@@ -314,7 +350,10 @@ final class NowStoreTests: XCTestCase {
         fix(47.3779, 8.5403)
         let away = newStore()
         away.update()
-        XCTAssertEqual(away.cards.map { away.shown($0, now: answers.now.timeIntervalSince1970) }, [.noInternet, .noInternet])
+        XCTAssertEqual(
+            away.cards.map { away.shown($0, now: answers.now.timeIntervalSince1970) },
+            [.noInternet, .noInternet]
+        )
     }
 
     /// What has gone is not on the device any more once the app was started again; the cards show what they did.
@@ -331,13 +370,21 @@ final class NowStoreTests: XCTestCase {
         XCTAssertTrue(NowKept.read(defaults).answers.isEmpty)
         let again = newStore()
         again.update()
-        XCTAssertEqual(again.cards.map { again.shown($0, now: answers.now.timeIntervalSince1970) }, later.cards.map { later.shown($0, now: answers.now.timeIntervalSince1970) })
+        XCTAssertEqual(
+            again.cards.map { again.shown($0, now: answers.now.timeIntervalSince1970) },
+            later.cards.map { later.shown($0, now: answers.now.timeIntervalSince1970) }
+        )
     }
 
     /// A fix as the phone gives it; the simulator's own position is left aside.
     private func fix(_ lat: Double, _ lon: Double, accuracy: Double = 10, age: Double = 0) {
-        app.location.pretend(CLLocation(coordinate: .init(latitude: lat, longitude: lon), altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: -1,
-                                        timestamp: Date(timeIntervalSinceNow: -age)))
+        app.location.pretend(CLLocation(
+            coordinate: .init(latitude: lat, longitude: lon),
+            altitude: 0,
+            horizontalAccuracy: accuracy,
+            verticalAccuracy: -1,
+            timestamp: Date(timeIntervalSinceNow: -age)
+        ))
     }
 
     func testAnOldOrRoughFixIsNoPlaceToLeaveFrom() async {
@@ -372,7 +419,8 @@ final class NowStoreTests: XCTestCase {
         fix(46.9490, 7.4390)
         await s.refresh()
         XCTAssertEqual(answers.asked.count, 4)
-        guard case .option = s.shown(s.cards[0], now: answers.now.timeIntervalSince1970) else { return XCTFail("known again") }
+        guard case .option = s.shown(s.cards[0], now: answers.now.timeIntervalSince1970)
+        else { return XCTFail("known again") }
     }
 
     func testAnswersKeptFromBeforeSayTheirTimeUntilThereIsAFix() async {
@@ -383,7 +431,8 @@ final class NowStoreTests: XCTestCase {
         pass(1)
         let later = newStore()
         later.update()
-        guard case .option(_, let note, _) = later.shown(later.cards[0], now: answers.now.timeIntervalSince1970) else { return XCTFail("the last answer is shown") }
+        guard case .option(_, let note, _) = later.shown(later.cards[0], now: answers.now.timeIntervalSince1970)
+        else { return XCTFail("the last answer is shown") }
         XCTAssertEqual(note, .init(why: .old, asked: Double(Fx.noon)))
     }
 
@@ -504,7 +553,11 @@ final class NowStoreTests: XCTestCase {
             let l = LocationService()
             l.changed(status, isPrecise: true)
             _ = AppModel(settings: SettingsStore(defaults: defaults), location: l, kante: KanteClient(baseURL: nil))
-            for k in keys { XCTAssertEqual(UserDefaults.standard.data(forKey: k) != nil, stays, "\(k), \(status.rawValue)") }
+            for k in keys { XCTAssertEqual(
+                UserDefaults.standard.data(forKey: k) != nil,
+                stays,
+                "\(k), \(status.rawValue)"
+            ) }
         }
     }
 
@@ -530,7 +583,10 @@ final class NowStoreTests: XCTestCase {
     /// A card is a trip of its own: from here and now, whatever was planned before.
     func testACardStartsAfresh() {
         search.attach(app)
-        (app.from, app.to) = (place("Thun", 46.7549, 7.6295).searchResult.appPlace, place("Basel", 47.5476, 7.5895).searchResult.appPlace)
+        (app.from, app.to) = (
+            place("Thun", 46.7549, 7.6295).searchResult.appPlace,
+            place("Basel", 47.5476, 7.5895).searchResult.appPlace
+        )
         app.journeys.query = .init(arriveBy: true, date: Date(kante: Fx.at(300)))
         search.planFromHere(to: place("Home street", 46.9527, 7.4525).searchResult.appPlace)
         XCTAssertNil(app.from)
@@ -591,7 +647,10 @@ final class NowStoreTests: XCTestCase {
     // MARK: Pinned
 
     func testAPinnedCardStaysOnTopAfterAStartAndWithoutTheHistory() async throws {
-        for hours in [3, 2, 1] as [Double] { search.history.record(place: place("Hauptgasse 1", 46.757, 7.63), now: (answers.now.timeIntervalSince1970 - hours * 3600) * 1000) }
+        for hours in [3, 2, 1] as [Double] { search.history.record(
+            place: place("Hauptgasse 1", 46.757, 7.63),
+            now: (answers.now.timeIntervalSince1970 - hours * 3600) * 1000
+        ) }
         let s = newStore()
         s.update()
         XCTAssertEqual(s.cards.count, 3)
@@ -611,7 +670,10 @@ final class NowStoreTests: XCTestCase {
         XCTAssertEqual(again.cards.map(\.id), ["home", "work"])
         again.cameBack(gone)
         XCTAssertEqual(again.cards.map(\.id), [thun.id, "home", "work"])
-        await eventually { again.cards.allSatisfy { !$0.options.isEmpty } } // (what is still asked for would be kept for the next test)
+        await eventually {
+            again.cards
+                .allSatisfy { !$0.options.isEmpty }
+        } // (what is still asked for would be kept for the next test)
     }
 
     func testUnpinnedItGoesBackAmongTheOthers() {
@@ -638,7 +700,9 @@ final class NowStoreTests: XCTestCase {
         XCTAssertEqual(s.cards.map(\.id), ["work", "home"])
         XCTAssertEqual(s.cards.map(\.target.isPinned), [true, true])
         XCTAssertEqual(NowPins.read(defaults).list.map(\.kind), [.work, .home])
-        await eventually { s.cards.allSatisfy { !$0.options.isEmpty } } // (what is still asked for would be kept for the next test)
+        await eventually {
+            s.cards.allSatisfy { !$0.options.isEmpty }
+        } // (what is still asked for would be kept for the next test)
     }
 
     func testAPlaceOfTheHistoryComesBackWithItsTrips() {

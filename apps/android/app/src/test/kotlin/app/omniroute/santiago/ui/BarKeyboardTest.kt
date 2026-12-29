@@ -66,8 +66,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BarKeyboardTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -78,14 +77,17 @@ class BarKeyboardTest {
     /** Key-down events on their way to the bar, repeats of a held key included. */
     private var downs = 0
 
-    private val input = object : InputModeManager {
-        var mode by mutableStateOf(InputMode.Keyboard)
-        override val inputMode get() = mode
-        override fun requestInputMode(inputMode: InputMode): Boolean {
-            mode = inputMode
-            return true
+    private val input =
+        object : InputModeManager {
+            var mode by mutableStateOf(InputMode.Keyboard)
+            override val inputMode
+                get() = mode
+
+            override fun requestInputMode(inputMode: InputMode): Boolean {
+                mode = inputMode
+                return true
+            }
         }
-    }
 
     private val tabs = listOf("Satellite", "Maps", "Settings")
     private val pressKeys = listOf(Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.DirectionCenter)
@@ -224,7 +226,8 @@ class BarKeyboardTest {
     fun theActiveMapsAndSettingsCanBePressedAgain() {
         mount()
         for (label in tabs) {
-            tab(label).assertHasClickAction()
+            tab(label)
+                .assertHasClickAction()
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
         }
 
@@ -258,7 +261,10 @@ class BarKeyboardTest {
     fun aTouchTapStillPressesOnceAndTakesNoFocus() {
         input.mode = InputMode.Touch
         mount()
-        tab("Satellite").performTouchInput { down(center); up() }
+        tab("Satellite").performTouchInput {
+            down(center)
+            up()
+        }
         ui.waitForIdle()
         assertEquals(1, presses)
         assertTrue(model.satellite)

@@ -10,24 +10,29 @@ import kante.v1.Mode
 import kante.v1.Quay
 import kante.v1.StopCall
 import kante.v1.Trip
+import kotlin.math.cos
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.cos
 
 class TunnelNetworkTest {
     private val kx = 111_195 * cos(Math.toRadians(46.95))
+
     private fun p(east: Int, north: Int = 0) = coord(46.95 + north / 111_195.0, 7.44 + east / kx)
-    private fun box(span: Int = 600) = BBox.newBuilder().setSouthWest(p(-span, -span))
-        .setNorthEast(p(span, span)).build()
+
+    private fun box(span: Int = 600) =
+        BBox.newBuilder().setSouthWest(p(-span, -span)).setNorthEast(p(span, span)).build()
+
     private fun road(a: Int, b: Int, north: Int = 0, kind: String = "primary") =
         TransportLine(kind, true, listOf(p(a, north), p(b, north)))
+
     private fun rail(a: Int, b: Int, tunnel: Boolean, north: Int = 0) =
         TransportLine("rail", tunnel, listOf(p(a, north), p(b, north)))
 
-    @Test fun portalsJoinQuantisedTileCutsEvenWhenNeitherPieceMeetsTheMinimumLength() {
+    @Test
+    fun portalsJoinQuantisedTileCutsEvenWhenNeitherPieceMeetsTheMinimumLength() {
         val lines = listOf(road(-30, 0), road(2, 30), road(0, -30), road(250, 280))
         val network = TunnelNetwork(box(), 14.0, lines)
         assertEquals(listOf(p(-30), p(30)), network.roads)
@@ -36,18 +41,24 @@ class TunnelNetworkTest {
         assertTrue(TunnelNetwork(box(), 13.99, lines).roads.isEmpty())
     }
 
-    @Test fun roadsExcludePedestriansMinorUnderpassesPlatformStairsAndViewportCuts() {
-        val lines = listOf(
-            road(-100, 100, 0, "minor"), rail(-105, -95, tunnel = false, north = 7),
-            road(-100, 20, 80, "minor"), road(-100, 150, -80, "footway"),
-            road(-595, -360, 135), road(-450, -300, -135, "path"),
-        )
+    @Test
+    fun roadsExcludePedestriansMinorUnderpassesPlatformStairsAndViewportCuts() {
+        val lines =
+            listOf(
+                road(-100, 100, 0, "minor"),
+                rail(-105, -95, tunnel = false, north = 7),
+                road(-100, 20, 80, "minor"),
+                road(-100, 150, -80, "footway"),
+                road(-595, -360, 135),
+                road(-450, -300, -135, "path"),
+            )
         val network = TunnelNetwork(box(), 15.0, lines)
         assertEquals(listOf(p(100), p(-360, 135)), network.roads)
         assertFalse(network.hasRailTunnels)
     }
 
-    @Test fun trainDashesOnlyOnTheAlignedTunnelAndKeepsEveryOriginalVertex() {
+    @Test
+    fun trainDashesOnlyOnTheAlignedTunnelAndKeepsEveryOriginalVertex() {
         val lines = listOf(rail(-280, -100, false), rail(-100, 100, true), rail(100, 250, false))
         val network = TunnelNetwork(box(), 15.0, lines)
         val path = listOf(p(-240), p(-50), p(50), p(220))
@@ -63,7 +74,8 @@ class TunnelNetworkTest {
         assertFalse(network.onTunnel(doubleArrayOf(46.95, p(170).lon, 46.95, p(195).lon), 0))
     }
 
-    @Test fun parallelOpenRailOrMissingNeighbourPreventsFalsePortal() {
+    @Test
+    fun parallelOpenRailOrMissingNeighbourPreventsFalsePortal() {
         val tunnel = rail(-100, 100, true)
         val nearby = TunnelNetwork(box(), 15.0, listOf(tunnel, rail(-300, 300, false, north = 3)))
         assertTrue(nearby.ride(listOf(p(-200, 3), p(200, 3))).isEmpty())
@@ -75,16 +87,19 @@ class TunnelNetworkTest {
         assertTrue(tied.ride(listOf(p(-200), p(200))).isEmpty())
     }
 
-    @Test fun onlyRoutedRailLegsUseTheTunnelNetwork() {
+    @Test
+    fun onlyRoutedRailLegsUseTheTunnelNetwork() {
         val tracks = listOf(rail(0, 150, false), rail(150, 350, true), rail(350, 560, false))
         val network = TunnelNetwork(box(), 16.0, tracks)
         val eastbound = "_e_o~Z_o_|lC?_pR?_pR?_pR?_pR?_pR?_pR?_pR"
         fun build(mode: Mode, geometry: String): List<String> {
-            val trip = Trip.newBuilder().setLine(Line.newBuilder().setMode(mode).setName("1"))
-                .setGeometry(geometry)
-                .addCalls(StopCall.newBuilder().setQuay(Quay.newBuilder().setPos(p(0))))
-                .addCalls(StopCall.newBuilder().setQuay(Quay.newBuilder().setPos(p(530))))
-                .build()
+            val trip =
+                Trip.newBuilder()
+                    .setLine(Line.newBuilder().setMode(mode).setName("1"))
+                    .setGeometry(geometry)
+                    .addCalls(StopCall.newBuilder().setQuay(Quay.newBuilder().setPos(p(0))))
+                    .addCalls(StopCall.newBuilder().setQuay(Quay.newBuilder().setPos(p(530))))
+                    .build()
             val route = RouteInput(null, trip, false, null, SignText(), tunnels = network)
             val features = JSONObject(routeShapes(route).json).getJSONArray("features")
             return List(features.length()) {
@@ -99,7 +114,8 @@ class TunnelNetworkTest {
         assertFalse("ride-tunnel" in build(Mode.MODE_RAIL, ""))
     }
 
-    @Test fun segmentGridHandlesZeroDiagonalAndManyCellsAfterResize() {
+    @Test
+    fun segmentGridHandlesZeroDiagonalAndManyCellsAfterResize() {
         val lines = ArrayList<TransportLine>(1200)
         // Diagonal segments hit cells (k, k), which all share Long.hashCode == 0, plus (0, 0).
         for (k in -550..550) {

@@ -7,12 +7,26 @@ import XCTest
 /// a change with a moved platform, coarse GPS, missed rides, and where a step was left.
 final class LiveTripRerouteTests: XCTestCase {
     private typealias T = Town
-    private func at(_ e: Double, _ n: Double) -> CLLocationCoordinate2D { Town.at(e, n) }
+    private func at(_ e: Double, _ n: Double) -> CLLocationCoordinate2D {
+        Town.at(e, n)
+    }
     private let NOW = Town.noon + 3600
     private var DEP: Double { NOW + 600 }
 
-    private func town(live: Bool = true, via: JourneyVia? = nil, category: String = "B", answer: ((WalkAsk) -> Traveller.Answer)? = nil) -> Traveller {
-        let q = T.stop(1, "q", "Bern, Zytglogge", at(300, 0), at: DEP, live: live), r = T.stop(2, "r", "Bern, Kornhausplatz", at(300, -500), at: DEP + 300, live: live)
+    private func town(
+        live: Bool = true,
+        via: JourneyVia? = nil,
+        category: String = "B",
+        answer: ((WalkAsk) -> Traveller.Answer)? = nil
+    ) -> Traveller {
+        let q = T.stop(1, "q", "Bern, Zytglogge", at(300, 0), at: DEP, live: live), r = T.stop(
+            2,
+            "r",
+            "Bern, Kornhausplatz",
+            at(300, -500),
+            at: DEP + 300,
+            live: live
+        )
         var m = Traveller([
             T.walk(.access, [at(0, 0), at(100, 0), at(200, 0), at(300, 0)], dep: NOW, seconds: 230, to: q),
             T.ride("10", q, r, category: category, mode: category == "S" ? .rail : .bus),
@@ -21,21 +35,34 @@ final class LiveTripRerouteTests: XCTestCase {
         if let answer { m.answer = answer }
         return m
     }
-    private func approx(_ a: WalkAsk) -> Traveller.Answer { .walk(Town.way(a.request, approxStart: 1)) }
+    private func approx(_ a: WalkAsk) -> Traveller.Answer {
+        .walk(Town.way(a.request, approxStart: 1))
+    }
     /// Along the way for 60 m, then up a side street.
     @discardableResult
-    private func walkOff(_ m: inout Traveller, upTo: Double, course: Bool = false) -> (out: [Traveller.Shown], t: Double) {
-        var out = (0..<10).map { m.fix(min(Double($0) * 6.5, 60), 0, NOW + Double($0) * 5) }
+    private func walkOff(_ m: inout Traveller, upTo: Double,
+                         course: Bool = false) -> (out: [Traveller.Shown], t: Double)
+    {
+        var out = (0 ..< 10).map { m.fix(min(Double($0) * 6.5, 60), 0, NOW + Double($0) * 5) }
         let n = Int((upTo + 0.01) / 1.3), t = NOW + 60 / 1.3
-        for k in 0..<n { out.append(m.fix(60, 1.3 * Double(k + 1), t + Double(k + 1), speed: course ? 1.3 : nil, course: course ? 3 : nil)) }
+        for k in 0 ..< n { out.append(m.fix(
+            60,
+            1.3 * Double(k + 1),
+            t + Double(k + 1),
+            speed: course ? 1.3 : nil,
+            course: course ? 3 : nil
+        )) }
         return (out, t + Double(n))
     }
-    private func start(_ m: Traveller, _ i: Int = 0) -> (e: Double, n: Double) { T.en(m.f.trip.steps[i].lines[0][0]) }
+    private func start(_ m: Traveller, _ i: Int = 0) -> (e: Double, n: Double) {
+        T.en(m.f.trip.steps[i].lines[0][0])
+    }
 
     func testNoiseAsksForNothing() {
-        var m = town(), s: [Traveller.Shown] = (0..<16).map { m.fix(Double($0) * 6.5, 0, NOW + Double($0) * 5) }, t = NOW + 100 / 1.3
+        var m = town(), s: [Traveller.Shown] = (0 ..< 16).map { m.fix(Double($0) * 6.5, 0, NOW + Double($0) * 5) },
+            t = NOW + 100 / 1.3
         for p in [(105.0, 40.0), (106, 1), (110, 50), (111, 52)] { t += 1; s.append(m.fix(p.0, p.1, t)) }
-        for k in 0..<22 { t += 1; s.append(m.fix(112 + Double(k) * 1.3, 0, t)) }
+        for k in 0 ..< 22 { t += 1; s.append(m.fix(112 + Double(k) * 1.3, 0, t)) }
         XCTAssertTrue(m.asked.isEmpty)
         XCTAssertFalse(s.contains { $0.off || $0.isOff })
     }
@@ -75,7 +102,7 @@ final class LiveTripRerouteTests: XCTestCase {
         XCTAssertTrue(last.off && last.isOff)
         XCTAssertEqual(lastOn.i, 0)
         XCTAssertEqual(lastOn.kmIn * 1000, 60, accuracy: 25)
-        let on = (0..<45).map { m.fix(60 + Double($0) * 1.3, 58, w.t + Double($0) + 1) }
+        let on = (0 ..< 45).map { m.fix(60 + Double($0) * 1.3, 58, w.t + Double($0) + 1) }
         XCTAssertGreaterThanOrEqual(m.asked.count, 2)
         XCTAssertTrue(on.allSatisfy(\.isOff), "not taken back while asking again")
     }
@@ -85,12 +112,12 @@ final class LiveTripRerouteTests: XCTestCase {
         let w = walkOff(&m, upTo: 56)
         XCTAssertEqual(m.asked.count, 1)
         XCTAssertEqual(w.out.last?.isOff, true)
-        for k in 0..<40 { m.fix(60 + Double(k) * 1.3, 58, w.t + Double(k) + 1) }
+        for k in 0 ..< 40 { m.fix(60 + Double(k) * 1.3, 58, w.t + Double(k) + 1) }
         XCTAssertEqual(m.asked.count, 2)
         XCTAssertEqual(m.asked[1].at - m.asked[0].at, 31, accuracy: 1.01)
         m = town()
         let v = walkOff(&m, upTo: 50)
-        for k in 0..<25 { m.fix(60 - Double(k + 1) * 2, 50, v.t + Double(k) + 1) }
+        for k in 0 ..< 25 { m.fix(60 - Double(k + 1) * 2, 50, v.t + Double(k) + 1) }
         XCTAssertGreaterThanOrEqual(m.asked.count, 2)
         XCTAssertGreaterThanOrEqual(m.asked[1].at - m.asked[0].at, 10)
     }
@@ -104,10 +131,10 @@ final class LiveTripRerouteTests: XCTestCase {
         XCTAssertTrue(m.f.walked.isEmpty)
         // on the bus
         m = town { _ in .none }
-        for k in 0..<21 { m.fix(Double(k) * 13, 0, NOW + Double(k) * 10) }
-        for k in 0..<38 { m.fix(260, 1.3 * Double(k + 1), NOW + 201 + Double(k)) }
+        for k in 0 ..< 21 { m.fix(Double(k) * 13, 0, NOW + Double(k) * 10) }
+        for k in 0 ..< 38 { m.fix(260, 1.3 * Double(k + 1), NOW + 201 + Double(k)) }
         XCTAssertEqual(m.asked.count, 1)
-        for k in 0..<4 { m.fix(300, -20 - Double(k) * 40, DEP + 10 + 3 * Double(k)) }
+        for k in 0 ..< 4 { m.fix(300, -20 - Double(k) * 40, DEP + 10 + 3 * Double(k)) }
         m.give(m.asked[0].ask, .walk(T.way(m.asked[0].ask.request)))
         XCTAssertEqual(m.f.track?.i, 1)
         XCTAssertTrue(m.f.walked.isEmpty)
@@ -123,7 +150,14 @@ final class LiveTripRerouteTests: XCTestCase {
 
     func testAChangeIsRoutedAgainAndSoIsItsMovedPlatform() throws {
         let arr = NOW + 300, dep = arr + 600
-        let i = T.stop(2, "i", "Bern, Rathaus", at(0, 0), at: arr, live: true), j = T.stop(1, "j", "Bern, Theaterplatz", at(300, 0), at: dep, live: true)
+        let i = T.stop(2, "i", "Bern, Rathaus", at(0, 0), at: arr, live: true), j = T.stop(
+            1,
+            "j",
+            "Bern, Theaterplatz",
+            at(300, 0),
+            at: dep,
+            live: true
+        )
         var m = Traveller([
             T.ride("a", T.stop(1, "q", "Bern, Zytglogge", at(300, 0), at: NOW, live: true), i),
             T.walk(.transfer, [at(0, 0), at(100, 0), at(200, 0), at(300, 0)], dep: arr, seconds: 230, from: i, to: j),
@@ -132,9 +166,12 @@ final class LiveTripRerouteTests: XCTestCase {
         XCTAssertEqual(m.f.trip.steps[1].kind, .change)
         var t = arr + 5
         m.fix(0, 0, t)
-        for k in 1...9 { t += 5; m.fix(Double(k) * 6.5, 0, t) }
-        for k in 1...38 { t += 1; m.fix(60, 1.3 * Double(k), t) }
-        func spare() throws -> Double { try XCTUnwrap(m.f.trip.spare(at: 1, place: m.f.track?.snap.place, now: m.now)).seconds }
+        for k in 1 ... 9 { t += 5; m.fix(Double(k) * 6.5, 0, t) }
+        for k in 1 ... 38 { t += 1; m.fix(60, 1.3 * Double(k), t) }
+        func spare() throws -> Double {
+            try XCTUnwrap(m.f.trip.spare(at: 1, place: m.f.track?.snap.place, now: m.now))
+                .seconds
+        }
         let s0 = try spare()
         XCTAssertEqual(m.asked.count, 1)
         XCTAssertNotNil(m.f.walked[1])
@@ -161,7 +198,10 @@ final class LiveTripRerouteTests: XCTestCase {
         XCTAssertTrue(there >= t - 60 && there <= t, "\(t - there)")
 
         // the via is where they change: its stay counts from when they got there
-        m.f.trip.via = JourneyVia(place: .init(title: "J", latitude: at(300, 40).latitude, longitude: at(300, 40).longitude, kanteID: "st:j"), stayS: 900)
+        m.f.trip.via = JourneyVia(
+            place: .init(title: "J", latitude: at(300, 40).latitude, longitude: at(300, 40).longitude, kanteID: "st:j"),
+            stayS: 900
+        )
         t += 240; m.fix(300, 41, t)
         let stayed = try spare()
         XCTAssertEqual(stayed, dep + 120 - there - 900, accuracy: 1)
@@ -182,30 +222,45 @@ final class LiveTripRerouteTests: XCTestCase {
         let eta = m.f.trip.steps[1].reroute?.eta
         m.fix(300, 10, dep + 140)
         m.fix(300, -40, dep + 150)
-        m.live(1) { $0.calls[0].dep = UInt32(dep + 180); $0.calls[0].quay.id = "j2"; $0.calls[0].quay.pos = Kante_V1_Coord(self.at(300, 40)) }
+        m
+            .live(1) {
+                $0.calls[0].dep = UInt32(dep + 180); $0.calls[0].quay.id = "j2"; $0.calls[0].quay
+                    .pos = Kante_V1_Coord(self.at(
+                        300,
+                        40
+                    ))
+            }
         XCTAssertEqual(m.f.track?.i, 2)
         XCTAssertEqual(m.f.trip.steps[1].reroute?.eta, eta)
     }
 
     func testSparseFixesOffTheWayAreOffTheRoute() {
         var m = town()
-        for k in 0..<10 { m.fix(Double(k) * 6.5, 0, NOW + Double(k) * 5) }
-        let s = (0..<4).map { m.fix(60 + 15 * Double($0), 60, NOW + 60 / 1.3 + 12 * Double($0 + 1)) }
+        for k in 0 ..< 10 { m.fix(Double(k) * 6.5, 0, NOW + Double(k) * 5) }
+        let s = (0 ..< 4).map { m.fix(60 + 15 * Double($0), 60, NOW + 60 / 1.3 + 12 * Double($0 + 1)) }
         XCTAssertTrue(m.asked.isEmpty)
         XCTAssertTrue(s[2].isOff && s[3].isOff)
         m = town()
-        for k in 0..<10 { m.fix(Double(k) * 6.5, 0, NOW + Double(k) * 5) }
+        for k in 0 ..< 10 { m.fix(Double(k) * 6.5, 0, NOW + Double(k) * 5) }
         let t = NOW + 60 / 1.3, u = [(38.0, 10.0), (46, 11), (46.5, 12), (47, 13)].map { m.fix(60, $0.0, t + $0.1) }
         XCTAssertEqual(m.asked.count, 1)
         XCTAssertFalse(u.contains(where: \.isOff))
     }
 
     func testAWalkToTheDestinationGetsItsArrivalFromTheNewWay() throws {
-        var m = Traveller([T.walk(.direct, [at(0, 0), at(100, 0), at(200, 0), at(300, 0)], dep: NOW, seconds: 230)], to: "Kunsthaus", pin: at(300, 0))
+        var m = Traveller(
+            [T.walk(.direct, [at(0, 0), at(100, 0), at(200, 0), at(300, 0)], dep: NOW, seconds: 230)],
+            to: "Kunsthaus",
+            pin: at(300, 0)
+        )
         let w = walkOff(&m, upTo: 50), left = LiveGeo.lengthKm(m.f.trip.steps[0].lines[0]) * 1000 - (50 - start(m).n)
         XCTAssertEqual(m.asked.count, 1)
         XCTAssertEqual(try XCTUnwrap(m.f.trip.steps[0].reroute).eta, m.now + left / 1.3, accuracy: 2)
-        XCTAssertEqual(try XCTUnwrap(m.f.trip.steps[1].time), try XCTUnwrap(m.f.trip.steps[0].reroute).eta, accuracy: 60)
+        XCTAssertEqual(
+            try XCTUnwrap(m.f.trip.steps[1].time),
+            try XCTUnwrap(m.f.trip.steps[0].reroute).eta,
+            accuracy: 60
+        )
         let s = m.fix(150, 60, w.t + 100)
         XCTAssertEqual(s.says?.metres ?? 0, 210, accuracy: 1)
         XCTAssertEqual(s.says?.title, "Walk to Kunsthaus")
@@ -214,19 +269,27 @@ final class LiveTripRerouteTests: XCTestCase {
 
     func testOnCoarseGPS() {
         var seed = 3.0
-        func wob() -> Double { seed = (seed * 16807).truncatingRemainder(dividingBy: 2_147_483_647); return (seed / 2_147_483_647 - 0.5) * 30 }
+        func wob() -> Double {
+            seed = (seed * 16807)
+                .truncatingRemainder(dividingBy: 2_147_483_647); return (seed / 2_147_483_647 - 0.5) * 30
+        }
         func box(_ m: inout Traveller, _ acc: Double) -> [Traveller.Shown] {
-            var way: [(Double, Double)] = (0..<47).map { (Double($0) * 1.3, 0.0) }
-            way += (0..<47).map { (60.0, Double($0) * 1.3) }
-            way += (0..<62).map { (60.0 + Double($0) * 1.3, 60.0) }
-            return way.enumerated().map { k, p in let e = p.0 + wob(); return m.fix(e, p.1 + wob(), NOW + Double(k + 1), acc: acc) }
+            var way: [(Double, Double)] = (0 ..< 47).map { (Double($0) * 1.3, 0.0) }
+            way += (0 ..< 47).map { (60.0, Double($0) * 1.3) }
+            way += (0 ..< 62).map { (60.0 + Double($0) * 1.3, 60.0) }
+            return way.enumerated().map { k, p in let e = p.0 + wob(); return m.fix(
+                e,
+                p.1 + wob(),
+                NOW + Double(k + 1),
+                acc: acc
+            ) }
         }
         var m = town()
         XCTAssertFalse(box(&m, 45).contains(where: \.isOff))
         XCTAssertEqual(m.asked.count, 1)
         XCTAssertGreaterThan(T.en(m.asked[0].ask.from).n, 35)
         m = town()
-        let drift = (0..<154).map { k -> Traveller.Shown in
+        let drift = (0 ..< 154).map { k -> Traveller.Shown in
             let e = Double(k) * 1.3 + wob(), n: Double = k > 50 && k < 75 ? 50 * sin(Double(k - 50) / 25 * .pi) : 0
             return m.fix(e, n + wob(), NOW + Double(k + 1), acc: 45)
         }
@@ -271,7 +334,7 @@ final class LiveTripRerouteTests: XCTestCase {
 
     func testWhenTheyGotToTheStopAndOffTheBus() throws {
         var m = town(), first: Double?
-        for k in 0...46 {
+        for k in 0 ... 46 {
             let e = Double(k) * 6.5, s = m.fix(e, 0, NOW + e / 1.3)
             if e == 260 { XCTAssertEqual(s.i, 0); XCTAssertNil(m.f.trip.steps[0].got) }
             if first == nil, 300 - e < 30 { first = m.now }
@@ -279,7 +342,7 @@ final class LiveTripRerouteTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(m.f.trip.steps[0].got).at, try XCTUnwrap(first), accuracy: 0.01)
         m.fix(260, 0, NOW + 300 / 1.3 + 5)
         XCTAssertEqual(try XCTUnwrap(m.f.trip.steps[0].got).at, try XCTUnwrap(first), accuracy: 0.01)
-        for k in 0...8 { m.fix(300, -50 * Double(k), DEP + 30 * Double(k)) }
+        for k in 0 ... 8 { m.fix(300, -50 * Double(k), DEP + 30 * Double(k)) }
         XCTAssertEqual(m.f.track?.i, 1)
         XCTAssertNil(m.f.trip.steps[1].got)
         m.fix(300, -460, DEP + 290)
@@ -287,13 +350,17 @@ final class LiveTripRerouteTests: XCTestCase {
     }
 
     func testTheViaIsBehindOnlyOnceItsStayIsOver() throws {
-        let q = JourneyVia(place: .init(title: "Zytglogge", latitude: at(300, 0).latitude, longitude: at(300, 0).longitude, kanteID: "st:q"), stayS: 600)
+        let q = JourneyVia(
+            place: .init(title: "Zytglogge", latitude: at(300, 0).latitude, longitude: at(300, 0).longitude,
+                         kanteID: "st:q"),
+            stayS: 600
+        )
         var m = town(via: q)
-        for k in 0...30 { m.fix(Double(k) * 6.5, 0, NOW + Double(k) * 5) }
+        for k in 0 ... 30 { m.fix(Double(k) * 6.5, 0, NOW + Double(k) * 5) }
         let t1 = try XCTUnwrap(m.f.trip.steps[0].t1)
         m.fix(300, 0, t1 + 300)
         XCTAssertEqual(m.f.trip.steps[0].got?.at, t1)
-        for k in 1...4 { m.fix(300, 100, t1 + 300 + 10 * Double(k)) }
+        for k in 1 ... 4 { m.fix(300, 100, t1 + 300 + 10 * Double(k)) }
         m.fix(300, 2, t1 + 350)
         XCTAssertEqual(m.f.trip.steps[0].got?.at, t1)
         XCTAssertFalse(m.f.isViaDone(now: m.now))
@@ -305,9 +372,13 @@ final class LiveTripRerouteTests: XCTestCase {
         XCTAssertTrue(m.f.isViaDone(now: m.now), "off the way, and the stay is over")
 
         for train in [true, false] {
-            let r = JourneyVia(place: .init(title: "Kornhausplatz", latitude: at(300, -500).latitude, longitude: at(300, -500).longitude, kanteID: "st:r"), stayS: 600)
+            let r = JourneyVia(
+                place: .init(title: "Kornhausplatz", latitude: at(300, -500).latitude,
+                             longitude: at(300, -500).longitude, kanteID: "st:r"),
+                stayS: 600
+            )
             m = town(via: r, category: train ? "S" : "B")
-            for k in 0...6 { m.fix(300, -60 * Double(k), DEP + 30 * Double(k)) }
+            for k in 0 ... 6 { m.fix(300, -60 * Double(k), DEP + 30 * Double(k)) }
             m.fix(300, -420, DEP + 300)
             m.fix(301, -420, DEP + 360)
             XCTAssertEqual(m.f.trip.steps[1].got?.at, train ? m.f.trip.steps[1].t1 : nil, "train: \(train)")
@@ -316,19 +387,26 @@ final class LiveTripRerouteTests: XCTestCase {
     }
 
     func testPastAViaThatWasNoStop() throws {
-        let v = at(200, 0), q = T.stop(1, "q", "Bern, Zytglogge", at(200, 200), at: NOW + 154 + 900 + 154 + 120), pin = at(200, -300)
+        let v = at(200, 0), q = T.stop(1, "q", "Bern, Zytglogge", at(200, 200), at: NOW + 154 + 900 + 154 + 120),
+            pin = at(
+                200,
+                -300
+            )
         let via = JourneyVia(place: .init(title: "Pin", latitude: v.latitude, longitude: v.longitude), stayS: 0)
         func legs() -> [Kante_V1_Leg] {
-            [T.walk(.toVia, [at(0, 0), at(100, 0), v], dep: NOW, seconds: 154), T.walk(.fromVia, [v, at(200, 100), at(200, 200)], dep: NOW + 1054, seconds: 154, to: q),
-             T.ride("10", q, T.stop(2, "r", "Bern, Kornhausplatz", pin, at: NOW + 1700))]
+            [
+                T.walk(.toVia, [at(0, 0), at(100, 0), v], dep: NOW, seconds: 154),
+                T.walk(.fromVia, [v, at(200, 100), at(200, 200)], dep: NOW + 1054, seconds: 154, to: q),
+                T.ride("10", q, T.stop(2, "r", "Bern, Kornhausplatz", pin, at: NOW + 1700))
+            ]
         }
         var m = Traveller(legs(), to: "Kornhausplatz", pin: pin, via: via)
         m.answer = { _ in .down }
-        for k in 0...25 { m.fix(Double(k) * 6.5, 0, NOW + Double(k) * 5) }
+        for k in 0 ... 25 { m.fix(Double(k) * 6.5, 0, NOW + Double(k) * 5) }
         var t = NOW + 150
         let seen = m.now
         m.fix(200, 4, t)
-        for k in 1...20 { t += 7.7; m.fix(200, 10 * Double(k), t) }
+        for k in 1 ... 20 { t += 7.7; m.fix(200, 10 * Double(k), t) }
         let got = try XCTUnwrap(m.f.trip.steps[0].got)
         XCTAssertTrue(got.at >= seen && got.at <= seen + 25)
         XCTAssertTrue(m.f.isViaDone(now: m.now))

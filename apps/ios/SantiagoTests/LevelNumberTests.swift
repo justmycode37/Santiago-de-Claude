@@ -19,13 +19,19 @@ struct LevelNumberTests {
             for (uic, levels) in stops {
                 for (level, refs) in levels {
                     var q = Quay()
-                    (q.level, q.pos) = (try #require(Float(level)), key == "hardbruecke" ? Self.bridge : Kante_V1_Coord(m.toCoordinate(.zero)))
+                    (q.level, q.pos) = (
+                        try #require(Float(level)),
+                        key == "hardbruecke" ? Self.bridge : Kante_V1_Coord(m.toCoordinate(.zero))
+                    )
                     EngineLevels.put(&q)
                     for r in refs {
                         let own = m.stops.filter { $0.uic == uic && $0.ref == r }
                         guard !own.isEmpty else { continue }
                         n += 1
-                        #expect(own.contains { m.levels.number($0.level) == Double(q.level) }, "\(key), platform \(r): the planner says \(q.level), the model \(own.map { m.levels.number($0.level) })")
+                        #expect(
+                            own.contains { m.levels.number($0.level) == Double(q.level) },
+                            "\(key), platform \(r): the planner says \(q.level), the model \(own.map { m.levels.number($0.level) })"
+                        )
                     }
                 }
             }
@@ -35,7 +41,10 @@ struct LevelNumberTests {
 
     @Test func atZurichTheNumbersAreThoseOfSBBsPlan() throws {
         let (m, s) = try LevelTests.model("zurich")
-        func level(_ ref: String) throws -> String { m.levels.tag(try #require(m.stops.first { $0.mode == "train" && $0.ref == ref }).level) }
+        func level(_ ref: String) throws -> String {
+            m.levels
+                .tag(try #require(m.stops.first { $0.mode == "train" && $0.ref == ref }).level)
+        }
         #expect(try ["31", "34", "41", "44", "21", "3", "18"].map(level) == ["−4", "−4", "−3", "−3", "−2", "0", "0"])
         #expect(s.levels.map(\.number) == m.levels.map(\.number), "the drawing and the way have the same")
         #expect(m.levels.number(-4.5) == -3.5 && m.levels.number(-0.6) == -0.6, "on the stairs between two")
@@ -57,7 +66,12 @@ struct LevelNumberTests {
     /// The change of the picture that showed it: the row said −3, the steps below it −5 and −4.
     @Test func aWalkThroughZurichHasThePlannersNumbers() throws {
         let m = try LevelTests.model("zurich").0, prefs = StationRouter.Prefs()
-        let w = try #require(StationWalks.walk(in: m, from: .platform(uic: "8503000", ref: "34"), to: .platform(uic: "8503000", ref: "41"), prefs: prefs))
+        let w = try #require(StationWalks.walk(
+            in: m,
+            from: .platform(uic: "8503000", ref: "34"),
+            to: .platform(uic: "8503000", ref: "41"),
+            prefs: prefs
+        ))
         #expect(w.levels.first == -4 && w.levels.last == -3)
         #expect(w.floors.first?.from == -4 && w.floors.last?.to == -3)
         #expect(w.directions.allSatisfy { !$0.text.contains("−5") })
@@ -65,10 +79,13 @@ struct LevelNumberTests {
 
     @Test func hardbrueckesPlatformsLieOnTheStreet() {
         #expect([
-            "Take the lift up to level 2", "Take the stairs up to level 1 (24 steps)", "Start on level 1, heading west", "Arrive at platform 2 (level 1)", "Walk 60 m across the footbridge on level 2",
+            "Take the lift up to level 2", "Take the stairs up to level 1 (24 steps)", "Start on level 1, heading west",
+            "Arrive at platform 2 (level 1)", "Walk 60 m across the footbridge on level 2",
             "Walk 20 m on level 1", "Take the stairs down to level −1 (29 steps)", "Take the ramp up to level 1.5",
         ].map(EngineLevels.said) == [
-            "Take the lift up to level 1", "Take the stairs up to ground level (24 steps)", "Head west", "Arrive at platform 2", "Walk 60 m across the footbridge on level 1",
+            "Take the lift up to level 1", "Take the stairs up to ground level (24 steps)", "Head west",
+            "Arrive at platform 2",
+            "Walk 60 m across the footbridge on level 1",
             "Walk 20 m", "Take the stairs down to level −1 (29 steps)", "Take the ramp up to level 1.5",
         ])
         var w = Kante_V1_Walk()

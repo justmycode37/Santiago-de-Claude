@@ -99,7 +99,8 @@ enum Addon: String, CaseIterable, Codable, Identifiable, Sendable {
 
     /// Why this device cannot have it, or nil.
     var problem: LocalizedStringKey? {
-        needs.contains(.camera) && AVCaptureDevice.default(for: .video) == nil ? "This device has no camera the app can use." : nil
+        needs.contains(.camera) && AVCaptureDevice
+            .default(for: .video) == nil ? "This device has no camera the app can use." : nil
     }
 }
 

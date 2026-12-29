@@ -9,14 +9,16 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class TerrainDetailTest {
-    @Test fun reliefAvoidsPrintedRoofsInTownAndRetainsMapNamesForTrailsAndWideViews() {
+    @Test
+    fun reliefAvoidsPrintedRoofsInTownAndRetainsMapNamesForTrailsAndWideViews() {
         assertFalse(nationalMapDefault(15.5, trails = false, buildings = true))
         assertTrue(nationalMapDefault(15.5, trails = true, buildings = true))
         assertTrue(nationalMapDefault(12.0, trails = false, buildings = true))
         assertTrue(nationalMapDefault(16.0, trails = false, buildings = false))
     }
 
-    @Test fun nightColorsRespectImageryAndUseTheSameHazeAcrossSurfaces() {
+    @Test
+    fun nightColorsRespectImageryAndUseTheSameHazeAcrossSurfaces() {
         assertEquals(0f, tileColorStyle(TerrainLayer.PHOTO), 0f)
         assertEquals(1f, tileColorStyle(null), 0f)
         assertEquals(1f, tileColorStyle(TerrainLayer.MAP), 0f)
@@ -36,14 +38,28 @@ class TerrainDetailTest {
         val images: MutableSet<TileKey> = HashSet(),
     ) : TileState {
         override fun hasMesh(t: TileXY) = t in meshes
+
         override fun hasImage(layer: TerrainLayer, t: TileXY) = TileKey(layer, t) in images
     }
 
-    @Test fun tiersClassifyDevicesAndKeepBudgetsBounded() {
-        assertEquals(TerrainTier.LOW, TerrainTier.of(lowMemory = true, memoryClassMb = 512, totalMemBytes = 12_000_000_000L))
-        assertEquals(TerrainTier.HIGH, TerrainTier.of(lowMemory = false, memoryClassMb = 256, totalMemBytes = 8_000_000_000L))
-        assertEquals(TerrainTier.NORMAL, TerrainTier.of(lowMemory = false, memoryClassMb = 192, totalMemBytes = 8_000_000_000L))
-        assertEquals(TerrainTier.NORMAL, TerrainTier.of(lowMemory = false, memoryClassMb = 512, totalMemBytes = 6_000_000_000L))
+    @Test
+    fun tiersClassifyDevicesAndKeepBudgetsBounded() {
+        assertEquals(
+            TerrainTier.LOW,
+            TerrainTier.of(lowMemory = true, memoryClassMb = 512, totalMemBytes = 12_000_000_000L),
+        )
+        assertEquals(
+            TerrainTier.HIGH,
+            TerrainTier.of(lowMemory = false, memoryClassMb = 256, totalMemBytes = 8_000_000_000L),
+        )
+        assertEquals(
+            TerrainTier.NORMAL,
+            TerrainTier.of(lowMemory = false, memoryClassMb = 192, totalMemBytes = 8_000_000_000L),
+        )
+        assertEquals(
+            TerrainTier.NORMAL,
+            TerrainTier.of(lowMemory = false, memoryClassMb = 512, totalMemBytes = 6_000_000_000L),
+        )
 
         assertEquals(128, TerrainTier.LOW.demSize(13))
         assertEquals(256, TerrainTier.NORMAL.demSize(13))
@@ -63,9 +79,18 @@ class TerrainDetailTest {
         assertTrue(TerrainTier.NORMAL.gpuTileCap < TerrainTier.HIGH.gpuTileCap)
 
         for (z in listOf(5.0, 9.5, 12.0, 15.2, 17.5)) {
-            assertEquals(TerrainScale.imageryZoom(z, TerrainTier.LOW.imageryMaxZoom), TerrainTier.LOW.targetImageryZoom(z, 2.625f))
-            assertTrue(TerrainTier.NORMAL.targetImageryZoom(z, 2.625f) in TerrainScale.imageryZoom(z, TerrainTier.NORMAL.imageryMaxZoom)..TerrainTier.NORMAL.imageryMaxZoom)
-            assertTrue(TerrainTier.HIGH.targetImageryZoom(z, 3.5f) in TerrainScale.imageryZoom(z, TerrainTier.HIGH.imageryMaxZoom)..TerrainTier.HIGH.imageryMaxZoom)
+            assertEquals(
+                TerrainScale.imageryZoom(z, TerrainTier.LOW.imageryMaxZoom),
+                TerrainTier.LOW.targetImageryZoom(z, 2.625f),
+            )
+            assertTrue(
+                TerrainTier.NORMAL.targetImageryZoom(z, 2.625f) in
+                    TerrainScale.imageryZoom(z, TerrainTier.NORMAL.imageryMaxZoom)..TerrainTier.NORMAL.imageryMaxZoom,
+            )
+            assertTrue(
+                TerrainTier.HIGH.targetImageryZoom(z, 3.5f) in
+                    TerrainScale.imageryZoom(z, TerrainTier.HIGH.imageryMaxZoom)..TerrainTier.HIGH.imageryMaxZoom,
+            )
         }
         assertTrue(TerrainTier.NORMAL.splitPx(2.625f) <= 576.0)
         assertTrue(TerrainTier.HIGH.splitPx(2.625f) <= TerrainTier.NORMAL.splitPx(2.625f))
@@ -73,7 +98,8 @@ class TerrainDetailTest {
         assertTrue(TerrainTier.HIGH.maxAnisotropy >= TerrainTier.NORMAL.maxAnisotropy)
     }
 
-    @Test fun uvMapsChildIntoAncestorSubRects() {
+    @Test
+    fun uvMapsChildIntoAncestorSubRects() {
         val parent = TileXY(10, 530, 360)
         assertArrayEquals(TileFallback.IDENTITY, TileFallback.uv(parent, parent), 0f)
         val kids = TileFallback.children(parent)
@@ -92,7 +118,8 @@ class TerrainDetailTest {
         } catch (_: IllegalArgumentException) {}
     }
 
-    @Test fun fadeAndShadeBlendSmoothly() {
+    @Test
+    fun fadeAndShadeBlendSmoothly() {
         assertEquals(0f, TileFallback.fade(-50L), 0f)
         assertEquals(0f, TileFallback.fade(0L), 0f)
         assertEquals(0.5f, TileFallback.fade(TileFallback.FADE_MS / 2), 1e-5f)
@@ -109,52 +136,77 @@ class TerrainDetailTest {
         assertEquals(0.25f, TileFallback.blendShade(TerrainLayer.PHOTO, TerrainLayer.MAP, 1f), 1e-5f)
     }
 
-    @Test fun planShowsParentStandInAndCrossFadesWhenTargetArrives() {
+    @Test
+    fun planShowsParentStandInAndCrossFadesWhenTargetArrives() {
         val parent = TileXY(12, 2135, 1445)
         val child = TileXY(14, 2135 * 4 + 1, 1445 * 4 + 2)
-        val state = FakeTileState(
-            meshes = hashSetOf(parent, child),
-            images = hashSetOf(TileKey(TerrainLayer.MAP, parent)),
-        )
+        val state =
+            FakeTileState(
+                meshes = hashSetOf(parent, child),
+                images = hashSetOf(TileKey(TerrainLayer.MAP, parent)),
+            )
 
         // Before child imagery loads: child mesh draws parent imagery (no blank patch, no fade).
         val pending = TileFallback.plan(listOf(child), TerrainLayer.MAP, TerrainLayer.PHOTO, state)
         assertEquals(0, pending.holes)
-        assertEquals(listOf(TileDraw(child, TileKey(TerrainLayer.MAP, parent), under = null, fadeIn = false)), pending.draws)
+        assertEquals(
+            listOf(TileDraw(child, TileKey(TerrainLayer.MAP, parent), under = null, fadeIn = false)),
+            pending.draws,
+        )
 
         // When child imagery arrives: fades in smoothly over the parent picture.
         state.images += TileKey(TerrainLayer.MAP, child)
         val arrived = TileFallback.plan(listOf(child), TerrainLayer.MAP, TerrainLayer.PHOTO, state)
         assertEquals(0, arrived.holes)
         assertEquals(
-            listOf(TileDraw(child, TileKey(TerrainLayer.MAP, child), under = TileKey(TerrainLayer.MAP, parent), fadeIn = true)),
+            listOf(
+                TileDraw(
+                    child,
+                    TileKey(TerrainLayer.MAP, child),
+                    under = TileKey(TerrainLayer.MAP, parent),
+                    fadeIn = true,
+                ),
+            ),
             arrived.draws,
         )
 
         // Switching layer to PHOTO keeps MAP visible as stand-in until PHOTO arrives, then cross-fades.
         val switching = TileFallback.plan(listOf(child), TerrainLayer.PHOTO, TerrainLayer.MAP, state)
-        assertEquals(listOf(TileDraw(child, TileKey(TerrainLayer.MAP, child), under = null, fadeIn = false)), switching.draws)
+        assertEquals(
+            listOf(TileDraw(child, TileKey(TerrainLayer.MAP, child), under = null, fadeIn = false)),
+            switching.draws,
+        )
 
         state.images += TileKey(TerrainLayer.PHOTO, child)
         val switched = TileFallback.plan(listOf(child), TerrainLayer.PHOTO, TerrainLayer.MAP, state)
         assertEquals(
-            listOf(TileDraw(child, TileKey(TerrainLayer.PHOTO, child), under = TileKey(TerrainLayer.MAP, child), fadeIn = true)),
+            listOf(
+                TileDraw(
+                    child,
+                    TileKey(TerrainLayer.PHOTO, child),
+                    under = TileKey(TerrainLayer.MAP, child),
+                    fadeIn = true,
+                ),
+            ),
             switched.draws,
         )
     }
 
-    @Test fun planCoversMissingSiblingMeshWithParentWithoutOverlap() {
+    @Test
+    fun planCoversMissingSiblingMeshWithParentWithoutOverlap() {
         val parent = TileXY(12, 100, 100)
         val kids = TileFallback.children(parent)
-        val state = FakeTileState(
-            meshes = hashSetOf(parent, kids[0], kids[1], kids[2]),
-            images = hashSetOf(
-                TileKey(TerrainLayer.MAP, parent),
-                TileKey(TerrainLayer.MAP, kids[0]),
-                TileKey(TerrainLayer.MAP, kids[1]),
-                TileKey(TerrainLayer.MAP, kids[2]),
-            ),
-        )
+        val state =
+            FakeTileState(
+                meshes = hashSetOf(parent, kids[0], kids[1], kids[2]),
+                images =
+                    hashSetOf(
+                        TileKey(TerrainLayer.MAP, parent),
+                        TileKey(TerrainLayer.MAP, kids[0]),
+                        TileKey(TerrainLayer.MAP, kids[1]),
+                        TileKey(TerrainLayer.MAP, kids[2]),
+                    ),
+            )
         val covered = TileFallback.plan(kids, TerrainLayer.MAP, TerrainLayer.PHOTO, state)
         assertEquals(0, covered.holes)
         assertEquals(1, covered.draws.size)
@@ -169,14 +221,16 @@ class TerrainDetailTest {
         assertFalse(ready.draws[3].fadeIn)
     }
 
-    @Test fun planSwapsDirectlyFromFinerChildrenOnZoomOutWithoutBlurFlash() {
+    @Test
+    fun planSwapsDirectlyFromFinerChildrenOnZoomOutWithoutBlurFlash() {
         val grand = TileXY(11, 50, 50)
         val parent = TileXY(12, 100, 100)
         val kids = TileFallback.children(parent)
-        val state = FakeTileState(
-            meshes = (kids + parent).toHashSet(),
-            images = (kids.map { TileKey(TerrainLayer.MAP, it) } + TileKey(TerrainLayer.MAP, grand)).toHashSet(),
-        )
+        val state =
+            FakeTileState(
+                meshes = (kids + parent).toHashSet(),
+                images = (kids.map { TileKey(TerrainLayer.MAP, it) } + TileKey(TerrainLayer.MAP, grand)).toHashSet(),
+            )
 
         // Zoomed out before parent image arrives: keep the four crisp children instead of blurry grandparent.
         val holding = TileFallback.plan(listOf(parent), TerrainLayer.MAP, TerrainLayer.PHOTO, state)
@@ -187,10 +241,14 @@ class TerrainDetailTest {
         state.images += TileKey(TerrainLayer.MAP, parent)
         val swapped = TileFallback.plan(listOf(parent), TerrainLayer.MAP, TerrainLayer.PHOTO, state)
         assertEquals(0, swapped.holes)
-        assertEquals(listOf(TileDraw(parent, TileKey(TerrainLayer.MAP, parent), under = null, fadeIn = false)), swapped.draws)
+        assertEquals(
+            listOf(TileDraw(parent, TileKey(TerrainLayer.MAP, parent), under = null, fadeIn = false)),
+            swapped.draws,
+        )
     }
 
-    @Test fun planCountsHolesAndFadesInOverPlainLandWhenCold() {
+    @Test
+    fun planCountsHolesAndFadesInOverPlainLandWhenCold() {
         val a = TileXY(14, 1000, 1000)
         val b = TileXY(14, 1001, 1000)
         val empty = TileFallback.plan(listOf(a, b), TerrainLayer.MAP, TerrainLayer.PHOTO, FakeTileState())
@@ -203,18 +261,21 @@ class TerrainDetailTest {
         assertEquals(listOf(TileDraw(a, TileKey(TerrainLayer.MAP, a), under = null, fadeIn = true)), plan.draws)
     }
 
-    @Test fun planUsesMeshedChildrenDuringLayerSwitchWithoutLeavingSkyHole() {
+    @Test
+    fun planUsesMeshedChildrenDuringLayerSwitchWithoutLeavingSkyHole() {
         val parent = TileXY(17, 68244, 46128)
         val kids = TileFallback.children(parent)
-        val state = FakeTileState(
-            meshes = kids.toHashSet(),
-            images = hashSetOf(
-                TileKey(TerrainLayer.RELIEF, kids[0]),
-                TileKey(TerrainLayer.RELIEF, kids[1]),
-                TileKey(TerrainLayer.RELIEF, kids[2]),
-                TileKey(TerrainLayer.MAP, kids[3]),
-            ),
-        )
+        val state =
+            FakeTileState(
+                meshes = kids.toHashSet(),
+                images =
+                    hashSetOf(
+                        TileKey(TerrainLayer.RELIEF, kids[0]),
+                        TileKey(TerrainLayer.RELIEF, kids[1]),
+                        TileKey(TerrainLayer.RELIEF, kids[2]),
+                        TileKey(TerrainLayer.MAP, kids[3]),
+                    ),
+            )
         val plan = TileFallback.plan(listOf(parent), TerrainLayer.RELIEF, TerrainLayer.MAP, state)
         assertEquals(0, plan.holes)
         assertEquals(kids, plan.draws.map { it.mesh })
@@ -225,7 +286,8 @@ class TerrainDetailTest {
         assertFalse(plan.draws[3].fadeIn)
     }
 
-    @Test fun previewsPickCoarseParentsDeduplicatedAndBounded() {
+    @Test
+    fun previewsPickCoarseParentsDeduplicatedAndBounded() {
         val parent = TileXY(12, 200, 300)
         val grandChildren = TileFallback.children(parent).flatMap { TileFallback.children(it) }
         val other = TileXY(14, 900, 1200)
@@ -244,7 +306,8 @@ class TerrainDetailTest {
         assertTrue(alreadyCovered.isEmpty())
     }
 
-    @Test fun missingImageryKeepsTheSharpestParentAndCannotStarveOtherPreviews() {
+    @Test
+    fun missingImageryKeepsTheSharpestParentAndCannotStarveOtherPreviews() {
         val child = TileXY(18, 136392, 92768)
         val other = TileXY(18, 136400, 92768)
         val nearby = child.parent(17)
@@ -256,11 +319,15 @@ class TerrainDetailTest {
         assertEquals(listOf(other.parent(16)), requests())
         failed += coarse
         failed += child.parent(15)
-        assertEquals(listOf(other.parent(16)), TileFallback.previews(listOf(child, other), 1, failed::contains) { false })
+        assertEquals(
+            listOf(other.parent(16)),
+            TileFallback.previews(listOf(child, other), 1, failed::contains) { false },
+        )
         assertEquals(listOf(child.parent(15)), TileFallback.previews(listOf(child), 1, { it == coarse }) { false })
     }
 
-    @Test fun evictOldestBoundsCacheWhileProtectingActiveFrame() {
+    @Test
+    fun evictOldestBoundsCacheWhileProtectingActiveFrame() {
         val frames = mapOf("a" to 1L, "b" to 2L, "c" to 5L, "d" to 10L, "e" to 10L)
         assertTrue(TileFallback.evictOldest(frames, cap = 5, activeFrame = 10L).isEmpty())
         assertEquals(listOf("a", "b"), TileFallback.evictOldest(frames, cap = 3, activeFrame = 10L))
@@ -268,7 +335,8 @@ class TerrainDetailTest {
         assertEquals(listOf("a", "b", "c"), TileFallback.evictOldest(frames, cap = 1, activeFrame = 10L))
     }
 
-    @Test fun eglPickPrefersClosestSamplesThenDepth24ThenOpaque() {
+    @Test
+    fun eglPickPrefersClosestSamplesThenDepth24ThenOpaque() {
         val rgb565 = EglTraits(5, 6, 5, 0, 24, 4)
         val noDepth = EglTraits(8, 8, 8, 0, 0, 4)
         assertNull(EglPick.best(listOf(rgb565, noDepth), samples = 4))

@@ -58,15 +58,14 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * The bar over a map, a Settings page and a sheet at once. The map is one plain colour and its glass is claimed live,
- * so a pixel of the bar that shows that colour is bare live glass, and one that shows the page's is a hole.
- * One pixel is one dp; the window is 412 wide and the bar reaches from 54 to 358.
+ * so a pixel of the bar that shows that colour is bare live glass, and one that shows the page's is a hole. One pixel
+ * is one dp; the window is 412 wide and the bar reaches from 54 to 358.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapBarCoverTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -83,7 +82,8 @@ class MapBarCoverTest {
     private lateinit var bar: Rect
     private var barId = 0L
 
-    private val mapLuma get() = if (light) 0x60 else 0xD0
+    private val mapLuma
+        get() = if (light) 0x60 else 0xD0
 
     @Before
     fun setup() {
@@ -103,7 +103,9 @@ class MapBarCoverTest {
         if (::host.isInitialized) host.pause().stop().destroy()
     }
 
-    /** Dark ink on light glass over a darker map, or white ink on dark glass over a pale one. The page is the opposite. */
+    /**
+     * Dark ink on light glass over a darker map, or white ink on dark glass over a pale one. The page is the opposite.
+     */
     private fun mount(light: Boolean, rtl: Boolean = false, topicsOpen: Boolean = false, tellBounds: Boolean = true) {
         ui.mainClock.autoAdvance = true
         this.light = light
@@ -137,13 +139,15 @@ class MapBarCoverTest {
                                     val open = model.panel == Panel.Settings
                                     // The page exactly as the app places it.
                                     Box(
-                                        Modifier.fillMaxSize().settingsPeekSurface(
-                                            peek = peek,
-                                            alternative = true,
-                                            settingsCommittedOpen = open,
-                                            isCurrentTarget = true,
-                                            reducedMotion = false,
-                                        ).background(page),
+                                        Modifier.fillMaxSize()
+                                            .settingsPeekSurface(
+                                                peek = peek,
+                                                alternative = true,
+                                                settingsCommittedOpen = open,
+                                                isCurrentTarget = true,
+                                                reducedMotion = false,
+                                            )
+                                            .background(page),
                                     )
                                     MapBottomBar(
                                         model = model,
@@ -183,11 +187,15 @@ class MapBarCoverTest {
     }
 
     /** Above the tabs and the resting cursor there is nothing but the bar's own material. */
-    private val top get() = bar.top.toInt() + 5
+    private val top
+        get() = bar.top.toInt() + 5
 
     /** The same below them. */
-    private val bottom get() = bar.bottom.toInt() - 5
-    private val across get() = bar.left.toInt() + 22..bar.right.toInt() - 22 step 8
+    private val bottom
+        get() = bar.bottom.toInt() - 5
+
+    private val across
+        get() = bar.left.toInt() + 22..bar.right.toInt() - 22 step 8
 
     private fun assertBare(shot: Bitmap, x: Int, y: Int, what: String) =
         assertEquals("$what: live glass at ($x, $y)", mapLuma.toFloat(), shot.luma(x, y).toFloat(), 2f)
@@ -228,7 +236,8 @@ class MapBarCoverTest {
         for (rtl in listOf(false, true)) {
             assertNull(settingsCover(0f, 412f, rtl))
             assertNull(settingsCover(Float.NaN, 412f, rtl))
-            // Less than half a pixel in: the page, on whole pixels, is not in the window yet, and nothing there is covered.
+            // Less than half a pixel in: the page, on whole pixels, is not in the window yet, and nothing there is
+            // covered.
             val barely = settingsCover(0.001f, 412f, rtl)!!
             assertFalse(barely.overlaps(Rect(0f, 0f, 412f, 892f)))
             for (slide in listOf(0.002f, 0.1f, 0.5f, 0.998f)) {
@@ -239,7 +248,10 @@ class MapBarCoverTest {
                 assertEquals(rtl, cover.contains(Offset(0.1f, 800f)))
             }
             val whole = settingsCover(1f, 412f, rtl)!!
-            assertTrue("shadows past the window's edge too", whole.contains(Offset(-50f, -50f)) && whole.contains(Offset(500f, 2000f)))
+            assertTrue(
+                "shadows past the window's edge too",
+                whole.contains(Offset(-50f, -50f)) && whole.contains(Offset(500f, 2000f)),
+            )
             assertEquals("an unmeasured window is safe", whole, settingsCover(0.3f, 0f, rtl))
         }
 
@@ -263,7 +275,11 @@ class MapBarCoverTest {
         assertEquals("the sheet is behind all of the bar", sheet, barCover(page, sheet, area))
         assertEquals("a pane beside the bar does not join in", page, barCover(page, Rect(0f, 0f, 53f, 892f), area))
         val out = settingsCover(0.05f, 412f, rtl = false)!!
-        assertEquals("nor does a page that is still beside it", sheet.copy(top = 830f), barCover(out, sheet.copy(top = 830f), area))
+        assertEquals(
+            "nor does a page that is still beside it",
+            sheet.copy(top = 830f),
+            barCover(out, sheet.copy(top = 830f), area),
+        )
         // An L shape has no single cover, so none of it may be left out.
         val both = barCover(page, sheet.copy(top = 830f), area)!!
         for (x in listOf(55f, 200f, 357f)) for (y in listOf(793f, 851f)) assertTrue(both.contains(Offset(x, y)))
@@ -323,8 +339,9 @@ class MapBarCoverTest {
             val maps = ui.onNodeWithContentDescription("Maps").fetchSemanticsNode().boundsInRoot.center
             val settings = ui.onNodeWithContentDescription("Settings").fetchSemanticsNode().boundsInRoot.center
             // Under Satellite, out of reach of the lifted lens.
-            val far = if (rtl) bar.right.toInt() - 60..bar.right.toInt() - 24 step 6
-            else bar.left.toInt() + 24..bar.left.toInt() + 60 step 6
+            val far =
+                if (rtl) bar.right.toInt() - 60..bar.right.toInt() - 24 step 6
+                else bar.left.toInt() + 24..bar.left.toInt() + 60 step 6
             ui.mainClock.autoAdvance = false
             ui.onRoot().performTouchInput { down(maps) }
             frame()
@@ -432,7 +449,8 @@ class MapBarCoverTest {
         val maps = ui.onNodeWithContentDescription("Maps").fetchSemanticsNode().boundsInRoot.center
         fun ink(): Int {
             val shot = shot()
-            val lumas = (-12..12).flatMap { dx -> (-14..14).map { dy -> shot.luma(maps.x.toInt() + dx, maps.y.toInt() + dy) } }
+            val lumas =
+                (-12..12).flatMap { dx -> (-14..14).map { dy -> shot.luma(maps.x.toInt() + dx, maps.y.toInt() + dy) } }
             return if (light) lumas.min() else lumas.max()
         }
         for (slide in listOf(0f, 0.5f, 0.8f)) {

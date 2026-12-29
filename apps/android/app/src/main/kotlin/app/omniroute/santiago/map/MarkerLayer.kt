@@ -14,10 +14,10 @@ import app.omniroute.santiago.rendering.MarkerAtlas
 import app.omniroute.santiago.rendering.MarkerPictures
 import app.omniroute.santiago.rendering.MarkerRenderer
 import app.omniroute.santiago.rendering.MarkerSprite
-import org.maplibre.android.maps.MapLibreMap
-import org.maplibre.android.maps.Style
 import kotlin.math.PI
 import kotlin.math.pow
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.Style
 
 private const val TAG = "MarkerLayer"
 
@@ -28,23 +28,26 @@ internal const val FOLLOW_LAYER = "follow-markers"
 internal const val FOLLOW_LAYER_BELOW = "trip-trail-cursor"
 
 /**
- * One layer of markers that move at animation rate, drawn by the map itself: the main thread writes a
- * [MarkerScene] a motion step ([next], [publish]) and MapLibre's render thread lays the last one out for every
- * frame's camera. No style source is touched, so a step over a still map draws only the markers again ([MapReplay]),
- * a step while the map moves costs one plain redraw of it, and a step that changed nothing costs none.
+ * One layer of markers that move at animation rate, drawn by the map itself: the main thread writes a [MarkerScene] a
+ * motion step ([next], [publish]) and MapLibre's render thread lays the last one out for every frame's camera. No style
+ * source is touched, so a step over a still map draws only the markers again ([MapReplay]), a step while the map moves
+ * costs one plain redraw of it, and a step that changed nothing costs none.
  *
- * Where the map cannot draw the layer (the native library is missing from the build, or the GPU refuses the
- * program) [inMap] is false and the owner draws [latest] itself.
+ * Where the map cannot draw the layer (the native library is missing from the build, or the GPU refuses the program)
+ * [inMap] is false and the owner draws [latest] itself.
  */
 internal class MarkerLayer(private val id: String, private val below: String, atlasSize: Int = 1024) {
     val atlas = MarkerAtlas(atlasSize)
     private val pictures = MarkerPictures { MarkerScene() }
     private val main = Handler(Looper.getMainLooper())
-    private val renderer = MarkerRenderer(
-        id, pictures, atlas,
-        onSpritesLost = { main.post { spritesLost() } },
-        onUnsupported = { main.post { unsupported() } },
-    )
+    private val renderer =
+        MarkerRenderer(
+            id,
+            pictures,
+            atlas,
+            onSpritesLost = { main.post { spritesLost() } },
+            onUnsupported = { main.post { unsupported() } },
+        )
     val bridge = MapLayerBridge(renderer) { main.post { unsupported() } }
     private var supported = true
     private var fingerprint = 0L
@@ -56,6 +59,7 @@ internal class MarkerLayer(private val id: String, private val below: String, at
     /** The layer is in the style now on the map. */
     var inMap = false
         private set
+
     /** The sprites must be placed again, or the map stopped drawing the layer: the owner steps and publishes anew. */
     var onStale: () -> Unit = {}
 
@@ -123,8 +127,8 @@ internal class MarkerLayer(private val id: String, private val below: String, at
 }
 
 /**
- * Draws [MarkerScene]s on a Canvas over the map, for a device where the map cannot draw the marker layers itself.
- * The same rules decide what shows, but coaches stay flat and everything trails the map by a frame while it moves.
+ * Draws [MarkerScene]s on a Canvas over the map, for a device where the map cannot draw the marker layers itself. The
+ * same rules decide what shows, but coaches stay flat and everything trails the map by a frame while it moves.
  */
 internal class MarkerCanvas {
     private var coords = DoubleArray(64)
@@ -153,31 +157,60 @@ internal class MarkerCanvas {
      * [bearing] the map's turn in degrees.
      */
     fun draw(
-        canvas: Canvas, scene: MarkerScene, atlas: MarkerAtlas, zoom: Double, tilt: Double, bearing: Double,
-        density: Float, project: (DoubleArray, DoubleArray) -> Unit,
+        canvas: Canvas,
+        scene: MarkerScene,
+        atlas: MarkerAtlas,
+        zoom: Double,
+        tilt: Double,
+        bearing: Double,
+        density: Float,
+        project: (DoubleArray, DoubleArray) -> Unit,
     ) {
         if (scene.empty) return
         count = 0
         val carAt = count
         for (c in 0 until scene.cars) {
             val f = c * MarkerScene.CAR_F
-            for (k in 0 until scene.carI[c * MarkerScene.CAR_I]) add(scene, scene.carF[f + 2 * k], scene.carF[f + 2 * k + 1])
+            for (k in 0 until scene.carI[c * MarkerScene.CAR_I]) add(
+                scene,
+                scene.carF[f + 2 * k],
+                scene.carF[f + 2 * k + 1],
+            )
         }
         val bellowsAt = count
         for (b in 0 until scene.bellows) {
             val f = b * MarkerScene.BELLOWS_F
-            add(scene, scene.bellowsF[f], scene.bellowsF[f + 1]); add(scene, scene.bellowsF[f + 2], scene.bellowsF[f + 3])
+            add(scene, scene.bellowsF[f], scene.bellowsF[f + 1])
+            add(scene, scene.bellowsF[f + 2], scene.bellowsF[f + 3])
         }
         val discAt = count
-        for (d in 0 until scene.discs) add(scene, scene.discF[d * MarkerScene.DISC_F], scene.discF[d * MarkerScene.DISC_F + 1])
+        for (d in 0 until scene.discs) add(
+            scene,
+            scene.discF[d * MarkerScene.DISC_F],
+            scene.discF[d * MarkerScene.DISC_F + 1],
+        )
         val focusAt = count
-        for (r in 0 until scene.focuses) add(scene, scene.focusF[r * MarkerScene.FOCUS_F], scene.focusF[r * MarkerScene.FOCUS_F + 1])
+        for (r in 0 until scene.focuses) add(
+            scene,
+            scene.focusF[r * MarkerScene.FOCUS_F],
+            scene.focusF[r * MarkerScene.FOCUS_F + 1],
+        )
         val sectorAt = count
-        for (s in 0 until scene.sectors) add(scene, scene.sectorF[s * MarkerScene.SECTOR_F], scene.sectorF[s * MarkerScene.SECTOR_F + 1])
+        for (s in 0 until scene.sectors) add(
+            scene,
+            scene.sectorF[s * MarkerScene.SECTOR_F],
+            scene.sectorF[s * MarkerScene.SECTOR_F + 1],
+        )
         val badgeAt = count
-        for (b in 0 until scene.badges) add(scene, scene.badgeF[b * MarkerScene.BADGE_F], scene.badgeF[b * MarkerScene.BADGE_F + 1])
+        for (b in 0 until scene.badges) add(
+            scene,
+            scene.badgeF[b * MarkerScene.BADGE_F],
+            scene.badgeF[b * MarkerScene.BADGE_F + 1],
+        )
         val followAt = count
-        add(scene, scene.estimatedX, scene.estimatedY); add(scene, scene.rideX, scene.rideY); add(scene, scene.gpsX, scene.gpsY)
+        add(scene, scene.estimatedX, scene.estimatedY)
+        add(scene, scene.rideX, scene.rideY)
+        add(scene, scene.gpsX, scene.gpsY)
         if (pixels.size < 2 * count) pixels = DoubleArray(coords.size)
         project(coords.copyOf(2 * count), pixels)
 
@@ -204,7 +237,11 @@ internal class MarkerCanvas {
             shape.strokeWidth = MarkerRules.bellowsPx(zoom).toFloat() * density
             for (b in 0 until scene.bellows) {
                 val at = bellowsAt + 2 * b
-                shape.color = color(if (scene.dark) MarkerRules.BELLOWS_DARK else MarkerRules.BELLOWS_LIGHT, scene.bellowsF[b * MarkerScene.BELLOWS_F + 4])
+                shape.color =
+                    color(
+                        if (scene.dark) MarkerRules.BELLOWS_DARK else MarkerRules.BELLOWS_LIGHT,
+                        scene.bellowsF[b * MarkerScene.BELLOWS_F + 4],
+                    )
                 canvas.drawLine(px(at), py(at), px(at + 1), py(at + 1), shape)
             }
             if (dashDensity != density) {
@@ -256,12 +293,26 @@ internal class MarkerCanvas {
             canvas.drawCircle(px(focusAt + r), py(focusAt + r), radius + shape.strokeWidth / 2, shape)
         }
         if (MarkerRules.labels(zoom)) {
-            for (s in 0 until scene.sectors) sprite(scene.sectorI[s], sectorAt + s, 1.0, 0.5f, MarkerRules.SECTOR_OFFSET_PX, 1f)
+            for (s in 0 until scene.sectors) sprite(
+                scene.sectorI[s],
+                sectorAt + s,
+                1.0,
+                0.5f,
+                MarkerRules.SECTOR_OFFSET_PX,
+                1f,
+            )
         }
         if (!MarkerRules.bodies(zoom)) {
             val scale = MarkerRules.pictogramScale(zoom)
             for (b in 0 until scene.badges) {
-                sprite(scene.badgeI[b * MarkerScene.BADGE_I], badgeAt + b, scale, 0.5f, 0.0, scene.badgeF[b * MarkerScene.BADGE_F + 2])
+                sprite(
+                    scene.badgeI[b * MarkerScene.BADGE_I],
+                    badgeAt + b,
+                    scale,
+                    0.5f,
+                    0.0,
+                    scene.badgeF[b * MarkerScene.BADGE_F + 2],
+                )
             }
         } else {
             val pill = MarkerRules.pill(zoom)
@@ -270,13 +321,28 @@ internal class MarkerCanvas {
                 val i = b * MarkerScene.BADGE_I
                 if (scene.badgeI[i + 3] != 0) continue
                 val slot = if (pill && scene.badgeI[i + 1] >= 0) scene.badgeI[i + 1] else scene.badgeI[i]
-                sprite(slot, badgeAt + b, scale, 1f, MarkerRules.badgeOffset(raised), scene.badgeF[b * MarkerScene.BADGE_F + 3])
+                sprite(
+                    slot,
+                    badgeAt + b,
+                    scale,
+                    1f,
+                    MarkerRules.badgeOffset(raised),
+                    scene.badgeF[b * MarkerScene.BADGE_F + 3],
+                )
             }
             if (MarkerRules.labels(zoom)) {
                 val lift = MarkerRules.headsignOffset(zoom, raised) + MarkerScene.HEADSIGN_BELOW_TEXT_PX
                 for (b in 0 until scene.badges) {
                     val i = b * MarkerScene.BADGE_I
-                    if (scene.badgeI[i + 3] == 0) sprite(scene.badgeI[i + 2], badgeAt + b, 1.0, 1f, lift, scene.badgeF[b * MarkerScene.BADGE_F + 3])
+                    if (scene.badgeI[i + 3] == 0)
+                        sprite(
+                            scene.badgeI[i + 2],
+                            badgeAt + b,
+                            1.0,
+                            1f,
+                            lift,
+                            scene.badgeF[b * MarkerScene.BADGE_F + 3],
+                        )
                 }
             }
         }

@@ -20,7 +20,7 @@ struct JourneysScreen: View {
     /// The other journeys of a link whose own is not offered any more.
     @State private var showOthers = false
     @State private var pulled = false
-    @State private var share: JourneySharing.Share?
+    @State private var share: ShareItems?
     /// Not shown yet: whatever the map showed before, it is fitted to the trip.
     @State private var isNew = true
     @Environment(\.dynamicTypeSize) private var size
@@ -36,7 +36,8 @@ struct JourneysScreen: View {
         ScrollViewReader { scroll in
             screen.task(id: store.phase == .loaded ? store.tripNumber : nil) {
                 // (once the sheet has its height)
-                guard (try? await Task.sleep(for: .milliseconds(350))) != nil, let best = store.bestToShow() else { return }
+                guard (try? await Task.sleep(for: .milliseconds(350))) != nil,
+                      let best = store.bestToShow() else { return }
                 withAnimation(still ? nil : .snappy) { scroll.scrollTo(JourneyAnchor(id: best), anchor: .center) }
             }
         }
@@ -64,7 +65,8 @@ struct JourneysScreen: View {
         .sceneScroll()
         .cardEdges()
         .cardHead { header }
-        .ownHeader(swipesBack: isPage || hasBack) // (from the first screen of the trip only ✕ leads out: it ends the trip)
+        .ownHeader(swipesBack: isPage ||
+            hasBack) // (from the first screen of the trip only ✕ leads out: it ends the trip)
         .refreshable {
             pulled = true
             await store.refresh()
@@ -99,11 +101,16 @@ struct JourneysScreen: View {
             let isOnMap = store.phase == .loaded && store.selected != nil
             PageBar(onBack: { back() }, onMap: isOnMap ? { app.showOnMap() } : nil)
         } else {
-            JourneyHeader(title: store.join != nil ? Text("Join this trip") : Text("Journeys"), onBack: hasBack ? { back() } : nil) { app.closeTrip() }
+            JourneyHeader(
+                title: store.join != nil ? Text("Join this trip") : Text("Journeys"),
+                onBack: hasBack ? { back() } : nil
+            ) { app.closeTrip() }
         }
     }
 
-    private func back() { if app.path.last == .journeys { app.path.removeLast() } }
+    private func back() {
+        if app.path.last == .journeys { app.path.removeLast() }
+    }
 
     private var isOnboardIdle: Bool { if case .idle = onboard.state { return true } else { return false } }
     /// The same journeys are asked for again: they stay as they are meanwhile.
@@ -120,7 +127,11 @@ struct JourneysScreen: View {
             if let copy = store.copy { JourneyCopyCard(copy: copy) }
             JourneySkeleton()
         case .noRoute:
-            SheetNote(verbatim: JourneyTrip.Message.noWay, symbol: "point.topleft.down.to.point.bottomright.curvepath") { leaveNow }
+            SheetNote(verbatim: JourneyTrip.Message.noWay,
+                      symbol: "point.topleft.down.to.point.bottomright.curvepath")
+            {
+                leaveNow
+            }
             onboardHere
         case .failed(let message):
             SheetNote(verbatim: message, symbol: store.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
@@ -130,11 +141,19 @@ struct JourneysScreen: View {
             if store.canRetry, let copy = store.copy { JourneyCopyCard(copy: copy) }
         default:
             if store.isSharedMissing, !showOthers {
-                SheetNote("The shared connection is no longer offered.", detail: store.shared.map { Text(verbatim: $0.shareText(now: AppClock.now)) }, symbol: "link") {
+                SheetNote(
+                    "The shared connection is no longer offered.",
+                    detail: store.shared.map { Text(verbatim: $0.shareText(now: AppClock.now)) },
+                    symbol: "link"
+                ) {
                     WrapLayout(spacing: 8, lineSpacing: 8) {
-                        Button("See available routes") { withAnimation(.snappy) { showOthers = true } }.buttonStyle(.chip())
-                        Button { share = .init { await store.shareShared() } } label: { Label("Share journey", systemImage: "square.and.arrow.up") }
-                            .buttonStyle(.chip()).disabled(share != nil)
+                        Button("See available routes") { withAnimation(.snappy) { showOthers = true } }
+                            .buttonStyle(.chip())
+                        Button { share = store.shareShared() } label: { Label(
+                            "Share journey",
+                            systemImage: "square.and.arrow.up"
+                        ) }
+                        .buttonStyle(.chip())
                     }
                 }
             } else {
@@ -151,21 +170,34 @@ struct JourneysScreen: View {
         } else if app.to == nil, isPage {
             TimetableStart()
         } else if app.to == nil {
-            SheetNote("Where to?", detail: Text("Pick a destination above, or search for a place and tap Directions."), symbol: AppSymbol.directions)
+            SheetNote(
+                "Where to?",
+                detail: Text("Pick a destination above, or search for a place and tap Directions."),
+                symbol: AppSymbol.directions
+            )
             SavedJourneysList()
         } else if store.join?.needsStart == true {
-            SheetNote("Where do you start?", detail: Text("Pick a start above to see where you can get on."), symbol: "person.2")
+            SheetNote(
+                "Where do you start?",
+                detail: Text("Pick a start above to see where you can get on."),
+                symbol: "person.2"
+            )
         } else if app.location.isAuthorized {
             busy
         } else {
-            SheetNote("Where are you starting from?", detail: Text("Pick a start above, or turn on location."), symbol: "location.slash")
+            SheetNote(
+                "Where are you starting from?",
+                detail: Text("Pick a start above, or turn on location."),
+                symbol: "location.slash"
+            )
         }
     }
 
     private var busy: some View {
         HStack(spacing: 10) {
             ProgressView()
-            Text(store.phase == .idle && !store.isReadingLink ? "Finding where you are…" : "Finding a connection…").foregroundStyle(.secondary)
+            Text(store.phase == .idle && !store.isReadingLink ? "Finding where you are…" : "Finding a connection…")
+                .foregroundStyle(.secondary)
         }
         .font(.subheadline)
         .padding(.vertical, 12)
@@ -173,7 +205,9 @@ struct JourneysScreen: View {
     }
 
     /// "Already on board?" where no journey was found: the ride may be one the traveller is on.
-    @ViewBuilder private var onboardHere: some View { if isOnboardIdle, onboard.available { askOnboard.frame(maxWidth: .infinity) } }
+    @ViewBuilder private var onboardHere: some View { if isOnboardIdle,
+                                                         onboard.available { askOnboard.frame(maxWidth: .infinity) }
+    }
 
     private var askOnboard: some View {
         Button { Task { await onboard.find() } } label: { moreLabel(Text("Already on board?"), symbol: "tram") }
@@ -185,7 +219,9 @@ struct JourneysScreen: View {
     @ViewBuilder private func above(earlier: Bool) -> some View {
         let asks = isOnboardIdle && onboard.available
         if earlier || asks {
-            let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 12))
+            let layout = size
+                .isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) :
+                AnyLayout(HStackLayout(spacing: 12))
             layout {
                 if earlier { self.earlier }
                 if !size.isAccessibilitySize { Spacer(minLength: 0) }
@@ -195,12 +231,17 @@ struct JourneysScreen: View {
     }
 
     @ViewBuilder private var leaveNow: some View {
-        if !store.query.isNow { Button("Leave now") { Haptics.play(.select); store.query = .init(); store.plan() }.buttonStyle(.chip()) }
+        if !store.query
+            .isNow
+        {
+            Button("Leave now") { Haptics.play(.select); store.query = .init(); store.plan() }.buttonStyle(.chip())
+        }
     }
 
     private var joining: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Label("Getting on your friend's trip", systemImage: "person.2.fill").labelStyle(TightLabel()).foregroundStyle(.secondary)
+            Label("Getting on your friend's trip", systemImage: "person.2.fill").labelStyle(TightLabel())
+                .foregroundStyle(.secondary)
             Spacer(minLength: 8)
             Button("Back to the trip") { store.leaveJoin() }.foregroundStyle(Palette.accentInk).frame(minHeight: 44)
         }
@@ -219,26 +260,45 @@ struct JourneysScreen: View {
             above(earlier: store.canEarlier)
             Ticking(every: 10) { now in
                 VStack(alignment: .leading, spacing: 0) {
-                    if let clock = store.asOf { QuietLine(text: Text("As of \(clock)"), symbol: "clock.arrow.circlepath").padding(.vertical, 6) }
+                    if let clock = store
+                        .asOf
+                    { QuietLine(text: Text("As of \(clock)"), symbol: "clock.arrow.circlepath").padding(
+                        .vertical,
+                        6
+                    ) }
                     list(now: now)
                 }
             }
             if store.canLater { later }
-            if let end = store.timetableEnd { QuietLine(text: Text(verbatim: end), symbol: "calendar").padding(.vertical, 12) }
+            if let end = store.timetableEnd { QuietLine(text: Text(verbatim: end), symbol: "calendar").padding(
+                .vertical,
+                12
+            ) }
         }
     }
 
     private func tabs(_ walk: Journey) -> some View {
         // as the rows and the walk's card say it
-        func minutes(_ j: Journey) -> Int { store.timelines[j.id].map { SwissTime.shownMinutes(from: $0.start, to: $0.end) } ?? j.durationS / 60 }
+        func minutes(_ j: Journey) -> Int {
+            store.timelines[j.id].map { SwissTime.shownMinutes(
+                from: $0.start,
+                to: $0.end
+            ) } ?? j.durationS / 60
+        }
         let fastest = store.journeys.map(minutes).min() ?? 0
         return Picker("Way to go", selection: Binding(get: { onFoot }, set: { foot in
             Haptics.play(.select)
             onFoot = foot
-            if let j = foot ? walk : store.journeys.first(where: { $0.id == store.bestID }) ?? store.journeys.first { store.select(j) }
+            if let j = foot ? walk : store.journeys.first(where: { $0.id == store.bestID }) ?? store.journeys
+                .first { store.select(j) }
         })) {
             Text(line: String(localized: "Public transport · \(SwissTime.shortDuration(fastest * 60))")).tag(false)
-            Text(line: String(localized: "On foot · \(store.timelines[walk.id].map { SwissTime.shortDuration(from: $0.start, to: $0.end) } ?? SwissTime.shortDuration(walk.durationS))")).tag(true)
+            Text(
+                line: String(
+                    localized: "On foot · \(store.timelines[walk.id].map { SwissTime.shortDuration(from: $0.start, to: $0.end) } ?? SwissTime.shortDuration(walk.durationS))"
+                )
+            )
+            .tag(true)
         }
         .pickerStyle(.segmented)
         .padding(.vertical, 8)
@@ -246,10 +306,21 @@ struct JourneysScreen: View {
 
     private func list(now: Date) -> some View {
         let meetings = store.join?.meetings ?? [:], ctx = SheetContext(app: app, store: store, now: now)
-        let spans = Dictionary(store.journeys.compactMap { j in tripAddons.map { (j.id, $0.times(of: j)) } }, uniquingKeysWith: { a, _ in a })
-        var made = JourneyListModel.rows(store.journeys.compactMap { store.timelines[$0.id] }, meetings: meetings, all: store.join?.all == true,
-                                         open: store.selectedID, onboard: store.onboardJourney.map { [$0.id] } ?? [], spans: spans, ctx)
-        let shown = made.rows.compactMap(\.meeting), alerts = made.rows.compactMap(\.alert?.text), texts = OperatorTexts.shared
+        let spans = Dictionary(
+            store.journeys.compactMap { j in tripAddons.map { (j.id, $0.times(of: j)) } },
+            uniquingKeysWith: { a, _ in a }
+        )
+        var made = JourneyListModel.rows(
+            store.journeys.compactMap { store.timelines[$0.id] },
+            meetings: meetings,
+            all: store.join?.all == true,
+            open: store.selectedID,
+            onboard: store.onboardJourney.map { [$0.id] } ?? [],
+            spans: spans,
+            ctx
+        )
+        let shown = made.rows.compactMap(\.meeting), alerts = made.rows.compactMap(\.alert?.text),
+            texts = OperatorTexts.shared
         for i in made.rows.indices {
             guard let text = made.rows[i].alert?.text else { continue }
             made.rows[i].alert?.text = texts.shown(text)
@@ -258,10 +329,17 @@ struct JourneysScreen: View {
         return VStack(alignment: .leading, spacing: JourneyTile.gap) {
             ForEach(made.rows) { row in
                 if let day = row.day {
-                    Text(verbatim: day).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 10).accessibilityAddTraits(.isHeader)
+                    Text(verbatim: day).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(
+                        .top,
+                        10
+                    ).accessibilityAddTraits(.isHeader)
                 }
                 Button { open(row.id) } label: {
-                    JourneyRow(row: row, isOnMap: !isPage && store.selected?.id == row.id, scale: row.meeting.flatMap { JoinScale($0, among: shown) })
+                    JourneyRow(
+                        row: row,
+                        isOnMap: !isPage && store.selected?.id == row.id,
+                        scale: row.meeting.flatMap { JoinScale($0, among: shown) }
+                    )
                 }
                 .buttonStyle(PressFade())
                 .contextMenu { menu(row) }
@@ -269,8 +347,11 @@ struct JourneysScreen: View {
                 .id(JourneyAnchor(id: row.id))
             }
             if made.hidden > 0 {
-                Button { withAnimation(.snappy) { store.showAllMeetings() } } label: { moreLabel(Text("More ways to meet"), symbol: "chevron.down") }
-                    .buttonStyle(.words)
+                Button { withAnimation(.snappy) { store.showAllMeetings() } } label: { moreLabel(
+                    Text("More ways to meet"),
+                    symbol: "chevron.down"
+                ) }
+                .buttonStyle(.words)
             }
         }
         .task(id: [AppText.language.tag] + alerts) { for text in Set(alerts) { await texts.translate(text) } }
@@ -286,7 +367,11 @@ struct JourneysScreen: View {
                     tracking.open(j)
                 }
             }
-            if isPage { Button("Show on the map", systemImage: "map") { store.select(j); app.open(.journeyDetail(j.id)); app.showOnMap() } }
+            if isPage {
+                Button("Show on the map", systemImage: "map") {
+                    store.select(j); app.open(.journeyDetail(j.id)); app.showOnMap()
+                }
+            }
             JourneyKeepItems(journey: j, share: $share)
         }
     }
@@ -297,8 +382,13 @@ struct JourneysScreen: View {
             VStack(alignment: .leading, spacing: 4) {
                 if let day = head.day { Text(verbatim: day).font(.headline) }
                 Text(verbatim: SwissTime.shortDuration(from: t.start, to: t.end)).font(.title.bold())
-                PartsText("\(JourneyTimeline.distance(Double(t.walkMetres(0) ?? Int(walk.api.walkM)))) · \(head.times)").monospacedDigit().foregroundStyle(.secondary)
-                Label("Walking directions", systemImage: "figure.walk").labelStyle(TightLabel()).foregroundStyle(Palette.accentInk).padding(.top, 6)
+                PartsText("\(JourneyTimeline.distance(Double(t.walkMetres(0) ?? Int(walk.api.walkM)))) · \(head.times)")
+                    .monospacedDigit().foregroundStyle(.secondary)
+                Label("Walking directions", systemImage: "figure.walk").labelStyle(TightLabel())
+                    .foregroundStyle(Palette.accentInk).padding(
+                        .top,
+                        6
+                    )
             }
             .journeyTile()
         }
@@ -350,7 +440,10 @@ struct JourneysScreen: View {
     // MARK: The map
 
     /// What the map is fitted to once the journeys are in: the trip and the chosen journey's rides.
-    private var fitKey: String? { store.phase == .loaded ? JourneyFit.key(trip: store.tripNumber, journey: store.selected) : nil }
+    private var fitKey: String? { store.phase == .loaded ? JourneyFit.key(
+        trip: store.tripNumber,
+        journey: store.selected
+    ) : nil }
 
     /// The map goes to a new trip's ends as soon as it is asked for, so that what is there comes while the engine plans.
     private func aim() {
@@ -367,10 +460,15 @@ struct JourneysScreen: View {
     private func fitSelected() {
         guard app.page != .map || app.tripHasMap else { return }
         let looksAtStep = store.focusedPart != nil && app.path.last != .journeys
-        guard JourneyFit.shouldFit(last: store.fitted, key: fitKey, focused: looksAtStep), let j = store.selected else { return }
+        guard JourneyFit.shouldFit(last: store.fitted, key: fitKey, focused: looksAtStep),
+              let j = store.selected else { return }
         let aimed = store.aimed
         (store.fitted, store.aimed) = (fitKey, nil)
-        guard app.page == .map, JourneyFit.moves(aimed: aimed, now: app.map.moves, isSeen: JourneyMapLayer.shows(j, app: app)) else { return }
+        guard app.page == .map, JourneyFit.moves(
+            aimed: aimed,
+            now: app.map.moves,
+            isSeen: JourneyMapLayer.shows(j, app: app)
+        ) else { return }
         JourneyMapLayer.fit(j, app: app)
     }
 }
@@ -390,9 +488,15 @@ extension SheetContext {
     /// How the settings and the trip on show word a journey.
     init(app: AppModel, store: JourneyStore, journey: Journey? = nil, now: Date) {
         let s = app.settings.settings.effective
-        self.init(now: now.timeIntervalSince1970, stepFree: s.stepFree, lessOutside: s.lessOutside, maxWalkMin: Int(s.maxWalkMin), shelter: .bundled,
-                  origin: store.plannedFrom.map { JourneyEnd($0).title } ?? JourneyEnd.yourLocation,
-                  onboard: journey != nil && store.onboardJourney?.id == journey?.id, meeting: journey.flatMap { store.join?.meetings[$0.id] })
+        self.init(
+            now: now.timeIntervalSince1970,
+            stepFree: s.stepFree,
+            lessOutside: s.lessOutside,
+            maxWalkMin: Int(s.maxWalkMin),
+            origin: store.plannedFrom.map { JourneyEnd($0).title } ?? JourneyEnd.yourLocation,
+            onboard: journey != nil && store.onboardJourney?.id == journey?.id,
+            meeting: journey.flatMap { store.join?.meetings[$0.id] }
+        )
     }
 }
 
@@ -405,7 +509,9 @@ struct JourneyCopyCard: View {
             Text(verbatim: copy.title).font(.headline)
             ForEach(Array(copy.rides.enumerated()), id: \.offset) { _, r in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(Text(verbatim: r.dep).monospacedDigit()) \(Text(verbatim: r.line).bold()) from \(place(r.from, r.fromAt))")
+                    Text(
+                        "\(Text(verbatim: r.dep).monospacedDigit()) \(Text(verbatim: r.line).bold()) from \(place(r.from, r.fromAt))"
+                    )
                     HStack(alignment: .firstTextBaseline, spacing: 4) { // (no "at": that text is for times)
                         Text(verbatim: r.arr).monospacedDigit()
                         Text(verbatim: place(r.to, r.toAt))
@@ -423,5 +529,7 @@ struct JourneyCopyCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func place(_ name: String, _ platform: String) -> String { platform.isEmpty ? name : "\(name), \(platform)" }
+    private func place(_ name: String, _ platform: String) -> String {
+        platform.isEmpty ? name : "\(name), \(platform)"
+    }
 }

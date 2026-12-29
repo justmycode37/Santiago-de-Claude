@@ -1,6 +1,7 @@
 /// What a face of a level is made of: `LevelShader`'s table has the same order.
 nonisolated enum LevelTone: UInt8, Sendable, CaseIterable {
-    case floor, platform, side, wall, top, room, roof, step, riser, belt, arrow, rail, track, line, post, pane, pillar, rim, soil
+    case floor, platform, side, wall, top, room, roof, step, riser, belt, arrow, rail, track, line, post, pane, pillar,
+         rim, soil
     /// The ground cut open between the corridors, and the street beside a hall.
     case earth
     /// The rounded edge of the cut round the place one looks into (`LevelRim`).

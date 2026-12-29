@@ -9,7 +9,8 @@ final class TouchWatch: UIGestureRecognizer {
     static var isHere: Bool { isDown || ProcessInfo.processInfo.systemUptime - lifted < 0.3 }
 
     static func watch(_ window: UIWindow) {
-        if window.gestureRecognizers?.contains(where: { $0 is TouchWatch }) != true { window.addGestureRecognizer(TouchWatch()) }
+        if window.gestureRecognizers?
+            .contains(where: { $0 is TouchWatch }) != true { window.addGestureRecognizer(TouchWatch()) }
     }
 
     init() {
@@ -21,8 +22,12 @@ final class TouchWatch: UIGestureRecognizer {
         if fingers.isEmpty { Self.isDown = true; Haptics.touchBegins() }
         fingers.formUnion(touches)
     }
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches) }
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches) }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        lift(touches)
+    }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        lift(touches)
+    }
 
     private func lift(_ touches: Set<UITouch>) {
         guard !fingers.isEmpty else { return }
@@ -43,8 +48,16 @@ final class TouchWatch: UIGestureRecognizer {
     }
 
     // (no other gesture ends it, and it ends none)
-    override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
-    override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
-    override func shouldRequireFailure(of other: UIGestureRecognizer) -> Bool { false }
-    override func shouldBeRequiredToFail(by other: UIGestureRecognizer) -> Bool { false }
+    override func canPrevent(_ other: UIGestureRecognizer) -> Bool {
+        false
+    }
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool {
+        false
+    }
+    override func shouldRequireFailure(of other: UIGestureRecognizer) -> Bool {
+        false
+    }
+    override func shouldBeRequiredToFail(by other: UIGestureRecognizer) -> Bool {
+        false
+    }
 }

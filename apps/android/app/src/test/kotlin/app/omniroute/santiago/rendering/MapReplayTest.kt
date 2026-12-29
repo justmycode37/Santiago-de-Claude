@@ -19,42 +19,86 @@ class MapReplayTest {
     private var mapAsked = false
     private var pins = 0
 
-    private val picture = object : StillPicture {
-        var takes = true
-        var begins = true
-        var shows = true
-        override fun take(): Boolean { log += "take"; return takes }
-        var lifts = true
-        var keepsSheet = true
-        override fun lift(sheet: Int): Boolean {
-            log += "lift$sheet"
-            if (!lifts) return false
-            sheets += sheet
-            aloft = true
-            return true
-        }
-        override fun ground(): Boolean { log += "ground"; aloft = false; return keepsSheet }
-        override fun lay(sheet: Int) { log += "lay$sheet" }
-        override fun drop(sheet: Int) { sheets -= sheet }
-        val sheets = HashSet<Int>()
-        /** Lifted and not grounded again: MapLibre would go on drawing there for good. */
-        var aloft = false
-        override fun begin(): Boolean { log += "begin"; return begins }
-        override fun show(): Boolean { log += "show"; return shows }
-        override fun mapDrew() {}
-        override fun contextCreated() {}
-        override fun contextLost() {}
-        override fun release() { log += "release" }
-    }
+    private val picture =
+        object : StillPicture {
+            var takes = true
+            var begins = true
+            var shows = true
 
-    private fun layer(name: String) = MapLayerBridge(object : MapLayerRenderer {
-        override fun contextCreated() {}
-        override fun render(frame: MapLayerFrame) { log += "$name@${frame.zoom}" }
-        override val repeats get() = markerRepeats
-        override fun touches(x0: Int, y0: Int, x1: Int, y1: Int) = markerTouches
-        override fun contextLost() {}
-        override fun contextDestroyed() {}
-    })
+            override fun take(): Boolean {
+                log += "take"
+                return takes
+            }
+
+            var lifts = true
+            var keepsSheet = true
+
+            override fun lift(sheet: Int): Boolean {
+                log += "lift$sheet"
+                if (!lifts) return false
+                sheets += sheet
+                aloft = true
+                return true
+            }
+
+            override fun ground(): Boolean {
+                log += "ground"
+                aloft = false
+                return keepsSheet
+            }
+
+            override fun lay(sheet: Int) {
+                log += "lay$sheet"
+            }
+
+            override fun drop(sheet: Int) {
+                sheets -= sheet
+            }
+
+            val sheets = HashSet<Int>()
+            /** Lifted and not grounded again: MapLibre would go on drawing there for good. */
+            var aloft = false
+
+            override fun begin(): Boolean {
+                log += "begin"
+                return begins
+            }
+
+            override fun show(): Boolean {
+                log += "show"
+                return shows
+            }
+
+            override fun mapDrew() {}
+
+            override fun contextCreated() {}
+
+            override fun contextLost() {}
+
+            override fun release() {
+                log += "release"
+            }
+        }
+
+    private fun layer(name: String) =
+        MapLayerBridge(
+            object : MapLayerRenderer {
+                override fun contextCreated() {}
+
+                override fun render(frame: MapLayerFrame) {
+                    log += "$name@${frame.zoom}"
+                }
+
+                override val repeats
+                    get() = markerRepeats
+
+                override fun touches(x0: Int, y0: Int, x1: Int, y1: Int) = markerTouches
+
+                override fun contextLost() {}
+
+                override fun contextDestroyed() {}
+            },
+        )
 
     private var markerRepeats = false
     private var markerTouches = false
@@ -72,6 +116,7 @@ class MapReplayTest {
 
     private fun mark(name: String) =
         MapReplay::class.java.getDeclaredField(name).also { it.isAccessible = true }.get(replay) as MapLayerBridge
+
     private val floor = mark("floor")
     private val ceiling = mark("ceiling")
 
@@ -90,6 +135,7 @@ class MapReplayTest {
         assertFalse("MapLibre is back in its own framebuffer", picture.aloft)
         glass.call("onRender", values)
     }
+
     private var followDraws = true
     private var midFrame: (() -> Unit)? = null
 
@@ -101,7 +147,8 @@ class MapReplayTest {
         return log.filter { it != "begin" && it != "show" }
     }
 
-    @Before fun connect() {
+    @Before
+    fun connect() {
         replay.markers = listOf(vehicles, follow)
         replay.glass = glass
         replay.repaintMap = { mapAsked = true }
@@ -116,7 +163,8 @@ class MapReplayTest {
     private val wholeKept = listOf("map", "take", "vehicles@16.0", "follow@16.0", "glass@16.0")
     private val again = listOf("vehicles@16.0", "follow@16.0", "glass@16.0")
 
-    @Test fun aStillMapIsDrawnOnceAndThenOnlyWhatMovesOnIt() {
+    @Test
+    fun aStillMapIsDrawnOnceAndThenOnlyWhatMovesOnIt() {
         replay.markersChanged()
         assertEquals(wholeKept, draw())
         repeat(5) {
@@ -128,10 +176,14 @@ class MapReplayTest {
         assertEquals(again, draw())
     }
 
-    @Test fun manyRequestsBeforeAFrameDrawOneFrame() {
+    @Test
+    fun manyRequestsBeforeAFrameDrawOneFrame() {
         replay.markersChanged()
         draw()
-        repeat(4) { replay.markersChanged(); replay.glassChanged() }
+        repeat(4) {
+            replay.markersChanged()
+            replay.glassChanged()
+        }
         assertEquals(again, draw())
         assertEquals(emptyList<String>(), draw())
     }
@@ -143,7 +195,8 @@ class MapReplayTest {
         return log.toList()
     }
 
-    @Test fun everyFrameOfTheMapBringsANewPicture() {
+    @Test
+    fun everyFrameOfTheMapBringsANewPicture() {
         replay.markersChanged()
         draw()
         now += 33
@@ -153,7 +206,8 @@ class MapReplayTest {
         assertEquals(listOf("vehicles@15.5", "follow@15.5", "glass@15.5"), draw())
     }
 
-    @Test fun markersOnAMapThatDrawsByItselfNeverAskItForAFrame() {
+    @Test
+    fun markersOnAMapThatDrawsByItselfNeverAskItForAFrame() {
         // MapLibre goes on drawing for a while when it is asked for a frame soon after placing labels: markers that
         // did so for each of their steps would keep it drawing for good.
         replay.markersChanged()
@@ -168,7 +222,8 @@ class MapReplayTest {
         }
     }
 
-    @Test fun aMapNothingMovesOnIsNotCopied() {
+    @Test
+    fun aMapNothingMovesOnIsNotCopied() {
         assertEquals(whole, ownFrame())
         replay.markersChanged()
         draw()
@@ -178,7 +233,8 @@ class MapReplayTest {
         assertEquals(wholeKept, draw())
     }
 
-    @Test fun aFrameOfTheMapShowsWhatWasAskedForBeforeIt() {
+    @Test
+    fun aFrameOfTheMapShowsWhatWasAskedForBeforeIt() {
         replay.markersChanged()
         draw()
         replay.markersChanged()
@@ -188,7 +244,8 @@ class MapReplayTest {
         assertEquals(again, draw())
     }
 
-    @Test fun aMovingCameraDrawsWholeFrames() {
+    @Test
+    fun aMovingCameraDrawsWholeFrames() {
         replay.markersChanged()
         draw()
         replay.moving = true
@@ -200,7 +257,8 @@ class MapReplayTest {
         assertEquals(wholeKept, draw())
     }
 
-    @Test fun aRequestTheCameraOvertakesStillGetsItsFrame() {
+    @Test
+    fun aRequestTheCameraOvertakesStillGetsItsFrame() {
         replay.markersChanged()
         draw()
         replay.markersChanged()
@@ -208,13 +266,25 @@ class MapReplayTest {
         assertEquals(whole, draw())
     }
 
-    @Test fun pinsOverTheMarkersAreKeptOnSheetsInTheirPlace() {
+    @Test
+    fun pinsOverTheMarkersAreKeptOnSheetsInTheirPlace() {
         pins = MapReplay.LOWER or MapReplay.UPPER
         replay.markersChanged()
         assertEquals(
             listOf(
-                "map", "take", "lift0", "lower pins", "ground", "lift1", "upper pins", "ground",
-                "vehicles@16.0", "lay0", "follow@16.0", "lay1", "glass@16.0",
+                "map",
+                "take",
+                "lift0",
+                "lower pins",
+                "ground",
+                "lift1",
+                "upper pins",
+                "ground",
+                "vehicles@16.0",
+                "lay0",
+                "follow@16.0",
+                "lay1",
+                "glass@16.0",
             ),
             draw(),
         )
@@ -225,17 +295,40 @@ class MapReplayTest {
         assertEquals(replayed, draw())
     }
 
-    @Test fun onlyTheSheetsOfThePinsThatShowAreMade() {
+    @Test
+    fun onlyTheSheetsOfThePinsThatShowAreMade() {
         pins = MapReplay.LOWER
         replay.markersChanged()
         assertEquals(
-            listOf("map", "take", "lift0", "lower pins", "ground", "vehicles@16.0", "lay0", "follow@16.0", "glass@16.0"), draw(),
+            listOf(
+                "map",
+                "take",
+                "lift0",
+                "lower pins",
+                "ground",
+                "vehicles@16.0",
+                "lay0",
+                "follow@16.0",
+                "glass@16.0",
+            ),
+            draw(),
         )
         // Other pins need another picture, no pins the plain one.
         pins = MapReplay.UPPER
         replay.markersChanged()
         assertEquals(
-            listOf("map", "take", "lift1", "upper pins", "ground", "vehicles@16.0", "follow@16.0", "lay1", "glass@16.0"), draw(),
+            listOf(
+                "map",
+                "take",
+                "lift1",
+                "upper pins",
+                "ground",
+                "vehicles@16.0",
+                "follow@16.0",
+                "lay1",
+                "glass@16.0",
+            ),
+            draw(),
         )
         replay.markersChanged()
         assertEquals(listOf("vehicles@16.0", "follow@16.0", "lay1", "glass@16.0"), draw())
@@ -244,7 +337,8 @@ class MapReplayTest {
         assertEquals(wholeKept, draw())
     }
 
-    @Test fun pinsAmongTheBlocksKeepTheirPlace() {
+    @Test
+    fun pinsAmongTheBlocksKeepTheirPlace() {
         replay.markersChanged()
         draw()
         pins = MapReplay.LOWER or MapReplay.SOLID
@@ -260,7 +354,8 @@ class MapReplayTest {
         assertEquals(pinned, draw())
     }
 
-    @Test fun aMapThatDoesNotKeepToTheSheetGetsNone() {
+    @Test
+    fun aMapThatDoesNotKeepToTheSheetGetsNone() {
         picture.keepsSheet = false
         pins = MapReplay.LOWER
         replay.markersChanged()
@@ -279,7 +374,8 @@ class MapReplayTest {
         assertEquals(again, draw())
     }
 
-    @Test fun aMissingMarkerLayerNeverLeavesMapLibreOnASheet() {
+    @Test
+    fun aMissingMarkerLayerNeverLeavesMapLibreOnASheet() {
         followDraws = false
         for (kind in listOf(MapReplay.LOWER, MapReplay.UPPER, MapReplay.LOWER or MapReplay.UPPER)) {
             pins = kind
@@ -292,7 +388,8 @@ class MapReplayTest {
         }
     }
 
-    @Test fun aSheetThatCannotBeMadeCostsNoPins() {
+    @Test
+    fun aSheetThatCannotBeMadeCostsNoPins() {
         pins = MapReplay.LOWER or MapReplay.UPPER
         replay.markersChanged()
         draw()
@@ -304,7 +401,8 @@ class MapReplayTest {
         assertEquals(listOf("map", "vehicles@16.0", "lower pins", "follow@16.0", "upper pins", "glass@16.0"), draw())
     }
 
-    @Test fun sheetsNoPinsNeedAreGivenBack() {
+    @Test
+    fun sheetsNoPinsNeedAreGivenBack() {
         pins = MapReplay.LOWER or MapReplay.UPPER
         replay.markersChanged()
         draw()
@@ -318,26 +416,41 @@ class MapReplayTest {
         assertEquals(emptySet<Int>(), picture.sheets)
     }
 
-    @Test fun aPictureThrownAwayDuringAFrameStaysAway() {
-        midFrame = { midFrame = null; replay.forget() }
+    @Test
+    fun aPictureThrownAwayDuringAFrameStaysAway() {
+        midFrame = {
+            midFrame = null
+            replay.forget()
+        }
         replay.markersChanged()
         draw()
         replay.markersChanged()
         assertEquals(wholeKept, draw())
     }
 
-    @Test fun replaysThatFollowEachOtherLetTheMapDrawInBetween() {
+    @Test
+    fun replaysThatFollowEachOtherLetTheMapDrawInBetween() {
         replay.markersChanged()
         draw()
         // Glass changes while its last picture is being shown: the next one is not waiting in the render thread's
         // queue, which MapLibre empties before it draws, but comes back over the main thread.
         val tasks = ArrayDeque<Runnable>().also { main = it }
-        replay.markers = listOf(vehicles, MapLayerBridge(object : MapLayerRenderer {
-            override fun contextCreated() {}
-            override fun render(frame: MapLayerFrame) = replay.glassChanged()
-            override fun contextLost() {}
-            override fun contextDestroyed() {}
-        }).also { it.call("onRender", DoubleArray(MapLayerFrame.SIZE)) })
+        replay.markers =
+            listOf(
+                vehicles,
+                MapLayerBridge(
+                        object : MapLayerRenderer {
+                            override fun contextCreated() {}
+
+                            override fun render(frame: MapLayerFrame) = replay.glassChanged()
+
+                            override fun contextLost() {}
+
+                            override fun contextDestroyed() {}
+                        },
+                    )
+                    .also { it.call("onRender", DoubleArray(MapLayerFrame.SIZE)) },
+            )
         while (events.isNotEmpty()) events.removeFirst().run()
         tasks.clear()
         replay.glassChanged()
@@ -349,7 +462,8 @@ class MapReplayTest {
         assertEquals(1, events.size)
     }
 
-    @Test fun aCopyWithTheMarkersInItEndsWithTheirNextStep() {
+    @Test
+    fun aCopyWithTheMarkersInItEndsWithTheirNextStep() {
         pins = MapReplay.LOWER or MapReplay.SOLID
         replay.glassChanged()
         draw()
@@ -359,10 +473,12 @@ class MapReplayTest {
         assertEquals("map", draw().first())
     }
 
-    @Test fun theGlassHearsWhatHasChangedUnderIt() {
+    @Test
+    fun theGlassHearsWhatHasChangedUnderIt() {
         val told = ArrayList<String>()
         replay.ground = GlassGround { copy, moved, touched ->
-            told += "$copy ${if (moved) "moved" else "still"} ${if (touched.touches(0, 0, 9, 9)) "touched" else "clear"}"
+            told +=
+                "$copy ${if (moved) "moved" else "still"} ${if (touched.touches(0, 0, 9, 9)) "touched" else "clear"}"
         }
         fun step(repeats: Boolean, touches: Boolean) {
             markerRepeats = repeats
@@ -402,12 +518,17 @@ class MapReplayTest {
         assertEquals("3 still clear", told[1])
     }
 
-    @Test fun theGlassHearsOfAFrameThatNeverReachedTheScreen() {
+    @Test
+    fun theGlassHearsOfAFrameThatNeverReachedTheScreen() {
         var missed = 0
-        replay.ground = object : GlassGround {
-            override fun tell(copy: Int, moved: Boolean, touched: GlassBackdropTouch) {}
-            override fun missed() { missed++ }
-        }
+        replay.ground =
+            object : GlassGround {
+                override fun tell(copy: Int, moved: Boolean, touched: GlassBackdropTouch) {}
+
+                override fun missed() {
+                    missed++
+                }
+            }
         replay.markersChanged()
         draw()
         replay.glassChanged()
@@ -419,7 +540,8 @@ class MapReplayTest {
         assertEquals(1, missed)
     }
 
-    @Test fun aPausedMapDrawsNothing() {
+    @Test
+    fun aPausedMapDrawsNothing() {
         replay.markersChanged()
         draw()
         replay.markersChanged()
@@ -432,7 +554,8 @@ class MapReplayTest {
         assertEquals(wholeKept, draw())
     }
 
-    @Test fun aLostSurfaceFallsBackToAWholeFrame() {
+    @Test
+    fun aLostSurfaceFallsBackToAWholeFrame() {
         replay.markersChanged()
         draw()
         picture.begins = false
@@ -444,7 +567,8 @@ class MapReplayTest {
         assertEquals(again + wholeKept, draw())
     }
 
-    @Test fun aDeviceThatCannotKeepThePictureDrawsWholeFrames() {
+    @Test
+    fun aDeviceThatCannotKeepThePictureDrawsWholeFrames() {
         picture.takes = false
         replay.markersChanged()
         assertEquals(wholeKept, draw())
@@ -455,7 +579,8 @@ class MapReplayTest {
         }
     }
 
-    @Test fun aLayerTheMapHasNotDrawnYetIsLeftOut() {
+    @Test
+    fun aLayerTheMapHasNotDrawnYetIsLeftOut() {
         val fresh = layer("fresh")
         replay.markersChanged()
         draw()

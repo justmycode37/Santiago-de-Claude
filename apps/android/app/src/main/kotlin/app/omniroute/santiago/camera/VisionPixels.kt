@@ -8,41 +8,65 @@ import kotlin.math.min
 
 /** Coordinates always refer to the camera's upright, visible rectangle, in [0, 1]. */
 internal data class ViewBox(val left: Float, val top: Float, val right: Float, val bottom: Float) {
-    val width get() = right - left
-    val height get() = bottom - top
-    val area get() = width * height
-    val x get() = (left + right) * 0.5f
-    val y get() = (top + bottom) * 0.5f
+    val width
+        get() = right - left
+
+    val height
+        get() = bottom - top
+
+    val area
+        get() = width * height
+
+    val x
+        get() = (left + right) * 0.5f
+
+    val y
+        get() = (top + bottom) * 0.5f
 
     fun contains(b: ViewBox) = b.left >= left && b.right <= right && b.top >= top && b.bottom <= bottom
-    fun intersection(b: ViewBox) = max(0f, min(right, b.right) - max(left, b.left)) *
-        max(0f, min(bottom, b.bottom) - max(top, b.top))
+
+    fun intersection(b: ViewBox) =
+        max(0f, min(right, b.right) - max(left, b.left)) * max(0f, min(bottom, b.bottom) - max(top, b.top))
+
     fun iou(b: ViewBox): Float {
         val shared = intersection(b)
         return if (shared <= 0f) 0f else shared / (area + b.area - shared)
     }
 
-    fun union(b: ViewBox) = ViewBox(min(left, b.left), min(top, b.top), max(right, b.right), max(bottom, b.bottom))
-    fun region(x0: Float, y0: Float, x1: Float, y1: Float) = ViewBox(
-        (left + x0 * width).coerceIn(0f, 1f), (top + y0 * height).coerceIn(0f, 1f),
-        (left + x1 * width).coerceIn(0f, 1f), (top + y1 * height).coerceIn(0f, 1f),
-    )
+    fun region(x0: Float, y0: Float, x1: Float, y1: Float) =
+        ViewBox(
+            (left + x0 * width).coerceIn(0f, 1f),
+            (top + y0 * height).coerceIn(0f, 1f),
+            (left + x1 * width).coerceIn(0f, 1f),
+            (top + y1 * height).coerceIn(0f, 1f),
+        )
 
-    companion object { val Full = ViewBox(0f, 0f, 1f, 1f) }
+    companion object {
+        val Full = ViewBox(0f, 0f, 1f, 1f)
+    }
 }
 
 internal data class Reading(val text: String, val score: Float, val box: ViewBox)
+
 internal data class Detection(val box: ViewBox, val score: Float)
+
 internal class Pixels(val width: Int, val height: Int, val argb: IntArray) {
-    init { require(width > 0 && height > 0 && argb.size == width * height) }
+    init {
+        require(width > 0 && height > 0 && argb.size == width * height)
+    }
 }
 
-internal enum class Prep { DETECT_TEXT, READ_TEXT, DETECT_VEHICLE, PHOTO }
+internal enum class Prep {
+    DETECT_TEXT,
+    READ_TEXT,
+    DETECT_VEHICLE,
+    PHOTO,
+}
 
 /**
- * Sampling tables are per axis, not per output pixel. For small, distant displays use
- * OpenCV's cubic kernel. When shrinking, integrate adjacent pixels instead of sampling
- * single dots of an LED grid. See apps/web/src/ppocr.ts and src/yolox.ts.
+ * Sampling tables are per axis, not per output pixel. For small, distant displays use OpenCV's cubic kernel. When
+ * shrinking, integrate adjacent pixels instead of sampling single dots of an LED grid. See apps/web/src/ppocr.ts and
+ * src/yolox.ts.
  */
 private class Axis(start: Float, span: Float, count: Int, maxIndex: Int, stride: Int) {
     private val step = span / count
@@ -58,13 +82,13 @@ private class Axis(start: Float, span: Float, count: Int, maxIndex: Int, stride:
             for (j in 0 until taps) {
                 val index = from + j
                 offsets[i * taps + j] = index.coerceIn(0, maxIndex) * stride
-                weights[i * taps + j] = if (step < 1) {
-                    val u = abs(mid - index)
-                    if (u <= 1) (1.25f * u - 2.25f) * u * u + 1
-                    else ((-.75f * u + 3.75f) * u - 6) * u + 3
-                } else {
-                    (min(a + step, index + 1f) - max(a, index.toFloat())).coerceAtLeast(0f) / step
-                }
+                weights[i * taps + j] =
+                    if (step < 1) {
+                        val u = abs(mid - index)
+                        if (u <= 1) (1.25f * u - 2.25f) * u * u + 1 else ((-.75f * u + 3.75f) * u - 6) * u + 3
+                    } else {
+                        (min(a + step, index + 1f) - max(a, index.toFloat())).coerceAtLeast(0f) / step
+                    }
             }
         }
     }

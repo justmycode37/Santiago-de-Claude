@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -22,10 +23,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -34,6 +39,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -85,12 +91,8 @@ class BoardUiAndMotionTest {
     private lateinit var host: ActivityController<ComponentActivity>
 
     private val departureSec = 1_800_000_000L
-    private val icLine = Line.newBuilder()
-        .setMode(Mode.MODE_RAIL)
-        .setCategory("IC")
-        .setName("8")
-        .setOperator("SBB")
-        .build()
+    private val icLine =
+        Line.newBuilder().setMode(Mode.MODE_RAIL).setCategory("IC").setName("8").setOperator("SBB").build()
 
     private fun show(
         dark: Boolean = false,
@@ -158,27 +160,28 @@ class BoardUiAndMotionTest {
 
     @Test
     fun boardIconsProvideAllWebVectorGlyphs() {
-        val icons = listOf(
-            BoardIcons.Directions,
-            BoardIcons.Widget,
-            BoardIcons.Cube,
-            BoardIcons.Alert,
-            BoardIcons.Refresh,
-            BoardIcons.Close,
-            BoardIcons.Check,
-            BoardIcons.Right,
-            BoardIcons.Clock,
-            BoardIcons.Info,
-            BoardIcons.Bookmark,
-            BoardIcons.BookmarkFilled,
-            BoardIcons.OriginRing,
-            BoardIcons.forMode(Mode.MODE_RAIL),
-            BoardIcons.forMode(Mode.MODE_TRAM),
-            BoardIcons.forMode(Mode.MODE_BUS),
-            BoardIcons.forMode(Mode.MODE_BOAT),
-            BoardIcons.forMode(Mode.MODE_CABLEWAY),
-            BoardIcons.forMode(null),
-        )
+        val icons =
+            listOf(
+                BoardIcons.Directions,
+                BoardIcons.Widget,
+                BoardIcons.Cube,
+                BoardIcons.Alert,
+                BoardIcons.Refresh,
+                BoardIcons.Close,
+                BoardIcons.Check,
+                BoardIcons.Right,
+                BoardIcons.Clock,
+                BoardIcons.Info,
+                BoardIcons.Bookmark,
+                BoardIcons.BookmarkFilled,
+                BoardIcons.OriginRing,
+                BoardIcons.forMode(Mode.MODE_RAIL),
+                BoardIcons.forMode(Mode.MODE_TRAM),
+                BoardIcons.forMode(Mode.MODE_BUS),
+                BoardIcons.forMode(Mode.MODE_BOAT),
+                BoardIcons.forMode(Mode.MODE_CABLEWAY),
+                BoardIcons.forMode(null),
+            )
         assertEquals(19, icons.size)
         assertTrue(icons.all { it.viewportWidth == 24f && it.viewportHeight == 24f })
     }
@@ -187,55 +190,63 @@ class BoardUiAndMotionTest {
     fun trainFormationCardRendersCoachesFiltersAndSingleNodeCoachSemantics() {
         var pickedClass = 2
         var wheelchairToggled = 0
-        val coaches = listOf(
-            TrainCoach(
-                pos = 1,
-                number = 11,
-                id = "c1",
-                sectors = listOf("A"),
-                travelClass = 1,
-                kind = CoachKind.COACH,
-                lengthM = 26.5f,
-                closed = false,
-                declassed = false,
-                wheelchair = false,
-                bike = false,
-                stroller = false,
-                family = false,
-                business = true,
-                lowFloor = false,
-                goesTo = null,
-                reaches = true,
-            ),
-            TrainCoach(
-                pos = 2,
-                number = 12,
-                id = "c2",
-                sectors = listOf("B", "C"),
-                travelClass = 2,
-                kind = CoachKind.COACH,
-                lengthM = 26.5f,
-                closed = false,
-                declassed = false,
-                wheelchair = true,
-                bike = false,
-                stroller = false,
-                family = false,
-                business = false,
-                lowFloor = true,
-                goesTo = null,
-                reaches = true,
-            ),
-        )
-        val crowd = Occupancy.newBuilder()
-            .setFirst(OccupancyLevel.OCCUPANCY_LEVEL_LOW)
-            .setSecond(OccupancyLevel.OCCUPANCY_LEVEL_MEDIUM)
-            .build()
+        val coaches =
+            listOf(
+                TrainCoach(
+                    pos = 1,
+                    number = 11,
+                    id = "c1",
+                    sectors = listOf("A"),
+                    travelClass = 1,
+                    kind = CoachKind.COACH,
+                    lengthM = 26.5f,
+                    closed = false,
+                    declassed = false,
+                    wheelchair = false,
+                    bike = false,
+                    stroller = false,
+                    family = false,
+                    business = true,
+                    lowFloor = false,
+                    goesTo = null,
+                    reaches = true,
+                ),
+                TrainCoach(
+                    pos = 2,
+                    number = 12,
+                    id = "c2",
+                    sectors = listOf("B", "C"),
+                    travelClass = 2,
+                    kind = CoachKind.COACH,
+                    lengthM = 26.5f,
+                    closed = false,
+                    declassed = false,
+                    wheelchair = true,
+                    bike = false,
+                    stroller = false,
+                    family = false,
+                    business = false,
+                    lowFloor = true,
+                    goesTo = null,
+                    reaches = true,
+                ),
+            )
+        val crowd =
+            Occupancy.newBuilder()
+                .setFirst(OccupancyLevel.OCCUPANCY_LEVEL_LOW)
+                .setSecond(OccupancyLevel.OCCUPANCY_LEVEL_MEDIUM)
+                .build()
 
         show(dark = false) {
             TrainFormationCard(
                 formationState = FormationLoadState.Loaded(Formation.getDefaultInstance()),
-                stopView = StopFormationView(coaches = coaches, unplacedCoaches = null, sectors = listOf("A", "B", "C"), missing = null),
+                stopView =
+                    StopFormationView(
+                        coaches = coaches,
+                        unplacedCoaches = null,
+                        sectors = listOf("A", "B", "C"),
+                        missing = null,
+                    ),
                 selectedStopName = "Bern",
                 selectableStops = emptyList(),
                 selectedStopSeq = 1,
@@ -266,18 +277,21 @@ class BoardUiAndMotionTest {
     /** German has "Erwartete Auslastung", "1. Klasse mittel", "2. Klasse mittel": the last word was cut off. */
     @Test
     fun crowdingThatDoesNotFitOnOneLineWraps() {
-        val crowd = Occupancy.newBuilder()
-            .setFirst(OccupancyLevel.OCCUPANCY_LEVEL_MEDIUM)
-            .setSecond(OccupancyLevel.OCCUPANCY_LEVEL_MEDIUM)
-            .build()
+        val crowd =
+            Occupancy.newBuilder()
+                .setFirst(OccupancyLevel.OCCUPANCY_LEVEL_MEDIUM)
+                .setSecond(OccupancyLevel.OCCUPANCY_LEVEL_MEDIUM)
+                .build()
         show {
             Box(Modifier.testTag("wide")) { OccupancyMeter(crowd) }
             Box(Modifier.width(240.dp).testTag("card")) { CrowdingForecast(crowd) }
             Box(Modifier.width(110.dp).testTag("narrow")) { OccupancyMeter(crowd) }
         }
         fun bounds(tag: String) = ui.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
-        val meter = ui.onAllNodesWithContentDescription("Expected crowding: 1st moderate, 2nd moderate")[1]
-            .fetchSemanticsNode().boundsInRoot
+        val meter =
+            ui.onAllNodesWithContentDescription("Expected crowding: 1st moderate, 2nd moderate")[1]
+                .fetchSemanticsNode()
+                .boundsInRoot
         assertEquals("as wide as it needs", bounds("wide").width, meter.width, 1f)
         assertTrue("below the heading", meter.top > bounds("card").top)
         assertTrue("one class below the other", bounds("narrow").height > 1.8f * bounds("wide").height)
@@ -372,66 +386,68 @@ class BoardUiAndMotionTest {
         var pillClicked = 0
         var filterClicked = 0
 
-        val boardRow = BoardRow(
-            key = "ic8#1",
-            tripId = "ic8",
-            serviceDate = "2026-12-16",
-            seq = 1,
-            line = icLine,
-            lineLabel = "IC 8",
-            trainNumber = "8",
-            headsign = "Romanshorn",
-            towards = null,
-            depSec = departureSec,
-            aimedDepSec = departureSec,
-            lateMin = 0,
-            live = true,
-            cancelled = false,
-            headwayS = null,
-            quayId = "q7",
-            quay = null,
-            platformLabel = "7",
-            plannedLabel = null,
-            platformChanged = false,
-            platformKey = "7",
-            plannedPlatformKey = "",
-            nounKey = "Platform",
-            sectors = "A-D",
-            access = QuayAccess.QUAY_ACCESS_AUTONOMOUS,
-        )
-        val stopItem = TripStopItem(
-            call = StopCall.getDefaultInstance(),
-            index = 0,
-            totalCount = 2,
-            seq = 1,
-            stationName = "Bern",
-            quay = Quay.newBuilder().setLabel("7").build(),
-            uic = "8507000",
-            arrSec = null,
-            depSec = departureSec,
-            aimedArrSec = null,
-            aimedDepSec = departureSec,
-            arrDelayMin = 0,
-            depDelayMin = 0,
-            platformLabel = "7",
-            plannedLabel = null,
-            platformChanged = false,
-            sectors = "A-D",
-            nounKey = "Platform",
-            access = QuayAccess.QUAY_ACCESS_AUTONOMOUS,
-            skipped = false,
-            onRequest = false,
-            live = true,
-            occupancy = null,
-            isOrigin = true,
-            isDestination = false,
-            isPassed = true,
-            isCurrent = false,
-            isNext = false,
-            vehicleBetweenAfter = true,
-            vehicleBetweenFrac = 0.6f,
-            hasFormationAtStop = true,
-        )
+        val boardRow =
+            BoardRow(
+                key = "ic8#1",
+                tripId = "ic8",
+                serviceDate = "2026-12-16",
+                seq = 1,
+                line = icLine,
+                lineLabel = "IC 8",
+                trainNumber = "8",
+                headsign = "Romanshorn",
+                towards = null,
+                depSec = departureSec,
+                aimedDepSec = departureSec,
+                lateMin = 0,
+                live = true,
+                cancelled = false,
+                headwayS = null,
+                quayId = "q7",
+                quay = null,
+                platformLabel = "7",
+                plannedLabel = null,
+                platformChanged = false,
+                platformKey = "7",
+                plannedPlatformKey = "",
+                nounKey = "Platform",
+                sectors = "A-D",
+                access = QuayAccess.QUAY_ACCESS_AUTONOMOUS,
+            )
+        val stopItem =
+            TripStopItem(
+                call = StopCall.getDefaultInstance(),
+                index = 0,
+                totalCount = 2,
+                seq = 1,
+                stationName = "Bern",
+                quay = Quay.newBuilder().setLabel("7").build(),
+                uic = "8507000",
+                arrSec = null,
+                depSec = departureSec,
+                aimedArrSec = null,
+                aimedDepSec = departureSec,
+                arrDelayMin = 0,
+                depDelayMin = 0,
+                platformLabel = "7",
+                plannedLabel = null,
+                platformChanged = false,
+                sectors = "A-D",
+                nounKey = "Platform",
+                access = QuayAccess.QUAY_ACCESS_AUTONOMOUS,
+                skipped = false,
+                onRequest = false,
+                live = true,
+                occupancy = null,
+                isOrigin = true,
+                isDestination = false,
+                isPassed = true,
+                isCurrent = false,
+                isNext = false,
+                vehicleBetweenAfter = true,
+                vehicleBetweenFrac = 0.6f,
+                hasFormationAtStop = true,
+            )
 
         show(dark = true, reducedMotion = true) {
             BoardActionPill(
@@ -502,54 +518,86 @@ class BoardUiAndMotionTest {
         val initialDeps = buildList {
             add(
                 Departure.newBuilder()
-                    .setTripId("ic8-a").setServiceDate("2026-12-21").setSeq(3)
-                    .setDep(depA).setAimedDep(depA).setLive(true).setQuayId("q7")
-                    .setHeadsign("Romanshorn").setLine(icLine).build(),
+                    .setTripId("ic8-a")
+                    .setServiceDate("2026-12-21")
+                    .setSeq(3)
+                    .setDep(depA)
+                    .setAimedDep(depA)
+                    .setLive(true)
+                    .setQuayId("q7")
+                    .setHeadsign("Romanshorn")
+                    .setLine(icLine)
+                    .build(),
             )
             add(
                 Departure.newBuilder()
-                    .setTripId("ic8-b").setServiceDate("2026-12-21").setSeq(4)
-                    .setDep(depB).setAimedDep(depB).setLive(true).setQuayId("q7")
-                    .setHeadsign("Zürich HB").setLine(icLine).build(),
+                    .setTripId("ic8-b")
+                    .setServiceDate("2026-12-21")
+                    .setSeq(4)
+                    .setDep(depB)
+                    .setAimedDep(depB)
+                    .setLive(true)
+                    .setQuayId("q7")
+                    .setHeadsign("Zürich HB")
+                    .setLine(icLine)
+                    .build(),
             )
             repeat(98) { idx ->
                 val depOther = (nowSec + 1000L + idx * 60L).toInt()
                 add(
                     Departure.newBuilder()
-                        .setTripId("other-$idx").setServiceDate("2026-12-21").setSeq(1)
-                        .setDep(depOther).setAimedDep(depOther).setLive(true).setQuayId("q1")
-                        .setHeadsign("Thun").setLine(icLine).build(),
+                        .setTripId("other-$idx")
+                        .setServiceDate("2026-12-21")
+                        .setSeq(1)
+                        .setDep(depOther)
+                        .setAimedDep(depOther)
+                        .setLive(true)
+                        .setQuayId("q1")
+                        .setHeadsign("Thun")
+                        .setLine(icLine)
+                        .build(),
                 )
             }
         }
 
         var failLater = true
-        val fakeSource = object : BoardDataSource {
-            override suspend fun departures(request: DeparturesRequest): DeparturesResponse {
-                if (request.hasTime()) {
-                    if (failLater) throw KanteException(14, "UNAVAILABLE")
+        val fakeSource =
+            object : BoardDataSource {
+                override suspend fun departures(request: DeparturesRequest): DeparturesResponse {
+                    if (request.hasTime()) {
+                        if (failLater) throw KanteException(14, "UNAVAILABLE")
+                        return DeparturesResponse.newBuilder()
+                            .setRealtime(true)
+                            .addQuays(q7)
+                            .addQuays(q1)
+                            .addDepartures(
+                                Departure.newBuilder()
+                                    .setTripId("ic8-later")
+                                    .setServiceDate("2026-12-21")
+                                    .setSeq(5)
+                                    .setDep(depLater)
+                                    .setAimedDep(depLater)
+                                    .setLive(true)
+                                    .setQuayId("q7")
+                                    .setHeadsign("Brig")
+                                    .setLine(icLine)
+                                    .build(),
+                            )
+                            .build()
+                    }
                     return DeparturesResponse.newBuilder()
+                        .setStation(station)
                         .setRealtime(true)
-                        .addQuays(q7).addQuays(q1)
-                        .addDepartures(
-                            Departure.newBuilder()
-                                .setTripId("ic8-later").setServiceDate("2026-12-21").setSeq(5)
-                                .setDep(depLater).setAimedDep(depLater).setLive(true).setQuayId("q7")
-                                .setHeadsign("Brig").setLine(icLine).build(),
-                        )
+                        .addQuays(q7)
+                        .addQuays(q1)
+                        .addAllDepartures(initialDeps)
                         .build()
                 }
-                return DeparturesResponse.newBuilder()
-                    .setStation(station)
-                    .setRealtime(true)
-                    .addQuays(q7).addQuays(q1)
-                    .addAllDepartures(initialDeps)
-                    .build()
-            }
 
-            override suspend fun getTrip(request: TripRequest): Trip = Trip.getDefaultInstance()
-            override suspend fun getFormation(request: FormationRequest): Formation = Formation.getDefaultInstance()
-        }
+                override suspend fun getTrip(request: TripRequest): Trip = Trip.getDefaultInstance()
+
+                override suspend fun getFormation(request: FormationRequest): Formation = Formation.getDefaultInstance()
+            }
 
         var openedTrip: Pair<String, String>? = null
         val followedTrips = mutableListOf<String>()
@@ -570,9 +618,12 @@ class BoardUiAndMotionTest {
             )
         }
 
-        // Grouping splits imminent (3 min -> Leaves now) and upcoming (15 min -> Later)
+        // Grouping splits imminent (3 min -> Leaves now) and upcoming (15 min -> Later, or Tomorrow just before
+        // midnight)
+        fun day(sec: Int) = java.time.Instant.ofEpochSecond(sec.toLong()).atZone(java.time.ZoneId.of("Europe/Zurich"))
+        val isToday = day(depB).toLocalDate() == day(nowSec.toInt()).toLocalDate()
         ui.onNodeWithText("Leaves now").assertIsDisplayed()
-        ui.onNodeWithText("Later").assertIsDisplayed()
+        ui.onNodeWithText(if (isToday) "Later" else "Tomorrow").assertIsDisplayed()
 
         // Tap "Later departures" -> server fails -> top stale banner does NOT appear; inline retry DOES appear
         ui.onNodeWithTag("board-later-btn").performClick()
@@ -588,8 +639,9 @@ class BoardUiAndMotionTest {
         ui.onAllNodesWithTag("board-later-error").assertCountEquals(0)
         val laterTime = formatSwissTime(depLater.toLong())
         ui.onNodeWithContentDescription(
-            "IC 8 Brig, $laterTime, Live times, Platform 7, Not wheelchair accessible",
-        ).assertIsDisplayed()
+                "IC 8 Brig, $laterTime, Live times, Platform 7, Not wheelchair accessible",
+            )
+            .assertIsDisplayed()
 
         // Visible Follow button triggers follow; row tap opens trip at quayId; row long-press also triggers follow
         ui.onNodeWithTag("board-follow-ic8-a|2026-12-21|3").performClick()
@@ -615,43 +667,45 @@ class BoardUiAndMotionTest {
 
     @Test
     fun rtlAnd13xFontScaleOn360dpPreserve48dpTouchTargets() {
-        val boardRow = BoardRow(
-            key = "rtl#1",
-            tripId = "rtl",
-            serviceDate = "2026-12-21",
-            seq = 1,
-            line = icLine,
-            lineLabel = "IC 8",
-            trainNumber = "8",
-            headsign = "Zürich Flughafen",
-            towards = "Bern",
-            depSec = departureSec,
-            aimedDepSec = departureSec - 360L,
-            lateMin = 6,
-            live = true,
-            cancelled = false,
-            headwayS = null,
-            quayId = "q7",
-            quay = null,
-            platformLabel = "12",
-            plannedLabel = "7",
-            platformChanged = true,
-            platformKey = "12",
-            plannedPlatformKey = "7",
-            nounKey = "Platform",
-            sectors = "A-D",
-            access = QuayAccess.QUAY_ACCESS_AUTONOMOUS,
-        )
+        val boardRow =
+            BoardRow(
+                key = "rtl#1",
+                tripId = "rtl",
+                serviceDate = "2026-12-21",
+                seq = 1,
+                line = icLine,
+                lineLabel = "IC 8",
+                trainNumber = "8",
+                headsign = "Zürich Flughafen",
+                towards = "Bern",
+                depSec = departureSec,
+                aimedDepSec = departureSec - 360L,
+                lateMin = 6,
+                live = true,
+                cancelled = false,
+                headwayS = null,
+                quayId = "q7",
+                quay = null,
+                platformLabel = "12",
+                plannedLabel = "7",
+                platformChanged = true,
+                platformKey = "12",
+                plannedPlatformKey = "7",
+                nounKey = "Platform",
+                sectors = "A-D",
+                access = QuayAccess.QUAY_ACCESS_AUTONOMOUS,
+            )
 
-        val longExtraRow = boardRow.copy(
-            key = "ltr#1",
-            tripId = "ltr",
-            headsign = "Rapperswil SG, Bahnhof",
-            towards = "Zürich Stadelhofen",
-            aimedDepSec = null,
-            lateMin = 0,
-            isExtra = true,
-        )
+        val longExtraRow =
+            boardRow.copy(
+                key = "ltr#1",
+                tripId = "ltr",
+                headsign = "Rapperswil SG, Bahnhof",
+                towards = "Zürich Stadelhofen",
+                aimedDepSec = null,
+                lateMin = 0,
+                isExtra = true,
+            )
 
         var rowTapped = 0
         var rowFollowed = 0
@@ -711,14 +765,15 @@ class BoardUiAndMotionTest {
         }
         ui.waitForIdle()
 
-        val controls = listOf(
-            ui.onNodeWithContentDescription("Refresh"),
-            ui.onNodeWithContentDescription("Close"),
-            ui.onNodeWithText("Directions"),
-            ui.onNodeWithText("Step-free boarding"),
-            ui.onNodeWithTag("board-follow-rtl#1"),
-            ui.onNodeWithTag("board-follow-ltr#1"),
-        )
+        val controls =
+            listOf(
+                ui.onNodeWithContentDescription("Refresh"),
+                ui.onNodeWithContentDescription("Close"),
+                ui.onNodeWithText("Directions"),
+                ui.onNodeWithText("Step-free boarding"),
+                ui.onNodeWithTag("board-follow-rtl#1"),
+                ui.onNodeWithTag("board-follow-ltr#1"),
+            )
         for (control in controls) {
             val bounds = control.fetchSemanticsNode().boundsInRoot
             assertTrue("Expected >= 48dp width, got ${bounds.width}", bounds.width >= 47.5f)
@@ -730,7 +785,10 @@ class BoardUiAndMotionTest {
         assertNotNull(rtl)
         assertTrue(rtl!!.compact)
         val rtlFollowBounds = ui.onNodeWithTag("board-follow-rtl#1").fetchSemanticsNode().boundsInRoot
-        assertTrue("Expected uncrushed RTL destination width >= 160dp, got ${rtl.headsignBounds.width}", rtl.headsignBounds.width >= 160f)
+        assertTrue(
+            "Expected uncrushed RTL destination width >= 160dp, got ${rtl.headsignBounds.width}",
+            rtl.headsignBounds.width >= 160f,
+        )
         assertNotNull(rtl.platformBounds)
         assertTrue(
             "Expected platform tier below destination (${rtl.platformBounds!!.top} vs ${rtl.headsignBounds.bottom})",
@@ -745,14 +803,18 @@ class BoardUiAndMotionTest {
         assertNotNull(ltr)
         assertTrue(ltr!!.compact)
         val ltrFollowBounds = ui.onNodeWithTag("board-follow-ltr#1").fetchSemanticsNode().boundsInRoot
-        assertTrue("Expected uncrushed LTR destination width >= 160dp, got ${ltr.headsignBounds.width}", ltr.headsignBounds.width >= 160f)
+        assertTrue(
+            "Expected uncrushed LTR destination width >= 160dp, got ${ltr.headsignBounds.width}",
+            ltr.headsignBounds.width >= 160f,
+        )
         assertTrue(
             "Expected LTR headsign clear of Follow button (${ltr.headsignBounds.right} vs ${ltrFollowBounds.left})",
             ltr.headsignBounds.right <= ltrFollowBounds.left + 0.5f,
         )
 
         val expectedTime = formatSwissTime(departureSec)
-        val rowDesc = "IC 8 Zürich Flughafen, via Bern, $expectedTime, +6 min, Live times, Platform 12, Sectors A-D, not 7, Step-free boarding"
+        val rowDesc =
+            "IC 8 Zürich Flughafen, via Bern, $expectedTime, +6 min, Live times, Platform 12, Sectors A-D, not 7, Step-free boarding"
         val rowNode = ui.onNodeWithContentDescription(rowDesc)
         rowNode.performClick()
         rowNode.performSemanticsAction(SemanticsActions.OnLongClick)
@@ -767,35 +829,43 @@ class BoardUiAndMotionTest {
     fun tripSheetSwitchCancelsStaleTripAndGuardsOnLoadedCallback() {
         val reqA = TripRequest.newBuilder().setId("trip-a").setDate("2026-12-21").build()
         val reqB = TripRequest.newBuilder().setId("trip-b").setDate("2026-12-21").build()
-        val tripA = Trip.newBuilder()
-            .setTripId("trip-a").setServiceDate("2026-12-21").setHeadsign("Genève")
-            .setLine(icLine).build()
-        val tripB = Trip.newBuilder()
-            .setTripId("trip-b").setServiceDate("2026-12-21").setHeadsign("Lugano")
-            .setLine(icLine).build()
+        val tripA =
+            Trip.newBuilder()
+                .setTripId("trip-a")
+                .setServiceDate("2026-12-21")
+                .setHeadsign("Genève")
+                .setLine(icLine)
+                .build()
+        val tripB =
+            Trip.newBuilder()
+                .setTripId("trip-b")
+                .setServiceDate("2026-12-21")
+                .setHeadsign("Lugano")
+                .setLine(icLine)
+                .build()
 
         val tripAGate = CompletableDeferred<Unit>()
         var tripACancelled = false
-        val fakeSource = object : BoardDataSource {
-            override suspend fun departures(request: DeparturesRequest): DeparturesResponse =
-                DeparturesResponse.getDefaultInstance()
+        val fakeSource =
+            object : BoardDataSource {
+                override suspend fun departures(request: DeparturesRequest): DeparturesResponse =
+                    DeparturesResponse.getDefaultInstance()
 
-            override suspend fun getTrip(request: TripRequest): Trip {
-                if (request.id == "trip-a") {
-                    try {
-                        tripAGate.await()
-                    } catch (ce: CancellationException) {
-                        tripACancelled = true
-                        throw ce
+                override suspend fun getTrip(request: TripRequest): Trip {
+                    if (request.id == "trip-a") {
+                        try {
+                            tripAGate.await()
+                        } catch (ce: CancellationException) {
+                            tripACancelled = true
+                            throw ce
+                        }
+                        return tripA
                     }
-                    return tripA
+                    return tripB
                 }
-                return tripB
-            }
 
-            override suspend fun getFormation(request: FormationRequest): Formation =
-                Formation.getDefaultInstance()
-        }
+                override suspend fun getFormation(request: FormationRequest): Formation = Formation.getDefaultInstance()
+            }
 
         var activeRequest by mutableStateOf(reqA)
         val loadedIds = mutableListOf<String>()
@@ -830,6 +900,129 @@ class BoardUiAndMotionTest {
         }
     }
 
+    /** A board in a sheet at half height, whose clock and answers the test sets. */
+    private inner class ShortBoard(vararg minutesAway: Long) {
+        val startSec = departureSec
+        var nowMs = startSec * 1_000L
+        private val station = Place.newBuilder().setId("st:short-board").setName("Bern").build()
+        var departures = minutesAway.map { departure("trip-$it", startSec + it * 60L) }
+
+        private val source =
+            object : BoardDataSource {
+                override suspend fun departures(request: DeparturesRequest): DeparturesResponse =
+                    DeparturesResponse.newBuilder()
+                        .setStation(station)
+                        .setRealtime(true)
+                        .addQuays(Quay.newBuilder().setId("q7").setLabel("7"))
+                        .addAllDepartures(departures)
+                        .build()
+
+                override suspend fun getTrip(request: TripRequest): Trip = Trip.getDefaultInstance()
+
+                override suspend fun getFormation(request: FormationRequest): Formation = Formation.getDefaultInstance()
+            }
+
+        fun departure(trip: String, depSec: Long): Departure =
+            Departure.newBuilder()
+                .setTripId(trip)
+                .setServiceDate("2027-01-15")
+                .setSeq(1)
+                .setDep(depSec.toInt())
+                .setAimedDep(depSec.toInt())
+                .setLive(true)
+                .setQuayId("q7")
+                .setHeadsign("To $trip")
+                .setLine(icLine)
+                .build()
+
+        fun open() =
+            show(reducedMotion = true) {
+                Box(Modifier.height(330.dp)) {
+                    internalBoardSheet(
+                        dataSource = source,
+                        station = station,
+                        cache = BoardCache(),
+                        networkOnline = MutableStateFlow(true),
+                        clockMs = { nowMs },
+                        onClose = {},
+                        onTrip = {},
+                        onDirections = {},
+                        onStation = {},
+                        onWidget = {},
+                        onFollowVehicle = { _, _, _, _, _ -> },
+                    )
+                }
+            }
+
+        /** The clock goes on, and with it the page's timers. */
+        fun pass(seconds: Long) {
+            repeat(seconds.toInt()) {
+                nowMs += 1_000L
+                ui.mainClock.advanceTimeBy(1_000L)
+            }
+            ui.waitForIdle()
+        }
+
+        fun followButton(trip: String) =
+            ui.onNode(
+                hasContentDescription("To $trip", substring = true) and
+                    SemanticsMatcher("follow button") {
+                        it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("board-follow-") == true
+                    },
+            )
+
+        fun assertWholeFollowButton(trip: String) {
+            val node = followButton(trip).assertIsDisplayed().fetchSemanticsNode()
+            val shown = node.boundsInRoot
+            assertEquals("$trip is cut off: $shown", node.size.height.toFloat(), shown.height, 0.5f)
+        }
+    }
+
+    /**
+     * At five minutes the first departure gets a heading of its own, "Leaves now", above the heading that was first
+     * until then. The list kept that one at its top and so hid the row that leaves next.
+     */
+    @Test
+    fun boardAtItsTopStaysThereWhenTheFirstDepartureComesUnderFiveMinutes() {
+        val board = ShortBoard(5, 8, 11, 14, 17, 20)
+        board.open()
+        ui.onAllNodesWithText("Leaves now").assertCountEquals(0)
+        board.assertWholeFollowButton("trip-5")
+
+        board.pass(2)
+
+        ui.onNodeWithText("Leaves now").assertIsDisplayed()
+        board.assertWholeFollowButton("trip-5")
+    }
+
+    @Test
+    fun boardAtItsTopShowsANoticeThatComesWithARefresh() {
+        val board = ShortBoard(9, 12, 15, 18, 21, 24)
+        board.open()
+
+        board.departures =
+            board.departures.toMutableList().also { it[1] = it[1].toBuilder().setCancelled(true).build() }
+        ui.onNodeWithContentDescription("Refresh").performClick()
+        ui.waitForIdle()
+
+        ui.onNodeWithText("Cancelled (1)").assertIsDisplayed()
+        board.assertWholeFollowButton("trip-9")
+    }
+
+    @Test
+    fun boardScrolledDownKeepsItsPlaceWhenAHeadingComes() {
+        val board = ShortBoard(5, 8, 11, 14, 17, 20, 23, 26)
+        board.open()
+        ui.onNode(hasScrollToNodeAction() and hasAnyDescendant(hasContentDescription("To trip-", substring = true)))
+            .performScrollToNode(hasContentDescription("To trip-17", substring = true))
+        fun top() = board.followButton("trip-17").fetchSemanticsNode().boundsInRoot.top
+        val before = top()
+
+        board.pass(2)
+
+        assertEquals(before, top(), 0.5f)
+    }
+
     @Test
     fun boardSheetOfflineReconnectPreservesFreshRowsAndTruthfulErrors() {
         val nowSec = EngineClock.nowMs() / 1000L
@@ -839,25 +1032,34 @@ class BoardUiAndMotionTest {
         val online = MutableStateFlow(false)
         var shouldFail = true
 
-        val fakeSource = object : BoardDataSource {
-            override suspend fun departures(request: DeparturesRequest): DeparturesResponse {
-                if (shouldFail) throw KanteException(14, "UNAVAILABLE")
-                return DeparturesResponse.newBuilder()
-                    .setStation(station)
-                    .setRealtime(true)
-                    .addQuays(q7)
-                    .addDepartures(
-                        Departure.newBuilder()
-                            .setTripId("ic8-live").setServiceDate("2026-12-21").setSeq(1)
-                            .setDep(depSec).setAimedDep(depSec).setLive(true).setQuayId("q7")
-                            .setHeadsign("Zürich HB").setLine(icLine).build(),
-                    )
-                    .build()
-            }
+        val fakeSource =
+            object : BoardDataSource {
+                override suspend fun departures(request: DeparturesRequest): DeparturesResponse {
+                    if (shouldFail) throw KanteException(14, "UNAVAILABLE")
+                    return DeparturesResponse.newBuilder()
+                        .setStation(station)
+                        .setRealtime(true)
+                        .addQuays(q7)
+                        .addDepartures(
+                            Departure.newBuilder()
+                                .setTripId("ic8-live")
+                                .setServiceDate("2026-12-21")
+                                .setSeq(1)
+                                .setDep(depSec)
+                                .setAimedDep(depSec)
+                                .setLive(true)
+                                .setQuayId("q7")
+                                .setHeadsign("Zürich HB")
+                                .setLine(icLine)
+                                .build(),
+                        )
+                        .build()
+                }
 
-            override suspend fun getTrip(request: TripRequest): Trip = Trip.getDefaultInstance()
-            override suspend fun getFormation(request: FormationRequest): Formation = Formation.getDefaultInstance()
-        }
+                override suspend fun getTrip(request: TripRequest): Trip = Trip.getDefaultInstance()
+
+                override suspend fun getFormation(request: FormationRequest): Formation = Formation.getDefaultInstance()
+            }
 
         show(dark = false, reducedMotion = true) {
             internalBoardSheet(
@@ -914,31 +1116,46 @@ class BoardUiAndMotionTest {
         val q1 = Quay.newBuilder().setId("q1").setLabel("1").build()
         var primaryRequests = 0
 
-        fun dep(id: String, sec: Long, quay: String, headsign: String, live: Boolean) = Departure.newBuilder()
-            .setTripId(id).setServiceDate("2026-12-21").setSeq(1)
-            .setDep(sec.toInt()).setAimedDep(sec.toInt()).setLive(live).setQuayId(quay)
-            .setHeadsign(headsign).setLine(icLine).build()
+        fun dep(id: String, sec: Long, quay: String, headsign: String, live: Boolean) =
+            Departure.newBuilder()
+                .setTripId(id)
+                .setServiceDate("2026-12-21")
+                .setSeq(1)
+                .setDep(sec.toInt())
+                .setAimedDep(sec.toInt())
+                .setLive(live)
+                .setQuayId(quay)
+                .setHeadsign(headsign)
+                .setLine(icLine)
+                .build()
 
         // The primary answer is timetable-only throughout; only the later page carries live data. One row on Platform 7
         // and 99 on Platform 1 keep server pagination available under the Platform 7 filter.
-        val source = object : BoardDataSource {
-            override suspend fun departures(request: DeparturesRequest): DeparturesResponse {
-                val response = DeparturesResponse.newBuilder().addQuays(q7).addQuays(q1)
-                if (request.hasTime()) {
-                    return response.setRealtime(true)
-                        .addDepartures(dep("later", nowSec + 7200L, "q7", "Brig", live = true))
-                        .build()
+        val source =
+            object : BoardDataSource {
+                override suspend fun departures(request: DeparturesRequest): DeparturesResponse {
+                    val response = DeparturesResponse.newBuilder().addQuays(q7).addQuays(q1)
+                    if (request.hasTime()) {
+                        return response
+                            .setRealtime(true)
+                            .addDepartures(dep("later", nowSec + 7200L, "q7", "Brig", live = true))
+                            .build()
+                    }
+                    primaryRequests++
+                    response
+                        .setStation(station)
+                        .setRealtime(false)
+                        .addDepartures(dep("first", nowSec + 600L, "q7", "Romanshorn", live = false))
+                    repeat(99) {
+                        response.addDepartures(dep("other-$it", nowSec + 1000L + it * 60L, "q1", "Thun", false))
+                    }
+                    return response.build()
                 }
-                primaryRequests++
-                response.setStation(station).setRealtime(false)
-                    .addDepartures(dep("first", nowSec + 600L, "q7", "Romanshorn", live = false))
-                repeat(99) { response.addDepartures(dep("other-$it", nowSec + 1000L + it * 60L, "q1", "Thun", false)) }
-                return response.build()
-            }
 
-            override suspend fun getTrip(request: TripRequest): Trip = Trip.getDefaultInstance()
-            override suspend fun getFormation(request: FormationRequest): Formation = Formation.getDefaultInstance()
-        }
+                override suspend fun getTrip(request: TripRequest): Trip = Trip.getDefaultInstance()
+
+                override suspend fun getFormation(request: FormationRequest): Formation = Formation.getDefaultInstance()
+            }
 
         show {
             internalBoardSheet(
@@ -981,25 +1198,34 @@ class BoardUiAndMotionTest {
         val online = MutableStateFlow(true)
         var requests = 0
 
-        val source = object : BoardDataSource {
-            override suspend fun departures(request: DeparturesRequest): DeparturesResponse {
-                requests++
-                return DeparturesResponse.newBuilder()
-                    .setStation(station)
-                    .setRealtime(true)
-                    .addQuays(q7)
-                    .addDepartures(
-                        Departure.newBuilder()
-                            .setTripId("ic8-aged").setServiceDate("2026-12-22").setSeq(1)
-                            .setDep((baseSec + 600L).toInt()).setAimedDep((baseSec + 600L).toInt())
-                            .setLive(true).setQuayId("q7").setHeadsign("Zürich HB").setLine(icLine).build(),
-                    )
-                    .build()
-            }
+        val source =
+            object : BoardDataSource {
+                override suspend fun departures(request: DeparturesRequest): DeparturesResponse {
+                    requests++
+                    return DeparturesResponse.newBuilder()
+                        .setStation(station)
+                        .setRealtime(true)
+                        .addQuays(q7)
+                        .addDepartures(
+                            Departure.newBuilder()
+                                .setTripId("ic8-aged")
+                                .setServiceDate("2026-12-22")
+                                .setSeq(1)
+                                .setDep((baseSec + 600L).toInt())
+                                .setAimedDep((baseSec + 600L).toInt())
+                                .setLive(true)
+                                .setQuayId("q7")
+                                .setHeadsign("Zürich HB")
+                                .setLine(icLine)
+                                .build(),
+                        )
+                        .build()
+                }
 
-            override suspend fun getTrip(request: TripRequest): Trip = Trip.getDefaultInstance()
-            override suspend fun getFormation(request: FormationRequest): Formation = Formation.getDefaultInstance()
-        }
+                override suspend fun getTrip(request: TripRequest): Trip = Trip.getDefaultInstance()
+
+                override suspend fun getFormation(request: FormationRequest): Formation = Formation.getDefaultInstance()
+            }
 
         show(dark = false, reducedMotion = true) {
             internalBoardSheet(
@@ -1041,40 +1267,50 @@ class BoardUiAndMotionTest {
         var fakeNowMs = baseNowMs
         val baseSec = EngineClock.fromPhone(baseNowMs) / 1000L
         val req = TripRequest.newBuilder().setId("trip-aged").setDate("2026-12-22").build()
-        val trip = Trip.newBuilder()
-            .setTripId("trip-aged").setServiceDate("2026-12-22").setHeadsign("Lugano")
-            .setLine(icLine)
-            .addCalls(
-                StopCall.newBuilder().setSeq(1).setDep((baseSec - 120L).toInt())
-                    .setQuay(Quay.newBuilder().setStationName("Bern").setLabel("7")),
-            )
-            .addCalls(
-                StopCall.newBuilder().setSeq(2).setArr((baseSec + 600L).toInt())
-                    .setQuay(Quay.newBuilder().setStationName("Thun").setLabel("3")),
-            )
-            .setPosition(
-                Position.newBuilder()
-                    .setState(PositionState.POSITION_STATE_BETWEEN)
-                    .setSeq(1).setNextSeq(2)
-                    .setDep((baseSec - 120L).toInt()).setArr((baseSec + 600L).toInt())
-                    .setT(baseSec.toInt()).setFrac(0.2f),
-            )
-            .build()
+        val trip =
+            Trip.newBuilder()
+                .setTripId("trip-aged")
+                .setServiceDate("2026-12-22")
+                .setHeadsign("Lugano")
+                .setLine(icLine)
+                .addCalls(
+                    StopCall.newBuilder()
+                        .setSeq(1)
+                        .setDep((baseSec - 120L).toInt())
+                        .setQuay(Quay.newBuilder().setStationName("Bern").setLabel("7")),
+                )
+                .addCalls(
+                    StopCall.newBuilder()
+                        .setSeq(2)
+                        .setArr((baseSec + 600L).toInt())
+                        .setQuay(Quay.newBuilder().setStationName("Thun").setLabel("3")),
+                )
+                .setPosition(
+                    Position.newBuilder()
+                        .setState(PositionState.POSITION_STATE_BETWEEN)
+                        .setSeq(1)
+                        .setNextSeq(2)
+                        .setDep((baseSec - 120L).toInt())
+                        .setArr((baseSec + 600L).toInt())
+                        .setT(baseSec.toInt())
+                        .setFrac(0.2f),
+                )
+                .build()
         val online = MutableStateFlow(true)
         var requests = 0
 
-        val source = object : BoardDataSource {
-            override suspend fun departures(request: DeparturesRequest): DeparturesResponse =
-                DeparturesResponse.getDefaultInstance()
+        val source =
+            object : BoardDataSource {
+                override suspend fun departures(request: DeparturesRequest): DeparturesResponse =
+                    DeparturesResponse.getDefaultInstance()
 
-            override suspend fun getTrip(request: TripRequest): Trip {
-                requests++
-                return trip
+                override suspend fun getTrip(request: TripRequest): Trip {
+                    requests++
+                    return trip
+                }
+
+                override suspend fun getFormation(request: FormationRequest): Formation = Formation.getDefaultInstance()
             }
-
-            override suspend fun getFormation(request: FormationRequest): Formation =
-                Formation.getDefaultInstance()
-        }
 
         show(dark = false, reducedMotion = true) {
             internalTripSheet(
@@ -1115,9 +1351,8 @@ class BoardUiAndMotionTest {
                 nowMs = baseNowMs + BOARD_REFRESH_MS - 1_000L,
             ),
         )
-        val endedTrip = trip.toBuilder()
-            .setPosition(Position.newBuilder().setState(PositionState.POSITION_STATE_ENDED))
-            .build()
+        val endedTrip =
+            trip.toBuilder().setPosition(Position.newBuilder().setState(PositionState.POSITION_STATE_ENDED)).build()
         assertFalse(
             shouldRefreshTripOnReconnect(
                 TripUiState(isLoading = false, trip = endedTrip, lastLoadedMs = baseNowMs),

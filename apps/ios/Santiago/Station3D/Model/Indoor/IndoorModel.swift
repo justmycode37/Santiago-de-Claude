@@ -36,27 +36,56 @@ nonisolated final class IndoorModel: Sendable {
         let levels = m.levels.sorted { $0.id < $1.id }.map { (id: $0.id, h: $0.z, sh: $0.sh ?? 0.5) }
         self.levels = levels
         let nodes = m.graph.nodes
-        let x = nodes.map(\.x), y = nodes.map(\.y), z = nodes.map { Self.height($0.level, levels) }, li = nodes.map { Self.floor($0.level, levels) }
-        let edges = m.graph.edges.filter { !($0.closed?.active(on: today) ?? false) && nodes.indices.contains($0.a) && nodes.indices.contains($0.b) }
+        let x = nodes.map(\.x), y = nodes.map(\.y), z = nodes.map { Self.height($0.level, levels) },
+            li = nodes.map { Self.floor(
+                $0.level,
+                levels
+            ) }
+        let edges = m.graph.edges
+            .filter {
+                !($0.closed?.active(on: today) ?? false) && nodes.indices.contains($0.a) && nodes.indices.contains($0.b)
+            }
         var out = [[(e: Int, d: Double)]](repeating: [], count: nodes.count), grid: [Cell: [Int]] = [:]
         var ek: [Kind] = [], elen: [Double] = [], ebear: [Double] = []
         for (e, E) in edges.enumerated() {
             let a = E.a, c = E.b, dx = x[c] - x[a], dy = y[c] - y[a]
-            let k: Kind = switch E.kind { case "stairs": .stairs; case "escalator": .escalator; case "elevator": .elevator; case "ramp": .ramp; default: .walk }
+            let k: Kind = switch E
+                .kind
+            {
+            case "stairs": .stairs; case "escalator": .escalator; case "elevator": .elevator; case "ramp": .ramp; default: .walk
+            }
             ek.append(k)
-            elen.append(max(0.05, k == .elevator ? 0.05 : hypot(E.len ?? hypot(dx, dy), k == .stairs || k == .ramp ? z[c] - z[a] : 0)))
+            elen.append(max(
+                0.05,
+                k == .elevator ? 0.05 : hypot(E.len ?? hypot(dx, dy), k == .stairs || k == .ramp ? z[c] - z[a] : 0)
+            ))
             ebear.append((atan2(dx, dy) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360))
             out[a].append((e, 1))
             if !E.oneway { out[c].append((e, -1)) }
-            Self.cells(li[a] == li[c] ? [li[a]] : [li[a], li[c]], min(x[a], x[c]), max(x[a], x[c]), min(y[a], y[c]), max(y[a], y[c])) { grid[$0, default: []].append(e) }
+            Self.cells(
+                li[a] == li[c] ? [li[a]] : [li[a], li[c]],
+                min(x[a], x[c]),
+                max(x[a], x[c]),
+                min(y[a], y[c]),
+                max(y[a], y[c])
+            ) { grid[$0, default: []].append(e) }
         }
-        self.x = x; self.y = y; self.z = z; self.li = li; self.ek = ek; self.elen = elen; self.ebear = ebear; self.out = out; self.grid = grid
+        self.x = x; self.y = y; self.z = z; self.li = li; self.ek = ek; self.elen = elen; self.ebear = ebear; self
+            .out = out; self.grid = grid
         ea = edges.map(\.a); eb = edges.map(\.b); oneway = edges.map(\.oneway); indoor = edges.map { !$0.outdoor }
         landmarks = Self.landmarks(of: m, levels, today)
     }
 
-    private static func cells(_ lis: [Int], _ x0: Double, _ x1: Double, _ y0: Double, _ y1: Double, _ fn: (Cell) -> Void) {
-        let gx = Int((x0 / cell).rounded(.down))...Int((x1 / cell).rounded(.down)), gy = Int((y0 / cell).rounded(.down))...Int((y1 / cell).rounded(.down))
+    private static func cells(
+        _ lis: [Int],
+        _ x0: Double,
+        _ x1: Double,
+        _ y0: Double,
+        _ y1: Double,
+        _ fn: (Cell) -> Void
+    ) {
+        let gx = Int((x0 / cell).rounded(.down)) ... Int((x1 / cell).rounded(.down)),
+            gy = Int((y0 / cell).rounded(.down)) ... Int((y1 / cell).rounded(.down))
         for l in lis { for i in gx { for j in gy { fn(Cell(li: l, x: i, y: j)) } } }
     }
 
@@ -74,12 +103,21 @@ nonisolated final class IndoorModel: Sendable {
         return b
     }
 
-    func floor(of level: Double) -> Int { Self.floor(level, levels) }
-    func index(ofLevel id: Double) -> Int? { levels.firstIndex { $0.id == id } }
+    func floor(of level: Double) -> Int {
+        Self.floor(level, levels)
+    }
+    func index(ofLevel id: Double) -> Int? {
+        levels.firstIndex { $0.id == id }
+    }
 
     func at(_ e: Int, _ s: Double) -> Point {
         let a = ea[e], c = eb[e], t = min(1, max(0, s / elen[e]))
-        return Point(x: x[a] + (x[c] - x[a]) * t, y: y[a] + (y[c] - y[a]) * t, z: z[a] + (z[c] - z[a]) * t, li: t < 0.5 ? li[a] : li[c])
+        return Point(
+            x: x[a] + (x[c] - x[a]) * t,
+            y: y[a] + (y[c] - y[a]) * t,
+            z: z[a] + (z[c] - z[a]) * t,
+            li: t < 0.5 ? li[a] : li[c]
+        )
     }
 
     private func project(_ e: Int, _ px: Double, _ py: Double) -> (d: Double, s: Double) {
@@ -102,7 +140,8 @@ nonisolated final class IndoorModel: Sendable {
 
     func nearest(_ px: Double, _ py: Double, li: Int, r: Double) -> Hit? {
         for rr in [5, 15, r] {
-            if let hit = near(px, py, li: li, r: rr).first(where: { self.li[ea[$0.e]] == li || self.li[eb[$0.e]] == li }) { return hit }
+            if let hit = near(px, py, li: li, r: rr)
+                .first(where: { self.li[ea[$0.e]] == li || self.li[eb[$0.e]] == li }) { return hit }
         }
         return nil
     }
@@ -113,12 +152,33 @@ nonisolated final class IndoorModel: Sendable {
         return hypot(max(b.x - p.x, 0, p.x - b.z), max(b.y - p.y, 0, p.y - b.w))
     }
 
-    private static func landmarks(of m: Station3D.Model, _ levels: [(id: Double, h: Double, sh: Double)], _ today: String) -> [Landmark] {
+    private static func landmarks(
+        of m: Station3D.Model,
+        _ levels: [(id: Double, h: Double, sh: Double)],
+        _ today: String
+    ) -> [Landmark] {
         var out: [Landmark] = []
-        func add(_ level: Double, _ p: XY, _ kind: Landmark.Kind, _ text: String, _ extra: String = "", group: String? = nil) {
-            out.append(Landmark(li: floor(level, levels), x: p.x, y: p.y, kind: kind, text: text, extra: extra, group: group))
+        func add(
+            _ level: Double,
+            _ p: XY,
+            _ kind: Landmark.Kind,
+            _ text: String,
+            _ extra: String = "",
+            group: String? = nil
+        ) {
+            out.append(Landmark(
+                li: floor(level, levels),
+                x: p.x,
+                y: p.y,
+                kind: kind,
+                text: text,
+                extra: extra,
+                group: group
+            ))
         }
-        func open(_ c: Station3D.Closure?) -> Bool { !(c?.active(on: today) ?? false) }
+        func open(_ c: Station3D.Closure?) -> Bool {
+            !(c?.active(on: today) ?? false)
+        }
         func centre(_ r: [XY]) -> XY {
             var a = 0.0, c = XY.zero
             for (i, p) in r.enumerated() {
@@ -128,14 +188,25 @@ nonisolated final class IndoorModel: Sendable {
             }
             return a != 0 ? c / (3 * a) : r[0]
         }
-        let stops = m.stops.filter { !$0.ref.isEmpty && open($0.closed) }, signs = m.props.filter { $0.kind == "sector-sign" }
+        let stops = m.stops.filter { !$0.ref.isEmpty && open($0.closed) },
+            signs = m.props.filter { $0.kind == "sector-sign" }
         for s in stops { add(s.level, s.xy, .platform, s.ref, s.mode) }
-        for p in signs { add(p.level, p.xy, .sector, "\(p.ref):\(p.name.filter { $0.isASCII && $0.isLetter })", p.mount) }
+        for p in signs {
+            add(p.level, p.xy, .sector, "\(p.ref):\(p.name.filter { $0.isASCII && $0.isLetter })", p.mount)
+        }
         if signs.isEmpty {
-            for s in m.sectors { if let xy = s.xy { add(stops.first { $0.ref == s.ref }?.level ?? 0, xy, .sector, "\(s.ref):\(s.name)", "centre") } }
+            for s in m.sectors { if let xy = s.xy { add(
+                stops.first { $0.ref == s.ref }?.level ?? 0,
+                xy,
+                .sector,
+                "\(s.ref):\(s.name)",
+                "centre"
+            ) } }
         }
         for e in m.entrances where !e.name.isEmpty && open(e.closed) { add(e.level, e.xy, .exit, e.name) }
-        for (i, a) in m.areas.enumerated() where !a.name.isEmpty && a.kind != .platform && open(a.closed) && !a.ring.isEmpty {
+        for (i, a) in m.areas.enumerated()
+            where !a.name.isEmpty && a.kind != .platform && open(a.closed) && !a.ring.isEmpty
+        {
             let c = centre(a.ring), kind: Landmark.Kind = a.kind == .room ? .shop : .passage
             var pts = [c]
             if kind == .passage {
@@ -147,7 +218,13 @@ nonisolated final class IndoorModel: Sendable {
             for q in pts { add(a.level, q, kind, a.name, a.kind.rawValue, group: "area:\(i)") }
         }
         for p in m.pois where !p.name.isEmpty { add(p.level, p.xy, .amenity, p.name, p.kind) }
-        for p in m.props where ["clock", "ticket-machine", "meeting-point"].contains(p.kind) { add(p.level, p.xy, .prop, p.name, p.kind) }
+        for p in m.props where ["clock", "ticket-machine", "meeting-point"].contains(p.kind) { add(
+            p.level,
+            p.xy,
+            .prop,
+            p.name,
+            p.kind
+        ) }
         return out
     }
 }

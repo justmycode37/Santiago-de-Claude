@@ -22,7 +22,13 @@ struct LiveStores: ViewModifier {
     }
 
     private var wanted: Wanted {
-        Wanted(region: app.map.region.map { RegionKey($0) }, on: app.settings.settings.liveVehicles, isAsleep: app.map.isAsleep, isAway: app.map.isAway, hasDrawn: app.map.hasDrawn)
+        Wanted(
+            region: app.map.region.map { RegionKey($0) },
+            on: app.settings.settings.liveVehicles,
+            isAsleep: app.map.isAsleep,
+            isAway: app.map.isAway,
+            hasDrawn: app.map.hasDrawn
+        )
     }
 
     func body(content: Content) -> some View {
@@ -48,7 +54,9 @@ struct LiveStores: ViewModifier {
             .onChange(of: leaveTrip.map(TripReminders.LeaveNews.init)) { _, _ in syncLeave() }
             .task(id: awaitedKey) { if let l = awaited, isMoving { await app.journeys.startAwaiting(l) } }
             // (they come wherever in the app the traveller is and whatever they have open, with the app in front)
-            .task(id: scenePhase == .active ? awaitedKey : nil) { if let l = awaited { await app.journeys.keepAwaited(l) { isMoving } } }
+            .task(id: scenePhase == .active ? awaitedKey : nil) {
+                if let l = awaited { await app.journeys.keepAwaited(l) { isMoving } }
+            }
             .onChange(of: reminders.rules.leave == nil) { _, isGone in if isGone { app.journeys.forgetAwaited() } }
             .onChange(of: tracking.isTracking) { _, on in if on { live.onboard.end() } else { live.hasEnded() } }
             .onChange(of: app.paths) { old, new in live.onboard.opened(new, since: old) }
@@ -59,7 +67,9 @@ struct LiveStores: ViewModifier {
             // (the phone's clock is off, or right again: the widgets go by it too)
             .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in
                 if OutsideStore.shared.tell(clockError: AppClock.shared.phoneError) {
-                    for kind in [OutsideKind.departures, OutsideKind.places, OutsideKind.nextTrip] { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
+                    for kind in [OutsideKind.departures, OutsideKind.places, OutsideKind.nextTrip] {
+                        WidgetCenter.shared.reloadTimelines(ofKind: kind)
+                    }
                 }
             }
             // (another time: the vehicles, the trip followed and the vehicle you are on were of the old one)
@@ -72,21 +82,33 @@ struct LiveStores: ViewModifier {
             }
             .task {
                 #if DEBUG
-                (LiveScenes.tracking, LiveScenes.vehicles, LiveScenes.onboard, LiveScenes.reminders) = (tracking, vehicles, live.onboard, reminders)
+                    (LiveScenes.tracking, LiveScenes.vehicles, LiveScenes.onboard, LiveScenes.reminders) = (
+                        tracking,
+                        vehicles,
+                        live.onboard,
+                        reminders
+                    )
                 #endif
                 live.appeared()
             }
     }
 
     /// The reminder whose journey is asked for: a followed one has its times from the tracking.
-    private var awaited: TripReminders.Leave? { reminders.rules.leave.flatMap { l in tracking.trip.map(l.isOf) == true ? nil : l } }
+    private var awaited: TripReminders
+        .Leave? { reminders.rules.leave.flatMap { l in tracking.trip.map(l.isOf) == true ? nil : l } }
     private var awaitedKey: [String]? { awaited.map { [$0.trip, $0.kept?.rides ?? ""] } }
     private var isMoving: Bool { reminders.rules.isLeaveMoving(now: AppClock.now.timeIntervalSince1970) }
-    private var leaveTrip: JourneyTimeline? { awaited.flatMap { l in app.journeys.awaited.flatMap { $0.trip == l.trip && $0.isKnown ? $0.timeline : nil } } }
-    private func syncLeave() { if let t = leaveTrip { reminders.syncLeave(t) } }
+    private var leaveTrip: JourneyTimeline? { awaited.flatMap { l in
+        app.journeys.awaited.flatMap { $0.trip == l.trip && $0.isKnown ? $0.timeline : nil }
+    } }
+    private func syncLeave() {
+        if let t = leaveTrip { reminders.syncLeave(t) }
+    }
 }
 
 extension View {
     /// The live vehicles and live tracking stores (see `LiveStores`).
-    func liveStores(_ live: LiveServices) -> some View { modifier(LiveStores(live: live)) }
+    func liveStores(_ live: LiveServices) -> some View {
+        modifier(LiveStores(live: live))
+    }
 }

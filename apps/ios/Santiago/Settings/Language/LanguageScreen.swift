@@ -5,6 +5,7 @@ struct LanguageScreen: View {
     @Environment(SettingsStore.self) private var settings
     @Environment(LanguageStore.self) private var store
     @State private var query = ""
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let current = AppText.language
@@ -12,7 +13,10 @@ struct LanguageScreen: View {
         GroupedList {
             if query.isEmpty {
                 Section("Suggested") {
-                    ForEach(AppLanguage.suggested(current: current, device: LanguageStore.deviceLanguages)) { row($0, current) }
+                    ForEach(AppLanguage.suggested(current: current, device: LanguageStore.deviceLanguages)) { row(
+                        $0,
+                        current
+                    ) }
                 }
             }
             if !found.isEmpty {
@@ -21,12 +25,22 @@ struct LanguageScreen: View {
                 } header: {
                     Text("All languages")
                 } footer: {
-                    Text("Languages other than English, German, French and Italian are translated automatically by Google Translate. It gets the app’s own words, never a place, a name or what you type.")
+                    Text(
+                        "Languages other than English, German, French and Italian are translated automatically by Google Translate. It gets the app’s own words, never a place, a name or what you type."
+                    )
                 }
             }
         }
-        .overlay { if found.isEmpty { ContentUnavailableView("No language found", systemImage: "globe", description: Text("Check the spelling, or search in English.")) } }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search languages"))
+        .overlay { if found.isEmpty { ContentUnavailableView(
+            "No language found",
+            systemImage: "globe",
+            description: Text("Check the spelling, or search in English.")
+        ) } }
+        .searchable(
+            text: $query,
+            placement: .navigationBarDrawer(displayMode: .always),
+            prompt: Text(typeSize.isAccessibilitySize ? "Search" : "Search languages") // (more would be cut)
+        )
         .autocorrectionDisabled()
         .safeAreaBar(edge: .bottom) { status }
         .navigationTitle(Text("Language"))
@@ -43,11 +57,17 @@ struct LanguageScreen: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(verbatim: name).foregroundStyle(.primary)
                     if let own, AppLanguage.fold(own) != AppLanguage.fold(name) {
-                        Text(verbatim: own).font(.footnote).foregroundStyle(.secondary).environment(\.locale, language.locale)
+                        Text(verbatim: own).font(.footnote).foregroundStyle(.secondary).environment(
+                            \.locale,
+                            language.locale
+                        )
                     }
                 }
                 Spacer()
-                if on { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Palette.accentInk).accessibilityHidden(true) }
+                if on {
+                    Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Palette.accentInk)
+                        .accessibilityHidden(true)
+                }
             }
             .contentShape(Rectangle())
         }
@@ -68,11 +88,13 @@ struct LanguageScreen: View {
             .glassEffect()
             .padding(.bottom, 8)
         case .failed:
-            Text("Translations can’t be loaded right now, so some text is still in English. The app tries again by itself.")
-                .font(.footnote)
-                .padding(.horizontal, 18).padding(.vertical, 12)
-                .glassEffect(in: .rect(cornerRadius: 22))
-                .padding(.horizontal, 16).padding(.bottom, 8)
+            Text(
+                "Translations can’t be loaded right now, so some text is still in English. The app tries again by itself."
+            )
+            .font(.footnote)
+            .padding(.horizontal, 18).padding(.vertical, 12)
+            .glassEffect(in: .rect(cornerRadius: 22))
+            .padding(.horizontal, 16).padding(.bottom, 8)
         }
     }
 }

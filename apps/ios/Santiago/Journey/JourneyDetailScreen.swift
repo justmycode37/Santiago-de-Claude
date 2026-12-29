@@ -47,10 +47,19 @@ struct JourneyDetailScreen: View {
                 .animation(.snappy(duration: 0.25), value: focus == nil)
                 .onChange(of: focus) { _, f in show(f, j, t) }
                 .task(id: "\(j.ridesKey)|\(store.isOnline)") { await store.loadFare(j) }
-                .task(id: scene == .active ? j.id : nil) { if scene == .active { await lastWay?.watchThere { [store] in store.journey(id: journeyID).map { ($0.id, store.timelines[$0.id]?.end) } } } }
+                .task(id: scene == .active ? j.id : nil) { if scene == .active { await lastWay?.watchThere { [store] in
+                    store.journey(id: journeyID).map { (
+                        $0.id,
+                        store.timelines[$0.id]?.end
+                    ) }
+                } } }
             } else {
-                SheetNote("This journey is no longer offered", detail: Text("Go back and choose another one."), symbol: "tram")
-                    .frame(maxHeight: .infinity, alignment: .top)
+                SheetNote(
+                    "This journey is no longer offered",
+                    detail: Text("Go back and choose another one."),
+                    symbol: "tram"
+                )
+                .frame(maxHeight: .infinity, alignment: .top)
             }
         }
         .cardHead {
@@ -66,7 +75,7 @@ struct JourneyDetailScreen: View {
             // (a screen made anew: its times may be of a while ago, and the store's next round half a minute away)
             Task { await store.poll() }
             #if DEBUG
-            if focus == nil { focus = JourneyScenes.step }
+                if focus == nil { focus = JourneyScenes.step }
             #endif
             takeStep()
             // (back from a screen on top of this one: the step is still the one looked at)
@@ -81,7 +90,9 @@ struct JourneyDetailScreen: View {
     /// On a page of its own rather than over the map.
     private var isPage: Bool { page != .map }
 
-    private func back() { if case .journeyDetail = app.path.last { app.path.removeLast() } }
+    private func back() {
+        if case .journeyDetail = app.path.last { app.path.removeLast() }
+    }
 
     /// A step that was tapped on the page is the one the map looks at.
     private func takeStep() {
@@ -105,20 +116,34 @@ struct JourneyDetailScreen: View {
             let way = lastWay?.there(j), isTooLate = way.map { $0.leave < end(t, c) } == true
             let notices = t.notices() + (way.flatMap { isTooLate ? [LastWay.tooLate($0)] : nil } ?? [])
             if !notices.isEmpty {
-                VStack(alignment: .leading, spacing: 8) { ForEach(Array(notices.enumerated()), id: \.offset) { StepNoteView(note: $1) } }
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(notices.enumerated()), id: \.offset) { StepNoteView(note: $1) }
+                }
             }
             if showsOnboard { OnboardCard() }
-            JourneyStepsView(timeline: t, context: c, before: tripAddons?.part(.start, of: j), after: tripAddons?.part(.end, of: j), focus: $focus)
+            JourneyStepsView(
+                timeline: t,
+                context: c,
+                before: tripAddons?.part(.start, of: j),
+                after: tripAddons?.part(.end, of: j),
+                focus: $focus
+            )
             if let way, !isTooLate {
-                QuietLine(text: Text(line: "\(String(localized: "Last way home from there")) · \(String(localized: "Leave by \(SwissTime.clock(UInt32(way.leave)))"))"), symbol: "house")
+                QuietLine(
+                    text: Text(
+                        line: "\(String(localized: "Last way home from there")) · \(String(localized: "Leave by \(SwissTime.clock(UInt32(way.leave)))"))"
+                    ),
+                    symbol: "house"
+                )
             }
-            if store.shared == nil, store.sharedBySender != nil { QuietLine(text: Text(verbatim: JourneyTimeline.senderNote), symbol: "person.2") }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// When they are there, with what an add-on puts behind the journey.
-    private func end(_ t: JourneyTimeline, _ c: SheetContext) -> Double { c.span.end ?? t.end }
+    private func end(_ t: JourneyTimeline, _ c: SheetContext) -> Double {
+        c.span.end ?? t.end
+    }
 
     /// Where the list is not needed to choose, "Already on board?" stands here; and while it is about this journey.
     private var showsOnboard: Bool {
@@ -127,23 +152,39 @@ struct JourneyDetailScreen: View {
     }
 
     private var title: Text {
-        store.journey(id: journeyID).flatMap { store.timelines[$0.id] }.map { Text(verbatim: $0.destination) } ?? Text("Journey")
+        store.journey(id: journeyID).flatMap { store.timelines[$0.id] }
+            .map { Text(verbatim: $0.destination) } ?? Text("Journey")
     }
 
     /// (a journey ends, and can no longer be joined, by itself: nothing is asked of the engine by then)
     private func bar(_ j: Journey, _ t: JourneyTimeline) -> some View {
         Ticking(every: 10) { _ in
             let c = context(j), isOver = t.hasEnded(now: c.now, c.span), isFollowed = store.isFollowed(j)
-            JourneyActions(journey: j, timeline: t, canStart: !isOver && t.canStart(c, isFollowed: isFollowed), canJoin: store.canJoin,
-                           instead: !isOver && t.needsAnother(c, isFollowed: isFollowed) ? instead(of: j, c) : nil, focus: $focus)
+            JourneyActions(
+                journey: j,
+                timeline: t,
+                canStart: !isOver && t.canStart(c, isFollowed: isFollowed),
+                canJoin: store.canJoin,
+                instead: !isOver && t.needsAnother(c, isFollowed: isFollowed) ? instead(of: j, c) : nil,
+                focus: $focus
+            )
         }
     }
 
     /// Where to go from a journey that cannot be made: the next one of the list that can.
     private func instead(of j: Journey, _ c: SheetContext) -> JourneyActions.Instead {
         let list = store.journeys.filter { store.join?.meetings[$0.id]?.offered != false }
-        let spans = Dictionary(list.compactMap { j in tripAddons.map { (j.id, $0.times(of: j)) } }, uniquingKeysWith: { a, _ in a })
-        return JourneyListModel.next(list.compactMap { store.timelines[$0.id] }, insteadOf: j.id, spans: spans, by: store.deadline, c).map { .next($0.id, at: $0.clock) } ?? .others
+        let spans = Dictionary(
+            list.compactMap { j in tripAddons.map { (j.id, $0.times(of: j)) } },
+            uniquingKeysWith: { a, _ in a }
+        )
+        return JourneyListModel.next(
+            list.compactMap { store.timelines[$0.id] },
+            insteadOf: j.id,
+            spans: spans,
+            by: store.deadline,
+            c
+        ).map { .next($0.id, at: $0.clock) } ?? .others
     }
 
     // MARK: The map
@@ -162,7 +203,9 @@ struct JourneyDetailScreen: View {
         }
         store.focusedPart = t.part(ofStep: f.step)
         if app.detent == .large { (app.detent, sought) = (.half, f.step) }
-        if let n = f.direction, case let all = t.directions(f.step), all.indices.contains(n), !all[n].coordinates.isEmpty {
+        if let n = f.direction, case let all = t.directions(f.step), all.indices.contains(n),
+           !all[n].coordinates.isEmpty
+        {
             app.map.fit(all[n].coordinates, maxZoom: 18.5)
         } else if f.platform, let at = t.steps[f.step].depAt?.coordinate {
             app.map.show(at, zoom: 18)
@@ -190,22 +233,42 @@ private struct JourneyHead: View {
             if let shared {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Shared journey").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.accentInk)
-                    if let place = shared.to.subtitle { Text(verbatim: place).font(.subheadline).foregroundStyle(.secondary) }
+                    if let place = shared.to
+                        .subtitle { Text(verbatim: place).font(.subheadline).foregroundStyle(.secondary) }
                 }
             }
             if let day = head.day { Text(verbatim: day).font(.headline).padding(.bottom, -4) }
             ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) { times(head.times).fixedSize(); summary(head.summary).fixedSize() }
-                VStack(alignment: .leading, spacing: 2) { times(head.times).lineLimit(1).minimumScaleFactor(0.6); summary(head.summary).fixedSize(horizontal: false, vertical: true) }
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    times(head.times).fixedSize(); summary(head.summary).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    times(head.times).lineLimit(1).minimumScaleFactor(0.6); summary(head.summary).fixedSize(
+                        horizontal: false,
+                        vertical: true
+                    )
+                }
             }
-            if timeline.rides.count > 1 || timeline.via != nil { JourneyChainView(chain: timeline.chain()).padding(.vertical, 2) }
-            if timeline.hasEnded(now: context.now, context.span) { QuietLine(text: Text("This journey has ended"), symbol: "checkmark.circle") }
-            else {
+            if timeline.rides.count > 1 || timeline.via != nil { JourneyChainView(chain: timeline.chain()).padding(
+                .vertical,
+                2
+            ) }
+            if timeline.hasEnded(now: context.now, context.span) { QuietLine(
+                text: Text("This journey has ended"),
+                symbol: "checkmark.circle"
+            ) } else {
                 let bell = LeaveBell(timeline: timeline, now: context.now)
-                FirstActionRow(action: timeline.firstAction(context), hasBell: bell.isOffered(by: reminders, tracking)) { bell }
+                FirstActionRow(action: timeline.firstAction(context), hasBell: bell.isOffered(
+                    by: reminders,
+                    tracking
+                )) {
+                    bell
+                }
             }
-            if let stale { QuietLine(text: Text(line: stale.text), symbol: stale.isOffline ? "wifi.slash" : "clock.arrow.circlepath") }
-            if shared != nil, store.sharedBySender != nil { QuietLine(text: Text(verbatim: JourneyTimeline.senderNote), symbol: "info.circle") }
+            if let stale { QuietLine(
+                text: Text(line: stale.text),
+                symbol: stale.isOffline ? "wifi.slash" : "clock.arrow.circlepath"
+            ) }
         }
     }
 
@@ -217,10 +280,14 @@ private struct JourneyHead: View {
     }
 
     private func times(_ s: String) -> some View {
-        Text(line: s).font(.title.bold().monospacedDigit()).strikethrough(isCancelled).foregroundStyle(isCancelled ? .secondary : .primary).contentTransition(.numericText()).accessibilityAddTraits(.isHeader)
+        Text(line: s).font(.title.bold().monospacedDigit()).strikethrough(isCancelled)
+            .foregroundStyle(isCancelled ? .secondary : .primary).contentTransition(.numericText())
+            .accessibilityAddTraits(.isHeader)
     }
     private var isCancelled: Bool { timeline.isCancelled(context) }
-    private func summary(_ s: String) -> some View { Text(line: s).font(.subheadline).foregroundStyle(.secondary) }
+    private func summary(_ s: String) -> some View {
+        Text(line: s).font(.subheadline).foregroundStyle(.secondary)
+    }
 }
 
 // MARK: - The bar at the bottom
@@ -244,7 +311,7 @@ private struct JourneyActions: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.page) private var page
 
-    @State private var share: JourneySharing.Share?
+    @State private var share: ShareItems?
     @State private var event: JourneyEvent?
     @State private var showFares = false
     /// An iPhone that shows everything larger: 320 points across.
@@ -257,16 +324,33 @@ private struct JourneyActions: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            if focus != nil { wholeJourney } else { FarePrice(journey: journey, quote: store.fares[journey.ridesKey], isOpen: $showFares).padding(.horizontal, 20) }
+            if focus != nil { wholeJourney } else { FarePrice(
+                journey: journey,
+                quote: store.fares[journey.ridesKey],
+                isOpen: $showFares
+            ).padding(.horizontal, 20) }
             switch instead {
-            case .next(let id, let clock): FootBar(title: "Next at \(clock)", spoken: "Next at \(clock): opens the next journey that runs", stacks: true) { open(id) } others: { others }
-            case .others: FootBar(title: "Other journeys", spoken: "Other journeys: back to the list", stacks: true) { showOthers() } others: { others }
-            case nil: FootBar(title: joins ? "Join this trip" : canStart ? "Start" : nil, stacks: true) { if joins { join() } else { start() } } others: { others }
+            case .next(let id, let clock): FootBar(
+                    title: "Next at \(clock)",
+                    spoken: "Next at \(clock): opens the next journey that runs",
+                    stacks: true
+                ) { open(id) } others: { others }
+            case .others: FootBar(title: "Other journeys", spoken: "Other journeys: back to the list", stacks: true) {
+                    showOthers()
+                } others: { others }
+            case nil: FootBar(title: joins ? "Join this trip" : canStart ? "Start" : nil, stacks: true) {
+                    if joins { join() } else { start() }
+                } others: { others }
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         // (the journey may be open on two pages: the one on show asks)
-        .modifier(EndFollowing(asks: Binding { tracking.wantsStart == journey.id && app.page == page } set: { if !$0 { tracking.wantsStart = nil } }, trip: tracking.underWay ?? "") { tracking.openInstead(journey) })
+        .modifier(EndFollowing(
+            asks: Binding { tracking.wantsStart == journey.id && app.page == page } set: {
+                if !$0 { tracking.wantsStart = nil }
+            },
+            trip: tracking.underWay ?? ""
+        ) { tracking.openInstead(journey) })
         .onGeometryChange(for: Bool.self) { $0.size.width < 360 } action: { isNarrow = $0 }
         .sharesJourney($share)
         .sheet(item: $event) { CalendarEntry(event: $0) { event = nil }.ignoresSafeArea() }
@@ -279,9 +363,13 @@ private struct JourneyActions: View {
             RoundGlassButton("ticket", label: "Get a ticket for this journey on sbb.ch") { openURL(ticket) }
         }
         if !keepsInMenu {
-            RoundGlassButton("square.and.arrow.up", label: "Share journey", action: shareIt).disabled(share != nil)
+            RoundGlassButton("square.and.arrow.up", label: "Share journey", action: shareIt)
             if store.draft != nil {
-                RoundGlassButton(store.isSaved ? "bookmark.fill" : "bookmark", label: store.isSaved ? "Remove from saved journeys" : "Save journey", isOn: store.isSaved) { store.toggleSaved() }
+                RoundGlassButton(
+                    store.isSaved ? "bookmark.fill" : "bookmark",
+                    label: store.isSaved ? "Remove from saved journeys" : "Save journey",
+                    isOn: store.isSaved
+                ) { store.toggleSaved() }
             }
         }
         Menu { more } label: { RoundGlassLabel("ellipsis") }
@@ -292,8 +380,11 @@ private struct JourneyActions: View {
     @ViewBuilder private var more: some View {
         if canStart, joins || instead != nil { Button("Start journey", systemImage: "location") { start() } }
         if keepsInMenu { JourneyKeepItems(journey: journey, share: $share) }
-        if canJoin, !joins, store.shared == nil || canStart { Button("Join this trip", systemImage: "person.2") { join() } }
-        Button("Add to calendar", systemImage: "calendar.badge.plus") { event = timeline.event(from: store.plannedFrom?.shownName ?? JourneyEnd.shown(JourneyEnd.yourLocation)) }
+        if canJoin, !joins,
+           store.shared == nil || canStart { Button("Join this trip", systemImage: "person.2") { join() } }
+        Button("Add to calendar", systemImage: "calendar.badge.plus") {
+            event = timeline.event(from: store.plannedFrom?.shownName ?? JourneyEnd.shown(JourneyEnd.yourLocation))
+        }
         if addons.isEnabled(.ar) {
             Button("AR camera", systemImage: "camera.viewfinder") {
                 app.arContext = ARGuidanceContext(journey: journey.api, destinationName: app.to?.shownName)
@@ -306,15 +397,22 @@ private struct JourneyActions: View {
 
     /// While the map looks at one step.
     private var wholeJourney: some View {
-        Button { focus = nil } label: { Text("Show full journey").font(.subheadline.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 4) }
-            .buttonStyle(.feltGlass)
+        Button { focus = nil } label: { Text("Show full journey").font(.subheadline.weight(.semibold)).padding(
+            .horizontal,
+            6
+        ).padding(.vertical, 4) }
+            .floating(isLarge: false)
             .foregroundStyle(.primary)
             .padding(.top, 8) // (the steps are gone before it: `cardEdges`)
             .transition(.opacity)
     }
 
-    private func shareIt() { share = .init { await store.share(journey) } }
-    private func start() { tracking.open(journey) }
+    private func shareIt() {
+        share = store.share(journey)
+    }
+    private func start() {
+        tracking.open(journey)
+    }
     private func open(_ id: String) {
         guard case .journeyDetail = app.path.last else { return }
         Haptics.play(.select)
@@ -326,7 +424,9 @@ private struct JourneyActions: View {
         app.showJourneyList()
         Task { await store.findOthers() }
     }
-    private func join() { store.joinTrip(); app.showJourneyList() }
+    private func join() {
+        store.joinTrip(); app.showJourneyList()
+    }
 }
 
 // MARK: - System sheets
@@ -336,11 +436,19 @@ private struct CalendarEntry: UIViewControllerRepresentable {
     let event: JourneyEvent
     let onDone: () -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(onDone: onDone) }
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onDone: onDone)
+    }
 
     func makeUIViewController(context: Context) -> EKEventEditViewController {
         let store = EKEventStore(), entry = EKEvent(eventStore: store), page = EKEventEditViewController()
-        (entry.title, entry.startDate, entry.endDate, entry.location, entry.notes) = (event.title, event.start, event.end, event.location, event.notes)
+        (entry.title, entry.startDate, entry.endDate, entry.location, entry.notes) = (
+            event.title,
+            event.start,
+            event.end,
+            event.location,
+            event.notes
+        )
         entry.timeZone = SwissTime.calendar.timeZone
         page.eventStore = store
         page.event = entry
@@ -352,7 +460,9 @@ private struct CalendarEntry: UIViewControllerRepresentable {
 
     final class Coordinator: NSObject, EKEventEditViewDelegate {
         private let onDone: () -> Void
-        init(onDone: @escaping () -> Void) { self.onDone = onDone }
+        init(onDone: @escaping () -> Void) {
+            self.onDone = onDone
+        }
         func eventEditViewController(_ page: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) {
             if action == .saved { Haptics.play(.success) }
             onDone()
@@ -372,6 +482,9 @@ struct Notice: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background((severe ? Palette.alert : Palette.warn).opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(
+                (severe ? Palette.alert : Palette.warn).opacity(0.1),
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
     }
 }

@@ -1,7 +1,5 @@
 package app.omniroute.santiago.terrain
 
-import app.omniroute.santiago.ui.MapSystemBars
-
 import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.Context
@@ -59,22 +57,23 @@ import app.omniroute.santiago.map.TunnelNetwork
 import app.omniroute.santiago.map.VEHICLE_DIM_MS
 import app.omniroute.santiago.map.VEHICLE_EXPIRE_MS
 import app.omniroute.santiago.rendering.Es3FallbackContextFactory
+import app.omniroute.santiago.ui.MapSystemBars
 import app.omniroute.santiago.ui.rememberReducedMotion
 import app.omniroute.santiago.ui.santiagoColors
 import app.omniroute.santiago.ui.tr
-import kante.v1.BBox
-import kante.v1.VehiclesResponse
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.delay
+import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Journey
 import kante.v1.Place
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kante.v1.VehiclesResponse
 import kotlin.math.abs
 import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private const val SWISS_LAT = 46.8182
 private const val SWISS_LON = 8.2275
@@ -83,42 +82,45 @@ private const val TERRAIN_CREDIT = "© swisstopo · © Mapterhorn (swissALTI3D)"
 private fun Coord.latLon(): Pair<Double, Double>? {
     val la = lat
     val lo = lon
-    return if (la in -MAX_LATITUDE..MAX_LATITUDE && lo in -180.0..180.0 && (latE7 != 0 || lonE7 != 0)) la to lo else null
+    return if (la in -MAX_LATITUDE..MAX_LATITUDE && lo in -180.0..180.0 && (latE7 != 0 || lonE7 != 0)) la to lo
+    else null
 }
 
-private fun systemSupportsGles2(context: Context): Boolean = try {
-    val am = context.getSystemService(ActivityManager::class.java)
-    (am?.deviceConfigurationInfo?.reqGlEsVersion ?: 0) >= 0x20000
-} catch (_: RuntimeException) {
-    false
-}
+private fun systemSupportsGles2(context: Context): Boolean =
+    try {
+        val am = context.getSystemService(ActivityManager::class.java)
+        (am?.deviceConfigurationInfo?.reqGlEsVersion ?: 0) >= 0x20000
+    } catch (_: RuntimeException) {
+        false
+    }
 
 /** Match the web viewer's smaller download area on restricted or slow networks. */
-private fun restrictBuildingData(context: Context): Boolean = try {
-    val network = context.getSystemService(android.net.ConnectivityManager::class.java)
-    val down = network?.getNetworkCapabilities(network.activeNetwork)?.linkDownstreamBandwidthKbps ?: 0
-    network?.restrictBackgroundStatus == android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED ||
-        down in 1..1500
-} catch (_: RuntimeException) {
-    true
-}
+private fun restrictBuildingData(context: Context): Boolean =
+    try {
+        val network = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val down = network?.getNetworkCapabilities(network.activeNetwork)?.linkDownstreamBandwidthKbps ?: 0
+        network?.restrictBackgroundStatus == android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED ||
+            down in 1..1500
+    } catch (_: RuntimeException) {
+        true
+    }
 
-private fun systemLowOnMemory(context: Context): Boolean = try {
-    val am = context.getSystemService(ActivityManager::class.java)
-    am == null || am.isLowRamDevice || am.memoryClass < 192
-} catch (_: RuntimeException) {
-    true
-}
+private fun systemLowOnMemory(context: Context): Boolean =
+    try {
+        val am = context.getSystemService(ActivityManager::class.java)
+        am == null || am.isLowRamDevice || am.memoryClass < 192
+    } catch (_: RuntimeException) {
+        true
+    }
 
 /**
- * The enhanced terrain view: a fullscreen 3D picture of the real land (Mapterhorn elevation,
- * swisstopo's national map or SWISSIMAGE draped over it) with the supplied trails and journey
- * on top. One finger pans; two fingers pinch to zoom, twist to orbit and drag up or down to
- * tilt; a double tap centres on the tapped point. [onBack] (also the system back) returns to the
- * map at once. Nothing is collected in the background and no permission is needed.
+ * The enhanced terrain view: a fullscreen 3D picture of the real land (Mapterhorn elevation, swisstopo's national map
+ * or SWISSIMAGE draped over it) with the supplied trails and journey on top. One finger pans; two fingers pinch to
+ * zoom, twist to orbit and drag up or down to tilt; a double tap centres on the tapped point. [onBack] (also the system
+ * back) returns to the map at once. Nothing is collected in the background and no permission is needed.
  *
- * [onSatelliteChange] reports the layer chosen here so the 2D map can follow; [onCameraChange]
- * reports where the user left the camera (centre, zoom, bearing) when leaving.
+ * [onSatelliteChange] reports the layer chosen here so the 2D map can follow; [onCameraChange] reports where the user
+ * left the camera (centre, zoom, bearing) when leaving.
  */
 @Composable
 internal fun TerrainScreen(
@@ -150,8 +152,16 @@ internal fun TerrainScreen(
     val frame = remember { WorldFrame(origin.first, origin.second) }
     val scene = remember { TerrainScene(context, frame, systemLowOnMemory(context)) }
     var camera by remember {
-        mutableStateOf(TerrainCamera(0.0, 0.0, 0.0, (if (zoom.isFinite()) zoom else 12.0).coerceIn(MIN_ZOOM, MAX_ZOOM),
-            initialPitch.coerceIn(MIN_PITCH, MAX_PITCH), TerrainCamera.normalizeBearing(if (bearing.isFinite()) bearing else 0.0)))
+        mutableStateOf(
+            TerrainCamera(
+                0.0,
+                0.0,
+                0.0,
+                (if (zoom.isFinite()) zoom else 12.0).coerceIn(MIN_ZOOM, MAX_ZOOM),
+                initialPitch.coerceIn(MIN_PITCH, MAX_PITCH),
+                TerrainCamera.normalizeBearing(if (bearing.isFinite()) bearing else 0.0),
+            ),
+        )
     }
     var sat by remember { mutableStateOf(satellite) }
     var nationalOverride by remember { mutableStateOf<Boolean?>(null) }
@@ -191,9 +201,15 @@ internal fun TerrainScreen(
     }
     BackHandler { exit() }
     BackHandler(enabled = controlsExpanded) { controlsExpanded = false }
-    val openStation by rememberUpdatedState(onStation?.let { show ->
-        { place: Place -> exit(); show(place) }
-    })
+    val openStation by
+        rememberUpdatedState(
+            onStation?.let { show ->
+                { place: Place ->
+                    exit()
+                    show(place)
+                }
+            },
+        )
 
     fun animateCameraTo(
         target: TerrainCamera,
@@ -201,12 +217,13 @@ internal fun TerrainScreen(
         stopOrbit: Boolean = animatesBearing,
     ) {
         if (stopOrbit) orbit = false
-        val plan = TerrainCameraMotion.plan(
-            from = camera,
-            to = target,
-            reducedMotion = reducedMotion,
-            animatesBearing = animatesBearing,
-        )
+        val plan =
+            TerrainCameraMotion.plan(
+                from = camera,
+                to = target,
+                reducedMotion = reducedMotion,
+                animatesBearing = animatesBearing,
+            )
         if (plan.isInstant) {
             cameraTransition = null
             camera = if (animatesBearing) plan.to else plan.to.copy(bearingDeg = camera.bearingDeg)
@@ -219,15 +236,16 @@ internal fun TerrainScreen(
 
     DisposableEffect(scene) {
         val app = context.applicationContext
-        val callbacks = object : ComponentCallbacks2 {
-            override fun onConfigurationChanged(newConfig: Configuration) = Unit
-            @Deprecated("Deprecated in Java")
-            override fun onLowMemory() = scene.reduce()
-            override fun onTrimMemory(level: Int) {
-                @Suppress("DEPRECATION")
-                if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) scene.reduce()
+        val callbacks =
+            object : ComponentCallbacks2 {
+                override fun onConfigurationChanged(newConfig: Configuration) = Unit
+
+                @Deprecated("Deprecated in Java") override fun onLowMemory() = scene.reduce()
+
+                override fun onTrimMemory(level: Int) {
+                    @Suppress("DEPRECATION") if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) scene.reduce()
+                }
             }
-        }
         app.registerComponentCallbacks(callbacks)
         onDispose {
             app.unregisterComponentCallbacks(callbacks)
@@ -274,18 +292,19 @@ internal fun TerrainScreen(
         scene.tunnels = tunnels
         scene.focusTripId = focusTripId
         scene.density = density
-        val dirty = !sceneSync.initialized ||
-            sceneSync.traffic !== activeTraffic ||
-            sceneSync.buildings != buildings ||
-            sceneSync.buildingsSaver != saver ||
-            sceneSync.camera != camera ||
-            sceneSync.satellite != sat ||
-            sceneSync.national != national ||
-            sceneSync.dark != dark ||
-            sceneSync.tunnels !== tunnels ||
-            sceneSync.focusTripId != focusTripId ||
-            sceneSync.density != density ||
-            sceneSync.view !== view
+        val dirty =
+            !sceneSync.initialized ||
+                sceneSync.traffic !== activeTraffic ||
+                sceneSync.buildings != buildings ||
+                sceneSync.buildingsSaver != saver ||
+                sceneSync.camera != camera ||
+                sceneSync.satellite != sat ||
+                sceneSync.national != national ||
+                sceneSync.dark != dark ||
+                sceneSync.tunnels !== tunnels ||
+                sceneSync.focusTripId != focusTripId ||
+                sceneSync.density != density ||
+                sceneSync.view !== view
         if (dirty) {
             sceneSync.initialized = true
             sceneSync.traffic = activeTraffic
@@ -353,13 +372,17 @@ internal fun TerrainScreen(
         val cardH = max(cardSize.height / d, 170.0) + 12
         val above = max(0.0, w - left - right) * max(0.0, h - top - bottom - cardH)
         val beside = max(0.0, w - left - cardW - right) * max(0.0, h - top - bottom)
-        return if (above >= beside) SafeInsets(left, top, right, bottom + cardH) else SafeInsets(left + cardW, top, right, bottom)
+        return if (above >= beside) SafeInsets(left, top, right, bottom + cardH)
+        else SafeInsets(left + cardW, top, right, bottom)
     }
 
     fun routePoints(): Pair<DoubleArray, DoubleArray> {
         val xs = ArrayList<Double>()
         val ys = ArrayList<Double>()
-        for (p in paths) for (i in 0 until p.size) { xs += frame.x(p.lons[i]); ys += frame.y(p.lats[i]) }
+        for (p in paths) for (i in 0 until p.size) {
+            xs += frame.x(p.lons[i])
+            ys += frame.y(p.lats[i])
+        }
         return xs.toDoubleArray() to ys.toDoubleArray()
     }
 
@@ -376,7 +399,8 @@ internal fun TerrainScreen(
     // On opening: keep the camera the map handed over when the whole route is already in the clear,
     // otherwise fit the route once (same tilt and heading) so no end hides behind a button or the card.
     LaunchedEffect(viewSize, cardSize.height > 0, paths) {
-        if (autoFitDone || paths.isEmpty() || viewSize.width <= 0 || viewSize.height <= 0 || cardSize.height <= 0) return@LaunchedEffect
+        if (autoFitDone || paths.isEmpty() || viewSize.width <= 0 || viewSize.height <= 0 || cardSize.height <= 0)
+            return@LaunchedEffect
         autoFitDone = true
         val (xs, ys) = routePoints()
         val (sx, sy) = CameraFit.sample(xs, ys)
@@ -411,7 +435,10 @@ internal fun TerrainScreen(
                     scene.requestRender = { requestRender() }
                     // One outstanding frame at most. Keep the surface idle when all rides stop.
                     val posted = AtomicBoolean()
-                    val next = Runnable { posted.set(false); scene.requestRender() }
+                    val next = Runnable {
+                        posted.set(false)
+                        scene.requestRender()
+                    }
                     scene.requestMotionFrame = {
                         if (posted.compareAndSet(false, true)) {
                             if (!postDelayed(next, if (scene.lowMemory) 65L else 32L)) posted.set(false)
@@ -421,10 +448,15 @@ internal fun TerrainScreen(
                 }
             },
             modifier = Modifier.fillMaxSize(),
-            onRelease = { it.onPause(); scene.requestRender = {}; scene.requestMotionFrame = {} },
+            onRelease = {
+                it.onPause()
+                scene.requestRender = {}
+                scene.requestMotionFrame = {}
+            },
         )
 
-        val viewDescription = tr("3D terrain view. Drag to move, pinch to zoom, twist to turn, drag two fingers up or down to tilt.")
+        val viewDescription =
+            tr("3D terrain view. Drag to move, pinch to zoom, twist to turn, drag two fingers up or down to tilt.")
         Box(
             Modifier.fillMaxSize()
                 .semantics { contentDescription = viewDescription }
@@ -456,11 +488,14 @@ internal fun TerrainScreen(
                                 if (zoomChange.isFinite() && zoomChange > 0f) c = c.zoomBy(log2(zoomChange.toDouble()))
                                 if (rotation.isFinite()) c = c.rotateBy(-rotation.toDouble())
                                 val tilting = abs(zoomChange - 1f) < 0.015f && abs(pan.y) > 2 * abs(pan.x)
-                                c = if (tilting) c.tiltBy(-pan.y / density * 0.35) else c.panBy(pan.x / density.toDouble(), pan.y / density.toDouble())
+                                c =
+                                    if (tilting) c.tiltBy(-pan.y / density * 0.35)
+                                    else c.panBy(pan.x / density.toDouble(), pan.y / density.toDouble())
                                 camera = c
                             } else if (!multi) {
                                 val p = pressed[0]
-                                if (!moved && (p.position - start).getDistance() > viewConfiguration.touchSlop) moved = true
+                                if (!moved && (p.position - start).getDistance() > viewConfiguration.touchSlop)
+                                    moved = true
                                 if (moved) {
                                     val d = p.position - p.previousPosition
                                     camera = camera.panBy(d.x / density.toDouble(), d.y / density.toDouble())
@@ -478,11 +513,21 @@ internal fun TerrainScreen(
                                 lastTapAt = 0L
                                 val drawn = info.camera
                                 if (drawn != null && info.widthPx > 0 && info.heightPx > 0) {
-                                    val proj = Projector(drawn.viewProjection(info.widthPx, info.heightPx, density), info.widthPx, info.heightPx)
-                                    proj.ground(start.x.toDouble(), start.y.toDouble(), drawn.targetZ)
+                                    val proj =
+                                        Projector(
+                                            drawn.viewProjection(info.widthPx, info.heightPx, density),
+                                            info.widthPx,
+                                            info.heightPx,
+                                        )
+                                    proj
+                                        .ground(start.x.toDouble(), start.y.toDouble(), drawn.targetZ)
                                         // A tap near the horizon would fly far away; ignore it.
-                                        ?.takeIf { it[0].isFinite() && it[1].isFinite() &&
-                                            kotlin.math.hypot(it[0] - drawn.targetX, it[1] - drawn.targetY) < drawn.distance(info.heightPx / density.toDouble()) * 6 }
+                                        ?.takeIf {
+                                            it[0].isFinite() &&
+                                                it[1].isFinite() &&
+                                                kotlin.math.hypot(it[0] - drawn.targetX, it[1] - drawn.targetY) <
+                                                    drawn.distance(info.heightPx / density.toDouble()) * 6
+                                        }
                                         ?.let { camera = camera.withTarget(it[0], it[1]) }
                                 }
                             } else {
@@ -495,10 +540,20 @@ internal fun TerrainScreen(
         )
 
         openStation?.let {
-            TerrainStopLabels(stops, scene, info, density, dark, sat,
-                hasUserLocation = user != null, showQuickStopOrbit = orbit && !controlsExpanded,
-                controlsExpanded = controlsExpanded, bottomCardWidthPx = cardSize.width,
-                bottomCardHeightPx = cardSize.height, onStop = it)
+            TerrainStopLabels(
+                stops,
+                scene,
+                info,
+                density,
+                dark,
+                sat,
+                hasUserLocation = user != null,
+                showQuickStopOrbit = orbit && !controlsExpanded,
+                controlsExpanded = controlsExpanded,
+                bottomCardWidthPx = cardSize.width,
+                bottomCardHeightPx = cardSize.height,
+                onStop = it,
+            )
         }
         Markers(scene, info, density, paths, user)
         MapSystemBars()
@@ -516,13 +571,25 @@ internal fun TerrainScreen(
             detailsExpanded = detailsExpanded,
             onDetailsExpandedChange = { detailsExpanded = it },
             onBack = ::exit,
-            onResetNorth = { animateCameraTo(actionBaseCamera().copy(bearingDeg = 0.0), animatesBearing = true, stopOrbit = true) },
+            onResetNorth = {
+                animateCameraTo(actionBaseCamera().copy(bearingDeg = 0.0), animatesBearing = true, stopOrbit = true)
+            },
             onZoomIn = { animateCameraTo(actionBaseCamera().zoomBy(1.0), animatesBearing = false, stopOrbit = false) },
-            onZoomOut = { animateCameraTo(actionBaseCamera().zoomBy(-1.0), animatesBearing = false, stopOrbit = false) },
-            onTiltMore = { animateCameraTo(actionBaseCamera().tiltBy(10.0), animatesBearing = false, stopOrbit = false) },
-            onTiltLess = { animateCameraTo(actionBaseCamera().tiltBy(-10.0), animatesBearing = false, stopOrbit = false) },
-            onTurnLeft = { animateCameraTo(actionBaseCamera().rotateBy(-20.0), animatesBearing = true, stopOrbit = true) },
-            onTurnRight = { animateCameraTo(actionBaseCamera().rotateBy(20.0), animatesBearing = true, stopOrbit = true) },
+            onZoomOut = {
+                animateCameraTo(actionBaseCamera().zoomBy(-1.0), animatesBearing = false, stopOrbit = false)
+            },
+            onTiltMore = {
+                animateCameraTo(actionBaseCamera().tiltBy(10.0), animatesBearing = false, stopOrbit = false)
+            },
+            onTiltLess = {
+                animateCameraTo(actionBaseCamera().tiltBy(-10.0), animatesBearing = false, stopOrbit = false)
+            },
+            onTurnLeft = {
+                animateCameraTo(actionBaseCamera().rotateBy(-20.0), animatesBearing = true, stopOrbit = true)
+            },
+            onTurnRight = {
+                animateCameraTo(actionBaseCamera().rotateBy(20.0), animatesBearing = true, stopOrbit = true)
+            },
             onToggleOrbit = {
                 if (!orbit) cameraTransition = null
                 orbit = !orbit
@@ -561,16 +628,18 @@ private fun rememberTerrainReadoutState(
     val scaleBar = TerrainScale.bar(TerrainScale.metresPerDp(camera, frame))
     var stats by remember { mutableStateOf<RouteStats?>(null) }
     LaunchedEffect(paths, info.loading == 0, scene.demVersion.get() / 8) {
-        stats = withContext(Dispatchers.Default) {
-            RouteFigures.measure(paths, { la, lo -> scene.heights.sample(frame.x(lo), frame.y(la), 13, 13) })
+        stats =
+            withContext(Dispatchers.Default) {
+                RouteFigures.measure(paths, { la, lo -> scene.heights.sample(frame.x(lo), frame.y(la), 13, 13) })
+            }
+    }
+    val statusText =
+        when {
+            info.failed > 0 -> tr("Some tiles could not be loaded.")
+            info.loading > 0 -> tr("Loading terrain…")
+            info.noElevation -> tr("No elevation data here.")
+            else -> null
         }
-    }
-    val statusText = when {
-        info.failed > 0 -> tr("Some tiles could not be loaded.")
-        info.loading > 0 -> tr("Loading terrain…")
-        info.noElevation -> tr("No elevation data here.")
-        else -> null
-    }
     return TerrainReadoutState(
         groundMetres = ground,
         userMetres = userMetres,
@@ -586,26 +655,40 @@ private fun rememberTerrainReadoutState(
 
 /** Route ends and the user's position, projected from the camera the GL thread last drew. */
 @Composable
-private fun Markers(scene: TerrainScene, info: TerrainFrameInfo, density: Float, paths: List<TerrainPath>, user: Pair<Double, Double>?) {
+private fun Markers(
+    scene: TerrainScene,
+    info: TerrainFrameInfo,
+    density: Float,
+    paths: List<TerrainPath>,
+    user: Pair<Double, Double>?,
+) {
     val cam = info.camera ?: return
     if (info.widthPx <= 0 || info.heightPx <= 0) return
     val startLabel = tr("Start")
     val endLabel = tr("End")
     val youLabel = tr("You")
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD } }
-    val proj = remember(info) { Projector(cam.viewProjection(info.widthPx, info.heightPx, density), info.widthPx, info.heightPx) }
+    val proj =
+        remember(info) {
+            Projector(cam.viewProjection(info.widthPx, info.heightPx, density), info.widthPx, info.heightPx)
+        }
     val frame = scene.frame
     fun at(lat: Double, lon: Double): Offset? {
         val x = frame.x(lon)
         val y = frame.y(lat)
-        // Before its elevation loads (or beyond the drawn land) a point sits at the target's level, so an end stays marked.
+        // Before its elevation loads (or beyond the drawn land) a point sits at the target's level, so an end stays
+        // marked.
         val z = scene.heights.metres(x, y, 13, 13)?.let { frame.z(it, y) } ?: cam.targetZ
         val p = proj.project(x, y, z) ?: return null
         return Offset(p[0].toFloat(), p[1].toFloat())
     }
     val marks = buildList {
-        paths.firstOrNull()?.let { p -> at(p.lats[0], p.lons[0])?.let { add(Triple(it, startLabel, Color(0xFF1B7F3B))) } }
-        paths.lastOrNull()?.let { p -> at(p.lats[p.size - 1], p.lons[p.size - 1])?.let { add(Triple(it, endLabel, Color(0xFFB3261E))) } }
+        paths.firstOrNull()?.let { p ->
+            at(p.lats[0], p.lons[0])?.let { add(Triple(it, startLabel, Color(0xFF1B7F3B))) }
+        }
+        paths.lastOrNull()?.let { p ->
+            at(p.lats[p.size - 1], p.lons[p.size - 1])?.let { add(Triple(it, endLabel, Color(0xFFB3261E))) }
+        }
         user?.let { (la, lo) -> at(la, lo)?.let { add(Triple(it, youLabel, Color(0xFF1A73E8))) } }
     }
     Canvas(Modifier.fillMaxSize()) {
@@ -623,7 +706,12 @@ private fun Markers(scene: TerrainScene, info: TerrainFrameInfo, density: Float,
             paint.color = android.graphics.Color.WHITE
             drawContext.canvas.nativeCanvas.drawText(text, x, y, paint)
             paint.style = Paint.Style.FILL
-            paint.color = android.graphics.Color.rgb((color.red * 255).roundToInt(), (color.green * 255).roundToInt(), (color.blue * 255).roundToInt())
+            paint.color =
+                android.graphics.Color.rgb(
+                    (color.red * 255).roundToInt(),
+                    (color.green * 255).roundToInt(),
+                    (color.blue * 255).roundToInt(),
+                )
             drawContext.canvas.nativeCanvas.drawText(text, x, y, paint)
         }
     }

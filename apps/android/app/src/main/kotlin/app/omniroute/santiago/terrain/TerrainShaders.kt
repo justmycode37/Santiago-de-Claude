@@ -8,12 +8,13 @@ import kotlin.math.sqrt
 /** GLSL ES 1.00 sources; checked with glslangValidator on the host (see TerrainShaderTest). */
 internal object TerrainShaders {
     /**
-     * The sky and the haze the land fades into, the same colour at a pixel whether drawn behind the
-     * land or mixed into it, so the far edge of the loaded tiles never shows. From the screen row and
-     * uView = (sin pitch, cos pitch, tan half field of view, viewport height in px): k is the tangent of
-     * the ray's angle above the horizon. Pale haze at the horizon, light blue above, bluish grey below.
+     * The sky and the haze the land fades into, the same colour at a pixel whether drawn behind the land or mixed into
+     * it, so the far edge of the loaded tiles never shows. From the screen row and uView = (sin pitch, cos pitch, tan
+     * half field of view, viewport height in px): k is the tangent of the ray's angle above the horizon. Pale haze at
+     * the horizon, light blue above, bluish grey below.
      */
-    const val HAZE = """
+    const val HAZE =
+        """
 uniform vec4 uView;
 uniform float uNight;
 vec3 haze() {
@@ -27,13 +28,14 @@ vec3 haze() {
 """
 
     /**
-     * Directional and sky-hemisphere daylight for 3D buildings and bridges, sharing the land's
-     * north-west sun (-0.45, 0.55, 0.70). Orienting each face's geometric normal towards the eye
-     * resolves opposite winding in swissBUILDINGS3D without folding shadow walls onto sunlit ones;
-     * roofs separate around flat slabs by pitch and azimuth, walls ground at street contact (h = 0 m),
-     * stepped flat roofs separate by canyon sky exposure, and grazing corners darken gently.
+     * Directional and sky-hemisphere daylight for 3D buildings and bridges, sharing the land's north-west sun (-0.45,
+     * 0.55, 0.70). Orienting each face's geometric normal towards the eye resolves opposite winding in swissBUILDINGS3D
+     * without folding shadow walls onto sunlit ones; roofs separate around flat slabs by pitch and azimuth, walls
+     * ground at street contact (h = 0 m), stepped flat roofs separate by canyon sky exposure, and grazing corners
+     * darken gently.
      */
-    const val SOLID_LIGHT = """
+    const val SOLID_LIGHT =
+        """
 const vec3 SOLID_SUN = vec3(-0.45113, 0.55138, 0.70176);
 vec3 shadeSolid(vec3 rawNormal, vec3 toEye, float h, vec3 wall, vec3 roof, float night) {
     float nLen = length(rawNormal);
@@ -57,26 +59,32 @@ vec3 shadeSolid(vec3 rawNormal, vec3 toEye, float h, vec3 wall, vec3 roof, float
 }
 """
 
-    const val SKY_VERTEX = """
+    const val SKY_VERTEX =
+        """
 attribute vec2 aPos;
 void main() {
     gl_Position = vec4(aPos, 1.0, 1.0);
 }
 """
 
-    const val SKY_FRAGMENT = "precision mediump float;\n" + HAZE + """
+    const val SKY_FRAGMENT =
+        "precision mediump float;\n" +
+            HAZE +
+            """
 void main() {
     gl_FragColor = vec4(haze(), 1.0);
 }
 """
 
     /**
-     * The land. [uUv] and [uUv2] take a tile's texture coordinates into the picture drawn ([uTex]) and the one it fades in
-     * over ([uUnder], with [uFade] < 1), which may be a parent's: a part of it. Lit per pixel like the web map's hill
-     * shade: flat ground keeps the picture's colour, slopes towards the light (from the north-west) brighten, slopes away
-     * darken towards a warm brown and steep faces get less sky; [uShade] says how much (imagery has its own shadows).
+     * The land. [uUv] and [uUv2] take a tile's texture coordinates into the picture drawn ([uTex]) and the one it fades
+     * in over ([uUnder], with [uFade] < 1), which may be a parent's: a part of it. Lit per pixel like the web map's
+     * hill shade: flat ground keeps the picture's colour, slopes towards the light (from the north-west) brighten,
+     * slopes away darken towards a warm brown and steep faces get less sky; [uShade] says how much (imagery has its own
+     * shadows).
      */
-    const val TERRAIN_VERTEX = """
+    const val TERRAIN_VERTEX =
+        """
 uniform mat4 uMvp;
 uniform vec2 uFogCenter;
 uniform vec2 uFogRange;
@@ -98,7 +106,10 @@ void main() {
 }
 """
 
-    const val TERRAIN_FRAGMENT = "precision mediump float;\n" + HAZE + """
+    const val TERRAIN_FRAGMENT =
+        "precision mediump float;\n" +
+            HAZE +
+            """
 uniform sampler2D uTex;
 uniform sampler2D uUnder;
 uniform float uFade;
@@ -129,7 +140,8 @@ void main() {
 }
 """
 
-    const val LINE_VERTEX = """
+    const val LINE_VERTEX =
+        """
 uniform mat4 uMvp;
 uniform float uHalfWidth;
 uniform float uLift;
@@ -153,7 +165,8 @@ void main() {
 }
 """
 
-    const val LINE_FRAGMENT = """
+    const val LINE_FRAGMENT =
+        """
 precision mediump float;
 uniform vec4 uColor;
 uniform float uDash;
@@ -174,8 +187,12 @@ void main() {
     /** [HAZE]'s uView for a camera; pure so it can be tested against the camera's geometry. */
     fun view(pitchDeg: Double, heightPx: Int): FloatArray {
         val p = Math.toRadians(pitchDeg)
-        return floatArrayOf(kotlin.math.sin(p).toFloat(), kotlin.math.cos(p).toFloat(),
-            kotlin.math.tan(Math.toRadians(FIELD_OF_VIEW_DEG / 2)).toFloat(), max(1, heightPx).toFloat())
+        return floatArrayOf(
+            kotlin.math.sin(p).toFloat(),
+            kotlin.math.cos(p).toFloat(),
+            kotlin.math.tan(Math.toRadians(FIELD_OF_VIEW_DEG / 2)).toFloat(),
+            max(1, heightPx).toFloat(),
+        )
     }
 
     /** CPU twin of [HAZE]'s k: tangent of the ray's angle above the horizon at a GL pixel row (0 = bottom). */
@@ -197,10 +214,15 @@ void main() {
 
     /** CPU twin of [SOLID_LIGHT]'s shadeSolid, for checking contrast, contact grounding and winding invariance. */
     fun shadeSolid(
-        nx: Double, ny: Double, nz: Double,
-        toEyeX: Double, toEyeY: Double, toEyeZ: Double,
+        nx: Double,
+        ny: Double,
+        nz: Double,
+        toEyeX: Double,
+        toEyeY: Double,
+        toEyeZ: Double,
         heightMetres: Double,
-        wall: FloatArray, roof: FloatArray,
+        wall: FloatArray,
+        roof: FloatArray,
         night: Double = 0.0,
     ): FloatArray {
         val nLen = sqrt(nx * nx + ny * ny + nz * nz)
@@ -211,14 +233,19 @@ void main() {
         val vx = if (eyeLen > 0.001) toEyeX / eyeLen else 0.0
         val vy = if (eyeLen > 0.001) toEyeY / eyeLen else 0.0
         val vz = if (eyeLen > 0.001) toEyeZ / eyeLen else 1.0
-        if (ux * vx + uy * vy + uz * vz < 0.0) { ux = -ux; uy = -uy; uz = -uz }
+        if (ux * vx + uy * vy + uz * vz < 0.0) {
+            ux = -ux
+            uy = -uy
+            uz = -uz
+        }
         val d = ux * SUN_X + uy * SUN_Y + uz * SUN_Z
         val hemi = d * 0.5 + 0.5
         val wallLit = 0.62 + 0.24 * hemi + 0.22 * max(d, 0.0)
         val roofDelta = d - SUN_Z
         val roofLit = if (roofDelta >= 0.0) 1.0 + 0.78 * roofDelta else max(0.75, 1.0 + 0.46 * roofDelta)
         val roofMix = smoothstep(0.32, 0.58, uz)
-        val wallGround = mix(0.78, 1.0, 0.58 * smoothstep(0.0, 3.0, heightMetres) + 0.42 * smoothstep(0.0, 10.5, heightMetres))
+        val wallGround =
+            mix(0.78, 1.0, 0.58 * smoothstep(0.0, 3.0, heightMetres) + 0.42 * smoothstep(0.0, 10.5, heightMetres))
         val roofGround = mix(0.90, 1.035, smoothstep(2.5, 28.0, heightMetres))
         val groundFactor = mix(wallGround, roofGround, roofMix)
         val graze = mix(0.88, 1.0, smoothstep(0.0, 0.36, abs(ux * vx + uy * vy + uz * vz)))
@@ -234,17 +261,29 @@ void main() {
 /** The few GL calls needed to build a program, so the error path can be tested without a GPU. */
 internal interface ShaderApi {
     fun createShader(type: Int): Int
+
     fun shaderSource(shader: Int, source: String)
+
     fun compileShader(shader: Int)
+
     fun compiled(shader: Int): Boolean
+
     fun shaderLog(shader: Int): String
+
     fun deleteShader(shader: Int)
+
     fun createProgram(): Int
+
     fun attachShader(program: Int, shader: Int)
+
     fun bindAttribute(program: Int, index: Int, name: String)
+
     fun linkProgram(program: Int)
+
     fun linked(program: Int): Boolean
+
     fun programLog(program: Int): String
+
     fun deleteProgram(program: Int)
 }
 
@@ -253,6 +292,7 @@ internal const val GL_FRAGMENT_SHADER = 0x8B30
 
 internal sealed interface ProgramResult {
     data class Ok(val program: Int) : ProgramResult
+
     data class Error(val stage: String, val log: String) : ProgramResult
 }
 
@@ -263,11 +303,15 @@ internal object ProgramBuilder {
         if (vs is ProgramResult.Error) return vs
         val fs = compile(api, GL_FRAGMENT_SHADER, fragment)
         val v = (vs as ProgramResult.Ok).program
-        if (fs is ProgramResult.Error) { api.deleteShader(v); return fs }
+        if (fs is ProgramResult.Error) {
+            api.deleteShader(v)
+            return fs
+        }
         val f = (fs as ProgramResult.Ok).program
         val program = api.createProgram()
         if (program == 0) {
-            api.deleteShader(v); api.deleteShader(f)
+            api.deleteShader(v)
+            api.deleteShader(f)
             return ProgramResult.Error("program", "glCreateProgram failed")
         }
         api.attachShader(program, v)
@@ -307,9 +351,8 @@ internal object ProgramBuilder {
 }
 
 /**
- * One drawn tile: a grid of [grid]² cells over its imagery tile, with a skirt hanging below every
- * edge so tiles with a different elevation source never show a gap. 8 floats a vertex:
- * x, y, z, u, v, normal x, y, z.
+ * One drawn tile: a grid of [grid]² cells over its imagery tile, with a skirt hanging below every edge so tiles with a
+ * different elevation source never show a gap. 8 floats a vertex: x, y, z, u, v, normal x, y, z.
  */
 internal object TileMesh {
     const val STRIDE = 8
@@ -319,7 +362,10 @@ internal object TileMesh {
     /** Returns null when no height is known for some vertex: such a tile is not drawn. */
     fun build(frame: WorldFrame, tile: TileXY, grid: Int, heightAt: (Double, Double) -> Double?): FloatArray? {
         val b = TileMath.bounds(tile, frame)
-        val west = b[0]; val north = b[1]; val east = b[2]; val south = b[3]
+        val west = b[0]
+        val north = b[1]
+        val east = b[2]
+        val south = b[3]
         val n = grid + 1
         val z = DoubleArray(n * n)
         val xs = DoubleArray(n) { west + (east - west) * it / grid }
@@ -335,7 +381,10 @@ internal object TileMesh {
         val dy = (north - south) / grid
         var lo = Double.POSITIVE_INFINITY
         var hi = Double.NEGATIVE_INFINITY
-        for (v in z) { lo = minOf(lo, v); hi = maxOf(hi, v) }
+        for (v in z) {
+            lo = minOf(lo, v)
+            hi = maxOf(hi, v)
+        }
         fun put(i: Int, r: Int, c: Int, height: Double) {
             val o = i * STRIDE
             out[o] = xs[c].toFloat()
@@ -357,7 +406,8 @@ internal object TileMesh {
         }
         var i = 0
         for (r in 0 until n) for (c in 0 until n) put(i++, r, c, z[r * n + c])
-        // Deep enough to close the step to a neighbour drawn a few levels coarser or finer (mixed levels, see ViewCoverage.lod).
+        // Deep enough to close the step to a neighbour drawn a few levels coarser or finer (mixed levels, see
+        // ViewCoverage.lod).
         val skirt = maxOf(dx * 0.6, (east - west) * 0.08, (hi - lo) * 0.05 + 10.0)
         for (c in 0 until n) put(i++, 0, c, z[c] - skirt)
         for (r in 0 until n) put(i++, r, grid, z[r * n + grid] - skirt)
@@ -372,10 +422,19 @@ internal object TileMesh {
         require(vertexCount(grid) <= 65_535)
         val list = ArrayList<Short>()
         fun quad(a: Int, b: Int, c: Int, d: Int) {
-            list += a.toShort(); list += c.toShort(); list += b.toShort()
-            list += b.toShort(); list += c.toShort(); list += d.toShort()
+            list += a.toShort()
+            list += c.toShort()
+            list += b.toShort()
+            list += b.toShort()
+            list += c.toShort()
+            list += d.toShort()
         }
-        for (r in 0 until grid) for (c in 0 until grid) quad(r * n + c, r * n + c + 1, (r + 1) * n + c, (r + 1) * n + c + 1)
+        for (r in 0 until grid) for (c in 0 until grid) quad(
+            r * n + c,
+            r * n + c + 1,
+            (r + 1) * n + c,
+            (r + 1) * n + c + 1,
+        )
         val base = n * n
         // North, east, south and west skirts, each joined to its top edge.
         for (c in 0 until grid) quad(c, c + 1, base + c, base + c + 1)

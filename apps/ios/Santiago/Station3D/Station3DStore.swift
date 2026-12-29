@@ -56,11 +56,17 @@ final class Station3DStore {
     @ObservationIgnored private var lastStepAt = 0.0
     @ObservationIgnored private var work: [Task<Void, Never>] = []
 
-    init(_ request: Station3DRequest, settings: SettingsStore, kante: KanteClient = .shared, loader: Station3DLoader = .shared) {
+    init(
+        _ request: Station3DRequest,
+        settings: SettingsStore,
+        kante: KanteClient = .shared,
+        loader: Station3DLoader = .shared
+    ) {
         self.request = request; self.settings = settings; self.kante = kante; self.loader = loader
         planner = CoachPlanner { try? await loader.model($0) }
         // (made again with every look at the screen, on the main actor: the lists are not read for it, `open` does that)
-        title = request.title ?? Station3DCatalog.ready.flatMap { Station3DCatalog.entry(for: request.stationID, in: $0)?.name } ?? String(localized: "Station")
+        title = request.title ?? Station3DCatalog.ready
+            .flatMap { Station3DCatalog.entry(for: request.stationID, in: $0)?.name } ?? String(localized: "Station")
     }
 
     var isLayout: Bool { model?.layout != nil }
@@ -92,9 +98,14 @@ final class Station3DStore {
             let platform = model.layout == nil ? nil : request.to?.ref
             let first: Route?
             if model.layout != nil {
-                let walk = await journeyWalk(), z = platform.flatMap { p in solid.labels.first { $0.kind == "platform" && $0.text == p }?.z }
+                let walk = await journeyWalk(),
+                    z = platform.flatMap { p in solid.labels.first { $0.kind == "platform" && $0.text == p }?.z }
                 hasJourneyWalk = walk != nil
-                first = await Self.walk(walk, in: model, level: z.flatMap { z in model.levels.first { $0.z == z }?.id } ?? 0)
+                first = await Self.walk(
+                    walk,
+                    in: model,
+                    level: z.flatMap { z in model.levels.first { $0.z == z }?.id } ?? 0
+                )
             } else if let from = request.from, let to = request.to {
                 first = await Self.way(model, from.endpoint(in: model), to.endpoint(in: model), prefs)
             } else { first = nil }
@@ -107,7 +118,8 @@ final class Station3DStore {
             c.onUser = { [weak self] u, on in self?.user = u; self?.following = on }
             await c.setRoute(first)
             try Task.checkCancellation()
-            if first == nil, let end = request.to ?? request.from, let level = level(of: end, in: model) { c.show(floor: model.levels.floor(of: level)) }
+            if first == nil, let end = request.to ?? request.from,
+               let level = level(of: end, in: model) { c.show(floor: model.levels.floor(of: level)) }
             (self.model, controller, route, state) = (model, c, first, c.state)
             platformEnds = PlatformEnds()
             platformEnd = request.to?.isSpot == true && model.layout == nil ? nil : first?.points.last?.xy
@@ -121,7 +133,12 @@ final class Station3DStore {
         } catch is CancellationError {} catch Station3DLoader.LoadError.unknownStation {
             phase = .failed(String(localized: "There is no 3D view of this station."), canRetry: false)
         } catch {
-            phase = .failed(String(localized: "This station’s 3D model could not be loaded. Check your connection, then try again."), canRetry: true)
+            phase = .failed(
+                String(
+                    localized: "This station’s 3D model could not be loaded. Check your connection, then try again."
+                ),
+                canRetry: true
+            )
         }
     }
 
@@ -148,12 +165,34 @@ final class Station3DStore {
         return m.stops.first { $0.uic == uic && (ref.isEmpty || $0.ref == ref) }?.level
     }
 
-    @concurrent private static func way(_ m: Station3D.Model, _ a: Endpoint, _ b: Endpoint, _ p: StationRouter.Prefs) async -> Route? {
+    @concurrent private static func way(_ m: Station3D.Model, _ a: Endpoint, _ b: Endpoint,
+                                        _ p: StationRouter.Prefs) async -> Route?
+    {
         StationRouter.route(m, from: a, to: b, prefs: p)
     }
-    @concurrent private static func walk(_ w: StationJourneyWalk?, in m: Station3D.Model, level: Double) async -> Route? { w?.route(in: m, fallbackLevel: level) }
-    @concurrent private static func platformEnd(of r: Station3DRequest, in m: Station3D.Model, _ p: StationRouter.Prefs) async -> Station3D.XY? { r.platformEnd(in: m, prefs: p) }
-    @concurrent private static func choices(_ m: Station3D.Model, day: String?) async -> StationChoices { StationChoices(m, day: day) }
+    @concurrent private static func walk(_ w: StationJourneyWalk?, in m: Station3D.Model,
+                                         level: Double) async -> Route?
+    {
+        w?.route(
+            in: m,
+            fallbackLevel: level
+        )
+    }
+    @concurrent private static func platformEnd(
+        of r: Station3DRequest,
+        in m: Station3D.Model,
+        _ p: StationRouter.Prefs
+    ) async -> Station3D.XY? {
+        r.platformEnd(in: m, prefs: p)
+    }
+    @concurrent private static func choices(_ m: Station3D.Model,
+                                            day: String?) async -> StationChoices
+    {
+        StationChoices(
+            m,
+            day: day
+        )
+    }
 
     /// The journey's walk through a layout; else the engine's from here to the platform.
     private func journeyWalk() async -> StationJourneyWalk? {
@@ -179,7 +218,9 @@ final class Station3DStore {
         if let session { Task { await session.start(of: route) } }
     }
 
-    func play() { if state.playing { controller?.pause() } else { controller?.startPlaying() } }
+    func play() {
+        if state.playing { controller?.pause() } else { controller?.startPlaying() }
+    }
     func toggleFirstPerson() async {
         guard let c = controller else { return }
         let on = !c.wish.firstPerson
@@ -189,7 +230,9 @@ final class Station3DStore {
         showsAll.toggle()
         await controller?.setShowsAll(showsAll)
     }
-    func show(floor id: Double) { controller?.showFloor(state.floor == id ? nil : id) }
+    func show(floor id: Double) {
+        controller?.showFloor(state.floor == id ? nil : id)
+    }
     func follow() {
         let on = !following
         controller?.setFollowing(on)
@@ -205,14 +248,19 @@ final class Station3DStore {
     // MARK: - Find your way
 
     /// The traveller chooses: nothing is asked for that has its own two ends, or they want another way.
-    var picks: Bool { route == nil && request.explore && !isLayout && (exploring || request.from == nil || request.to == nil) && !starts.isEmpty }
+    var picks: Bool {
+        route == nil && request
+            .explore && !isLayout && (exploring || request.from == nil || request.to == nil) && !starts.isEmpty
+    }
     var canPickOther: Bool { picked != nil || (request.explore && !isLayout && !exploring) }
     var starts: [StationChoices.Start] { [StationChoices.you(user)].compactMap { $0 } + (choices?.starts ?? []) }
     var start: StationChoices.Start? {
         let all = starts
         return all.first { $0.id == chosenStart } ?? all.first
     }
-    func choose(start id: String) { chosenStart = id; pickNote = nil }
+    func choose(start id: String) {
+        chosenStart = id; pickNote = nil
+    }
 
     func go(to goal: StationChoices.Goal) async {
         guard let model, let start else { return }
@@ -237,7 +285,8 @@ final class Station3DStore {
     /// for a while: `TrainFormationStore`.)
     private func loadTrains() -> [StationTrain.Role: Task<TrainShown, Never>] {
         var all: [StationTrain.Role: Task<TrainShown, Never>] = [:]
-        for t in StationRide.rides(of: request).map(\.train) where t.isTrain { all[t.role] = Task { await TrainFormationStore.shared.load(t) } }
+        for t in StationRide.rides(of: request).map(\.train)
+            where t.isTrain { all[t.role] = Task { await TrainFormationStore.shared.load(t) } }
         return all
     }
     private func startTrains(_ loading: [StationTrain.Role: Task<TrainShown, Never>]) {
@@ -263,7 +312,9 @@ final class Station3DStore {
         guard let i = rides.firstIndex(where: { $0.id == role }) else { return }
         change(&rides[i])
     }
-    private func ride(_ role: StationTrain.Role) -> StationRide? { rides.first { $0.id == role } }
+    private func ride(_ role: StationTrain.Role) -> StationRide? {
+        rides.first { $0.id == role }
+    }
 
     private func choose(coachOf role: StationTrain.Role) {
         guard let r = ride(role) else { return }
@@ -280,8 +331,19 @@ final class Station3DStore {
         if let r = ride(role), r.wantsNearestDoor, let shown = r.shown {
             let ask = asked
             var end = platformEnd
-            if end == nil, let model { end = await platformEnds.end(prefs) { [request, prefs] in await Self.platformEnd(of: request, in: model, prefs) } }
-            let p = await planner.nearestDoor(r.train, plan, sectors: shown.sectors, around: end, coaches: shown.coaches, missing: r.plan?.missing)
+            if end == nil, let model { end = await platformEnds.end(prefs) { [request, prefs] in await Self.platformEnd(
+                of: request,
+                in: model,
+                prefs
+            ) } }
+            let p = await planner.nearestDoor(
+                r.train,
+                plan,
+                sectors: shown.sectors,
+                around: end,
+                coaches: shown.coaches,
+                missing: r.plan?.missing
+            )
             guard ask == asked, !Task.isCancelled else { return }
             if let p { update(role) { ($0.nearestWhy, $0.plan) = (r.plan?.missing, p) } }
         }
@@ -293,16 +355,20 @@ final class Station3DStore {
         controller.setVehicles(rides.map { ($0.id, $0.vehicle) })
         let doors = Doors(from: ride(.alight)?.doorStop, to: ride(.board)?.doorStop)
         // (no coach of your class any more: back to the platform)
-        guard doors != aimed ?? Doors(), picked == nil, !exploring, !isLayout, let from = request.from, let to = request.to else { return overviewAgain() }
+        guard doors != aimed ?? Doors(), picked == nil, !exploring, !isLayout, let from = request.from,
+              let to = request.to else { return overviewAgain() }
         aimed = doors
         func end(_ p: Station3DPoint, _ d: StationRouter.StopRef?) -> Endpoint {
             d.map { .stop($0, fallback: p.coordinate.map(model.toLocal), level: p.level) } ?? p.endpoint(in: model)
         }
-        guard let r = await Self.way(model, end(from, doors.from), end(to, doors.to), prefs), doors == aimed, picked == nil, !exploring else { return overviewAgain() }
-        if isWhole && !isBusy && !following { await controller.setRoute(r, fly: false) } else { await controller.reaim(r) }
+        guard let r = await Self.way(model, end(from, doors.from), end(to, doors.to), prefs), doors == aimed,
+              picked == nil, !exploring else { return overviewAgain() }
+        if isWhole && !isBusy && !following { await controller.setRoute(r, fly: false) }
+        else { await controller.reaim(r) }
     }
     private func overviewAgain() {
-        if let controller, !controller.moved, route != nil, isWhole, !isBusy, !following, rides.contains(where: { $0.layout?.cars.isEmpty == false }) { controller.whole() }
+        if let controller, !controller.moved, route != nil, isWhole, !isBusy, !following,
+           rides.contains(where: { $0.layout?.cars.isEmpty == false }) { controller.whole() }
     }
 
     func choose(travelClass k: Int) {
@@ -321,7 +387,13 @@ final class Station3DStore {
         work.append(Task { await drawTrains() })
     }
     func say(_ r: StationRide) -> StationRideSay {
-        StationRideSay(r, travelClass: travelClass, wheelchair: prefs.wheelchair, shared: rides.count > 1 && rides.contains(where: \.hidden), details: settings.settings.devOptions)
+        StationRideSay(
+            r,
+            travelClass: travelClass,
+            wheelchair: prefs.wheelchair,
+            shared: rides.count > 1 && rides.contains(where: \.hidden),
+            details: settings.settings.devOptions
+        )
     }
 
     // MARK: - You
@@ -332,8 +404,15 @@ final class Station3DStore {
         if isLayout {
             // (a layout has no floors to tell apart: the position as it comes, on the journey's way)
             while !Task.isCancelled {
-                if route != nil, !IndoorNavigator.shared.isResting, let l = location.location, l.horizontalAccuracy >= 0, -l.timestamp.timeIntervalSinceNow < 60 {
-                    controller?.setUser(.init(xy: model.toLocal(l.coordinate), accuracy: l.horizontalAccuracy, heading: l.course >= 0 ? l.course : nil))
+                if route != nil, !IndoorNavigator.shared.isResting, let l = location.location,
+                   l.horizontalAccuracy >= 0,
+                   -l.timestamp.timeIntervalSinceNow < 60
+                {
+                    controller?.setUser(.init(
+                        xy: model.toLocal(l.coordinate),
+                        accuracy: l.horizontalAccuracy,
+                        heading: l.course >= 0 ? l.course : nil
+                    ))
                 }
                 try? await Task.sleep(for: .seconds(1))
             }
@@ -343,36 +422,52 @@ final class Station3DStore {
         session = s
         await s.start(of: route)
         while !Task.isCancelled {
-            if !IndoorNavigator.shared.isResting, let fix = await s.news(now: ProcessInfo.processInfo.systemUptime) { controller?.setUser(fix) }
+            if !IndoorNavigator.shared.isResting,
+               let fix = await s.news(now: ProcessInfo.processInfo.systemUptime) { controller?.setUser(fix) }
             try? await Task.sleep(for: .milliseconds(250))
         }
     }
 }
 
 #if DEBUG
-extension Station3DStore {
-    /// Every word a coach can have under it, in place of the trains' own coaches: for the scene `station-walk:large,words`.
-    func showWords() {
-        guard let model else { return }
-        work.forEach { $0.cancel() }
-        for i in rides.indices where rides[i].train.isTrain {
-            let coaches = (0..<6).map { n in
-                var c = TrainCoach(id: "\(n)", pos: n + 1, number: n + 1, sectors: [["A", "A", "B", "B", "C", "C"][n]], classes: n < 3 ? .first : .second, kind: .coach, length: 26.5)
-                (c.business, c.declassed, c.closed, c.bike) = (n == 0, n == 1 || n == 2, n == 3, n == 5)
-                return c
+    extension Station3DStore {
+        /// Every word a coach can have under it, in place of the trains' own coaches: for the scene `station-walk:large,words`.
+        func showWords() {
+            guard let model else { return }
+            work.forEach { $0.cancel() }
+            for i in rides.indices where rides[i].train.isTrain {
+                let coaches = (0 ..< 6).map { n in
+                    var c = TrainCoach(
+                        id: "\(n)",
+                        pos: n + 1,
+                        number: n + 1,
+                        sectors: [["A", "A", "B", "B", "C", "C"][n]],
+                        classes: n < 3 ? .first : .second,
+                        kind: .coach,
+                        length: 26.5
+                    )
+                    (c.business, c.declassed, c.closed, c.bike) = (n == 0, n == 1 || n == 2, n == 3, n == 5)
+                    return c
+                }
+                rides[i].shown = TrainShown(train: rides[i].train, coaches: coaches, sectors: ["A", "B", "C"])
+                rides[i].planned = true
+                rides[i].place(in: model)
             }
-            rides[i].shown = TrainShown(train: rides[i].train, coaches: coaches, sectors: ["A", "B", "C"])
-            rides[i].planned = true
-            rides[i].place(in: model)
         }
     }
-}
 #endif
 
 extension Settings {
     /// The settings as the walks through a station use them, for the day closures count for.
     func stationPrefs(day: String?) -> StationRouter.Prefs {
         let e = effective
-        return .init(stepFree: e.stepFree, fewerStairs: e.fewerStairs, noEscalators: e.noEscalators, wheelchair: e.wheelchair, walkKmh: e.walkKmh, day: day)
+        return .init(
+            stepFree: e.stepFree,
+            fewerStairs: e.fewerStairs,
+            noEscalators: e.noEscalators,
+            wheelchair: e.wheelchair,
+            walkKmh: e.walkKmh,
+            day: day
+        )
     }
 }

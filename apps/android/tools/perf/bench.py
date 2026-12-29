@@ -7,6 +7,7 @@ under apps/android/build/perf-opt/results/<label>/.
 Also supports A/B mode (--ab-apk-a / --ab-apk-b) that alternates APKs (A, B, A, B) on the
 same emulator for named scenarios so time-of-day live-vehicle drift is balanced.
 """
+
 import argparse
 import datetime as dt
 import json
@@ -106,7 +107,11 @@ def _run_one_repeat(
 
     # Determine trace duration and prep
     snap = ad.snapshot() if scenario != "cold-start" else {}
-    vp = snap.get("data", {}).get("viewport", {"width": 1080, "height": 2400}) if snap else {"width": 1080, "height": 2400}
+    vp = (
+        snap.get("data", {}).get("viewport", {"width": 1080, "height": 2400})
+        if snap
+        else {"width": 1080, "height": 2400}
+    )
     w, h = int(vp["width"]), int(vp["height"])
 
     if scenario in ("rest-vehicles", "rest-tilted"):
@@ -403,11 +408,11 @@ def format_summary_table(label: str, data: dict[str, Any]) -> str:
         m = sc.get("summary", {}).get("metrics", {})
         # Touch p50/p95 (prefer map during map-pan, UI during UI scenarios)
         if m.get("touch_map_iv_p50_ms") and sc_name in ("map-pan",):
-            tp = f"{fmt_cell(m,'touch_map_iv_p50_ms')}/{fmt_cell(m,'touch_map_iv_p95_ms')}"
+            tp = f"{fmt_cell(m, 'touch_map_iv_p50_ms')}/{fmt_cell(m, 'touch_map_iv_p95_ms')}"
         elif m.get("touch_ui_iv_p50_ms"):
-            tp = f"{fmt_cell(m,'touch_ui_iv_p50_ms')}/{fmt_cell(m,'touch_ui_iv_p95_ms')}"
+            tp = f"{fmt_cell(m, 'touch_ui_iv_p50_ms')}/{fmt_cell(m, 'touch_ui_iv_p95_ms')}"
         elif m.get("touch_map_iv_p50_ms"):
-            tp = f"{fmt_cell(m,'touch_map_iv_p50_ms')}/{fmt_cell(m,'touch_map_iv_p95_ms')}"
+            tp = f"{fmt_cell(m, 'touch_map_iv_p50_ms')}/{fmt_cell(m, 'touch_map_iv_p95_ms')}"
         else:
             tp = "-"
         rx = (m.get("net_rx_bytes") or {}).get("median") or 0
@@ -415,13 +420,13 @@ def format_summary_table(label: str, data: dict[str, Any]) -> str:
         net_kb = f"{(rx + tx) / 1024.0:.1f}"
         extra = ""
         if sc_name == "cold-start":
-            extra = f"1stMap={fmt_cell(m,'first_map_frame_ms',0)}ms 5s={fmt_cell(m,'first_5s_cpu_ms',0)}ms"
+            extra = f"1stMap={fmt_cell(m, 'first_map_frame_ms', 0)}ms 5s={fmt_cell(m, 'first_5s_cpu_ms', 0)}ms"
         elif sc_name == "background":
-            extra = f"wk={fmt_cell(m,'bg_waking_events',0)} sw={fmt_cell(m,'bg_sched_switches',0)}"
+            extra = f"wk={fmt_cell(m, 'bg_waking_events', 0)} sw={fmt_cell(m, 'bg_sched_switches', 0)}"
         elif sc_name in ("rest-vehicles", "rest-tilted", "rest-quiet"):
-            extra = f"mapF={fmt_cell(m,'map_frames',0)} gls={fmt_cell(m,'glass_slices',0)}"
+            extra = f"mapF={fmt_cell(m, 'map_frames', 0)} gls={fmt_cell(m, 'glass_slices', 0)}"
         else:
-            extra = f"mapF={fmt_cell(m,'map_frames',0)} gls={fmt_cell(m,'glass_slices',0)}"
+            extra = f"mapF={fmt_cell(m, 'map_frames', 0)} gls={fmt_cell(m, 'glass_slices', 0)}"
 
         vals = [
             sc_name,
@@ -532,11 +537,17 @@ def main() -> None:
     ap.add_argument("--only", help="Comma-separated scenario names (default: all 9)")
     ap.add_argument("--repeat", type=int, default=3, help="Repeats per scenario (default: 3)")
     ap.add_argument("--serial", default=DEFAULT_SERIAL, help=f"Emulator serial (default: {DEFAULT_SERIAL})")
-    ap.add_argument("--agent-device", default=os.environ.get("SANTIAGO_AGENT_DEVICE"), help="Bound agent-device.cmd path")
+    ap.add_argument(
+        "--agent-device", default=os.environ.get("SANTIAGO_AGENT_DEVICE"), help="Bound agent-device.cmd path"
+    )
     ap.add_argument("--adb", help="Path to adb.exe")
     ap.add_argument("--results-dir", default=DEFAULT_RESULTS_DIR)
     ap.add_argument("--lock-name", default="bench")
-    ap.add_argument("--reanalyze-only", action="store_true", help="Re-run offline analysis on existing traces in <results-dir>/<label>/")
+    ap.add_argument(
+        "--reanalyze-only",
+        action="store_true",
+        help="Re-run offline analysis on existing traces in <results-dir>/<label>/",
+    )
     # A/B mode
     ap.add_argument("--ab-apk-a", help="A/B mode: APK A path")
     ap.add_argument("--ab-apk-b", help="A/B mode: APK B path")
@@ -553,11 +564,7 @@ def main() -> None:
         if getattr(args, name):
             setattr(args, name, os.path.abspath(getattr(args, name)))
 
-    scenarios = (
-        [s.strip() for s in args.only.split(",") if s.strip()]
-        if args.only
-        else list(ALL_SCENARIOS)
-    )
+    scenarios = [s.strip() for s in args.only.split(",") if s.strip()] if args.only else list(ALL_SCENARIOS)
     bad = [s for s in scenarios if s not in ALL_SCENARIOS]
     if bad:
         sys.exit(f"Unknown scenario(s): {bad}. Valid: {', '.join(ALL_SCENARIOS)}")
@@ -645,7 +652,10 @@ def main() -> None:
     }
 
     for idx_s, sc in enumerate(scenarios):
-        print(f"\n=== Scenario {idx_s + 1}/{len(scenarios)}: {sc} (glass={args.glass}, repeats={args.repeat}) ===", flush=True)
+        print(
+            f"\n=== Scenario {idx_s + 1}/{len(scenarios)}: {sc} (glass={args.glass}, repeats={args.repeat}) ===",
+            flush=True,
+        )
         cmd = [
             sys.executable,
             os.path.abspath(__file__),

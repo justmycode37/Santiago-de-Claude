@@ -27,7 +27,8 @@ final class MapGround {
 
     /// The map moved: to where its place is now.
     func follow(_ project: MapProjection) {
-        guard let p = project.point(place), host.view.bounds.insetBy(dx: -4000, dy: -4000).contains(p) else { recentre(project); return }
+        guard let p = project.point(place),
+              host.view.bounds.insetBy(dx: -4000, dy: -4000).contains(p) else { recentre(project); return }
         view.center = p
     }
 
@@ -40,8 +41,8 @@ final class MapGround {
     }
 
     #if DEBUG
-    /// Where its view is on the screen, for `MapDrift`.
-    var seenAt: CGPoint? { view.superview.map { $0.convert(view.layer.position, to: host.view) } }
+        /// Where its view is on the screen, for `MapDrift`.
+        var seenAt: CGPoint? { view.superview.map { $0.convert(view.layer.position, to: host.view) } }
     #endif
 
     func close() {
@@ -53,7 +54,9 @@ final class MapGround {
 /// A layer that is where it was put at once. (Without a transaction of its own to say so: that would send all that is on
 /// it to the screen apart from the map, and make the frame wait for it.)
 final class StillLayer: CALayer {
-    override func action(forKey event: String) -> CAAction? { nil }
+    override func action(forKey event: String) -> CAAction? {
+        nil
+    }
 }
 
 final class GroundView: UIView {
@@ -66,7 +69,9 @@ final class GroundView: UIView {
         isAccessibilityElement = false
     }
 
-    required init?(coder: NSCoder) { fatalError("not from a storyboard") }
+    required init?(coder: NSCoder) {
+        fatalError("not from a storyboard")
+    }
 
     override var accessibilityElements: [Any]? {
         get { ground?.elements?(self) }

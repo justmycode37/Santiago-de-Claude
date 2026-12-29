@@ -99,7 +99,7 @@ search_inputs() {
     touch "$dest"
     echo "have  $dest (the newest edition)"
   elif [[ -n $url ]] && fetch "$url" "$dest" names_ok 900; then
-    echo "$url" > "$dest.url"
+    echo "$url" >"$dest.url"
   else
     keep_or_warn "$dest" "no swissNAMES3D; the search knows OpenStreetMap's places only"
   fi
@@ -137,16 +137,16 @@ border() { # self-contained (with cannot_cut): extracted by deploy/test_deploy.s
   tmp=$RAW/osm/.border-tmp
   rm -rf "$tmp"
   mkdir -p "$tmp" "$RAW"/osm/border
-  deadline=$(( SECONDS + ${KANTE_BORDER_MAX_SECONDS:-2400} ))
+  deadline=$((SECONDS + ${KANTE_BORDER_MAX_SECONDS:-2400}))
   for r in "${BORDER_REGIONS[@]}"; do
     name=${r##*/}
     out=$RAW/osm/border/$name.osm.pbf
     [[ -s $out && -n $(find "$out" -mtime -30 2>/dev/null) ]] && echo "have  $out" && continue
-    left=$(( deadline - SECONDS ))
-    (( left < 60 )) && echo "later $out (out of time for the countries around this run)" && continue
+    left=$((deadline - SECONDS))
+    ((left < 60)) && echo "later $out (out of time for the countries around this run)" && continue
     echo "fetch $out (europe/$r)"
     if curl -fSL --retry 3 --max-time "$left" --retry-max-time "$left" --speed-limit 20000 --speed-time 120 -A "$UA" \
-        -o "$tmp/$name.osm.pbf" "https://download.geofabrik.de/europe/$r/$name-latest.osm.pbf" &&
+      -o "$tmp/$name.osm.pbf" "https://download.geofabrik.de/europe/$r/$name-latest.osm.pbf" &&
       "$bin" clip --gtfs "$RAW"/gtfs/gtfs.zip --in "$tmp/$name.osm.pbf" --out "$tmp/$name.cut.osm.pbf" && [[ -s $tmp/$name.cut.osm.pbf ]]; then
       mv "$tmp/$name.cut.osm.pbf" "$out"
     elif [[ -s $out ]]; then
@@ -169,15 +169,15 @@ fetch_wikidata() {
   exec {lockfd}>"$RAW/wikidata/.lock"
   command -v flock >/dev/null && ! flock -w 3600 "$lockfd" && warn "another fetch of Wikidata's pictures is still running" && return 0
   list=$(mktemp)
-  trap "rm -f '$list'" EXIT  # the name now: list is local, gone when the trap runs
-  "$bin" wikidata-wanted --data "$(dirname "$RAW")" > "$list" || { warn "$bin could not list the Wikidata items: no pictures fetched" && return 0; }
+  trap "rm -f '$list'" EXIT # the name now: list is local, gone when the trap runs
+  "$bin" wikidata-wanted --data "$(dirname "$RAW")" >"$list" || { warn "$bin could not list the Wikidata items: no pictures fetched" && return 0; }
   echo "fetch $RAW/wikidata/pictures.tsv"
   python3 -I scripts/wikidata-pictures.py --cache "$RAW/wikidata/pictures.tsv" --qids "$list" \
     ${KANTE_WIKIDATA_MAX_SECONDS:+--max-seconds "$KANTE_WIKIDATA_MAX_SECONDS"} \
     ${KANTE_WIKIDATA_NEW_ONLY:+--new-only} || warn "some Wikidata pictures could not be fetched; trying again next time"
 }
 DEM_URL=$GEO/ch.swisstopo.swissaltiregio/swissaltiregio/swissaltiregio_2056_5728.tif
-dem_ok() { [[ -s $1 ]] && [[ $(head -c 4 "$1" | od -An -tx1 | tr -d ' \n') == 49492b00 ]] && (( $(stat -c %s "$1") > 5000000000 )); }
+dem_ok() { [[ -s $1 ]] && [[ $(head -c 4 "$1" | od -An -tx1 | tr -d ' \n') == 49492b00 ]] && (($(stat -c %s "$1") > 5000000000)); }
 fetch_elevation() {
   mkdir -p "$RAW/dem"
   if [[ -z ${KANTE_DEM_FILE:-} ]]; then
@@ -185,7 +185,7 @@ fetch_elevation() {
     local code
     code=$(curl -fsSL --retry 3 -r 0-7 -A "$UA" -o /dev/null -w '%{http_code}' "$DEM_URL") || die "$DEM_URL does not answer"
     [[ $code == 206 ]] || die "$DEM_URL does not answer range requests (status $code)"
-    echo "$DEM_URL" > "$RAW/dem/URL"
+    echo "$DEM_URL" >"$RAW/dem/URL"
     echo "wrote $RAW/dem/URL"
     return 0
   fi
@@ -195,23 +195,23 @@ fetch_elevation() {
   size=$(grep -i '^content-length:' <<<"$head" | tail -n 1 | tr -dc '0-9' || true)
   etag=$(grep -i '^etag:' <<<"$head" | tail -n 1 | cut -d: -f2- | tr -d ' \r' || true)
   [[ $etag == W/* ]] && etag=''
-  [[ -n $size ]] && (( size > 0 )) || die "$DEM_URL gives no size: not fetching 10 GB that cannot be checked"
+  [[ -n $size ]] && ((size > 0)) || die "$DEM_URL gives no size: not fetching 10 GB that cannot be checked"
   have=$(stat -c %s "$dest.part" 2>/dev/null || echo 0)
-  [[ -e $dest.part ]] && { [[ -z $etag || $(cat "$dest.part.etag" 2>/dev/null) != "$etag" ]] || (( have > size )); } && rm -f "$dest.part" && have=0
-  echo "$etag" > "$dest.part.etag"
-  if (( have < size )); then
+  [[ -e $dest.part ]] && { [[ -z $etag || $(cat "$dest.part.etag" 2>/dev/null) != "$etag" ]] || ((have > size)); } && rm -f "$dest.part" && have=0
+  echo "$etag" >"$dest.part.etag"
+  if ((have < size)); then
     avail=$(df --output=avail -B1 "$RAW/dem" 2>/dev/null | tail -n 1 | tr -dc '0-9' || true)
-    if [[ -z $avail ]] || (( avail < size - have + reserve )); then
+    if [[ -z $avail ]] || ((avail < size - have + reserve)); then
       [[ -e $dest.part ]] || rm -f "$dest.part.etag"
       [[ -z $avail ]] && die "cannot tell how much room there is in $RAW/dem: not fetching 10 GB"
-      die "$(( (size - have) / 1000000000 )) GB more for the terrain model and $(( reserve / 1000000000 )) GB beside it" \
-        "do not fit in the $(( avail / 1000000000 )) GB free: not fetching it"
+      die "$(((size - have) / 1000000000)) GB more for the terrain model and $((reserve / 1000000000)) GB beside it" \
+        "do not fit in the $((avail / 1000000000)) GB free: not fetching it"
     fi
     echo "fetch $dest (10 GB)"
-    code=$(curl -fSL ${etag:+-C -} --max-filesize "$(( size - have ))" ${KANTE_DEM_MAX_TIME:+--max-time "$KANTE_DEM_MAX_TIME"} \
+    code=$(curl -fSL ${etag:+-C -} --max-filesize "$((size - have))" ${KANTE_DEM_MAX_TIME:+--max-time "$KANTE_DEM_MAX_TIME"} \
       -A "$UA" ${etag:+-H "If-Match: $etag"} -w '%{http_code}' -o "$dest.part" "$DEM_URL") || rc=$?
-    if (( rc )); then
-      { [[ -z $etag || $code == 412 || $code == 416 ]] || (( rc == 33 || rc == 23 || rc == 63 )); } && rm -f "$dest.part" "$dest.part.etag"
+    if ((rc)); then
+      { [[ -z $etag || $code == 412 || $code == 416 ]] || ((rc == 33 || rc == 23 || rc == 63)); } && rm -f "$dest.part" "$dest.part.etag"
       exit 1
     fi
   fi
@@ -224,17 +224,30 @@ fetch_elevation() {
   rm -f "$dest.part.etag"
 }
 case "$MODE" in
-  --register) register; exit ;;
-  --occupancy) occupancy 1; exit ;;
-  --search) search_inputs; exit ;;
-  --border) liechtenstein; border; exit ;;
-  --wikidata) fetch_wikidata; exit ;;
-  --elevation) fetch_elevation; exit ;;
+  --register)
+    register; exit
+    ;;
+  --occupancy)
+    occupancy 1; exit
+    ;;
+  --search)
+    search_inputs; exit
+    ;;
+  --border)
+    liechtenstein
+    border; exit
+    ;;
+  --wikidata)
+    fetch_wikidata; exit
+    ;;
+  --elevation)
+    fetch_elevation; exit
+    ;;
 esac
 timetable_year() { # self-contained: extracted by deploy/deploy.sh; switches on 2nd Sunday of December
   local d=${1:-$(date +%F)} y first
   y=${d:0:4}
-  first=$(( (7 - $(date -d "$y-12-01" +%u)) % 7 + 1 ))
+  first=$(((7 - $(date -d "$y-12-01" +%u)) % 7 + 1))
   [[ ! $d < $(printf '%s-12-%02d' "$y" $((first + 7))) ]] && echo $((y + 1)) || echo "$y"
 }
 dataset=${KANTE_GTFS_DATASET:-timetable-$(timetable_year)-gtfs2020}
@@ -259,7 +272,7 @@ if [[ $have != "$dataset" || $refresh -eq 1 || ! -s "$RAW"/gtfs/gtfs.zip ]]; the
   if fetch "$OTD/en/dataset/$dataset/permalink" "$RAW"/gtfs/gtfs.next.zip; then
     join_next "$RAW"/gtfs/gtfs.next.zip
     mv "$RAW"/gtfs/gtfs.next.zip "$RAW"/gtfs/gtfs.zip
-    echo "$dataset" > "$RAW"/gtfs/DATASET
+    echo "$dataset" >"$RAW"/gtfs/DATASET
   elif [[ -s "$RAW"/gtfs/gtfs.zip ]]; then
     warn "could not fetch $dataset; keeping ${have:-the timetable there is}"
   else

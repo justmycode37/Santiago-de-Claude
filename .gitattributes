@@ -1,3 +1,6 @@
+# Every text has LF, in the repository and on every computer, also in what `git archive` packs: the apps split their data at "\n", and Swift reads
+# "\r\n" as one letter, so rail-tunnels.txt was one endless line that filled the memory of the Mac that ran the tests
+* text=auto eol=lf
 *.onnx binary
 apps/android*/gradlew text eol=lf
 apps/android*/gradlew.bat text eol=crlf
@@ -12,3 +15,10 @@ engine/tools/pb/** linguist-generated=true
 data/vehicles3d/*.json -text
 # The engine's stored answers of the example trips (npm run examples)
 shared/example-trips/**/*.bin binary linguist-generated=true
+apps/ios/Santiago/Kante/Generated/** linguist-generated=true
+apps/web/src/line-color-data.ts linguist-generated=true
+**/vendor/** linguist-generated=true
+# Written by programs: not formatted either (tools/format.mts)
+apps/android/app/src/main/kotlin/app/omniroute/santiago/community/PlaceCatalog.kt linguist-generated=true
+apps/ios/SantiagoTests/Station3DFixture.swift linguist-generated=true
+apps/ios/SantiagoTests/Station3DParityData.swift linguist-generated=true

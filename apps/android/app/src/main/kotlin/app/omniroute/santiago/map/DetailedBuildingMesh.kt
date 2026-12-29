@@ -22,8 +22,11 @@ internal class DetailedPart(
     /** Three corners a triangle. */
     val indices: ShortArray,
 ) {
-    val vertexCount get() = positions.size / 4
-    val bytes get() = positions.size * 2L + indices.size * 2L
+    val vertexCount
+        get() = positions.size / 4
+
+    val bytes
+        get() = positions.size * 2L + indices.size * 2L
 }
 
 /**
@@ -38,7 +41,11 @@ internal class DetailedCellMesh(
     val scale: Double,
     val parts: List<DetailedPart>,
     /** Its box round the origin (m) and its tallest point over the ground (m): for culling and the depth range. */
-    val minX: Double, val minY: Double, val maxX: Double, val maxY: Double, val top: Double,
+    val minX: Double,
+    val minY: Double,
+    val maxX: Double,
+    val maxY: Double,
+    val top: Double,
     val triangles: Int,
     /** Pieces left out because a glass station stands there (StationLayer draws it instead). */
     val hiddenPieces: Int,
@@ -77,13 +84,18 @@ internal object DetailedMesher {
     )
 
     /**
-     * The mesh of a decoded cell, leaving out building pieces (or welded station wings) covered by
-     * [footprints] (matching `placeBases()` in `apps/web/src/app/buildings.ts`). [check] is called every few
-     * thousand corners and faces for cooperative cancellation. Null when nothing is left to draw.
+     * The mesh of a decoded cell, leaving out building pieces (or welded station wings) covered by [footprints]
+     * (matching `placeBases()` in `apps/web/src/app/buildings.ts`). [check] is called every few thousand corners and
+     * faces for cooperative cancellation. Null when nothing is left to draw.
      */
     fun build(
-        key: String, originLon: Double, originLat: Double, c: CellBuildings, frame: WorldFrame,
-        footprints: GlassFootprints = GlassFootprints.EMPTY, check: () -> Unit = {},
+        key: String,
+        originLon: Double,
+        originLat: Double,
+        c: CellBuildings,
+        frame: WorldFrame,
+        footprints: GlassFootprints = GlassFootprints.EMPTY,
+        check: () -> Unit = {},
     ): DetailedCellMesh? {
         val n = c.x.size
         if (n == 0 || c.triangles.isEmpty()) return null
@@ -103,7 +115,9 @@ internal object DetailedMesher {
             val x = (c.x[i] - ox) / stretch
             val y = (c.y[i] - oy) / stretch
             val h = (c.h[i] - c.pieceMin[c.pieceOf[i]]).coerceAtLeast(0.0)
-            rx[i] = x; ry[i] = y; z[i] = h
+            rx[i] = x
+            ry[i] = y
+            z[i] = h
             if (x < cellMinX) cellMinX = x
             if (x > cellMaxX) cellMaxX = x
             if (y < cellMinY) cellMinY = y
@@ -116,13 +130,31 @@ internal object DetailedMesher {
         val glass = footprints.at(originLon, originLat, stretch, cellMinX, cellMinY, cellMaxX, cellMaxY)
         val filter = if (glass == null) null else filterGlass(rx, ry, z, c.triangles, c.pieceOf, c.pieces, glass, check)
         check()
-        return packMesh(key, originLon, originLat, c, rx, ry, z, reach, filter?.hidden, filter?.dropTri, filter?.hiddenCount ?: 0, check)
+        return packMesh(
+            key,
+            originLon,
+            originLat,
+            c,
+            rx,
+            ry,
+            z,
+            reach,
+            filter?.hidden,
+            filter?.dropTri,
+            filter?.hiddenCount ?: 0,
+            check,
+        )
     }
 
     /** Point-sample overload preserved for legacy callers and unit tests. */
     fun build(
-        key: String, originLon: Double, originLat: Double, c: CellBuildings, frame: WorldFrame,
-        stations: DoubleArray, check: () -> Unit = {},
+        key: String,
+        originLon: Double,
+        originLat: Double,
+        c: CellBuildings,
+        frame: WorldFrame,
+        stations: DoubleArray,
+        check: () -> Unit = {},
     ): DetailedCellMesh? {
         if (stations.isEmpty()) return build(key, originLon, originLat, c, frame, GlassFootprints.EMPTY, check)
         val n = c.x.size
@@ -180,11 +212,16 @@ internal object DetailedMesher {
         var indices = 0
         var part = 0
         var triangles = 0
-        var minX = Double.POSITIVE_INFINITY; var minY = Double.POSITIVE_INFINITY
-        var maxX = Double.NEGATIVE_INFINITY; var maxY = Double.NEGATIVE_INFINITY; var top = 0.0
+        var minX = Double.POSITIVE_INFINITY
+        var minY = Double.POSITIVE_INFINITY
+        var maxX = Double.NEGATIVE_INFINITY
+        var maxY = Double.NEGATIVE_INFINITY
+        var top = 0.0
         fun flush() {
             if (indices > 0) parts.add(DetailedPart(pos.copyOf(vertices * 4), idx.copyOf(indices)))
-            vertices = 0; indices = 0; part++
+            vertices = 0
+            indices = 0
+            part++
         }
         fun put(v: Int) {
             if (owner[v] != part) {
@@ -212,7 +249,9 @@ internal object DetailedMesher {
             if (f and 4095 == 0) check()
             val triIdx = f++
             val k = triIdx * 3
-            val a = t[k]; val b = t[k + 1]; val d = t[k + 2]
+            val a = t[k]
+            val b = t[k + 1]
+            val d = t[k + 2]
             if (hidden != null && hidden[c.pieceOf[a]]) continue
             if (dropTri != null && dropTri[triIdx]) continue
             if (z[a] <= FLOOR && z[b] <= FLOOR && z[d] <= FLOOR) continue
@@ -223,13 +262,25 @@ internal object DetailedMesher {
             if (owner[d] != part) need++
             if (vertices + need > MAX_VERTICES) flush()
             if (indices + 3 > idx.size) idx = idx.copyOf(idx.size * 2)
-            put(a); put(b); put(d)
+            put(a)
+            put(b)
+            put(d)
             triangles++
         }
         flush()
         if (triangles == 0) return null
         return DetailedCellMesh(
-            key, originLon, originLat, scale, parts, minX, minY, maxX, maxY, top, triangles,
+            key,
+            originLon,
+            originLat,
+            scale,
+            parts,
+            minX,
+            minY,
+            maxX,
+            maxY,
+            top,
+            triangles,
             hiddenCount,
         )
     }
@@ -247,12 +298,15 @@ internal object DetailedMesher {
         if (pieces == 0 || triangles.isEmpty()) return null
         val box = DoubleArray(pieces * 4)
         for (p in 0 until pieces) {
-            box[4 * p] = Double.POSITIVE_INFINITY; box[4 * p + 1] = Double.POSITIVE_INFINITY
-            box[4 * p + 2] = Double.NEGATIVE_INFINITY; box[4 * p + 3] = Double.NEGATIVE_INFINITY
+            box[4 * p] = Double.POSITIVE_INFINITY
+            box[4 * p + 1] = Double.POSITIVE_INFINITY
+            box[4 * p + 2] = Double.NEGATIVE_INFINITY
+            box[4 * p + 3] = Double.NEGATIVE_INFINITY
         }
         for (i in rx.indices) {
             val o = 4 * pieceOf[i]
-            val x = rx[i]; val y = ry[i]
+            val x = rx[i]
+            val y = ry[i]
             if (x < box[o]) box[o] = x
             if (y < box[o + 1]) box[o + 1] = y
             if (x > box[o + 2]) box[o + 2] = x
@@ -278,10 +332,15 @@ internal object DetailedMesher {
             val a = triangles[k]
             val p = pieceOf[a]
             if (!candidate[p]) continue
-            val b = triangles[k + 1]; val d = triangles[k + 2]
+            val b = triangles[k + 1]
+            val d = triangles[k + 2]
             if (z[a] <= FLOOR && z[b] <= FLOOR && z[d] <= FLOOR) continue
-            val ux = rx[b] - rx[a]; val uy = ry[b] - ry[a]; val uz = z[b] - z[a]
-            val vx = rx[d] - rx[a]; val vy = ry[d] - ry[a]; val vz = z[d] - z[a]
+            val ux = rx[b] - rx[a]
+            val uy = ry[b] - ry[a]
+            val uz = z[b] - z[a]
+            val vx = rx[d] - rx[a]
+            val vy = ry[d] - ry[a]
+            val vz = z[d] - z[a]
             val nz = ux * vy - uy * vx
             if (abs(nz) <= 1e-6) continue
             val nx = uy * vz - uz * vy
@@ -328,10 +387,15 @@ internal object DetailedMesher {
                 val a = triangles[k]
                 val p = pieceOf[a]
                 if (!wallOnly[p]) continue
-                val b = triangles[k + 1]; val d = triangles[k + 2]
+                val b = triangles[k + 1]
+                val d = triangles[k + 2]
                 if (z[a] <= FLOOR && z[b] <= FLOOR && z[d] <= FLOOR) continue
-                val ux = rx[b] - rx[a]; val uy = ry[b] - ry[a]; val uz = z[b] - z[a]
-                val vx = rx[d] - rx[a]; val vy = ry[d] - ry[a]; val vz = z[d] - z[a]
+                val ux = rx[b] - rx[a]
+                val uy = ry[b] - ry[a]
+                val uz = z[b] - z[a]
+                val vx = rx[d] - rx[a]
+                val vy = ry[d] - ry[a]
+                val vz = z[d] - z[a]
                 val nx = uy * vz - uz * vy
                 val ny = uz * vx - ux * vz
                 val nz = ux * vy - uy * vx
@@ -365,10 +429,15 @@ internal object DetailedMesher {
                 val a = triangles[k]
                 val p = pieceOf[a]
                 if (!split[p]) continue
-                val b = triangles[k + 1]; val d = triangles[k + 2]
+                val b = triangles[k + 1]
+                val d = triangles[k + 2]
                 if (z[a] <= FLOOR && z[b] <= FLOOR && z[d] <= FLOOR) continue
-                val ux = rx[b] - rx[a]; val uy = ry[b] - ry[a]; val uz = z[b] - z[a]
-                val vx = rx[d] - rx[a]; val vy = ry[d] - ry[a]; val vz = z[d] - z[a]
+                val ux = rx[b] - rx[a]
+                val uy = ry[b] - ry[a]
+                val uz = z[b] - z[a]
+                val vx = rx[d] - rx[a]
+                val vy = ry[d] - ry[a]
+                val vz = z[d] - z[a]
                 val nz = ux * vy - uy * vx
                 val nx = uy * vz - uz * vy
                 val ny = uz * vx - ux * vz
@@ -383,7 +452,9 @@ internal object DetailedMesher {
                 if (cov >= 0.5) {
                     drop[f] = true
                     splitDropped[p] = true
-                    droppedCols.add(ca); droppedCols.add(cb); droppedCols.add(cd)
+                    droppedCols.add(ca)
+                    droppedCols.add(cb)
+                    droppedCols.add(cd)
                 } else {
                     splitKept[p] = true
                     recordColMax(keptColMaxZ, ca, z[a])
@@ -408,7 +479,8 @@ internal object DetailedMesher {
                     continue
                 }
                 if (isRoofTri[f]) continue
-                val b = triangles[k + 1]; val d = triangles[k + 2]
+                val b = triangles[k + 1]
+                val d = triangles[k + 2]
                 if (z[a] <= FLOOR && z[b] <= FLOOR && z[d] <= FLOOR) continue
                 val ca = columnKey(p, rx[a], ry[a])
                 val cb = columnKey(p, rx[b], ry[b])
@@ -421,16 +493,18 @@ internal object DetailedMesher {
                 val capA = keptColMaxZ[ca]
                 val capB = keptColMaxZ[cb]
                 val capD = keptColMaxZ[cd]
-                if ((capA != null && z[a] > capA + WALL_ROOF_TOL) ||
-                    (capB != null && z[b] > capB + WALL_ROOF_TOL) ||
-                    (capD != null && z[d] > capD + WALL_ROOF_TOL)
+                if (
+                    (capA != null && z[a] > capA + WALL_ROOF_TOL) ||
+                        (capB != null && z[b] > capB + WALL_ROOF_TOL) ||
+                        (capD != null && z[d] > capD + WALL_ROOF_TOL)
                 ) {
                     drop[f] = true
                     droppedAnyTri = true
                     continue
                 }
-                if ((capA == null || capB == null || capD == null) &&
-                    glass.contains((rx[a] + rx[b] + rx[d]) / 3.0, (ry[a] + ry[b] + ry[d]) / 3.0)
+                if (
+                    (capA == null || capB == null || capD == null) &&
+                        glass.contains((rx[a] + rx[b] + rx[d]) / 3.0, (ry[a] + ry[b] + ry[d]) / 3.0)
                 ) {
                     drop[f] = true
                     droppedAnyTri = true
@@ -450,15 +524,18 @@ internal object DetailedMesher {
     }
 
     /**
-     * Interior barycentric coverage [0..1] of a roof triangle. Sampling strictly inside the
-     * triangle (>= 15-20% inset from every edge) prevents a 0 m shared party wall with a station
-     * from falsely triggering coverage on the adjacent city building.
+     * Interior barycentric coverage [0..1] of a roof triangle. Sampling strictly inside the triangle (>= 15-20% inset
+     * from every edge) prevents a 0 m shared party wall with a station from falsely triggering coverage on the adjacent
+     * city building.
      */
     private fun roofCoverage(
         glass: GlassLocal,
-        ax: Double, ay: Double,
-        bx: Double, by: Double,
-        cx: Double, cy: Double,
+        ax: Double,
+        ay: Double,
+        bx: Double,
+        by: Double,
+        cx: Double,
+        cy: Double,
         planArea: Double,
     ): Double {
         val mx = (ax + bx + cx) / 3.0
@@ -489,8 +566,8 @@ internal object DetailedMesher {
     /**
      * Brings each piece down onto flat ground, in place: [z] comes in as metres over the piece's lowest corner. The
      * foot of every wall (the lowest corner of a vertical edge with a wall over it) that lies on the piece's ground (a
-     * plane fitted through those feet, lower ones first, so a set-back storey standing on a lower roof is not taken
-     * for ground) goes to 0, so a building on a slope stands on the map with all its walls. Roofs keep their heights.
+     * plane fitted through those feet, lower ones first, so a set-back storey standing on a lower roof is not taken for
+     * ground) goes to 0, so a building on a slope stands on the map with all its walls. Roofs keep their heights.
      */
     fun ground(rx: DoubleArray, ry: DoubleArray, z: DoubleArray, pieceOf: IntArray, pieces: Int) {
         val n = z.size
@@ -503,11 +580,16 @@ internal object DetailedMesher {
         for (i in 0 until n) {
             val qx = Math.round(rx[i] / COLUMN)
             val qy = Math.round(ry[i] / COLUMN)
-            val key = (pieceOf[i].toLong() shl 40) or (((qx + 0x80000) and 0xFFFFF) shl 20) or ((qy + 0x80000) and 0xFFFFF)
+            val key =
+                (pieceOf[i].toLong() shl 40) or (((qx + 0x80000) and 0xFFFFF) shl 20) or ((qy + 0x80000) and 0xFFFFF)
             val g = groups[key]
             if (g == null) {
-                if (count == low.size) { low = low.copyOf(count * 2); high = high.copyOf(count * 2) }
-                low[count] = i; high[count] = z[i]
+                if (count == low.size) {
+                    low = low.copyOf(count * 2)
+                    high = high.copyOf(count * 2)
+                }
+                low[count] = i
+                high[count] = z[i]
                 groups[key] = count++
             } else {
                 if (z[i] < z[low[g]]) low[g] = i
@@ -519,7 +601,10 @@ internal object DetailedMesher {
         val isFoot = BooleanArray(n)
         for (g in 0 until count) {
             val i = low[g]
-            if (z[i] <= FOOT_ABOVE || high[g] - z[i] >= WALL) { isFoot[i] = true; perPiece[pieceOf[i] + 1]++ }
+            if (z[i] <= FOOT_ABOVE || high[g] - z[i] >= WALL) {
+                isFoot[i] = true
+                perPiece[pieceOf[i] + 1]++
+            }
         }
         for (p in 0 until pieces) perPiece[p + 1] += perPiece[p]
         val feet = IntArray(perPiece[pieces])
@@ -527,7 +612,8 @@ internal object DetailedMesher {
         for (i in 0 until n) if (isFoot[i]) feet[fill[pieceOf[i]]++] = i
         val plane = DoubleArray(3)
         for (p in 0 until pieces) {
-            val from = perPiece[p]; val to = perPiece[p + 1]
+            val from = perPiece[p]
+            val to = perPiece[p + 1]
             if (to - from == 0) continue
             fitGround(feet, from, to, rx, ry, z, plane)
             for (f in from until to) {
@@ -544,23 +630,55 @@ internal object DetailedMesher {
      * The ground plane z = a + b·x + c·y under a piece's wall feet ([feet] from..to), into [out]: least squares, then
      * again without the feet well over it (set-backs), twice. Flat (the lowest foot) when the fit is not to be trusted.
      */
-    fun fitGround(feet: IntArray, from: Int, to: Int, x: DoubleArray, y: DoubleArray, z: DoubleArray, out: DoubleArray) {
-        out[0] = 0.0; out[1] = 0.0; out[2] = 0.0
+    fun fitGround(
+        feet: IntArray,
+        from: Int,
+        to: Int,
+        x: DoubleArray,
+        y: DoubleArray,
+        z: DoubleArray,
+        out: DoubleArray,
+    ) {
+        out[0] = 0.0
+        out[1] = 0.0
+        out[2] = 0.0
         if (to - from < 3) return
-        var cx = 0.0; var cy = 0.0
-        for (f in from until to) { cx += x[feet[f]]; cy += y[feet[f]] }
-        cx /= (to - from); cy /= (to - from)
+        var cx = 0.0
+        var cy = 0.0
+        for (f in from until to) {
+            cx += x[feet[f]]
+            cy += y[feet[f]]
+        }
+        cx /= (to - from)
+        cy /= (to - from)
         var cut = Double.POSITIVE_INFINITY
-        var a = 0.0; var b = 0.0; var c = 0.0
+        var a = 0.0
+        var b = 0.0
+        var c = 0.0
         for (pass in 0 until 3) {
-            var s = 0.0; var sx = 0.0; var sy = 0.0; var sxx = 0.0; var syy = 0.0; var sxy = 0.0
-            var sz = 0.0; var sxz = 0.0; var syz = 0.0
+            var s = 0.0
+            var sx = 0.0
+            var sy = 0.0
+            var sxx = 0.0
+            var syy = 0.0
+            var sxy = 0.0
+            var sz = 0.0
+            var sxz = 0.0
+            var syz = 0.0
             for (f in from until to) {
                 val i = feet[f]
-                val px = x[i] - cx; val py = y[i] - cy
+                val px = x[i] - cx
+                val py = y[i] - cy
                 if (pass > 0 && z[i] - (a + b * px + c * py) > cut) continue
-                s += 1; sx += px; sy += py; sxx += px * px; syy += py * py; sxy += px * py
-                sz += z[i]; sxz += px * z[i]; syz += py * z[i]
+                s += 1
+                sx += px
+                sy += py
+                sxx += px * px
+                syy += py * py
+                sxy += px * py
+                sz += z[i]
+                sxz += px * z[i]
+                syz += py * z[i]
             }
             if (s < 3) break
             // Solve [s sx sy; sx sxx sxy; sy sxy syy] (a b c) = (sz sxz syz) by Cramer.
@@ -568,7 +686,9 @@ internal object DetailedMesher {
             val scaleDet = s * sxx * syy
             if (scaleDet <= 0 || abs(det) < 1e-9 * scaleDet) {
                 // Collinear feet (a single wall): its ground is a line; take it flat at its mean.
-                a = sz / s; b = 0.0; c = 0.0
+                a = sz / s
+                b = 0.0
+                c = 0.0
             } else {
                 a = (sz * (sxx * syy - sxy * sxy) - sx * (sxz * syy - sxy * syz) + sy * (sxz * sxy - sxx * syz)) / det
                 b = (s * (sxz * syy - syz * sxy) - sz * (sx * syy - sxy * sy) + sy * (sx * syz - sxz * sy)) / det
@@ -577,18 +697,27 @@ internal object DetailedMesher {
             cut = if (pass == 0) 2.5 else GROUND_FIT
         }
         if (abs(b) > MAX_SLOPE || abs(c) > MAX_SLOPE || !a.isFinite() || !b.isFinite() || !c.isFinite()) return
-        out[0] = a - b * cx - c * cy; out[1] = b; out[2] = c
+        out[0] = a - b * cx - c * cy
+        out[1] = b
+        out[2] = c
     }
 
     /** Pieces whose plan covers one of [samples] (x, y pairs, the same metres), or null when none can. */
     fun hiddenPieces(
-        rx: DoubleArray, ry: DoubleArray, triangles: IntArray, pieceOf: IntArray, pieces: Int, samples: DoubleArray,
+        rx: DoubleArray,
+        ry: DoubleArray,
+        triangles: IntArray,
+        pieceOf: IntArray,
+        pieces: Int,
+        samples: DoubleArray,
     ): BooleanArray? {
         if (samples.size < 2 || pieces == 0) return null
         val box = DoubleArray(pieces * 4)
         for (p in 0 until pieces) {
-            box[4 * p] = Double.POSITIVE_INFINITY; box[4 * p + 1] = Double.POSITIVE_INFINITY
-            box[4 * p + 2] = Double.NEGATIVE_INFINITY; box[4 * p + 3] = Double.NEGATIVE_INFINITY
+            box[4 * p] = Double.POSITIVE_INFINITY
+            box[4 * p + 1] = Double.POSITIVE_INFINITY
+            box[4 * p + 2] = Double.NEGATIVE_INFINITY
+            box[4 * p + 3] = Double.NEGATIVE_INFINITY
         }
         for (i in rx.indices) {
             val o = 4 * pieceOf[i]
@@ -602,10 +731,17 @@ internal object DetailedMesher {
         for (p in 0 until pieces) {
             val o = 4 * p
             for (s in 0 until samples.size / 2) {
-                val sx = samples[2 * s]; val sy = samples[2 * s + 1]
-                if (sx >= box[o] - STATION_MARGIN && sx <= box[o + 2] + STATION_MARGIN &&
-                    sy >= box[o + 1] - STATION_MARGIN && sy <= box[o + 3] + STATION_MARGIN) {
-                    candidate[p] = true; any = true; break
+                val sx = samples[2 * s]
+                val sy = samples[2 * s + 1]
+                if (
+                    sx >= box[o] - STATION_MARGIN &&
+                        sx <= box[o + 2] + STATION_MARGIN &&
+                        sy >= box[o + 1] - STATION_MARGIN &&
+                        sy <= box[o + 3] + STATION_MARGIN
+                ) {
+                    candidate[p] = true
+                    any = true
+                    break
                 }
             }
         }
@@ -613,13 +749,16 @@ internal object DetailedMesher {
         val hidden = BooleanArray(pieces)
         var k = 0
         while (k < triangles.size) {
-            val a = triangles[k]; val b = triangles[k + 1]; val c = triangles[k + 2]
+            val a = triangles[k]
+            val b = triangles[k + 1]
+            val c = triangles[k + 2]
             k += 3
             val p = pieceOf[a]
             if (!candidate[p] || hidden[p]) continue
             for (s in 0 until samples.size / 2) {
                 if (inTriangle(samples[2 * s], samples[2 * s + 1], rx[a], ry[a], rx[b], ry[b], rx[c], ry[c])) {
-                    hidden[p] = true; break
+                    hidden[p] = true
+                    break
                 }
             }
         }
@@ -627,7 +766,16 @@ internal object DetailedMesher {
     }
 
     /** Whether (px, py) lies in the triangle's plan (either winding; edges count). */
-    fun inTriangle(px: Double, py: Double, ax: Double, ay: Double, bx: Double, by: Double, cx: Double, cy: Double): Boolean {
+    fun inTriangle(
+        px: Double,
+        py: Double,
+        ax: Double,
+        ay: Double,
+        bx: Double,
+        by: Double,
+        cx: Double,
+        cy: Double,
+    ): Boolean {
         val d1 = (px - bx) * (ay - by) - (ax - bx) * (py - by)
         val d2 = (px - cx) * (by - cy) - (bx - cx) * (py - cy)
         val d3 = (px - ax) * (cy - ay) - (cx - ax) * (py - ay)

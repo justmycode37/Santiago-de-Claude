@@ -1,7 +1,5 @@
 package app.omniroute.santiago.terrain
 
-import app.omniroute.santiago.ui.MapSystemBars
-
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -30,6 +28,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.ui.LocalReducedMotion
+import app.omniroute.santiago.ui.MapSystemBars
 import app.omniroute.santiago.ui.SantiagoTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -52,14 +51,15 @@ class TerrainControlsTest {
     @get:Rule val ui = createEmptyComposeRule()
     private lateinit var host: ActivityController<ComponentActivity>
 
-    private val defaultCamera = TerrainCamera(
-        targetX = 0.0,
-        targetY = 0.0,
-        targetZ = 540.0,
-        zoom = 13.0,
-        pitchDeg = 55.0,
-        bearingDeg = 35.0,
-    )
+    private val defaultCamera =
+        TerrainCamera(
+            targetX = 0.0,
+            targetY = 0.0,
+            targetZ = 540.0,
+            zoom = 13.0,
+            pitchDeg = 55.0,
+            bearingDeg = 35.0,
+        )
 
     private val defaultCredit = "© swisstopo · © Mapterhorn (swissALTI3D)"
 
@@ -69,16 +69,17 @@ class TerrainControlsTest {
         userMetres: Double? = null,
         statusText: String? = null,
         canRetry: Boolean = false,
-    ) = TerrainReadoutState(
-        groundMetres = 540.0,
-        userMetres = userMetres,
-        scaleBar = ScaleBar(metres = 200.0, widthDp = 64.0, label = "200 m"),
-        routeStats = routeStats,
-        statusText = statusText,
-        canRetry = canRetry,
-        satellite = satellite,
-        attribution = defaultCredit,
-    )
+    ) =
+        TerrainReadoutState(
+            groundMetres = 540.0,
+            userMetres = userMetres,
+            scaleBar = ScaleBar(metres = 200.0, widthDp = 64.0, label = "200 m"),
+            routeStats = routeStats,
+            statusText = statusText,
+            canRetry = canRetry,
+            satellite = satellite,
+            attribution = defaultCredit,
+        )
 
     @Before
     fun setup() {
@@ -127,12 +128,13 @@ class TerrainControlsTest {
         assertEquals(0, noop.durationMs)
 
         // Non-bearing zoom/tilt glide preserves live bearing (e.g. while orbiting) and chains targets
-        val zoomGlide = TerrainCameraMotion.plan(
-            from = defaultCamera,
-            to = defaultCamera.zoomBy(1.0),
-            reducedMotion = false,
-            animatesBearing = false,
-        )
+        val zoomGlide =
+            TerrainCameraMotion.plan(
+                from = defaultCamera,
+                to = defaultCamera.zoomBy(1.0),
+                reducedMotion = false,
+                animatesBearing = false,
+            )
         assertEquals(defaultCamera.bearingDeg, zoomGlide.at(0.5).bearingDeg, 1e-6)
         val orbitedMid = defaultCamera.copy(zoom = 13.4, bearingDeg = 82.0)
         val chainedBase = TerrainCameraMotion.baseCamera(orbitedMid, zoomGlide)
@@ -142,11 +144,21 @@ class TerrainControlsTest {
         // Responsive rail layout picks SingleColumn in portrait and TwoColumn in tight landscape height
         assertEquals(
             TerrainRailLayout.SingleColumn,
-            terrainRailLayout(availableHeight = 760.dp, hasUserLocation = true, hasRoute = true, showQuickStopOrbit = false),
+            terrainRailLayout(
+                availableHeight = 760.dp,
+                hasUserLocation = true,
+                hasRoute = true,
+                showQuickStopOrbit = false,
+            ),
         )
         assertEquals(
             TerrainRailLayout.TwoColumn,
-            terrainRailLayout(availableHeight = 320.dp, hasUserLocation = false, hasRoute = false, showQuickStopOrbit = false),
+            terrainRailLayout(
+                availableHeight = 320.dp,
+                hasUserLocation = false,
+                hasRoute = false,
+                showQuickStopOrbit = false,
+            ),
         )
     }
 
@@ -276,11 +288,14 @@ class TerrainControlsTest {
         assertEquals(1, fitClicks)
 
         // While collapsed, no ghost clickable accessibility nodes leak from the popover
-        val collapsedClickables = ui.onAllNodes(
-            hasClickAction() and SemanticsMatcher("visible to accessibility") {
-                SemanticsProperties.HideFromAccessibility !in it.config
-            },
-        ).fetchSemanticsNodes()
+        val collapsedClickables =
+            ui.onAllNodes(
+                    hasClickAction() and
+                        SemanticsMatcher("visible to accessibility") {
+                            SemanticsProperties.HideFromAccessibility !in it.config
+                        },
+                )
+                .fetchSemanticsNodes()
         // Back + Compass + ZoomIn + ZoomOut + Layers + Locate + Fit + More + Compact readout toggle = 9
         assertEquals(9, collapsedClickables.size)
 
@@ -288,7 +303,10 @@ class TerrainControlsTest {
         ui.onNodeWithContentDescription("More").performClick()
         assertEquals(
             "Expanded",
-            ui.onNodeWithContentDescription("More").fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription),
+            ui.onNodeWithContentDescription("More")
+                .fetchSemanticsNode()
+                .config
+                .getOrNull(SemanticsProperties.StateDescription),
         )
         ui.onNodeWithContentDescription("Tilt less").assertIsDisplayed().performClick()
         ui.onNodeWithContentDescription("Tilt more").assertIsDisplayed().performClick()
@@ -312,15 +330,16 @@ class TerrainControlsTest {
     fun readoutPillExpandsFullRouteAndPositionDetailsAndStatusRetryWorks() {
         var detailsExpanded by mutableStateOf(false)
         var retryClicks = 0
-        val stats = RouteStats(
-            metres = 4200.0,
-            minM = 510.0,
-            maxM = 680.0,
-            ascentM = 170.0,
-            descentM = 45.0,
-            approximate = false,
-            demZoom = 12,
-        )
+        val stats =
+            RouteStats(
+                metres = 4200.0,
+                minM = 510.0,
+                maxM = 680.0,
+                ascentM = 170.0,
+                descentM = 45.0,
+                approximate = false,
+                demZoom = 12,
+            )
 
         host.get().setContent {
             SantiagoTheme("en", dark = false) {
@@ -330,13 +349,14 @@ class TerrainControlsTest {
                     orbit = false,
                     hasRoute = true,
                     hasUserLocation = true,
-                    readout = sampleReadout(
-                        satellite = true,
-                        routeStats = stats,
-                        userMetres = 545.0,
-                        statusText = "Some tiles could not be loaded.",
-                        canRetry = true,
-                    ),
+                    readout =
+                        sampleReadout(
+                            satellite = true,
+                            routeStats = stats,
+                            userMetres = 545.0,
+                            statusText = "Some tiles could not be loaded.",
+                            canRetry = true,
+                        ),
                     controlsExpanded = false,
                     onControlsExpandedChange = {},
                     detailsExpanded = detailsExpanded,
@@ -361,7 +381,10 @@ class TerrainControlsTest {
 
         // Status banner carries polite live region and Retry action
         val statusNode = ui.onNodeWithText("Some tiles could not be loaded.").assertIsDisplayed()
-        assertEquals(LiveRegionMode.Polite, statusNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.LiveRegion))
+        assertEquals(
+            LiveRegionMode.Polite,
+            statusNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.LiveRegion),
+        )
         ui.onNodeWithText("Retry").assertIsDisplayed().performClick()
         assertEquals(1, retryClicks)
 
@@ -479,7 +502,16 @@ class TerrainControlsTest {
         assertTrue(backNode.boundsInRoot.right <= 361f && backNode.boundsInRoot.bottom <= 321f)
         assertTrue(creditNode.boundsInRoot.bottom <= 321f)
 
-        for (desc in listOf("Turn to north", "Zoom in", "Zoom out", "Show satellite images", "Show my position", "Show the whole route", "More")) {
+        for (desc in
+            listOf(
+                "Turn to north",
+                "Zoom in",
+                "Zoom out",
+                "Show satellite images",
+                "Show my position",
+                "Show the whole route",
+                "More",
+            )) {
             val bounds = ui.onNodeWithContentDescription(desc).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertTrue("$desc exceeded width: $bounds", bounds.left >= -1f && bounds.right <= 361f)
             assertTrue("$desc exceeded height: $bounds", bounds.top >= -1f && bounds.bottom <= 321f)

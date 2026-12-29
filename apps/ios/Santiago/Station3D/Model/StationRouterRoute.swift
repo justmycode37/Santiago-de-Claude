@@ -23,28 +23,57 @@ nonisolated extension StationRouter {
             let k1 = fromStop.map { platformKey($0.ref) } ?? "", k2 = toStop.map { platformKey($0.ref) } ?? ""
             if let toStop, fromStop == nil || k1 == k2 {
                 label = !toStop.ref.isEmpty ? Berth(toStop.mode).stay(toStop.ref)
-                    : toStop.name.isEmpty ? String(localized: "You are at the stop") : String(localized: "You are at \(toStop.name)")
+                    : toStop.name
+                    .isEmpty ? String(localized: "You are at the stop") :
+                    String(localized: "You are at \(toStop.name)")
             } else if let toStop {
-                label = Berth(toStop.mode) == .platform ? String(localized: "\(label) is across the same platform") : String(localized: "\(label) is at the same stop")
+                label = Berth(toStop.mode) == .platform ? String(localized: "\(label) is across the same platform") :
+                    String(localized: "\(label) is at the same stop")
             } else {
-                label = name.map { String(localized: "You are at \($0)") } ?? String(localized: "You are at the destination")
+                label = name
+                    .map { String(localized: "You are at \($0)") } ?? String(localized: "You are at the destination")
             }
         }
         let steps: [Step]
         if still {
-            steps = [Step(kind: .arrive, from: 0, to: 1, level: pts[0].level, toLevel: pts[1].level, dir: nil, len: 0, seconds: 0, text: label)]
+            steps = [Step(
+                kind: .arrive,
+                from: 0,
+                to: 1,
+                level: pts[0].level,
+                toLevel: pts[1].level,
+                dir: nil,
+                len: 0,
+                seconds: 0,
+                text: label
+            )]
         } else {
-            steps = buildSteps(P, pts, segs, StepContext(toStop: incomplete ? nil : toStop, fromStop: fromStop, label: label,
-                                                        toSectors: incomplete ? nil : dc?.sectors))
+            steps = buildSteps(
+                P,
+                pts,
+                segs,
+                StepContext(toStop: incomplete ? nil : toStop, fromStop: fromStop, label: label,
+                            toSectors: incomplete ? nil : dc?.sectors)
+            )
         }
         var dists = [0.0]
         var length = 0.0, seconds = 0.0
         for s in segs { length += s.len; seconds += s.time; dists.append(jsRound(length * 100) / 100) }
         if still { dists.append(0) }
-        func rd(_ v: Double) -> Double { jsRound(v * 100) / 100 }
-        var out = Route(points: pts.map { XYL(rd($0.x), rd($0.y), rd($0.level)) }, nodes: r.nodes, length: Int(jsRound(length)),
-                        seconds: Int(jsRound(seconds)), steps: steps, dists: dists, edges: still ? [-1] : segs.map(\.edge),
-                        fromDist: rd(sc?.dist ?? 0), toDist: 0)
+        func rd(_ v: Double) -> Double {
+            jsRound(v * 100) / 100
+        }
+        var out = Route(
+            points: pts.map { XYL(rd($0.x), rd($0.y), rd($0.level)) },
+            nodes: r.nodes,
+            length: Int(jsRound(length)),
+            seconds: Int(jsRound(seconds)),
+            steps: steps,
+            dists: dists,
+            edges: still ? [-1] : segs.map(\.edge),
+            fromDist: rd(sc?.dist ?? 0),
+            toDist: 0
+        )
         if incomplete, let w = Q.wantedPoint {
             out.toDist = rd(hypot(pts[pts.count - 1].x - w.x, pts[pts.count - 1].y - w.y))
         } else { out.toDist = rd(dc?.dist ?? 0) }
@@ -53,8 +82,14 @@ nonisolated extension StationRouter {
             var fa = assumed(P, model.stops[si], pts[0], segs, atStart: true)
             // name the sector the way sectorTimes does, when the start is at that sector
             if let sec = fa.sector, case .stop(let ref, _, _) = from,
-               let st = sectorTimes(model, from: .stop(StopRef(uic: ref.uic, ref: platformKey(model.stops[si].ref))), to: to, prefs: prefs),
-               st.best != sec, sectorDist(P, platformKey(model.stops[si].ref), st.best, pts[0]) <= 25 {
+               let st = sectorTimes(
+                   model,
+                   from: .stop(StopRef(uic: ref.uic, ref: platformKey(model.stops[si].ref))),
+                   to: to,
+                   prefs: prefs
+               ),
+               st.best != sec, sectorDist(P, platformKey(model.stops[si].ref), st.best, pts[0]) <= 25
+            {
                 fa.text = fa.text.replacingOccurrences(of: "sector \(sec)", with: "sector \(st.best)")
                 fa.sector = st.best
             }
@@ -71,7 +106,9 @@ nonisolated extension StationRouter {
         out.toAt = !incomplete && (dc?.at ?? false)
         var sentences: [String] = []
         var relaxed: [Relaxed] = []
-        if r.used & (V_WCF | V_STEEP) != 0 || (S.wheel && r.used & (V_STAIRS | V_ESC) != 0) { relaxed.append(.wheelchair) }
+        if r
+            .used & (V_WCF | V_STEEP) != 0 ||
+            (S.wheel && r.used & (V_STAIRS | V_ESC) != 0) { relaxed.append(.wheelchair) }
         if S.stepFree && r.used & (V_STAIRS | V_ESC) != 0 { relaxed.append(.stepFree) }
         if S.noEsc && r.used & V_ESC != 0 { relaxed.append(.noEscalators) }
         if !relaxed.isEmpty {
@@ -86,7 +123,10 @@ nonisolated extension StationRouter {
         if !pl.closures.isEmpty {
             out.closed = pl.closures
             let said = pl.closures.filter { c in
-                !(c.what == "stop" && c.note == nil && pl.closures.contains { a in a.what == "area" && (a.ref ?? "").split(separator: "/").map(String.init).contains(platformKey(c.ref)) })
+                !(c.what == "stop" && c.note == nil && pl.closures.contains { a in
+                    a.what == "area" && (a.ref ?? "").split(separator: "/").map(String.init)
+                        .contains(platformKey(c.ref))
+                })
             }
             var seen = Set<String>()
             let texts = said.map(closureSentence).filter { seen.insert($0).inserted }
@@ -121,7 +161,10 @@ nonisolated extension StationRouter {
         var seenSrc = Set<Int>(), seenKey = Set<String>()
         func addClosure(_ c: ClosureInfo, id: Int?) {
             if let id, !seenSrc.insert(id).inserted { return }
-            let key = c.note.map { "\(c.what == "stop" || c.what == "entrance" ? c.what + (c.ref ?? "") + (c.name ?? "") : "way")|\($0)" }
+            let key = c.note
+                .map {
+                    "\(c.what == "stop" || c.what == "entrance" ? c.what + (c.ref ?? "") + (c.name ?? "") : "way")|\($0)"
+                }
                 ?? "\(c.what)|\(c.kind ?? "")|\(c.name ?? "")|\(c.ref ?? "")|\(c.until ?? "")"
             if !seenKey.insert(key).inserted { return }
             closures.append(c)
@@ -129,11 +172,19 @@ nonisolated extension StationRouter {
         for c in [src[0], dst[0]] {
             if c.closedStop, let si = c.stop {
                 let s = model.stops[si]
-                addClosure(ClosureInfo(what: "stop", name: s.name, ref: s.ref, mode: s.mode, note: s.closed?.note, from: s.closed?.from, until: s.closed?.until), id: nil)
+                addClosure(
+                    ClosureInfo(what: "stop", name: s.name, ref: s.ref, mode: s.mode, note: s.closed?.note,
+                                from: s.closed?.from, until: s.closed?.until),
+                    id: nil
+                )
             }
             if c.closedEntrance, let ei = c.entrance {
                 let en = model.entrances[ei]
-                addClosure(ClosureInfo(what: "entrance", name: en.name, note: en.closed?.note, from: en.closed?.from, until: en.closed?.until), id: nil)
+                addClosure(
+                    ClosureInfo(what: "entrance", name: en.name, note: en.closed?.note, from: en.closed?.from,
+                                until: en.closed?.until),
+                    id: nil
+                )
             }
         }
         var Q = Query(P, S, C.any ? C.mask : nil, src, dst)
@@ -152,7 +203,7 @@ nonisolated extension StationRouter {
                 let seen = reachable(Q)
                 let target = dst[0].point
                 var best = -1, bd = Double.infinity
-                for v in 0..<P.N where seen[v] {
+                for v in 0 ..< P.N where seen[v] {
                     let p = P.nodes[v]
                     let d = hypot(p.x - target.x, p.y - target.y) + 15 * abs(p.level - target.level)
                     if d < bd { bd = d; best = v }
@@ -172,8 +223,18 @@ nonisolated extension StationRouter {
             }
             for si in blocking {
                 let s = P.closeSrc[si]
-                addClosure(ClosureInfo(what: s.what, kind: s.kind, name: s.name.isEmpty ? nil : s.name, ref: s.ref?.isEmpty == false ? s.ref : nil,
-                                       note: s.closure.note, from: s.closure.from, until: s.closure.until), id: si)
+                addClosure(
+                    ClosureInfo(
+                        what: s.what,
+                        kind: s.kind,
+                        name: s.name.isEmpty ? nil : s.name,
+                        ref: s.ref?.isEmpty == false ? s.ref : nil,
+                        note: s.closure.note,
+                        from: s.closure.from,
+                        until: s.closure.until
+                    ),
+                    id: si
+                )
             }
         } else if arcs == nil { return nil }
         guard let found = arcs else { return nil }
@@ -183,7 +244,9 @@ nonisolated extension StationRouter {
 
     static func endLabel(_ model: Station3D.Model, _ c: End?) -> String? {
         guard let c else { return nil }
-        if let s = stopOf(model, c) { return !s.ref.isEmpty ? Berth(s.mode).named(s.ref) : (s.name.isEmpty ? nil : s.name) }
+        if let s = stopOf(model, c) {
+            return !s.ref.isEmpty ? Berth(s.mode).named(s.ref) : (s.name.isEmpty ? nil : s.name)
+        }
         var en = c.entrance.map { model.entrances[$0] }
         if en == nil, let n = c.node { en = model.entrances.first { $0.node == n } }
         if let en { return en.name.isEmpty ? String(localized: "Exit") : en.name }
@@ -200,7 +263,10 @@ nonisolated extension StationRouter {
     /// Metres from a point to a sector's stretch of platform (its span, else its sign).
     static func sectorDist(_ P: Prepared, _ key: String, _ name: String, _ pt: XYL) -> Double {
         var d = Double.infinity
-        for sp in P.model.sectorSpans where platformKey(sp.ref) == key && sp.name == name { d = min(d, lineDist(pt.x, pt.y, [sp.a, sp.b])) }
+        for sp in P.model.sectorSpans where platformKey(sp.ref) == key && sp.name == name { d = min(
+            d,
+            lineDist(pt.x, pt.y, [sp.a, sp.b])
+        ) }
         for s in sectorsOf(P.model, key) where s.name == name {
             let xy = s.xy ?? P.nodes[s.node!].xy
             d = min(d, hypot(xy.x - pt.x, xy.y - pt.y))
@@ -239,14 +305,19 @@ nonisolated extension StationRouter {
         let text: String
         if let c = conn, let w = nouns[c] { text = "\(pre) \(w)\(sector.map { " at sector \($0)" } ?? "")" }
         else if let sector { text = "\(pre) sector \(sector)" }
-        else { text = atStart ? "from the end of the \(noun) nearest your way" : "to the end of the \(noun) you reach first" }
+        else {
+            text = atStart ? "from the end of the \(noun) nearest your way" :
+                "to the end of the \(noun) you reach first"
+        }
         return Assumed(sector: sector, xy: XY(jsRound(pt.x * 100) / 100, jsRound(pt.y * 100) / 100), text: text)
     }
 
     // MARK: - Sector times
 
     /// For each sector of a platform the walk from there to `to` (one backward search from the destination).
-    static func sectorTimes(_ model: Station3D.Model, from: Endpoint, to: Endpoint, prefs: Prefs = Prefs()) -> SectorTimes? {
+    static func sectorTimes(_ model: Station3D.Model, from: Endpoint, to: Endpoint,
+                            prefs: Prefs = Prefs()) -> SectorTimes?
+    {
         guard case .stop(let ref, _, _) = from else { return nil }
         let P = prepare(model)
         let S = Settings(prefs)
@@ -259,7 +330,9 @@ nonisolated extension StationRouter {
         guard !secs.isEmpty else { return nil }
         var cands: [End] = [], names: [String] = []
         for s in secs {
-            if let aim = sectorAim(P, key, .list([s.name.uppercased()]), level, C.any ? C.mask : nil) { cands.append(aim); names.append(s.name) }
+            if let aim = sectorAim(P, key, .list([s.name.uppercased()]), level, C.any ? C.mask : nil) {
+                cands.append(aim); names.append(s.name)
+            }
         }
         guard !cands.isEmpty else { return nil }
         let dst = resolve(P, to, day: S.day)
@@ -280,11 +353,20 @@ nonisolated extension StationRouter {
             let r = reconstruct(Q, arcs)
             let length = r.segs.reduce(0) { $0 + $1.len }, seconds = r.segs.reduce(0) { $0 + $1.time }
             let conn = r.segs.first { $0.kind != "walk" }
-            out.append((SectorTime(name: names[ci], seconds: Int(jsRound(seconds)), length: Int(jsRound(length)), via: conn?.kind, warn: r.used != 0), bv))
+            out.append((
+                SectorTime(name: names[ci], seconds: Int(jsRound(seconds)), length: Int(jsRound(length)),
+                           via: conn?.kind, warn: r.used != 0),
+                bv
+            ))
         }
         guard var best = out.first else { return nil }
-        for e in out where e.1 < best.1 - 1e-6 || (abs(e.1 - best.1) <= 1e-6 && e.0.seconds < best.0.seconds) { best = e }
+        for e in out
+            where e.1 < best.1 - 1e-6 || (abs(e.1 - best.1) <= 1e-6 && e.0.seconds < best.0.seconds) { best = e }
         let secsList = out.map(\.0.seconds)
-        return SectorTimes(best: best.0.name, sectors: out.map(\.0), spreadSeconds: (secsList.max() ?? 0) - (secsList.min() ?? 0))
+        return SectorTimes(
+            best: best.0.name,
+            sectors: out.map(\.0),
+            spreadSeconds: (secsList.max() ?? 0) - (secsList.min() ?? 0)
+        )
     }
 }

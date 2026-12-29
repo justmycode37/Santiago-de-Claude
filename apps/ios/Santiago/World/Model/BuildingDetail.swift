@@ -10,14 +10,18 @@ nonisolated enum BuildingDetail {
 
     /// From how far away on each coarser level does, metres. `tight`: 1, or less where there are too many triangles.
     static func reach(focal: Double, tight: Double) -> (middle: Double, far: Double, block: Double) {
-        func at(_ i: Int) -> Double { grids[i] * focal / off[i] * tight }
+        func at(_ i: Int) -> Double {
+            grids[i] * focal / off[i] * tight
+        }
         return (at(0), at(1), at(2))
     }
 
     /// - Parameter now: the level it has: another one only when it is clearly due, or the two would take turns at the border
     static func level(away: Double, focal: Double, tight: Double, now: BuildingLevel?) -> BuildingLevel {
         let r = reach(focal: focal, tight: tight)
-        func isPast(_ border: Double, _ was: Bool?) -> Bool { away > border * (was.map { $0 ? 0.92 : 1.08 } ?? 1) }
+        func isPast(_ border: Double, _ was: Bool?) -> Bool {
+            away > border * (was.map { $0 ? 0.92 : 1.08 } ?? 1)
+        }
         if isPast(r.block, now.map { $0 == .block }) { return .block }
         if isPast(r.far, now.map { $0.rawValue >= 2 }) { return .far }
         return isPast(r.middle, now.map { $0 != .near }) ? .middle : .near
@@ -35,8 +39,17 @@ nonisolated enum BuildingDetail {
     /// - Parameters:
     ///   - cells: how far away each is, and its triangles at each level
     ///   - now: what it was: it opens up again only when there is clearly room
-    static func tight(_ cells: [(away: Double, triangles: SIMD4<Int32>)], focal: Double, most: Int, now: Double) -> Double {
-        func sum(_ t: Double) -> Int { cells.reduce(0) { $0 + Int($1.triangles[level(away: $1.away, focal: focal, tight: t, now: nil).rawValue]) } }
+    static func tight(_ cells: [(away: Double, triangles: SIMD4<Int32>)], focal: Double, most: Int,
+                      now: Double) -> Double
+    {
+        func sum(_ t: Double) -> Int {
+            cells.reduce(0) { $0 + Int($1.triangles[level(
+                away: $1.away,
+                focal: focal,
+                tight: t,
+                now: nil
+            ).rawValue]) }
+        }
         var t = now
         while t > 0.05, sum(t) > most { t *= 0.85 }
         while t < 1, sum(min(1, t / 0.85)) < most * 4 / 5 { t = min(1, t / 0.85) }
@@ -52,7 +65,9 @@ nonisolated struct BuildingFade: Sendable, Equatable {
     private var began = -Double.infinity
 
     /// There at once, without coming in; nil: not there.
-    init(at level: BuildingLevel? = nil) { self.level = level }
+    init(at level: BuildingLevel? = nil) {
+        self.level = level
+    }
 
     /// - Returns: whether it is on its way there; a change under way is finished first
     @discardableResult mutating func go(to l: BuildingLevel?, at now: Double) -> Bool {
@@ -61,9 +76,13 @@ nonisolated struct BuildingFade: Sendable, Equatable {
         return true
     }
 
-    func isMoving(_ now: Double) -> Bool { now - began < Self.takes }
+    func isMoving(_ now: Double) -> Bool {
+        now - began < Self.takes
+    }
     /// The share of the pixels that shows the new level, 0…1.
-    func share(_ now: Double) -> Double { min(1, max(0, (now - began) / Self.takes)) }
+    func share(_ now: Double) -> Double {
+        min(1, max(0, (now - began) / Self.takes))
+    }
     /// How the new level is drawn: the share of its pixels, and how much of its height it lacks. Houses that were not there grow out of their plans on the
     /// ground, unless the traveller wants less motion.
     func coming(_ now: Double, isCalm: Bool) -> (shown: Double, low: Double) {
@@ -72,5 +91,7 @@ nonisolated struct BuildingFade: Sendable, Equatable {
         return before == nil && !isCalm ? (1, (1 - t) * (1 - t)) : (t, 0)
     }
     /// Neither there nor going.
-    func isGone(_ now: Double) -> Bool { level == nil && !isMoving(now) }
+    func isGone(_ now: Double) -> Bool {
+        level == nil && !isMoving(now)
+    }
 }

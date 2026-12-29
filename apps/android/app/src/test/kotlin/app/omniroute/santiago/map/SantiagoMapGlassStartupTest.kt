@@ -64,8 +64,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class SantiagoMapGlassStartupTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
 
@@ -171,11 +170,12 @@ class SantiagoMapGlassStartupTest {
                 LocalWindowInfo provides orphanWindowInfo,
                 LocalLiquidGlassEnabled provides true,
             ) {
-                orphanGlass = rememberMapGlass(
-                    registry = LocalGlassRegistry.current,
-                    root = LocalView.current,
-                    lifecycle = LocalLifecycleOwner.current.lifecycle,
-                )
+                orphanGlass =
+                    rememberMapGlass(
+                        registry = LocalGlassRegistry.current,
+                        root = LocalView.current,
+                        lifecycle = LocalLifecycleOwner.current.lifecycle,
+                    )
             }
         }
         ui.waitForIdle()
@@ -205,11 +205,12 @@ class SantiagoMapGlassStartupTest {
                 ) {
                     GlassHost {
                         registry = LocalGlassRegistry.current
-                        glass = rememberMapGlass(
-                            registry = LocalGlassRegistry.current,
-                            root = LocalView.current,
-                            lifecycle = LocalLifecycleOwner.current.lifecycle,
-                        )
+                        glass =
+                            rememberMapGlass(
+                                registry = LocalGlassRegistry.current,
+                                root = LocalView.current,
+                                lifecycle = LocalLifecycleOwner.current.lifecycle,
+                            )
                         SideEffect { glassLayer.bind(glass) }
                         Box(Modifier.size(412.dp, 892.dp).then(glass?.modifier ?: Modifier)) {
                             registration = rememberGlassRegistration(GlassKind.BAR, 24.dp)
@@ -225,7 +226,11 @@ class SantiagoMapGlassStartupTest {
             repeat(4) { ui.mainClock.advanceTimeByFrame() }
             assertNull("MapGlass must stay deferred before window focus", glass)
             assertEquals("rememberGlassAllowed must stay deferred before focus", 0, powerSaveReceiverCount())
-            assertEquals("Only startup gate observer should be attached while waiting", 1, lifecycleOwner.registry.observerCount)
+            assertEquals(
+                "Only startup gate observer should be attached while waiting",
+                1,
+                lifecycleOwner.registry.observerCount,
+            )
             assertEquals(1, requireNotNull(registry).registered.size)
             assertFalse("Chrome must stay on Compose frost while deferred", registration.live)
             assertTrue(glassLayer.liveRegions.isEmpty())
@@ -341,8 +346,7 @@ class SantiagoMapGlassStartupTest {
                 LocalLiquidGlassEnabled provides true,
             ) {
                 GlassHost {
-                    @Suppress("UNUSED_VARIABLE")
-                    val currentDark = darkStyle
+                    @Suppress("UNUSED_VARIABLE") val currentDark = darkStyle
                     MapGlassProbe(
                         onCompose = { hostRecompositions++ },
                         onGlass = { glass = it },
@@ -437,11 +441,12 @@ class SantiagoMapGlassStartupTest {
                 LocalLiquidGlassEnabled provides true,
             ) {
                 GlassHost {
-                    glass = rememberMapGlass(
-                        registry = LocalGlassRegistry.current,
-                        root = LocalView.current,
-                        lifecycle = LocalLifecycleOwner.current.lifecycle,
-                    )
+                    glass =
+                        rememberMapGlass(
+                            registry = LocalGlassRegistry.current,
+                            root = LocalView.current,
+                            lifecycle = LocalLifecycleOwner.current.lifecycle,
+                        )
                 }
             }
         }
@@ -481,11 +486,12 @@ class SantiagoMapGlassStartupTest {
                 LocalLiquidGlassEnabled provides true,
             ) {
                 GlassHost {
-                    glass = rememberMapGlass(
-                        registry = LocalGlassRegistry.current,
-                        root = LocalView.current,
-                        lifecycle = LocalLifecycleOwner.current.lifecycle,
-                    )
+                    glass =
+                        rememberMapGlass(
+                            registry = LocalGlassRegistry.current,
+                            root = LocalView.current,
+                            lifecycle = LocalLifecycleOwner.current.lifecycle,
+                        )
                 }
             }
         }
@@ -510,10 +516,11 @@ class SantiagoMapGlassStartupTest {
         val activity = host.get()
         val lifecycleOwner = ControlledLifecycleOwner(Lifecycle.State.RESUMED)
         val windowInfo = MutableTestWindowInfo(initialFocused = true)
-        val settings = Settings(WebStorage(activity)).apply {
-            load()
-            setLiquidGlass(true)
-        }
+        val settings =
+            Settings(WebStorage(activity)).apply {
+                load()
+                setLiquidGlass(true)
+            }
         var registry: GlassRegistry? = null
         var registration = GlassRegistration.Inert
         var glass: MapGlass? = null
@@ -526,11 +533,12 @@ class SantiagoMapGlassStartupTest {
                 GlassHost {
                     registry = LocalGlassRegistry.current
                     ProvideLiquidGlassPreference(settings) {
-                        glass = rememberMapGlass(
-                            registry = LocalGlassRegistry.current,
-                            root = LocalView.current,
-                            lifecycle = LocalLifecycleOwner.current.lifecycle,
-                        )
+                        glass =
+                            rememberMapGlass(
+                                registry = LocalGlassRegistry.current,
+                                root = LocalView.current,
+                                lifecycle = LocalLifecycleOwner.current.lifecycle,
+                            )
                         registration = rememberGlassRegistration(GlassKind.PILL, 16.dp)
                         Box(Modifier.size(120.dp, 46.dp).then(registration.modifier))
                     }
@@ -604,16 +612,18 @@ class SantiagoMapGlassStartupTest {
             ) {
                 GlassHost {
                     if (mounted) {
-                        val ready = rememberLiveGlassReady(
-                            view = LocalView.current,
-                            lifecycle = LocalLifecycleOwner.current.lifecycle,
-                        )
+                        val ready =
+                            rememberLiveGlassReady(
+                                view = LocalView.current,
+                                lifecycle = LocalLifecycleOwner.current.lifecycle,
+                            )
                         unfocusedReady = ready
-                        unfocusedGlass = rememberMapGlass(
-                            registry = LocalGlassRegistry.current,
-                            root = LocalView.current,
-                            lifecycle = LocalLifecycleOwner.current.lifecycle,
-                        )
+                        unfocusedGlass =
+                            rememberMapGlass(
+                                registry = LocalGlassRegistry.current,
+                                root = LocalView.current,
+                                lifecycle = LocalLifecycleOwner.current.lifecycle,
+                            )
                     }
                 }
             }
@@ -626,7 +636,11 @@ class SantiagoMapGlassStartupTest {
 
         ui.runOnIdle { mounted = false }
         ui.waitForIdle()
-        assertEquals("Disposing while waiting must remove all gate observers", 0, unfocusedLifecycle.registry.observerCount)
+        assertEquals(
+            "Disposing while waiting must remove all gate observers",
+            0,
+            unfocusedLifecycle.registry.observerCount,
+        )
         assertEquals(0, powerSaveReceiverCount())
 
         ui.runOnIdle { unfocusedWindow.setFocused(true) }
@@ -653,15 +667,17 @@ class SantiagoMapGlassStartupTest {
                     LocalLiquidGlassEnabled provides true,
                 ) {
                     GlassHost {
-                        pendingReady = rememberLiveGlassReady(
-                            view = LocalView.current,
-                            lifecycle = LocalLifecycleOwner.current.lifecycle,
-                        )
-                        pendingGlass = rememberMapGlass(
-                            registry = LocalGlassRegistry.current,
-                            root = LocalView.current,
-                            lifecycle = LocalLifecycleOwner.current.lifecycle,
-                        )
+                        pendingReady =
+                            rememberLiveGlassReady(
+                                view = LocalView.current,
+                                lifecycle = LocalLifecycleOwner.current.lifecycle,
+                            )
+                        pendingGlass =
+                            rememberMapGlass(
+                                registry = LocalGlassRegistry.current,
+                                root = LocalView.current,
+                                lifecycle = LocalLifecycleOwner.current.lifecycle,
+                            )
                     }
                 }
             }
@@ -687,10 +703,12 @@ class SantiagoMapGlassStartupTest {
 }
 
 private class ControlledLifecycleOwner(initialState: Lifecycle.State) : LifecycleOwner {
-    val registry: LifecycleRegistry = LifecycleRegistry.createUnsafe(this).apply {
-        currentState = initialState
-    }
-    override val lifecycle: Lifecycle get() = registry
+    val registry: LifecycleRegistry =
+        LifecycleRegistry.createUnsafe(this).apply {
+            currentState = initialState
+        }
+    override val lifecycle: Lifecycle
+        get() = registry
 }
 
 private class MutableTestWindowInfo(initialFocused: Boolean) : WindowInfo {
@@ -714,11 +732,12 @@ private fun MapGlassProbe(
     onCompose: () -> Unit,
     onGlass: (MapGlass?) -> Unit,
 ) {
-    val glass = rememberMapGlass(
-        registry = LocalGlassRegistry.current,
-        root = LocalView.current,
-        lifecycle = LocalLifecycleOwner.current.lifecycle,
-    )
+    val glass =
+        rememberMapGlass(
+            registry = LocalGlassRegistry.current,
+            root = LocalView.current,
+            lifecycle = LocalLifecycleOwner.current.lifecycle,
+        )
     SideEffect {
         onCompose()
         onGlass(glass)

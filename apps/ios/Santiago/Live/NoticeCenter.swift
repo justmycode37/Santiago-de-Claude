@@ -23,14 +23,26 @@ final class SystemNotices: NoticeCenter {
         center.delegate = delegate
         name(categories)
     }
-    func name(_ categories: Set<UNNotificationCategory>) { center.setNotificationCategories(categories) }
-    func isDenied() async -> Bool { await center.notificationSettings().authorizationStatus == .denied }
-    func authorize() async -> Bool { (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false }
-    func add(_ request: UNNotificationRequest) { center.add(request) }
-    func book(_ request: UNNotificationRequest) async { try? await center.add(request) }
+    func name(_ categories: Set<UNNotificationCategory>) {
+        center.setNotificationCategories(categories)
+    }
+    func isDenied() async -> Bool {
+        await center.notificationSettings().authorizationStatus == .denied
+    }
+    func authorize() async -> Bool {
+        (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+    }
+    func add(_ request: UNNotificationRequest) {
+        center.add(request)
+    }
+    func book(_ request: UNNotificationRequest) async {
+        try? await center.add(request)
+    }
     func remove(_ ids: [String]) {
         center.removePendingNotificationRequests(withIdentifiers: ids)
         center.removeDeliveredNotifications(withIdentifiers: ids)
     }
-    func pendingIDs() async -> [String] { await center.pendingNotificationRequests().map(\.identifier) }
+    func pendingIDs() async -> [String] {
+        await center.pendingNotificationRequests().map(\.identifier)
+    }
 }

@@ -167,12 +167,13 @@ class CornerMenuMotionTest {
         tap("More")
         advanceUntil("Views part way out") { (centreY("Views") ?: closed) > closed + travel * 0.3f }
         var last = checkNotNull(centreY("Views"))
-        fun follow(count: Int) = repeat(count) {
-            frame()
-            val now = checkNotNull(centreY("Views")) { "Views blinked out mid-way" }
-            assertTrue("Views jumped from $last to $now", abs(now - last) < travel * 0.4f)
-            last = now
-        }
+        fun follow(count: Int) =
+            repeat(count) {
+                frame()
+                val now = checkNotNull(centreY("Views")) { "Views blinked out mid-way" }
+                assertTrue("Views jumped from $last to $now", abs(now - last) < travel * 0.4f)
+                last = now
+            }
 
         val turnedBack = last
         tap("More")
@@ -208,7 +209,10 @@ class CornerMenuMotionTest {
                 if (expanded) {
                     assertTrue("covered Locate is pressable: $live", "Show my location" !in live)
                 } else {
-                    assertTrue("closing menu is pressable: $live", live.all { it == "More" || it == "Show my location" })
+                    assertTrue(
+                        "closing menu is pressable: $live",
+                        live.all { it == "More" || it == "Show my location" },
+                    )
                 }
             }
         }

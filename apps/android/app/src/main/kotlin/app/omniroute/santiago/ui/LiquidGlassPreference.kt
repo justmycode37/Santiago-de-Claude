@@ -35,12 +35,12 @@ import app.omniroute.santiago.storage.GlassTone
 import app.omniroute.santiago.storage.Settings
 
 /**
- * Agreed composition local indicating whether the Liquid Glass UI treatment is effectively enabled
- * for map chrome, sheets, and surfaces.
+ * Agreed composition local indicating whether the Liquid Glass UI treatment is effectively enabled for map chrome,
+ * sheets, and surfaces.
  *
- * Defaults to `false` (opt-in OFF). Provided dynamically (`compositionLocalOf`) high in `Santiago`
- * so toggling the preference recomposes only composables that actually read this local.
- * Hardware/API-level rendering fallbacks are owned by renderer components.
+ * Defaults to `false` (opt-in OFF). Provided dynamically (`compositionLocalOf`) high in `Santiago` so toggling the
+ * preference recomposes only composables that actually read this local. Hardware/API-level rendering fallbacks are
+ * owned by renderer components.
  */
 internal val LocalLiquidGlassEnabled: ProvidableCompositionLocal<Boolean> = compositionLocalOf { false }
 
@@ -48,18 +48,18 @@ internal val LocalLiquidGlassEnabled: ProvidableCompositionLocal<Boolean> = comp
  * The glass tuning to draw with, previews included. Provided whether or not the glass is on, so read
  * [LocalLiquidGlassEnabled] to decide whether to use it.
  */
-internal val LocalGlassAppearance: ProvidableCompositionLocal<GlassAppearance> = compositionLocalOf { GlassAppearance() }
+internal val LocalGlassAppearance: ProvidableCompositionLocal<GlassAppearance> = compositionLocalOf {
+    GlassAppearance()
+}
 
 /**
- * True when light glass is asked for: [GlassTone.Light], or [GlassTone.Auto] in the light app theme.
- * The map under the glass (satellite, tiles) does not change it.
+ * True when light glass is asked for: [GlassTone.Light], or [GlassTone.Auto] in the light app theme. The map under the
+ * glass (satellite, tiles) does not change it.
  */
 internal val LocalGlassLight: ProvidableCompositionLocal<Boolean> = compositionLocalOf { false }
 
 internal val isLiquidGlassEnabled: Boolean
-    @Composable
-    @ReadOnlyComposable
-    get() = LocalLiquidGlassEnabled.current
+    @Composable @ReadOnlyComposable get() = LocalLiquidGlassEnabled.current
 
 internal const val LIQUID_GLASS_DEV_SECTION_TAG = "settings-dev-section"
 internal const val LIQUID_GLASS_TOGGLE_TAG = "settings-liquid-glass-toggle"
@@ -74,33 +74,38 @@ internal data class LiquidGlassPolicy(
     val highContrastActive: Boolean = false,
 ) {
     /**
-     * Suppresses translucent glass when Android's high-contrast accessibility mode is active,
-     * without altering or erasing the user's persisted opt-in preference.
+     * Suppresses translucent glass when Android's high-contrast accessibility mode is active, without altering or
+     * erasing the user's persisted opt-in preference.
      */
     fun effectiveEnabled(optedIn: Boolean): Boolean = optedIn && !highContrastActive
 }
 
 private val DefaultLiquidGlassPolicy = LiquidGlassPolicy()
 
-internal val LocalLiquidGlassPolicy: ProvidableCompositionLocal<LiquidGlassPolicy> =
-    compositionLocalOf { DefaultLiquidGlassPolicy }
+internal val LocalLiquidGlassPolicy: ProvidableCompositionLocal<LiquidGlassPolicy> = compositionLocalOf {
+    DefaultLiquidGlassPolicy
+}
 
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 private object Api34ContrastObserver {
     fun readContrast(context: Context): Float = runCatching {
         context.getSystemService(UiModeManager::class.java)?.contrast ?: 0f
-    }.getOrDefault(0f)
+    }
+        .getOrDefault(0f)
 
     fun register(context: Context, onChanged: () -> Unit): (() -> Unit)? {
-        val uiMode = runCatching {
-            context.getSystemService(UiModeManager::class.java)
-        }.getOrNull() ?: return null
+        val uiMode =
+            runCatching {
+                context.getSystemService(UiModeManager::class.java)
+            }
+                .getOrNull() ?: return null
         val executor = runCatching { context.mainExecutor }.getOrNull() ?: return null
         val listener = UiModeManager.ContrastChangeListener { onChanged() }
         val registered = runCatching {
             uiMode.addContrastChangeListener(executor, listener)
             true
-        }.getOrDefault(false)
+        }
+            .getOrDefault(false)
         if (!registered) return null
         return { runCatching { uiMode.removeContrastChangeListener(listener) } }
     }
@@ -109,7 +114,8 @@ private object Api34ContrastObserver {
 internal fun readSystemHighContrast(context: Context): Boolean {
     val highTextContrast = runCatching {
         SystemSettings.Secure.getInt(context.contentResolver, SECURE_HIGH_TEXT_CONTRAST, 0) == 1
-    }.getOrDefault(false)
+    }
+        .getOrDefault(false)
     if (highTextContrast) return true
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         if (Api34ContrastObserver.readContrast(context) >= LIQUID_GLASS_HIGH_CONTRAST_THRESHOLD) {
@@ -120,11 +126,10 @@ internal fun readSystemHighContrast(context: Context): Boolean {
 }
 
 /**
- * Tracks Android high-contrast accessibility state while [observe] is true and the host lifecycle
- * is at least [Lifecycle.State.STARTED]. Observes `high_text_contrast_enabled` and Android 14+
- * `UiModeManager.ContrastChangeListener` for immediate mid-session updates (multi-window,
- * accessibility shortcuts) while keeping an `ON_RESUME` safety net and zero device listeners when
- * Liquid Glass is off or stopped.
+ * Tracks Android high-contrast accessibility state while [observe] is true and the host lifecycle is at least
+ * [Lifecycle.State.STARTED]. Observes `high_text_contrast_enabled` and Android 14+
+ * `UiModeManager.ContrastChangeListener` for immediate mid-session updates (multi-window, accessibility shortcuts)
+ * while keeping an `ON_RESUME` safety net and zero device listeners when Liquid Glass is off or stopped.
  */
 @Composable
 internal fun rememberLiquidGlassPolicy(observe: Boolean = true): LiquidGlassPolicy {
@@ -149,15 +154,18 @@ internal fun rememberLiquidGlassPolicy(observe: Boolean = true): LiquidGlassPoli
                 val resolver = runCatching { context.contentResolver }.getOrNull()
                 val uri = runCatching {
                     SystemSettings.Secure.getUriFor(SECURE_HIGH_TEXT_CONTRAST)
-                }.getOrNull()
+                }
+                    .getOrNull()
                 if (resolver != null && uri != null) {
-                    val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-                        override fun onChange(selfChange: Boolean) = refresh()
-                    }
+                    val observer =
+                        object : ContentObserver(Handler(Looper.getMainLooper())) {
+                            override fun onChange(selfChange: Boolean) = refresh()
+                        }
                     val registered = runCatching {
                         resolver.registerContentObserver(uri, false, observer)
                         true
-                    }.getOrDefault(false)
+                    }
+                        .getOrDefault(false)
                     if (registered) {
                         textResolver = resolver
                         textObserver = observer
@@ -201,10 +209,10 @@ internal fun rememberLiquidGlassPolicy(observe: Boolean = true): LiquidGlassPoli
 }
 
 /**
- * Isolated provider scope so reading [Settings.liquidGlass] does not invalidate `Santiago` itself.
- * Only descendant composables reading [LocalLiquidGlassEnabled], [LocalGlassAppearance] or
- * [LocalGlassLight] recompose when those change. [LocalReducedMotion] is a static local, so the
- * whole content recomposes (keeping its state) when calm glass starts or stops reducing motion.
+ * Isolated provider scope so reading [Settings.liquidGlass] does not invalidate `Santiago` itself. Only descendant
+ * composables reading [LocalLiquidGlassEnabled], [LocalGlassAppearance] or [LocalGlassLight] recompose when those
+ * change. [LocalReducedMotion] is a static local, so the whole content recomposes (keeping its state) when calm glass
+ * starts or stops reducing motion.
  */
 @Composable
 internal fun ProvideLiquidGlassPreference(
@@ -216,11 +224,12 @@ internal fun ProvideLiquidGlassPreference(
     val policy = policyOverride ?: rememberLiquidGlassPolicy(observe = optedIn)
     val effective = policy.effectiveEnabled(optedIn)
     val appearance = settings.glassAppearance
-    val light = when (appearance.tone) {
-        GlassTone.Auto -> !santiagoColors.isDark
-        GlassTone.Light -> true
-        GlassTone.Dark -> false
-    }
+    val light =
+        when (appearance.tone) {
+            GlassTone.Auto -> !santiagoColors.isDark
+            GlassTone.Light -> true
+            GlassTone.Dark -> false
+        }
     CompositionLocalProvider(
         LocalLiquidGlassPolicy provides policy,
         LocalLiquidGlassEnabled provides effective,

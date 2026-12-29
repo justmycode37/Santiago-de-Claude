@@ -6,8 +6,12 @@ final class JourneyLineColorTests: XCTestCase {
     /// The bundled table, from the folder the logic script points at or the one in the checkout.
     private func table() throws -> LineColors.Table {
         let dir = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"]
-            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../Santiago/Resources/Data").path
-        return try JSONDecoder().decode(LineColors.Table.self, from: Data(contentsOf: URL(fileURLWithPath: dir + "/Journey/journey-line-colors.json")))
+            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../Santiago/Resources/Data").path
+        return try JSONDecoder().decode(
+            LineColors.Table.self,
+            from: Data(contentsOf: URL(fileURLWithPath: dir + "/Journey/journey-line-colors.json"))
+        )
     }
 
     func testRefOfMatchesTheTable() {
@@ -46,7 +50,12 @@ final class JourneyLineColorTests: XCTestCase {
 
     func testSeveralLinesUnderOneNumberAreToldApartByWhereTheyGo() {
         let t: LineColors.Table = ["bls ag (bls)": ["S6": "0066B3@Luzern;Langnau i.E.|E64C50@Schwarzenburg;Bern"]]
-        func bg(_ to: String) -> UInt32 { LineColors.color(for: ShownLine(category: "S", number: "6", operator: "BLS AG (BLS)", to: to), table: t).bg }
+        func bg(_ to: String) -> UInt32 {
+            LineColors.color(
+                for: ShownLine(category: "S", number: "6", operator: "BLS AG (BLS)", to: to),
+                table: t
+            ).bg
+        }
         XCTAssertEqual(bg("Luzern"), 0x0066B3)
         XCTAssertEqual(bg("Schwarzenburg"), 0xE64C50)
         // a train that divides goes to both
@@ -64,7 +73,10 @@ final class JourneyLineColorTests: XCTestCase {
     func testLinesWithoutAColourAreBlueWhateverTheirKind() {
         let empty: LineColors.Table = [:]
         for (category, number) in [("RE", "5"), ("S", "3"), ("B", "10"), ("R", "")] {
-            XCTAssertEqual(LineColors.color(for: ShownLine(category: category, number: number), table: empty), LineColors.plain)
+            XCTAssertEqual(
+                LineColors.color(for: ShownLine(category: category, number: number), table: empty),
+                LineColors.plain
+            )
         }
         XCTAssertGreaterThanOrEqual(LineColors.contrast(LineColors.plain.bg, LineColors.plain.fg), 4.5)
     }
@@ -107,7 +119,11 @@ final class JourneyLineColorTests: XCTestCase {
             XCTAssertEqual(LineColors.edge(c, dark: false, strong: false), c.edge)
             XCTAssertEqual(LineColors.edge(c, dark: true, strong: false), c.darkEdge)
             for (dark, ground) in [(false, 0xFFFFFF as UInt32), (true, 0x333333)] {
-                XCTAssertGreaterThanOrEqual(LineColors.contrast(LineColors.edge(c, dark: dark, strong: true) ?? bg, ground), 3, "\(String(bg, radix: 16)) \(dark)")
+                XCTAssertGreaterThanOrEqual(
+                    LineColors.contrast(LineColors.edge(c, dark: dark, strong: true) ?? bg, ground),
+                    3,
+                    "\(String(bg, radix: 16)) \(dark)"
+                )
             }
         }
     }
@@ -118,7 +134,11 @@ final class JourneyLineColorTests: XCTestCase {
             XCTAssertEqual(LineColors.outline(c, dark: false, strong: false), c.line)
             XCTAssertEqual(LineColors.outline(c, dark: true, strong: false), c.darkLine)
             for (dark, ground) in [(false, 0xFFFFFF as UInt32), (true, 0x333333)] {
-                XCTAssertGreaterThanOrEqual(LineColors.contrast(LineColors.outline(c, dark: dark, strong: true), ground), 3, "\(String(bg, radix: 16)) \(dark)")
+                XCTAssertGreaterThanOrEqual(
+                    LineColors.contrast(LineColors.outline(c, dark: dark, strong: true), ground),
+                    3,
+                    "\(String(bg, radix: 16)) \(dark)"
+                )
             }
         }
     }

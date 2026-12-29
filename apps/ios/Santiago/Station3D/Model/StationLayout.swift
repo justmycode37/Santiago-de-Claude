@@ -4,11 +4,19 @@ import Foundation
 /// stairs and roofs as mapped, at schematic heights, with no walking graph. Its key is "rail-<uic>"
 /// (station-route.ts `loadRailLayout`).
 nonisolated enum StationLayout {
-    static func isKey(_ key: String) -> Bool { key.range(of: #"^rail-85\d{5}$"#, options: .regularExpression) != nil }
-    static func key(uic: String) -> String { "rail-\(uic)" }
-    static func uic(ofKey key: String) -> String? { isKey(key) ? String(key.dropFirst(5)) : nil }
+    static func isKey(_ key: String) -> Bool {
+        key.range(of: #"^rail-85\d{5}$"#, options: .regularExpression) != nil
+    }
+    static func key(uic: String) -> String {
+        "rail-\(uic)"
+    }
+    static func uic(ofKey key: String) -> String? {
+        isKey(key) ? String(key.dropFirst(5)) : nil
+    }
     /// The file a station's layout is in.
-    static func pack(ofUic uic: String) -> String { "layouts/\(uic.prefix(5)).json" }
+    static func pack(ofUic uic: String) -> String {
+        "layouts/\(uic.prefix(5)).json"
+    }
 
     enum Failure: Error { case noStation, noLevel }
 
@@ -33,7 +41,9 @@ nonisolated enum StationLayout {
         var xy: Station3D.XY? { Station3D.XY.from(list.map(\.number)) }
         var line: [Station3D.XY] { list.compactMap(\.xy) }
         var rings: [[Station3D.XY]] { list.map(\.line) }
-        subscript(i: Int) -> Item { let l = list; return i < l.count ? l[i] : .null }
+        subscript(i: Int) -> Item {
+            let l = list; return i < l.count ? l[i] : .null
+        }
     }
 
     private struct Station: Decodable {
@@ -60,15 +70,22 @@ nonisolated enum StationLayout {
         private struct Uic: CodingKey {
             var stringValue: String
             var intValue: Int? { nil }
-            init(stringValue: String) { self.stringValue = stringValue }
-            init?(intValue: Int) { nil }
+            init(stringValue: String) {
+                self.stringValue = stringValue
+            }
+            init?(intValue: Int) {
+                nil
+            }
         }
         static let wanted = CodingUserInfoKey(rawValue: "uic")!
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Keys.self)
             built = (try? c.decode(String.self, forKey: .built)) ?? ""
             let uic = decoder.userInfo[Pack.wanted] as? String ?? ""
-            station = try c.nestedContainer(keyedBy: Uic.self, forKey: .stations).decodeIfPresent(Station.self, forKey: Uic(stringValue: uic))
+            station = try c.nestedContainer(keyedBy: Uic.self, forKey: .stations).decodeIfPresent(
+                Station.self,
+                forKey: Uic(stringValue: uic)
+            )
         }
     }
 
@@ -101,9 +118,14 @@ nonisolated enum StationLayout {
         guard let s = pack.station else { throw Failure.noStation }
         // (the steps of a stair are counted from its levels)
         guard s.levels.allSatisfy({ Station3D.Bounds.isLevel($0) }),
-              s.stairs.allSatisfy({ Station3D.Bounds.isLevel($0[0].number) && Station3D.Bounds.isLevel($0[1].number) }) else { throw Failure.noLevel }
-        func zAt(_ level: Double) -> Double { level * 4.5 }
-        func has(_ tag: String) -> Bool { s.evidence.contains(tag) }
+              s.stairs.allSatisfy({ Station3D.Bounds.isLevel($0[0].number) && Station3D.Bounds.isLevel($0[1].number) })
+        else { throw Failure.noLevel }
+        func zAt(_ level: Double) -> Double {
+            level * 4.5
+        }
+        func has(_ tag: String) -> Bool {
+            s.evidence.contains(tag)
+        }
         let sources = s.outlineSources ?? []
         let key = key(uic: uic)
         let levels = s.levels.sorted().map { Station3D.Level(id: $0, z: zAt($0), name: "") }
@@ -115,9 +137,17 @@ nonisolated enum StationLayout {
         var solid = Station3D.Solid(key: key, name: s.name, levels: levels)
         solid.attribution = attribution
         solid.slabs = s.slabs.map { .init(level: $0[0].number, z: zAt($0[0].number), rings: $0[1].rings) }
-        solid.walls = s.walls.map { .init(level: $0[0].number, z: zAt($0[0].number), line: $0[1].line, kind: $0[2].text) }
+        solid.walls = s.walls
+            .map { .init(level: $0[0].number, z: zAt($0[0].number), line: $0[1].line, kind: $0[2].text) }
         solid.labels = s.labels.map {
-            .init(kind: $0[4].text.isEmpty ? "platform" : $0[4].text, text: $0[3].text, x: $0[1].number, y: $0[2].number, z: zAt($0[0].number), ref: nil)
+            .init(
+                kind: $0[4].text.isEmpty ? "platform" : $0[4].text,
+                text: $0[3].text,
+                x: $0[1].number,
+                y: $0[2].number,
+                z: zAt($0[0].number),
+                ref: nil
+            )
         }
         solid.tracks = s.tracks.map { t in
             let kind = t[2].text
@@ -132,18 +162,35 @@ nonisolated enum StationLayout {
             var along = [0.0]
             for i in line.indices.dropFirst() { along.append(along[i - 1] + (line[i] - line[i - 1]).length) }
             guard let len = along.last, len > 0, line.count > 1 else { continue }
-            solid.connectors.append(.init(kind: kind, pts: line.indices.map { SIMD3(line[$0].x, line[$0].y, zAt(from + (to - from) * along[$0] / len)) },
-                                          width: 2, levels: [min(from, to), max(from, to)],
-                                          steps: kind == "stairs" ? max(2, Int(StationRouter.jsRound(abs(zAt(to) - zAt(from)) / 0.17))) : nil))
+            solid.connectors.append(.init(
+                kind: kind,
+                pts: line.indices.map { SIMD3(line[$0].x, line[$0].y, zAt(from + (to - from) * along[$0] / len)) },
+                width: 2,
+                levels: [min(from, to), max(from, to)],
+                steps: kind == "stairs" ? max(2, Int(StationRouter.jsRound(abs(zAt(to) - zAt(from)) / 0.17))) : nil
+            ))
         }
         for r in s.rooms {
             let level = r[0].number, rings = r[1].rings, kind = r[3].text, height = r[4].number
             guard let ring = rings.first else { continue }
             if kind == "room" {
-                solid.rooms.append(.init(level: level, z: zAt(level), ring: ring, name: r[2].text, kind: kind, height: height))
+                solid.rooms.append(.init(
+                    level: level,
+                    z: zAt(level),
+                    ring: ring,
+                    name: r[2].text,
+                    kind: kind,
+                    height: height
+                ))
             } else {
-                solid.shell.append(.init(kind: kind, ring: ring, holes: Array(rings.dropFirst()), base: kind == "roof" ? zAt(level) + height - 0.35 : zAt(level),
-                                         top: zAt(level) + height, name: r[2].text))
+                solid.shell.append(.init(
+                    kind: kind,
+                    ring: ring,
+                    holes: Array(rings.dropFirst()),
+                    base: kind == "roof" ? zAt(level) + height - 0.35 : zAt(level),
+                    top: zAt(level) + height,
+                    name: r[2].text
+                ))
             }
         }
 
@@ -152,9 +199,18 @@ nonisolated enum StationLayout {
         note.append(.heights)
         if has("construction") { note.append(.construction) }
         let b = s.bbox.count == 4 ? SIMD4(s.bbox[0], s.bbox[1], s.bbox[2], s.bbox[3]) : nil
-        let model = Station3D.Model(key: key, name: s.name, origin: Station3D.XY.from(s.origin) ?? .zero, uics: [uic], levels: levels,
-                                    graph: .init(nodes: [], edges: []), bbox: b, built: pack.built, attribution: attribution,
-                                    layout: note)
+        let model = Station3D.Model(
+            key: key,
+            name: s.name,
+            origin: Station3D.XY.from(s.origin) ?? .zero,
+            uics: [uic],
+            levels: levels,
+            graph: .init(nodes: [], edges: []),
+            bbox: b,
+            built: pack.built,
+            attribution: attribution,
+            layout: note
+        )
         return (model, solid)
     }
 }

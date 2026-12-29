@@ -7,7 +7,7 @@ Classic, then use Android Back to return. See the [feature and upgrade guide](..
 
 ## Install an update
 
-Use Android 8.0 or newer. Leave Santiago installed, open the new APK and choose
+Release APKs require 64-bit Android 8.0 or newer (`arm64-v8a` or `x86_64`). Leave Santiago installed, open the new APK and choose
 **Update**. A local update must match the package `app.omniroute.santiago` and the
 signing certificate of the copy on the phone. Check it against your earlier APK with
 [Verify-Apk.ps1](tools/Verify-Apk.ps1). Keep the existing installation and its data
@@ -41,17 +41,23 @@ the tests, builds an optimized APK with the local signing key, checks the previo
 APK and writes a checksum and machine-readable metadata alongside the result.
 Keep developer keys and APKs out of Git.
 
-## Santiago Test
+## Another server
 
-A second app beside the normal one, with an engine of your own ([deploy/README.md](../../deploy/README.md)). From `apps/android/`:
+The app asks the server named in [`shared/server.json`](../../shared/server.json). A developer can point a debug build at another one
+([deploy/README.md](../../deploy/README.md)), from `apps/android/`:
 
 ```powershell
-.\gradlew.bat :app:assembleOwn "-PsantiagoEngine=https://my-engine.example:8480"
+.\gradlew.bat :app:assembleDebug "-PsantiagoEngine=https://my-engine.example:8480"
 ```
 
-The APK is in `app/build/outputs/apk/own/`. Its app id is `app.omniroute.santiago.test`, it is signed with the local debug key,
-and Classic asks the same engine. Only this build type reads the address. Links to shared journeys stay with the normal app,
-except the short links of its own engine.
+Classic goes with it. Release builds do not read the property.
+
+## The engine in the app
+
+Before building a release, run `tools/build-engine.sh` (Git Bash on Windows, needs [Rust](https://rustup.rs)).
+Debug builds warn for each ABI missing [the engine](docs/engine.md), including both 32-bit ABIs. On those devices
+the server plans trips, prices are unavailable and the [camera](../../docs/ar-matching.md) cannot identify stops or departures.
+The unit tests ask the same Rust code on the computer (`SharedRules.kt` builds it), so they need Rust too.
 
 ## Code and checks
 

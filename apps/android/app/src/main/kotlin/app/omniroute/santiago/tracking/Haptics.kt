@@ -30,10 +30,11 @@ internal object Haptics {
     fun play(context: Context, buzz: Buzz) {
         val v = vibrator(context) ?: return
         if (!v.hasVibrator()) return
-        val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
+        val attrs =
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
         try {
             v.vibrate(VibrationEffect.createWaveform(buzz.pattern, -1), attrs)
         } catch (_: SecurityException) {

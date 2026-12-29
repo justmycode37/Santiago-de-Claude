@@ -29,6 +29,7 @@ import app.omniroute.santiago.community.PlaceCatalog
 import app.omniroute.santiago.sports.PlaceAction
 import app.omniroute.santiago.sports.TripRole
 import app.omniroute.santiago.ui.SantiagoTheme
+import java.time.LocalDateTime
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -40,14 +41,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.time.LocalDateTime
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w360dp-h640dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PlaceCardUiTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private var host: ActivityController<ComponentActivity>? = null
 
@@ -69,25 +68,27 @@ class PlaceCardUiTest {
     private fun samplePopup(
         title: String = "Hygienecenter Bern Bahnhof",
         subtitle: String? = "Public toilet",
-        rows: List<MapPlaceRowItem> = listOf(
-            MapPlaceRowItem("Address", "Bahnhofplatz 1, 3011 Bern"),
-            MapPlaceRowItem("Open", "Day and night", translateValue = true),
-            MapPlaceRowItem("Phone", "+41 61 3274646", link = "tel:+41613274646"),
-        ),
-    ) = MapPlacePopupModel(
-        title = title,
-        titleIsKind = false,
-        subtitle = subtitle,
-        groupKey = "toilets",
-        colorName = "navy",
-        glyphPath = PlaceCatalog.glyphs["wc"].orEmpty(),
-        fillArgb = 0xFF344D77L,
-        inkArgb = 0xFFFFFFFFL,
-        tags = listOf(MapPlaceTag("Fee", "CHF 1.00"), MapPlaceTag("Wheelchair accessible")),
-        rows = rows,
-        source = "Stadt Bern",
-        enriched = true,
-    )
+        rows: List<MapPlaceRowItem> =
+            listOf(
+                MapPlaceRowItem("Address", "Bahnhofplatz 1, 3011 Bern"),
+                MapPlaceRowItem("Open", "Day and night", translateValue = true),
+                MapPlaceRowItem("Phone", "+41 61 3274646", link = "tel:+41613274646"),
+            ),
+    ) =
+        MapPlacePopupModel(
+            title = title,
+            titleIsKind = false,
+            subtitle = subtitle,
+            groupKey = "toilets",
+            colorName = "navy",
+            glyphPath = PlaceCatalog.glyphs["wc"].orEmpty(),
+            fillArgb = 0xFF344D77L,
+            inkArgb = 0xFFFFFFFFL,
+            tags = listOf(MapPlaceTag("Fee", "CHF 1.00"), MapPlaceTag("Wheelchair accessible")),
+            rows = rows,
+            source = "Stadt Bern",
+            enriched = true,
+        )
 
     @Test
     fun narrowAndLargeTextTitleGetsWideHeaderWhileSaveAndShareLiveInActionStrip() {
@@ -144,11 +145,15 @@ class PlaceCardUiTest {
 
         val saveNode = ui.onNodeWithText("Save").performScrollTo().assertIsDisplayed()
         assertTrue(saveNode.fetchSemanticsNode().size.height >= 44)
-        assertTrue(saveNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription).isNullOrEmpty())
+        assertTrue(
+            saveNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription).isNullOrEmpty(),
+        )
 
         val shareNode = ui.onNodeWithText("Share").performScrollTo().assertIsDisplayed()
         assertTrue(shareNode.fetchSemanticsNode().size.height >= 44)
-        assertTrue(shareNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription).isNullOrEmpty())
+        assertTrue(
+            shareNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription).isNullOrEmpty(),
+        )
 
         val bikeNode = ui.onNodeWithText("Bike route").performScrollTo().assertIsDisplayed()
         assertTrue(bikeNode.fetchSemanticsNode().size.height >= 44)
@@ -208,15 +213,20 @@ class PlaceCardUiTest {
     @Test
     fun shortScreenScrollsToBottomActionsAndSource() {
         val fixedNow = LocalDateTime.of(2026, 12, 16, 12, 0)
-        val longRows = listOf(
-            MapPlaceRowItem("Address", "Bahnhofplatz 1, 3011 Bern"),
-            MapPlaceRowItem("Opening hours", "Mo-Th 06:00-24:00, Fr-Sa 06:00-02:30, Su 06:00-24:00", openingHoursRaw = "Mo-Th 06:00-24:00, Fr-Sa 06:00-02:30, Su 06:00-24:00"),
-            MapPlaceRowItem("Floor", "-1"),
-            MapPlaceRowItem("About", "Near platform 1 underground passage"),
-            MapPlaceRowItem("Run by", "Schweizerische Bundesbahnen SBB"),
-            MapPlaceRowItem("Phone", "+41 61 3274646", link = "tel:+41613274646"),
-            MapPlaceRowItem("Website", "cff.ch", link = "https://www.cff.ch"),
-        )
+        val longRows =
+            listOf(
+                MapPlaceRowItem("Address", "Bahnhofplatz 1, 3011 Bern"),
+                MapPlaceRowItem(
+                    "Opening hours",
+                    "Mo-Th 06:00-24:00, Fr-Sa 06:00-02:30, Su 06:00-24:00",
+                    openingHoursRaw = "Mo-Th 06:00-24:00, Fr-Sa 06:00-02:30, Su 06:00-24:00",
+                ),
+                MapPlaceRowItem("Floor", "-1"),
+                MapPlaceRowItem("About", "Near platform 1 underground passage"),
+                MapPlaceRowItem("Run by", "Schweizerische Bundesbahnen SBB"),
+                MapPlaceRowItem("Phone", "+41 61 3274646", link = "tel:+41613274646"),
+                MapPlaceRowItem("Website", "cff.ch", link = "https://www.cff.ch"),
+            )
         var savedClicks = 0
 
         launch {

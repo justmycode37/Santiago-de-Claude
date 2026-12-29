@@ -54,14 +54,23 @@ nonisolated struct SportHistory: Hashable, Sendable {
     private static func add(_ sums: inout Day, _ key: String, _ x: SportTally, _ sport: Sport) {
         let t = sums[key] ?? SportTally()
         var sum = SportTally(s: t.s + x.s, m: t.m + x.m, dz: t.dz + x.dz, top: max(t.top, x.top))
-        if sport == .mtb { sum = SportTally(s: round(sum.s, 10), m: round(sum.m, 10), dz: round(sum.dz, 100), top: round(sum.top, 10)) }
+        if sport == .mtb { sum = SportTally(
+            s: round(sum.s, 10),
+            m: round(sum.m, 10),
+            dz: round(sum.dz, 100),
+            top: round(sum.top, 10)
+        ) }
         sums[key] = sum
     }
 
     /// Halves up, as JavaScript rounds.
-    private static func round(_ x: Double, _ k: Double) -> Double { (x * k + 0.5).rounded(.down) / k }
+    private static func round(_ x: Double, _ k: Double) -> Double {
+        (x * k + 0.5).rounded(.down) / k
+    }
     /// "-10": the slope in percent, in steps of two.
-    private static func slope(_ g: Double) -> String { (g > 0 ? "+" : "-") + String(Int(round(abs(g) * 50, 1)) * 2) }
+    private static func slope(_ g: Double) -> String {
+        (g > 0 ? "+" : "-") + String(Int(round(abs(g) * 50, 1)) * 2)
+    }
 
     // MARK: Your own speed
 
@@ -69,14 +78,15 @@ nonisolated struct SportHistory: Hashable, Sendable {
     var kmh: Double? {
         if sport == .ski {
             let sums = tally().sorted { $0.key < $1.key }
-            let s = sums.reduce(0) { $0 + $1.value.s }, easy = sums.reduce(0) { $0 + $1.value.m / (SkiGrade(word: $1.key)?.pace ?? 1) }
+            let s = sums.reduce(0) { $0 + $1.value.s },
+                easy = sums.reduce(0) { $0 + $1.value.m / (SkiGrade(word: $1.key)?.pace ?? 1) }
             return s >= Self.enoughS ? min(80, max(5, Self.round(easy / s * 3.6, 1))) : nil
         }
         let ridden = segments(["down", "flat"]), s = ridden.reduce(0) { $0 + $1.tally.s }
         guard s >= Self.enoughS else { return nil }
         var kmh = BikePrefs().kmh
         guard climb(at: kmh) != nil else { return Self.solve(s, 6, 40, 1) { Self.time(ridden, $0, $0 * 37.5) } }
-        for _ in 0..<3 {
+        for _ in 0 ..< 3 {
             let climb = climb(at: kmh) ?? 0
             kmh = Self.solve(s, 6, 40, 1) { Self.time(ridden, $0, climb) }
         }
@@ -97,13 +107,21 @@ nonisolated struct SportHistory: Hashable, Sendable {
     }
 
     private static func time(_ ridden: [(grade: Int, tally: SportTally)], _ kmh: Double, _ climb: Double) -> Double {
-        ridden.reduce(0) { $0 + BikeRouter.seconds($1.tally.m, rising: $1.tally.dz, grade: $1.grade, kmh: kmh, climb: climb) }
+        ridden.reduce(0) { $0 + BikeRouter.seconds(
+            $1.tally.m,
+            rising: $1.tally.dz,
+            grade: $1.grade,
+            kmh: kmh,
+            climb: climb
+        ) }
     }
 
     /// The x at which `time` is s, between lo and hi, to the nearest step.
-    private static func solve(_ s: Double, _ lo: Double, _ hi: Double, _ step: Double, time: (Double) -> Double) -> Double {
+    private static func solve(_ s: Double, _ lo: Double, _ hi: Double, _ step: Double,
+                              time: (Double) -> Double) -> Double
+    {
         var lo = lo, hi = hi
-        for _ in 0..<30 {
+        for _ in 0 ..< 30 {
             let mid = (lo + hi) / 2
             if time(mid) > s { lo = mid } else { hi = mid }
         }
@@ -120,9 +138,13 @@ nonisolated struct SportHistory: Hashable, Sendable {
         var days: [String: Day] = [:]
         for (day, kinds) in raw where Self.isDay(day) {
             for (key, value) in kinds as? [String: Any] ?? [:] where Self.isKey(key, sport) {
-                func number(_ k: String) -> Double? { ((value as? [String: Any])?[k] as? NSNumber)?.doubleValue }
-                guard let s = number("s"), let m = number("m"), let top = number("top"), let dz = sport == .ski ? 0 : number("dz"),
-                      (0.01...1e6).contains(s), sport == .ski ? m >= 0 : m > 0, m <= 1e8, abs(dz) <= 1e7, (0...1000).contains(top) else { continue }
+                func number(_ k: String) -> Double? {
+                    ((value as? [String: Any])?[k] as? NSNumber)?.doubleValue
+                }
+                guard let s = number("s"), let m = number("m"), let top = number("top"),
+                      let dz = sport == .ski ? 0 : number("dz"),
+                      (0.01 ... 1e6).contains(s), sport == .ski ? m >= 0 : m > 0, m <= 1e8, abs(dz) <= 1e7,
+                      (0 ... 1000).contains(top) else { continue }
                 days[day, default: [:]][key] = SportTally(s: s, m: m, dz: dz, top: top)
             }
         }
@@ -130,7 +152,8 @@ nonisolated struct SportHistory: Hashable, Sendable {
     }
 
     private static func isKey(_ k: String, _ sport: Sport) -> Bool {
-        sport == .ski ? SkiGrade(word: k) != nil : k.wholeMatch(of: #/((down|flat)[0-5]|up[0-3]):[+-][0-9]{1,3}/#) != nil
+        sport == .ski ? SkiGrade(word: k) != nil : k
+            .wholeMatch(of: #/((down|flat)[0-5]|up[0-3]):[+-][0-9]{1,3}/#) != nil
     }
 
     static func isDay(_ s: String) -> Bool {

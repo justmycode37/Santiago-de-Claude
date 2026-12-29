@@ -17,7 +17,8 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RefreshVisiblePlanTest {
-    @Test fun visiblePlanSkipsOfflineMinuteAndBacksOffOnFailures() = runTest {
+    @Test
+    fun visiblePlanSkipsOfflineMinuteAndBacksOffOnFailures() = runTest {
         val online = MutableStateFlow(false)
         val calls = mutableListOf<Boolean>()
         var succeed = true
@@ -30,33 +31,45 @@ class RefreshVisiblePlanTest {
         }
 
         // 1 simulated minute offline: 0 refreshes (was 2 cycles / up to 32 GetTrip RPCs per min).
-        advanceTimeBy(60_000L); runCurrent()
+        advanceTimeBy(60_000L)
+        runCurrent()
         assertEquals(0, calls.size)
 
         // Reconnect triggers an immediate forced refresh, then 30 s rhythm while healthy.
         online.value = true
         runCurrent()
         assertEquals(listOf(true), calls)
-        advanceTimeBy(60_000L); runCurrent()
+        advanceTimeBy(60_000L)
+        runCurrent()
         assertEquals(listOf(true, false, false), calls)
 
         // Outage backs off 30 s -> 60 s -> 120 s instead of hammering every 30 s.
         succeed = false
         calls.clear()
-        advanceTimeBy(180_000L); runCurrent()
+        advanceTimeBy(180_000L)
+        runCurrent()
         // Calls at +30s (wait 30s), +60s (wait 60s), +120s (wait 120s) -> 3 cycles in 3 min (was 6).
         assertEquals(3, calls.size)
         job.cancel()
     }
 
-    @Test fun explorerTripPollingStopsOfflineOnEndedTripsAndBacksOffOnErrors() = runTest {
+    @Test
+    fun explorerTripPollingStopsOfflineOnEndedTripsAndBacksOffOnErrors() = runTest {
         val online = MutableStateFlow(false)
         var calls = 0
         var fail = false
-        val runningTrip = Trip.newBuilder().setTripId("T1").setServiceDate("2026-12-22")
-            .setPosition(Position.newBuilder().setState(PositionState.POSITION_STATE_BETWEEN)).build()
-        val endedTrip = Trip.newBuilder().setTripId("T1").setServiceDate("2026-12-22")
-            .setPosition(Position.newBuilder().setState(PositionState.POSITION_STATE_ENDED)).build()
+        val runningTrip =
+            Trip.newBuilder()
+                .setTripId("T1")
+                .setServiceDate("2026-12-22")
+                .setPosition(Position.newBuilder().setState(PositionState.POSITION_STATE_BETWEEN))
+                .build()
+        val endedTrip =
+            Trip.newBuilder()
+                .setTripId("T1")
+                .setServiceDate("2026-12-22")
+                .setPosition(Position.newBuilder().setState(PositionState.POSITION_STATE_ENDED))
+                .build()
         var current = runningTrip
 
         val job = launch {
@@ -77,7 +90,8 @@ class RefreshVisiblePlanTest {
         }
 
         // 1 minute offline: 0 polls (was 2/min).
-        advanceTimeBy(60_000L); runCurrent()
+        advanceTimeBy(60_000L)
+        runCurrent()
         assertEquals(0, calls)
 
         // Online with errors backs off 30 s -> 60 s -> 120 s.
@@ -85,26 +99,34 @@ class RefreshVisiblePlanTest {
         online.value = true
         runCurrent()
         assertEquals(1, calls)
-        advanceTimeBy(90_001L); runCurrent()
+        advanceTimeBy(90_001L)
+        runCurrent()
         // t=0 (wait 30s), t=30s (wait 60s), t=90s (wait 120s) -> 3 calls over 90 s (vs 4).
         assertEquals(3, calls)
 
         // Once the trip ends, polling stops completely for the entire next minute.
         fail = false
         current = endedTrip
-        advanceTimeBy(120_000L); runCurrent()
+        advanceTimeBy(120_000L)
+        runCurrent()
         val afterEnded = calls
-        advanceTimeBy(180_000L); runCurrent()
+        advanceTimeBy(180_000L)
+        runCurrent()
         assertEquals(afterEnded, calls)
         job.cancel()
     }
 
-    @Test fun explorerTripPollingStopsCollectingOnlineFlowWhenTripEnds() = runTest {
+    @Test
+    fun explorerTripPollingStopsCollectingOnlineFlowWhenTripEnds() = runTest {
         val online = MutableStateFlow(true)
         var calls = 0
         var failedCalls = 0
-        val endedTrip = Trip.newBuilder().setTripId("T1").setServiceDate("2026-12-22")
-            .setPosition(Position.newBuilder().setState(PositionState.POSITION_STATE_ENDED)).build()
+        val endedTrip =
+            Trip.newBuilder()
+                .setTripId("T1")
+                .setServiceDate("2026-12-22")
+                .setPosition(Position.newBuilder().setState(PositionState.POSITION_STATE_ENDED))
+                .build()
 
         val job = launch {
             runExplorerTripPolling(

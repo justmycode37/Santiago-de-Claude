@@ -23,8 +23,18 @@ final class JourneyTimeTests: XCTestCase {
         for code in ["ar", "ja", "ru"] {
             let language = try XCTUnwrap(AppLanguage.of(code))
             AppText.shared.table = .init(language: language, bundle: before.bundle)
-            let all = [SwissTime.minutes(23), SwissTime.shortDuration(20), SwissTime.shortDuration(65 * 60), SwissTime.shortDuration(7200), SwissTime.exactDuration(75)]
-            for s in all { XCTAssertNil(s.firstMatch(of: #/[a-z]/#), "\(code): \(s)"); XCTAssertLessThan(s.count, 13, "\(code): short enough for a row: \(s)") }
+            let all = [
+                SwissTime.minutes(23),
+                SwissTime.shortDuration(20),
+                SwissTime.shortDuration(65 * 60),
+                SwissTime.shortDuration(7200),
+                SwissTime.exactDuration(75)
+            ]
+            for s in all { XCTAssertNil(s.firstMatch(of: #/[a-z]/#), "\(code): \(s)"); XCTAssertLessThan(
+                s.count,
+                13,
+                "\(code): short enough for a row: \(s)"
+            ) }
             XCTAssertTrue(all[2].contains("05"), all[2])
         }
     }
@@ -49,10 +59,11 @@ final class JourneyTimeTests: XCTestCase {
         XCTAssertEqual(SwissTime.moment(date: "2026-10-25", time: "02:45", hint: second), second)
         // asked for by many at once
         let read = await withTaskGroup(of: String.self) { g in
-            for i in 0..<200 { g.addTask { SwissTime.clock(Fx.at(i % 60)) + " " + SwissTime.date(Date(kante: Fx.at(i % 60))) } }
+            for i in 0 ..<
+                200 { g.addTask { SwissTime.clock(Fx.at(i % 60)) + " " + SwissTime.date(Date(kante: Fx.at(i % 60))) } }
             return await g.reduce(into: Set<String>()) { $0.insert($1) }
         }
-        XCTAssertEqual(read, Set((0..<60).map { String(format: "12:%02d 2026-12-08", $0) }))
+        XCTAssertEqual(read, Set((0 ..< 60).map { String(format: "12:%02d 2026-12-08", $0) }))
     }
 
     func testDayLabels() {
@@ -76,14 +87,23 @@ final class JourneyTimeTests: XCTestCase {
 
     func testLateMinutesNeedAForecastBesideTheTimetable() {
         let late = Fx.call(1, "A", label: "1", dep: Fx.at(5, 100), aimedDep: Fx.at(5), live: true)
-        XCTAssertEqual(late.lateMinutes(arrival: false), 2)
+        XCTAssertEqual(late.lateMinutes(arrival: false), 1, "9:05 and 1 minute is 9:06, which is shown")
+        // the time and the minutes beside it are of the same minute: no "9:05 +1" beside a planned 9:05
+        for s in stride(from: -200, through: 400, by: 7) {
+            let c = Fx.call(1, "A", label: "1", dep: Fx.at(5, s), aimedDep: Fx.at(5), live: true)
+            XCTAssertEqual(Int(c.dep / 60), Int(c.aimedDep / 60) + c.lateMinutes(arrival: false))
+        }
         let onTime = Fx.call(1, "A", label: "1", dep: Fx.at(5), live: true)
         XCTAssertEqual(onTime.lateMinutes(arrival: false), 0)
         let timetable = Fx.call(1, "A", label: "1", dep: Fx.at(9), aimedDep: Fx.at(5), live: false)
         XCTAssertEqual(timetable.lateMinutes(arrival: false), 0, "no live data")
         var extra = Fx.call(1, "A", label: "1", dep: Fx.at(9), live: true)
         extra.clearAimedDep()
-        XCTAssertEqual(extra.lateMinutes(arrival: false), 0, "an extra journey has no timetable time to be late against")
+        XCTAssertEqual(
+            extra.lateMinutes(arrival: false),
+            0,
+            "an extra journey has no timetable time to be late against"
+        )
     }
 
     func testBoardingPointsInWords() {
@@ -91,17 +111,20 @@ final class JourneyTimeTests: XCTestCase {
         let c = Fx.call(1, "Bern", label: "7", sectors: "AB", dep: Fx.at(0))
         XCTAssertEqual(QuayText.title(c, line: train), "Platform 7 · sectors A–B")
         XCTAssertEqual(QuayText.title(Fx.call(1, "Bern", label: "H", dep: Fx.at(0)), line: train), "Platform H")
-        XCTAssertNil(QuayText.title(Fx.call(1, "Bern", label: "", dep: Fx.at(0)), line: train), "the engine only knows the stop")
-        XCTAssertEqual(QuayText.title(Fx.call(1, "X", label: "B", dep: Fx.at(0)), line: ShownLine(Fx.tram9, to: "")), "Bay B")
+        XCTAssertNil(
+            QuayText.title(Fx.call(1, "Bern", label: "", dep: Fx.at(0)), line: train),
+            "the engine only knows the stop"
+        )
+        XCTAssertEqual(
+            QuayText.title(Fx.call(1, "X", label: "B", dep: Fx.at(0)), line: ShownLine(Fx.tram9, to: "")),
+            "Bay B"
+        )
         XCTAssertEqual(QuayText.noun(for: ShownLine(Fx.line("3", category: "BAT", mode: .boat), to: "")), "Pier")
         XCTAssertEqual(QuayText.split("7A-D").sectors, "A–D")
         XCTAssertEqual(QuayText.split("12AB").num, "12")
         XCTAssertEqual(QuayText.split("H").sectors, "")
         XCTAssertEqual(QuayText.level(-1), "−1")
         XCTAssertEqual(QuayText.level(2), "2")
-        let changed = Fx.call(1, "Bern", label: "8", dep: Fx.at(0), planned: "7")
-        XCTAssertEqual(QuayText.changedFrom(changed), "7")
-        XCTAssertNil(QuayText.changedFrom(c))
         var floor = Fx.call(1, "Bern", label: "4", dep: Fx.at(0))
         floor.quay.level = -1
         XCTAssertEqual(QuayText.detail(floor), "floor −1")
@@ -112,21 +135,43 @@ final class JourneyTimeTests: XCTestCase {
         var q = Kante_V1_Quay(); q.id = "q7"; q.label = "7"; q.sectors = "AB"; q.precision = .edge
         var qs = Kante_V1_Quay(); qs.id = "qs"; qs.label = ""; qs.precision = .station
         res.quays = [q, qs]
-        func dep(_ id: String, _ line: Kante_V1_Line, to: String, at: UInt32, aimed: UInt32? = nil, live: Bool = false, quay: String = "q7", cancelled: Bool = false, number: String? = nil) -> Kante_V1_Departure {
+        func dep(
+            _ id: String,
+            _ line: Kante_V1_Line,
+            to: String,
+            at: UInt32,
+            aimed: UInt32? = nil,
+            live: Bool = false,
+            quay: String = "q7",
+            cancelled: Bool = false,
+            number: String? = nil
+        ) -> Kante_V1_Departure {
             var d = Kante_V1_Departure()
-            d.tripID = id; d.line = line; d.headsign = to; d.dep = at; d.live = live; d.quayID = quay; d.cancelled = cancelled
+            d.tripID = id; d.line = line; d.headsign = to; d.dep = at; d.live = live; d.quayID = quay; d
+                .cancelled = cancelled
             if let aimed { d.aimedDep = aimed }
             if let number { d.number = number }
             return d
         }
         res.departures = [
-            dep("b", Fx.line("IC1", category: "IC", mode: .rail), to: "Zürich HB", at: Fx.at(9), aimed: Fx.at(5), live: true),
+            dep(
+                "b",
+                Fx.line("IC1", category: "IC", mode: .rail),
+                to: "Zürich HB",
+                at: Fx.at(9, 10),
+                aimed: Fx.at(5, 50),
+                live: true
+            ),
             dep("a", Fx.line("S3", category: "S", mode: .rail), to: "Belp", at: Fx.at(2), quay: "qs"),
             dep("c", Fx.line("", category: "IC", mode: .rail), to: "Basel", at: Fx.at(12), number: "1345"),
             dep("d", Fx.tram9, to: "Wabern", at: Fx.at(14), cancelled: true),
         ]
         let board = DepartureBoard.board(res)
-        XCTAssertEqual(board.map(\.id.first), ["a", "b", "c", "d"].map { Character($0) }.map { Optional($0) } , "soonest first")
+        XCTAssertEqual(
+            board.map(\.id.first),
+            ["a", "b", "c", "d"].map { Character($0) }.map { Optional($0) },
+            "soonest first"
+        )
         XCTAssertEqual(board[0].line.label, "S3")
         XCTAssertNil(board[0].platform, "the engine only knows the stop")
         XCTAssertEqual(board[1].line.label, "IC 1")
@@ -155,7 +200,11 @@ final class JourneyTimeTests: XCTestCase {
         XCTAssertTrue(segs[0].approximate, "a walk with no path is a straight line")
         XCTAssertEqual(segs[1].coordinates.count, 2)
         // with a path
-        ride.ride.path = Polyline.encode([.init(latitude: 46.95, longitude: 7.44), .init(latitude: 47.1, longitude: 7.9), .init(latitude: 47.38, longitude: 8.54)])
+        ride.ride.path = Polyline.encode([
+            .init(latitude: 46.95, longitude: 7.44),
+            .init(latitude: 47.1, longitude: 7.9),
+            .init(latitude: 47.38, longitude: 8.54)
+        ])
         j = Journey(Fx.journey("j", [ride]))
         segs = JourneyGeometry.segments(of: j)
         XCTAssertEqual(segs[0].coordinates.count, 3)
@@ -163,7 +212,11 @@ final class JourneyTimeTests: XCTestCase {
         // the region keeps the points in the upper part of the map
         let r = JourneyGeometry.region(JourneyGeometry.coordinates(of: j), bottom: 0.4)!
         XCTAssertGreaterThan(r.latSpan, 0.43)
-        XCTAssertLessThan(r.center.latitude, (46.95 + 47.38) / 2, "the centre is lower than the points': they sit above the sheet")
+        XCTAssertLessThan(
+            r.center.latitude,
+            (46.95 + 47.38) / 2,
+            "the centre is lower than the points': they sit above the sheet"
+        )
         XCTAssertNil(JourneyGeometry.region([]))
     }
 

@@ -7,6 +7,7 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.journeys.T
+import app.omniroute.santiago.journeys.chosen
 import app.omniroute.santiago.journeys.ride
 import app.omniroute.santiago.journeys.swissZone
 import app.omniroute.santiago.journeys.testLine
@@ -33,7 +34,6 @@ import kante.v1.Coord
 import kante.v1.Mode
 import kante.v1.Place
 import kante.v1.PlaceKind
-import kante.v1.PlanOptions
 import kante.v1.PlanRequest
 import kante.v1.PlanResponse
 import kante.v1.Quay
@@ -50,7 +50,6 @@ import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -66,7 +65,9 @@ import santiago.android.v1.SessionSnapshot
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class RouteViewportRestoreTest {
-    private val app: Application get() = ApplicationProvider.getApplicationContext()
+    private val app: Application
+        get() = ApplicationProvider.getApplicationContext()
+
     private val bern = station("Bern", "7000", 46.9487, 7.4392)
     private val zurich = station("Zürich HB", "3000", 47.3782, 8.5402)
     private val basel = station("Basel SBB", "0000", 47.5474, 7.5896)
@@ -79,12 +80,21 @@ class RouteViewportRestoreTest {
     private lateinit var model: Planner
 
     private fun station(name: String, id: String, lat: Double, lon: Double): Place =
-        Place.newBuilder().setName(name).setId("st:Parentch:1:sloid:$id").setPos(coord(lat, lon))
-            .setKind(PlaceKind.PLACE_KIND_STATION).addModes(Mode.MODE_RAIL).build()
+        Place.newBuilder()
+            .setName(name)
+            .setId("st:Parentch:1:sloid:$id")
+            .setPos(coord(lat, lon))
+            .setKind(PlaceKind.PLACE_KIND_STATION)
+            .addModes(Mode.MODE_RAIL)
+            .build()
 
     private fun quay(place: Place, label: String): Quay =
-        Quay.newBuilder().setStationName(place.name).setStationId(place.id)
-            .setId(place.id.removePrefix("st:Parent") + ":0:" + label).setPos(place.pos).setLabel(label)
+        Quay.newBuilder()
+            .setStationName(place.name)
+            .setStationId(place.id)
+            .setId(place.id.removePrefix("st:Parent") + ":0:" + label)
+            .setPos(place.pos)
+            .setLabel(label)
             .build()
 
     private fun journeyOffer(
@@ -92,50 +102,73 @@ class RouteViewportRestoreTest {
         destPlace: Place = zurich,
         id: String = "trip-1",
     ): PlanResponse {
-        val leg = ride("test-ic-$id", baseTime + 900 - T, baseTime + 4300 - T) {
-            setLine(testLine(Mode.MODE_RAIL, "IC", "1", "SBB"))
-            setHeadsign(destPlace.name)
-            setServiceDate(LocalDate.now(swissZone).toString())
-            setFrom(from.toBuilder().setQuay(quay(originPlace, "7")))
-            setTo(to.toBuilder().setQuay(quay(destPlace, "12")))
-        }
-        return PlanResponse.newBuilder().setFrom(originPlace).setTo(destPlace).addJourneys(trip(id, leg)).build()
-    }
-
-    private fun offlineClient(): KanteClient = KanteClient(http = OkHttpClient.Builder().addInterceptor { chain ->
-        val req = chain.request()
-        val body: MessageLite = when (val name = req.url.pathSegments.last()) {
-            "Plan" -> {
-                val raw = Buffer()
-                req.body!!.writeTo(raw)
-                raw.skip(5)
-                val parsed = PlanRequest.parseFrom(raw.readByteArray())
-                if (returnEmptyPlan.get()) {
-                    PlanResponse.newBuilder().setFrom(bern).setTo(zurich).build()
-                } else {
-                    val dest = when (parsed.to.id) {
-                        basel.id -> basel
-                        bern.id -> bern
-                        else -> zurich
-                    }
-                    val start = if (parsed.from.pos == zurich.pos) zurich else bern
-                    journeyOffer(start, dest, id = "${start.name}-${dest.name}")
-                }
+        val leg =
+            ride("test-ic-$id", baseTime + 900 - T, baseTime + 4300 - T) {
+                setLine(testLine(Mode.MODE_RAIL, "IC", "1", "SBB"))
+                setHeadsign(destPlace.name)
+                setServiceDate(LocalDate.now(swissZone).toString())
+                setFrom(from.toBuilder().setQuay(quay(originPlace, "7")))
+                setTo(to.toBuilder().setQuay(quay(destPlace, "12")))
             }
-            else -> throw IOException("No fixture for $name")
-        }
-        val frame = Buffer()
-        fun emit(flag: Int, data: ByteArray) { frame.writeByte(flag).writeInt(data.size).write(data) }
-        emit(0, body.toByteArray())
-        emit(128, "grpc-status: 0\r\n".toByteArray())
-        Response.Builder().request(req).protocol(Protocol.HTTP_2).code(200).message("OK")
-            .header("Content-Type", "application/grpc-web+proto").body(frame.readByteArray().toResponseBody()).build()
-    }.build())
-
-    private fun newPlanner(): Planner = Planner(app, offlineClient()).apply {
-        ready = true
-        settings.completeIntro()
+        return PlanResponse.newBuilder()
+            .setFrom(originPlace)
+            .setTo(destPlace)
+            .addJourneys(trip(id, leg))
+            .build()
+            .chosen()
     }
+
+    private fun offlineClient(): KanteClient =
+        KanteClient(
+            http =
+                OkHttpClient.Builder()
+                    .addInterceptor { chain ->
+                        val req = chain.request()
+                        val body: MessageLite =
+                            when (val name = req.url.pathSegments.last()) {
+                                "Plan" -> {
+                                    val raw = Buffer()
+                                    req.body!!.writeTo(raw)
+                                    raw.skip(5)
+                                    val parsed = PlanRequest.parseFrom(raw.readByteArray())
+                                    if (returnEmptyPlan.get()) {
+                                        PlanResponse.newBuilder().setFrom(bern).setTo(zurich).build()
+                                    } else {
+                                        val dest =
+                                            when (parsed.to.id) {
+                                                basel.id -> basel
+                                                bern.id -> bern
+                                                else -> zurich
+                                            }
+                                        val start = if (parsed.from.pos == zurich.pos) zurich else bern
+                                        journeyOffer(start, dest, id = "${start.name}-${dest.name}")
+                                    }
+                                }
+                                else -> throw IOException("No fixture for $name")
+                            }
+                        val frame = Buffer()
+                        fun emit(flag: Int, data: ByteArray) {
+                            frame.writeByte(flag).writeInt(data.size).write(data)
+                        }
+                        emit(0, body.toByteArray())
+                        emit(128, "grpc-status: 0\r\n".toByteArray())
+                        Response.Builder()
+                            .request(req)
+                            .protocol(Protocol.HTTP_2)
+                            .code(200)
+                            .message("OK")
+                            .header("Content-Type", "application/grpc-web+proto")
+                            .body(frame.readByteArray().toResponseBody())
+                            .build()
+                    }
+                    .build(),
+        )
+
+    private fun newPlanner(): Planner =
+        Planner(app, offlineClient()).apply {
+            ready = true
+            settings.completeIntro()
+        }
 
     private fun seedStorage(values: Map<String, String>) {
         assertTrue(app.getSharedPreferences("santiago.shared", 0).edit().clear().commit())
@@ -146,8 +179,9 @@ class RouteViewportRestoreTest {
 
     private fun awaitPlanDone(planner: Planner = model, expectPlan: Boolean = true) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
-        while ((planner.loading || (expectPlan && planner.plan == null && planner.planError == null)) &&
-            System.nanoTime() < deadline
+        while (
+            (planner.loading || (expectPlan && planner.plan == null && planner.planError == null)) &&
+                System.nanoTime() < deadline
         ) {
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(10)
@@ -173,29 +207,34 @@ class RouteViewportRestoreTest {
         planner.tilt = tilt
     }
 
-    private fun routeBounds(): Bounds = Bounds().apply {
-        add(bern.pos)
-        add(zurich.pos)
-    }
+    private fun routeBounds(): Bounds =
+        Bounds().apply {
+            add(bern.pos)
+            add(zurich.pos)
+        }
 
-    @Before fun setup() {
+    @Before
+    fun setup() {
         assertTrue(app.getSharedPreferences("santiago.shared", 0).edit().clear().commit())
-        shadowOf(app).denyPermissions(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-        )
+        shadowOf(app)
+            .denyPermissions(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+            )
         returnEmptyPlan.set(false)
         model = newPlanner()
     }
 
-    @After fun tearDown() {
+    @After
+    fun tearDown() {
         if (::model.isInitialized) {
             model.home()
             model.discardTask()
         }
     }
 
-    @Test fun closingDetailsFromBernZurichRestoresPriorStationViewportWithTiltBearingAndZoom() {
+    @Test
+    fun closingDetailsFromBernZurichRestoresPriorStationViewportWithTiltBearingAndZoom() {
         simulateCameraIdle(model, bern.pos, zoom = 15.5, bearing = 127.0, tilt = 42.0)
 
         model.origin = bern
@@ -257,7 +296,8 @@ class RouteViewportRestoreTest {
         assertEquals(restored.id, model.camera?.id)
     }
 
-    @Test fun closingResultsAndBackFromResultsRestorePriorViewportWithoutDuplicateMove() {
+    @Test
+    fun closingResultsAndBackFromResultsRestorePriorViewportWithoutDuplicateMove() {
         simulateCameraIdle(model, bern.pos, zoom = 16.0, bearing = 45.0, tilt = 25.0)
         model.origin = bern
         model.choose(zurich)
@@ -306,7 +346,8 @@ class RouteViewportRestoreTest {
         assertNull(model.destination)
     }
 
-    @Test fun clearingDestinationViaHomeRestoresPriorViewport() {
+    @Test
+    fun clearingDestinationViaHomeRestoresPriorViewport() {
         simulateCameraIdle(model, bern.pos, zoom = 15.4, bearing = 12.0, tilt = 18.0)
         model.origin = bern
         model.choose(zurich)
@@ -325,7 +366,8 @@ class RouteViewportRestoreTest {
         assertEquals(18.0, requireNotNull(restored.tilt), 0.0)
     }
 
-    @Test fun replanningSwapTimeBoardAndOverlaysKeepOriginalPreRouteViewport() {
+    @Test
+    fun replanningSwapTimeBoardAndOverlaysKeepOriginalPreRouteViewport() {
         simulateCameraIdle(model, bern.pos, zoom = 15.2, bearing = 20.0, tilt = 15.0)
         model.origin = bern
         model.choose(zurich)
@@ -361,7 +403,8 @@ class RouteViewportRestoreTest {
         assertEquals(15.0, requireNotNull(restored.tilt), 0.0)
     }
 
-    @Test fun initializedStartPointAndCrossBorderViewportsRestoreWithoutClamping() {
+    @Test
+    fun initializedStartPointAndCrossBorderViewportsRestoreWithoutClamping() {
         seedStorage(mapOf("onboarding" to "done", "lastLocation" to "[7.4474,46.948]"))
         val started = Planner(app, offlineClient())
         runBlocking { started.initialize(app) }
@@ -399,11 +442,17 @@ class RouteViewportRestoreTest {
         assertEquals(22.0, requireNotNull(restoredCrossBorder.tilt), 0.0)
     }
 
-    @Test fun standaloneTripInfoRestoresPriorViewportWhileBoardTripReturnsToBoard() {
-        val sampleTrip = Trip.newBuilder().setTripId("ic-1").setServiceDate("2027-01-15")
-            .setLine(testLine(Mode.MODE_RAIL, "IC", "1", "SBB")).setHeadsign("Zürich HB")
-            .addCalls(StopCall.newBuilder().setSeq(1).setQuay(quay(bern, "7")))
-            .addCalls(StopCall.newBuilder().setSeq(2).setQuay(quay(zurich, "12"))).build()
+    @Test
+    fun standaloneTripInfoRestoresPriorViewportWhileBoardTripReturnsToBoard() {
+        val sampleTrip =
+            Trip.newBuilder()
+                .setTripId("ic-1")
+                .setServiceDate("2027-01-15")
+                .setLine(testLine(Mode.MODE_RAIL, "IC", "1", "SBB"))
+                .setHeadsign("Zürich HB")
+                .addCalls(StopCall.newBuilder().setSeq(1).setQuay(quay(bern, "7")))
+                .addCalls(StopCall.newBuilder().setSeq(2).setQuay(quay(zurich, "12")))
+                .build()
 
         // Standalone TripInfo over plain map.
         simulateCameraIdle(model, bern.pos, zoom = 15.8, bearing = 10.0, tilt = 35.0)
@@ -433,7 +482,8 @@ class RouteViewportRestoreTest {
         assertNull(model.routeReturnViewport)
     }
 
-    @Test fun failedFirstRouteAvoidsUnneededMoveWhileFailedReplacementStillRestores() {
+    @Test
+    fun failedFirstRouteAvoidsUnneededMoveWhileFailedReplacementStillRestores() {
         simulateCameraIdle(model, bern.pos, zoom = 15.0)
         val before = model.camera
         returnEmptyPlan.set(true)
@@ -467,7 +517,8 @@ class RouteViewportRestoreTest {
         assertEquals(15.0, requireNotNull(restored.zoom), 0.0)
     }
 
-    @Test fun rapidSecondRouteBeforeIdleCapturesRestoredViewportNotStaleRouteMidpoint() {
+    @Test
+    fun rapidSecondRouteBeforeIdleCapturesRestoredViewportNotStaleRouteMidpoint() {
         simulateCameraIdle(model, bern.pos, zoom = 15.6, bearing = 64.0, tilt = 28.0)
         model.origin = bern
         model.choose(zurich)
@@ -489,7 +540,8 @@ class RouteViewportRestoreTest {
         assertEquals(28.0, requireNotNull(restored.tilt), 0.0)
     }
 
-    @Test fun manualGestureAfterRouteFitRetainsUserViewportOnCloseAndBack() {
+    @Test
+    fun manualGestureAfterRouteFitRetainsUserViewportOnCloseAndBack() {
         simulateCameraIdle(model, bern.pos, zoom = 15.0)
         model.origin = bern
         model.choose(zurich)
@@ -515,7 +567,8 @@ class RouteViewportRestoreTest {
         assertEquals(fitId2, model.camera?.id)
     }
 
-    @Test fun deliberateFocusLocateAndVehicleExplorerPreserveTheirCameraOnClose() {
+    @Test
+    fun deliberateFocusLocateAndVehicleExplorerPreserveTheirCameraOnClose() {
         // 1. Deliberate leg focus on Details (starts at Olten so Bern leg focus is distinct).
         simulateCameraIdle(model, olten.pos, zoom = 14.5)
         model.origin = bern
@@ -567,7 +620,8 @@ class RouteViewportRestoreTest {
         assertEquals(detailsFitId, model.camera?.id)
     }
 
-    @Test fun sportReturnAndFollowRideNavigationAreNeverOverriddenByPlainMapRestore() {
+    @Test
+    fun sportReturnAndFollowRideNavigationAreNeverOverriddenByPlainMapRestore() {
         // 1. Sport directions return to the ski card and its own snapshot camera.
         val skiArea = coord(46.6242, 8.0414)
         simulateCameraIdle(model, skiArea, zoom = 14.0, bearing = 18.0, tilt = 30.0)
@@ -615,13 +669,13 @@ class RouteViewportRestoreTest {
         assertEquals(detailsFitId, model.camera?.id)
     }
 
-    @Test fun noKnownPriorCameraProcessRestoreUnhandledStackAndHikingKeepFallbacks() {
+    @Test
+    fun noKnownPriorCameraProcessRestoreUnhandledStackAndHikingKeepFallbacks() {
         // 1. Cold launch without saved startPoint or observed map idle (e.g. cold shared link).
         seedStorage(mapOf("onboarding" to "done"))
         val cold = Planner(app, offlineClient())
         runBlocking { cold.initialize(app) }
-        val share = buildShare(bern, zurich, journeyOffer().journeysList.single(), false, PlanOptions.getDefaultInstance())
-        cold.openShared(share)
+        cold.openShared(buildShare(bern, zurich, journeyOffer().journeysList.single()))
         awaitPlanDone(cold)
         val coldFit = requireNotNull(cold.camera)
         assertTrue(coldFit.fit)
@@ -637,14 +691,26 @@ class RouteViewportRestoreTest {
         val store = TaskStore(app)
         val now = System.currentTimeMillis()
         val plan = journeyOffer()
-        val savedRoute = SessionSnapshot.newBuilder()
-            .setKey(store.key).setSavedAtMs(now).setFreshAtMs(now)
-            .setCenter(routeMidpoint).setZoom(7.6).setBearing(0.0).setTilt(0.0)
-            .setOrigin(bern).setDestination(zurich).setPlannedFrom(bern).setPlannedTo(zurich)
-            .setRequest(PlanRequest.newBuilder().setOptions(Preferences().options()))
-            .setRoutingPreferences(Preferences().options())
-            .setPlan(plan).setSelection(0).setSheetFraction(.52f)
-            .addPages(requireNotNull(Panel.Results.savePage())).build()
+        val savedRoute =
+            SessionSnapshot.newBuilder()
+                .setKey(store.key)
+                .setSavedAtMs(now)
+                .setFreshAtMs(now)
+                .setCenter(routeMidpoint)
+                .setZoom(7.6)
+                .setBearing(0.0)
+                .setTilt(0.0)
+                .setOrigin(bern)
+                .setDestination(zurich)
+                .setPlannedFrom(bern)
+                .setPlannedTo(zurich)
+                .setRequest(PlanRequest.newBuilder().setOptions(Preferences().options()))
+                .setRoutingPreferences(Preferences().options())
+                .setPlan(plan)
+                .setSelection(0)
+                .setSheetFraction(.52f)
+                .addPages(requireNotNull(Panel.Results.savePage()))
+                .build()
         runBlocking { store.schedule(savedRoute).join() }
 
         val restored = Planner(app, offlineClient())
@@ -683,7 +749,8 @@ class RouteViewportRestoreTest {
         assertEquals(hikeFit.id, model.camera?.id)
     }
 
-    @Test fun launchShortcutIntoNewRouteAvoidsIntermediateJumpAndStillRestoresOriginalViewport() {
+    @Test
+    fun launchShortcutIntoNewRouteAvoidsIntermediateJumpAndStillRestoresOriginalViewport() {
         simulateCameraIdle(model, bern.pos, zoom = 15.3, bearing = 77.0, tilt = 19.0)
         model.library.remember(basel, bern)
         val recentId = model.library.recents.single().id
@@ -696,12 +763,16 @@ class RouteViewportRestoreTest {
 
         // Switching to another route via shortcut must not emit an intermediate restore jump before route 2 fits.
         model.launchShortcut("recent", recentId)
-        assertEquals(route1FitId, model.camera?.id)
+        // (the first route's plan is still there: only the new fit says that the second one has come)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
+        while (model.camera?.id == route1FitId && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
         awaitPlanDone()
         val route2Fit = requireNotNull(model.camera)
-        assertTrue(route2Fit.id > route1FitId)
         assertTrue(route2Fit.fit)
-        assertNotEquals(route1FitId, route2Fit.id)
+        assertEquals("the fit is the very next move", route1FitId + 1, route2Fit.id)
 
         model.closeResults()
         val restored = requireNotNull(model.camera)

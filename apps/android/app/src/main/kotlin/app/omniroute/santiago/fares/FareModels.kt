@@ -1,5 +1,13 @@
 package app.omniroute.santiago.fares
 
+import java.text.Normalizer
+import java.time.Instant
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kante.v1.Journey
 import kante.v1.Line
 import kante.v1.Mode
@@ -10,22 +18,12 @@ import kante.v1.StopCall
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
-import java.text.Normalizer
-import java.time.Instant
-import java.time.LocalDate
-import java.time.OffsetDateTime
-import java.time.ZoneId
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-import kotlin.math.round
 
 internal val SWISS_ZONE: ZoneId = ZoneId.of("Europe/Zurich")
 
 private val ISO_MILLIS_UTC: DateTimeFormatter =
     DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT).withZone(ZoneOffset.UTC)
-private val SWISS_HM: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT).withZone(SWISS_ZONE)
+private val SWISS_HM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT).withZone(SWISS_ZONE)
 private val SWISS_TIME_UNDERSCORE: DateTimeFormatter =
     DateTimeFormatter.ofPattern("HH_mm", Locale.ROOT).withZone(SWISS_ZONE)
 
@@ -47,20 +45,34 @@ data class SaverQuotes(
     val half: Double? = null,
 )
 
+/** [wireId]: its name in the shared rules. */
+enum class Travelcard(val wireId: String) {
+    NONE("none"),
+    HALF_FARE("half-fare"),
+    GA("ga"),
+}
+
 data class PricingProfile(
     val age: Int? = null,
     val months: Int? = null,
     val groupSize: Int? = null,
     val hasHalfFare: Boolean? = null,
+    /** Nothing in this app sets it; what is stored is kept. */
+    val hasGA: Boolean? = null,
     val covered: Boolean? = null,
     val allUnder25: Boolean? = null,
     val seniorEligibility: Boolean? = null,
     val saver: SaverQuotes? = null,
 ) {
-    val isEmpty: Boolean
-        get() = age == null && months == null && groupSize == null &&
-            hasHalfFare == null && covered == null && allUnder25 == null &&
-            seniorEligibility == null && saver == null
+    /** Null: they have not said. */
+    val card: Travelcard?
+        get() =
+            when {
+                hasGA == true -> Travelcard.GA
+                hasHalfFare == null -> null
+                hasHalfFare -> Travelcard.HALF_FARE
+                else -> Travelcard.NONE
+            }
 }
 
 data class FareRideSummary(
@@ -71,9 +83,8 @@ data class FareRideSummary(
 )
 
 /**
- * Public timetable section metadata for exact station-pair fare matching against
- * transport.opendata.ch. Contains only public station UIC IDs, scheduled times, and
- * vehicle category — never user coordinates, walks, or private addresses.
+ * Public timetable section metadata for exact station-pair fare matching against transport.opendata.ch. Contains only
+ * public station UIC IDs, scheduled times, and vehicle category — never user coordinates, walks, or private addresses.
  */
 data class FareSectionSpec(
     val fromStationId: String,
@@ -121,51 +132,39 @@ enum class ConfirmOutcome {
     UNAVAILABLE,
 }
 
-internal fun isValidFare(value: Double?): Boolean =
-    value != null && value.isFinite() && value >= 0.0
+internal fun cleanFare(value: Double?): Double? = value?.takeIf { it.isFinite() && it >= 0.0 }
 
-internal fun cleanFare(value: Double?): Double? =
-    value?.takeIf { it.isFinite() && it >= 0.0 }
+internal fun formatChf(amount: Double): String = String.format(Locale.US, "CHF %,.2f", amount)
 
-internal fun roundMoney(value: Double): Double =
-    round(value * 100.0) / 100.0
-
-internal fun formatChf(amount: Double): String =
-    String.format(Locale.US, "CHF %,.2f", roundMoney(amount))
-
-internal fun formatCompactChf(amount: Double): String {
-    val rounded = roundMoney(amount)
-    val whole = rounded.toLong()
-    return if (rounded == whole.toDouble()) "CHF $whole"
-    else String.format(Locale.US, "CHF %.2f", rounded)
-}
+internal fun formatCompactChf(amount: Double): String = String.format(Locale.US, "CHF %.2f", amount).removeSuffix(".00")
 
 internal fun formatEditableFare(amount: Double?): String =
-    if (isValidFare(amount)) String.format(Locale.US, "%.2f", amount) else ""
+    if (amount != null) String.format(Locale.US, "%.2f", amount) else ""
 
 internal fun parseEditableFare(text: String): Double? {
     val normalized = text.trim().replace(',', '.')
     if (normalized.isEmpty()) return null
-    return normalized.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
+    return cleanFare(normalized.toDoubleOrNull())
 }
 
 internal fun swissLocalDate(epochMillis: Long): LocalDate =
     Instant.ofEpochMilli(epochMillis).atZone(SWISS_ZONE).toLocalDate()
 
-internal fun swissDateKey(epochMillis: Long): String =
-    swissLocalDate(epochMillis).toString()
+internal fun swissDateKey(epochMillis: Long): String = swissLocalDate(epochMillis).toString()
 
-internal fun swissHm(epochSec: Long): String =
-    SWISS_HM.format(Instant.ofEpochSecond(epochSec))
+internal fun swissHm(epochSec: Long): String = SWISS_HM.format(Instant.ofEpochSecond(epochSec))
 
-internal fun toCanonicalIsoUtc(epochMillis: Long): String =
-    ISO_MILLIS_UTC.format(Instant.ofEpochMilli(epochMillis))
+internal fun toCanonicalIsoUtc(epochMillis: Long): String = ISO_MILLIS_UTC.format(Instant.ofEpochMilli(epochMillis))
 
 internal fun parseIsoInstantMillis(raw: String?): Long? {
     val text = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    runCatching { return Instant.parse(text).toEpochMilli() }
+    runCatching {
+        return Instant.parse(text).toEpochMilli()
+    }
     val normalized = COMPACT_TZ_OFFSET.replace(text, "$1:$2")
-    runCatching { return OffsetDateTime.parse(normalized).toInstant().toEpochMilli() }
+    runCatching {
+        return OffsetDateTime.parse(normalized).toInstant().toEpochMilli()
+    }
     if (DATE_ONLY.matches(text)) {
         runCatching {
             return LocalDate.parse(text).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
@@ -224,28 +223,24 @@ internal fun stopUic(call: StopCall?): String? {
     return stopUic(call.quay.stationId, call.quay.sloid.ifEmpty { call.quay.id })
 }
 
-internal fun cleanProfile(profile: PricingProfile): PricingProfile {
-    val validAge = profile.age?.takeIf { it in 16..130 }
-    val validMonths = profile.months?.takeIf { it in 1..12 }
-    val validGroup = profile.groupSize?.takeIf { it in 1..4 }
-    val full = cleanFare(profile.saver?.full)?.takeIf { it > 0.0 }
-    val half = cleanFare(profile.saver?.half)?.takeIf { it > 0.0 }
-    val saver = if (full != null || half != null) SaverQuotes(full = full, half = half) else null
-    return PricingProfile(
-        age = validAge,
-        months = validMonths,
-        groupSize = validGroup,
-        hasHalfFare = profile.hasHalfFare,
-        covered = profile.covered,
-        allUnder25 = profile.allUnder25,
-        seniorEligibility = profile.seniorEligibility,
-        saver = saver,
+private val longDistanceCategories =
+    setOf(
+        "IC",
+        "ICE",
+        "ICN",
+        "EC",
+        "IR",
+        "RJ",
+        "RJX",
+        "TGV",
+        "NJ",
+        "EN",
+        "PE",
+        "GEX",
+        "BEX",
+        "VAE",
+        "EXT",
     )
-}
-
-private val longDistanceCategories = setOf(
-    "IC", "ICE", "ICN", "EC", "IR", "RJ", "RJX", "TGV", "NJ", "EN", "PE", "GEX", "BEX", "VAE", "EXT",
-)
 private val fastRegionalCategories = setOf("RE", "IRE", "RB", "TER")
 private val railCategories = longDistanceCategories + fastRegionalCategories + setOf("S", "SN", "R")
 private val tramCategories = setOf("T", "TRAM", "M")
@@ -258,18 +253,32 @@ private val hasAlphanumeric = Regex("[A-Za-z0-9]")
 internal fun fareLineLabel(line: Line): String {
     val rawCat = line.category.uppercase(Locale.ROOT)
     val rawName = line.name.trim()
-    val fallback = when (line.mode) {
-        Mode.MODE_RAIL, Mode.MODE_RACK -> if (rawCat !in railCategories) "R" else null
-        Mode.MODE_TRAM, Mode.MODE_METRO -> if (rawCat !in tramCategories) "T" else null
-        Mode.MODE_BOAT -> if (rawCat !in boatCategories) "BAT" else null
-        Mode.MODE_CABLEWAY, Mode.MODE_FUNICULAR, Mode.MODE_LIFT -> if (rawCat !in cableCategories) "FUN" else null
-        else -> if (rawCat in railCategories || rawCat in tramCategories || rawCat in boatCategories || rawCat in cableCategories) "B" else null
-    }
-    val numberPart = if (fallback == null && rawName.startsWith(rawCat, ignoreCase = true)) {
-        rawName.drop(rawCat.length).trim()
-    } else {
-        rawName
-    }
+    val fallback =
+        when (line.mode) {
+            Mode.MODE_RAIL,
+            Mode.MODE_RACK -> if (rawCat !in railCategories) "R" else null
+            Mode.MODE_TRAM,
+            Mode.MODE_METRO -> if (rawCat !in tramCategories) "T" else null
+            Mode.MODE_BOAT -> if (rawCat !in boatCategories) "BAT" else null
+            Mode.MODE_CABLEWAY,
+            Mode.MODE_FUNICULAR,
+            Mode.MODE_LIFT -> if (rawCat !in cableCategories) "FUN" else null
+            else ->
+                if (
+                    rawCat in railCategories ||
+                        rawCat in tramCategories ||
+                        rawCat in boatCategories ||
+                        rawCat in cableCategories
+                )
+                    "B"
+                else null
+        }
+    val numberPart =
+        if (fallback == null && rawName.startsWith(rawCat, ignoreCase = true)) {
+            rawName.drop(rawCat.length).trim()
+        } else {
+            rawName
+        }
     val category = fallback ?: rawCat
     val number = numberPart.replace(leadingZeros, "")
     return when {
@@ -280,17 +289,19 @@ internal fun fareLineLabel(line: Line): String {
     }
 }
 
-internal fun StopCall.timetabledDepSec(): Long? = when {
-    hasAimedDep() -> aimedDep.toLong()
-    hasDep() -> dep.toLong()
-    else -> null
-}
+internal fun StopCall.timetabledDepSec(): Long? =
+    when {
+        hasAimedDep() -> aimedDep.toLong()
+        hasDep() -> dep.toLong()
+        else -> null
+    }
 
-internal fun StopCall.timetabledArrSec(): Long? = when {
-    hasAimedArr() -> aimedArr.toLong()
-    hasArr() -> arr.toLong()
-    else -> null
-}
+internal fun StopCall.timetabledArrSec(): Long? =
+    when {
+        hasAimedArr() -> aimedArr.toLong()
+        hasArr() -> arr.toLong()
+        else -> null
+    }
 
 internal fun buildCanonicalTripId(
     from: String,
@@ -306,57 +317,44 @@ internal fun buildCanonicalTripId(
     for (ride in rides) {
         val rideDep = ride.departureIso?.let { parseIsoInstantMillis(it)?.let(::toCanonicalIsoUtc) ?: it }
         ridesArray.put(
-            JSONArray()
-                .put(ride.line)
-                .put(ride.from)
-                .put(ride.to)
-                .put(rideDep ?: JSONObject.NULL),
+            JSONArray().put(ride.line).put(ride.from).put(ride.to).put(rideDep ?: JSONObject.NULL),
         )
     }
-    return JSONArray()
-        .put(cleanFrom)
-        .put(cleanTo)
-        .put(toCanonicalIsoUtc(depMillis))
-        .put(ridesArray)
-        .toString()
+    return JSONArray().put(cleanFrom).put(cleanTo).put(toCanonicalIsoUtc(depMillis)).put(ridesArray).toString()
 }
 
 internal fun canonicalizeSavedTripId(savedId: String): String {
     return runCatching {
-        val parsed = JSONArray(savedId)
-        if (parsed.length() < 4) return savedId
-        val from = parsed.optString(0)
-        val to = parsed.optString(1)
-        val depMillis = parseIsoInstantMillis(parsed.optString(2)) ?: return savedId
-        val rawRides = parsed.optJSONArray(3) ?: return savedId
-        if (rawRides.length() == 0) return savedId
-        val normalizedRides = JSONArray()
-        for (i in 0 until rawRides.length()) {
-            val item = rawRides.optJSONArray(i)
-            if (item == null) {
-                normalizedRides.put(rawRides.get(i))
-            } else {
-                val copy = JSONArray()
-                for (k in 0 until item.length()) {
-                    if (k == 3 && !item.isNull(3)) {
-                        val rawTime = item.optString(3)
-                        val instant = parseIsoInstantMillis(rawTime)?.let(::toCanonicalIsoUtc) ?: rawTime
-                        copy.put(instant)
-                    } else {
-                        copy.put(item.get(k))
+            val parsed = JSONArray(savedId)
+            if (parsed.length() < 4) return savedId
+            val from = parsed.optString(0)
+            val to = parsed.optString(1)
+            val depMillis = parseIsoInstantMillis(parsed.optString(2)) ?: return savedId
+            val rawRides = parsed.optJSONArray(3) ?: return savedId
+            if (rawRides.length() == 0) return savedId
+            val normalizedRides = JSONArray()
+            for (i in 0 until rawRides.length()) {
+                val item = rawRides.optJSONArray(i)
+                if (item == null) {
+                    normalizedRides.put(rawRides.get(i))
+                } else {
+                    val copy = JSONArray()
+                    for (k in 0 until item.length()) {
+                        if (k == 3 && !item.isNull(3)) {
+                            val rawTime = item.optString(3)
+                            val instant = parseIsoInstantMillis(rawTime)?.let(::toCanonicalIsoUtc) ?: rawTime
+                            copy.put(instant)
+                        } else {
+                            copy.put(item.get(k))
+                        }
                     }
+                    normalizedRides.put(copy)
                 }
-                normalizedRides.put(copy)
             }
+            if (from.isBlank() || to.isBlank()) return savedId
+            JSONArray().put(from).put(to).put(toCanonicalIsoUtc(depMillis)).put(normalizedRides).toString()
         }
-        if (from.isBlank() || to.isBlank()) return savedId
-        JSONArray()
-            .put(from)
-            .put(to)
-            .put(toCanonicalIsoUtc(depMillis))
-            .put(normalizedRides)
-            .toString()
-    }.getOrDefault(savedId)
+        .getOrDefault(savedId)
 }
 
 internal fun buildSbbTicketUrl(firstCall: StopCall, lastCall: StopCall, depSec: Long): String? {
@@ -367,7 +365,9 @@ internal fun buildSbbTicketUrl(firstCall: StopCall, lastCall: StopCall, depSec: 
     val depInstant = Instant.ofEpochSecond(depSec)
     val day = depInstant.atZone(SWISS_ZONE).toLocalDate().toString()
     val time = SWISS_TIME_UNDERSCORE.format(depInstant)
-    return "https://www.sbb.ch/en/offer".toHttpUrl().newBuilder()
+    return "https://www.sbb.ch/en/offer"
+        .toHttpUrl()
+        .newBuilder()
         .addQueryParameter("stops", "${nameA}_I${uicA}~${nameB}_I${uicB}")
         .addQueryParameter("day", day)
         .addQueryParameter("time", time)
@@ -378,9 +378,8 @@ internal fun buildSbbTicketUrl(firstCall: StopCall, lastCall: StopCall, depSec: 
 }
 
 /**
- * Extracts transit-only trip metadata from a [Journey].
- * Walk-only journeys return `null`. User coordinates, walk geometries, and non-station
- * origins/destinations (pins, home addresses, POIs) are never included.
+ * Extracts transit-only trip metadata from a [Journey]. Walk-only journeys return `null`. User coordinates, walk
+ * geometries, and non-station origins/destinations (pins, home addresses, POIs) are never included.
  */
 internal fun extractJourneyTrip(
     journey: Journey,
@@ -407,12 +406,8 @@ internal fun extractJourneyTrip(
     val originStation = stopStationName(firstCall) ?: safeStationNameFromPlace(from) ?: return null
     val destinationStation = stopStationName(lastCall) ?: safeStationNameFromPlace(to) ?: return null
 
-    val depSec = firstCall.timetabledDepSec()
-        ?: journey.dep.toLong().takeIf { it > 0L }
-        ?: return null
-    val arrSec = lastCall.timetabledArrSec()
-        ?: journey.arr.toLong().takeIf { it >= depSec }
-        ?: depSec
+    val depSec = firstCall.timetabledDepSec() ?: journey.dep.toLong().takeIf { it > 0L } ?: return null
+    val arrSec = lastCall.timetabledArrSec() ?: journey.arr.toLong().takeIf { it >= depSec } ?: depSec
 
     val depIso = toCanonicalIsoUtc(depSec * 1000L)
     val date = swissDateKey(depSec * 1000L)

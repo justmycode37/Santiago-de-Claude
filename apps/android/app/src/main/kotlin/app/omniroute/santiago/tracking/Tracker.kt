@@ -41,18 +41,20 @@ internal data class Track(
 )
 
 /** Where the live timetable puts you. ended: the last timed step is over. */
-internal data class TimedPlace(override val i: Int, override val kmIn: Double, val ended: Boolean = false) : Place(i, kmIn)
+internal data class TimedPlace(override val i: Int, override val kmIn: Double, val ended: Boolean = false) :
+    Place(i, kmIn)
 
 /**
- * Follows a journey by GPS: the port of trackOnce() in apps/web/src/app/tracking.ts. Each fix is snapped onto the trip's lines
- * within the reach of where you were (at the top speed of the step you were on); somewhere else on the trip is only
- * believed after three fixes agree on it. Leaving the route takes two fixes beyond the tolerance (coarse GPS: three over
- * 8 s); arriving counts within 25 m of the end along the line, or with the fix itself at the destination. Pure: no
- * Android, no clock of its own.
+ * Follows a journey by GPS: the port of trackOnce() in apps/web/src/app/tracking.ts. Each fix is snapped onto the
+ * trip's lines within the reach of where you were (at the top speed of the step you were on); somewhere else on the
+ * trip is only believed after three fixes agree on it. Leaving the route takes two fixes beyond the tolerance (coarse
+ * GPS: three over 8 s); arriving counts within 25 m of the end along the line, or with the fix itself at the
+ * destination. Pure: no Android, no clock of its own.
  */
 internal class Tracker {
     var track: Track? = null
         private set
+
     private var fixAt = 0L
     private var jump: Jump? = null
     private var arrivedFor = false
@@ -61,11 +63,16 @@ internal class Tracker {
     private data class Jump(val km: Double, val at: Long, val n: Int)
 
     fun reset() {
-        track = null; fixAt = 0; jump = null; arrivedFor = false; rodeTo = null
+        track = null
+        fixAt = 0
+        jump = null
+        arrivedFor = false
+        rodeTo = null
     }
 
     /** For good: arrived on a fix that was itself there. */
-    val arrivedForGood: Boolean get() = arrivedFor
+    val arrivedForGood: Boolean
+        get() = arrivedFor
 
     /** After the lines changed (a walk rerouted): you are at `snap` on the new ones, on the route. */
     fun rebase(m: TripModel, snap: Snap) {
@@ -86,12 +93,14 @@ internal class Tracker {
     }
 
     /** Restores arrival after process death. */
-    fun markArrived() { arrivedFor = true }
+    fun markArrived() {
+        arrivedFor = true
+    }
 
     /**
      * One fix. `hold`: asked with the snap, whether the fix is new, its time and the off-route tolerance there, whether
-     * "Off the route" waits for now (a walk being rerouted). Returns the new track, or null where GPS says nothing of the
-     * trip (no fix, the trip not under way, not yet on its route).
+     * "Off the route" waits for now (a walk being rerouted). Returns the new track, or null where GPS says nothing of
+     * the trip (no fix, the trip not under way, not yet on its route).
      */
     fun update(
         m: TripModel,
@@ -99,38 +108,64 @@ internal class Tracker {
         now: Long,
         hold: (Snap, Boolean, Long, Double) -> Boolean = { _, _, _, _ -> false },
     ): Track? {
-        if (m.steps.isEmpty() || fix == null || fix.acc >= POOR_GPS || !m.live(now)) { track = null; return null }
+        if (m.steps.isEmpty() || fix == null || fix.acc >= POOR_GPS || !m.live(now)) {
+            track = null
+            return null
+        }
         val tp = timeProgress(m, now)
         val prev = track?.takeIf { !it.off && it.version == m.version }
         val ref = prev?.snap?.km ?: tp?.let { m.km0[it.i] + it.kmIn } ?: 0.0
         val fresh = fix.t > fixAt
         val acc = fix.acc.coerceIn(10.0, 150.0)
-        val vmax = prev?.let { p -> m.steps.subList(p.snap.i, min(m.steps.size, p.snap.i + 3)).maxOf { it.topSpeed } } ?: 0.0
+        val vmax =
+            prev?.let { p -> m.steps.subList(p.snap.i, min(m.steps.size, p.snap.i + 3)).maxOf { it.topSpeed } } ?: 0.0
         val reach = prev?.let {
-            Reach(Double.NEGATIVE_INFINITY, it.snap.km + if (fresh) (vmax * max(0L, fix.t - fixAt) / 1000.0 + 2 * acc + 100) / 1000 else 0.0)
+            Reach(
+                Double.NEGATIVE_INFINITY,
+                it.snap.km + if (fresh) (vmax * max(0L, fix.t - fixAt) / 1000.0 + 2 * acc + 100) / 1000 else 0.0,
+            )
         }
         if (reach == null) jump = null
         val poor = fix.acc > POOR_ACC
         val (best, free) = snapBoth(m, fix.ll, ref, now, reach, if (prev != null) offWeight(fix.acc) else 1.0)
-        var s = best ?: run { track = null; return null }
+        var s =
+            best
+                ?: run {
+                    track = null
+                    return null
+                }
         if (reach != null && free != null && abs(free.km - s.km) > 0.2 && free.d + max(25.0, acc / 2) < s.d) {
             val j = jump
-            val along = if (j != null) (m.steps[free.i].topSpeed * max(0L, fix.t - j.at) / 1000.0 + 2 * acc + 100) / 1000 else 0.0
-            val n = when {
-                j == null -> 1
-                fix.t == j.at -> j.n
-                abs(free.km - j.km) <= along -> j.n + 1
-                else -> 1
-            }
+            val along =
+                if (j != null) (m.steps[free.i].topSpeed * max(0L, fix.t - j.at) / 1000.0 + 2 * acc + 100) / 1000
+                else 0.0
+            val n =
+                when {
+                    j == null -> 1
+                    fix.t == j.at -> j.n
+                    abs(free.km - j.km) <= along -> j.n + 1
+                    else -> 1
+                }
             jump = Jump(free.km, fix.t, n)
-            if (n >= 3) { s = free; jump = null }
+            if (n >= 3) {
+                s = free
+                jump = null
+            }
         } else jump = null
         fixAt = max(fixAt, fix.t)
 
-        fun arrive(t: Snap) = Track(
-            snap = t.copy(i = m.steps.size - 1, kmIn = m.steps.last().lengthKm, km = m.total, guess = false),
-            version = m.version, offCount = 0, offAt = null, backCount = 0, off = false, onRoute = true, arrived = true, missed = null,
-        )
+        fun arrive(t: Snap) =
+            Track(
+                snap = t.copy(i = m.steps.size - 1, kmIn = m.steps.last().lengthKm, km = m.total, guess = false),
+                version = m.version,
+                offCount = 0,
+                offAt = null,
+                backCount = 0,
+                off = false,
+                onRoute = true,
+                arrived = true,
+                missed = null,
+            )
         if (arrivedFor) return arrive(s).also { track = it }
 
         val here = m.steps[s.i]
@@ -141,7 +176,10 @@ internal class Tracker {
         val was = track
         val onRoute = (was?.onRoute == true) || near <= tol
         // a trip that starts somewhere else: not "off the route" before you have been on it
-        if (!onRoute) { track = null; return null }
+        if (!onRoute) {
+            track = null
+            return null
+        }
         val wasOff = was?.off == true
         var offCount = if (near > tol) (was?.offCount ?: 0) + (if (fresh) 1 else 0) else 0
         val offAt = if (near > tol) (if ((was?.offCount ?: 0) > 0) was?.offAt else null) ?: fix.t else null
@@ -149,12 +187,22 @@ internal class Tracker {
         if (wasOff && near <= tol && backCount < (if (poor) 2 else 1)) offCount = was.offCount
         val offNow = if (poor) offCount >= 3 && fix.t - (offAt ?: fix.t) >= OFF_POOR_MS else offCount >= 2
         val held = hold(s, fresh, fix.t, tol)
-        var t = Track(
-            snap = s, version = m.version, offCount = offCount, offAt = offAt ?: if (wasOff) was.offAt else null,
-            backCount = backCount, off = (offNow || (wasOff && offCount > 0)) && !held, onRoute = onRoute,
-            arrived = false, missed = null,
-        )
-        if (t.off) { track = t; return t }
+        var t =
+            Track(
+                snap = s,
+                version = m.version,
+                offCount = offCount,
+                offAt = offAt ?: if (wasOff) was.offAt else null,
+                backCount = backCount,
+                off = (offNow || (wasOff && offCount > 0)) && !held,
+                onRoute = onRoute,
+                arrived = false,
+                missed = null,
+            )
+        if (t.off) {
+            track = t
+            return t
+        }
 
         // Arrived: within 25 m of the trip's end along its line (a trip ending on foot: only past its last ride), or
         // with the fix itself within its accuracy (20–40 m) of the destination or the line's end, once the last ride
@@ -164,10 +212,14 @@ internal class Tracker {
         val radius = min(0.04, max(0.02, fix.acc / 1000))
         val dest = m.destination
         val end = m.endPoint
-        val there = (dest != null && Geo.distKm(fix.ll, dest) < radius) || (end != null && Geo.distKm(fix.ll, end) < max(0.025, radius))
+        val there =
+            (dest != null && Geo.distKm(fix.ll, dest) < radius) ||
+                (end != null && Geo.distKm(fix.ll, end) < max(0.025, radius))
         val lastRide = m.rides.lastOrNull()
         val pullingIn = here === lastRide && here.lengthKm - s.kmIn < 0.025
-        val ridden = pastRides || (lastRide?.t1 != null && (now >= lastRide.t1!! || (now >= lastRide.t1!! - 60_000 && !pullingIn)))
+        val ridden =
+            pastRides ||
+                (lastRide?.t1 != null && (now >= lastRide.t1!! || (now >= lastRide.t1!! - 60_000 && !pullingIn)))
         if (((pastRides || !onFootLast) && m.total - s.km < 0.025) || (there && ridden)) {
             t = arrive(s).copy(offCount = t.offCount, onRoute = onRoute)
             if (there) arrivedFor = true
@@ -183,8 +235,10 @@ internal class Tracker {
         return !t.off && t.missed == null && !t.arrived && t.snap.kmIn >= BOARDED_KM && st.t0 != null && now >= st.t0!!
     }
 
-    /** Where you are on board: the last fix, or once that is RIDE_STALE_MS old (a tunnel), where the vehicle is by its
-     *  live times when further on, never back for the same fix. Shown only, never taken as where GPS put you. */
+    /**
+     * Where you are on board: the last fix, or once that is RIDE_STALE_MS old (a tunnel), where the vehicle is by its
+     * live times when further on, never back for the same fix. Shown only, never taken as where GPS put you.
+     */
     fun ridingPlace(m: TripModel, t: Track, fixTime: Long, now: Long): Place {
         if (now - fixTime <= RIDE_STALE_MS || !boarded(m, t, now)) return t.snap
         val st = m.steps[t.snap.i] as RideStep
@@ -224,7 +278,10 @@ internal fun timeProgress(m: TripModel, now: Long): TimedPlace? {
         val t1 = st.t1 ?: continue
         if (now < t0) return last
         val len = st.lengthKm
-        if (now >= t1) { last = TimedPlace(i, len); continue }
+        if (now >= t1) {
+            last = TimedPlace(i, len)
+            continue
+        }
         var k: Double? = null
         if (st is RideStep) k = vehicleKm(st, now)
         else if (st is FootStep && st.walkMs > 0) k = min(1.0, (now - t0).toDouble() / st.walkMs) * len
@@ -234,8 +291,10 @@ internal fun timeProgress(m: TripModel, now: Long): TimedPlace? {
     return last?.copy(ended = true)
 }
 
-/** The snap within reach (best), and the best anywhere on the trip (free). Going backwards, boarding before the
- *  vehicle has left and leaving `reach` are penalised, so loops and parallel lines stay right. */
+/**
+ * The snap within reach (best), and the best anywhere on the trip (free). Going backwards, boarding before the vehicle
+ * has left and leaving `reach` are penalised, so loops and parallel lines stay right.
+ */
 internal fun snapBoth(m: TripModel, p: LL, ref: Double, now: Long, reach: Reach?, dw: Double): Pair<Snap?, Snap?> {
     var best: Snap? = null
     var free: Snap? = null
@@ -246,7 +305,9 @@ internal fun snapBoth(m: TripModel, p: LL, ref: Double, now: Long, reach: Reach?
         val guesses = (st as? FootStep)?.guessed.orEmpty()
         val wp = (st as? FootStep)?.walkedPoints ?: 0
         val k0 = st.cum.getOrElse(wp) { 0.0 }
-        fun guessAt(k: Double) = guesses.any { k >= it.start && k <= it.endInclusive && (k > it.start || it.start == k0) }
+        fun guessAt(k: Double) = guesses.any {
+            k >= it.start && k <= it.endInclusive && (k > it.start || it.start == k0)
+        }
         fun consider(d: Double, kmIn: Double, reachOnly: Boolean = false) {
             val km = m.km0[i] + kmIn
             val cost = d * dw + early + if (km < ref) (ref - km) * 500 else (km - ref) * 20
@@ -257,7 +318,10 @@ internal fun snapBoth(m: TripModel, p: LL, ref: Double, now: Long, reach: Reach?
             if (best == null || c < best!!.cost) best = Snap(i, kmIn, km, d, c, g)
             if (!reachOnly && (free == null || nearCost < free!!.cost)) free = Snap(i, kmIn, km, d, nearCost, g)
         }
-        if (cs.size == 1) { consider(Geo.distM(p, cs[0]), 0.0); return@forEachIndexed }
+        if (cs.size == 1) {
+            consider(Geo.distM(p, cs[0]), 0.0)
+            return@forEachIndexed
+        }
         val cum = st.cum
         for (j in wp until cs.size - 1) {
             val q = Geo.projectOnSeg(p, cs[j], cs[j + 1])
@@ -281,8 +345,10 @@ internal fun snapBoth(m: TripModel, p: LL, ref: Double, now: Long, reach: Reach?
     return best to free
 }
 
-/** Still at (or on the way to) the stop of a ride that has left without you? Only once it was measured leaving, or on
- *  the way there long enough after its time that it is not just late. */
+/**
+ * Still at (or on the way to) the stop of a ride that has left without you? Only once it was measured leaving, or on
+ * the way there long enough after its time that it is not just late.
+ */
 internal fun missedRide(m: TripModel, t: Place, fix: Fix, now: Long): Int? {
     if (now - fix.t > 20_000) return null
     val st = m.steps[t.i]

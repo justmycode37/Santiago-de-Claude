@@ -38,13 +38,16 @@ final class SportRecorder {
         tracker = SportTracker(sport)
         let data = try? Data(contentsOf: file)
         history = data.map { SportHistory(sport, data: $0) } ?? SportHistory(sport)
-        isUnread = data.map { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] == nil } ?? FileManager.default.fileExists(atPath: file.path)
+        isUnread = data.map { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] == nil } ?? FileManager
+            .default.fileExists(atPath: file.path)
         isOn = defaults.bool(forKey: "santiago.\(sport.rawValue).track")
         stoppedOn = defaults.string(forKey: "santiago.\(sport.rawValue).stopped")
         paceName = defaults.string(forKey: "santiago.\(sport.rawValue).pace") ?? ""
     }
 
-    private func key(_ name: String) -> String { "santiago.\(sport.rawValue).\(name)" }
+    private func key(_ name: String) -> String {
+        "santiago.\(sport.rawValue).\(name)"
+    }
 
     // MARK: Measuring
 
@@ -64,7 +67,9 @@ final class SportRecorder {
         return true
     }
 
-    func reset() { tracker = SportTracker(sport) }
+    func reset() {
+        tracker = SportTracker(sport)
+    }
 
     /// Writes what was measured since the last time (also as the app is left, and as the switch goes off).
     func save() {
@@ -72,7 +77,11 @@ final class SportRecorder {
         saving?.cancel()
         saving = nil
         if isUnread {
-            guard (try? FileManager.default.moveItem(at: file, to: file.deletingLastPathComponent().appendingPathComponent("\(asideName)\(UUID().uuidString.prefix(8)).json"))) != nil else { return }
+            guard (try? FileManager.default.moveItem(
+                at: file,
+                to: file.deletingLastPathComponent()
+                    .appendingPathComponent("\(asideName)\(UUID().uuidString.prefix(8)).json")
+            )) != nil else { return }
             isUnread = false
         }
         if let data = history.data { OutdoorFiles.write(data, to: file, backedUp: false) }
@@ -87,8 +96,12 @@ final class SportRecorder {
         reset()
         if paceName == "Mine" { paceName = "" }
         isUnread = false
-        let folder = file.deletingLastPathComponent(), aside = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        for old in [file] + aside.filter({ $0.lastPathComponent.hasPrefix(asideName) }) { try? FileManager.default.removeItem(at: old) }
+        let folder = file.deletingLastPathComponent(), aside = (try? FileManager.default.contentsOfDirectory(
+            at: folder,
+            includingPropertiesForKeys: nil
+        )) ?? []
+        for old in [file] + aside
+            .filter({ $0.lastPathComponent.hasPrefix(asideName) }) { try? FileManager.default.removeItem(at: old) }
     }
 
     // MARK: The pace
@@ -108,12 +121,20 @@ final class SportRecorder {
 
 /// Where the add-ons keep what is yours.
 nonisolated enum OutdoorFiles {
-    static var folder: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("outdoors", isDirectory: true) }
+    static var folder: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(
+            "outdoors",
+            isDirectory: true
+        )
+    }
 
     @discardableResult
     static func write(_ data: Data, to file: URL, backedUp: Bool = true) -> Bool {
         do {
-            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
             try data.write(to: file, options: .atomic)
             if !backedUp {
                 var file = file, values = URLResourceValues()

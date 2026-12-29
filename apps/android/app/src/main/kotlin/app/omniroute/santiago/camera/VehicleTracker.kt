@@ -1,8 +1,11 @@
 package app.omniroute.santiago.camera
 
+import java.io.Closeable
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import org.json.JSONArray
+import org.json.JSONObject
 
 internal data class VehicleLabel(
     val box: ViewBox,
@@ -13,20 +16,20 @@ internal data class VehicleLabel(
     val confidence: Float = 0f,
 )
 
-private data class Sample(
-    val at: Long,
-    val detection: Detection,
-    val text: List<Reading>,
-    val vote: Observation,
-)
+/** [seen]: the text on the display, as the shared rules gave it, to be compared again with the next board. */
+private data class Sample(val at: Long, val seen: JSONObject, val vote: Observation)
 
 /**
- * Both detectors read the very same camera image on one worker. Only associate boxes across
- * consecutive detections. A lost or disputed identity never transfers its label to another box.
+ * Both detectors read the very same camera image on one worker. Only associate boxes across consecutive detections. A
+ * lost or disputed identity never transfers its label to another box.
  */
-internal class VehicleTracker {
+internal class VehicleTracker : Closeable {
+    private val sight = Sight()
+
     private class Track(var detection: Detection, var at: Long) {
-        val box get() = detection.box
+        val box
+            get() = detection.box
+
         var readAt = -1L
         var raw = ""
         var latest: Sample? = null
@@ -35,10 +38,19 @@ internal class VehicleTracker {
         var disputed = false
         var needsConfirmation = false
 
+        /** How many pictures in a row said what [latest] says, and since when. */
+        var pictures = 0
+        var since = 0L
+
+        /** Sure enough to outlast pictures that say nothing. */
+        val remembered
+            get() = previous != null || (latest?.vote?.confidence ?: 0f) >= .8f
+
         fun forget() {
             latest = null
             previous = null
             contradiction = null
+            pictures = 0
             raw = ""
             readAt = -1L
             needsConfirmation = true
@@ -46,6 +58,7 @@ internal class VehicleTracker {
 
         fun record(sample: Sample) {
             val last = latest
+            if (sample.vote.unlisted && last == null) return
             if (last != null && sample.at - last.at < 120) return
             if (last != null && !last.vote.agrees(sample.vote)) {
                 val contrary = contradiction
@@ -53,23 +66,35 @@ internal class VehicleTracker {
                     contradiction = sample
                     return
                 }
+                if (sample.vote.unlisted) return forget()
                 previous = contrary.takeIf { sample.at - it.at in 120..6_000 }
-            } else if (last != null && sample.at - last.at <= 6_000) {
-                previous = last
-            } else previous = null
+                pictures = 1
+                since = contrary.at
+            } else previous = last?.takeIf { sample.at - it.at <= 6_000 }
+            if (previous == null) {
+                pictures = 0
+                since = sample.at
+            }
+            pictures++
             latest = sample
             contradiction = null
         }
     }
 
     private var tracks = emptyList<Track>()
-    private var board: DepartureBoard? = null
+    private var displays: Displays? = null
     private var lastHeading: Float? = null
 
     fun reset() {
         tracks = emptyList()
-        board = null
         lastHeading = null
+    }
+
+    /** What the library keeps for it is freed. It can be used again. */
+    override fun close() {
+        reset()
+        displays = null
+        sight.close()
     }
 
     fun detect(now: Long, heading: Float?, detections: List<Detection>, current: DepartureBoard?) {
@@ -87,8 +112,9 @@ internal class VehicleTracker {
             val score = similarity[i][j]
             val rival = max(.2f, score * .7f)
             val old = before[i]
-            val contested = before.indices.any { it != i && similarity[it][j] >= rival } ||
-                detections.indices.any { it != j && similarity[i][it] >= rival }
+            val contested =
+                before.indices.any { it != i && similarity[it][j] >= rival } ||
+                    detections.indices.any { it != j && similarity[i][it] >= rival }
             if (contested || jumps(old.box, item.box, now - old.at)) {
                 return@mapIndexed Track(item, now).apply { needsConfirmation = true }
             }
@@ -121,45 +147,69 @@ internal class VehicleTracker {
                 }
             }
         }
-        if (current !== board) {
+        if (displays == null || current !== displays?.board) {
+            val shown = Displays(current, sight)
             // Re-score the original text after a refresh. The new board may contain a rival service.
             for (track in tracks) {
                 val samples = listOfNotNull(track.previous, track.latest)
                 if (samples.isEmpty()) continue
                 val disputed = track.contradiction != null
                 val needsConfirmation = track.needsConfirmation
+                val pictures = track.pictures
+                val since = track.since
                 track.forget()
                 track.needsConfirmation = disputed || needsConfirmation
-                if (!disputed) for (sample in samples) {
-                    val vote = observe(sample.at, sample.detection, sample.text, current) ?: continue
-                    if (vote.agrees(sample.vote)) track.record(sample.copy(vote = vote))
+                if (!disputed)
+                    for (sample in samples) {
+                        val vote = shown.compare(sample.at, sample.seen) ?: continue
+                        if (vote.agrees(sample.vote)) track.record(sample.copy(vote = vote))
+                    }
+                // (the pictures before these two said the same)
+                if (track.pictures == samples.size) {
+                    track.pictures = pictures
+                    track.since = since
                 }
             }
-            board = current
+            displays = shown
         }
     }
 
     /** Prioritise unread vehicles, then revisit known displays to catch a changed destination. */
-    fun target(now: Long): ViewBox? = tracks.asSequence().filter {
-        !it.disputed && (it.readAt < 0 || now - it.readAt >= if (it.previous != null && it.contradiction == null) 1_500 else 260)
-    }.minWithOrNull(compareBy<Track>({ it.readAt }, { -it.box.area }))?.box?.region(-.06f, -.06f, 1.06f, .72f)
+    fun target(now: Long): ViewBox? =
+        tracks
+            .asSequence()
+            .filter {
+                !it.disputed &&
+                    (it.readAt < 0 ||
+                        now - it.readAt >= if (it.previous != null && it.contradiction == null) 1_500 else 260)
+            }
+            .minWithOrNull(compareBy<Track>({ it.readAt }, { -it.box.area }))
+            ?.box
+            ?.region(-.06f, -.06f, 1.06f, .72f)
 
     fun read(region: ViewBox, text: List<Reading>) {
+        val shown = displays ?: return
+        val texts = text.json()
         for (track in tracks) {
             if (track.disputed || !region.contains(track.box.region(.1f, .05f, .9f, .5f))) continue
             if (track.readAt >= 0L && track.at - track.readAt < 120) continue
             track.readAt = track.at
             track.raw = ""
-            val others = tracks.filter { it !== track }.map { it.box }
-            val own = displayReadings(track.box, others, text)
+            val others = JSONArray()
+            for (other in tracks) if (other !== track) others.put(other.box.json())
+            val vehicle = track.box.json()
+            val question = JSONObject().put("texts", texts).put("vehicle", vehicle).put("others", others)
+            val seen = sight.ask("display", question.put("score", track.detection.score.toDouble())) ?: continue
+            val own = seen.getJSONArray("texts").each { getJSONArray(it) }.sortedBy { it.getDouble(LEFT) }
             if (own.isEmpty()) continue
-            if (splitDisplay(own, track.detection, board)) {
+            if (splitDisplay(own, track, shown, seen)) {
                 track.forget()
                 continue
             }
-            track.raw = own.filter { it.score >= .8f }.sortedBy { it.box.left }.joinToString(" ") { it.text }.take(64)
-            val result = observe(track.at, track.detection, own, board) ?: continue
-            if (result.confidence >= .35f) track.record(Sample(track.at, track.detection, own, result))
+            track.raw = own.filter { it.getDouble(SCORE) >= .8 }.joinToString(" ") { it.getString(TEXT) }.take(64)
+            val result = shown.compare(track.at, seen) ?: continue
+            if (result.unlisted && track.latest?.vote?.closed == true) continue
+            if (result.unlisted || result.confidence >= .35f) track.record(Sample(track.at, seen, result))
         }
     }
 
@@ -167,34 +217,52 @@ internal class VehicleTracker {
         val labels = tracks.mapNotNull { track ->
             if (track.disputed || now - track.at !in 0L..1_200L || track.contradiction != null) return@mapNotNull null
             val vote = track.latest?.vote
-            val remembered = track.previous != null || (vote?.confidence ?: 0f) >= .8f
-            if (vote == null || now - vote.at > (if (remembered && board?.complete == true) 20_000 else 8_000)) {
+            if (
+                vote == null ||
+                    now - vote.at > (if (track.remembered && displays?.board?.complete == true) 20_000 else 8_000)
+            ) {
                 if (track.raw.isBlank() || now - track.readAt > 900) return@mapNotNull null
                 return@mapNotNull VehicleLabel(track.box, emptyList(), Verdict.DISPLAY, track.raw)
             }
-            val color = if (track.needsConfirmation && track.previous == null) Verdict.DISPLAY
-                else vote.verdict(board, now, repeated = track.previous != null)
+            val color =
+                if (track.needsConfirmation && track.previous == null) Verdict.DISPLAY
+                else vote.verdict(displays, now, track.pictures, vote.at - track.since)
             if (vote.closed && color != Verdict.CLOSED) return@mapNotNull null
-            VehicleLabel(track.box, vote.names, color, observations = if (track.previous == null) 1 else 2,
-                confidence = vote.confidence)
+            if (vote.endsUnlisted && color != Verdict.SHORT_TURN) return@mapNotNull null
+            VehicleLabel(
+                track.box,
+                vote.names,
+                color,
+                observations = if (track.previous == null) 1 else 2,
+                confidence = vote.confidence,
+            )
         }
         if (labels.count { it.verdict == Verdict.YOURS } <= 1) return labels
         return labels.map { if (it.verdict == Verdict.YOURS) it.copy(verdict = Verdict.DISPLAY) else it }
     }
+
+    /** Two displays side by side in one box, each of which names something: whose they are is not known. */
+    private fun splitDisplay(sorted: List<JSONArray>, track: Track, shown: Displays, seen: JSONObject): Boolean {
+        fun names(part: List<JSONArray>) =
+            shown
+                .compare(track.at, JSONObject().put("texts", JSONArray(part)).put("quality", seen.get("quality")))
+                ?.unlisted == false
+        var right = 0.0
+        for ((i, text) in sorted.withIndex()) {
+            val left = text.getDouble(LEFT)
+            if (i > 0 && left - right > .12 * track.box.width && names(sorted.take(i)) && names(sorted.drop(i)))
+                return true
+            right = max(right, left + text.getDouble(WIDTH))
+        }
+        return false
+    }
 }
 
-private fun splitDisplay(items: List<Reading>, detection: Detection, board: DepartureBoard?): Boolean {
-    if (items.size < 2 || board == null) return false
-    val sorted = items.sortedBy { it.box.left }
-    var right = sorted.first().box.right
-    for (i in 1 until sorted.size) {
-        if (sorted[i].box.left - right > .12f * detection.box.width &&
-            observe(0L, detection, sorted.take(i), board) != null &&
-            observe(0L, detection, sorted.drop(i), board) != null) return true
-        right = max(right, sorted[i].box.right)
-    }
-    return false
-}
+// A text as the shared rules give it (docs/ar-matching.md): text, how sure, x, y, width, height.
+private const val TEXT = 0
+private const val SCORE = 1
+private const val LEFT = 2
+private const val WIDTH = 4
 
 private fun jumps(before: ViewBox, after: ViewBox, elapsed: Long): Boolean {
     // From the same labelled passes as AR_LIMITS in apps/web/src/artrack.ts.
@@ -206,4 +274,5 @@ private fun jumps(before: ViewBox, after: ViewBox, elapsed: Long): Boolean {
 
 private val widthLimit = floatArrayOf(1.66f, 1.76f, 1.99f, 2.37f, 2.78f)
 private val heightLimit = floatArrayOf(1.31f, 1.42f, 1.61f, 1.77f, 2f)
+
 internal fun turn(to: Float, from: Float) = ((to - from + 540f) % 360f) - 180f

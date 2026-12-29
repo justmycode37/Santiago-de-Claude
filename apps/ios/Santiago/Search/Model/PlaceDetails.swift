@@ -22,7 +22,11 @@ nonisolated struct PlaceDetails: Sendable, Equatable {
     var facts: [String] = []
     var fee = "", floor = "", about = "", runBy = "", source = ""
 
-    static let wheelchairWords = ["yes": "Wheelchair accessible", "limited": "Partly wheelchair accessible", "no": "Not wheelchair accessible"]
+    static let wheelchairWords = [
+        "yes": "Wheelchair accessible",
+        "limited": "Partly wheelchair accessible",
+        "no": "Not wheelchair accessible"
+    ]
 
     /// The details from what the place's own info says, without a request.
     static func from(info: [String: String], now: OpeningHours.WallClock = .init(AppClock.now)) -> PlaceDetails {
@@ -37,10 +41,15 @@ nonisolated struct PlaceDetails: Sendable, Equatable {
         if let c = info[PlaceInfo.cuisine], !c.isEmpty { d.summary = c.prefix(1).uppercased() + c.dropFirst() }
         d.wheelchair = wheelchairWords[info[PlaceInfo.wheelchair] ?? ""] ?? ""
         d.facts = (info[PlaceInfo.facts] ?? "").split(separator: "\n").map(String.init)
-        (d.fee, d.floor, d.about) = (info[PlaceInfo.fee] ?? "", PlaceNotes.floors(info[PlaceInfo.floor] ?? ""), info[PlaceInfo.about] ?? "")
+        (d.fee, d.floor, d.about) = (
+            info[PlaceInfo.fee] ?? "",
+            PlaceNotes.floors(info[PlaceInfo.floor] ?? ""),
+            info[PlaceInfo.about] ?? ""
+        )
         if !lines.isEmpty { d.about = PlaceNotes.withoutHours(d.about) }
         (d.runBy, d.source) = (info[PlaceInfo.runBy] ?? "", info[PlaceInfo.source] ?? "")
-        if let photo = info[PlaceInfo.image], !photo.isEmpty { d.photo = photo; d.photoIsLogo = info[PlaceInfo.photoIsLogo] == "1" }
+        if let photo = info[PlaceInfo.image],
+           !photo.isEmpty { d.photo = photo; d.photoIsLogo = info[PlaceInfo.photoIsLogo] == "1" }
         else if let logo = info[PlaceInfo.logo], !logo.isEmpty { d.photo = logo; d.photoIsLogo = true }
         return d
     }
@@ -68,10 +77,14 @@ nonisolated extension PlaceSearch {
         guard engine.isAvailable else { return nil }
         let at = LatLon(lat: p.latitude, lon: p.longitude)
         let area = SearchArea(west: at.lon - 0.003, south: at.lat - 0.002, east: at.lon + 0.003, north: at.lat + 0.002)
-        guard let near = try? await engineByName(p.ownName?.english ?? p.name, center: at, origin: at, area: area) else { return nil }
+        guard let near = try? await engineByName(p.ownName?.english ?? p.name, center: at, origin: at, area: area)
+        else { return nil }
         if let id = p.kanteID, let same = near.first(where: { $0.kanteID == id }) { return same }
         let name = Folding.fold(p.name)
-        return Self.nearestFirst(near.filter { Folding.fold($0.title) == name && at.metres(to: $0.position) < Self.samePlaceM }, from: at).first
+        return Self.nearestFirst(
+            near.filter { Folding.fold($0.title) == name && at.metres(to: $0.position) < Self.samePlaceM },
+            from: at
+        ).first
     }
 
     /// What the card shows of a place, with what the engine, OpenStreetMap and Wikidata add.
@@ -86,18 +99,24 @@ nonisolated extension PlaceSearch {
         }
         if let id = info[PlaceInfo.osmID], PlaceEnrichment.osmParts(id) != nil {
             // what the row knew stays; the tags fill what it did not
-            let row = SearchResult(title: p.name, ownName: p.ownName, kind: .other, origin: .place, position: LatLon(lat: p.latitude, lon: p.longitude), osmID: id)
+            let row = SearchResult(
+                title: p.name,
+                ownName: p.ownName,
+                kind: .other,
+                origin: .place,
+                position: LatLon(lat: p.latitude, lon: p.longitude),
+                osmID: id
+            )
             if let found = await enrich([row]).first {
-                for key in [PlaceInfo.openingHours, PlaceInfo.website, PlaceInfo.phone, PlaceInfo.wheelchair, PlaceInfo.image] where (info[key] ?? "").isEmpty {
+                for key in [
+                    PlaceInfo.openingHours,
+                    PlaceInfo.website,
+                    PlaceInfo.phone,
+                    PlaceInfo.wheelchair,
+                    PlaceInfo.image
+                ] where (info[key] ?? "").isEmpty {
                     info[key] = found.info[key]
                 }
-            }
-        } else if (info[PlaceInfo.image] ?? "").isEmpty, !engine.hasPictures {
-            if let q = info[PlaceInfo.wikidata], let url = await wikidataImages([(q, "P18")])["\(q):P18"] {
-                info[PlaceInfo.image] = url
-                info[PlaceInfo.photoIsLogo] = nil
-            } else if kept != nil, (info[PlaceInfo.logo] ?? "").isEmpty, let q = info[PlaceInfo.brandWikidata] {
-                info[PlaceInfo.logo] = await wikidataImages([(q, "P154")])["\(q):P154"]
             }
         }
         var d = PlaceDetails.from(info: info)

@@ -8,7 +8,8 @@ nonisolated extension JourneyTimeline {
     func part(ofStep i: Int) -> Int? {
         guard steps.indices.contains(i) else { return nil }
         let isRide = steps[i].kind == .ride
-        return journey.parts.indices.first { p in (journey.parts[p].ride != nil) == isRide && place(part: p, kmIn: 0)?.i == i }
+        return journey.parts.indices
+            .first { p in (journey.parts[p].ride != nil) == isRide && place(part: p, kmIn: 0)?.i == i }
     }
 
     /// What the map shows of a step: a ride's way, a walk's, or where a change gets off and on.
@@ -31,12 +32,20 @@ nonisolated extension JourneyTimeline {
     func event(from start: String) -> JourneyEvent {
         let lines = rides.map { r in
             let at = { (c: Kante_V1_StopCall, arrival: Bool) in
-                "\(SwissTime.clock(UInt32(max(0, c.live(arrival: arrival) ?? 0)))) \(c.stopName)" + (QuayText.title(c, line: r.line).map { ", \($0)" } ?? "")
+                "\(SwissTime.clock(UInt32(max(0, c.live(arrival: arrival) ?? 0)))) \(c.stopName)" + (QuayText.title(
+                    c,
+                    line: r.line
+                ).map { ", \($0)" } ?? "")
             }
             return "\(r.line.label) → \(r.headsign)\n\(at(r.from, false))\n\(at(r.to, true))"
         }
-        return JourneyEvent(title: "\(JourneyEnd.shown(start)) → \(JourneyEnd.shown(destination))", start: Date(timeIntervalSince1970: self.start), end: Date(timeIntervalSince1970: max(self.end, self.start + 60)),
-                            location: rides.first?.from.stopName ?? JourneyEnd.shown(start), notes: lines.joined(separator: "\n\n"))
+        return JourneyEvent(
+            title: "\(JourneyEnd.shown(start)) → \(JourneyEnd.shown(destination))",
+            start: Date(timeIntervalSince1970: self.start),
+            end: Date(timeIntervalSince1970: max(self.end, self.start + 60)),
+            location: rides.first?.from.stopName ?? JourneyEnd.shown(start),
+            notes: lines.joined(separator: "\n\n")
+        )
     }
 }
 
@@ -55,11 +64,17 @@ nonisolated enum Crowding {
         switch o { case .low: return 1; case .medium: return 2; case .high: return 3; default: return nil }
     }
     static func word(_ level: Int) -> String {
-        level <= 1 ? String(localized: "low", comment: "crowding") : level == 2 ? String(localized: "moderate", comment: "crowding") : String(localized: "high", comment: "crowding")
+        level <= 1 ? String(localized: "low", comment: "crowding") : level == 2 ? String(
+            localized: "moderate",
+            comment: "crowding"
+        ) : String(localized: "high", comment: "crowding")
     }
-    static func text(_ level: Int) -> String { String(localized: "Crowding \(word(level))") }
+    static func text(_ level: Int) -> String {
+        String(localized: "Crowding \(word(level))")
+    }
     /// The fullest second class of the rides still to board, where it is high: that helps to choose. (The ride itself says the rest.)
     static func row(_ rides: [JourneyRide]) -> Int? {
-        rides.compactMap { r in r.from.hasOccupancy ? level(r.from.occupancy.second) : nil }.max().flatMap { $0 >= 3 ? $0 : nil }
+        rides.compactMap { r in r.from.hasOccupancy ? level(r.from.occupancy.second) : nil }.max()
+            .flatMap { $0 >= 3 ? $0 : nil }
     }
 }

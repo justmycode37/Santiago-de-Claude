@@ -20,8 +20,8 @@ nonisolated struct DracoMesh {
     /// The number of the building at each of `corners`; empty when the mesh has none.
     var batches: [Int32]
     #if DEBUG
-    /// Total `Step.s` vertex-fan walk steps taken while decoding connectivity (for time-free budget tests).
-    var splitWalkSteps = 0
+        /// Total `Step.s` vertex-fan walk steps taken while decoding connectivity (for time-free budget tests).
+        var splitWalkSteps = 0
     #endif
 
     /// - Parameters:
@@ -33,19 +33,24 @@ nonisolated struct DracoMesh {
         guard decoder.memory.isSound, !decoder.positions.isEmpty else { throw Failure.damaged }
         (positions, corners, batches) = (decoder.positions, decoder.corners, decoder.batches)
         #if DEBUG
-        splitWalkSteps = decoder.splitWalkSteps
+            splitWalkSteps = decoder.splitWalkSteps
         #endif
     }
 
     #if DEBUG
-    /// Debug/test entry point: when `isolateAllocations` is true, every scratch buffer gets its own exact-sized heap block for ASan.
-    init(_ data: UnsafeRawBufferPointer, position: Int, batch: Int?, isolateAllocations: Bool) throws {
-        let decoder = DracoDecoder(DracoBytes(data), position: position, batch: batch, isolateAllocations: isolateAllocations)
-        try decoder.run()
-        guard decoder.memory.isSound, !decoder.positions.isEmpty else { throw Failure.damaged }
-        (positions, corners, batches) = (decoder.positions, decoder.corners, decoder.batches)
-        splitWalkSteps = decoder.splitWalkSteps
-    }
+        /// Debug/test entry point: when `isolateAllocations` is true, every scratch buffer gets its own exact-sized heap block for ASan.
+        init(_ data: UnsafeRawBufferPointer, position: Int, batch: Int?, isolateAllocations: Bool) throws {
+            let decoder = DracoDecoder(
+                DracoBytes(data),
+                position: position,
+                batch: batch,
+                isolateAllocations: isolateAllocations
+            )
+            try decoder.run()
+            guard decoder.memory.isSound, !decoder.positions.isEmpty else { throw Failure.damaged }
+            (positions, corners, batches) = (decoder.positions, decoder.corners, decoder.batches)
+            splitWalkSteps = decoder.splitWalkSteps
+        }
     #endif
 }
 
@@ -58,18 +63,20 @@ private nonisolated final class DracoMemory {
     private var curUsed = 0, curCap = 0
     private var totalUsed = 0
     #if DEBUG
-    private let isolate: Bool
+        private let isolate: Bool
     #endif
     let bad = UnsafeMutablePointer<Bool>.allocate(capacity: 1)
     var isSound: Bool { !bad.pointee }
 
     #if DEBUG
-    init(isolate: Bool = false) {
-        self.isolate = isolate
-        bad.initialize(to: false)
-    }
+        init(isolate: Bool = false) {
+            self.isolate = isolate
+            bad.initialize(to: false)
+        }
     #else
-    init(isolate: Bool = false) { bad.initialize(to: false) }
+        init(isolate: Bool = false) {
+            bad.initialize(to: false)
+        }
     #endif
     deinit {
         for s in slabs { s.ptr.deallocate() }
@@ -105,14 +112,14 @@ private nonisolated final class DracoMemory {
         guard count >= 0, count <= 100_000_000 else { throw DracoMesh.Failure.damaged }
         let bytes = count * MemoryLayout<T>.stride
         #if DEBUG
-        if isolate {
-            let exact = max(1, bytes)
-            totalUsed += exact
-            guard totalUsed <= 400_000_000 else { throw DracoMesh.Failure.damaged }
-            let raw = UnsafeMutableRawPointer.allocate(byteCount: exact, alignment: MemoryLayout<T>.alignment)
-            slabs.append((raw, exact))
-            return raw.bindMemory(to: T.self, capacity: max(1, count))
-        }
+            if isolate {
+                let exact = max(1, bytes)
+                totalUsed += exact
+                guard totalUsed <= 400_000_000 else { throw DracoMesh.Failure.damaged }
+                let raw = UnsafeMutableRawPointer.allocate(byteCount: exact, alignment: MemoryLayout<T>.alignment)
+                slabs.append((raw, exact))
+                return raw.bindMemory(to: T.self, capacity: max(1, count))
+            }
         #endif
         let ptr = try allocBytes(bytes)
         return ptr.bindMemory(to: T.self, capacity: max(1, count))
@@ -154,15 +161,21 @@ private nonisolated struct DracoBytes {
         guard n >= 0, n <= left else { throw DracoMesh.Failure.damaged }
         at += n
     }
-    @inline(__always) mutating func signedByte() throws -> Int { Int(Int8(truncatingIfNeeded: try byte())) }
+    @inline(__always) mutating func signedByte() throws -> Int {
+        Int(Int8(truncatingIfNeeded: try byte()))
+    }
     @inline(__always) mutating func word() throws -> UInt32 {
         guard left >= 4 else { throw DracoMesh.Failure.damaged }
         let v = UInt32(littleEndian: UnsafeRawPointer(p + at).loadUnaligned(as: UInt32.self))
         at += 4
         return v
     }
-    @inline(__always) mutating func number() throws -> Int32 { Int32(bitPattern: try word()) }
-    @inline(__always) mutating func float() throws -> Float { Float(bitPattern: try word()) }
+    @inline(__always) mutating func number() throws -> Int32 {
+        Int32(bitPattern: try word())
+    }
+    @inline(__always) mutating func float() throws -> Float {
+        Float(bitPattern: try word())
+    }
 
     /// A number of up to 32 bits, seven of them a byte.
     @inline(__always) mutating func varint() throws -> Int {
@@ -190,8 +203,12 @@ private nonisolated struct DracoBits {
     let p: UnsafePointer<UInt8>, byteCount: Int
     var bitPos = 0
 
-    init(_ b: DracoBytes) { p = b.p + b.at; byteCount = b.left }
-    init(p: UnsafePointer<UInt8>, byteCount: Int) { self.p = p; self.byteCount = byteCount }
+    init(_ b: DracoBytes) {
+        p = b.p + b.at; byteCount = b.left
+    }
+    init(p: UnsafePointer<UInt8>, byteCount: Int) {
+        self.p = p; self.byteCount = byteCount
+    }
 
     private mutating func readSlow(_ n: Int) -> UInt32 {
         var out: UInt32 = 0
@@ -214,9 +231,11 @@ private nonisolated struct DracoBits {
         guard n > 0 else { return 0 }
         let byteIdx = bitPos >> 3
         if byteIdx &+ 8 <= byteCount {
-            let raw = UInt64(littleEndian: UnsafeRawPointer(p + byteIdx).loadUnaligned(as: UInt64.self)) &>> UInt64(bitPos & 7)
+            let raw = UInt64(littleEndian: UnsafeRawPointer(p + byteIdx).loadUnaligned(as: UInt64.self)) &>>
+                UInt64(bitPos & 7)
             bitPos &+= n
-            return n == 32 ? UInt32(truncatingIfNeeded: raw) : UInt32(truncatingIfNeeded: raw & ((UInt64(1) &<< UInt64(n)) &- 1))
+            return n == 32 ? UInt32(truncatingIfNeeded: raw) :
+                UInt32(truncatingIfNeeded: raw & ((UInt64(1) &<< UInt64(n)) &- 1))
         }
         return readSlow(n)
     }
@@ -225,7 +244,8 @@ private nonisolated struct DracoBits {
     @inline(__always) mutating func read3(_ n: Int) -> (UInt32, UInt32, UInt32) {
         let byteIdx = bitPos >> 3
         if byteIdx &+ 8 <= byteCount {
-            let raw = UInt64(littleEndian: UnsafeRawPointer(p + byteIdx).loadUnaligned(as: UInt64.self)) &>> UInt64(bitPos & 7)
+            let raw = UInt64(littleEndian: UnsafeRawPointer(p + byteIdx).loadUnaligned(as: UInt64.self)) &>>
+                UInt64(bitPos & 7)
             let mask = (UInt64(1) &<< UInt64(n)) &- 1
             let s0 = UInt32(truncatingIfNeeded: raw & mask)
             let s1 = UInt32(truncatingIfNeeded: (raw &>> UInt64(n)) & mask)
@@ -258,7 +278,7 @@ private nonisolated struct DracoFlags {
         let kind = Int(p[n - 1] >> 6)
         guard kind < 3 || wide, n > kind else { throw DracoMesh.Failure.damaged }
         var v: UInt32 = 0
-        for k in 0...kind { v |= UInt32(p[n - 1 - kind + k]) << UInt32(8 * k) }
+        for k in 0 ... kind { v |= UInt32(p[n - 1 - kind + k]) << UInt32(8 * k) }
         v &= (1 << UInt32(8 * kind + 6)) - 1
         guard UInt64(v) + UInt64(base) < UInt64(base) * 256 else { throw DracoMesh.Failure.damaged }
         return (n - 1 - kind, v + base)
@@ -401,8 +421,12 @@ private nonisolated struct DracoCorners {
         let u = UInt32(bitPattern: c)
         return u % 3 == 0 ? c &+ 2 : c &- 1
     }
-    @inline(__always) static func next(_ c: Int32) -> Int32 { c < 0 ? -1 : nextPos(c) }
-    @inline(__always) static func before(_ c: Int32) -> Int32 { c < 0 ? -1 : beforePos(c) }
+    @inline(__always) static func next(_ c: Int32) -> Int32 {
+        c < 0 ? -1 : nextPos(c)
+    }
+    @inline(__always) static func before(_ c: Int32) -> Int32 {
+        c < 0 ? -1 : beforePos(c)
+    }
 
     @inline(__always) func opposite(_ c: Int32) -> Int32 {
         guard c >= 0, Int(c) < cornerCount else {
@@ -472,12 +496,16 @@ private nonisolated final class DracoDecoder {
 
     func run() throws {
         guard bytes.left > 11,
-              bytes.p[0] == 0x44, bytes.p[1] == 0x52, bytes.p[2] == 0x41, bytes.p[3] == 0x43, bytes.p[4] == 0x4f else {
+              bytes.p[0] == 0x44, bytes.p[1] == 0x52, bytes.p[2] == 0x41, bytes.p[3] == 0x43, bytes.p[4] == 0x4f
+        else {
             throw Failure.notDraco
         }
         try bytes.skip(5)
-        let version = (try bytes.byte(), try bytes.byte()), kind = try bytes.byte(), method = try bytes.byte(), flags = try bytes.byte() | bytes.byte() << 8
-        guard version == (2, 2), kind == 1, method == 1, flags & 0x8000 == 0 else { throw Failure.unsupported("version \(version), kind \(kind), method \(method), flags \(flags)") }
+        let version = (try bytes.byte(), try bytes.byte()), kind = try bytes.byte(), method = try bytes.byte(),
+            flags = try bytes.byte() | bytes.byte() << 8
+        guard version == (2, 2), kind == 1, method == 1,
+              flags & 0x8000 == 0
+        else { throw Failure.unsupported("version \(version), kind \(kind), method \(method), flags \(flags)") }
         try connectivity()
         try attributes()
     }
@@ -493,13 +521,22 @@ private nonisolated final class DracoDecoder {
         faces = try bytes.varint()
         let attributes = try bytes.byte(), steps = try bytes.varint(), splits = try bytes.varint()
         // (the densest tile has a triangle to a byte: a damaged number must not ask for the memory of millions)
-        guard faces > 0, faces <= DracoMesh.maxCorners / 3, faces <= bytes.left * 64, written <= faces * 3, steps <= faces, faces <= steps + steps / 3, splits <= steps, attributes <= 8 else { throw Failure.damaged }
+        guard faces > 0, faces <= DracoMesh.maxCorners / 3, faces <= bytes.left * 64, written <= faces * 3,
+              steps <= faces, faces <= steps + steps / 3, splits <= steps,
+              attributes <= 8 else { throw Failure.damaged }
         let most = written + splits
         let cornerCount = faces * 3
         let acrossP = try memory.filled(cornerCount, Int32(-1))
         let pointP = try memory.filled(cornerCount, Int32(-1))
         let firstP = try memory.filled(max(1, most), Int32(-1))
-        mesh = DracoCorners(across: acrossP, point: pointP, first: firstP, cornerCount: cornerCount, pointCap: most, bad: memory.bad)
+        mesh = DracoCorners(
+            across: acrossP,
+            point: pointP,
+            first: firstP,
+            cornerCount: cornerCount,
+            pointCap: most,
+            bad: memory.bad
+        )
 
         // Where the walk through the triangles came back to one of its earlier branches.
         struct Split { var from: Int, to: Int, right: Bool }
@@ -508,7 +545,7 @@ private nonisolated final class DracoDecoder {
         var jumps: [Split] = []
         jumps.reserveCapacity(count)
         var last = 0
-        for _ in 0..<count {
+        for _ in 0 ..< count {
             last += try bytes.varint()
             let back = try bytes.varint()
             guard back <= last else { throw Failure.damaged }
@@ -516,7 +553,7 @@ private nonisolated final class DracoDecoder {
         }
         if count > 0 {
             var bits = DracoBits(bytes)
-            for i in 0..<count { jumps[i].right = bits.read(1) == 1 }
+            for i in 0 ..< count { jumps[i].right = bits.read(1) == 1 }
             try bytes.skip(bits.bytes)
         }
 
@@ -532,7 +569,7 @@ private nonisolated final class DracoDecoder {
         var starts = try DracoFlags(&bytes)
         var edges: [DracoFlags] = []
         edges.reserveCapacity(attributes)
-        for _ in 0..<attributes { edges.append(try DracoFlags(&bytes)) }
+        for _ in 0 ..< attributes { edges.append(try DracoFlags(&bytes)) }
 
         var k0: UnsafeMutablePointer<UInt32>?, k1: UnsafeMutablePointer<UInt32>?, k2: UnsafeMutablePointer<UInt32>?
         var k3: UnsafeMutablePointer<UInt32>?, k4: UnsafeMutablePointer<UInt32>?, k5: UnsafeMutablePointer<UInt32>?
@@ -541,7 +578,7 @@ private nonisolated final class DracoDecoder {
         var context = -1
         if walk == 2 {
             meetingP = try memory.zeroed(max(1, most), as: Int32.self)
-            for i in 0..<6 {
+            for i in 0 ..< 6 {
                 let n = try bytes.varint()
                 guard n <= faces else { throw Failure.damaged }
                 let buf = try memory.raw(max(1, n), as: UInt32.self)
@@ -577,7 +614,7 @@ private nonisolated final class DracoDecoder {
             return id
         }
 
-        for id in 0..<steps {
+        for id in 0 ..< steps {
             var step = Step.e
             if isPlain {
                 step = Int(plain.read(1))
@@ -683,7 +720,8 @@ private nonisolated final class DracoDecoder {
             if walk == 2 {
                 let top = openP[openCount - 1]
                 let p = m.at(top), pn = m.at(C.next(top)), pb = m.at(C.before(top))
-                guard p >= 0, Int(p) < most, pn >= 0, Int(pn) < most, pb >= 0, Int(pb) < most else { throw Failure.damaged }
+                guard p >= 0, Int(p) < most, pn >= 0, Int(pn) < most, pb >= 0,
+                      Int(pb) < most else { throw Failure.damaged }
                 switch step {
                 case Step.c, Step.s:
                     meetingP[Int(pn)] &+= 1
@@ -728,7 +766,8 @@ private nonisolated final class DracoDecoder {
             let b = C.next(n < 0 ? -1 : m.firstOf(n))
             let x = m.at(C.next(b))
             let d = C.next(x < 0 ? -1 : m.firstOf(x))
-            guard b >= 0, d >= 0, a != b, a != d, b != d, m.opposite(a) < 0, m.opposite(b) < 0, m.opposite(d) < 0 else { throw Failure.damaged }
+            guard b >= 0, d >= 0, a != b, a != d, b != d, m.opposite(a) < 0, m.opposite(b) < 0,
+                  m.opposite(d) < 0 else { throw Failure.damaged }
             let c = Int32(3 * made), p = m.at(C.nextPos(d))
             guard p >= 0, p == m.at(C.beforePos(a)) else { throw Failure.damaged }
             made += 1
@@ -754,8 +793,8 @@ private nonisolated final class DracoDecoder {
             var s0: [Int32] = []
             s0.reserveCapacity(faces / 4)
             var baseC: Int32 = 0
-            for _ in 0..<faces {
-                for k: Int32 in 0..<3 {
+            for _ in 0 ..< faces {
+                for k: Int32 in 0 ..< 3 {
                     let c = baseC &+ k
                     let o = acrossP[Int(c)]
                     if o >= 0 {
@@ -771,15 +810,15 @@ private nonisolated final class DracoDecoder {
         } else {
             edges.withUnsafeMutableBufferPointer { ep in
                 var baseC: Int32 = 0
-                for _ in 0..<faces {
-                    for k: Int32 in 0..<3 {
+                for _ in 0 ..< faces {
+                    for k: Int32 in 0 ..< 3 {
                         let c = baseC &+ k
                         let o = acrossP[Int(c)]
                         if o >= 0 && o < baseC { continue }
                         if o < 0 {
-                            for i in 0..<attributes { seams[i].append(c) }
+                            for i in 0 ..< attributes { seams[i].append(c) }
                         } else {
-                            for i in 0..<attributes where ep[i].next() { seams[i].append(c) }
+                            for i in 0 ..< attributes where ep[i].next() { seams[i].append(c) }
                         }
                     }
                     baseC &+= 3
@@ -815,13 +854,20 @@ private nonisolated final class DracoDecoder {
 
         let outPointP = try memory.filled(cornerCount, Int32(-1))
         let outFirstP = try memory.filled(cornerCount, Int32(-1))
-        var out = DracoCorners(across: acrossP, point: outPointP, first: outFirstP, cornerCount: cornerCount, pointCap: cornerCount, bad: memory.bad)
+        var out = DracoCorners(
+            across: acrossP,
+            point: outPointP,
+            first: outFirstP,
+            cornerCount: cornerCount,
+            pointCap: cornerCount,
+            bad: memory.bad
+        )
         let meshFirstP = mesh.first
         let m = mesh!
         guard m.points >= 0, m.points <= m.pointCap, cornerCount > 0 else { throw Failure.damaged }
         var totalPartedWalk = 0
         let maxPartedWalk = max(256, cornerCount * 8)
-        for v in 0..<m.points {
+        for v in 0 ..< m.points {
             let c = meshFirstP[v]
             if c < 0 { continue }
             var start = c
@@ -876,7 +922,7 @@ private nonisolated final class DracoDecoder {
         let acrossP = m.across, pointP = m.point, firstP = m.first
         let cornerCap = m.cornerCount, pointCap = m.pointCap
         // Validate every corner-table link once before the traversal loops.
-        for c in 0..<cornerCap {
+        for c in 0 ..< cornerCap {
             let a = acrossP[c]
             guard a >= -1, Int(a) < cornerCap else { throw Failure.damaged }
         }
@@ -889,7 +935,9 @@ private nonisolated final class DracoDecoder {
                 cornerCount += 1
             }
         }
-        @inline(__always) func faceOf(_ c: Int32) -> Int { Int(UInt32(bitPattern: c) / 3) }
+        @inline(__always) func faceOf(_ c: Int32) -> Int {
+            Int(UInt32(bitPattern: c) / 3)
+        }
 
         if byDegree {
             let degreeP = try memory.zeroed(valueCap, as: Int32.self)
@@ -917,7 +965,7 @@ private nonisolated final class DracoDecoder {
                 return d > 1 ? 1 : 2
             }
 
-            for f in 0..<faces {
+            for f in 0 ..< faces {
                 if seenP[f] != 0 { continue }
                 let start = Int32(f * 3)
                 guard n0 < stackCap else { throw Failure.damaged }
@@ -967,7 +1015,7 @@ private nonisolated final class DracoDecoder {
         } else {
             let stackCap = faces + 4
             let stackP = try memory.raw(stackCap, as: Int32.self)
-            for f in 0..<faces where seenP[f] == 0 {
+            for f in 0 ..< faces where seenP[f] == 0 {
                 let start = Int32(f * 3)
                 stackP[0] = start
                 var sp = 1
@@ -1025,22 +1073,22 @@ private nonisolated final class DracoDecoder {
         let decoders = try bytes.byte()
         var plans: [(seams: Int, corner: Bool, byDegree: Bool, list: [Attribute])] = []
         plans.reserveCapacity(decoders)
-        for _ in 0..<decoders {
+        for _ in 0 ..< decoders {
             let s = try bytes.signedByte(), corner = try bytes.byte(), way = try bytes.byte()
             guard s < seams.count, corner < 2, way < 2, corner == 0 || s >= 0 else { throw Failure.damaged }
             plans.append((s, corner == 1, way == 1, []))
         }
-        for i in 0..<decoders {
+        for i in 0 ..< decoders {
             let n = try bytes.varint()
             guard n > 0, n <= 16 else { throw Failure.damaged }
             plans[i].list.reserveCapacity(n)
-            for _ in 0..<n {
+            for _ in 0 ..< n {
                 let kind = try bytes.byte(), type = try bytes.byte(), parts = try bytes.byte()
                 _ = try bytes.byte()
                 guard parts > 0, parts <= 4 else { throw Failure.damaged }
                 plans[i].list.append(Attribute(kind: kind, type: type, parts: parts, id: try bytes.varint()))
             }
-            for k in 0..<n { plans[i].list[k].coding = try bytes.byte() }
+            for k in 0 ..< n { plans[i].list[k].coding = try bytes.byte() }
         }
         // (what comes after the last one that is needed is not read)
         var needed = batch == nil ? 1 : 2
@@ -1055,13 +1103,13 @@ private nonisolated final class DracoDecoder {
             } else {
                 guard m.points >= 0, m.points <= m.pointCap else { throw Failure.damaged }
                 var c = 0
-                for p in 0..<m.points where m.first[p] >= 0 { c += 1 }
+                for p in 0 ..< m.points where m.first[p] >= 0 { c += 1 }
                 count = c
             }
             var values: [UnsafeMutablePointer<Int32>?] = []
             values.reserveCapacity(plan.list.count)
             for a in plan.list { values.append(try numbers(a, count, m, o)) }
-            for idx in 0..<plan.list.count {
+            for idx in 0 ..< plan.list.count {
                 let a = plan.list[idx]
                 let v = values[idx]
                 var scale: Float = 1
@@ -1073,7 +1121,8 @@ private nonisolated final class DracoDecoder {
                     if a.parts > 2 { low2 = try bytes.float() }
                     if a.parts > 3 { low3 = try bytes.float() }
                     let range = try bytes.float(), bits = try bytes.byte()
-                    guard (1...30).contains(bits), range.isFinite, low0.isFinite, low1.isFinite, low2.isFinite, low3.isFinite else { throw Failure.damaged }
+                    guard (1 ... 30).contains(bits), range.isFinite, low0.isFinite, low1.isFinite, low2.isFinite,
+                          low3.isFinite else { throw Failure.damaged }
                     scale = range / Float((1 << bits) - 1)
                 case 3: _ = try bytes.byte()
                 default: break
@@ -1096,7 +1145,7 @@ private nonisolated final class DracoDecoder {
                     let pointP = m.point, valP = o.value, valCap = o.valueCap
                     var badCorner = false
                     corners = [Int32](unsafeUninitializedCapacity: cornerTotal) { dst, used in
-                        for c in 0..<cornerTotal {
+                        for c in 0 ..< cornerTotal {
                             let pt = Int(pointP[c])
                             if pt >= 0 && pt < valCap {
                                 let vi = valP[pt]
@@ -1118,7 +1167,7 @@ private nonisolated final class DracoDecoder {
                     var badBatch = false
                     if a.coding == 2 {
                         batches = [Int32](unsafeUninitializedCapacity: cornerTotal) { dst, used in
-                            for c in 0..<cornerTotal {
+                            for c in 0 ..< cornerTotal {
                                 let pt = Int(pointP[c])
                                 guard pt >= 0 && pt < valCap else { badBatch = true; dst[c] = 0; continue }
                                 let vi = Int(valP[pt])
@@ -1135,7 +1184,7 @@ private nonisolated final class DracoDecoder {
                         }
                     } else {
                         batches = [Int32](unsafeUninitializedCapacity: cornerTotal) { dst, used in
-                            for c in 0..<cornerTotal {
+                            for c in 0 ..< cornerTotal {
                                 let pt = Int(pointP[c])
                                 guard pt >= 0 && pt < valCap else { badBatch = true; dst[c] = 0; continue }
                                 let vi = Int(valP[pt])
@@ -1155,7 +1204,9 @@ private nonisolated final class DracoDecoder {
     }
 
     /// The whole numbers written for an attribute; nil for one that is only passed over.
-    private func numbers(_ a: Attribute, _ count: Int, _ m: DracoCorners, _ o: Order?) throws -> UnsafeMutablePointer<Int32>? {
+    private func numbers(_ a: Attribute, _ count: Int, _ m: DracoCorners,
+                         _ o: Order?) throws -> UnsafeMutablePointer<Int32>?
+    {
         let n = count * a.parts
         let parts = a.coding == 3 ? 2 : a.parts, total = a.coding == 3 ? count * 2 : n
         let (nextWork, workOverflow) = symbolWork.addingReportingOverflow(total)
@@ -1174,28 +1225,29 @@ private nonisolated final class DracoDecoder {
             }
         } else {
             let size = try bytes.byte()
-            guard (1...4).contains(size), total * size <= bytes.left else { throw Failure.damaged }
+            guard (1 ... 4).contains(size), total * size <= bytes.left else { throw Failure.damaged }
             if let out {
                 let src = bytes.p + bytes.at
                 switch size {
                 case 1:
-                    for i in 0..<total {
+                    for i in 0 ..< total {
                         let s = UInt32(src[i])
                         out[i] = Int32(bitPattern: s >> 1) ^ -Int32(bitPattern: s & 1)
                     }
                 case 2:
-                    for i in 0..<total {
-                        let s = UInt32(UInt16(littleEndian: UnsafeRawPointer(src + i * 2).loadUnaligned(as: UInt16.self)))
+                    for i in 0 ..< total {
+                        let s =
+                            UInt32(UInt16(littleEndian: UnsafeRawPointer(src + i * 2).loadUnaligned(as: UInt16.self)))
                         out[i] = Int32(bitPattern: s >> 1) ^ -Int32(bitPattern: s & 1)
                     }
                 case 3:
-                    for i in 0..<total {
+                    for i in 0 ..< total {
                         let o3 = i * 3
                         let s = UInt32(src[o3]) | UInt32(src[o3 + 1]) << 8 | UInt32(src[o3 + 2]) << 16
                         out[i] = Int32(bitPattern: s >> 1) ^ -Int32(bitPattern: s & 1)
                     }
                 default:
-                    for i in 0..<total {
+                    for i in 0 ..< total {
                         let s = UInt32(littleEndian: UnsafeRawPointer(src + i * 4).loadUnaligned(as: UInt32.self))
                         out[i] = Int32(bitPattern: s >> 1) ^ -Int32(bitPattern: s & 1)
                     }
@@ -1209,16 +1261,17 @@ private nonisolated final class DracoDecoder {
         }
         if method == -2 { return out }
         guard wrap == 1 else { throw Failure.unsupported("transform \(wrap)") }
-        var cr0: UnsafeMutablePointer<UInt8>?, cr1: UnsafeMutablePointer<UInt8>?, cr2: UnsafeMutablePointer<UInt8>?, cr3: UnsafeMutablePointer<UInt8>?
+        var cr0: UnsafeMutablePointer<UInt8>?, cr1: UnsafeMutablePointer<UInt8>?, cr2: UnsafeMutablePointer<UInt8>?,
+            cr3: UnsafeMutablePointer<UInt8>?
         var cn0 = 0, cn1 = 0, cn2 = 0, cn3 = 0
         if method == 4 {
-            for g in 0..<4 {
+            for g in 0 ..< 4 {
                 let k = try bytes.varint()
                 guard k <= faces * 3 else { throw Failure.damaged }
                 let flags = try memory.raw(max(1, k), as: UInt8.self)
                 if k > 0 {
                     var f = try DracoFlags(&bytes)
-                    for i in 0..<k { flags[i] = f.next() ? 1 : 0 }
+                    for i in 0 ..< k { flags[i] = f.next() ? 1 : 0 }
                 }
                 switch g {
                 case 0: cr0 = flags; cn0 = k
@@ -1245,7 +1298,16 @@ private nonisolated final class DracoDecoder {
         _ parts: Int,
         _ m: DracoCorners,
         _ o: Order,
-        _ creases: (UnsafeMutablePointer<UInt8>?, Int, UnsafeMutablePointer<UInt8>?, Int, UnsafeMutablePointer<UInt8>?, Int, UnsafeMutablePointer<UInt8>?, Int),
+        _ creases: (
+            UnsafeMutablePointer<UInt8>?,
+            Int,
+            UnsafeMutablePointer<UInt8>?,
+            Int,
+            UnsafeMutablePointer<UInt8>?,
+            Int,
+            UnsafeMutablePointer<UInt8>?,
+            Int
+        ),
         _ low: Int32,
         _ high: Int32
     ) throws {
@@ -1256,7 +1318,7 @@ private nonisolated final class DracoDecoder {
             if x > high { x = x &- span } else if x < low { x = x &+ span }
             v[idx] = x
         }
-        for k in 0..<parts { settle(k, 0) }
+        for k in 0 ..< parts { settle(k, 0) }
         guard count > 1 else { return }
 
         if method == 0 {
@@ -1271,11 +1333,11 @@ private nonisolated final class DracoDecoder {
                     idx += 3
                 }
             } else if parts == 1 {
-                for i in 1..<count { settle(i, v[i - 1]) }
+                for i in 1 ..< count { settle(i, v[i - 1]) }
             } else {
-                for i in 1..<count {
+                for i in 1 ..< count {
                     let to = i * parts
-                    for k in 0..<parts { settle(to + k, v[to - parts + k]) }
+                    for k in 0 ..< parts { settle(to + k, v[to - parts + k]) }
                 }
             }
             return
@@ -1289,7 +1351,7 @@ private nonisolated final class DracoDecoder {
         // so the inner multi-parallelogram loop has zero per-corner bounds checks and 1 indirection instead of 2!
         let cvP = try memory.raw(max(1, cornerCount), as: Int32.self)
         let parts32 = Int32(parts)
-        for c in 0..<cornerCount {
+        for c in 0 ..< cornerCount {
             let ac = acrossP[c]
             if ac < -1 || Int(ac) >= cornerCount { throw Failure.damaged }
             let pt = Int(pointP[c])
@@ -1318,7 +1380,7 @@ private nonisolated final class DracoDecoder {
 
         if method == 1 {
             if parts == 3 {
-                for i in 1..<count {
+                for i in 1 ..< count {
                     let to = i &* 3, start = cornerP[i]
                     if start >= 0 && Int(start) < cornerCount, let (far, a, b) = acrossTri(start, Int32(to)) {
                         settle(to, v[a] &+ v[b] &- v[far])
@@ -1331,7 +1393,7 @@ private nonisolated final class DracoDecoder {
                     }
                 }
             } else if parts == 1 {
-                for i in 1..<count {
+                for i in 1 ..< count {
                     let start = cornerP[i]
                     if start >= 0 && Int(start) < cornerCount, let (far, a, b) = acrossTri(start, Int32(i)) {
                         settle(i, v[a] &+ v[b] &- v[far])
@@ -1340,12 +1402,12 @@ private nonisolated final class DracoDecoder {
                     }
                 }
             } else {
-                for i in 1..<count {
+                for i in 1 ..< count {
                     let to = i &* parts, start = cornerP[i]
                     if start >= 0 && Int(start) < cornerCount, let (far, a, b) = acrossTri(start, Int32(to)) {
-                        for k in 0..<parts { settle(to + k, v[a + k] &+ v[b + k] &- v[far + k]) }
+                        for k in 0 ..< parts { settle(to + k, v[a + k] &+ v[b + k] &- v[far + k]) }
                     } else {
-                        for k in 0..<parts { settle(to + k, v[to - parts + k]) }
+                        for k in 0 ..< parts { settle(to + k, v[to - parts + k]) }
                     }
                 }
             }
@@ -1355,7 +1417,7 @@ private nonisolated final class DracoDecoder {
         // method == 4 (constrained multi-parallelogram — primary mode for swisstopo positions)
         var u0 = 0, u1 = 0, u2 = 0, u3 = 0
         let (cr0, cn0, cr1, cn1, cr2, cn2, cr3, cn3) = creases
-        for i in 1..<count {
+        for i in 1 ..< count {
             let to = i &* parts, iParts = Int32(to), start = cornerP[i]
             var foundN = 0
             var f0 = (0, 0, 0), f1 = (0, 0, 0), f2 = (0, 0, 0), f3 = (0, 0, 0)
@@ -1403,7 +1465,7 @@ private nonisolated final class DracoDecoder {
                 var take: Int32 = 0
                 if parts == 3 {
                     var s0: Int32 = 0, s1: Int32 = 0, s2: Int32 = 0
-                    for k in 0..<foundN {
+                    for k in 0 ..< foundN {
                         if cp[uIdx + k] != 0 { continue }
                         take &+= 1
                         let (far, a, b) = k == 0 ? f0 : (k == 1 ? f1 : (k == 2 ? f2 : f3))
@@ -1422,7 +1484,7 @@ private nonisolated final class DracoDecoder {
                     }
                 } else {
                     var s0: Int32 = 0, s1: Int32 = 0, s2: Int32 = 0, s3: Int32 = 0
-                    for k in 0..<foundN {
+                    for k in 0 ..< foundN {
                         if cp[uIdx + k] != 0 { continue }
                         take &+= 1
                         let (far, a, b) = k == 0 ? f0 : (k == 1 ? f1 : (k == 2 ? f2 : f3))
@@ -1443,7 +1505,7 @@ private nonisolated final class DracoDecoder {
             if parts == 3 {
                 settle(to, v[to - 3]); settle(to + 1, v[to - 2]); settle(to + 2, v[to - 1])
             } else {
-                for k in 0..<parts { settle(to + k, v[to - parts + k]) }
+                for k in 0 ..< parts { settle(to + k, v[to - parts + k]) }
             }
         }
     }
@@ -1474,19 +1536,22 @@ private nonisolated final class DracoDecoder {
         let src = bytes.p + bytes.at
         switch size {
         case 1:
-            for i in 0..<n { out[i] = Int32(src[i]) }
+            for i in 0 ..< n { out[i] = Int32(src[i]) }
         case 2:
-            for i in 0..<n { out[i] = Int32(UInt16(littleEndian: UnsafeRawPointer(src + i * 2).loadUnaligned(as: UInt16.self))) }
+            for i in 0 ..<
+                n { out[i] = Int32(UInt16(littleEndian: UnsafeRawPointer(src + i * 2).loadUnaligned(as: UInt16.self))) }
         default:
             if a.type == 9 {
-                for i in 0..<n {
+                for i in 0 ..< n {
                     let s = UInt32(littleEndian: UnsafeRawPointer(src + i * 4).loadUnaligned(as: UInt32.self))
                     let f = Float(bitPattern: s)
                     out[i] = f.isFinite ? Int32(clamping: Int(max(-1e9, min(1e9, f)).rounded())) : 0
                 }
             } else {
-                for i in 0..<n {
-                    out[i] = Int32(bitPattern: UInt32(littleEndian: UnsafeRawPointer(src + i * 4).loadUnaligned(as: UInt32.self)))
+                for i in 0 ..< n {
+                    out[i] =
+                        Int32(bitPattern: UInt32(littleEndian: UnsafeRawPointer(src + i * 4)
+                                    .loadUnaligned(as: UInt32.self)))
                 }
             }
         }
@@ -1505,20 +1570,20 @@ private nonisolated final class DracoDecoder {
                 let length = Int(tags.next())
                 guard length <= 32 else { throw Failure.damaged }
                 if length == 0 {
-                    for _ in 0..<parts where i < n { out[i] = 0; i += 1 }
+                    for _ in 0 ..< parts where i < n { out[i] = 0; i += 1 }
                 } else {
-                    for _ in 0..<parts where i < n { out[i] = bits.read(length); i += 1 }
+                    for _ in 0 ..< parts where i < n { out[i] = bits.read(length); i += 1 }
                 }
             }
             try bytes.skip(min(bits.bytes, bytes.left))
         case 1:
             let length = try bytes.byte()
-            guard (1...18).contains(length) else { throw Failure.damaged }
+            guard (1 ... 18).contains(length) else { throw Failure.damaged }
             var s = try DracoSymbols(&bytes, length: length, memory)
             if let l32 = s.lut32 {
-                for i in 0..<n { out[i] = s.next12(l32) }
+                for i in 0 ..< n { out[i] = s.next12(l32) }
             } else {
-                for i in 0..<n { out[i] = s.next() }
+                for i in 0 ..< n { out[i] = s.next() }
             }
         default: throw Failure.damaged
         }
@@ -1527,7 +1592,9 @@ private nonisolated final class DracoDecoder {
     /// Decodes symbols and applies zigzag transform inline without an intermediate buffer.
     private func symbolsZigzag(_ n: Int, _ parts: Int, into out: UnsafeMutablePointer<Int32>) throws {
         guard n > 0 else { return }
-        @inline(__always) func unzig(_ s: UInt32) -> Int32 { Int32(bitPattern: s >> 1) ^ -Int32(bitPattern: s & 1) }
+        @inline(__always) func unzig(_ s: UInt32) -> Int32 {
+            Int32(bitPattern: s >> 1) ^ -Int32(bitPattern: s & 1)
+        }
         switch try bytes.byte() {
         case 0:
             var tags = try DracoSymbols(&bytes, length: 5, memory), bits = DracoBits(bytes), i = 0
@@ -1556,20 +1623,20 @@ private nonisolated final class DracoDecoder {
             while i < n {
                 let length = try nextLength()
                 if length == 0 {
-                    for _ in 0..<parts where i < n { out[i] = 0; i += 1 }
+                    for _ in 0 ..< parts where i < n { out[i] = 0; i += 1 }
                 } else {
-                    for _ in 0..<parts where i < n { out[i] = unzig(bits.read(length)); i += 1 }
+                    for _ in 0 ..< parts where i < n { out[i] = unzig(bits.read(length)); i += 1 }
                 }
             }
             try bytes.skip(min(bits.bytes, bytes.left))
         case 1:
             let length = try bytes.byte()
-            guard (1...18).contains(length) else { throw Failure.damaged }
+            guard (1 ... 18).contains(length) else { throw Failure.damaged }
             var s = try DracoSymbols(&bytes, length: length, memory)
             if let l32 = s.lut32 {
-                for i in 0..<n { out[i] = unzig(s.next12(l32)) }
+                for i in 0 ..< n { out[i] = unzig(s.next12(l32)) }
             } else {
-                for i in 0..<n { out[i] = unzig(s.next()) }
+                for i in 0 ..< n { out[i] = unzig(s.next()) }
             }
         default: throw Failure.damaged
         }
@@ -1590,7 +1657,7 @@ private nonisolated final class DracoDecoder {
             try bytes.skip(min((totalBits + 7) >> 3, bytes.left))
         case 1:
             let length = try bytes.byte()
-            guard (1...18).contains(length) else { throw Failure.damaged }
+            guard (1 ... 18).contains(length) else { throw Failure.damaged }
             try passSymbols()
         default: throw Failure.damaged
         }

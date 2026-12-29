@@ -6,7 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PinPreviewTest {
-    @Test fun aTapKeepsThePinVisibleAndTheCardBetweenSearchAndMapBar() {
+    @Test
+    fun aTapKeepsThePinVisibleAndTheCardBetweenSearchAndMapBar() {
         fun position(x: Int, y: Int) = popupOrigin(IntOffset(x, y), 320, 268, 412, 78, 748, 17)
         assertEquals(IntOffset(46, 162), position(206, 145))
         assertEquals(IntOffset(46, 365), position(206, 650))

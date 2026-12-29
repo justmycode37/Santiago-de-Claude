@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,12 +34,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -51,9 +48,11 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -72,16 +71,19 @@ import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.transfers.stationWarning
 import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.tr
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import kante.v1.AlertKind
 import kante.v1.AlertSeverity
 import kante.v1.Journey
 import kante.v1.PlanResponse
-import kotlinx.coroutines.delay
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
-private enum class ResultsTab { PT, WALK }
+private enum class ResultsTab {
+    PT,
+    WALK,
+}
 
 /** The sheet owns its only scrolling container. Paging callbacks receive the cursor unchanged. */
 @Composable
@@ -106,15 +108,15 @@ fun JourneyResults(
     onTime: (() -> Unit)? = null,
 ) {
     val kj = kjColors()
-    val shelters = rememberShelters(lessOutside)
-    val chosen = selected ?: remember(plan, arriveBy, lessOutside, shelters) { preferredJourney(plan, arriveBy, lessOutside) }
+    val chosen = selected ?: remember(plan, arriveBy) { preferredJourney(plan, arriveBy) }
     val walk = if (plan.hasWalkOnly()) plan.walkOnly else null
     val rides = plan.journeysList
     val showTabs = walk != null && rides.isNotEmpty()
     val walkIsChosen = walk != null && chosen != null && walk.sameAs(chosen)
-    var tab by rememberSaveable(plan.from.id, plan.to.id, walk?.id ?: "") {
-        mutableStateOf(if (walkIsChosen) ResultsTab.WALK else ResultsTab.PT)
-    }
+    var tab by
+        rememberSaveable(plan.from.id, plan.to.id, walk?.id ?: "") {
+            mutableStateOf(if (walkIsChosen) ResultsTab.WALK else ResultsTab.PT)
+        }
     LaunchedEffect(showTabs, walkIsChosen) {
         if (!showTabs) tab = if (rides.isEmpty() && walk != null) ResultsTab.WALK else ResultsTab.PT
         else if (walkIsChosen) tab = ResultsTab.WALK
@@ -131,35 +133,40 @@ fun JourneyResults(
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val allowInlineEarlier = !collapsed && !showTabs && tab == ResultsTab.PT && earlier &&
-            fontScale < 1.2f && maxWidth >= (if (onTime != null) 400.dp else 360.dp)
+        val allowInlineEarlier =
+            !collapsed &&
+                !showTabs &&
+                tab == ResultsTab.PT &&
+                earlier &&
+                fontScale < 1.2f &&
+                maxWidth >= (if (onTime != null) 400.dp else 360.dp)
         val listEarlier = earlier && !allowInlineEarlier
-        val headerItems = (if (onLessOutside != null) 1 else 0) + (if (onOnboard != null) 1 else 0) + (if (listEarlier) 1 else 0)
-        val state = rememberLazyListState(
-            initialFirstVisibleItemIndex = if (tab == ResultsTab.PT && index > 1) index + headerItems else 0,
-        )
+        val headerItems =
+            (if (onLessOutside != null) 1 else 0) + (if (onOnboard != null) 1 else 0) + (if (listEarlier) 1 else 0)
+        val state =
+            rememberLazyListState(
+                initialFirstVisibleItemIndex = if (tab == ResultsTab.PT && index > 1) index + headerItems else 0,
+            )
         val showRouteSubtitle = !collapsed && onTime != null && from.isNotBlank() && to.isNotBlank()
 
         Column(Modifier.fillMaxWidth()) {
             // .sheet-head (.sheet-title: Journeys or PT/Walk tabs + optional inline Earlier + round action buttons)
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = 16.dp,
-                        end = 10.dp,
-                        bottom = if (allowInlineEarlier && !showRouteSubtitle) 2.dp else 8.dp,
-                    ),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(
+                            start = 16.dp,
+                            end = 10.dp,
+                            bottom = if (allowInlineEarlier && !showRouteSubtitle) 2.dp else 8.dp,
+                        ),
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = if (allowInlineEarlier) 48.dp else 40.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = if (allowInlineEarlier) 48.dp else 40.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (walk != null && rides.isNotEmpty()) {
-                        val fastestPt = remember(rides) { rides.minOf { shownSeconds(it.dep, it.arr) } }
+                        val fastestPt = remember(rides) { rides.minOf { shownSeconds(it.dep, it.shownArr) } }
                         ResultsTabBar(
                             active = tab,
                             ptSecs = fastestPt,
@@ -169,10 +176,9 @@ fun JourneyResults(
                         )
                     } else {
                         Column(
-                            Modifier
-                                .weight(1f)
-                                .expandOnTap(collapsed, onExpand)
-                                .semantics(mergeDescendants = true) { heading() },
+                            Modifier.weight(1f).expandOnTap(collapsed, onExpand).semantics(mergeDescendants = true) {
+                                heading()
+                            },
                         ) {
                             Text(
                                 text = tr("Journeys"),
@@ -218,9 +224,7 @@ fun JourneyResults(
                 if (showRouteSubtitle) {
                     Text(
                         text = "$from → $to",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 2.dp, end = 6.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp, end = 6.dp),
                         color = kj.ink2,
                         fontSize = 13.sp,
                         lineHeight = 17.sp,
@@ -230,21 +234,20 @@ fun JourneyResults(
                     )
                 }
                 if (collapsed && chosen != null) {
-                    val chosenStatus = when {
-                        chosen.cancelled -> tr("Cancelled")
-                        chosen.missed -> tr("Missed")
-                        else -> ""
-                    }
+                    val chosenStatus =
+                        when {
+                            chosen.cancelled -> tr("Cancelled")
+                            chosen.missed -> tr("Missed connection")
+                            chosen.leftOut != null -> tr("No longer stops at") + " " + chosen.leftOut?.second
+                            else -> ""
+                        }
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .expandOnTap(true, onExpand)
-                            .padding(top = 2.dp),
+                        modifier = Modifier.fillMaxWidth().expandOnTap(true, onExpand).padding(top = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = swissTime(chosen.dep) + " – " + swissTime(chosen.arr),
+                            text = swissTime(chosen.dep) + " – " + swissTime(chosen.shownArr),
                             color = if (chosen.cancelled) kj.ink3 else kj.ink,
                             fontSize = 15.sp,
                             lineHeight = 19.sp,
@@ -254,7 +257,7 @@ fun JourneyResults(
                             maxLines = 1,
                         )
                         Text(
-                            text = "· " + shownDuration(chosen.dep, chosen.arr),
+                            text = "· " + shownDuration(chosen.dep, chosen.shownArr),
                             color = kj.ink2,
                             fontSize = 14.sp,
                             lineHeight = 18.sp,
@@ -287,10 +290,7 @@ fun JourneyResults(
             // .sheet-body
             LazyColumn(
                 state = state,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .listWhenExpanded(collapsed),
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false).listWhenExpanded(collapsed),
                 contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 0.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -359,7 +359,11 @@ fun JourneyResults(
                                             contentColor = kj.ink,
                                             minHeight = 40.dp,
                                         ) {
-                                            Icon(KIcons.Clock, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Icon(
+                                                KIcons.Clock,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                            )
                                             Text(tr("Date and time"), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
@@ -375,9 +379,14 @@ fun JourneyResults(
                         if (i == 0 || swissDate(rides[i - 1].dep) != day) {
                             if (day != today || i > 0) {
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 8.dp, end = 8.dp, top = if (i == 0) 4.dp else 12.dp, bottom = 4.dp),
+                                    modifier =
+                                        Modifier.fillMaxWidth()
+                                            .padding(
+                                                start = 8.dp,
+                                                end = 8.dp,
+                                                top = if (i == 0) 4.dp else 12.dp,
+                                                bottom = 4.dp,
+                                            ),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
@@ -397,7 +406,14 @@ fun JourneyResults(
                                 }
                             }
                         }
-                        JourneyOption(item, item.sameAs(chosen), lessOutside, shelters, now, transferMarginS, stepFree) {
+                        JourneyOption(
+                            item,
+                            item.sameAs(chosen),
+                            lessOutside,
+                            now,
+                            transferMarginS,
+                            stepFree,
+                        ) {
                             onSelect(item)
                         }
                     }
@@ -422,8 +438,8 @@ private fun ResultsTabBar(
 ) {
     val kj = kjColors()
     Row(
-        modifier = modifier
-            .drawBehind {
+        modifier =
+            modifier.drawBehind {
                 val h = 1.dp.toPx()
                 drawLine(kj.line, Offset(0f, size.height - h / 2f), Offset(size.width, size.height - h / 2f), h)
             },
@@ -457,25 +473,27 @@ private fun ResultsTabButton(
 ) {
     val kj = kjColors()
     val reduced = reduceJourneyMotion()
-    val tint by animateColorAsState(
-        targetValue = if (isSelected) kj.ink else kj.ink2,
-        animationSpec = if (reduced) snap() else tween(180, easing = KjEase),
-        label = "tabColor",
-    )
-    val indicatorAlpha = animateFloatAsState(
-        targetValue = if (isSelected) 1f else 0f,
-        animationSpec = if (reduced) snap() else tween(200, easing = KjEase),
-        label = "tabIndicator",
-    )
+    val tint by
+        animateColorAsState(
+            targetValue = if (isSelected) kj.ink else kj.ink2,
+            animationSpec = if (reduced) snap() else tween(180, easing = KjEase),
+            label = "tabColor",
+        )
+    val indicatorAlpha =
+        animateFloatAsState(
+            targetValue = if (isSelected) 1f else 0f,
+            animationSpec = if (reduced) snap() else tween(200, easing = KjEase),
+            label = "tabIndicator",
+        )
     Box(
-        modifier = Modifier
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
-            .clickable(role = Role.Tab, onClick = onClick)
-            .semantics {
-                selected = isSelected
-                contentDescription = spoken
-            },
+        modifier =
+            Modifier.heightIn(min = 44.dp)
+                .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                .clickable(role = Role.Tab, onClick = onClick)
+                .semantics {
+                    selected = isSelected
+                    contentDescription = spoken
+                },
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -495,14 +513,11 @@ private fun ResultsTabButton(
             )
         }
         Box(
-            modifier = Modifier
-                .matchParentSize()
-                .padding(horizontal = 12.dp),
+            modifier = Modifier.matchParentSize().padding(horizontal = 12.dp),
             contentAlignment = Alignment.BottomCenter,
         ) {
             Box(
-                Modifier
-                    .fillMaxWidth()
+                Modifier.fillMaxWidth()
                     .height(3.dp)
                     .graphicsLayer { alpha = indicatorAlpha.value }
                     .background(kj.ink, RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)),
@@ -521,28 +536,31 @@ private fun LessOutsideToggleChip(
 ) {
     val kj = kjColors()
     val reduced = reduceJourneyMotion()
-    val bg by animateColorAsState(
-        targetValue = if (checked) kj.navy else kj.tonal,
-        animationSpec = if (reduced) snap() else tween(180, easing = KjEase),
-        label = "outsideChipBg",
-    )
-    val fg by animateColorAsState(
-        targetValue = if (checked) Color.White else kj.ink,
-        animationSpec = if (reduced) snap() else tween(180, easing = KjEase),
-        label = "outsideChipFg",
-    )
+    val bg by
+        animateColorAsState(
+            targetValue = if (checked) kj.navy else kj.tonal,
+            animationSpec = if (reduced) snap() else tween(180, easing = KjEase),
+            label = "outsideChipBg",
+        )
+    val fg by
+        animateColorAsState(
+            targetValue = if (checked) Color.White else kj.ink,
+            animationSpec = if (reduced) snap() else tween(180, easing = KjEase),
+            label = "outsideChipFg",
+        )
     Box(
-        modifier = modifier
-            .heightIn(min = 44.dp)
-            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange)
-            .alpha(if (enabled) 1f else 0.5f),
+        modifier =
+            modifier
+                .heightIn(min = 44.dp)
+                .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange)
+                .alpha(if (enabled) 1f else 0.5f),
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(
-            modifier = Modifier
-                .heightIn(min = 30.dp)
-                .background(bg, RoundedCornerShape(999.dp))
-                .padding(horizontal = 12.dp, vertical = 5.dp),
+            modifier =
+                Modifier.heightIn(min = 30.dp)
+                    .background(bg, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -571,17 +589,12 @@ private fun OnboardCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .background(kj.tonal, CircleShape),
+                modifier = Modifier.size(36.dp).background(kj.tonal, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(KIcons.Tram, contentDescription = null, modifier = Modifier.size(20.dp), tint = kj.ink)
@@ -611,11 +624,12 @@ private fun OnboardCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
 private fun WalkOnlyCard(walk: Journey, shown: Boolean, onClick: () -> Unit) {
     val kj = kjColors()
     val borderColor = if (shown) kj.accentInk.copy(alpha = if (kj.dark) 0.80f else 0.78f) else kj.line
-    val cardColor = if (shown) {
-        if (kj.dark) lerp(kj.card, kj.accentInk, 0.05f) else lerp(kj.surface, kj.accentInk, 0.02f)
-    } else {
-        kj.card
-    }
+    val cardColor =
+        if (shown) {
+            if (kj.dark) lerp(kj.card, kj.accentInk, 0.05f) else lerp(kj.surface, kj.accentInk, 0.02f)
+        } else {
+            kj.card
+        }
     val border = BorderStroke(if (shown) 1.5.dp else 1.dp, borderColor)
     Surface(
         onClick = onClick,
@@ -684,16 +698,28 @@ internal fun JourneyStatusHeader(destination: String, loading: Boolean, onClose:
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(destination.ifBlank { tr("Journeys") }, Modifier.weight(1f).semantics { heading() },
-            fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 24.sp, color = kj.ink,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            destination.ifBlank { tr("Journeys") },
+            Modifier.weight(1f).semantics { heading() },
+            fontWeight = FontWeight.Bold,
+            fontSize = 18.sp,
+            lineHeight = 24.sp,
+            color = kj.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         KjRoundButton(onClick = onClose, contentDescription = tr("Close journey"), icon = KIcons.Close)
     }
     if (loading) {
-        Text(tr("Finding connections…"),
-            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
-                .semantics { liveRegion = LiveRegionMode.Polite },
-            fontSize = 15.sp, lineHeight = 20.sp, color = kj.ink2)
+        Text(
+            tr("Finding connections…"),
+            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp).semantics {
+                liveRegion = LiveRegionMode.Polite
+            },
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            color = kj.ink2,
+        )
         Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             repeat(4) { SkeletonRow() }
         }
@@ -703,13 +729,17 @@ internal fun JourneyStatusHeader(destination: String, loading: Boolean, onClose:
 @Composable
 private fun SkeletonRow() {
     val kj = kjColors()
-    val shift = if (reduceJourneyMotion()) null else {
-        rememberInfiniteTransition(label = "skeleton").animateFloat(
-            initialValue = -1f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
-            label = "shimmer",
-        )
-    }
+    val shift =
+        if (reduceJourneyMotion()) null
+        else {
+            rememberInfiniteTransition(label = "skeleton")
+                .animateFloat(
+                    initialValue = -1f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
+                    label = "shimmer",
+                )
+        }
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = kj.card,
@@ -717,12 +747,12 @@ private fun SkeletonRow() {
         modifier = Modifier.fillMaxWidth(),
     ) {
         Box(
-            Modifier
-                .fillMaxWidth()
+            Modifier.fillMaxWidth()
                 .drawWithCache {
-                    val sheen = Brush.horizontalGradient(
-                        listOf(Color.Transparent, kj.tonal2.copy(alpha = 0.45f), Color.Transparent),
-                    )
+                    val sheen =
+                        Brush.horizontalGradient(
+                            listOf(Color.Transparent, kj.tonal2.copy(alpha = 0.45f), Color.Transparent),
+                        )
                     onDrawBehind {
                         if (shift != null) translate(left = shift.value * size.width) { drawRect(sheen) }
                     }
@@ -768,12 +798,13 @@ internal fun dayLabel(day: LocalDate, today: LocalDate): String {
         today -> tr("Today")
         today.plusDays(1) -> tr("Tomorrow")
         today.minusDays(1) -> tr("Yesterday")
-        else -> day.format(
-            DateTimeFormatter.ofPattern(
-                if (day.year == today.year) "EEE d MMM" else "EEE d MMM yyyy",
-                java.util.Locale.forLanguageTag(languageTagOf(currentTranslationSnapshot().language)),
-            ),
-        )
+        else ->
+            day.format(
+                DateTimeFormatter.ofPattern(
+                    if (day.year == today.year) "EEE d MMM" else "EEE d MMM yyyy",
+                    java.util.Locale.forLanguageTag(languageTagOf(currentTranslationSnapshot().language)),
+                ),
+            )
     }
 }
 
@@ -782,18 +813,18 @@ internal fun dayLabel(day: LocalDate, today: LocalDate): String {
 private fun InlineEarlierButton(loading: Boolean, onClick: () -> Unit) {
     val kj = kjColors()
     Box(
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .clickable(enabled = !loading, role = Role.Button, onClick = onClick)
-            .alpha(if (loading) 0.4f else 1f),
+        modifier =
+            Modifier.heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .clickable(enabled = !loading, role = Role.Button, onClick = onClick)
+                .alpha(if (loading) 0.4f else 1f),
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            modifier = Modifier
-                .heightIn(min = 32.dp)
-                .border(1.dp, kj.tonal2, RoundedCornerShape(16.dp))
-                .padding(horizontal = 10.dp, vertical = 5.dp),
+            modifier =
+                Modifier.heightIn(min = 32.dp)
+                    .border(1.dp, kj.tonal2, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -859,7 +890,6 @@ private fun JourneyOption(
     journey: Journey,
     shown: Boolean,
     lessOutside: Boolean,
-    shelters: Map<String, Shelter>?,
     now: Long,
     transferMarginS: Int,
     stepFree: Boolean,
@@ -871,62 +901,68 @@ private fun JourneyOption(
     val rides = remember(parts) { parts.filterIsInstance<Part.Ride>() }
     val first = rides.firstOrNull()
     val changes = remember(parts) { transfers(parts) }
-    val outside = remember(journey, lessOutside, shelters) { journeyExposure(journey, lessOutside, shelters) }
-    val longWalkLegs = remember(journey) {
-        journey.alertsList
-            .filter { it.kind == AlertKind.ALERT_KIND_LONG_WALK && it.hasLeg() }
-            .mapTo(hashSetOf()) { it.leg }
-    }
+    val outside = remember(journey, lessOutside) { journeyExposure(journey, lessOutside) }
+    val longWalkLegs =
+        remember(journey) {
+            journey.alertsList
+                .filter { it.kind == AlertKind.ALERT_KIND_LONG_WALK && it.hasLeg() }
+                .mapTo(hashSetOf()) { it.leg }
+        }
 
     val aboard = journey.legsList.firstOrNull()?.let { it.hasRide() && it.ride.onboard } == true
-    val firstDep = journey.legsList.firstOrNull()?.let {
-        if (it.hasRide()) it.ride.from.departure ?: journey.dep else journey.dep
-    } ?: journey.dep
+    val firstDep =
+        journey.legsList.firstOrNull()?.let {
+            if (it.hasRide()) it.ride.from.departure ?: journey.dep else journey.dep
+        } ?: journey.dep
     val gone = !aboard && (firstDep - now) < -45
-    val delay = first?.from?.delay(true)
+    val delay = journey.startDelay()
     val leftOut = journey.leftOut
 
-    val changeLevel = when {
-        journey.missed || changes.any { it.missed } -> SpareLevel.MISSED
-        // (the engine also tells, as information, of a change that is only shorter than the official time)
-        changes.any { !it.missingPath && it.spare < maxOf(120, transferMarginS) } || journey.alertsList.any {
-            it.kind == AlertKind.ALERT_KIND_TIGHT_CHANGE && it.severityValue >= AlertSeverity.ALERT_SEVERITY_WARNING_VALUE
-        } -> SpareLevel.TIGHT
-        else -> SpareLevel.OK
-    }
+    val changeLevel =
+        when {
+            journey.missed -> SpareLevel.MISSED
+            changes.any { it.level(transferMarginS) == SpareLevel.TIGHT } -> SpareLevel.TIGHT
+            else -> SpareLevel.OK
+        }
     // Nobody is to set out on a trip that cannot be made: only that it has left is still said of it
     val lost = !journey.cancelled && !aboard && !gone && (leftOut != null || changeLevel == SpareLevel.MISSED)
     val active = if (lost) "" else departureMessage(journey, now)
-    val warning = when (changeLevel) {
-        SpareLevel.MISSED -> tr("Missed")
-        SpareLevel.TIGHT -> tr("Tight")
-        SpareLevel.OK -> ""
-    }
+    val warning =
+        when (changeLevel) {
+            SpareLevel.MISSED -> tr("Missed connection")
+            SpareLevel.TIGHT -> tr("Tight connection")
+            SpareLevel.OK -> ""
+        }
     val alert = remember(journey) { journey.rowAlert(first?.index) }
     val access = remember(parts, stepFree) { if (stepFree) parts.accessNotice() else null }
 
     val cancelled = journey.cancelled && !aboard
     val disrupted = cancelled || changeLevel == SpareLevel.MISSED
-    val borderTarget = when {
-        shown && disrupted -> kj.alarm.copy(alpha = if (kj.dark) 0.85f else 0.82f)
-        shown -> kj.accentInk.copy(alpha = if (kj.dark) 0.80f else 0.78f)
-        disrupted -> kj.alarm.copy(alpha = 0.45f)
-        else -> kj.line
-    }
-    val cardTarget = when {
-        shown && !disrupted -> if (kj.dark) lerp(kj.card, kj.accentInk, 0.05f) else lerp(kj.surface, kj.accentInk, 0.02f)
-        else -> kj.card
-    }
-    val borderColor by animateColorAsState(
-        targetValue = borderTarget,
-        animationSpec = if (reduced) snap() else tween(180, easing = KjEase),
-        label = "jrowBorder",
-    )
-    val cardColor by animateColorAsState(
-        targetValue = cardTarget,
-        animationSpec = if (reduced) snap() else tween(180, easing = KjEase),
-        label = "jrowCard",
-    )
+    val borderTarget =
+        when {
+            shown && disrupted -> kj.alarm.copy(alpha = if (kj.dark) 0.85f else 0.82f)
+            shown -> kj.accentInk.copy(alpha = if (kj.dark) 0.80f else 0.78f)
+            disrupted -> kj.alarm.copy(alpha = 0.45f)
+            else -> kj.line
+        }
+    val cardTarget =
+        when {
+            shown && !disrupted ->
+                if (kj.dark) lerp(kj.card, kj.accentInk, 0.05f) else lerp(kj.surface, kj.accentInk, 0.02f)
+            else -> kj.card
+        }
+    val borderColor by
+        animateColorAsState(
+            targetValue = borderTarget,
+            animationSpec = if (reduced) snap() else tween(180, easing = KjEase),
+            label = "jrowBorder",
+        )
+    val cardColor by
+        animateColorAsState(
+            targetValue = cardTarget,
+            animationSpec = if (reduced) snap() else tween(180, easing = KjEase),
+            label = "jrowCard",
+        )
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val timeW = (52f * fontScale).dp.coerceAtMost(100.dp)
     val colGap = (12f * fontScale).dp.coerceAtMost(20.dp)
@@ -939,10 +975,7 @@ private fun JourneyOption(
         shape = RoundedCornerShape(16.dp),
         color = cardColor,
         border = BorderStroke(if (shown) 1.5.dp else 1.dp, borderColor),
-        modifier = Modifier
-            .fillMaxWidth()
-            .alpha(if (gone) 0.68f else 1f)
-            .semantics { selected = shown },
+        modifier = Modifier.fillMaxWidth().alpha(if (gone) 0.68f else 1f).semantics { selected = shown },
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -956,7 +989,7 @@ private fun JourneyOption(
             ) {
                 PartChain(parts, Modifier.weight(1f), longWalkLegs = longWalkLegs, fadeWidth = 16.dp)
                 Text(
-                    text = shownDuration(journey.dep, journey.arr),
+                    text = shownDuration(journey.dep, journey.shownArr),
                     color = if (cancelled) kj.ink3 else kj.ink2,
                     fontSize = 15.sp,
                     lineHeight = 20.sp,
@@ -994,14 +1027,14 @@ private fun JourneyOption(
                     cancelled = cancelled,
                     ringSurface = cardColor,
                 )
-                val nights = swissDate(journey.arr).toEpochDay() - swissDate(journey.dep).toEpochDay()
+                val nights = swissDate(journey.shownArr).toEpochDay() - swissDate(journey.dep).toEpochDay()
                 Row(
                     modifier = Modifier.widthIn(min = timeW),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.Bottom,
                 ) {
                     Text(
-                        text = swissTime(journey.arr),
+                        text = swissTime(journey.shownArr),
                         color = timeColor,
                         fontSize = 18.sp,
                         lineHeight = 22.sp,
@@ -1026,31 +1059,45 @@ private fun JourneyOption(
             }
 
             // Line 3 (.jrow-l3): platform · countdown/status · delay · changes summary
-            val actColor = when {
-                cancelled -> kj.alarm
-                gone -> kj.ink3
-                aboard -> kj.ok
-                delay != null && delay > 0 -> kj.alarm
-                delay != null -> kj.ok
-                else -> kj.ink
-            }
+            val actColor =
+                when {
+                    cancelled -> kj.alarm
+                    gone -> kj.ink3
+                    aboard -> kj.ok
+                    delay != null && delay > 0 -> kj.alarm
+                    delay != null -> kj.ok
+                    else -> kj.ink
+                }
             val actWeight = if (gone) FontWeight.Normal else FontWeight.Bold
-            val chgText = if (first == null) {
-                listOf(if (journey.walkM > 0) distance(journey.walkM) else "", tr("On foot"))
-                    .filter { it.isNotBlank() }.joinToString(" · ")
-            } else {
-                val status = if (warning.isEmpty()) "" else "$warning · "
-                val gap = changes.minOfOrNull { it.gap }?.let {
-                    if (it <= 0 || changeLevel == SpareLevel.MISSED) ""
-                    else " · " + (if (changes.size > 1) "≥ " else "") + exactDuration(it)
-                }.orEmpty()
-                status + changeLabel(rides.size - 1) + gap
-            }
-            val chgColor = when (changeLevel) {
-                SpareLevel.MISSED -> kj.alarm
-                SpareLevel.TIGHT -> kj.warn
-                SpareLevel.OK -> kj.ink2
-            }
+            val chgText =
+                if (first == null) {
+                    listOf(if (journey.walkM > 0) distance(journey.walkM) else "", tr("On foot"))
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · ")
+                } else {
+                    val status = if (warning.isEmpty()) "" else "$warning · "
+                    val gap =
+                        changes
+                            .minOfOrNull { it.gap }
+                            ?.let {
+                                if (it <= 0 || changeLevel == SpareLevel.MISSED) ""
+                                else " · " + (if (changes.size > 1) "≥ " else "") + exactDuration(it)
+                            }
+                            .orEmpty()
+                    // (when the first train leaves, where one walks to it: the time on the left is when to set out)
+                    val boards =
+                        first.from.departure
+                            ?.takeIf { !cancelled && journey.getLegs(0).hasWalk() }
+                            ?.let { " · " + phrase("Board {1}", swissTime(it)) }
+                            .orEmpty()
+                    status + changeLabel(rides.size - 1) + gap + boards
+                }
+            val chgColor =
+                when (changeLevel) {
+                    SpareLevel.MISSED -> kj.alarm
+                    SpareLevel.TIGHT -> kj.warn
+                    SpareLevel.OK -> kj.ink2
+                }
             val chgWeight = if (changeLevel == SpareLevel.OK) FontWeight.Normal else FontWeight.Bold
             val platCall = first?.from?.takeIf { !cancelled && it.quay.label.isNotBlank() }
             // Preserve live delay visibility even when departure is > 60 min away (when `active` is empty).
@@ -1071,9 +1118,9 @@ private fun JourneyOption(
                     if (cancelled || aboard) {
                         val pillBg = if (cancelled) kj.alarmBg else kj.okBg
                         Box(
-                            modifier = Modifier
-                                .background(pillBg, RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 1.5.dp),
+                            modifier =
+                                Modifier.background(pillBg, RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 1.5.dp),
                         ) {
                             Text(
                                 text = active,
@@ -1105,8 +1152,10 @@ private fun JourneyOption(
                 )
             }
 
-            // Line 4 (.jrow-alert): a stop left out, long walk, engine alert (never truncate severe disruptions), step-free access notice
-            if (leftOut != null && !cancelled) KjNoticeBanner(tr("No longer stops at") + " " + leftOut, severe = true)
+            // Line 4 (.jrow-alert): a stop left out, long walk, engine alert (never truncate severe disruptions),
+            // step-free access notice
+            if (leftOut != null && !cancelled)
+                KjNoticeBanner(tr("No longer stops at") + " " + leftOut.second, severe = true)
             if (journey.longWalk) {
                 Notice(tr("Longer than your maximum walk"), maxLines = if (largeOrRtl) 3 else 2)
             }
@@ -1122,8 +1171,8 @@ private fun JourneyOption(
                 }
             }
             if (access != null && !(access.issue.uncertain && alert?.stationWarning == true)) {
-                val message = listOf(tr(access.issue.message), access.stop)
-                    .filter { it.isNotBlank() }.joinToString(" · ")
+                val message =
+                    listOf(tr(access.issue.message), access.stop).filter { it.isNotBlank() }.joinToString(" · ")
                 if (access.issue.severe) {
                     KjNoticeBanner(message, severe = true)
                 } else {
@@ -1151,22 +1200,9 @@ private fun JourneyOption(
     }
 }
 
-/** The shelter table while less outside is on, or null until it is read. Asks for it, and after a failed
- * read asks again once the cooldown is over, so a cold restored journey gets its roofs once they come. */
-@Composable
-internal fun rememberShelters(lessOutside: Boolean): Map<String, Shelter>? {
-    val load by JourneyData.shelterLoad.collectAsState()
-    LaunchedEffect(lessOutside, load) {
-        if (!lessOutside) return@LaunchedEffect
-        (load as? ShelterLoad.Failed)?.let { delay(maxOf(0L, it.retryAt - JourneyData.clock())) }
-        JourneyData.ensureShelters()
-    }
-    return if (lessOutside) (load as? ShelterLoad.Ready)?.shelters else null
-}
-
-/** Minutes outside to show, or null when they are not known: never every minute counted as open. */
-internal fun journeyExposure(journey: Journey, lessOutside: Boolean, shelters: Map<String, Shelter>?): Exposure? =
-    if (lessOutside && shelters != null && !journey.unknownWalk) exposure(journey, shelters) else null
+/** Minutes outside to show, or null when they are not known. */
+internal fun journeyExposure(journey: Journey, lessOutside: Boolean): Exposure? =
+    if (lessOutside && !journey.unknownWalk) exposure(journey) else null
 
 private fun Placeable.isMultiLine(): Boolean {
     val first = get(FirstBaseline)
@@ -1175,10 +1211,9 @@ private fun Placeable.isMultiLine(): Boolean {
 }
 
 /**
- * Responsive `.jrow-l3` layout: preserves the compact single-line alignment (platform at start,
- * departure urgency/delay aligned under the route bar, transfer detail flush at end) when all parts
- * fit without clipping, and breaks cleanly across lines when needed so platform, delay, urgency,
- * and exact transfer minutes are never truncated or dropped.
+ * Responsive `.jrow-l3` layout: preserves the compact single-line alignment (platform at start, departure urgency/delay
+ * aligned under the route bar, transfer detail flush at end) when all parts fit without clipping, and breaks cleanly
+ * across lines when needed so platform, delay, urgency, and exact transfer minutes are never truncated or dropped.
  */
 @Composable
 private fun JourneyMetaLine(
@@ -1190,200 +1225,219 @@ private fun JourneyMetaLine(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val measurePolicy = remember(timeW, colGap, hasPlat, hasAct, hasDelay) {
-        MeasurePolicy { measurables, constraints ->
-            val maxW = constraints.maxWidth
-            val bounded = constraints.hasBoundedWidth
-            val childConstraints = Constraints(
-                minWidth = 0,
-                maxWidth = maxW,
-                minHeight = 0,
-                maxHeight = Constraints.Infinity,
-            )
+    val measurePolicy =
+        remember(timeW, colGap, hasPlat, hasAct, hasDelay) {
+            MeasurePolicy { measurables, constraints ->
+                val maxW = constraints.maxWidth
+                val bounded = constraints.hasBoundedWidth
+                val childConstraints =
+                    Constraints(
+                        minWidth = 0,
+                        maxWidth = maxW,
+                        minHeight = 0,
+                        maxHeight = Constraints.Infinity,
+                    )
 
-            var idx = 0
-            val plat = if (hasPlat) measurables.getOrNull(idx++)?.measure(childConstraints) else null
-            val act = if (hasAct) measurables.getOrNull(idx++)?.measure(childConstraints) else null
-            val delay = if (hasDelay) measurables.getOrNull(idx++)?.measure(childConstraints) else null
-            val chg = measurables.getOrNull(idx)?.measure(childConstraints)
+                var idx = 0
+                val plat = if (hasPlat) measurables.getOrNull(idx++)?.measure(childConstraints) else null
+                val act = if (hasAct) measurables.getOrNull(idx++)?.measure(childConstraints) else null
+                val delay = if (hasDelay) measurables.getOrNull(idx++)?.measure(childConstraints) else null
+                val chg = measurables.getOrNull(idx)?.measure(childConstraints)
 
-            val timeWPx = timeW.roundToPx()
-            val colGapPx = colGap.roundToPx()
-            val midGapPx = 8.dp.roundToPx()
-            val delayGapPx = 6.dp.roundToPx()
-            val lineGapPx = 4.dp.roundToPx()
-            val minRowHPx = 22.dp.roundToPx()
+                val timeWPx = timeW.roundToPx()
+                val colGapPx = colGap.roundToPx()
+                val midGapPx = 8.dp.roundToPx()
+                val delayGapPx = 6.dp.roundToPx()
+                val lineGapPx = 4.dp.roundToPx()
+                val minRowHPx = 22.dp.roundToPx()
 
-            val platColW = if (plat != null) {
-                val base = maxOf(plat.width, timeWPx)
-                if (bounded) base.coerceAtMost(maxW) else base
-            } else {
-                0
-            }
-            val actMultiLine = act != null && act.isMultiLine()
-            val chgMultiLine = chg != null && chg.isMultiLine()
-            val delayJoinsAct = act != null && delay != null && !actMultiLine &&
-                (!bounded || act.width + delayGapPx + delay.width <= maxW)
-            val delayFitsInline = delay == null || act == null || delayJoinsAct
-            val midUnitW = when {
-                act != null && delayJoinsAct && delay != null -> act.width + delayGapPx + delay.width
-                act != null -> act.width
-                delay != null -> delay.width
-                else -> 0
-            }
-            val hasMid = act != null || delay != null
-
-            val leftW = when {
-                plat != null && hasMid -> platColW + colGapPx + midUnitW
-                plat != null -> platColW
-                hasMid -> midUnitW
-                else -> 0
-            }
-            val gapBeforeChg = when {
-                chg == null || leftW == 0 -> 0
-                !hasMid -> colGapPx
-                else -> midGapPx
-            }
-            val singleLineW = if (chg != null) leftW + gapBeforeChg + chg.width else leftW
-            val fitsOneLine = !actMultiLine && !chgMultiLine && delayFitsInline &&
-                (!bounded || singleLineW <= maxW)
-
-            if (fitsOneLine) {
-                val layoutW = if (bounded) constraints.constrainWidth(maxW) else constraints.constrainWidth(singleLineW)
-                val rowH = maxOf(
-                    maxOf(minRowHPx, plat?.height ?: 0, act?.height ?: 0),
-                    maxOf(delay?.height ?: 0, chg?.height ?: 0),
-                )
-                val layoutH = constraints.constrainHeight(rowH)
-                return@MeasurePolicy layout(layoutW, layoutH) {
-                    plat?.placeRelative(0, (rowH - plat.height) / 2)
-                    val midX = if (plat != null) platColW + colGapPx else 0
-                    if (act != null) {
-                        act.placeRelative(midX, (rowH - act.height) / 2)
-                        delay?.placeRelative(midX + act.width + delayGapPx, (rowH - delay.height) / 2)
-                    } else if (delay != null) {
-                        delay.placeRelative(midX, (rowH - delay.height) / 2)
+                val platColW =
+                    if (plat != null) {
+                        val base = maxOf(plat.width, timeWPx)
+                        if (bounded) base.coerceAtMost(maxW) else base
+                    } else {
+                        0
                     }
-                    if (chg != null) {
-                        val minChgX = if (leftW > 0) leftW + gapBeforeChg else 0
-                        val chgX = (layoutW - chg.width).coerceAtLeast(minChgX)
-                        chg.placeRelative(chgX, (rowH - chg.height) / 2)
+                val actMultiLine = act != null && act.isMultiLine()
+                val chgMultiLine = chg != null && chg.isMultiLine()
+                val delayJoinsAct =
+                    act != null &&
+                        delay != null &&
+                        !actMultiLine &&
+                        (!bounded || act.width + delayGapPx + delay.width <= maxW)
+                val delayFitsInline = delay == null || act == null || delayJoinsAct
+                val midUnitW =
+                    when {
+                        act != null && delayJoinsAct && delay != null -> act.width + delayGapPx + delay.width
+                        act != null -> act.width
+                        delay != null -> delay.width
+                        else -> 0
+                    }
+                val hasMid = act != null || delay != null
+
+                val leftW =
+                    when {
+                        plat != null && hasMid -> platColW + colGapPx + midUnitW
+                        plat != null -> platColW
+                        hasMid -> midUnitW
+                        else -> 0
+                    }
+                val gapBeforeChg =
+                    when {
+                        chg == null || leftW == 0 -> 0
+                        !hasMid -> colGapPx
+                        else -> midGapPx
+                    }
+                val singleLineW = if (chg != null) leftW + gapBeforeChg + chg.width else leftW
+                val fitsOneLine = !actMultiLine && !chgMultiLine && delayFitsInline && (!bounded || singleLineW <= maxW)
+
+                if (fitsOneLine) {
+                    val layoutW =
+                        if (bounded) constraints.constrainWidth(maxW) else constraints.constrainWidth(singleLineW)
+                    val rowH =
+                        maxOf(
+                            maxOf(minRowHPx, plat?.height ?: 0, act?.height ?: 0),
+                            maxOf(delay?.height ?: 0, chg?.height ?: 0),
+                        )
+                    val layoutH = constraints.constrainHeight(rowH)
+                    return@MeasurePolicy layout(layoutW, layoutH) {
+                        plat?.placeRelative(0, (rowH - plat.height) / 2)
+                        val midX = if (plat != null) platColW + colGapPx else 0
+                        if (act != null) {
+                            act.placeRelative(midX, (rowH - act.height) / 2)
+                            delay?.placeRelative(midX + act.width + delayGapPx, (rowH - delay.height) / 2)
+                        } else if (delay != null) {
+                            delay.placeRelative(midX, (rowH - delay.height) / 2)
+                        }
+                        if (chg != null) {
+                            val minChgX = if (leftW > 0) leftW + gapBeforeChg else 0
+                            val chgX = (layoutW - chg.width).coerceAtLeast(minChgX)
+                            chg.placeRelative(chgX, (rowH - chg.height) / 2)
+                        }
                     }
                 }
-            }
 
-            val midJoinsPlat = plat != null && hasMid && !actMultiLine && delayFitsInline &&
-                (!bounded || platColW + colGapPx + midUnitW <= maxW)
-            val chgJoinsMid = !midJoinsPlat && hasMid && chg != null &&
-                !actMultiLine && !chgMultiLine && delayFitsInline &&
-                (!bounded || midUnitW + midGapPx + chg.width <= maxW)
+                val midJoinsPlat =
+                    plat != null &&
+                        hasMid &&
+                        !actMultiLine &&
+                        delayFitsInline &&
+                        (!bounded || platColW + colGapPx + midUnitW <= maxW)
+                val chgJoinsMid =
+                    !midJoinsPlat &&
+                        hasMid &&
+                        chg != null &&
+                        !actMultiLine &&
+                        !chgMultiLine &&
+                        delayFitsInline &&
+                        (!bounded || midUnitW + midGapPx + chg.width <= maxW)
 
-            var platX = 0
-            var platY = 0
-            var actX = 0
-            var actY = 0
-            var delayX = 0
-            var delayY = 0
-            var chgX = 0
-            var chgY = 0
-            var curY = 0
-            var maxLineW = 0
-            val boundedW = if (bounded) constraints.constrainWidth(maxW) else 0
+                var platX = 0
+                var platY = 0
+                var actX = 0
+                var actY = 0
+                var delayX = 0
+                var delayY = 0
+                var chgX = 0
+                var chgY = 0
+                var curY = 0
+                var maxLineW = 0
+                val boundedW = if (bounded) constraints.constrainWidth(maxW) else 0
 
-            if (midJoinsPlat && plat != null) {
-                val rowH = maxOf(maxOf(minRowHPx, plat.height), maxOf(act?.height ?: 0, delay?.height ?: 0))
-                platX = 0
-                platY = (rowH - plat.height) / 2
-                val midX = platColW + colGapPx
-                if (act != null) {
-                    actX = midX
-                    actY = (rowH - act.height) / 2
-                    if (delay != null) {
-                        delayX = actX + act.width + delayGapPx
-                        delayY = (rowH - delay.height) / 2
-                    }
-                } else if (delay != null) {
-                    delayX = midX
-                    delayY = (rowH - delay.height) / 2
-                }
-                maxLineW = maxOf(maxLineW, platColW + colGapPx + midUnitW)
-                curY = rowH + lineGapPx
-            } else {
-                if (plat != null) {
-                    val rowH = maxOf(minRowHPx, plat.height)
+                if (midJoinsPlat && plat != null) {
+                    val rowH = maxOf(maxOf(minRowHPx, plat.height), maxOf(act?.height ?: 0, delay?.height ?: 0))
                     platX = 0
                     platY = (rowH - plat.height) / 2
-                    maxLineW = maxOf(maxLineW, plat.width)
-                    curY = rowH + lineGapPx
-                }
-                if (hasMid) {
-                    val rowMinH = if (curY == 0) minRowHPx else 0
-                    if (chgJoinsMid && chg != null) {
-                        val rowH = maxOf(maxOf(rowMinH, act?.height ?: 0), maxOf(delay?.height ?: 0, chg.height))
-                        if (act != null) {
-                            actX = 0
-                            actY = curY + (rowH - act.height) / 2
-                            if (delay != null) {
-                                delayX = act.width + delayGapPx
-                                delayY = curY + (rowH - delay.height) / 2
-                            }
-                        } else if (delay != null) {
-                            delayX = 0
-                            delayY = curY + (rowH - delay.height) / 2
-                        }
-                        val targetW = if (bounded) boundedW else midUnitW + midGapPx + chg.width
-                        chgX = (targetW - chg.width).coerceAtLeast(midUnitW + midGapPx)
-                        chgY = curY + (rowH - chg.height) / 2
-                        maxLineW = maxOf(maxLineW, midUnitW + midGapPx + chg.width)
-                        curY += rowH + lineGapPx
-                    } else if (act != null && delayJoinsAct && delay != null) {
-                        val rowH = maxOf(rowMinH, act.height, delay.height)
-                        actX = 0
-                        actY = curY + (rowH - act.height) / 2
-                        delayX = act.width + delayGapPx
-                        delayY = curY + (rowH - delay.height) / 2
-                        maxLineW = maxOf(maxLineW, midUnitW)
-                        curY += rowH + lineGapPx
-                    } else if (act != null) {
-                        val rowH = maxOf(rowMinH, act.height)
-                        actX = 0
-                        actY = curY + (rowH - act.height) / 2
-                        maxLineW = maxOf(maxLineW, act.width)
-                        curY += rowH + lineGapPx
+                    val midX = platColW + colGapPx
+                    if (act != null) {
+                        actX = midX
+                        actY = (rowH - act.height) / 2
                         if (delay != null) {
-                            delayX = 0
-                            delayY = curY
-                            maxLineW = maxOf(maxLineW, delay.width)
-                            curY += delay.height + lineGapPx
+                            delayX = actX + act.width + delayGapPx
+                            delayY = (rowH - delay.height) / 2
                         }
                     } else if (delay != null) {
-                        val rowH = maxOf(rowMinH, delay.height)
-                        delayX = 0
-                        delayY = curY + (rowH - delay.height) / 2
-                        maxLineW = maxOf(maxLineW, delay.width)
-                        curY += rowH + lineGapPx
+                        delayX = midX
+                        delayY = (rowH - delay.height) / 2
+                    }
+                    maxLineW = maxOf(maxLineW, platColW + colGapPx + midUnitW)
+                    curY = rowH + lineGapPx
+                } else {
+                    if (plat != null) {
+                        val rowH = maxOf(minRowHPx, plat.height)
+                        platX = 0
+                        platY = (rowH - plat.height) / 2
+                        maxLineW = maxOf(maxLineW, plat.width)
+                        curY = rowH + lineGapPx
+                    }
+                    if (hasMid) {
+                        val rowMinH = if (curY == 0) minRowHPx else 0
+                        if (chgJoinsMid && chg != null) {
+                            val rowH = maxOf(maxOf(rowMinH, act?.height ?: 0), maxOf(delay?.height ?: 0, chg.height))
+                            if (act != null) {
+                                actX = 0
+                                actY = curY + (rowH - act.height) / 2
+                                if (delay != null) {
+                                    delayX = act.width + delayGapPx
+                                    delayY = curY + (rowH - delay.height) / 2
+                                }
+                            } else if (delay != null) {
+                                delayX = 0
+                                delayY = curY + (rowH - delay.height) / 2
+                            }
+                            val targetW = if (bounded) boundedW else midUnitW + midGapPx + chg.width
+                            chgX = (targetW - chg.width).coerceAtLeast(midUnitW + midGapPx)
+                            chgY = curY + (rowH - chg.height) / 2
+                            maxLineW = maxOf(maxLineW, midUnitW + midGapPx + chg.width)
+                            curY += rowH + lineGapPx
+                        } else if (act != null && delayJoinsAct && delay != null) {
+                            val rowH = maxOf(rowMinH, act.height, delay.height)
+                            actX = 0
+                            actY = curY + (rowH - act.height) / 2
+                            delayX = act.width + delayGapPx
+                            delayY = curY + (rowH - delay.height) / 2
+                            maxLineW = maxOf(maxLineW, midUnitW)
+                            curY += rowH + lineGapPx
+                        } else if (act != null) {
+                            val rowH = maxOf(rowMinH, act.height)
+                            actX = 0
+                            actY = curY + (rowH - act.height) / 2
+                            maxLineW = maxOf(maxLineW, act.width)
+                            curY += rowH + lineGapPx
+                            if (delay != null) {
+                                delayX = 0
+                                delayY = curY
+                                maxLineW = maxOf(maxLineW, delay.width)
+                                curY += delay.height + lineGapPx
+                            }
+                        } else if (delay != null) {
+                            val rowH = maxOf(rowMinH, delay.height)
+                            delayX = 0
+                            delayY = curY + (rowH - delay.height) / 2
+                            maxLineW = maxOf(maxLineW, delay.width)
+                            curY += rowH + lineGapPx
+                        }
                     }
                 }
-            }
 
-            if (chg != null && !chgJoinsMid) {
-                chgX = 0
-                chgY = curY
-                maxLineW = maxOf(maxLineW, chg.width)
-                curY += chg.height
-            } else if (curY > 0) {
-                curY -= lineGapPx
-            }
+                if (chg != null && !chgJoinsMid) {
+                    chgX = 0
+                    chgY = curY
+                    maxLineW = maxOf(maxLineW, chg.width)
+                    curY += chg.height
+                } else if (curY > 0) {
+                    curY -= lineGapPx
+                }
 
-            val finalW = if (bounded) boundedW else constraints.constrainWidth(maxLineW)
-            val finalH = constraints.constrainHeight(maxOf(minRowHPx, curY))
-            layout(finalW, finalH) {
-                plat?.placeRelative(platX, platY)
-                act?.placeRelative(actX, actY)
-                delay?.placeRelative(delayX, delayY)
-                chg?.placeRelative(chgX, chgY)
+                val finalW = if (bounded) boundedW else constraints.constrainWidth(maxLineW)
+                val finalH = constraints.constrainHeight(maxOf(minRowHPx, curY))
+                layout(finalW, finalH) {
+                    plat?.placeRelative(platX, platY)
+                    act?.placeRelative(actX, actY)
+                    delay?.placeRelative(delayX, delayY)
+                    chg?.placeRelative(chgX, chgY)
+                }
             }
         }
-    }
     Layout(content = content, modifier = modifier, measurePolicy = measurePolicy)
 }

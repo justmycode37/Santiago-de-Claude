@@ -20,7 +20,10 @@ nonisolated struct ExploreData: Sendable {
         /// Whether it has the text in its name, or is in a town whose name starts with it (Davos: Parsenn, Jakobshorn …), `findAreas` of
         /// apps/web/src/extensions/ski/day.ts.
         /// - Parameter text: `Folding.plain`
-        func isFound(by text: String) -> Bool { !text.isEmpty && (fullName.contains(text) || (text.count >= 3 && towns.contains { $0.hasPrefix(text) })) }
+        func isFound(by text: String) -> Bool {
+            !text
+                .isEmpty && (fullName.contains(text) || (text.count >= 3 && towns.contains { $0.hasPrefix(text) }))
+        }
     }
 
     /// A signed route, or a stage of one.
@@ -54,7 +57,11 @@ nonisolated struct ExploreData: Sendable {
         var invitation: String { isRound || isWhole ? name : Self.towns(from, to) }
 
         static func towns(_ from: String, _ to: String) -> String {
-            let towns = [from, to].map { String($0.prefix { $0 != "," && $0 != "(" }).trimmingCharacters(in: .whitespaces).replacing(#/ [A-Z]{2}$/#, with: "") }
+            let towns = [from, to]
+                .map { String($0.prefix { $0 != "," && $0 != "(" }).trimmingCharacters(in: .whitespaces).replacing(
+                    #/ [A-Z]{2}$/#,
+                    with: ""
+                ) }
             return towns[0] == towns[1] || towns.contains("") ? title(from, to) : towns.joined(separator: " – ")
         }
 
@@ -65,7 +72,10 @@ nonisolated struct ExploreData: Sendable {
         static func title(_ from: String, _ to: String) -> String {
             let ends = [from, to].map { $0.replacing(#/ \([A-Z]{1,2}\)$/#, with: "") }
             let parts = ends.map { e in
-                e.wholeMatch(of: #/(.+?)(?:, (.+)| \((.+)\))/#).map { (town: String($0.1), spot: ($0.2 ?? $0.3).map(String.init)) } ?? (town: e, spot: nil)
+                e.wholeMatch(of: #/(.+?)(?:, (.+)| \((.+)\))/#).map { (
+                    town: String($0.1),
+                    spot: ($0.2 ?? $0.3).map(String.init)
+                ) } ?? (town: e, spot: nil)
             }
             guard parts[0].town == parts[1].town else { return ends.joined(separator: " – ") }
             return switch (parts[0].spot, parts[1].spot) {
@@ -101,19 +111,29 @@ nonisolated struct ExploreData: Sendable {
     var hikes: [Hike] = []
     var trips: [Trip] = []
 
-    func areas(_ sport: Sport) -> [Area] { sport == .ski ? ski : mtb }
+    func areas(_ sport: Sport) -> [Area] {
+        sport == .ski ? ski : mtb
+    }
 
     // MARK: Reading
 
     /// The files of the app, read once beside the main thread.
     static let bundled = Task.detached(priority: .userInitiated) {
-        ExploreData { name in Bundle.main.url(forResource: name, withExtension: "json", subdirectory: nil).flatMap { try? Data(contentsOf: $0) } }
+        ExploreData { name in
+            Bundle.main.url(forResource: name, withExtension: "json", subdirectory: nil)
+                .flatMap { try? Data(contentsOf: $0) }
+        }
     }
 
     init() {}
 
     init(file: (_ name: String) -> Data?) {
-        func rows(_ name: String) -> [Row] { file("explore-\(name)").flatMap { try? JSONDecoder().decode([Row].self, from: $0) } ?? [] }
+        func rows(_ name: String) -> [Row] {
+            file("explore-\(name)").flatMap { try? JSONDecoder().decode(
+                [Row].self,
+                from: $0
+            ) } ?? []
+        }
         ski = rows("ski").compactMap(Area.init)
         mtb = rows("mtb").compactMap(Area.init)
         hikes = rows("hikes").compactMap(Hike.init)
@@ -128,45 +148,102 @@ nonisolated struct ExploreData: Sendable {
             case text(String), number(Double)
             init(from decoder: any Decoder) throws {
                 let c = try decoder.singleValueContainer()
-                if let n = try? c.decode(Double.self) { self = .number(n) } else { self = .text(try c.decode(String.self)) }
+                if let n = try? c.decode(Double.self) { self = .number(n) }
+                else { self = .text(try c.decode(String.self)) }
             }
         }
         var cells: [Cell]
-        init(from decoder: any Decoder) throws { cells = try decoder.singleValueContainer().decode([Cell].self) }
+        init(from decoder: any Decoder) throws {
+            cells = try decoder.singleValueContainer().decode([Cell].self)
+        }
 
-        func text(_ i: Int) -> String? { if cells.indices.contains(i), case .text(let s) = cells[i] { s } else { nil } }
-        func number(_ i: Int) -> Double? { if cells.indices.contains(i), case .number(let n) = cells[i] { n } else { nil } }
-        func int(_ i: Int) -> Int? { number(i).map { Int($0) } }
+        func text(_ i: Int) -> String? {
+            if cells.indices.contains(i), case .text(let s) = cells[i] { s } else { nil }
+        }
+        func number(_ i: Int) -> Double? {
+            if cells.indices.contains(i),
+               case .number(let n) = cells[i] { n } else { nil }
+        }
+        func int(_ i: Int) -> Int? {
+            number(i).map { Int($0) }
+        }
         /// Latitude and longitude.
-        func point(_ i: Int) -> SportPoint? { number(i).flatMap { lat in number(i + 1).map { SportPoint($0, lat) } } }
+        func point(_ i: Int) -> SportPoint? {
+            number(i).flatMap { lat in number(i + 1).map { SportPoint($0, lat) } }
+        }
     }
 }
 
 nonisolated private extension ExploreData.Area {
     init?(_ r: ExploreData.Row) {
         guard let id = r.text(0), let name = r.text(1), let lifts = r.int(2), let km = r.int(3) else { return nil }
-        self.init(id: id, name: SportAreaInfo.short(name), lifts: lifts, km: km, door: r.point(5), fullName: Folding.plain(name),
-                  towns: r.text(4)?.split(separator: " ").map(String.init) ?? [])
+        self.init(
+            id: id,
+            name: SportAreaInfo.short(name),
+            lifts: lifts,
+            km: km,
+            door: r.point(5),
+            fullName: Folding.plain(name),
+            towns: r.text(4)?.split(separator: " ").map(String.init) ?? []
+        )
     }
 }
 
 nonisolated private extension ExploreData.Hike {
     init?(_ r: ExploreData.Row) {
-        guard let id = r.text(0), let name = r.text(1), let from = r.text(2), let to = r.text(3), let km = r.int(4), let up = r.int(5), let minutes = r.int(6),
-              let top = r.int(7), let level = r.int(8), let free = r.int(9), let stops = r.int(10), let start = r.point(11) else { return nil }
-        self.init(id: id, name: name, from: from, to: to, km: km, up: up, minutes: minutes, top: top, level: level, isBarrierFree: free == 1, hasStops: stops == 1, start: start)
+        guard let id = r.text(0), let name = r.text(1), let from = r.text(2), let to = r.text(3), let km = r.int(4),
+              let up = r.int(5), let minutes = r.int(6),
+              let top = r.int(7), let level = r.int(8), let free = r.int(9), let stops = r.int(10),
+              let start = r.point(11) else { return nil }
+        self.init(
+            id: id,
+            name: name,
+            from: from,
+            to: to,
+            km: km,
+            up: up,
+            minutes: minutes,
+            top: top,
+            level: level,
+            isBarrierFree: free == 1,
+            hasStops: stops == 1,
+            start: start
+        )
     }
 }
 
 nonisolated private extension ExploreData.Trip {
     init?(_ r: ExploreData.Row) {
-        guard let id = r.text(0), let kind = r.text(1), let name = r.text(2), let town = r.text(3), let hours = r.text(4), let website = r.text(5), let chair = r.text(6),
+        guard let id = r.text(0), let kind = r.text(1), let name = r.text(2), let town = r.text(3),
+              let hours = r.text(4), let website = r.text(5), let chair = r.text(6),
               let at = r.point(7) else { return nil }
-        self.init(id: id, kind: kind, name: name, town: town, hours: hours, website: website, wheelchair: chair, at: at, isOpenAir: r.int(9) == 1)
+        self.init(
+            id: id,
+            kind: kind,
+            name: name,
+            town: town,
+            hours: hours,
+            website: website,
+            wheelchair: chair,
+            at: at,
+            isOpenAir: r.int(9) == 1
+        )
     }
 
     init?(outside r: ExploreData.Row) {
-        guard let id = r.text(0), let kind = r.text(1), let name = r.text(2), let town = r.text(3), let at = r.point(4), let top = r.int(6) else { return nil }
-        self.init(id: id, kind: kind, name: name, town: town, hours: "", website: "", wheelchair: "", at: at, isOutside: true, top: top)
+        guard let id = r.text(0), let kind = r.text(1), let name = r.text(2), let town = r.text(3), let at = r.point(4),
+              let top = r.int(6) else { return nil }
+        self.init(
+            id: id,
+            kind: kind,
+            name: name,
+            town: town,
+            hours: "",
+            website: "",
+            wheelchair: "",
+            at: at,
+            isOutside: true,
+            top: top
+        )
     }
 }

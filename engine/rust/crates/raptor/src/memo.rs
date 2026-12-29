@@ -2,18 +2,29 @@
 use crate::{Journey, Query, RideBounds, Via};
 use kante_core::{Footpaths, StopIdx};
 use parking_lot::Mutex;
-use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 #[derive(Default)]
-pub(crate) struct Memo { on: AtomicBool, plans: Mutex<Vec<(Vec<i64>, Vec<Journey>, bool)>>, rides: Mutex<Vec<(Vec<i64>, Arc<RideBounds>)>> }
+pub(crate) struct Memo {
+    on: AtomicBool,
+    plans: Mutex<Vec<(Vec<i64>, Vec<Journey>, bool)>>,
+    rides: Mutex<Vec<(Vec<i64>, Arc<RideBounds>)>>,
+}
 
 fn put_all<T: Copy>(k: &mut Vec<i64>, all: &[T], f: impl Fn(T) -> i64) {
     k.push(all.len() as i64);
     k.extend(all.iter().map(|&x| f(x)));
 }
-fn put_walks(k: &mut Vec<i64>, w: &[(StopIdx, i32)]) { put_all(k, w, |(s, secs)| ((s as i64) << 32) | i64::from(secs as u32)); }
+fn put_walks(k: &mut Vec<i64>, w: &[(StopIdx, i32)]) {
+    put_all(k, w, |(s, secs)| ((s as i64) << 32) | i64::from(secs as u32));
+}
 /// By where they are; while they are not loaded yet they are empty.
-fn put_paths(k: &mut Vec<i64>, f: &Footpaths) { k.extend([std::ptr::from_ref(f) as usize as i64, f.edges.len() as i64]); }
+fn put_paths(k: &mut Vec<i64>, f: &Footpaths) {
+    k.extend([std::ptr::from_ref(f) as usize as i64, f.edges.len() as i64]);
+}
 fn put_vias(k: &mut Vec<i64>, vias: &[Via]) {
     k.push(vias.len() as i64);
     for v in vias {
@@ -34,11 +45,43 @@ impl Memo {
     }
 
     pub fn plan(&self, q: &Query, search: impl Fn(&Query) -> Vec<Journey>) -> Vec<Journey> {
-        if !self.on.load(Ordering::Relaxed) { return search(q); }
+        if !self.on.load(Ordering::Relaxed) {
+            return search(q);
+        }
         // `rides` only makes a search quicker.
-        let Query { date, from, window, max_arr, access, access_late, egress, onboard, footpaths, walk_speed, transfer_margin, max_walk, max_transfers, modes, live, via, rides: _, known, eve } = *q;
-        let mut k = vec![date.into(), from.into(), window.into(), max_arr.map_or(-1, i64::from), walk_speed.to_bits().into(), transfer_margin.into(), max_walk.into(),
-            max_transfers.into(), modes.into(), live.is_some().into()];
+        let Query {
+            date,
+            from,
+            window,
+            max_arr,
+            access,
+            access_late,
+            egress,
+            onboard,
+            footpaths,
+            walk_speed,
+            transfer_margin,
+            max_walk,
+            max_transfers,
+            modes,
+            live,
+            via,
+            rides: _,
+            known,
+            eve,
+        } = *q;
+        let mut k = vec![
+            date.into(),
+            from.into(),
+            window.into(),
+            max_arr.map_or(-1, i64::from),
+            walk_speed.to_bits().into(),
+            transfer_margin.into(),
+            max_walk.into(),
+            max_transfers.into(),
+            modes.into(),
+            live.is_some().into(),
+        ];
         k.extend(onboard.map_or([-1; 3], |o| [o.trip.into(), o.date.into(), o.next_pos.into()]));
         put_walks(&mut k, access);
         put_all(&mut k, access_late, i64::from);
@@ -54,17 +97,29 @@ impl Memo {
             self.plans.lock().push((k, found.clone(), flag.load(Ordering::Relaxed)));
             (found, flag.into_inner())
         });
-        if let Some(e) = eve.filter(|_| was_eve) { e.store(true, Ordering::Relaxed); }
+        if let Some(e) = eve.filter(|_| was_eve) {
+            e.store(true, Ordering::Relaxed);
+        }
         journeys
     }
 
-    pub fn rides(&self, footpaths: &Footpaths, egress: &[(StopIdx, i32)], via: &[Via], make: impl Fn() -> RideBounds) -> Arc<RideBounds> {
-        if !self.on.load(Ordering::Relaxed) { return Arc::new(make()); }
+    pub fn rides(
+        &self,
+        footpaths: &Footpaths,
+        egress: &[(StopIdx, i32)],
+        via: &[Via],
+        make: impl Fn() -> RideBounds,
+    ) -> Arc<RideBounds> {
+        if !self.on.load(Ordering::Relaxed) {
+            return Arc::new(make());
+        }
         let mut k = Vec::new();
         put_paths(&mut k, footpaths);
         put_walks(&mut k, egress);
         put_vias(&mut k, via);
-        if let Some(m) = self.rides.lock().iter().find(|m| m.0 == k) { return m.1.clone(); }
+        if let Some(m) = self.rides.lock().iter().find(|m| m.0 == k) {
+            return m.1.clone();
+        }
         let made = Arc::new(make());
         self.rides.lock().push((k, made.clone()));
         made

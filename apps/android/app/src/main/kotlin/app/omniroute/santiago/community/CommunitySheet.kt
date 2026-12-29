@@ -67,14 +67,15 @@ import kotlinx.coroutines.withContext
 private const val FIRST_ROWS = 30
 
 /**
- * The community sheet of the native map: the community events (events = true) or the map's places and amenities
- * (events = false), in a bottom sheet that scrolls inside its own height.
+ * The community sheet of the native map: the community events (events = true) or the map's places and amenities (events
+ * = false), in a bottom sheet that scrolls inside its own height.
  *
- * Everything is read from the app's own files; nothing the person types or taps leaves the device (the organiser's page and
- * a phone number open only when the person taps them).
+ * Everything is read from the app's own files; nothing the person types or taps leaves the device (the organiser's page
+ * and a phone number open only when the person taps them).
  *
  * For a single pin the person tapped on the map, [CommunityPinCard] is the light way: a card over the map, with the
- * pins and the list left alone. This sheet is the way to the lists, the filters and the switches (and an event's full page).
+ * pins and the list left alone. This sheet is the way to the lists, the filters and the switches (and an event's full
+ * page).
  *
  * @param center where the map is centred: lists are nearest first from here
  * @param bounds what the map shows (null: about a kilometre around [center]); the pins follow it
@@ -84,7 +85,8 @@ private const val FIRST_ROWS = 30
  *   read, so the map is not blanked in between
  * @param onDirections "Directions" of an event or a place
  * @param onWeb the web version of the screen (for what is not native yet)
- * @param selected a pin the person tapped on the map ("ev:…" or "pl:…"): the sheet opens on its page, in its first frame
+ * @param selected a pin the person tapped on the map ("ev:…" or "pl:…"): the sheet opens on its page, in its first
+ *   frame
  * @param newcomer Settings › "New to Switzerland" (null: the sheet keeps its own saved switch); a change from outside
  *   is taken over by the sheet's "Events for you"
  * @param onNewcomer the sheet's own "New to Switzerland" switch was changed: for the app's settings
@@ -109,9 +111,13 @@ fun CommunitySheet(
     val context = LocalContext.current
     val engine = remember(context) { CommunityEngine.of(context) }
     val uriHandler = LocalUriHandler.current
-    val openUrl = { url: String -> runCatching { uriHandler.openUri(url) }; Unit }
+    val openUrl = { url: String ->
+        runCatching { uriHandler.openUri(url) }
+        Unit
+    }
 
-    // A sheet opened on a pin shows the pin's page in its first frame: the state starts from the pin, not from an effect
+    // A sheet opened on a pin shows the pin's page in its first frame: the state starts from the pin, not from an
+    // effect
     // that would run after a first frame of the list.
     val start = remember { sheetStartOf(selected) }
     var openEventId by rememberSaveable { mutableStateOf(start.eventId) }
@@ -119,9 +125,10 @@ fun CommunitySheet(
 
     val layers = rememberCommunityLayers(context)
     val filters by engine.settings.filtersFlow.collectAsState(Dispatchers.Main.immediate)
-    val settingsRead by (
-        if (events) engine.settings.filtersReadyFlow else engine.settings.layersReadyFlow
-        ).collectAsState(Dispatchers.Main.immediate)
+    val settingsRead by
+        (if (events) engine.settings.filtersReadyFlow else engine.settings.layersReadyFlow).collectAsState(
+            Dispatchers.Main.immediate,
+        )
 
     var query by rememberSaveable { mutableStateOf("") }
     var visible by rememberSaveable { mutableStateOf(FIRST_ROWS) }
@@ -131,22 +138,30 @@ fun CommunitySheet(
     // The events are read only when something here is about events: the events sheet, or an event's page. A sheet of
     // places (a toilet, a pharmacy) never reads, filters or sorts them. What is in memory is there in the first frame.
     val needEvents = events || openEventId != null
-    val allEvents by produceState(engine.cachedEvents(), engine, needEvents) {
-        if (value == null && needEvents) value = withContext(Dispatchers.IO) { engine.allEvents() }
-    }
+    val allEvents by
+        produceState(engine.cachedEvents(), engine, needEvents) {
+            if (value == null && needEvents) value = withContext(Dispatchers.IO) { engine.allEvents() }
+        }
 
     val detailOpen0 = openEventId != null || openPlace != null
-    val credits by produceState("© OpenStreetMap contributors (ODbL 1.0)", engine, detailOpen0) {
-        // only the list prints the credits: a page of one place does not wait for them
-        if (!detailOpen0) value = withContext(Dispatchers.IO) { engine.places.index()?.let { creditsText(it.sources) } ?: value }
-    }
+    val credits by
+        produceState("© OpenStreetMap contributors (ODbL 1.0)", engine, detailOpen0) {
+            // only the list prints the credits: a page of one place does not wait for them
+            if (!detailOpen0)
+                value = withContext(Dispatchers.IO) { engine.places.index()?.let { creditsText(it.sources) } ?: value }
+        }
 
     // a pin tapped on the map opens its page (also one that comes while the sheet is open)
     LaunchedEffect(selected?.id) {
         val pin = selected ?: return@LaunchedEffect
         val eventId = eventIdOf(pin.id)
-        if (eventId != null) { openEventId = eventId; openPlace = null }
-        else if (parsePlaceId(pin.id) != null) { openPlace = pin; openEventId = null }
+        if (eventId != null) {
+            openEventId = eventId
+            openPlace = null
+        } else if (parsePlaceId(pin.id) != null) {
+            openPlace = pin
+            openEventId = null
+        }
     }
 
     // what the parent shows on the map now stays until this sheet has its own pins
@@ -157,49 +172,80 @@ fun CommunitySheet(
     val box = remember(bounds) { bounds?.asBox() }
 
     val eventWords = if (events) app.omniroute.santiago.ui.currentTranslationSnapshot().words else emptyMap()
-    val translated by produceState<Map<String, String>>(emptyMap(), events, allEvents, eventWords) {
-        value = if (!events) emptyMap() else withContext(Dispatchers.Default) {
-            EventRules.translatedIndex(allEvents.orEmpty(), eventWords)
+    val translated by
+        produceState<Map<String, String>>(emptyMap(), events, allEvents, eventWords) {
+            value =
+                if (!events) emptyMap()
+                else
+                    withContext(Dispatchers.Default) {
+                        EventRules.translatedIndex(allEvents.orEmpty(), eventWords)
+                    }
         }
-    }
 
     // the events for you, searched and nearest first: worked out off the main thread (a thousand events), and the last
     // list stays up until the next is ready. Not at all for places.
     var rows by remember { mutableStateOf<List<EventRow>>(emptyList()) }
     var rowsReady by remember { mutableStateOf(false) }
-    LaunchedEffect(events, allEvents, settingsRead, filters, languageCategory, query, centerLat, centerLon, translated) {
+    LaunchedEffect(
+        events,
+        allEvents,
+        settingsRead,
+        filters,
+        languageCategory,
+        query,
+        centerLat,
+        centerLon,
+        translated,
+    ) {
         val all = allEvents
         if (!events || all == null || !settingsRead) return@LaunchedEffect
-        rows = withContext(Dispatchers.Default) {
-            val effective = effectiveFilters(filters, languageCategory, query)
-            EventRules.search(EventRules.visible(all, effective, engine.now()), query, translated)
-                .map { EventRow(it, metersBetween(centerLat, centerLon, it.lat, it.lon)) }
-                .sortedBy { it.meters }
-        }
+        rows =
+            withContext(Dispatchers.Default) {
+                val effective = effectiveFilters(filters, languageCategory, query)
+                EventRules.search(EventRules.visible(all, effective, engine.now()), query, translated)
+                    .map { EventRow(it, metersBetween(centerLat, centerLon, it.lat, it.lon)) }
+                    .sortedBy { it.meters }
+            }
         rowsReady = true
     }
 
     // places found by the search box (offline, near the middle of the map)
-    val placeResults by produceState<List<Place>?>(null, events, query, centerLat, centerLon) {
-        value = if (events || query.isBlank()) null else {
-            delay(200)
-            withContext(Dispatchers.Default) { Pins.searchPlaces(engine.places, query, centerLat, centerLon) }
+    val placeResults by
+        produceState<List<Place>?>(null, events, query, centerLat, centerLon) {
+            value =
+                if (events || query.isBlank()) null
+                else {
+                    delay(200)
+                    withContext(Dispatchers.Default) { Pins.searchPlaces(engine.places, query, centerLat, centerLon) }
+                }
         }
-    }
     var pinCount by remember { mutableIntStateOf(0) }
     val tooWide = !events && box != null && box.width > MAX_PLACE_VIEW_DEG
 
-    // What the map shows while the sheet is open. The first set goes out at once (the 200 ms is only to let a moving map
-    // settle); layer toggles refresh immediately, and events wait for their rows so the map is never blanked in between.
+    // What the map shows while the sheet is open. The first set goes out at once (the 200 ms is only to let a moving
+    // map
+    // settle); layer toggles refresh immediately, and events wait for their rows so the map is never blanked in
+    // between.
     var settledViewport by remember { mutableStateOf<Triple<Double, Double, GeoBox?>?>(null) }
-    LaunchedEffect(events, centerLat, centerLon, box, if (events) rows else null, layers, if (events) eventWords else null, settingsRead, rowsReady) {
+    LaunchedEffect(
+        events,
+        centerLat,
+        centerLon,
+        box,
+        if (events) rows else null,
+        layers,
+        if (events) eventWords else null,
+        settingsRead,
+        rowsReady,
+    ) {
         if (!settingsRead || (events && !rowsReady)) return@LaunchedEffect
         val viewport = Triple(centerLat, centerLon, box)
         if (settledViewport != null && settledViewport != viewport) delay(200)
-        val pins = withContext(Dispatchers.Default) {
-            if (events) Pins.events(rows.map { it.event }, centerLat, centerLon, box, words = eventWords)
-            else Pins.places(engine.places, layers.placeGroups, centerLat, centerLon, box)
-        }
+        val pins =
+            withContext(Dispatchers.Default) {
+                if (events) Pins.events(rows.map { it.event }, centerLat, centerLon, box, words = eventWords)
+                else Pins.places(engine.places, layers.placeGroups, centerLat, centerLon, box)
+            }
         pinCount = pins.size
         settledViewport = viewport
         onPlaces(pins)
@@ -224,7 +270,10 @@ fun CommunitySheet(
 
     val openEvent = openEventId?.let { id -> allEvents?.firstOrNull { it.id == id } }
     val detailOpen = openEvent != null || openPlace != null
-    BackHandler(enabled = detailOpen) { openEventId = null; openPlace = null }
+    BackHandler(enabled = detailOpen) {
+        openEventId = null
+        openPlace = null
+    }
 
     val colors = santiagoColors
     val reduced = isReducedMotion
@@ -233,24 +282,22 @@ fun CommunitySheet(
     // Keep list scroll position when opening a detail card and navigating Back (as web place-sheet.ts does).
     val listState = rememberSaveable(events, saver = LazyListState.Saver) { LazyListState() }
 
-    val view = when {
-        openEvent != null -> CommunitySheetView.EventView(openEvent)
-        openPlace != null -> CommunitySheetView.PlaceView(openPlace!!)
-        allEvents == null && (events || openEventId != null) -> CommunitySheetView.Loading
-        else -> CommunitySheetView.ListView
-    }
+    val view =
+        when {
+            openEvent != null -> CommunitySheetView.EventView(openEvent)
+            openPlace != null -> CommunitySheetView.PlaceView(openPlace!!)
+            allEvents == null && (events || openEventId != null) -> CommunitySheetView.Loading
+            else -> CommunitySheetView.ListView
+        }
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(colors.sheetBg)
-            .testTag("community-sheet-root"),
+        modifier = modifier.fillMaxWidth().background(colors.sheetBg).testTag("community-sheet-root"),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 18.dp, end = 6.dp, top = 2.dp, bottom = 4.dp)
-                .testTag("community-header"),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(start = 18.dp, end = 6.dp, top = 2.dp, bottom = 4.dp)
+                    .testTag("community-header"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -261,9 +308,7 @@ fun CommunitySheet(
                 color = colors.barText,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics { heading() },
+                modifier = Modifier.weight(1f).semantics { heading() },
             )
             CommunityTextLink(
                 label = tr("Web version"),
@@ -292,36 +337,33 @@ fun CommunitySheet(
                 val dir = if (rtl) -1 else 1
                 when (communityTransitionKind(initialState, targetState, reduced)) {
                     CommunityTransitionKind.NONE -> ContentTransform(EnterTransition.None, ExitTransition.None)
-                    CommunityTransitionKind.EVENT_OPEN -> (
-                        slideInVertically(SantiagoMotion.springTween<IntOffset>(320, false)) { it / 3 } +
-                            fadeIn(SantiagoMotion.easeTween<Float>(200, false))
-                        ) togetherWith fadeOut(SantiagoMotion.easeTween<Float>(160, false))
-                    CommunityTransitionKind.EVENT_BACK -> (
-                        fadeIn(SantiagoMotion.easeTween<Float>(180, false)) togetherWith (
-                            slideOutVertically(SantiagoMotion.springTween<IntOffset>(260, false)) { it / 3 } +
-                                fadeOut(SantiagoMotion.easeTween<Float>(180, false))
-                            )
-                        ).apply { targetContentZIndex = -1f }
+                    CommunityTransitionKind.EVENT_OPEN ->
+                        (slideInVertically(SantiagoMotion.springTween<IntOffset>(320, false)) { it / 3 } +
+                            fadeIn(SantiagoMotion.easeTween<Float>(200, false))) togetherWith
+                            fadeOut(SantiagoMotion.easeTween<Float>(160, false))
+                    CommunityTransitionKind.EVENT_BACK ->
+                        (fadeIn(SantiagoMotion.easeTween<Float>(180, false)) togetherWith
+                                (slideOutVertically(SantiagoMotion.springTween<IntOffset>(260, false)) { it / 3 } +
+                                    fadeOut(SantiagoMotion.easeTween<Float>(180, false))))
+                            .apply { targetContentZIndex = -1f }
                     CommunityTransitionKind.EVENT_SWITCH ->
-                        fadeIn(SantiagoMotion.easeTween<Float>(180, false)) togetherWith fadeOut(SantiagoMotion.easeTween<Float>(140, false))
-                    CommunityTransitionKind.PLACE_OPEN -> (
-                        slideInHorizontally(SantiagoMotion.springTween<IntOffset>(280, false)) { dir * it / 4 } +
-                            fadeIn(SantiagoMotion.easeTween<Float>(180, false))
-                        ) togetherWith (
-                        slideOutHorizontally(SantiagoMotion.easeTween<IntOffset>(220, false)) { -dir * it / 8 } +
+                        fadeIn(SantiagoMotion.easeTween<Float>(180, false)) togetherWith
                             fadeOut(SantiagoMotion.easeTween<Float>(140, false))
-                        )
-                    CommunityTransitionKind.PLACE_BACK -> (
-                        (
-                            slideInHorizontally(SantiagoMotion.springTween<IntOffset>(260, false)) { -dir * it / 8 } +
-                                fadeIn(SantiagoMotion.easeTween<Float>(180, false))
-                            ) togetherWith (
-                            slideOutHorizontally(SantiagoMotion.springTween<IntOffset>(260, false)) { dir * it / 4 } +
-                                fadeOut(SantiagoMotion.easeTween<Float>(160, false))
-                            )
-                        ).apply { targetContentZIndex = -1f }
+                    CommunityTransitionKind.PLACE_OPEN ->
+                        (slideInHorizontally(SantiagoMotion.springTween<IntOffset>(280, false)) { dir * it / 4 } +
+                            fadeIn(SantiagoMotion.easeTween<Float>(180, false))) togetherWith
+                            (slideOutHorizontally(SantiagoMotion.easeTween<IntOffset>(220, false)) { -dir * it / 8 } +
+                                fadeOut(SantiagoMotion.easeTween<Float>(140, false)))
+                    CommunityTransitionKind.PLACE_BACK ->
+                        ((slideInHorizontally(SantiagoMotion.springTween<IntOffset>(260, false)) { -dir * it / 8 } +
+                                fadeIn(SantiagoMotion.easeTween<Float>(180, false))) togetherWith
+                                (slideOutHorizontally(SantiagoMotion.springTween<IntOffset>(260, false)) {
+                                    dir * it / 4
+                                } + fadeOut(SantiagoMotion.easeTween<Float>(160, false))))
+                            .apply { targetContentZIndex = -1f }
                     CommunityTransitionKind.CROSSFADE ->
-                        fadeIn(SantiagoMotion.easeTween<Float>(160, false)) togetherWith fadeOut(SantiagoMotion.easeTween<Float>(120, false))
+                        fadeIn(SantiagoMotion.easeTween<Float>(160, false)) togetherWith
+                            fadeOut(SantiagoMotion.easeTween<Float>(120, false))
                 }
             },
             label = "CommunitySheetView",
@@ -331,17 +373,24 @@ fun CommunitySheet(
                     val event = currentView.event
                     EventDetail(
                         event = event,
-                        atPin = remember(event, allEvents) {
-                            EventRules.atPin(
-                                allEvents.orEmpty().filter { EventRules.matches(it, emptyList(), engine.now()) || it.id == event.id },
-                                event,
-                            )
-                        },
+                        atPin =
+                            remember(event, allEvents) {
+                                EventRules.atPin(
+                                    allEvents.orEmpty().filter {
+                                        EventRules.matches(it, emptyList(), engine.now()) || it.id == event.id
+                                    },
+                                    event,
+                                )
+                            },
                         onSelect = { openEventId = it.id },
                         onBack = { openEventId = null },
                         onDirections = {
                             val place = eventPlace(event, eventWords)
-                            onDirections(if (event.areaOnly) place.toBuilder().setName("${place.name} (${event.city} $areaWord)").build() else place)
+                            onDirections(
+                                if (event.areaOnly)
+                                    place.toBuilder().setName("${place.name} (${event.city} $areaWord)").build()
+                                else place,
+                            )
                         },
                         onOpenUrl = openUrl,
                     )
@@ -352,53 +401,90 @@ fun CommunitySheet(
                     // what is in memory at once (the first frame has the real card, not a placeholder that jumps), the
                     // rest read in the background; the card is the same one the compact card shows
                     val first = remember(pin.id) { placeCardFor(engine, pin, load = false) }
-                    val card by produceState(first.first, pin.id) {
-                        if (!first.second) value = withContext(Dispatchers.IO) { placeCardFor(engine, pin, load = true).first }
-                    }
+                    val card by
+                        produceState(first.first, pin.id) {
+                            if (!first.second)
+                                value = withContext(Dispatchers.IO) { placeCardFor(engine, pin, load = true).first }
+                        }
                     Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                        PlaceDetail(card, onBack = { openPlace = null }, onDirections = { onDirections(pin) }, onOpenUrl = openUrl)
-                    }
-                }
-
-                CommunitySheetView.Loading -> Box(
-                    Modifier.fillMaxWidth().padding(32.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(Modifier.size(32.dp), color = colors.userBlue, strokeWidth = 2.5.dp)
-                }
-
-                CommunitySheetView.ListView -> if (events) {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxWidth().testTag("community-events-list"),
-                    ) {
-                        eventsContent(
-                            rows = rows, total = rows.size, loaded = allEvents != null && rowsReady,
-                            gallery = rows.asSequence().map { it.event }.filter { it.image != null }.take(12).toList(),
-                            query = query, onQuery = { query = it; visible = FIRST_ROWS },
-                            filters = effectiveFilters(filters, languageCategory, ""), onFilters = ::saveFilters,
-                            layerOn = layers.events,
-                            onLayer = { engine.settings.updateLayers { cur -> cur.with(EVENTS_GROUP, EVENTS_GROUP !in cur.on) } },
-                            visibleCount = visible, onMore = { visible += FIRST_ROWS }, onOpen = { openEventId = it.id },
-                        )
-                    }
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxWidth().testTag("community-places-list"),
-                    ) {
-                        placesContent(
-                            layers = layers,
-                            onLayer = { key, _ -> engine.settings.updateLayers { cur -> cur.with(key, key !in cur.on) } },
-                            query = query, onQuery = { query = it },
-                            results = placeResults, searching = query.isNotBlank() && placeResults == null,
-                            pinCount = pinCount, tooWide = tooWide, credits = credits,
-                            onOpen = { openPlace = it },
-                            onAllOff = { engine.settings.updateLayers { cur -> CommunityLayers(cur.on.filter { it == EVENTS_GROUP }.toSet()) } },
-                            onDefaults = { engine.settings.updateLayers { cur -> CommunityLayers(cur.on + setOf("toilets", "water")) } },
+                        PlaceDetail(
+                            card,
+                            onBack = { openPlace = null },
+                            onDirections = { onDirections(pin) },
+                            onOpenUrl = openUrl,
                         )
                     }
                 }
+
+                CommunitySheetView.Loading ->
+                    Box(
+                        Modifier.fillMaxWidth().padding(32.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(Modifier.size(32.dp), color = colors.userBlue, strokeWidth = 2.5.dp)
+                    }
+
+                CommunitySheetView.ListView ->
+                    if (events) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxWidth().testTag("community-events-list"),
+                        ) {
+                            eventsContent(
+                                rows = rows,
+                                total = rows.size,
+                                loaded = allEvents != null && rowsReady,
+                                gallery =
+                                    rows.asSequence().map { it.event }.filter { it.image != null }.take(12).toList(),
+                                query = query,
+                                onQuery = {
+                                    query = it
+                                    visible = FIRST_ROWS
+                                },
+                                filters = effectiveFilters(filters, languageCategory, ""),
+                                onFilters = ::saveFilters,
+                                layerOn = layers.events,
+                                onLayer = {
+                                    engine.settings.updateLayers { cur ->
+                                        cur.with(EVENTS_GROUP, EVENTS_GROUP !in cur.on)
+                                    }
+                                },
+                                visibleCount = visible,
+                                onMore = { visible += FIRST_ROWS },
+                                onOpen = { openEventId = it.id },
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxWidth().testTag("community-places-list"),
+                        ) {
+                            placesContent(
+                                layers = layers,
+                                onLayer = { key, _ ->
+                                    engine.settings.updateLayers { cur -> cur.with(key, key !in cur.on) }
+                                },
+                                query = query,
+                                onQuery = { query = it },
+                                results = placeResults,
+                                searching = query.isNotBlank() && placeResults == null,
+                                pinCount = pinCount,
+                                tooWide = tooWide,
+                                credits = credits,
+                                onOpen = { openPlace = it },
+                                onAllOff = {
+                                    engine.settings.updateLayers { cur ->
+                                        CommunityLayers(cur.on.filter { it == EVENTS_GROUP }.toSet())
+                                    }
+                                },
+                                onDefaults = {
+                                    engine.settings.updateLayers { cur ->
+                                        CommunityLayers(cur.on + setOf("toilets", "water"))
+                                    }
+                                },
+                            )
+                        }
+                    }
             }
         }
     }

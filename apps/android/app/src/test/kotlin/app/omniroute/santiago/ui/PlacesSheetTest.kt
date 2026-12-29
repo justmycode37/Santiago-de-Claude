@@ -43,9 +43,6 @@ import com.google.protobuf.MessageLite
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import kante.v1.Line
 import kante.v1.Mode
 import kante.v1.Place
@@ -53,6 +50,9 @@ import kante.v1.PlaceKind
 import kante.v1.PoiInfo
 import kante.v1.Vehicle
 import kante.v1.VehiclesResponse
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -76,8 +76,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class PlacesSheetTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private var host: ActivityController<ComponentActivity>? = null
     private var model: Planner? = null
@@ -87,7 +86,8 @@ class PlacesSheetTest {
 
     private class ControllableLifecycleOwner : LifecycleOwner {
         val registry: LifecycleRegistry = LifecycleRegistry.createUnsafe(this)
-        override val lifecycle: Lifecycle get() = registry
+        override val lifecycle: Lifecycle
+            get() = registry
     }
 
     @After
@@ -119,23 +119,28 @@ class PlacesSheetTest {
         failVehicles: AtomicBoolean = AtomicBoolean(false),
         vehicleCalls: AtomicInteger = AtomicInteger(0),
         vehicles: () -> List<Vehicle> = { emptyList() },
-    ): KanteClient = KanteClient(
-        http = OkHttpClient.Builder().addInterceptor { chain ->
-            val req = chain.request()
-            when (val name = req.url.pathSegments.last()) {
-                "Vehicles" -> {
-                    vehicleCalls.incrementAndGet()
-                    if (failVehicles.get()) throw IOException("offline")
-                    val body = VehiclesResponse.newBuilder()
-                        .setT((System.currentTimeMillis() / 1000L).toInt())
-                        .addAllVehicles(vehicles())
-                        .build()
-                    grpcResponse(req, body)
-                }
-                else -> throw IOException("No fixture for $name")
-            }
-        }.build(),
-    )
+    ): KanteClient =
+        KanteClient(
+            http =
+                OkHttpClient.Builder()
+                    .addInterceptor { chain ->
+                        val req = chain.request()
+                        when (val name = req.url.pathSegments.last()) {
+                            "Vehicles" -> {
+                                vehicleCalls.incrementAndGet()
+                                if (failVehicles.get()) throw IOException("offline")
+                                val body =
+                                    VehiclesResponse.newBuilder()
+                                        .setT((System.currentTimeMillis() / 1000L).toInt())
+                                        .addAllVehicles(vehicles())
+                                        .build()
+                                grpcResponse(req, body)
+                            }
+                            else -> throw IOException("No fixture for $name")
+                        }
+                    }
+                    .build(),
+        )
 
     private fun launch(
         client: KanteClient = fakeClient(),
@@ -148,11 +153,12 @@ class PlacesSheetTest {
         host = controller
         val activity = controller.get()
         activity.getSharedPreferences("santiago.shared", 0).edit().clear().commit()
-        val planner = Planner(activity.application, client).apply {
-            ready = true
-            center = bernCoord
-            settings.completeIntro()
-        }
+        val planner =
+            Planner(activity.application, client).apply {
+                ready = true
+                center = bernCoord
+                settings.completeIntro()
+            }
         model = planner
         activity.setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
@@ -194,8 +200,8 @@ class PlacesSheetTest {
     }
 
     private fun assertNoNestedClickables() {
-        val clickableNodes = ui.onAllNodes(hasClickAction(), useUnmergedTree = false)
-            .fetchSemanticsNodes(atLeastOneRootRequired = true)
+        val clickableNodes =
+            ui.onAllNodes(hasClickAction(), useUnmergedTree = false).fetchSemanticsNodes(atLeastOneRootRequired = true)
         assertTrue("Expected at least one clickable node", clickableNodes.isNotEmpty())
         val clickableIds = clickableNodes.map { it.id }.toSet()
         for (node in clickableNodes) {
@@ -212,21 +218,22 @@ class PlacesSheetTest {
 
     @Test
     fun generalPlaceSheetAvoidsDuplicateSaveAnnouncementAndEnforces48dpTargets() {
-        val cafe = Place.newBuilder()
-            .setId("poi:cafe-aare")
-            .setName("Café an der Aare")
-            .setKind(PlaceKind.PLACE_KIND_POI)
-            .setCategory("Café")
-            .setDetail("Café · Bahnhofplatz 1")
-            .setPos(bernCoord)
-            .setInfo(
-                PoiInfo.newBuilder()
-                    .setOpeningHours("Mo-Fr 08:00-17:00")
-                    .setPhone("+41 31 000 00 00")
-                    .setWebsite("https://example.org/cafe")
-                    .setWheelchair("yes"),
-            )
-            .build()
+        val cafe =
+            Place.newBuilder()
+                .setId("poi:cafe-aare")
+                .setName("Café an der Aare")
+                .setKind(PlaceKind.PLACE_KIND_POI)
+                .setCategory("Café")
+                .setDetail("Café · Bahnhofplatz 1")
+                .setPos(bernCoord)
+                .setInfo(
+                    PoiInfo.newBuilder()
+                        .setOpeningHours("Mo-Fr 08:00-17:00")
+                        .setPhone("+41 31 000 00 00")
+                        .setWebsite("https://example.org/cafe")
+                        .setWheelchair("yes"),
+                )
+                .build()
 
         val planner = launch { PlaceSheet(it, cafe, Modifier.fillMaxSize()) }
 
@@ -239,12 +246,18 @@ class PlacesSheetTest {
         assertTrue("Close button height must be >= 48dp (was ${closeBounds.height})", closeBounds.height >= 47.5f)
 
         val directionsBounds = ui.onNodeWithText("Directions").fetchSemanticsNode().boundsInRoot
-        assertTrue("Directions pill height must be >= 48dp (was ${directionsBounds.height})", directionsBounds.height >= 47.5f)
+        assertTrue(
+            "Directions pill height must be >= 48dp (was ${directionsBounds.height})",
+            directionsBounds.height >= 47.5f,
+        )
 
         // Save button announces "Save place" ONCE (no duplicate "Save" text in merged semantics).
         val saveNode = ui.onNodeWithContentDescription("Save place").assertIsDisplayed().fetchSemanticsNode()
         assertEquals(listOf("Save place"), saveNode.config.getOrNull(SemanticsProperties.ContentDescription))
-        assertNull("Save button must not duplicate 'Save' in merged Text", saveNode.config.getOrNull(SemanticsProperties.Text))
+        assertNull(
+            "Save button must not duplicate 'Save' in merged Text",
+            saveNode.config.getOrNull(SemanticsProperties.Text),
+        )
         assertTrue("Save pill height must be >= 48dp", saveNode.boundsInRoot.height >= 47.5f)
 
         // Clicking toggles favorite and announces "Saved" ONCE (no "Saved, Saved").
@@ -253,7 +266,10 @@ class PlacesSheetTest {
         assertTrue(planner.library.places.any { it.place.id == cafe.id })
         val savedNode = ui.onNodeWithContentDescription("Saved").assertIsDisplayed().fetchSemanticsNode()
         assertEquals(listOf("Saved"), savedNode.config.getOrNull(SemanticsProperties.ContentDescription))
-        assertNull("Saved button must not duplicate 'Saved' in merged Text", savedNode.config.getOrNull(SemanticsProperties.Text))
+        assertNull(
+            "Saved button must not duplicate 'Saved' in merged Text",
+            savedNode.config.getOrNull(SemanticsProperties.Text),
+        )
 
         // Nearby stops section heading & flat clickable rows once loaded.
         awaitCondition { ui.onAllNodesWithText("Nearby stops").fetchSemanticsNodes().isNotEmpty() }
@@ -293,31 +309,38 @@ class PlacesSheetTest {
     fun onboardSheetPausesWhenStoppedUsesContextualTripDetailsAndHandlesErrorsAndFilter() {
         val failVehicles = AtomicBoolean(false)
         val vehicleCalls = AtomicInteger(0)
-        val ic1 = Vehicle.newBuilder()
-            .setTripId("trip-ic1")
-            .setServiceDate("2026-12-21")
-            .setNextSeq(3)
-            .setHeadsign("Zürich HB")
-            .setNextStop("Olten")
-            .setPoint(coord(46.9488, 7.4392))
-            .setLine(Line.newBuilder().setMode(Mode.MODE_RAIL).setCategory("IC").setName("1").setOperator("SBB"))
-            .build()
-        val tram9 = Vehicle.newBuilder()
-            .setTripId("trip-t9")
-            .setServiceDate("2026-12-21")
-            .setNextSeq(7)
-            .setHeadsign("Wabern")
-            .setNextStop("Bärenplatz")
-            .setPoint(coord(46.9491, 7.4398))
-            .setLine(Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setName("9").setOperator("BERNMOBIL"))
-            .build()
+        val ic1 =
+            Vehicle.newBuilder()
+                .setTripId("trip-ic1")
+                .setServiceDate("2026-12-21")
+                .setNextSeq(3)
+                .setHeadsign("Zürich HB")
+                .setNextStop("Olten")
+                .setPoint(coord(46.9488, 7.4392))
+                .setLine(Line.newBuilder().setMode(Mode.MODE_RAIL).setCategory("IC").setName("1").setOperator("SBB"))
+                .build()
+        val tram9 =
+            Vehicle.newBuilder()
+                .setTripId("trip-t9")
+                .setServiceDate("2026-12-21")
+                .setNextSeq(7)
+                .setHeadsign("Wabern")
+                .setNextStop("Bärenplatz")
+                .setPoint(coord(46.9491, 7.4398))
+                .setLine(
+                    Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setName("9").setOperator("BERNMOBIL"),
+                )
+                .build()
 
         val owner = ControllableLifecycleOwner()
         owner.registry.currentState = Lifecycle.State.RESUMED
-        val planner = launch(
-            client = fakeClient(failVehicles, vehicleCalls) { listOf(ic1, tram9) },
-            lifecycleOwner = owner,
-        ) { OnboardSheet(it, Modifier.fillMaxSize()) }
+        val planner =
+            launch(
+                client = fakeClient(failVehicles, vehicleCalls) { listOf(ic1, tram9) },
+                lifecycleOwner = owner,
+            ) {
+                OnboardSheet(it, Modifier.fillMaxSize())
+            }
 
         ui.onNode(hasText("Already on board?") and isHeading()).assertIsDisplayed()
         awaitCondition { ui.onAllNodesWithText("Zürich HB").fetchSemanticsNodes().isNotEmpty() }
@@ -327,10 +350,12 @@ class PlacesSheetTest {
 
         // No ambiguous "Details" action; contextual "Trip details: <ride>" is >= 48dp and opens TripInfo.
         ui.onAllNodesWithContentDescription("Details").assertCountEquals(0)
-        val detailsNode = ui.onNodeWithContentDescription("Trip details: IC 1 · Zürich HB")
-            .assertIsDisplayed()
-            .fetchSemanticsNode()
-        assertTrue("Trip details button must be >= 48dp", detailsNode.boundsInRoot.width >= 47.5f && detailsNode.boundsInRoot.height >= 47.5f)
+        val detailsNode =
+            ui.onNodeWithContentDescription("Trip details: IC 1 · Zürich HB").assertIsDisplayed().fetchSemanticsNode()
+        assertTrue(
+            "Trip details button must be >= 48dp",
+            detailsNode.boundsInRoot.width >= 47.5f && detailsNode.boundsInRoot.height >= 47.5f,
+        )
         ui.onNodeWithContentDescription("Trip details: IC 1 · Zürich HB").performClick()
         ui.waitForIdle()
         assertTrue("Trip details button must open Panel.TripInfo", planner.panel is Panel.TripInfo)
@@ -362,22 +387,25 @@ class PlacesSheetTest {
     fun onboardSheetErrorStateNeverShowsContradictoryEmptyNoticeAndRecoversOnRetry() {
         val failVehicles = AtomicBoolean(true)
         val vehicleCalls = AtomicInteger(0)
-        val s3 = Vehicle.newBuilder()
-            .setTripId("trip-s3")
-            .setServiceDate("2026-12-21")
-            .setNextSeq(2)
-            .setHeadsign("Belp")
-            .setNextStop("Bern")
-            .setPoint(bernCoord)
-            .setLine(Line.newBuilder().setMode(Mode.MODE_RAIL).setCategory("S").setName("3").setOperator("BLS"))
-            .build()
+        val s3 =
+            Vehicle.newBuilder()
+                .setTripId("trip-s3")
+                .setServiceDate("2026-12-21")
+                .setNextSeq(2)
+                .setHeadsign("Belp")
+                .setNextStop("Bern")
+                .setPoint(bernCoord)
+                .setLine(Line.newBuilder().setMode(Mode.MODE_RAIL).setCategory("S").setName("3").setOperator("BLS"))
+                .build()
 
         val owner = ControllableLifecycleOwner()
         owner.registry.currentState = Lifecycle.State.RESUMED
         launch(
             client = fakeClient(failVehicles, vehicleCalls) { listOf(s3) },
             lifecycleOwner = owner,
-        ) { OnboardSheet(it, Modifier.fillMaxSize()) }
+        ) {
+            OnboardSheet(it, Modifier.fillMaxSize())
+        }
 
         awaitCondition { ui.onAllNodesWithText("Could not load live vehicles.").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Could not load live vehicles.").assertIsDisplayed()
@@ -401,10 +429,11 @@ class PlacesSheetTest {
         assertNoNestedClickables()
 
         // Trailing departures button names the station and has a >= 48dp touch target.
-        val depButton = ui.onNode(hasContentDescription("Departures: Bern"))
-            .assertIsDisplayed()
-            .fetchSemanticsNode()
-        assertTrue("Departures button must be >= 48dp", depButton.boundsInRoot.width >= 47.5f && depButton.boundsInRoot.height >= 47.5f)
+        val depButton = ui.onNode(hasContentDescription("Departures: Bern")).assertIsDisplayed().fetchSemanticsNode()
+        assertTrue(
+            "Departures button must be >= 48dp",
+            depButton.boundsInRoot.width >= 47.5f && depButton.boundsInRoot.height >= 47.5f,
+        )
         ui.onNode(hasContentDescription("Departures: Bern")).performClick()
         ui.waitForIdle()
         assertTrue("Departures button must open Panel.Board", planner.panel is Panel.Board)
@@ -435,8 +464,11 @@ class PlacesSheetTest {
             for (j in i + 1 until actions.size) {
                 val (aName, a) = actions[i]
                 val (bName, b) = actions[j]
-                val overlaps = a.right > b.left + 0.5f && b.right > a.left + 0.5f &&
-                    a.bottom > b.top + 0.5f && b.bottom > a.top + 0.5f
+                val overlaps =
+                    a.right > b.left + 0.5f &&
+                        b.right > a.left + 0.5f &&
+                        a.bottom > b.top + 0.5f &&
+                        b.bottom > a.top + 0.5f
                 assertFalse("$aName ($a) must not overlap $bName ($b)", overlaps)
             }
         }
@@ -444,20 +476,21 @@ class PlacesSheetTest {
 
     @Test
     fun generalPlaceSheetWrapsAllActionsWithinViewportWithoutClippingOnStandardPhone() {
-        val cafe = Place.newBuilder()
-            .setId("poi:cafe-aare")
-            .setName("Café an der Aare")
-            .setKind(PlaceKind.PLACE_KIND_POI)
-            .setCategory("Café")
-            .setDetail("Café · Bahnhofplatz 1")
-            .setPos(bernCoord)
-            .setInfo(
-                PoiInfo.newBuilder()
-                    .setOpeningHours("Mo-Fr 08:00-17:00")
-                    .setPhone("+41 31 000 00 00")
-                    .setWebsite("https://example.org/cafe"),
-            )
-            .build()
+        val cafe =
+            Place.newBuilder()
+                .setId("poi:cafe-aare")
+                .setName("Café an der Aare")
+                .setKind(PlaceKind.PLACE_KIND_POI)
+                .setCategory("Café")
+                .setDetail("Café · Bahnhofplatz 1")
+                .setPos(bernCoord)
+                .setInfo(
+                    PoiInfo.newBuilder()
+                        .setOpeningHours("Mo-Fr 08:00-17:00")
+                        .setPhone("+41 31 000 00 00")
+                        .setWebsite("https://example.org/cafe"),
+                )
+                .build()
 
         val planner = launch { PlaceSheet(it, cafe, Modifier.fillMaxSize()) }
 
@@ -496,20 +529,21 @@ class PlacesSheetTest {
     @Test
     @Config(qualifiers = "w320dp-h568dp-mdpi")
     fun generalPlaceSheetSmallPhoneAndLargeTextKeepCoreActionsVisibleAndTappable() {
-        val cafe = Place.newBuilder()
-            .setId("poi:cafe-compact")
-            .setName("Café an der Aare")
-            .setKind(PlaceKind.PLACE_KIND_POI)
-            .setCategory("Café")
-            .setDetail("Café · Bahnhofplatz 1")
-            .setPos(bernCoord)
-            .setInfo(
-                PoiInfo.newBuilder()
-                    .setOpeningHours("Mo-Fr 08:00-17:00")
-                    .setPhone("+41 31 000 00 00")
-                    .setWebsite("https://example.org/cafe"),
-            )
-            .build()
+        val cafe =
+            Place.newBuilder()
+                .setId("poi:cafe-compact")
+                .setName("Café an der Aare")
+                .setKind(PlaceKind.PLACE_KIND_POI)
+                .setCategory("Café")
+                .setDetail("Café · Bahnhofplatz 1")
+                .setPos(bernCoord)
+                .setInfo(
+                    PoiInfo.newBuilder()
+                        .setOpeningHours("Mo-Fr 08:00-17:00")
+                        .setPhone("+41 31 000 00 00")
+                        .setWebsite("https://example.org/cafe"),
+                )
+                .build()
 
         val planner = launch(fontScale = 1.6f) { PlaceSheet(it, cafe, Modifier.fillMaxSize()) }
 

@@ -18,11 +18,17 @@ final class SavedJourneyStore {
     }
 
     /// What is written goes by the earlier of the app's clock and the phone's: a simulated later day hides journeys, but drops none.
-    private func kept(_ now: Date) -> Date { min(now, Date()) }
+    private func kept(_ now: Date) -> Date {
+        min(now, Date())
+    }
 
     /// Those still to come or just over, by departure.
-    func list(now: Date = AppClock.now) -> [SavedJourney] { log.list(now: now) }
-    func find(_ d: SavedJourneyDraft, now: Date = AppClock.now) -> SavedJourney? { log.find(d.journey, now: now) }
+    func list(now: Date = AppClock.now) -> [SavedJourney] {
+        log.list(now: now)
+    }
+    func find(_ d: SavedJourneyDraft, now: Date = AppClock.now) -> SavedJourney? {
+        log.find(d.journey, now: now)
+    }
 
     /// Saves the journey, or removes it where it is saved; returns what to say, if anything.
     func toggle(_ d: SavedJourneyDraft, now: Date = AppClock.now) -> String? {
@@ -32,7 +38,8 @@ final class SavedJourneyStore {
             return nil
         }
         guard log.add(d.journey, dep: d.dep, arr: d.arr, now: kept(now)) else {
-            return log.list(now: now).count >= SavedJourneyLog.max ? SavedJourneyLog.Message.full : SavedJourneyLog.Message.failed
+            return log.list(now: now).count >= SavedJourneyLog.max ? SavedJourneyLog.Message.full : SavedJourneyLog
+                .Message.failed
         }
         save()
         return SavedJourneyLog.Message.saved
@@ -57,8 +64,20 @@ final class SavedJourneyStore {
         save()
     }
 
-    private func save() { save(log) }
+    /// A saved journey was found with a ride at another minute.
+    func renew(_ j: SharedJourney, _ d: SavedJourneyDraft) {
+        log.renew(j, d)
+        save()
+    }
+
+    private func save() {
+        save(log)
+    }
     private func save(_ log: SavedJourneyLog) {
-        if log.items.isEmpty { defaults.removeObject(forKey: SavedJourneyLog.key) } else if let data = log.data { defaults.set(data, forKey: SavedJourneyLog.key) }
+        if log.items.isEmpty { defaults.removeObject(forKey: SavedJourneyLog.key) }
+        else if let data = log.data { defaults.set(
+            data,
+            forKey: SavedJourneyLog.key
+        ) }
     }
 }

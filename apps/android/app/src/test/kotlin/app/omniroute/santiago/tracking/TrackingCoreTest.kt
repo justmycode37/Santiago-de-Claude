@@ -1,5 +1,9 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.journeys.changesSaid
+import app.omniroute.santiago.journeys.parts
+import app.omniroute.santiago.journeys.shownArr
+import app.omniroute.santiago.journeys.transfers
 import app.omniroute.santiago.tracking.TestTrips.T
 import app.omniroute.santiago.tracking.TestTrips.fix
 import app.omniroute.santiago.tracking.TestTrips.north
@@ -12,14 +16,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GeoTest {
-    @Test fun distancesAndBearings() {
+    @Test
+    fun distancesAndBearings() {
         val a = LL(46.95, 7.44)
         assertEquals(111.2, Geo.distM(a, LL(46.951, 7.44)), 0.5)
         assertEquals(90.0, Geo.bearingDeg(a, LL(46.95, 7.45)), 0.5)
         assertEquals(0.0, Geo.bearingDeg(a, LL(46.96, 7.44)), 0.5)
     }
 
-    @Test fun projectionAndAlong() {
+    @Test
+    fun projectionAndAlong() {
         val cs = TestTrips.accessLine
         val cum = Geo.cumKm(cs)
         assertEquals(0.197, cum.last(), 0.002)
@@ -34,7 +40,8 @@ class GeoTest {
 }
 
 class TripModelTest {
-    @Test fun laysOutLegsWithStopsAndTimes() {
+    @Test
+    fun laysOutLegsWithStopsAndTimes() {
         val m = TestTrips.model()
         assertEquals(3, m.steps.size)
         val r = m.steps[1] as RideStep
@@ -51,12 +58,18 @@ class TripModelTest {
         assertFalse(m.live(T * 1000 - 40 * 60_000))
     }
 
-    @Test fun liveTripMovesTheRideAndExitWalkButKeepsTheReminderTimeForTheFirstWalk() {
+    @Test
+    fun liveTripMovesTheRideAndExitWalkButKeepsTheReminderTimeForTheFirstWalk() {
         val late = TestTrips.ride(depOffset = 120, live = true)
         val scheduled = TestTrips.ride()
-        val trip = Trip.newBuilder().setTripId("trip-10").setServiceDate("2027-01-15")
-            .addCalls(late.from.toBuilder().setAimedDep(scheduled.from.dep))
-            .addAllCalls(late.intermediateList).addCalls(late.to).build()
+        val trip =
+            Trip.newBuilder()
+                .setTripId("trip-10")
+                .setServiceDate("2027-01-15")
+                .addCalls(late.from.toBuilder().setAimedDep(scheduled.from.dep))
+                .addAllCalls(late.intermediateList)
+                .addCalls(late.to)
+                .build()
         val j = applyTrips(TestTrips.journey(), mapOf("trip-10|2027-01-15" to LiveTrip(trip, 0)))
         assertEquals((T + 420).toInt(), j.legsList[1].ride.from.dep)
         val m = TestTrips.model(j)
@@ -68,7 +81,8 @@ class TripModelTest {
         assertEquals((T + 1020) * 1000, m.steps[2].t0)
     }
 
-    @Test fun vehicleByTheTimes() {
+    @Test
+    fun vehicleByTheTimes() {
         val r = TestTrips.model().steps[1] as RideStep
         assertNull(timedKm(r, (T + 200) * 1000))
         assertEquals(0.0, timedKm(r, (T + 300) * 1000)!!, 1e-9)
@@ -81,7 +95,8 @@ class TrackerTest {
     private val m = TestTrips.model()
     private val mid = LL(46.95, 7.4413)
 
-    @Test fun snapsOntoTheWalk() {
+    @Test
+    fun snapsOntoTheWalk() {
         val tr = Tracker()
         val t = tr.update(m, fix(mid, T + 60), (T + 60) * 1000)!!
         assertEquals(0, t.snap.i)
@@ -90,14 +105,16 @@ class TrackerTest {
         assertTrue(t.onRoute)
     }
 
-    @Test fun offTheRouteTakesTwoFixes() {
+    @Test
+    fun offTheRouteTakesTwoFixes() {
         val tr = Tracker()
         tr.update(m, fix(mid, T + 60), (T + 60) * 1000)
         assertFalse(tr.update(m, fix(north(mid, 200.0), T + 62), (T + 62) * 1000)!!.off)
         assertTrue(tr.update(m, fix(north(mid, 200.0), T + 64), (T + 64) * 1000)!!.off)
     }
 
-    @Test fun oneStrayFixIsNotOff() {
+    @Test
+    fun oneStrayFixIsNotOff() {
         val tr = Tracker()
         tr.update(m, fix(mid, T + 60), (T + 60) * 1000)
         tr.update(m, fix(north(mid, 200.0), T + 62), (T + 62) * 1000)
@@ -106,7 +123,8 @@ class TrackerTest {
         assertEquals(0, t.offCount)
     }
 
-    @Test fun repeatedFixDoesNotCountTwice() {
+    @Test
+    fun repeatedFixDoesNotCountTwice() {
         val tr = Tracker()
         tr.update(m, fix(mid, T + 60), (T + 60) * 1000)
         val far = fix(north(mid, 200.0), T + 62)
@@ -114,7 +132,8 @@ class TrackerTest {
         assertFalse(tr.update(m, far, (T + 63) * 1000)!!.off)
     }
 
-    @Test fun boardsTheRide() {
+    @Test
+    fun boardsTheRide() {
         val tr = Tracker()
         tr.update(m, fix(TestTrips.stopA, T + 250), (T + 250) * 1000)
         val onBus = Geo.lerp(TestTrips.stopA, TestTrips.stopC, 0.25)
@@ -126,7 +145,8 @@ class TrackerTest {
         assertTrue(p.kmIn > t.snap.kmIn)
     }
 
-    @Test fun arrivesAtTheDestination() {
+    @Test
+    fun arrivesAtTheDestination() {
         val tr = Tracker()
         val t = tr.update(m, fix(TestTrips.dest, T + 1000), (T + 1000) * 1000)!!
         assertTrue(t.arrived)
@@ -135,20 +155,23 @@ class TrackerTest {
         assertTrue(tr.update(m, fix(north(TestTrips.dest, 300.0), T + 1010), (T + 1010) * 1000)!!.arrived)
     }
 
-    @Test fun missedOnlyLongAfterItWasDue() {
+    @Test
+    fun missedOnlyLongAfterItWasDue() {
         val tr = Tracker()
         tr.update(m, fix(mid, T + 100), (T + 100) * 1000)
         assertNull(tr.update(m, fix(mid, T + 500), (T + 500) * 1000)!!.missed)
         assertEquals(1, tr.update(m, fix(mid, T + 840), (T + 840) * 1000)!!.missed)
     }
 
-    @Test fun neverMissedWhileWaitingAtTheStop() {
+    @Test
+    fun neverMissedWhileWaitingAtTheStop() {
         val tr = Tracker()
         tr.update(m, fix(TestTrips.stopA, T + 100), (T + 100) * 1000)
         assertNull(tr.update(m, fix(TestTrips.stopA, T + 840), (T + 840) * 1000)!!.missed)
     }
 
-    @Test fun timetableProgress() {
+    @Test
+    fun timetableProgress() {
         assertNull(timeProgress(m, (T - 10) * 1000))
         val p = timeProgress(m, (T + 450) * 1000)!!
         assertEquals(1, p.i)
@@ -156,7 +179,8 @@ class TrackerTest {
         assertTrue(timeProgress(m, (T + 2000) * 1000)!!.ended)
     }
 
-    @Test fun noFixNoTrack() {
+    @Test
+    fun noFixNoTrack() {
         assertNull(Tracker().update(m, null, (T + 10) * 1000))
         // a trip planned for much later is left alone
         assertNull(Tracker().update(m, fix(mid, T - 7200), (T - 7200) * 1000))
@@ -166,7 +190,8 @@ class TrackerTest {
 class DescribeTest {
     private val m = TestTrips.model()
 
-    @Test fun onBoardByTheTimetable() {
+    @Test
+    fun onBoardByTheTimetable() {
         val tr = Tracker()
         val s = describe(m, tr, null, (T + 450) * 1000, Extras(to = "Home"))
         assertEquals(1, s.legIndex)
@@ -181,7 +206,8 @@ class DescribeTest {
         assertNotNull(later.vehicle)
     }
 
-    @Test fun positionSnapsOntoTheWalkingRoute() {
+    @Test
+    fun positionSnapsOntoTheWalkingRoute() {
         val tr = Tracker()
         val f = fix(north(LL(46.95, 7.4410), 6.0), T + 60)
         tr.update(m, f, (T + 60) * 1000)
@@ -193,19 +219,78 @@ class DescribeTest {
         assertEquals(90f, s.bearing!!, 1f)
     }
 
-    @Test fun upcomingAndArrived() {
+    @Test
+    fun upcomingAndArrived() {
         assertTrue(describe(m, Tracker(), null, (T - 600) * 1000, Extras()).upcoming)
         val done = describe(m, Tracker(), null, (T + 2000) * 1000, Extras())
         assertTrue(done.arrived)
         assertEquals(1f, done.tripProgress)
     }
 
-    @Test fun changeTooTight() {
+    /** As the trip itself says it: the time to stay at a place on the way is no time to change. */
+    @Test
+    fun aStayOnTheWayIsNoTimeToChange() {
+        fun with(stay: Int, room: Int, stands: Boolean = true): Boolean {
+            val j = TestTrips.journey().toBuilder()
+            val station = j.legsList[1].ride.to.quay.stationId
+            j.setLegs(
+                2,
+                j.legsList[2]
+                    .toBuilder()
+                    .setWalk(j.legsList[2].walk.toBuilder().setKind(kante.v1.WalkKind.WALK_KIND_TRANSFER)),
+            )
+            j.addLegs(
+                kante.v1.Leg.newBuilder()
+                    .setRide(TestTrips.ride(depOffset = 600L + room).toBuilder().setTripId("trip-11")),
+            )
+            j.addVia(kante.v1.Via.newBuilder().setStation(station).setStayS(stay))
+            val mm = TestTrips.model(j.build().changesSaid(stands))
+            assertEquals(
+                "the same as in the trip",
+                transfers(mm.journey.parts()).single().missed,
+                tooTight(mm, mm.steps[2] as FootStep),
+            )
+            return tooTight(mm, mm.steps[2] as FootStep)
+        }
+        assertFalse(with(stay = 600, room = 700))
+        assertTrue(with(stay = 600, room = 610, stands = false))
+        assertFalse(with(stay = 0, room = 610))
+    }
+
+    /** On time is on time, though some steps along the platform end in the next minute. */
+    @Test
+    fun someStepsAtTheEndAreNoWalk() {
+        val steps = TestTrips.egress().toBuilder().setDep((T + 910).toInt()).setArr((T + 930).toInt()).setDurationS(20)
+        val ride = TestTrips.ride().let { it.toBuilder().setTo(it.to.toBuilder().setArr((T + 910).toInt())).build() }
+        val said = kante.v1.JourneySaid.newBuilder().setArrive((T + 910).toInt())
+        val j =
+            TestTrips.journey(ride)
+                .toBuilder()
+                .setLegs(2, kante.v1.Leg.newBuilder().setWalk(steps))
+                .setArr((T + 930).toInt())
+        fun arrival(said: kante.v1.JourneySaid.Builder) =
+            j.setSaid(said).build().let {
+                val state = describe(TestTrips.model(it), Tracker(), null, (T + 400) * 1000, Extras())
+                it.shownArr * 1000L to state.arrivalMs
+            }
+        assertEquals((T + 910) * 1000 to (T + 910) * 1000, arrival(said))
+        val rounded = Math.floorDiv(T + 960, 60) * 60 * 1000
+        assertEquals("a walk", rounded to rounded, arrival(said.setFreeAt((T + 910).toInt())))
+    }
+
+    @Test
+    fun changeTooTight() {
         // a second ride leaving before the first gets in, with a change walk between
         val j = TestTrips.journey().toBuilder()
         val walkLeg = j.legsList[2]
         val second = TestTrips.ride(depOffset = 550).toBuilder().setTripId("trip-11").build() // leaves T+850 < T+900
-        j.setLegs(2, walkLeg.toBuilder().setWalk(walkLeg.walk.toBuilder().setKind(kante.v1.WalkKind.WALK_KIND_TRANSFER).build()).build())
+        j.setLegs(
+            2,
+            walkLeg
+                .toBuilder()
+                .setWalk(walkLeg.walk.toBuilder().setKind(kante.v1.WalkKind.WALK_KIND_TRANSFER).build())
+                .build(),
+        )
         j.addLegs(kante.v1.Leg.newBuilder().setRide(second).build())
         val mm = TestTrips.model(j.build())
         assertTrue(tooTight(mm, mm.steps[2] as FootStep))

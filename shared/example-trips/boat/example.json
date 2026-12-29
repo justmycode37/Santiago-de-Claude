@@ -124,44 +124,6 @@
       ]
     }
   },
-  "differs": [
-    {
-      "app": "android",
-      "at": "trips.1.arrives",
-      "shows": "11:34",
-      "known": "android-arrival-cut"
-    },
-    {
-      "app": "android",
-      "at": "trips.1.lasts",
-      "shows": "1 h",
-      "known": "android-arrival-cut"
-    },
-    {
-      "app": "android",
-      "at": "trips.3.arrives",
-      "shows": "12:34",
-      "known": "android-arrival-cut"
-    },
-    {
-      "app": "android",
-      "at": "trips.3.lasts",
-      "shows": "59 min",
-      "known": "android-arrival-cut"
-    },
-    {
-      "app": "android",
-      "at": "trips.5.arrives",
-      "shows": "13:08",
-      "known": "android-arrival-cut"
-    },
-    {
-      "app": "android",
-      "at": "trips.5.lasts",
-      "shows": "1 h 05 min",
-      "known": "android-arrival-cut"
-    }
-  ],
   "own": {
     "android": {
       "trips.1.gap": "6 min",

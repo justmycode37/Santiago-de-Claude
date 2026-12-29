@@ -29,8 +29,11 @@ router has them (no other change stops), and there is no `walk_only`. With `via_
 (`Via.place`, a `PlaceRef` like `to`; `station` is then ignored): the journey walks to it from a stop near it (or
 from the origin) and on from it to a stop (or the destination), as `WALK_KIND_TO_VIA`/`WALK_KIND_FROM_VIA` walks
 whose ends are the place itself (no quay); its stay is the gap between them. A place within 10 m of an end, or one
-that resolves to nothing, is INVALID_ARGUMENT. `SharedJourney.via`/`via_stay_s` keep the place a shared journey was
-planned through (any place with a position).
+that resolves to nothing, is INVALID_ARGUMENT.
+
+`Plan` with `choose.wanted.rides` (each ride `station|planned departure|station|line`) puts exactly that journey together, whatever it would offer itself, and `choice.changes` says which
+of its rides run at another time by now or no more. `GetTrip` takes such a ride as its `id` too, without a date, and `Reverse` a `station` in place of a point
+([shared-trips.md](../../docs/shared-trips.md)).
 
 ## Where the data comes from
 
@@ -124,6 +127,12 @@ live_info {
 | `observed_seq` / `observed_kind` | the last stop with a measured time, and whether it was the arrival (`ARR`), the departure (`DEP`) or both there. An arrival does not mean the vehicle has left |
 | `updated_at` / `age_s` | when the source last updated this trip, and how long ago |
 | `inaccurate` / `congestion` | the operator flags the forecast as unreliable / the vehicle is in a traffic jam |
+
+## `Refresh` (`journeys`, `t`)
+
+Every trip of the journeys asked for once, as `GetTrip` answers it, and what each journey says by them (`JourneySaid`). At most 100 legs at once. For a
+trip that is unknown, what the app knows of it last stands; the engine on a device answers "not found" instead, so that the server is asked. All by one state of the live
+data. See [docs/journeys.md](../../docs/journeys.md), "A trip that is open".
 
 ## `GetTrip` (`id`, `date`, `t`)
 
@@ -243,6 +252,11 @@ next in the same minute), and a stop no time to stand. The times positions are w
 - it stands at every stop between its first and last for a moment at least (trams 15 s, buses 12, regional trains 25,
   long-distance 45, metros 20, rack railways 25, funiculars and cableways 20, boats 45), arriving earlier and leaving
   later, as far as the hops beside it can give that (staying no faster than it runs);
+- a train leaves no earlier than 45 s (long distance) or 30 s (regional) after its timetabled time, until its departure is
+  measured: the published time is when its doors close, and the forecast of one that is not late repeats it. Measured on
+  28 Dec 2026 at 14 stations (735 departures): nine of ten long-distance trains left more than 43 s after their time, of the
+  regional ones more than 26 s. The mean error of a departure went from 32 to 28 s and from 23 to 19 s. Where that puts a departure later, `Vehicle` and its
+  `onward` tell the forecast too (`forecast_dep`), so that whoever reckons with trains leaving late does not do it twice;
 - a hop with far more time than it needs (a long wait written into it) is not crawled: the vehicle stands at the stop it
   leaves from until it can go at half its usual speed at least (trams 9 m/s usually, buses 9, regional trains 18,
   long-distance 30, metros 12, rack railways 7, funiculars and cableways 5, boats 7).
@@ -364,11 +378,10 @@ is `then` RE4 1253 from Klosters Platz platform 3; RE13 1055 → Zernez is `then
 
 `station` may also be a UIC number. Extra journeys leaving in the same window are included.
 
-With `station` and `top_up: n` (meta feature `departures-top-up`), each of its quays with fewer than `n`
+With `station` and `top_up: n`, each of its quays with fewer than `n`
 departures on the board (not counting cancelled ones) also gets its own next ones in `top_ups`: what `Departures`
 with that `quay`, `limit: n` and the same `time` answers, less those already on the board. The app's board of one
-platform takes them from there rather than asking each quay by itself (`apps/web/src/engine-departures.ts`, `addOwn`); an
-engine without the feature ignores the field, and the app asks the quays as before.
+platform takes them from there rather than asking each quay by itself (`apps/web/src/engine-departures.ts`, `addOwn`).
 
 ## `Due` — what is about to stop here (for the camera)
 

@@ -8,7 +8,12 @@ final class WalkPaceTests: XCTestCase {
     private func fixes(speed: Double, seconds: Double, accuracy: Double = 8, start: Double = 0) -> [PaceFix] {
         let mPerDegree = 111_195.0
         return stride(from: 0.0, through: seconds, by: 3).map { t in
-            PaceFix(coordinate: .init(latitude: 46.95 + speed * t / mPerDegree, longitude: 7.44), accuracy: accuracy, speed: speed, time: start + t)
+            PaceFix(
+                coordinate: .init(latitude: 46.95 + speed * t / mPerDegree, longitude: 7.44),
+                accuracy: accuracy,
+                speed: speed,
+                time: start + t
+            )
         }
     }
 
@@ -22,16 +27,17 @@ final class WalkPaceTests: XCTestCase {
 
     func testAWalkIsMeasuredAsStretches() {
         let stretches = run(fixes(speed: 1.3, seconds: 400))
-        XCTAssertGreaterThanOrEqual(stretches.count, 2) // a long walk is kept as several stretches of at most three minutes
+        XCTAssertGreaterThanOrEqual(stretches.count,
+                                    2) // a long walk is kept as several stretches of at most three minutes
         for s in stretches { XCTAssertEqual(s.m / s.s * 3.6, 4.68, accuracy: 0.3) }
         XCTAssertTrue(stretches.allSatisfy { $0.s <= 195 })
     }
 
     func testStandingRidingAndPoorFixesMeasureNothing() {
         XCTAssertTrue(run(fixes(speed: 0.1, seconds: 300)).isEmpty) // standing
-        XCTAssertTrue(run(fixes(speed: 8, seconds: 300)).isEmpty)   // on a tram
+        XCTAssertTrue(run(fixes(speed: 8, seconds: 300)).isEmpty) // on a tram
         XCTAssertTrue(run(fixes(speed: 1.3, seconds: 300, accuracy: 60)).isEmpty) // fixes too vague
-        XCTAssertTrue(run(fixes(speed: 1.3, seconds: 30)).isEmpty)  // too short to count
+        XCTAssertTrue(run(fixes(speed: 1.3, seconds: 30)).isEmpty) // too short to count
     }
 
     func testAGapInTheFixesSplitsTheWalk() {
@@ -41,8 +47,13 @@ final class WalkPaceTests: XCTestCase {
     }
 
     func testAStretchThatWanderedOnTheSpotIsDropped() {
-        let spot = (0..<40).map { i in
-            PaceFix(coordinate: .init(latitude: 46.95 + (i % 2 == 0 ? 0.0003 : 0), longitude: 7.44), accuracy: 8, speed: 1.0, time: Double(i) * 3)
+        let spot = (0 ..< 40).map { i in
+            PaceFix(
+                coordinate: .init(latitude: 46.95 + (i % 2 == 0 ? 0.0003 : 0), longitude: 7.44),
+                accuracy: 8,
+                speed: 1.0,
+                time: Double(i) * 3
+            )
         }
         XCTAssertTrue(run(spot).isEmpty) // 1 m/s on paper, but start and end are the same place
     }
@@ -56,7 +67,9 @@ final class WalkPaceTests: XCTestCase {
     /// The app of the App Store over a build for developing: logged walks and the sample are nobody's.
     func testWhatTheToolsMadeIsLeftOutWithoutThem() throws {
         let d = UserDefaults(suiteName: "santiago.tests.\(UUID().uuidString)")!
-        func again(tools: Bool) -> WalkPace { WalkPace(defaults: d, tools: tools) }
+        func again(tools: Bool) -> WalkPace {
+            WalkPace(defaults: d, tools: tools)
+        }
         let pace = again(tools: true)
         pace.log(metres: 1000, kmh: 6) // 600 s in four stretches: enough for the usual rules too
         pace.showSample(current: 4.7)
@@ -70,15 +83,23 @@ final class WalkPaceTests: XCTestCase {
     }
 
     func testTooLittleWalkingDecidesNothing() {
-        XCTAssertNil(PaceDecision.usualKmh([walk(6), walk(6)]))                       // two stretches
-        XCTAssertNil(PaceDecision.usualKmh([walk(6, seconds: 100), walk(6, seconds: 100), walk(6, seconds: 100)])) // 300 s
+        XCTAssertNil(PaceDecision.usualKmh([walk(6), walk(6)])) // two stretches
+        XCTAssertNil(PaceDecision.usualKmh([
+            walk(6, seconds: 100),
+            walk(6, seconds: 100),
+            walk(6, seconds: 100)
+        ])) // 300 s
         XCTAssertNotNil(PaceDecision.usualKmh([walk(6), walk(6), walk(6)]))
         XCTAssertNotNil(PaceDecision.usualKmh([walk(6, seconds: 60)], dev: true))
     }
 
     func testTheUsualPaceIsTheMiddleOneCountedByDuration() throws {
         // 5 km/h for 600 s, 3 km/h for 100 s and 7 km/h for 100 s: the middle by time is 5
-        let usual = try XCTUnwrap(PaceDecision.usualKmh([walk(3, seconds: 100), walk(5, seconds: 600), walk(7, seconds: 100)]))
+        let usual = try XCTUnwrap(PaceDecision.usualKmh([
+            walk(3, seconds: 100),
+            walk(5, seconds: 600),
+            walk(7, seconds: 100)
+        ]))
         XCTAssertEqual(usual, 5, accuracy: 0.01)
     }
 
@@ -181,13 +202,17 @@ final class WalkPaceTests: XCTestCase {
     }
 
     func testTheDeveloperStateText() {
-        func data(_ walks: [PaceData.Walk], dev: Bool = false) -> PaceData { PaceData(walks: walks, dev: dev) }
+        func data(_ walks: [PaceData.Walk], dev: Bool = false) -> PaceData {
+            PaceData(walks: walks, dev: dev)
+        }
         XCTAssertTrue(PaceDecision.state(on: false, data: data([]), current: 4.7).hasPrefix("Off."))
         XCTAssertEqual(PaceDecision.state(on: true, data: data([]), current: 4.7), "Nothing recorded yet.")
         XCTAssertEqual(PaceDecision.state(on: true, data: data([walk(5, seconds: 200)]), current: 4.7),
                        "3 min 20 s of walking in 1 stretch. A change needs at least 8 min of walking in 3 stretches.")
-        XCTAssertEqual(PaceDecision.state(on: true, data: data(Array(repeating: walk(6.5, seconds: 180), count: 5)), current: 4.7),
-                       "15 min of walking in 5 stretches, usual pace 6.5 km/h. At the next start the speed changes from Normal to Fast.")
+        XCTAssertEqual(
+            PaceDecision.state(on: true, data: data(Array(repeating: walk(6.5, seconds: 180), count: 5)), current: 4.7),
+            "15 min of walking in 5 stretches, usual pace 6.5 km/h. At the next start the speed changes from Normal to Fast."
+        )
         XCTAssertEqual(PaceDecision.state(on: true, data: data([walk(4.7, seconds: 60)], dev: true), current: 4.7),
                        "1 min of walking in 1 stretch (logged here), usual pace 4.7 km/h. That fits Normal, the speed in use.")
     }

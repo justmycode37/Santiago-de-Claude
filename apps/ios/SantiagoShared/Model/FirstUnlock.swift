@@ -33,11 +33,17 @@ nonisolated struct FirstUnlock: KeptLock, @unchecked Sendable {
     /// The app's own, or an extension's.
     static var own: FirstUnlock {
         FirstUnlock(mark: .applicationSupportDirectory.appending(path: "unlocked"),
-                    preferences: .libraryDirectory.appending(path: "Preferences/\(Bundle.main.bundleIdentifier ?? "").plist"), defaults: .standard)
+                    preferences: .libraryDirectory
+                        .appending(path: "Preferences/\(Bundle.main.bundleIdentifier ?? "").plist"),
+                    defaults: .standard)
     }
     /// The app group's.
     static func group(_ name: String, in folder: URL, defaults: UserDefaults) -> FirstUnlock {
-        FirstUnlock(mark: folder.appending(path: "unlocked"), preferences: folder.appending(path: "Library/Preferences/\(name).plist"), defaults: defaults)
+        FirstUnlock(
+            mark: folder.appending(path: "unlocked"),
+            preferences: folder.appending(path: "Library/Preferences/\(name).plist"),
+            defaults: defaults
+        )
     }
 
     var state: KeptState {
@@ -54,8 +60,11 @@ nonisolated struct FirstUnlock: KeptLock, @unchecked Sendable {
     /// Without a mark there is no sign either: the defaults are empty ones where they have nothing of what is in their file.
     private var isWithoutItsFile: Bool {
         // (the system's own keys are answered from elsewhere too)
-        let keys = (NSDictionary(contentsOf: preferences)?.allKeys as? [String] ?? []).filter { !$0.hasPrefix("Apple") && !$0.hasPrefix("NS") }
-        func hasNone() -> Bool { keys.allSatisfy { defaults.object(forKey: $0) == nil } }
+        let keys = (NSDictionary(contentsOf: preferences)?.allKeys as? [String] ?? [])
+            .filter { !$0.hasPrefix("Apple") && !$0.hasPrefix("NS") }
+        func hasNone() -> Bool {
+            keys.allSatisfy { defaults.object(forKey: $0) == nil }
+        }
         guard !keys.isEmpty, hasNone() else { return false }
         defaults.synchronize()
         return hasNone()
@@ -70,11 +79,16 @@ nonisolated struct FirstUnlock: KeptLock, @unchecked Sendable {
     func leave() {
         if !defaults.bool(forKey: Self.sign) { defaults.set(true, forKey: Self.sign) }
         guard attempt(mark) != 0 else { return } // (one that is refused though it is unlocked is made anew)
-        try? FileManager.default.createDirectory(at: mark.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(
+            at: mark.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
         try? Data([1]).write(to: mark, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
-    private static func isRefused(_ e: Int32) -> Bool { e == EPERM || e == EACCES }
+    private static func isRefused(_ e: Int32) -> Bool {
+        e == EPERM || e == EACCES
+    }
     private static func attempt(_ file: URL) -> Int32 {
         let f = Darwin.open(file.path, O_RDONLY | O_CLOEXEC)
         guard f >= 0 else { return errno }

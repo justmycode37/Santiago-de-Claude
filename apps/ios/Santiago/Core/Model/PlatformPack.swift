@@ -92,21 +92,23 @@ nonisolated final class PlatformPack: Sendable {
     /// nil when the bytes are not a whole pack.
     init?(_ data: Data) {
         let bytes = [UInt8](data)
-        guard bytes.count >= 8, bytes[0..<4].elementsEqual("PLF2".utf8) else { return nil }
-        let headLength = bytes[4..<8].reversed().reduce(0) { $0 << 8 | Int($1) }
+        guard bytes.count >= 8, bytes[0 ..< 4].elementsEqual("PLF2".utf8) else { return nil }
+        let headLength = bytes[4 ..< 8].reversed().reduce(0) { $0 << 8 | Int($1) }
         guard headLength <= bytes.count - 8 else { return nil }
-        let headData = Data(bytes[8..<8 + headLength])
-        guard let head = try? JSONDecoder().decode(Head.self, from: headData), head.sizes.count == 8, head.sizes.allSatisfy({ $0 >= 0 }),
+        let headData = Data(bytes[8 ..< 8 + headLength])
+        guard let head = try? JSONDecoder().decode(Head.self, from: headData), head.sizes.count == 8,
+              head.sizes.allSatisfy({ $0 >= 0 }),
               8 + headLength + head.sizes.reduce(0, +) == bytes.count else { return nil }
         var at = 8 + headLength
-        let col = head.sizes.map { n in defer { at += n }; return bytes[at..<at + n] }
+        let col = head.sizes.map { n in defer { at += n }; return bytes[at ..< at + n] }
         // names, ids, modes, counts, xy, refs, bearings, recorded
-        let names = String(decoding: col[0], as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let names = String(decoding: col[0], as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false)
+            .map(String.init)
         let n = names.count
         var ids = Varints(col[1]), counts = Varints(col[3]), xy = Varints(col[4]), bearings = Varints(col[6])
         var uics = [Int](), first = [0], id = 0
         uics.reserveCapacity(n)
-        for _ in 0..<n {
+        for _ in 0 ..< n {
             guard let d = ids.next(), let c = counts.next(), c > 0, c < 10_000 else { return nil }
             id += d
             uics.append(id)
@@ -118,10 +120,11 @@ nonisolated final class PlatformPack: Sendable {
         var x = [Int32](repeating: 0, count: edges), y = x, bearing = [Int16](repeating: -1, count: edges)
         var cells: [Int64: [Int32]] = [:]
         var lx = 0, ly = 0
-        for s in 0..<n {
+        for s in 0 ..< n {
             var px = lx, py = ly
-            for e in first[s]..<first[s + 1] {
-                guard let dx = xy.next(), let dy = xy.next(), let b = bearings.next(), b <= Int(Int16.max) else { return nil }
+            for e in first[s] ..< first[s + 1] {
+                guard let dx = xy.next(), let dy = xy.next(), let b = bearings.next(),
+                      b <= Int(Int16.max) else { return nil }
                 px += Self.unzigzag(dx)
                 py += Self.unzigzag(dy)
                 guard abs(px) <= 18_000_000, abs(py) <= 9_000_000 else { return nil }
@@ -133,11 +136,15 @@ nonisolated final class PlatformPack: Sendable {
         }
         guard ids.finished, counts.finished, xy.finished, bearings.finished else { return nil }
         date = head.date
-        self.uics = uics; self.first = first; self.x = x; self.y = y; self.names = names; self.bearing = bearing; self.cells = cells
+        self.uics = uics; self.first = first; self.x = x; self.y = y; self.names = names; self.bearing = bearing; self
+            .cells = cells
         refNames = head.refs
         refKeys = head.refs.map(Self.platformKey)
         modes = Array(col[2]); ref = Array(col[5]); recorded = Array(col[7])
-        level = Dictionary(head.levels.compactMap { $0.count == 2 ? ($0[0], $0[1]) : nil }, uniquingKeysWith: { a, _ in a })
+        level = Dictionary(
+            head.levels.compactMap { $0.count == 2 ? ($0[0], $0[1]) : nil },
+            uniquingKeysWith: { a, _ in a }
+        )
         detail = (try? JSONDecoder().decode(Detail.self, from: headData)) ?? Detail()
     }
 
@@ -145,14 +152,30 @@ nonisolated final class PlatformPack: Sendable {
 
     /// The stop at an index (0..<count).
     func stop(at s: Int) -> PlatformStop {
-        PlatformStop(uic: uics[s], name: names[s], mode: PlatformStop.Mode(rawValue: modes[s]) ?? .bus, edges: (first[s]..<first[s + 1]).map { e in
-            PlatformEdge(ref: refNames[Int(ref[e])], key: refKeys[Int(ref[e])], bearing: bearing[e] < 0 ? nil : Double(bearing[e]),
-                         recordedBearing: recorded[e] == 1, level: level[e], longitude: Double(x[e]) / 1e5, latitude: Double(y[e]) / 1e5)
-        })
+        PlatformStop(
+            uic: uics[s],
+            name: names[s],
+            mode: PlatformStop.Mode(rawValue: modes[s]) ?? .bus,
+            edges: (first[s] ..< first[s + 1]).map { e in
+                PlatformEdge(
+                    ref: refNames[Int(ref[e])],
+                    key: refKeys[Int(ref[e])],
+                    bearing: bearing[e] < 0 ? nil : Double(bearing[e]),
+                    recordedBearing: recorded[e] == 1,
+                    level: level[e],
+                    longitude: Double(x[e]) / 1e5,
+                    latitude: Double(y[e]) / 1e5
+                )
+            }
+        )
     }
 
-    func name(at s: Int) -> String { names[s] }
-    func mode(at s: Int) -> PlatformStop.Mode { PlatformStop.Mode(rawValue: modes[s]) ?? .bus }
+    func name(at s: Int) -> String {
+        names[s]
+    }
+    func mode(at s: Int) -> PlatformStop.Mode {
+        PlatformStop.Mode(rawValue: modes[s]) ?? .bus
+    }
 
     func stop(uic: Int) -> PlatformStop? {
         var lo = 0, hi = uics.count - 1
@@ -165,7 +188,9 @@ nonisolated final class PlatformPack: Sendable {
     }
 
     /// The stop a number ("8507000") or the engine's station id ("st:Parentch:1:sloid:7000") names.
-    func stop(id: String) -> PlatformStop? { Self.uic(id).flatMap(stop(uic:)) }
+    func stop(id: String) -> PlatformStop? {
+        Self.uic(id).flatMap(stop(uic:))
+    }
 
     static func uic(_ id: String) -> Int? {
         let tail = id.split(separator: ":").last.map(String.init) ?? id
@@ -174,17 +199,21 @@ nonisolated final class PlatformPack: Sendable {
     }
 
     /// The stops with an edge within `metres` of a point, nearest first, with that distance and which edge it is.
-    func stops(near c: CLLocationCoordinate2D, within metres: Double) -> [(stop: PlatformStop, distance: Double, edge: Int)] {
+    func stops(near c: CLLocationCoordinate2D, within metres: Double) -> [(
+        stop: PlatformStop,
+        distance: Double,
+        edge: Int
+    )] {
         guard c.latitude.isFinite, c.longitude.isFinite, abs(c.latitude) < 80 else { return [] }
         let dLat = (metres + 1) / 111_195, dLon = dLat / max(0.1, cos(c.latitude * .pi / 180))
         let x0 = Int(floor((c.longitude - dLon) * 1e5)), x1 = Int(ceil((c.longitude + dLon) * 1e5))
         let y0 = Int(floor((c.latitude - dLat) * 1e5)), y1 = Int(ceil((c.latitude + dLat) * 1e5))
         var seen = Set<Int32>(), out: [(PlatformStop, Double, Int)] = []
-        for gx in Self.floorDiv(x0)...Self.floorDiv(x1) {
-            for gy in Self.floorDiv(y0)...Self.floorDiv(y1) {
+        for gx in Self.floorDiv(x0) ... Self.floorDiv(x1) {
+            for gy in Self.floorDiv(y0) ... Self.floorDiv(y1) {
                 for s in cells[Self.cellKey(gx * Self.cell, gy * Self.cell)] ?? [] where seen.insert(s).inserted {
                     var best = Double.infinity, at = 0
-                    for (i, e) in (first[Int(s)]..<first[Int(s) + 1]).enumerated() {
+                    for (i, e) in (first[Int(s)] ..< first[Int(s) + 1]).enumerated() {
                         let d = Self.metres(c, Double(y[e]) / 1e5, Double(x[e]) / 1e5)
                         if d < best { (best, at) = (d, i) }
                     }
@@ -199,20 +228,31 @@ nonisolated final class PlatformPack: Sendable {
     /// the ones to draw; `edges(at:)` their edges in the pack's own columns).
     func stops(west: Double, south: Double, east: Double, north: Double) -> [Int] {
         guard west <= east, south <= north else { return [] }
-        let x0 = Int((west * 1e5).rounded(.down)), x1 = Int((east * 1e5).rounded(.up)), y0 = Int((south * 1e5).rounded(.down)), y1 = Int((north * 1e5).rounded(.up))
-        func inside(_ s: Int) -> Bool { edges(at: s).contains { Int(x[$0]) >= x0 && Int(x[$0]) <= x1 && Int(y[$0]) >= y0 && Int(y[$0]) <= y1 } }
+        let x0 = Int((west * 1e5).rounded(.down)), x1 = Int((east * 1e5).rounded(.up)),
+            y0 = Int((south * 1e5).rounded(.down)), y1 = Int((north * 1e5).rounded(.up))
+        func inside(_ s: Int) -> Bool {
+            edges(at: s)
+                .contains { Int(x[$0]) >= x0 && Int(x[$0]) <= x1 && Int(y[$0]) >= y0 && Int(y[$0]) <= y1 }
+        }
         let gx0 = Self.floorDiv(x0), gx1 = Self.floorDiv(x1), gy0 = Self.floorDiv(y0), gy1 = Self.floorDiv(y1)
         // a box over much of the country has more cells than there are stops
-        if (gx1 - gx0 + 1) * (gy1 - gy0 + 1) > count { return (0..<count).filter(inside) }
+        if (gx1 - gx0 + 1) * (gy1 - gy0 + 1) > count { return (0 ..< count).filter(inside) }
         var seen = Set<Int>()
-        for gx in gx0...gx1 {
-            for gy in gy0...gy1 { for s in cells[Self.cellKey(gx * Self.cell, gy * Self.cell)] ?? [] where inside(Int(s)) { seen.insert(Int(s)) } }
+        for gx in gx0 ... gx1 {
+            for gy in gy0 ...
+                gy1
+            {
+                for s in cells[Self.cellKey(gx * Self.cell, gy * Self.cell)] ?? []
+                    where inside(Int(s)) { seen.insert(Int(s)) }
+            }
         }
         return seen.sorted()
     }
 
     /// A stop's edges, as indices into the pack's columns.
-    func edges(at s: Int) -> Range<Int> { first[s]..<first[s + 1] }
+    func edges(at s: Int) -> Range<Int> {
+        first[s] ..< first[s + 1]
+    }
 
     /// Haversine metres.
     static func metres(_ a: CLLocationCoordinate2D, _ lat: Double, _ lon: Double) -> Double {
@@ -229,14 +269,22 @@ nonisolated final class PlatformPack: Sendable {
         return s.replacing(#/[^0-9A-Z]/#, with: "")
     }
 
-    private static func unzigzag(_ v: Int) -> Int { v % 2 != 0 ? -(v + 1) / 2 : v / 2 }
-    private static func floorDiv(_ v: Int) -> Int { v >= 0 ? v / cell : -((-v + cell - 1) / cell) }
-    private static func cellKey(_ x: Int, _ y: Int) -> Int64 { Int64(floorDiv(x)) * 100_000 + Int64(floorDiv(y)) }
+    private static func unzigzag(_ v: Int) -> Int {
+        v % 2 != 0 ? -(v + 1) / 2 : v / 2
+    }
+    private static func floorDiv(_ v: Int) -> Int {
+        v >= 0 ? v / cell : -((-v + cell - 1) / cell)
+    }
+    private static func cellKey(_ x: Int, _ y: Int) -> Int64 {
+        Int64(floorDiv(x)) * 100_000 + Int64(floorDiv(y))
+    }
 
     private struct Varints {
         private let bytes: ArraySlice<UInt8>
         private var at: Int
-        init(_ b: ArraySlice<UInt8>) { bytes = b; at = b.startIndex }
+        init(_ b: ArraySlice<UInt8>) {
+            bytes = b; at = b.startIndex
+        }
         var finished: Bool { at == bytes.endIndex }
         mutating func next() -> Int? {
             var v = 0, shift = 0
@@ -261,8 +309,8 @@ actor PlatformStore {
         if let task { return await task.value }
         let t = Task.detached(priority: .userInitiated) { () -> PlatformPack? in
             guard let url = Bundle.main.url(forResource: "platforms", withExtension: "bin")
-                    ?? Bundle.main.url(forResource: "platforms", withExtension: "bin", subdirectory: "Data/Stops"),
-                  let zipped = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+                ?? Bundle.main.url(forResource: "platforms", withExtension: "bin", subdirectory: "Data/Stops"),
+                let zipped = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
             return Self.unpack(zipped)
         }
         task = t

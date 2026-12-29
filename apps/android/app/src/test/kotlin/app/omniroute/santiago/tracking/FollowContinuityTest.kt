@@ -26,44 +26,64 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
 
 /**
- * Stop alerts while the location service runs (its tick can sleep with the CPU) and after the system restarts it:
- * the alarm stays booked, wakes a live session, and the live alert and the alarm share one claim per exit.
+ * Stop alerts while the location service runs (its tick can sleep with the CPU) and after the system restarts it: the
+ * alarm stays booked, wakes a live session, and the live alert and the alarm share one claim per exit.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class FollowContinuityTest {
-    @Test fun coverageIsCheckedBeforeFeedingTheTrackerOrMovingTheCamera() {
-        val sample = android.location.Location("gps").apply {
-            latitude = 39.237
-            longitude = -123.15
-            time = now
-            accuracy = 5f
-        }
+    @Test
+    fun coverageIsCheckedBeforeFeedingTheTrackerOrMovingTheCamera() {
+        val sample =
+            android.location.Location("gps").apply {
+                latitude = 39.237
+                longitude = -123.15
+                time = now
+                accuracy = 5f
+            }
         assertNull(sample.validFix(now, 0L))
         sample.latitude = 46.948
         sample.longitude = 7.439
         assertTrue(sample.validFix(now, 0L) != null)
     }
 
-    private val app: Application get() = ApplicationProvider.getApplicationContext()
-    private val alarms get() = shadowOf(app.getSystemService(AlarmManager::class.java)!!)
-    private val notifications get() = app.getSystemService(NotificationManager::class.java)!!
-    private val saved get() = app.getSharedPreferences("santiago.follow", Context.MODE_PRIVATE)
-    private val now get() = System.currentTimeMillis()
-    private val getOff get() = notifications.activeNotifications.filter { it.id == FollowNotifications.GET_OFF_ID }
+    private val app: Application
+        get() = ApplicationProvider.getApplicationContext()
+
+    private val alarms
+        get() = shadowOf(app.getSystemService(AlarmManager::class.java)!!)
+
+    private val notifications
+        get() = app.getSystemService(NotificationManager::class.java)!!
+
+    private val saved
+        get() = app.getSharedPreferences("santiago.follow", Context.MODE_PRIVATE)
+
+    private val now
+        get() = System.currentTimeMillis()
+
+    private val getOff
+        get() = notifications.activeNotifications.filter { it.id == FollowNotifications.GET_OFF_ID }
 
     /** One ride; -800 puts you on board with the exit about 100 s away, inside the two-minute alert window. */
     private fun journey(laterSeconds: Long = 0L): Journey {
         val ride = TestTrips.ride(now / 1000 - TestTrips.T + laterSeconds)
-        return Journey.newBuilder().setId("test").setDep(ride.from.dep).setArr(ride.to.arr)
-            .addLegs(Leg.newBuilder().setRide(ride)).build()
+        return Journey.newBuilder()
+            .setId("test")
+            .setDep(ride.from.dep)
+            .setArr(ride.to.arr)
+            .addLegs(Leg.newBuilder().setRide(ride))
+            .build()
     }
 
-    @Before fun setUp() {
-        shadowOf(app).denyPermissions(
-            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.ACCESS_BACKGROUND_LOCATION,
-        )
+    @Before
+    fun setUp() {
+        shadowOf(app)
+            .denyPermissions(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+                Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+            )
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         ShadowAlarmManager.setAutoSchedule(false)
         ShadowAlarmManager.setCanScheduleExactAlarms(true)
@@ -72,7 +92,8 @@ class FollowContinuityTest {
         Follow.preferences(true, true, false, app)
     }
 
-    @After fun tearDown() {
+    @After
+    fun tearDown() {
         FollowService.running?.onDestroy()
         FollowService.running = null
         Follow.serviceStopped(FollowService())
@@ -87,8 +108,13 @@ class FollowContinuityTest {
 
     private fun saveTrip(arrived: Boolean) {
         val j = journey()
-        saved.edit().putString("journey", Base64.encodeToString(j.toByteArray(), Base64.NO_WRAP))
-            .putLong("startedAt", now).putString("alarmKey", "restart-key").putBoolean("arrived", arrived).commit()
+        saved
+            .edit()
+            .putString("journey", Base64.encodeToString(j.toByteArray(), Base64.NO_WRAP))
+            .putLong("startedAt", now)
+            .putString("alarmKey", "restart-key")
+            .putBoolean("arrived", arrived)
+            .commit()
     }
 
     private fun restartedService(): Pair<FollowService, Int> {
@@ -96,7 +122,8 @@ class FollowContinuityTest {
         return service to service.onStartCommand(null, 0, 1)
     }
 
-    @Test fun theLiveAlertAndTheAlarmShareOneClaimWhileTheServiceRuns() {
+    @Test
+    fun theLiveAlertAndTheAlarmShareOneClaimWhileTheServiceRuns() {
         Follow.start(app, journey(laterSeconds = -800), "Alpha", "Gamma")
         // No service and off screen: only the booking stands for the exit.
         assertTrue(getOff.isEmpty())
@@ -114,7 +141,8 @@ class FollowContinuityTest {
         assertTrue(getOff.isEmpty())
     }
 
-    @Test fun anAlarmWakesALiveSessionWhoseRulesDecide() {
+    @Test
+    fun anAlarmWakesALiveSessionWhoseRulesDecide() {
         Follow.start(app, journey(laterSeconds = 7200), "Alpha", "Gamma")
         Follow.serviceStarted()
         val planned = Follow.timetableAlerts().single()
@@ -128,7 +156,8 @@ class FollowContinuityTest {
         assertEquals(planned.atMs, alarms.scheduledAlarms.single().triggerAtMs)
     }
 
-    @Test fun withoutALiveSessionTheReceiverDeliversOnceAndTheServiceStaysQuiet() {
+    @Test
+    fun withoutALiveSessionTheReceiverDeliversOnceAndTheServiceStaysQuiet() {
         Follow.start(app, journey(laterSeconds = -800), "Alpha", "Gamma")
         FollowAlarm().onReceive(app, broadcast())
         assertEquals(1, getOff.size)
@@ -138,14 +167,16 @@ class FollowContinuityTest {
         assertTrue(getOff.isEmpty())
     }
 
-    @Test fun onScreenTheGetOffAlertStaysInTheAppWithNoNotificationOrAlarm() {
+    @Test
+    fun onScreenTheGetOffAlertStaysInTheAppWithNoNotificationOrAlarm() {
         Follow.setAppVisible(true)
         Follow.start(app, journey(laterSeconds = -800), "Alpha", "Gamma")
         assertTrue(getOff.isEmpty())
         assertTrue(alarms.scheduledAlarms.isEmpty()) // claimed by the live alert (a haptic only, on screen)
     }
 
-    @Test fun turningTheAlertOffCancelsTheBookingEvenWithTheService() {
+    @Test
+    fun turningTheAlertOffCancelsTheBookingEvenWithTheService() {
         Follow.start(app, journey(laterSeconds = 7200), "Alpha", "Gamma")
         Follow.serviceStarted()
         assertEquals(1, alarms.scheduledAlarms.size)
@@ -157,8 +188,10 @@ class FollowContinuityTest {
         assertTrue(alarms.scheduledAlarms.isEmpty())
     }
 
-    @Test fun aStickyRestartForAFinishedTripStopsWithoutLocation() {
-        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+    @Test
+    fun aStickyRestartForAFinishedTripStopsWithoutLocation() {
+        shadowOf(app)
+            .grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         saveTrip(arrived = true)
         val (service, result) = restartedService()
         assertEquals(Service.START_NOT_STICKY, result)
@@ -167,7 +200,8 @@ class FollowContinuityTest {
         assertTrue(alarms.scheduledAlarms.isEmpty())
     }
 
-    @Test fun aStickyRestartThatCannotLocateInTheBackgroundStopsAndLeavesTheStopAlarm() {
+    @Test
+    fun aStickyRestartThatCannotLocateInTheBackgroundStopsAndLeavesTheStopAlarm() {
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
         saveTrip(arrived = false)
         val (service, result) = restartedService()
@@ -179,8 +213,10 @@ class FollowContinuityTest {
         assertEquals(action, broadcast().action)
     }
 
-    @Test fun aStickyRestartWithBackgroundLocationFollowsOnAndKeepsTheAlarm() {
-        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+    @Test
+    fun aStickyRestartWithBackgroundLocationFollowsOnAndKeepsTheAlarm() {
+        shadowOf(app)
+            .grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         saveTrip(arrived = false)
         val (service, result) = restartedService()
         assertEquals(Service.START_STICKY, result)

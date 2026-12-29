@@ -10,14 +10,16 @@ class FixPolicyTest {
     private val now = TestTrips.T * 1000L
     private val elapsed = 800_000_000_000L
 
-    @Test fun monotonicTimestampTakesPrecedenceOverReceiverAndGpsClocks() {
+    @Test
+    fun monotonicTimestampTakesPrecedenceOverReceiverAndGpsClocks() {
         assertEquals(now - 11_000, FixPolicy.timestamp(now, elapsed, elapsed - 11_000_000_000L, now - 999_000))
         assertEquals(now, FixPolicy.timestamp(now, elapsed, elapsed + 500_000_000L, 0))
         assertNull(FixPolicy.timestamp(now, elapsed, elapsed - 120_000_000_000L, now))
         assertNull(FixPolicy.timestamp(now, elapsed, elapsed + 8_000_000_000L, now))
     }
 
-    @Test fun missingMonotonicTimestampRequiresRecentWallTime() {
+    @Test
+    fun missingMonotonicTimestampRequiresRecentWallTime() {
         assertEquals(now - 7_000, FixPolicy.timestamp(now, elapsed, 0, now - 7_000))
         assertNull(FixPolicy.timestamp(now, elapsed, 0, now - 200_000))
         assertNull(FixPolicy.timestamp(now, elapsed, 0, 0))
@@ -32,7 +34,8 @@ class FixPolicyTest {
         bearingError: Float? = null,
     ) = FixPolicy.sample(ll, now, accuracy, speed, bearing, speedError, bearingError)
 
-    @Test fun bogusCoordinatesAndUnusableAccuracyNeverReachTheTracker() {
+    @Test
+    fun bogusCoordinatesAndUnusableAccuracyNeverReachTheTracker() {
         assertNull(sample(ll = LL(Double.NaN, 7.0)))
         assertNull(sample(ll = LL(46.9, 190.0)))
         assertNull(sample(ll = LL(-95.0, 7.0)))
@@ -43,7 +46,8 @@ class FixPolicyTest {
         assertEquals(175.0, sample(accuracy = 175f)!!.acc, 0.0)
     }
 
-    @Test fun untrustworthySpeedOrCourseDoesNotDiscardThePosition() {
+    @Test
+    fun untrustworthySpeedOrCourseDoesNotDiscardThePosition() {
         assertNull(sample(speed = Float.NaN)!!.speed)
         assertNull(sample(speed = -1f)!!.bearing)
         assertNull(sample(speedError = 5f)!!.speed)
@@ -54,7 +58,8 @@ class FixPolicyTest {
         assertEquals(1.4f, sample()!!.speed!!, 0f)
     }
 
-    @Test fun cacheReplayAndCoarseStraysCannotReplaceRecentPreciseFix() {
+    @Test
+    fun cacheReplayAndCoarseStraysCannotReplaceRecentPreciseFix() {
         val raw = sample()!!
         val gps = raw.copy(t = now - 1_000)
         assertFalse(FixPolicy.accept(gps, gps, now))
@@ -66,7 +71,8 @@ class FixPolicyTest {
         assertFalse(FixPolicy.accept(null, raw.copy(t = now - 300_000), now))
     }
 
-    @Test fun cadenceRestsBeforeTrackingAndOnArrivalButRecoversForTransfers() {
+    @Test
+    fun cadenceRestsBeforeTrackingAndOnArrivalButRecoversForTransfers() {
         val state = describe(TestTrips.model(), Tracker(), null, now, Extras())
         fun interval(s: FollowState, start: Long = now, visible: Boolean = false) =
             FixPolicy.intervalMs(s, start, now, visible)

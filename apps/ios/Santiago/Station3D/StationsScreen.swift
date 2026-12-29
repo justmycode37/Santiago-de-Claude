@@ -14,11 +14,16 @@ struct StationsScreen: View {
 
     var body: some View {
         List {
-            if shown.isEmpty, !all.isEmpty { SheetNote("No station of that name", symbol: "cube.transparent").sheetRow() }
+            if shown.isEmpty,
+               !all.isEmpty { SheetNote("No station of that name", symbol: "cube.transparent").sheetRow() }
             ForEach(shown) { station in
-                Button { app.open(.station3D(station.key)) } label: { Text(verbatim: station.name).frame(maxWidth: .infinity, minHeight: 52, alignment: .leading) }
-                    .buttonStyle(.row)
-                    .sheetRow()
+                Button { app.open(.station3D(station.key)) } label: { Text(verbatim: station.name).frame(
+                    maxWidth: .infinity,
+                    minHeight: 52,
+                    alignment: .leading
+                ) }
+                .buttonStyle(.row)
+                .sheetRow()
             }
         }
         .sheetList(hasHead: true)
@@ -32,8 +37,12 @@ struct StationsScreen: View {
         }
         .ownHeader()
         .accessibilityAction(.escape, close)
-        .task { all = Station3DCatalog.entries.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
+        .task {
+            all = Station3DCatalog.entries.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        }
     }
 
-    private func close() { app.path.removeAll { $0 == .stations3D } }
+    private func close() {
+        app.path.removeAll { $0 == .stations3D }
+    }
 }

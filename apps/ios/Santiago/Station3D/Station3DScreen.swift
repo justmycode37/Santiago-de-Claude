@@ -24,7 +24,12 @@ struct Station3DScreen: View {
     @State private var size = CGSize.zero
     @State private var topInset: CGFloat = 0
 
-    init(request: Station3DRequest, settings: SettingsStore, onDone: @escaping () -> Void = {}, close: @escaping () -> Void) {
+    init(
+        request: Station3DRequest,
+        settings: SettingsStore,
+        onDone: @escaping () -> Void = {},
+        close: @escaping () -> Void
+    ) {
         self.request = request; self.onDone = onDone; self.close = close
         _store = State(initialValue: Station3DStore(request, settings: settings))
     }
@@ -36,26 +41,38 @@ struct Station3DScreen: View {
         ZStack {
             Color(StationPictures.colour(StationLook(dark: scheme == .dark).sky)).ignoresSafeArea()
             if isReady, let c = store.controller {
-                StationSceneView(controller: c, top: topInset + headHeight, bottom: covered, right: direction == .rightToLeft ? -64 : 64, rests: rest == .large)
-                    .ignoresSafeArea()
-                    .accessibilityHidden(true)
-                    .transition(.opacity)
+                StationSceneView(
+                    controller: c,
+                    top: topInset + headHeight,
+                    bottom: covered,
+                    right: direction == .rightToLeft ? -64 : 64,
+                    rests: rest == .large
+                )
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+                .transition(.opacity)
             }
             middle
             Station3DControls(store: store, covered: covered, headHeight: $headHeight, close: close)
                 .opacity(rest == .large && isReady ? 0 : 1)
         }
         .animation(still ? nil : .easeOut(duration: 0.3), value: isReady)
-        .onGeometryChange(for: [CGFloat].self) { [$0.size.width, $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom, $0.safeAreaInsets.top] } action: {
+        .onGeometryChange(for: [CGFloat].self) { [
+            $0.size.width,
+            $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom,
+            $0.safeAreaInsets.top
+        ] } action: {
             size = CGSize(width: $0[0], height: $0[1]); topInset = $0[2]
         }
         .sheet(isPresented: .constant(isReady)) {
-            Station3DCard(store: store, rest: $rest, height: $cardHeight, lowest: $cardLow, screen: size.height) { if store.finish() { onDone() } }
+            Station3DCard(store: store, rest: $rest, height: $cardHeight, lowest: $cardLow, screen: size.height) {
+                if store.finish() { onDone() }
+            }
         }
         .task(id: attempt) {
             await store.open(look: StationLook(dark: scheme == .dark), still: still, textScale: min(textScale, 1.7))
             #if DEBUG
-            if isReady { await StationScenes.start(store) { rest = $0 } }
+                if isReady { await StationScenes.start(store) { rest = $0 } }
             #endif
             if isReady { await store.trackUser(location) }
         }
@@ -63,11 +80,17 @@ struct Station3DScreen: View {
         .onChange(of: still) { _, s in store.controller?.still = s }
         .onChange(of: store.isBusy) { _, busy in
             // (the card makes room for the play-through, and comes back after it)
-            if busy, rest != .low { before = rest; rest = .low } else if !busy, let b = before { before = nil; rest = b }
+            if busy, rest != .low { before = rest; rest = .low } else if !busy,
+                                                                         let b = before { before = nil; rest = b }
         }
         .onChange(of: rest) { _, r in if !store.isBusy { r.save() } }
-        .onChange(of: location.location, initial: true) { _, l in if let l, -l.timestamp.timeIntervalSinceNow < 60 { IndoorNavigator.shared.feed(l) } }
-        .onChange(of: location.heading) { _, h in if let h { IndoorNavigator.shared.feed(heading: h, accuracy: location.headingAccuracy) } }
+        .onChange(of: location.location, initial: true) { _, l in
+            if let l, -l.timestamp.timeIntervalSinceNow < 60 { IndoorNavigator.shared.feed(l) }
+        }
+        .onChange(of: location.heading) { _, h in if let h { IndoorNavigator.shared.feed(
+            heading: h,
+            accuracy: location.headingAccuracy
+        ) } }
         .onDisappear { store.close() }
         .haptic(.failure, trigger: store.phase, always: true) { if case .failed = $1 { true } else { false } }
         .statusBarHidden(false)
@@ -83,9 +106,16 @@ struct Station3DScreen: View {
             }
             .accessibilityElement(children: .combine)
         case .failed(let why, let again):
-            SheetNote("The 3D view could not be shown", detail: Text(why), symbol: again ? "wifi.exclamationmark" : "cube.transparent") {
+            SheetNote(
+                "The 3D view could not be shown",
+                detail: Text(why),
+                symbol: again ? "wifi.exclamationmark" : "cube.transparent"
+            ) {
                 HStack {
-                    if again { Button("Try again") { attempt += 1 }.buttonStyle(.feltBorderedProminent).foregroundStyle(Palette.onAccent) }
+                    if again {
+                        Button("Try again") { attempt += 1 }.buttonStyle(.feltBorderedProminent)
+                            .foregroundStyle(Palette.onAccent)
+                    }
                     Button("Close", action: close).buttonStyle(.feltBordered)
                 }
                 .controlSize(.large)
@@ -100,11 +130,22 @@ enum Station3DRest: String {
     case low, half, large
 
     /// What the card takes from the scene and its buttons: half the screen at most, but never less than it needs at its lowest (large text).
-    static func covered(by height: CGFloat, low: CGFloat, of screen: CGFloat) -> CGFloat { min(height, max(screen * 0.5, min(low, screen * 0.8))) }
+    static func covered(by height: CGFloat, low: CGFloat, of screen: CGFloat) -> CGFloat {
+        min(
+            height,
+            max(screen * 0.5, min(low, screen * 0.8))
+        )
+    }
 
     private static let key = "santiago.station3d.card"
     static var saved: Station3DRest { UserDefaults.standard.string(forKey: key).flatMap(Self.init) ?? .low }
-    func save() { UserDefaults.standard.set(rawValue, forKey: Self.key) }
+    func save() {
+        UserDefaults.standard.set(rawValue, forKey: Self.key)
+    }
 
-    func detent(low: CGFloat) -> PresentationDetent { switch self { case .low: .height(low); case .half: .half; case .large: .large } }
+    func detent(low: CGFloat)
+        -> PresentationDetent
+    {
+        switch self { case .low: .height(low); case .half: .half; case .large: .large }
+    }
 }

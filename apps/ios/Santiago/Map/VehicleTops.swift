@@ -15,10 +15,17 @@ final class VehicleTops {
     private(set) var bytes = 0
     private let limit: Int, files: TrafficModels.Files, clock: () -> Double
 
-    init(limit: Int = 12 << 20, files: @escaping TrafficModels.Files = TrafficModels.bundled, clock: @escaping () -> Double = CACurrentMediaTime) {
+    init(
+        limit: Int = 12 << 20,
+        files: @escaping TrafficModels.Files = TrafficModels.bundled,
+        clock: @escaping () -> Double = CACurrentMediaTime
+    ) {
         (self.limit, self.files, self.clock) = (limit, files, clock)
         for name in [UIApplication.didReceiveMemoryWarningNotification, UIApplication.didEnterBackgroundNotification] {
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.keep(0) } }
+            NotificationCenter.default
+                .addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.keep(0) }
+                }
         }
     }
 
@@ -49,7 +56,8 @@ final class VehicleTops {
 
     /// The car is in the picture, drawn from its own a while ago: what it was drawn from is not the first to go.
     func see(_ car: Int) {
-        guard let fleet = VehicleRoster.shared, fleet.cars.indices.contains(car), case .there = all[fleet.cars[car].file] else { return }
+        guard let fleet = VehicleRoster.shared, fleet.cars.indices.contains(car),
+              case .there = all[fleet.cars[car].file] else { return }
         used[fleet.cars[car].file] = clock()
     }
 
@@ -60,10 +68,13 @@ final class VehicleTops {
     }
 
     func picture(_ car: Int) -> CGImage? {
-        guard let fleet = VehicleRoster.shared, fleet.cars.indices.contains(car), case .there(let p, _) = all[fleet.cars[car].file] else { return nil }
+        guard let fleet = VehicleRoster.shared, fleet.cars.indices.contains(car),
+              case .there(let p, _) = all[fleet.cars[car].file] else { return nil }
         return p[car]
     }
-    func width(_ car: Int) -> Double { VehicleRoster.shared?.cars[car].width ?? 2.8 }
+    func width(_ car: Int) -> Double {
+        VehicleRoster.shared?.cars[car].width ?? 2.8
+    }
 
     /// Those not seen the longest go until so many bytes are left; those of the last picture stay.
     func keep(_ most: Int) {
@@ -75,13 +86,29 @@ final class VehicleTops {
         }
     }
 
-    @concurrent private nonisolated static func read(_ file: String, _ numbers: [String: Int], _ files: TrafficModels.Files) async -> [Int: CGImage] {
+    @concurrent private nonisolated static func read(
+        _ file: String,
+        _ numbers: [String: Int],
+        _ files: TrafficModels.Files
+    ) async -> [Int: CGImage] {
         guard let m = files(file).flatMap({ try? VehicleModel($0) }) else { return [:] }
         var out: [Int: CGImage] = [:]
         for (i, c) in m.head.cars.enumerated() {
-            guard let n = numbers[c.name], let d = try? m.top(i), let s = CGImageSourceCreateWithData(d as CFData, nil), let p = CGImageSourceCreateImageAtIndex(s, 0, nil),
-                  let g = CGContext(data: nil, width: p.width, height: p.height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                    bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { continue }
+            guard let n = numbers[c.name], let d = try? m.top(i), let s = CGImageSourceCreateWithData(d as CFData, nil),
+                  let p = CGImageSourceCreateImageAtIndex(
+                      s,
+                      0,
+                      nil
+                  ),
+                  let g = CGContext(
+                      data: nil,
+                      width: p.width,
+                      height: p.height,
+                      bitsPerComponent: 8,
+                      bytesPerRow: 0,
+                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+                  ) else { continue }
             // (unpacked here: else the main thread would do it while it draws, each time anew)
             g.draw(p, in: CGRect(x: 0, y: 0, width: p.width, height: p.height))
             out[n] = g.makeImage()

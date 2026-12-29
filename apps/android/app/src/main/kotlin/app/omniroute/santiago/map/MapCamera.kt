@@ -9,11 +9,6 @@ import app.omniroute.santiago.kante.lon
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Place
-import org.maplibre.android.camera.CameraPosition
-import org.maplibre.android.camera.CameraUpdateFactory
-import org.maplibre.android.geometry.LatLng
-import org.maplibre.android.geometry.LatLngBounds
-import org.maplibre.android.maps.MapLibreMap
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.ln
@@ -23,11 +18,18 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlin.math.tan
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
 
 internal fun Coord.latLng() = LatLng(lat, lon)
+
 internal fun LatLng.coord() = coord(latitude, longitude)
-internal fun LatLngBounds.asBBox(): BBox = BBox.newBuilder()
-    .setSouthWest(southWest.coord()).setNorthEast(northEast.coord()).build()
+
+internal fun LatLngBounds.asBBox(): BBox =
+    BBox.newBuilder().setSouthWest(southWest.coord()).setNorthEast(northEast.coord()).build()
 
 /** A cache margin means street-level boarding points don't flash during a short pan. */
 internal fun BBox.buffered(): BBox {
@@ -40,16 +42,21 @@ internal fun BBox.buffered(): BBox {
 }
 
 internal fun BBox.covers(other: BBox) =
-    southWest.lon <= other.southWest.lon && southWest.lat <= other.southWest.lat &&
-        northEast.lon >= other.northEast.lon && northEast.lat >= other.northEast.lat
+    southWest.lon <= other.southWest.lon &&
+        southWest.lat <= other.southWest.lat &&
+        northEast.lon >= other.northEast.lon &&
+        northEast.lat >= other.northEast.lat
 
 // As in the mobile list, frame up to eight places when none of the top five
 // is visible. Also uncover the first pin if a sheet or control is on top of it.
-internal fun searchFrame(items: List<Place>): List<Coord> = items.asSequence()
-    .filter { it.hasPos() && it.pos.usable() }.map { it.pos }.take(8).toList()
+internal fun searchFrame(items: List<Place>): List<Coord> =
+    items.asSequence().filter { it.hasPos() && it.pos.usable() }.map { it.pos }.take(8).toList()
 
 internal fun searchNeedsFit(
-    points: List<Coord>, width: Int, height: Int, padding: IntArray,
+    points: List<Coord>,
+    width: Int,
+    height: Int,
+    padding: IntArray,
     project: (DoubleArray, DoubleArray) -> Unit,
 ): Boolean {
     if (points.isEmpty()) return false
@@ -71,8 +78,10 @@ internal fun searchNeedsFit(
 
 /** Room above a fitted point for the head of a start or end pin (dp). */
 internal const val FIT_MARGIN_TOP = 40f
-/** Room below a fitted point for the swisstopo credit chip, which sits on the bottom panel and is
- * up to two lines (about 36dp) tall, plus a gap (dp). */
+/**
+ * Room below a fitted point for the swisstopo credit chip, which sits on the bottom panel and is up to two lines (about
+ * 36dp) tall, plus a gap (dp).
+ */
 internal const val FIT_MARGIN_BOTTOM = 48f
 internal const val FIT_MARGIN_SIDE = 32f
 /** Essential top clearance for the 34dp start/end pin head and its stroke on compact screens (dp). */
@@ -83,13 +92,12 @@ internal const val FIT_MIN_MARGIN_BOTTOM = 28f
 internal const val FIT_MIN_VERTICAL_SPAN = 68f
 
 /**
- * The panels (top, bottom) are covered by UI, so a fitted point must stay clear of them.
- * On spacious viewports full margins ([FIT_MARGIN_TOP], [FIT_MARGIN_BOTTOM]) apply within 86% of
- * the height. As space tightens (such as expanded planner + half sheet on a 360x640dp phone),
- * optional breathing room shrinks first so the pin head ([FIT_MIN_MARGIN_TOP]) and the 24dp
- * attribution chip ([FIT_MIN_MARGIN_BOTTOM]) stay clear while preserving at least
- * [FIT_MIN_VERTICAL_SPAN] (capped at 22% on tiny heights) for the fitted route. Only when the
- * panels alone leave less than that span are the panels themselves scaled down continuously.
+ * The panels (top, bottom) are covered by UI, so a fitted point must stay clear of them. On spacious viewports full
+ * margins ([FIT_MARGIN_TOP], [FIT_MARGIN_BOTTOM]) apply within 86% of the height. As space tightens (such as expanded
+ * planner + half sheet on a 360x640dp phone), optional breathing room shrinks first so the pin head
+ * ([FIT_MIN_MARGIN_TOP]) and the 24dp attribution chip ([FIT_MIN_MARGIN_BOTTOM]) stay clear while preserving at least
+ * [FIT_MIN_VERTICAL_SPAN] (capped at 22% on tiny heights) for the fitted route. Only when the panels alone leave less
+ * than that span are the panels themselves scaled down continuously.
  */
 internal fun cameraInsets(
     width: Int,
@@ -137,8 +145,10 @@ internal fun cameraInsets(
     return intArrayOf(left.roundToInt(), head.roundToInt(), right.roundToInt(), foot.roundToInt())
 }
 
-/** Saved target coordinates are relative to the padded map centre. Restore the same alignment
- * on return, clamping a tall portrait panel when the window is now in landscape. */
+/**
+ * Saved target coordinates are relative to the padded map centre. Restore the same alignment on return, clamping a tall
+ * portrait panel when the window is now in landscape.
+ */
 internal fun restoredInsets(padding: DoubleArray?, width: Int, height: Int): DoubleArray? {
     if (padding == null || padding.size != 4 || padding.any { !it.isFinite() || it < 0.0 }) return null
     if (width <= 0 || height <= 0) return null
@@ -188,8 +198,8 @@ private const val REVEAL_EASE_END_VIEW_WIDTHS = 3.0
 private const val JUMP_MIN_END_VIEW_WIDTHS = 6.0
 
 private fun systemDensity(): Float =
-    runCatching { Resources.getSystem()?.displayMetrics?.density }
-        .getOrNull()?.takeIf { it.isFinite() && it > 0f } ?: 1f
+    runCatching { Resources.getSystem()?.displayMetrics?.density }.getOrNull()?.takeIf { it.isFinite() && it > 0f }
+        ?: 1f
 
 private fun normalizeBearing(degrees: Double): Double {
     val wrapped = degrees % 360.0
@@ -218,8 +228,8 @@ private fun mercatorY(lat: Double): Double {
 }
 
 /**
- * Web Mercator ground distance in physical Android pixels at [zoom]. NativeMapView divides view
- * pixels by [density] (pixelRatio) so world width is `512 * density * 2^zoom` physical pixels.
+ * Web Mercator ground distance in physical Android pixels at [zoom]. NativeMapView divides view pixels by [density]
+ * (pixelRatio) so world width is `512 * density * 2^zoom` physical pixels.
  */
 internal fun cameraDistancePixels(
     fromLat: Double,
@@ -263,8 +273,7 @@ internal fun distanceInViewWidths(
     density: Float,
 ): Double {
     if (width <= 0 || height <= 0) return 0.0
-    return cameraDistancePixels(fromLat, fromLon, toLat, toLon, zoom, density) /
-        freeViewSpanPx(width, height, padding)
+    return cameraDistancePixels(fromLat, fromLon, toLat, toLon, zoom, density) / freeViewSpanPx(width, height, padding)
 }
 
 internal fun isPointInFreeArea(
@@ -317,19 +326,20 @@ internal fun flyDurationMs(
     val wMax = w0 / 2.0.pow(effectiveMinZoom - z0)
     val rho = if (u1 > 0.0) min(curve, sqrt(wMax / u1 * 2.0)) else curve
     if (!rho.isFinite() || rho <= 0.0) return 0
-    val pathLength = if (u1 < 1e-6) {
-        if (abs(w0 - w1) < 1e-6) return 0
-        abs(ln(w1 / w0)) / rho
-    } else {
-        val rho2 = rho * rho
-        fun zoomOutFactor(descent: Boolean): Double {
-            val span = if (descent) w1 else w0
-            val sign = if (descent) -1.0 else 1.0
-            val b = (w1 * w1 - w0 * w0 + sign * rho2 * rho2 * u1 * u1) / (2.0 * span * rho2 * u1)
-            return if (b > 0.0) -ln(hypot(b, 1.0) + b) else ln(hypot(b, 1.0) - b)
+    val pathLength =
+        if (u1 < 1e-6) {
+            if (abs(w0 - w1) < 1e-6) return 0
+            abs(ln(w1 / w0)) / rho
+        } else {
+            val rho2 = rho * rho
+            fun zoomOutFactor(descent: Boolean): Double {
+                val span = if (descent) w1 else w0
+                val sign = if (descent) -1.0 else 1.0
+                val b = (w1 * w1 - w0 * w0 + sign * rho2 * rho2 * u1 * u1) / (2.0 * span * rho2 * u1)
+                return if (b > 0.0) -ln(hypot(b, 1.0) + b) else ln(hypot(b, 1.0) - b)
+            }
+            (zoomOutFactor(true) - zoomOutFactor(false)) / rho
         }
-        (zoomOutFactor(true) - zoomOutFactor(false)) / rho
-    }
     if (!pathLength.isFinite() || pathLength <= 0.0) return 0
     return (1000.0 * pathLength / speed).coerceAtMost(1_000_000.0).roundToInt()
 }
@@ -348,8 +358,12 @@ internal fun cameraMotion(
     inFlight: Boolean = false,
 ): CameraMotion {
     val hasTarget = command.target?.usable() == true
-    if (command.revealOnly && !command.fit && hasTarget && !inFlight &&
-        isPointInFreeArea(targetX, targetY, width, height, padding)
+    if (
+        command.revealOnly &&
+            !command.fit &&
+            hasTarget &&
+            !inFlight &&
+            isPointInFreeArea(targetX, targetY, width, height, padding)
     ) {
         return CameraMotion(CameraMoveKind.HOLD)
     }
@@ -359,20 +373,50 @@ internal fun cameraMotion(
     }
     if (command.fit) return CameraMotion(CameraMoveKind.EASE, FIT_EASE_MS)
 
-    val startWidths = distanceInViewWidths(
-        from.lat, from.lon, to.lat, to.lon, from.zoom, width, height, padding, density,
-    )
-    val endWidths = distanceInViewWidths(
-        from.lat, from.lon, to.lat, to.lon, to.zoom, width, height, padding, density,
-    )
+    val startWidths =
+        distanceInViewWidths(
+            from.lat,
+            from.lon,
+            to.lat,
+            to.lon,
+            from.zoom,
+            width,
+            height,
+            padding,
+            density,
+        )
+    val endWidths =
+        distanceInViewWidths(
+            from.lat,
+            from.lon,
+            to.lat,
+            to.lon,
+            to.zoom,
+            width,
+            height,
+            padding,
+            density,
+        )
     if (command.revealOnly) {
         if (startWidths <= REVEAL_EASE_START_VIEW_WIDTHS && endWidths <= REVEAL_EASE_END_VIEW_WIDTHS) {
             return CameraMotion(CameraMoveKind.EASE, REVEAL_EASE_MS)
         }
-        val duration = flyDurationMs(
-            from.lat, from.lon, from.zoom, to.lat, to.lon, to.zoom, width, height, density,
-        )
-        if (duration > MAX_FLY_MS && (startWidths > REVEAL_EASE_START_VIEW_WIDTHS || endWidths > JUMP_MIN_END_VIEW_WIDTHS)) {
+        val duration =
+            flyDurationMs(
+                from.lat,
+                from.lon,
+                from.zoom,
+                to.lat,
+                to.lon,
+                to.zoom,
+                width,
+                height,
+                density,
+            )
+        if (
+            duration > MAX_FLY_MS &&
+                (startWidths > REVEAL_EASE_START_VIEW_WIDTHS || endWidths > JUMP_MIN_END_VIEW_WIDTHS)
+        ) {
             return CameraMotion(CameraMoveKind.JUMP)
         }
         return CameraMotion(CameraMoveKind.FLY, duration.coerceIn(REVEAL_EASE_MS, MAX_FLY_MS))
@@ -381,9 +425,18 @@ internal fun cameraMotion(
     if (startWidths <= LOCAL_EASE_VIEW_WIDTHS && endWidths <= LOCAL_EASE_VIEW_WIDTHS) {
         return CameraMotion(CameraMoveKind.EASE, SHORT_EASE_MS)
     }
-    val duration = flyDurationMs(
-        from.lat, from.lon, from.zoom, to.lat, to.lon, to.zoom, width, height, density,
-    )
+    val duration =
+        flyDurationMs(
+            from.lat,
+            from.lon,
+            from.zoom,
+            to.lat,
+            to.lon,
+            to.zoom,
+            width,
+            height,
+            density,
+        )
     if (duration > MAX_FLY_MS && (startWidths > LOCAL_EASE_VIEW_WIDTHS || endWidths > JUMP_MIN_END_VIEW_WIDTHS)) {
         return CameraMotion(CameraMoveKind.JUMP)
     }
@@ -417,19 +470,25 @@ internal fun isEmptyMainMap(frame: MapFrame): Boolean =
 
 internal fun shouldClearRouteFitBounds(frame: MapFrame, emptyMainMap: Boolean): Boolean {
     if (!frame.foreground || emptyMainMap) return false
-    val noRoute = frame.route.journey == null && frame.route.trip == null &&
-        frame.origin == null && frame.destination == null
+    val noRoute =
+        frame.route.journey == null && frame.route.trip == null && frame.origin == null && frame.destination == null
     if (!noRoute) return false
-    return frame.hiking || frame.hikePins != null || frame.trails.isNotEmpty() ||
-        frame.searchPins || frame.explorer?.active == true || frame.follow != null ||
-        frame.selectedPlace != null || frame.platform != null || frame.places.isNotEmpty() ||
+    return frame.hiking ||
+        frame.hikePins != null ||
+        frame.trails.isNotEmpty() ||
+        frame.searchPins ||
+        frame.explorer?.active == true ||
+        frame.follow != null ||
+        frame.selectedPlace != null ||
+        frame.platform != null ||
+        frame.places.isNotEmpty() ||
         frame.onPinMove == null
 }
 
 /**
- * When a journey or trip is dismissed back to the empty main map while the camera is still at its
- * automatic route fit, refit the last route bounds once with home insets and release auto-fit so
- * later rotations, drags or views never snap back.
+ * When a journey or trip is dismissed back to the empty main map while the camera is still at its automatic route fit,
+ * refit the last route bounds once with home insets and release auto-fit so later rotations, drags or views never snap
+ * back.
  */
 internal fun shouldReleaseRouteFit(
     command: MapCamera,
@@ -464,13 +523,14 @@ internal class CameraState(
 ) {
     private var animating = false
 
-    fun initial(width: Int, height: Int): CameraPosition = CameraPosition.Builder()
-        .target(LatLng(saved.getDouble("lat", 46.9480), saved.getDouble("lon", 7.4474)))
-        .zoom(saved.getDouble("zoom", 13.0))
-        .tilt(saved.getDouble("pitch", 0.0))
-        .bearing(saved.getDouble("bearing", 0.0))
-        .padding(restoredInsets(saved.getDoubleArray("insets"), width, height))
-        .build()
+    fun initial(width: Int, height: Int): CameraPosition =
+        CameraPosition.Builder()
+            .target(LatLng(saved.getDouble("lat", 46.9480), saved.getDouble("lon", 7.4474)))
+            .zoom(saved.getDouble("zoom", 13.0))
+            .tilt(saved.getDouble("pitch", 0.0))
+            .bearing(saved.getDouble("bearing", 0.0))
+            .padding(restoredInsets(saved.getDoubleArray("insets"), width, height))
+            .build()
 
     fun save(position: CameraPosition) {
         animating = false
@@ -485,31 +545,48 @@ internal class CameraState(
 
     fun pending(request: MapCamera) = !saved.containsKey("command") || request.id != saved.getLong("command")
 
-    /** An automatic fit belongs to the space it was computed for. Refit it on rotation, split
-     * screen or a remeasured search bar, but never as the bottom sheet is being dragged. */
+    /**
+     * An automatic fit belongs to the space it was computed for. Refit it on rotation, split screen or a remeasured
+     * search bar, but never as the bottom sheet is being dragged.
+     */
     fun needsRefit(command: MapCamera, width: Int, height: Int, top: Float): Boolean =
-        command.fit && !pending(command) && saved.containsKey("fitWidth") &&
-            (saved.getInt("fitWidth") != width || saved.getInt("fitHeight") != height ||
+        command.fit &&
+            !pending(command) &&
+            saved.containsKey("fitWidth") &&
+            (saved.getInt("fitWidth") != width ||
+                saved.getInt("fitHeight") != height ||
                 saved.getFloat("fitTop") != top)
 
     fun hasAutoFit(): Boolean = saved.containsKey("fitWidth")
 
     fun routeFitBounds(): Bounds? {
-        if (!saved.containsKey("fitWidth") || !saved.containsKey("fitWest") ||
-            !saved.containsKey("fitSouth") || !saved.containsKey("fitEast") ||
-            !saved.containsKey("fitNorth")
-        ) return null
+        if (
+            !saved.containsKey("fitWidth") ||
+                !saved.containsKey("fitWest") ||
+                !saved.containsKey("fitSouth") ||
+                !saved.containsKey("fitEast") ||
+                !saved.containsKey("fitNorth")
+        )
+            return null
         val west = saved.getDouble("fitWest")
         val south = saved.getDouble("fitSouth")
         val east = saved.getDouble("fitEast")
         val north = saved.getDouble("fitNorth")
-        if (!west.isFinite() || !south.isFinite() || !east.isFinite() || !north.isFinite() ||
-            west > east || south > north
-        ) return null
-        return Bounds().apply {
-            add(coord(south, west))
-            add(coord(north, east))
-        }.takeUnless { it.empty }
+        if (
+            !west.isFinite() ||
+                !south.isFinite() ||
+                !east.isFinite() ||
+                !north.isFinite() ||
+                west > east ||
+                south > north
+        )
+            return null
+        return Bounds()
+            .apply {
+                add(coord(south, west))
+                add(coord(north, east))
+            }
+            .takeUnless { it.empty }
     }
 
     fun record(
@@ -525,9 +602,13 @@ internal class CameraState(
             saved.putInt("fitWidth", width)
             saved.putInt("fitHeight", height)
             saved.putFloat("fitTop", top)
-            if (routeBounds != null && !routeBounds.empty &&
-                routeBounds.west.isFinite() && routeBounds.south.isFinite() &&
-                routeBounds.east.isFinite() && routeBounds.north.isFinite()
+            if (
+                routeBounds != null &&
+                    !routeBounds.empty &&
+                    routeBounds.west.isFinite() &&
+                    routeBounds.south.isFinite() &&
+                    routeBounds.east.isFinite() &&
+                    routeBounds.north.isFinite()
             ) {
                 saved.putDouble("fitWest", routeBounds.west)
                 saved.putDouble("fitSouth", routeBounds.south)
@@ -583,38 +664,43 @@ internal class CameraState(
         }
         val bearing = command.bearing?.takeIf { it.isFinite() }?.let(::normalizeBearing)
         val tilt = command.tilt?.takeIf { it.isFinite() }?.coerceIn(0.0, 60.0)
-        val fit = if (command.fit && !area.empty && (area.east - area.west + area.north - area.south) > 0.00005) {
-            val bounds = LatLngBounds.from(area.north, area.east, area.south, area.west)
-            map.getCameraForLatLngBounds(bounds, padding, bearing ?: 0.0, tilt ?: 0.0)
-        } else null
+        val fit =
+            if (command.fit && !area.empty && (area.east - area.west + area.north - area.south) > 0.00005) {
+                val bounds = LatLngBounds.from(area.north, area.east, area.south, area.west)
+                map.getCameraForLatLngBounds(bounds, padding, bearing ?: 0.0, tilt ?: 0.0)
+            } else null
 
-        val position = CameraPosition.Builder(fit ?: now).apply {
-            if (fit != null) {
-                zoom(fit.zoom.coerceIn(MIN_CAMERA_ZOOM, if (command.searchPoints.isEmpty()) 18.0 else 16.0))
-            } else if (target != null || command.fit) {
-                target((target ?: area.center).latLng())
-                if (command.fit) zoom(if (command.searchPoints.isEmpty()) 16.2 else 16.0)
-                padding(DoubleArray(padding.size) { padding[it].toDouble() })
-            }
-            command.zoom?.takeIf { it.isFinite() }?.let { zoom(it.coerceIn(MIN_CAMERA_ZOOM, MAX_CAMERA_ZOOM)) }
-            if (bearing != null) bearing(bearing)
-            if (tilt != null) tilt(tilt)
-        }.build()
+        val position =
+            CameraPosition.Builder(fit ?: now)
+                .apply {
+                    if (fit != null) {
+                        zoom(fit.zoom.coerceIn(MIN_CAMERA_ZOOM, if (command.searchPoints.isEmpty()) 18.0 else 16.0))
+                    } else if (target != null || command.fit) {
+                        target((target ?: area.center).latLng())
+                        if (command.fit) zoom(if (command.searchPoints.isEmpty()) 16.2 else 16.0)
+                        padding(DoubleArray(padding.size) { padding[it].toDouble() })
+                    }
+                    command.zoom?.takeIf { it.isFinite() }?.let { zoom(it.coerceIn(MIN_CAMERA_ZOOM, MAX_CAMERA_ZOOM)) }
+                    if (bearing != null) bearing(bearing)
+                    if (tilt != null) tilt(tilt)
+                }
+                .build()
 
         val fallback = position.target ?: now.target ?: return
-        val motion = cameraMotion(
-            from = now.asPose(fallback),
-            to = position.asPose(fallback),
-            command = command,
-            width = width,
-            height = height,
-            padding = padding,
-            density = density,
-            animationsEnabled = ValueAnimator.areAnimatorsEnabled(),
-            targetX = projectedX,
-            targetY = projectedY,
-            inFlight = wasAnimating,
-        )
+        val motion =
+            cameraMotion(
+                from = now.asPose(fallback),
+                to = position.asPose(fallback),
+                command = command,
+                width = width,
+                height = height,
+                padding = padding,
+                density = density,
+                animationsEnabled = ValueAnimator.areAnimatorsEnabled(),
+                targetX = projectedX,
+                targetY = projectedY,
+                inFlight = wasAnimating,
+            )
         record(command, width, height, top, routeBounds = routeBounds, trackFit = trackFit)
         if (motion.kind == CameraMoveKind.HOLD) {
             if (wasAnimating) {
@@ -628,8 +714,7 @@ internal class CameraState(
             CameraMoveKind.HOLD -> Unit
             CameraMoveKind.JUMP -> {
                 animating = false
-                if (position == now && wasAnimating) map.cancelTransitions()
-                else map.moveCamera(change)
+                if (position == now && wasAnimating) map.cancelTransitions() else map.moveCamera(change)
             }
             CameraMoveKind.EASE -> {
                 if (position == now) {

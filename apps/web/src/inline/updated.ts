@@ -8,7 +8,9 @@ const reloadOnce = (key: string) => {
     sessionStorage.setItem(key, '1');
     location.reload();
     return true;
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 };
 
 const offlineBuild = html.getAttribute('data-offline-copy');
@@ -20,15 +22,33 @@ if (offlineBuild !== null) navigator.serviceWorker?.controller?.postMessage({ of
 window.scriptFailed = (src) => {
   const needed = !STATION_INDEX.test(src);
   if (needed) html.setAttribute('data-recovering', '');
-  const files = [src, ...[...document.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]')].map((l) => l.href)];
-  Promise.all(files.map((f) => fetch(f, { method: 'HEAD', cache: 'no-store' }).then((r) => (r.status === 404 || r.status === 410 ? f : null), () => null)))
+  const files = [
+    src,
+    ...[...document.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]')].map((l) => l.href),
+  ];
+  Promise.all(
+    files.map((f) =>
+      fetch(f, { method: 'HEAD', cache: 'no-store' }).then(
+        (r) => (r.status === 404 || r.status === 410 ? f : null),
+        () => null,
+      ),
+    ),
+  )
     .then((gone) => {
       const missing = gone.find(Boolean);
       if (missing) return reloadOnce(RELOADED_FOR + (needed ? missing : src));
       if (!navigator.serviceWorker?.controller) return false;
-      return Promise.all(files.map((f) => fetch(f, { cache: 'reload' }).then((r) => r.ok, () => false)))
-        .then((ok) => ok[0] && reloadOnce(RELOADED_FOR + (needed ? 'again:' : '') + src));
-    }).catch(() => false).then((reloading) => {
+      return Promise.all(
+        files.map((f) =>
+          fetch(f, { cache: 'reload' }).then(
+            (r) => r.ok,
+            () => false,
+          ),
+        ),
+      ).then((ok) => ok[0] && reloadOnce(RELOADED_FOR + (needed ? 'again:' : '') + src));
+    })
+    .catch(() => false)
+    .then((reloading) => {
       if (reloading || !needed) return;
       html.removeAttribute('data-recovering');
       window.startGaveUp?.();

@@ -46,19 +46,17 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * End-to-end Compose acceptance tests for bottom-bar slide-to-layers gestures, edge reversals
- * from partially revealed Settings, and outside-tap dismissal inside the real [Santiago] app
- * with normal motion and a paused test clock.
+ * End-to-end Compose acceptance tests for bottom-bar slide-to-layers gestures, edge reversals from partially revealed
+ * Settings, and outside-tap dismissal inside the real [Santiago] app with normal motion and a paused test clock.
  *
- * Run during the shared verification wave with
- * `:app:testDebugUnitTest --tests "*.FluidNavigationTest"`. Add `-PsantiagoScreens` to emit PNGs.
+ * Run during the shared verification wave with `:app:testDebugUnitTest --tests "*.FluidNavigationTest"`. Add
+ * `-PsantiagoScreens` to emit PNGs.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FluidNavigationTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -162,11 +160,10 @@ class FluidNavigationTest {
 
     private fun tapOutsideLayers() {
         val root = rootViewport(ui)
-        val popoverBounds = ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true)
-            .fetchSemanticsNode().boundsInRoot
+        val popoverBounds =
+            ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val searchBounds = ui.onNodeWithText("Search places").fetchSemanticsNode().boundsInRoot
-        val safeY = ((searchBounds.bottom + popoverBounds.top) / 2f)
-            .coerceIn(root.top + 8f, popoverBounds.top - 12f)
+        val safeY = ((searchBounds.bottom + popoverBounds.top) / 2f).coerceIn(root.top + 8f, popoverBounds.top - 12f)
         val outside = Offset(root.center.x, safeY)
         ui.onRoot().performTouchInput {
             down(outside)
@@ -193,9 +190,10 @@ class FluidNavigationTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, satelliteSelected))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Off"))
 
-        val mapsNode = ui.onNodeWithContentDescription("Maps")
-            .assert(hasClickAction())
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, mapsSelected))
+        val mapsNode =
+            ui.onNodeWithContentDescription("Maps")
+                .assert(hasClickAction())
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, mapsSelected))
         if (mapsStateDesc != null) {
             mapsNode.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, mapsStateDesc))
         } else {
@@ -213,12 +211,9 @@ class FluidNavigationTest {
         assertNull("Expected no navigation away from map home", model.panel)
         assertFalse("Satellite must not be persisted by a slide-to-layers gesture", model.satellite)
 
-        ui.onAllNodesWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true)
-            .assertCountEquals(1)
+        ui.onAllNodesWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true).assertCountEquals(1)
         ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true).assertIsDisplayed()
-        ui.onNodeWithText("Live vehicles")
-            .assertIsDisplayed()
-            .assert(hasClickAction())
+        ui.onNodeWithText("Live vehicles").assertIsDisplayed().assert(hasClickAction())
         ui.onAllNodesWithTag(SETTINGS_PEEK_TAG, useUnmergedTree = true).assertCountEquals(0)
         ui.onAllNodesWithContentDescription("Close").assertCountEquals(0)
         assertCommittedBarTabsUnique(mapsSelected = true, mapsStateDesc = "Map layers")
@@ -237,9 +232,7 @@ class FluidNavigationTest {
         assertNull(model.panel)
         assertFalse(model.satellite)
         assertCommittedBarTabsUnique(mapsSelected = true, mapsStateDesc = null)
-        ui.onNodeWithText("Search places")
-            .assertIsDisplayed()
-            .assert(hasClickAction())
+        ui.onNodeWithText("Search places").assertIsDisplayed().assert(hasClickAction())
     }
 
     @Test
@@ -251,8 +244,8 @@ class FluidNavigationTest {
         assertCommittedBarTabsUnique(mapsSelected = true)
 
         val satTab = tabBounds("Satellite")
-        val satIconCenter = ui.onNodeWithTag(BAR_SATELLITE_ICON_TAG, useUnmergedTree = true)
-            .fetchSemanticsNode().boundsInRoot.center
+        val satIconCenter =
+            ui.onNodeWithTag(BAR_SATELLITE_ICON_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
         assertTrue(
             "Satellite icon center ($satIconCenter) must lie inside Satellite tab ($satTab)",
             satTab.contains(satIconCenter),
@@ -295,7 +288,10 @@ class FluidNavigationTest {
             }
         }
         assertEquals(Panel.Settings, model.panel)
-        assertTrue("Expected Settings partially revealed in LTR, got left=$peekLeft", peekLeft in 16f..(root.width - 16f))
+        assertTrue(
+            "Expected Settings partially revealed in LTR, got left=$peekLeft",
+            peekLeft in 16f..(root.width - 16f),
+        )
         ui.onAllNodesWithTag(SETTINGS_PEEK_TAG, useUnmergedTree = true).assertCountEquals(1)
         val committedPeek = ui.onNodeWithTag(SETTINGS_PEEK_TAG, useUnmergedTree = true).fetchSemanticsNode()
         assertFalse(
@@ -327,8 +323,8 @@ class FluidNavigationTest {
     fun satelliteIconSlideToLayersWorksWithGlassOff() {
         mountSantiago(glass = false)
 
-        val satIconCenter = ui.onNodeWithTag(BAR_SATELLITE_ICON_TAG, useUnmergedTree = true)
-            .fetchSemanticsNode().boundsInRoot.center
+        val satIconCenter =
+            ui.onNodeWithTag(BAR_SATELLITE_ICON_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
         val mapsCenter = tabBounds("Maps").center
 
         press(satIconCenter)

@@ -32,7 +32,9 @@ nonisolated struct PagePaths<Route: Hashable>: Equatable {
         for page in AppPage.allCases { self[page].removeAll(where: gone) }
     }
 
-    mutating func clear() { stacks = [:] }
+    mutating func clear() {
+        stacks = [:]
+    }
 
     /// What was open on a page has been left for good: it is nowhere any more.
     func isLeft(in now: PagePaths, _ isIt: (Route) -> Bool) -> Bool {
@@ -41,7 +43,8 @@ nonisolated struct PagePaths<Route: Hashable>: Equatable {
 
     /// One trip at a time: where one has just been opened on a page, it leaves the others.
     mutating func keepOne(since old: PagePaths, _ isIt: (Route) -> Bool) {
-        guard let page = AppPage.allCases.first(where: { self[$0].contains(where: isIt) && !old[$0].contains(where: isIt) }) else { return }
+        guard let page = AppPage.allCases
+            .first(where: { self[$0].contains(where: isIt) && !old[$0].contains(where: isIt) }) else { return }
         for other in AppPage.allCases where other != page { self[other].removeAll(where: isIt) }
     }
 

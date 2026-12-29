@@ -10,7 +10,9 @@ struct TimetableOffers {
 
     /// - Parameter start: where the trip starts, if that is chosen: nobody goes there, and trips are offered from there only
     init(saved: SavedPlaces, history: SearchHistory, start: HistoryPlace? = nil) {
-        func isStart(_ p: HistoryPlace) -> Bool { start.map { HistoryRules.samePlace($0, p) } ?? false }
+        func isStart(_ p: HistoryPlace) -> Bool {
+            start.map { HistoryRules.samePlace($0, p) } ?? false
+        }
         let unsaved = saved.notSaved()
         self.saved = Array(saved.list.filter { !isStart($0.p) }.prefix(Self.savedShown))
         recent = history.recent(Self.recentShown) { e in

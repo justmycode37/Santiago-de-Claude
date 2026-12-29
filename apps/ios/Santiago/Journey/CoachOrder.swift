@@ -19,13 +19,21 @@ nonisolated struct CoachQuery: Hashable, Sendable {
 
     init?(_ ride: JourneyRide) {
         guard let leg = ride.legs.first, ride.mode == .rail else { return nil }
-        (operatorName, number, trip, date) = (leg.line.operator, leg.hasNumber ? leg.number : "", leg.tripID, leg.serviceDate)
+        (operatorName, number, trip, date) = (
+            leg.line.operator,
+            leg.hasNumber ? leg.number : "",
+            leg.tripID,
+            leg.serviceDate
+        )
         (uic, toUic) = (ride.from.uic, ride.to.uic)
         (line, platform) = (leg.line.name, ride.from.quay.label)
         departure = (ride.from.timetabledDep ?? ride.from.expectedDep).map { Date(kante: $0) }
         section = TrainSplit(legs: ride.legs)?.destination
         if ride.from.hasOccupancy {
-            let f = TrainCrowd(first: Crowding.level(ride.from.occupancy.first), second: Crowding.level(ride.from.occupancy.second))
+            let f = TrainCrowd(
+                first: Crowding.level(ride.from.occupancy.first),
+                second: Crowding.level(ride.from.occupancy.second)
+            )
             if f.first != nil || f.second != nil { crowd = f }
         }
     }
@@ -45,21 +53,38 @@ nonisolated struct CoachOrder: Sendable {
 
     /// Something may be there when it is asked again soon.
     func retries(now: Date) -> Bool {
-        crowdFailed || (coaches == nil && (missing == .failed || (missing == .pending && !(availableFrom.map { $0.timeIntervalSince(now) > 60 } ?? false))))
+        crowdFailed ||
+            (coaches == nil &&
+                (missing == .failed ||
+                    (missing == .pending && !(availableFrom.map { $0.timeIntervalSince(now) > 60 } ?? false))))
     }
     /// Neither coaches nor a forecast, and none to come.
     func isNothing(now: Date) -> Bool {
-        coaches == nil && crowd == nil && !retries(now: now) && (missing == .operatorUnknown || missing == CoachOrder.Missing.none || missing == .noKey)
+        coaches == nil && crowd == nil && !retries(now: now) &&
+            (missing == .operatorUnknown || missing == CoachOrder.Missing.none || missing == .noKey)
     }
 
     /// What stands over the coaches, or for them.
     func caption(now: Date, retrying: Bool) -> String {
-        if coaches != nil { return placed ? String(localized: "Platform sector · Coach class") : String(localized: "Coach order · Sectors unknown") }
+        if coaches !=
+            nil
+        {
+            return placed ? String(localized: "Platform sector · Coach class") :
+                String(localized: "Coach order · Sectors unknown")
+        }
         if missing == .pending {
             let text = String(localized: "Coach order is published about 3 hours before the train starts")
-            return availableFrom.flatMap { $0 > now ? "\(text) (\(String(localized: "from \(SwissTime.clock($0.kanteSeconds))")))" : nil } ?? text
+            return availableFrom
+                .flatMap {
+                    $0 > now ? "\(text) (\(String(localized: "from \(SwissTime.clock($0.kanteSeconds))")))" : nil
+                } ?? text
         }
-        if missing == .failed { return retrying ? String(localized: "Loading coach order…") : String(localized: "Coach order couldn’t be loaded") }
+        if missing ==
+            .failed
+        {
+            return retrying ? String(localized: "Loading coach order…") :
+                String(localized: "Coach order couldn’t be loaded")
+        }
         return String(localized: "No coach order is published for this train")
     }
     static var nothing: String { String(localized: "No coach order or crowding forecast is published for this train") }
@@ -75,7 +100,11 @@ nonisolated struct CoachOrder: Sendable {
         // (a formation may end at the split: reaching that station alone never tells the part)
         if let section = q.section {
             let goal = TrainSplit.destinationKey(section)
-            for i in all.indices { all[i].reaches = all[i].reaches != false && all[i].goesTo.map(TrainSplit.destinationKey) == goal }
+            for i in all
+                .indices
+            {
+                all[i].reaches = all[i].reaches != false && all[i].goesTo.map(TrainSplit.destinationKey) == goal
+            }
         }
         coaches = all
         placed = all.contains { !$0.sectors.isEmpty }
@@ -89,7 +118,8 @@ nonisolated struct CoachOrder: Sendable {
     static func sectors(ofSection coaches: [TrainCoach]) -> [String] {
         if coaches.contains(where: \.sectors.isEmpty) { return [] }
         let other = Set(coaches.filter { $0.reaches != true }.flatMap(\.sectors))
-        return Set(coaches.filter { $0.reaches == true && !$0.closed && $0.hasSeats }.flatMap(\.sectors)).subtracting(other).sorted()
+        return Set(coaches.filter { $0.reaches == true && !$0.closed && $0.hasSeats }.flatMap(\.sectors))
+            .subtracting(other).sorted()
     }
 
     /// The published time where it can be: never later than about 3 hours before departure (a day too late is read 6 hours earlier).
@@ -109,7 +139,11 @@ nonisolated struct CoachOrder: Sendable {
         var hasAnswer: Bool { formation != nil || trip != nil }
 
         func coaches(for q: CoachQuery) -> [TrainCoach]? {
-            trip.map { TripFormation.coaches($0, at: q.uic, toUic: q.toUic) } ?? TrainFormation.coaches(formation, at: q.uic, toUic: q.toUic)
+            trip.map { TripFormation.coaches($0, at: q.uic, toUic: q.toUic) } ?? TrainFormation.coaches(
+                formation,
+                at: q.uic,
+                toUic: q.toUic
+            )
         }
     }
 }
@@ -119,36 +153,72 @@ nonisolated struct TripFormation: Decodable, Sendable {
     struct Stop: Decodable, Sendable {
         struct Station: Decodable, Sendable { var id: LooseString? }
         struct Coach: Decodable, Sendable {
-            var position: Int?, sector: String?, number: LooseString?, type: String?, classes: [Int]?, offers: [String]?, closed: Bool?
-            func id(at uic: String) -> String { number.flatMap { $0.value.isEmpty ? nil : "no:\($0.value)" } ?? "pos:\(position ?? 0)@\(uic)" }
+            var position: Int?, sector: String?, number: LooseString?, type: String?, classes: [Int]?, offers: [
+                String
+            ]?,
+                closed: Bool?
+            func id(at uic: String) -> String {
+                number
+                    .flatMap { $0.value.isEmpty ? nil : "no:\($0.value)" } ?? "pos:\(position ?? 0)@\(uic)"
+            }
         }
-        struct Destination: Decodable, Sendable { var id: LooseString?, name: String?, fromPosition: Int?, toPosition: Int? }
+        struct Destination: Decodable,
+            Sendable { var id: LooseString?, name: String?, fromPosition: Int?, toPosition: Int? }
         var station: Station?, coaches: [Coach]?, destinations: [Destination]?
     }
     var status: String?
     var availableFrom: String?
     var stops: [Stop]?
 
-    private static let kinds: [String: TrainCoach.Kind] = ["coach": .coach, "family": .coach, "restaurant": .restaurant, "couchette": .sleeper, "sleeper": .sleeper,
-                                                           "baggage": .luggage, "locomotive": .loco]
+    private static let kinds: [String: TrainCoach.Kind] = [
+        "coach": .coach,
+        "family": .coach,
+        "restaurant": .restaurant,
+        "couchette": .sleeper,
+        "sleeper": .sleeper,
+        "baggage": .luggage,
+        "locomotive": .loco
+    ]
 
     /// The coaches at stop `uic`; which of them stop at `toUic` by their numbers there, or by the part's destination.
     static func coaches(_ stops: [Stop], at uic: String, toUic: String) -> [TrainCoach]? {
-        func at(_ u: String) -> Stop? { stops.first { $0.station?.id?.value == u } }
+        func at(_ u: String) -> Stop? {
+            stops.first { $0.station?.id?.value == u }
+        }
         guard let here = at(uic), let list = here.coaches, !list.isEmpty else { return nil }
-        let goals = here.destinations ?? [], there = at(toUic)?.coaches.map { Set($0.filter { $0.type != "parked" }.map { $0.id(at: toUic) }) }
+        let goals = here.destinations ?? [],
+            there = at(toUic)?.coaches.map { Set($0.filter { $0.type != "parked" }.map { $0.id(at: toUic) }) }
         var out = list.enumerated().map { n, c -> TrainCoach in
-            let pos = c.position.flatMap { $0 == 0 ? nil : $0 } ?? n + 1, offers = Set(c.offers ?? []), classes = Set(c.classes ?? []), type = c.type ?? ""
+            let pos = c.position.flatMap { $0 == 0 ? nil : $0 } ?? n + 1, offers = Set(c.offers ?? []),
+                classes = Set(c.classes ?? []), type = c.type ?? ""
             // (a coach with seats but no class is none to send anyone to)
             let kind = !classes.isEmpty || (type != "coach" && type != "family") ? kinds[type] ?? .other : .other
-            let goal = goals.count > 1 ? goals.first { ($0.fromPosition ?? 0) <= pos && pos <= ($0.toPosition ?? 0) } : nil, id = c.id(at: uic)
-            let reaches: Bool? = goal?.id?.value == toUic ? true : there.map { $0.contains(c.id(at: toUic)) ? true : id.hasPrefix("pos:") ? (goals.count > 1 ? nil : true) : false } ?? nil
-            return TrainCoach(id: id, pos: pos, number: c.number.flatMap { Int($0.value) }.flatMap { $0 > 0 ? $0 : nil }, sectors: TrainFormation.sectorList(c.sector),
-                              classes: classes.isSuperset(of: [1, 2]) ? .both : classes.contains(1) ? .first : classes.contains(2) ? .second : nil,
-                              kind: kind, length: kind == .loco ? 18.5 : 26.5, closed: c.closed == true || type == "parked",
-                              wheelchair: offers.contains("wheelchair"), bike: offers.contains("bicycle") || offers.contains("bicycleReservation"),
-                              stroller: offers.contains("stroller"), family: type == "family" || offers.contains("family"), business: offers.contains("business"),
-                              lowFloor: offers.contains("lowFloor"), goesTo: goal?.name, reaches: reaches)
+            let goal = goals.count > 1 ? goals
+                .first { ($0.fromPosition ?? 0) <= pos && pos <= ($0.toPosition ?? 0) } : nil, id = c.id(at: uic)
+            let reaches: Bool? = goal?.id?.value == toUic ? true : there
+                .map {
+                    $0.contains(c.id(at: toUic)) ? true : id.hasPrefix("pos:") ? (goals.count > 1 ? nil : true) : false
+                } ??
+                nil
+            return TrainCoach(
+                id: id,
+                pos: pos,
+                number: c.number.flatMap { Int($0.value) }.flatMap { $0 > 0 ? $0 : nil },
+                sectors: TrainFormation.sectorList(c.sector),
+                classes: classes.isSuperset(of: [1, 2]) ? .both : classes.contains(1) ? .first : classes
+                    .contains(2) ? .second : nil,
+                kind: kind,
+                length: kind == .loco ? 18.5 : 26.5,
+                closed: c.closed == true || type == "parked",
+                wheelchair: offers.contains("wheelchair"),
+                bike: offers.contains("bicycle") || offers.contains("bicycleReservation"),
+                stroller: offers.contains("stroller"),
+                family: type == "family" || offers.contains("family"),
+                business: offers.contains("business"),
+                lowFloor: offers.contains("lowFloor"),
+                goesTo: goal?.name,
+                reaches: reaches
+            )
         }
         if !out.contains(where: { $0.reaches == true }) { for i in out.indices { out[i].reaches = nil } }
         return out.sorted { $0.pos < $1.pos }
@@ -165,12 +235,12 @@ final class CoachOrderModel {
 
     private static var kept: [CoachQuery: (order: CoachOrder, until: Date)] = [:]
 
-    func run(_ q: CoachQuery, engineHasCrowd: Bool) async {
+    func run(_ q: CoachQuery) async {
         if let hit = Self.kept[q], hit.until > AppClock.now { order = hit.order; retrying = false; return }
         order = nil
         var tries = 0
         while !Task.isCancelled {
-            let got = await Self.load(q, engineHasCrowd: engineHasCrowd), now = AppClock.now
+            let got = await Self.load(q), now = AppClock.now
             if Task.isCancelled { return }
             retrying = got.retries(now: now) && tries < Self.retryS.count
             order = got
@@ -183,24 +253,30 @@ final class CoachOrderModel {
                     Self.kept[q] = (got, now.addingTimeInterval(Self.keptS))
                 }
                 // (published later: asked for then, if the strip is still open)
-                guard got.missing == .pending, let from = got.availableFrom, case let wait = from.timeIntervalSince(now) + 20, wait > 0, wait < 3 * 3600 else { return }
+                guard got.missing == .pending, let from = got.availableFrom,
+                      case let wait = from.timeIntervalSince(now) + 20, wait > 0, wait < 3 * 3600 else { return }
                 try? await Task.sleep(for: .seconds(wait))
             }
         }
     }
 
-    @concurrent private nonisolated static func load(_ q: CoachQuery, engineHasCrowd: Bool) async -> CoachOrder {
+    @concurrent private nonisolated static func load(_ q: CoachQuery) async -> CoachOrder {
         async let found = formation(q)
-        async let crowd = crowding(q, engineHasCrowd: engineHasCrowd)
+        async let crowd = crowding(q)
         var out = await CoachOrder(found, for: q)
         (out.crowd, out.crowdFailed) = await crowd
         return out
     }
 
-    private nonisolated static func crowding(_ q: CoachQuery, engineHasCrowd: Bool) async -> (TrainCrowd?, Bool) {
-        if engineHasCrowd, let crowd = q.crowd { return (crowd, false) }
+    /// The engine's word; the station board of transport.opendata.ch where the engine has none for this train.
+    private nonisolated static func crowding(_ q: CoachQuery) async -> (TrainCrowd?, Bool) {
+        if let crowd = q.crowd { return (crowd, false) }
         guard let dep = q.departure, !q.uic.isEmpty else { return (nil, false) }
-        do { return (try await TrainFormationStore.shared.crowd(uic: q.uic, number: q.number, line: q.line, platform: q.platform, departure: dep), false) } catch { return (nil, true) }
+        do { return (
+            try await TrainFormationStore.shared
+                .crowd(uic: q.uic, number: q.number, line: q.line, platform: q.platform, departure: dep),
+            false
+        ) } catch { return (nil, true) }
     }
 
     private nonisolated static func formation(_ q: CoachQuery) async -> CoachOrder.Found {
@@ -213,11 +289,15 @@ final class CoachOrderModel {
         case .noFormation, .unplaced, .pending: own.missing = CoachOrder.Missing.none
         case nil: break
         }
-        if q.trip.isEmpty || r.formation?.vehicles.contains(where: { $0.stops.contains { $0.uic == q.uic } }) == true { return own }
+        if q.trip.isEmpty || r.formation?.vehicles
+            .contains(where: { $0.stops.contains { $0.uic == q.uic } }) == true { return own }
         let alt = await trip(q)
         if alt.trip != nil { return alt }
         if own.formation != nil { return own }
-        return CoachOrder.Found(missing: merged(own: own.missing, other: alt.missing), availableFrom: CoachOrder.published(alt.availableFrom, departure: q.departure))
+        return CoachOrder.Found(
+            missing: merged(own: own.missing, other: alt.missing),
+            availableFrom: CoachOrder.published(alt.availableFrom, departure: q.departure)
+        )
     }
 
     /// Why there are none, where neither service has them. `other` nil: it does not know the trip.
@@ -227,14 +307,18 @@ final class CoachOrderModel {
         case CoachOrder.Missing.none?: return CoachOrder.Missing.none
         case nil: return own == .failed ? .failed : CoachOrder.Missing.none
         case .failed: return own == .operatorUnknown ? .operatorUnknown : .failed
-        default: return own == .failed ? .failed : own == CoachOrder.Missing.none ? CoachOrder.Missing.none : .operatorUnknown
+        default: return own == .failed ? .failed : own == CoachOrder.Missing.none ? CoachOrder.Missing
+            .none : .operatorUnknown
         }
     }
 
     private nonisolated static func trip(_ q: CoachQuery) async -> CoachOrder.Found {
         var c = URLComponents(string: "https://transport.opendata.ch/v1/formation")!
         c.queryItems = [URLQueryItem(name: "id", value: q.trip), URLQueryItem(name: "date", value: q.date)]
-        guard let url = c.url, let (data, response) = try? await SearchHTTP.session.data(for: URLRequest(url: url, timeoutInterval: 8), upTo: TrainFormationStore.maxBytes) else { return .init(missing: .failed) }
+        guard let url = c.url, let (data, response) = try? await SearchHTTP.session.data(
+            for: URLRequest(url: url, timeoutInterval: 8),
+            upTo: TrainFormationStore.maxBytes
+        ) else { return .init(missing: .failed) }
         return read(data, status: (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
@@ -244,7 +328,8 @@ final class CoachOrderModel {
             return .init(missing: status == 404 ? CoachOrder.Missing.none : .failed)
         }
         switch a.status {
-        case "available": return a.stops.flatMap { $0.isEmpty ? nil : CoachOrder.Found(trip: $0) } ?? .init(missing: CoachOrder.Missing.none)
+        case "available": return a.stops
+            .flatMap { $0.isEmpty ? nil : CoachOrder.Found(trip: $0) } ?? .init(missing: CoachOrder.Missing.none)
         case "pending": return .init(missing: .pending, availableFrom: a.availableFrom.flatMap(date))
         case "unsupported": return .init(missing: .operatorUnknown)
         case "unknown": return .init(missing: nil)
@@ -254,6 +339,9 @@ final class CoachOrderModel {
     }
 
     private nonisolated static func date(_ iso: String) -> Date? {
-        (try? Date(iso, strategy: .iso8601)) ?? (try? Date(iso, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+        (try? Date(iso, strategy: .iso8601)) ?? (try? Date(
+            iso,
+            strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        ))
     }
 }

@@ -20,25 +20,52 @@ struct ExplorePage: View {
     @State private var notesHeight: CGFloat = 0
     private let gallery = ExploreGallery.shared
     #if DEBUG
-    @State private var store = ExploreScenes.standIn == nil ? ExploreStore() : ExploreStore { ExploreData() }
+        @State private var store = ExploreScenes.standIn == nil ? ExploreStore() : ExploreStore { ExploreData() }
     #else
-    @State private var store = ExploreStore()
+        @State private var store = ExploreStore()
     #endif
 
     var body: some View {
         GeometryReader { g in
-            let safe = g.safeAreaInsets, whole = CGSize(width: g.size.width, height: g.size.height + safe.top + safe.bottom), now = AppClock.now
-            let picks = gallery.picks(for: store.cover + store.more + store.later, now: now, without: Set(tileKinds.compactMap { tilePhoto($0, now)?.file }))
+            let safe = g.safeAreaInsets, whole = CGSize(
+                width: g.size.width,
+                height: g.size.height + safe.top + safe.bottom
+            ), now = AppClock.now
+            let picks = gallery.picks(
+                for: store.cover + store.more + store.later,
+                now: now,
+                without: Set(tileKinds.compactMap { tilePhoto($0, now)?.file })
+            )
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    ExploreCover(list: store.cover, picks: picks, opening: opening(now), data: store.data, lack: store.lack, isTodayOver: store.isTodayOver, size: CGSize(width: whole.width, height: coverHeight(whole)),
-                                 clock: safe.top, foot: typeSize.isAccessibilitySize ? foot : 0, softEnd: softEnd(whole), isShown: isShown, looksAt: { store.inFront = $0 }) { app.open(.suggestion($0)) }
+                    ExploreCover(
+                        list: store.cover,
+                        picks: picks,
+                        opening: opening(now),
+                        data: store.data,
+                        lack: store.lack,
+                        isTodayOver: store.isTodayOver,
+                        size: CGSize(width: whole.width, height: coverHeight(whole)),
+                        clock: safe.top,
+                        foot: typeSize.isAccessibilitySize ? foot : 0,
+                        softEnd: softEnd(whole),
+                        isShown: isShown,
+                        looksAt: { store.inFront = $0 }
+                    ) { app.open(.suggestion($0)) }
                         .modifier(MeetsClock(name: "cover", list: underClock, softEnd: softEnd(whole)))
-                    notes.padding(.horizontal, 20).onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { notesHeight = $0 }
+                    notes.padding(.horizontal, 20)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { notesHeight = $0 }
                     tiles(now).padding(.top, notesHeight > 0 ? 16 : -Self.overlap)
                     // (a plain ground needs less room than a photo)
                     shelf("More ideas near you", store.more, picks, whole, height: 280, name: "more").padding(.top, 44)
-                    shelf(store.isLaterWeekend ? "For the weekend" : "Good for tomorrow", store.later, picks, whole, height: 400, name: "later").padding(.top, 44)
+                    shelf(
+                        store.isLaterWeekend ? "For the weekend" : "Good for tomorrow",
+                        store.later,
+                        picks,
+                        whole,
+                        height: 400,
+                        name: "later"
+                    ).padding(.top, 44)
                     sources.padding(.horizontal, 20).padding(.top, 28)
                 }
                 .padding(.top, -safe.top)
@@ -49,12 +76,14 @@ struct ExplorePage: View {
             .modifier(TopEdge(list: underClock))
             .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: foot - app.footInset) }
             .blurredFoot(strip: app.stripHeight, hasPhotos: true)
-            .task(id: whole) { await gallery.warm(CGSize(width: whole.width, height: coverHeight(whole)), scale: scale) }
+            .task(id: whole) { await gallery.warm(CGSize(width: whole.width, height: coverHeight(whole)), scale: scale)
+            }
         }
         // (it may only be made as it is opened)
         .onChange(of: isShown, initial: true) { was, now in if now { gallery.retry() } else if was { store.leave() } }
         .task(id: watch) { await keepUpToDate() }
-        .task(id: [isShown, app.location.isAuthorized]) { if isShown { await app.location.keepFixGood(for: "explore") } }
+        .task(id: [isShown, app.location.isAuthorized]) { if isShown { await app.location.keepFixGood(for: "explore") }
+        }
     }
 
     // MARK: Heights
@@ -67,27 +96,54 @@ struct ExplorePage: View {
     /// So high that at rest the strip lies over the first tile alone, whose name one reads above it. With very large text the words need all of the
     /// screen: the cover fills it, and the strip lies over the photo below them.
     private func coverHeight(_ screen: CGSize) -> CGFloat {
-        typeSize.isAccessibilitySize ? screen.height : max(300, screen.height - foot - Self.peek + (notesHeight > 0 ? -notesHeight - 16 : Self.overlap))
+        typeSize.isAccessibilitySize ? screen.height : max(
+            300,
+            screen.height - foot - Self.peek + (notesHeight > 0 ? -notesHeight - 16 : Self.overlap)
+        )
     }
 
     /// The cover's last points, in which it goes over into the page.
-    private func softEnd(_ screen: CGSize) -> CGFloat { min(124, max(84, coverHeight(screen) * 0.17)) }
+    private func softEnd(_ screen: CGSize) -> CGFloat {
+        min(124, max(84, coverHeight(screen) * 0.17))
+    }
 
-    private func opening(_ now: Date) -> ExplorePhoto? { gallery.photos.ofKind(ExploreGallery.opening(now), now, missing: gallery.shelf.missing) }
+    private func opening(_ now: Date) -> ExplorePhoto? {
+        gallery.photos.ofKind(
+            ExploreGallery.opening(now),
+            now,
+            missing: gallery.shelf.missing
+        )
+    }
 
     // MARK: Further down
 
     /// What has no photo, and the days to come: cards beside each other.
-    @ViewBuilder private func shelf(_ title: LocalizedStringKey, _ list: [Suggestion], _ picks: [String: ExplorePhotos.Pick], _ screen: CGSize, height: CGFloat, name: String) -> some View {
+    @ViewBuilder private func shelf(
+        _ title: LocalizedStringKey,
+        _ list: [Suggestion],
+        _ picks: [String: ExplorePhotos.Pick],
+        _ screen: CGSize,
+        height: CGFloat,
+        name: String
+    ) -> some View {
         if !list.isEmpty {
-            let isLarge = typeSize.isAccessibilitySize, size = CGSize(width: isLarge ? screen.width - 40 : min(300, screen.width - 72), height: isLarge ? 520 : height)
+            let isLarge = typeSize.isAccessibilitySize, size = CGSize(
+                width: isLarge ? screen.width - 40 : min(300, screen.width - 72),
+                height: isLarge ? 520 : height
+            )
             VStack(alignment: .leading, spacing: 14) {
                 Text(title).font(.title.bold()).padding(.horizontal, 20).accessibilityAddTraits(.isHeader)
                 ScrollView(.horizontal) {
                     HStack(spacing: 12) {
                         ForEach(list) { s in
                             // (the same place on both days is two cards)
-                            ExploreCard(suggestion: s, pick: picks[s.id], data: store.data, room: size.height - 36, margins: EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18)) { app.open(.suggestion($0)) }
+                            ExploreCard(
+                                suggestion: s,
+                                pick: picks[s.id],
+                                data: store.data,
+                                room: size.height - 36,
+                                margins: EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18)
+                            ) { app.open(.suggestion($0)) }
                                 .frame(width: size.width, height: size.height)
                                 .clipShape(.rect(cornerRadius: 30, style: .continuous))
                                 .modifier(ZoomSource(id: s.id, zoom: zoom, corner: 30))
@@ -116,7 +172,10 @@ struct ExplorePage: View {
     }
 
     private var notes: some View {
-        VStack(alignment: .leading, spacing: 8) { if store.isReady { noteLines } }.padding(.top, store.isReady && (store.isUnanswered || store.isAroundMap) ? 16 : 0)
+        VStack(alignment: .leading, spacing: 8) { if store.isReady { noteLines } }.padding(
+            .top,
+            store.isReady && (store.isUnanswered || store.isAroundMap) ? 16 : 0
+        )
     }
 
     @ViewBuilder private var noteLines: some View {
@@ -132,10 +191,12 @@ struct ExplorePage: View {
         }
         if store.isAroundMap {
             VStack(alignment: .leading, spacing: 0) {
-                Text("From the middle of the map, as your location is not known.").font(.footnote).foregroundStyle(.secondary).wholeText()
+                Text("From the middle of the map, as your location is not known.").font(.footnote)
+                    .foregroundStyle(.secondary).wholeText()
                 if app.location.authorization == .notDetermined || isNowhere {
                     Button { app.location.start() } label: {
-                        Text("Use my location").font(.subheadline.weight(.medium)).foregroundStyle(Palette.accentInk).frame(minHeight: 44).contentShape(Rectangle())
+                        Text("Use my location").font(.subheadline.weight(.medium)).foregroundStyle(Palette.accentInk)
+                            .frame(minHeight: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.words)
                 }
@@ -146,7 +207,12 @@ struct ExplorePage: View {
     // MARK: The tiles
 
     /// Bikes in place of skis while there is no snow.
-    private var tileKinds: [ExploreTile] { [SportTrip.isSkiSeason(AppClock.now) ? .skiing : .biking, .hiking, .events, .trips] }
+    private var tileKinds: [ExploreTile] { [
+        SportTrip.isSkiSeason(AppClock.now) ? .skiing : .biking,
+        .hiking,
+        .events,
+        .trips
+    ] }
 
     /// The season's over the whole width, two beside each other (below each other with very large text), and one wide again.
     private func tiles(_ now: Date) -> some View {
@@ -156,7 +222,7 @@ struct ExplorePage: View {
             if typeSize.isAccessibilitySize {
                 ForEach(kinds[1...]) { tile($0, now, height: 200) }
             } else {
-                HStack(spacing: 12) { ForEach(kinds[1...2]) { tile($0, now, height: 210) } }
+                HStack(spacing: 12) { ForEach(kinds[1 ... 2]) { tile($0, now, height: 210) } }
                 tile(kinds[3], now, height: 210)
             }
         }
@@ -165,7 +231,13 @@ struct ExplorePage: View {
 
     /// Another one than the page opens with, where there are more; the suggestions have others again.
     private func tilePhoto(_ t: ExploreTile, _ now: Date) -> ExplorePhoto? {
-        gallery.photos.ofTile(t.photoKind, now, isTitleLeft: direction == .leftToRight, without: Set([opening(now)?.file].compactMap(\.self)), missing: gallery.shelf.missing)
+        gallery.photos.ofTile(
+            t.photoKind,
+            now,
+            isTitleLeft: direction == .leftToRight,
+            without: Set([opening(now)?.file].compactMap(\.self)),
+            missing: gallery.shelf.missing
+        )
     }
 
     private func tile(_ t: ExploreTile, _ now: Date, height: CGFloat) -> some View {
@@ -201,18 +273,29 @@ struct ExplorePage: View {
     /// A picture without a position (`ExploreScenes`).
     private var isNowhere: Bool {
         #if DEBUG
-        ExploreScenes.isNowhere
+            ExploreScenes.isNowhere
         #else
-        false
+            false
         #endif
     }
     private var isBarrierFree: Bool { settings.settings.effective.stepFree }
-    private var options: Int { [settings.settings.planOptions.hashValue, settings.settings.lessOutside.hashValue].hashValue }
+    private var options: Int {
+        [settings.settings.planOptions.hashValue, settings.settings.lessOutside.hashValue].hashValue
+    }
     private var asksLifts: Bool { outdoors.ski.lifts?.isOn == true }
 
     private var watch: Watch {
-        Watch(isShown: isShown, on: [Addon.events, .ski, .mtb, .hiking].map(addons.isEnabled), isPosition: isPosition, isBarrierFree: isBarrierFree, options: options,
-              tags: settings.settings.eventTags, newcomer: settings.settings.newcomer, asksLifts: asksLifts, clock: app.clockEra)
+        Watch(
+            isShown: isShown,
+            on: [Addon.events, .ski, .mtb, .hiking].map(addons.isEnabled),
+            isPosition: isPosition,
+            isBarrierFree: isBarrierFree,
+            options: options,
+            tags: settings.settings.eventTags,
+            newcomer: settings.settings.newcomer,
+            asksLifts: asksLifts,
+            clock: app.clockEra
+        )
     }
 
     /// Where the traveller is, when that is known well enough: a new fix is waited for, for a moment, as the last one may be from another town
@@ -222,7 +305,8 @@ struct ExplorePage: View {
         guard !isNowhere, service.isAuthorized else { return nil }
         if service.goodFix == nil {
             let end = ContinuousClock.now + .seconds(3)
-            while service.goodFix == nil, .now < end, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
+            while service.goodFix == nil, .now < end,
+                  !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
         }
         return service.goodFix?.coordinate
     }
@@ -234,7 +318,7 @@ struct ExplorePage: View {
         await events.load()
         await gallery.load() // (which have a photo decides who comes on the cover)
         #if DEBUG
-        if ExploreScenes.isWaiting { store.patience = .seconds(3600) }
+            if ExploreScenes.isWaiting { store.patience = .seconds(3600) }
         #endif
         let ask = ExploreStore.engine(app), ski = outdoors.ski
         var openLifts: ((String) async -> Int?)?
@@ -244,14 +328,34 @@ struct ExplorePage: View {
             guard !Task.isCancelled else { return }
             let now = AppClock.now
             var kinds: Set<Suggestion.Kind> = [.trip]
-            for (addon, kind) in [(Addon.events, Suggestion.Kind.event), (.ski, .ski), (.mtb, .bike), (.hiking, .hike)] where addons.isEnabled(addon) { kinds.insert(kind) }
-            let c = ExploreStore.Circumstances(here: SportPoint(here ?? app.map.center), isPosition: here != nil, kinds: kinds, isBarrierFree: isBarrierFree, tags: Set(settings.settings.eventTags),
-                                               events: kinds.contains(.event) ? events.visible(for: settings.settings, now: now) : [], options: options,
-                                               pictured: { day in gallery.photos.pictured(store.data.trips, day, shelf: gallery.shelf, isOnline: app.journeys.takesPhotos) },
-                                               own: { day in gallery.photos.own(store.data.trips, day, shelf: gallery.shelf, isOnline: app.journeys.takesPhotos) })
+            for (addon, kind) in [(Addon.events, Suggestion.Kind.event), (.ski, .ski), (.mtb, .bike), (.hiking, .hike)]
+                where addons.isEnabled(addon) { kinds.insert(kind) }
+            let c = ExploreStore.Circumstances(
+                here: SportPoint(here ?? app.map.center),
+                isPosition: here != nil,
+                kinds: kinds,
+                isBarrierFree: isBarrierFree,
+                tags: Set(settings.settings.eventTags),
+                events: kinds.contains(.event) ? events.visible(for: settings.settings, now: now) : [],
+                options: options,
+                pictured: { day in gallery.photos.pictured(
+                    store.data.trips,
+                    day,
+                    shelf: gallery.shelf,
+                    isOnline: app.journeys.takesPhotos
+                ) },
+                own: { day in gallery.photos.own(
+                    store.data.trips,
+                    day,
+                    shelf: gallery.shelf,
+                    isOnline: app.journeys.takesPhotos
+                ) }
+            )
             await store.update(c, now: now, openLifts: openLifts, ask: ask)
             #if DEBUG
-            if let i = ExploreScenes.opens, store.cover.indices.contains(i) { ExploreScenes.opens = nil; app.open(.suggestion(store.cover[i])); return }
+                if let i = ExploreScenes.opens,
+                   store.cover.indices
+                       .contains(i) { ExploreScenes.opens = nil; app.open(.suggestion(store.cover[i])); return }
             #endif
             try? await Task.sleep(for: .seconds(60))
         }
@@ -261,7 +365,9 @@ struct ExplorePage: View {
 /// The photos that lie under the clock now. (Read only by what changes with it: the page itself would be made anew in the middle of a scroll.)
 @Observable
 private final class UnderClock {
-    @ObservationIgnored var names: Set<String> = ["cover"] { didSet { if names.isEmpty != oldValue.isEmpty { change() } } }
+    @ObservationIgnored var names: Set<String> = ["cover"] {
+        didSet { if names.isEmpty != oldValue.isEmpty { change() } }
+    }
     private(set) var isOn = true
     @ObservationIgnored private var leaving: Task<Void, Never>?
 
@@ -289,7 +395,11 @@ private struct MeetsClock: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: Bool.self) { [softEnd] in let f = $0.frame(in: .global); return f.minY < 43 && f.maxY - softEnd * 0.6 > 29 } action: { if $0 { list.names.insert(name) } else { list.names.remove(name) } }
+            .onGeometryChange(for: Bool.self) { [softEnd] in
+                let f = $0.frame(in: .global); return f.minY < 43 && f.maxY - softEnd * 0.6 > 29
+            } action: {
+                if $0 { list.names.insert(name) } else { list.names.remove(name) }
+            }
             .onDisappear { list.names.remove(name) }
     }
 }
@@ -300,7 +410,8 @@ private struct TopEdge: ViewModifier {
     @Environment(AppModel.self) private var app
 
     func body(content: Content) -> some View {
-        content.scrollEdgeEffectHidden(list.isOn, for: .top).onChange(of: list.isOn, initial: true) { app.photoTop.page = list.isOn }
+        content.scrollEdgeEffectHidden(list.isOn, for: .top)
+            .onChange(of: list.isOn, initial: true) { app.photoTop.page = list.isOn }
     }
 }
 
@@ -359,10 +470,14 @@ private struct TileLabel: View {
 
     var body: some View {
         PhotoPoster(photo: photo, edge: .top, meetsClock: true, height: isFirst ? 0.3 : 0.5) {
-            Text(tile.title).font(.title2.bold()).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).goesUnderClock()
-            .foregroundStyle(.white)
-            .dynamicTypeSize(...DynamicTypeSize.accessibility3)
-            .padding(16)
+            Text(tile.title).font(.title2.bold()).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.leading)
+                .frame(
+                    maxWidth: .infinity,
+                    alignment: .leading
+                ).goesUnderClock()
+                .foregroundStyle(.white)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+                .padding(16)
         }
         .clipShape(.rect(cornerRadius: 26, style: .continuous))
         .contentShape(.rect(cornerRadius: 26, style: .continuous))
@@ -386,8 +501,21 @@ extension ExploreData.Trip {
     /// It on its own page, with what is known of it.
     var place: AppPlace {
         // (`kept`: our server is asked for the rest, a photo and a phone number)
-        AppPlace(id: "trip:\(id)", name: name, subtitle: town.isEmpty ? nil : town, coordinate: at.coordinate, kind: .poi, symbol: Self.symbol(kind), category: ExploreText.englishKind(kind),
-                 info: [PlaceInfo.openingHours: hours, PlaceInfo.website: website, PlaceInfo.wheelchair: wheelchair, PlaceInfo.kept: "1"].filter { !$0.value.isEmpty })
+        AppPlace(
+            id: "trip:\(id)",
+            name: name,
+            subtitle: town.isEmpty ? nil : town,
+            coordinate: at.coordinate,
+            kind: .poi,
+            symbol: Self.symbol(kind),
+            category: ExploreText.englishKind(kind),
+            info: [
+                PlaceInfo.openingHours: hours,
+                PlaceInfo.website: website,
+                PlaceInfo.wheelchair: wheelchair,
+                PlaceInfo.kept: "1"
+            ].filter { !$0.value.isEmpty }
+        )
     }
 
     static func symbol(_ kind: String) -> String {
@@ -409,14 +537,18 @@ extension ExploreStore {
     /// Asks the engine as the journeys do, with the traveller's settings.
     static func engine(_ app: AppModel) -> Ask {
         #if DEBUG
-        if ExploreScenes.isWaiting { return { _, _, _ in try await Task.sleep(for: .seconds(3600)); return .none } }
+            if ExploreScenes.isWaiting { return { _, _, _ in try await Task.sleep(for: .seconds(3600)); return .none } }
         #endif
         let engine = JourneyEngine(app.kante)
         return { to, from, at in
             let settings = app.settings.settings
             return try await ExploreTravel.ask(at, now: AppClock.now) { query in
-                try await JourneyTrip(from: JourneyEnd(title: "", at: from.coordinate), to: JourneyEnd(title: to.name, at: to.at.coordinate), query: query,
-                                      options: settings.planOptions, lessOutside: settings.lessOutside).plan(engine, shelter: .bundled).result?.best
+                try await JourneyTrip(from: JourneyEnd(title: "", at: from.coordinate), to: JourneyEnd(
+                    title: to.name,
+                    at: to.at.coordinate
+                ), query: query,
+                options: settings.planOptions,
+                lessOutside: settings.lessOutside).plan(engine).result?.best
             }
         }
     }

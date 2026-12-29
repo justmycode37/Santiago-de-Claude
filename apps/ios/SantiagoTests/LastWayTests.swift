@@ -18,7 +18,8 @@ final class LastWayTests: XCTestCase {
     }
 
     func testWarnedOnceAgainWhenSoonerOrGoneAndAskedEveryMinuteFromTheWarningOn() {
-        var now = at("23:00"), last = way("00:11"), asks = LastWayAsks(), told = LastWayTold(), n = 0, said: [LastWayTold.News] = []
+        var now = at("23:00"), last = way("00:11"), asks = LastWayAsks(), told = LastWayTold(), n = 0,
+            said: [LastWayTold.News] = []
         func until(_ time: String) {
             while now < at(time) {
                 if let turn = asks.ask(from: here, key: key, now: now) { n += 1; asks.answered(turn, .found(last)) }
@@ -44,7 +45,11 @@ final class LastWayTests: XCTestCase {
         last = way("23:26")
         until("00:01")
         XCTAssertEqual(asks.last?.says(now: now), .left(at("23:26")))
-        XCTAssertEqual(said.dropFirst(2), [.hasLeft(at("23:26"))], "that one too, on the walk to its stop and after its old time")
+        XCTAssertEqual(
+            said.dropFirst(2),
+            [.hasLeft(at("23:26"))],
+            "that one too, on the walk to its stop and after its old time"
+        )
         until("00:05")
         XCTAssertEqual(said.count, 3, "said once")
     }
@@ -106,7 +111,11 @@ final class LastWayTests: XCTestCase {
 
     func testAnAnswerThatComesTooLateAndOneGivenUp() {
         var asks = LastWayAsks()
-        let now = at("22:00"), first = asks.ask(from: here, key: key, now: now)!, second = asks.ask(from: here, key: key, now: now + 600)!
+        let now = at("22:00"), first = asks.ask(from: here, key: key, now: now)!, second = asks.ask(
+            from: here,
+            key: key,
+            now: now + 600
+        )!
         XCTAssertFalse(asks.answered(first, .found(way("23:56"))))
         XCTAssertNil(asks.last)
         asks.gaveUp(second)
@@ -142,7 +151,12 @@ final class LastWayTests: XCTestCase {
     func testTheSpeedIsThatOfThePositions() throws {
         let t = at("22:00")
         // (a tram at a stop: 10 m/s until now, and the phone says 0)
-        let fixes = (0..<10).map { LiveFix(coordinate: .init(latitude: 46.95 + Double($0) * 0.0009, longitude: 7.44), accuracy: 5, time: (t - 90 + Double($0) * 10) * 1000, speed: 0) }
+        let fixes = (0 ..< 10).map { LiveFix(
+            coordinate: .init(latitude: 46.95 + Double($0) * 0.0009, longitude: 7.44),
+            accuracy: 5,
+            time: (t - 90 + Double($0) * 10) * 1000,
+            speed: 0
+        ) }
         XCTAssertGreaterThan(try XCTUnwrap(LastWay.speed(fixes, now: t)), LastWay.ridingMps)
         XCTAssertNil(LastWay.speed(fixes, now: t + 200), "of a while ago")
     }
@@ -151,7 +165,11 @@ final class LastWayTests: XCTestCase {
         let l = way("00:11"), on = LatLon(lat: 46.9527, lon: 7.44) // 300 m
         XCTAssertEqual(l.departure(from: here, now: at("23:00"))?.timeIntervalSince1970, l.leave)
         XCTAssertEqual(l.departure(from: nil, now: at("23:00"))?.timeIntervalSince1970, l.leave)
-        XCTAssertEqual(try XCTUnwrap(l.departure(from: on, now: at("23:00"))).timeIntervalSince1970, l.leave - 300, accuracy: 2)
+        XCTAssertEqual(
+            try XCTUnwrap(l.departure(from: on, now: at("23:00"))).timeIntervalSince1970,
+            l.leave - 300,
+            accuracy: 2
+        )
         XCTAssertNil(l.departure(from: on, now: at("23:58")), "now")
     }
 
@@ -181,7 +199,7 @@ final class LastWayTests: XCTestCase {
     func testWhatTheReminderHasSaidIsNotSaidAgain() {
         var told = LastWayTold()
         let r = LastWayReminder(way: way("00:11"))
-        for s in 0..<3 {
+        for s in 0 ..< 3 {
             told.hasCome(r)
             XCTAssertNil(told.news(way("00:13"), now: at("23:31", Double(s) * 10)))
         }
@@ -199,13 +217,21 @@ final class LastWayTests: XCTestCase {
         XCTAssertEqual(gone.news(way("23:26"), now: now, booked: r), .hasLeft(at("23:26")))
         XCTAssertNil(gone.news(way("23:26"), now: now + 10))
         var fresh = LastWayTold()
-        XCTAssertEqual(fresh.news(way("23:26"), now: now, booked: r), .hasLeft(at("23:26")), "just opened: only the reminder knows of the other one")
+        XCTAssertEqual(
+            fresh.news(way("23:26"), now: now, booked: r),
+            .hasLeft(at("23:26")),
+            "just opened: only the reminder knows of the other one"
+        )
         var late = LastWayTold()
         XCTAssertEqual(late.news(way("23:38"), now: now, booked: r), .leaveBy(at("23:28")), "to be caught in a hurry")
         XCTAssertNil(late.news(way("23:38"), now: now + 10))
         XCTAssertNil(late.news(way("23:38"), now: at("23:39")), "said once")
         var sooner = LastWayTold()
-        XCTAssertEqual(sooner.news(way("00:09"), now: now, booked: r), .leaveBy(at("23:59")), "within the half hour by now")
+        XCTAssertEqual(
+            sooner.news(way("00:09"), now: now, booked: r),
+            .leaveBy(at("23:59")),
+            "within the half hour by now"
+        )
         var none = LastWayTold()
         XCTAssertNil(none.news(way("23:26"), now: now), "nobody counted on it")
     }

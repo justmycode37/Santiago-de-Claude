@@ -64,7 +64,9 @@ extension SearchStore {
     }
 
     /// What the trip on the page is asked for by.
-    private var tripAsked: [String?] { [app?.from?.id, app?.to?.id] + (app?.journeys.vias.map { "\($0.place.latitude),\($0.place.longitude)" } ?? []) }
+    private var tripAsked: [String?] {
+        [app?.from?.id, app?.to?.id] + (app?.journeys.vias.map { "\($0.place.latitude),\($0.place.longitude)" } ?? [])
+    }
 }
 
 extension TrackingStore {
@@ -77,14 +79,19 @@ extension TrackingStore {
         return switch end {
         case .from: app.to != nil && journeys.detour?.from == nil
         case .to: app.to != nil && journeys.detour?.to == nil
-        case .via: takesViaPlace
+        case .via: true
         }
     }
 
     /// A pin of the journey on the map was let go at `c`. The trip under way ends for the new one, if they say so.
     func movePin(_ end: TripEnd, to c: CLLocationCoordinate2D, isFollowed: Bool, _ search: SearchStore) -> Bool {
         guard isFollowed else { return search.movePin(end, to: c) }
-        guard let own, let place = search.pinPlace(end, at: c, from: own.startsHere ? nil : own.from?.place, to: own.to.place) else { return false }
+        guard let own, let place = search.pinPlace(
+            end,
+            at: c,
+            from: own.startsHere ? nil : own.from?.place,
+            to: own.to.place
+        ) else { return false }
         search.moved = MovedPin(end: end, place: place, isAsking: true)
         if isArrived { endAndMove(search) } // (nothing is lost)
         return true
@@ -109,7 +116,12 @@ struct MovedPinQuestion: ViewModifier {
     @Environment(TrackingStore.self) private var tracking
 
     func body(content: Content) -> some View {
-        content.modifier(EndFollowing(asks: Binding { search.moved?.isAsking == true && app.sheetIsUp(search) == isInSheet } set: { _ in }, trip: tracking.underWay ?? "",
-                                      keep: { search.moved = nil }) { Haptics.play(.toggle(false)); tracking.endAndMove(search) })
+        content
+            .modifier(EndFollowing(asks: Binding { search.moved?.isAsking == true && app.sheetIsUp(search) == isInSheet
+                } set: { _ in }, trip: tracking.underWay ?? "",
+                keep: { search.moved = nil })
+            {
+                Haptics.play(.toggle(false)); tracking.endAndMove(search)
+                })
     }
 }

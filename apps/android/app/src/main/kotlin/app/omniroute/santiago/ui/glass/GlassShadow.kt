@@ -31,8 +31,8 @@ internal fun erfApprox(x: Float): Float {
 }
 
 /**
- * Exact analytical Gaussian straight-edge shadow coverage `0.5 * (1 - erf(d / (sigma * sqrt(2))))`
- * matching `shader-reference.hlsl` / `GlassShaders.kt` (`shadowCover`).
+ * Exact analytical Gaussian straight-edge shadow coverage `0.5 * (1 - erf(d / (sigma * sqrt(2))))` matching
+ * `shader-reference.hlsl` / `GlassShaders.kt` (`shadowCover`).
  */
 internal fun analyticalShadowCover(distancePx: Float, sigmaPx: Float): Float {
     val sigma = max(sigmaPx, 0.3f)
@@ -40,9 +40,9 @@ internal fun analyticalShadowCover(distancePx: Float, sigmaPx: Float): Float {
 }
 
 /**
- * Computes marginal per-shell alphas so [layerCount] concentric rounded rectangles drawn
- * outward-to-inward composite to the exact analytical Gaussian CDF shadow tail
- * `0.5 * (1 - erf(z / sqrt(2)))` matching `shader-reference.hlsl` / `GlassShaders.kt`.
+ * Computes marginal per-shell alphas so [layerCount] concentric rounded rectangles drawn outward-to-inward composite to
+ * the exact analytical Gaussian CDF shadow tail `0.5 * (1 - erf(z / sqrt(2)))` matching `shader-reference.hlsl` /
+ * `GlassShaders.kt`.
  */
 internal fun analyticalShadowLayerAlphas(
     totalAlpha: Float,
@@ -50,12 +50,13 @@ internal fun analyticalShadowLayerAlphas(
 ): FloatArray {
     if (layerCount <= 0) return FloatArray(0)
     val clampedTotal = totalAlpha.coerceIn(0f, 1f)
-    val target = FloatArray(layerCount) { i ->
-        val u = (i + 1).toFloat() / layerCount.toFloat()
-        val z = u * 2.5f
-        val tail = (0.5f * (1f - erfApprox(z / SQRT_2))).coerceIn(0f, 1f)
-        (clampedTotal * tail).coerceIn(0f, 1f)
-    }
+    val target =
+        FloatArray(layerCount) { i ->
+            val u = (i + 1).toFloat() / layerCount.toFloat()
+            val z = u * 2.5f
+            val tail = (0.5f * (1f - erfApprox(z / SQRT_2))).coerceIn(0f, 1f)
+            (clampedTotal * tail).coerceIn(0f, 1f)
+        }
     val alphas = FloatArray(layerCount)
     var remaining = 1f
     for (i in layerCount - 1 downTo 0) {
@@ -68,10 +69,9 @@ internal fun analyticalShadowLayerAlphas(
 }
 
 /**
- * Linear-gradient end point from [Offset.Zero] whose normalized projection maps
- * `(0, 0) -> 0`, `(w, 0) -> 0.5`, `(0, h) -> 0.5`, and `(w, h) -> 1` across any aspect ratio.
- * Equals `(w, h)` on squares (exact 135° diagonal) while preventing wide bars and selection pills
- * from saturating both end caps with peak specular highlights.
+ * Linear-gradient end point from [Offset.Zero] whose normalized projection maps `(0, 0) -> 0`, `(w, 0) -> 0.5`, `(0, h)
+ * -> 0.5`, and `(w, h) -> 1` across any aspect ratio. Equals `(w, h)` on squares (exact 135° diagonal) while preventing
+ * wide bars and selection pills from saturating both end caps with peak specular highlights.
  */
 internal fun specularDiagonalEnd(width: Float, height: Float): Offset {
     if (!width.isFinite() || !height.isFinite() || width <= 0f || height <= 0f) {
@@ -104,9 +104,9 @@ internal class AnalyticalShadow(
 internal class ShadowStops(val positions: FloatArray, val colors: IntArray)
 
 /**
- * Samples `totalAlpha * 0.5 * (1 - erf(d / (sigma * sqrt(2))))` across distance `d in [-r, spread]`
- * parameterized by `t = (r + d) / (r + spread)` so radial corners and linear straight edges share
- * identical values along every seam with sub-1-LSB accuracy and zero discrete banding.
+ * Samples `totalAlpha * 0.5 * (1 - erf(d / (sigma * sqrt(2))))` across distance `d in [-r, spread]` parameterized by `t
+ * = (r + d) / (r + spread)` so radial corners and linear straight edges share identical values along every seam with
+ * sub-1-LSB accuracy and zero discrete banding.
  */
 internal fun analyticalShadowStops(
     totalAlpha: Float,
@@ -155,17 +155,25 @@ internal fun buildAnalyticalShadow(
     val slices = ArrayList<AnalyticalShadowSlice>(8)
 
     fun addRadial(l: Float, t: Float, ri: Float, b: Float, cx: Float, cy: Float) {
-        slices += AnalyticalShadowSlice(
-            l, t, ri, b,
-            ShaderBrush(RadialGradient(cx, cy, outerRadius, stops.colors, stops.positions, TileMode.CLAMP)),
-        )
+        slices +=
+            AnalyticalShadowSlice(
+                l,
+                t,
+                ri,
+                b,
+                ShaderBrush(RadialGradient(cx, cy, outerRadius, stops.colors, stops.positions, TileMode.CLAMP)),
+            )
     }
 
     fun addLinear(l: Float, t: Float, ri: Float, b: Float, sx: Float, sy: Float, ex: Float, ey: Float) {
-        slices += AnalyticalShadowSlice(
-            l, t, ri, b,
-            ShaderBrush(LinearGradient(sx, sy, ex, ey, stops.colors, stops.positions, TileMode.CLAMP)),
-        )
+        slices +=
+            AnalyticalShadowSlice(
+                l,
+                t,
+                ri,
+                b,
+                ShaderBrush(LinearGradient(sx, sy, ex, ey, stops.colors, stops.positions, TileMode.CLAMP)),
+            )
     }
 
     when {
@@ -212,10 +220,11 @@ internal fun DrawScope.drawAnalyticalShadow(shadow: AnalyticalShadow?, alpha: Fl
                 drawRect(
                     brush = slice.brush,
                     topLeft = Offset(slice.clipLeft - 1f, slice.clipTop - 1f),
-                    size = Size(
-                        (slice.clipRight - slice.clipLeft) + 2f,
-                        (slice.clipBottom - slice.clipTop) + 2f,
-                    ),
+                    size =
+                        Size(
+                            (slice.clipRight - slice.clipLeft) + 2f,
+                            (slice.clipBottom - slice.clipTop) + 2f,
+                        ),
                     alpha = alpha,
                 )
             }

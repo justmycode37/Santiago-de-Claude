@@ -28,7 +28,9 @@ pub struct App {
 }
 impl std::ops::Deref for App {
     type Target = kante_answer::App;
-    fn deref(&self) -> &kante_answer::App { &self.data }
+    fn deref(&self) -> &kante_answer::App {
+        &self.data
+    }
 }
 
 fn per_core() -> Arc<tokio::sync::Semaphore> {
@@ -55,13 +57,19 @@ pub fn load_attrs(m: &Manifest, built: &Path, g: &WalkGraph) -> Option<WalkAttrs
 }
 fn usable(m: &Manifest, built: &Path, file: &str, what_instead: &str) -> bool {
     if let Check::Stale(why) = m.check_file(file) {
-        if built.join(file).exists() { eprintln!("  {file} not used ({why}): {what_instead} (run `kante build`)"); }
+        if built.join(file).exists() {
+            eprintln!("  {file} not used ({why}): {what_instead} (run `kante build`)");
+        }
         return false;
     }
     true
 }
 fn join2<A: Send, B: Send>(a: impl FnOnce() -> A + Send, b: impl FnOnce() -> B + Send) -> (A, B) {
-    if kante_core::mem::report() { (a(), b()) } else { rayon::join(a, b) }
+    if kante_core::mem::report() {
+        (a(), b())
+    } else {
+        rayon::join(a, b)
+    }
 }
 fn timed<T>(what: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
     let t = Instant::now();
@@ -75,7 +83,9 @@ fn load_opt<T>(ok: bool, name: &str, f: impl FnOnce() -> Result<T>) -> Option<T>
 fn fit<T>(v: Option<T>, ok: impl FnOnce(&T) -> bool, msg: &str) -> Option<T> {
     v.filter(|x| {
         let good = ok(x);
-        if !good { eprintln!("  {msg}"); }
+        if !good {
+            eprintln!("  {msg}");
+        }
         good
     })
 }
@@ -83,9 +93,16 @@ fn fit<T>(v: Option<T>, ok: impl FnOnce(&T) -> bool, msg: &str) -> Option<T> {
 impl App {
     pub fn of(data: kante_answer::App, data_dir: PathBuf) -> App {
         App {
-            data: Arc::new(data), feeds: Default::default(), live_tx: tokio::sync::watch::channel(0).0, shutdown: tokio::sync::watch::channel(false).0,
-            heavy: Arc::new(tokio::sync::Semaphore::new(4)), due_slots: per_core(), plan_slots: plan_slots(),
-            streams: Default::default(), data_dir, train_numbers: Default::default(),
+            data: Arc::new(data),
+            feeds: Default::default(),
+            live_tx: tokio::sync::watch::channel(0).0,
+            shutdown: tokio::sync::watch::channel(false).0,
+            heavy: Arc::new(tokio::sync::Semaphore::new(4)),
+            due_slots: per_core(),
+            plan_slots: plan_slots(),
+            streams: Default::default(),
+            data_dir,
+            train_numbers: Default::default(),
         }
     }
 
@@ -95,35 +112,58 @@ impl App {
         let m = Manifest::read(&built);
         for root in [manifest::TIMETABLE, manifest::WALKGRAPH] {
             if let Check::Stale(why) = m.check_file(root) {
-                if built.join(root).exists() { eprintln!("  {why}: nothing built from it is used (run `kante build`)"); }
+                if built.join(root).exists() {
+                    eprintln!("  {why}: nothing built from it is used (run `kante build`)");
+                }
             }
         }
         let ok = |f, instead| usable(&m, &built, f, instead);
-        let (search_ok, links_ok) = (ok(manifest::SEARCH, "stations-only search"), ok(manifest::LINKS, "straight-line footpaths"));
+        let (search_ok, links_ok) =
+            (ok(manifest::SEARCH, "stations-only search"), ok(manifest::LINKS, "straight-line footpaths"));
         if let Check::Usable(_) = m.check_file(manifest::LINKS) {
             eprintln!("  links.bin was timed with other slopes: changes keep those times until `kante build` runs");
         }
-        let (slopes_ok, attrs_ok) = (ok(manifest::SLOPES, "walks timed as if flat"), ok(manifest::WALKATTR, "sidewalks drawn apart, road sizes and opening hours unknown"));
-        let (doors_ok, shapes_ok) = (ok(manifest::DOORS, "no doors"), ok(manifest::SHAPES, "vehicles move in straight lines"));
+        let (slopes_ok, attrs_ok) = (
+            ok(manifest::SLOPES, "walks timed as if flat"),
+            ok(manifest::WALKATTR, "sidewalks drawn apart, road sizes and opening hours unknown"),
+        );
+        let (doors_ok, shapes_ok) =
+            (ok(manifest::DOORS, "no doors"), ok(manifest::SHAPES, "vehicles move in straight lines"));
         let walkindex_ok = ok(manifest::WALKINDEX, "the walk index made at start");
 
         let (tt, ((graph, links), search)) = join2(
             || timed("timetable", || io::load::<Timetable>(&built.join(manifest::TIMETABLE), TIMETABLE_SCHEMA)),
-            || join2(
-                || {
-                    let gp = [manifest::WALKGRAPH, "walkgraph-bern.bin"].iter().map(|f| built.join(f)).find(|p| p.exists());
-                    (
-                        gp.and_then(|p| load_opt(true, "walk graph", || io::load::<WalkGraph>(&p, WALKGRAPH_SCHEMA))),
-                        load_opt(links_ok, "links", || io::load::<LinkData>(&built.join(manifest::LINKS), LINKS_SCHEMA)),
-                    )
-                },
-                || load_opt(search_ok, "search index", || kante_search::load(&built.join(manifest::SEARCH))),
-            ),
+            || {
+                join2(
+                    || {
+                        let gp = [manifest::WALKGRAPH, "walkgraph-bern.bin"]
+                            .iter()
+                            .map(|f| built.join(f))
+                            .find(|p| p.exists());
+                        (
+                            gp.and_then(|p| {
+                                load_opt(true, "walk graph", || io::load::<WalkGraph>(&p, WALKGRAPH_SCHEMA))
+                            }),
+                            load_opt(links_ok, "links", || {
+                                io::load::<LinkData>(&built.join(manifest::LINKS), LINKS_SCHEMA)
+                            }),
+                        )
+                    },
+                    || load_opt(search_ok, "search index", || kante_search::load(&built.join(manifest::SEARCH))),
+                )
+            },
         );
         let tt = Arc::new(tt?);
-        let search = fit(search, |s| s.station_count() as usize == tt.stations.len() && s.feed_version() == tt.feed_version,
-            "search.bin was built for another timetable: stations-only search (run `kante build`)");
-        let links = fit(links, |l| l.links.len() == tt.stops.len(), "links.bin does not fit the timetable's boarding points: ignoring it (run `kante build`)");
+        let search = fit(
+            search,
+            |s| s.station_count() as usize == tt.stations.len() && s.feed_version() == tt.feed_version,
+            "search.bin was built for another timetable: stations-only search (run `kante build`)",
+        );
+        let links = fit(
+            links,
+            |l| l.links.len() == tt.stops.len(),
+            "links.bin does not fit the timetable's boarding points: ignoring it (run `kante build`)",
+        );
 
         let pre_bbox = links.as_ref().map(|l| l.walk_bbox).filter(|b| b.min.lat <= b.max.lat);
         let (mut walk_bbox, slopes_path) = (pre_bbox.unwrap_or_else(BBox::empty), built.join(manifest::SLOPES));
@@ -154,7 +194,9 @@ impl App {
                 t.elapsed().as_secs_f32(), st.junctions, st.search_states, st.net_bytes / 1_000_000);
             r
         });
-        if walk.is_none() { walk_bbox = BBox::from_deg(0.0, 0.0, 0.0, 0.0); }
+        if walk.is_none() {
+            walk_bbox = BBox::from_deg(0.0, 0.0, 0.0, 0.0);
+        }
         let doors = load_opt(walk.is_some() && doors_ok, "doors", || io::load::<kante_link::doors::DoorIndex>(&built.join(manifest::DOORS), DOORS_SCHEMA))
             .inspect(|ix| {
                 let b = ix.breakdown_mb();
@@ -163,8 +205,11 @@ impl App {
             });
         let (stop_links, fp_normal, fp_step_free, fp_few) = match links {
             Some(l) if walk.is_some() => {
-                let few = if l.few.off.len() == tt.stops.len() + 1 { l.few }
-                    else { kante_core::mem::step("footpaths for few changes", || Footpaths::merge_few(&l.normal, &l.step_free)) };
+                let few = if l.few.off.len() == tt.stops.len() + 1 {
+                    l.few
+                } else {
+                    kante_core::mem::step("footpaths for few changes", || Footpaths::merge_few(&l.normal, &l.step_free))
+                };
                 (Some(StopLinks { links: l.links, side_strings: l.side_strings }), l.normal, l.step_free, few)
             }
             _ => {
@@ -177,17 +222,23 @@ impl App {
         };
         if let (Some(w), Some(l)) = (walk.as_mut(), stop_links.as_ref()) {
             let t = Instant::now();
-            let edges: Vec<u32> = l.links.iter().filter(|l| l.matched != LinkMatch::None).map(|l| l.snap_edge).collect();
+            let edges: Vec<u32> =
+                l.links.iter().filter(|l| l.matched != LinkMatch::None).map(|l| l.snap_edge).collect();
             kante_core::mem::step("islands", || w.set_stops(&edges));
             eprintln!("  islands of the walking network: {:.2}s", t.elapsed().as_secs_f32());
         }
         let shapes_path = built.join(manifest::SHAPES);
-        if !shapes_path.exists() { eprintln!("  no shapes.bin: vehicles move in straight lines between stops (run `kante build`)"); }
+        if !shapes_path.exists() {
+            eprintln!("  no shapes.bin: vehicles move in straight lines between stops (run `kante build`)");
+        }
         let shapes = fit(
-            load_opt(shapes_ok && shapes_path.exists(), "shapes", || io::load::<kante_shapes::Shapes>(&shapes_path, kante_shapes::SHAPES_SCHEMA)),
+            load_opt(shapes_ok && shapes_path.exists(), "shapes", || {
+                io::load::<kante_shapes::Shapes>(&shapes_path, kante_shapes::SHAPES_SCHEMA)
+            }),
             |sh| sh.pattern_shape.len() == tt.patterns.len(),
             "shapes.bin does not fit the timetable's patterns: vehicles move in straight lines (run `kante build`)",
-        ).map(|mut sh| {
+        )
+        .map(|mut sh| {
             kante_core::mem::step("shapes measured", || sh.measure());
             sh
         });
@@ -202,27 +253,46 @@ impl App {
         }
         let today = kante_core::time::from_unix(kante_answer::moment::now_unix()).0;
         kante_core::mem::step("router: today's trips", || router.warm_up(today));
-        kante_core::mem::step("router: footpaths prepared", || for fp in [&fp_normal, &fp_step_free, &fp_few] { router.prepare_footpaths(fp); });
+        kante_core::mem::step("router: footpaths prepared", || {
+            for fp in [&fp_normal, &fp_step_free, &fp_few] {
+                router.prepare_footpaths(fp);
+            }
+        });
         eprintln!("  router: {:.2}s", t.elapsed().as_secs_f32());
 
         let maps_heap = kante_core::mem::heap();
         let mut app = kante_answer::App::new(tt, router, true);
         app.walks_abroad = walk.is_some() && m.built_with(manifest::WALKGRAPH, manifest::BORDER, ".osm.pbf");
-        (app.walk, app.links, app.fp_normal, app.fp_step_free, app.fp_few) = (walk, stop_links, fp_normal, fp_step_free, fp_few);
-        (app.search, app.walk_bbox, app.doors, app.shapes) = (search.map(|s| Box::new(s) as _), walk_bbox, doors, shapes);
+        (app.walk, app.links, app.fp_normal, app.fp_step_free, app.fp_few) =
+            (walk, stop_links, fp_normal, fp_step_free, fp_few);
+        (app.search, app.walk_bbox, app.doors, app.shapes) =
+            (search.map(|s| Box::new(s) as _), walk_bbox, doors, shapes);
         if kante_core::mem::report() {
-            eprintln!("  mem: stop grid and id maps: +{:.1} MB heap; {}", (kante_core::mem::heap() - maps_heap) as f64 / 1e6, kante_core::mem::line());
+            eprintln!(
+                "  mem: stop grid and id maps: +{:.1} MB heap; {}",
+                (kante_core::mem::heap() - maps_heap) as f64 / 1e6,
+                kante_core::mem::line()
+            );
         }
         eprintln!(
             "ready in {:.2}s: {} stations, {} boarding points, {} trips, {} footpaths, walking {}, search {}",
-            t0.elapsed().as_secs_f32(), app.tt.stations.len(), app.tt.stops.len(), app.tt.trips.len(), app.fp_normal.len(),
-            if app.walk.is_some() { "on" } else { "off" }, if app.search.is_some() { "full" } else { "stations only" },
+            t0.elapsed().as_secs_f32(),
+            app.tt.stations.len(),
+            app.tt.stops.len(),
+            app.tt.trips.len(),
+            app.fp_normal.len(),
+            if app.walk.is_some() { "on" } else { "off" },
+            if app.search.is_some() { "full" } else { "stations only" },
         );
         Ok(Self::of(app, data_dir.to_path_buf()))
     }
 
     #[cfg(test)]
-    pub fn bare(tt: Timetable) -> App { Self::of(kante_answer::App::bare(tt), PathBuf::new()) }
+    pub fn bare(tt: Timetable) -> App {
+        Self::of(kante_answer::App::bare(tt), PathBuf::new())
+    }
 
-    pub fn bump_live(&self) { self.live_tx.send_modify(|v| *v += 1); }
+    pub fn bump_live(&self) {
+        self.live_tx.send_modify(|v| *v += 1);
+    }
 }

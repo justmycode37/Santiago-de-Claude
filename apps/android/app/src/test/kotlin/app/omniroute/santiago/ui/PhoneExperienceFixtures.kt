@@ -36,9 +36,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
 import app.omniroute.santiago.i18n.AppLocalization
+import app.omniroute.santiago.journeys.chosen
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.sharing.buildShare
 import com.google.protobuf.MessageLite
 import java.io.File
@@ -53,7 +55,6 @@ import kante.v1.Line
 import kante.v1.Mode
 import kante.v1.Place
 import kante.v1.PlaceKind
-import kante.v1.PlanOptions
 import kante.v1.PlanRequest
 import kante.v1.PlanResponse
 import kante.v1.PoiInfo
@@ -62,7 +63,6 @@ import kante.v1.QuayAccess
 import kante.v1.RideLeg
 import kante.v1.SearchRequest
 import kante.v1.SearchResponse
-import kante.v1.SharedJourney
 import kante.v1.StopCall
 import kante.v1.Trip
 import kante.v1.TripRequest
@@ -78,8 +78,8 @@ import org.junit.Assert.assertTrue
 import org.robolectric.Shadows
 
 /**
- * Offline fixtures, mounting helpers, opt-in screenshot capture (`-PsantiagoScreens`), and
- * layout/reachability assertions shared by [PhoneExperienceTest].
+ * Offline fixtures, mounting helpers, opt-in screenshot capture (`-PsantiagoScreens`), and layout/reachability
+ * assertions shared by [PhoneExperienceTest].
  */
 internal object PhoneExperienceFixtures {
     val bern: Place = station("Bern", "7000", 46.9487, 7.4392, "Bern · Bahnhof")
@@ -88,25 +88,27 @@ internal object PhoneExperienceFixtures {
     val wabern: Place = station("Wabern", "7051", 46.9289, 7.4488, "Köniz · Tram")
 
     // Distinct station ID isolates PhoneExperienceTest from SharedBoardCache entries left by other tests.
-    val boardStation: Place = Place.newBuilder()
-        .setName("Bern")
-        .setId("st:Parentch:1:sloid:7000-ux")
-        .setDetail("Bern · Bahnhofplatz")
-        .setPos(coord(46.9487, 7.4392))
-        .setKind(PlaceKind.PLACE_KIND_STATION)
-        .addModes(Mode.MODE_RAIL)
-        .addModes(Mode.MODE_TRAM)
-        .build()
+    val boardStation: Place =
+        Place.newBuilder()
+            .setName("Bern")
+            .setId("st:Parentch:1:sloid:7000-ux")
+            .setDetail("Bern · Bahnhofplatz")
+            .setPos(coord(46.9487, 7.4392))
+            .setKind(PlaceKind.PLACE_KIND_STATION)
+            .addModes(Mode.MODE_RAIL)
+            .addModes(Mode.MODE_TRAM)
+            .build()
 
-    val cafe: Place = Place.newBuilder()
-        .setName("Café Aare")
-        .setId("poi:ux-cafe-aare")
-        .setPos(coord(46.9489, 7.4396))
-        .setKind(PlaceKind.PLACE_KIND_POI)
-        .setCategory("Café")
-        .setDetail("Café · Bahnhofplatz 1")
-        .setInfo(PoiInfo.newBuilder().setOpeningHours("Mo-Fr 07:30-18:00"))
-        .build()
+    val cafe: Place =
+        Place.newBuilder()
+            .setName("Café Aare")
+            .setId("poi:ux-cafe-aare")
+            .setPos(coord(46.9489, 7.4396))
+            .setKind(PlaceKind.PLACE_KIND_POI)
+            .setCategory("Café")
+            .setDetail("Café · Bahnhofplatz 1")
+            .setInfo(PoiInfo.newBuilder().setOpeningHours("Mo-Fr 07:30-18:00"))
+            .build()
 
     private val icLine: Line = line(Mode.MODE_RAIL, "IC", "1", "SBB")
     private val irLine: Line = line(Mode.MODE_RAIL, "IR", "16", "SBB")
@@ -124,25 +126,21 @@ internal object PhoneExperienceFixtures {
             .build()
 
     private fun line(mode: Mode, category: String, name: String, operator: String): Line =
-        Line.newBuilder()
-            .setMode(mode)
-            .setCategory(category)
-            .setName(name)
-            .setOperator(operator)
-            .build()
+        Line.newBuilder().setMode(mode).setCategory(category).setName(name).setOperator(operator).build()
 
     private fun quay(
         place: Place,
         label: String,
         access: QuayAccess = QuayAccess.QUAY_ACCESS_AUTONOMOUS,
-    ): Quay = Quay.newBuilder()
-        .setStationName(place.name)
-        .setStationId(place.id)
-        .setId(place.id.removePrefix("st:Parent") + ":0:" + label)
-        .setPos(place.pos)
-        .setLabel(label)
-        .setAccess(access)
-        .build()
+    ): Quay =
+        Quay.newBuilder()
+            .setStationName(place.name)
+            .setStationId(place.id)
+            .setId(place.id.removePrefix("st:Parent") + ":0:" + label)
+            .setPos(place.pos)
+            .setLabel(label)
+            .setAccess(access)
+            .build()
 
     private fun stopCall(
         place: Place,
@@ -154,28 +152,30 @@ internal object PhoneExperienceFixtures {
         aimedArr: Int? = arr,
         live: Boolean = false,
         access: QuayAccess = QuayAccess.QUAY_ACCESS_AUTONOMOUS,
-    ): StopCall = StopCall.newBuilder()
-        .setQuay(quay(place, platform, access))
-        .setSeq(seq)
-        .setLive(live)
-        .apply {
-            if (dep != null) setDep(dep)
-            if (aimedDep != null) setAimedDep(aimedDep)
-            if (arr != null) setArr(arr)
-            if (aimedArr != null) setAimedArr(aimedArr)
-        }
-        .build()
+    ): StopCall =
+        StopCall.newBuilder()
+            .setQuay(quay(place, platform, access))
+            .setSeq(seq)
+            .setLive(live)
+            .apply {
+                if (dep != null) setDep(dep)
+                if (aimedDep != null) setAimedDep(aimedDep)
+                if (arr != null) setArr(arr)
+                if (aimedArr != null) setAimedArr(aimedArr)
+            }
+            .build()
 
-    private fun walkLeg(dep: Int, durationS: Int, kind: WalkKind): Leg = Leg.newBuilder()
-        .setWalk(
-            Walk.newBuilder()
-                .setDep(dep)
-                .setArr(dep + durationS)
-                .setDurationS(durationS)
-                .setDistanceM(durationS)
-                .setKind(kind),
-        )
-        .build()
+    private fun walkLeg(dep: Int, durationS: Int, kind: WalkKind): Leg =
+        Leg.newBuilder()
+            .setWalk(
+                Walk.newBuilder()
+                    .setDep(dep)
+                    .setArr(dep + durationS)
+                    .setDurationS(durationS)
+                    .setDistanceM(durationS)
+                    .setKind(kind),
+            )
+            .build()
 
     private fun rideLeg(
         tripId: String,
@@ -188,26 +188,27 @@ internal object PhoneExperienceFixtures {
         dep: Int,
         arr: Int,
         delayMin: Int = 0,
-    ): Leg = Leg.newBuilder()
-        .setRide(
-            RideLeg.newBuilder()
-                .setTripId(tripId)
-                .setServiceDate(LocalDate.now(swissZone).toString())
-                .setLine(line)
-                .setHeadsign(headsign)
-                .setFrom(
-                    stopCall(
-                        place = from,
-                        platform = fromPlatform,
-                        seq = 1,
-                        dep = dep,
-                        aimedDep = dep - delayMin * 60,
-                        live = delayMin != 0,
-                    ),
-                )
-                .setTo(stopCall(place = to, platform = toPlatform, seq = 2, arr = arr, aimedArr = arr)),
-        )
-        .build()
+    ): Leg =
+        Leg.newBuilder()
+            .setRide(
+                RideLeg.newBuilder()
+                    .setTripId(tripId)
+                    .setServiceDate(LocalDate.now(swissZone).toString())
+                    .setLine(line)
+                    .setHeadsign(headsign)
+                    .setFrom(
+                        stopCall(
+                            place = from,
+                            platform = fromPlatform,
+                            seq = 1,
+                            dep = dep,
+                            aimedDep = dep - delayMin * 60,
+                            live = delayMin != 0,
+                        ),
+                    )
+                    .setTo(stopCall(place = to, platform = toPlatform, seq = 2, arr = arr, aimedArr = arr)),
+            )
+            .build()
 
     private fun journey(id: String, vararg legs: Leg): Journey {
         val start = with(legs.first()) { if (hasWalk()) walk.dep else ride.from.dep }
@@ -280,16 +281,18 @@ internal object PhoneExperienceFixtures {
         )
     }
 
-    fun planResponse(nowSec: Int = EngineClock.nowS().toInt()): PlanResponse = PlanResponse.newBuilder()
-        .setFrom(bern)
-        .setTo(zurich)
-        .addJourneys(directJourney(nowSec))
-        .addJourneys(transferJourney(nowSec))
-        .build()
+    fun planResponse(nowSec: Int = EngineClock.nowS().toInt()): PlanResponse =
+        PlanResponse.newBuilder()
+            .setFrom(bern)
+            .setTo(zurich)
+            .addJourneys(directJourney(nowSec))
+            .addJourneys(transferJourney(nowSec))
+            .build()
+            .chosen()
 
-    fun savedJourneyShare(nowSec: Int = EngineClock.nowS().toInt()): Triple<SharedJourney, Int, Int> {
+    fun savedJourneyShare(nowSec: Int = EngineClock.nowS().toInt()): Triple<SharedTrip, Int, Int> {
         val j = directJourney(nowSec)
-        val share = buildShare(bern, zurich, j, arriveBy = false, options = PlanOptions.getDefaultInstance())
+        val share = buildShare(bern, zurich, j)
         return Triple(share, j.dep, j.arr)
     }
 
@@ -343,100 +346,108 @@ internal object PhoneExperienceFixtures {
             .build()
     }
 
-    fun tramTrip(nowSec: Int = EngineClock.nowS().toInt()): Trip = Trip.newBuilder()
-        .setTripId("ux-tram-A")
-        .setServiceDate(LocalDate.now(swissZone).toString())
-        .setLine(tramLine)
-        .setHeadsign("Wabern")
-        .addCalls(
-            stopCall(
-                place = boardStation,
-                platform = "A",
-                seq = 1,
-                dep = nowSec + 300,
-                aimedDep = nowSec + 180,
-                live = true,
-                access = QuayAccess.QUAY_ACCESS_AUTONOMOUS,
-            ),
-        )
-        .addCalls(
-            stopCall(
-                place = wabern,
-                platform = "D",
-                seq = 2,
-                arr = nowSec + 900,
-                aimedArr = nowSec + 900,
-                access = QuayAccess.QUAY_ACCESS_AUTONOMOUS,
-            ),
-        )
-        .build()
+    fun tramTrip(nowSec: Int = EngineClock.nowS().toInt()): Trip =
+        Trip.newBuilder()
+            .setTripId("ux-tram-A")
+            .setServiceDate(LocalDate.now(swissZone).toString())
+            .setLine(tramLine)
+            .setHeadsign("Wabern")
+            .addCalls(
+                stopCall(
+                    place = boardStation,
+                    platform = "A",
+                    seq = 1,
+                    dep = nowSec + 300,
+                    aimedDep = nowSec + 180,
+                    live = true,
+                    access = QuayAccess.QUAY_ACCESS_AUTONOMOUS,
+                ),
+            )
+            .addCalls(
+                stopCall(
+                    place = wabern,
+                    platform = "D",
+                    seq = 2,
+                    arr = nowSec + 900,
+                    aimedArr = nowSec + 900,
+                    access = QuayAccess.QUAY_ACCESS_AUTONOMOUS,
+                ),
+            )
+            .build()
 
     fun offlineClient(
         planRequests: CopyOnWriteArrayList<PlanRequest> = CopyOnWriteArrayList(),
         nowSecProvider: () -> Int = { EngineClock.nowS().toInt() },
-    ): KanteClient = KanteClient(
-        http = OkHttpClient.Builder().addInterceptor { chain ->
-            val req = chain.request()
-            val nowSec = nowSecProvider()
-            val body: MessageLite = when (val rpc = req.url.pathSegments.last()) {
-                "Search" -> {
-                    val b = Buffer()
-                    req.body!!.writeTo(b)
-                    b.skip(5)
-                    val query = SearchRequest.parseFrom(b.readByteArray()).q.trim().lowercase()
-                    SearchResponse.newBuilder().apply {
-                        when {
-                            query.startsWith("ber") -> {
-                                addResults(bern)
-                                addResults(cafe)
+    ): KanteClient =
+        KanteClient(
+            http =
+                OkHttpClient.Builder()
+                    .addInterceptor { chain ->
+                        val req = chain.request()
+                        val nowSec = nowSecProvider()
+                        val body: MessageLite =
+                            when (val rpc = req.url.pathSegments.last()) {
+                                "Search" -> {
+                                    val b = Buffer()
+                                    req.body!!.writeTo(b)
+                                    b.skip(5)
+                                    val query = SearchRequest.parseFrom(b.readByteArray()).q.trim().lowercase()
+                                    SearchResponse.newBuilder()
+                                        .apply {
+                                            when {
+                                                query.startsWith("ber") -> {
+                                                    addResults(bern)
+                                                    addResults(cafe)
+                                                }
+                                                query.startsWith("z") -> addResults(zurich)
+                                                else -> {
+                                                    addResults(bern)
+                                                    addResults(zurich)
+                                                }
+                                            }
+                                        }
+                                        .build()
+                                }
+                                "Plan" -> {
+                                    val b = Buffer()
+                                    req.body!!.writeTo(b)
+                                    b.skip(5)
+                                    planRequests += PlanRequest.parseFrom(b.readByteArray())
+                                    planResponse(nowSec)
+                                }
+                                "Departures" -> boardResponse(nowSec)
+                                "GetTrip" -> {
+                                    val b = Buffer()
+                                    req.body!!.writeTo(b)
+                                    b.skip(5)
+                                    if (TripRequest.parseFrom(b.readByteArray()).id == "ux-tram-A") tramTrip(nowSec)
+                                    else throw IOException("Offline fixture has no trip for request")
+                                }
+                                else -> throw IOException("Offline UX test has no fixture for $rpc")
                             }
-                            query.startsWith("z") -> addResults(zurich)
-                            else -> {
-                                addResults(bern)
-                                addResults(zurich)
-                            }
+                        val frame = Buffer()
+                        fun emit(flag: Int, data: ByteArray) {
+                            frame.writeByte(flag).writeInt(data.size).write(data)
                         }
-                    }.build()
-                }
-                "Plan" -> {
-                    val b = Buffer()
-                    req.body!!.writeTo(b)
-                    b.skip(5)
-                    planRequests += PlanRequest.parseFrom(b.readByteArray())
-                    planResponse(nowSec)
-                }
-                "Departures" -> boardResponse(nowSec)
-                "GetTrip" -> {
-                    val b = Buffer()
-                    req.body!!.writeTo(b)
-                    b.skip(5)
-                    if (TripRequest.parseFrom(b.readByteArray()).id == "ux-tram-A") tramTrip(nowSec)
-                    else throw IOException("Offline fixture has no trip for request")
-                }
-                else -> throw IOException("Offline UX test has no fixture for $rpc")
-            }
-            val frame = Buffer()
-            fun emit(flag: Int, data: ByteArray) {
-                frame.writeByte(flag).writeInt(data.size).write(data)
-            }
-            emit(0, body.toByteArray())
-            emit(128, "grpc-status: 0\r\n".toByteArray())
-            Response.Builder()
-                .request(req)
-                .protocol(Protocol.HTTP_2)
-                .code(200)
-                .message("OK")
-                .header("Content-Type", "application/grpc-web+proto")
-                .body(frame.readByteArray().toResponseBody())
-                .build()
-        }.build(),
-    )
+                        emit(0, body.toByteArray())
+                        emit(128, "grpc-status: 0\r\n".toByteArray())
+                        Response.Builder()
+                            .request(req)
+                            .protocol(Protocol.HTTP_2)
+                            .code(200)
+                            .message("OK")
+                            .header("Content-Type", "application/grpc-web+proto")
+                            .body(frame.readByteArray().toResponseBody())
+                            .build()
+                    }
+                    .build(),
+        )
 }
 
 /**
- * Mounts the real [Santiago] app in inspection mode (omitting only native MapLibre GL), applying
- * [fontScale] consistently to both [LocalDensity] and [LocalConfiguration] and keeping motion
- * reduced for deterministic Robolectric assertions and crisp opt-in screenshots.
+ * Mounts the real [Santiago] app in inspection mode (omitting only native MapLibre GL), applying [fontScale]
+ * consistently to both [LocalDensity] and [LocalConfiguration] and keeping motion reduced for deterministic Robolectric
+ * assertions and crisp opt-in screenshots.
  */
 internal fun mountPhoneExperience(
     activity: ComponentActivity,
@@ -452,9 +463,10 @@ internal fun mountPhoneExperience(
             SantiagoTheme(model.settings.language, dark) {
                 val baseDensity = LocalDensity.current
                 val baseConfig = LocalConfiguration.current
-                val scaledConfig = Configuration(baseConfig).apply {
-                    this.fontScale = fontScale
-                }
+                val scaledConfig =
+                    Configuration(baseConfig).apply {
+                        this.fontScale = fontScale
+                    }
                 val direction = layoutDirectionOverride ?: LocalLayoutDirection.current
                 CompositionLocalProvider(
                     LocalDensity provides Density(density = baseDensity.density, fontScale = fontScale),
@@ -472,8 +484,8 @@ internal fun mountPhoneExperience(
 }
 
 /**
- * Captures a PNG into `build/reports/screens/` only when `-PsantiagoScreens` is passed so the
- * normal unit test suite stays fast.
+ * Captures a PNG into `build/reports/screens/` only when `-PsantiagoScreens` is passed so the normal unit test suite
+ * stays fast.
  */
 internal fun saveExperienceScreenshot(ui: ComposeTestRule, name: String) {
     val dest = System.getProperty("santiago.uiDir")?.let(::File) ?: return
@@ -582,25 +594,25 @@ internal fun assertClearsAbove(
 internal fun BackdropCanvas(dark: Boolean, content: @Composable () -> Unit) {
     // Provides a high-contrast map-like backdrop under chrome during opt-in glass comparisons.
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    if (dark) {
-                        listOf(
-                            Color(0xFF142130),
-                            Color(0xFF1D3549),
-                            Color(0xFF222A33),
-                        )
-                    } else {
-                        listOf(
-                            Color(0xFFD6E6F2),
-                            Color(0xFFE7EFE0),
-                            Color(0xFFEDE8DC),
-                        )
-                    },
+        modifier =
+            Modifier.fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        if (dark) {
+                            listOf(
+                                Color(0xFF142130),
+                                Color(0xFF1D3549),
+                                Color(0xFF222A33),
+                            )
+                        } else {
+                            listOf(
+                                Color(0xFFD6E6F2),
+                                Color(0xFFE7EFE0),
+                                Color(0xFFEDE8DC),
+                            )
+                        },
+                    ),
                 ),
-            ),
     ) {
         content()
     }

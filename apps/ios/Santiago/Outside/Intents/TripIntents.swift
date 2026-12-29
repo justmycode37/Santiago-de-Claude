@@ -60,16 +60,21 @@ struct NextDeparturesIntent: AppIntent {
         let now = Date.now.addingTimeInterval(OutsideStore.shared.clockError)
         let board = KeptBoard(tried: now).after(answer, now: now)
         let shown = BoardShown(stop: stop.stop, board: board, words: state.words, now: now)
-        return .result(dialog: dialog(board, now: now), view: BoardSnippet(shown: shown, isRightToLeft: state.isRightToLeft))
+        return .result(
+            dialog: dialog(board, now: now),
+            view: BoardSnippet(shown: shown, isRightToLeft: state.isRightToLeft)
+        )
     }
 
     /// In the language of Siri, not the app's: it is said.
     private func dialog(_ board: KeptBoard, now: Date) -> IntentDialog {
         let next = board.upcoming(now).filter { !$0.cancelled }
         guard let a = next.first else {
-            return board.isUnknown ? "Santiago has no departures for this stop." : board.fails > 0 ? "Departures could not be loaded." : "No departures in the next hours."
+            return board.isUnknown ? "Santiago has no departures for this stop." : board
+                .fails > 0 ? "Departures could not be loaded." : "No departures in the next hours."
         }
-        guard next.count > 1 else { return "The next departure from \(stop.stop.name): \(a.line.label) to \(a.to) at \(a.time)." }
+        guard next.count > 1
+        else { return "The next departure from \(stop.stop.name): \(a.line.label) to \(a.to) at \(a.time)." }
         let b = next[1]
         return "The next departures from \(stop.stop.name): \(a.line.label) to \(a.to) at \(a.time), then \(b.line.label) to \(b.to) at \(b.time)."
     }
@@ -81,22 +86,28 @@ struct SantiagoShortcuts: AppShortcutsProvider {
 
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: TripHomeIntent(), phrases: [
-            "Take me home with \(.applicationName)", "Trip home with \(.applicationName)", "Plan my trip home in \(.applicationName)",
+            "Take me home with \(.applicationName)", "Trip home with \(.applicationName)",
+            "Plan my trip home in \(.applicationName)",
         ], shortTitle: "Trip home", systemImageName: "house") // (only the system's symbols can stand here)
         AppShortcut(intent: TripToWorkIntent(), phrases: [
-            "Take me to work with \(.applicationName)", "Trip to work with \(.applicationName)", "Plan my trip to work in \(.applicationName)",
+            "Take me to work with \(.applicationName)", "Trip to work with \(.applicationName)",
+            "Plan my trip to work in \(.applicationName)",
         ], shortTitle: "Trip to work", systemImageName: "briefcase")
         AppShortcut(intent: PlanTripIntent(), phrases: [
-            "Plan a trip with \(.applicationName)", "Take me to \(\.$target) with \(.applicationName)", "Plan a trip to \(\.$target) with \(.applicationName)",
+            "Plan a trip with \(.applicationName)", "Take me to \(\.$target) with \(.applicationName)",
+            "Plan a trip to \(\.$target) with \(.applicationName)",
         ], shortTitle: "Trip to a saved place", systemImageName: "star")
         AppShortcut(intent: NearbyDeparturesIntent(), phrases: [
-            "Departures near me in \(.applicationName)", "Show departures near me in \(.applicationName)", "What leaves near me in \(.applicationName)",
+            "Departures near me in \(.applicationName)", "Show departures near me in \(.applicationName)",
+            "What leaves near me in \(.applicationName)",
         ], shortTitle: "Departures near you", systemImageName: "tram")
         AppShortcut(intent: NextDeparturesIntent(), phrases: [
-            "Next departures in \(.applicationName)", "Next departures from \(\.$stop) in \(.applicationName)", "What leaves from \(\.$stop) in \(.applicationName)",
+            "Next departures in \(.applicationName)", "Next departures from \(\.$stop) in \(.applicationName)",
+            "What leaves from \(\.$stop) in \(.applicationName)",
         ], shortTitle: "Next departures", systemImageName: "clock")
         AppShortcut(intent: SearchIntent(), phrases: [
-            "Search in \(.applicationName)", "Find a place in \(.applicationName)", "Search for a trip in \(.applicationName)",
+            "Search in \(.applicationName)", "Find a place in \(.applicationName)",
+            "Search for a trip in \(.applicationName)",
         ], shortTitle: "Search", systemImageName: "magnifyingglass")
     }
 }

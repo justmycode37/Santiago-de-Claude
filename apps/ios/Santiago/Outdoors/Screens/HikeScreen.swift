@@ -14,16 +14,27 @@ struct HikeScreen: View {
 
     var body: some View {
         let hike = store.shown?.id == id ? store.shown : nil, row = hike?.row ?? store.found.first { $0.id == id }
-        OutdoorCard(main: hike.map { h in OutdoorMain("Directions") { search.plan(to: store.start(of: h)) } }, onClose: { app.close(.hike(id)) }) {
+        OutdoorCard(
+            main: hike.map { h in OutdoorMain("Directions") { search.plan(to: store.start(of: h)) } },
+            onClose: { app.close(.hike(id)) }
+        ) {
             HStack(alignment: .top, spacing: 0) {
-                if let row, row.sign != nil { HikeSign(row: row).padding(.leading, 20).padding(.top, 24).padding(.trailing, -8) }
-                SheetHeader(Text(verbatim: row?.name ?? String(localized: "Hike")), subtitle: row.flatMap { $0.stretch.isEmpty ? nil : Text(verbatim: $0.stretch) },
-                            onClose: { app.close(.hike(id)) }) {
+                if let row, row.sign != nil { HikeSign(row: row).padding(.leading, 20).padding(.top, 24).padding(
+                    .trailing,
+                    -8
+                ) }
+                SheetHeader(
+                    Text(verbatim: row?.name ?? String(localized: "Hike")),
+                    subtitle: row.flatMap { $0.stretch.isEmpty ? nil : Text(verbatim: $0.stretch) },
+                    onClose: { app.close(.hike(id)) }
+                ) {
                     if let hike {
-                        ShareLink(item: GpxDocument(hike: hike), preview: SharePreview(hike.name)) { RoundButtonLabel("square.and.arrow.up") }
-                            .buttonStyle(.plain)
-                            .padding(-5)
-                            .accessibilityLabel("Export as GPX")
+                        ShareLink(item: GpxDocument(hike: hike), preview: SharePreview(hike.name)) {
+                            RoundButtonLabel("square.and.arrow.up")
+                        }
+                        .buttonStyle(.plain)
+                        .padding(-5)
+                        .accessibilityLabel("Export as GPX")
                     }
                 }
             }
@@ -40,7 +51,11 @@ struct HikeScreen: View {
                 Button("Try again") { store.open(id) }.buttonStyle(.feltBordered)
             }
         } else {
-            HStack(spacing: 10) { ProgressView(); Text("Loading the route…").foregroundStyle(.secondary) }.frame(maxWidth: .infinity).padding(.vertical, 40)
+            HStack(spacing: 10) { ProgressView(); Text("Loading the route…").foregroundStyle(.secondary) }
+                .frame(maxWidth: .infinity).padding(
+                    .vertical,
+                    40
+                )
         }
     }
 
@@ -58,12 +73,18 @@ struct HikeScreen: View {
             }
         }
         if let profile = store.profile {
-            HikeProfileChart(profile: profile, here: now?.at.flatMap(profile.sample), touched: Binding { store.touched } set: { store.touched = $0 })
+            HikeProfileChart(
+                profile: profile,
+                here: now?.at.flatMap(profile.sample),
+                touched: Binding { store.touched } set: { store.touched = $0 }
+            )
         } else if isLoading {
-            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.fill.quaternary).frame(height: 150).accessibilityHidden(true)
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.fill.quaternary).frame(height: 150)
+                .accessibilityHidden(true)
         }
         WrapLayout(spacing: 8, lineSpacing: 8) {
-            Button("Reverse") { Haptics.play(.swap); withAnimation(still ? nil : .default) { store.reverse() } }.buttonStyle(.chip())
+            Button("Reverse") { Haptics.play(.swap); withAnimation(still ? nil : .default) { store.reverse() } }
+                .buttonStyle(.chip())
             if hike.isYours { Button("Delete") { deleting = hike }.buttonStyle(.chip()) }
         }
         OutdoorAttribution(text: hike.isYours ? Wanderland.ownNote : Wanderland.attribution)
@@ -77,7 +98,12 @@ struct HikeScreen: View {
             .init(id: "km", label: "Distance", value: SportText.hikeKm(hike.km)),
             .init(id: "up", label: "Up", value: c.map { "\($0.up) m" } ?? Self.none, isLoading: isLoading),
             .init(id: "down", label: "Down", value: c.map { "\($0.down) m" } ?? Self.none, isLoading: isLoading),
-            .init(id: "time", label: "Walking time", value: store.minutes.map(Hike.duration) ?? Self.none, isLoading: isLoading),
+            .init(
+                id: "time",
+                label: "Walking time",
+                value: store.minutes.map(Hike.duration) ?? Self.none,
+                isLoading: isLoading
+            ),
         ]
     }
 
@@ -86,7 +112,12 @@ struct HikeScreen: View {
             .init(id: "km", label: "Still to go", value: SportText.hikeKm(a.km)),
             .init(id: "up", label: "Still up", value: a.up.map { "\($0) m" } ?? Self.none, isLoading: isLoading),
             .init(id: "down", label: "Still down", value: a.down.map { "\($0) m" } ?? Self.none, isLoading: isLoading),
-            .init(id: "time", label: a.isToEnd ? "Arrival" : "At the start", value: a.arrival.map(SwissTime.clock) ?? Self.none, isLoading: isLoading),
+            .init(
+                id: "time",
+                label: a.isToEnd ? "Arrival" : "At the start",
+                value: a.arrival.map(SwissTime.clock) ?? Self.none,
+                isLoading: isLoading
+            ),
         ]
     }
 }
@@ -96,7 +127,10 @@ struct HikeNowLine: View {
     let now: HikeNow
 
     var body: some View {
-        text.font(.subheadline).foregroundStyle(.secondary).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+        text.font(.subheadline).foregroundStyle(.secondary).monospacedDigit().fixedSize(
+            horizontal: false,
+            vertical: true
+        )
     }
 
     private var text: Text {
@@ -107,8 +141,11 @@ struct HikeNowLine: View {
         case .arrived(let atEnd, _): atEnd ? Text("You have reached the end.") : Text("You have reached the start.")
         case .underway(let a):
             Text(line: [a.isOff ? String(localized: "Off the trail") : nil,
-                        a.isToEnd ? String(localized: "\(SportText.hikeKm(a.gone)) from the start") : String(localized: "\(SportText.hikeKm(a.gone)) from the end"),
-                        a.minutes.map { String(localized: "\(Hike.duration($0)) to go") }].compactMap(\.self).joined(separator: " · "))
+                        a
+                            .isToEnd ? String(localized: "\(SportText.hikeKm(a.gone)) from the start") :
+                            String(localized: "\(SportText.hikeKm(a.gone)) from the end"),
+                        a.minutes.map { String(localized: "\(Hike.duration($0)) to go") }].compactMap(\.self)
+                    .joined(separator: " · "))
         }
     }
 }
@@ -130,7 +167,10 @@ struct HikeProfileChart: View {
                     GeometryReader { space in
                         // (the frame counts from the left, a position from where the text begins)
                         let x = direction == .rightToLeft ? space.size.width - plot.midX : plot.midX
-                        HikeProfileFinger(profile: profile, here: here, touched: $touched).frame(width: plot.width, height: plot.height).position(x: x, y: plot.midY)
+                        HikeProfileFinger(profile: profile, here: here, touched: $touched).frame(
+                            width: plot.width,
+                            height: plot.height
+                        ).position(x: x, y: plot.midY)
                     }
                 }
                 .frame(height: min(height, 220))
@@ -138,7 +178,8 @@ struct HikeProfileChart: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: profile.label))
-        .accessibilityValue(touched.map { Text(verbatim: "\(SportText.hikeKm($0.km)), \(Self.metres($0.height))") } ?? Text(verbatim: ""))
+        .accessibilityValue(touched
+            .map { Text(verbatim: "\(SportText.hikeKm($0.km)), \(Self.metres($0.height))") } ?? Text(verbatim: ""))
         .accessibilityAdjustableAction { direction in
             let end = profile.samples.last?.km ?? 0, step = max(end / 20, 0.01), at = touched?.km ?? 0
             touched = profile.nearest(km: min(end, max(0, direction == .increment ? at + step : at - step)))
@@ -146,7 +187,9 @@ struct HikeProfileChart: View {
         .haptic(.select, trigger: touched == nil) { !$1 }
     }
 
-    private static func metres(_ h: Double) -> String { "\(Int(h.rounded())) m" }
+    private static func metres(_ h: Double) -> String {
+        "\(Int(h.rounded())) m"
+    }
 
     /// "1240–2010 m", or what is under the finger. In a place of its own: a label at the finger would lie under it.
     private var readout: some View {
@@ -155,7 +198,9 @@ struct HikeProfileChart: View {
                 if let touched { Text("At \(SportText.hikeKm(touched.km))") } else { Text("Height") }
             }
             .font(.caption).foregroundStyle(.secondary)
-            Text(verbatim: touched.map { Self.metres($0.height) } ?? "\(Int(profile.low.rounded()))–\(Self.metres(profile.high))").font(.headline)
+            Text(verbatim: touched
+                .map { Self.metres($0.height) } ?? "\(Int(profile.low.rounded()))–\(Self.metres(profile.high))")
+                .font(.headline)
         }
         .monospacedDigit()
     }
@@ -163,17 +208,19 @@ struct HikeProfileChart: View {
 
 private extension HikeProfile {
     /// What both charts show: the whole way, and a little room under and over it.
-    var kmShown: ClosedRange<Double> { 0...max(samples.last?.km ?? 0, 0.01) }
+    var kmShown: ClosedRange<Double> { 0 ... max(samples.last?.km ?? 0, 0.01) }
     var heightsShown: ClosedRange<Double> {
         let low = low, span = max(high - low, 50)
-        return (low - span * 0.08)...(low + span * 1.04)
+        return (low - span * 0.08) ... (low + span * 1.04)
     }
 }
 
 /// Where in its view the curve is drawn, beside the axes.
 private nonisolated struct HikePlotFrame: PreferenceKey {
     static let defaultValue = CGRect.zero
-    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        value = nextValue()
+    }
 }
 
 /// The curve and its axes, some 600 marks: drawn again for another hike, not for every move of the finger. So the profile is all it
@@ -188,13 +235,26 @@ private struct HikeProfileCurve: View {
         let heights = profile.heightsShown, ink = Palette.accent
         Chart {
             ForEach(all, id: \.offset) { _, s in
-                AreaMark(x: .value("Distance", s.at.km), yStart: .value("Lowest", heights.lowerBound), yEnd: .value("Height", s.at.height), series: .value(Text(verbatim: ""), s.part))
-                    .foregroundStyle(LinearGradient(colors: [ink.opacity(0.32), ink.opacity(0.06)], startPoint: .top, endPoint: .bottom))
+                AreaMark(
+                    x: .value("Distance", s.at.km),
+                    yStart: .value("Lowest", heights.lowerBound),
+                    yEnd: .value("Height", s.at.height),
+                    series: .value(Text(verbatim: ""), s.part)
+                )
+                .foregroundStyle(LinearGradient(
+                    colors: [ink.opacity(0.32), ink.opacity(0.06)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ))
             }
             ForEach(all, id: \.offset) { _, s in
-                LineMark(x: .value("Distance", s.at.km), y: .value("Height", s.at.height), series: .value(Text(verbatim: ""), s.part))
-                    .foregroundStyle(ink)
-                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                LineMark(
+                    x: .value("Distance", s.at.km),
+                    y: .value("Height", s.at.height),
+                    series: .value(Text(verbatim: ""), s.part)
+                )
+                .foregroundStyle(ink)
+                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
             }
         }
         .chartXScale(domain: profile.kmShown)
@@ -233,13 +293,18 @@ private struct HikeProfileFinger: View {
     var body: some View {
         Chart {
             if let here {
-                PointMark(x: .value("Distance", here.km), y: .value("Height", here.height)).symbolSize(190).foregroundStyle(Palette.sheet)
-                PointMark(x: .value("Distance", here.km), y: .value("Height", here.height)).symbolSize(100).foregroundStyle(Palette.accent)
+                PointMark(x: .value("Distance", here.km), y: .value("Height", here.height)).symbolSize(190)
+                    .foregroundStyle(Palette.sheet)
+                PointMark(x: .value("Distance", here.km), y: .value("Height", here.height)).symbolSize(100)
+                    .foregroundStyle(Palette.accent)
             }
             if let touched {
-                RuleMark(x: .value("Distance", touched.km)).foregroundStyle(.secondary).lineStyle(StrokeStyle(lineWidth: 1))
-                PointMark(x: .value("Distance", touched.km), y: .value("Height", touched.height)).symbolSize(150).foregroundStyle(Palette.sheet)
-                PointMark(x: .value("Distance", touched.km), y: .value("Height", touched.height)).symbolSize(70).foregroundStyle(Palette.accent)
+                RuleMark(x: .value("Distance", touched.km)).foregroundStyle(.secondary)
+                    .lineStyle(StrokeStyle(lineWidth: 1))
+                PointMark(x: .value("Distance", touched.km), y: .value("Height", touched.height)).symbolSize(150)
+                    .foregroundStyle(Palette.sheet)
+                PointMark(x: .value("Distance", touched.km), y: .value("Height", touched.height)).symbolSize(70)
+                    .foregroundStyle(Palette.accent)
             }
         }
         .chartXScale(domain: profile.kmShown)

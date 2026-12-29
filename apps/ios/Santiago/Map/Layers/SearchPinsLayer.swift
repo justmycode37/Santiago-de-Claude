@@ -30,7 +30,9 @@ final class SearchPinsLayer: MapLayer {
         }
     }
 
-    func detach() { map.pickPoint = nil }
+    func detach() {
+        map.pickPoint = nil
+    }
 
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {
         if let r = store.pins.first(where: { $0.id == id }) { store.select(r) }

@@ -33,13 +33,20 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapAndroidTest {
-    @Test fun cameraSubscriptionStaysStableAcrossPanAndBackReturnsToTheOriginalLine() {
+    @Test
+    fun cameraSubscriptionStaysStableAcrossPanAndBackReturnsToTheOriginalLine() {
         val state = VehicleExplorer()
         val line = Line.newBuilder().setMode(Mode.MODE_TRAM).setName("9").build()
         val center = coord(46.95, 7.44)
         val box = vehicleWindow(center)
-        val vehicle = Vehicle.newBuilder().setLine(line).setTripId("A").setServiceDate("2026-12-16")
-            .setPoint(center).setHeading(90f).build()
+        val vehicle =
+            Vehicle.newBuilder()
+                .setLine(line)
+                .setTripId("A")
+                .setServiceDate("2026-12-16")
+                .setPoint(center)
+                .setHeading(90f)
+                .build()
         assertFalse(state.active)
         state.explore(line, listOf(vehicle), box)
         assertEquals(box, state.queryBounds(null))
@@ -62,15 +69,29 @@ class MapAndroidTest {
         assertFalse(state.back())
     }
 
-    @Test fun throughRideFollowsTheActualServiceAndTappingTheRideAgainReleasesIt() {
+    @Test
+    fun throughRideFollowsTheActualServiceAndTappingTheRideAgainReleasesIt() {
         val state = VehicleExplorer()
-        val first = RideLeg.newBuilder().setTripId("A").setServiceDate("2026-12-16")
-            .setFrom(StopCall.newBuilder().setSeq(3).setDep(100)).build()
-        val next = first.toBuilder().setStayOnBoard(true).setTripId("B")
-            .setFrom(StopCall.newBuilder().setSeq(0).setDep(200)).build()
+        val first =
+            RideLeg.newBuilder()
+                .setTripId("A")
+                .setServiceDate("2026-12-16")
+                .setFrom(StopCall.newBuilder().setSeq(3).setDep(100))
+                .build()
+        val next =
+            first
+                .toBuilder()
+                .setStayOnBoard(true)
+                .setTripId("B")
+                .setFrom(StopCall.newBuilder().setSeq(0).setDep(200))
+                .build()
         val other = first.toBuilder().setTripId("C").build()
-        val journey = Journey.newBuilder().addLegs(Leg.newBuilder().setRide(first))
-            .addLegs(Leg.newBuilder().setRide(next)).addLegs(Leg.newBuilder().setRide(other)).build()
+        val journey =
+            Journey.newBuilder()
+                .addLegs(Leg.newBuilder().setRide(first))
+                .addLegs(Leg.newBuilder().setRide(next))
+                .addLegs(Leg.newBuilder().setRide(other))
+                .build()
         state.followRide(next, journey)
         val ride = checkNotNull(state.selection)
         assertEquals(listOf(first, next), ride.legs)
@@ -80,12 +101,20 @@ class MapAndroidTest {
         assertFalse(state.active)
     }
 
-    @Test fun cameraAndMarkerUseTheSameCurvedPathAndIgnoreUnrelatedVehicles() {
+    @Test
+    fun cameraAndMarkerUseTheSameCurvedPathAndIgnoreUnrelatedVehicles() {
         val now = EngineClock.nowS()
-        val vehicle = Vehicle.newBuilder().setTripId("A").setServiceDate("2026-12-16")
-            .setFrom(coord(46.0, 7.0)).setTo(coord(46.01, 7.0)).setFrac(.5f)
-            .setWay(HopWay.newBuilder().setPath("_kwwG_evi@g^gEg^fE"))
-            .setDep(now - 50).setArr(now + 50).build()
+        val vehicle =
+            Vehicle.newBuilder()
+                .setTripId("A")
+                .setServiceDate("2026-12-16")
+                .setFrom(coord(46.0, 7.0))
+                .setTo(coord(46.01, 7.0))
+                .setFrac(.5f)
+                .setWay(HopWay.newBuilder().setPath("_kwwG_evi@g^gEg^fE"))
+                .setDep(now - 50)
+                .setArr(now + 50)
+                .build()
         val motion = VehicleMotion(vehicle, now, selected = true)
         val drawing = VehicleDrawing(listOf(motion), android.os.SystemClock.elapsedRealtime())
         val current = checkNotNull(drawing.followPoint(vehicle.key, 0.0))
@@ -98,7 +127,8 @@ class MapAndroidTest {
         assertTrue(stale.followPoint(vehicle.key, 0.0) == null)
     }
 
-    @Test fun routeFitUsesTheResizedMapAndMeasuredBarUntilThePassengerMovesIt() {
+    @Test
+    fun routeFitUsesTheResizedMapAndMeasuredBarUntilThePassengerMovesIt() {
         val snapshot = Bundle()
         val fit = MapCamera(17, fit = true)
         val initial = CameraState(snapshot)
@@ -120,20 +150,28 @@ class MapAndroidTest {
         assertFalse(portrait.needsRefit(point, 1160, 1080, 145f))
     }
 
-    @Test fun cameraSurvivesAPanelAndAParcelWithoutRepeatingAnOldCommand() {
+    @Test
+    fun cameraSurvivesAPanelAndAParcelWithoutRepeatingAnOldCommand() {
         val snapshot = Bundle().apply { putLong("command", 21L) }
         val insets = doubleArrayOf(70.0, 250.0, 70.0, 850.0)
-        val pose = CameraPosition.Builder().target(LatLng(46.9488, 7.4391))
-            .zoom(17.25).tilt(47.5).bearing(123.0).padding(insets).build()
+        val pose =
+            CameraPosition.Builder()
+                .target(LatLng(46.9488, 7.4391))
+                .zoom(17.25)
+                .tilt(47.5)
+                .bearing(123.0)
+                .padding(insets)
+                .build()
         CameraState(snapshot).save(pose)
         val parcel = Parcel.obtain()
-        val restored = try {
-            parcel.writeBundle(snapshot)
-            parcel.setDataPosition(0)
-            CameraState(checkNotNull(parcel.readBundle(javaClass.classLoader)))
-        } finally {
-            parcel.recycle()
-        }
+        val restored =
+            try {
+                parcel.writeBundle(snapshot)
+                parcel.setDataPosition(0)
+                CameraState(checkNotNull(parcel.readBundle(javaClass.classLoader)))
+            } finally {
+                parcel.recycle()
+            }
         val camera = restored.initial(1080, 1920)
         assertEquals(pose.target, camera.target)
         assertEquals(pose.zoom, camera.zoom, 0.0)
@@ -146,7 +184,8 @@ class MapAndroidTest {
         assertTrue(rotated[1] + rotated[3] < 900)
     }
 
-    @Test fun spritesHaveVisibleCentresAndClearCorners() {
+    @Test
+    fun spritesHaveVisibleCentresAndClearCorners() {
         val event = Place.newBuilder().setId("ev:bern").setIcon("food").build()
         val pin = checkNotNull(communityPinBitmap(event, 96))
         val images = listOf(pin, roadPortalIcon(true), roadPortalIcon(false))
@@ -157,7 +196,8 @@ class MapAndroidTest {
         assertEquals(320, images[1].density)
     }
 
-    @Test fun glassLayerTrimMemoryIsSafeWhenDisabledOrReleased() {
+    @Test
+    fun glassLayerTrimMemoryIsSafeWhenDisabledOrReleased() {
         val glass = GlassLayer()
         glass.trimMemory()
         assertTrue(glass.liveRegions.isEmpty())
@@ -168,5 +208,4 @@ class MapAndroidTest {
         glass.trimMemory()
         assertTrue(glass.liveRegions.isEmpty())
     }
-
 }

@@ -125,7 +125,7 @@ class GlassExitsTest {
     fun aSurfaceOnTwoMapsIsGoneWhenBothLetGo() {
         val group = GlassExitGroup()
         val one = entry(group)
-        val next = GlassExits { }
+        val next = GlassExits {}
         val with = snapshot(one)
         exits.follow(with, listOf(one), 0L)
         next.follow(with, listOf(one), 0L)
@@ -141,8 +141,15 @@ class GlassExitsTest {
         GlassSnapshot.of(++version, entries.map { PlacedGlass(it.id, REGION) })
 
     private companion object {
-        val REGION = GlassRegion(
-            left = 0f, top = 0f, width = 300f, height = 100f, radius = 20f, density = 2f, kind = GlassKind.PILL,
-        )
+        val REGION =
+            GlassRegion(
+                left = 0f,
+                top = 0f,
+                width = 300f,
+                height = 100f,
+                radius = 20f,
+                density = 2f,
+                kind = GlassKind.PILL,
+            )
     }
 }

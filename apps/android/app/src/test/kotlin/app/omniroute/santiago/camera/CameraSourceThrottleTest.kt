@@ -5,7 +5,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CameraSourceThrottleTest {
-    @Test fun jitteredCameraPoseEventsDoNotDropToHalfRate() {
+    @Test
+    fun jitteredCameraPoseEventsDoNotDropToHalfRate() {
         // 10 s of 75 ms sensor deliveries with realistic jitter (71..79 ms).
         val intervalsMs = longArrayOf(72, 74, 77, 71, 78, 73, 74, 76, 72, 79)
         var nowMs = 1_000L
@@ -34,7 +35,8 @@ class CameraSourceThrottleTest {
         assertTrue(tolerantPublished >= 130)
     }
 
-    @Test fun fastHardwareEventsStillThrottleToAtMostSixteenHz() {
+    @Test
+    fun fastHardwareEventsStillThrottleToAtMostSixteenHz() {
         // Even if another app forces 20 ms (50 Hz) sensor delivery, 60 ms throttle caps rate.
         var published = 0
         var last: Long? = null

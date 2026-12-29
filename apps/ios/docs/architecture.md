@@ -113,7 +113,29 @@ scripts/dev.sh build                 # errors and warnings only; the build must 
 scripts/dev.sh test                  # all unit tests in the simulator
 scripts/test-logic.sh                # the pure logic on the Mac, seconds
 scripts/dev.sh shot home /tmp/home.png --dark
+scripts/mac-tests.sh                 # before a merge: the pushed commit, tested on the Mac, from any computer
+scripts/mac-tests.sh main            # after it: everything, also what is slow; nobody waits for it
 ```
+
+`mac-tests.sh` is the only way to run all the tests on a Mac: no scripts of one's own beside it, and no files copied there. It takes one commit at
+a time, fetched from GitHub, and ends with `PASSED`, `FAILED` or `STOPPED` and the reason. `mac-tests.sh status` shows the line. While
+writing, `dev.sh test -only-testing:…` and `test-logic.sh --filter …` run the few tests that a change is about.
+
+| | Before a merge | `main`, after it |
+|---|---|---|
+| The logic (files with `// LOGIC_TEST`), on the Mac itself | all | all |
+| What needs the app (all other files), in the simulator | all | all |
+| Taps through the app (`SantiagoUITests`), each of which starts it anew | one of each thing everybody does (`taps` in `dev.sh`), and the files the branch changes | all: every page read out, the widgets on the Home Screen, slow fingers … |
+| Damaged files, with the memory watched | – | yes |
+
+No test runs twice: what the Mac does itself is not done again in the simulator, but for the files marked `LOGIC_TEST, and in the simulator`. A new test
+belongs to the logic when it can; a new tap through the app is worth it only for what no other test sees.
+
+A class with an `isolated deinit` has `@MainActor` written before it, though that is what it is anyway: `mac-tests.sh` builds with `-O`, and Swift 6.3.3
+then forgets it for the tests' module ("deinit is marked isolated, but containing class … is not isolated to an actor").
+
+Why nothing is copied: `git archive` on Windows gives every line CR LF, which Swift reads as one character. A list read line by line was then one
+endless line, and the tests took 12.6 GB instead of 0.4 and never ended.
 
 `dev.sh` queues builds and simulators between checkouts, so several can work on one Mac. A new file in a source folder is in
 the target by itself; `scripts/dev.sh gen` after a change to `project.yml`.

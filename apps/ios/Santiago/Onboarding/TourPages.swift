@@ -8,16 +8,20 @@ struct TourTitle: View {
     var note: LocalizedStringKey?
     var size = 38.0
     @ScaledMetric(relativeTo: .largeTitle) private var scale = 1.0
+    @Environment(TourPlace.self) private var place: TourPlace?
+    @Environment(\.tourPage) private var page
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.system(size: size * min(scale, 1.6), weight: .bold)).tracking(-0.6).accessibilityAddTraits(.isHeader).tourEnters(0)
+            Text(title).font(.system(size: size * min(scale, 1.6), weight: .bold)).tracking(-0.6)
+                .accessibilityAddTraits(.isHeader).tourEnters(0)
             if let note { Text(note).font(.title3).foregroundStyle(.primary.opacity(0.78)).tourEnters(1) }
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 24)
         .padding(.top, 60)
+        .onGeometryChange(for: Double.self) { $0.size.height } action: { if let page { place?.words[page] = $0 } }
     }
 }
 
@@ -25,7 +29,10 @@ struct TourTitle: View {
 struct TourWords<Words: View>: View {
     @ViewBuilder let words: Words
 
-    var body: some View { ScrollView { words.padding(.bottom, 16) }.scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden).tourEdges() }
+    var body: some View {
+        ScrollView { words.padding(.bottom, 16) }.scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden)
+            .tourEdges()
+    }
 }
 
 private struct TourEnters: ViewModifier {
@@ -38,18 +45,25 @@ private struct TourEnters: ViewModifier {
             .opacity(isOn ? 1 : 0)
             .blur(radius: isOn || still ? 0 : 9)
             .offset(y: isOn || still ? 0 : 20)
-            .animation(isOn ? .smooth(duration: 0.6).delay(0.08 + Double(order) * 0.09) : .easeOut(duration: 0.2), value: isOn)
+            .animation(
+                isOn ? .smooth(duration: 0.6).delay(0.08 + Double(order) * 0.09) : .easeOut(duration: 0.2),
+                value: isOn
+            )
     }
 }
 
 private extension View {
     /// What does not fit gets softer over the dots and the button, and is nowhere in their way. (They stand under all pages, and are none of this list's bars: `BarRoom`.)
-    func tourEdges() -> some View { softEdges().safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: 1) } }
+    func tourEdges() -> some View {
+        softEdges().safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: 1) }
+    }
 }
 
 extension View {
     /// It comes into focus as its page opens, one thing after the other.
-    func tourEnters(_ order: Int) -> some View { modifier(TourEnters(order: order)) }
+    func tourEnters(_ order: Int) -> some View {
+        modifier(TourEnters(order: order))
+    }
 }
 
 /// A page of the trip: its thought at the top, the film in the middle, and at the foot what the app shows there. On a small iPhone with very large text that counts, not the note.
@@ -72,7 +86,10 @@ private struct TourScene<Card: View>: View {
         VStack(spacing: 12) {
             if let title { TourTitle(title: title, note: note, size: size) }
             Spacer(minLength: 0)
-            if let film, film.canStop { FilmButton(film: film).frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 16) }
+            if let film, film.canStop { FilmButton(film: film).frame(maxWidth: .infinity, alignment: .trailing).padding(
+                .trailing,
+                16
+            ) }
             card
         }
         .padding(.bottom, 10)
@@ -88,6 +105,7 @@ private struct FilmButton: View {
             Image(systemName: film.isPlaying ? "pause.fill" : film.isOver ? "arrow.counterclockwise" : "play.fill")
                 .font(.system(size: 15, weight: .semibold)).contentTransition(.symbolEffect(.replace))
                 .frame(width: 44, height: 44).contentShape(Circle())
+                .contrastEdge(Circle())
                 .glassEffect(.regular.interactive(), in: .circle)
         }
         .buttonStyle(.feltPlain)
@@ -104,11 +122,16 @@ struct TourHello: View {
 
     var body: some View {
         TourScene(title: "Let’s take a tour.", note: "Through Switzerland, with Santiago.", size: 52, film: film) {
-            LanguageOfferLine { picksLanguage = true }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24)
+            LanguageOfferLine { picksLanguage = true }.frame(maxWidth: .infinity, alignment: .leading).padding(
+                .horizontal,
+                24
+            )
         }
         .sheet(isPresented: $picksLanguage) {
             NavigationStack {
-                LanguageScreen().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { picksLanguage = false } } }
+                LanguageScreen()
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { picksLanguage = false } }
+                    }
             }
         }
     }
@@ -132,7 +155,16 @@ struct TourSearch: View {
                 ForEach(Array(TourFinds.finds(for: text).enumerated()), id: \.offset) { i, find in
                     RowLabel(title: Text(verbatim: find.name), subtitle: find.modes, icon: SearchKind.station.icon)
                         .padding(.horizontal, 18)
-                        .background { if i == 0, isTaken { RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Palette.accent.opacity(0.18)).padding(.horizontal, 8).transition(.opacity) } }
+                        .background { if i == 0,
+                                         isTaken
+                            {
+                                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                                    .fill(Palette.accent.opacity(0.18)).padding(
+                                        .horizontal,
+                                        8
+                                    ).transition(.opacity)
+                            }
+                        }
                         .id(find.name)
                         .transition(.opacity)
                 }
@@ -155,7 +187,10 @@ struct TourSearch: View {
             SantiagoPin().frame(width: 18, height: 24)
             HStack(spacing: 2) {
                 if typed == 0 { Text("Where to?").foregroundStyle(.secondary) } else { Text(verbatim: text) }
-                if typed > 0, !isTaken { RoundedRectangle(cornerRadius: 1).fill(Palette.accent).frame(width: 2, height: 24) }
+                if typed > 0, !isTaken { RoundedRectangle(cornerRadius: 1).fill(Palette.accent).frame(
+                    width: 2,
+                    height: 24
+                ) }
             }
             .font(.title3.weight(typed == 0 ? .regular : .semibold))
             Spacer(minLength: 0)
@@ -170,13 +205,14 @@ struct TourSearch: View {
         guard !isTaken else { return }
         var waits = !still
         #if DEBUG
-        if TourScreen.isDone { waits = false }
+            if TourScreen.isDone { waits = false }
         #endif
         if waits {
             guard (try? await Task.sleep(for: .milliseconds(850))) != nil else { return }
             while typed < Self.word.count {
                 withAnimation(.smooth(duration: 0.28)) { typed += 1 }
-                guard (try? await Task.sleep(for: .milliseconds(typed == 1 ? 210 : typed == 6 ? 260 : 115))) != nil else { return }
+                guard (try? await Task.sleep(for: .milliseconds(typed == 1 ? 210 : typed == 6 ? 260 : 115))) != nil
+                else { return }
             }
             guard (try? await Task.sleep(for: .milliseconds(450))) != nil else { return }
         }
@@ -227,7 +263,15 @@ struct TourLeave: View {
     private func make() {
         let now = AppClock.now
         minute = Int(now.timeIntervalSince1970 / 60)
-        rows = JourneyListModel.rows(TourTrips.journeys(with: trip, kmh: store.settings.walkKmh).map { JourneyTimeline($0, destination: TourTrips.there.name, via: nil, extraMin: 0) }, SheetContext(now: now.timeIntervalSince1970)).rows
+        rows = JourneyListModel.rows(
+            TourTrips.journeys(with: trip, kmh: store.settings.walkKmh).map { JourneyTimeline(
+                $0,
+                destination: TourTrips.there.name,
+                via: nil,
+                extraMin: 0
+            ) },
+            SheetContext(now: now.timeIntervalSince1970)
+        ).rows
     }
 
     /// Once: they come one after the other.
@@ -236,7 +280,8 @@ struct TourLeave: View {
         if !rows.isEmpty, minute != Int(AppClock.now.timeIntervalSince1970 / 60) { make() }
         if !still { guard (try? await Task.sleep(for: .milliseconds(420))) != nil else { return } }
         // (whoever was here at once has them in a moment)
-        while rows.isEmpty || laid < rows.count { guard (try? await Task.sleep(for: .milliseconds(50))) != nil else { return } }
+        while rows.isEmpty || laid < rows
+            .count { guard (try? await Task.sleep(for: .milliseconds(50))) != nil else { return } }
         if still { shown = rows.count; return }
         for i in rows.indices {
             withAnimation(.spring(duration: 0.6, bounce: 0.18)) { shown = i + 1 }
@@ -249,7 +294,15 @@ struct TourLeave: View {
 private struct TourRows: View, Equatable {
     let rows: [JourneyRowModel], minute: Int, laid: Int, shown: Int, still: Bool
 
-    nonisolated static func == (a: Self, b: Self) -> Bool { (a.minute, a.laid, a.shown, a.still, a.rows.count) == (b.minute, b.laid, b.shown, b.still, b.rows.count) }
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        (a.minute, a.laid, a.shown, a.still, a.rows.count) == (
+            b.minute,
+            b.laid,
+            b.shown,
+            b.still,
+            b.rows.count
+        )
+    }
 
     var body: some View {
         WhatFits(spacing: 10) {
@@ -267,7 +320,9 @@ private struct TourRows: View, Equatable {
     private struct Row: View, Equatable {
         let row: JourneyRowModel, minute: Int
 
-        nonisolated static func == (a: Self, b: Self) -> Bool { a.row.id == b.row.id && a.minute == b.minute }
+        nonisolated static func == (a: Self, b: Self) -> Bool {
+            a.row.id == b.row.id && a.minute == b.minute
+        }
 
         var body: some View {
             VStack(alignment: .leading, spacing: 10) {
@@ -287,7 +342,10 @@ private struct WhatFits: Layout {
     private func lay(_ width: CGFloat?, _ height: CGFloat?, _ views: Subviews) -> (tops: [CGFloat], height: CGFloat) {
         var tops: [CGFloat] = [], end: CGFloat = 0
         for v in views {
-            let top = tops.isEmpty ? 0 : end + spacing, bottom = top + v.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+            let top = tops.isEmpty ? 0 : end + spacing, bottom = top + v.sizeThatFits(ProposedViewSize(
+                width: width,
+                height: nil
+            )).height
             if let height, bottom > height + 0.5 { break }
             tops.append(top)
             end = bottom
@@ -302,7 +360,10 @@ private struct WhatFits: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let tops = lay(bounds.width, bounds.height, subviews).tops
         for (i, v) in subviews.enumerated() {
-            v.place(at: CGPoint(x: bounds.minX, y: i < tops.count ? bounds.minY + tops[i] : bounds.minY + 5000), proposal: ProposedViewSize(width: bounds.width, height: nil))
+            v.place(
+                at: CGPoint(x: bounds.minX, y: i < tops.count ? bounds.minY + tops[i] : bounds.minY + 5000),
+                proposal: ProposedViewSize(width: bounds.width, height: nil)
+            )
         }
     }
 }
@@ -323,7 +384,9 @@ struct TourWalk: View {
                     .glassEffect(.regular, in: .rect(cornerRadius: 32))
                     .padding(.horizontal, 12)
                     .tourEnters(2)
-                    .onChange(of: film.card) { if film.isPlaying { AccessibilityNotification.Announcement(guidance(film).spoken).post() } }
+                    .onChange(of: film.card) {
+                        if film.isPlaying { AccessibilityNotification.Announcement(guidance(film).spoken).post() }
+                    }
             }
         }
     }
@@ -331,7 +394,11 @@ struct TourWalk: View {
     private func guidance(_ film: TourFilm) -> Guidance {
         let isThere = film.card == .platform
         var g = Guidance(kind: .gps, action: isThere ? .wait : .walk, key: "tour-\(film.card)")
-        (g.place, g.line, g.toward) = (Guidance.sign(.platform, trip.platform), ShownLine(category: "IC", number: "1", operator: "SBB"), trip.toward)
+        (g.place, g.line, g.toward) = (
+            Guidance.sign(.platform, trip.platform),
+            ShownLine(category: "IC", number: "1", operator: "SBB"),
+            trip.toward
+        )
         (g.metres, g.leaves) = (isThere ? nil : film.metres, String(localized: "in \(isThere ? 2 : 4) min"))
         return g
     }
@@ -361,7 +428,10 @@ struct TourMessage: View {
     var body: some View {
         let words = words
         HStack(spacing: 11) {
-            if let icon = Self.icon { Image(uiImage: icon).resizable().frame(width: 40, height: 40).clipShape(.rect(cornerRadius: 9.5, style: .continuous)) }
+            if let icon = Self.icon { Image(uiImage: icon).resizable().frame(width: 40, height: 40).clipShape(.rect(
+                cornerRadius: 9.5,
+                style: .continuous
+            )) }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(verbatim: words.title).fontWeight(.semibold)
@@ -382,8 +452,10 @@ struct TourMessage: View {
 
     /// The app's icon, as iOS keeps it in the app.
     private static let icon: UIImage? = {
-        let icons = Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any], first = icons?["CFBundlePrimaryIcon"] as? [String: Any]
-        return ((first?["CFBundleIconFiles"] as? [String])?.last ?? first?["CFBundleIconName"] as? String).flatMap { UIImage(named: $0) }
+        let icons = Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any],
+            first = icons?["CFBundlePrimaryIcon"] as? [String: Any]
+        return ((first?["CFBundleIconFiles"] as? [String])?.last ?? first?["CFBundleIconName"] as? String)
+            .flatMap { UIImage(named: $0) }
     }()
 }
 
@@ -430,7 +502,10 @@ private extension View {
     func tourTile(isOn: Bool = false, radius: CGFloat = 26) -> some View {
         foregroundStyle(isOn ? AnyShapeStyle(Palette.onAccent) : AnyShapeStyle(.primary))
             .contentShape(.rect(cornerRadius: radius))
-            .glassEffect(isOn ? .regular.tint(Palette.accent).interactive() : .regular.interactive(), in: .rect(cornerRadius: radius))
+            .glassEffect(
+                isOn ? .regular.tint(Palette.accent).interactive() : .regular.interactive(),
+                in: .rect(cornerRadius: radius)
+            )
     }
 }
 
@@ -456,8 +531,8 @@ struct TourPlaces: View {
     @Environment(SearchStore.self) private var search
     @State private var picking: SavedRole?
     #if DEBUG
-    /// Which of the two is being looked for (scenes for pictures).
-    static var picks: SavedRole?
+        /// Which of the two is being looked for (scenes for pictures).
+        static var picks: SavedRole?
     #endif
 
     var body: some View {
@@ -483,7 +558,9 @@ struct TourPlaces: View {
                 Image(symbol: saved == nil ? symbol : symbol + ".fill").font(.title2).rowSymbol(width: 32)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(role == .home ? "Home" : "Work").font(.title3.weight(.semibold))
-                    if let saved { Text(verbatim: saved.title).foregroundStyle(.secondary).multilineTextAlignment(.leading) }
+                    if let saved {
+                        Text(verbatim: saved.title).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                    }
                 }
                 Spacer(minLength: 8)
                 if saved == nil { Text("Add").font(.body.weight(.medium)).foregroundStyle(Palette.accentInk) }
@@ -504,7 +581,10 @@ struct TourPace: View {
     var body: some View {
         let kmh = store.settings.walkKmh
         TourChoice(title: "How do you walk?", note: "It decides when you have to leave.") {
-            TourFigure(figure: Text("Leave at \(SwissTime.clock(TourTrips.leave(for: trip, kmh: kmh)))"), note: Text("\(TourTrips.walk(kmh: kmh)) min on foot, for the train at \(SwissTime.clock(trip.leaves))"))
+            TourFigure(
+                figure: Text("Leave at \(SwissTime.clock(TourTrips.leave(for: trip, kmh: kmh)))"),
+                note: Text("\(TourTrips.walk(kmh: kmh)) min on foot, for the train at \(SwissTime.clock(trip.leaves))")
+            )
             .tourEnters(2)
             WrapLayout(spacing: 10, lineSpacing: 10) {
                 ForEach([(LocalizedStringKey("Slow"), 3.0), ("Normal", 4.7), ("Fast", 6.5)], id: \.1) { name, pace in
@@ -512,9 +592,17 @@ struct TourPace: View {
                 }
             }
             .tourEnters(3)
-            Text("Stairs and access").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader).padding(.top, 18).tourEnters(4)
+            Text("Stairs and access").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                .padding(.top, 18).tourEnters(4)
             WrapLayout(spacing: 10, lineSpacing: 10) {
-                ForEach([(LocalizedStringKey("No problem"), AccessChoice.any), ("Fewer", .fewer), ("No stairs", .stepFree), ("Wheelchair", .wheelchair)], id: \.1) { name, access in
+                ForEach(
+                    [(LocalizedStringKey("No problem"), AccessChoice.any), ("Fewer", .fewer), ("No stairs", .stepFree),
+                     (
+                         "Wheelchair",
+                         .wheelchair
+                     )],
+                    id: \.1
+                ) { name, access in
                     choice(name, AccessChoice(store.settings) == access) { access.apply(to: &store.settings) }
                 }
             }
@@ -524,7 +612,10 @@ struct TourPace: View {
 
     private func choice(_ title: LocalizedStringKey, _ on: Bool, _ choose: @escaping () -> Void) -> some View {
         Button { withAnimation(.snappy(duration: 0.3)) { choose() } } label: {
-            Text(title).font(.body.weight(.medium)).padding(.horizontal, 20).frame(minHeight: 50).tourTile(isOn: on, radius: 25)
+            Text(title).font(.body.weight(.medium)).padding(.horizontal, 20).frame(minHeight: 50).tourTile(
+                isOn: on,
+                radius: 25
+            )
         }
         .buttonStyle(.feltPlain)
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -537,8 +628,12 @@ struct TourTicket: View {
 
     var body: some View {
         TourChoice(title: "Do you have a travelcard?", note: "Then you see your own prices.") {
-            if let price = FareQuote.shown(TourTrips.fare, saved: nil, card: fares.profile.travelcard) {
-                TourFigure(figure: Text(verbatim: price.price), note: Text(line: [TourTrips.from.name + " → " + TourTrips.there.name, price.rate].filter { !$0.isEmpty }.joined(separator: "\n"))).tourEnters(2)
+            if let price = FareQuote.shown(TourTrips.fare, last: nil, card: fares.profile.travelcard) {
+                TourFigure(
+                    figure: Text(verbatim: price.price),
+                    note: Text(line: [TourTrips.from.name + " → " + TourTrips.there.name, price.rate]
+                        .filter { !$0.isEmpty }.joined(separator: "\n"))
+                ).tourEnters(2)
             }
             ForEach(Array(Travelcard.allCases.enumerated()), id: \.element) { i, card in
                 let isOn = fares.profile.travelcard == card
@@ -546,7 +641,9 @@ struct TourTicket: View {
                     HStack {
                         Text(card.label).font(.title3.weight(.semibold))
                         Spacer(minLength: 8)
-                        if isOn { Image(systemName: "checkmark").font(.headline).transition(.scale.combined(with: .opacity)) }
+                        if isOn {
+                            Image(systemName: "checkmark").font(.headline).transition(.scale.combined(with: .opacity))
+                        }
                     }
                     .padding(.horizontal, 22)
                     .frame(maxWidth: .infinity, minHeight: 72)
@@ -595,8 +692,12 @@ struct TourLook: View {
                 TourPicture(TourStill.name(.stmoritz, isDark: look == "dark"), .small)
                     .aspectRatio(0.74, contentMode: .fit)
                     .clipShape(.rect(cornerRadius: 28, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(isOn ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.primary.opacity(0.14)), lineWidth: isOn ? 4 : 1) }
-                Text(title).font(.body.weight(.semibold)).foregroundStyle(isOn ? AnyShapeStyle(Palette.accentInk) : AnyShapeStyle(.primary))
+                    .overlay { RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(
+                        isOn ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.primary.opacity(0.14)),
+                        lineWidth: isOn ? 4 : 1
+                    ) }
+                Text(title).font(.body.weight(.semibold))
+                    .foregroundStyle(isOn ? AnyShapeStyle(Palette.accentInk) : AnyShapeStyle(.primary))
             }
             .contentShape(.rect(cornerRadius: 28))
         }

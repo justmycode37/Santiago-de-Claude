@@ -64,16 +64,15 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The map layers over the real [Santiago] app: what they block for touch is out of reach for TalkBack and the
- * keyboard too, and pin mode and the line explorer, which take the bar away, take them with it.
+ * The map layers over the real [Santiago] app: what they block for touch is out of reach for TalkBack and the keyboard
+ * too, and pin mode and the line explorer, which take the bar away, take them with it.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapLayersAccessTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -107,7 +106,10 @@ class MapLayersAccessTest {
             val input = if (keyboard) KeyboardMode else LocalInputModeManager.current
             CompositionLocalProvider(LocalInspectionMode provides true) {
                 SantiagoTheme("en", false) {
-                    CompositionLocalProvider(LocalReducedMotion provides !motion, LocalInputModeManager provides input) {
+                    CompositionLocalProvider(
+                        LocalReducedMotion provides !motion,
+                        LocalInputModeManager provides input,
+                    ) {
                         Santiago(model, false)
                     }
                 }
@@ -117,7 +119,9 @@ class MapLayersAccessTest {
     }
 
     private object KeyboardMode : InputModeManager {
-        override val inputMode get() = InputMode.Keyboard
+        override val inputMode
+            get() = InputMode.Keyboard
+
         override fun requestInputMode(inputMode: InputMode) = inputMode == InputMode.Keyboard
     }
 
@@ -161,7 +165,8 @@ class MapLayersAccessTest {
     /** Every control under the bar that TalkBack can use while the layers are closed. */
     private fun controlsUnderTheBar(): Set<Int> {
         val tabs = barTabs.map { ui.onNodeWithContentDescription(it).id() }.toSet()
-        return ui.onAllNodes(hasClickAction()).fetchSemanticsNodes()
+        return ui.onAllNodes(hasClickAction())
+            .fetchSemanticsNodes()
             .map { it.id }
             .filter { it !in tabs && offered(it) != null }
             .toSet()
@@ -211,8 +216,9 @@ class MapLayersAccessTest {
         // A scrim left over here would swallow the next tap on the map.
         popovers().assertCountEquals(0)
         dismissTargets().assertCountEquals(0)
-        assertFalse(SemanticsProperties.StateDescription in
-            ui.onNodeWithContentDescription("Maps").fetchSemanticsNode().config)
+        assertFalse(
+            SemanticsProperties.StateDescription in ui.onNodeWithContentDescription("Maps").fetchSemanticsNode().config,
+        )
         assertNotNull(offered(ui.onNodeWithText("Search places").id()))
 
         // And they still open the usual way afterwards.
@@ -279,7 +285,10 @@ class MapLayersAccessTest {
         openLayers()
         assertTrue("Focus stayed underneath", focused().none { it in under })
         press(Key.Tab)
-        assertTrue("Tab led nowhere or underneath: ${focused()}", focused().isNotEmpty() && focused().none { it in under })
+        assertTrue(
+            "Tab led nowhere or underneath: ${focused()}",
+            focused().isNotEmpty() && focused().none { it in under },
+        )
 
         focusable.forEach { node(it).requestFocus().assertIsNotFocused() }
 
@@ -355,8 +364,9 @@ class MapLayersAccessTest {
         assertFalse(model.explorer.active)
         popovers().assertCountEquals(0)
         dismissTargets().assertCountEquals(0)
-        assertFalse(SemanticsProperties.StateDescription in
-            ui.onNodeWithContentDescription("Maps").fetchSemanticsNode().config)
+        assertFalse(
+            SemanticsProperties.StateDescription in ui.onNodeWithContentDescription("Maps").fetchSemanticsNode().config,
+        )
         assertNotNull(offered(ui.onNodeWithText("Search places").id()))
 
         // And they still open the usual way afterwards.

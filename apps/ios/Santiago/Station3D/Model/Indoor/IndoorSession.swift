@@ -30,7 +30,11 @@ actor IndoorSession {
     private var seenSigns: [String: Double] = [:]
     private var changed = false, tickedAt = 0.0, heardAt: Double?, movedAt: Double?
 
-    init(_ model: Station3D.Model, day: String? = nil, options: IndoorFilter.Options = .init()) {
+    init(
+        _ model: Station3D.Model,
+        day: String? = nil,
+        options: IndoorFilter.Options = .init(baroSigma: 0.7, stairsStep: 0.36)
+    ) {
         self.model = model
         graph = IndoorModel(model, day: day)
         filter = IndoorFilter(graph, options)
@@ -63,12 +67,30 @@ actor IndoorSession {
         movedAt = t
         heard(t)
         if let s = motion.motion(t: t, dt: dt, gravity: gravity, acceleration: acceleration, rotation: rotation) {
+            steps += 1
             filter.step(t: t, length: s.length, heading: s.heading, headingSigma: s.sigma)
             changed = true
         }
     }
 
-    func pressure(_ hPa: Double, t: Double) {
+    private var altitude: (height: Double, at: Double)?
+    private var steps = 0
+
+    func reading(for key: String, now: Double) -> StationProgress.Reading? {
+        guard key == model.key, live, !away, isPlaced, let e = filter.last else { return nil }
+        return .init(
+            estimate: e,
+            height: altitude.flatMap { now - $0.at < 3 ? $0.height : nil },
+            steps: steps,
+            hasPressure: filter.knowsHeight,
+            guesses: filter.guesses,
+            counts: movedAt.map { now - $0 < 3 } ?? false,
+            heightAt: altitude?.at
+        )
+    }
+
+    func pressure(_ hPa: Double, t: Double, height: Double? = nil) {
+        if let height, height.isFinite { altitude = (height, t) }
         heard(t)
         guard let p = motion.pressure(hPa) else { return }
         filter.pressure(t: t, hPa: p)
@@ -84,14 +106,30 @@ actor IndoorSession {
         seenSigns[key] = now
         let m = signs.match(text)
         if graph.levels.isEmpty { return m }
-        if !m.observations.isEmpty { SignLocator.apply(m, to: filter, t: now); live = true; changed = true; isTold = true; isPlaced = true }
+        if !m.observations
+            .isEmpty
+        {
+            SignLocator.apply(m, to: filter, t: now); live = true; changed = true; isTold = true; isPlaced = true
+        }
         return m
+    }
+
+    /// They are on these stairs, or in this lift: a height between two floors is no other place.
+    func climbs(at p: Station3D.XY, now: Double) {
+        guard isPlaced, !away, !graph.levels.isEmpty else { return }
+        filter.landmark(t: now, [.init(x: p.x, y: p.y, sigma: 4)], strength: 0.7)
+        changed = true
     }
 
     /// You say where you are.
     func here(level: Double, xy: Station3D.XY? = nil) {
         guard !graph.levels.isEmpty else { return }
-        filter.prior(li: graph.index(ofLevel: level) ?? graph.floor(of: level), x: xy?.x, y: xy?.y, r: xy == nil ? 60 : 15)
+        filter.prior(
+            li: graph.index(ofLevel: level) ?? graph.floor(of: level),
+            x: xy?.x,
+            y: xy?.y,
+            r: xy == nil ? 60 : 15
+        )
         live = true; changed = true; isTold = true; isPlaced = true
     }
 
@@ -101,7 +139,15 @@ actor IndoorSession {
         begin("\(stop.uic):\(stop.ref)", level: p.level, x: p.x, y: p.y)
     }
     /// A walk that is followed, as far along it as they are when the station is first heard, or the platform they wait at; `key`: which of them.
-    func start(level: Double, at p: Station3D.XY, key: String) { begin(key, level: level, x: p.x, y: p.y, unless: isTold || isPlaced && filter.knowsHeight) }
+    func start(level: Double, at p: Station3D.XY, key: String) {
+        begin(
+            key,
+            level: level,
+            x: p.x,
+            y: p.y,
+            unless: isTold || isPlaced && filter.knowsHeight
+        )
+    }
 
     /// - Parameter isSure: it may be sure already that they are somewhere else (by GPS alone it is of the street, wherever they are)
     private func begin(_ key: String, level: Double, x: Double, y: Double, unless isSure: Bool = true) {
@@ -129,8 +175,15 @@ actor IndoorSession {
         changed = false
         if away, let gps { return Fix(xy: gps.xy, accuracy: gps.accuracy, heading: gps.course) }
         guard live, let e = filter.last else { return nil }
-        return Fix(xy: .init(e.x, e.y), level: e.levelProb > 0.6 ? e.level : nil, sure: e.confident, levelProb: e.levelProb, levelProbs: e.levelProbs,
-                   accuracy: max(3, e.sigma * (e.confident ? 1.5 : 2.5)), heading: motion.heading ?? gps?.course)
+        return Fix(
+            xy: .init(e.x, e.y),
+            level: e.levelProb > 0.6 ? e.level : nil,
+            sure: e.confident,
+            levelProb: e.levelProb,
+            levelProbs: e.levelProbs,
+            accuracy: max(3, e.sigma * (e.confident ? 1.5 : 2.5)),
+            heading: motion.heading ?? gps?.course
+        )
     }
     /// The level they are on by the phone's own sensors, surer than `p`. Only the air pressure tells one from another, and only from a level that was known: GPS alone takes everybody in a station for on the
     /// street, and is surer of it with every fix.
@@ -140,6 +193,8 @@ actor IndoorSession {
         return e.level
     }
     /// It is asked anew: the view was opened again.
-    func shownAgain() { changed = true }
+    func shownAgain() {
+        changed = true
+    }
     var estimate: IndoorEstimate? { filter.last }
 }

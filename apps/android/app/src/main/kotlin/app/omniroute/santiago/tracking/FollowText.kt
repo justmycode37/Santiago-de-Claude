@@ -3,29 +3,60 @@ package app.omniroute.santiago.tracking
 import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.transfers.PLATFORM_CHANGED
 import app.omniroute.santiago.transfers.directionsUnavailable
-import kante.v1.Quay
-import kante.v1.QuayNoun
-import kante.v1.RideLeg
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kante.v1.Quay
+import kante.v1.QuayNoun
+import kante.v1.RideLeg
 import kotlin.math.roundToInt
 
 /** The words of the notification (and the sheet's lines that are not literals): pure, with the translator passed in. */
 internal object FollowText {
     /** Every literal passed to `tr` here and in the sheet: the app can translate them all at once. */
-    val WORDS = listOf(
-        "now", "min", "Platform", "Stand", "Pier", "Arrived", "Off the route", "Missed", "Get off at the next stop", "to",
-        "get off at", "Change at", "Walk to", "Arrival", "Replan from here?", "Next", "stops", "Leaves",
-        "A ride is cancelled", "Not enough time to change", "On another vehicle?", "No connection", "Last live update",
-        "Trip you follow", "Where you are on the trip, and what comes next", "Trip alerts",
-        "Get off, changes, a ride missed, off the route", "Stop guidance", "Following your trip",
-        "Trip in the background", "Keeps your position for the stop alert while the screen is off", "Update route", "No",
-        "Looks like you are on",
-        "This stop or journey is no longer available.", "Platform changed", "was",
-        "Walking directions unavailable", PLATFORM_CHANGED,
-    )
+    val WORDS =
+        listOf(
+            "now",
+            "min",
+            "Platform",
+            "Stand",
+            "Pier",
+            "Arrived",
+            "Off the route",
+            "Missed",
+            "Get off at the next stop",
+            "to",
+            "get off at",
+            "Change at",
+            "Walk to",
+            "Arrival",
+            "Replan from here?",
+            "Next",
+            "stops",
+            "Leaves",
+            "A ride is cancelled",
+            "Not enough time to change",
+            "On another vehicle?",
+            "No connection",
+            "Last live update",
+            "Trip you follow",
+            "Where you are on the trip, and what comes next",
+            "Trip alerts",
+            "Get off, changes, a ride missed, off the route",
+            "Stop guidance",
+            "Following your trip",
+            "Trip in the background",
+            "Keeps your position for the stop alert while the screen is off",
+            "Update route",
+            "No",
+            "Looks like you are on",
+            "This stop or journey is no longer available.",
+            "Platform changed",
+            "was",
+            "Walking directions unavailable",
+            PLATFORM_CHANGED,
+        )
 
     private val zone: ZoneId = ZoneId.of("Europe/Zurich")
     private val hm = DateTimeFormatter.ofPattern("HH:mm")
@@ -42,17 +73,21 @@ internal object FollowText {
         }
     }
 
-    fun distance(m: Int): String = if (m < 1000) "${(m / 10.0).roundToInt() * 10} m" else String.format(Locale.ROOT, "%.1f km", m / 1000.0)
+    fun distance(m: Int): String =
+        if (m < 1000) "${(m / 10.0).roundToInt() * 10} m" else String.format(Locale.ROOT, "%.1f km", m / 1000.0)
 
     /** "Platform 7", "Stand B", "Pier 2"; empty when the boarding point has no name. */
     fun quay(q: Quay, tr: (String) -> String): String {
         if (q.label.isEmpty()) return ""
-        val noun = when (q.noun) {
-            QuayNoun.QUAY_NOUN_TRACK -> tr("Platform")
-            QuayNoun.QUAY_NOUN_EDGE, QuayNoun.QUAY_NOUN_STOP, QuayNoun.QUAY_NOUN_BAY -> tr("Stand")
-            QuayNoun.QUAY_NOUN_PIER -> tr("Pier")
-            else -> tr("Platform")
-        }
+        val noun =
+            when (q.noun) {
+                QuayNoun.QUAY_NOUN_TRACK -> tr("Platform")
+                QuayNoun.QUAY_NOUN_EDGE,
+                QuayNoun.QUAY_NOUN_STOP,
+                QuayNoun.QUAY_NOUN_BAY -> tr("Stand")
+                QuayNoun.QUAY_NOUN_PIER -> tr("Pier")
+                else -> tr("Platform")
+            }
         return "$noun ${q.label}"
     }
 
@@ -60,7 +95,8 @@ internal object FollowText {
 
     /** Target of Android's countdown and live chip. Through services count down to the actual exit. */
     fun target(s: FollowState, now: Long): Long? {
-        if (s.arrived || s.offRoute || s.missedLeg != null || s.arrivalMs?.let { now > it + 60_000 } == true) return null
+        if (s.arrived || s.offRoute || s.missedLeg != null || s.arrivalMs?.let { now > it + 60_000 } == true)
+            return null
         val j = s.journey
         val i = (s.legIndex.coerceAtLeast(0) until j.legsCount).firstOrNull { j.getLegs(it).hasRide() }
         if (i != null) {
@@ -96,10 +132,11 @@ internal object FollowText {
     fun title(s: FollowState, tr: (String) -> String): String {
         val leg = s.journey.legsList.getOrNull(s.legIndex)
         return when {
-            s.arrived -> "${tr("Arrived")} · ${s.to}".trimEnd(' ', '·')
+            s.arrived -> "${tr("Arrived")} · ${shownName(s.to, tr)}".trimEnd(' ', '·')
             s.offRoute -> tr("Off the route")
-            s.missedLeg != null -> s.journey.legsList.getOrNull(s.missedLeg)?.ride?.let { "${tr("Missed")} ${line(it)}" } ?: tr("Missed")
-            leg == null -> s.to
+            s.missedLeg != null ->
+                s.journey.legsList.getOrNull(s.missedLeg)?.ride?.let { "${tr("Missed")} ${line(it)}" } ?: tr("Missed")
+            leg == null -> shownName(s.to, tr)
             leg.hasRide() -> {
                 val r = leg.ride
                 if (!s.journey.availableRide(s.legIndex)) return tr("This stop or journey is no longer available.")
@@ -117,14 +154,21 @@ internal object FollowText {
                     next != null && s.legIndex > 0 && s.journey.legsList[s.legIndex - 1].hasRide() ->
                         "${tr("Change at")} ${next.from.quay.stationName}"
                     next != null -> "${tr("Walk to")} ${next.from.quay.stationName}"
-                    else -> "${tr("Walk to")} ${s.to.ifBlank { w.to.name }}"
+                    else -> "${tr("Walk to")} ${shownName(s.to, tr).ifBlank { w.to.name }}"
                 }
             }
         }
     }
 
     /** The notification's text: the next thing, its time, and how live that is. */
-    fun body(s: FollowState, now: Long, tr: (String) -> String, standalone: Boolean = false, language: String = "en", includeStep: Boolean = true): String {
+    fun body(
+        s: FollowState,
+        now: Long,
+        tr: (String) -> String,
+        standalone: Boolean = false,
+        language: String = "en",
+        includeStep: Boolean = true,
+    ): String {
         val parts = ArrayList<String>()
         val leg = s.journey.legsList.getOrNull(s.legIndex)
         when {
@@ -140,17 +184,27 @@ internal object FollowText {
             leg.hasRide() -> {
                 val r = leg.ride
                 val q = quay(r.from.quay, tr)
-                parts += listOfNotNull(s.nextDepMs?.let { "${tr("Leaves")} ${clock(it)}" }, q.ifEmpty { null }).joinToString(" · ")
+                parts +=
+                    listOfNotNull(s.nextDepMs?.let { "${tr("Leaves")} ${clock(it)}" }, q.ifEmpty { null })
+                        .joinToString(" · ")
                 if (!standalone) s.nextDepMs?.let { parts += inMinutes(it, now, tr) }
             }
             else -> {
-                if (leg.walk.directionsUnavailable && s.journey.alertsList.any {
-                        it.hasLeg() && it.leg == s.legIndex && it.text == PLATFORM_CHANGED
-                    }) parts += tr(PLATFORM_CHANGED)
-                s.walk?.takeIf { includeStep }?.let { g ->
-                    val direction = app.omniroute.santiago.i18n.instructionTranslation(g.text, language) ?: tr(g.text)
-                    parts += if (g.distanceM in 1 until g.leftM) "${distance(g.distanceM)}: $direction" else direction
-                }
+                if (
+                    leg.walk.directionsUnavailable &&
+                        s.journey.alertsList.any {
+                            it.hasLeg() && it.leg == s.legIndex && it.text == PLATFORM_CHANGED
+                        }
+                )
+                    parts += tr(PLATFORM_CHANGED)
+                s.walk
+                    ?.takeIf { includeStep }
+                    ?.let { g ->
+                        val direction =
+                            app.omniroute.santiago.i18n.instructionTranslation(g.text, language) ?: tr(g.text)
+                        parts +=
+                            if (g.distanceM in 1 until g.leftM) "${distance(g.distanceM)}: $direction" else direction
+                    }
                 val next = s.journey.legsList.drop(s.legIndex + 1).firstOrNull { it.hasRide() }?.ride
                 if (next != null && s.nextDepMs != null) {
                     val q = quay(next.from.quay, tr)

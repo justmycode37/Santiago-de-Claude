@@ -1,6 +1,6 @@
 import Foundation
 
-/// The vehicle tracker away from the main actor: matching what one picture says against a full board takes 5 ms and up to 12 on a Mac, too
+/// The vehicle tracker away from the main actor: matching what one picture says against a full board takes too
 /// long between two pictures on the screen. What it knows comes back as a value.
 actor VehicleWatch {
     /// What is to be said right now.
@@ -14,13 +14,22 @@ actor VehicleWatch {
 
     private let session: VehicleSession
 
-    init(ride: RideToBoard) { session = VehicleSession(ride: ride) }
-
-    func look(_ now: Double) -> Look {
-        Look(labels: session.labels(now), banner: session.banner(now).text, run: session.riderRun(now), usesGyro: session.gyroShiftInUse)
+    init(ride: RideToBoard) {
+        session = VehicleSession(ride: ride)
     }
 
-    func detections(_ found: [VehicleDetection], at: Double, dx: Double?, dy: Double?, pan: Double?, now: Double) -> Look {
+    func look(_ now: Double) -> Look {
+        Look(
+            labels: session.labels(now),
+            banner: session.banner(now).text,
+            run: session.riderRun(now),
+            usesGyro: session.gyroShiftInUse
+        )
+    }
+
+    func detections(_ found: [VehicleDetection], at: Double, dx: Double?, dy: Double?, pan: Double?,
+                    now: Double) -> Look
+    {
         session.detections(found, at: at, shift: dx.flatMap { x in dy.map { (x, $0) } }, pan: pan)
         return look(now)
     }
@@ -40,5 +49,7 @@ actor VehicleWatch {
         return look(b.at)
     }
 
-    func readTarget(_ now: Double) -> TextBox? { session.readTarget(now) }
+    func readTarget(_ now: Double) -> TextBox? {
+        session.readTarget(now)
+    }
 }

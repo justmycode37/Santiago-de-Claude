@@ -1,17 +1,17 @@
 package app.omniroute.santiago.community
 
 import app.omniroute.santiago.i18n.TranslateRules
+import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 /**
- * The event screens pass an event's static English through `tr`: the bundled dictionaries
- * (shared/i18n/{de,fr,it}.json) must carry it, numbers filled back in, and names must stay as they are.
+ * The event screens pass an event's static English through `tr`: the bundled dictionaries (shared/i18n/{de,fr,it}.json)
+ * must carry it, numbers filled back in, and names must stay as they are.
  */
 class EventTranslationTest {
     private fun dictionary(lang: String): Map<String, String>? {
@@ -20,13 +20,18 @@ class EventTranslationTest {
         return o.keys().asSequence().associateWith { o.optString(it) }
     }
 
-    private val speakOut = listOf(
-        "Free dinner at Speak-Out", "Weekdays from 20:00", "Free meal", "Drop in",
-        "A warm meal is served from 20:00. Check the visitor page for seasonal Wednesday closures.",
-        "Open to everyone",
-    )
+    private val speakOut =
+        listOf(
+            "Free dinner at Speak-Out",
+            "Weekdays from 20:00",
+            "Free meal",
+            "Drop in",
+            "A warm meal is served from 20:00. Check the visitor page for seasonal Wednesday closures.",
+            "Open to everyone",
+        )
 
-    @Test fun `the Speak-Out dinner reads in French with its times kept`() {
+    @Test
+    fun `the Speak-Out dinner reads in French with its times kept`() {
         val fr = dictionary("fr") ?: return
         assertEquals("Repas gratuit chez Speak-Out", TranslateRules.resolveTranslation("Free dinner at Speak-Out", fr))
         assertEquals("En semaine dès 20:00", TranslateRules.resolveTranslation("Weekdays from 20:00", fr))
@@ -36,7 +41,8 @@ class EventTranslationTest {
         assertTrue(about, about!!.contains("20:00"))
     }
 
-    @Test fun `every Speak-Out field is in German, French and Italian`() {
+    @Test
+    fun `every Speak-Out field is in German, French and Italian`() {
         for (lang in listOf("de", "fr", "it")) {
             val dict = dictionary(lang) ?: return
             val missing = speakOut.filter { TranslateRules.resolveTranslation(it, dict) == null }
@@ -44,11 +50,18 @@ class EventTranslationTest {
         }
     }
 
-    @Test fun translatedTextMatchesAlongsideTheOriginalAndThePinKeepsItsOfficialAddress() {
-        val e = parseEvents(eventsFile(eventJson("meal", "food", speakOut[0]) {
-            put("when", speakOut[1])
-            put("venue", "Gassenküche Speak-Out, Häringstrasse 3")
-        })).single()
+    @Test
+    fun translatedTextMatchesAlongsideTheOriginalAndThePinKeepsItsOfficialAddress() {
+        val e =
+            parseEvents(
+                    eventsFile(
+                        eventJson("meal", "food", speakOut[0]) {
+                            put("when", speakOut[1])
+                            put("venue", "Gassenküche Speak-Out, Häringstrasse 3")
+                        },
+                    ),
+                )
+                .single()
         val words = mapOf(e.title to "Repas gratuit chez Speak-Out", "Weekdays from {1}" to "En semaine dès {1}")
         val events = listOf(e)
         val index = EventRules.translatedIndex(events, words)
@@ -61,7 +74,8 @@ class EventTranslationTest {
         assertEquals(eventPlace(e).id, pin.id)
     }
 
-    @Test fun `a venue stays as it is`() {
+    @Test
+    fun `a venue stays as it is`() {
         val fr = dictionary("fr") ?: return
         assertNull(TranslateRules.resolveTranslation("Gassenküche Speak-Out, Häringstrasse 3", fr))
     }

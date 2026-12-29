@@ -2,18 +2,21 @@
 """Repair a station model's walking graph so edges stay clear of wells, lift shafts, railings, and walls.
 Usage: python tools/station3d_clear.py <key> [--dry]
 """
+
 import heapq, json, math, os, sys
 from collections import defaultdict
 import numpy as np, shapely, shapely.ops
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 from shapely.prepared import prep
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tool_lib import ROOT, read_js, write_js  # noqa: E402
 
 LIFT_R, LINE_W, APRON, CLEAR, CELL, NODE_MOVE, STEEP, CORRIDOR = 0.9, 0.12, 1.6, 0.35, 0.3, 4.0, 0.08, (6.0, 18.0)
 steep = lambda e: abs(e.get('incline') or 0) > STEEP
 detour_limit = lambda length: max(1.6 * length, length + 25.0)
+
 
 class Level:
     def __init__(self, solid, lv):
@@ -22,17 +25,24 @@ class Level:
         outer = unary_union([Polygon(s['rings'][0]).buffer(0) for s in slabs]) if slabs else None
         self.wells = outer.difference(self.floor) if outer is not None else None
         z = next((l['z'] for l in solid['levels'] if l['id'] == lv), None)
-        self.lifts = [tuple(c['xy']) for c in solid['connectors']
-                      if c['kind'] == 'elevator' and z is not None and any(abs(q - z) < 0.6 for q in c['zs'])]
-        lines = ([w['line'] for w in solid['walls'] if w['level'] == lv and w['kind'] in ('rail', 'wall')]
-                 + [w['line'] for w in (solid.get('av') or {}).get('walls', []) if w['level'] == lv])
+        self.lifts = [
+            tuple(c['xy'])
+            for c in solid['connectors']
+            if c['kind'] == 'elevator' and z is not None and any(abs(q - z) < 0.6 for q in c['zs'])
+        ]
+        lines = [w['line'] for w in solid['walls'] if w['level'] == lv and w['kind'] in ('rail', 'wall')] + [
+            w['line'] for w in (solid.get('av') or {}).get('walls', []) if w['level'] == lv
+        ]
         self.lines = [LineString(l) for l in lines if len(l) >= 2]
-        parts = [Point(p).buffer(LIFT_R, quad_segs=4) for p in self.lifts] + [l.buffer(LINE_W, cap_style='flat') for l in self.lines]
+        parts = [Point(p).buffer(LIFT_R, quad_segs=4) for p in self.lifts] + [
+            l.buffer(LINE_W, cap_style='flat') for l in self.lines
+        ]
         if self.wells is not None and not self.wells.is_empty:
             parts.append(self.wells)
         self.block = unary_union(parts) if parts else None
         self.block_p = prep(self.block) if self.block is not None and not self.block.is_empty else None
         self.lines_u = unary_union(self.lines) if self.lines else None
+
 
 def one_pass(key, model, solid):
     nodes, edges = model['graph']['nodes'], model['graph']['edges']
@@ -68,20 +78,29 @@ def one_pass(key, model, solid):
         if seg.length < 0.3 or not L.block_p.intersects(seg):
             return None
         keep_out = [Point(p[:2]).buffer(APRON, quad_segs=4) for i, p in ((e['a'], a), (e['b'], b)) if i in conn_end]
-        keep_out += [Point(q).buffer(LIFT_R + 1.6, quad_segs=4) for q in L.lifts
-                     if (e['a'] in conn_end and math.dist(q, a[:2]) < 2.5) or (e['b'] in conn_end and math.dist(q, b[:2]) < 2.5)]
+        keep_out += [
+            Point(q).buffer(LIFT_R + 1.6, quad_segs=4)
+            for q in L.lifts
+            if (e['a'] in conn_end and math.dist(q, a[:2]) < 2.5) or (e['b'] in conn_end and math.dist(q, b[:2]) < 2.5)
+        ]
         rest = seg.difference(unary_union(keep_out)) if keep_out else seg
         if rest.is_empty or rest.length < 0.2:
             return None
         hit, crosses_line = L.block.intersection(rest), L.lines_u is not None and rest.intersects(L.lines_u)
         if (hit.is_empty or hit.length < 0.25) and not crosses_line:
             return None
-        why = (['well'] if L.wells is not None and L.wells.intersection(rest).length > 0.25 else []) \
-            + (['lift'] if any(rest.distance(Point(q)) < LIFT_R for q in L.lifts) else []) + (['wall'] if crosses_line else [])
+        why = (
+            (['well'] if L.wells is not None and L.wells.intersection(rest).length > 0.25 else [])
+            + (['lift'] if any(rest.distance(Point(q)) < LIFT_R for q in L.lifts) else [])
+            + (['wall'] if crosses_line else [])
+        )
         return why or ['obstacle']
 
-    ends = ({s['node'] for s in model['stops'] if s.get('node') is not None}
-            | {n for s in model['stops'] for n in (s.get('nodes') or [])} | {en['node'] for en in model['entrances']})
+    ends = (
+        {s['node'] for s in model['stops'] if s.get('node') is not None}
+        | {n for s in model['stops'] for n in (s.get('nodes') or [])}
+        | {en['node'] for en in model['entrances']}
+    )
 
     def signature(es):
         out = {}
@@ -89,7 +108,9 @@ def one_pass(key, model, solid):
             for oo in (False, True):
                 adj = defaultdict(list)
                 for e in es:
-                    if (sf and (e['kind'] in ('stairs', 'escalator') or e.get('wheelchair') is False or steep(e))) or (oo and e.get('closed')):
+                    if (sf and (e['kind'] in ('stairs', 'escalator') or e.get('wheelchair') is False or steep(e))) or (
+                        oo and e.get('closed')
+                    ):
                         continue
                     adj[e['a']].append(e['b'])
                     if not e.get('oneway'):
@@ -105,7 +126,10 @@ def one_pass(key, model, solid):
         return out
 
     bad = [(k, why) for k, e in enumerate(edges) if e['kind'] == 'walk' and (why := blocked(e))]
-    print(f'  {len(bad)} walk edges cross an obstacle ' + json.dumps({w: sum(w in ws for _, ws in bad) for w in ('well', 'lift', 'wall', 'obstacle')}))
+    print(
+        f'  {len(bad)} walk edges cross an obstacle '
+        + json.dumps({w: sum(w in ws for _, ws in bad) for w in ('well', 'lift', 'wall', 'obstacle')})
+    )
     bad_set, dropped, bent, left, adj_walk = {k for k, _ in bad}, set(), {}, [], defaultdict(list)
     for j, e in enumerate(edges):
         if e['kind'] == 'walk':
@@ -127,8 +151,11 @@ def one_pass(key, model, solid):
                 if j == k or j in bad_set or j in dropped or nodes[v][2] != lv:
                     continue
                 o = edges[j]
-                if (o.get('closed') and not e.get('closed')) or (o.get('wheelchair') is False and e.get('wheelchair') is not False) \
-                        or (steep(o) and not steep(e)):
+                if (
+                    (o.get('closed') and not e.get('closed'))
+                    or (o.get('wheelchair') is False and e.get('wheelchair') is not False)
+                    or (steep(o) and not steep(e))
+                ):
                     continue
                 if (nd := d + o['len']) < dist.get(v, 1e18) and nd + (h := math.dist(nodes[v][:2], tgt[:2])) <= limit:
                     dist[v] = nd
@@ -141,8 +168,15 @@ def one_pass(key, model, solid):
             left.append((k, why, 'one-way'))
         elif one_way_round(k, e['a'], e['b']) is not None and one_way_round(k, e['b'], e['a']) is not None:
             dropped.add(k)
-        elif (path := way_round(level(int(round(nodes[e['a']][2]))), nodes[e['a']][:2], nodes[e['b']][:2],
-                                e['a'] in conn_end, e['b'] in conn_end, e['len'], bool(e.get('outdoor')))):
+        elif path := way_round(
+            level(int(round(nodes[e['a']][2]))),
+            nodes[e['a']][:2],
+            nodes[e['b']][:2],
+            e['a'] in conn_end,
+            e['b'] in conn_end,
+            e['len'],
+            bool(e.get('outdoor')),
+        ):
             bent[k] = path
         else:
             left.append((k, why, 'no way round'))
@@ -157,15 +191,22 @@ def one_pass(key, model, solid):
         lv, base = nodes[e['a']][2], len(new_nodes)
         new_nodes += [[round(p[0], 2), round(p[1], 2), lv] for p in bent[k]]
         ids = [e['a'], *range(base, len(new_nodes)), e['b']]
-        new_edges += [{**e, 'a': u, 'b': v, 'len': round(math.dist(new_nodes[u][:2], new_nodes[v][:2]), 2)} for u, v in zip(ids, ids[1:])]
+        new_edges += [
+            {**e, 'a': u, 'b': v, 'len': round(math.dist(new_nodes[u][:2], new_nodes[v][:2]), 2)}
+            for u, v in zip(ids, ids[1:])
+        ]
     lost = []
     if dropped or bent:
         before, after = signature(edges), signature(new_edges)
         lost = [(sf, s, sorted(before[k] - after[k])) for k in before if before[k] - after[k] for sf, _, s in [k]]
-    print(f'  moved {moved}, dropped {len(dropped)}, bent {len(bent)}, left {len(left)}, +{len(new_nodes) - len(nodes)} nodes')
+    print(
+        f'  moved {moved}, dropped {len(dropped)}, bent {len(bent)}, left {len(left)}, +{len(new_nodes) - len(nodes)} nodes'
+    )
     for k, why, how in left:
         a, b = nodes[edges[k]['a']], nodes[edges[k]['b']]
-        print(f'    left: edge {edges[k]["a"]}-{edges[k]["b"]} ({a[0]:.0f}, {a[1]:.0f}) -> ({b[0]:.0f}, {b[1]:.0f}) level {a[2]:g}, {edges[k]["len"]:.0f} m: {",".join(why)} ({how})')
+        print(
+            f'    left: edge {edges[k]["a"]}-{edges[k]["b"]} ({a[0]:.0f}, {a[1]:.0f}) -> ({b[0]:.0f}, {b[1]:.0f}) level {a[2]:g}, {edges[k]["len"]:.0f} m: {",".join(why)} ({how})'
+        )
     for sf, s, l in lost[:10]:
         print(f'    LOST ({"step-free" if sf else "walking"}): from node {s} no longer reaches {l}')
     if lost:
@@ -173,11 +214,16 @@ def one_pass(key, model, solid):
     model['graph']['nodes'], model['graph']['edges'] = new_nodes, new_edges
     return bool(moved or dropped or bent)
 
+
 def way_round(L, a, b, a_conn, b_conn, length, outdoor=False):
     corridor = LineString([a, b]).buffer(max(CORRIDOR[0], min(CORRIDOR[1], 0.45 * length)))
     if not outdoor and L.floor is None:
         return None
-    room = (corridor.difference(L.wells) if L.floor is not None and L.wells is not None else corridor) if outdoor else L.floor.intersection(corridor)
+    room = (
+        (corridor.difference(L.wells) if L.floor is not None and L.wells is not None else corridor)
+        if outdoor
+        else L.floor.intersection(corridor)
+    )
     if L.block is not None:
         room = room.difference(L.block.buffer(CLEAR, quad_segs=4))
     for p, conn in ((a, a_conn), (b, b_conn)):
@@ -193,7 +239,10 @@ def way_round(L, a, b, a_conn, b_conn, length, outdoor=False):
         return None
     xs, ys = x0 + np.arange(nx) * CELL, y0 + np.arange(ny) * CELL
     free = shapely.contains_xy(room, *np.meshgrid(xs, ys, indexing='ij'))
-    sa, sb = (int(round((a[0] - x0) / CELL)), int(round((a[1] - y0) / CELL))), (int(round((b[0] - x0) / CELL)), int(round((b[1] - y0) / CELL)))
+    sa, sb = (
+        (int(round((a[0] - x0) / CELL)), int(round((a[1] - y0) / CELL))),
+        (int(round((b[0] - x0) / CELL)), int(round((b[1] - y0) / CELL))),
+    )
     for s in (sa, sb):
         if not (0 <= s[0] < nx and 0 <= s[1] < ny):
             return None
@@ -210,7 +259,11 @@ def way_round(L, a, b, a_conn, b_conn, length, outdoor=False):
             continue
         for dx, dy, c in steps:
             v = (u[0] + dx, u[1] + dy)
-            if not (0 <= v[0] < nx and 0 <= v[1] < ny) or not free[v] or (dx and dy and not (free[u[0] + dx, u[1]] and free[u[0], u[1] + dy])):
+            if (
+                not (0 <= v[0] < nx and 0 <= v[1] < ny)
+                or not free[v]
+                or (dx and dy and not (free[u[0] + dx, u[1]] and free[u[0], u[1] + dy]))
+            ):
                 continue
             if (nd := d + c) < g.get(v, 1e18) and nd + (h := math.hypot(xs[v[0]] - tb[0], ys[v[1]] - tb[1])) <= limit:
                 g[v], prev[v] = nd, u
@@ -229,6 +282,7 @@ def way_round(L, a, b, a_conn, b_conn, length, outdoor=False):
         out.append(pts[j])
         i = j
     return out[1:-1] if len(out) >= 3 and sum(math.dist(p, q) for p, q in zip(out, out[1:])) <= limit else None
+
 
 def main():
     args, dry = [a for a in sys.argv[1:] if not a.startswith('--')], '--dry' in sys.argv
@@ -250,6 +304,7 @@ def main():
         return
     write_js(mpath, head, model)
     print(f'  wrote {os.path.relpath(mpath, ROOT)}')
+
 
 if __name__ == '__main__':
     main()

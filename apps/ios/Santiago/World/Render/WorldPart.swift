@@ -68,8 +68,12 @@ struct WorldOver { var pixels: SIMD2<Float>, scale: Float, blend: Float, names: 
 /// It then took the extension's default for the land's own answer, and names stood on no land.
 nonisolated struct WorldHeights: Sendable {
     private let height: @Sendable (CLLocationCoordinate2D) -> Double?
-    init(_ height: @escaping @Sendable (CLLocationCoordinate2D) -> Double?) { self.height = height }
-    func callAsFunction(_ p: CLLocationCoordinate2D) -> Double? { height(p) }
+    init(_ height: @escaping @Sendable (CLLocationCoordinate2D) -> Double?) {
+        self.height = height
+    }
+    func callAsFunction(_ p: CLLocationCoordinate2D) -> Double? {
+        height(p)
+    }
 }
 
 /// The land, for the other parts.
@@ -86,12 +90,13 @@ protocol WorldGround: AnyObject {
     /// including approximation error of the finest loaded mesh; `nil` where no terrain covers the rectangle yet.
     func heightRange(west: Double, south: Double, east: Double, north: Double) -> (low: Double, high: Double)?
     /// Same as `heightRange`, plus `isCoarse == true` when any covering tile is still coarse (`<= z10`).
-    func cellHeights(west: Double, south: Double, east: Double, north: Double) -> (low: Double, high: Double, isCoarse: Bool)?
+    func cellHeights(west: Double, south: Double, east: Double,
+                     north: Double) -> (low: Double, high: Double, isCoarse: Bool)?
     /// Whether it covers the picture: then the sky is drawn behind it, and the flat map gives way.
     var isThere: Bool { get }
     /// How many of its own pictures of the ground are there: until then the flat map's lies on it (`FlatSight`).
     var pictures: GroundPictures { get }
-    /// Something of it is on its way still that is not being loaded any more: read, drawn, copied, or waiting for its turn.
+    /// Something of it is on its way still that is not being loaded any more: read, drawn, copied, coming in, or waiting for its turn.
     var isAtWork: Bool { get }
     /// Finer land for what is in the picture was asked for and is not there yet. Without it the heights stay as they are while the camera stands still.
     var isComing: Bool { get }
@@ -105,14 +110,18 @@ extension WorldGround {
     var pictures: GroundPictures { .all }
     var isAtWork: Bool { false }
     var isComing: Bool { false }
-    func off(at p: CLLocationCoordinate2D) -> Double? { height(at: p) == nil ? nil : 0 }
+    func off(at p: CLLocationCoordinate2D) -> Double? {
+        height(at: p) == nil ? nil : 0
+    }
     func heightRange(west: Double, south: Double, east: Double, north: Double) -> (low: Double, high: Double)? {
         let mid = CLLocationCoordinate2D(latitude: (south + north) * 0.5, longitude: (west + east) * 0.5)
         guard let h = height(at: mid) else { return nil }
         let err = off(at: mid) ?? 0
         return (h - err, h + err)
     }
-    func cellHeights(west: Double, south: Double, east: Double, north: Double) -> (low: Double, high: Double, isCoarse: Bool)? {
+    func cellHeights(west: Double, south: Double, east: Double,
+                     north: Double) -> (low: Double, high: Double, isCoarse: Bool)?
+    {
         heightRange(west: west, south: south, east: east, north: north).map { ($0.low, $0.high, false) }
     }
 }
@@ -134,9 +143,13 @@ final class WorldContext {
     /// How often the parts tell the graphics chip to draw in this frame, over all passes: `Budget.calls` at most. Who comes last makes do with what is left.
     var calls = 0
     /// Something moves slowly: the next frame is wanted in so many seconds, not at once.
-    func soon(_ seconds: Double) { pause = min(pause ?? seconds, seconds) }
+    func soon(_ seconds: Double) {
+        pause = min(pause ?? seconds, seconds)
+    }
     fileprivate(set) var pause: Double?
-    func begin() { (triangles, calls, pause) = (0, 0, nil) }
+    func begin() {
+        (triangles, calls, pause) = (0, 0, nil)
+    }
 
     /// The world is in the picture, all of it or half faded (`WorldRenderer.blend`). In `shrink` it says whether what was drawn last has to stay.
     var isSeen = false
@@ -180,9 +193,13 @@ final class WorldContext {
         replacings += 1
     }
 
-    init(gpu: WorldGPU, feed: TileFeed) { (self.gpu, self.feed, sight) = (gpu, feed, FlatSight(gpu)) }
+    init(gpu: WorldGPU, feed: TileFeed) {
+        (self.gpu, self.feed, sight) = (gpu, feed, FlatSight(gpu))
+    }
 
-    func height(at p: CLLocationCoordinate2D) -> Double? { ground?.height(at: p) }
+    func height(at p: CLLocationCoordinate2D) -> Double? {
+        ground?.height(at: p)
+    }
 
     /// The stations' tracks, where some are drawn, and what carries a way over a valley.
     weak var rails: (any WorldRails)?
@@ -193,13 +210,24 @@ final class WorldContext {
     var awaitsDecks = false
     /// How much higher than it is something on the ground counts as being, for what hides what (`forward` in the shaders), metres: more
     /// while the land is only roughly known.
-    func before(at p: CLLocationCoordinate2D) -> Float { Float(min(5, max(0.7, 1.3 * (ground?.off(at: p) ?? 4)))) }
+    func before(at p: CLLocationCoordinate2D) -> Float {
+        Float(min(5, max(0.7, 1.3 * (ground?.off(at: p) ?? 4))))
+    }
 
     /// Where something that goes along here stands: on a station's rails, else on the floor of a short tunnel, else on a deck, else on the land; nil where that is not known.
     /// (Whoever knows it to be in a tunnel asks for that first: there may well be a bridge over it.)
     /// - Parameter toward: where it goes, metres east and north, of any length; zero: not known
-    func way(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)? {
-        if way == .rope { return CablewayRopes.shared.index?.rope(at: p, toward: toward).map { ($0, 0) } ?? height(at: p).map { ($0, before(at: p)) } }
+    func way(at p: CLLocationCoordinate2D, toward: SIMD2<Double>,
+             on way: WorldWay) -> (height: Double, before: Float)?
+    {
+        if way ==
+            .rope
+        {
+            return CablewayRopes.shared.index?.rope(at: p, toward: toward).map { ($0, 0) } ?? height(at: p).map { (
+                $0,
+                before(at: p)
+            ) }
+        }
         if way == .rail, let r = rails?.rail(at: p) { return r }
         if let f = tunnels?.index?.floors.floor(at: p, toward: toward, on: way) { return (f, before(at: p)) }
         if let d = decks?.deck(at: p, toward: toward, on: way) { return d }
@@ -243,10 +271,36 @@ struct WorldLook: Equatable {
     /// Which ground the flat map has with it.
     var ground: Int { satellite ? 2 : isDark ? 1 : 0 }
 
-    static func rgb(_ hex: UInt32) -> SIMD3<Float> { SIMD3(Float(hex >> 16 & 0xff), Float(hex >> 8 & 0xff), Float(hex & 0xff)) / 255 }
+    static func rgb(_ hex: UInt32) -> SIMD3<Float> {
+        SIMD3(
+            Float(hex >> 16 & 0xff),
+            Float(hex >> 8 & 0xff),
+            Float(hex & 0xff)
+        ) / 255
+    }
 
-    static let light = WorldLook(isDark: false, sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)), sunlight: 0.29, sky: rgb(0xE9EFF3), haze: rgb(0xEDF1F3), hazeAway: 38_000,
-                                 wall: rgb(0xE5E5E5), roof: rgb(0xFFFFFF), edge: rgb(0xBDBDBD), shade: 0.19)
-    static let dark = WorldLook(isDark: true, sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)), sunlight: 0.44, sky: rgb(0x151515), haze: rgb(0x161717), hazeAway: 30_000,
-                                wall: rgb(0x323436), roof: rgb(0x4A4C4E), edge: rgb(0x56585B), shade: 0.4)
+    static let light = WorldLook(
+        isDark: false,
+        sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)),
+        sunlight: 0.29,
+        sky: rgb(0xE9EFF3),
+        haze: rgb(0xEDF1F3),
+        hazeAway: 38_000,
+        wall: rgb(0xE5E5E5),
+        roof: rgb(0xFFFFFF),
+        edge: rgb(0xBDBDBD),
+        shade: 0.19
+    )
+    static let dark = WorldLook(
+        isDark: true,
+        sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)),
+        sunlight: 0.44,
+        sky: rgb(0x151515),
+        haze: rgb(0x161717),
+        hazeAway: 30_000,
+        wall: rgb(0x323436),
+        roof: rgb(0x4A4C4E),
+        edge: rgb(0x56585B),
+        shade: 0.4
+    )
 }

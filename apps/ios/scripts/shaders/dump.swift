@@ -37,7 +37,10 @@ struct ShaderDump {
                 fputs("usage: dump --check <shaders-dir> <project-yml>\n", stderr)
                 exit(2)
             }
-            try runCheck(shadersDir: URL(filePath: args[1], directoryHint: .isDirectory), projectYml: URL(filePath: args[2]))
+            try runCheck(
+                shadersDir: URL(filePath: args[1], directoryHint: .isDirectory),
+                projectYml: URL(filePath: args[2])
+            )
             return
         }
         try runExtract(outDir: URL(filePath: args[0], directoryHint: .isDirectory))
@@ -79,13 +82,17 @@ struct ShaderDump {
         let yml = try String(contentsOf: projectYml, encoding: .utf8)
         let regex = try NSRegularExpression(pattern: #"deploymentTarget:\s*\n\s*iOS:\s*"?([0-9.]+)"?"#)
         guard let match = regex.firstMatch(in: yml, range: NSRange(yml.startIndex..., in: yml)),
-              let range = Range(match.range(at: 1), in: yml) else {
+              let range = Range(match.range(at: 1), in: yml)
+        else {
             fputs("error: could not read deploymentTarget.iOS from \(projectYml.path)\n", stderr)
             exit(1)
         }
         let projectMin = String(yml[range])
         if projectMin != WorldShaderPack.minimumIOS {
-            fputs("error: project.yml deploymentTarget.iOS (\(projectMin)) != WorldShaderPack.minimumIOS (\(WorldShaderPack.minimumIOS))\n", stderr)
+            fputs(
+                "error: project.yml deploymentTarget.iOS (\(projectMin)) != WorldShaderPack.minimumIOS (\(WorldShaderPack.minimumIOS))\n",
+                stderr
+            )
             exit(1)
         }
 
@@ -96,16 +103,30 @@ struct ShaderDump {
         for item in audit.stale { print("STALE:   \(item)") }
 
         if !audit.isClean {
-            print("\nShader pack out of date: \(audit.missing.count) missing, \(audit.corrupt.count) corrupt, \(audit.stale.count) stale.")
+            print(
+                "\nShader pack out of date: \(audit.missing.count) missing, \(audit.corrupt.count) corrupt, \(audit.stale.count) stale."
+            )
             print("Rebuild on GitHub: gh workflow run iOS --ref native-ios-dev -f only=shaders")
             exit(1)
         }
-        print("OK: \(expected.count)/\(expected.count) shader libraries ready for iphoneos and iphonesimulator (iOS \(projectMin), 0 stale).")
+        print(
+            "OK: \(expected.count)/\(expected.count) shader libraries ready for iphoneos and iphonesimulator (iOS \(projectMin), 0 stale)."
+        )
     }
 }
 
 /// Stands in for the app's own (`LevelRails.swift`): no shader reads it, and the real one would bring the whole station with it.
 nonisolated struct LevelSight {
     let floor: Int
-    func hides(_ c: CLLocationCoordinate2D, land: Double) -> Bool { false }
+    func hides(_ c: CLLocationCoordinate2D, land: Double) -> Bool {
+        false
+    }
+}
+
+/// Stands in for the engine's kind of vehicle (`MapSteer.mode` in `MapDolly.swift`): no shader reads it, and the real one would bring the engine with it.
+nonisolated enum Kante_V1_Mode: Equatable, Sendable {}
+
+/// Stands in for the app's own (`WorldRides.swift`): no shader reads it, and the real one would bring the rides with it.
+extension WorldContext {
+    var carriers: Int { 0 }
 }

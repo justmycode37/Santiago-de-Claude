@@ -30,14 +30,19 @@ import app.omniroute.santiago.storage.TaskStore
 import app.omniroute.santiago.storage.WebStorage
 import app.omniroute.santiago.storage.savePage
 import app.omniroute.santiago.storage.sharedKeys
+import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.ui.PlannerBar
 import app.omniroute.santiago.ui.SHEET_SURFACE_TAG
 import app.omniroute.santiago.ui.SantiagoTheme
 import kante.v1.Place
+import kante.v1.PlaceRef
 import kante.v1.PlanRequest
+import kante.v1.PlanResponse
+import kante.v1.Via
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -52,30 +57,86 @@ import org.robolectric.annotation.GraphicsMode
 import santiago.android.v1.SessionSnapshot
 
 /**
- * Verifies process-death / Activity-recreation restoration for deferred UI mounts:
- * restored sheets, expanded planner rows, travel-time overlay, Search, and Settings appear
- * immediately on frame 0 without playing a first-open entrance animation.
+ * Verifies process-death / Activity-recreation restoration for deferred UI mounts: restored sheets, expanded planner
+ * rows, travel-time overlay, Search, and Settings appear immediately on frame 0 without playing a first-open entrance
+ * animation.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RestoredProcessTest {
     @get:Rule val ui = createEmptyComposeRule()
-    private val app: Application get() = ApplicationProvider.getApplicationContext()
+    private val app: Application
+        get() = ApplicationProvider.getApplicationContext()
+
     private val bern = Place.newBuilder().setName("Bern").setPos(coord(46.95, 7.44)).build()
     private val zurich = Place.newBuilder().setName("Zürich").setPos(coord(47.37, 8.55)).build()
     private var host: ActivityController<ComponentActivity>? = null
 
-    @Before fun setUp() {
+    @Before
+    fun setUp() {
         assertTrue(app.getSharedPreferences("santiago.shared", 0).edit().clear().commit())
         val storage = WebStorage(app)
         val snapshot = sharedKeys.associateWith { if (it == "onboarding") "done" else null }
         runBlocking { assertTrue(storage.reconcile(snapshot, false) { error("Unexpected web write") }) }
     }
 
-    @After fun tearDown() {
+    @After
+    fun tearDown() {
         host?.pause()?.stop()?.destroy()
         host = null
+    }
+
+    /**
+     * A shared trip through a place is still one after Android ended the app: shared, saved and planned again with it.
+     */
+    @Test
+    fun aTripThroughAPlaceKeepsItToBeSharedAgain() {
+        val via =
+            Via.newBuilder()
+                .setPlace(PlaceRef.newBuilder().setId("st:8505000").setPos(coord(47.05, 8.31)).setName("Café am See"))
+                .setStayS(1800)
+                .build()
+        val journey = trip("via", ride("a", 0, 600)).toBuilder().addVia(via).build()
+        val model = Planner(app)
+        model.restoreTask(
+            SessionSnapshot.newBuilder()
+                .setDestination(zurich)
+                .setPlannedFrom(bern)
+                .setPlannedTo(zurich)
+                .setPlan(PlanResponse.newBuilder().setFrom(bern).setTo(zurich).addJourneys(journey))
+                .setSelection(0)
+                .setRequest(PlanRequest.newBuilder().addVia(via))
+                .build(),
+        )
+        val shared = requireNotNull(model.shareRecord())
+        assertEquals(listOf(via), shared.vias)
+        // the page of the trip that is followed names its ends anew
+        model.plannedTo = zurich.toBuilder().setName("Zürich").build()
+        assertEquals(listOf(via), model.shareRecord()?.vias)
+    }
+
+    /**
+     * Android ended the app during a ride: opened again, the map moves along as before, and does not stay where one
+     * was.
+     */
+    @Test
+    fun theMapMovesAlongAgainAfterARideWasBroughtBack() {
+        Follow.start(app, trip("ride", ride("a", 0, 600)), "Bern", "Zürich")
+        try {
+            val saved = SessionSnapshot.newBuilder().addPages(requireNotNull(Panel.FollowRide.savePage(.5f))).build()
+            val model = Planner(app)
+            model.restoreTask(saved)
+            assertEquals(Panel.FollowRide, model.panel)
+            assertTrue(model.lockPosition && model.faceForward)
+            model.mapGesture()
+            assertFalse("until one moves the map", model.lockPosition)
+            model.openGuidance()
+            assertTrue("a tap on the notification", model.lockPosition && model.faceForward)
+            assertEquals(1, model.stack.size)
+        } finally {
+            Follow.stop(app)
+        }
     }
 
     private fun newHost(): ActivityController<ComponentActivity> {
@@ -111,7 +172,8 @@ class RestoredProcessTest {
         }
     }
 
-    @Test fun restoredExpandedPlannerAppearsImmediatelyWithoutEntranceAnimation() {
+    @Test
+    fun restoredExpandedPlannerAppearsImmediatelyWithoutEntranceAnimation() {
         val first = newHost()
         mountPlanner(first.get(), Planner(app))
         ui.waitForIdle()
@@ -146,22 +208,30 @@ class RestoredProcessTest {
         }
     }
 
-    @Test fun restoredSheetAppearsImmediatelyOnFirstFrame() {
+    @Test
+    fun restoredSheetAppearsImmediatelyOnFirstFrame() {
         val store = TaskStore(app)
         val j = trip("direct", ride("1", 100, 250))
-        val saved = SessionSnapshot.newBuilder()
-            .setKey(store.key)
-            .setSavedAtMs(System.currentTimeMillis())
-            .setFreshAtMs(System.currentTimeMillis())
-            .setCenter(bern.pos).setZoom(14.0)
-            .setOrigin(bern).setDestination(zurich)
-            .setPlannedFrom(bern).setPlannedTo(zurich)
-            .setTime(T).setArriveBy(false)
-            .setRequest(PlanRequest.newBuilder().setOptions(Preferences().options()))
-            .setRoutingPreferences(Preferences().options())
-            .setPlan(offer(j)).setSelection(0).setSheetFraction(0.55f)
-            .addPages(Panel.Results.savePage(0.55f))
-            .build()
+        val saved =
+            SessionSnapshot.newBuilder()
+                .setKey(store.key)
+                .setSavedAtMs(System.currentTimeMillis())
+                .setFreshAtMs(System.currentTimeMillis())
+                .setCenter(bern.pos)
+                .setZoom(14.0)
+                .setOrigin(bern)
+                .setDestination(zurich)
+                .setPlannedFrom(bern)
+                .setPlannedTo(zurich)
+                .setTime(T)
+                .setArriveBy(false)
+                .setRequest(PlanRequest.newBuilder().setOptions(Preferences().options()))
+                .setRoutingPreferences(Preferences().options())
+                .setPlan(offer(j))
+                .setSelection(0)
+                .setSheetFraction(0.55f)
+                .addPages(Panel.Results.savePage(0.55f))
+                .build()
         runBlocking { store.schedule(saved).join() }
 
         val model = Planner(app)
@@ -178,7 +248,8 @@ class RestoredProcessTest {
     }
 
     /** The first composition keeps the colours it finds, so a route that comes back must not come before them. */
-    @Test fun aRestoredRouteWaitsForItsLineColours() {
+    @Test
+    fun aRestoredRouteWaitsForItsLineColours() {
         fun field(name: String) = JourneyData::class.java.getDeclaredField(name).apply { isAccessible = true }
         val names = listOf("colorSource", "colorTask", "colors")
         val before = names.map { field(it).get(JourneyData) }
@@ -186,21 +257,35 @@ class RestoredProcessTest {
         try {
             field("colorTask").set(JourneyData, null)
             field("colors").set(JourneyData, emptyMap<String, Map<String, String>>())
-            field("colorSource").set(JourneyData, { Thread.sleep(300); table })
+            field("colorSource")
+                .set(
+                    JourneyData,
+                    {
+                        Thread.sleep(300)
+                        table
+                    },
+                )
             val store = TaskStore(app)
-            val saved = SessionSnapshot.newBuilder()
-                .setKey(store.key)
-                .setSavedAtMs(System.currentTimeMillis())
-                .setFreshAtMs(System.currentTimeMillis())
-                .setCenter(bern.pos).setZoom(14.0)
-                .setOrigin(bern).setDestination(zurich)
-                .setPlannedFrom(bern).setPlannedTo(zurich)
-                .setTime(T).setArriveBy(false)
-                .setRequest(PlanRequest.newBuilder().setOptions(Preferences().options()))
-                .setRoutingPreferences(Preferences().options())
-                .setPlan(offer(trip("direct", ride("1", 100, 250)))).setSelection(0).setSheetFraction(0.55f)
-                .addPages(Panel.Results.savePage(0.55f))
-                .build()
+            val saved =
+                SessionSnapshot.newBuilder()
+                    .setKey(store.key)
+                    .setSavedAtMs(System.currentTimeMillis())
+                    .setFreshAtMs(System.currentTimeMillis())
+                    .setCenter(bern.pos)
+                    .setZoom(14.0)
+                    .setOrigin(bern)
+                    .setDestination(zurich)
+                    .setPlannedFrom(bern)
+                    .setPlannedTo(zurich)
+                    .setTime(T)
+                    .setArriveBy(false)
+                    .setRequest(PlanRequest.newBuilder().setOptions(Preferences().options()))
+                    .setRoutingPreferences(Preferences().options())
+                    .setPlan(offer(trip("direct", ride("1", 100, 250))))
+                    .setSelection(0)
+                    .setSheetFraction(0.55f)
+                    .addPages(Panel.Results.savePage(0.55f))
+                    .build()
             runBlocking { store.schedule(saved).join() }
             val model = Planner(app)
             runBlocking { model.initialize(app, store.key) }
@@ -212,23 +297,31 @@ class RestoredProcessTest {
         }
     }
 
-    @Test fun restoredTimeOverlayAppearsImmediatelyOnFirstFrame() {
+    @Test
+    fun restoredTimeOverlayAppearsImmediatelyOnFirstFrame() {
         val store = TaskStore(app)
         val j = trip("direct", ride("1", 100, 250))
-        val saved = SessionSnapshot.newBuilder()
-            .setKey(store.key)
-            .setSavedAtMs(System.currentTimeMillis())
-            .setFreshAtMs(System.currentTimeMillis())
-            .setCenter(bern.pos).setZoom(14.0)
-            .setOrigin(bern).setDestination(zurich)
-            .setPlannedFrom(bern).setPlannedTo(zurich)
-            .setTime(T).setArriveBy(false)
-            .setRequest(PlanRequest.newBuilder().setOptions(Preferences().options()))
-            .setRoutingPreferences(Preferences().options())
-            .setPlan(offer(j)).setSelection(0).setSheetFraction(0.55f)
-            .addPages(Panel.Results.savePage(0.55f))
-            .addPages(Panel.Time.savePage(0.55f))
-            .build()
+        val saved =
+            SessionSnapshot.newBuilder()
+                .setKey(store.key)
+                .setSavedAtMs(System.currentTimeMillis())
+                .setFreshAtMs(System.currentTimeMillis())
+                .setCenter(bern.pos)
+                .setZoom(14.0)
+                .setOrigin(bern)
+                .setDestination(zurich)
+                .setPlannedFrom(bern)
+                .setPlannedTo(zurich)
+                .setTime(T)
+                .setArriveBy(false)
+                .setRequest(PlanRequest.newBuilder().setOptions(Preferences().options()))
+                .setRoutingPreferences(Preferences().options())
+                .setPlan(offer(j))
+                .setSelection(0)
+                .setSheetFraction(0.55f)
+                .addPages(Panel.Results.savePage(0.55f))
+                .addPages(Panel.Time.savePage(0.55f))
+                .build()
         runBlocking { store.schedule(saved).join() }
 
         val model = Planner(app)
@@ -245,14 +338,17 @@ class RestoredProcessTest {
         }
     }
 
-    @Test fun restoredSettingsAppearsImmediatelyOnFirstFrame() {
+    @Test
+    fun restoredSettingsAppearsImmediatelyOnFirstFrame() {
         val store = TaskStore(app)
-        val saved = SessionSnapshot.newBuilder()
-            .setKey(store.key)
-            .setSavedAtMs(System.currentTimeMillis())
-            .setCenter(bern.pos).setZoom(14.0)
-            .addPages(Panel.Settings.savePage())
-            .build()
+        val saved =
+            SessionSnapshot.newBuilder()
+                .setKey(store.key)
+                .setSavedAtMs(System.currentTimeMillis())
+                .setCenter(bern.pos)
+                .setZoom(14.0)
+                .addPages(Panel.Settings.savePage())
+                .build()
         runBlocking { store.schedule(saved).join() }
 
         val model = Planner(app)
@@ -268,7 +364,8 @@ class RestoredProcessTest {
         }
     }
 
-    @Test fun restoredSearchAppearsImmediatelyOnFirstFrame() {
+    @Test
+    fun restoredSearchAppearsImmediatelyOnFirstFrame() {
         val model = Planner(app)
         runBlocking { model.initialize(app, null) }
         model.search(start = false)

@@ -15,14 +15,22 @@ nonisolated struct LocalFrame: Sendable, Equatable {
         metre = 1 / (Self.equatorM * cos(origin.latitude * .pi / 180))
     }
 
-    static func x(_ longitude: Double) -> Double { (longitude + 180) / 360 }
+    static func x(_ longitude: Double) -> Double {
+        (longitude + 180) / 360
+    }
     static func y(_ latitude: Double) -> Double {
         let s = sin(latitude * .pi / 180)
         return 0.5 - log((1 + s) / (1 - s)) / (4 * .pi)
     }
 
-    func metres(_ p: CLLocationCoordinate2D) -> SIMD2<Double> { SIMD2(Self.x(p.longitude) - x, y - Self.y(p.latitude)) / metre }
+    func metres(_ p: CLLocationCoordinate2D) -> SIMD2<Double> {
+        SIMD2(Self.x(p.longitude) - x, y - Self.y(p.latitude)) /
+            metre
+    }
     func place(_ m: SIMD2<Double>) -> CLLocationCoordinate2D {
-        CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * (y - m.y * metre)))) * 180 / .pi, longitude: (x + m.x * metre) * 360 - 180)
+        CLLocationCoordinate2D(
+            latitude: atan(sinh(.pi * (1 - 2 * (y - m.y * metre)))) * 180 / .pi,
+            longitude: (x + m.x * metre) * 360 - 180
+        )
     }
 }

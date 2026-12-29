@@ -19,17 +19,23 @@ nonisolated struct VehicleApproach: Sendable {
     /// - Parameters:
     ///   - zoom: nil: as near as the map is
     ///   - moves: how often something but the follower has moved the map so far (`MapModel.moves`)
-    init(zoom: Double? = nil, moves: Int = 0) { (self.zoom, self.moves) = (zoom, moves) }
+    init(zoom: Double? = nil, moves: Int = 0) {
+        (self.zoom, self.moves) = (zoom, moves)
+    }
 
     mutating func moved(_ moves: Int, at now: Double) {
         if moves != self.moves { (self.moves, zoom, holds) = (moves, nil, now + Self.step) }
     }
 
     /// Nobody knows any more where it is: found again it is come to as at first.
-    mutating func lose() { ends = nil }
+    mutating func lose() {
+        ends = nil
+    }
 
     /// The first move is still under way, or the step of a finger.
-    func isOnItsWay(at now: Double) -> Bool { now < max(ends ?? 0, holds) }
+    func isOnItsWay(at now: Double) -> Bool {
+        now < max(ends ?? 0, holds)
+    }
 
     /// What to do next; nil: nothing yet.
     mutating func next(at now: Double) -> Move? {

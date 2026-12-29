@@ -31,14 +31,20 @@ internal data class FollowMarkerText(
     val livePaused: String = "Live updates paused",
     val estimatedPosition: String = "Estimated position",
 ) {
-    fun modeName(mode: Mode): String = when (mode) {
-        Mode.MODE_RAIL, Mode.MODE_RACK -> train
-        Mode.MODE_TRAM, Mode.MODE_METRO -> tram
-        Mode.MODE_BUS, Mode.MODE_ON_DEMAND -> bus
-        Mode.MODE_BOAT -> boat
-        Mode.MODE_CABLEWAY, Mode.MODE_FUNICULAR, Mode.MODE_LIFT -> cableCar
-        else -> vehicle
-    }
+    fun modeName(mode: Mode): String =
+        when (mode) {
+            Mode.MODE_RAIL,
+            Mode.MODE_RACK -> train
+            Mode.MODE_TRAM,
+            Mode.MODE_METRO -> tram
+            Mode.MODE_BUS,
+            Mode.MODE_ON_DEMAND -> bus
+            Mode.MODE_BOAT -> boat
+            Mode.MODE_CABLEWAY,
+            Mode.MODE_FUNICULAR,
+            Mode.MODE_LIFT -> cableCar
+            else -> vehicle
+        }
 }
 
 internal enum class FollowVehicleHonesty {
@@ -113,26 +119,26 @@ internal object FollowMarkerConstants {
 private fun parseHexColor(hex: String, fallback: Int): Int =
     hex.removePrefix("#").toIntOrNull(16)?.let { (0xff shl 24) or it } ?: fallback
 
-internal fun RideLeg.hasLiveForecast(): Boolean =
-    from.live || to.live || intermediateList.any { it.live }
+internal fun RideLeg.hasLiveForecast(): Boolean = from.live || to.live || intermediateList.any { it.live }
 
-private fun maxGlideForMode(mode: Mode): Double = when (mode) {
-    Mode.MODE_RAIL, Mode.MODE_RACK -> FollowMarkerConstants.RAIL_MAX_GLIDE_M
-    else -> FollowMarkerConstants.ROAD_MAX_GLIDE_M
-}
+private fun maxGlideForMode(mode: Mode): Double =
+    when (mode) {
+        Mode.MODE_RAIL,
+        Mode.MODE_RACK -> FollowMarkerConstants.RAIL_MAX_GLIDE_M
+        else -> FollowMarkerConstants.ROAD_MAX_GLIDE_M
+    }
 
 /**
- * Pure web-parity marker resolver matching apps/web/src/app/tracking.ts updateNowMarker(),
- * apps/web/src/app/location.ts userMarker, and index.html `.user-dot` / `.route-now` / `.route-veh`.
+ * Pure web-parity marker resolver matching apps/web/src/app/tracking.ts updateNowMarker(), apps/web/src/app/location.ts
+ * userMarker, and index.html `.user-dot` / `.route-now` / `.route-veh`.
  *
  * - Outside Follow (`follow == null`): renders the normal GPS dot from `userLocation`/`heading`/`accuracy`.
- * - During Follow with fresh GPS (`follow.gps || follow.accuracyM != null`): renders the solid GPS dot
- *   (snapped to the route when `follow.gps`, raw fix when off-route or starting elsewhere). Suppresses
- *   `.route-now`; shows `.route-veh` only for an active ride not drawn by the live fleet and not already
- *   represented by an on-board GPS dot.
- * - During Follow without fresh GPS (`!follow.gps && follow.accuracyM == null`): NEVER renders the solid
- *   GPS dot, accuracy ring, or heading cone. Shows `.route-veh` when on (or tracking) an active ride not
- *   already drawn by the live fleet, else `.route-now` (fainter 0.55 dot) while the trip is under way.
+ * - During Follow with fresh GPS (`follow.gps || follow.accuracyM != null`): renders the solid GPS dot (snapped to the
+ *   route when `follow.gps`, raw fix when off-route or starting elsewhere). Suppresses `.route-now`; shows `.route-veh`
+ *   only for an active ride not drawn by the live fleet and not already represented by an on-board GPS dot.
+ * - During Follow without fresh GPS (`!follow.gps && follow.accuracyM == null`): NEVER renders the solid GPS dot,
+ *   accuracy ring, or heading cone. Shows `.route-veh` when on (or tracking) an active ride not already drawn by the
+ *   live fleet, else `.route-now` (fainter 0.55 dot) while the trip is under way.
  */
 internal fun resolveFollowMarkers(
     follow: FollowState?,
@@ -143,15 +149,18 @@ internal fun resolveFollowMarkers(
     text: FollowMarkerText = FollowMarkerText(),
 ): FollowMarkerPlan {
     if (follow == null) {
-        val gps = userLocation?.takeIf { it.usable() }?.let { point ->
-            GpsDotSpec(
-                coord = point,
-                accuracyM = accuracy?.takeIf { it.isFinite() && it > 0f },
-                heading = heading?.takeIf { it.isFinite() },
-                legKey = null,
-                smooth = false,
-            )
-        }
+        val gps =
+            userLocation
+                ?.takeIf { it.usable() }
+                ?.let { point ->
+                    GpsDotSpec(
+                        coord = point,
+                        accuracyM = accuracy?.takeIf { it.isFinite() && it > 0f },
+                        heading = heading?.takeIf { it.isFinite() },
+                        legKey = null,
+                        smooth = false,
+                    )
+                }
         return FollowMarkerPlan(gpsDot = gps)
     }
 
@@ -160,19 +169,20 @@ internal fun resolveFollowMarkers(
     val currentLeg = legs.getOrNull(currentLegIndex)
     val hasFollowGps = follow.gps || follow.accuracyM != null
 
-    val gpsDot = if (hasFollowGps) {
-        val point = (follow.position ?: userLocation)?.takeIf { it.usable() }
-        if (point != null) {
-            val legKey = currentLeg?.let { legKeyOf(currentLegIndex, it, legs.size) }
-            GpsDotSpec(
-                coord = point,
-                accuracyM = (follow.accuracyM ?: accuracy)?.takeIf { it.isFinite() && it > 0f },
-                heading = heading?.takeIf { it.isFinite() },
-                legKey = legKey,
-                smooth = true,
-            )
+    val gpsDot =
+        if (hasFollowGps) {
+            val point = (follow.position ?: userLocation)?.takeIf { it.usable() }
+            if (point != null) {
+                val legKey = currentLeg?.let { legKeyOf(currentLegIndex, it, legs.size) }
+                GpsDotSpec(
+                    coord = point,
+                    accuracyM = (follow.accuracyM ?: accuracy)?.takeIf { it.isFinite() && it > 0f },
+                    heading = heading?.takeIf { it.isFinite() },
+                    legKey = legKey,
+                    smooth = true,
+                )
+            } else null
         } else null
-    } else null
 
     // Identify the active ride leg and its position (either the current ride leg, or the next ride leg
     // when FollowState.vehicle reports that it is already running while the user is still on a walk leg).
@@ -181,8 +191,9 @@ internal fun resolveFollowMarkers(
     var activeRideCoord: Coord? = null
     if (!follow.arrived) {
         if (currentLeg != null && currentLeg.hasRide()) {
-            val candidate = follow.vehicle?.takeIf { it.usable() }
-                ?: if (!hasFollowGps && follow.onBoard) follow.position?.takeIf { it.usable() } else null
+            val candidate =
+                follow.vehicle?.takeIf { it.usable() }
+                    ?: if (!hasFollowGps && follow.onBoard) follow.position?.takeIf { it.usable() } else null
             if (candidate != null) {
                 activeRideIndex = currentLegIndex
                 activeRideLeg = currentLeg.ride
@@ -201,75 +212,75 @@ internal fun resolveFollowMarkers(
         }
     }
 
-    val activeRideDrawnByFleet = activeRideLeg != null &&
-        activeRideLeg.tripId.isNotBlank() &&
-        activeRideLeg.key in drawnFleetKeys
+    val activeRideDrawnByFleet =
+        activeRideLeg != null && activeRideLeg.tripId.isNotBlank() && activeRideLeg.key in drawnFleetKeys
 
-    val gpsOnBoardActiveRide = hasFollowGps &&
-        follow.gps &&
-        !follow.offRoute &&
-        follow.onBoard &&
-        follow.missedLeg == null &&
-        activeRideIndex == currentLegIndex
+    val gpsOnBoardActiveRide =
+        hasFollowGps &&
+            follow.gps &&
+            !follow.offRoute &&
+            follow.onBoard &&
+            follow.missedLeg == null &&
+            activeRideIndex == currentLegIndex
 
-    val rideVehicle = if (
-        activeRideLeg != null &&
-        activeRideCoord != null &&
-        !activeRideDrawnByFleet &&
-        !gpsOnBoardActiveRide
-    ) {
-        val line: Line = activeRideLeg.line
-        val label = lineLabel(line)
-        val colors = lineColors(line, activeRideLeg.headsign)
-        val stale = follow.offline || follow.liveStale
-        val hasLive = activeRideLeg.hasLiveForecast()
-        val honesty = when {
-            stale -> FollowVehicleHonesty.PAUSED
-            !hasLive -> FollowVehicleHonesty.TIMETABLE_ONLY
-            else -> FollowVehicleHonesty.LIVE
-        }
-        val dim = honesty != FollowVehicleHonesty.LIVE
-        val tapMessage = when (honesty) {
-            FollowVehicleHonesty.PAUSED -> text.livePaused
-            FollowVehicleHonesty.TIMETABLE_ONLY -> text.timetableOnly
-            FollowVehicleHonesty.LIVE -> ""
-        }
-        val modeWord = text.modeName(line.mode)
-        val baseLabel = if (label.isNotEmpty()) "$modeWord $label" else modeWord
-        val accessibilityLabel = if (tapMessage.isNotEmpty()) "$baseLabel: $tapMessage" else baseLabel
-        FollowVehicleSpec(
-            coord = activeRideCoord,
-            legKey = FollowLegKey(
-                legIndex = activeRideIndex,
-                isRide = true,
-                tripId = activeRideLeg.tripId,
-                serviceDate = activeRideLeg.serviceDate,
-                legCount = legs.size,
-            ),
-            glyph = vehicleGlyph(line.mode),
-            label = label,
-            bg = parseHexColor(colors.bg, 0xff8e8e93.toInt()),
-            fg = parseHexColor(colors.fg, 0xffffffff.toInt()),
-            dim = dim,
-            honesty = honesty,
-            accessibilityLabel = accessibilityLabel,
-            tapMessage = tapMessage,
-            mode = line.mode,
-        )
-    } else null
+    val rideVehicle =
+        if (activeRideLeg != null && activeRideCoord != null && !activeRideDrawnByFleet && !gpsOnBoardActiveRide) {
+            val line: Line = activeRideLeg.line
+            val label = lineLabel(line)
+            val colors = lineColors(line, activeRideLeg.headsign)
+            val stale = follow.offline || follow.liveStale
+            val hasLive = activeRideLeg.hasLiveForecast()
+            val honesty =
+                when {
+                    stale -> FollowVehicleHonesty.PAUSED
+                    !hasLive -> FollowVehicleHonesty.TIMETABLE_ONLY
+                    else -> FollowVehicleHonesty.LIVE
+                }
+            val dim = honesty != FollowVehicleHonesty.LIVE
+            val tapMessage =
+                when (honesty) {
+                    FollowVehicleHonesty.PAUSED -> text.livePaused
+                    FollowVehicleHonesty.TIMETABLE_ONLY -> text.timetableOnly
+                    FollowVehicleHonesty.LIVE -> ""
+                }
+            val modeWord = text.modeName(line.mode)
+            val baseLabel = if (label.isNotEmpty()) "$modeWord $label" else modeWord
+            val accessibilityLabel = if (tapMessage.isNotEmpty()) "$baseLabel: $tapMessage" else baseLabel
+            FollowVehicleSpec(
+                coord = activeRideCoord,
+                legKey =
+                    FollowLegKey(
+                        legIndex = activeRideIndex,
+                        isRide = true,
+                        tripId = activeRideLeg.tripId,
+                        serviceDate = activeRideLeg.serviceDate,
+                        legCount = legs.size,
+                    ),
+                glyph = vehicleGlyph(line.mode),
+                label = label,
+                bg = parseHexColor(colors.bg, 0xff8e8e93.toInt()),
+                fg = parseHexColor(colors.fg, 0xffffffff.toInt()),
+                dim = dim,
+                honesty = honesty,
+                accessibilityLabel = accessibilityLabel,
+                tapMessage = tapMessage,
+                mode = line.mode,
+            )
+        } else null
 
     // Without GPS, `.route-now` shows the estimated position on walks or while waiting before a ride departs.
     // Once on an active ride leg, either the live fleet or `.route-veh` represents the ride instead.
     val onActiveRideLeg = activeRideLeg != null && activeRideIndex == currentLegIndex
-    val estimatedDot = if (!hasFollowGps && !follow.arrived && !follow.upcoming && !onActiveRideLeg) {
-        val point = follow.position?.takeIf { it.usable() }
-        if (point != null && currentLeg != null) {
-            EstimatedDotSpec(
-                coord = point,
-                legKey = legKeyOf(currentLegIndex, currentLeg, legs.size),
-            )
+    val estimatedDot =
+        if (!hasFollowGps && !follow.arrived && !follow.upcoming && !onActiveRideLeg) {
+            val point = follow.position?.takeIf { it.usable() }
+            if (point != null && currentLeg != null) {
+                EstimatedDotSpec(
+                    coord = point,
+                    legKey = legKeyOf(currentLegIndex, currentLeg, legs.size),
+                )
+            } else null
         } else null
-    } else null
 
     return FollowMarkerPlan(
         gpsDot = gpsDot,
@@ -294,7 +305,8 @@ internal class LegTrack(val points: List<Coord>) {
         lengthM = cumM.lastOrNull() ?: 0.0
     }
 
-    val usable: Boolean get() = points.size >= 2 && lengthM > 0.5
+    val usable: Boolean
+        get() = points.size >= 2 && lengthM > 0.5
 
     /** Project [point] onto this polyline, returning `(distanceM, alongM)` or null if empty. */
     fun project(point: Coord): Pair<Double, Double>? {
@@ -344,25 +356,26 @@ internal class LegTrack(val points: List<Coord>) {
     companion object {
         fun forLeg(leg: Leg?): LegTrack? {
             if (leg == null) return null
-            val pts: List<Coord> = when {
-                leg.hasRide() -> {
-                    val r = leg.ride
-                    decodePath(r.path).takeIf { it.size >= 2 && it.all(Coord::usable) }
-                        ?: decodePath(r.geometry).takeIf { it.size >= 2 && it.all(Coord::usable) }
-                        ?: (listOf(r.from) + r.intermediateList + r.to)
-                            .filter { !it.skipped && it.quay.pos.usable() }
-                            .map { it.quay.pos }
+            val pts: List<Coord> =
+                when {
+                    leg.hasRide() -> {
+                        val r = leg.ride
+                        decodePath(r.path).takeIf { it.size >= 2 && it.all(Coord::usable) }
+                            ?: decodePath(r.geometry).takeIf { it.size >= 2 && it.all(Coord::usable) }
+                            ?: (listOf(r.from) + r.intermediateList + r.to)
+                                .filter { !it.skipped && it.quay.pos.usable() }
+                                .map { it.quay.pos }
+                    }
+                    leg.hasWalk() -> {
+                        val w = leg.walk
+                        decodePath(w.geometry).takeIf { it.size >= 2 && it.all(Coord::usable) }
+                            ?: listOfNotNull(
+                                w.from.takeIf { it.hasPos() && it.pos.usable() }?.pos,
+                                w.to.takeIf { it.hasPos() && it.pos.usable() }?.pos,
+                            )
+                    }
+                    else -> emptyList()
                 }
-                leg.hasWalk() -> {
-                    val w = leg.walk
-                    decodePath(w.geometry).takeIf { it.size >= 2 && it.all(Coord::usable) }
-                        ?: listOfNotNull(
-                            w.from.takeIf { it.hasPos() && it.pos.usable() }?.pos,
-                            w.to.takeIf { it.hasPos() && it.pos.usable() }?.pos,
-                        )
-                }
-                else -> emptyList()
-            }
             return LegTrack(pts).takeIf { it.usable }
         }
     }
@@ -388,6 +401,7 @@ internal class MarkerMotion(
     private var lastUpdateAtMs: Long = 0L
     var shown: Coord? = null
         private set
+
     private var shownAlongM: Double? = null
     var animating: Boolean = false
         private set
@@ -423,11 +437,8 @@ internal class MarkerMotion(
         val prevShown = sample(nowMs)
         val targetAlong = legTrack?.project(target)?.takeIf { it.first <= trackToleranceM }?.second
         val sameLeg = nextLegKey == legKey
-        val mustSnap = prevShown == null ||
-            !smooth ||
-            reducedMotion ||
-            !sameLeg ||
-            metres(prevShown, target) > maxGlideMetres
+        val mustSnap =
+            prevShown == null || !smooth || reducedMotion || !sameLeg || metres(prevShown, target) > maxGlideMetres
 
         if (mustSnap) {
             snap(target, nextLegKey, legTrack, targetAlong, nowMs)
@@ -446,8 +457,8 @@ internal class MarkerMotion(
 
         // Compute current shown along the same track so mid-glide updates continue seamlessly.
         val currentTrack = legTrack ?: track
-        val currentAlong = shownAlongM
-            ?: currentTrack?.project(prevShown)?.takeIf { it.first <= trackToleranceM }?.second
+        val currentAlong =
+            shownAlongM ?: currentTrack?.project(prevShown)?.takeIf { it.first <= trackToleranceM }?.second
 
         // Timetable/vehicle estimates never slide backwards on small delay corrections (matching KANTE_LIVE.glide).
         if (monotonicOnTrack && currentAlong != null && targetAlong != null && targetAlong < currentAlong - 0.5) {
@@ -468,11 +479,12 @@ internal class MarkerMotion(
             }
         }
 
-        val cadence = if (lastUpdateAtMs > 0L && nowMs > lastUpdateAtMs) {
-            (nowMs - lastUpdateAtMs).coerceIn(minDurationMs, maxDurationMs)
-        } else {
-            defaultDurationMs
-        }
+        val cadence =
+            if (lastUpdateAtMs > 0L && nowMs > lastUpdateAtMs) {
+                (nowMs - lastUpdateAtMs).coerceIn(minDurationMs, maxDurationMs)
+            } else {
+                defaultDurationMs
+            }
         legKey = nextLegKey
         track = currentTrack
         startCoord = prevShown
@@ -522,10 +534,11 @@ internal class MarkerMotion(
             animating = false
             return to
         }
-        val t = if (easeOut) {
-            val inv = 1.0 - rawT
-            1.0 - inv * inv * inv
-        } else rawT
+        val t =
+            if (easeOut) {
+                val inv = 1.0 - rawT
+                1.0 - inv * inv * inv
+            } else rawT
 
         val tTrack = track
         val a0 = startAlongM
@@ -549,6 +562,7 @@ internal class AngleMotion(private val durationMs: Long = FollowMarkerConstants.
     private var startAtMs: Long = 0L
     var shown: Float? = null
         private set
+
     var animating: Boolean = false
         private set
 
@@ -626,6 +640,7 @@ internal class AlphaMotion(private val durationMs: Long = FollowMarkerConstants.
     private var startAtMs: Long = 0L
     var current: Float = 0f
         private set
+
     var animating: Boolean = false
         private set
 
@@ -685,39 +700,42 @@ internal data class RenderedFollowMarkers(
 )
 
 /**
- * Owns per-channel smooth motion, fade transitions, and single-leg polyline caching for Follow markers.
- * Lives entirely on the View/Canvas layer so motion never triggers Compose recompositions.
+ * Owns per-channel smooth motion, fade transitions, and single-leg polyline caching for Follow markers. Lives entirely
+ * on the View/Canvas layer so motion never triggers Compose recompositions.
  */
 internal class FollowMarkerController {
-    private val gpsMotion = MarkerMotion(
-        monotonicOnTrack = false,
-        easeOut = true,
-        minDurationMs = FollowMarkerConstants.GPS_MIN_GLIDE_MS,
-        maxDurationMs = FollowMarkerConstants.GPS_MAX_GLIDE_MS,
-        defaultDurationMs = FollowMarkerConstants.GPS_DEFAULT_GLIDE_MS,
-        trackToleranceM = FollowMarkerConstants.ON_WALK_TRACK_M,
-    )
+    private val gpsMotion =
+        MarkerMotion(
+            monotonicOnTrack = false,
+            easeOut = true,
+            minDurationMs = FollowMarkerConstants.GPS_MIN_GLIDE_MS,
+            maxDurationMs = FollowMarkerConstants.GPS_MAX_GLIDE_MS,
+            defaultDurationMs = FollowMarkerConstants.GPS_DEFAULT_GLIDE_MS,
+            trackToleranceM = FollowMarkerConstants.ON_WALK_TRACK_M,
+        )
     private val headingMotion = AngleMotion()
     private val gpsFade = AlphaMotion()
 
-    private val estimatedMotion = MarkerMotion(
-        monotonicOnTrack = true,
-        easeOut = false,
-        minDurationMs = FollowMarkerConstants.ESTIMATE_MIN_GLIDE_MS,
-        maxDurationMs = FollowMarkerConstants.ESTIMATE_MAX_GLIDE_MS,
-        defaultDurationMs = FollowMarkerConstants.ESTIMATE_DEFAULT_GLIDE_MS,
-        trackToleranceM = FollowMarkerConstants.ON_WALK_TRACK_M,
-    )
+    private val estimatedMotion =
+        MarkerMotion(
+            monotonicOnTrack = true,
+            easeOut = false,
+            minDurationMs = FollowMarkerConstants.ESTIMATE_MIN_GLIDE_MS,
+            maxDurationMs = FollowMarkerConstants.ESTIMATE_MAX_GLIDE_MS,
+            defaultDurationMs = FollowMarkerConstants.ESTIMATE_DEFAULT_GLIDE_MS,
+            trackToleranceM = FollowMarkerConstants.ON_WALK_TRACK_M,
+        )
     private val estimatedFade = AlphaMotion()
 
-    private val vehicleMotion = MarkerMotion(
-        monotonicOnTrack = true,
-        easeOut = false,
-        minDurationMs = FollowMarkerConstants.ESTIMATE_MIN_GLIDE_MS,
-        maxDurationMs = FollowMarkerConstants.ESTIMATE_MAX_GLIDE_MS,
-        defaultDurationMs = FollowMarkerConstants.ESTIMATE_DEFAULT_GLIDE_MS,
-        trackToleranceM = FollowMarkerConstants.ON_RIDE_TRACK_M,
-    )
+    private val vehicleMotion =
+        MarkerMotion(
+            monotonicOnTrack = true,
+            easeOut = false,
+            minDurationMs = FollowMarkerConstants.ESTIMATE_MIN_GLIDE_MS,
+            maxDurationMs = FollowMarkerConstants.ESTIMATE_MAX_GLIDE_MS,
+            defaultDurationMs = FollowMarkerConstants.ESTIMATE_DEFAULT_GLIDE_MS,
+            trackToleranceM = FollowMarkerConstants.ON_RIDE_TRACK_M,
+        )
     private val vehicleFade = AlphaMotion()
 
     private val trackCache = HashMap<FollowLegKey, Pair<String, LegTrack?>>(4)
@@ -728,22 +746,24 @@ internal class FollowMarkerController {
     private var lastFollowActive = false
 
     val animating: Boolean
-        get() = gpsMotion.animating ||
-            headingMotion.animating ||
-            gpsFade.animating ||
-            estimatedMotion.animating ||
-            estimatedFade.animating ||
-            vehicleMotion.animating ||
-            vehicleFade.animating
+        get() =
+            gpsMotion.animating ||
+                headingMotion.animating ||
+                gpsFade.animating ||
+                estimatedMotion.animating ||
+                estimatedFade.animating ||
+                vehicleMotion.animating ||
+                vehicleFade.animating
 
     private fun trackFor(journey: Journey?, legKey: FollowLegKey?): LegTrack? {
         if (journey == null || legKey == null) return null
         val leg = journey.legsList.getOrNull(legKey.legIndex) ?: return null
-        val pathKey = when {
-            leg.hasRide() -> leg.ride.path.ifEmpty { leg.ride.geometry }
-            leg.hasWalk() -> leg.walk.geometry
-            else -> ""
-        }
+        val pathKey =
+            when {
+                leg.hasRide() -> leg.ride.path.ifEmpty { leg.ride.geometry }
+                leg.hasWalk() -> leg.walk.geometry
+                else -> ""
+            }
         val cached = trackCache[legKey]
         if (cached != null && cached.first == pathKey) return cached.second
         if (trackCache.size >= 4) trackCache.clear()
@@ -819,7 +839,15 @@ internal class FollowMarkerController {
             )
         } else {
             estimatedFade.setTarget(0f, smooth = fadeSmooth, reducedMotion = reducedMotion, nowMs = nowMs)
-            estimatedMotion.update(null, null, null, FollowMarkerConstants.WALK_MAX_GLIDE_M, false, reducedMotion, nowMs)
+            estimatedMotion.update(
+                null,
+                null,
+                null,
+                FollowMarkerConstants.WALK_MAX_GLIDE_M,
+                false,
+                reducedMotion,
+                nowMs,
+            )
             if (estimatedFade.current <= 0.01f) {
                 estimatedMotion.clear()
             }

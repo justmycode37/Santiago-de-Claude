@@ -1,13 +1,13 @@
 package app.omniroute.santiago.i18n
 
 /**
- * Offline German (Swiss spelling), French and Italian text for the camera scanner, fares, community events,
- * toilets and water, hiking routes and GPX, and ski / mountain-bike areas.
- * Format and rules: see [NativeStringsCore].
+ * Offline German (Swiss spelling), French and Italian text for the camera scanner, fares, community events, toilets and
+ * water, hiking routes and GPX, and ski / mountain-bike areas. Format and rules: see [NativeStringsCore].
  */
 internal object NativeStringsExplore {
     /** Camera, fares, community events, places such as toilets and water. */
-    const val CAMERA_AND_COMMUNITY: String = """
+    const val CAMERA_AND_COMMUNITY: String =
+        """
 # Camera
 Allow camera access || Kamerazugriff erlauben || Autoriser l’accès à la caméra || Consenti l’accesso alla fotocamera
 Camera || Kamera || Caméra || Fotocamera
@@ -99,7 +99,8 @@ Vegetarian || Vegetarisch || Végétarien || Vegetariana
 """
 
     /** Hiking routes, GPX files, ski areas and mountain-bike areas. */
-    const val OUTDOORS: String = """
+    const val OUTDOORS: String =
+        """
 # Hiking
 Delete || Löschen || Supprimer || Elimina
 Delete hike || Wanderung löschen || Supprimer la randonnée || Elimina escursione
@@ -302,7 +303,8 @@ Could not open file picker. || Die Dateiauswahl konnte nicht geöffnet werden. |
 """
 
     /** 3D terrain view, opening hours and place photos. */
-    const val TERRAIN: String = """
+    const val TERRAIN: String =
+        """
 # 3D terrain
 3D terrain || 3D-Gelände || Relief en 3D || Terreno 3D
 3D terrain view. Drag to move, pinch to zoom, twist to turn, drag two fingers up or down to tilt. || 3D-Geländeansicht. Zum Verschieben ziehen, zum Zoomen die Finger zusammenziehen, zum Drehen mit zwei Fingern drehen, zum Neigen zwei Finger nach oben oder unten ziehen. || Vue 3D du terrain. Faites glisser pour déplacer, pincez pour zoomer, tournez pour pivoter, faites glisser deux doigts vers le haut ou le bas pour incliner. || Vista 3D del terreno. Trascina per spostare, pizzica per lo zoom, ruota per girare, trascina due dita in su o in giù per inclinare.

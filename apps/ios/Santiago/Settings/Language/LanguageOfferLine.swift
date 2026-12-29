@@ -10,7 +10,10 @@ struct LanguageOfferLine: View {
             Button(action: open) {
                 HStack(spacing: 8) {
                     Image(systemName: "globe").accessibilityHidden(true)
-                    Text(verbatim: offer.text).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    Text(verbatim: offer.text).multilineTextAlignment(.leading).fixedSize(
+                        horizontal: false,
+                        vertical: true
+                    )
                 }
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(Palette.accentInk)

@@ -14,18 +14,27 @@ struct SavedPlacesBar: View {
             HStack(spacing: 20) {
                 ForEach([SavedRole.home, .work], id: \.self) { role in
                     if let s = saved.get(role) { item(s) } else {
-                        Button { search.startAssigning(role) } label: { SavedPlaceChip(icon: role.icon, title: role == .home ? Text("Set home") : Text("Set work")) }
-                            .buttonStyle(PressFade())
+                        Button { search.startAssigning(role) } label: { SavedPlaceChip(
+                            icon: role.icon,
+                            title: role == .home ? Text("Set home") : Text("Set work")
+                        ) }
+                        .buttonStyle(PressFade())
                     }
                 }
                 ForEach(saved.favs) { item($0) }
-                Button { search.startAssigning(.fav) } label: { SavedPlaceChip(icon: SearchIcon(symbol: "plus"), title: Text("Add")) }
-                    .buttonStyle(PressFade())
-                    .accessibilityLabel("Add a place")
+                Button { search.startAssigning(.fav) } label: { SavedPlaceChip(
+                    icon: SearchIcon(symbol: "plus"),
+                    title: Text("Add")
+                ) }
+                .buttonStyle(PressFade())
+                .accessibilityLabel("Add a place")
                 if offersEdit, saved.count > 0 {
-                    Button { search.page = .saved } label: { SavedPlaceChip(icon: SearchIcon(symbol: "slider.horizontal.3"), title: Text("Edit")) }
-                        .buttonStyle(PressFade())
-                        .accessibilityLabel("Edit saved places")
+                    Button { search.page = .saved } label: { SavedPlaceChip(
+                        icon: SearchIcon(symbol: "slider.horizontal.3"),
+                        title: Text("Edit")
+                    ) }
+                    .buttonStyle(PressFade())
+                    .accessibilityLabel("Edit saved places")
                 }
             }
             .padding(.horizontal, 20)
@@ -54,8 +63,12 @@ struct SavedPlaceChip: View {
     var body: some View {
         let d = SearchIconView.width(36, scale)
         HStack(spacing: 10) {
-            Image(symbol: icon.symbol).font(.system(size: d * 0.44)).frame(width: d, height: d).background(Palette.quiet, in: Circle()).accessibilityHidden(true)
-            title.font(.body.weight(.semibold)).lineLimit(1).fixedSize() // (a name is never cut; the last one runs off the edge)
+            Image(symbol: icon.symbol).font(.system(size: d * 0.44)).frame(width: d, height: d).background(
+                Palette.quiet,
+                in: Circle()
+            ).accessibilityHidden(true)
+            title.font(.body.weight(.semibold)).lineLimit(1)
+                .fixedSize() // (a name is never cut; the last one runs off the edge)
         }
         .foregroundStyle(.primary)
         .frame(minHeight: 44)

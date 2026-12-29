@@ -2,7 +2,7 @@
 import XCTest
 @testable import Santiago
 
-/// The engine's client as the search uses it: its rest after a failure, and what it can do once it is back (apps/web/src/engine.ts).
+/// The engine's client as the search uses it: its rest after a failure, and that it is asked again (apps/web/src/engine.ts).
 final class LiveSearchEngineTests: XCTestCase {
     /// The engine over the wire: it answers GetMeta and Search, refuses what it is asked, or nothing while it is off.
     private nonisolated final class Wire: URLProtocol {
@@ -12,8 +12,12 @@ final class LiveSearchEngineTests: XCTestCase {
         static var refuses: Bool { get { lock.withLock { _refuses } } set { lock.withLock { _refuses = newValue } } }
         static var asked: [String] { get { lock.withLock { _asked } } set { lock.withLock { _asked = newValue } } }
 
-        override class func canInit(with request: URLRequest) -> Bool { true }
-        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override class func canInit(with request: URLRequest) -> Bool {
+            true
+        }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+            request
+        }
         override func stopLoading() {}
         override func startLoading() {
             let method = request.url!.lastPathComponent
@@ -23,13 +27,20 @@ final class LiveSearchEngineTests: XCTestCase {
                 var n = UInt32(d.count).bigEndian
                 return Data([flag]) + Data(bytes: &n, count: 4) + d
             }
-            var meta = Kante_V1_Meta()
-            meta.features = ["search-register", "search-names", "search-tags"]
-            let answer = method == "GetMeta" ? try! meta.serializedData() : try! Kante_V1_SearchResponse().serializedData()
-            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            let meta = Kante_V1_Meta.with { $0.validFrom = "2026-12-01" }
+            let answer = method == "GetMeta" ? try! meta.serializedData() : try! Kante_V1_SearchResponse()
+                .serializedData()
+            client?.urlProtocol(
+                self,
+                didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                cacheStoragePolicy: .notAllowed
+            )
             let refused = Self.refuses && method != "GetMeta"
-            client?.urlProtocol(self, didLoad: refused ? frame(0x80, Data("grpc-status: 3\r\ngrpc-message: q is too long\r\n".utf8))
-                                : frame(0, answer) + frame(0x80, Data("grpc-status: 0\r\n".utf8)))
+            client?.urlProtocol(
+                self,
+                didLoad: refused ? frame(0x80, Data("grpc-status: 3\r\ngrpc-message: q is too long\r\n".utf8))
+                    : frame(0, answer) + frame(0x80, Data("grpc-status: 0\r\n".utf8))
+            )
             client?.urlProtocolDidFinishLoading(self)
         }
     }
@@ -37,7 +48,10 @@ final class LiveSearchEngineTests: XCTestCase {
     private func newEngine() -> LiveSearchEngine {
         let c = URLSessionConfiguration.ephemeral
         c.protocolClasses = [Wire.self]
-        return LiveSearchEngine(KanteClient(baseURL: URL(string: "https://engine.test")!, session: URLSession(configuration: c)))
+        return LiveSearchEngine(KanteClient(
+            baseURL: URL(string: "https://engine.test")!,
+            session: URLSession(configuration: c)
+        ))
     }
 
     private let clock = StoppedClock()
@@ -59,16 +73,15 @@ final class LiveSearchEngineTests: XCTestCase {
         engine.wake()
         XCTAssertTrue(engine.isAvailable)
         let meta = await engine.ready()
-        XCTAssertEqual(meta?.features.count, 3)
-        XCTAssertTrue(engine.knowsNames, "nothing typed goes to swisstopo")
+        XCTAssertEqual(meta?.validFrom, "2026-12-01")
     }
 
-    func testAnyAnswerAsksWhatItCanDo() async {
+    func testAnyAnswerAsksWhatItSaysOfItself() async {
         let engine = newEngine()
         _ = await engine.ready()
         Wire.isOff = false
         _ = try? await engine.search(.init(), quiet: true)
-        await eventually { engine.knowsNames }
+        await eventually { engine.knownMeta != nil }
         _ = try? await engine.search(.init(), quiet: true)
         XCTAssertEqual(Wire.asked.count { $0 == "GetMeta" }, 2, "asked once more, then known")
     }

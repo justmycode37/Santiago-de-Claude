@@ -11,7 +11,9 @@ nonisolated enum LiveGeo {
     static let mPerDeg = earthM * rad
 
     /// Metres a degree of longitude at a latitude.
-    static func kx(at lat: Double) -> Double { mPerDeg * cos(lat * rad) }
+    static func kx(at lat: Double) -> Double {
+        mPerDeg * cos(lat * rad)
+    }
 
     /// Great-circle km between two points.
     static func distKm(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double {
@@ -27,13 +29,19 @@ nonisolated enum LiveGeo {
 
     /// Which way b lies from a: degrees clockwise from north, 0 ≤ deg < 360 (flat; 0 for the same point).
     static func bearing(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double {
-        let deg = atan2((b.longitude - a.longitude) * cos((a.latitude + b.latitude) / 2 * rad), b.latitude - a.latitude) / rad
+        let deg = atan2(
+            (b.longitude - a.longitude) * cos((a.latitude + b.latitude) / 2 * rad),
+            b.latitude - a.latitude
+        ) / rad
         return norm(deg)
     }
 
     /// The point `east` and `north` metres from p (flat).
     static func offset(_ p: CLLocationCoordinate2D, east: Double, north: Double) -> CLLocationCoordinate2D {
-        CLLocationCoordinate2D(latitude: p.latitude + north / mPerDeg, longitude: p.longitude + east / kx(at: p.latitude))
+        CLLocationCoordinate2D(
+            latitude: p.latitude + north / mPerDeg,
+            longitude: p.longitude + east / kx(at: p.latitude)
+        )
     }
 
     /// Metres east and north of `origin` (flat).
@@ -55,7 +63,9 @@ nonisolated enum LiveGeo {
     }
 
     /// The angle between two directions, 0…180.
-    static func turn(_ a: Double, _ b: Double) -> Double { abs(angDiff(a, b)) }
+    static func turn(_ a: Double, _ b: Double) -> Double {
+        abs(angDiff(a, b))
+    }
 
     // MARK: A line measured along its length (km)
 
@@ -63,11 +73,13 @@ nonisolated enum LiveGeo {
     static func cumKm(_ pts: [CLLocationCoordinate2D]) -> [Double] {
         var out = [0.0]
         if pts.count < 2 { return out }
-        for k in 1..<pts.count { out.append(out[k - 1] + distKm(pts[k - 1], pts[k])) }
+        for k in 1 ..< pts.count { out.append(out[k - 1] + distKm(pts[k - 1], pts[k])) }
         return out
     }
 
-    static func lengthKm(_ pts: [CLLocationCoordinate2D]) -> Double { cumKm(pts).last ?? 0 }
+    static func lengthKm(_ pts: [CLLocationCoordinate2D]) -> Double {
+        cumKm(pts).last ?? 0
+    }
 
     /// The segment (from point k − 1 to k, 1 ≤ k ≤ n − 1) holding km along a line measured as `cum`: the first that
     /// reaches it (binary search; the first or last segment where km lies before or past the line).
@@ -85,11 +97,16 @@ nonisolated enum LiveGeo {
         guard pts.count >= 2 else { return pts[0] }
         let k = segAt(cum, km), a = pts[k - 1], b = pts[k], l = cum[k] - cum[k - 1]
         let t = l > 0 && km > cum[k - 1] ? min(1, (km - cum[k - 1]) / l) : 0
-        return CLLocationCoordinate2D(latitude: a.latitude + (b.latitude - a.latitude) * t, longitude: a.longitude + (b.longitude - a.longitude) * t)
+        return CLLocationCoordinate2D(
+            latitude: a.latitude + (b.latitude - a.latitude) * t,
+            longitude: a.longitude + (b.longitude - a.longitude) * t
+        )
     }
 
     /// Where p lies off the segment a→b: metres from it, and how far along it (0…1) its nearest point is.
-    static func project(_ p: CLLocationCoordinate2D, onSegment a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> (d: Double, t: Double) {
+    static func project(_ p: CLLocationCoordinate2D, onSegment a: CLLocationCoordinate2D,
+                        _ b: CLLocationCoordinate2D) -> (d: Double, t: Double)
+    {
         let kx = kx(at: p.latitude), ky = mPerDeg
         let ax = (a.longitude - p.longitude) * kx, ay = (a.latitude - p.latitude) * ky
         let dx = (b.longitude - a.longitude) * kx, dy = (b.latitude - a.latitude) * ky
@@ -101,12 +118,17 @@ nonisolated enum LiveGeo {
     /// Where p lies along a line measured as `cum`: km along it and metres off it, at its nearest point; `i`: that
     /// point's segment. Only from km `from` on, when given (a line that passes the same place twice). nil for a line
     /// with no points.
-    static func project(_ p: CLLocationCoordinate2D, onto pts: [CLLocationCoordinate2D], _ cum: [Double], from: Double = -.infinity) -> (km: Double, d: Double, i: Int)? {
+    static func project(
+        _ p: CLLocationCoordinate2D,
+        onto pts: [CLLocationCoordinate2D],
+        _ cum: [Double],
+        from: Double = -.infinity
+    ) -> (km: Double, d: Double, i: Int)? {
         if pts.isEmpty { return nil }
         if pts.count == 1 { return from <= 0 ? (0, distM(p, pts[0]), 0) : nil }
         var best: (km: Double, d: Double, i: Int)?
         let kx = kx(at: p.latitude), ky = mPerDeg
-        for j in 0..<(pts.count - 1) {
+        for j in 0 ..< (pts.count - 1) {
             if cum[j + 1] < from { continue }
             let a = pts[j], b = pts[j + 1]
             let ax = (a.longitude - p.longitude) * kx, ay = (a.latitude - p.latitude) * ky
@@ -135,14 +157,30 @@ nonisolated struct LiveLine: Sendable {
         self.cum = LiveGeo.cumKm(points)
     }
     /// One that is measured otherwise than by its own length: `cum` as another way's, which it stands for.
-    init(_ points: [CLLocationCoordinate2D], cum: [Double]) { (self.points, self.cum) = (points, cum) }
+    init(_ points: [CLLocationCoordinate2D], cum: [Double]) {
+        (self.points, self.cum) = (points, cum)
+    }
 
     var lengthKm: Double { cum.last ?? 0 }
     var isEmpty: Bool { points.isEmpty }
-    func point(atKm km: Double) -> CLLocationCoordinate2D? { points.isEmpty ? nil : LiveGeo.pointAt(points, cum, km: km) }
+    func point(atKm km: Double) -> CLLocationCoordinate2D? {
+        points.isEmpty ? nil : LiveGeo
+            .pointAt(points, cum, km: km)
+    }
+    /// From one place on it to another, km along it.
+    func part(_ a: Double, _ b: Double) -> LiveLine {
+        guard points.count > 1 else { return self }
+        let inside = points.indices.filter { cum[$0] > a && cum[$0] < b }
+        return LiveLine(
+            [LiveGeo.pointAt(points, cum, km: a)] + inside.map { points[$0] } + [LiveGeo.pointAt(points, cum, km: b)],
+            cum: [0] + inside.map { cum[$0] - a } + [max(0, b - a)]
+        )
+    }
     func project(_ p: CLLocationCoordinate2D, from: Double = -.infinity) -> (km: Double, d: Double, i: Int)? {
         LiveGeo.project(p, onto: points, cum, from: from)
     }
     /// The point at a share (0…1) of the line's length.
-    func point(atShare f: Double) -> CLLocationCoordinate2D? { point(atKm: min(1, max(0, f)) * lengthKm) }
+    func point(atShare f: Double) -> CLLocationCoordinate2D? {
+        point(atKm: min(1, max(0, f)) * lengthKm)
+    }
 }

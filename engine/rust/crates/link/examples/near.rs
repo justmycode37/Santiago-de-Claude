@@ -11,10 +11,20 @@ fn main() -> anyhow::Result<()> {
     let v: Vec<f64> = a[2].split(',').map(|x| x.parse().unwrap()).collect();
     let (p, r, g) = (LatLon::from_deg(v[0], v[1]), a[3].parse::<f32>()?, router.graph());
     let lv = |l: Level2| if l == LEVEL_NONE { "–".into() } else { format!("{}", l as f32 / 2.0) };
-    for s in router.snap_candidates(p, &SnapOptions { max_dist_m: r, level: None, profile: None, exclude_kinds: 0 }, 30) {
+    for s in router.snap_candidates(p, &SnapOptions { max_dist_m: r, level: None, profile: None, exclude_kinds: 0 }, 30)
+    {
         let ed = &g.edges[s.edge as usize];
-        println!("  edge {:>5.1} m brg {:>3.0} {:<10} lvl {}/{} flags {:#06x} way {} '{}'",
-            s.dist_m, p.bearing_deg(&s.pos), format!("{:?}", ed.kind), lv(ed.level_a), lv(ed.level_b), ed.flags, g.osm_way(s.edge), g.edge_name(s.edge));
+        println!(
+            "  edge {:>5.1} m brg {:>3.0} {:<10} lvl {}/{} flags {:#06x} way {} '{}'",
+            s.dist_m,
+            p.bearing_deg(&s.pos),
+            format!("{:?}", ed.kind),
+            lv(ed.level_a),
+            lv(ed.level_b),
+            ed.flags,
+            g.osm_way(s.edge),
+            g.edge_name(s.edge)
+        );
     }
     for pl in x.platforms.iter().filter(|pl| pl.pos.dist_m(&p) <= r.max(60.0)) {
         println!("  platform {:>5.1} m brg {:>3.0} {:?} {}/{} refs {:?} lvl {} modes {:#04x} uic {} sloid '{}' edges {} '{}'",
@@ -26,10 +36,19 @@ fn main() -> anyhow::Result<()> {
         let mut best = (f32::MAX, 0.0f32, 0.0f32);
         for w in geom.windows(2).filter(|w| (w[0].lat - p.lat).abs() <= 50_000) {
             let (t, d) = geo::project_on_segment(&p, &w[0], &w[1]);
-            if d < best.0 { best = (d, p.bearing_deg(&w[0].lerp(&w[1], t)), w[0].bearing_deg(&w[1])); }
+            if d < best.0 {
+                best = (d, p.bearing_deg(&w[0].lerp(&w[1], t)), w[0].bearing_deg(&w[1]));
+            }
         }
         if best.0 <= r {
-            println!("  line {:>5.1} m brg {:>3.0} {:?} runs {:.0}° '{}'", best.0, best.1, cw.kind, best.2 % 180.0, x.carriageway_names[cw.name as usize]);
+            println!(
+                "  line {:>5.1} m brg {:>3.0} {:?} runs {:.0}° '{}'",
+                best.0,
+                best.1,
+                cw.kind,
+                best.2 % 180.0,
+                x.carriageway_names[cw.name as usize]
+            );
         }
     }
     Ok(())

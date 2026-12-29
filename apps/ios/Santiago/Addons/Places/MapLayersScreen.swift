@@ -17,7 +17,8 @@ struct MapLayersScreen: View {
                             SettingIcon(symbol: PlaceGlyph.symbol(group.glyph))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(LocalizedStringKey(group.label))
-                                if let note = group.note { Text(LocalizedStringKey(note)).font(.footnote).foregroundStyle(.secondary) }
+                                if let note = group
+                                    .note { Text(LocalizedStringKey(note)).font(.footnote).foregroundStyle(.secondary) }
                             }
                         }
                     }
@@ -27,7 +28,9 @@ struct MapLayersScreen: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Icons show when you zoom in. Tap one for its card.")
-                    Text("Sources, merged and shortened by us: © OpenStreetMap contributors (ODbL), opentransportdata.swiss, SBB, Velospot, Kanton Bern, the cities of Zürich, Basel, Geneva, Luzern, St. Gallen, Zug and Biel, and Kanton Basel-Landschaft.")
+                    Text(
+                        "Sources, merged and shortened by us: © OpenStreetMap contributors (ODbL), opentransportdata.swiss, SBB, Velospot, Kanton Bern, the cities of Zürich, Basel, Geneva, Luzern, St. Gallen, Zug and Biel, and Kanton Basel-Landschaft."
+                    )
                     if places.failed { Text("Places could not be loaded.").foregroundStyle(Palette.alert) }
                 }
             }
@@ -36,7 +39,9 @@ struct MapLayersScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button(hiddenGroups.isEmpty ? "Hide all" : "Show all") { Haptics.play(.toggle(!hiddenGroups.isEmpty)); setAll(shown: !hiddenGroups.isEmpty) }
+                Button(hiddenGroups.isEmpty ? "Hide all" : "Show all") {
+                    Haptics.play(.toggle(!hiddenGroups.isEmpty)); setAll(shown: !hiddenGroups.isEmpty)
+                }
             }
         }
     }

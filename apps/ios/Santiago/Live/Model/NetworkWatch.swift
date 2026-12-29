@@ -12,13 +12,22 @@ nonisolated struct NetworkWatch: Sendable {
     private var isBack = false
 
     mutating func look(isOnline: Bool, at t: Instant) {
-        if !isOnline { (goneAt, isBack) = (goneAt ?? t, false) } else if goneAt != nil { (goneAt, isBack) = (nil, true) }
+        if !isOnline { (goneAt, isBack) = (goneAt ?? t, false) }
+        else if goneAt != nil { (goneAt, isBack) = (nil, true) }
     }
-    func isOffline(at t: Instant) -> Bool { goneAt.map { t - $0 >= .seconds(offlineS) } ?? false }
+    func isOffline(at t: Instant) -> Bool {
+        goneAt.map { t - $0 >= .seconds(offlineS) } ?? false
+    }
 
     /// The live times are to be asked for because it is back.
-    func isDue(at t: Instant) -> Bool { isBack && askedAt.map { t - $0 >= .seconds(askS) } ?? true }
-    mutating func asked(at t: Instant) { (askedAt, isBack) = (t, false) }
+    func isDue(at t: Instant) -> Bool {
+        isBack && askedAt.map { t - $0 >= .seconds(askS) } ?? true
+    }
+    mutating func asked(at t: Instant) {
+        (askedAt, isBack) = (t, false)
+    }
     /// What was under way when it came back has brought an answer after all.
-    mutating func answered() { isBack = false }
+    mutating func answered() {
+        isBack = false
+    }
 }

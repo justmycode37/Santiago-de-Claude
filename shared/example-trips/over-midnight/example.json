@@ -134,16 +134,6 @@
       ]
     }
   },
-  "differs": [
-    {
-      "app": "android",
-      "at": "opened.steps.1.way",
-      "shows": [
-        "an escalator"
-      ],
-      "known": "android-level"
-    }
-  ],
   "own": {
     "android": {
       "trips.0.nights": "+1",

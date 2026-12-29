@@ -19,9 +19,16 @@ nonisolated enum TicketLink {
         // (the timetable's time: the ticket is for the service as timetabled, however late it runs)
         guard let dep = a.timetabledDep ?? a.expectedDep, let from = stop(a), let to = stop(b) else { return nil }
         let (day, time) = swissParts(dep), changes = changes(rides)
-        var query = [("stops", ([from] + changes + [to]).joined(separator: "~")), ("day", day), ("time", time), ("moment", "dep")]
+        var query = [
+            ("stops", ([from] + changes + [to]).joined(separator: "~")),
+            ("day", day),
+            ("time", time),
+            ("moment", "dep")
+        ]
         if rides.count == 1 { query.append(("trip", "0_0")) } else if !changes.isEmpty { query.append(("via", "true")) }
-        return URL(string: "https://www.sbb.ch/en\(rides.count == 1 ? "/offer" : "")?\(query.map { "\(formEncode($0.0))=\(formEncode($0.1))" }.joined(separator: "&"))")
+        return URL(
+            string: "https://www.sbb.ch/en\(rides.count == 1 ? "/offer" : "")?\(query.map { "\(formEncode($0.0))=\(formEncode($0.1))" }.joined(separator: "&"))"
+        )
     }
 
     /// Where the journey changes from train to train, the first five: that tells one way, and its price, from another. Buses and trams do not.
@@ -31,14 +38,20 @@ nonisolated enum TicketLink {
 
     /// "Zürich HB_I8503000"; nil without an id.
     private static func stop(_ c: Kante_V1_StopCall) -> String? {
-        sbbStopID(c.uic).map { "\(c.stopName.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "~", with: " "))_I\($0)" }
+        sbbStopID(c.uic)
+            .map {
+                "\(c.stopName.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "~", with: " "))_I\($0)"
+            }
     }
 
     /// "2026-12-08", "14_05": the Swiss date and time of a departure.
     static func swissParts(_ seconds: UInt32) -> (day: String, time: String) {
         let d = Date(kante: seconds)
         let c = SwissTime.calendar.dateComponents([.year, .month, .day, .hour, .minute], from: d)
-        return (String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0), String(format: "%02d_%02d", c.hour ?? 0, c.minute ?? 0))
+        return (
+            String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0),
+            String(format: "%02d_%02d", c.hour ?? 0, c.minute ?? 0)
+        )
     }
 
     /// A stop's UIC number as SBB wants it: seven digits (a leading 0 is dropped).
@@ -53,7 +66,8 @@ nonisolated enum TicketLink {
         var out = ""
         for byte in s.utf8 {
             switch byte {
-            case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "A")...UInt8(ascii: "Z"), UInt8(ascii: "0")...UInt8(ascii: "9"),
+            case UInt8(ascii: "a") ... UInt8(ascii: "z"), UInt8(ascii: "A") ... UInt8(ascii: "Z"),
+                 UInt8(ascii: "0") ... UInt8(ascii: "9"),
                  UInt8(ascii: "*"), UInt8(ascii: "-"), UInt8(ascii: "."), UInt8(ascii: "_"):
                 out.append(Character(UnicodeScalar(byte)))
             case UInt8(ascii: " "): out.append("+")

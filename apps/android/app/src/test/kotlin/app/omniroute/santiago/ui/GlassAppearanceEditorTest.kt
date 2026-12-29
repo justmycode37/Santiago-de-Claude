@@ -105,8 +105,7 @@ private const val TURN_ON = "Turn on Liquid Glass with this look"
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class GlassAppearanceEditorTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var settings: Settings
@@ -118,8 +117,11 @@ class GlassAppearanceEditorTest {
     /** What the map would be drawn with. */
     private var glassShown = false
 
-    private val raw get() = host.get().getSharedPreferences("santiago.shared", Context.MODE_PRIVATE)
-    private val saved get() = GlassAppearance.decode(raw.getString(NATIVE_GLASS_APPEARANCE_KEY, null))
+    private val raw
+        get() = host.get().getSharedPreferences("santiago.shared", Context.MODE_PRIVATE)
+
+    private val saved
+        get() = GlassAppearance.decode(raw.getString(NATIVE_GLASS_APPEARANCE_KEY, null))
 
     @Before
     fun setup() {
@@ -160,13 +162,23 @@ class GlassAppearanceEditorTest {
                         SideEffect { glassShown = glass }
                         Box(Modifier.fillMaxSize().background(if (dark) Color(0xFF20242B) else Color(0xFFE9EEE4))) {
                             Canvas(Modifier.fillMaxSize().clickable { mapTaps++ }.focusable()) {
-                                drawLine(Color(0xFFFFD34B), Offset(0f, 40f), Offset(size.width, 40f + size.width * 0.4f), 9f)
+                                drawLine(
+                                    Color(0xFFFFD34B),
+                                    Offset(0f, 40f),
+                                    Offset(size.width, 40f + size.width * 0.4f),
+                                    9f,
+                                )
                                 drawLine(Color(0xFFFF7241), Offset(0f, 210f), Offset(size.width, 20f), 9f)
                                 drawLine(Color(0xFF0A84FF), Offset(0f, 120f), Offset(size.width, 120f), 9f)
                             }
                             Box(
-                                Modifier.safeDrawingPadding().padding(12.dp).widthIn(max = 420.dp).fillMaxWidth().height(56.dp)
-                                    .testTag("search-bar").liquidGlassSurface(GlassKind.BAR, 28.dp),
+                                Modifier.safeDrawingPadding()
+                                    .padding(12.dp)
+                                    .widthIn(max = 420.dp)
+                                    .fillMaxWidth()
+                                    .height(56.dp)
+                                    .testTag("search-bar")
+                                    .liquidGlassSurface(GlassKind.BAR, 28.dp),
                             )
                             if (open) GlassAppearanceEditor(settings, onClose = { closed++ })
                         }
@@ -189,30 +201,40 @@ class GlassAppearanceEditorTest {
 
     /** A cutout or status bar and the navigation bar, in dp (mdpi: 1dp = 1px). */
     private fun systemBars(left: Int = 0, top: Int = 0, right: Int = 0, bottom: Int = 0) {
-        val bars = WindowInsetsCompat.Builder()
-            .setInsets(WindowInsetsCompat.Type.systemBars(), Insets.of(left, top, right, bottom))
-            .build()
+        val bars =
+            WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.systemBars(), Insets.of(left, top, right, bottom))
+                .build()
         ViewCompat.dispatchApplyWindowInsets(host.get().window.decorView, bars)
         ui.waitForIdle()
     }
 
     /** Buttons take keyboard focus only outside touch mode, which Robolectric does not leave by itself. */
     private object KeyboardMode : InputModeManager {
-        override val inputMode get() = InputMode.Keyboard
+        override val inputMode
+            get() = InputMode.Keyboard
+
         override fun requestInputMode(inputMode: InputMode) = inputMode == InputMode.Keyboard
     }
 
     private val isSlider = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+
     private fun slider(name: String) = ui.onNode(hasContentDescription(name) and isSlider)
 
-    private fun choice(name: String) = ui.onNode(hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
+    private fun choice(name: String) =
+        ui.onNode(hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
+
     private fun bounds(tag: String): Rect = ui.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+
     private fun SemanticsNodeInteraction.percent() = fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+
     private fun SemanticsNodeInteraction.clickLabel() = fetchSemanticsNode().config[SemanticsActions.OnClick].label
 
     private fun lines(text: String): Int {
         val layouts = mutableListOf<TextLayoutResult>()
-        ui.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        ui.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            it(layouts)
+        }
         return layouts.single().lineCount
     }
 
@@ -253,14 +275,21 @@ class GlassAppearanceEditorTest {
         ui.onNodeWithTag(GLASS_EDITOR_RESET_TAG).assertExists()
     }
 
-    private fun frames(count: Int) = repeat(count) {
-        Snapshot.sendApplyNotifications()
-        ui.mainClock.advanceTimeByFrame()
-    }
+    private fun frames(count: Int) =
+        repeat(count) {
+            Snapshot.sendApplyNotifications()
+            ui.mainClock.advanceTimeByFrame()
+        }
 
-    private fun tap(at: Offset) = ui.onRoot().performTouchInput { down(at); up() }
+    private fun tap(at: Offset) =
+        ui.onRoot().performTouchInput {
+            down(at)
+            up()
+        }
 
-    /** Taps the middle of the row at the foot and returns the sheet's height before that and after each of 40 frames. */
+    /**
+     * Taps the middle of the row at the foot and returns the sheet's height before that and after each of 40 frames.
+     */
     private fun heightsAfterAdjust(): List<Float> {
         ui.mainClock.autoAdvance = false
         val row = bounds(GLASS_EDITOR_ADJUST_TAG)
@@ -278,15 +307,25 @@ class GlassAppearanceEditorTest {
         return heights
     }
 
-    private val isChoice = hasAnyAncestor(hasTestTag(GLASS_EDITOR_SHEET_TAG)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
+    private val isChoice =
+        hasAnyAncestor(hasTestTag(GLASS_EDITOR_SHEET_TAG)) and
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
 
     /** Everything someone aims at while comparing looks, in any language. The looks come before the glass colors. */
     private fun targets(): Map<String, Rect> = buildMap {
-        for (tag in listOf(GLASS_EDITOR_SHEET_TAG, GLASS_EDITOR_SWITCH_TAG, GLASS_EDITOR_DONE_TAG)) put(tag, bounds(tag))
-        for (preset in GlassPreset.entries) put(preset.name, ui.onAllNodes(isChoice)[preset.ordinal].fetchSemanticsNode().boundsInRoot)
+        for (tag in listOf(GLASS_EDITOR_SHEET_TAG, GLASS_EDITOR_SWITCH_TAG, GLASS_EDITOR_DONE_TAG)) put(
+            tag,
+            bounds(tag),
+        )
+        for (preset in GlassPreset.entries) put(
+            preset.name,
+            ui.onAllNodes(isChoice)[preset.ordinal].fetchSemanticsNode().boundsInRoot,
+        )
     }
 
-    /** Goes through the looks and the switch at [every] frames a tap and checks in each frame that nothing has moved. */
+    /**
+     * Goes through the looks and the switch at [every] frames a tap and checks in each frame that nothing has moved.
+     */
     private fun assertNothingMovesWhileComparing(what: String, every: Int = 5) {
         val still = targets()
         fun tapAndWatch(name: String, count: Int = every) {
@@ -324,7 +363,11 @@ class GlassAppearanceEditorTest {
     @Test
     fun draggingOnlyPreviewsAndLiftingSavesWholePercentages() {
         show()
-        slider("Frost").performTouchInput { down(center); moveBy(Offset(60f, 0f)); moveBy(Offset(31f, 0f)) }
+        slider("Frost").performTouchInput {
+            down(center)
+            moveBy(Offset(60f, 0f))
+            moveBy(Offset(31f, 0f))
+        }
         ui.waitForIdle()
         val shown = settings.glassAppearance.frost
         assertTrue("Dragging right should raise the preview, was $shown", shown > 0.6f)
@@ -343,7 +386,11 @@ class GlassAppearanceEditorTest {
     fun aDragTheSystemTakesAwayGoesBackToTheSavedLook() {
         settings.setGlassAppearance(GlassAppearance(tint = 0.3f))
         show()
-        slider("Tint").performTouchInput { down(centerRight - Offset(20f, 0f)); moveBy(Offset(-40f, 0f)); moveBy(Offset(-10f, 0f)) }
+        slider("Tint").performTouchInput {
+            down(centerRight - Offset(20f, 0f))
+            moveBy(Offset(-40f, 0f))
+            moveBy(Offset(-10f, 0f))
+        }
         ui.waitForIdle()
         assertTrue(settings.glassAppearance.tint > 0.6f)
 
@@ -356,7 +403,11 @@ class GlassAppearanceEditorTest {
     @Test
     fun leavingInTheMiddleOfADragDropsThePreview() {
         show()
-        slider("Edge depth").performTouchInput { down(center); moveBy(Offset(-80f, 0f)); moveBy(Offset(-10f, 0f)) }
+        slider("Edge depth").performTouchInput {
+            down(center)
+            moveBy(Offset(-80f, 0f))
+            moveBy(Offset(-10f, 0f))
+        }
         ui.waitForIdle()
         assertTrue(settings.glassAppearance.depth < 0.4f)
         open = false
@@ -382,7 +433,11 @@ class GlassAppearanceEditorTest {
     fun aFingerRestingOnTheThumbMovesNothing() {
         show()
         for (press in listOf(0L, 900L)) for (off in listOf(-18f, 9f, 18f)) {
-            slider("Frost").performTouchInput { down(center + Offset(off, 6f)); advanceEventTime(press); up() }
+            slider("Frost").performTouchInput {
+                down(center + Offset(off, 6f))
+                advanceEventTime(press)
+                up()
+            }
             ui.waitForIdle()
             assertEquals("$press ms at $off", GlassAppearance(), settings.glassAppearance)
         }
@@ -421,7 +476,9 @@ class GlassAppearanceEditorTest {
         for (back in listOf(true, false)) {
             slider("Frost").requestFocus()
             repeat(6) {
-                ui.onRoot().performKeyInput { if (back) withKeyDown(Key.ShiftLeft) { pressKey(Key.Tab) } else pressKey(Key.Tab) }
+                ui.onRoot().performKeyInput {
+                    if (back) withKeyDown(Key.ShiftLeft) { pressKey(Key.Tab) } else pressKey(Key.Tab)
+                }
                 ui.waitForIdle()
                 ui.onNode(isFocused() and hasAnyAncestor(hasTestTag(GLASS_EDITOR_SHEET_TAG))).assertExists()
             }
@@ -444,7 +501,9 @@ class GlassAppearanceEditorTest {
         }
         slider("Frost").performSemanticsAction(SemanticsActions.SetProgress) { it(0.4f) }
         ui.waitForIdle()
-        for (preset in GlassPreset.entries) assertTrue(ui.onAllNodes(hasText(preset.name) and isSelected()).fetchSemanticsNodes().isEmpty())
+        for (preset in GlassPreset.entries) assertTrue(
+            ui.onAllNodes(hasText(preset.name) and isSelected()).fetchSemanticsNodes().isEmpty(),
+        )
         ui.onNodeWithText("Custom", useUnmergedTree = true).assertExists()
     }
 
@@ -567,7 +626,11 @@ class GlassAppearanceEditorTest {
     @Test
     fun switchingOffInTheMiddleOfADragDropsThePreview() {
         show()
-        slider("Frost").performTouchInput { down(center); moveBy(Offset(80f, 0f)); moveBy(Offset(10f, 0f)) }
+        slider("Frost").performTouchInput {
+            down(center)
+            moveBy(Offset(80f, 0f))
+            moveBy(Offset(10f, 0f))
+        }
         ui.waitForIdle()
         assertTrue(settings.glassAppearance.frost > 0.6f)
         ui.runOnIdle { settings.setLiquidGlass(false) }
@@ -581,14 +644,26 @@ class GlassAppearanceEditorTest {
         val mine = GlassAppearance(frost = 0.72f, tint = 0.18f, depth = 0.9f, calm = true)
         settings.setGlassAppearance(mine)
         show()
-        val spots = listOf(slider("Frost"), slider("Tint"), ui.onNodeWithTag(GLASS_EDITOR_CALM_TAG), ui.onNodeWithTag(GLASS_EDITOR_RESET_TAG), choice("Dark"))
-            .map { it.fetchSemanticsNode().boundsInRoot }
+        val spots =
+            listOf(
+                    slider("Frost"),
+                    slider("Tint"),
+                    ui.onNodeWithTag(GLASS_EDITOR_CALM_TAG),
+                    ui.onNodeWithTag(GLASS_EDITOR_RESET_TAG),
+                    choice("Dark"),
+                )
+                .map { it.fetchSemanticsNode().boundsInRoot }
         ui.onNodeWithTag(GLASS_EDITOR_SWITCH_TAG).performClick()
         ui.waitForIdle()
         for (spot in spots) {
             tap(spot.center)
             ui.waitForIdle()
-            ui.onRoot().performTouchInput { down(spot.center); moveBy(Offset(-40f, 0f)); moveBy(Offset(-40f, 0f)); up() }
+            ui.onRoot().performTouchInput {
+                down(spot.center)
+                moveBy(Offset(-40f, 0f))
+                moveBy(Offset(-40f, 0f))
+                up()
+            }
             ui.waitForIdle()
         }
         assertEquals(mine, settings.glassAppearance)
@@ -607,7 +682,8 @@ class GlassAppearanceEditorTest {
     @Test
     fun nothingMovesWhileComparingLooksInTheSmallSheet() {
         // French and German names are long, and large text puts the looks below each other.
-        for ((language, fontScale) in listOf("en" to 1f, "de" to 1f, "fr" to 1f, "ar" to 1.2f, "de" to 1.4f, "fr" to 2f)) {
+        for ((language, fontScale) in
+            listOf("en" to 1f, "de" to 1f, "fr" to 1f, "ar" to 1.2f, "de" to 1.4f, "fr" to 2f)) {
             settings.setGlassAppearance(GlassAppearance(frost = 0.31f, tone = GlassTone.Dark))
             settings.setLiquidGlass(false)
             show(language = language, fontScale = fontScale)
@@ -745,7 +821,9 @@ class GlassAppearanceEditorTest {
         show(keyboard = true)
         ui.onNodeWithTag(GLASS_EDITOR_DONE_TAG).requestFocus().assertIsFocused()
         for (back in listOf(false, true)) repeat(7) {
-            ui.onRoot().performKeyInput { if (back) withKeyDown(Key.ShiftLeft) { pressKey(Key.Tab) } else pressKey(Key.Tab) }
+            ui.onRoot().performKeyInput {
+                if (back) withKeyDown(Key.ShiftLeft) { pressKey(Key.Tab) } else pressKey(Key.Tab)
+            }
             ui.waitForIdle()
             ui.onNode(isFocused() and hasAnyAncestor(hasTestTag(GLASS_EDITOR_SHEET_TAG))).assertExists()
         }
@@ -771,7 +849,11 @@ class GlassAppearanceEditorTest {
             ui.onRoot().performKeyInput { pressKey(Key.Tab) }
             ui.waitForIdle()
             val on = ui.onNode(isFocused()).fetchSemanticsNode().config
-            assertTrue("$on", SemanticsProperties.Selected in on || on[SemanticsProperties.TestTag] in setOf(GLASS_EDITOR_SWITCH_TAG, GLASS_EDITOR_DONE_TAG))
+            assertTrue(
+                "$on",
+                SemanticsProperties.Selected in on ||
+                    on[SemanticsProperties.TestTag] in setOf(GLASS_EDITOR_SWITCH_TAG, GLASS_EDITOR_DONE_TAG),
+            )
         }
         assertEquals(GlassPreset.Soft, GlassPreset.of(saved))
     }
@@ -801,13 +883,20 @@ class GlassAppearanceEditorTest {
 
         // It comes back over the open controls: they keep their place but go out of reach.
         val sheet = bounds(GLASS_EDITOR_SHEET_TAG)
-        slider("Tint").performTouchInput { down(centerLeft + Offset(80f, 0f)); moveBy(Offset(60f, 0f)); moveBy(Offset(60f, 0f)) }
+        slider("Tint").performTouchInput {
+            down(centerLeft + Offset(80f, 0f))
+            moveBy(Offset(60f, 0f))
+            moveBy(Offset(60f, 0f))
+        }
         ui.waitForIdle()
         assertTrue(settings.glassAppearance.tint > 0.3f)
         contrast = true
         ui.waitForIdle()
         assertEquals("The drag under way is dropped", mine, settings.glassAppearance)
-        ui.onRoot().performTouchInput { moveBy(Offset(30f, 0f)); up() }
+        ui.onRoot().performTouchInput {
+            moveBy(Offset(30f, 0f))
+            up()
+        }
         ui.waitForIdle()
         assertEquals(mine, settings.glassAppearance)
         assertEquals(sheet, bounds(GLASS_EDITOR_SHEET_TAG))
@@ -839,7 +928,11 @@ class GlassAppearanceEditorTest {
     @Test
     fun outsideTapsCloseWithoutReachingTheMapAndPanningDoesNothing() {
         show()
-        ui.onNodeWithTag(GLASS_EDITOR_OUTSIDE_TAG).performTouchInput { down(Offset(200f, 60f)); moveBy(Offset(0f, 90f)); up() }
+        ui.onNodeWithTag(GLASS_EDITOR_OUTSIDE_TAG).performTouchInput {
+            down(Offset(200f, 60f))
+            moveBy(Offset(0f, 90f))
+            up()
+        }
         ui.waitForIdle()
         assertEquals("Trying to pan the map should not close", 0, closed)
 
@@ -950,7 +1043,12 @@ class GlassAppearanceEditorTest {
     @Test
     fun rightToLeftSlidersGrowToTheLeft() {
         show(language = "ar")
-        slider("Frost").performTouchInput { down(center); moveBy(Offset(-60f, 0f)); moveBy(Offset(-20f, 0f)); up() }
+        slider("Frost").performTouchInput {
+            down(center)
+            moveBy(Offset(-60f, 0f))
+            moveBy(Offset(-20f, 0f))
+            up()
+        }
         ui.waitForIdle()
         assertTrue("Was ${saved.frost}", saved.frost > 0.6f)
         saveExperienceScreenshot(ui, "glass_editor_rtl")
@@ -963,7 +1061,10 @@ class GlassAppearanceEditorTest {
             show(language = language, fontScale = fontScale)
             assertEquals("$language at $fontScale", 1, lines("Liquid Glass"))
             val done = ui.onNodeWithTag(GLASS_EDITOR_DONE_TAG)
-            done.assert(if (language == "en") hasContentDescription("Done") else SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription))
+            done.assert(
+                if (language == "en") hasContentDescription("Done")
+                else SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription),
+            )
             val target = done.fetchSemanticsNode().touchBoundsInRoot
             assertTrue("Done is $target", target.width >= 47.5f && target.height >= 47.5f)
             val switch = bounds(GLASS_EDITOR_SWITCH_TAG)
@@ -985,7 +1086,10 @@ class GlassAppearanceEditorTest {
         saveExperienceScreenshot(ui, "glass_editor_landscape_off")
         assertNothingMovesWhileComparing("Landscape")
         val small = bounds(GLASS_EDITOR_SHEET_TAG)
-        assertTrue("$small beside ${bounds("search-bar")}", small.left >= bounds("search-bar").right && small.right <= 892f - 24f)
+        assertTrue(
+            "$small beside ${bounds("search-bar")}",
+            small.left >= bounds("search-bar").right && small.right <= 892f - 24f,
+        )
 
         val row = bounds(GLASS_EDITOR_ADJUST_TAG)
         adjust()
@@ -1071,10 +1175,11 @@ class GlassAppearanceEditorTest {
      * three sliders, three colors, calm motion, reset and the row at the foot. Off: only the first five.
      */
     private fun assertEverythingReachable(count: Int = 14) {
-        val controls = ui.onAllNodes(
-            hasAnyAncestor(hasTestTag(GLASS_EDITOR_SHEET_TAG)) and
-                (hasClickAction() or SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)),
-        )
+        val controls =
+            ui.onAllNodes(
+                hasAnyAncestor(hasTestTag(GLASS_EDITOR_SHEET_TAG)) and
+                    (hasClickAction() or SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)),
+            )
         controls.assertCountEquals(count)
         for (index in 0 until count) {
             val node = controls[index]

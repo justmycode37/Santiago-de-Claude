@@ -33,7 +33,9 @@ nonisolated struct HereLook: Sendable {
     private var since: Double?
 
     /// The page is on show again, or was pulled down: the half minute begins anew.
-    mutating func begin() { since = nil }
+    mutating func begin() {
+        since = nil
+    }
 
     /// - Parameters:
     ///   - isGood: there is a `goodFix`
@@ -44,17 +46,24 @@ nonisolated struct HereLook: Sendable {
         let from = since ?? now
         since = from
         let rough = fix.flatMap { f -> Place? in
-            guard (0...Self.widestM).contains(f.accuracy), abs(f.age) < (isPrecise ? StartPosition.freshS : Self.roughFreshS) else { return nil }
+            guard (0 ... Self.widestM).contains(f.accuracy),
+                  abs(f.age) < (isPrecise ? StartPosition.freshS : Self.roughFreshS) else { return nil }
             // (the last exact fix is where they were, not where they are)
             return .rough(f.at, within: isPrecise ? f.accuracy : max(f.accuracy, StartPosition.nearM))
         }
-        if !isPrecise, let rough { since = nil; return rough } // (once it is too old, or exact ones may come, the half minute begins anew)
+        if !isPrecise,
+           let rough
+        {
+            since = nil; return rough
+        } // (once it is too old, or exact ones may come, the half minute begins anew)
         // (`abs`: the clock may have been set, and then the time counts as passed)
         return abs(now - from) < Self.patienceS ? .looking : rough ?? .missing
     }
 
     /// Seconds until the next look. (A good place is noticed at once all the same: `LocationService.rest`.)
-    static func pauseS(_ p: Place) -> Double { p == .looking ? lookS : restS }
+    static func pauseS(_ p: Place) -> Double {
+        p == .looking ? lookS : restS
+    }
 }
 
 /// What the page says above its cards about where the traveller is: once, and only where "From here" below does not say it.
@@ -64,7 +73,9 @@ nonisolated enum HereNote: Equatable, Sendable {
     /// - Parameters:
     ///   - isKnown: the cards have a good place
     ///   - stopsAreRough, stopsAreSought: the departures below are those of a rough place, or wait for one
-    static func of(isKnown: Bool, _ place: HereLook.Place, stopsAreRough: Bool, stopsAreSought: Bool, isOnline: Bool) -> HereNote? {
+    static func of(isKnown: Bool, _ place: HereLook.Place, stopsAreRough: Bool, stopsAreSought: Bool,
+                   isOnline: Bool) -> HereNote?
+    {
         guard !isKnown else { return nil }
         return switch place {
         case .exact: nil

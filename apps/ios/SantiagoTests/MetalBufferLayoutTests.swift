@@ -10,8 +10,14 @@ import Testing
 @MainActor struct MetalBufferLayoutTests {
     @Test func swiftSizeMatchesStrideAndShaderStructSize() throws {
         func check<T>(_ type: T.Type, metalSize: Int, _ name: String) {
-            #expect(MemoryLayout<T>.size == MemoryLayout<T>.stride, "\(name): size (\(MemoryLayout<T>.size)) != stride (\(MemoryLayout<T>.stride))")
-            #expect(MemoryLayout<T>.stride == metalSize, "\(name): stride (\(MemoryLayout<T>.stride)) != Metal sizeof (\(metalSize))")
+            #expect(
+                MemoryLayout<T>.size == MemoryLayout<T>.stride,
+                "\(name): size (\(MemoryLayout<T>.size)) != stride (\(MemoryLayout<T>.stride))"
+            )
+            #expect(
+                MemoryLayout<T>.stride == metalSize,
+                "\(name): stride (\(MemoryLayout<T>.stride)) != Metal sizeof (\(metalSize))"
+            )
         }
 
         // All structs passed to setVertexBytes / setFragmentBytes with `.stride`
@@ -27,7 +33,7 @@ import Testing
         check(GroundShader.Head.self, metalSize: 96, "GroundShader.Head")
         check(GroundShader.Level.self, metalSize: 24, "GroundShader.Level / GroundLevel")
         check(LandPlace.self, metalSize: 64, "LandPlace")
-        check(LineLook.self, metalSize: 32, "LineLook")
+        check(LineLook.self, metalSize: 64, "LineLook")
 
         // Also compile the Metal shader sources to enforce every C++ static_assert(sizeof(...) == ...).
         if let device = MTLCreateSystemDefaultDevice() {

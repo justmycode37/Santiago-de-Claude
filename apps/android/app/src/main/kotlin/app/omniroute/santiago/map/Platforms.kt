@@ -7,23 +7,23 @@ import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.kante.stationIdOf
 import app.omniroute.santiago.kante.uicOf
 import app.omniroute.santiago.openPublic
-import kante.v1.BBox
-import kante.v1.Coord
-import kante.v1.Mode
-import kante.v1.Place
-import kante.v1.PlaceKind
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.text.Normalizer
 import java.util.PriorityQueue
 import java.util.zip.GZIPInputStream
+import kante.v1.BBox
+import kante.v1.Coord
+import kante.v1.Mode
+import kante.v1.Place
+import kante.v1.PlaceKind
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /** The board is station-wide; the nearest of the station's platforms determines its distance. */
 suspend fun nearestStops(context: Context, center: Coord, limit: Int = 8): List<Place> =
@@ -35,16 +35,16 @@ suspend fun findStops(
     query: String,
     center: Coord? = null,
     limit: Int = 10,
-): List<Place> = withContext(Dispatchers.Default) {
-    platformIndex(context)?.stops(query, center, limit).orEmpty()
-}
+): List<Place> =
+    withContext(Dispatchers.Default) {
+        platformIndex(context)?.stops(query, center, limit).orEmpty()
+    }
 
 /** Accept a widget's UIC number or a Kante station id. */
 suspend fun lookupStop(context: Context, stationId: String): Place? =
     withContext(Dispatchers.Default) { platformIndex(context)?.stop(stationId) }
 
-@Volatile
-private var cached: Platforms? = null
+@Volatile private var cached: Platforms? = null
 private val indexLock = Any()
 
 /** Releases the 52k-edge offline stop index under background memory pressure; reloads on next Search/Nearby. */
@@ -53,14 +53,18 @@ internal fun clearPlatformIndex() {
 }
 
 internal suspend fun platformIndex(context: Context): Platforms? {
-    cached?.let { return it }
+    cached?.let {
+        return it
+    }
     return withContext(Dispatchers.IO) {
         synchronized(indexLock) {
-            cached?.let { return@synchronized it }
+            cached?.let {
+                return@synchronized it
+            }
             val assets = context.applicationContext.assets
             try {
-                val pack = openPublic({ assets.open(it) }, { assets.list(it) }, ::platformPack)
-                    ?: return@synchronized null
+                val pack =
+                    openPublic({ assets.open(it) }, { assets.list(it) }, ::platformPack) ?: return@synchronized null
                 GZIPInputStream(pack).use {
                     Platforms.decode(it.readBytes()).also { parsed -> cached = parsed }
                 }
@@ -75,20 +79,22 @@ internal suspend fun platformIndex(context: Context): Platforms? {
     }
 }
 
-internal fun platformPack(names: List<String>): String? =
-    names.singleOrNull { it.startsWith("platforms-") && it.endsWith(".bin") }
+internal fun platformPack(names: List<String>): String? = names.singleOrNull {
+    it.startsWith("platforms-") && it.endsWith(".bin")
+}
 
 private val marks = Regex("\\p{M}+")
 private val separators = Regex("[^\\p{L}\\p{N}]+")
+
 private fun normalize(value: String): String =
-    Normalizer.normalize(value.lowercase(), Normalizer.Form.NFD)
-        .replace(marks, "").replace(separators, " ").trim()
+    Normalizer.normalize(value.lowercase(), Normalizer.Form.NFD).replace(marks, "").replace(separators, " ").trim()
 
 /**
- * Reader for the web build's PLF2 file (apps/web/src/platform-pack.ts). Keep dense columns for the
- * 52,000 edges. Materialise protobuf objects for the few results that leave this class only.
+ * Reader for the web build's PLF2 file (apps/web/src/platform-pack.ts). Keep dense columns for the 52,000 edges.
+ * Materialise protobuf objects for the few results that leave this class only.
  */
-internal class Platforms private constructor(
+internal class Platforms
+private constructor(
     private val names: List<String>,
     private val ids: IntArray,
     private val modes: ByteArray,
@@ -102,8 +108,11 @@ internal class Platforms private constructor(
     val details: PlatformDetails,
 ) {
     private val searchable by lazy { names.map(::normalize) }
-    val size get() = ids.size
-    val edgeCount get() = lng.size
+    val size
+        get() = ids.size
+
+    val edgeCount
+        get() = lng.size
 
     private data class Match(val stop: Int, val edge: Int, val rank: Int, val distance2: Double)
 
@@ -119,13 +128,14 @@ internal class Platforms private constructor(
         val ordering = compareBy<Match>({ it.rank }, { it.distance2 }, { it.stop })
         val best = PriorityQueue(ordering.reversed())
         for (i in ids.indices) {
-            val rank = when {
-                q.isEmpty() || ids[i] == uic || keyNames?.get(i) == q -> 0
-                keyNames == null -> continue
-                keyNames[i].startsWith(q) -> 1
-                keyNames[i].contains(q) -> 2
-                else -> continue
-            }
+            val rank =
+                when {
+                    q.isEmpty() || ids[i] == uic || keyNames?.get(i) == q -> 0
+                    keyNames == null -> continue
+                    keyNames[i].startsWith(q) -> 1
+                    keyNames[i].contains(q) -> 2
+                    else -> continue
+                }
             var distance = Double.POSITIVE_INFINITY
             var nearest = first[i]
             if (center != null) {
@@ -159,6 +169,15 @@ internal class Platforms private constructor(
         return if (index >= 0) first[index] until first[index + 1] else IntRange.EMPTY
     }
 
+    /**
+     * Each stop's name, and longitude and latitude of its first edge. [stopAt] knows them by their place in this order.
+     */
+    fun eachStop(add: (String, Double, Double) -> Unit) {
+        for (i in ids.indices) add(names[i], lng[first[i]] / 100000.0, lat[first[i]] / 100000.0)
+    }
+
+    fun stopAt(index: Int, distance: Int? = null): Place = place(index, first[index], distance)
+
     fun stop(id: String): Place? = edges(id).firstOrNull()?.let { at(it) }
 
     /** Centre used only to choose model files near the viewport. Models carry their own origin. */
@@ -183,7 +202,9 @@ internal class Platforms private constructor(
             .build()
 
     fun ref(edge: Int) = refNames[refs[edge].toInt() and 255]
+
     fun bearing(edge: Int): Int? = bearings.getOrNull(edge)?.toInt()?.takeIf { it in 0..359 }
+
     fun level(edge: Int): Float? = levels[edge]
 
     fun at(edge: Int): Place? {
@@ -208,7 +229,8 @@ internal class Platforms private constructor(
     companion object {
         /** The timetable has the SZU platforms under Zürich HB and knows no station of their own number. */
         private val timetableIds = mapOf(8503088 to 8503000)
-        private val modeTable = listOf(Mode.MODE_RAIL, Mode.MODE_TRAM, Mode.MODE_BUS, Mode.MODE_BOAT, Mode.MODE_CABLEWAY)
+        private val modeTable =
+            listOf(Mode.MODE_RAIL, Mode.MODE_TRAM, Mode.MODE_BUS, Mode.MODE_BOAT, Mode.MODE_CABLEWAY)
 
         fun decode(data: ByteArray): Platforms {
             require(data.size >= 8 && String(data, 0, 4, Charsets.US_ASCII) == "PLF2")
@@ -218,26 +240,29 @@ internal class Platforms private constructor(
             var offset = 8 + size
             val sizes = header.getJSONArray("sizes")
             require(sizes.length() == 8)
-            val columns = List(8) { index ->
-                val length = sizes.getInt(index)
-                require(length in 0..(data.size - offset))
-                ByteBuffer.wrap(data, offset, length).slice().also { offset += length }
-            }
+            val columns =
+                List(8) { index ->
+                    val length = sizes.getInt(index)
+                    require(length in 0..(data.size - offset))
+                    ByteBuffer.wrap(data, offset, length).slice().also { offset += length }
+                }
             require(offset == data.size)
             val names = Charsets.UTF_8.decode(columns[0]).toString().split('\n')
             val n = names.size
-            val refNames = header.getJSONArray("refs").let { array ->
-                List(array.length()) { array.getString(it) }
-            }
+            val refNames =
+                header.getJSONArray("refs").let { array ->
+                    List(array.length()) { array.getString(it) }
+                }
             require(columns[2].remaining() == n)
             val modes = ByteArray(n).also { columns[2].get(it) }
             require(modes.all { it.toInt() in modeTable.indices })
             var id = 0
-            val ids = IntArray(n) {
-                id += columns[1].varint().also { require(it > 0) }
-                require(id in 8500001..8599999)
-                id
-            }
+            val ids =
+                IntArray(n) {
+                    id += columns[1].varint().also { require(it > 0) }
+                    require(id in 8500001..8599999)
+                    id
+                }
             val edges = columns[5].remaining()
             val first = IntArray(n + 1)
             for (i in 0 until n) {
@@ -278,8 +303,19 @@ internal class Platforms private constructor(
                 y = lat[first[stop]]
             }
             require(columns.none { it.hasRemaining() })
-            return Platforms(names, ids, modes, first, lng, lat, refs, refNames, bearings, levels,
-                PlatformDetails.read(header))
+            return Platforms(
+                names,
+                ids,
+                modes,
+                first,
+                lng,
+                lat,
+                refs,
+                refNames,
+                bearings,
+                levels,
+                PlatformDetails.read(header),
+            )
         }
 
         private fun ByteBuffer.delta(): Int = varint().let { (it ushr 1) xor -(it and 1) }

@@ -15,15 +15,26 @@ import org.junit.Test
 
 class FollowRoutingTest {
     private val now = (TestTrips.T + 640) * 1000
-    private val options = PlanOptions.newBuilder()
-        .setWalkSpeed(0.72f).setWheelchair(true).setStairs(Stairs.STAIRS_NEVER).setEscalators(false)
-        .setHills(Hills.HILLS_AVOID).setFlatterChanges(false).setTransferMarginS(240)
-        .setMaxWalkMin(12.5f).setMaxTransfers(0).addModes(Mode.MODE_BUS).addModes(Mode.MODE_TRAM).build()
+    private val options =
+        PlanOptions.newBuilder()
+            .setWalkSpeed(0.72f)
+            .setWheelchair(true)
+            .setStairs(Stairs.STAIRS_NEVER)
+            .setEscalators(false)
+            .setHills(Hills.HILLS_AVOID)
+            .setFlatterChanges(false)
+            .setTransferMarginS(240)
+            .setMaxWalkMin(12.5f)
+            .setMaxTransfers(0)
+            .addModes(Mode.MODE_BUS)
+            .addModes(Mode.MODE_TRAM)
+            .build()
     private val routing = FollowRouting(options)
     private val journey = TestTrips.journey()
     private val state = FollowState(journey, 1, TestTrips.stopB.coord(), null, onBoard = true)
 
-    @Test fun restorePreservesOptionalZeroFalseAndRepeatedFields() {
+    @Test
+    fun restorePreservesOptionalZeroFalseAndRepeatedFields() {
         val parsed = FollowRouting.decode(routing.encode())!!
         assertEquals(options, parsed)
         assertTrue(parsed.hasMaxTransfers())
@@ -37,7 +48,8 @@ class FollowRoutingTest {
         assertNull(FollowRouting.decode("AQ=="))
     }
 
-    @Test fun manualPlanFromVehicleAndFromFootBothRespectSettings() {
+    @Test
+    fun manualPlanFromVehicleAndFromFootBothRespectSettings() {
         val aboard = routing.replan(state, null, now)!!
         assertEquals(options, aboard.options)
         assertEquals(TestTrips.ride().tripId, aboard.onboard.tripId)
@@ -52,24 +64,27 @@ class FollowRoutingTest {
         assertNull(routing.replan(state.copy(missedLeg = 1, position = null), null, now))
     }
 
-    @Test fun alternativeRideKeepsNextStopDestinationAndSettings() {
+    @Test
+    fun alternativeRideKeepsNextStopDestinationAndSettings() {
         val trip = Trip.newBuilder().setTripId("other").setServiceDate("20270115").addCalls(TestTrips.ride().to).build()
-        val request = routing.fromVehicle(journey.toBuilder().removeLegs(2).build(), trip, 5, now)!!
+        val request = routing.fromVehicle(journey.toBuilder().removeLegs(2).build(), trip, 5, now, 4)!!
         assertEquals(options, request.options)
         assertEquals("other", request.onboard.tripId)
         assertEquals("20270115", request.onboard.serviceDate)
         assertEquals(5, request.onboard.nextSeq)
         assertEquals("st:Gamma", request.to.id)
         assertFalse(request.to.hasName())
-        assertFalse(routing.fromVehicle(journey, trip, null, now)!!.onboard.hasNextSeq())
-        assertFalse(routing.fromVehicle(journey, trip, 4, now)!!.onboard.hasNextSeq())
-        assertFalse(routing.fromVehicle(journey, trip, 5, now + 400_000)!!.onboard.hasNextSeq())
+        assertFalse(routing.fromVehicle(journey, trip, null, now, 4)!!.onboard.hasNextSeq())
+        assertFalse(routing.fromVehicle(journey, trip, 4, now, 4)!!.onboard.hasNextSeq())
+        assertFalse(routing.fromVehicle(journey, trip, 5, now + 400_000, 4)!!.onboard.hasNextSeq())
         val skipped = trip.toBuilder().setCalls(0, trip.getCalls(0).toBuilder().setSkipped(true)).build()
-        assertFalse(routing.fromVehicle(journey, skipped, 5, now)!!.onboard.hasNextSeq())
+        assertFalse(routing.fromVehicle(journey, skipped, 5, now, 4)!!.onboard.hasNextSeq())
     }
 
-    @Test fun walkingDetourKeepsPlatformCourseDeadlineAndSettings() {
-        val ask = WalkRerouter.Ask(0, TestTrips.access(), TestTrips.walkStart, 0.0, 75.0, TestTrips.stopA, "Alpha", 80, now)
+    @Test
+    fun walkingDetourKeepsPlatformCourseDeadlineAndSettings() {
+        val ask =
+            WalkRerouter.Ask(0, TestTrips.access(), TestTrips.walkStart, 0.0, 75.0, TestTrips.stopA, "Alpha", 80, now)
         val request = routing.walk(ask, now)
         assertEquals(options, request.options)
         assertEquals(ask.from.coord(), request.from.pos)
@@ -83,7 +98,8 @@ class FollowRoutingTest {
         assertFalse(onward.to.hasQuay())
     }
 
-    @Test fun roundTripSettingsChangeInvalidatesEvenEqualOldResponses() {
+    @Test
+    fun roundTripSettingsChangeInvalidatesEvenEqualOldResponses() {
         assertSame(routing, routing.updated(options.toBuilder().build()))
         val next = routing.updated(options.toBuilder().setWalkSpeed(1.5f).build())
         assertNotSame(routing, next)
@@ -91,7 +107,8 @@ class FollowRoutingTest {
         assertEquals(1.5f, next.replan(state, null, now)!!.options.walkSpeed, 0f)
     }
 
-    @Test fun changeForgetsPriorPlanningFailuresButKeepsExplicitDismissals() {
+    @Test
+    fun changeForgetsPriorPlanningFailuresButKeepsExplicitDismissals() {
         val detector = OtherVehicleDetector()
         detector.failed("retry", now + 120_000)
         detector.dismiss("declined")

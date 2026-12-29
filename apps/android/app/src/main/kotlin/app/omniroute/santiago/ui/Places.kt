@@ -65,6 +65,8 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.util.Locale
 import kante.v1.*
+import kotlin.math.round
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -74,35 +76,49 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
-import kotlin.math.round
-import kotlin.math.roundToInt
 
 internal const val ONBOARD_POLL_INTERVAL_MS = 12_000L
 internal const val ONBOARD_CENTER_DEBOUNCE_MS = 220L
 internal const val NEARBY_CENTER_DEBOUNCE_MS = 200L
 
-internal enum class NearbyUiPhase { LOADING, EMPTY, LIST }
+internal enum class NearbyUiPhase {
+    LOADING,
+    EMPTY,
+    LIST,
+}
 
-internal enum class OnboardUiPhase { LOADING, ERROR, EMPTY_FILTERED, EMPTY_NEARBY, LIST }
+internal enum class OnboardUiPhase {
+    LOADING,
+    ERROR,
+    EMPTY_FILTERED,
+    EMPTY_NEARBY,
+    LIST,
+}
 
-internal enum class ModelListUiPhase { LOADING, EMPTY_SEARCH, EMPTY_CATALOG, LIST }
+internal enum class ModelListUiPhase {
+    LOADING,
+    EMPTY_SEARCH,
+    EMPTY_CATALOG,
+    LIST,
+}
 
 /**
- * Generates stable, collision-free keys for [places]. Stations sharing a name stay distinct via
- * their station id or exact E7 coordinates, and duplicate live entities get occurrence suffixes
- * without depending on list position for unique entries.
+ * Generates stable, collision-free keys for [places]. Stations sharing a name stay distinct via their station id or
+ * exact E7 coordinates, and duplicate live entities get occurrence suffixes without depending on list position for
+ * unique entries.
  */
 internal fun stablePlaceKeys(places: List<Place>, prefix: String = "place"): List<String> {
     if (places.isEmpty()) return emptyList()
     val seen = HashMap<String, Int>(places.size * 2)
     return places.map { place ->
         val id = place.id.trim()
-        val base = if (id.isNotEmpty()) {
-            "$prefix:id:${id.length}:$id"
-        } else {
-            val name = place.name.trim()
-            "$prefix:pos:${place.kind.number}:${name.length}:$name:${place.pos.latE7},${place.pos.lonE7}"
-        }
+        val base =
+            if (id.isNotEmpty()) {
+                "$prefix:id:${id.length}:$id"
+            } else {
+                val name = place.name.trim()
+                "$prefix:pos:${place.kind.number}:${name.length}:$name:${place.pos.latE7},${place.pos.lonE7}"
+            }
         val count = (seen[base] ?: 0) + 1
         seen[base] = count
         if (count == 1) base else "$base#$count"
@@ -110,8 +126,8 @@ internal fun stablePlaceKeys(places: List<Place>, prefix: String = "place"): Lis
 }
 
 /**
- * Generates stable, collision-free keys for [vehicles] across live refreshes. Uses length-prefixed
- * `tripId` + `serviceDate` (ignoring moving `nextSeq`) and disambiguates duplicate live entities.
+ * Generates stable, collision-free keys for [vehicles] across live refreshes. Uses length-prefixed `tripId` +
+ * `serviceDate` (ignoring moving `nextSeq`) and disambiguates duplicate live entities.
  */
 internal fun stableVehicleKeys(vehicles: List<Pair<Vehicle, Int>>): List<String> {
     if (vehicles.isEmpty()) return emptyList()
@@ -119,13 +135,14 @@ internal fun stableVehicleKeys(vehicles: List<Pair<Vehicle, Int>>): List<String>
     return vehicles.map { (vehicle, _) ->
         val tripId = vehicle.tripId.trim()
         val serviceDate = vehicle.serviceDate.trim()
-        val base = if (tripId.isNotEmpty()) {
-            "veh:${tripId.length}:$tripId|$serviceDate"
-        } else {
-            val line = vehicle.line.name.trim()
-            val headsign = vehicle.headsign.trim()
-            "veh:anon:${line.length}:$line:${headsign.length}:$headsign|${vehicle.nextSeq}"
-        }
+        val base =
+            if (tripId.isNotEmpty()) {
+                "veh:${tripId.length}:$tripId|$serviceDate"
+            } else {
+                val line = vehicle.line.name.trim()
+                val headsign = vehicle.headsign.trim()
+                "veh:anon:${line.length}:$line:${headsign.length}:$headsign|${vehicle.nextSeq}"
+            }
         val count = (seen[base] ?: 0) + 1
         seen[base] = count
         if (count == 1) base else "$base#$count"
@@ -163,12 +180,13 @@ internal fun stationDeparturesActionLabel(departuresLabel: String, stationName: 
 }
 
 internal fun stationRowSubtitle(station: Place, language: String): String {
-    val detail = when {
-        station.detail.isNotBlank() && !station.detail.equals(station.name, ignoreCase = true) ->
-            localizedPlaceDetail(station.detail, language).trim()
-        station.isStation -> stationModesSummary(station, language).trim()
-        else -> ""
-    }
+    val detail =
+        when {
+            station.detail.isNotBlank() && !station.detail.equals(station.name, ignoreCase = true) ->
+                localizedPlaceDetail(station.detail, language).trim()
+            station.isStation -> stationModesSummary(station, language).trim()
+            else -> ""
+        }
     val distance = if (station.hasDistM()) distanceLabel(station.distM) else ""
     return listOf(detail, distance).filter { it.isNotBlank() }.joinToString(" · ")
 }
@@ -176,11 +194,12 @@ internal fun stationRowSubtitle(station: Place, language: String): String {
 internal fun onboardNextStopSummary(nextStop: String, distanceM: Int): String =
     listOf(nextStop.trim(), distanceLabel(distanceM)).filter(String::isNotBlank).joinToString(" · ")
 
-internal fun nearbyUiPhase(stations: List<Place>?, locating: Boolean): NearbyUiPhase = when {
-    stations == null || (stations.isEmpty() && locating) -> NearbyUiPhase.LOADING
-    stations.isEmpty() -> NearbyUiPhase.EMPTY
-    else -> NearbyUiPhase.LIST
-}
+internal fun nearbyUiPhase(stations: List<Place>?, locating: Boolean): NearbyUiPhase =
+    when {
+        stations == null || (stations.isEmpty() && locating) -> NearbyUiPhase.LOADING
+        stations.isEmpty() -> NearbyUiPhase.EMPTY
+        else -> NearbyUiPhase.LIST
+    }
 
 internal fun onboardUiPhase(
     data: List<Pair<Vehicle, Int>>?,
@@ -188,20 +207,22 @@ internal fun onboardUiPhase(
     hasFilter: Boolean,
     failed: Boolean,
     loading: Boolean,
-): OnboardUiPhase = when {
-    data == null -> if (failed && !loading) OnboardUiPhase.ERROR else OnboardUiPhase.LOADING
-    filteredCount > 0 -> OnboardUiPhase.LIST
-    hasFilter && data.isNotEmpty() -> OnboardUiPhase.EMPTY_FILTERED
-    failed && !loading -> OnboardUiPhase.ERROR
-    else -> OnboardUiPhase.EMPTY_NEARBY
-}
+): OnboardUiPhase =
+    when {
+        data == null -> if (failed && !loading) OnboardUiPhase.ERROR else OnboardUiPhase.LOADING
+        filteredCount > 0 -> OnboardUiPhase.LIST
+        hasFilter && data.isNotEmpty() -> OnboardUiPhase.EMPTY_FILTERED
+        failed && !loading -> OnboardUiPhase.ERROR
+        else -> OnboardUiPhase.EMPTY_NEARBY
+    }
 
-internal fun modelListUiPhase(filtered: List<*>?, query: String): ModelListUiPhase = when {
-    filtered == null -> ModelListUiPhase.LOADING
-    filtered.isEmpty() && query.isNotBlank() -> ModelListUiPhase.EMPTY_SEARCH
-    filtered.isEmpty() -> ModelListUiPhase.EMPTY_CATALOG
-    else -> ModelListUiPhase.LIST
-}
+internal fun modelListUiPhase(filtered: List<*>?, query: String): ModelListUiPhase =
+    when {
+        filtered == null -> ModelListUiPhase.LOADING
+        filtered.isEmpty() && query.isNotBlank() -> ModelListUiPhase.EMPTY_SEARCH
+        filtered.isEmpty() -> ModelListUiPhase.EMPTY_CATALOG
+        else -> ModelListUiPhase.LIST
+    }
 
 internal fun onboardPollDelayMs(
     lastLoadedMs: Long?,
@@ -210,8 +231,8 @@ internal fun onboardPollDelayMs(
 ): Long = if (lastLoadedMs == null) 0L else livePollDelayMs(lastLoadedMs, nowMs, intervalMs)
 
 /**
- * Lifecycle-gated live vehicle polling: cancels immediately when [lifecycleOwner] leaves `STARTED`
- * (app backgrounded or covered by 3D/AR), debounces map panning, and catches up on return only when stale.
+ * Lifecycle-gated live vehicle polling: cancels immediately when [lifecycleOwner] leaves `STARTED` (app backgrounded or
+ * covered by 3D/AR), debounces map panning, and catches up on return only when stale.
  */
 internal suspend fun runOnboardVehiclePolling(
     lifecycleOwner: LifecycleOwner,
@@ -241,8 +262,8 @@ internal suspend fun runOnboardVehiclePolling(
 }
 
 /**
- * Isolated minute-quantized opening hours state that sleeps until the next minute boundary,
- * pauses while the screen is stopped, and skips the clock entirely for blank or `24/7` hours.
+ * Isolated minute-quantized opening hours state that sleeps until the next minute boundary, pauses while the screen is
+ * stopped, and skips the clock entirely for blank or `24/7` hours.
  */
 @Composable
 private fun rememberLiveOpenState(openingHours: String): Pair<OpenState?, LocalDateTime> {
@@ -253,18 +274,19 @@ private fun rememberLiveOpenState(openingHours: String): Pair<OpenState?, LocalD
         return always to now
     }
     val lifecycleOwner = LocalLifecycleOwner.current
-    val minute by produceState(EngineClock.nowS().toLong() / 60L, lifecycleOwner) {
-        lifecycleOwner.whileStarted {
-            EngineClock.offsetMs.collectLatest {
-                while (true) {
-                    val nowSec = EngineClock.nowS().toLong()
-                    value = nowSec / 60L
-                    val secIntoMinute = ((nowSec % 60L) + 60L) % 60L
-                    delay(((60L - secIntoMinute).coerceIn(1L, 60L)) * 1_000L)
+    val minute by
+        produceState(EngineClock.nowS().toLong() / 60L, lifecycleOwner) {
+            lifecycleOwner.whileStarted {
+                EngineClock.offsetMs.collectLatest {
+                    while (true) {
+                        val nowSec = EngineClock.nowS().toLong()
+                        value = nowSec / 60L
+                        val secIntoMinute = ((nowSec % 60L) + 60L) % 60L
+                        delay(((60L - secIntoMinute).coerceIn(1L, 60L)) * 1_000L)
+                    }
                 }
             }
         }
-    }
     val now = remember(minute) { Instant.ofEpochSecond(minute * 60L).atZone(swissZone).toLocalDateTime() }
     val state = remember(openingHours, minute) { openState(openingHours, now) }
     return state to now
@@ -280,19 +302,13 @@ private fun PlacesSheetHeader(
     val colors = santiagoColors
     Column(modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 2.dp)
-                .heightIn(min = 52.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp).heightIn(min = 52.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ActionIcon(Icons.Rounded.Close, "Close", action = onClose)
             Text(
                 text = title,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 8.dp)
-                    .semantics { heading() },
+                modifier = Modifier.weight(1f).padding(end = 8.dp).semantics { heading() },
                 style = MaterialTheme.typography.titleLarge,
                 color = colors.barText,
                 fontWeight = FontWeight.Bold,
@@ -314,10 +330,10 @@ private fun PlacesSectionHeading(
     val hPad = settingsHorizontalPadding()
     Text(
         text = tr(name),
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = hPad, end = hPad, top = 16.dp, bottom = 6.dp)
-            .semantics { heading() },
+        modifier =
+            modifier.fillMaxWidth().padding(start = hPad, end = hPad, top = 16.dp, bottom = 6.dp).semantics {
+                heading()
+            },
         style = MaterialTheme.typography.bodySmall,
         color = colors.barSecondary,
         fontWeight = FontWeight.SemiBold,
@@ -333,17 +349,14 @@ private fun PlacesCloseButton(
     val colors = santiagoColors
     val closeDesc = tr("Close")
     Box(
-        modifier = modifier
-            .size(48.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = closeDesc },
+        modifier =
+            modifier.size(48.dp).clickable(role = Role.Button, onClick = onClick).semantics {
+                contentDescription = closeDesc
+            },
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(colors.settingsFill),
+            modifier = Modifier.size(36.dp).clip(CircleShape).background(colors.settingsFill),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -373,21 +386,20 @@ private fun PlacesFilterField(
         shape = RoundedCornerShape(14.dp),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-        trailingIcon = if (value.isNotEmpty()) {
-            {
-                IconButton(
-                    onClick = { onValueChange("") },
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(Icons.Rounded.Close, contentDescription = clearDesc)
+        trailingIcon =
+            if (value.isNotEmpty()) {
+                {
+                    IconButton(
+                        onClick = { onValueChange("") },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = clearDesc)
+                    }
                 }
-            }
-        } else null,
+            } else null,
         label = label?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
         placeholder = placeholder?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = hPad, vertical = 10.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = hPad, vertical = 10.dp),
     )
 }
 
@@ -398,10 +410,10 @@ private fun PlacesStatusBanner(
 ) {
     val hPad = settingsHorizontalPadding()
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = hPad, vertical = 8.dp)
-            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        modifier =
+            modifier.fillMaxWidth().padding(horizontal = hPad, vertical = 8.dp).semantics(mergeDescendants = true) {
+                liveRegion = LiveRegionMode.Polite
+            },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -415,8 +427,8 @@ private fun PlacesStatusBanner(
 }
 
 /**
- * Flat, non-nested station row: the primary clickable area merges icon, title and subtitle
- * cleanly (>= 56dp height), while any optional secondary action sits outside as a 48dp sibling.
+ * Flat, non-nested station row: the primary clickable area merges icon, title and subtitle cleanly (>= 56dp height),
+ * while any optional secondary action sits outside as a 48dp sibling.
  */
 @Composable
 private fun FlatStationRow(
@@ -434,11 +446,12 @@ private fun FlatStationRow(
     val hPad = settingsHorizontalPadding()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val bg by animateColorAsState(
-        targetValue = if (pressed) colors.settingsFill else Color.Transparent,
-        animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
-        label = "stationRowBg",
-    )
+    val bg by
+        animateColorAsState(
+            targetValue = if (pressed) colors.settingsFill else Color.Transparent,
+            animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
+            label = "stationRowBg",
+        )
     Column(modifier.fillMaxWidth()) {
         if (showTopDivider) {
             HorizontalDivider(
@@ -448,28 +461,26 @@ private fun FlatStationRow(
             )
         }
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(end = if (onTrailingClick != null) 4.dp else 0.dp),
+            modifier = Modifier.fillMaxWidth().padding(end = if (onTrailingClick != null) 4.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 56.dp)
-                    .background(bg)
-                    .clickable(
-                        role = Role.Button,
-                        interactionSource = interaction,
-                        indication = null,
-                        onClick = onClick,
-                    )
-                    .padding(
-                        start = hPad,
-                        end = if (onTrailingClick != null) 8.dp else hPad,
-                        top = 10.dp,
-                        bottom = 10.dp,
-                    ),
+                modifier =
+                    Modifier.weight(1f)
+                        .heightIn(min = 56.dp)
+                        .background(bg)
+                        .clickable(
+                            role = Role.Button,
+                            interactionSource = interaction,
+                            indication = null,
+                            onClick = onClick,
+                        )
+                        .padding(
+                            start = hPad,
+                            end = if (onTrailingClick != null) 8.dp else hPad,
+                            top = 10.dp,
+                            bottom = 10.dp,
+                        ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -513,8 +524,8 @@ private fun FlatStationRow(
 }
 
 /**
- * Flat, non-nested live vehicle row: primary area selects the ride (`fromRide`), while the
- * sibling 48dp button opens contextual `Trip details` without nested clickables.
+ * Flat, non-nested live vehicle row: primary area selects the ride (`fromRide`), while the sibling 48dp button opens
+ * contextual `Trip details` without nested clickables.
  */
 @Composable
 private fun FlatVehicleRow(
@@ -530,23 +541,26 @@ private fun FlatVehicleRow(
     val hPad = settingsHorizontalPadding()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val bg by animateColorAsState(
-        targetValue = if (pressed) colors.settingsFill else Color.Transparent,
-        animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
-        label = "vehicleRowBg",
-    )
-    val lineText = remember(vehicle.line) {
-        if (vehicle.hasLine() && (vehicle.line.name.isNotBlank() || vehicle.line.category.isNotBlank())) {
-            lineLabel(vehicle.line).ifBlank { vehicle.line.name }
-        } else {
-            vehicle.line.name
+    val bg by
+        animateColorAsState(
+            targetValue = if (pressed) colors.settingsFill else Color.Transparent,
+            animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
+            label = "vehicleRowBg",
+        )
+    val lineText =
+        remember(vehicle.line) {
+            if (vehicle.hasLine() && (vehicle.line.name.isNotBlank() || vehicle.line.category.isNotBlank())) {
+                lineLabel(vehicle.line).ifBlank { vehicle.line.name }
+            } else {
+                vehicle.line.name
+            }
         }
-    }
     val headsign = vehicle.headsign.ifBlank { lineText }
     val subtitle = remember(vehicle.nextStop, distanceM) { onboardNextStopSummary(vehicle.nextStop, distanceM) }
-    val detailsDesc = remember(tripDetailsLabel, lineText, vehicle.headsign) {
-        vehicleDetailsActionLabel(tripDetailsLabel, lineText, vehicle.headsign)
-    }
+    val detailsDesc =
+        remember(tripDetailsLabel, lineText, vehicle.headsign) {
+            vehicleDetailsActionLabel(tripDetailsLabel, lineText, vehicle.headsign)
+        }
 
     Column(modifier.fillMaxWidth()) {
         if (showTopDivider) {
@@ -557,23 +571,21 @@ private fun FlatVehicleRow(
             )
         }
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(end = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 56.dp)
-                    .background(bg)
-                    .clickable(
-                        role = Role.Button,
-                        interactionSource = interaction,
-                        indication = null,
-                        onClick = onSelect,
-                    )
-                    .padding(start = hPad, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                modifier =
+                    Modifier.weight(1f)
+                        .heightIn(min = 56.dp)
+                        .background(bg)
+                        .clickable(
+                            role = Role.Button,
+                            interactionSource = interaction,
+                            indication = null,
+                            onClick = onSelect,
+                        )
+                        .padding(start = hPad, end = 8.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -616,12 +628,12 @@ internal fun PlaceSheet(model: Planner, place: Place, modifier: Modifier = Modif
 }
 
 /**
- * Fast-path sheet for bundled map places (`pl:<group>:<lon>:<lat>` — public toilets, drinking water,
- * pharmacies, etc.), restoring the web's `.pl-body` popup design (`apps/web/src/app/map-places.ts` `openPlace()`).
+ * Fast-path sheet for bundled map places (`pl:<group>:<lon>:<lat>` — public toilets, drinking water, pharmacies, etc.),
+ * restoring the web's `.pl-body` popup design (`apps/web/src/app/map-places.ts` `openPlace()`).
  *
- * Renders on Frame 0 from the lock-free `PlaceStore` cache when warm, or immediately from the tapped
- * `Place` pin when cold (enriching off-thread on `Dispatchers.IO`), with zero GPS recomposition churn
- * and without loading `platforms-*.bin` or `events.json`.
+ * Renders on Frame 0 from the lock-free `PlaceStore` cache when warm, or immediately from the tapped `Place` pin when
+ * cold (enriching off-thread on `Dispatchers.IO`), with zero GPS recomposition churn and without loading
+ * `platforms-*.bin` or `events.json`.
  */
 @Composable
 private fun BundledMapPlaceSheet(model: Planner, place: Place, modifier: Modifier = Modifier) {
@@ -630,39 +642,51 @@ private fun BundledMapPlaceSheet(model: Planner, place: Place, modifier: Modifie
     val store = remember(appContext) { CommunityEngine.of(appContext).places }
 
     // Frame-0 synchronous lookup: zero I/O if tile is cached; instant pin preview if cold.
-    var popup by remember(place.id, place.name, place.detail) {
-        mutableStateOf(cachedMapPlacePopup(store, place) ?: mapPlacePopupFromPin(place))
-    }
+    var popup by
+        remember(place.id, place.name, place.detail) {
+            mutableStateOf(cachedMapPlacePopup(store, place) ?: mapPlacePopupFromPin(place))
+        }
     LaunchedEffect(place.id, store) {
         if (!popup.enriched) {
             popup = withContext(Dispatchers.IO) { loadMapPlacePopup(store, place) }
         }
     }
 
-    val saved by remember(place) {
-        derivedStateOf { model.library.places.any { samePlace(it.place, place) } }
-    }
-    val step by remember(model) {
-        derivedStateOf { model.stack.lastOrNull { it is Panel.Search } as? Panel.Search }
-    }
+    val saved by
+        remember(place) {
+            derivedStateOf { model.library.places.any { samePlace(it.place, place) } }
+        }
+    val step by
+        remember(model) {
+            derivedStateOf { model.stack.lastOrNull { it is Panel.Search } as? Panel.Search }
+        }
     val ski = model.settings.addons["ski"] == true
     val bike = model.settings.addons["mtb"] == true
     val tripStart = model.origin?.takeIf { it.hasPos() }?.pos?.let { LngLat(it.lon, it.lat) }
     val picking = step != null
     // Bundled places are never dropped pins, so `you` is unused in SportsPlaceActions and must NOT trigger GPS re-runs.
-    val sports by produceState<List<PlaceAction>>(emptyList(), place.pos, ski, bike, picking, tripStart) {
-        value = if (picking || !place.hasPos() || !(ski || bike)) emptyList()
-        else SportsPlaceActions.forPlace(
-            SportsRepository.of(appContext), ski, bike, LngLat(place.pos.lon, place.pos.lat),
-            pin = false, tripStart = tripStart, you = null,
-        )
-    }
+    val sports by
+        produceState<List<PlaceAction>>(emptyList(), place.pos, ski, bike, picking, tripStart) {
+            value =
+                if (picking || !place.hasPos() || !(ski || bike)) emptyList()
+                else
+                    SportsPlaceActions.forPlace(
+                        SportsRepository.of(appContext),
+                        ski,
+                        bike,
+                        LngLat(place.pos.lon, place.pos.lat),
+                        pin = false,
+                        tripStart = tripStart,
+                        you = null,
+                    )
+        }
     val shareUrl = remember(place.id, place.name, place.pos) { placeShareUrl(place) }
-    val primaryLabel = when {
-        step?.role != null -> "Save"
-        step?.start == true -> "Start here"
-        else -> "Directions"
-    }
+    val primaryLabel =
+        when {
+            step?.role != null -> "Save"
+            step?.start == true -> "Start here"
+            else -> "Directions"
+        }
     val secondaryStartLabel = if (step?.start == true) "Directions" else "Start here"
 
     MapPlacePopupContent(
@@ -681,10 +705,11 @@ private fun BundledMapPlaceSheet(model: Planner, place: Place, modifier: Modifie
             model.push(
                 Panel.Addon(
                     action.addon,
-                    sportsTrip = action.request(
-                        LngLat(place.pos.lon, place.pos.lat),
-                        place.name.ifBlank { popup.title },
-                    ),
+                    sportsTrip =
+                        action.request(
+                            LngLat(place.pos.lon, place.pos.lat),
+                            place.name.ifBlank { popup.title },
+                        ),
                 ),
             )
         },
@@ -695,8 +720,8 @@ private fun BundledMapPlaceSheet(model: Planner, place: Place, modifier: Modifie
 }
 
 /**
- * General place card (`apps/web/src/app/place-sheet.ts` `.ps-*`): search POIs, addresses, dropped pins.
- * Isolates GPS distance and opening-hours clock ticks so neither triggers whole-sheet recompositions.
+ * General place card (`apps/web/src/app/place-sheet.ts` `.ps-*`): search POIs, addresses, dropped pins. Isolates GPS
+ * distance and opening-hours clock ticks so neither triggers whole-sheet recompositions.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -706,35 +731,42 @@ private fun GeneralPlaceSheet(model: Planner, place: Place, modifier: Modifier =
     val colors = santiagoColors
     val hPad = settingsHorizontalPadding()
     val info = place.info
-    val saved by remember(place) {
-        derivedStateOf { model.library.places.any { samePlace(it.place, place) } }
-    }
-    val step by remember(model) {
-        derivedStateOf { model.stack.lastOrNull { it is Panel.Search } as? Panel.Search }
-    }
-    val position = remember(place.pos) {
-        String.format(Locale.ROOT, "%.6f,%.6f", place.pos.lat, place.pos.lon)
-    }
-    val split = remember(place.name, place.category, place.detail) {
-        kindAndAddress(place.name, place.category, place.detail)
-    }
-    val stops by produceState<List<Place>>(emptyList(), place.id, place.pos) {
-        value = stopsNear(place, nearestStops(appContext, place.pos, 6))
-    }
+    val saved by
+        remember(place) {
+            derivedStateOf { model.library.places.any { samePlace(it.place, place) } }
+        }
+    val step by
+        remember(model) {
+            derivedStateOf { model.stack.lastOrNull { it is Panel.Search } as? Panel.Search }
+        }
+    val position =
+        remember(place.pos) {
+            String.format(Locale.ROOT, "%.6f,%.6f", place.pos.lat, place.pos.lon)
+        }
+    val split =
+        remember(place.name, place.category, place.detail) {
+            kindAndAddress(place.name, place.category, place.detail)
+        }
+    val stops by
+        produceState<List<Place>>(emptyList(), place.id, place.pos) {
+            value = stopsNear(place, nearestStops(appContext, place.pos, 6))
+        }
     val stopKeys = remember(stops) { stablePlaceKeys(stops, "place-stop") }
     // Quantize distance to its formatted string so GPS jitter (<10 m) never recomposes the card.
-    val formattedDistance by remember(place.kind, place.pos, place.hasDistM(), place.distM) {
-        derivedStateOf {
-            val here = model.fix?.takeIf { it.current }?.point
-            val metresValue = when {
-                place.kind == PlaceKind.PLACE_KIND_COORD -> null
-                here != null -> metres(here, place.pos).roundToInt()
-                place.hasDistM() -> place.distM
-                else -> null
+    val formattedDistance by
+        remember(place.kind, place.pos, place.hasDistM(), place.distM) {
+            derivedStateOf {
+                val here = model.fix?.takeIf { it.current }?.point
+                val metresValue =
+                    when {
+                        place.kind == PlaceKind.PLACE_KIND_COORD -> null
+                        here != null -> metres(here, place.pos).roundToInt()
+                        place.hasDistM() -> place.distM
+                        else -> null
+                    }
+                metresValue?.let(::placeDistance).orEmpty()
             }
-            metresValue?.let(::placeDistance).orEmpty()
         }
-    }
 
     val ski = model.settings.addons["ski"] == true
     val bike = model.settings.addons["mtb"] == true
@@ -742,20 +774,34 @@ private fun GeneralPlaceSheet(model: Planner, place: Place, modifier: Modifier =
     val tripStart = model.origin?.takeIf { it.hasPos() }?.pos?.let { LngLat(it.lon, it.lat) }
     val picking = step != null
     // Only dropped pins with sports enabled consult live user position; quantize to ~11 m to avoid GPS churn.
-    val pinYou by remember(pin, ski, bike, picking) {
-        derivedStateOf {
-            if (!pin || picking || !(ski || bike)) null
-            else model.fix?.takeIf { it.current }?.point?.let {
-                LngLat(round(it.lon * 1e4) / 1e4, round(it.lat * 1e4) / 1e4)
+    val pinYou by
+        remember(pin, ski, bike, picking) {
+            derivedStateOf {
+                if (!pin || picking || !(ski || bike)) null
+                else
+                    model.fix
+                        ?.takeIf { it.current }
+                        ?.point
+                        ?.let {
+                            LngLat(round(it.lon * 1e4) / 1e4, round(it.lat * 1e4) / 1e4)
+                        }
             }
         }
-    }
-    val sports by produceState<List<PlaceAction>>(emptyList(), place.pos, pin, ski, bike, picking, tripStart, pinYou) {
-        value = if (picking || !place.hasPos() || !(ski || bike)) emptyList()
-        else SportsPlaceActions.forPlace(
-            SportsRepository.of(appContext), ski, bike, LngLat(place.pos.lon, place.pos.lat), pin, tripStart, pinYou,
-        )
-    }
+    val sports by
+        produceState<List<PlaceAction>>(emptyList(), place.pos, pin, ski, bike, picking, tripStart, pinYou) {
+            value =
+                if (picking || !place.hasPos() || !(ski || bike)) emptyList()
+                else
+                    SportsPlaceActions.forPlace(
+                        SportsRepository.of(appContext),
+                        ski,
+                        bike,
+                        LngLat(place.pos.lon, place.pos.lat),
+                        pin,
+                        tripStart,
+                        pinYou,
+                    )
+        }
     val photo = remember(info.image, info.logo) { placePhoto(info.image, info.logo) }
     var photoShown by rememberSaveable(place.id, place.name) { mutableStateOf(false) }
     val website = remember(info.website) { websiteUrl(info.website) }
@@ -771,9 +817,7 @@ private fun GeneralPlaceSheet(model: Planner, place: Place, modifier: Modifier =
     Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         // .ps-card-head: 22sp bold title + 48dp tonal close button
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = hPad, end = 4.dp, top = 4.dp, bottom = 2.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = hPad, end = 4.dp, top = 4.dp, bottom = 2.dp),
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -781,24 +825,26 @@ private fun GeneralPlaceSheet(model: Planner, place: Place, modifier: Modifier =
                 val title = place.displayName()
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = 22.sp,
-                        lineHeight = 28.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
+                    style =
+                        MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 22.sp,
+                            lineHeight = 28.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
                     color = colors.barText,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { heading() },
                 )
-                val summary = summaryLine(
-                    title,
-                    localizedPlaceKind(split.kind, language),
-                    info.cuisine,
-                    info.diet,
-                    info.stars,
-                    formattedDistance,
-                )
+                val summary =
+                    summaryLine(
+                        title,
+                        localizedPlaceKind(split.kind, language),
+                        info.cuisine,
+                        info.diet,
+                        info.stars,
+                        formattedDistance,
+                    )
                 val line = summary.ifBlank { if (split.address.isBlank() && open == null) position else "" }
                 if (line.isNotBlank()) Muted(line)
                 if (open != null) OpenLine(open)
@@ -819,20 +865,20 @@ private fun GeneralPlaceSheet(model: Planner, place: Place, modifier: Modifier =
         // .ps-actions responsive wrapped pill rows with 48dp one-hand touch targets
         val pillShape = RoundedCornerShape(18.dp)
         val pillPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-        val tonalColors = ButtonDefaults.filledTonalButtonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-            contentColor = colors.accentInk,
-        )
-        val primaryIcon = when {
-            step?.role != null -> Icons.Rounded.Check
-            step?.start == true -> Icons.Rounded.TripOrigin
-            else -> Icons.Rounded.Directions
-        }
+        val tonalColors =
+            ButtonDefaults.filledTonalButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = colors.accentInk,
+            )
+        val primaryIcon =
+            when {
+                step?.role != null -> Icons.Rounded.Check
+                step?.start == true -> Icons.Rounded.TripOrigin
+                else -> Icons.Rounded.Directions
+            }
         val secondaryIcon = if (step?.start == true) Icons.Rounded.Directions else Icons.Rounded.TripOrigin
         FlowRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = hPad, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = hPad, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -879,9 +925,7 @@ private fun GeneralPlaceSheet(model: Planner, place: Place, modifier: Modifier =
                 shape = pillShape,
                 contentPadding = pillPadding,
                 colors = tonalColors,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .semantics { contentDescription = saveDesc },
+                modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = saveDesc },
             ) {
                 Icon(
                     imageVector = if (saved) Icons.Rounded.Star else Icons.Rounded.StarOutline,
@@ -920,10 +964,11 @@ private fun GeneralPlaceSheet(model: Planner, place: Place, modifier: Modifier =
                         model.push(
                             Panel.Addon(
                                 action.addon,
-                                sportsTrip = action.request(
-                                    LngLat(place.pos.lon, place.pos.lat),
-                                    place.name.ifBlank { "Dropped pin" },
-                                ),
+                                sportsTrip =
+                                    action.request(
+                                        LngLat(place.pos.lon, place.pos.lat),
+                                        place.name.ifBlank { "Dropped pin" },
+                                    ),
                             ),
                         )
                     },
@@ -933,7 +978,9 @@ private fun GeneralPlaceSheet(model: Planner, place: Place, modifier: Modifier =
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Icon(
-                        imageVector = if (action.bike) Icons.AutoMirrored.Rounded.DirectionsBike else Icons.Rounded.DownhillSkiing,
+                        imageVector =
+                            if (action.bike) Icons.AutoMirrored.Rounded.DirectionsBike
+                            else Icons.Rounded.DownhillSkiing,
                         contentDescription = null,
                         modifier = Modifier.size(17.dp),
                     )
@@ -1040,12 +1087,14 @@ internal fun NearbySheet(model: Planner, modifier: Modifier = Modifier) {
 
     LaunchedEffect(appContext, lifecycleOwner) {
         lifecycleOwner.whileStarted {
-            snapshotFlow { model.center }.distinctUntilChanged().collectLatest { center ->
-                if (stations != null && lastCenter == center) return@collectLatest
-                if (stations != null) delay(NEARBY_CENTER_DEBOUNCE_MS)
-                stations = nearestStops(appContext, center, 30).filter { it.withinBoardRange() }
-                lastCenter = center
-            }
+            snapshotFlow { model.center }
+                .distinctUntilChanged()
+                .collectLatest { center ->
+                    if (stations != null && lastCenter == center) return@collectLatest
+                    if (stations != null) delay(NEARBY_CENTER_DEBOUNCE_MS)
+                    stations = nearestStops(appContext, center, 30).filter { it.withinBoardRange() }
+                    lastCenter = center
+                }
         }
     }
 
@@ -1061,42 +1110,47 @@ internal fun NearbySheet(model: Planner, modifier: Modifier = Modifier) {
                 icon = Icons.Rounded.MyLocation,
                 label = "Your location",
                 active = model.waitingFor == Locate.Nearby,
-            ) { model.locate(Locate.Nearby) }
+            ) {
+                model.locate(Locate.Nearby)
+            }
             ActionIcon(Icons.Rounded.Search, "Search stops") { model.search(false) }
         }
         when (phase) {
             NearbyUiPhase.LOADING -> Pending(if (locating) "Waiting for your location" else "Finding stops…")
             NearbyUiPhase.EMPTY -> Notice("No stops found", "Search stops") { model.search(false) }
-            NearbyUiPhase.LIST -> LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(bottom = 16.dp),
-            ) {
-                if (locating) {
-                    item(key = "nearby-locating", contentType = "status") {
-                        PlacesStatusBanner("Waiting for your location")
+            NearbyUiPhase.LIST ->
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(bottom = 16.dp),
+                ) {
+                    if (locating) {
+                        item(key = "nearby-locating", contentType = "status") {
+                            PlacesStatusBanner("Waiting for your location")
+                        }
+                    }
+                    itemsIndexed(
+                        items = stops,
+                        key = { index, _ -> stopKeys[index] },
+                        contentType = { _, _ -> "station" },
+                    ) { index, station ->
+                        FlatStationRow(
+                            title = station.displayName(),
+                            subtitle = stationRowSubtitle(station, language),
+                            icon = placeIcon(station),
+                            onClick = { model.show(station) },
+                            showTopDivider = index > 0,
+                        )
                     }
                 }
-                itemsIndexed(
-                    items = stops,
-                    key = { index, _ -> stopKeys[index] },
-                    contentType = { _, _ -> "station" },
-                ) { index, station ->
-                    FlatStationRow(
-                        title = station.displayName(),
-                        subtitle = stationRowSubtitle(station, language),
-                        icon = placeIcon(station),
-                        onClick = { model.show(station) },
-                        showTopDivider = index > 0,
-                    )
-                }
-            }
         }
     }
 }
 
-internal fun vehicleAround(at: Coord): BBox = BBox.newBuilder()
-    .setSouthWest(coord(at.lat - .0095, at.lon - .014))
-    .setNorthEast(coord(at.lat + .0095, at.lon + .014)).build()
+internal fun vehicleAround(at: Coord): BBox =
+    BBox.newBuilder()
+        .setSouthWest(coord(at.lat - .0095, at.lon - .014))
+        .setNorthEast(coord(at.lat + .0095, at.lon + .014))
+        .build()
 
 internal fun nearbyVehicles(data: List<Vehicle>, center: Coord): List<Pair<Vehicle, Int>> =
     ridableVehicles(data, { (lat, lon) -> metres(center, coord(lat, lon)) })
@@ -1121,9 +1175,10 @@ internal fun OnboardSheet(model: Planner, modifier: Modifier = Modifier) {
             lastLoadedMs = { lastLoadedMs },
         ) { center ->
             try {
-                val response = model.client.vehicles(
-                    VehiclesRequest.newBuilder().setBbox(vehicleAround(center)).build(),
-                )
+                val response =
+                    model.client.vehicles(
+                        VehiclesRequest.newBuilder().setBbox(vehicleAround(center)).build(),
+                    )
                 data = nearbyVehicles(response.vehiclesList, center)
                 lastCenter = center
                 lastLoadedMs = System.currentTimeMillis()
@@ -1140,24 +1195,28 @@ internal fun OnboardSheet(model: Planner, modifier: Modifier = Modifier) {
     }
 
     val term = remember(filter) { folded(filter.trim()) }
-    val vehicles = remember(data, term) {
-        val all = data.orEmpty()
-        if (term.isEmpty()) all
-        else all.filter { (v, _) ->
-            val formattedLine = if (v.hasLine() && (v.line.name.isNotBlank() || v.line.category.isNotBlank())) {
-                lineLabel(v.line)
-            } else ""
-            vehicleMatches(folded("${v.line.name} $formattedLine ${v.headsign} ${v.nextStop}"), term)
+    val vehicles =
+        remember(data, term) {
+            val all = data.orEmpty()
+            if (term.isEmpty()) all
+            else
+                all.filter { (v, _) ->
+                    val formattedLine =
+                        if (v.hasLine() && (v.line.name.isNotBlank() || v.line.category.isNotBlank())) {
+                            lineLabel(v.line)
+                        } else ""
+                    vehicleMatches(folded("${v.line.name} $formattedLine ${v.headsign} ${v.nextStop}"), term)
+                }
         }
-    }
     val vehicleKeys = remember(vehicles) { stableVehicleKeys(vehicles) }
-    val phase = onboardUiPhase(
-        data = data,
-        filteredCount = vehicles.size,
-        hasFilter = term.isNotEmpty(),
-        failed = failed,
-        loading = loading,
-    )
+    val phase =
+        onboardUiPhase(
+            data = data,
+            filteredCount = vehicles.size,
+            hasFilter = term.isNotEmpty(),
+            failed = failed,
+            loading = loading,
+        )
     val locating = model.waitingFor == Locate.Onboard
     val tripDetailsLabel = tr("Trip details")
     val retryLoad: () -> Unit = {
@@ -1174,7 +1233,9 @@ internal fun OnboardSheet(model: Planner, modifier: Modifier = Modifier) {
                 icon = Icons.Rounded.MyLocation,
                 label = "Your location",
                 active = locating,
-            ) { model.locate(Locate.Onboard) }
+            ) {
+                model.locate(Locate.Onboard)
+            }
         }
         PlacesFilterField(
             value = filter,
@@ -1189,44 +1250,49 @@ internal fun OnboardSheet(model: Planner, modifier: Modifier = Modifier) {
             OnboardUiPhase.LOADING -> Pending("Finding vehicles…")
             OnboardUiPhase.ERROR -> Notice("Could not load live vehicles.", "Retry", retryLoad)
             OnboardUiPhase.EMPTY_FILTERED -> Notice("No results found", "Clear") { filter = "" }
-            OnboardUiPhase.EMPTY_NEARBY -> Notice(
-                "No vehicles found nearby. Move the map or use your location.",
-                "Your location",
-            ) { model.locate(Locate.Onboard) }
-            OnboardUiPhase.LIST -> LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(bottom = 16.dp),
-            ) {
-                if (failed) {
-                    item(key = "onboard-stale-error", contentType = "notice") {
-                        Notice("Could not load live vehicles.", "Retry", retryLoad)
+            OnboardUiPhase.EMPTY_NEARBY ->
+                Notice(
+                    "No vehicles found nearby. Move the map or use your location.",
+                    "Your location",
+                ) {
+                    model.locate(Locate.Onboard)
+                }
+            OnboardUiPhase.LIST ->
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(bottom = 16.dp),
+                ) {
+                    if (failed) {
+                        item(key = "onboard-stale-error", contentType = "notice") {
+                            Notice("Could not load live vehicles.", "Retry", retryLoad)
+                        }
+                    }
+                    item(key = "onboard-heading", contentType = "heading") {
+                        PlacesSectionHeading("Vehicles near the map centre")
+                    }
+                    itemsIndexed(
+                        items = vehicles,
+                        key = { index, _ -> vehicleKeys[index] },
+                        contentType = { _, _ -> "vehicle" },
+                    ) { index, (vehicle, distance) ->
+                        FlatVehicleRow(
+                            vehicle = vehicle,
+                            distanceM = distance,
+                            tripDetailsLabel = tripDetailsLabel,
+                            onSelect = {
+                                val ref =
+                                    OnboardRef.newBuilder()
+                                        .setTripId(vehicle.tripId)
+                                        .setServiceDate(vehicle.serviceDate)
+                                        .setNextSeq(vehicle.nextSeq)
+                                        .build()
+                                model.fromRide(ref, rideLabel(vehicle.line.name, vehicle.headsign))
+                            },
+                            onDetails = { model.ride(vehicle.tripId, vehicle.serviceDate) },
+                            showTopDivider = index > 0,
+                        )
                     }
                 }
-                item(key = "onboard-heading", contentType = "heading") {
-                    PlacesSectionHeading("Vehicles near the map centre")
-                }
-                itemsIndexed(
-                    items = vehicles,
-                    key = { index, _ -> vehicleKeys[index] },
-                    contentType = { _, _ -> "vehicle" },
-                ) { index, (vehicle, distance) ->
-                    FlatVehicleRow(
-                        vehicle = vehicle,
-                        distanceM = distance,
-                        tripDetailsLabel = tripDetailsLabel,
-                        onSelect = {
-                            val ref = OnboardRef.newBuilder()
-                                .setTripId(vehicle.tripId)
-                                .setServiceDate(vehicle.serviceDate)
-                                .setNextSeq(vehicle.nextSeq)
-                                .build()
-                            model.fromRide(ref, rideLabel(vehicle.line.name, vehicle.headsign))
-                        },
-                        onDetails = { model.ride(vehicle.tripId, vehicle.serviceDate) },
-                        showTopDivider = index > 0,
-                    )
-                }
-            }
         }
     }
 }
@@ -1237,23 +1303,29 @@ internal fun ModelList(model: Planner, modifier: Modifier = Modifier) {
     val appContext = remember(context) { context.applicationContext }
     val anchor = remember { model.center }
     var query by rememberSaveable { mutableStateOf("") }
-    val stations by produceState<List<Pair<String, Place>>?>(null, appContext) {
-        value = withContext(Dispatchers.Default) {
-            val catalog = StationCatalog.index(appContext)
-            catalog.byUic.entries.filter { it.value in catalog.keys }.mapNotNull { (uic, key) ->
-                lookupStop(appContext, uic)?.let { key to it }
-            }.distinctBy { it.first }
+    val stations by
+        produceState<List<Pair<String, Place>>?>(null, appContext) {
+            value =
+                withContext(Dispatchers.Default) {
+                    val catalog = StationCatalog.index(appContext)
+                    catalog.byUic.entries
+                        .filter { it.value in catalog.keys }
+                        .mapNotNull { (uic, key) ->
+                            lookupStop(appContext, uic)?.let { key to it }
+                        }
+                        .distinctBy { it.first }
+                }
         }
-    }
-    val filtered = remember(stations, query, anchor) {
-        val all = stations ?: return@remember null
-        val term = folded(query)
-        all.asSequence()
-            .filter { (key, stop) -> term.isEmpty() || folded(stop.name + " " + key).contains(term) }
-            .map { (key, stop) -> Triple(key, stop, metres(stop.pos, anchor).roundToInt()) }
-            .sortedWith(compareBy({ term.isNotEmpty() && !folded(it.second.name).startsWith(term) }, { it.third }))
-            .toList()
-    }
+    val filtered =
+        remember(stations, query, anchor) {
+            val all = stations ?: return@remember null
+            val term = folded(query)
+            all.asSequence()
+                .filter { (key, stop) -> term.isEmpty() || folded(stop.name + " " + key).contains(term) }
+                .map { (key, stop) -> Triple(key, stop, metres(stop.pos, anchor).roundToInt()) }
+                .sortedWith(compareBy({ term.isNotEmpty() && !folded(it.second.name).startsWith(term) }, { it.third }))
+                .toList()
+        }
     val items = filtered.orEmpty()
     val stationKeys = remember(items) { stableStationModelKeys(items.map { it.first to it.second }) }
     val phase = modelListUiPhase(filtered, query)
@@ -1271,27 +1343,28 @@ internal fun ModelList(model: Planner, modifier: Modifier = Modifier) {
             ModelListUiPhase.LOADING -> Pending("Finding stops…")
             ModelListUiPhase.EMPTY_SEARCH -> Notice("No results found", "Clear") { query = "" }
             ModelListUiPhase.EMPTY_CATALOG -> Notice("No stops found")
-            ModelListUiPhase.LIST -> LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(bottom = 16.dp),
-            ) {
-                itemsIndexed(
-                    items = items,
-                    key = { index, _ -> stationKeys[index] },
-                    contentType = { _, _ -> "station-3d" },
-                ) { index, (id, stop, distanceM) ->
-                    FlatStationRow(
-                        title = stop.name,
-                        subtitle = distanceLabel(distanceM),
-                        icon = Icons.Rounded.Apartment,
-                        onClick = { model.push(Panel.Station(id)) },
-                        trailingIcon = Icons.Rounded.DepartureBoard,
-                        trailingDescription = stationDeparturesActionLabel(departuresLabel, stop.name),
-                        onTrailingClick = { model.show(stop) },
-                        showTopDivider = index > 0,
-                    )
+            ModelListUiPhase.LIST ->
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(bottom = 16.dp),
+                ) {
+                    itemsIndexed(
+                        items = items,
+                        key = { index, _ -> stationKeys[index] },
+                        contentType = { _, _ -> "station-3d" },
+                    ) { index, (id, stop, distanceM) ->
+                        FlatStationRow(
+                            title = stop.name,
+                            subtitle = distanceLabel(distanceM),
+                            icon = Icons.Rounded.Apartment,
+                            onClick = { model.push(Panel.Station(id)) },
+                            trailingIcon = Icons.Rounded.DepartureBoard,
+                            trailingDescription = stationDeparturesActionLabel(departuresLabel, stop.name),
+                            onTrailingClick = { model.show(stop) },
+                            showTopDivider = index > 0,
+                        )
+                    }
                 }
-            }
         }
     }
 }

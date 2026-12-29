@@ -24,7 +24,11 @@ function svgIcon(name: IconName, size = 24, cls = ''): SVGSVGElement {
   return tpl.content.firstChild as SVGSVGElement;
 }
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  cls?: string,
+  ...kids: (Node | string)[]
+): HTMLElementTagNameMap[K] {
   const n = document.createElement(tag);
   if (cls) n.className = cls;
   if (kids.length) n.append(...kids);
@@ -39,10 +43,17 @@ function btn(cls: string, label: string | null, onClick: () => void, ...kids: (N
   return b;
 }
 
-export function bootNow(onIntent: (intent: BootIntent) => void, words: readonly [string, string] = ['Now', 'Where to?'], winW = innerWidth): BootHandle {
-  const root = document.documentElement, body = document.body;
+export function bootNow(
+  onIntent: (intent: BootIntent) => void,
+  words: readonly [string, string] = ['Now', 'Where to?'],
+  winW = innerWidth,
+): BootHandle {
+  const root = document.documentElement,
+    body = document.body;
   const isDesktop = winW >= 1000;
-  let intent: BootIntent | null = null, page: BootPage = 'now', at = 0;
+  let intent: BootIntent | null = null,
+    page: BootPage = 'now',
+    at = 0;
 
   const fire = (next: BootIntent) => {
     intent = next;
@@ -76,30 +87,67 @@ export function bootNow(onIntent: (intent: BootIntent) => void, words: readonly 
   nav.style.setProperty('--at', '0');
   if (isDesktop) nav.inert = true;
 
-  const strip = el('div', 'look-strip look-glass',
+  const strip = el(
+    'div',
+    'look-strip look-glass',
     btn('look-strip-go', null, () => fire({ type: 'search' }), svgIcon('pin', 26), el('span', undefined, whereWord)),
-    btn('look-strip-from', 'Choose where the trip starts', () => fire({ type: 'searchFrom' }), svgIcon('turn')));
+    btn('look-strip-from', 'Choose where the trip starts', () => fire({ type: 'searchFrom' }), svgIcon('turn')),
+  );
 
-  const layersBtn = btn('look-round look-glass look-layers-btn', 'Map layers', () => fire({ type: 'layers' }), svgIcon('layers', 23));
+  const layersBtn = btn(
+    'look-round look-glass look-layers-btn',
+    'Map layers',
+    () => fire({ type: 'layers' }),
+    svgIcon('layers', 23),
+  );
 
-  const nowPage = el('main', 'look-page look-now',
-    el('div', 'look-now-in', el('h1', undefined, nowWord)));
+  const nowPage = el('main', 'look-page look-now', el('div', 'look-now-in', el('h1', undefined, nowWord)));
 
-  const shell = el('div', 'look-shell look-boot', menuBtn, nav, strip, layersBtn, nowPage, el('div', 'look-edge top'), el('div', 'look-edge foot'));
+  const shell = el(
+    'div',
+    'look-shell look-boot',
+    menuBtn,
+    nav,
+    strip,
+    layersBtn,
+    nowPage,
+    el('div', 'look-edge top'),
+    el('div', 'look-edge foot'),
+  );
 
   let sideRail: HTMLElement | null = null;
   if (isDesktop) {
     const sidePages = PAGES.map((p, i) => {
-      const b = btn('look-menu-row big', PAGE_NAME[p], () => selectPage(p, i), svgIcon(p, 26), svgIcon(`${p}-on`, 26, 'on'), el('span', undefined, PAGE_NAME[p]));
+      const b = btn(
+        'look-menu-row big',
+        PAGE_NAME[p],
+        () => selectPage(p, i),
+        svgIcon(p, 26),
+        svgIcon(`${p}-on`, 26, 'on'),
+        el('span', undefined, PAGE_NAME[p]),
+      );
       if (i === 0) b.setAttribute('aria-current', 'page');
       return b;
     });
-    const tools = el('div', 'look-menu-tools look-glass',
-      btn('look-plus', 'New trip', () => fire({ type: 'searchFrom' }), svgIcon('plus'), el('span', undefined, 'New trip')),
-      btn('', 'Settings', () => fire({ type: 'settings' }), svgIcon('gear')));
-    sideRail = el('div', 'look-menu side look-boot-side',
-      el('div', 'look-blur more icons'), el('div', 'look-blur most icons'),
-      el('div', 'look-menu-in', el('nav', 'look-menu-words', ...sidePages), el('div', 'look-menu-foot', tools)));
+    const tools = el(
+      'div',
+      'look-menu-tools look-glass',
+      btn(
+        'look-plus',
+        'New trip',
+        () => fire({ type: 'searchFrom' }),
+        svgIcon('plus'),
+        el('span', undefined, 'New trip'),
+      ),
+      btn('', 'Settings', () => fire({ type: 'settings' }), svgIcon('gear')),
+    );
+    sideRail = el(
+      'div',
+      'look-menu side look-boot-side',
+      el('div', 'look-blur more icons'),
+      el('div', 'look-blur most icons'),
+      el('div', 'look-menu-in', el('nav', 'look-menu-words', ...sidePages), el('div', 'look-menu-foot', tools)),
+    );
   }
 
   root.dataset.page = 'now';
@@ -126,7 +174,8 @@ export function bootNow(onIntent: (intent: BootIntent) => void, words: readonly 
       locate?.removeEventListener('click', onLocate, true);
       shell.remove();
       sideRail?.remove();
-      const taken = intent, bootPage = page;
+      const taken = intent,
+        bootPage = page;
       intent = null;
       return { scrollTop, page: bootPage, intent: taken };
     },

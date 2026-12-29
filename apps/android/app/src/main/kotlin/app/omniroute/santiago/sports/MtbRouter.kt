@@ -6,12 +6,14 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * The mountain biking router (apps/web/src/extensions/mtb/route.ts, docs/mtb.md): the quickest way from one point of a bike area
- * to another, along its trails and up its lifts, for the rider's speed and climbing rate and the hardest trails they ride.
+ * The mountain biking router (apps/web/src/extensions/mtb/route.ts, docs/mtb.md): the quickest way from one point of a
+ * bike area to another, along its trails and up its lifts, for the rider's speed and climbing rate and the hardest
+ * trails they ride.
  *
- * Trails go both ways unless one way; the two ends of a lift are vertices (no getting on or off halfway; gondolas, cable
- * cars and funiculars also ride down). Vertices of different trails and lifts within JOIN_M are joined by a short push of
- * the bike, and the start and the end to every vertex within REACH_M and to the nearest point of each trail there.
+ * Trails go both ways unless one way; the two ends of a lift are vertices (no getting on or off halfway; gondolas,
+ * cable cars and funiculars also ride down). Vertices of different trails and lifts within JOIN_M are joined by a short
+ * push of the bike, and the start and the end to every vertex within REACH_M and to the nearest point of each trail
+ * there.
  */
 object MtbRouter {
     class Preset(val name: String, val kmh: Double, val climb: Double)
@@ -28,7 +30,8 @@ object MtbRouter {
         val noLiftDown: Boolean = false,
     )
 
-    private val LIFT_MS = mapOf("chair_lift" to 4.0, "gondola" to 5.5, "cable_car" to 8.0, "mixed_lift" to 5.0, "funicular" to 6.0)
+    private val LIFT_MS =
+        mapOf("chair_lift" to 4.0, "gondola" to 5.5, "cable_car" to 8.0, "mixed_lift" to 5.0, "funicular" to 6.0)
     val RIDE_DOWN = setOf("gondola", "cable_car", "mixed_lift", "funicular")
 
     /** Waiting for a lift and loading the bike. */
@@ -37,7 +40,8 @@ object MtbRouter {
     /** Pushing the bike: on joins, to and from the trails and up climbs too steep to ride. */
     const val WALK_MS = .9
 
-    // flat speed and best descending speed as a share of kmh, by grade S0..S5; the share of kmh·F and climb kept climbing
+    // flat speed and best descending speed as a share of kmh, by grade S0..S5; the share of kmh·F and climb kept
+    // climbing
     // (S0..S3); the steepest climb ridden (steeper is pushed)
     private val F = doubleArrayOf(1.0, .8, .6, .4, .25, .2)
     private val D = doubleArrayOf(1.8, 1.3, .9, .55, .3, .2)
@@ -54,7 +58,9 @@ object MtbRouter {
         if (g <= 0) {
             val a = -g
             // quicker as it tips down, then braking: 75 % at −25 %, 50 % from −35 %
-            val f = if (a < .06) F[d] + (D[d] - F[d]) * a / .06 else if (a <= .15) D[d] else D[d] * max(.5, 1 - 2.5 * (a - .15))
+            val f =
+                if (a < .06) F[d] + (D[d] - F[d]) * a / .06
+                else if (a <= .15) D[d] else D[d] * max(.5, 1 - 2.5 * (a - .15))
             return m / min(MAX_MS, max(WALK_MS, v * f))
         }
         // flat it is distance over speed, steep it is the climbing rate
@@ -63,7 +69,10 @@ object MtbRouter {
 
     private fun u(d: Int) = U[min(d, U.size - 1)]
 
-    /** Seconds to push the bike `m` horizontal metres rising `dz` (none or NaN: on the flat), at 60 % of the climbing rate. */
+    /**
+     * Seconds to push the bike `m` horizontal metres rising `dz` (none or NaN: on the flat), at 60 % of the climbing
+     * rate.
+     */
     fun pushSeconds(m: Double, dz: Double, prefs: Prefs): Double =
         if (dz > 0) hypot(m / WALK_MS, min(dz, .4 * m) / (.6 * prefs.climb / 3600)) else m / WALK_MS
 
@@ -71,8 +80,8 @@ object MtbRouter {
     fun difficultyOf(t: Track) = if (t.grade >= 0) t.grade else if (t.kind == "path") 1 else 0
 
     /**
-     * Each vertex's height as the mean height of the trail's line within 50 m along it either side (less near its ends, as
-     * much each side): whole metres on 10 m edges are ±10 % of grade, smoothed ~0.5 %.
+     * Each vertex's height as the mean height of the trail's line within 50 m along it either side (less near its ends,
+     * as much each side): whole metres on 10 m edges are ±10 % of grade, smoothed ~0.5 %.
      */
     fun profile(t: Track): DoubleArray {
         val ln = t.line
@@ -92,7 +101,8 @@ object MtbRouter {
             val r = min(50.0, min(a, at[n - 1] - a))
             val lo = a - r
             val hi = a + r
-            if (!(r > 0)) z[i] else {
+            if (!(r > 0)) z[i]
+            else {
                 var s = 0.0
                 var j = i
                 while (j > 0 && at[j] > lo) s += piece(j--, lo, hi)
@@ -103,7 +113,9 @@ object MtbRouter {
         }
     }
 
-    /** The nearest point to a spot where a route can start or end: on a trail, or a lift's end, within REACH_M; or null. */
+    /**
+     * The nearest point to a spot where a route can start or end: on a trail, or a lift's end, within REACH_M; or null.
+     */
     fun nearestOn(area: Area, lon: Double, lat: Double, onlyRated: Boolean = false): Pair<Double, LngLat>? {
         var best: Pair<Double, LngLat>? = null
         fun take(m: Double, p: LngLat) {
@@ -127,10 +139,17 @@ object MtbRouter {
     }
 
     /**
-     * The routes to offer, easiest first: the quickest on S1 and easier, then up to S2, S3, S4, S5, each only when it is at
-     * least a minute quicker than the one before and takes harder trails.
+     * The routes to offer, easiest first: the quickest on S1 and easier, then up to S2, S3, S4, S5, each only when it
+     * is at least a minute quicker than the one before and takes harder trails.
      */
-    fun options(area: Area, from: LngLat, to: LngLat, kmh: Double, climb: Double, noLiftDown: Boolean = false): List<Route> {
+    fun options(
+        area: Area,
+        from: LngLat,
+        to: LngLat,
+        kmh: Double,
+        climb: Double,
+        noLiftDown: Boolean = false,
+    ): List<Route> {
         val out = ArrayList<Route>()
         val g = graph(area, from, to, Prefs(kmh, climb, 5, noLiftDown)) ?: return out
         for (maxGrade in 1..5) {
@@ -157,9 +176,13 @@ object MtbRouter {
         val nl = area.lifts.size
         val lifts = area.lifts
         val ends = lifts.mapIndexed { f, l ->
-            if (l.line.size < 2) null else intArrayOf(vertex(l.line.firstLon, l.line.firstLat, f), vertex(l.line.lastLon, l.line.lastLat, f))
+            if (l.line.size < 2) null
+            else intArrayOf(vertex(l.line.firstLon, l.line.firstLat, f), vertex(l.line.lastLon, l.line.lastLat, f))
         }
-        val trailV = area.tracks.mapIndexed { j, t -> IntArray(t.line.size) { i -> vertex(t.line.lon[i], t.line.lat[i], nl + j) } }
+        val trailV =
+            area.tracks.mapIndexed { j, t ->
+                IntArray(t.line.size) { i -> vertex(t.line.lon[i], t.line.lat[i], nl + j) }
+            }
         val n = vs.size
         val xs = vs.xs
         val ys = vs.ys
@@ -169,20 +192,35 @@ object MtbRouter {
         val out = ArrayList<ArrayList<Edge>>(2 * n + 2 + 32)
         repeat(2 * n + 2) { out.add(ArrayList(2)) }
         fun extra(): Int {
-            out.add(ArrayList(2)); return out.size - 1
+            out.add(ArrayList(2))
+            return out.size - 1
         }
 
-        // A lift drawn in pieces (`j`: going on from the piece below) is ridden on without a wait only from the piece before
-        // it, the same way: a piece another goes on from arrives at a copy of its end, with the next piece and 0 s to the station.
+        // A lift drawn in pieces (`j`: going on from the piece below) is ridden on without a wait only from the piece
+        // before
+        // it, the same way: a piece another goes on from arrives at a copy of its end, with the next piece and 0 s to
+        // the station.
         fun same(x: Lift, y: Lift) = x.name == y.name && x.kind == y.kind
-        fun nextUp(f: Int): List<Int> = lifts.indices.filter { i ->
-            val g = lifts[i]
-            ends[i] != null && g.joined && same(g, lifts[f]) && g.line.firstLon == lifts[f].line.lastLon && g.line.firstLat == lifts[f].line.lastLat
-        }
-        fun nextDown(f: Int): List<Int> = if (lifts[f].joined && lifts[f].kind in RIDE_DOWN) lifts.indices.filter { i ->
-            val g = lifts[i]
-            ends[i] != null && i != f && same(g, lifts[f]) && g.line.lastLon == lifts[f].line.firstLon && g.line.lastLat == lifts[f].line.firstLat
-        } else emptyList()
+        fun nextUp(f: Int): List<Int> =
+            lifts.indices.filter { i ->
+                val g = lifts[i]
+                ends[i] != null &&
+                    g.joined &&
+                    same(g, lifts[f]) &&
+                    g.line.firstLon == lifts[f].line.lastLon &&
+                    g.line.firstLat == lifts[f].line.lastLat
+            }
+        fun nextDown(f: Int): List<Int> =
+            if (lifts[f].joined && lifts[f].kind in RIDE_DOWN)
+                lifts.indices.filter { i ->
+                    val g = lifts[i]
+                    ends[i] != null &&
+                        i != f &&
+                        same(g, lifts[f]) &&
+                        g.line.lastLon == lifts[f].line.firstLon &&
+                        g.line.lastLat == lifts[f].line.firstLat
+                }
+            else emptyList()
         val upTo = IntArray(nl)
         val downTo = IntArray(nl)
         val nextUps = HashMap<Int, List<Int>>()
@@ -208,14 +246,21 @@ object MtbRouter {
             if (e == null) continue
             val l = lifts[f]
             out[e[0]].add(liftEdge(upTo[f], ride(l) + LIFT_WAIT_S, l, f, false))
-            if (l.kind in RIDE_DOWN && !prefs.noLiftDown) out[e[1]].add(liftEdge(downTo[f], ride(l) + LIFT_WAIT_S, l, f, true))
+            if (l.kind in RIDE_DOWN && !prefs.noLiftDown)
+                out[e[1]].add(liftEdge(downTo[f], ride(l) + LIFT_WAIT_S, l, f, true))
             if (upTo[f] != e[1]) {
-                out[upTo[f]].add(Edge(e[1], 0.0, 0.0, 0.0, f, l.line.lastLon, l.line.lastLat, l.line.lastLon, l.line.lastLat))
+                out[upTo[f]].add(
+                    Edge(e[1], 0.0, 0.0, 0.0, f, l.line.lastLon, l.line.lastLat, l.line.lastLon, l.line.lastLat),
+                )
                 for (g in nextUps[f]!!) out[upTo[f]].add(liftEdge(upTo[g], ride(lifts[g]), lifts[g], g, false, true))
             }
             if (downTo[f] != e[0]) {
-                out[downTo[f]].add(Edge(e[0], 0.0, 0.0, 0.0, f, l.line.firstLon, l.line.firstLat, l.line.firstLon, l.line.firstLat))
-                for (g in nextDowns[f]!!) out[downTo[f]].add(liftEdge(downTo[g], ride(lifts[g]), lifts[g], g, true, true))
+                out[downTo[f]].add(
+                    Edge(e[0], 0.0, 0.0, 0.0, f, l.line.firstLon, l.line.firstLat, l.line.firstLon, l.line.firstLat),
+                )
+                for (g in nextDowns[f]!!) out[downTo[f]].add(
+                    liftEdge(downTo[g], ride(lifts[g]), lifts[g], g, true, true),
+                )
             }
         }
         // the trails: a to b along trail f, rising dz, and back unless one way
@@ -234,7 +279,16 @@ object MtbRouter {
         for ((j, v) in trailV.withIndex()) {
             val z = zs[j]
             for (i in v.indices) if (hz[v[i]].isNaN()) hz[v[i]] = z[i]
-            for (i in 1 until v.size) along(nl + j, v[i - 1], v[i], xs[v[i - 1]], ys[v[i - 1]], xs[v[i]], ys[v[i]], z[i] - z[i - 1])
+            for (i in 1 until v.size) along(
+                nl + j,
+                v[i - 1],
+                v[i],
+                xs[v[i - 1]],
+                ys[v[i - 1]],
+                xs[v[i]],
+                ys[v[i]],
+                z[i] - z[i - 1],
+            )
         }
 
         val grid = VertexGrid(JOIN_M, xs, ys)
@@ -244,10 +298,12 @@ object MtbRouter {
             Edge(to, pushSeconds(m, dz, prefs), m, 0.0, -1, ax, ay, bx, by)
         for (i in 0 until n) {
             grid.within(xs[i], ys[i], JOIN_M) { j, m ->
-                if (j != i && (owner[i] != owner[j] || owner[i] == -2)) out[i].add(walk(foot + j, m, xs[i], ys[i], xs[j], ys[j], hz[j] - hz[i]))
+                if (j != i && (owner[i] != owner[j] || owner[i] == -2))
+                    out[i].add(walk(foot + j, m, xs[i], ys[i], xs[j], ys[j], hz[j] - hz[i]))
             }
         }
-        // the start and the end: on foot to and from the vertices within REACH_M, and the nearest point of each trail taken there,
+        // the start and the end: on foot to and from the vertices within REACH_M, and the nearest point of each trail
+        // taken there,
         // a vertex splitting its edge (a long road's vertices can be far apart)
         fun snap(ll: LngLat): List<Snap> {
             val found = ArrayList<Snap>()
@@ -272,13 +328,15 @@ object MtbRouter {
         }
         val starts = snap(from)
         val stops = snap(to)
-        // shortcut: the start's and the end's heights are the nearest trail point's (the data has no terrain between trails)
+        // shortcut: the start's and the end's heights are the nearest trail point's (the data has no terrain between
+        // trails)
         fun heightAt(ll: LngLat, snaps: List<Snap>): Double {
             var d = Double.POSITIVE_INFINITY
             var z = Double.NaN
             fun take(m: Double, h: Double) {
                 if (!h.isNaN() && m < d) {
-                    d = m; z = h
+                    d = m
+                    z = h
                 }
             }
             for (sn in snaps) take(distM(ll, sn.p), sn.z)
@@ -289,7 +347,8 @@ object MtbRouter {
         val zTo = heightAt(to, stops)
         for (st in starts) {
             out[s].add(walk(st.v, distM(from, st.p), from.lon, from.lat, st.p.lon, st.p.lat, st.z - zFrom))
-            // both on one edge: from one to the other along it (not at one point: walking across the trail is not riding it)
+            // both on one edge: from one to the other along it (not at one point: walking across the trail is not
+            // riding it)
             for (en in stops) {
                 if (en.j != st.j || en.i != st.i || distM(st.p, en.p) < 1) continue
                 if (st.t < en.t) along(nl + st.j, st.v, en.v, st.p.lon, st.p.lat, en.p.lon, en.p.lat, en.z - st.z)
@@ -297,8 +356,12 @@ object MtbRouter {
             }
         }
         for (en in stops) out[en.v].add(walk(t, distM(en.p, to), en.p.lon, en.p.lat, to.lon, to.lat, zTo - en.z))
-        grid.within(from.lon, from.lat, REACH_M) { i, m -> out[s].add(walk(foot + i, m, from.lon, from.lat, xs[i], ys[i], hz[i] - zFrom)) }
-        grid.within(to.lon, to.lat, REACH_M) { i, m -> out[i].add(walk(t, m, xs[i], ys[i], to.lon, to.lat, zTo - hz[i])) }
+        grid.within(from.lon, from.lat, REACH_M) { i, m ->
+            out[s].add(walk(foot + i, m, from.lon, from.lat, xs[i], ys[i], hz[i] - zFrom))
+        }
+        grid.within(to.lon, to.lat, REACH_M) { i, m ->
+            out[i].add(walk(t, m, xs[i], ys[i], to.lon, to.lat, zTo - hz[i]))
+        }
         val direct = distM(from, to)
         if (direct <= REACH_M) out[s].add(walk(t, direct, from.lon, from.lat, to.lon, to.lat, zTo - zFrom))
         if (out[s].isEmpty()) return null
@@ -320,7 +383,11 @@ object MtbRouter {
             // (on through the next piece of a lift: the same ride)
             if (leg != null && (e.f == lastF || e.j)) {
                 lastF = e.f
-                leg.m += e.m; leg.s += e.s; leg.up += up; leg.down += down; leg.points.addAll(e.points().drop(1))
+                leg.m += e.m
+                leg.s += e.s
+                leg.up += up
+                leg.down += down
+                leg.points.addAll(e.points().drop(1))
                 continue
             }
             lastF = e.f
@@ -333,30 +400,58 @@ object MtbRouter {
                 else -> {
                     val tr = area.tracks[e.f - g.nl]
                     hardest = max(hardest, difficultyOf(tr))
-                    legs.add(Leg(LegKind.TRACK, tr.label, if (tr.grade >= 0) tr.grade.toString() else null, tr.grade, e.m, e.s, up, down, e.points()))
+                    legs.add(
+                        Leg(
+                            LegKind.TRACK,
+                            tr.label,
+                            if (tr.grade >= 0) tr.grade.toString() else null,
+                            tr.grade,
+                            e.m,
+                            e.s,
+                            up,
+                            down,
+                            e.points(),
+                        ),
+                    )
                 }
             }
         }
         val merged = mergeLegs(legs)
         // (riding nothing: only a walk of REACH_M at most is a route)
         if (g.direct > REACH_M && merged.none { it.kind != LegKind.WALK && it.m > 0 }) return null
-        return Route(search.best[g.t], merged.sumOf { it.m }, merged.sumOf { it.up }, merged.sumOf { it.down }, merged, hardest)
+        return Route(
+            search.best[g.t],
+            merged.sumOf { it.m },
+            merged.sumOf { it.up },
+            merged.sumOf { it.down },
+            merged,
+            hardest,
+        )
     }
 
-    /** The default speed (Steady) and the climbing rate a measured speed is paired with when no climbing is measured, m/h per km/h. */
+    /**
+     * The default speed (Steady) and the climbing rate a measured speed is paired with when no climbing is measured,
+     * m/h per km/h.
+     */
     const val DEFAULT_KMH = 16.0
     const val CLIMB_PER_KMH = 37.5
 
     /**
-     * Where to leave the journeys to a place in a bike area (Ride there): the top stations of the lifts the timetable runs
-     * (those that also ride down: cable cars, gondolas, funiculars; a lift drawn in pieces, each piece's top too) that carry
-     * bikes for sure (not `unconfirmed`), a station once.
+     * Where to leave the journeys to a place in a bike area (Ride there): the top stations of the lifts the timetable
+     * runs (those that also ride down: cable cars, gondolas, funiculars; a lift drawn in pieces, each piece's top too)
+     * that carry bikes for sure (not `unconfirmed`), a station once.
      */
     fun stations(area: Area): List<LngLat> {
         val out = ArrayList<LngLat>()
         for (l in area.lifts) {
             val top = LngLat(l.line.lastLon, l.line.lastLat)
-            if (l.kind in RIDE_DOWN && !l.unconfirmed && l.line.size > 1 && out.none { distM(it, top) < SkiRouter.STATION_M }) out.add(top)
+            if (
+                l.kind in RIDE_DOWN &&
+                    !l.unconfirmed &&
+                    l.line.size > 1 &&
+                    out.none { distM(it, top) < SkiRouter.STATION_M }
+            )
+                out.add(top)
         }
         return out
     }

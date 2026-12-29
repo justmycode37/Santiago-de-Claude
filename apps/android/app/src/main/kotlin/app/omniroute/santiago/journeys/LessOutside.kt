@@ -6,56 +6,32 @@ import app.omniroute.santiago.kante.lon
 import kante.v1.Coord
 import kante.v1.CoverKind
 import kante.v1.Journey
-import kante.v1.Mode
-import kante.v1.RideLeg
+import kante.v1.OutsideWait
+import kante.v1.StopCover
 import kante.v1.Walk
 import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** Mirrors apps/web/src/outside.ts. Only open and roofed stretches count toward the minutes shown.
- * Underground costs less than walking outdoors when comparing two routes. */
-internal enum class Cover(val weight: Double) {
-    OPEN(1.0), ROOF(.5), UNDER(.25), INDOOR(0.0);
-    val outside get() = this == OPEN || this == ROOF
+/** What is over somebody who walks or waits. */
+internal enum class Cover {
+    OPEN,
+    ROOF,
+    UNDER,
+    INDOOR;
+
+    val outside
+        get() = this == OPEN || this == ROOF
 }
 
-internal data class Shelter(val cover: Cover, val refugeSeconds: Int?)
 internal data class OutsideSpan(val start: Double, val end: Double, val cover: Cover)
-internal data class StopWait(val seconds: Int, val cover: Cover, val indoorWalk: Int?)
-internal data class Exposure(
-    val spans: List<OutsideSpan>,
-    val beforeLeg: Map<Int, StopWait>,
-    val riskSeconds: Double, val riskCost: Double,
-) {
-    val seconds = spans.sumOf { if (it.cover.outside) it.end - it.start else 0.0 }
-    val cost = spans.sumOf { it.cover.weight * (it.end - it.start) }
-}
 
-// shelter.js contains a station id delta followed by a comma-separated list of point suffixes,
-// cover codes and the optional walk to an indoor refuge. Stop-wide entries have no suffix.
-internal fun parseShelters(raw: String): Map<String, Shelter> {
-    val result = mutableMapOf<String, Shelter>()
-    var station = 0
-    for (row in raw.splitToSequence(';')) {
-        val delta = row.substringBefore(' ').toIntOrNull() ?: continue
-        station += delta
-        for (point in row.substringAfter(' ', "").splitToSequence(',')) {
-            val i = point.indexOfFirst { it in 'a'..'z' }
-            if (i < 0) continue
-            val key = if (i == 0) station.toString() else "$station:" + point.take(i)
-            val cover = when (point[i]) {
-                'r' -> Cover.ROOF
-                'u' -> Cover.UNDER
-                'i' -> Cover.INDOOR
-                else -> Cover.OPEN
-            }
-            result[key] = Shelter(cover, point.substring(i + 1).toIntOrNull())
-        }
-    }
-    return result
-}
+/** [indoorWalk]: to the nearest place indoors (s), where the wait is long enough to go there and back. */
+internal data class StopWait(val seconds: Int, val cover: Cover, val indoorWalk: Int?)
+
+/** [seconds] and [beforeLeg] (the waits) as the engine says them; [spans]: the stretches, to draw them. */
+internal data class Exposure(val seconds: Double, val spans: List<OutsideSpan>, val beforeLeg: Map<Int, StopWait>)
 
 private fun angle(a: Coord, b: Coord): Double {
     // Great-circle distance without the common scale factor. Only distance ratios are needed.
@@ -68,11 +44,14 @@ private fun MutableList<OutsideSpan>.walkSpans(walk: Walk) {
     val start = walk.dep.toDouble()
     val end = walk.arr.toDouble()
     if (end <= start) return
-    val points = if (walk.approximate) emptyList() else try {
-        decodePath(walk.geometry)
-    } catch (_: IllegalArgumentException) {
-        emptyList()
-    }
+    val points =
+        if (walk.approximate) emptyList()
+        else
+            try {
+                decodePath(walk.geometry)
+            } catch (_: IllegalArgumentException) {
+                emptyList()
+            }
     val lengths = DoubleArray((points.size - 1).coerceAtLeast(0)) { angle(points[it], points[it + 1]) }
     val total = lengths.sum()
     if (total <= 0) {
@@ -88,12 +67,13 @@ private fun MutableList<OutsideSpan>.walkSpans(walk: Walk) {
     fun level(index: Int) = walk.levelsList.getOrNull(index)?.level ?: 0f
     var t = start
     for (i in lengths.indices) {
-        val cover = when {
-            kinds[i] == CoverKind.COVER_KIND_INDOORS -> Cover.INDOOR
-            kinds[i] == CoverKind.COVER_KIND_UNDERPASS || level(i) + level(i + 1) < 0f -> Cover.UNDER
-            kinds[i] == CoverKind.COVER_KIND_ARCADE || kinds[i] == CoverKind.COVER_KIND_PASSAGE -> Cover.ROOF
-            else -> Cover.OPEN
-        }
+        val cover =
+            when {
+                kinds[i] == CoverKind.COVER_KIND_INDOORS -> Cover.INDOOR
+                kinds[i] == CoverKind.COVER_KIND_UNDERPASS || level(i) + level(i + 1) < 0f -> Cover.UNDER
+                kinds[i] == CoverKind.COVER_KIND_ARCADE || kinds[i] == CoverKind.COVER_KIND_PASSAGE -> Cover.ROOF
+                else -> Cover.OPEN
+            }
         val next = t + (end - start) * lengths[i] / total
         val previous = lastOrNull()
         if (previous?.cover == cover && previous.end == t) this[lastIndex] = previous.copy(end = next)
@@ -102,70 +82,53 @@ private fun MutableList<OutsideSpan>.walkSpans(walk: Walk) {
     }
 }
 
-// Measured against Ist-Daten in engine/tools/outside/RESULTS.md.
-private fun missProbability(spare: Int): Double = when {
-    spare < 30 -> .49
-    spare < 60 -> .32
-    spare < 120 -> .20
-    spare < 240 -> .12
-    spare < 480 -> .06
-    else -> .03
-}
+private fun OutsideWait.toStopWait() =
+    StopWait(
+        secs,
+        when (cover) {
+            StopCover.STOP_COVER_ROOF -> Cover.ROOF
+            StopCover.STOP_COVER_UNDERGROUND -> Cover.UNDER
+            StopCover.STOP_COVER_INDOORS -> Cover.INDOOR
+            else -> Cover.OPEN
+        },
+        refugeS.takeIf { refuge },
+    )
 
-private fun headway(ride: RideLeg): Int = if (ride.headwayS > 0) minOf(ride.headwayS, 1800)
-else when (ride.line.mode) {
-    Mode.MODE_TRAM, Mode.MODE_METRO -> 450
-    Mode.MODE_BUS -> 600
-    Mode.MODE_RAIL -> if (ride.line.category.uppercase() in setOf("S", "SN")) 900 else 1800
-    else -> 900
-}
-
-internal fun exposure(journey: Journey, shelters: Map<String, Shelter> = JourneyData.shelters): Exposure {
-    val spans = mutableListOf<OutsideSpan>()
-    val waits = mutableMapOf<Int, StopWait>()
-    var risk = 0.0
-    var coldRisk = 0.0
-    var end: Int? = null
-    var firstRide = true
-    for (part in journey.parts()) {
-        if (part is Part.Foot) {
-            spans.walkSpans(part.walk)
-            end = part.walk.arr
-            continue
-        }
-        if (part !is Part.Ride) continue
-        val atStop = end
-        val departure = part.from.departure
-        if (atStop != null && departure != null) {
-            val id = part.from.quay.id.removePrefix("ch:1:sloid:")
-            val shelter = shelters[id] ?: shelters[id.substringBefore(':')]
-            val cover = shelter?.cover ?: Cover.OPEN
-            // Time waiting in a standing vehicle is warm. At a long wait there may be time to
-            // go inside and walk back with one minute left to board.
-            val until = minOf(departure, part.from.arrival ?: departure)
-            val seconds = until - atStop
-            if (seconds > 0) {
-                val refuge = shelter?.refugeSeconds?.takeIf { cover != Cover.INDOOR && seconds >= 2 * it + 60 }
-                waits[part.index] = StopWait(seconds, cover, refuge)
-                fun add(a: Int, b: Int, kind: Cover) {
-                    if (a < b) spans.add(OutsideSpan(a.toDouble(), b.toDouble(), kind))
-                }
-                if (refuge == null) add(atStop, until, cover)
-                else {
-                    add(atStop, atStop + refuge, Cover.OPEN)
-                    add(atStop + refuge, until - refuge - 60, Cover.INDOOR)
-                    add(until - refuge - 60, until - 60, Cover.OPEN)
-                    add(until - 60, until, cover)
-                }
-            }
-            if (!firstRide) {
-                val penalty = missProbability(departure - atStop) * headway(part.first)
-                risk += penalty
-                coldRisk += penalty * cover.weight
-            }
-        }
-        firstRide = false
-        end = part.to.arrival
+/** Where one waits from [start] on. A minute before the ride leaves one is back at the stop. */
+private fun MutableList<OutsideSpan>.waitSpans(start: Int, wait: StopWait) {
+    val end = start + wait.seconds
+    fun add(a: Int, b: Int, kind: Cover) {
+        if (a < b) add(OutsideSpan(a.toDouble(), b.toDouble(), kind))
     }
-    return Exposure(spans, waits, risk, coldRisk)
+    val refuge = wait.indoorWalk ?: return add(start, end, wait.cover)
+    add(start, start + refuge, Cover.OPEN)
+    add(start + refuge, end - refuge - 60, Cover.INDOOR)
+    add(end - refuge - 60, end - 60, Cover.OPEN)
+    add(end - 60, end, wait.cover)
+}
+
+/** How long one is outside (docs/less-outside.md). Null: the engine has not said. */
+internal fun exposure(journey: Journey): Exposure? {
+    if (!journey.hasOutside()) return null
+    val waits = journey.outside.waitsList.associate { it.ride to it.toStopWait() }
+    val spans = mutableListOf<OutsideSpan>()
+    val beforeLeg = mutableMapOf<Int, StopWait>()
+    var end: Int? = null
+    var ride = 0
+    for (part in journey.parts()) {
+        when (part) {
+            is Part.Foot -> {
+                spans.walkSpans(part.walk)
+                end = part.walk.arr
+            }
+            is Part.Ride -> {
+                waits[ride++]?.let { wait ->
+                    beforeLeg[part.index] = wait
+                    end?.let { spans.waitSpans(it, wait) }
+                }
+                end = part.to.arrival
+            }
+        }
+    }
+    return Exposure(journey.outside.secs, spans, beforeLeg)
 }

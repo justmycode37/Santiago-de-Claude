@@ -31,6 +31,7 @@ import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.system.Fix
 import app.omniroute.santiago.ui.ResultsScreen
 import app.omniroute.santiago.ui.SantiagoTheme
+import java.time.Instant
 import kante.v1.ChangeStop
 import kante.v1.Compass
 import kante.v1.Journey
@@ -64,7 +65,6 @@ import org.robolectric.Shadows
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.time.Instant
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
@@ -111,19 +111,23 @@ class JourneyUiParityTest {
 
     @Test
     fun resultsTabsSelectionAndOnboardCardMatchMobileWeb() {
-        val icLeg = ride("ic1", 300, 1200) {
-            setLine(testLine(Mode.MODE_RAIL, "IC", "1", "SBB"))
-            setHeadsign("Zürich HB")
-            setFrom(testCall("Bern", 1, dep = 300).toBuilder().apply {
-                setQuay(quay.toBuilder().setLabel("7"))
-            })
-            setTo(testCall("Zürich HB", 4, arr = 1200))
-        }
+        val icLeg =
+            ride("ic1", 300, 1200) {
+                setLine(testLine(Mode.MODE_RAIL, "IC", "1", "SBB"))
+                setHeadsign("Zürich HB")
+                setFrom(
+                    testCall("Bern", 1, dep = 300).toBuilder().apply {
+                        setQuay(quay.toBuilder().setLabel("7"))
+                    },
+                )
+                setTo(testCall("Zürich HB", 4, arr = 1200))
+            }
         val first = trip("trip-pt", icLeg)
-        val walkOnly = trip(
-            "trip-walk",
-            walk(300, 900, WalkKind.WALK_KIND_DIRECT) { setDistanceM(1100) },
-        )
+        val walkOnly =
+            trip(
+                "trip-walk",
+                walk(300, 900, WalkKind.WALK_KIND_DIRECT) { setDistanceM(1100) },
+            )
         val plan = offer(first, direct = walkOnly)
         var selectedJourney: Journey? = null
         var onboardClicked = false
@@ -160,32 +164,41 @@ class JourneyUiParityTest {
 
     @Test
     fun detailsHeaderPinnedFooterAndExpandableRowsWork() {
-        val altRide = OtherWay.newBuilder()
-            .setDep(T + 360)
-            .setArr(T + 1260)
-            .setRide(
-                OtherRide.newBuilder()
-                    .setLine(testLine(Mode.MODE_TRAM, "T", "10", "BERNMOBIL"))
-                    .setHeadsign("Ostermundigen")
-                    .setBoard(testCall("Bern", 1, dep = 360))
-                    .setAlight(testCall("Zytglogge", 3, arr = 1260)),
-            )
-            .build()
-        val accessWalk = walk(0, 240, WalkKind.WALK_KIND_ACCESS) {
-            setDistanceM(280)
-            addSteps(WalkStep.newBuilder().setText("Head east on Bahnhofplatz").setKind(WalkStepKind.WALK_STEP_KIND_WALK))
-            addSteps(WalkStep.newBuilder().setText("Arrive at Bern").setKind(WalkStepKind.WALK_STEP_KIND_ARRIVE))
-        }
-        val mainRide = ride("ic1", 300, 1500) {
-            setLine(testLine(Mode.MODE_RAIL, "IC", "8", "SBB"))
-            setHeadsign("Romanshorn")
-            setFrom(testCall("Bern", 1, dep = 300).toBuilder().apply {
-                setQuay(quay.toBuilder().setLabel("7").setSectors("A-D"))
-            })
-            addIntermediate(testCall("Olten", 2, dep = 900, arr = 840))
-            setTo(testCall("Zürich HB", 4, arr = 1500))
-            addOtherWays(altRide)
-        }
+        val altRide =
+            OtherWay.newBuilder()
+                .setDep(T + 360)
+                .setArr(T + 1260)
+                .setRide(
+                    OtherRide.newBuilder()
+                        .setLine(testLine(Mode.MODE_TRAM, "T", "10", "BERNMOBIL"))
+                        .setHeadsign("Ostermundigen")
+                        .setBoard(testCall("Bern", 1, dep = 360))
+                        .setAlight(testCall("Zytglogge", 3, arr = 1260)),
+                )
+                .build()
+        val accessWalk =
+            walk(0, 240, WalkKind.WALK_KIND_ACCESS) {
+                setDistanceM(280)
+                addSteps(
+                    WalkStep.newBuilder()
+                        .setText("Head east on Bahnhofplatz")
+                        .setKind(WalkStepKind.WALK_STEP_KIND_WALK),
+                )
+                addSteps(WalkStep.newBuilder().setText("Arrive at Bern").setKind(WalkStepKind.WALK_STEP_KIND_ARRIVE))
+            }
+        val mainRide =
+            ride("ic1", 300, 1500) {
+                setLine(testLine(Mode.MODE_RAIL, "IC", "8", "SBB"))
+                setHeadsign("Romanshorn")
+                setFrom(
+                    testCall("Bern", 1, dep = 300).toBuilder().apply {
+                        setQuay(quay.toBuilder().setLabel("7").setSectors("A-D"))
+                    },
+                )
+                addIntermediate(testCall("Olten", 2, dep = 900, arr = 840))
+                setTo(testCall("Zürich HB", 4, arr = 1500))
+                addOtherWays(altRide)
+            }
         val journey = trip("detail-1", accessWalk, mainRide)
         var startClicked = false
         var savedClicked = false
@@ -196,12 +209,13 @@ class JourneyUiParityTest {
                     JourneyDetails(
                         journey = journey,
                         onBack = {},
-                        actions = JourneyActions(
-                            onFollow = { startClicked = true },
-                            onShare = {},
-                            onSave = { savedClicked = true },
-                            onTickets = {},
-                        ),
+                        actions =
+                            JourneyActions(
+                                onFollow = { startClicked = true },
+                                onShare = {},
+                                onSave = { savedClicked = true },
+                                onTickets = {},
+                            ),
                         from = "Waisenhausplatz",
                         to = "Zürich HB",
                         fare = { Text("CHF 25.50") },
@@ -243,30 +257,34 @@ class JourneyUiParityTest {
 
     @Test
     fun darkRtlAndLargeFontScaleStayUsableWithTransferLadder() {
-        val stopA = ChangeStop.newBuilder()
-            .setAlight(testCall("Bärenplatz", 2, arr = 600))
-            .setBoard(testCall("Bärenplatz", 2, dep = 720))
-            .setSpareS(120)
-            .setPlanned(true)
-            .setWalkS(0)
-            .build()
-        val stopB = ChangeStop.newBuilder()
-            .setAlight(testCall("Zytglogge", 3, arr = 660))
-            .setBoard(testCall("Zytglogge", 3, dep = 780))
-            .setSpareS(120)
-            .setPlanned(false)
-            .setWalkS(0)
-            .build()
-        val r1 = ride("t6", 300, 660) {
-            setLine(testLine(Mode.MODE_TRAM, "T", "6", "BERNMOBIL"))
-            setHeadsign("Worb Dorf")
-            addChangeStops(stopA)
-            addChangeStops(stopB)
-        }
-        val r2 = ride("t9", 720, 1200) {
-            setLine(testLine(Mode.MODE_TRAM, "T", "9", "BERNMOBIL"))
-            setHeadsign("Wabern")
-        }
+        val stopA =
+            ChangeStop.newBuilder()
+                .setAlight(testCall("Bärenplatz", 2, arr = 600))
+                .setBoard(testCall("Bärenplatz", 2, dep = 720))
+                .setSpareS(120)
+                .setPlanned(true)
+                .setWalkS(0)
+                .build()
+        val stopB =
+            ChangeStop.newBuilder()
+                .setAlight(testCall("Zytglogge", 3, arr = 660))
+                .setBoard(testCall("Zytglogge", 3, dep = 780))
+                .setSpareS(120)
+                .setPlanned(false)
+                .setWalkS(0)
+                .build()
+        val r1 =
+            ride("t6", 300, 660) {
+                setLine(testLine(Mode.MODE_TRAM, "T", "6", "BERNMOBIL"))
+                setHeadsign("Worb Dorf")
+                addChangeStops(stopA)
+                addChangeStops(stopB)
+            }
+        val r2 =
+            ride("t9", 720, 1200) {
+                setLine(testLine(Mode.MODE_TRAM, "T", "9", "BERNMOBIL"))
+                setHeadsign("Wabern")
+            }
         val journey = trip("ladder-trip", r1, r2)
 
         host.get().setContent {
@@ -306,27 +324,39 @@ class JourneyUiParityTest {
     @Config(qualifiers = "w411dp-h892dp-mdpi")
     fun resultsScreenGatingInFrenchHidesDuplicateOutsideAndOnboardWhenManualAndNoLocation() {
         val activity = host.get()
-        val bern = Place.newBuilder().setId("st:bern").setName("Bern")
-            .setKind(PlaceKind.PLACE_KIND_STATION).setPos(coord(46.9487, 7.4392)).build()
-        val zurich = Place.newBuilder().setId("st:zh").setName("Zürich HB")
-            .setKind(PlaceKind.PLACE_KIND_STATION).setPos(coord(47.3782, 8.5402)).build()
-        val leg = ride("ic1", 300, 3900) {
-            setLine(testLine(Mode.MODE_RAIL, "IC", "1", "SBB"))
-            setHeadsign("St. Gallen")
-            setFrom(testCall("Bern", 1, dep = 300))
-            setTo(testCall("Zürich HB", 4, arr = 3900))
-        }
+        val bern =
+            Place.newBuilder()
+                .setId("st:bern")
+                .setName("Bern")
+                .setKind(PlaceKind.PLACE_KIND_STATION)
+                .setPos(coord(46.9487, 7.4392))
+                .build()
+        val zurich =
+            Place.newBuilder()
+                .setId("st:zh")
+                .setName("Zürich HB")
+                .setKind(PlaceKind.PLACE_KIND_STATION)
+                .setPos(coord(47.3782, 8.5402))
+                .build()
+        val leg =
+            ride("ic1", 300, 3900) {
+                setLine(testLine(Mode.MODE_RAIL, "IC", "1", "SBB"))
+                setHeadsign("St. Gallen")
+                setFrom(testCall("Bern", 1, dep = 300))
+                setTo(testCall("Zürich HB", 4, arr = 3900))
+            }
         val first = trip("trip-1", leg)
-        val model = Planner(activity.application).apply {
-            ready = true
-            origin = bern
-            destination = zurich
-            plannedFrom = bern
-            plannedTo = zurich
-            plan = offer(first)
-            active = first
-            sheetFraction = 0.52f
-        }
+        val model =
+            Planner(activity.application).apply {
+                ready = true
+                origin = bern
+                destination = zurich
+                plannedFrom = bern
+                plannedTo = zurich
+                plan = offer(first)
+                active = first
+                sheetFraction = 0.52f
+            }
 
         activity.setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
@@ -367,40 +397,59 @@ class JourneyUiParityTest {
 
     @Test
     fun frenchResultsDelaySpeechTimeButtonAndYesterdayDateHeader() {
-        val yesterdayDep = Instant.ofEpochSecond(EngineClock.nowS().toLong())
-            .atZone(swissZone).toLocalDate().minusDays(1)
-            .atTime(10, 0).atZone(swissZone).toEpochSecond().toInt()
-        val lateFrom = StopCall.newBuilder()
-            .setQuay(
-                Quay.newBuilder().setStationName("Bern").setStationId("st:bern").setId("bern:7").setLabel("7"),
-            )
-            .setSeq(1)
-            .setAimedDep(yesterdayDep)
-            .setDep(yesterdayDep + 60)
-            .setLive(true)
-            .build()
-        val lateRide = Leg.newBuilder().setRide(
-            RideLeg.newBuilder()
-                .setTripId("ic-late")
-                .setServiceDate("20261216")
-                .setLine(testLine(Mode.MODE_RAIL, "IC", "1", "SBB"))
-                .setHeadsign("Zürich HB")
-                .setFrom(lateFrom)
-                .setTo(
-                    StopCall.newBuilder()
-                        .setQuay(Quay.newBuilder().setStationName("Zürich HB").setStationId("st:zh").setId("zh:12").setLabel("12"))
-                        .setSeq(2)
-                        .setAimedArr(yesterdayDep + 3600)
-                        .setArr(yesterdayDep + 3600),
-                ),
-        ).build()
+        val yesterdayDep =
+            Instant.ofEpochSecond(EngineClock.nowS().toLong())
+                .atZone(swissZone)
+                .toLocalDate()
+                .minusDays(1)
+                .atTime(10, 0)
+                .atZone(swissZone)
+                .toEpochSecond()
+                .toInt()
+        val lateFrom =
+            StopCall.newBuilder()
+                .setQuay(
+                    Quay.newBuilder().setStationName("Bern").setStationId("st:bern").setId("bern:7").setLabel("7"),
+                )
+                .setSeq(1)
+                .setAimedDep(yesterdayDep)
+                .setDep(yesterdayDep + 60)
+                .setLive(true)
+                .build()
+        val lateRide =
+            Leg.newBuilder()
+                .setRide(
+                    RideLeg.newBuilder()
+                        .setTripId("ic-late")
+                        .setServiceDate("20261216")
+                        .setLine(testLine(Mode.MODE_RAIL, "IC", "1", "SBB"))
+                        .setHeadsign("Zürich HB")
+                        .setFrom(lateFrom)
+                        .setTo(
+                            StopCall.newBuilder()
+                                .setQuay(
+                                    Quay.newBuilder()
+                                        .setStationName("Zürich HB")
+                                        .setStationId("st:zh")
+                                        .setId("zh:12")
+                                        .setLabel("12"),
+                                )
+                                .setSeq(2)
+                                .setAimedArr(yesterdayDep + 3600)
+                                .setArr(yesterdayDep + 3600),
+                        ),
+                )
+                .build()
         // Past services show "Left … ago" only. Pair yesterday's service with
         // a live departure so the assertions exercise both states.
         val yesterdayTrip = trip("yesterday", lateRide)
         val dep = EngineClock.nowS().toInt() + 300
-        val upcoming = lateRide.ride.toBuilder().setTripId("ic-current")
-            .setFrom(lateFrom.toBuilder().setAimedDep(dep).setDep(dep + 60))
-            .setTo(lateRide.ride.to.toBuilder().setAimedArr(dep + 3600).setArr(dep + 3600))
+        val upcoming =
+            lateRide.ride
+                .toBuilder()
+                .setTripId("ic-current")
+                .setFrom(lateFrom.toBuilder().setAimedDep(dep).setDep(dep + 120))
+                .setTo(lateRide.ride.to.toBuilder().setAimedArr(dep + 3600).setArr(dep + 3600))
         val lateTrip = trip("late-1", Leg.newBuilder().setRide(upcoming).build())
         var timeClicked = false
 
@@ -418,8 +467,8 @@ class JourneyUiParityTest {
         }
         awaitFrenchDictionary()
 
-        ui.onNodeWithContentDescription("1 minute de retard").assertExists()
-        ui.onNodeWithContentDescription("1 minute late").assertDoesNotExist()
+        ui.onNodeWithContentDescription("2 minutes de retard").assertExists()
+        ui.onNodeWithContentDescription("2 minutes late").assertDoesNotExist()
         ui.onNodeWithText("Hier").assertIsDisplayed()
         ui.onNodeWithContentDescription("Date et heure").performClick()
         assertTrue(timeClicked)
@@ -427,41 +476,46 @@ class JourneyUiParityTest {
 
     @Test
     fun frenchDetailsSideTextDirectionAndCrossStationTransfer() {
-        val tramRide = ride("t9", 300, 900) {
-            setLine(testLine(Mode.MODE_TRAM, "T", "9", "BERNMOBIL"))
-            setHeadsign("Wabern")
-            setTowards("Hirschengraben")
-            setBearing(90f)
-            setFrom(
-                testCall("Bern", 1, dep = 300).toBuilder().apply {
-                    setQuay(
-                        quay.toBuilder().setLabel("B").setSide(
-                            QuaySide.newBuilder()
-                                .setSide(Compass.COMPASS_E)
-                                .setOf(SideOf.SIDE_OF_TRAM_TRACK)
-                                .setStreet("Bahnhofplatz")
-                                .setText("east side of Bahnhofplatz"),
-                        ),
-                    )
-                },
-            )
-            setTo(testCall("Zytglogge", 3, arr = 900))
-        }
-        val crossTransfer = trip(
-            "detail-fr",
-            tramRide,
-            walk(900, 0),
-            ride("s3", 1200, 1800) {
-                setLine(testLine(Mode.MODE_BUS, "B", "12", "VBZ"))
-                setHeadsign("Länggasse")
+        val tramRide =
+            ride("t9", 300, 900) {
+                setLine(testLine(Mode.MODE_TRAM, "T", "9", "BERNMOBIL"))
+                setHeadsign("Wabern")
+                setTowards("Hirschengraben")
+                setBearing(90f)
                 setFrom(
-                    testCall("Bern, Zytglogge", 1, dep = 1200).toBuilder().apply {
-                        setQuay(quay.toBuilder().setLabel("A"))
+                    testCall("Bern", 1, dep = 300).toBuilder().apply {
+                        setQuay(
+                            quay
+                                .toBuilder()
+                                .setLabel("B")
+                                .setSide(
+                                    QuaySide.newBuilder()
+                                        .setSide(Compass.COMPASS_E)
+                                        .setOf(SideOf.SIDE_OF_TRAM_TRACK)
+                                        .setStreet("Bahnhofplatz")
+                                        .setText("east side of Bahnhofplatz"),
+                                ),
+                        )
                     },
                 )
-                setTo(testCall("Länggasse", 4, arr = 1800))
-            },
-        )
+                setTo(testCall("Zytglogge", 3, arr = 900))
+            }
+        val crossTransfer =
+            trip(
+                "detail-fr",
+                tramRide,
+                walk(900, 0),
+                ride("s3", 1200, 1800) {
+                    setLine(testLine(Mode.MODE_BUS, "B", "12", "VBZ"))
+                    setHeadsign("Länggasse")
+                    setFrom(
+                        testCall("Bern, Zytglogge", 1, dep = 1200).toBuilder().apply {
+                            setQuay(quay.toBuilder().setLabel("A"))
+                        },
+                    )
+                    setTo(testCall("Länggasse", 4, arr = 1800))
+                },
+            )
 
         host.get().setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {

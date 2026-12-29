@@ -9,7 +9,9 @@ nonisolated struct FlatView: Sendable {
     init(_ c: MapCamera) {
         camera = c
         let world = 512 * pow(2, c.zoom), p = c.projection
-        func seen(_ v: SIMD4<Double>) -> SIMD3<Double> { SIMD3((v.x + v.w) / 2, (v.w - v.y) / 2, v.w) }
+        func seen(_ v: SIMD4<Double>) -> SIMD3<Double> {
+            SIMD3((v.x + v.w) / 2, (v.w - v.y) / 2, v.w)
+        }
         from = simd_double3x3(seen(p.columns.0) * world, seen(p.columns.1) * world, seen(p.columns.3))
     }
 
@@ -17,13 +19,22 @@ nonisolated struct FlatView: Sendable {
     func away(_ now: MapCamera) -> Double {
         let a = LocalFrame(camera.middle), b = LocalFrame(now.middle), points = 512 * pow(2, max(camera.zoom, now.zoom))
         let turn = abs((now.bearing - camera.bearing).remainder(dividingBy: 360))
-        return max(hypot(a.x - b.x, a.y - b.y) * points / (min(now.size.width, now.size.height) / 2), abs(now.zoom - camera.zoom), turn / 45, abs(now.pitch - camera.pitch) / 20)
+        return max(
+            hypot(a.x - b.x, a.y - b.y) * points / (min(now.size.width, now.size.height) / 2),
+            abs(now.zoom - camera.zoom),
+            turn / 45,
+            abs(now.pitch - camera.pitch) / 20
+        )
     }
 
     /// The same for a frame's shaders, from metres round the eye (x, y, 1). How high something is does not count: it has the colour of the ground under it.
     func seen(from f: WorldFrame) -> simd_float3x3 {
         let m = f.anchor.metre, x = f.anchor.x + f.eye.x * m, y = f.anchor.y - f.eye.y * m
-        let c = simd_double3x3(from.columns.0 * m, -from.columns.1 * m, from.columns.0 * x + from.columns.1 * y + from.columns.2)
+        let c = simd_double3x3(
+            from.columns.0 * m,
+            -from.columns.1 * m,
+            from.columns.0 * x + from.columns.1 * y + from.columns.2
+        )
         return simd_float3x3(SIMD3<Float>(c.columns.0), SIMD3<Float>(c.columns.1), SIMD3<Float>(c.columns.2))
     }
 }

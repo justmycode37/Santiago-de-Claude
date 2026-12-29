@@ -78,7 +78,8 @@ nonisolated struct TrainLayout: Sendable {
         if car.coach == nil && car.idx < TrainLayout.filler { return [] }
         if let c = car.coach, c.kind == .loco || c.kind == .luggage || c.kind == .other { return [] }
         let L = car.s1 - car.s0
-        let ia = car.noseA ? TrainLayout.noseDoorM : TrainLayout.doorInM, ib = car.noseB ? TrainLayout.noseDoorM : TrainLayout.doorInM
+        let ia = car.noseA ? TrainLayout.noseDoorM : TrainLayout.doorInM,
+            ib = car.noseB ? TrainLayout.noseDoorM : TrainLayout.doorInM
         let at = L > ia + ib + 2 ? [car.s0 + ia, car.s1 - ib] : [(car.s0 + car.s1) / 2]
         return at.map { s in
             let p = self.at(s)
@@ -92,7 +93,7 @@ nonisolated struct TrainLayout: Sendable {
     private static func nearestOn(_ line: [XY], _ p: XY) -> (q: XY, d: Double, end: Bool) {
         var best = (q: line[0], d: Double.infinity, end: false)
         let n = line.count - 1
-        for i in 0..<max(0, n) {
+        for i in 0 ..< max(0, n) {
             let a = line[i], ab = line[i + 1] - a
             let L2 = max(ab.x * ab.x + ab.y * ab.y, 1e-9)
             let raw = ((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / L2, t = max(0, min(1, raw))
@@ -108,7 +109,7 @@ nonisolated struct TrainLayout: Sendable {
 
     private static func trackDir(_ line: [XY], _ q: XY) -> XY {
         var best = 0, bd = Double.infinity
-        for i in 0..<max(0, line.count - 1) {
+        for i in 0 ..< max(0, line.count - 1) {
             let d = nearestOn([line[i], line[i + 1]], q).d
             if d < bd { bd = d; best = i }
         }
@@ -116,22 +117,37 @@ nonisolated struct TrainLayout: Sendable {
         return d / max(d.length, 1e-9)
     }
 
-    private static func tracksOf(_ model: Station3D.Model, _ key: String, _ level: Double?) -> (tagged: [Station3D.Track], all: [Station3D.Track]) {
-        let all = model.tracks.filter { $0.line.count >= 2 && $0.kind != "tram" && (level == nil || StationRouter.jsRound($0.level) == StationRouter.jsRound(level!)) }
+    private static func tracksOf(_ model: Station3D.Model, _ key: String,
+                                 _ level: Double?) -> (tagged: [Station3D.Track], all: [Station3D.Track])
+    {
+        let all = model.tracks
+            .filter {
+                $0.line.count >= 2 && $0
+                    .kind != "tram" &&
+                    (level == nil || StationRouter.jsRound($0.level) == StationRouter.jsRound(level!))
+            }
         return (all.filter { $0.ref != nil && StationRouter.platformKey($0.ref) == key }, all)
     }
 
-    private static func nearestTrack(_ model: Station3D.Model, _ key: String, _ p: XY) -> (q: XY, d: Double, line: [XY])? {
+    private static func nearestTrack(_ model: Station3D.Model, _ key: String,
+                                     _ p: XY) -> (q: XY, d: Double, line: [XY])?
+    {
         func pick(_ ts: [Station3D.Track], _ within: Double) -> (q: XY, d: Double, line: [XY])? {
             var best: (q: XY, d: Double, line: [XY])?
-            for t in ts { let n = nearestOn(t.line, p); if n.d < within && (best == nil || n.d < best!.d) { best = (n.q, n.d, t.line) } }
+            for t in ts { let n = nearestOn(t.line, p); if n.d < within && (best == nil || n.d < best!.d) { best = (
+                n.q,
+                n.d,
+                t.line
+            ) } }
             return best
         }
         let (tagged, all) = tracksOf(model, key, nil)
         return pick(tagged, trackNearM * 2) ?? pick(all, trackNearM)
     }
 
-    private static func platformTracks(_ model: Station3D.Model, _ key: String, _ level: Double, _ E: [XY]) -> [Station3D.Track] {
+    private static func platformTracks(_ model: Station3D.Model, _ key: String, _ level: Double,
+                                       _ E: [XY]) -> [Station3D.Track]
+    {
         let (tagged, all) = tracksOf(model, key, level)
         let own = tagged.filter { t in E.contains { nearestOn(t.line, $0).d < trackNearM * 2 } }
         if !own.isEmpty { return own }
@@ -158,7 +174,8 @@ nonisolated struct TrainLayout: Sendable {
             var cur: Station3D.SectorSpan? = rest.first(where: isStart) ?? rest.first
             while let c = cur {
                 chain.append(c)
-                if let i = rest.firstIndex(where: { $0.a == c.a && $0.b == c.b && $0.name == c.name }) { rest.remove(at: i) }
+                if let i = rest
+                    .firstIndex(where: { $0.a == c.a && $0.b == c.b && $0.name == c.name }) { rest.remove(at: i) }
                 let end = c.b
                 cur = rest.first { ($0.a - end).length < 1 }
             }
@@ -191,17 +208,22 @@ nonisolated struct TrainLayout: Sendable {
         let g0 = (c[0] - c[1]) * 0.5, g1 = (c[c.count - 1] - c[c.count - 2]) * 0.5
         let pts = [c[0] + g0] + c + [c[c.count - 1] + g1]
         var acc = [0.0]
-        for i in 1..<pts.count { acc.append(acc[i - 1] + (pts[i] - pts[i - 1]).length) }
+        for i in 1 ..< pts.count { acc.append(acc[i - 1] + (pts[i] - pts[i - 1]).length) }
         let last = order.count - 1
         let secs = order.enumerated().map { i, m in
-            (m.name, i == 0 ? acc[0] : (acc[i] + acc[i + 1]) / 2, i == last ? acc[i + 2] : (acc[i + 1] + acc[i + 2]) / 2)
+            (
+                m.name,
+                i == 0 ? acc[0] : (acc[i] + acc[i + 1]) / 2,
+                i == last ? acc[i + 2] : (acc[i + 1] + acc[i + 2]) / 2
+            )
         }
         return (pts, secs)
     }
 
     /// For a platform without sectors: the stretch of its track along its walkway, as one unnamed span.
     private static func lineOfStop(_ model: Station3D.Model, _ key: String) -> Edge? {
-        guard let stop = model.stops.first(where: { $0.mode == "train" && StationRouter.platformKey($0.ref) == key }) else { return nil }
+        guard let stop = model.stops.first(where: { $0.mode == "train" && StationRouter.platformKey($0.ref) == key })
+        else { return nil }
         let ns = stop.nodes.compactMap { $0 >= 0 && $0 < model.graph.nodes.count ? model.graph.nodes[$0].xy : nil }
         guard ns.count >= 2 else { return nil }
         let (tagged, all) = tracksOf(model, key, stop.level)
@@ -213,10 +235,10 @@ nonisolated struct TrainLayout: Sendable {
         }
         guard let line else { return nil }
         var acc = [0.0]
-        for i in 1..<line.count { acc.append(acc[i - 1] + (line[i] - line[i - 1]).length) }
+        for i in 1 ..< line.count { acc.append(acc[i - 1] + (line[i] - line[i - 1]).length) }
         func sOf(_ p: XY) -> Double {
             var best = Double.infinity, s = 0.0
-            for i in 0..<(line.count - 1) {
+            for i in 0 ..< (line.count - 1) {
                 let n = nearestOn([line[i], line[i + 1]], p)
                 if n.d < best { best = n.d; s = acc[i] + (n.q - line[i]).length }
             }
@@ -239,8 +261,15 @@ nonisolated struct TrainLayout: Sendable {
     /// Lays a train along platform `ref`. `coaches`: the formation at this stop (nil: not known, the train fills
     /// `sectors`); `approx`: without sectors in the model, along the platform's own line (a guess, for drawing only);
     /// `around` / `maxLen`: without coaches, only that much of the stretch, nearest `around`.
-    static func layout(_ model: Station3D.Model, ref: String, coaches: [TrainCoach]?, sectors: [String] = [], approx: Bool = false,
-                       around: XY? = nil, maxLen: Double? = nil) -> TrainLayout? {
+    static func layout(
+        _ model: Station3D.Model,
+        ref: String,
+        coaches: [TrainCoach]?,
+        sectors: [String] = [],
+        approx: Bool = false,
+        around: XY? = nil,
+        maxLen: Double? = nil
+    ) -> TrainLayout? {
         let key = StationRouter.platformKey(ref)
         var edge = edgeOf(model, key)
         let isApprox = edge == nil && approx
@@ -250,7 +279,7 @@ nonisolated struct TrainLayout: Sendable {
         let level = stop?.level ?? 0
         let E = edge.pts
         var acc = [0.0]
-        for i in 1..<E.count { acc.append(acc[i - 1] + (E[i] - E[i - 1]).length) }
+        for i in 1 ..< E.count { acc.append(acc[i - 1] + (E[i] - E[i - 1]).length) }
         let used = platformTracks(model, key, level, E), lines = used.map(\.line)
         func normal(_ i: Int) -> XY {
             let d = E[min(E.count - 1, i + 1)] - E[max(0, i - 1)], l = max(d.length, 1e-9)
@@ -275,7 +304,14 @@ nonisolated struct TrainLayout: Sendable {
             L.side = XY(-d.y, d.x)
         }
         let secByName = Dictionary(edge.secs.map { ($0.name.uppercased(), $0) }, uniquingKeysWith: { _, b in b })
-        L.sectors = edge.secs.map { s in Sector(name: s.name, s0: s.s0, s1: s.s1, a: L.at(s.s0), b: L.at(s.s1), mid: L.at((s.s0 + s.s1) / 2)) }
+        L.sectors = edge.secs.map { s in Sector(
+            name: s.name,
+            s0: s.s0,
+            s1: s.s1,
+            a: L.at(s.s0),
+            b: L.at(s.s1),
+            mid: L.at((s.s0 + s.s1) / 2)
+        ) }
         let lo = edge.secs.map(\.s0).min() ?? 0, hi = edge.secs.map(\.s1).max() ?? 0
         func span(_ names: [String]) -> (Double, Double)? {
             if isApprox { return (lo, hi) }
@@ -298,8 +334,10 @@ nonisolated struct TrainLayout: Sendable {
             var u = 0.0
             for c in cs { U.append(u); mids.append(u + c.length / 2); u += c.length }
             let total = u
-            let pairs: [(Double, Double)] = cs.indices.compactMap { i in target[i].map { (mids[i], ($0.0 + $0.1) / 2) } }
-            let mu = pairs.reduce(0) { $0 + $1.0 } / Double(pairs.count), mc = pairs.reduce(0) { $0 + $1.1 } / Double(pairs.count)
+            let pairs: [(Double, Double)] = cs.indices
+                .compactMap { i in target[i].map { (mids[i], ($0.0 + $0.1) / 2) } }
+            let mu = pairs.reduce(0) { $0 + $1.0 } / Double(pairs.count),
+                mc = pairs.reduce(0) { $0 + $1.1 } / Double(pairs.count)
             let cov = pairs.reduce(0) { $0 + ($1.0 - mu) * ($1.1 - mc) }
             let sgn: Double = cov < 0 ? -1 : 1
             var s0 = pairs.reduce(0) { $0 + $1.1 - sgn * $1.0 } / Double(pairs.count)
@@ -312,12 +350,15 @@ nonisolated struct TrainLayout: Sendable {
         } else {
             var st = span(sectors)
             if let s = st, isApprox {
-                let mid = (s.0 + s.1) / 2, half = min(around != nil && maxLen != nil ? .infinity : 160, max(10, (s.1 - s.0) / 2 - 6))
+                let mid = (s.0 + s.1) / 2, half = min(
+                    around != nil && maxLen != nil ? .infinity : 160,
+                    max(10, (s.1 - s.0) / 2 - 6)
+                )
                 st = (mid - half, mid + half)
             }
             if let s = st, let around, let maxLen, s.1 - s.0 > maxLen {
                 var best = Double.infinity, sa = (s.0 + s.1) / 2
-                for i in 0..<(E.count - 1) {
+                for i in 0 ..< (E.count - 1) {
                     let n = nearestOn([E[i], E[i + 1]], around)
                     if n.d < best { best = n.d; sa = acc[i] + (n.q - E[i]).length }
                 }
@@ -326,7 +367,7 @@ nonisolated struct TrainLayout: Sendable {
             }
             guard let s = st else { return L }
             let n = max(2, Int(((s.1 - s.0) / coachM).rounded())), len = (s.1 - s.0) / Double(n)
-            for i in 0..<n {
+            for i in 0 ..< n {
                 let p = s.0 + Double(i) * len, q = p + len
                 cars.append(Car(coach: nil, idx: filler + i, s0: p, s1: q, a: L.at(p), b: L.at(q)))
             }
@@ -349,7 +390,15 @@ nonisolated struct TrainLayout: Sendable {
 
     /// A tram or a bus at its stop: its front at the end of the stop's edge (or at the pole), pointing the way it goes.
     /// Nil when the way it goes or where the stop is is not known. `at`: where the stop is by the timetable.
-    static func atStop(_ model: Station3D.Model, kind: Kind, uic: String, ref: String, at local: XY?, heading: Double?, level: Double? = nil) -> TrainLayout? {
+    static func atStop(
+        _ model: Station3D.Model,
+        kind: Kind,
+        uic: String,
+        ref: String,
+        at local: XY?,
+        heading: Double?,
+        level: Double? = nil
+    ) -> TrainLayout? {
         let stops = model.stops.filter { $0.uic == uic && $0.mode != "train" }
         let stop = stops.first { !ref.isEmpty && StationRouter.platformKey($0.ref) == StationRouter.platformKey(ref) }
             ?? (local.flatMap { l in stops.min { ($0.xy - l).length < ($1.xy - l).length } } ?? stops.first)
@@ -357,7 +406,9 @@ nonisolated struct TrainLayout: Sendable {
         let level = stop?.level ?? level ?? 0, h = XY(sin(heading * .pi / 180), cos(heading * .pi / 180))
         var best: (q: XY, d: Double, line: [XY])?
         if kind == .tram {
-            for t in model.tracks where (t.kind == "tram" || t.kind == "light_rail") && abs(t.level - level) < 0.6 && t.line.count >= 2 {
+            for t in model.tracks
+                where (t.kind == "tram" || t.kind == "light_rail") && abs(t.level - level) < 0.6 && t.line.count >= 2
+            {
                 let n = nearestOn(t.line, pole)
                 if n.d < (best?.d ?? 12) { best = (n.q, n.d, t.line) }
             }
@@ -372,8 +423,20 @@ nonisolated struct TrainLayout: Sendable {
         }
         let far = along.count > 1 && along.max()! - along.min()! >= 10 ? along.max()! : 0
         let front = (best?.q ?? pole + XY(-h.y, h.x) * kerbM) + dir * far, back = front - dir * L
-        var out = TrainLayout(kind: kind, ref: ref, level: level, sectors: [], cars: [], side: XY(dir.y, -dir.x), edge: [back, front], acc: [0, L],
-                              off: [.zero, .zero], guessed: best == nil && kind == .tram, approx: false, narrow: false)
+        var out = TrainLayout(
+            kind: kind,
+            ref: ref,
+            level: level,
+            sectors: [],
+            cars: [],
+            side: XY(dir.y, -dir.x),
+            edge: [back, front],
+            acc: [0, L],
+            off: [.zero, .zero],
+            guessed: best == nil && kind == .tram,
+            approx: false,
+            narrow: false
+        )
         var s = 0.0
         for (i, m) in parts.enumerated() {
             out.cars.append(Car(coach: nil, idx: -1, s0: s, s1: s + m, a: back + dir * s, b: back + dir * (s + m),

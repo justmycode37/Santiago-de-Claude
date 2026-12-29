@@ -21,10 +21,11 @@ nonisolated enum AppLink: Equatable, Sendable {
     init?(_ url: URL) {
         guard !url.isFileURL, let scheme = url.scheme?.lowercased() else { return nil }
         if scheme == "geo" { self = .share(.init(text: url.absoluteString)); return }
-        if SharedJourney.isLink(url) { self = .journey(url); return }
         guard scheme == OutsideLink.scheme || url.host() == Self.web else { return nil }
         if let page = url.fragment(percentEncoded: true).flatMap(Self.init(pageHash:)) { self = page; return }
-        if let go = url.fragment(percentEncoded: true).flatMap({ OutsideLink(hash: "#" + $0) }) { self = .go(go); return }
+        if let go = url.fragment(percentEncoded: true)
+            .flatMap({ OutsideLink(hash: "#" + $0) }) { self = .go(go); return }
+        if SharedJourney.isLink(url) { self = .journey(url); return }
         guard let shared = SharedPlace.shared(url: url) else { return nil }
         self = .share(shared)
     }
@@ -32,10 +33,12 @@ nonisolated enum AppLink: Equatable, Sendable {
     /// As the web app's `hashId` reads them: the whole rest is the id, percent-encoded.
     private init?(pageHash hash: String) {
         func id(_ prefix: String) -> String? {
-            guard hash.hasPrefix(prefix), let id = String(hash.dropFirst(prefix.count)).removingPercentEncoding, !id.isEmpty, id.count <= 200 else { return nil }
+            guard hash.hasPrefix(prefix), let id = String(hash.dropFirst(prefix.count)).removingPercentEncoding,
+                  !id.isEmpty, id.count <= 200 else { return nil }
             return id
         }
-        if hash == "hikes" { self = .hikes } else if let e = id("event/") { self = .event(e) } else if let h = id("hike/") { self = .hike(h) }
+        if hash == "hikes" { self = .hikes } else if let e = id("event/") { self = .event(e) }
+        else if let h = id("hike/") { self = .hike(h) }
         else if let m = hash.wholeMatch(of: #/skiday/([^/]+)(?:/(\d{4}-\d\d-\d\d))?/#) {
             guard let area = m.1.removingPercentEncoding, area.count <= 200 else { return nil }
             self = .skiDay(area, day: m.2.map(String.init))

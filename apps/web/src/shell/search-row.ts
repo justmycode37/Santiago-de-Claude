@@ -2,12 +2,22 @@
 // and in grey what else is worth knowing. The same on the page of connections and in the sheet over the map.
 import type { Journey } from '../engine-journey.ts';
 import { rowNotes } from '../app/journey-notes.ts';
-import { fmtTime, hasForecast, isOnboard, isRide, kDur, lateMin, liveMs, startOf, endOf, stopName } from '../app/journey-steps.ts';
+import { fmtTime, isOnboard, isRide, kDur, lateMin, liveMs, startOf, endOf, stopName } from '../app/journey-steps.ts';
 import { rideTrouble } from '../app/ride-trouble.ts';
 import { h, kBtn, kDelay, kIcon, kPlat, kSaid, nameSpan, quayOf } from '../app/sheet.ts';
-import { buildChain, changesText, joinRow, leavePhrase, outside, rowSpares, spanOf, stepsOf } from '../app/sheet-content.ts';
+import {
+  buildChain,
+  changesText,
+  joinRow,
+  leavePhrase,
+  outsideText,
+  rowSpares,
+  spanOf,
+  stepsOf,
+} from '../app/sheet-content.ts';
 import { journey } from '../app/state.ts';
 import { meetingOf } from '../join-trip.ts';
+import { saidLate } from '../said.ts';
 import { SETTINGS } from '../settings.ts';
 import { shownSpan } from '../util.ts';
 import { openJourney } from './trip.ts';
@@ -16,13 +26,17 @@ function chain(el: HTMLElement): HTMLElement {
   const links: HTMLElement[] = [];
   for (const kid of [...el.children] as HTMLElement[]) {
     const via = kid.matches('.chain-via') && !!links.length && !links.at(-1)!.lastElementChild?.matches('.sr-only');
-    if (!links.length || kid.matches('.chain-sep') || via) links.push(h('span', 'chain-link', ...(via ? [kIcon('right', 12, 'chain-sep'), kSaid(', ')] : [])));
+    if (!links.length || kid.matches('.chain-sep') || via)
+      links.push(h('span', 'chain-link', ...(via ? [kIcon('right', 12, 'chain-sep'), kSaid(', ')] : [])));
     links.at(-1)!.append(kid);
   }
   el.replaceChildren(...links);
   return el;
 }
-export interface RowState { text: string; kind: 'cancelled' | 'gone' | 'soon' | '' }
+export interface RowState {
+  text: string;
+  kind: 'cancelled' | 'gone' | 'soon' | '';
+}
 /** What is said of when to leave: nothing an hour ahead or more, then the times stand at the top. */
 export function rowState(o: { cancelled: boolean; aboard: boolean; secs: number; phrase: string }): RowState {
   if (o.cancelled) return { text: 'Cancelled', kind: 'cancelled' };
@@ -30,25 +44,58 @@ export function rowState(o: { cancelled: boolean; aboard: boolean; secs: number;
   return { text: o.phrase, kind: o.secs < -45 ? 'gone' : o.phrase ? 'soon' : '' };
 }
 export function connectionRow(conn: Journey, now: number): HTMLElement {
-  const { extraChangeMin, lessOutside } = SETTINGS.prefs(), rides = conn.parts.filter(isRide), first = rides[0], steps = stepsOf(conn), aboard = isOnboard(conn);
-  const span = spanOf(conn, startOf(steps, conn), endOf(steps, conn)), t0 = span.t0, t1 = Math.max(span.t1, t0 + 60000), walks = span.own || steps[0]?.type === 'walk';
-  const notes = rowNotes(conn, extraChangeMin || 0, rowSpares(steps)), cancelled = notes.cancelled && !aboard;
-  const boards = first && !aboard ? liveMs(first.from, 'dep') : null, secs = ((walks || boards == null ? t0 : boards) - now) / 1000;
-  const trouble = cancelled ? null : rides.flatMap((r) => ((t) => (t && t !== 'cancelled' ? [stopName(r[t])] : []))(rideTrouble(r)))[0];
+  const out = outsideText(conn),
+    rides = conn.parts.filter(isRide),
+    first = rides[0],
+    steps = stepsOf(conn),
+    aboard = isOnboard(conn);
+  const span = spanOf(conn, startOf(steps, conn), endOf(steps, conn)),
+    t0 = span.t0,
+    t1 = Math.max(span.t1, t0 + 60000),
+    walks = span.own || steps[0]?.type === 'walk';
+  const notes = rowNotes(conn, rowSpares(steps)),
+    cancelled = notes.cancelled && !aboard;
+  const boards = first && !aboard ? liveMs(first.from, 'dep') : null,
+    secs = ((walks || boards == null ? t0 : boards) - now) / 1000;
+  const trouble = cancelled
+    ? null
+    : rides.flatMap((r) => ((t) => (t && t !== 'cancelled' ? [stopName(r[t])] : []))(rideTrouble(r)))[0];
   // (nobody is to set out on one that cannot be made: when it leaves, and in red why it does not work)
-  const lost = !aboard && secs >= -45 && (!!trouble || notes.flag === 'missed'), state = rowState({ cancelled, aboard, secs, phrase: lost ? '' : leavePhrase(secs, walks) });
-  const times = h('span', 'jt-times', h('span', null, `${fmtTime(t0)} – ${fmtTime(span.t1)}`)), dur = h('span', 'jt-dur', kDur(shownSpan(t0, t1))), meeting = meetingOf(conn);
-  const flag = (cls: string, ...kids: (Node | string)[]) => h('strong', 'jt-flag ' + cls, kIcon('alert', 15), h('span', null, ...kids));
-  const board = boards != null && walks && !cancelled ? h('span', null, `Board ${fmtTime(boards)}`) : null, late = first && boards != null && !cancelled && hasForecast(first.from, 'dep') ? lateMin(first.from, 'dep') : 0;
-  const row = kBtn(`jt${state.kind === 'gone' || cancelled ? ' gone' : ''}${cancelled ? ' off' : ''}`, null, () => openJourney(conn),
-    h('span', 'jt-top', state.text ? h('span', 'jt-state ' + state.kind, state.text) : times, dur), state.text ? times : null,
-    h('span', 'jt-way', chain(buildChain(steps, conn, Infinity, true)), !aboard && !cancelled && first ? kPlat(quayOf({ s: first }, 'dep'), true) : null),
-    h('span', 'jt-more', h('span', 'jt-words', h('span', null, changesText(rides.length)), board && ' · ', board), late >= 2 || late < 0 ? kDelay(late) : null,
+  const lost = !aboard && secs >= -45 && (!!trouble || notes.flag === 'missed'),
+    state = rowState({ cancelled, aboard, secs, phrase: lost ? '' : leavePhrase(secs, walks) });
+  const times = h('span', 'jt-times', h('span', null, `${fmtTime(t0)} – ${fmtTime(span.t1)}`)),
+    dur = h('span', 'jt-dur', kDur(shownSpan(t0, t1))),
+    meeting = meetingOf(conn);
+  const flag = (cls: string, ...kids: (Node | string)[]) =>
+    h('strong', 'jt-flag ' + cls, kIcon('alert', 15), h('span', null, ...kids));
+  const board = boards != null && walks && !cancelled ? h('span', null, `Board ${fmtTime(boards)}`) : null,
+    late = first && boards != null && !cancelled ? saidLate(first) : 0;
+  const row = kBtn(
+    `jt${state.kind === 'gone' || cancelled ? ' gone' : ''}${cancelled ? ' off' : ''}`,
+    null,
+    () => openJourney(conn),
+    h('span', 'jt-top', state.text ? h('span', 'jt-state ' + state.kind, state.text) : times, dur),
+    state.text ? times : null,
+    h(
+      'span',
+      'jt-way',
+      chain(buildChain(steps, conn, Infinity, true)),
+      !aboard && !cancelled && first ? kPlat(quayOf({ s: first }, 'dep'), true) : null,
+    ),
+    h(
+      'span',
+      'jt-more',
+      h('span', 'jt-words', h('span', null, changesText(rides.length)), board && ' · ', board),
+      late >= 2 || late < 0 ? kDelay(late) : null,
       trouble ? flag('missed', 'No longer stops at ', nameSpan(trouble)) : null,
-      notes.flag ? flag(notes.flag, notes.flag === 'tight' ? 'Tight connection' : 'Missed connection') : null),
+      notes.flag ? flag(notes.flag, notes.flag === 'tight' ? 'Tight connection' : 'Missed connection') : null,
+    ),
     ...(meeting ? joinRow(meeting) : []),
-    notes.alert ? h('span', 'jt-note ' + notes.alert.severity, kIcon('alert', 15), h('span', null, notes.alert.text)) : null,
-    lessOutside ? h('span', 'jt-note', kIcon('temp', 15), h('span', null, `${Math.round(outside(conn).secs / 60)} min outside`)) : null);
+    notes.alert
+      ? h('span', 'jt-note ' + notes.alert.severity, kIcon('alert', 15), h('span', null, notes.alert.text))
+      : null,
+    out ? h('span', 'jt-note', kIcon('temp', 15), h('span', null, out)) : null,
+  );
   if (conn !== journey.conn || document.documentElement.hasAttribute('data-list')) return row; // (said only in the sheet over the map)
   row.setAttribute('aria-current', 'true');
   dur.prepend(kSaid('Shown on the map'), kIcon('map', 14));

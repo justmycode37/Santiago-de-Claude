@@ -12,19 +12,30 @@ extension EnvironmentValues {
 
 extension View {
     /// Places what is inside as the camera's picture lies, left to right in every language: the street is not turned round with the text.
-    func onPicture() -> some View { modifier(PictureSpace()) }
+    func onPicture() -> some View {
+        modifier(PictureSpace())
+    }
     /// Words on the picture: in the language's own direction again.
-    func wordsOnPicture() -> some View { modifier(PictureWords()) }
+    func wordsOnPicture() -> some View {
+        modifier(PictureWords())
+    }
 }
 
 private struct PictureSpace: ViewModifier {
     @Environment(\.layoutDirection) private var direction
-    func body(content: Content) -> some View { content.environment(\.readingDirection, direction).environment(\.layoutDirection, .leftToRight) }
+    func body(content: Content) -> some View {
+        content.environment(\.readingDirection, direction).environment(
+            \.layoutDirection,
+            .leftToRight
+        )
+    }
 }
 
 private struct PictureWords: ViewModifier {
     @Environment(\.readingDirection) private var direction
-    func body(content: Content) -> some View { content.environment(\.layoutDirection, direction) }
+    func body(content: Content) -> some View {
+        content.environment(\.layoutDirection, direction)
+    }
 }
 
 extension Glass {
@@ -132,25 +143,35 @@ struct GuidanceCard: View {
         .clipShape(.rect(cornerRadius: 30, style: .continuous))
         .glassEffect(.overPicture, in: .rect(cornerRadius: 30))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text([title, subtitle, turn.map(GuidanceMath.turnWords) ?? ""].filter { !$0.isEmpty }.joined(separator: ". ")))
+        .accessibilityLabel(Text([title, subtitle, turn.map(GuidanceMath.turnWords) ?? ""].filter { !$0.isEmpty }
+                .joined(separator: ". ")))
         .accessibilityAddTraits(.updatesFrequently)
     }
 
     private var content: some View {
         // (the arrow over the words where they need the width)
-        let layout = typeSize >= .accessibility3 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 14))
+        let layout = typeSize >= .accessibility3 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) :
+            AnyLayout(HStackLayout(spacing: 14))
         return layout {
             Group {
                 if let turn, !mine {
-                    Image(systemName: "arrow.up").foregroundStyle(Palette.accentInk).rotationEffect(.degrees(turn + up.degrees)).animation(still ? nil : .smooth(duration: 0.2), value: turn)
-                } else { Image(systemName: symbol).foregroundStyle(mine ? AnyShapeStyle(yours) : AnyShapeStyle(.primary)).contentTransition(.symbolEffect(.replace)) }
+                    Image(systemName: "arrow.up").foregroundStyle(Palette.accentInk)
+                        .rotationEffect(.degrees(turn + up.degrees)).animation(
+                            still ? nil : .smooth(duration: 0.2),
+                            value: turn
+                        )
+                } else {
+                    Image(systemName: symbol).foregroundStyle(mine ? AnyShapeStyle(yours) : AnyShapeStyle(.primary))
+                        .contentTransition(.symbolEffect(.replace))
+                }
             }
             .font(.title.weight(.medium))
             .frame(minWidth: 40, minHeight: 40)
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline)
-                if !subtitle.isEmpty { PartsText(subtitle).font(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
+                if !subtitle
+                    .isEmpty { PartsText(subtitle).font(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -168,14 +189,18 @@ struct VehicleOutline: View {
     var card = 0.0
     @State private var label = CGSize.zero
 
-    private var colour: Color { mark.kind == .green ? yours : mark.misleads ? Palette.alert : mark.kind == .red ? Color(white: 0.78) : .white.opacity(0.7) }
+    private var colour: Color {
+        mark.kind == .green ? yours : mark.misleads ? Palette.alert : mark.kind == .red ? Color(white: 0.78) : .white
+            .opacity(0.7)
+    }
     private var strong: Bool { mark.kind == .green || mark.kind == .red }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: min(16, frame.height / 4), style: .continuous)
         ZStack {
             shape.strokeBorder(.white, lineWidth: mark.kind == .green ? 5 : 0)
-                .overlay { shape.strokeBorder(colour, lineWidth: strong ? 3 : 1.5).padding(mark.kind == .green ? 1 : 0) }
+                .overlay { shape.strokeBorder(colour, lineWidth: strong ? 3 : 1.5).padding(mark.kind == .green ? 1 : 0)
+                }
                 .shadow(color: .black.opacity(0.35), radius: 3)
                 .frame(width: max(frame.width, 24), height: max(frame.height, 24))
                 .position(x: frame.midX, y: frame.midY)
@@ -189,7 +214,10 @@ struct VehicleOutline: View {
 
     private var text: some View {
         HStack(spacing: 6) {
-            if strong { Image(systemName: mark.kind == .green ? "checkmark" : "xmark").fontWeight(.bold).foregroundStyle(colour).accessibilityHidden(true) }
+            if strong {
+                Image(systemName: mark.kind == .green ? "checkmark" : "xmark").fontWeight(.bold).foregroundStyle(colour)
+                    .accessibilityHidden(true)
+            }
             Text(mark.text).multilineTextAlignment(.leading)
         }
         .font(strong ? .subheadline.bold() : .footnote.weight(.semibold))
@@ -211,7 +239,9 @@ enum MarkLabel {
 
     /// `up`: the phone is held that way, and the app's buttons and its card, which takes `card` from the foot of the screen, lie at other sides
     /// of what its holder sees.
-    static func place(_ size: CGSize, over f: CGRect, in screen: CGSize, up: ScreenEdge = .top, card: Double = 0) -> CGPoint {
+    static func place(_ size: CGSize, over f: CGRect, in screen: CGSize, up: ScreenEdge = .top,
+                      card: Double = 0) -> CGPoint
+    {
         let foot = card + 10
         let first = up == .top ? top : up == .bottom ? foot : 10
         let left = up == .right ? top : up == .left ? foot : 10
@@ -249,7 +279,13 @@ struct SignOutline: View {
                 .frame(width: max(frame.width, 12), height: max(frame.height, 12))
                 .position(x: frame.midX, y: frame.midY)
             HStack(spacing: 5) {
-                if mark.kind != .plain { Image(systemName: mark.kind == .recognised ? "checkmark" : "exclamationmark.triangle").foregroundStyle(mark.kind == .recognised ? Palette.live : Palette.alert) }
+                if mark
+                    .kind !=
+                    .plain
+                {
+                    Image(systemName: mark.kind == .recognised ? "checkmark" : "exclamationmark.triangle")
+                        .foregroundStyle(mark.kind == .recognised ? Palette.live : Palette.alert)
+                }
                 Text(verbatim: mark.label + mark.note)
             }
             .font(.subheadline.bold())
@@ -278,7 +314,10 @@ struct TagView: View {
                 Image(systemName: tag.mode.symbol).font(.footnote.weight(.medium))
                 Text(tag.name).fontWeight(.semibold).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                 if !tag.ref.isEmpty {
-                    Text(tag.ref).fontWeight(.bold).padding(.horizontal, 5).overlay { RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(.white.opacity(0.7), lineWidth: 1) }
+                    Text(tag.ref).fontWeight(.bold).padding(.horizontal, 5).overlay { RoundedRectangle(
+                        cornerRadius: 5,
+                        style: .continuous
+                    ).strokeBorder(.white.opacity(0.7), lineWidth: 1) }
                 }
                 Text("\(tag.metres) m").foregroundStyle(.white.opacity(0.8)).monospacedDigit().fixedSize()
             }
@@ -287,7 +326,10 @@ struct TagView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background(.black.opacity(0.62), in: .rect(cornerRadius: 20, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(tag.recognised ? 1 : 0.55), style: StrokeStyle(lineWidth: tag.recognised ? 2 : 1, dash: tag.recognised ? [] : [4, 3])) }
+            .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(
+                .white.opacity(tag.recognised ? 1 : 0.55),
+                style: StrokeStyle(lineWidth: tag.recognised ? 2 : 1, dash: tag.recognised ? [] : [4, 3])
+            ) }
             .frame(maxWidth: typeSize.isAccessibilitySize ? width : 260)
             .wordsOnPicture()
             Rectangle().fill(.white.opacity(0.75)).frame(width: 2, height: 26)
@@ -296,7 +338,8 @@ struct TagView: View {
         .alignmentGuide(VerticalAlignment.center) { $0[.bottom] }
         .shadow(color: .black.opacity(0.35), radius: 5)
         .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2) // (as the other marks: larger it covers the stop it names; the card under it says the same)
+        .dynamicTypeSize(...DynamicTypeSize
+            .accessibility2) // (as the other marks: larger it covers the stop it names; the card under it says the same)
     }
 }
 

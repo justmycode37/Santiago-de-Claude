@@ -64,24 +64,43 @@ struct PhotoPoster<Words: View>: View {
     }
 
     private var wanted: Wanted {
-        Wanted(file: photo?.file, isMade: gallery.stage.makes(first: isFirst), size: size, words: wordsHeight, isFromTop: edge == .top, clock: clock, contrast: contrast == .increased ? PhotoShade.strong : PhotoShade.words,
-               end: softEnd > 0 ? PhotoFinish.End(length: softEnd, page: Self.page(scheme), isBlurred: !isPlain) : nil)
+        Wanted(
+            file: photo?.file,
+            isMade: gallery.stage.makes(first: isFirst),
+            size: size,
+            words: wordsHeight,
+            isFromTop: edge == .top,
+            clock: clock,
+            contrast: contrast == .increased ? PhotoShade.strong : PhotoShade.words,
+            end: softEnd > 0 ? PhotoFinish.End(length: softEnd, page: Self.page(scheme), isBlurred: !isPlain) : nil
+        )
     }
 
     var body: some View {
         Color.clear
-            .overlay { picture.visualEffect { [isParallax, still] view, g in view.offset(x: isParallax && !still ? -g.frame(in: .scrollView).minX * 0.35 : 0) } }
+            .overlay { picture.visualEffect { [isParallax, still] view, g in
+                view.offset(x: isParallax && !still ? -g.frame(in: .scrollView).minX * 0.35 : 0)
+            } }
             .overlay(alignment: .top) { if meetsClock { passing } }
             .clipped()
             .accessibilityHidden(true)
             .overlay(alignment: edge == .bottom ? .bottomLeading : .topLeading) {
                 // (without words there is nothing to measure: it would be as large as the photo, and all of that dark)
-                if Words.self != EmptyView.self { words.onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { wordsHeight = $0 } }
+                if Words.self != EmptyView
+                    .self
+                {
+                    words.onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { wordsHeight = $0 }
+                }
             }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
             .onGeometryChange(for: Bool.self) { Self.isNear($0) } action: { isNear = $0 }
             .task(id: wanted) { await show() }
-            .task(id: Ask(file: next?.file, isNear: next != nil && isNear && gallery.stage.makes(first: isFirst), size: size, turn: gallery.shelf.turn)) { await load() }
+            .task(id: Ask(
+                file: next?.file,
+                isNear: next != nil && isNear && gallery.stage.makes(first: isFirst),
+                size: size,
+                turn: gallery.shelf.turn
+            )) { await load() }
     }
 
     /// On the screen, or beside or below it so near that it comes next.
@@ -105,19 +124,32 @@ struct PhotoPoster<Words: View>: View {
         guard wanted.isMade, let photo else { return shown = nil }
         guard size.width > 1, size.height > 1, Words.self == EmptyView.self || wordsHeight > 0 else { return }
         var soon: PhotoPicture?
-        if shown?.file != photo.file, let ready = gallery.ready(photo, in: size, scale: scale, height: height), let image = await Self.finished(ready, wanted) {
+        if shown?.file != photo.file, let ready = gallery.ready(photo, in: size, scale: scale, height: height),
+           let image = await Self.finished(
+               ready,
+               wanted
+           )
+        {
             guard !Task.isCancelled else { return }
             change(to: image, of: photo)
             soon = ready
         }
-        guard let picture = await gallery.picture(photo, in: size, scale: scale, height: height), picture !== soon, !Task.isCancelled, let image = await Self.finished(picture, wanted), !Task.isCancelled else { return }
+        guard let picture = await gallery.picture(photo, in: size, scale: scale, height: height), picture !== soon,
+              !Task.isCancelled, let image = await Self.finished(
+                  picture,
+                  wanted
+              ), !Task.isCancelled else { return }
         change(to: image, of: photo)
     }
 
     /// Another photo comes softly over the last one; the same one in another size is simply there.
     private func change(to image: FinishedPhoto, of photo: ExplorePhoto) {
         let isSame = shown?.file == photo.file
-        withAnimation(isSame ? nil : .easeInOut(duration: still ? 0.25 : photoFade)) { shown = Shown(file: photo.file, image: image, turn: (shown?.turn ?? 0) + (isSame ? 0 : 1)) }
+        withAnimation(isSame ? nil : .easeInOut(duration: still ? 0.25 : photoFade)) { shown = Shown(
+            file: photo.file,
+            image: image,
+            turn: (shown?.turn ?? 0) + (isSame ? 0 : 1)
+        ) }
     }
 
     /// The page's colour in numbers.
@@ -130,7 +162,16 @@ struct PhotoPoster<Words: View>: View {
 
     /// (in the same line as they are decoded: ten at once would be 200 MB for a moment)
     private static func finished(_ p: PhotoPicture, _ w: Wanted) async -> FinishedPhoto? {
-        await ExploreGallery.line.turn { PhotoFinish.of(p.ground, image: p.size, in: w.size, words: w.words, isFromTop: w.isFromTop, clock: w.clock, contrast: w.contrast, end: w.end).made(of: p.image, in: w.size).map(FinishedPhoto.init) }
+        await ExploreGallery.line.turn { PhotoFinish.of(
+            p.ground,
+            image: p.size,
+            in: w.size,
+            words: w.words,
+            isFromTop: w.isFromTop,
+            clock: w.clock,
+            contrast: w.contrast,
+            end: w.end
+        ).made(of: p.image, in: w.size).map(FinishedPhoto.init) }
     }
 
     // MARK: Drawing
@@ -139,10 +180,16 @@ struct PhotoPoster<Words: View>: View {
         ZStack {
             plain
             if let shown {
-                Image(decorative: shown.image.image, scale: 1).resizable().scaledToFill().frame(width: size.width, height: size.height).clipped()
+                Image(decorative: shown.image.image, scale: 1).resizable().scaledToFill().frame(
+                    width: size.width,
+                    height: size.height
+                ).clipped()
                     .id(shown.turn)
                     // (the last one stays whole under it until it is covered: no colour shines through between them)
-                    .transition(.asymmetric(insertion: .opacity, removal: .opacity.animation(.linear(duration: 0.1).delay(photoFade))))
+                    .transition(.asymmetric(
+                        insertion: .opacity,
+                        removal: .opacity.animation(.linear(duration: 0.1).delay(photoFade))
+                    ))
                     .zIndex(Double(shown.turn))
             }
         }
@@ -152,25 +199,58 @@ struct PhotoPoster<Words: View>: View {
     /// clock at rest has its own shade.)
     private var passing: some View {
         let height: CGFloat = 96
-        return LinearGradient(stops: (0...8).map { .init(color: .black.opacity(0.62 * EdgeReach.part(1 - Double($0) / 8, from: 0, to: 0.7)), location: Double($0) / 8) }, startPoint: .top, endPoint: .bottom)
-            .frame(height: height)
-            .visualEffect { [rests = clock > 0, softEnd, whole = size.height] view, g in
-                let y = g.frame(in: .global).minY, left = softEnd > 0 ? min(1, max(0, (y + whole - softEnd * 0.5 - 40) / 80)) : 1
-                return view.opacity((rests ? min(1, max(0, -y / 60)) : y < height ? 1 : 0) * left).offset(y: -y)
-            }
+        return LinearGradient(
+            stops: (0 ... 8).map { .init(
+                color: .black.opacity(0.62 * EdgeReach.part(1 - Double($0) / 8, from: 0, to: 0.7)),
+                location: Double($0) / 8
+            ) },
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .frame(height: height)
+        .visualEffect { [rests = clock > 0, softEnd, whole = size.height] view, g in
+            let y = g.frame(in: .global).minY, left = softEnd > 0 ? min(
+                1,
+                max(0, (y + whole - softEnd * 0.5 - 40) / 80)
+            ) : 1
+            return view.opacity((rests ? min(1, max(0, -y / 60)) : y < height ? 1 : 0) * left).offset(y: -y)
+        }
     }
 
     /// Its colour until it is there, dark enough for the words, and a little darker further down.
     private var plain: some View {
-        let p = (photo ?? tone).map(\.pixel) ?? look?.pixel ?? PhotoGround.Pixel(red: 0.3, green: 0.36, blue: 0.4), ground = PhotoGround(width: 1, height: 1, pixels: [p])
-        let s = PhotoShade.needed([p], hue: ground.hue, contrast: contrast == .increased ? PhotoShade.strong : PhotoShade.words)
-        func colour(_ by: Double) -> Color { Color(red: p.red * s.red * by, green: p.green * s.green * by, blue: p.blue * s.blue * by) }
-        return LinearGradient(colors: [colour(1), colour(0.62)], startPoint: .top, endPoint: .bottom).overlay(alignment: .topTrailing) { symbol }.overlay(alignment: .bottom) {
-            if softEnd > 0 {
-                LinearGradient(stops: (0...12).map { .init(color: Palette.sheet.opacity(PhotoFinish.Shade.eased(Double($0) / 11.5)), location: Double($0) / 12) }, startPoint: .top, endPoint: .bottom)
-                    .frame(height: softEnd)
-            }
+        let p = (photo ?? tone).map(\.pixel) ?? look?.pixel ?? PhotoGround.Pixel(red: 0.3, green: 0.36, blue: 0.4),
+            ground = PhotoGround(
+                width: 1,
+                height: 1,
+                pixels: [p]
+            )
+        let s = PhotoShade.needed(
+            [p],
+            hue: ground.hue,
+            contrast: contrast == .increased ? PhotoShade.strong : PhotoShade.words
+        )
+        func colour(_ by: Double) -> Color {
+            Color(
+                red: p.red * s.red * by,
+                green: p.green * s.green * by,
+                blue: p.blue * s.blue * by
+            )
         }
+        return LinearGradient(colors: [colour(1), colour(0.62)], startPoint: .top, endPoint: .bottom)
+            .overlay(alignment: .topTrailing) { symbol }.overlay(alignment: .bottom) {
+                if softEnd > 0 {
+                    LinearGradient(
+                        stops: (0 ... 12).map { .init(
+                            color: Palette.sheet.opacity(PhotoFinish.Shade.eased(Double($0) / 11.5)),
+                            location: Double($0) / 12
+                        ) },
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: softEnd)
+                }
+            }
     }
 }
 
@@ -179,7 +259,8 @@ private extension PhotoPoster {
     @ViewBuilder var symbol: some View {
         let top: CGFloat = clock > 0 ? clock + 56 : 18
         if let look, photo == nil, wordsHeight > 0, let side = PlainLook.side(in: size, words: wordsHeight, top: top) {
-            Image(systemName: ExploreData.Trip.symbol(look.kind)).resizable().scaledToFit().fontWeight(.ultraLight).foregroundStyle(.white.opacity(0.3))
+            Image(systemName: ExploreData.Trip.symbol(look.kind)).resizable().scaledToFit().fontWeight(.ultraLight)
+                .foregroundStyle(.white.opacity(0.3))
                 .frame(width: side, height: side, alignment: .topTrailing).padding(.top, top).padding(.trailing, 20)
         }
     }

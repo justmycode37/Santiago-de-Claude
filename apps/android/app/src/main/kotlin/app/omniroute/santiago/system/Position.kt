@@ -28,14 +28,19 @@ internal data class Fix(
     val course: Float?,
     val speed: Float?,
 ) {
-    val ageMillis get() = (SystemClock.elapsedRealtime() - elapsed).coerceAtLeast(0L)
-    val current get() = ageMillis < 120_000L
+    val ageMillis
+        get() = (SystemClock.elapsedRealtime() - elapsed).coerceAtLeast(0L)
+
+    val current
+        get() = ageMillis < 120_000L
 }
 
-internal fun Context.hasLocation(): Boolean = listOf(
-    Manifest.permission.ACCESS_FINE_LOCATION,
-    Manifest.permission.ACCESS_COARSE_LOCATION,
-).any { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
+internal fun Context.hasLocation(): Boolean =
+    listOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
+        .any { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
 
 private fun Location.toMapFix(): Fix? {
     if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return null
@@ -43,9 +48,14 @@ private fun Location.toMapFix(): Fix? {
     if (elapsed <= 0 || elapsed > SystemClock.elapsedRealtime() + 5_000L) return null
     val metres = if (hasAccuracy() && accuracy.isFinite() && accuracy > 0) accuracy.coerceAtLeast(1f) else 500f
     val motion = speed.takeIf { hasSpeed() && it in 0f..120f }
-    return Fix(coord(latitude, longitude), metres, elapsed,
-        bearing.takeIf { hasBearing() && it in 0f..360f && motion != null && motion >= 1.3f },
-        motion).takeIf { it.current }
+    return Fix(
+            coord(latitude, longitude),
+            metres,
+            elapsed,
+            bearing.takeIf { hasBearing() && it in 0f..360f && motion != null && motion >= 1.3f },
+            motion,
+        )
+        .takeIf { it.current }
 }
 
 /** Newer, and good enough to stand in for [old]: a much coarser fix only once nothing better came for 12 s. */
@@ -67,8 +77,10 @@ internal fun Fix.preferTo(old: Fix?): Boolean {
 
 private fun Fix.muchCoarserThan(old: Fix) = accuracy > old.accuracy * 2 + 30
 
-/** UI position source. The foreground service owns its fixes when following.
- * Don't depend on Play services, and accept approximate permission. */
+/**
+ * UI position source. The foreground service owns its fixes when following. Don't depend on Play services, and accept
+ * approximate permission.
+ */
 internal class Position(
     private val context: Context,
     private val onFix: (Fix) -> Unit,
@@ -92,10 +104,11 @@ internal class Position(
 
     fun start(): Boolean = configure(PositionMode.HIGH_ACCURACY_FAST, compass = true)
 
-    fun configure(highAccuracy: Boolean, compass: Boolean): Boolean = configure(
-        mode = if (highAccuracy) PositionMode.HIGH_ACCURACY_FAST else PositionMode.BACKGROUND_DOT,
-        compass = compass,
-    )
+    fun configure(highAccuracy: Boolean, compass: Boolean): Boolean =
+        configure(
+            mode = if (highAccuracy) PositionMode.HIGH_ACCURACY_FAST else PositionMode.BACKGROUND_DOT,
+            compass = compass,
+        )
 
     @android.annotation.SuppressLint("MissingPermission")
     fun configure(mode: PositionMode, compass: Boolean): Boolean {
@@ -112,8 +125,9 @@ internal class Position(
         if (!applyLocationSubscription(seedCache = !wasListening)) return false
 
         if (compass && !compassListening) {
-            val sensor = sensors?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
-                ?: sensors?.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
+            val sensor =
+                sensors?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+                    ?: sensors?.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
             if (sensor != null) {
                 lastEvent = 0L
                 // No batching latency while the CPU is awake; throttle uses 20 % jitter tolerance.
@@ -129,33 +143,43 @@ internal class Position(
     @android.annotation.SuppressLint("MissingPermission")
     private fun applyLocationSubscription(seedCache: Boolean): Boolean {
         val lm = manager ?: return false
-        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
-        val interval = when (requestedMode) {
-            PositionMode.OFF -> return false
-            PositionMode.HIGH_ACCURACY_FAST -> HIGH_ACCURACY_INTERVAL_MS
-            PositionMode.HIGH_ACCURACY_AUTO -> if (stillness.isStill) STILL_INTERVAL_MS else HIGH_ACCURACY_INTERVAL_MS
-            // (no least distance: a phone that lies still would get no fix, and the one it has would grow too old to use)
-            PositionMode.BACKGROUND_DOT -> BACKGROUND_INTERVAL_MS
-        }
+        val fine =
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+        val interval =
+            when (requestedMode) {
+                PositionMode.OFF -> return false
+                PositionMode.HIGH_ACCURACY_FAST -> HIGH_ACCURACY_INTERVAL_MS
+                PositionMode.HIGH_ACCURACY_AUTO ->
+                    if (stillness.isStill) STILL_INTERVAL_MS else HIGH_ACCURACY_INTERVAL_MS
+                // (no least distance: a phone that lies still would get no fix, and the one it has would grow too old
+                // to use)
+                PositionMode.BACKGROUND_DOT -> BACKGROUND_INTERVAL_MS
+            }
         if (listening && activeIntervalMs == interval) return true
         if (listening) runCatching { lm.removeUpdates(this) }
-        val sources = lm.subscribePosition(context, this, interval, fine) ?: run {
-            stop()
-            return false
-        }
+        val sources =
+            lm.subscribePosition(context, this, interval, fine)
+                ?: run {
+                    stop()
+                    return false
+                }
         listening = true
         activeIntervalMs = interval
         // Seed from the best usable fix once. A coarse network sample shouldn't move
         // the map before a recent, more accurate GPS fix gets a chance to arrive.
         if (seedCache) {
-            sources.cached.mapNotNull { provider ->
-                runCatching { lm.getLastKnownLocation(provider) }.getOrNull()
-            }.sortedBy { it.elapsedRealtimeNanos }
+            sources.cached
+                .mapNotNull { provider ->
+                    runCatching { lm.getLastKnownLocation(provider) }.getOrNull()
+                }
+                .sortedBy { it.elapsedRealtimeNanos }
                 .mapNotNull { location -> location.toMapFix()?.let { location to it } }
                 .fold(null as Pair<Location, Fix>?) { best, next ->
                     if (next.second.preferTo(best?.second)) next else best
-                }?.first?.let(::onLocationChanged)
+                }
+                ?.first
+                ?.let(::onLocationChanged)
         }
         return true
     }
@@ -196,9 +220,12 @@ internal class Position(
     }
 
     override fun onProviderEnabled(provider: String) = Unit
+
     override fun onProviderDisabled(provider: String) = Unit
+
     @Deprecated("Legacy LocationListener callback")
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     @Suppress("DEPRECATION")
@@ -206,12 +233,13 @@ internal class Position(
         if (!listening || (lastEvent != 0L && event.timestamp - lastEvent < COMPASS_MIN_INTERVAL_NS)) return
         lastEvent = event.timestamp
         SensorManager.getRotationMatrixFromVector(rotation, event.values)
-        val (x, y) = when (screen?.defaultDisplay?.rotation) {
-            Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_X
-            Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Y
-            Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_X
-            else -> SensorManager.AXIS_X to SensorManager.AXIS_Y
-        }
+        val (x, y) =
+            when (screen?.defaultDisplay?.rotation) {
+                Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_X
+                Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Y
+                Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_X
+                else -> SensorManager.AXIS_X to SensorManager.AXIS_Y
+            }
         SensorManager.remapCoordinateSystem(rotation, x, y, mapped)
         SensorManager.getOrientation(mapped, axes)
         val azimuth = Math.toDegrees(axes[0].toDouble()).toFloat()

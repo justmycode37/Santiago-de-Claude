@@ -81,7 +81,8 @@ nonisolated struct PictureWatch {
         }
         let open = missing.filter { t in screen.contains(where: t.key.holds) }
         guard let since = open.values.min(), let zoom = open.keys.map(\.z).max() else { return .nothing }
-        if there.contains(where: { t in t.z >= zoom - Self.coarser && screen.contains(where: t.holds) }) { return .nothing }
+        if there
+            .contains(where: { t in t.z >= zoom - Self.coarser && screen.contains(where: t.holds) }) { return .nothing }
         let left = max(since, cameAt) + Self.patience - now
         if left > 0 { return again(after: left, now) }
         isSaid = true

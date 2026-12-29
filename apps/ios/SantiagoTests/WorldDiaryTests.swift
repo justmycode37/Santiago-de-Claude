@@ -7,8 +7,13 @@ import Testing
 
 /// What the map in 3D did on this iPhone, and when it goes flat by itself.
 struct WorldDiaryTests {
-    private func defaults() -> UserDefaults { UserDefaults(suiteName: "world-diary-\(UUID())")! }
-    private var feed: TileFeed { TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "diary-\(UUID())"), fetch: { _ in (Data(), 404) }) }
+    private func defaults() -> UserDefaults {
+        UserDefaults(suiteName: "world-diary-\(UUID())")!
+    }
+    private var feed: TileFeed { TileFeed(
+        folder: FileManager.default.temporaryDirectory.appending(path: "diary-\(UUID())"),
+        fetch: { _ in (Data(), 404) }
+    ) }
 
     /// The app goes while 3D is on the screen: the next start knows it, once.
     @MainActor @Test func aFallIsKnownAtTheNextStartOnce() {
@@ -82,7 +87,15 @@ struct WorldDiaryTests {
 
     @MainActor @Test func theNumbersAreThePhones() {
         let d = defaults(), watch = WorldWatch(d)
-        for i in 0..<100 { watch.frame(10 + Double(i) / 60, interval: i % 10 == 0 ? 0.05 : 1 / 60, due: 1 / 60, budget: Budget(), lost: 2, feed: feed, isWhole: true) }
+        for i in 0 ..< 100 { watch.frame(
+            10 + Double(i) / 60,
+            interval: i % 10 == 0 ? 0.05 : 1 / 60,
+            due: 1 / 60,
+            budget: Budget(),
+            lost: 2,
+            feed: feed,
+            isWhole: true
+        ) }
         watch.warned()
         watch.close()
         let n = watch.diary
@@ -114,7 +127,7 @@ struct WorldDiaryTests {
         func run(asked: Double) -> (step: Int, isEnough: Bool) {
             var b = Budget(), p = WorldPatience(), isEnough = false
             let due = Budget.due(screen: 1 / 120, asked: asked)
-            for _ in 0..<60 * 30 {
+            for _ in 0 ..< 60 * 30 {
                 b.frame(interval: 1 / 60, due: due)
                 isEnough = p.frame(interval: 1 / 60, due: due, isLeast: b.isLeast) || isEnough
             }
@@ -129,24 +142,38 @@ struct WorldDiaryTests {
     /// Something that is not there at once: houses on their way.
     @MainActor private final class Slow: WorldPart {
         var isReady = false, isBare = false
-        func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool { false }
-        func encode(_ pass: WorldPass, _ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
+        func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
+            false
+        }
+        func encode(
+            _ pass: WorldPass,
+            _ encoder: any MTLRenderCommandEncoder,
+            _ frame: WorldFrame,
+            _ world: WorldContext
+        ) {}
     }
 
     /// The flat map stays until the houses are there, too; then all of it grows out of it.
-    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func theWorldComesWhenItIsReady() async throws {
-        let slow = Slow(), made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))); $0.add(slow) }
-        let p = try #require(made), r = p.renderer, camera = p.camera(46.6, 7.9, 15, 50), full = WorldFrame.rise(pitch: 50)
+    @MainActor @Test(.enabled(
+        if: MTLCreateSystemDefaultDevice() != nil,
+        "there is no graphics chip"
+    )) func theWorldComesWhenItIsReady() async throws {
+        let slow = Slow(), made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(
+            latitude: 46.6,
+            longitude: 7.9
+        ))); $0.add(slow) }
+        let p = try #require(made), r = p.renderer, camera = p.camera(46.6, 7.9, 15, 50),
+            full = WorldFrame.rise(pitch: 50)
         var isHeld = true
         (r.fades, r.isHeld) = (true, { isHeld })
-        for _ in 0..<5 { await p.draw(camera) }
+        for _ in 0 ..< 5 { await p.draw(camera) }
         #expect(r.blend == 0)
         slow.isReady = true
         await p.draw(camera)
         #expect(r.blend == 0, "not under a finger")
         isHeld = false
         var rises: [Double] = []
-        for _ in 0..<400 where rises.last ?? 0 < full {
+        for _ in 0 ..< 400 where rises.last ?? 0 < full {
             await p.draw(camera)
             if r.blend > 0 { rises.append(r.frame?.rise ?? 0) }
             try await Task.sleep(for: .milliseconds(5))
@@ -154,7 +181,10 @@ struct WorldDiaryTests {
         #expect(r.blend == 1 && rises.last == full)
         #expect(rises.first ?? 1 < 0.1 && rises == rises.sorted() && rises.count > 5)
         // Nobody waits for ever.
-        let never = Slow(), other = await WorldPicture(feed: feed) { $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))); $0.add(never) }
+        let never = Slow(), other = await WorldPicture(feed: feed) { $0.add(GridPart(.init(
+            latitude: 46.6,
+            longitude: 7.9
+        ))); $0.add(never) }
         let o = try #require(other)
         (o.renderer.fades, o.renderer.entry.waits) = (true, 0.2)
         let came = await o.rest(camera) { o.renderer.blend == 1 }
@@ -162,16 +192,25 @@ struct WorldDiaryTests {
     }
 
     /// While the photos are on their way the flat map is all there is, and can be moved. The world comes with those of where the map is then, flat, and grows.
-    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func theMapMovesWhileTheWorldWaits() async throws {
-        let feed = TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "diary-\(UUID())"), fetch: { _ in try await Task.sleep(for: .seconds(600)); return (Data(), 404) })
-        let slow = Slow(), made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))); $0.add(slow) }
+    @MainActor @Test(.enabled(
+        if: MTLCreateSystemDefaultDevice() != nil,
+        "there is no graphics chip"
+    )) func theMapMovesWhileTheWorldWaits() async throws {
+        let feed = TileFeed(
+            folder: FileManager.default.temporaryDirectory.appending(path: "diary-\(UUID())"),
+            fetch: { _ in try await Task.sleep(for: .seconds(600)); return (Data(), 404) }
+        )
+        let slow = Slow(), made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(
+            latitude: 46.6,
+            longitude: 7.9
+        ))); $0.add(slow) }
         let p = try #require(made), r = p.renderer, photos = feed.add(PhotoSource()) { _, _ in }
         var covered: [Bool] = []
         (r.fades, r.entry.waits, r.covering, slow.isBare) = (true, 0.1, { covered.append($0) }, true)
         feed.want(photos, [.init(key: TileKey(7, 66, 45), rank: 0)])
         #expect(await p.rest(p.camera(46.6, 7.9, 15, 50), within: 60) { feed.isBusy })
         // (more than the second after which nothing would be waited for)
-        for i in 0..<100 {
+        for i in 0 ..< 100 {
             await p.draw(p.camera(46.6, 7.9 + Double(i) * 0.0005, 15 + Double(i) / 200, 50))
             try #require(r.blend == 0, "the flat map is what is seen, and what a finger finds")
             try await Task.sleep(for: .milliseconds(15))
@@ -180,33 +219,52 @@ struct WorldDiaryTests {
         slow.isBare = false
         let there = p.camera(46.6, 7.95, 15.5, 50), full = WorldFrame.rise(pitch: 50)
         var rises: [Double] = []
-        for _ in 0..<400 where rises.last ?? 0 < full {
+        for _ in 0 ..< 400 where rises.last ?? 0 < full {
             await p.draw(there)
             if r.blend > 0 { rises.append(r.frame?.rise ?? 0) }
             try await Task.sleep(for: .milliseconds(5))
         }
-        #expect(r.blend == 1 && rises.last == full && rises.first ?? 1 < 0.1 && rises == rises.sorted() && rises.count > 5)
+        #expect(r.blend == 1 && rises.last == full && rises.first ?? 1 < 0.1 && rises == rises.sorted() && rises
+            .count > 5)
         #expect(await p.rest(there, within: 60) { covered == [true] })
         feed.rest()
     }
 
     /// The pictures of the ground come while the flat map is seen still, so the world does not have to wait for its last second.
-    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func thePhotosComeBeforeTheWorldDoes() async throws {
+    @MainActor @Test(.enabled(
+        if: MTLCreateSystemDefaultDevice() != nil,
+        "there is no graphics chip"
+    )) func thePhotosComeBeforeTheWorldDoes() async throws {
         // (the service answers, but has no picture of this place: a page of nothing is one, too)
         let known = PhotoSource().proof(TileKey(7, 66, 45))
-        let feed = TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "diary-\(UUID())"), fetch: { $0 == known ? (Data([0xff, 0xd8]), 200) : (Data(), 404) })
-        let land = LandPart(), made = await WorldPicture(feed: feed) { $0.add(land); $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))) }
+        let feed = TileFeed(
+            folder: FileManager.default.temporaryDirectory.appending(path: "diary-\(UUID())"),
+            fetch: { $0 == known ? (Data([0xff, 0xd8]), 200) : (Data(), 404) }
+        )
+        let land = LandPart(), made = await WorldPicture(feed: feed) { $0.add(land); $0.add(GridPart(.init(
+            latitude: 46.6,
+            longitude: 7.9
+        ))) }
         let p = try #require(made), r = p.renderer, camera = p.camera(46.6, 7.9, 15, 30)
         r.context.look.satellite = true
         (r.fades, r.entry.waits, r.entry.most) = (true, 1000, 1000)
         await p.draw(camera)
         #expect(r.blend == 0 && land.isBare)
-        #expect(await p.rest(camera, within: 60) { r.blend == 1 }, "it is there because its pictures are: both limits are far away")
+        #expect(
+            await p.rest(camera, within: 60) { r.blend == 1 },
+            "it is there because its pictures are: both limits are far away"
+        )
     }
 
     /// What takes the most memory is made before anything is seen: the app may go then, too, and must not begin in 3D again and again.
-    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func theNetIsThereWhileTheWorldLoads() async throws {
-        let d = defaults(), made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))); $0.add(Slow()) }
+    @MainActor @Test(.enabled(
+        if: MTLCreateSystemDefaultDevice() != nil,
+        "there is no graphics chip"
+    )) func theNetIsThereWhileTheWorldLoads() async throws {
+        let d = defaults(), made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(
+            latitude: 46.6,
+            longitude: 7.9
+        ))); $0.add(Slow()) }
         let p = try #require(made), r = p.renderer
         (r.fades, r.watch) = (true, WorldWatch(d))
         await p.draw(p.camera(46.6, 7.9, 15, 50))
@@ -224,12 +282,15 @@ struct WorldDiaryTests {
     }
 
     /// With Reduce Motion the world fades in as high as it is.
-    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func nothingGrowsWithReduceMotion() async throws {
+    @MainActor @Test(.enabled(
+        if: MTLCreateSystemDefaultDevice() != nil,
+        "there is no graphics chip"
+    )) func nothingGrowsWithReduceMotion() async throws {
         let made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))) }
         let p = try #require(made), r = p.renderer
         (r.fades, r.context.isCalm) = (true, true)
         var rises: Set<Double> = []
-        for _ in 0..<200 where r.blend < 1 {
+        for _ in 0 ..< 200 where r.blend < 1 {
             await p.draw(p.camera(46.6, 7.9, 15, 50))
             if r.blend > 0, let f = r.frame { rises.insert(f.rise) }
             try await Task.sleep(for: .milliseconds(5))
@@ -238,13 +299,19 @@ struct WorldDiaryTests {
     }
 
     /// The renderer itself opens and closes it.
-    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func theWorldKeepsIt() async throws {
-        let d = defaults(), made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))) }
+    @MainActor @Test(.enabled(
+        if: MTLCreateSystemDefaultDevice() != nil,
+        "there is no graphics chip"
+    )) func theWorldKeepsIt() async throws {
+        let d = defaults(), made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(
+            latitude: 46.6,
+            longitude: 7.9
+        ))) }
         let p = try #require(made)
         p.renderer.watch = WorldWatch(d)
         await p.draw(p.camera(46.6, 7.9, 15, 50))
         #expect(WorldDiary.last(in: d)?.isOpen == true)
-        for _ in 0..<8 { await p.draw(p.camera(46.6, 7.9, 15, 0)) }
+        for _ in 0 ..< 8 { await p.draw(p.camera(46.6, 7.9, 15, 0)) }
         #expect(WorldDiary.last(in: d)?.isOpen == false, "the map is flat")
         await p.draw(p.camera(46.6, 7.9, 15, 50))
         p.renderer.sleep()

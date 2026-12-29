@@ -29,9 +29,12 @@ extension StationSceneController {
     }
 
     private func draw(_ v: StationVehicle) {
-        let l = v.layout, floor = Float(plan.z(l.level)) * stretch, y = l.kind == .train ? Float(plan.z(l.level) - plan.bedDepth(l.level)) * stretch + 0.15 : floor
+        let l = v.layout, floor = Float(plan.z(l.level)) * stretch,
+            y = l.kind == .train ? Float(plan.z(l.level) - plan.bedDepth(l.level)) * stretch + 0.15 : floor
         let plain = LinearColour.hex(look.hologram(target: false)), mine = LinearColour.hex(look.hologram(target: true))
-        func at(_ p: XY, _ up: Float = 0) -> V3 { var s = plan.scene(p, 0); s.y = y + up; return s }
+        func at(_ p: XY, _ up: Float = 0) -> V3 {
+            var s = plan.scene(p, 0); s.y = y + up; return s
+        }
         struct Key: Hashable { var skin: VehicleMesh.Skin; var on: Bool }
         var shells: [Key: MeshData] = [:], edges = MeshData(), ground = MeshData(), zone = MeshData()
         for car in l.cars {
@@ -39,7 +42,8 @@ extension StationSceneController {
             if len < 3 { continue }
             var skin = VehicleMesh.skin(car, in: l)
             skin.length = ((len - 0.4) * 2).rounded() / 2 // (coaches of nearly one length share a picture)
-            let (body, edge) = VehicleMesh.shell(skin), f = d / len, side = V3(-f.z, 0, f.x), fit = (len - 0.4) / skin.length
+            let (body, edge) = VehicleMesh.shell(skin), f = d / len, side = V3(-f.z, 0, f.x),
+                fit = (len - 0.4) / skin.length
             func turned(_ m: MeshData, _ c: SIMD4<Float>) -> MeshData {
                 var m = m
                 for i in m.positions.indices {
@@ -71,8 +75,21 @@ extension StationSceneController {
                 var c = plain
                 c.w = 0.6
                 for m in [2.5, 6.0] {
-                    let p = at(l.at(end + sg * m), floor - y + 0.12), q = at(l.at(end + sg * (m - 1)), floor - y + 0.12), f = normalize(p - q) * 2.5, s = V3(-f.z, 0, f.x)
-                    ground.triangle(p + f * 0.75, p - f * 0.45 - s * 0.45, p - f * 0.2, c); ground.triangle(p + f * 0.75, p - f * 0.2, p - f * 0.45 + s * 0.45, c)
+                    let p = at(l.at(end + sg * m), floor - y + 0.12), q = at(
+                        l.at(end + sg * (m - 1)),
+                        floor - y + 0.12
+                    ),
+                        f = normalize(p - q) * 2.5, s = V3(
+                            -f.z,
+                            0,
+                            f.x
+                        )
+                    ground.triangle(p + f * 0.75, p - f * 0.45 - s * 0.45, p - f * 0.2, c); ground.triangle(
+                        p + f * 0.75,
+                        p - f * 0.2,
+                        p - f * 0.45 + s * 0.45,
+                        c
+                    )
                 }
             }
         }
@@ -92,7 +109,14 @@ extension StationSceneController {
             holograms.append(m)
             add(mesh, m, order: 6)
         }
-        func soft(_ kind: StationMaterials.Kind) -> SCNMaterial { StationMaterials.make(kind, look: look, eyeHeight: firstPerson, cutaway: false) }
+        func soft(_ kind: StationMaterials.Kind) -> SCNMaterial {
+            StationMaterials.make(
+                kind,
+                look: look,
+                eyeHeight: firstPerson,
+                cutaway: false
+            )
+        }
         add(edges, soft(.line), order: 7, lines: true)
         let g = soft(.unlit)
         g.writesToDepthBuffer = false
@@ -124,8 +148,21 @@ extension StationSceneController {
             n.addChildNode(c)
         }
         let accent = look.accent, white = look.white
-        func arrow(_ d: inout MeshData, _ c: SIMD4<Float>) { d.triangle(V3(3.1, 0, 0), V3(1.2, 0, -1.25), V3(1.2, 0, 1.25), c) }
-        add(accuracyDisc, 20) { $0.ring(.zero, inner: 0, outer: 1, LinearColour.hex(accent, alpha: look.dark ? 0.06 : 0.09), segments: 48) }
+        func arrow(_ d: inout MeshData, _ c: SIMD4<Float>) {
+            d.triangle(
+                V3(3.1, 0, 0),
+                V3(1.2, 0, -1.25),
+                V3(1.2, 0, 1.25),
+                c
+            )
+        }
+        add(accuracyDisc, 20) { $0.ring(
+            .zero,
+            inner: 0,
+            outer: 1,
+            LinearColour.hex(accent, alpha: look.dark ? 0.06 : 0.09),
+            segments: 48
+        ) }
         add(youArrow, 21) { arrow(&$0, LinearColour.hex(accent, alpha: 0.9)) }
         you.addChildNode(accuracyDisc); you.addChildNode(youArrow)
         add(you, 22) { $0.ring(.zero, inner: 0, outer: 1.45, white, segments: 36) }
@@ -173,7 +210,9 @@ extension StationSceneController {
         onUser?(follower.state, following)
     }
     /// Shows where you are, once.
-    func locate() { if youAt != nil { lookAtYou(distance: 80) } }
+    func locate() {
+        if youAt != nil { lookAtYou(distance: 80) }
+    }
     private func lookAtYou(distance: Float? = nil) {
         if isPlaying { pause() }
         if !firstPerson { aimAtYou(distance: distance) }
@@ -192,23 +231,89 @@ final class StationLiftCar {
     init(look: StationLook) {
         typealias V3 = SIMD3<Float>
         var solid = MeshData(), glass = MeshData(), bright = MeshData()
-        let D: Float = 1.6, W: Float = 1.4, H: Float = 2.3, x0: Float = -0.3, x1 = D - 0.3, xm = (x0 + x1) / 2, w = W / 2, DW: Float = 0.9, DH: Float = 1.95, h2 = DH - 1.25, hy = 1.05 + (DH - 1.25) / 2
-        let steel = LinearColour.hex(0xB9BEC5), door = LinearColour.hex(0x9BA2AB), dark = LinearColour.hex(0x2B2E33), rail = LinearColour.hex(0x8C9198), pane = LinearColour.hex(0xCFE6F2, alpha: 0.22)
-        func box(_ sx: Float, _ sy: Float, _ sz: Float, _ x: Float, _ y: Float, _ z: Float, _ c: SIMD4<Float>, both: Bool = false) {
-            for s: Float in both ? [1, -1] : [1] { if c.w < 1 { glass.box(V3(x, y, z * s), V3(sx, sy, sz), c) } else { solid.box(V3(x, y, z * s), V3(sx, sy, sz), c) } }
+        let D: Float = 1.6, W: Float = 1.4, H: Float = 2.3, x0: Float = -0.3, x1 = D - 0.3, xm = (x0 + x1) / 2,
+            w = W / 2, DW: Float = 0.9, DH: Float = 1.95, h2 = DH - 1.25, hy = 1.05 + (DH - 1.25) / 2
+        let steel = LinearColour.hex(0xB9BEC5), door = LinearColour.hex(0x9BA2AB), dark = LinearColour.hex(0x2B2E33),
+            rail = LinearColour.hex(0x8C9198), pane = LinearColour.hex(
+                0xCFE6F2,
+                alpha: 0.22
+            )
+        func box(
+            _ sx: Float,
+            _ sy: Float,
+            _ sz: Float,
+            _ x: Float,
+            _ y: Float,
+            _ z: Float,
+            _ c: SIMD4<Float>,
+            both: Bool = false
+        ) {
+            for s: Float in both ? [1, -1] :
+                [1]
+            { if c.w < 1 { glass.box(V3(x, y, z * s), V3(sx, sy, sz), c) } else { solid.box(
+                V3(x, y, z * s),
+                V3(sx, sy, sz),
+                c
+            ) } }
         }
         box(D, 0.04, W, xm, -0.02, 0, dark); box(D, 0.04, W, xm, H + 0.02, 0, steel)
         bright.box(V3(xm, H - 0.005, 0), V3(0.9, 0.01, 0.6), LinearColour.hex(0xFFF8E6))
-        box(0.03, H, W, x0, H / 2, 0, steel); box(0.05, 0.05, W - 0.2, x0 + 0.06, 0.92, 0, rail); box(0.03, H - DH, W, x1, DH + (H - DH) / 2, 0, steel)
-        box(0.035, DH, 0.012, x1 - 0.02, DH / 2, 0, dark); box(0.03, 0.34, 0.12, x1 - 0.03, 1.15, -(DW / 2 + 0.13), dark)
+        box(0.03, H, W, x0, H / 2, 0, steel); box(0.05, 0.05, W - 0.2, x0 + 0.06, 0.92, 0, rail); box(
+            0.03,
+            H - DH,
+            W,
+            x1,
+            DH + (H - DH) / 2,
+            0,
+            steel
+        )
+        box(0.035, DH, 0.012, x1 - 0.02, DH / 2, 0, dark); box(
+            0.03,
+            0.34,
+            0.12,
+            x1 - 0.03,
+            1.15,
+            -(DW / 2 + 0.13),
+            dark
+        )
         box(D, 1, 0.03, xm, 0.5, w, steel, both: true); box(D, H - 1, 0.02, xm, 1 + (H - 1) / 2, w, pane, both: true)
-        box(0.04, H - 1, 0.05, x1 - 0.02, 1 + (H - 1) / 2, w, steel, both: true); box(D - 0.2, 0.05, 0.05, xm, 0.92, w - 0.06, rail, both: true)
+        box(0.04, H - 1, 0.05, x1 - 0.02, 1 + (H - 1) / 2, w, steel, both: true); box(
+            D - 0.2,
+            0.05,
+            0.05,
+            xm,
+            0.92,
+            w - 0.06,
+            rail,
+            both: true
+        )
         box(0.03, DH, (W - DW) / 2, x1, DH / 2, DW / 2 + (W - DW) / 4, steel, both: true)
-        box(0.025, 1, DW / 2 - 0.01, x1 - 0.01, 0.5, DW / 4, door, both: true); box(0.02, h2, DW / 2 - 0.12, x1 - 0.01, hy, DW / 4, pane, both: true)
-        box(0.025, 0.25, DW / 2 - 0.01, x1 - 0.01, DH - 0.125, DW / 4, door, both: true); box(0.025, h2, 0.06, x1 - 0.01, hy, DW / 2 - 0.03, door, both: true)
+        box(0.025, 1, DW / 2 - 0.01, x1 - 0.01, 0.5, DW / 4, door, both: true); box(
+            0.02,
+            h2,
+            DW / 2 - 0.12,
+            x1 - 0.01,
+            hy,
+            DW / 4,
+            pane,
+            both: true
+        )
+        box(0.025, 0.25, DW / 2 - 0.01, x1 - 0.01, DH - 0.125, DW / 4, door, both: true); box(
+            0.025,
+            h2,
+            0.06,
+            x1 - 0.01,
+            hy,
+            DW / 2 - 0.03,
+            door,
+            both: true
+        )
         box(0.025, h2, 0.05, x1 - 0.01, hy, 0.03, door, both: true)
         for (d, k) in [(solid, StationMaterials.Kind.plain), (bright, .unlit), (glass, .glass)] {
-            let n = SCNNode(geometry: StationMaterials.geometry(d, StationMaterials.make(k, look: look, eyeHeight: true, cutaway: false)))
+            let n = SCNNode(geometry: StationMaterials.geometry(
+                d,
+                StationMaterials.make(k, look: look, eyeHeight: true, cutaway: false)
+            ))
             if case .glass = k { n.renderingOrder = 9 }
             node.addChildNode(n)
         }

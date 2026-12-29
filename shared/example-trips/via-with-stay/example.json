@@ -196,28 +196,14 @@
       ]
     }
   },
-  "differs": [
-    {
-      "app": "android",
-      "at": "opened.steps.5.spare",
-      "shows": "1 h 02 min to spare",
-      "known": "android-via-stay"
-    },
-    {
-      "app": "android",
-      "at": "opened.steps.4.leave.via",
-      "shows": null,
-      "known": "android-no-via"
-    }
-  ],
   "own": {
     "android": {
-      "trips.0.gap": "≥ 20 min",
-      "trips.1.gap": "1 h 08 min",
-      "trips.2.gap": "≥ 20 min",
-      "trips.3.gap": "1 h 08 min",
-      "trips.4.gap": "≥ 20 min",
-      "trips.5.gap": "1 h 08 min"
+      "trips.0.gap": "≥ 5 min",
+      "trips.1.gap": "8 min",
+      "trips.2.gap": "≥ 5 min",
+      "trips.3.gap": "8 min",
+      "trips.4.gap": "≥ 5 min",
+      "trips.5.gap": "8 min"
     }
   }
 }

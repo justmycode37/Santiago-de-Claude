@@ -35,9 +35,15 @@ enum SharedItems {
             if let t = item.attributedTitle?.string { titles.append(t) }
             if let t = item.attributedContentText?.string { texts.append(t) }
             for a in item.attachments ?? [] {
-                if a.hasItemConformingToTypeIdentifier(UTType.vCard.identifier), let card = await data(a, .vCard) { add(card, &titles, &texts, &links) }
-                else if a.hasItemConformingToTypeIdentifier(UTType.url.identifier), let url = await url(a) { if !url.isFileURL { links.append(url.absoluteString) } }
-                else if a.hasItemConformingToTypeIdentifier(UTType.plainText.identifier), let text = await text(a) { texts.append(text) }
+                if a.hasItemConformingToTypeIdentifier(UTType.vCard.identifier), let card = await data(a, .vCard) { add(
+                    card,
+                    &titles,
+                    &texts,
+                    &links
+                ) } else if a.hasItemConformingToTypeIdentifier(UTType.url.identifier),
+                            let url = await url(a) { if !url.isFileURL { links.append(url.absoluteString) } }
+                else if a.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
+                        let text = await text(a) { texts.append(text) }
             }
         }
         func one(_ all: [String]) -> String? {
@@ -53,17 +59,30 @@ enum SharedItems {
         guard let c = try? CNContactVCardSerialization.contacts(with: card).first else { return }
         let person = [c.givenName, c.familyName].filter { !$0.isEmpty }.joined(separator: " ")
         titles.append(person.isEmpty ? c.organizationName : person)
-        if let a = c.postalAddresses.first?.value { texts.append([a.street, "\(a.postalCode) \(a.city)"].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n")) }
+        if let a = c.postalAddresses.first?
+            .value
+        {
+            texts
+                .append([a.street, "\(a.postalCode) \(a.city)"]
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }.joined(separator: "\n"))
+        }
         links += c.urlAddresses.map { $0.value as String }.filter { $0.contains("maps") }
     }
 
     private static func data(_ a: NSItemProvider, _ type: UTType) async -> Data? {
-        await withCheckedContinuation { done in _ = a.loadDataRepresentation(for: type) { data, _ in done.resume(returning: data) } }
+        await withCheckedContinuation { done in _ = a.loadDataRepresentation(for: type) { data, _ in
+            done.resume(returning: data)
+        } }
     }
     private static func url(_ a: NSItemProvider) async -> URL? {
-        await withCheckedContinuation { done in _ = a.loadObject(ofClass: URL.self) { url, _ in done.resume(returning: url) } }
+        await withCheckedContinuation { done in _ = a.loadObject(ofClass: URL.self) { url, _ in
+            done.resume(returning: url)
+        } }
     }
     private static func text(_ a: NSItemProvider) async -> String? {
-        await withCheckedContinuation { done in _ = a.loadObject(ofClass: String.self) { text, _ in done.resume(returning: text) } }
+        await withCheckedContinuation { done in _ = a.loadObject(ofClass: String.self) { text, _ in
+            done.resume(returning: text)
+        } }
     }
 }

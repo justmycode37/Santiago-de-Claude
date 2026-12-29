@@ -50,15 +50,14 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 
 /**
- * Minimum-supported Android 8.0 (API 26) Robolectric smoke test covering policy evaluation,
- * [readGlassConditions], Compose glass fallback on/off, foreground high-contrast switching,
- * and listener cleanup without touching Android 14+ contrast APIs.
+ * Minimum-supported Android 8.0 (API 26) Robolectric smoke test covering policy evaluation, [readGlassConditions],
+ * Compose glass fallback on/off, foreground high-contrast switching, and listener cleanup without touching Android 14+
+ * contrast APIs.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26], qualifiers = "w412dp-h892dp-mdpi")
 class LiquidGlassApi26SmokeTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
 
@@ -155,14 +154,12 @@ class LiquidGlassApi26SmokeTest {
                                 }
                                 // Exercises both registered surface and Compose-only frosted fallback on API 26.
                                 Box(
-                                    Modifier
-                                        .size(160.dp, 48.dp)
+                                    Modifier.size(160.dp, 48.dp)
                                         .liquidGlassSurface(kind = GlassKind.BAR, radius = 24.dp, liveBackdrop = true)
                                         .testTag("api26-live-surface"),
                                 )
                                 Box(
-                                    Modifier
-                                        .size(160.dp, 48.dp)
+                                    Modifier.size(160.dp, 48.dp)
                                         .liquidGlassSurface(kind = GlassKind.CARD, radius = 16.dp, liveBackdrop = false)
                                         .testTag("api26-fallback-surface"),
                                 )
@@ -252,10 +249,12 @@ class LiquidGlassApi26SmokeTest {
 }
 
 private class Api26LifecycleOwner(initialState: Lifecycle.State) : LifecycleOwner {
-    val registry: LifecycleRegistry = LifecycleRegistry.createUnsafe(this).apply {
-        currentState = initialState
-    }
-    override val lifecycle: Lifecycle get() = registry
+    val registry: LifecycleRegistry =
+        LifecycleRegistry.createUnsafe(this).apply {
+            currentState = initialState
+        }
+    override val lifecycle: Lifecycle
+        get() = registry
 }
 
 @Composable

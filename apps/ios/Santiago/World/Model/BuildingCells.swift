@@ -20,36 +20,63 @@ nonisolated struct BuildingSet: Codable, Equatable, Sendable {
     private static let land = (west: 3.0, south: 43.0, east: 14.0, north: 51.0)
 
     /// Whether an address is on swisstopo's server: nothing of the sets is anywhere else.
-    static func isTheirs(_ url: URL) -> Bool { url.scheme == "https" && url.host == "3d.geo.admin.ch" }
+    static func isTheirs(_ url: URL) -> Bool {
+        url.scheme == "https" && url.host == "3d.geo.admin.ch"
+    }
 
     /// What the list at `root` names: the sets and where each says more. One it says to be elsewhere than on their server is none, and is not asked for.
     static func lists(_ json: Data, at address: String = root) -> [(name: String, url: String)] {
-        guard let tree = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any], let top = tree["root"] as? [String: Any], let from = URL(string: address) else { return [] }
+        guard let tree = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any],
+              let top = tree["root"] as? [String: Any], let from = URL(string: address) else { return [] }
         return (top["children"] as? [[String: Any]] ?? []).compactMap { child in
-            guard let uri = (child["content"] as? [String: Any])?["uri"] as? String, uri.hasSuffix("/tileset.json"), let url = URL(string: uri, relativeTo: from)?.absoluteURL, isTheirs(url) else { return nil }
+            guard let uri = (child["content"] as? [String: Any])?["uri"] as? String, uri.hasSuffix("/tileset.json"),
+                  let url = URL(
+                      string: uri,
+                      relativeTo: from
+                  )?.absoluteURL, isTheirs(url) else { return nil }
             return (url.deletingLastPathComponent().lastPathComponent, url.absoluteString)
         }
     }
 
     /// The set as its own list describes it; nil for one the app does not know.
     init?(name: String, url: String, list: Data) {
-        guard let level = Self.levels[name], url.hasSuffix("tileset.json"), let tree = (try? JSONSerialization.jsonObject(with: list)) as? [String: Any],
+        guard let level = Self.levels[name], url.hasSuffix("tileset.json"),
+              let tree = (try? JSONSerialization.jsonObject(with: list)) as? [String: Any],
               let volume = (tree["root"] as? [String: Any])?["boundingVolume"] as? [String: Any],
-              let r = (volume["region"] as? [Any])?.compactMap({ ($0 as? NSNumber)?.doubleValue }), r.count >= 4, r[2] > r[0], r[3] > r[1]
+              let r = (volume["region"] as? [Any])?.compactMap({ ($0 as? NSNumber)?.doubleValue }), r.count >= 4,
+              r[2] > r[0], r[3] > r[1]
         else { return nil }
-        self.init(base: String(url.dropLast("tileset.json".count)), name: name, west: r[0] * 180 / .pi, south: r[1] * 180 / .pi, east: r[2] * 180 / .pi, north: r[3] * 180 / .pi, level: level)
+        self.init(
+            base: String(url.dropLast("tileset.json".count)),
+            name: name,
+            west: r[0] * 180 / .pi,
+            south: r[1] * 180 / .pi,
+            east: r[2] * 180 / .pi,
+            north: r[3] * 180 / .pi,
+            level: level
+        )
         guard isPlausible else { return nil }
     }
 
     init(base: String, name: String, west: Double, south: Double, east: Double, north: Double, level: Int) {
-        (self.base, self.name, self.west, self.south, self.east, self.north, self.level) = (base, name, west, south, east, north, level)
+        (self.base, self.name, self.west, self.south, self.east, self.north, self.level) = (
+            base,
+            name,
+            west,
+            south,
+            east,
+            north,
+            level
+        )
     }
 
     /// Whether it can be the set of its name: on swisstopo's server, its cells of the level the app knows and no smaller than `leastCell`, and all of it round the country.
     /// (Not where it was when the app was built: the older set shrinks as the newer one grows. A comparison with a number that is none is never true.)
     var isPlausible: Bool {
-        guard level == Self.levels[name], base.hasSuffix("/"), let url = URL(string: base), Self.isTheirs(url) else { return false }
-        return width >= Self.leastCell && height >= Self.leastCell && west >= Self.land.west && south >= Self.land.south && east <= Self.land.east && north <= Self.land.north
+        guard level == Self.levels[name], base.hasSuffix("/"), let url = URL(string: base),
+              Self.isTheirs(url) else { return false }
+        return width >= Self.leastCell && height >= Self.leastCell && west >= Self.land.west && south >= Self.land
+            .south && east <= Self.land.east && north <= Self.land.north
     }
 
     var count: Int { 1 << level }
@@ -59,24 +86,30 @@ nonisolated struct BuildingSet: Codable, Equatable, Sendable {
     var day: Int { base.split(separator: "/").compactMap { $0.count == 8 ? Int($0) : nil }.last ?? 0 }
 
     func cell(at p: CLLocationCoordinate2D) -> BuildingCell? {
-        let x = Int(((p.longitude - west) / width).rounded(.down)), y = Int(((p.latitude - south) / height).rounded(.down))
-        return (0..<count).contains(x) && (0..<count).contains(y) ? BuildingCell(self, x, y) : nil
+        let x = Int(((p.longitude - west) / width).rounded(.down)),
+            y = Int(((p.latitude - south) / height).rounded(.down))
+        return (0 ..< count).contains(x) && (0 ..< count).contains(y) ? BuildingCell(self, x, y) : nil
     }
 
     /// The cells within `radius` metres of a place.
     func cells(round p: CLLocationCoordinate2D, radius: Double) -> [BuildingCell] {
         var out: [BuildingCell] = []
-        each(round: p, radius: radius) { let c = BuildingCell(self, $0, $1); if c.distance(to: p) <= radius { out.append(c) } }
+        each(round: p, radius: radius) {
+            let c = BuildingCell(self, $0, $1); if c.distance(to: p) <= radius { out.append(c) }
+        }
         return out
     }
 
     /// The same for one who knows most of them and need not have them made: the columns and rows of the square round that circle.
     func each(round p: CLLocationCoordinate2D, radius: Double, _ found: (_ x: Int, _ y: Int) -> Void) {
         let north = radius / BuildingCell.degree, east = north / cos(p.latitude * .pi / 180), last = Double(count - 1)
-        func index(_ v: Double) -> Int { Int(min(last, max(0, v.rounded(.down)))) }
-        guard p.longitude + east > west, p.longitude - east < self.east, p.latitude + north > south, p.latitude - north < self.north else { return }
-        for x in index((p.longitude - east - west) / width)...index((p.longitude + east - west) / width) {
-            for y in index((p.latitude - north - south) / height)...index((p.latitude + north - south) / height) {
+        func index(_ v: Double) -> Int {
+            Int(min(last, max(0, v.rounded(.down))))
+        }
+        guard p.longitude + east > west, p.longitude - east < self.east, p.latitude + north > south,
+              p.latitude - north < self.north else { return }
+        for x in index((p.longitude - east - west) / width) ... index((p.longitude + east - west) / width) {
+            for y in index((p.latitude - north - south) / height) ... index((p.latitude + north - south) / height) {
                 found(x, y)
             }
         }
@@ -105,7 +138,14 @@ nonisolated struct BuildingSet: Codable, Equatable, Sendable {
             high = max(max(p0.y, p1.y), max(p2.y, p3.y))
             guard high > 0, low < last else { return }
             let yStart = Int(max(0, low)), yEnd = Int(min(last - 1, high))
-            @inline(__always) func edge(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ y0: Double, _ y1: Double, _ from: inout Double, _ to: inout Double) {
+            @inline(__always) func edge(
+                _ a: SIMD2<Double>,
+                _ b: SIMD2<Double>,
+                _ y0: Double,
+                _ y1: Double,
+                _ from: inout Double,
+                _ to: inout Double
+            ) {
                 if a.y >= y0 && a.y <= y1 {
                     if a.x < from { from = a.x }
                     if a.x > to { to = a.x }
@@ -122,7 +162,7 @@ nonisolated struct BuildingSet: Codable, Equatable, Sendable {
                     if x > to { to = x }
                 }
             }
-            for y in yStart...yEnd {
+            for y in yStart ... yEnd {
                 let y0 = Double(y), y1 = Double(y + 1)
                 var from = Double.infinity, to = -Double.infinity
                 edge(p0, p1, y0, y1, &from, &to)
@@ -130,7 +170,7 @@ nonisolated struct BuildingSet: Codable, Equatable, Sendable {
                 edge(p2, p3, y0, y1, &from, &to)
                 edge(p3, p0, y0, y1, &from, &to)
                 guard to >= 0, from < last, from <= to else { continue }
-                for x in Int(max(0, from))...Int(min(last - 1, to)) { found(x, y) }
+                for x in Int(max(0, from)) ... Int(min(last - 1, to)) { found(x, y) }
             }
             return
         }
@@ -143,10 +183,10 @@ nonisolated struct BuildingSet: Codable, Equatable, Sendable {
             p.append(v)
         }
         guard high > 0, low < last else { return }
-        for y in Int(max(0, low))...Int(min(last - 1, high)) {
+        for y in Int(max(0, low)) ... Int(min(last - 1, high)) {
             let y0 = Double(y), y1 = Double(y + 1)
             var from = Double.infinity, to = -Double.infinity
-            for i in 0..<n {
+            for i in 0 ..< n {
                 let a = p[i], b = p[i + 1 < n ? i + 1 : 0]
                 if a.y >= y0 && a.y <= y1 {
                     if a.x < from { from = a.x }
@@ -165,7 +205,7 @@ nonisolated struct BuildingSet: Codable, Equatable, Sendable {
                 }
             }
             guard to >= 0, from < last, from <= to else { continue }
-            for x in Int(max(0, from))...Int(min(last - 1, to)) { found(x, y) }
+            for x in Int(max(0, from)) ... Int(min(last - 1, to)) { found(x, y) }
         }
     }
 }
@@ -196,16 +236,32 @@ nonisolated struct BuildingCell: Hashable, Sendable {
         size = max(set.width * Self.degree * cos((south + north) / 2 * .pi / 180), set.height * Self.degree)
     }
 
-    static func == (a: BuildingCell, b: BuildingCell) -> Bool { a.key == b.key }
-    func hash(into h: inout Hasher) { h.combine(key) }
+    static func == (a: BuildingCell, b: BuildingCell) -> Bool {
+        a.key == b.key
+    }
+    func hash(into h: inout Hasher) {
+        h.combine(key)
+    }
 
-    var middle: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: (south + north) / 2, longitude: (west + east) / 2) }
+    var middle: CLLocationCoordinate2D { CLLocationCoordinate2D(
+        latitude: (south + north) / 2,
+        longitude: (west + east) / 2
+    ) }
     /// Its place that is nearest to another: of a cell that is only partly in the picture its middle may lie outside, where nobody asks for fine land.
-    func nearest(to p: CLLocationCoordinate2D) -> CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: min(north, max(south, p.latitude)), longitude: min(east, max(west, p.longitude))) }
+    func nearest(to p: CLLocationCoordinate2D) -> CLLocationCoordinate2D {
+        CLLocationCoordinate2D(
+            latitude: min(north, max(south, p.latitude)),
+            longitude: min(east, max(west, p.longitude))
+        )
+    }
 
     /// Metres from a place to the nearest point of the cell.
     func distance(to p: CLLocationCoordinate2D) -> Double {
-        let x = max(west - p.longitude, 0, p.longitude - east) * cos(p.latitude * .pi / 180), y = max(south - p.latitude, 0, p.latitude - north)
+        let x = max(west - p.longitude, 0, p.longitude - east) * cos(p.latitude * .pi / 180), y = max(
+            south - p.latitude,
+            0,
+            p.latitude - north
+        )
         return (x * x + y * y).squareRoot() * Self.degree
     }
 }
@@ -238,11 +294,15 @@ nonisolated enum BuildingChoice {
 
     /// A set's cells as a frame sees them, without a projection for each: over a few kilometres degrees are metres.
     struct Ground {
-        private let corner: SIMD2<Double>, step: SIMD2<Double>, eye: SIMD2<Double>, middle: SIMD2<Double>, down: Double, groundZ: Double
+        private let corner: SIMD2<Double>, step: SIMD2<Double>, eye: SIMD2<Double>, middle: SIMD2<Double>, down: Double,
+                    groundZ: Double
 
         /// - Parameter land: the height of the land, metres above the sea: one for all, as it only says what comes first
         init(_ s: BuildingSet, _ f: WorldFrame, land: Double) {
-            let p = f.middle, d = 0.01, a = f.anchor.metres(p), b = f.anchor.metres(CLLocationCoordinate2D(latitude: p.latitude + d, longitude: p.longitude + d)), degree = (b - a) / d
+            let p = f.middle, d = 0.01, a = f.anchor.metres(p), b = f.anchor.metres(CLLocationCoordinate2D(
+                latitude: p.latitude + d,
+                longitude: p.longitude + d
+            )), degree = (b - a) / d
             step = SIMD2(s.width, s.height) * degree
             corner = a + SIMD2(s.west - p.longitude, s.south - p.latitude) * degree
             let z = (land - f.shift) * max(f.rise, WorldFrame.rise(pitch: f.pitch))
@@ -258,7 +318,10 @@ nonisolated enum BuildingChoice {
         /// Metres to the nearest point of a cell: from the eye, and over the ground from the middle of the map.
         func away(_ x: Int, _ y: Int) -> (eye: Double, middle: Double) {
             let (low, high) = bounds(x, y)
-            return ((simd_length_squared(simd_clamp(eye, low, high) - eye) + down * down).squareRoot(), simd_length(simd_clamp(middle, low, high) - middle))
+            return (
+                (simd_length_squared(simd_clamp(eye, low, high) - eye) + down * down).squareRoot(),
+                simd_length(simd_clamp(middle, low, high) - middle)
+            )
         }
 
         /// Cell midpoint in frame metres (east, north, groundZ).
@@ -270,7 +333,14 @@ nonisolated enum BuildingChoice {
 
     /// What to ask for, the nearest and most central first: every cell that exists, whose 3D box intersects the frustum,
     /// and is not known yet; off-screen cells in `round` follow behind all visible work (`>= TileQueue.offscreenRank`).
-    static func wishes(_ f: WorldFrame, _ sets: [BuildingSet], _ limits: Limits, reach: Double, land: Double, isKnown: (TileKey) -> Bool) -> [TileQueue.Wish] {
+    static func wishes(
+        _ f: WorldFrame,
+        _ sets: [BuildingSet],
+        _ limits: Limits,
+        reach: Double,
+        land: Double,
+        isKnown: (TileKey) -> Bool
+    ) -> [TileQueue.Wish] {
         wishes(f, sets, limits, reach: reach, land: land, heights: { _, _, _, _ in (land, land) }, isKnown: isKnown)
     }
 
@@ -308,7 +378,11 @@ nonisolated enum BuildingChoice {
         _ limits: Limits,
         reach: Double,
         land: Double,
-        cellHeights: (_ west: Double, _ south: Double, _ east: Double, _ north: Double) -> (low: Double, high: Double, isCoarse: Bool)?,
+        cellHeights: (_ west: Double, _ south: Double, _ east: Double, _ north: Double) -> (
+            low: Double,
+            high: Double,
+            isCoarse: Bool
+        )?,
         lookAhead: CLLocationCoordinate2D? = nil,
         maxVisible: Int? = nil,
         knownVisibleDistances: [Double] = [],
@@ -320,7 +394,9 @@ nonisolated enum BuildingChoice {
         // Project cell elevation at the settled rise for this pitch (ignoring transient 0.7 s grow-in animation `anchor.grown`)
         // so flattened hill cells never slide into the frustum during grow-in and cause warm cache misses or extra cold downloads.
         let targetRise = max(f.rise, WorldFrame.rise(pitch: f.pitch))
-        @inline(__always) func up(_ h: Double) -> Double { (h - f.shift) * targetRise }
+        @inline(__always) func up(_ h: Double) -> Double {
+            (h - f.shift) * targetRise
+        }
         let pad = Self.overhang, wide = isLandComing ? pad : Self.farOverhang
         let globalLowZ = up(min(150.0, land - 150.0))
         let globalHighZ = up(max(4700.0 + Self.headroom, land + Self.headroom))
@@ -342,29 +418,49 @@ nonisolated enum BuildingChoice {
                 let padLo2 = lo2 - pad, padHi2 = hi2 + pad
                 if simd_length_squared(simd_clamp(eye2, padLo2, padHi2) - eye2) > maxR2 { return }
                 // Reject cells outside the frustum for every possible Swiss elevation before querying terrain.
-                guard f.sees(low: SIMD3(lo2.x - wide, lo2.y - wide, globalLowZ), high: SIMD3(hi2.x + wide, hi2.y + wide, globalHighZ)) else { return }
+                guard f.sees(
+                    low: SIMD3(lo2.x - wide, lo2.y - wide, globalLowZ),
+                    high: SIMD3(hi2.x + wide, hi2.y + wide, globalHighZ)
+                ) else { return }
 
                 let cWest = s.west + Double(x) * s.width
                 let cSouth = s.south + Double(y) * s.height
-                let (terrainLow, terrainHigh, isCoarse) = cellHeights(cWest, cSouth, cWest + s.width, cSouth + s.height) ?? (land - 150.0, land, true)
+                let (terrainLow, terrainHigh, isCoarse) = cellHeights(
+                    cWest,
+                    cSouth,
+                    cWest + s.width,
+                    cSouth + s.height
+                ) ?? (land - 150.0, land, true)
                 let lowZ = up(terrainLow - BuildingMesh.below)
                 let highZ = up(terrainHigh + Self.headroom)
                 let boxLow = SIMD3(padLo2.x, padLo2.y, lowZ)
                 let boxHigh = SIMD3(padHi2.x, padHi2.y, highZ)
                 var isSure = f.sees(low: boxLow, high: boxHigh)
-                guard isSure || !isLandComing && f.sees(low: SIMD3(lo2.x - wide, lo2.y - wide, lowZ), high: SIMD3(hi2.x + wide, hi2.y + wide, highZ)) else { return }
+                guard isSure || !isLandComing && f.sees(
+                    low: SIMD3(lo2.x - wide, lo2.y - wide, lowZ),
+                    high: SIMD3(hi2.x + wide, hi2.y + wide, highZ)
+                ) else { return }
                 if isSure, isCoarse {
                     // While terrain only comes from a coarse <= z10 box, require BOTH lower and upper bounds to lie in view
                     // (by frustum convexity, every real height in [terrainLow, terrainHigh] is then guaranteed visible — zero bottom- or top-edge overshoot;
                     // edge/horizon cells settle cleanly once real z11+ terrain arrives).
                     let coarseLowZ = up(terrainLow), coarseHighZ = up(terrainHigh)
-                    isSure = f.sees(low: SIMD3(padLo2.x, padLo2.y, coarseLowZ), high: SIMD3(padHi2.x, padHi2.y, coarseLowZ))
-                        && f.sees(low: SIMD3(padLo2.x, padLo2.y, coarseHighZ), high: SIMD3(padHi2.x, padHi2.y, coarseHighZ))
+                    isSure = f.sees(
+                        low: SIMD3(padLo2.x, padLo2.y, coarseLowZ),
+                        high: SIMD3(padHi2.x, padHi2.y, coarseLowZ)
+                    )
+                        && f.sees(
+                            low: SIMD3(padLo2.x, padLo2.y, coarseHighZ),
+                            high: SIMD3(padHi2.x, padHi2.y, coarseHighZ)
+                        )
                     guard isSure || !isLandComing else { return }
                 }
                 let nearest = simd_distance(simd_clamp(f.eye, boxLow, boxHigh), f.eye)
                 guard nearest <= reach else { return }
-                guard isSure else { offscreenMap[key] = min(offscreenMap[key] ?? .infinity, TileQueue.offscreenRank + Float(nearest)); return }
+                guard isSure else { offscreenMap[key] = min(
+                    offscreenMap[key] ?? .infinity,
+                    TileQueue.offscreenRank + Float(nearest)
+                ); return }
 
                 let midZ = isCoarse ? up(terrainLow) : up((terrainLow + terrainHigh) * 0.5)
                 let cl2 = simd_clamp(eye2, lo2, hi2)
@@ -387,7 +483,8 @@ nonisolated enum BuildingChoice {
                 let key = TileKey(s.level, x, y)
                 guard visibleMap[key] == nil, offscreenMap[key] == nil, !isKnown(key) else { return }
                 let away = ground.away(x, y)
-                if away.middle <= round, away.eye <= reach { offscreenMap[key] = TileQueue.offscreenRank + Float(away.eye) }
+                if away.middle <= round,
+                   away.eye <= reach { offscreenMap[key] = TileQueue.offscreenRank + Float(away.eye) }
             }
             if let ahead = lookAhead {
                 s.each(round: ahead, radius: WorldPrefetch.lookAheadBuildingRadius) { x, y in
@@ -420,7 +517,9 @@ nonisolated enum BuildingChoice {
 
     /// 2D horizontal convex hull guaranteed to cover every cell whose padded 3D box `[lo - pad, hi + pad] x [lowZ, +inf)`
     /// intersects the camera frustum within `reach` metres of the eye, across all pitches and Alpine elevation spans.
-    private static func frustumHull(_ f: WorldFrame, reach: Double, lowZ: Double, pad: Double) -> [CLLocationCoordinate2D] {
+    private static func frustumHull(_ f: WorldFrame, reach: Double, lowZ: Double,
+                                    pad: Double) -> [CLLocationCoordinate2D]
+    {
         let w = Double(f.size.width), h = Double(f.size.height)
         let eye2 = SIMD2(f.eye.x, f.eye.y)
         var pts: [SIMD2<Double>] = []
@@ -437,7 +536,7 @@ nonisolated enum BuildingChoice {
             pts.append(eye2 + flat * t)
         }
         // Sample all four frustum edges in sixteenths so wide landscape/iPad horizontal arcs never bow outside the chord at max reach.
-        for i in 0..<steps {
+        for i in 0 ..< steps {
             let u = Double(i) / Double(steps)
             addEdge(u, 0)
             addEdge(1, u)

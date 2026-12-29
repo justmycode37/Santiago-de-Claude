@@ -56,13 +56,13 @@ import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Place
 import kante.v1.PlaceKind
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /** A tap on the map, to be handed to the sheet: a new `id` for every tap, so tapping the same spot twice acts twice. */
 data class SportsMapTap(val id: Long, val at: Coord)
@@ -72,6 +72,7 @@ data class SportsMapTap(val id: Long, val at: Coord)
 private class SheetHeightState(initialPx: Float) {
     var heightPx by mutableFloatStateOf(initialPx)
         private set
+
     private var animJob: Job? = null
 
     fun snapTo(targetPx: Float) {
@@ -104,29 +105,35 @@ private class SheetHeightState(initialPx: Float) {
 }
 
 /**
- * Ski areas or mountain biking (docs/ski.md, docs/mtb.md) as a resizable bottom sheet over the app's map: browse the areas,
- * their runs or trails, lifts and places, search and filter them, and plan the quickest way between two points with its times,
- * difficulty and (by bike) metres up and down. The area, the picked item and the routes are drawn on the map by `onRoutes`.
+ * Ski areas or mountain biking (docs/ski.md, docs/mtb.md) as a resizable bottom sheet over the app's map: browse the
+ * areas, their runs or trails, lifts and places, search and filter them, and plan the quickest way between two points
+ * with its times, difficulty and (by bike) metres up and down. The area, the picked item and the routes are drawn on
+ * the map by `onRoutes`.
  *
- * The sheet is as tall as three detents of the space it is given (peek, half, nearly all), dragged by its grip, and only the
- * list inside it scrolls. Give it a modifier that fills the map's box; it draws only at the bottom and passes touches above it on.
+ * The sheet is as tall as three detents of the space it is given (peek, half, nearly all), dragged by its grip, and
+ * only the list inside it scrolls. Give it a modifier that fills the map's box; it draws only at the bottom and passes
+ * touches above it on.
  *
  * @param bike mountain biking instead of skiing.
  * @param center the map's centre and `bounds` the box on screen: areas are listed in view first, then nearest.
- * @param onRoutes the lines to draw (replaces the last): empty when nothing is to be drawn, and called with none when the sheet leaves.
+ * @param onRoutes the lines to draw (replaces the last): empty when nothing is to be drawn, and called with none when
+ *   the sheet leaves.
  * @param onDirections journeys to a place of the area (a restaurant, a lift's station, the end of a route).
  * @param onWeb the person asked for the web app's version of this add-on.
  * @param userLocation where you are; a route starts there when you are in the area.
- * @param mapTap taps on the map while the sheet is up: pick a point for a route, pick what is there, or open the area there.
- * @param onFit the map should show this box (an area, a route, the picked run); the sheet's own height is in the map's bottom inset.
+ * @param mapTap taps on the map while the sheet is up: pick a point for a route, pick what is there, or open the area
+ *   there.
+ * @param onFit the map should show this box (an area, a route, the picked run); the sheet's own height is in the map's
+ *   bottom inset.
  * @param onEnds the start and the end of the route as places, for the map's pins; null for none.
  * @param onHeight the height the sheet settles at (peek, half or most of the box), for the map's bottom inset.
  * @param trip a journey's way on skis or by bike to show (SportsTripPlanner): a new `id` opens it.
- * @param deviceFix the device's latest fix (time, accuracy, speed), for measuring your speed when you have switched that on.
- *   Better: feed every fix app-wide to `SportsSpeed.of(context, sport).take(fix)`, so it measures with the sheet closed too.
- * @param memory what this panel keeps while it is away (a journey checked by transit, then Back): pass the same object each
- *   time the same panel comes back, and the area, filters, pick, route and chosen alternative are shown again; a `trip`
- *   already acted on is not opened again.
+ * @param deviceFix the device's latest fix (time, accuracy, speed), for measuring your speed when you have switched
+ *   that on. Better: feed every fix app-wide to `SportsSpeed.of(context, sport).take(fix)`, so it measures with the
+ *   sheet closed too.
+ * @param memory what this panel keeps while it is away (a journey checked by transit, then Back): pass the same object
+ *   each time the same panel comes back, and the area, filters, pick, route and chosen alternative are shown again; a
+ *   `trip` already acted on is not opened again.
  */
 @Composable
 fun SportsSheet(
@@ -152,12 +159,18 @@ fun SportsSheet(
     val context = LocalContext.current
     val sport = if (bike) Sport.BIKE else Sport.SKI
     val scope = rememberCoroutineScope()
-    val controller = remember(sport) {
-        SportsController(
-            sport, SportsRepository.of(context), SportsStore.of(context), scope, if (bike) null else LiftRadar(LiftRadarFetcher()),
-            SportsSpeed.of(context, sport),
-        ).also { c -> memory?.take(sport)?.let(c::restore) }
-    }
+    val controller =
+        remember(sport) {
+            SportsController(
+                    sport,
+                    SportsRepository.of(context),
+                    SportsStore.of(context),
+                    scope,
+                    if (bike) null else LiftRadar(LiftRadarFetcher()),
+                    SportsSpeed.of(context, sport),
+                )
+                .also { c -> memory?.take(sport)?.let(c::restore) }
+        }
     val mem by rememberUpdatedState(memory)
     LaunchedEffect(deviceFix) { deviceFix?.let { controller.speed?.take(it) } }
     LaunchedEffect(trip?.id) {
@@ -189,13 +202,20 @@ fun SportsSheet(
     val heightRef by rememberUpdatedState(onHeight)
 
     val stableDirections = remember(sport) { { e: Endpoint -> directions(placeOf(sport, e, "to")) } }
-    val stableOpenLink = remember(links) { { url: String -> runCatching { links.openUri(url) }; Unit } }
+    val stableOpenLink =
+        remember(links) {
+            { url: String ->
+                runCatching { links.openUri(url) }
+                Unit
+            }
+        }
     val stableClose = remember { { closeRef() } }
     val stableWeb = remember { { webRef() } }
     val hasTransport = onTransport != null
-    val stableTransport: (() -> Unit)? = remember(hasTransport) {
-        if (hasTransport) ({ transportRef?.invoke() }) else null
-    }
+    val stableTransport: (() -> Unit)? =
+        remember(hasTransport) {
+            if (hasTransport) ({ transportRef?.invoke() }) else null
+        }
 
     // you
     val you = userLocation?.let { LngLat(it.lon, it.lat) }
@@ -219,12 +239,15 @@ fun SportsSheet(
     val picked = controller.picked
     val status = controller.status
     val roads = controller.roads
-    val lines by produceState(emptyList<MapTrail>(), area, showRoutes, options, chosen, picked, status, roads, dark) {
-        value = withContext(Dispatchers.Default) {
-            mapLinesFor(area, showRoutes, options, chosen, picked, status, roads, dark).filter { it.points.size >= 2 }
-                .map { MapTrail(it.points.map { p -> coord(p.lat, p.lon) }, it.color, it.dashed) }
+    val lines by
+        produceState(emptyList<MapTrail>(), area, showRoutes, options, chosen, picked, status, roads, dark) {
+            value =
+                withContext(Dispatchers.Default) {
+                    mapLinesFor(area, showRoutes, options, chosen, picked, status, roads, dark)
+                        .filter { it.points.size >= 2 }
+                        .map { MapTrail(it.points.map { p -> coord(p.lat, p.lon) }, it.color, it.dashed) }
+                }
         }
-    }
     LaunchedEffect(lines) { routes(lines) }
     DisposableEffect(Unit) {
         onDispose {
@@ -237,35 +260,38 @@ fun SportsSheet(
     val start = controller.start
     val end = controller.end
     LaunchedEffect(start, end, showRoutes) {
-        if (showRoutes) ends(start?.let { placeOf(sport, it, "start") }, end?.let { placeOf(sport, it, "end") }) else ends(null, null)
+        if (showRoutes) ends(start?.let { placeOf(sport, it, "start") }, end?.let { placeOf(sport, it, "end") })
+        else ends(null, null)
     }
 
     BackHandler(enabled = controller.open != null || controller.picking != null) { controller.back() }
 
-    val view = when {
-        controller.open == null -> SportsView.AREAS
-        controller.planning -> SportsView.ROUTE
-        else -> SportsView.AREA
-    }
+    val view =
+        when {
+            controller.open == null -> SportsView.AREAS
+            controller.planning -> SportsView.ROUTE
+            else -> SportsView.AREA
+        }
 
     // Rounded coordinates only change when panning meaningfully, keeping AreasScreen calm and other views skipped.
     val centerLon = (center.lon * 50).roundToInt() / 50.0
     val centerLat = (center.lat * 50).roundToInt() / 50.0
-    val viewBox = remember(
-        bounds?.southWest?.lon?.let { (it * 20).roundToInt() },
-        bounds?.southWest?.lat?.let { (it * 20).roundToInt() },
-        bounds?.northEast?.lon?.let { (it * 20).roundToInt() },
-        bounds?.northEast?.lat?.let { (it * 20).roundToInt() },
-    ) {
-        bounds?.let {
-            GeoBox(
-                (it.southWest.lon * 20).roundToInt() / 20.0,
-                (it.southWest.lat * 20).roundToInt() / 20.0,
-                (it.northEast.lon * 20).roundToInt() / 20.0,
-                (it.northEast.lat * 20).roundToInt() / 20.0,
-            )
+    val viewBox =
+        remember(
+            bounds?.southWest?.lon?.let { (it * 20).roundToInt() },
+            bounds?.southWest?.lat?.let { (it * 20).roundToInt() },
+            bounds?.northEast?.lon?.let { (it * 20).roundToInt() },
+            bounds?.northEast?.lat?.let { (it * 20).roundToInt() },
+        ) {
+            bounds?.let {
+                GeoBox(
+                    (it.southWest.lon * 20).roundToInt() / 20.0,
+                    (it.southWest.lat * 20).roundToInt() / 20.0,
+                    (it.northEast.lon * 20).roundToInt() / 20.0,
+                    (it.northEast.lat * 20).roundToInt() / 20.0,
+                )
+            }
         }
-    }
 
     BoxWithConstraints(modifier) {
         val screen = LocalConfiguration.current.screenHeightDp.dp
@@ -294,14 +320,13 @@ fun SportsSheet(
         }
 
         Surface(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .imePadding()
-                .layout { measurable, boxConstraints ->
+            modifier =
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding().layout { measurable, boxConstraints
+                    ->
                     val minH = peekPx.roundToInt()
                     val maxHPx = limit.roundToInt().coerceAtLeast(minH)
-                    val targetH = boxConstraints.constrainHeight(sheetHeight.heightPx.roundToInt().coerceIn(minH, maxHPx))
+                    val targetH =
+                        boxConstraints.constrainHeight(sheetHeight.heightPx.roundToInt().coerceIn(minH, maxHPx))
                     val child = measurable.measure(boxConstraints.copy(minHeight = targetH, maxHeight = targetH))
                     layout(child.width, targetH) { child.place(0, 0) }
                 },
@@ -317,11 +342,12 @@ fun SportsSheet(
                     onStop = { velocity ->
                         val currentPx = sheetHeight.heightPx
                         val near = detents.indices.minByOrNull { abs(detents[it] - currentPx) } ?: 1
-                        val target = when {
-                            velocity < -900f -> detents.indices.firstOrNull { detents[it] > currentPx + 8f } ?: 2
-                            velocity > 900f -> detents.indices.lastOrNull { detents[it] < currentPx - 8f } ?: 0
-                            else -> near
-                        }
+                        val target =
+                            when {
+                                velocity < -900f -> detents.indices.firstOrNull { detents[it] > currentPx + 8f } ?: 2
+                                velocity > 900f -> detents.indices.lastOrNull { detents[it] < currentPx - 8f } ?: 0
+                                else -> near
+                            }
                         detent = target
                         sheetHeight.settleTo(detents[target], scope, reduced)
                     },
@@ -350,21 +376,25 @@ fun SportsSheet(
                             when (sportsViewTransition(initialState, targetState, reduced)) {
                                 SportsViewTransition.NONE -> EnterTransition.None togetherWith ExitTransition.None
                                 SportsViewTransition.FORWARD -> {
-                                    val enter = slideInHorizontally(SantiagoMotion.springTween(220, false)) { w ->
-                                        if (rtl) -(w / 8) else w / 8
-                                    } + fadeIn(tween(180))
-                                    val exit = slideOutHorizontally(SantiagoMotion.easeTween(160, false)) { w ->
-                                        if (rtl) w / 12 else -(w / 12)
-                                    } + fadeOut(tween(130))
+                                    val enter =
+                                        slideInHorizontally(SantiagoMotion.springTween(220, false)) { w ->
+                                            if (rtl) -(w / 8) else w / 8
+                                        } + fadeIn(tween(180))
+                                    val exit =
+                                        slideOutHorizontally(SantiagoMotion.easeTween(160, false)) { w ->
+                                            if (rtl) w / 12 else -(w / 12)
+                                        } + fadeOut(tween(130))
                                     enter togetherWith exit
                                 }
                                 SportsViewTransition.BACK -> {
-                                    val enter = slideInHorizontally(SantiagoMotion.springTween(220, false)) { w ->
-                                        if (rtl) w / 8 else -(w / 8)
-                                    } + fadeIn(tween(180))
-                                    val exit = slideOutHorizontally(SantiagoMotion.easeTween(160, false)) { w ->
-                                        if (rtl) -(w / 12) else w / 12
-                                    } + fadeOut(tween(130))
+                                    val enter =
+                                        slideInHorizontally(SantiagoMotion.springTween(220, false)) { w ->
+                                            if (rtl) w / 8 else -(w / 8)
+                                        } + fadeIn(tween(180))
+                                    val exit =
+                                        slideOutHorizontally(SantiagoMotion.easeTween(160, false)) { w ->
+                                            if (rtl) -(w / 12) else w / 12
+                                        } + fadeOut(tween(130))
                                     enter togetherWith exit
                                 }
                             }
@@ -372,36 +402,39 @@ fun SportsSheet(
                         label = "sportsView",
                     ) { currentView ->
                         when (currentView) {
-                            SportsView.AREAS -> AreasScreen(
-                                c = controller,
-                                centerLon = centerLon,
-                                centerLat = centerLat,
-                                view = viewBox,
-                                onWeb = stableWeb,
-                                onClose = stableClose,
-                                onTransport = stableTransport,
-                                transportTime = transportTime,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                            SportsView.AREA -> AreaScreen(
-                                c = controller,
-                                onDirections = stableDirections,
-                                onLink = stableOpenLink,
-                                onWeb = stableWeb,
-                                onClose = stableClose,
-                                onTransport = stableTransport,
-                                transportTime = transportTime,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                            SportsView.ROUTE -> RouteScreen(
-                                c = controller,
-                                onDirections = stableDirections,
-                                onWeb = stableWeb,
-                                onClose = stableClose,
-                                onTransport = stableTransport,
-                                transportTime = transportTime,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                            SportsView.AREAS ->
+                                AreasScreen(
+                                    c = controller,
+                                    centerLon = centerLon,
+                                    centerLat = centerLat,
+                                    view = viewBox,
+                                    onWeb = stableWeb,
+                                    onClose = stableClose,
+                                    onTransport = stableTransport,
+                                    transportTime = transportTime,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            SportsView.AREA ->
+                                AreaScreen(
+                                    c = controller,
+                                    onDirections = stableDirections,
+                                    onLink = stableOpenLink,
+                                    onWeb = stableWeb,
+                                    onClose = stableClose,
+                                    onTransport = stableTransport,
+                                    transportTime = transportTime,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            SportsView.ROUTE ->
+                                RouteScreen(
+                                    c = controller,
+                                    onDirections = stableDirections,
+                                    onWeb = stableWeb,
+                                    onClose = stableClose,
+                                    onTransport = stableTransport,
+                                    transportTime = transportTime,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
                         }
                     }
                 }
@@ -416,10 +449,11 @@ private fun bbox(b: GeoBox): BBox =
 /** An endpoint as a place for journeys and the map's pins. */
 private fun placeOf(sport: Sport, e: Endpoint, role: String): Place {
     val kind = e.pick?.type?.name?.lowercase() ?: "point"
-    val b = Place.newBuilder()
-        .setId("sports:${sport.folder}:$role:$kind:${e.pick?.index ?: 0}:${e.at.lat}:${e.at.lon}")
-        .setKind(PlaceKind.PLACE_KIND_POI)
-        .setName(e.title)
-        .setPos(coord(e.at.lat, e.at.lon))
+    val b =
+        Place.newBuilder()
+            .setId("sports:${sport.folder}:$role:$kind:${e.pick?.index ?: 0}:${e.at.lat}:${e.at.lon}")
+            .setKind(PlaceKind.PLACE_KIND_POI)
+            .setName(e.title)
+            .setPos(coord(e.at.lat, e.at.lon))
     return b.build()
 }

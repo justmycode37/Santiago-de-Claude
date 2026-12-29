@@ -37,8 +37,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapBarPreviewTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -137,7 +136,10 @@ class MapBarPreviewTest {
         assertFalse(model.satellite)
 
         // Slowly, too: a finger on the move does not rest there. (The tap puts the layers away.)
-        ui.onRoot().performTouchInput { down(maps); up() }
+        ui.onRoot().performTouchInput {
+            down(maps)
+            up()
+        }
         rest(900L)
         press(satellite)
         glide(maps, steps = 30)
@@ -177,7 +179,10 @@ class MapBarPreviewTest {
     @Test
     fun choosingATabChangesTheViewOnce() {
         mount(satelliteView = false)
-        ui.onRoot().performTouchInput { down(satellite); up() }
+        ui.onRoot().performTouchInput {
+            down(satellite)
+            up()
+        }
         rest(900L)
         assertTrue(model.satellite)
         assertEquals("a tap", listOf(false, true), views)

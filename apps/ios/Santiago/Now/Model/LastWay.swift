@@ -17,12 +17,35 @@ nonisolated struct LastWay: Codable, Equatable, Sendable {
     var line = ""
     var stop = ""
 
-    init(leave: Double, ride: Double, from: LatLon, to: LatLon? = nil, asked: Double, line: String = "", stop: String = "") {
-        (self.leave, self.ride, self.from, self.to, self.asked, self.line, self.stop) = (leave, ride, from, to, asked, line, stop)
+    init(
+        leave: Double,
+        ride: Double,
+        from: LatLon,
+        to: LatLon? = nil,
+        asked: Double,
+        line: String = "",
+        stop: String = ""
+    ) {
+        (self.leave, self.ride, self.from, self.to, self.asked, self.line, self.stop) = (
+            leave,
+            ride,
+            from,
+            to,
+            asked,
+            line,
+            stop
+        )
     }
     init(_ j: Journey, from: LatLon, to: LatLon, asked: Double) {
-        self.init(leave: Double(j.dep), ride: LastConnection.rides(j).timeIntervalSince1970, from: from, to: to, asked: asked,
-                  line: j.rides.first?.line.label ?? "", stop: j.rides.first?.from.stopName ?? "")
+        self.init(
+            leave: Double(j.dep),
+            ride: LastConnection.rides(j).timeIntervalSince1970,
+            from: from,
+            to: to,
+            asked: asked,
+            line: j.rides.first?.line.label ?? "",
+            stop: j.rides.first?.from.stopName ?? ""
+        )
     }
 
     /// This near to Home (m) there is no way home to speak of; so far away from where it was asked for, it is asked for anew.
@@ -47,7 +70,8 @@ nonisolated struct LastWay: Codable, Equatable, Sendable {
     /// Home is where they are, or where they are going, or they are on the way somewhere: nothing to say.
     /// - Parameter destination: of the trip that is planned; `isUnderWay`: it is followed, and they are not there yet
     static func isQuiet(here: LatLon, home: LatLon, destination: LatLon?, isUnderWay: Bool, speed: Double?) -> Bool {
-        here.metres(to: home) < nearM || (speed ?? 0) > ridingMps || destination.map { $0.metres(to: home) < nearM || isUnderWay } == true
+        here.metres(to: home) < nearM || (speed ?? 0) > ridingMps || destination
+            .map { $0.metres(to: home) < nearM || isUnderWay } == true
     }
 
     /// How fast they go by the positions alone: the phone's own speed is 0 at each stop of a tram.
@@ -100,8 +124,13 @@ nonisolated struct LastWayAsks: Sendable {
         return turn
     }
     /// What is known for there: not what was heard of another place, which `last` is until the answer comes.
-    func last(from place: LatLon) -> LastWay? { last.flatMap { $0.from.metres(to: place) < LastWay.nearM ? $0 : nil } }
-    private func isNear(_ now: Double) -> Bool { last.map { $0.leave - now < LastWay.warnS && now - $0.ride < LastWay.warnS } ?? false }
+    func last(from place: LatLon) -> LastWay? {
+        last.flatMap { $0.from.metres(to: place) < LastWay.nearM ? $0 : nil }
+    }
+    private func isNear(_ now: Double) -> Bool {
+        last
+            .map { $0.leave - now < LastWay.warnS && now - $0.ride < LastWay.warnS } ?? false
+    }
 
     enum Answer: Sendable { case found(LastWay?), walk, failed(isDown: Bool) }
     /// False for one that comes too late: another has been asked for since.
@@ -120,7 +149,9 @@ nonisolated struct LastWayAsks: Sendable {
         return true
     }
     /// The question was given up: it is asked again at once.
-    mutating func gaveUp(_ turn: Int) { if turn == self.turn { at = -.infinity } }
+    mutating func gaveUp(_ turn: Int) {
+        if turn == self.turn { at = -.infinity }
+    }
     /// Nothing to ask any more: what comes is not wanted.
     mutating func forget() {
         (last, none, from, key, at, isDown) = (nil, nil, nil, nil, -.infinity, false)
@@ -155,7 +186,8 @@ nonisolated struct LastWayTold: Equatable, Sendable {
             return .hasLeft(last.ride)
         }
         // (told already, unless it is sooner now: cancelled, or from another place)
-        guard !isGone, left > 0 || lost != nil, left <= LastWay.warnS, last.leave > leave + LastWay.warnS || last.leave < leave - LastWay.soonerS else { return nil }
+        guard !isGone, left > 0 || lost != nil, left <= LastWay.warnS,
+              last.leave > leave + LastWay.warnS || last.leave < leave - LastWay.soonerS else { return nil }
         (leave, ride) = (last.leave, last.ride)
         return .leaveBy(last.leave)
     }
@@ -172,16 +204,26 @@ nonisolated struct LastWayReminder: Codable, Equatable, Sendable {
     /// When it comes.
     var comes: Double { way.leave - LastWay.warnS }
     /// What it says holds until then.
-    func isOver(now: Double) -> Bool { way.ride <= now }
+    func isOver(now: Double) -> Bool {
+        way.ride <= now
+    }
 
     var notice: TripNotice {
         let leave = Guidance.clock(way.leave), asked = Guidance.clock(way.asked)
-        return .init(id: Self.id, kind: .home, title: String(localized: "Last way home"),
-                     body: way.line.isEmpty || way.stop.isEmpty ? String(localized: "Leave by \(leave). As of \(asked).")
-                         : String(localized: "Leave by \(leave) for the \(way.line) at \(Guidance.clock(way.ride)) from \(way.stop). As of \(asked)."), at: comes)
+        return .init(id: Self.id, kind: .home,
+                     title: String(localized: "Last way home"),
+                     body: way.line.isEmpty || way.stop
+                         .isEmpty ? String(localized: "Leave by \(leave). As of \(asked).")
+                         :
+                         String(
+                             localized: "Leave by \(leave) for the \(way.line) at \(Guidance.clock(way.ride)) from \(way.stop). As of \(asked)."
+                         ),
+                     at: comes)
     }
 
-    static func isOffered(_ l: LastWay, now: Double) -> Bool { l.leave - LastWay.warnS - now > offerS }
+    static func isOffered(_ l: LastWay, now: Double) -> Bool {
+        l.leave - LastWay.warnS - now > offerS
+    }
 
     /// The reminder once `last` was heard of, and what is to be booked for it. One that has come stays as it is.
     func moved(to last: LastWay, now: Double) -> (reminder: LastWayReminder?, orders: [NoticeOrder]) {

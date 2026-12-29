@@ -6,16 +6,17 @@ import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.*
-import app.omniroute.santiago.journeys.*
-import app.omniroute.santiago.compat.ClassicTarget
 import app.omniroute.santiago.community.CommunityEngine
+import app.omniroute.santiago.compat.ClassicTarget
+import app.omniroute.santiago.journeys.*
+import app.omniroute.santiago.journeys.chosen
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.map.MapPopup
@@ -42,9 +43,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Exercises the actual Compose launcher offline. Inspection mode omits the native
- * MapLibre GL surface only. Kante replies are real protobuf frames at OkHttp's
- * boundary. These tests need neither a camera nor a running Android device.
+ * Exercises the actual Compose launcher offline. Inspection mode omits the native MapLibre GL surface only. Kante
+ * replies are real protobuf frames at OkHttp's boundary. These tests need neither a camera nor a running Android
+ * device.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
@@ -58,88 +59,147 @@ class PlannerUiTest {
     private val zurich = station("Zürich HB", "3000", 47.3782, 8.5402)
 
     private fun station(name: String, id: String, lat: Double, lon: Double): Place =
-        Place.newBuilder().setName(name).setId("st:Parentch:1:sloid:$id").setPos(coord(lat, lon))
-            .setKind(PlaceKind.PLACE_KIND_STATION).addModes(Mode.MODE_RAIL).build()
+        Place.newBuilder()
+            .setName(name)
+            .setId("st:Parentch:1:sloid:$id")
+            .setPos(coord(lat, lon))
+            .setKind(PlaceKind.PLACE_KIND_STATION)
+            .addModes(Mode.MODE_RAIL)
+            .build()
 
     private fun offer(): PlanResponse {
         val seconds = (System.currentTimeMillis() / 1000).toInt()
-        fun quay(p: Place, label: String) = Quay.newBuilder().setStationName(p.name).setStationId(p.id)
-            .setId(p.id.removePrefix("st:Parent") + ":0:" + label).setPos(p.pos).setLabel(label)
-        val leg = ride("test-ic", seconds + 900 - T, seconds + 4300 - T) {
-            setLine(testLine(Mode.MODE_RAIL, "IC", "1", "SBB"))
-            setHeadsign("St. Gallen")
-            setServiceDate(LocalDate.now(swissZone).toString())
-            setFrom(from.toBuilder().setQuay(quay(bern, "7")))
-            setTo(to.toBuilder().setQuay(quay(zurich, "12")))
-        }
-        return PlanResponse.newBuilder().setFrom(bern).setTo(zurich).addJourneys(trip("trip-1", leg)).build()
+        fun quay(p: Place, label: String) =
+            Quay.newBuilder()
+                .setStationName(p.name)
+                .setStationId(p.id)
+                .setId(p.id.removePrefix("st:Parent") + ":0:" + label)
+                .setPos(p.pos)
+                .setLabel(label)
+        val leg =
+            ride("test-ic", seconds + 900 - T, seconds + 4300 - T) {
+                setLine(testLine(Mode.MODE_RAIL, "IC", "1", "SBB"))
+                setHeadsign("St. Gallen")
+                setServiceDate(LocalDate.now(swissZone).toString())
+                setFrom(from.toBuilder().setQuay(quay(bern, "7")))
+                setTo(to.toBuilder().setQuay(quay(zurich, "12")))
+            }
+        return PlanResponse.newBuilder().setFrom(bern).setTo(zurich).addJourneys(trip("trip-1", leg)).build().chosen()
     }
 
     private val baseTime = (System.currentTimeMillis() / 1000).toInt()
     private val tramLine = testLine(Mode.MODE_TRAM, "T", "9", "BERNMOBIL")
+
     private fun boardQuay(stop: Place, label: String) =
-        Quay.newBuilder().setStationName(stop.name).setStationId(stop.id).setLabel(label)
-            .setId(stop.id.removePrefix("st:Parent") + ":0:" + label).setPos(stop.pos)
+        Quay.newBuilder()
+            .setStationName(stop.name)
+            .setStationId(stop.id)
+            .setLabel(label)
+            .setId(stop.id.removePrefix("st:Parent") + ":0:" + label)
+            .setPos(stop.pos)
             .setAccess(if (label == "A") QuayAccess.QUAY_ACCESS_AUTONOMOUS else QuayAccess.QUAY_ACCESS_NOT_ACCESSIBLE)
             .build()
 
-    private fun board(): DeparturesResponse = DeparturesResponse.newBuilder().setStation(bern).setRealtime(true).apply {
-        listOf("A" to "Wabern", "B" to "Wankdorf Bahnhof").forEachIndexed { i, (label, headsign) ->
-            val q = boardQuay(bern, label)
-            addQuays(q)
-            val dep = baseTime + 300 + i * 180
-            addDepartures(Departure.newBuilder().setTripId("tram-$label").setSeq(1)
-                .setServiceDate(LocalDate.now(swissZone).toString()).setHeadsign(headsign).setQuayId(q.id)
-                .setDep(dep).setAimedDep(dep - 120).setLine(tramLine).setLive(true))
-        }
-    }.build()
+    private fun board(): DeparturesResponse =
+        DeparturesResponse.newBuilder()
+            .setStation(bern)
+            .setRealtime(true)
+            .apply {
+                listOf("A" to "Wabern", "B" to "Wankdorf Bahnhof").forEachIndexed { i, (label, headsign) ->
+                    val q = boardQuay(bern, label)
+                    addQuays(q)
+                    val dep = baseTime + 300 + i * 180
+                    addDepartures(
+                        Departure.newBuilder()
+                            .setTripId("tram-$label")
+                            .setSeq(1)
+                            .setServiceDate(LocalDate.now(swissZone).toString())
+                            .setHeadsign(headsign)
+                            .setQuayId(q.id)
+                            .setDep(dep)
+                            .setAimedDep(dep - 120)
+                            .setLine(tramLine)
+                            .setLive(true),
+                    )
+                }
+            }
+            .build()
 
     private fun tram(): Trip {
         val destination = station("Wabern", "7051", 46.9289, 7.4488)
-        return Trip.newBuilder().setTripId("tram-A").setServiceDate(LocalDate.now(swissZone).toString())
-            .setLine(tramLine).setHeadsign("Wabern")
-            .addCalls(StopCall.newBuilder().setSeq(1).setDep(baseTime + 300).setAimedDep(baseTime + 180)
-                .setLive(true).setQuay(boardQuay(bern, "A")))
-            .addCalls(StopCall.newBuilder().setSeq(2).setArr(baseTime + 900)
-                .setQuay(boardQuay(destination, "D"))).build()
+        return Trip.newBuilder()
+            .setTripId("tram-A")
+            .setServiceDate(LocalDate.now(swissZone).toString())
+            .setLine(tramLine)
+            .setHeadsign("Wabern")
+            .addCalls(
+                StopCall.newBuilder()
+                    .setSeq(1)
+                    .setDep(baseTime + 300)
+                    .setAimedDep(baseTime + 180)
+                    .setLive(true)
+                    .setQuay(boardQuay(bern, "A")),
+            )
+            .addCalls(
+                StopCall.newBuilder().setSeq(2).setArr(baseTime + 900).setQuay(boardQuay(destination, "D")),
+            )
+            .build()
     }
 
-    private fun api() = KanteClient(http = OkHttpClient.Builder().addInterceptor { chain ->
-        val req = chain.request()
-        val body: MessageLite = when (val name = req.url.pathSegments.last()) {
-            "Search" -> {
-                val b = Buffer()
-                req.body!!.writeTo(b)
-                b.skip(5)
-                val text = SearchRequest.parseFrom(b.readByteArray()).q
-                SearchResponse.newBuilder().addResults(if (text.startsWith("Ber")) bern else zurich).build()
-            }
-            "Plan" -> {
-                val b = Buffer()
-                req.body!!.writeTo(b)
-                b.skip(5)
-                requests += PlanRequest.parseFrom(b.readByteArray())
-                offer()
-            }
-            "Departures" -> board()
-            "GetTrip" -> {
-                val b = Buffer()
-                req.body!!.writeTo(b)
-                b.skip(5)
-                if (TripRequest.parseFrom(b.readByteArray()).id == "tram-A") tram()
-                else throw java.io.IOException("Trip unavailable")
-            }
-            else -> throw java.io.IOException("Offline test has no fixture for $name")
-        }
-        val frame = Buffer()
-        fun emit(flag: Int, data: ByteArray) { frame.writeByte(flag).writeInt(data.size).write(data) }
-        emit(0, body.toByteArray())
-        emit(128, "grpc-status: 0\r\n".toByteArray())
-        Response.Builder().request(req).protocol(Protocol.HTTP_2).code(200).message("OK")
-            .header("Content-Type", "application/grpc-web+proto").body(frame.readByteArray().toResponseBody()).build()
-    }.build())
+    private fun api() =
+        KanteClient(
+            http =
+                OkHttpClient.Builder()
+                    .addInterceptor { chain ->
+                        val req = chain.request()
+                        val body: MessageLite =
+                            when (val name = req.url.pathSegments.last()) {
+                                "Search" -> {
+                                    val b = Buffer()
+                                    req.body!!.writeTo(b)
+                                    b.skip(5)
+                                    val text = SearchRequest.parseFrom(b.readByteArray()).q
+                                    SearchResponse.newBuilder()
+                                        .addResults(if (text.startsWith("Ber")) bern else zurich)
+                                        .build()
+                                }
+                                "Plan" -> {
+                                    val b = Buffer()
+                                    req.body!!.writeTo(b)
+                                    b.skip(5)
+                                    requests += PlanRequest.parseFrom(b.readByteArray())
+                                    offer()
+                                }
+                                "Departures" -> board()
+                                "GetTrip" -> {
+                                    val b = Buffer()
+                                    req.body!!.writeTo(b)
+                                    b.skip(5)
+                                    if (TripRequest.parseFrom(b.readByteArray()).id == "tram-A") tram()
+                                    else throw java.io.IOException("Trip unavailable")
+                                }
+                                else -> throw java.io.IOException("Offline test has no fixture for $name")
+                            }
+                        val frame = Buffer()
+                        fun emit(flag: Int, data: ByteArray) {
+                            frame.writeByte(flag).writeInt(data.size).write(data)
+                        }
+                        emit(0, body.toByteArray())
+                        emit(128, "grpc-status: 0\r\n".toByteArray())
+                        Response.Builder()
+                            .request(req)
+                            .protocol(Protocol.HTTP_2)
+                            .code(200)
+                            .message("OK")
+                            .header("Content-Type", "application/grpc-web+proto")
+                            .body(frame.readByteArray().toResponseBody())
+                            .build()
+                    }
+                    .build(),
+        )
 
-    @Before fun setup() {
+    @Before
+    fun setup() {
         host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = host.get()
         model = Planner(activity.application, api())
@@ -155,7 +215,8 @@ class PlannerUiTest {
         ui.waitForIdle()
     }
 
-    @After fun tearDown() {
+    @After
+    fun tearDown() {
         if (::model.isInitialized) model.home()
         if (::host.isInitialized) host.pause().stop().destroy()
     }
@@ -175,7 +236,8 @@ class PlannerUiTest {
         ui.runOnIdle { assertNull(model.planError) }
     }
 
-    @Test fun holdingTheMapChangesNothingUntilAnEndIsChosen() {
+    @Test
+    fun holdingTheMapChangesNothingUntilAnEndIsChosen() {
         val popup = MapPopup()
         val point = bern.pos
         ui.runOnIdle {
@@ -183,8 +245,13 @@ class PlannerUiTest {
             model.faceForward = true
             host.get().setContent {
                 SantiagoTheme("en", false) {
-                    MapPressMenu(model, popup, top = 70.dp, bottom = 240.dp,
-                        modifier = androidx.compose.ui.Modifier.fillMaxSize())
+                    MapPressMenu(
+                        model,
+                        popup,
+                        top = 70.dp,
+                        bottom = 240.dp,
+                        modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+                    )
                 }
             }
             popup.press(point)
@@ -215,7 +282,8 @@ class PlannerUiTest {
         }
     }
 
-    @Test fun aDropOutsideCoverageDoesNotReplaceTheExistingTripOrDismissPicking() {
+    @Test
+    fun aDropOutsideCoverageDoesNotReplaceTheExistingTripOrDismissPicking() {
         ui.runOnIdle {
             model.origin = bern
             model.pinTarget = false
@@ -227,14 +295,21 @@ class PlannerUiTest {
         }
     }
 
-    @Test fun backFromTwoDifferentCardsRestoresTheExpandedCategoryList() {
+    @Test
+    fun backFromTwoDifferentCardsRestoresTheExpandedCategoryList() {
         ui.runOnIdle {
             model.search(false)
-            model.showCategory(app.omniroute.santiago.search.Category("Toilets", listOf("wc"), listOf("amenity=toilets")))
+            model.showCategory(
+                app.omniroute.santiago.search.Category("Toilets", listOf("wc"), listOf("amenity=toilets")),
+            )
             val list = model.panel
             model.sheetFraction = .97f
-            val pin = Place.newBuilder().setName("Toilets").setKind(PlaceKind.PLACE_KIND_POI)
-                .setPos(coord(46.948, 7.44)).build()
+            val pin =
+                Place.newBuilder()
+                    .setName("Toilets")
+                    .setKind(PlaceKind.PLACE_KIND_POI)
+                    .setPos(coord(46.948, 7.44))
+                    .build()
             model.show(pin)
             assertEquals(.45f, model.sheetFraction)
             model.sheetFraction = .12f
@@ -252,7 +327,8 @@ class PlannerUiTest {
         }
     }
 
-    @Test fun theTappedClockSeedsOnlyThisEditorAndCancelPreservesThePlan() {
+    @Test
+    fun theTappedClockSeedsOnlyThisEditorAndCancelPreservesThePlan() {
         val dep = (System.currentTimeMillis() / 1000L).toInt() + 1_800
         ui.runOnIdle {
             model.time = dep
@@ -274,7 +350,8 @@ class PlannerUiTest {
         ui.onNodeWithTag("trip-time-mode-dep").assertIsSelected()
     }
 
-    @Test fun leavingStationOrCameraKeepsTheBoardHeightAndTheMapYouWereLookingAt() {
+    @Test
+    fun leavingStationOrCameraKeepsTheBoardHeightAndTheMapYouWereLookingAt() {
         ui.runOnIdle {
             model.show(bern, "6")
             val parent = model.panel
@@ -295,9 +372,10 @@ class PlannerUiTest {
         }
     }
 
-    @Test fun openingAPlaceOnlyRevealsItAndPlanningMovesOnceForTheCompleteRoute() {
-        val cafe = Place.newBuilder().setName("Café").setKind(PlaceKind.PLACE_KIND_POI)
-            .setPos(coord(46.9489, 7.4393)).build()
+    @Test
+    fun openingAPlaceOnlyRevealsItAndPlanningMovesOnceForTheCompleteRoute() {
+        val cafe =
+            Place.newBuilder().setName("Café").setKind(PlaceKind.PLACE_KIND_POI).setPos(coord(46.9489, 7.4393)).build()
         ui.runOnIdle {
             model.show(cafe)
             assertTrue(requireNotNull(model.camera).revealOnly)
@@ -317,11 +395,18 @@ class PlannerUiTest {
         }
     }
 
-    @Test fun accessibilityChangesReplaceTheCurrentPlanEvenThroughSettings() {
-        ui.runOnIdle { model.origin = bern; model.choose(zurich) }
+    @Test
+    fun accessibilityChangesReplaceTheCurrentPlanEvenThroughSettings() {
+        ui.runOnIdle {
+            model.origin = bern
+            model.choose(zurich)
+        }
         awaitPlan()
         assertFalse(requests.last().options.wheelchair)
-        ui.runOnIdle { model.push(Panel.Menu); model.push(Panel.Settings) }
+        ui.runOnIdle {
+            model.push(Panel.Menu)
+            model.push(Panel.Settings)
+        }
         chooseWheelchairInSettings()
         ui.runOnIdle { assertTrue(model.back()) }
         awaitPlan()
@@ -337,7 +422,8 @@ class PlannerUiTest {
         assertFalse(requests.last().options.wheelchair)
     }
 
-    @Test fun reopeningTheWidgetStationPreservesTheBoardAndItsPlatform() {
+    @Test
+    fun reopeningTheWidgetStationPreservesTheBoardAndItsPlatform() {
         ui.runOnIdle {
             model.push(Panel.Nearby)
             model.show(bern)
@@ -353,8 +439,12 @@ class PlannerUiTest {
         }
     }
 
-    @Test fun closeFromDetailsClearsTheJourneyWhileTheHandleOwnsCollapse() {
-        ui.runOnIdle { model.origin = bern; model.choose(zurich) }
+    @Test
+    fun closeFromDetailsClearsTheJourneyWhileTheHandleOwnsCollapse() {
+        ui.runOnIdle {
+            model.origin = bern
+            model.choose(zurich)
+        }
         awaitPlan()
         ui.onNodeWithContentDescription("How to travel").assertDoesNotExist()
         ui.onNodeWithContentDescription("Show on map").assertDoesNotExist()
@@ -370,19 +460,27 @@ class PlannerUiTest {
         }
     }
 
-    @Test fun closingFullHeightDetailsReturnsToTheSingleSearchPill() {
+    @Test
+    fun closingFullHeightDetailsReturnsToTheSingleSearchPill() {
         ui.onNodeWithContentDescription("Choose where the trip starts").performClick()
         ui.onNodeWithText("Where to?").assertIsDisplayed()
-        ui.runOnIdle { model.origin = bern; model.choose(zurich) }
+        ui.runOnIdle {
+            model.origin = bern
+            model.choose(zurich)
+        }
         awaitPlan()
-        ui.runOnIdle { model.details(model.active!!); model.sheetFraction = 1f }
+        ui.runOnIdle {
+            model.details(model.active!!)
+            model.sheetFraction = 1f
+        }
         ui.onNodeWithContentDescription("Swap start and destination").assertDoesNotExist()
         ui.onNodeWithContentDescription("Close journey").performClick()
         ui.onNodeWithText("Search places").assertIsDisplayed()
         ui.onNodeWithText("Where to?").assertDoesNotExist()
     }
 
-    @Test fun aTemporaryPlanReturnsToGuidanceAndEditingGuidanceKeepsTheTrip() {
+    @Test
+    fun aTemporaryPlanReturnsToGuidanceAndEditingGuidanceKeepsTheTrip() {
         ui.runOnIdle {
             model.origin = bern
             model.destination = zurich
@@ -412,8 +510,12 @@ class PlannerUiTest {
         }
     }
 
-    @Test fun aTripToTheSlopesReturnsToTheSameAreaOverTheOriginalJourney() {
-        ui.runOnIdle { model.origin = bern; model.choose(zurich) }
+    @Test
+    fun aTripToTheSlopesReturnsToTheSameAreaOverTheOriginalJourney() {
+        ui.runOnIdle {
+            model.origin = bern
+            model.choose(zurich)
+        }
         awaitPlan()
         val original = model.plan
         val session = Panel.Addon("ski")
@@ -439,7 +541,8 @@ class PlannerUiTest {
         }
     }
 
-    @Test fun cancellingLocationOrPickingAManualStartKeepsTheBikeAreaButASeparateTripDoesNot() {
+    @Test
+    fun cancellingLocationOrPickingAManualStartKeepsTheBikeAreaButASeparateTripDoesNot() {
         val session = Panel.Addon("mtb")
         ui.runOnIdle {
             model.settings.addon("mtb", true)
@@ -471,7 +574,8 @@ class PlannerUiTest {
         }
     }
 
-    @Test fun missingFixUsesTheChosenMapCentreBeforeFlyingToTheDestination() {
+    @Test
+    fun missingFixUsesTheChosenMapCentreBeforeFlyingToTheDestination() {
         val chosen = coord(46.951, 7.442)
         ui.runOnIdle {
             model.center = chosen
@@ -489,12 +593,15 @@ class PlannerUiTest {
         assertEquals(zurich.id, requests.last().to.id)
     }
 
-    @Test fun missingFixNeverUsesTheDefaultViewARegionOrTheDestination() {
+    @Test
+    fun missingFixNeverUsesTheDefaultViewARegionOrTheDestination() {
         ui.runOnIdle {
-            for ((point, level, moved) in listOf(
-                Triple(bern.pos, 13.0, false), Triple(bern.pos, 10.9, true),
-                Triple(coord(47.3783, 8.5402), 16.0, true),
-            )) {
+            for ((point, level, moved) in
+                listOf(
+                    Triple(bern.pos, 13.0, false),
+                    Triple(bern.pos, 10.9, true),
+                    Triple(coord(47.3783, 8.5402), 16.0, true),
+                )) {
                 model.resetRoute()
                 model.center = point
                 model.zoom = level
@@ -515,7 +622,8 @@ class PlannerUiTest {
         }
     }
 
-    @Test fun explicitLocationAndManualStartNeverUseAFallbackMapPoint() {
+    @Test
+    fun explicitLocationAndManualStartNeverUseAFallbackMapPoint() {
         ui.runOnIdle {
             model.destination = zurich
             model.center = bern.pos
@@ -542,7 +650,8 @@ class PlannerUiTest {
         }
     }
 
-    @Test fun tappingABaseMapStopUsesItsNumberThenOnlyAVeryCloseFallback() {
+    @Test
+    fun tappingABaseMapStopUsesItsNumberThenOnlyAVeryCloseFallback() {
         ui.runOnIdle { model.mapStation("8507000", coord(47.378, 8.540)) }
         awaitNearest()
         ui.runOnIdle {
@@ -561,7 +670,8 @@ class PlannerUiTest {
         ui.runOnIdle { assertFalse(model.panel is Panel.Board) }
     }
 
-    @Test fun departuresUsesTheMapWithoutPermissionAndKeepsNearbyAlternatives() {
+    @Test
+    fun departuresUsesTheMapWithoutPermissionAndKeepsNearbyAlternatives() {
         ui.runOnIdle {
             model.center = bern.pos
             model.search(false, role = "work")
@@ -578,8 +688,10 @@ class PlannerUiTest {
         }
     }
 
-    @Test fun departuresAcceptsAFreshFixUnlessAnotherActionWins() {
-        org.robolectric.Shadows.shadowOf(host.get().application).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
+    @Test
+    fun departuresAcceptsAFreshFixUnlessAnotherActionWins() {
+        org.robolectric.Shadows.shadowOf(host.get().application)
+            .grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
         ui.runOnIdle {
             model.center = bern.pos
             model.launchDepartures()
@@ -606,8 +718,10 @@ class PlannerUiTest {
         }
     }
 
-    @Test fun outOfAreaGpsLeavesTheMapInPlaceAndLetsYouChooseAStart() {
-        org.robolectric.Shadows.shadowOf(host.get().application).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
+    @Test
+    fun outOfAreaGpsLeavesTheMapInPlaceAndLetsYouChooseAStart() {
+        org.robolectric.Shadows.shadowOf(host.get().application)
+            .grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
         ui.runOnIdle {
             val now = SystemClock.elapsedRealtime()
             val outside = Fix(coord(39.237, -123.15), 5f, now, null, null)
@@ -633,7 +747,8 @@ class PlannerUiTest {
         }
     }
 
-    @Test fun searchPinUsesTheEndpointOrSavedRoleBeingPicked() {
+    @Test
+    fun searchPinUsesTheEndpointOrSavedRoleBeingPicked() {
         ui.runOnIdle {
             model.search(true)
             model.placeTapped(bern)
@@ -649,7 +764,8 @@ class PlannerUiTest {
         }
     }
 
-    @Test fun shortcutsDiscardOldTimeStartAndOpenRoleEditor() {
+    @Test
+    fun shortcutsDiscardOldTimeStartAndOpenRoleEditor() {
         ui.runOnIdle {
             model.library.savePlace(zurich, "work")
             model.library.remember(zurich, bern)
@@ -683,7 +799,8 @@ class PlannerUiTest {
         ui.onNodeWithText("Search history").assertDoesNotExist()
     }
 
-    @Test fun panelHandleAnnouncesItsNextActionAndCanBeUsedWithoutDragging() {
+    @Test
+    fun panelHandleAnnouncesItsNextActionAndCanBeUsedWithoutDragging() {
         ui.runOnIdle { model.push(Panel.Nearby) }
         ui.onNodeWithContentDescription("Collapse").assertIsDisplayed().performClick()
         ui.runOnIdle { assertTrue(model.sheetFraction < .35f) }
@@ -698,7 +815,8 @@ class PlannerUiTest {
         ui.onNodeWithText("Wheelchair accessible").performClick()
     }
 
-    @Test fun launchAndMenu() {
+    @Test
+    fun launchAndMenu() {
         ui.onNodeWithText("Search places").assertIsDisplayed()
         ui.onNodeWithText("Your location").assertDoesNotExist()
         ui.onNodeWithContentDescription("Maps").assertDoesNotExist()
@@ -721,7 +839,8 @@ class PlannerUiTest {
         }
     }
 
-    @Test fun journeyFromTwoSearchesIsSavedAndRestored() {
+    @Test
+    fun journeyFromTwoSearchesIsSavedAndRestored() {
         fun find(label: String, query: String, choice: String) {
             ui.onNodeWithText(label).performClick()
             ui.onNode(hasSetTextAction()).performTextInput(query)
@@ -738,7 +857,10 @@ class PlannerUiTest {
             assertEquals(Panel.Results, model.panel)
         }
         awaitPlan()
-        ui.runOnIdle { assertNull(model.planError); assertEquals("trip-1", model.active!!.id) }
+        ui.runOnIdle {
+            assertNull(model.planError)
+            assertEquals("trip-1", model.active!!.id)
+        }
         screenshot("results")
         ui.onAllNodesWithText("IC 1", substring = true, useUnmergedTree = true).onLast().performClick()
         ui.waitUntil(3000) { model.panel == Panel.Details }
@@ -748,7 +870,7 @@ class PlannerUiTest {
         ui.runOnIdle {
             model.library.load()
             assertEquals(1, model.library.trips.size)
-            assertEquals(zurich.name, model.library.trips.single().share.to.title)
+            assertEquals(zurich.name, model.library.trips.single().trip.to.name)
             assertTrue(model.back())
             assertEquals(Panel.Results, model.panel)
         }
@@ -761,7 +883,8 @@ class PlannerUiTest {
         }
     }
 
-    @Test fun departureBoardToTripAndBackKeepsTheBoard() {
+    @Test
+    fun departureBoardToTripAndBackKeepsTheBoard() {
         ui.runOnIdle { model.show(bern) }
         awaitText("Wabern")
         awaitText("Wankdorf Bahnhof")
@@ -794,11 +917,23 @@ class PlannerUiTest {
         awaitText("Wabern")
     }
 
-    @Test fun placesShowAccessibilityAndExpandableWeeklyOpeningTimes() {
-        val place = Place.newBuilder().setName("Café an der Aare").setId("poi:cafe").setPos(bern.pos)
-            .setKind(PlaceKind.PLACE_KIND_POI).setCategory("Café").setDetail("Café · Bahnhofplatz 1")
-            .setInfo(PoiInfo.newBuilder().setOpeningHours("Mo-Fr 08:00-17:00; Sa 09:00-15:30")
-                .setPhone("+41 31 000 00 00").setWebsite("https://example.org/cafe")).build()
+    @Test
+    fun placesShowAccessibilityAndExpandableWeeklyOpeningTimes() {
+        val place =
+            Place.newBuilder()
+                .setName("Café an der Aare")
+                .setId("poi:cafe")
+                .setPos(bern.pos)
+                .setKind(PlaceKind.PLACE_KIND_POI)
+                .setCategory("Café")
+                .setDetail("Café · Bahnhofplatz 1")
+                .setInfo(
+                    PoiInfo.newBuilder()
+                        .setOpeningHours("Mo-Fr 08:00-17:00; Sa 09:00-15:30")
+                        .setPhone("+41 31 000 00 00")
+                        .setWebsite("https://example.org/cafe"),
+                )
+                .build()
         ui.runOnIdle { model.show(place) }
         ui.onNodeWithText("Café an der Aare").assertIsDisplayed()
         ui.onNodeWithText("Opening hours").performClick()
@@ -809,7 +944,8 @@ class PlannerUiTest {
         ui.runOnIdle { assertTrue(model.library.places.any { it.place.id == place.id }) }
     }
 
-    @Test fun addOnLinkAsksBeforeEnablingAndCancellationKeepsPreferences() {
+    @Test
+    fun addOnLinkAsksBeforeEnablingAndCancellationKeepsPreferences() {
         val id = CommunityEngine.of(host.get()).allEvents().first().id
         fun link() {
             ui.runOnIdle { model.openPanelLink(ClassicTarget.Event(id)) }
@@ -834,7 +970,8 @@ class PlannerUiTest {
         }
     }
 
-    @Test @Config(qualifiers = "w320dp-h568dp-mdpi")
+    @Test
+    @Config(qualifiers = "w320dp-h568dp-mdpi")
     fun compactGermanHomeAndSettingsStayUsable() {
         ui.runOnIdle { model.settings.chooseLanguage("de") }
         ui.waitForIdle() // apply the language change and start the theme's effect
@@ -855,16 +992,23 @@ class PlannerUiTest {
         ui.onNodeWithTag("settings-list").performScrollToNode(hasText("Gehen und Hindernisfreiheit"))
         awaitText("Gehen und Hindernisfreiheit")
         screenshot("compact-de-settings")
-        ui.runOnIdle { assertTrue(model.back()); model.push(Panel.Options) }
+        ui.runOnIdle {
+            assertTrue(model.back())
+            model.push(Panel.Options)
+        }
         awaitText("Fertig")
         screenshot("compact-de-options")
         ui.onNodeWithText("Rollstuhl").performScrollTo().performClick()
         ui.runOnIdle { model.back() }
     }
 
-    @Test @Config(qualifiers = "w823dp-h392dp-land-mdpi")
+    @Test
+    @Config(qualifiers = "w823dp-h392dp-land-mdpi")
     fun landscapeRouteResultsAndDetailsFitShortDisplay() {
-        ui.runOnIdle { model.origin = bern; model.choose(zurich) }
+        ui.runOnIdle {
+            model.origin = bern
+            model.choose(zurich)
+        }
         awaitPlan()
         screenshot("wide-results")
         ui.onAllNodesWithText("IC 1", substring = true, useUnmergedTree = true).onLast().performClick()
@@ -873,7 +1017,8 @@ class PlannerUiTest {
         ui.onNodeWithText("Start").assertIsDisplayed()
     }
 
-    @Test fun switchesAndFavoritesPersist() {
+    @Test
+    fun switchesAndFavoritesPersist() {
         ui.onNodeWithContentDescription("More").performClick()
         ui.onNodeWithText("Add-ons").performClick()
         ui.onNodeWithTag("addons-list").performScrollToNode(hasText("3D stations"))
@@ -898,7 +1043,17 @@ class PlannerUiTest {
         ui.onNodeWithText("A local nickname").assertIsDisplayed()
         screenshot("saved")
         ui.onNodeWithText("A local nickname").performClick()
-        ui.runOnIdle { assertEquals(zurich, model.destination?.toBuilder()?.clearIcon()?.clearDetail()
-            ?.clearModes()?.addModes(Mode.MODE_RAIL)?.build()) }
+        ui.runOnIdle {
+            assertEquals(
+                zurich,
+                model.destination
+                    ?.toBuilder()
+                    ?.clearIcon()
+                    ?.clearDetail()
+                    ?.clearModes()
+                    ?.addModes(Mode.MODE_RAIL)
+                    ?.build(),
+            )
+        }
     }
 }

@@ -41,9 +41,14 @@ private extension TripNow {
     /// "Platform 7" is said, the sign alone would be any number.
     func spoken(_ w: OutsideWords, isOld: Bool) -> String {
         if tone == .trouble { return [title, detail].compactMap(\.self).joined(separator: ", ") }
-        let when = clock == .leave ? "\(day ?? "") \(w.leaveAt) \(untilText ?? "")" : [day, untilLabel, untilLate].compactMap(\.self).joined(separator: " ")
-        return [title, when.trimmingCharacters(in: .whitespaces), [isThen == true ? w.then : nil, badge.map { "\($0.word) \($0.label)" }].compactMap(\.self).joined(separator: " "), warning ?? detail,
-                "\(w.arrival) \(arrival)", isOld ? asOfText : nil].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ")
+        let when = clock == .leave ? "\(day ?? "") \(w.leaveAt) \(untilText ?? "")" : [day, untilLabel, untilLate]
+            .compactMap(\.self).joined(separator: " ")
+        return [title, when.trimmingCharacters(in: .whitespaces), [
+            isThen == true ? w.then : nil,
+            badge.map { "\($0.word) \($0.label)" }
+        ].compactMap(\.self).joined(separator: " "), warning ?? detail,
+        "\(w.arrival) \(arrival)", isOld ? asOfText : nil].compactMap(\.self).filter { !$0.isEmpty }
+            .joined(separator: ", ")
     }
 }
 
@@ -58,27 +63,35 @@ struct NextTripSmall: View {
             if let n = shown.now {
                 if n.tone == .trouble { trouble(n) } else {
                     let stop = shown.stop
-                    FittedName(name: stop.name, size: WidgetSize.place).foregroundStyle(ink.ink).widgetAccentable().privacySensitive()
+                    FittedName(name: stop.name, size: WidgetSize.place).foregroundStyle(ink.ink).widgetAccentable()
+                        .privacySensitive()
                     Spacer(minLength: 2)
                     HStack(spacing: 5) {
-                        Text(verbatim: n.label(shown.words, at: at)).foregroundStyle(ink.accent).lineLimit(1).minimumScaleFactor(0.75)
+                        Text(verbatim: n.label(shown.words, at: at)).foregroundStyle(ink.accent).lineLimit(1)
+                            .minimumScaleFactor(0.75)
                         if let late = n.untilLate { Text(verbatim: late).foregroundStyle(ink.alert).fixedSize() }
                     }
                     .font(.subheadline.weight(.semibold))
-                    HStack(spacing: 6) {
-                        if let until = n.until { WidgetClock(until: until, words: shown.words, size: WidgetSize.clock).foregroundStyle(ink.ink) }
-                        Spacer(minLength: 0)
-                        if let sign = stop.sign, !stop.isThen { TripSign(sign: sign, size: sign.count > 2 ? 18 : 24, isChanged: stop.isChanged) }
+                    ClockAndSign(sign: stop.isThen ? nil : stop.sign, isChanged: stop.isChanged) {
+                        if let until = n.until {
+                            WidgetClock(until: until, words: shown.words, size: WidgetSize.clock)
+                                .foregroundStyle(ink.ink)
+                        }
                     }
                     .frame(height: WidgetSize.clock * 1.04)
                     HStack(spacing: 7) {
                         if stop.isThen, n.isThen == true { then(n) } else {
-                        if let badge = n.badge { TripBadge(badge: badge) }
-                        ViewThatFits(in: .horizontal) {
-                            ForEach(shown.isOld ? [n.asOfText ?? ""] : TripNow.shorter(n.detail ?? ""), id: \.self) { Text(verbatim: $0).fixedSize() }
-                            Text(verbatim: TripNow.shorter(shown.isOld ? n.asOfText ?? "" : n.detail ?? "").last ?? "").minimumScaleFactor(0.7)
-                        }
-                        .lineLimit(1).monospacedDigit().font(.callout).foregroundStyle(ink.quiet)
+                            if let badge = n.badge { TripBadge(badge: badge) }
+                            ViewThatFits(in: .horizontal) {
+                                ForEach(shown.isOld ? [n.asOfText ?? ""] : TripNow.shorter(n.detail ?? ""),
+                                        id: \.self)
+                                {
+                                    Text(verbatim: $0).fixedSize()
+                                }
+                                Text(verbatim: TripNow.shorter(shown.isOld ? n.asOfText ?? "" : n.detail ?? "")
+                                    .last ?? "").minimumScaleFactor(0.7)
+                            }
+                            .lineLimit(1).monospacedDigit().font(.callout).foregroundStyle(ink.quiet)
                         }
                     }
                     .padding(.top, 2)
@@ -97,10 +110,17 @@ struct NextTripSmall: View {
             ViewThatFits(in: .horizontal) {
                 ForEach([true, false], id: \.self) { hasWord in
                     HStack(spacing: 6) {
-                        if hasWord { Text(verbatim: shown.words.then).font(.subheadline).foregroundStyle(ink.quiet).fixedSize() } else { Image(systemName: "arrow.forward").font(.footnote).foregroundStyle(ink.quiet) }
+                        if hasWord {
+                            Text(verbatim: shown.words.then).font(.subheadline).foregroundStyle(ink.quiet).fixedSize()
+                        } else { Image(systemName: "arrow.forward").font(.footnote).foregroundStyle(ink.quiet) }
                         if let badge = n.badge { TripBadge(badge: badge) }
                         Spacer(minLength: 0)
-                        if let sign = shown.stop.sign { TripSign(sign: sign, size: sign.count > 2 ? 13 : 17, isOutline: true, isChanged: shown.stop.isChanged) }
+                        if let sign = shown.stop.sign { TripSign(
+                            sign: sign,
+                            size: sign.count > 2 ? 13 : 17,
+                            isOutline: true,
+                            isChanged: shown.stop.isChanged
+                        ) }
                     }
                 }
             }
@@ -109,10 +129,19 @@ struct NextTripSmall: View {
 
     private func trouble(_ n: TripNow) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(verbatim: n.title).font(.system(size: 20, weight: .bold)).foregroundStyle(ink.alert).lineLimit(4).minimumScaleFactor(0.7).privacySensitive()
+            Text(verbatim: n.title).font(.system(size: 20, weight: .bold)).foregroundStyle(ink.alert).lineLimit(4)
+                .minimumScaleFactor(0.7).privacySensitive()
             Spacer(minLength: 4)
             if let badge = n.badge { TripBadge(badge: badge) }
-            if let detail = n.detail { Text(verbatim: detail).font(.footnote).monospacedDigit().foregroundStyle(ink.quiet).lineLimit(1).minimumScaleFactor(0.75).padding(.top, 6).privacySensitive() }
+            if let detail = n
+                .detail
+            {
+                Text(verbatim: detail).font(.footnote).monospacedDigit().foregroundStyle(ink.quiet).lineLimit(1)
+                    .minimumScaleFactor(0.75).padding(
+                        .top,
+                        6
+                    ).privacySensitive()
+            }
         }
     }
 }
@@ -128,19 +157,36 @@ struct NextTripWide: View {
             if let n = shown.now {
                 if n.tone == .trouble { trouble(n) } else {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: n.symbol).font(.footnote.weight(.semibold)).frame(width: 17).foregroundStyle(ink.accent)
+                        Image(systemName: n.symbol).font(.footnote.weight(.semibold)).frame(width: 17)
+                            .foregroundStyle(ink.accent)
                         Text(verbatim: n.verb ?? "").fontWeight(.semibold).foregroundStyle(ink.accent).fixedSize()
-                        if shown.isOld, let age = n.asOfText { Text(verbatim: age).foregroundStyle(ink.quiet).minimumScaleFactor(0.8) }
+                        if shown.isOld,
+                           let age = n
+                               .asOfText { Text(verbatim: age).foregroundStyle(ink.quiet).minimumScaleFactor(0.8) }
                         Spacer(minLength: 4)
                         Text(verbatim: right(n)).foregroundStyle(ink.quiet).minimumScaleFactor(0.8).layoutPriority(1)
-                        if let late = n.untilLate { Text(verbatim: late).fontWeight(.semibold).foregroundStyle(ink.alert).fixedSize() }
+                        if let late = n
+                            .untilLate
+                        {
+                            Text(verbatim: late).fontWeight(.semibold).foregroundStyle(ink.alert).fixedSize()
+                        }
                     }
                     .font(.callout).monospacedDigit().lineLimit(1)
                     HStack(spacing: 9) {
-                        FittedName(name: n.place ?? "", size: WidgetSize.wide).foregroundStyle(ink.ink).widgetAccentable().privacySensitive()
-                        if let sign = n.sign { TripSign(sign: sign, size: sign.count > 2 ? 19 : 23, isChanged: n.warning != nil) }
+                        FittedName(name: n.place ?? "", size: WidgetSize.wide).foregroundStyle(ink.ink)
+                            .widgetAccentable().privacySensitive()
+                        if let sign = n.sign { TripSign(
+                            sign: sign,
+                            size: sign.count > 2 ? 19 : 23,
+                            isChanged: n.warning != nil
+                        ) }
                         Spacer(minLength: 0)
-                        if let until = n.until { WidgetClock(until: until, words: shown.words, size: WidgetSize.wide).foregroundStyle(ink.ink).layoutPriority(1) }
+                        if let until = n
+                            .until
+                        {
+                            WidgetClock(until: until, words: shown.words, size: WidgetSize.wide)
+                                .foregroundStyle(ink.ink).layoutPriority(1)
+                        }
                     }
                     .frame(minHeight: WidgetSize.wide * 1.25)
                     .padding(.top, 1)
@@ -156,15 +202,32 @@ struct NextTripWide: View {
     }
 
     /// Over the clock what it runs down to.
-    private func right(_ n: TripNow) -> String { n.clock == .leave || n.day != nil || !n.counts(at) ? n.label(shown.words, at: at) : n.untilLabel ?? "" }
+    private func right(_ n: TripNow) -> String {
+        n.clock == .leave || n.day != nil || !n.counts(at) ? n.label(
+            shown.words,
+            at: at
+        ) : n.untilLabel ?? ""
+    }
     private var words: TripNowWords {
         let w = shown.words
-        return TripNowWords(destination: "", next: "", end: "", stale: "", arrival: w.arrival, isRightToLeft: shown.isRightToLeft, then: w.then, minutes: w.minutes, leaveAt: w.leaveAt, leaveIn: w.leaveIn)
+        return TripNowWords(
+            destination: "",
+            next: "",
+            end: "",
+            stale: "",
+            arrival: w.arrival,
+            isRightToLeft: shown.isRightToLeft,
+            then: w.then,
+            minutes: w.minutes,
+            leaveAt: w.leaveAt,
+            leaveIn: w.leaveIn
+        )
     }
 
     private func trouble(_ n: TripNow) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(verbatim: n.title).font(.system(size: 25, weight: .bold)).foregroundStyle(ink.alert).lineLimit(3).minimumScaleFactor(0.7).privacySensitive()
+            Text(verbatim: n.title).font(.system(size: 25, weight: .bold)).foregroundStyle(ink.alert).lineLimit(3)
+                .minimumScaleFactor(0.7).privacySensitive()
             Spacer(minLength: 4)
             TripWith(now: n, words: words, isStale: false, hasButtons: false)
             TripLineRow(now: n, words: words, isStale: false).padding(.top, 8)
@@ -177,7 +240,10 @@ private struct NoTrip: View {
     let says: String
     @Environment(\.tripInk) private var ink
     var body: some View {
-        Image(systemName: "bookmark").font(.system(size: 24, weight: .light)).foregroundStyle(ink.accent).padding(.top, 2)
+        Image(systemName: "bookmark").font(.system(size: 24, weight: .light)).foregroundStyle(ink.accent).padding(
+            .top,
+            2
+        )
         Spacer(minLength: 8)
         WidgetSays(text: says)
     }
@@ -187,7 +253,11 @@ private struct NoTrip: View {
 struct NextTripCircle: View {
     let shown: TripShown
     var body: some View {
-        if let n = shown.now, n.tone != .trouble, let until = n.until { LockCircle(until: until, label: n.badge?.label ?? shown.stop.name, words: shown.words) } else {
+        if let n = shown.now, n.tone != .trouble, let until = n.until { LockCircle(
+            until: until,
+            label: n.badge?.label ?? shown.stop.name,
+            words: shown.words
+        ) } else {
             Image(systemName: shown.now == nil ? "bookmark" : "exclamationmark.triangle").font(.title3)
         }
     }
@@ -201,11 +271,24 @@ struct NextTripRectangle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             if let n = shown.now {
-                if n.tone == .trouble { Text(verbatim: n.title).font(.headline).lineLimit(3).minimumScaleFactor(0.7).widgetAccentable().privacySensitive() } else {
+                if n
+                    .tone ==
+                    .trouble
+                {
+                    Text(verbatim: n.title).font(.headline).lineLimit(3).minimumScaleFactor(0.7).widgetAccentable()
+                        .privacySensitive()
+                } else {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        FittedName(name: shown.stop.name, size: 17, isOneLine: true).widgetAccentable().privacySensitive().frame(maxWidth: .infinity, alignment: .leading)
+                        FittedName(name: shown.stop.name, size: 17, isOneLine: true).widgetAccentable()
+                            .privacySensitive().frame(
+                                maxWidth: .infinity,
+                                alignment: .leading
+                            )
                         // (that they have to set out by then, not that the train leaves)
-                        if n.clock == .leave { Image(systemName: "figure.walk").font(.system(size: 12, weight: .semibold)).padding(.trailing, -3) }
+                        if n.clock == .leave { Image(systemName: "figure.walk").font(.system(
+                            size: 12,
+                            weight: .semibold
+                        )).padding(.trailing, -3) }
                         if let until = n.until { WidgetClock(until: until, words: shown.words, size: 17) }
                     }
                     HStack(spacing: 5) {
@@ -216,7 +299,8 @@ struct NextTripRectangle: View {
                         }
                         .foregroundStyle(ink.quiet)
                         Spacer(minLength: 0)
-                        if let sign = shown.stop.sign { TripSign(sign: sign, size: 11, isChanged: shown.stop.isChanged) }
+                        if let sign = shown.stop
+                            .sign { TripSign(sign: sign, size: 11, isChanged: shown.stop.isChanged) }
                     }
                     .font(.system(size: 13)).monospacedDigit().lineLimit(1)
                     TripLineMark(now: n, isStale: false, thick: 4).frame(height: 12)
@@ -230,8 +314,10 @@ struct NextTripRectangle: View {
 
     /// What is next to know: the day, else when it leaves; what stands beside it as a sign is not said.
     private func details(_ n: TripNow) -> [String] {
-        let rest = shown.stop.isThen ? "" : (n.detail ?? "").components(separatedBy: " · ").first ?? "", isTime = rest.first?.isNumber == true
-        return [[n.day, isTime ? rest : n.day == nil ? n.label(shown.words, at: at) : nil].compactMap(\.self).joined(separator: " · ")].flatMap(TripNow.shorter)
+        let rest = shown.stop.isThen ? "" : (n.detail ?? "").components(separatedBy: " · ").first ?? "",
+            isTime = rest.first?.isNumber == true
+        return [[n.day, isTime ? rest : n.day == nil ? n.label(shown.words, at: at) : nil].compactMap(\.self)
+            .joined(separator: " · ")].flatMap(TripNow.shorter)
     }
 }
 
@@ -240,8 +326,17 @@ struct NextTripLine: View {
     let shown: TripShown
     var body: some View {
         if let n = shown.now {
-            if n.tone == .trouble { Label { Text(verbatim: n.title).privacySensitive() } icon: { Image(systemName: "exclamationmark.triangle") } } else {
-                Label { Text(verbatim: "\(n.untilText ?? "") \(n.place ?? "")").privacySensitive() } icon: { Image(systemName: n.symbol) }
+            if n
+                .tone ==
+                .trouble
+            {
+                Label { Text(verbatim: n.title).privacySensitive() } icon: {
+                    Image(systemName: "exclamationmark.triangle")
+                }
+            } else {
+                Label { Text(verbatim: "\(n.untilText ?? "") \(n.place ?? "")").privacySensitive() } icon: {
+                    Image(systemName: n.symbol)
+                }
             }
         } else { Label { Text(verbatim: shown.says) } icon: { Image(systemName: "bookmark") } }
     }
@@ -251,11 +346,42 @@ nonisolated extension OutsideJourney {
     /// A journey for the widget gallery and the pictures: from Münchenbuchsee to Uster, `ahead` seconds from now.
     static func sample(now: Double, ahead: Double = 24 * 60, id: String = "sample") -> OutsideJourney {
         let t = ((now + ahead) / 60).rounded(.up) * 60
-        func ride(_ label: String, _ cat: String, _ n: String, _ toward: String, _ a: String, _ b: String, _ dep: Double, _ arr: Double, _ p: String?) -> Ride {
-            Ride(label: label, category: cat, number: n, operator: "SBB", toward: toward, from: a, to: b, dep: t + dep * 60, arr: t + arr * 60, platform: p)
+        func ride(
+            _ label: String,
+            _ cat: String,
+            _ n: String,
+            _ toward: String,
+            _ a: String,
+            _ b: String,
+            _ dep: Double,
+            _ arr: Double,
+            _ p: String?
+        ) -> Ride {
+            Ride(
+                label: label,
+                category: cat,
+                number: n,
+                operator: "SBB",
+                toward: toward,
+                from: a,
+                to: b,
+                dep: t + dep * 60,
+                arr: t + arr * 60,
+                platform: p
+            )
         }
-        return OutsideJourney(id: id, rides: [ride("S3", "S", "3", "Belp", "Münchenbuchsee", "Bern", 11, 25, "2"), ride("IC 8", "IC", "8", "Romanshorn", "Bern", "Zürich HB", 34, 90, "7"),
-                                              ride("S15", "S", "15", "Rapperswil", "Zürich HB", "Uster", 102, 116, "41/42")],
-                              before: 11 * 60, after: 8 * 60, destination: "Uster", day: "", asOf: now)
+        return OutsideJourney(
+            id: id,
+            rides: [
+                ride("S3", "S", "3", "Belp", "Münchenbuchsee", "Bern", 11, 25, "2"),
+                ride("IC 8", "IC", "8", "Romanshorn", "Bern", "Zürich HB", 34, 90, "7"),
+                ride("S15", "S", "15", "Rapperswil", "Zürich HB", "Uster", 102, 116, "41/42")
+            ],
+            before: 11 * 60,
+            after: 8 * 60,
+            destination: "Uster",
+            day: "",
+            asOf: now
+        )
     }
 }

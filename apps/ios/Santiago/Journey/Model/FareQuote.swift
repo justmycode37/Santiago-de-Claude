@@ -10,109 +10,169 @@ nonisolated struct FareEntry: Equatable, Sendable {
         set { if half { reduced = newValue } else { full = newValue } }
     }
 
-    func amount(half: Bool) -> Double? { self[half].amount }
-    func isTyped(half: Bool) -> Bool { self[half].isTyped }
+    func amount(half: Bool) -> Double? {
+        self[half].amount
+    }
+    func isTyped(half: Bool) -> Bool {
+        self[half].isTyped
+    }
 
     /// It can be kept as it is: empty, or a price.
-    func isSound(half: Bool) -> Bool { self[half].amount.map { FareStore.valid($0) != nil } ?? true }
+    func isSound(half: Bool) -> Bool {
+        self[half].amount.map { FareStore.valid($0) != nil } ?? true
+    }
     /// A number that is no price (a minus was pasted) and is not on show any more, the other travelcard being chosen: as if it had never been typed. Else it would be
     /// saved as an empty one, and take the price kept before with it.
-    mutating func dropUnsound(half: Bool) { if !isSound(half: half) { self[half] = Price() } }
+    mutating func dropUnsound(half: Bool) {
+        if !isSound(half: half) { self[half] = Price() }
+    }
 
     /// A fare came: a number that was typed stays.
-    mutating func propose(_ fare: Double?, half: Bool) { if !self[half].isTyped { self[half].amount = fare } }
+    mutating func propose(_ fare: Double?, half: Bool) {
+        if !self[half].isTyped { self[half].amount = fare }
+    }
     /// (the field says its number again as it is left)
-    mutating func type(_ new: Double?, half: Bool) { if new != self[half].amount { self[half] = Price(amount: new, isTyped: true) } }
+    mutating func type(_ new: Double?, half: Bool) {
+        if new != self[half].amount
+        { self[half] = Price(
+            amount: new,
+            isTyped: true
+        ) }
+    }
 }
 
 /// The standard second-class fare of a journey, from transport.opendata.ch (`quoteTicket` of apps/web/src/app/journey-actions.ts):
-/// its timetable is asked for the same trains, and only one connection that is exactly these is priced.
-nonisolated struct FareQuote: Hashable, Sendable {
+/// its timetable is asked for the same trains, and only one connection that is exactly these is priced. What it answers is read by the shared rules (docs/fares.md).
+nonisolated struct FareQuote: Codable, Hashable, Sendable {
     var full: Double?
     var halfFare: Double?
+    private enum CodingKeys: String, CodingKey { case full = "fare", halfFare }
 
     private static let api = "https://transport.opendata.ch/v1/"
     static let timeoutS = 10.0
 
-    private struct Section { var from: String; var to: String; var dep: UInt32; var arr: UInt32; var category: String }
+    private struct Ride: Encodable {
+        var from: String; var to: String; var dep: UInt32; var arr: UInt32; var category: String
+    }
 
-    private static func sections(_ j: Journey) -> [Section]? {
+    private static func rides(_ j: Journey) -> [Ride]? {
         let legs = j.rides.flatMap(\.legs)
-        let out = legs.compactMap { l -> Section? in
-            guard let dep = l.from.timetabledDep ?? l.from.expectedDep, let arr = l.to.timetabledArr ?? l.to.expectedArr, !l.from.uic.isEmpty, !l.to.uic.isEmpty else { return nil }
-            return Section(from: l.from.uic, to: l.to.uic, dep: dep, arr: arr, category: l.line.category)
+        let out = legs.compactMap { l -> Ride? in
+            guard let dep = l.from.timetabledDep ?? l.from.expectedDep,
+                  let arr = l.to.timetabledArr ?? l.to.expectedArr,
+                  !l.from.uic.isEmpty, !l.to.uic.isEmpty else { return nil }
+            return Ride(from: l.from.uic, to: l.to.uic, dep: dep, arr: arr, category: l.line.category)
         }
         return out.isEmpty || out.count != legs.count ? nil : out
     }
 
     static func connectionsURL(_ j: Journey) -> URL? {
-        guard let s = sections(j), var c = URLComponents(string: api + "connections") else { return nil }
+        guard let s = rides(j), var c = URLComponents(string: api + "connections") else { return nil }
         let (day, time) = TicketLink.swissParts(s[0].dep)
-        c.queryItems = [.init(name: "from", value: s[0].from), .init(name: "to", value: s[s.count - 1].to), .init(name: "date", value: day),
-                        .init(name: "time", value: time.replacingOccurrences(of: "_", with: ":")), .init(name: "limit", value: "5")]
+        c.queryItems = [
+            .init(name: "from", value: s[0].from),
+            .init(name: "to", value: s[s.count - 1].to),
+            .init(name: "date", value: day),
+            .init(name: "time", value: time.replacingOccurrences(of: "_", with: ":")),
+            .init(name: "limit", value: "5")
+        ]
         return c.url
     }
 
     /// The connection of the answer that is this journey, as it came; nil where none is, or more than one.
     static func match(_ data: Data, _ j: Journey) -> Data? {
-        guard let want = sections(j), let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let all = o["connections"] as? [[String: Any]] else { return nil }
-        func same(_ v: Any?, _ station: String, _ t: UInt32, _ key: String) -> Bool {
-            guard let p = v as? [String: Any], let s = p["station"] as? [String: Any], let id = s["id"], "\(id)" == station, let iso = p[key] as? String else { return false }
-            return date(iso).map { $0.timeIntervalSince1970 == Double(t) } ?? false
-        }
-        let matches = all.filter { c in
-            let rides = (c["sections"] as? [[String: Any]] ?? []).filter { $0["journey"] is [String: Any] }
-            return rides.count == want.count && zip(rides, want).allSatisfy { r, w in
-                same(r["departure"], w.from, w.dep, "departure") && same(r["arrival"], w.to, w.arr, "arrival")
-                    && (w.category.isEmpty || (r["journey"] as? [String: Any])?["category"] as? String == w.category)
-            }
-        }
-        return matches.count == 1 ? try? JSONSerialization.data(withJSONObject: matches[0]) : nil
-    }
-
-    /// "2026-12-08T14:05:00+0100".
-    private static func date(_ iso: String) -> Date? {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd'T'HH:mm:ssZ"
-        return f.date(from: iso)
+        struct Question: Encodable { var answer: String, rides: [Ride] }
+        guard let rides = rides(j) else { return nil }
+        let question = Question(answer: String(decoding: data, as: UTF8.self), rides: rides)
+        return Rules.ask("fares", ["connection": question], as: String.self).map { Data($0.utf8) }
     }
 
     init?(answer: Data) {
-        guard let o = try? JSONSerialization.jsonObject(with: answer) as? [String: Any], o["currency"] as? String == "CHF",
-              let second = (o["fares"] as? [String: Any])?["2nd"] as? [String: Any] else { return nil }
-        func amount(_ v: Any?) -> Double? { (v as? NSNumber).map(\.doubleValue).flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } }
-        (full, halfFare) = (amount(second["full"]), amount(second["halfFare"]))
-        if full == nil, halfFare == nil { return nil }
+        guard let read = Rules.ask(
+            "fares",
+            ["quote": ["answer": String(decoding: answer, as: UTF8.self)]],
+            as: Self.self
+        )
+        else { return nil }
+        self = read
     }
-    init(full: Double?, halfFare: Double?) { (self.full, self.halfFare) = (full, halfFare) }
+    init(full: Double?, halfFare: Double?) {
+        (self.full, self.halfFare) = (full, halfFare)
+    }
 
     /// "CHF 12.40", "Half Fare · 2nd class"; nil where that fare is not known.
     func text(halfFare reduced: Bool) -> (price: String, rate: String)? {
-        (reduced ? halfFare : full).map { a in
-            (Self.money(a), reduced ? String(localized: "Half Fare · 2nd class") : String(localized: "Full fare · 2nd class"))
-        }
+        (reduced ? halfFare : full).map { (Self.money($0), Self.rate(halfFare: reduced)) }
     }
 
-    /// What stands over the ticket button: the live fare for whom it is asked, else the live one there is, else `saved`, the price of the last trip on
-    /// this way: "CHF 28", "Half Fare · Saved price". Of whom nobody knows which travelcard they have (`card` nil) both:
-    /// "CHF 74", "2nd class · CHF 37 with Half Fare"; sbb.ch shows everybody the half. With a GA "GA" where a price would be.
-    static func shown(_ quote: FareQuote?, saved: Double?, card: Travelcard?) -> (price: String, rate: String, isSaved: Bool)? {
-        if card == .ga { return quote == nil && saved == nil ? nil : (String(localized: "GA"), "", false) }
-        if card == nil, let full = quote?.full, let half = quote?.halfFare { return (money(full), String(localized: "2nd class · \(money(half)) with Half Fare"), false) }
-        let reduced = card == .halfFare
-        if let live = quote?.text(halfFare: reduced) ?? quote?.text(halfFare: !reduced) { return (live.price, live.rate, false) }
-        return saved.map { (money($0), "\(reduced ? String(localized: "Half Fare") : String(localized: "Full fare")) · \(String(localized: "Saved price"))", true) }
+    private static func rate(halfFare reduced: Bool) -> String {
+        reduced ? String(localized: "Half Fare · 2nd class") : String(localized: "Full fare · 2nd class")
+    }
+
+    /// What stands over the ticket button, as the shared rules choose it: "CHF 28", "Half Fare · Saved price". Of whom nobody knows which travelcard they
+    /// have both: "CHF 74", "2nd class · CHF 37 with Half Fare"; sbb.ch shows everybody the half. With a GA "GA" where a price would be.
+    enum Shown: Decodable, Hashable, Sendable {
+        case live(Double, halfFare: Bool), both(full: Double, half: Double), saved(Double, halfFare: Bool), ga
+
+        private enum CodingKeys: String, CodingKey { case kind = "as", rate, amount, full, half }
+        private enum Kind: String, Decodable { case live, both, saved, ga }
+        private enum Rate: String, Decodable { case full, halfFare = "half-fare" }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            func amount(_ key: CodingKeys) throws -> Double {
+                try c.decode(Double.self, forKey: key)
+            }
+            func reduced() throws -> Bool {
+                try c.decode(Rate.self, forKey: .rate) == .halfFare
+            }
+            self = switch try c.decode(Kind.self, forKey: .kind) {
+            case .live: try .live(amount(.amount), halfFare: reduced())
+            case .both: try .both(full: amount(.full), half: amount(.half))
+            case .saved: try .saved(amount(.amount), halfFare: reduced())
+            case .ga: .ga
+            }
+        }
+
+        var price: String {
+            switch self {
+            case let .live(amount, _), let .saved(amount, _), let .both(amount, _): FareQuote.money(amount)
+            case .ga: String(localized: "GA")
+            }
+        }
+        var rate: String {
+            switch self {
+            case let .live(_, halfFare): FareQuote.rate(halfFare: halfFare)
+            case let .both(_, half): String(localized: "2nd class · \(FareQuote.money(half)) with Half Fare")
+            case let .saved(_, halfFare):
+                "\(halfFare ? String(localized: "Half Fare") : String(localized: "Full fare")) · \(String(localized: "Saved price"))"
+            case .ga: ""
+            }
+        }
+        var isSaved: Bool { if case .saved = self { true } else { false } }
+    }
+
+    /// `last`: what the last trip on this way cost. `card` nil: nobody has said which.
+    static func shown(_ quote: FareQuote?, last: LastFare?, card: Travelcard?) -> Shown? {
+        struct Question: Encodable { var quote: FareQuote, last: LastFare?, card: Travelcard? }
+        let question = Question(quote: quote ?? FareQuote(full: nil, halfFare: nil), last: last, card: card)
+        return Rules.ask("fares", ["shown": question])
     }
 
     /// "CHF 12", "CHF 12.40".
-    static func money(_ a: Double) -> String { Int(exactly: a).map { "CHF \($0)" } ?? String(format: "CHF %.2f", a) }
+    static func money(_ a: Double) -> String {
+        Int(exactly: a).map { "CHF \($0)" } ?? String(format: "CHF %.2f", a)
+    }
 
     /// Asks for the fare; nil whenever it is not certain. `fetch` answers a request with its data where it went well; what it throws, no network most
     /// of all, is thrown on: it says nothing of the fare.
-    @concurrent static func ask(_ j: Journey, fetch: @Sendable (URLRequest) async throws -> Data?) async throws -> FareQuote? {
-        guard TicketLink.url(for: j) != nil, let url = connectionsURL(j) else { return nil }
-        guard let list = try await fetch(URLRequest(url: url, timeoutInterval: timeoutS)), let connection = match(list, j), let to = URL(string: api + "fare") else { return nil }
+    @concurrent static func ask(_ j: Journey,
+                                fetch: @Sendable (URLRequest) async throws -> Data?) async throws -> FareQuote?
+    {
+        guard Rules.isThere, TicketLink.url(for: j) != nil, let url = connectionsURL(j) else { return nil }
+        guard let list = try await fetch(URLRequest(url: url, timeoutInterval: timeoutS)), let connection = match(
+            list,
+            j
+        ), let to = URL(string: api + "fare") else { return nil }
         var r = URLRequest(url: to, timeoutInterval: timeoutS)
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")

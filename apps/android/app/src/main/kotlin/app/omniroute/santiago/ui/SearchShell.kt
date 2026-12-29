@@ -169,19 +169,31 @@ internal fun shellPlate(planner: Rect?, header: Rect?, anchored: Boolean, progre
 }
 
 /**
- * How far the planner's content has moved. It stays on the plate and lets its field travel to where Search has its
- * own: [fieldShift] along the reading direction, [rowShift] up to the first row.
+ * How far the planner's content has moved. It stays on the plate and lets its field travel to where Search has its own:
+ * [fieldShift] along the reading direction, [rowShift] up to the first row.
  */
 internal fun shellPlannerOffset(
-    plate: Rect, planner: Rect, progress: Float, fieldShift: Float, rowShift: Float, rtl: Boolean,
-): Offset = Offset(
-    if (rtl) plate.right - planner.right - fieldShift * progress else plate.left - planner.left + fieldShift * progress,
-    plate.top - planner.top - rowShift * progress,
-)
+    plate: Rect,
+    planner: Rect,
+    progress: Float,
+    fieldShift: Float,
+    rowShift: Float,
+    rtl: Boolean,
+): Offset =
+    Offset(
+        if (rtl) plate.right - planner.right - fieldShift * progress
+        else plate.left - planner.left + fieldShift * progress,
+        plate.top - planner.top - rowShift * progress,
+    )
 
 /** The counterpart of [shellPlannerOffset] for Search's header, so both fields run on top of each other. */
 internal fun shellHeaderOffset(
-    plate: Rect, header: Rect, progress: Float, fieldShift: Float, rowShift: Float, rtl: Boolean,
+    plate: Rect,
+    header: Rect,
+    progress: Float,
+    fieldShift: Float,
+    rowShift: Float,
+    rtl: Boolean,
 ): Offset {
     val left = 1f - progress
     return Offset(
@@ -238,11 +250,15 @@ internal class ShellContact(private val scope: CoroutineScope) {
         private set
 
     /** 0..1, for the map's glass. */
-    val strength: Float get() = unit(spring.value * CONTACT_PEAK)
+    val strength: Float
+        get() = unit(spring.value * CONTACT_PEAK)
 
     /** The same with its swing below 0 and above 1. */
-    val swell: Float get() = spring.value.coerceIn(-0.3f, 1.3f)
-    val running: Boolean get() = spring.running || glide.running
+    val swell: Float
+        get() = spring.value.coerceIn(-0.3f, 1.3f)
+
+    val running: Boolean
+        get() = spring.running || glide.running
 
     /** Share of the plate from its physical left and top. It stays when the finger goes, so the bulge fades there. */
     val focus: Offset
@@ -275,7 +291,9 @@ internal class ShellContact(private val scope: CoroutineScope) {
         }
         finger = at
         spring.retarget(
-            1f, reducedMotion = false, scope = scope,
+            1f,
+            reducedMotion = false,
+            scope = scope,
             initialVelocityOverride = if (spring.running) null else CONTACT_KICK,
         )
         return true
@@ -325,11 +343,15 @@ internal class SearchShellState(
     val paneGlass = GlassExitGroup()
 
     /** 0: the planner's bar, 1: Search's header. Read it while measuring or drawing. */
-    val progress: Float get() = spring.value.coerceIn(0f, 1f)
+    val progress: Float
+        get() = spring.value.coerceIn(0f, 1f)
 
     /** The same for the results. Differs from [progress] only while they wait for the map, and on the way out after. */
-    val paneProgress: Float get() = results.value.coerceIn(0f, 1f)
-    val open: Boolean get() = spring.target >= 1f
+    val paneProgress: Float
+        get() = results.value.coerceIn(0f, 1f)
+
+    val open: Boolean
+        get() = spring.target >= 1f
 
     /** Something of Search is on screen, or about to be. */
     val visible: Boolean by derivedStateOf {
@@ -369,8 +391,11 @@ internal class SearchShellState(
     /** Plain memory for the layout, too: how tall the results were when they last had the map's glass. */
     internal var glassHeight = 0
 
-    val tall: Boolean get() = if (open) headerTall else plannerTall
-    private val rowShift: Float get() = if (forStart) 0f else startRow
+    val tall: Boolean
+        get() = if (open) headerTall else plannerTall
+
+    private val rowShift: Float
+        get() = if (forStart) 0f else startRow
 
     /**
      * Heads for Search or the planner. Call it whenever the goal may have changed: the same goal again does nothing,
@@ -421,9 +446,10 @@ internal fun rememberSearchShell(open: Boolean): SearchShellState {
     val header = rememberGraphicsLayer()
     val pane = rememberGraphicsLayer()
     val scope = rememberCoroutineScope()
-    val shell = remember(header, pane) {
-        SearchShellState(open, ShellContact(scope), ShellPicture(header), ShellPicture(pane))
-    }
+    val shell =
+        remember(header, pane) {
+            SearchShellState(open, ShellContact(scope), ShellPicture(header), ShellPicture(pane))
+        }
     LaunchedEffect(shell) {
         // Wakes up when the map has taken its glass away, and asks for no frame until then.
         snapshotFlow { shell.paneGlass.pending }.collect { pending -> if (!pending) shell.glassGone(scope) }
@@ -441,8 +467,8 @@ internal fun rememberSearchShell(open: Boolean): SearchShellState {
 }
 
 /**
- * The plate with the [planner]'s content on it. Its layout is always the planner's own place, whatever the plate
- * does, so nothing around it moves; [planner] is null while Search covers it.
+ * The plate with the [planner]'s content on it. Its layout is always the planner's own place, whatever the plate does,
+ * so nothing around it moves; [planner] is null while Search covers it.
  */
 @Composable
 internal fun SearchShell(
@@ -460,56 +486,71 @@ internal fun SearchShell(
         onDispose { shell.contact.enable(false) }
     }
     val pinOut = dragging()
-    val dragAlpha = animateFloatAsState(
-        targetValue = if (pinOut) PIN_DRAG_CARD_ALPHA else 1f,
-        animationSpec = tween(if (reduced) 0 else 150),
-        label = "searchShellDragAlpha",
-    )
-    val solid by remember(pinOut) {
-        derivedStateOf { plannerBarLiveBackdrop(pinOut, if (pinOut) PIN_DRAG_CARD_ALPHA else dragAlpha.value) }
-    }
+    val dragAlpha =
+        animateFloatAsState(
+            targetValue = if (pinOut) PIN_DRAG_CARD_ALPHA else 1f,
+            animationSpec = tween(if (reduced) 0 else 150),
+            label = "searchShellDragAlpha",
+        )
+    val solid by
+        remember(pinOut) {
+            derivedStateOf { plannerBarLiveBackdrop(pinOut, if (pinOut) PIN_DRAG_CARD_ALPHA else dragAlpha.value) }
+        }
     val pressed by shell.fieldPress.collectIsPressedAsState()
-    val press = animateFloatAsState(
-        targetValue = if (shellShaded(pressed && planner != null, touchable, shell.contact.byPointer)) 1f else 0f,
-        animationSpec = if (reduced) snap() else spring(dampingRatio = 1f, stiffness = if (pressed) 1400f else 420f),
-        label = "searchShellPress",
-    )
+    val press =
+        animateFloatAsState(
+            targetValue = if (shellShaded(pressed && planner != null, touchable, shell.contact.byPointer)) 1f else 0f,
+            animationSpec =
+                if (reduced) snap() else spring(dampingRatio = 1f, stiffness = if (pressed) 1400f else 420f),
+            label = "searchShellPress",
+        )
     Layout(
         content = {
             ShellPlate(shell, live && solid, press, dragAlpha, reduced)
             if (planner != null) {
                 Box(
-                    modifier = Modifier
-                        .graphicsLayer {
-                            alpha = dragAlpha.value
-                            // Words stay put on glass that gives.
-                            if (!glass) pressScale(shell, press)
-                        }
-                        .clipToPlate(shell) { shell.planner }
-                        .graphicsLayer {
-                            compositingStrategy = CompositingStrategy.ModulateAlpha
-                            alpha = shell.plannerAlpha()
-                            val move = shell.plannerOffset()
-                            translationX = move.x
-                            translationY = move.y
-                        },
+                    modifier =
+                        Modifier.graphicsLayer {
+                                alpha = dragAlpha.value
+                                // Words stay put on glass that gives.
+                                if (!glass) pressScale(shell, press)
+                            }
+                            .clipToPlate(shell) { shell.planner }
+                            .graphicsLayer {
+                                compositingStrategy = CompositingStrategy.ModulateAlpha
+                                alpha = shell.plannerAlpha()
+                                val move = shell.plannerOffset()
+                                translationX = move.x
+                                translationY = move.y
+                            },
                     propagateMinConstraints = true,
-                ) { planner() }
+                ) {
+                    planner()
+                }
             }
         },
         modifier = modifier,
     ) { measurables, constraints ->
         val content = measurables.getOrNull(1)?.measure(constraints)
         if (content != null) shell.plannerSize = IntSize(content.width, content.height)
-        val size = if (content != null) shell.plannerSize else IntSize(
-            constraints.constrainWidth(shell.plannerSize.width),
-            constraints.constrainHeight(if (shell.plannerSize.height > 0) shell.plannerSize.height else 46.dp.roundToPx()),
-        )
+        val size =
+            if (content != null) shell.plannerSize
+            else
+                IntSize(
+                    constraints.constrainWidth(shell.plannerSize.width),
+                    constraints.constrainHeight(
+                        if (shell.plannerSize.height > 0) shell.plannerSize.height else 46.dp.roundToPx(),
+                    ),
+                )
         // Its size does not depend on where the planner is, only its place does.
         val extent = shell.plate(Rect(Offset.Zero, size.toSize()))?.size ?: size.toSize()
-        val plate = measurables[0].measure(
-            Constraints.fixed(extent.width.roundToInt().coerceAtLeast(0), extent.height.roundToInt().coerceAtLeast(0)),
-        )
+        val plate =
+            measurables[0].measure(
+                Constraints.fixed(
+                    extent.width.roundToInt().coerceAtLeast(0),
+                    extent.height.roundToInt().coerceAtLeast(0),
+                ),
+            )
         layout(size.width, size.height) {
             val here = coordinates?.takeIf { it.isAttached }?.positionInRoot()
             if (here == null) {
@@ -551,20 +592,21 @@ private fun ShellPlate(
     val pressure = remember(contact) { { contact.strength } }
     val dayGlass = LocalGlassLight.current
     val light = if (dayGlass) CONTACT_LIGHT_DAY else CONTACT_LIGHT_NIGHT
-    val body = animateFloatAsState(
-        targetValue = if (shell.tall) TALL_PLATE_BODY else 0f,
-        animationSpec = tween(if (reduced) 0 else 200),
-        label = "searchShellBody",
-    )
+    val body =
+        animateFloatAsState(
+            targetValue = if (shell.tall) TALL_PLATE_BODY else 0f,
+            animationSpec = tween(if (reduced) 0 else 200),
+            label = "searchShellBody",
+        )
     val bodyLevel = remember(body) { { body.value } }
-    val fill = animateColorAsState(
-        targetValue = palette.barBg,
-        animationSpec = tween(if (reduced) 0 else 300),
-        label = "searchShellFill",
-    )
+    val fill =
+        animateColorAsState(
+            targetValue = palette.barBg,
+            animationSpec = tween(if (reduced) 0 else 300),
+            label = "searchShellFill",
+        )
     Box(
-        Modifier
-            .testTag(SEARCH_SHELL_TAG)
+        Modifier.testTag(SEARCH_SHELL_TAG)
             .graphicsLayer {
                 alpha = dragAlpha.value
                 if (glass) {
@@ -577,8 +619,7 @@ private fun ShellPlate(
             }
             .then(
                 if (glass) {
-                    Modifier
-                        .liquidGlassSurface(
+                    Modifier.liquidGlassSurface(
                             kind = GlassKind.PILL,
                             radius = SHELL_RADIUS,
                             liveBackdrop = live,
@@ -599,26 +640,24 @@ private fun ShellPlate(
                             drawContactLight(contact, light)
                         }
                 } else {
-                    Modifier
-                        .shadow(6.dp, RoundedCornerShape(SHELL_RADIUS), clip = false)
-                        .drawBehind {
-                            val corner = CornerRadius(min(SHELL_RADIUS.toPx(), size.minDimension / 2f))
-                            drawRoundRect(fill.value, cornerRadius = corner)
-                            if (press.value > 0f) drawRoundRect(palette.pressed, cornerRadius = corner, alpha = press.value)
-                            val open = shell.progress
-                            if (open > 0f) {
-                                val width = (if (shell.focused) 1.25.dp else 0.5.dp).toPx()
-                                val ink = if (shell.focused) palette.accentInk.copy(alpha = 0.45f) else palette.hair
-                                drawRoundRect(
-                                    color = ink,
-                                    topLeft = Offset(width / 2f, width / 2f),
-                                    size = Size(size.width - width, size.height - width),
-                                    cornerRadius = CornerRadius((corner.x - width / 2f).coerceAtLeast(0f)),
-                                    style = Stroke(width),
-                                    alpha = open,
-                                )
-                            }
+                    Modifier.shadow(6.dp, RoundedCornerShape(SHELL_RADIUS), clip = false).drawBehind {
+                        val corner = CornerRadius(min(SHELL_RADIUS.toPx(), size.minDimension / 2f))
+                        drawRoundRect(fill.value, cornerRadius = corner)
+                        if (press.value > 0f) drawRoundRect(palette.pressed, cornerRadius = corner, alpha = press.value)
+                        val open = shell.progress
+                        if (open > 0f) {
+                            val width = (if (shell.focused) 1.25.dp else 0.5.dp).toPx()
+                            val ink = if (shell.focused) palette.accentInk.copy(alpha = 0.45f) else palette.hair
+                            drawRoundRect(
+                                color = ink,
+                                topLeft = Offset(width / 2f, width / 2f),
+                                size = Size(size.width - width, size.height - width),
+                                cornerRadius = CornerRadius((corner.x - width / 2f).coerceAtLeast(0f)),
+                                style = Stroke(width),
+                                alpha = open,
+                            )
                         }
+                    }
                 },
             )
             // The map must not take a touch that misses the content's own targets.
@@ -646,13 +685,14 @@ private fun DrawScope.drawContactLight(contact: ShellContact, peak: Float) {
     val at = contact.focus
     val alpha = peak * strength
     drawRoundRect(
-        brush = Brush.radialGradient(
-            0f to Color.White.copy(alpha = alpha),
-            0.45f to Color.White.copy(alpha = alpha * 0.45f),
-            1f to Color.White.copy(alpha = 0f),
-            center = Offset(at.x * size.width, at.y * size.height),
-            radius = CONTACT_LIGHT_RADIUS.toPx(),
-        ),
+        brush =
+            Brush.radialGradient(
+                0f to Color.White.copy(alpha = alpha),
+                0.45f to Color.White.copy(alpha = alpha * 0.45f),
+                1f to Color.White.copy(alpha = 0f),
+                center = Offset(at.x * size.width, at.y * size.height),
+                radius = CONTACT_LIGHT_RADIUS.toPx(),
+            ),
         cornerRadius = CornerRadius(min(SHELL_RADIUS.toPx(), size.minDimension / 2f)),
     )
 }
@@ -739,35 +779,35 @@ private class ShellTouchNode(private var shell: SearchShellState) :
  * The place of Search's header: reports it and lets its content ride on the plate. Search draws no surface of its own
  * then.
  */
-internal fun Modifier.searchShellHeader(shell: SearchShellState): Modifier = this
-    .onGloballyPositioned { shell.header = Rect(it.positionInRoot(), it.size.toSize()) }
-    .searchShellTouch(shell)
-    .clipToPlate(shell) { shell.header }
-    .graphicsLayer {
-        compositingStrategy = CompositingStrategy.ModulateAlpha
-        alpha = shell.headerAlpha()
-        val move = shell.headerOffset()
-        translationX = move.x
-        translationY = move.y
-    }
-    .then(ShellPictureElement(shell.headerPicture))
+internal fun Modifier.searchShellHeader(shell: SearchShellState): Modifier =
+    this.onGloballyPositioned { shell.header = Rect(it.positionInRoot(), it.size.toSize()) }
+        .searchShellTouch(shell)
+        .clipToPlate(shell) { shell.header }
+        .graphicsLayer {
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+            alpha = shell.headerAlpha()
+            val move = shell.headerOffset()
+            translationX = move.x
+            translationY = move.y
+        }
+        .then(ShellPictureElement(shell.headerPicture))
 
 /**
  * The place of the results: they come out from under the header and go back there. Their surface is
  * [searchPaneSurface], further in.
  */
-internal fun Modifier.searchShellPane(shell: SearchShellState): Modifier = this
-    .onGloballyPositioned { shell.pane = Rect(it.positionInRoot(), it.size.toSize()) }
-    .graphicsLayer {
-        // Without a layer of its own the shadow is not cut off at the pane's edge while it fades.
-        compositingStrategy = CompositingStrategy.ModulateAlpha
-        val ink = paneInk(shell.paneProgress)
-        alpha = ink
-        transformOrigin = TransformOrigin(0.5f, 0f)
-        translationY = -PANE_LIFT.toPx() * (1f - ink)
-        scaleX = 1f - PANE_SHRINK * (1f - ink)
-        scaleY = scaleX
-    }
+internal fun Modifier.searchShellPane(shell: SearchShellState): Modifier =
+    this.onGloballyPositioned { shell.pane = Rect(it.positionInRoot(), it.size.toSize()) }
+        .graphicsLayer {
+            // Without a layer of its own the shadow is not cut off at the pane's edge while it fades.
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+            val ink = paneInk(shell.paneProgress)
+            alpha = ink
+            transformOrigin = TransformOrigin(0.5f, 0f)
+            translationY = -PANE_LIFT.toPx() * (1f - ink)
+            scaleX = 1f - PANE_SHRINK * (1f - ink)
+            scaleY = scaleX
+        }
 
 /**
  * Keeps the results over the glass the map drew for them, for as long as it may show it. The first letter takes the
@@ -775,18 +815,20 @@ internal fun Modifier.searchShellPane(shell: SearchShellState): Modifier = this
  * in the card changes at once. [live]: the card claims glass now, so its own size is the one to remember.
  */
 @Composable
-internal fun Modifier.coverPaneGlass(shell: SearchShellState, live: Boolean): Modifier = then(
-    remember(shell, live) {
-        Modifier.layout { measurable, constraints ->
-            val least = if (!live && shell.paneGlass.pending) shell.glassHeight else 0
-            val card = measurable.measure(
-                constraints.copy(minHeight = least.coerceIn(constraints.minHeight, constraints.maxHeight)),
-            )
-            if (live) shell.glassHeight = card.height
-            layout(card.width, card.height) { card.place(0, 0) }
-        }
-    },
-)
+internal fun Modifier.coverPaneGlass(shell: SearchShellState, live: Boolean): Modifier =
+    then(
+        remember(shell, live) {
+            Modifier.layout { measurable, constraints ->
+                val least = if (!live && shell.paneGlass.pending) shell.glassHeight else 0
+                val card =
+                    measurable.measure(
+                        constraints.copy(minHeight = least.coerceIn(constraints.minHeight, constraints.maxHeight)),
+                    )
+                if (live) shell.glassHeight = card.height
+                layout(card.width, card.height) { card.place(0, 0) }
+            }
+        },
+    )
 
 /**
  * The glass of the results; without Liquid Glass they bring a plain surface of their own. [dense]: the nearly opaque
@@ -804,19 +846,21 @@ internal fun Modifier.searchPaneSurface(
     minBody: Float,
     dense: Boolean = false,
 ): Modifier {
-    val surface = liquidGlassSurface(
-        kind = GlassKind.CARD,
-        radius = SEARCH_PANE_RADIUS,
-        liveBackdrop = live,
-        opaqueBackdrop = dense,
-        minBody = minBody,
-    )
+    val surface =
+        liquidGlassSurface(
+            kind = GlassKind.CARD,
+            radius = SEARCH_PANE_RADIUS,
+            liveBackdrop = live,
+            opaqueBackdrop = dense,
+            minBody = minBody,
+        )
     if (shell == null) return surface
     val appearance = LocalGlassAppearance.current
     val light = LocalGlassLight.current
-    val glass = if (LocalLiquidGlassEnabled.current) {
-        GlassStyle.adjusted(light, appearance.frost, appearance.tint, appearance.depth)
-    } else null
+    val glass =
+        if (LocalLiquidGlassEnabled.current) {
+            GlassStyle.adjusted(light, appearance.frost, appearance.tint, appearance.depth)
+        } else null
     return surface.then(ShellPictureElement(shell.panePicture, glass, dense))
 }
 
@@ -829,8 +873,7 @@ internal fun SearchGhost(shell: SearchShellState, modifier: Modifier = Modifier)
     val origin = remember { GhostOrigin() }
     Box(modifier.fillMaxSize().onPlaced { origin.value = it.positionInRoot() }) {
         Spacer(
-            Modifier
-                .fillMaxSize()
+            Modifier.fillMaxSize()
                 .clipToPlate(shell) { Rect(origin.value, Size.Zero) }
                 .graphicsLayer {
                     compositingStrategy = CompositingStrategy.ModulateAlpha
@@ -844,8 +887,7 @@ internal fun SearchGhost(shell: SearchShellState, modifier: Modifier = Modifier)
                 },
         )
         Spacer(
-            Modifier
-                .fillMaxSize()
+            Modifier.fillMaxSize()
                 .graphicsLayer {
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                     alpha = paneInk(shell.paneProgress)
@@ -868,7 +910,12 @@ internal fun SearchGhost(shell: SearchShellState, modifier: Modifier = Modifier)
                         }) {
                             if (surface != null) {
                                 // The painter fills the scope it draws in, and this one is the whole window.
-                                inset(0f, 0f, this.size.width - surface.size.width, this.size.height - surface.size.height) {
+                                inset(
+                                    0f,
+                                    0f,
+                                    this.size.width - surface.size.width,
+                                    this.size.height - surface.size.height,
+                                ) {
                                     surface.draw(this, level = 1f, thickness = thickness, shadow = true, press = 0f)
                                 }
                             }
@@ -883,13 +930,14 @@ internal fun SearchGhost(shell: SearchShellState, modifier: Modifier = Modifier)
 private class GhostOrigin(var value: Offset = Offset.Zero)
 
 /** The look [searchPaneSurface] has in [style] while the map draws no glass under it. */
-private fun frostedPane(size: Size, density: Float, style: GlassStyle) = GlassVeilPainter(
-    size = size,
-    density = density,
-    radius = SEARCH_PANE_RADIUS,
-    spec = LiquidGlassTokens.specFor(GlassKind.CARD, opaqueBackdrop = false, style),
-    dense = LiquidGlassTokens.specFor(GlassKind.CARD, opaqueBackdrop = true, style),
-)
+private fun frostedPane(size: Size, density: Float, style: GlassStyle) =
+    GlassVeilPainter(
+        size = size,
+        density = density,
+        radius = SEARCH_PANE_RADIUS,
+        spec = LiquidGlassTokens.specFor(GlassKind.CARD, opaqueBackdrop = false, style),
+        dense = LiquidGlassTokens.specFor(GlassKind.CARD, opaqueBackdrop = true, style),
+    )
 
 /** Clips to the plate's outline. [slot] is this node's own place in root pixels. */
 private fun Modifier.clipToPlate(shell: SearchShellState, slot: () -> Rect?): Modifier = drawWithCache {

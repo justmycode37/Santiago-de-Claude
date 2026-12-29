@@ -18,7 +18,12 @@ final class HeldPhoneTests: XCTestCase {
 
     func testTheFourWays() {
         // (turned clockwise the left edge comes up; the sensor's picture is upright as it comes with the right one up)
-        let ways: [(Double, ScreenEdge, CGImagePropertyOrientation)] = [(0, .top, .right), (90, .left, .down), (180, .bottom, .left), (270, .right, .up)]
+        let ways: [(Double, ScreenEdge, CGImagePropertyOrientation)] = [
+            (0, .top, .right),
+            (90, .left, .down),
+            (180, .bottom, .left),
+            (270, .right, .up)
+        ]
         for (turned, edge, orientation) in ways {
             for pitch in [-50.0, 0, 40] {
                 var h = HeldPhone()
@@ -40,7 +45,9 @@ final class HeldPhoneTests: XCTestCase {
 
     func testItDoesNotJumpInTheMiddle() {
         var h = HeldPhone()
-        func at(_ clockwise: Double) -> ScreenEdge { h.feel(camera: camera(clockwise: clockwise)); return h.up }
+        func at(_ clockwise: Double) -> ScreenEdge {
+            h.feel(camera: camera(clockwise: clockwise)); return h.up
+        }
         XCTAssertEqual([30, 44, 46, 54].map(at), [.top, .top, .top, .top])
         XCTAssertEqual(at(56), .left)
         XCTAssertEqual([46, 44, 36].map(at), [.left, .left, .left], "and back only as far past the middle")
@@ -61,10 +68,17 @@ final class HeldPhoneTests: XCTestCase {
     /// The marks are laid out upright and turned with the phone about the middle: a point of the screen is found again there.
     func testPointsOfTheScreen() {
         let screen = CGSize(width: 400, height: 800), p = CGPoint(x: 100, y: 50)
-        XCTAssertEqual(ScreenEdge.allCases.map { $0.upright(screen) }, [screen, CGSize(width: 800, height: 400), screen, CGSize(width: 800, height: 400)])
-        XCTAssertEqual(ScreenEdge.allCases.map { $0.upright(p, on: screen) }, [p, CGPoint(x: 50, y: 300), CGPoint(x: 300, y: 750), CGPoint(x: 750, y: 100)])
+        XCTAssertEqual(
+            ScreenEdge.allCases.map { $0.upright(screen) },
+            [screen, CGSize(width: 800, height: 400), screen, CGSize(width: 800, height: 400)]
+        )
+        XCTAssertEqual(
+            ScreenEdge.allCases.map { $0.upright(p, on: screen) },
+            [p, CGPoint(x: 50, y: 300), CGPoint(x: 300, y: 750), CGPoint(x: 750, y: 100)]
+        )
         for e in ScreenEdge.allCases {
-            let q = e.upright(p, on: screen), u = e.upright(screen), a = e.degrees * .pi / 180, x = q.x - u.width / 2, y = q.y - u.height / 2
+            let q = e.upright(p, on: screen), u = e.upright(screen), a = e.degrees * .pi / 180, x = q.x - u.width / 2,
+                y = q.y - u.height / 2
             XCTAssertEqual(x * cos(a) - y * sin(a) + 200, p.x, accuracy: 1e-9)
             XCTAssertEqual(x * sin(a) + y * cos(a) + 400, p.y, accuracy: 1e-9)
         }

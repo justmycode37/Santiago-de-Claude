@@ -11,7 +11,10 @@ import kante.v1.Place
 // matching apps/web/src/app/map-places.ts openPlace() 1-to-1. Zero Android/Compose dependencies so every
 // rule and timing path is directly unit-testable.
 
-/** A tag pill on the map-place popup (`.pl-tags`): [key] is localized; optional [suffix] (e.g. "CHF 1.00") stays verbatim. */
+/**
+ * A tag pill on the map-place popup (`.pl-tags`): [key] is localized; optional [suffix] (e.g. "CHF 1.00") stays
+ * verbatim.
+ */
 internal data class MapPlaceTag(val key: String, val suffix: String = "") {
     fun format(localize: (String) -> String): String =
         if (suffix.isEmpty()) localize(key) else "${localize(key)} $suffix"
@@ -24,7 +27,9 @@ internal data class MapPlaceRowItem(
     val link: String? = null,
     /** True when [value] is a known UI phrase ("Day and night") rather than a proper name/address. */
     val translateValue: Boolean = false,
-    /** Non-null when [value] is a raw OSM opening_hours string that can show live open/closed state + expandable week. */
+    /**
+     * Non-null when [value] is a raw OSM opening_hours string that can show live open/closed state + expandable week.
+     */
     val openingHoursRaw: String? = null,
     /** Optional verbatim price prefix for mixed-fee rows ("CHF 1.00" + "for some of the toilets"). */
     val pricePrefix: String? = null,
@@ -49,21 +54,23 @@ internal data class MapPlacePopupModel(
     val enriched: Boolean,
 )
 
-private val MAP_PLACE_WHEELCHAIR = mapOf(
-    "yes" to "Wheelchair accessible",
-    "limited" to "Partly wheelchair accessible",
-    "no" to "Not wheelchair accessible",
-)
+private val MAP_PLACE_WHEELCHAIR =
+    mapOf(
+        "yes" to "Wheelchair accessible",
+        "limited" to "Partly wheelchair accessible",
+        "no" to "Not wheelchair accessible",
+    )
 
-private val MAP_PLACE_ACCESS = mapOf(
-    "customers" to "Customers only",
-    "private" to "Private",
-    "permit" to "Permit needed",
-    "key" to "Key needed",
-    "permissive" to "Open to the public",
-    "wheelchair" to "Wheelchair users only",
-    "unsure" to "May be closed or locked",
-)
+private val MAP_PLACE_ACCESS =
+    mapOf(
+        "customers" to "Customers only",
+        "private" to "Private",
+        "permit" to "Permit needed",
+        "key" to "Key needed",
+        "permissive" to "Open to the public",
+        "wheelchair" to "Wheelchair users only",
+        "unsure" to "May be closed or locked",
+    )
 
 private const val DEFAULT_NAVY_FILL = 0xFF344D77L
 private const val DEFAULT_INK = 0xFFFFFFFFL
@@ -75,15 +82,11 @@ private fun groupVisual(groupKey: String, glyphKey: String): Triple<String, Pair
     val group = PlaceCatalog.groups.firstOrNull { it.key == groupKey }
     val colorName = group?.color ?: "navy"
     val colors = PlaceCatalog.colors[colorName] ?: (DEFAULT_NAVY_FILL to DEFAULT_INK)
-    val glyphPath = PlaceCatalog.glyphs[glyphKey]
-        ?: group?.let { PlaceCatalog.glyphs[it.glyph] }
-        ?: ""
+    val glyphPath = PlaceCatalog.glyphs[glyphKey] ?: group?.let { PlaceCatalog.glyphs[it.glyph] } ?: ""
     return Triple(colorName, colors, glyphPath)
 }
 
-/**
- * Builds the exact web popup model (`apps/web/src/app/map-places.ts` `openPlace()`) from a full tile record.
- */
+/** Builds the exact web popup model (`apps/web/src/app/map-places.ts` `openPlace()`) from a full tile record. */
 internal fun mapPlacePopupFromLocated(located: LocatedPlace, source: String): MapPlacePopupModel {
     val row = located.row
     val cat = located.category
@@ -123,12 +126,14 @@ internal fun mapPlacePopupFromLocated(located: LocatedPlace, source: String): Ma
     val mixedPrice = if (feeText == null && s("f") == "mixed") s("pr") else null
     when {
         feeText != null -> rows += MapPlaceRowItem("Fee", feeText)
-        mixedPrice != null -> rows += MapPlaceRowItem(
-            label = "Fee",
-            value = "for some of the toilets",
-            translateValue = true,
-            pricePrefix = mixedPrice,
-        )
+        mixedPrice != null ->
+            rows +=
+                MapPlaceRowItem(
+                    label = "Fee",
+                    value = "for some of the toilets",
+                    translateValue = true,
+                    pricePrefix = mixedPrice,
+                )
     }
     s("l")?.let { rows += MapPlaceRowItem("Floor", it) }
     s("d")?.let { rows += MapPlaceRowItem("About", it) }
@@ -159,16 +164,17 @@ internal fun mapPlacePopupFromLocated(located: LocatedPlace, source: String): Ma
 }
 
 /**
- * Immediate Frame-0 popup model built solely from the tapped `Place` pin (zero disk/tile I/O).
- * Used on cold starts before the tile has finished loading, then seamlessly replaced by [mapPlacePopupFromLocated].
+ * Immediate Frame-0 popup model built solely from the tapped `Place` pin (zero disk/tile I/O). Used on cold starts
+ * before the tile has finished loading, then seamlessly replaced by [mapPlacePopupFromLocated].
  */
 internal fun mapPlacePopupFromPin(place: Place): MapPlacePopupModel {
     val ref = parsePlaceId(place.id)
     val groupKey = ref?.group.orEmpty()
     val (colorName, colors, glyphPath) = groupVisual(groupKey, place.icon)
-    val label = place.category.ifBlank {
-        PlaceCatalog.groups.firstOrNull { it.key == groupKey }?.label.orEmpty()
-    }
+    val label =
+        place.category.ifBlank {
+            PlaceCatalog.groups.firstOrNull { it.key == groupKey }?.label.orEmpty()
+        }
     val title = place.name.ifBlank { label }
     val titleIsKind = label.isNotEmpty() && title.equals(label, ignoreCase = true)
     val subtitle = if (!titleIsKind && label.isNotEmpty()) label else null
@@ -217,33 +223,34 @@ internal fun mapPlacePopupFromPin(place: Place): MapPlacePopupModel {
 }
 
 /**
- * Lock-free, zero-I/O Frame-0 lookup for a tapped map place.
- * When the pin's tile is already in memory (the common case for tapping a visible map pin),
- * returns the full enriched [MapPlacePopupModel] synchronously in microseconds.
- * Returns null immediately if cold (no file I/O, no lock contention) or if no row matches the pin's group.
+ * Lock-free, zero-I/O Frame-0 lookup for a tapped map place. When the pin's tile is already in memory (the common case
+ * for tapping a visible map pin), returns the full enriched [MapPlacePopupModel] synchronously in microseconds. Returns
+ * null immediately if cold (no file I/O, no lock contention) or if no row matches the pin's group.
  */
 internal fun cachedMapPlacePopup(store: PlaceStore, place: Place): MapPlacePopupModel? {
     val ref = parsePlaceId(place.id) ?: return null
-    val found = store.cachedPlaceAt(
-        lon = ref.lon,
-        lat = ref.lat,
-        group = ref.group,
-        expectedName = place.name,
-    ) ?: return null
+    val found =
+        store.cachedPlaceAt(
+            lon = ref.lon,
+            lat = ref.lat,
+            group = ref.group,
+            expectedName = place.name,
+        ) ?: return null
     return mapPlacePopupFromLocated(found, store.sourceOf(found.row))
 }
 
 /**
- * Background (`Dispatchers.IO`) loader for a cold-started map place tap.
- * Falls back to [mapPlacePopupFromPin] when the tile or record is unavailable or wrong group.
+ * Background (`Dispatchers.IO`) loader for a cold-started map place tap. Falls back to [mapPlacePopupFromPin] when the
+ * tile or record is unavailable or wrong group.
  */
 internal fun loadMapPlacePopup(store: PlaceStore, place: Place): MapPlacePopupModel {
     val ref = parsePlaceId(place.id) ?: return mapPlacePopupFromPin(place)
-    val found = store.placeAt(
-        lon = ref.lon,
-        lat = ref.lat,
-        group = ref.group,
-        expectedName = place.name,
-    ) ?: return mapPlacePopupFromPin(place)
+    val found =
+        store.placeAt(
+            lon = ref.lon,
+            lat = ref.lat,
+            group = ref.group,
+            expectedName = place.name,
+        ) ?: return mapPlacePopupFromPin(place)
     return mapPlacePopupFromLocated(found, store.sourceOf(found.row))
 }

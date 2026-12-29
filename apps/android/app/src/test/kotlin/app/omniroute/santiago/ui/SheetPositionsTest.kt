@@ -8,7 +8,8 @@ import org.junit.Test
 class SheetPositionsTest {
     private val stops = SheetPositions(800f, 116f, .5f, 12f)
 
-    @Test fun wrappedPlannerAndShortPhoneStillLeaveBothPinsAndTheStartRowVisible() {
+    @Test
+    fun wrappedPlannerAndShortPhoneStillLeaveBothPinsAndTheStartRowVisible() {
         fun middle(available: Float, peek: Float, top: Float): Float {
             val fraction = journeyMiddleFraction(available, peek, top)
             return SheetPositions(available, peek, fraction, 12f).height(.5f)
@@ -21,14 +22,16 @@ class SheetPositionsTest {
         assertEquals(240f, middle(514f, 146f, 204f), .1f)
     }
 
-    @Test fun keepsTheGripAndTheTopGapOnARegularPhone() {
+    @Test
+    fun keepsTheGripAndTheTopGapOnARegularPhone() {
         assertEquals(116f, stops.height(.12f), 0f)
         assertEquals(400f, stops.height(.57f), 0f)
         assertEquals(788f, stops.height(.97f), 0f)
         assertEquals(400f, stops.height(.61f), 0f)
     }
 
-    @Test fun momentumAdvancesASinglePositionAndSlowDragsTakeTheNearestStop() {
+    @Test
+    fun momentumAdvancesASinglePositionAndSlowDragsTakeTheNearestStop() {
         assertEquals(.12f, stops.settle(.12f, 148f, -500f), 0f)
         assertEquals(.5f, stops.settle(.12f, 148f, -501f), 0f)
         assertEquals(.97f, stops.settle(.5f, 420f, -520f), 0f)
@@ -38,14 +41,16 @@ class SheetPositionsTest {
         assertEquals(.97f, stops.settle(.12f, 705f, -1200f), 0f)
     }
 
-    @Test fun overscrollCompressesWithoutChangingRestingHeight() {
+    @Test
+    fun overscrollCompressesWithoutChangingRestingHeight() {
         assertEquals(109f, stops.elastic(96f), 0f)
         assertEquals(808f, stops.elastic(888f), 0f)
         assertTrue(stops.elastic(-5000f) >= 48f)
         assertEquals(.97f, stops.settle(.97f, stops.elastic(900f), -670f), 0f)
     }
 
-    @Test fun smallScreensSkipADetentThatWouldClipTheFirstRow() {
+    @Test
+    fun smallScreensSkipADetentThatWouldClipTheFirstRow() {
         val short = SheetPositions(310f, 116f, .50f, 12f)
         assertEquals(null, short.mid)
         assertEquals(298f, short.height(.5f), 0f)
@@ -53,7 +58,8 @@ class SheetPositionsTest {
         assertEquals(.12f, short.settle(.97f, 290f, 510f), 0f)
     }
 
-    @Test fun inverseElasticAndOverFullClampPreventReversalDeadZone() {
+    @Test
+    fun inverseElasticAndOverFullClampPreventReversalDeadZone() {
         assertEquals(798f, stops.elastic(stops.inverseElastic(798f)), 0.01f)
         assertEquals(400f, stops.elastic(stops.inverseElastic(400f)), 0.01f)
         assertEquals(84f, stops.elastic(stops.inverseElastic(84f)), 0.01f)
@@ -69,7 +75,8 @@ class SheetPositionsTest {
         assertTrue(follow.elastic(clampedFollowMax - 1f) < follow.full + 20f)
     }
 
-    @Test fun compactInteractiveWindowKeepsStandardHandleHeightWhileSingleStopTrims() {
+    @Test
+    fun compactInteractiveWindowKeepsStandardHandleHeightWhileSingleStopTrims() {
         val compactInteractive = SheetPositions(available = 175f, peek = 116f, middle = .5f, inset = 12f)
         assertTrue(compactInteractive.hasMultipleStops)
         assertEquals(26f, sheetHandleHeightDp(compactInteractive), 0f)

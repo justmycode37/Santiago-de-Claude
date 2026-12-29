@@ -21,7 +21,8 @@ const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:\/\//i;
 const SVG_PATH_RE = /^[Mm]\s*-?\d[\d\s.,eE+-LlHhVvCcSsQqTtAaZz]*$/;
 const HEX_COLOR_RE = /^#[0-9a-f]{3,8}$/i;
 const SNAKE_TOKEN_RE = /^[a-z0-9]+_[a-z0-9_]+$/;
-const INTERNAL_ID_RE = /^(?:app\.omniroute\.|santiago\.|kante\.|st:|ch:1:sloid:|saved-[a-z0-9-]+|search-history-v\d+|app-(?:settings|language|extensions|translations)|ic_[a-z0-9_]+|follow-(?:live|alerts)|Europe\/Zurich|HH:mm)$/;
+const INTERNAL_ID_RE =
+  /^(?:app\.omniroute\.|santiago\.|kante\.|st:|ch:1:sloid:|saved-[a-z0-9-]+|search-history-v\d+|app-(?:settings|language|extensions|translations)|ic_[a-z0-9_]+|follow-(?:live|alerts)|Europe\/Zurich|HH:mm)$/;
 
 // Calls whose specified argument indices (or named parameter) pass static UI text to `tr(...)` or `Planner.tell(...)`.
 const CALL_SPECS = new Map([
@@ -47,25 +48,41 @@ const CALL_SPECS = new Map([
 
 // Named declarations whose static string literals are UI labels later passed to `tr(variable)`.
 const STATIC_UI_FUNS = new Set([
-  'readable', 'toggleReminder', 'quayNounKey', 'quayAccessKey', 'occupancyWordKey',
-  'modeName', 'platformName', 'liftKind', 'spotKind', 'gradeName', 'gradeHint', 'optionName',
+  'readable',
+  'toggleReminder',
+  'quayNounKey',
+  'quayAccessKey',
+  'occupancyWordKey',
+  'modeName',
+  'platformName',
+  'liftKind',
+  'spotKind',
+  'gradeName',
+  'gradeHint',
+  'optionName',
 ]);
 const STATIC_UI_VALS = new Set([
   // `labels` / `notes`: walking pace names and notes in intro/IntroFlow.kt (`SpeedChoice` -> `tr(speed.label)`).
-  'labels', 'notes',
-  'WORDS', 'HIKE_ATTRIBUTION', 'HIKE_GPX_NOTE', 'DEFAULT_COST', 'DEFAULT_ATTENDANCE', 'BUILTIN_STATIC_UI_KEYS',
+  'labels',
+  'notes',
+  'WORDS',
+  'HIKE_ATTRIBUTION',
+  'HIKE_GPX_NOTE',
+  'DEFAULT_COST',
+  'DEFAULT_ATTENDANCE',
+  'BUILTIN_STATIC_UI_KEYS',
 ]);
 const STATIC_MAP_VALUE_VALS = new Set([
-  'addonNames', 'descriptions', 'wheelchair', 'access',
+  'addonNames',
+  'descriptions',
+  'wheelchair',
+  'access',
   // ui/TravelOptions.kt: `"cableway" to ("Cableway" to icon)`, shown through `Toggle(labels.first, ...)`.
   'modeTitles',
 ]);
 
 // Static templates matching dynamic numeric messages in SystemActions.kt (`Reminder set for $time`).
-const EXTRA_STATIC_TEMPLATES = [
-  'Reminder set for {1}',
-  'Reminder set for around {1}',
-];
+const EXTRA_STATIC_TEMPLATES = ['Reminder set for {1}', 'Reminder set for around {1}'];
 
 function isIdentStart(ch) {
   return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_';
@@ -88,9 +105,21 @@ export function isAllowlistedUiKey(raw) {
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > 400) return false;
   if (!LETTER_RE.test(trimmed)) return false;
-  if (URL_SCHEME_RE.test(trimmed) || trimmed.startsWith('mailto:') || trimmed.startsWith('tel:') || trimmed.startsWith('geo:')) return false;
+  if (
+    URL_SCHEME_RE.test(trimmed) ||
+    trimmed.startsWith('mailto:') ||
+    trimmed.startsWith('tel:') ||
+    trimmed.startsWith('geo:')
+  )
+    return false;
   if (/^(?:ch:\d+:sloid:|st:)\S/.test(trimmed)) return false;
-  if (HEX_COLOR_RE.test(trimmed) || SVG_PATH_RE.test(trimmed) || SNAKE_TOKEN_RE.test(trimmed) || INTERNAL_ID_RE.test(trimmed)) return false;
+  if (
+    HEX_COLOR_RE.test(trimmed) ||
+    SVG_PATH_RE.test(trimmed) ||
+    SNAKE_TOKEN_RE.test(trimmed) ||
+    INTERNAL_ID_RE.test(trimmed)
+  )
+    return false;
   if (trimmed.includes('${') || /\$[A-Za-z_]/.test(trimmed)) return false;
   if (isUnitsOrCodeOnly(trimmed)) return false;
   return true;
@@ -128,9 +157,13 @@ export function tokenizeKotlin(source) {
         i += 2;
         let depth = 1;
         while (i < n && depth > 0) {
-          if (source[i] === '/' && source[i + 1] === '*') { depth++; i += 2; }
-          else if (source[i] === '*' && source[i + 1] === '/') { depth--; i += 2; }
-          else i++;
+          if (source[i] === '/' && source[i + 1] === '*') {
+            depth++;
+            i += 2;
+          } else if (source[i] === '*' && source[i + 1] === '/') {
+            depth--;
+            i += 2;
+          } else i++;
         }
         continue;
       }
@@ -176,14 +209,28 @@ export function tokenizeKotlin(source) {
         while (i < n && source[i] !== '"' && source[i] !== '\n') {
           if (source[i] === '\\') {
             const esc = source[i + 1];
-            if (esc === 'n') { value += '\n'; i += 2; }
-            else if (esc === 'r') { value += '\r'; i += 2; }
-            else if (esc === 't') { value += '\t'; i += 2; }
-            else if (esc === '"') { value += '"'; i += 2; }
-            else if (esc === "'") { value += "'"; i += 2; }
-            else if (esc === '\\') { value += '\\'; i += 2; }
-            else if (esc === '$') { value += '$'; i += 2; }
-            else if (esc === 'u' && /^[0-9a-fA-F]{4}$/.test(source.slice(i + 2, i + 6))) {
+            if (esc === 'n') {
+              value += '\n';
+              i += 2;
+            } else if (esc === 'r') {
+              value += '\r';
+              i += 2;
+            } else if (esc === 't') {
+              value += '\t';
+              i += 2;
+            } else if (esc === '"') {
+              value += '"';
+              i += 2;
+            } else if (esc === "'") {
+              value += "'";
+              i += 2;
+            } else if (esc === '\\') {
+              value += '\\';
+              i += 2;
+            } else if (esc === '$') {
+              value += '$';
+              i += 2;
+            } else if (esc === 'u' && /^[0-9a-fA-F]{4}$/.test(source.slice(i + 2, i + 6))) {
               value += String.fromCharCode(parseInt(source.slice(i + 2, i + 6), 16));
               i += 6;
             } else {
@@ -298,7 +345,15 @@ function parseCallArguments(tokens, openParenIndex) {
 }
 
 function addReturnStrings(body, out) {
-  const skipCalls = new Set(['ofPattern', 'of', 'putString', 'putLong', 'putBoolean', 'putInt', 'getSharedPreferences']);
+  const skipCalls = new Set([
+    'ofPattern',
+    'of',
+    'putString',
+    'putLong',
+    'putBoolean',
+    'putInt',
+    'getSharedPreferences',
+  ]);
   for (let i = 0; i < body.length; i++) {
     const tok = body[i];
     if (tok.type === 'ident' && skipCalls.has(tok.value) && body[i + 1]?.value === '(') {
@@ -309,7 +364,10 @@ function addReturnStrings(body, out) {
     if (tok.type !== 'string' || tok.interpolated || !isAllowlistedUiKey(tok.value)) continue;
     // A string straight after `->` is an arm's result, even when the next arm opens with strings of its own
     // (`"chair_lift" -> "Chair lift"` followed by `"gondola", "mixed_lift" -> "Gondola"`).
-    if (isPunct(body[i - 1], '->')) { out.add(tok.value.trim()); continue; }
+    if (isPunct(body[i - 1], '->')) {
+      out.add(tok.value.trim());
+      continue;
+    }
     // Skip `when` match arms on the left of `->`, e.g. `"chair_lift", "gondola" -> "Gondola"`
     let k = i + 1;
     while (k < body.length && (body[k].type === 'string' || (body[k].type === 'punct' && body[k].value === ','))) k++;
@@ -378,7 +436,10 @@ function expressionStrings(tokens, k, out) {
     let text = '';
     let dynamic = false;
     for (;;) {
-      if (tokens[j]?.type !== 'string') { dynamic = true; break; }
+      if (tokens[j]?.type !== 'string') {
+        dynamic = true;
+        break;
+      }
       if (tokens[j].interpolated) dynamic = true;
       text += tokens[j].value;
       j++;
@@ -428,7 +489,7 @@ function branchStrings(tokens, k, out) {
   if (!isPunct(tokens[k], '{')) return expressionStrings(tokens, k, out);
   const end = skipBalanced(tokens, k);
   const body = tokens.slice(k + 1, end - 1);
-  if (body.length === 1 || (body.length && body.every(t => t.type === 'string' || isPunct(t, '+')))) {
+  if (body.length === 1 || (body.length && body.every((t) => t.type === 'string' || isPunct(t, '+')))) {
     expressionStrings(body, 0, out);
   }
   return end;
@@ -439,7 +500,7 @@ const OPAQUE_REFERENCES = new Set(['it', 'this', 'first', 'second', 'value', 'ke
 
 /** `x`, `a.b.c` or `a!!.b` passed as an argument: returns its last name, or null for anything else. */
 function referenceName(argTokens) {
-  if (!argTokens.length || !argTokens.every(t => t.type === 'ident')) return null;
+  if (!argTokens.length || !argTokens.every((t) => t.type === 'ident')) return null;
   const name = argTokens[argTokens.length - 1].value;
   return OPAQUE_REFERENCES.has(name) ? null : name;
 }
@@ -450,7 +511,8 @@ function selectedArguments(tokens, openParen, spec) {
   const picked = [];
   args.forEach((argTokens, idx) => {
     const named = isIdent(argTokens[0]) && isPunct(argTokens[1], '=') ? argTokens[0].value : null;
-    if (named ? spec.names.includes(named) : spec.indices.includes(idx)) picked.push(named ? argTokens.slice(2) : argTokens);
+    if (named ? spec.names.includes(named) : spec.indices.includes(idx))
+      picked.push(named ? argTokens.slice(2) : argTokens);
   });
   return picked;
 }
@@ -483,12 +545,13 @@ export function deriveWrapperSpecs(sources) {
       while (open < tokens.length && !isPunct(tokens[open], '(')) open++;
       const name = tokens[open - 1]?.value;
       if (!name || CALL_SPECS.has(name) || STATIC_UI_FUNS.has(name)) continue;
-      const params = parseCallArguments(tokens, open).args.map(arg => ({
+      const params = parseCallArguments(tokens, open).args.map((arg) => ({
         name: isIdent(arg[0]) && isPunct(arg[1], ':') ? arg[0].value : null,
         string: isIdent(arg[2], 'String') && !isPunct(arg[3], '?') && !isIdent(arg[3], 'List'),
       }));
       let bodyStart = skipBalanced(tokens, open);
-      while (bodyStart < tokens.length && !isPunct(tokens[bodyStart], '{') && !isPunct(tokens[bodyStart], '=')) bodyStart++;
+      while (bodyStart < tokens.length && !isPunct(tokens[bodyStart], '{') && !isPunct(tokens[bodyStart], '='))
+        bodyStart++;
       if (!isPunct(tokens[bodyStart], '{')) continue;
       const end = skipBalanced(tokens, bodyStart);
       const passed = new Set();
@@ -503,7 +566,10 @@ export function deriveWrapperSpecs(sources) {
       const indices = [];
       const names = [];
       params.forEach((param, idx) => {
-        if (param.name && param.string && passed.has(param.name)) { indices.push(idx); names.push(param.name); }
+        if (param.name && param.string && passed.has(param.name)) {
+          indices.push(idx);
+          names.push(param.name);
+        }
       });
       if (!indices.length) continue;
       const shape = indices.join(',') + '|' + names.join(',');
@@ -513,11 +579,26 @@ export function deriveWrapperSpecs(sources) {
     }
   }
   const out = new Map();
-  for (const [name, spec] of found) if (!conflicting.has(name)) out.set(name, { indices: spec.indices, names: spec.names });
+  for (const [name, spec] of found)
+    if (!conflicting.has(name)) out.set(name, { indices: spec.indices, names: spec.names });
   return out;
 }
 
-const DECLARATION_START = new Set(['val', 'var', 'fun', 'const', 'private', 'internal', 'public', 'class', 'object', 'enum', 'data', 'sealed', 'companion']);
+const DECLARATION_START = new Set([
+  'val',
+  'var',
+  'fun',
+  'const',
+  'private',
+  'internal',
+  'public',
+  'class',
+  'object',
+  'enum',
+  'data',
+  'sealed',
+  'companion',
+]);
 
 /** Tokens of the initialiser that starts after `tokens[eq]`: up to the next top-level declaration. */
 function initializerTokens(tokens, eq) {
@@ -526,8 +607,10 @@ function initializerTokens(tokens, eq) {
   for (let k = eq + 1; k < tokens.length; k++) {
     const t = tokens[k];
     if (isPunct(t, '(') || isPunct(t, '[') || isPunct(t, '{')) depth++;
-    else if (isPunct(t, ')') || isPunct(t, ']') || isPunct(t, '}')) { if (depth === 0) break; depth--; }
-    else if (depth === 0 && t.type === 'ident' && DECLARATION_START.has(t.value)) break;
+    else if (isPunct(t, ')') || isPunct(t, ']') || isPunct(t, '}')) {
+      if (depth === 0) break;
+      depth--;
+    } else if (depth === 0 && t.type === 'ident' && DECLARATION_START.has(t.value)) break;
     out.push(t);
   }
   return out;
@@ -568,7 +651,8 @@ export function deriveTranslatedFields(sources, wrappers) {
 }
 
 // Compose animation APIs whose `label = "..."` names the animation for tooling and is never shown.
-const DEBUG_LABEL_CALL_RE = /^(?:animate\w*|AnimatedContent|AnimatedVisibility|Crossfade|updateTransition|rememberInfiniteTransition)$/;
+const DEBUG_LABEL_CALL_RE =
+  /^(?:animate\w*|AnimatedContent|AnimatedVisibility|Crossfade|updateTransition|rememberInfiniteTransition)$/;
 
 /** Name of the call whose argument list contains `tokens[index]`, or null. */
 function enclosingCall(tokens, index) {
@@ -576,8 +660,10 @@ function enclosingCall(tokens, index) {
   for (let k = index - 1; k >= 0; k--) {
     const t = tokens[k];
     if (isPunct(t, ')') || isPunct(t, ']') || isPunct(t, '}')) depth++;
-    else if (isPunct(t, '[') || isPunct(t, '{')) { if (depth === 0) return null; depth--; }
-    else if (isPunct(t, '(')) {
+    else if (isPunct(t, '[') || isPunct(t, '{')) {
+      if (depth === 0) return null;
+      depth--;
+    } else if (isPunct(t, '(')) {
       if (depth === 0) return isIdent(tokens[k - 1]) ? tokens[k - 1].value : null;
       depth--;
     }
@@ -598,23 +684,39 @@ function addReferencedValues(tokens, names, out) {
     if ((tok.value === 'val' || tok.value === 'var') && isIdent(tokens[i + 1]) && names.has(tokens[i + 1].value)) {
       let j = i + 2;
       if (isIdent(tokens[j], 'get') && isPunct(tokens[j + 1], '(') && isPunct(tokens[j + 2], ')')) j += 3;
-      else if (isPunct(tokens[j], ':')) { j++; while (isIdent(tokens[j])) j++; }
+      else if (isPunct(tokens[j], ':')) {
+        j++;
+        while (isIdent(tokens[j])) j++;
+      }
       if (isPunct(tokens[j], '=')) expressionStrings(tokens, j + 1, out);
       continue;
     }
-    if (names.has(tok.value) && isPunct(tokens[i + 1], '=') && (isPunct(tokens[i - 1], '(') || isPunct(tokens[i - 1], ','))
-      && !DEBUG_LABEL_CALL_RE.test(enclosingCall(tokens, i) || '')) {
+    if (
+      names.has(tok.value) &&
+      isPunct(tokens[i + 1], '=') &&
+      (isPunct(tokens[i - 1], '(') || isPunct(tokens[i - 1], ',')) &&
+      !DEBUG_LABEL_CALL_RE.test(enclosingCall(tokens, i) || '')
+    ) {
       expressionStrings(tokens, i + 2, out);
       continue;
     }
-    if (tok.value === 'for' && isPunct(tokens[i + 1], '(') && isPunct(tokens[i + 2], '(')
-      && isIdent(tokens[i + 3]) && isPunct(tokens[i + 4], ',') && isIdent(tokens[i + 5]) && isPunct(tokens[i + 6], ')')
-      && isIdent(tokens[i + 7], 'in') && isIdent(tokens[i + 8]) && /^(?:listOf|mapOf|linkedMapOf)$/.test(tokens[i + 8].value)
-      && isPunct(tokens[i + 9], '(')) {
+    if (
+      tok.value === 'for' &&
+      isPunct(tokens[i + 1], '(') &&
+      isPunct(tokens[i + 2], '(') &&
+      isIdent(tokens[i + 3]) &&
+      isPunct(tokens[i + 4], ',') &&
+      isIdent(tokens[i + 5]) &&
+      isPunct(tokens[i + 6], ')') &&
+      isIdent(tokens[i + 7], 'in') &&
+      isIdent(tokens[i + 8]) &&
+      /^(?:listOf|mapOf|linkedMapOf)$/.test(tokens[i + 8].value) &&
+      isPunct(tokens[i + 9], '(')
+    ) {
       const side = names.has(tokens[i + 5].value) ? 1 : names.has(tokens[i + 3].value) ? 0 : -1;
       if (side < 0) continue;
       for (const pair of parseCallArguments(tokens, i + 9).args) {
-        const to = pair.findIndex(t => isIdent(t, 'to'));
+        const to = pair.findIndex((t) => isIdent(t, 'to'));
         if (to > 0) expressionStrings(side === 0 ? pair.slice(0, to) : pair.slice(to + 1), 0, out);
       }
     }
@@ -625,11 +727,17 @@ function addReferencedValues(tokens, names, out) {
 function addEnumFields(tokens, fields, out) {
   if (!fields.size) return;
   for (let i = 0; i + 3 < tokens.length; i++) {
-    if (!isIdent(tokens[i], 'enum') || !isIdent(tokens[i + 1], 'class') || !isIdent(tokens[i + 2]) || !isPunct(tokens[i + 3], '(')) continue;
+    if (
+      !isIdent(tokens[i], 'enum') ||
+      !isIdent(tokens[i + 1], 'class') ||
+      !isIdent(tokens[i + 2]) ||
+      !isPunct(tokens[i + 3], '(')
+    )
+      continue;
     const params = parseCallArguments(tokens, i + 3).args;
     const wanted = [];
     params.forEach((param, idx) => {
-      const p = param.filter(t => !isIdent(t, 'val') && !isIdent(t, 'private') && !isIdent(t, 'internal'));
+      const p = param.filter((t) => !isIdent(t, 'val') && !isIdent(t, 'private') && !isIdent(t, 'internal'));
       if (isIdent(p[0]) && isPunct(p[1], ':') && isIdent(p[2], 'String') && fields.has(p[0].value)) wanted.push(idx);
     });
     let brace = skipBalanced(tokens, i + 3);
@@ -639,7 +747,11 @@ function addEnumFields(tokens, fields, out) {
     for (let j = brace + 1; j < end; j++) {
       // Entries sit at depth 1 as `Name(args)`, before the first `;` (dropped by the tokenizer) or member declaration.
       if (isIdent(tokens[j], 'fun') || isIdent(tokens[j], 'val') || isIdent(tokens[j], 'companion')) break;
-      if (isIdent(tokens[j]) && isPunct(tokens[j + 1], '(') && (isPunct(tokens[j - 1], '{') || isPunct(tokens[j - 1], ','))) {
+      if (
+        isIdent(tokens[j]) &&
+        isPunct(tokens[j + 1], '(') &&
+        (isPunct(tokens[j - 1], '{') || isPunct(tokens[j - 1], ','))
+      ) {
         const args = parseCallArguments(tokens, j + 1).args;
         for (const idx of wanted) if (args[idx]) expressionStrings(args[idx], 0, out);
         j = skipBalanced(tokens, j + 1) - 1;
@@ -657,7 +769,7 @@ export function translationContext(sources) {
 /** Extract static English UI strings per Kotlin source, with wrappers and fields derived across all of them. */
 export function extractKotlinLiteralsFromSources(sources) {
   const context = translationContext(sources);
-  return sources.map(source => extractKotlinTranslationLiterals(source, context));
+  return sources.map((source) => extractKotlinTranslationLiterals(source, context));
 }
 
 /** Extract static English UI strings from one Kotlin source file's text. */
@@ -702,7 +814,11 @@ export function extractKotlinTranslationLiterals(source, context = null) {
             // Expression-body function (typically `= when (...) { ... }`)
             let k = bodyStart + 1;
             while (k < tokens.length && !(tokens[k].type === 'punct' && tokens[k].value === '{')) {
-              if (tokens[k].type === 'ident' && (tokens[k].value === 'fun' || tokens[k].value === 'val' || tokens[k].value === 'class')) break;
+              if (
+                tokens[k].type === 'ident' &&
+                (tokens[k].value === 'fun' || tokens[k].value === 'val' || tokens[k].value === 'class')
+              )
+                break;
               k++;
             }
             if (tokens[k]?.type === 'punct' && tokens[k].value === '{') {
@@ -726,7 +842,7 @@ export function extractKotlinTranslationLiterals(source, context = null) {
           addPlainStrings([tokens[eq + 1]], out);
         } else if (tokens[eq + 1]?.type === 'ident' && tokens[eq + 2]?.value === '(') {
           const { args } = parseCallArguments(tokens, eq + 2);
-          args.forEach(a => addPlainStrings(a, out));
+          args.forEach((a) => addPlainStrings(a, out));
         }
         // `val WORDS = listOf(CANCELLED, PLATFORM)` with `const val CANCELLED = "..."` in the same file.
         for (const t of initializerTokens(tokens, eq)) {
@@ -738,7 +854,7 @@ export function extractKotlinTranslationLiterals(source, context = null) {
         if (tokens[eq + 1]?.type === 'ident' && tokens[eq + 2]?.value === '(') {
           const { args } = parseCallArguments(tokens, eq + 2);
           for (const pairTokens of args) {
-            const toIdx = pairTokens.findIndex(t => t.type === 'ident' && t.value === 'to');
+            const toIdx = pairTokens.findIndex((t) => t.type === 'ident' && t.value === 'to');
             if (toIdx >= 0) addPlainStrings(pairTokens.slice(toIdx + 1), out);
           }
         }
@@ -783,7 +899,10 @@ function listKotlinFiles(dir) {
 }
 
 function readCategoryLabels(root) {
-  return webValue(root, 'apps/web/src/places.ts', 'CATEGORIES').map(c => c.label).filter(isAllowlistedUiKey).map(s => s.trim());
+  return webValue(root, 'apps/web/src/places.ts', 'CATEGORIES')
+    .map((c) => c.label)
+    .filter(isAllowlistedUiKey)
+    .map((s) => s.trim());
 }
 
 /**
@@ -809,7 +928,7 @@ export function collectTranslationKeys(root) {
   const kotlinRoot = path.join(root, 'apps/android', 'app', 'src', 'main', 'kotlin');
   const ktFiles = listKotlinFiles(kotlinRoot);
   if (ktFiles.length === 0) throw new Error(`translation-keys: no Kotlin files found under ${kotlinRoot}`);
-  for (const literals of extractKotlinLiteralsFromSources(ktFiles.map(file => fs.readFileSync(file, 'utf8')))) {
+  for (const literals of extractKotlinLiteralsFromSources(ktFiles.map((file) => fs.readFileSync(file, 'utf8')))) {
     for (const literal of literals) kotlinKeys.add(literal);
   }
   for (const extra of EXTRA_STATIC_TEMPLATES) {
@@ -819,7 +938,9 @@ export function collectTranslationKeys(root) {
   const all = new Set([...dictKeys, ...kotlinKeys]);
   const keys = Array.from(all).sort();
   if (keys.length < 200) {
-    throw new Error(`translation-keys: only ${keys.length} keys extracted; expected full UI dictionary and Kotlin sources`);
+    throw new Error(
+      `translation-keys: only ${keys.length} keys extracted; expected full UI dictionary and Kotlin sources`,
+    );
   }
   return {
     keys,
@@ -855,21 +976,53 @@ export function bundleTranslationKeys(root, assets) {
 /** Fixtures for the extraction rules: `node apps/android/tools/translation-keys.mjs --self-test` exits 1 on a failure. */
 export function selfTest() {
   const cases = [
-    ['if branches, not the condition', 'Text(tr(if (mode == "walk") "Walk there" else "Ride there"))', ['Ride there', 'Walk there']],
-    ['when arms, not match strings', 'tr(when (k) { "bus", "tram" -> "Bus stop"; else -> "Other stop" })', ['Bus stop', 'Other stop']],
+    [
+      'if branches, not the condition',
+      'Text(tr(if (mode == "walk") "Walk there" else "Ride there"))',
+      ['Ride there', 'Walk there'],
+    ],
+    [
+      'when arms, not match strings',
+      'tr(when (k) { "bus", "tram" -> "Bus stop"; else -> "Other stop" })',
+      ['Bus stop', 'Other stop'],
+    ],
     ['nested call arguments are data', 'Notice(it.str("text") ?: "")', []],
     ['comparison is not assignment', 'val shown = tr(label); if (label != "hidden label") x()', []],
     ['concatenated literals join', 'tr("Part one, " + "part two")', ['Part one, part two']],
     ['text + variable is dynamic', 'tr("Hello there " + name)', []],
-    ['local val through tr(name)', 'val warning = when { a -> "Live vehicles are unavailable"; else -> null }\nText(tr(warning))', ['Live vehicles are unavailable']],
-    ['getter through translate(x.heading)', 'val heading get() = if (walk) "Time to leave" else "Your ride leaves soon"\nAppLocalization.translate(item.heading)', ['Time to leave', 'Your ride leaves soon']],
-    ['named argument through tr(x.message)', 'notice = NoticeState(message = "Could not load it.", isError = true)\ntr(notice.message)', ['Could not load it.']],
+    [
+      'local val through tr(name)',
+      'val warning = when { a -> "Live vehicles are unavailable"; else -> null }\nText(tr(warning))',
+      ['Live vehicles are unavailable'],
+    ],
+    [
+      'getter through translate(x.heading)',
+      'val heading get() = if (walk) "Time to leave" else "Your ride leaves soon"\nAppLocalization.translate(item.heading)',
+      ['Time to leave', 'Your ride leaves soon'],
+    ],
+    [
+      'named argument through tr(x.message)',
+      'notice = NoticeState(message = "Could not load it.", isError = true)\ntr(notice.message)',
+      ['Could not load it.'],
+    ],
     ['animation debug labels are skipped', 'AnimatedContent(page, label = "intro page") {}\ntr(speed.label)', []],
-    ['for destructuring of pairs', 'for ((id, name) in listOf("light" to "Light", "dark" to "Dark")) Text(tr(name))', ['Dark', 'Light']],
+    [
+      'for destructuring of pairs',
+      'for ((id, name) in listOf("light" to "Light", "dark" to "Dark")) Text(tr(name))',
+      ['Dark', 'Light'],
+    ],
     ['list element by index', 'tr(listOf("Relaxed", "Steady")[i])', ['Relaxed', 'Steady']],
     ['AppLocalization.format only', 'AppLocalization.format("Walk to {1}", x); "%d items".format(n)', ['Walk to {1}']],
-    ['WORDS list resolves same-file constants', 'const val CANCELLED = "{1} is cancelled."\nconst val LATE = "{1} is late."\nconst val NOT_LISTED = "{1} is never said."\nval WORDS: List<String> = listOf(CANCELLED, LATE)', ['{1} is cancelled.', '{1} is late.']],
-    ['when result before the next arm\'s strings', 'fun liftKind(kind: String) = when (kind) {\n"chair_lift" -> "Chair lift"\n"gondola", "mixed_lift" -> "Gondola"\nelse -> "Lift"\n}\nText(tr(liftKind(k)))', ['Chair lift', 'Gondola', 'Lift']],
+    [
+      'WORDS list resolves same-file constants',
+      'const val CANCELLED = "{1} is cancelled."\nconst val LATE = "{1} is late."\nconst val NOT_LISTED = "{1} is never said."\nval WORDS: List<String> = listOf(CANCELLED, LATE)',
+      ['{1} is cancelled.', '{1} is late.'],
+    ],
+    [
+      "when result before the next arm's strings",
+      'fun liftKind(kind: String) = when (kind) {\n"chair_lift" -> "Chair lift"\n"gondola", "mixed_lift" -> "Gondola"\nelse -> "Lift"\n}\nText(tr(liftKind(k)))',
+      ['Chair lift', 'Gondola', 'Lift'],
+    ],
     ['identifiers stay out', 'tr(if (a) "Open" else "HH:mm"); tr("ic_stat_bell")', ['Open']],
   ];
   const failures = [];
@@ -885,28 +1038,47 @@ export function selfTest() {
     'Text(tr(card.title))',
   ]);
   if (wrapperDecl.length) failures.push('wrapper declaration: ' + JSON.stringify(wrapperDecl));
-  if (JSON.stringify(wrapperUse) !== JSON.stringify(['Departures', 'Resume'])) failures.push('wrapper call: ' + JSON.stringify(wrapperUse));
-  if (JSON.stringify(enumDecl) !== JSON.stringify(['Walk to platform B', 'You have arrived'])) failures.push('enum fields: ' + JSON.stringify(enumDecl));
+  if (JSON.stringify(wrapperUse) !== JSON.stringify(['Departures', 'Resume']))
+    failures.push('wrapper call: ' + JSON.stringify(wrapperUse));
+  if (JSON.stringify(enumDecl) !== JSON.stringify(['Walk to platform B', 'You have arrived']))
+    failures.push('enum fields: ' + JSON.stringify(enumDecl));
   if (enumUse.length) failures.push('enum use: ' + JSON.stringify(enumUse));
   // `RideKind.entries.mapNotNull { it.word }` in one file, `enum class RideKind(val word: String?)` in another.
   const [wordsDecl, wordsEnum] = extractKotlinLiteralsFromSources([
     'object Text { val WORDS: List<String> = listOf("Said once") + Kind.entries.mapNotNull { it.word } }',
     'enum class Kind(val word: String?) { TRAIN(null), TRAM("Tram"), CABLE("Cable car") }',
   ]);
-  if (JSON.stringify(wordsDecl) !== JSON.stringify(['Said once'])) failures.push('WORDS declaration: ' + JSON.stringify(wordsDecl));
-  if (JSON.stringify(wordsEnum) !== JSON.stringify(['Cable car', 'Tram'])) failures.push('WORDS enum words: ' + JSON.stringify(wordsEnum));
+  if (JSON.stringify(wordsDecl) !== JSON.stringify(['Said once']))
+    failures.push('WORDS declaration: ' + JSON.stringify(wordsDecl));
+  if (JSON.stringify(wordsEnum) !== JSON.stringify(['Cable car', 'Tram']))
+    failures.push('WORDS enum words: ' + JSON.stringify(wordsEnum));
   // The allowlist gate itself.
-  for (const bad of ['https://example.com', '#ff0000', 'ch:1:sloid:7000', 'IC 8', '620 m', 'snake_case_id', 'Hello $name']) {
+  for (const bad of [
+    'https://example.com',
+    '#ff0000',
+    'ch:1:sloid:7000',
+    'IC 8',
+    '620 m',
+    'snake_case_id',
+    'Hello $name',
+  ]) {
     if (isAllowlistedUiKey(bad)) failures.push('allowlisted: ' + bad);
   }
   return failures;
 }
 
 // node translation-keys.mjs <root> <assets>   |   node translation-keys.mjs --self-test
-if (import.meta.url === new URL(process.argv[1] || '', 'file:///').href || process.argv[1]?.endsWith('translation-keys.mjs')) {
+if (
+  import.meta.url === new URL(process.argv[1] || '', 'file:///').href ||
+  process.argv[1]?.endsWith('translation-keys.mjs')
+) {
   if (process.argv[2] === '--self-test') {
     const failures = selfTest();
-    console.log(failures.length ? 'translation-keys self-test failed:\n  ' + failures.join('\n  ') : 'translation-keys self-test passed');
+    console.log(
+      failures.length
+        ? 'translation-keys self-test failed:\n  ' + failures.join('\n  ')
+        : 'translation-keys self-test passed',
+    );
     if (failures.length) process.exit(1);
   }
   if (process.argv.length === 4) {

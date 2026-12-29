@@ -94,13 +94,14 @@ internal fun mayHaveGlass(ink: Float): Boolean = ink >= 0.98f
 /** A slab of the map's glass, in the pixels of the picture that stands on it. */
 internal class GlassPlate(private val kind: GlassKind, private val radius: Dp, val bounds: Rect) {
     /** What the surface itself would show without the map's glass. */
-    fun painter(density: Float, style: GlassStyle) = GlassVeilPainter(
-        size = bounds.size,
-        density = density,
-        radius = radius,
-        spec = LiquidGlassTokens.specFor(kind, opaqueBackdrop = false, style),
-        dense = LiquidGlassTokens.specFor(kind, opaqueBackdrop = true, style),
-    )
+    fun painter(density: Float, style: GlassStyle) =
+        GlassVeilPainter(
+            size = bounds.size,
+            density = density,
+            radius = radius,
+            spec = LiquidGlassTokens.specFor(kind, opaqueBackdrop = false, style),
+            dense = LiquidGlassTokens.specFor(kind, opaqueBackdrop = true, style),
+        )
 }
 
 /**
@@ -137,10 +138,13 @@ internal class GlassExit(internal val picture: ShellPicture) {
     /** Where the controls are or were, in root pixels, and how wide the window was then. */
     internal var place = Rect.Zero
         private set
+
     internal var window = 0
         private set
+
     internal var plates: List<GlassPlate> = emptyList()
         private set
+
     private var shown = false
     /** Lets the map take away the glass it keeps for the picture (null: it keeps none). */
     private var release: (() -> Unit)? = null
@@ -171,14 +175,15 @@ internal class GlassExit(internal val picture: ShellPicture) {
     }
 
     /** Frosted surfaces are not among them: their body is in the picture. */
-    private fun liveGlass(): List<GlassEntry> = registry?.registered.orEmpty()
-        .filter { it.exitGroup === group && it.placed && it.live.value }
+    private fun liveGlass(): List<GlassEntry> =
+        registry?.registered.orEmpty().filter { it.exitGroup === group && it.placed && it.live.value }
 
-    private fun plateOf(entry: GlassEntry) = GlassPlate(
-        kind = entry.kind,
-        radius = (entry.radius / entry.density).dp,
-        bounds = Rect(entry.left, entry.top, entry.right, entry.bottom).translate(-place.left, -place.top),
-    )
+    private fun plateOf(entry: GlassEntry) =
+        GlassPlate(
+            kind = entry.kind,
+            radius = (entry.radius / entry.density).dp,
+            bounds = Rect(entry.left, entry.top, entry.right, entry.bottom).translate(-place.left, -place.top),
+        )
 
     /** The map need not keep the glass any longer: the body is on screen, or no picture stands there. */
     internal fun letGo() {
@@ -197,7 +202,7 @@ internal class GlassExit(internal val picture: ShellPicture) {
                         body = value
                     }
                 }
-                repeat(VEIL_SETTLE_FRAMES) { withFrameNanos { } }
+                repeat(VEIL_SETTLE_FRAMES) { withFrameNanos {} }
                 letGo()
             }
             snapshotFlow { group.pending }.first { !it }
@@ -260,7 +265,9 @@ private class GlassExitPictureElement(private val exit: GlassExit) : ModifierNod
     override fun hashCode() = System.identityHashCode(exit)
 }
 
-/** Draws its content through the picture's layer: the same commands, kept. Layers inside it still move by themselves. */
+/**
+ * Draws its content through the picture's layer: the same commands, kept. Layers inside it still move by themselves.
+ */
 private class GlassExitPictureNode(private var exit: GlassExit) :
     Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
 
@@ -402,8 +409,7 @@ internal fun GlassExitGhost(exit: GlassExit, shell: SearchShellState) {
     val appearance = LocalGlassAppearance.current
     val style = GlassStyle.adjusted(LocalGlassLight.current, appearance.frost, appearance.tint, appearance.depth)
     Spacer(
-        Modifier
-            .standWhereItWas(exit)
+        Modifier.standWhereItWas(exit)
             .underSearch(shell)
             .graphicsLayer {
                 compositingStrategy = CompositingStrategy.ModulateAlpha
@@ -413,12 +419,14 @@ internal fun GlassExitGhost(exit: GlassExit, shell: SearchShellState) {
                 val bodies = exit.plates.map { it.bounds to it.painter(this.density, style) }
                 onDrawBehind {
                     val body = exit.body
-                    if (body > 0f) for ((at, painter) in bodies) {
-                        // The painter fills the scope it draws in. The shadow is the map's, and goes with its glass.
-                        inset(at.left, at.top, size.width - at.right, size.height - at.bottom) {
-                            painter.draw(this, level = body, thickness = 0f, shadow = false, press = 0f)
+                    if (body > 0f)
+                        for ((at, painter) in bodies) {
+                            // The painter fills the scope it draws in. The shadow is the map's, and goes with its
+                            // glass.
+                            inset(at.left, at.top, size.width - at.right, size.height - at.bottom) {
+                                painter.draw(this, level = body, thickness = 0f, shadow = false, press = 0f)
+                            }
                         }
-                    }
                     if (exit.picture.filled) drawLayer(exit.picture.layer)
                 }
             },

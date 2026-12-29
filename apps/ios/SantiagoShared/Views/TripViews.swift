@@ -75,7 +75,13 @@ struct TripSmallCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            if now.tone == .trouble { Text(verbatim: now.title).font(.headline).foregroundStyle(Palette.alert).lineLimit(3).minimumScaleFactor(0.7) } else {
+            if now
+                .tone ==
+                .trouble
+            {
+                Text(verbatim: now.title).font(.headline).foregroundStyle(Palette.alert).lineLimit(3)
+                    .minimumScaleFactor(0.7)
+            } else {
                 what.font(.callout).lineLimit(1).frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
                 TripWhere(now: now, words: words, size: 22, isStale: isStale)
             }
@@ -91,7 +97,11 @@ struct TripSmallCard: View {
             HStack(spacing: 6) {
                 TripBadge(badge: badge)
                 if let t = now.untilText { Text(verbatim: t).monospacedDigit().foregroundStyle(ink.quiet) }
-                if let late = now.untilLate { Text(verbatim: late).monospacedDigit().fontWeight(.semibold).foregroundStyle(ink.alert) }
+                if let late = now
+                    .untilLate
+                {
+                    Text(verbatim: late).monospacedDigit().fontWeight(.semibold).foregroundStyle(ink.alert)
+                }
             }
             .fixedSize()
         } else {
@@ -103,8 +113,13 @@ struct TripSmallCard: View {
                         if now.isAhead, let then = words.then { Text(verbatim: then).foregroundStyle(ink.quiet) }
                         Text(verbatim: verb).fontWeight(.semibold)
                         Spacer(minLength: 0)
-                        if isFull, now.clock != .leave, now.counts(nil), let t = now.untilText { Text(verbatim: t).monospacedDigit().foregroundStyle(ink.quiet) }
-                        if let late = now.untilLate { Text(verbatim: late).monospacedDigit().fontWeight(.semibold).foregroundStyle(ink.alert) }
+                        if isFull, now.clock != .leave, now.counts(nil),
+                           let t = now.untilText { Text(verbatim: t).monospacedDigit().foregroundStyle(ink.quiet) }
+                        if let late = now
+                            .untilLate
+                        {
+                            Text(verbatim: late).monospacedDigit().fontWeight(.semibold).foregroundStyle(ink.alert)
+                        }
                     }
                     .foregroundStyle(ink.accent)
                 }
@@ -138,9 +153,16 @@ struct TripIslandClock: View {
     var isStale = false
 
     var body: some View {
-        if now.tone == .trouble { if let badge = now.badge { Text(verbatim: badge.label).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.alert).lineLimit(1) } } else if now.clock == .leave {
+        if now.tone == .trouble { if let badge = now.badge { Text(verbatim: badge.label).font(.system(
+            size: 15,
+            weight: .semibold
+        )).foregroundStyle(Palette.alert).lineLimit(1) } } else if now.clock == .leave {
             Text(verbatim: now.untilText ?? "").font(.system(size: 15, weight: .semibold)).monospacedDigit()
-        } else { TripClock(now: now, unit: words.minutes ?? "min", size: 15).foregroundStyle(isStale ? Palette.small : now.haste.map(\.color) ?? (now.isLoud ? Palette.accentInk : .white)) }
+        } else {
+            TripClock(now: now, unit: words.minutes ?? "min", size: 15)
+                .foregroundStyle(isStale ? Palette.small : now.haste
+                    .map(\.color) ?? (now.isLoud ? Palette.accentInk : .white))
+        }
     }
 }
 
@@ -172,7 +194,9 @@ extension TripNow {
     /// It is time to get off.
     var isLoud: Bool { isNow == true && !isAhead }
     /// A clock runs: the time itself is said beside it.
-    func counts(_ at: Date?) -> Bool { if case .time = left(now: at ?? .now) { false } else { until != nil } }
+    func counts(_ at: Date?) -> Bool {
+        if case .time = left(now: at ?? .now) { false } else { until != nil }
+    }
 }
 
 extension TripNow.Level {
@@ -185,7 +209,8 @@ private struct TripSymbol: View {
     var size = 13.0
 
     var body: some View {
-        Image(systemName: now.symbol).font(.system(size: now.isLoud ? 13 : size, weight: .semibold)).foregroundStyle(now.isLoud ? Palette.onAccent : now.tone == .trouble ? Palette.alert : Palette.accentInk)
+        Image(systemName: now.symbol).font(.system(size: now.isLoud ? 13 : size, weight: .semibold))
+            .foregroundStyle(now.isLoud ? Palette.onAccent : now.tone == .trouble ? Palette.alert : Palette.accentInk)
             .frame(width: now.isLoud ? 26 : nil, height: now.isLoud ? 22 : nil)
             .background { if now.isLoud { RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.accent) } }
             .accessibilityHidden(true)
@@ -208,7 +233,11 @@ struct TripWhat: View {
         // (once nothing new comes: since when)
         let hows: [String?] = (isStale ? now.asOfText.map { [$0] } : now.how.map(TripNow.shorter)) ?? []
         // Without its word "07:53" over "7 min" could be how long they walk; on board there is no doubt.
-        return now.clock == .arrival ? (hows + [nil]).flatMap { [Fill(how: $0), Fill(how: $0, hasLabel: false)] } : (hows + [nil]).map { Fill(how: $0) } + [Fill(how: nil, hasLabel: false)]
+        return now.clock == .arrival ? (hows + [nil])
+            .flatMap { [Fill(how: $0), Fill(how: $0, hasLabel: false)] } : (hows + [nil]).map { Fill(how: $0) } + [Fill(
+                how: nil,
+                hasLabel: false
+            )]
     }
 
     var body: some View {
@@ -217,11 +246,16 @@ struct TripWhat: View {
             case .both:
                 ViewThatFits(in: .horizontal) {
                     ForEach(fills, id: \.self) { f in
-                        HStack(alignment: .firstTextBaseline, spacing: 6) { what(f.how).fixedSize(); Spacer(minLength: 4); when(f.hasLabel).fixedSize() }
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            what(f.how).fixedSize(); Spacer(minLength: 4); when(f.hasLabel).fixedSize()
+                        }
                     }
-                    HStack(alignment: .firstTextBaseline, spacing: 6) { what(nil); Spacer(minLength: 0) }.minimumScaleFactor(0.7)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) { what(nil); Spacer(minLength: 0) }
+                        .minimumScaleFactor(0.7)
                 }
-            case .what: ViewThatFits(in: .horizontal) { what(nil).fixedSize(); what(nil, now.verbShort ?? now.verb).minimumScaleFactor(0.7) }
+            case .what: ViewThatFits(in: .horizontal) {
+                    what(nil).fixedSize(); what(nil, now.verbShort ?? now.verb).minimumScaleFactor(0.7)
+                }
             case .when: ViewThatFits(in: .horizontal) { when(true).fixedSize(); when(false).minimumScaleFactor(0.7) }
             }
         }
@@ -242,7 +276,8 @@ struct TripWhat: View {
         if side == .when, now.isAhead {
             Text(verbatim: words.then ?? "").foregroundStyle(ink.quiet)
         } else if now.clock == .leave {
-            Text(verbatim: (now.counts(nil) ? words.leaveIn : words.leaveAt) ?? "").foregroundStyle(ink.quiet).accessibilityLabel(Text(verbatim: words.leaveAt ?? ""))
+            Text(verbatim: (now.counts(nil) ? words.leaveIn : words.leaveAt) ?? "").foregroundStyle(ink.quiet)
+                .accessibilityLabel(Text(verbatim: words.leaveAt ?? ""))
         } else if now.counts(nil), let t = now.untilText {
             HStack(spacing: 4) {
                 Text(verbatim: hasLabel ? now.untilLabel ?? t : t).foregroundStyle(ink.quiet)
@@ -264,7 +299,9 @@ struct TripWhere: View {
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             place.frame(maxWidth: .infinity, alignment: .leading)
-            TripClock(now: now, unit: words.minutes ?? "min", size: size).foregroundStyle(isStale ? ink.quiet : now.haste.map(\.color) ?? (now.isLoud ? ink.accent : ink.ink)).layoutPriority(1)
+            TripClock(now: now, unit: words.minutes ?? "min", size: size)
+                .foregroundStyle(isStale ? ink.quiet : now.haste.map(\.color) ?? (now.isLoud ? ink.accent : ink.ink))
+                .layoutPriority(1)
                 .accessibilityHidden(now.counts(nil) && now.clock != .leave) // (the time is said above it)
         }
         .frame(minHeight: size * 1.3)
@@ -276,7 +313,8 @@ struct TripWhere: View {
             ViewThatFits(in: .horizontal) {
                 ForEach([1, 0.8], id: \.self) { k in
                     HStack(spacing: size * 0.27) {
-                        Text(verbatim: now.place ?? "").font(.system(size: size * k, weight: .bold)).foregroundStyle(ink.ink).fixedSize()
+                        Text(verbatim: now.place ?? "").font(.system(size: size * k, weight: .bold))
+                            .foregroundStyle(ink.ink).fixedSize()
                         TripSign(sign: sign, size: size, isOutline: now.isAhead)
                     }
                 }
@@ -286,8 +324,14 @@ struct TripWhere: View {
             // A long name gets smaller, then it has two lines: it is never cut.
             let name = now.place ?? now.title
             ViewThatFits(in: .horizontal) {
-                ForEach([1, 0.87, 0.75], id: \.self) { Text(verbatim: name).font(.system(size: size * $0, weight: .bold)).fixedSize() }
-                Text(verbatim: name).font(.system(size: size * 0.62, weight: .bold)).lineLimit(2).minimumScaleFactor(0.7).fixedSize(horizontal: false, vertical: true).padding(.top, 2)
+                ForEach([1, 0.87, 0.75], id: \.self) {
+                    Text(verbatim: name).font(.system(size: size * $0, weight: .bold)).fixedSize()
+                }
+                Text(verbatim: name).font(.system(size: size * 0.62, weight: .bold)).lineLimit(2)
+                    .minimumScaleFactor(0.7).fixedSize(
+                        horizontal: false,
+                        vertical: true
+                    ).padding(.top, 2)
             }
             .foregroundStyle(ink.ink)
         }
@@ -306,11 +350,20 @@ struct TripSign: View {
 
     var body: some View {
         // (without red a change has a sign of its own)
-        if isChanged, ink.isPlain { HStack(spacing: size * 0.2) { Image(systemName: "exclamationmark.triangle.fill").font(.system(size: size * 0.62)); plate } } else { plate }
+        if isChanged,
+           ink
+               .isPlain
+        {
+            HStack(spacing: size * 0.2) {
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: size * 0.62)); plate
+            }
+        } else { plate }
     }
 
     private var plate: some View {
-        let shape = RoundedRectangle(cornerRadius: size * 0.3, style: .continuous), isOutline = isOutline || ink.isPlain, color = isChanged ? ink.alert : ink.sign
+        let shape = RoundedRectangle(cornerRadius: size * 0.3, style: .continuous),
+            isOutline = isOutline || ink.isPlain,
+            color = isChanged ? ink.alert : ink.sign
         return Text(verbatim: sign)
             .font(.system(size: size * 0.87, weight: .bold))
             .monospacedDigit()
@@ -319,7 +372,10 @@ struct TripSign: View {
             .fixedSize()
             .padding(.horizontal, size * 0.28)
             .frame(minWidth: size * 1.2, minHeight: size * 1.16)
-            .background { if isOutline { shape.strokeBorder(color, lineWidth: max(1.5, size * 0.07)) } else { shape.fill(color) } }
+            .fixedSize() // (else its ground gets narrower than what stands on it, where there is little room)
+            .background {
+                if isOutline { shape.strokeBorder(color, lineWidth: max(1.5, size * 0.07)) } else { shape.fill(color) }
+            }
     }
 }
 
@@ -331,12 +387,15 @@ struct TripClock: View {
     var weight = Font.Weight.semibold
     @Environment(\.shownAt) private var at
 
-    var body: some View { clock.accessibilityElement(children: .ignore).accessibilityLabel(Text(verbatim: now.untilText ?? "")) }
+    var body: some View {
+        clock.accessibilityElement(children: .ignore).accessibilityLabel(Text(verbatim: now.untilText ?? ""))
+    }
 
     @ViewBuilder private var clock: some View {
         switch now.left(now: at ?? .now) {
         case .none: EmptyView()
-        case .time(let t): Text(verbatim: t).font(.system(size: size, weight: weight)).monospacedDigit().lineLimit(1).fixedSize()
+        case .time(let t): Text(verbatim: t).font(.system(size: size, weight: weight)).monospacedDigit().lineLimit(1)
+            .fixedSize()
         case .seconds(let r): RunningClock(range: r, size: size, weight: weight)
         case .minutes(let r): MinutesClock(range: r, unit: unit, size: size, weight: weight)
         }
@@ -359,13 +418,20 @@ struct RunningClock: View {
                 styled(Text(verbatim: minutes + ":00")).fixedSize().hidden()
                     .overlay(alignment: .trailing) {
                         // (a little room to spare on its left, where nothing is)
-                        styled(Text(timerInterval: range, countsDown: true, showsHours: false)).multilineTextAlignment(.trailing).frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, -size * 0.3)
+                        styled(Text(timerInterval: range, countsDown: true, showsHours: false))
+                            .multilineTextAlignment(.trailing).frame(
+                                maxWidth: .infinity,
+                                alignment: .trailing
+                            ).padding(.leading, -size * 0.3)
                     }
             }
             .clipped()
     }
 
-    private func styled(_ t: Text) -> some View { t.font(.system(size: size, weight: weight)).monospacedDigit().lineLimit(1) }
+    private func styled(_ t: Text) -> some View {
+        t.font(.system(size: size, weight: weight)).monospacedDigit()
+            .lineLimit(1)
+    }
 }
 
 /// "24 min", running down by itself. The system has no clock of minutes alone that is short enough: this is the one of minutes and seconds, its seconds cut away.
@@ -396,12 +462,21 @@ struct TripWith: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            if isStale, now.asOfText == nil { said(words.stale, symbol: "clock.arrow.circlepath") } else if let warning = now.warning {
+            if isStale,
+               now.asOfText == nil { said(words.stale, symbol: "clock.arrow.circlepath") }
+            else if let warning = now.warning {
                 if let badge = now.badge { TripBadge(badge: badge) }
                 warns(warning).minimumScaleFactor(0.7)
             } else {
-                if now.isThen == true, let then = words.then { Text(verbatim: then).foregroundStyle(ink.quiet).fixedSize() }
-                if let badge = now.badge { TripBadge(badge: badge) } else if now.isThen == true { Image(systemName: "figure.walk").font(.footnote.weight(.semibold)).foregroundStyle(ink.quiet) }
+                if now.isThen == true,
+                   let then = words.then { Text(verbatim: then).foregroundStyle(ink.quiet).fixedSize() }
+                if let badge = now.badge { TripBadge(badge: badge) }
+                else if now
+                    .isThen ==
+                    true
+                {
+                    Image(systemName: "figure.walk").font(.footnote.weight(.semibold)).foregroundStyle(ink.quiet)
+                }
                 if let detail = now.detail { said(detail) }
             }
             Spacer(minLength: 0)
@@ -413,7 +488,9 @@ struct TripWith: View {
     }
 
     private func warns(_ s: String) -> some View {
-        Text(verbatim: words.line(s)).fontWeight(.semibold).foregroundStyle(ink.isPlain ? ink.ink : now.warningLevel == .late ? Palette.alert : Palette.warn).lineLimit(1)
+        Text(verbatim: words.line(s)).fontWeight(.semibold)
+            .foregroundStyle(ink.isPlain ? ink.ink : now.warningLevel == .late ? Palette.alert : Palette.warn)
+            .lineLimit(1)
     }
     private func said(_ s: String, symbol: String? = nil) -> some View {
         HStack(spacing: 5) {
@@ -430,12 +507,21 @@ struct TripWith: View {
     @ViewBuilder private var buttons: some View {
         // (nobody ends it by chance: "End" comes with a look ahead)
         if now.isAhead {
-            Button(intent: EndTripIntent()) { Text(verbatim: words.end).font(.subheadline.weight(.medium)).foregroundStyle(ink.ink).lineLimit(1).fixedSize().padding(.horizontal, 11).frame(height: 28).background(field, in: Capsule()) }
-                .buttonStyle(.plain)
+            Button(intent: EndTripIntent()) {
+                Text(verbatim: words.end).font(.subheadline.weight(.medium)).foregroundStyle(ink.ink).lineLimit(1)
+                    .fixedSize().padding(
+                        .horizontal,
+                        11
+                    ).frame(height: 28).background(field, in: Capsule())
+            }
+            .buttonStyle(.plain)
         }
         // (44 pt to tap, without the row growing for it)
         Button(intent: NextStepIntent()) {
-            Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(ink.quiet).frame(width: 28, height: 28).background(field, in: Circle()).padding(8).contentShape(Rectangle())
+            Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(ink.quiet).frame(
+                width: 28,
+                height: 28
+            ).background(field, in: Circle()).padding(8).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .padding(-8)
@@ -451,22 +537,36 @@ private struct TripTrouble: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: now.symbol).font(.title2.weight(.medium)).foregroundStyle(Palette.alert).padding(.top, 2).accessibilityHidden(true)
+            Image(systemName: now.symbol).font(.title2.weight(.medium)).foregroundStyle(Palette.alert).padding(.top, 2)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: now.title).font(.title2.weight(.bold)).foregroundStyle(Palette.alert).lineLimit(2).minimumScaleFactor(0.75).fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: now.title).font(.title2.weight(.bold)).foregroundStyle(Palette.alert).lineLimit(2)
+                    .minimumScaleFactor(0.75).fixedSize(
+                        horizontal: false,
+                        vertical: true
+                    )
                 // (the line, where the first words do not name it)
                 let badge = now.badge.flatMap { now.title.contains($0.label) ? nil : $0 }
                 if now.detail != nil || badge != nil {
                     HStack(spacing: 7) {
                         if let badge { TripBadge(badge: badge) }
-                        if let detail = now.detail { Text(verbatim: words.line(detail)).foregroundStyle(Palette.small).lineLimit(1).minimumScaleFactor(0.8) }
+                        if let detail = now
+                            .detail
+                        {
+                            Text(verbatim: words.line(detail)).foregroundStyle(Palette.small).lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
                     }
                     .font(.callout)
                     .padding(.top, badge == nil ? 0 : 3)
                 }
                 if let way = words.otherWay {
                     Button(intent: FindWayIntent()) {
-                        Text(verbatim: way).font(.callout.weight(.semibold)).foregroundStyle(Palette.onAccent).lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 15).frame(height: 32).background(Palette.accent, in: Capsule())
+                        Text(verbatim: way).font(.callout.weight(.semibold)).foregroundStyle(Palette.onAccent)
+                            .lineLimit(1).minimumScaleFactor(0.8).padding(
+                                .horizontal,
+                                15
+                            ).frame(height: 32).background(Palette.accent, in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .padding(.top, 7)
@@ -518,11 +618,19 @@ struct TripLineMark: View {
     var body: some View {
         GeometryReader { g in
             // (without news they stay where they were last)
-            let at = isStale ? now.asOf ?? .now : shownAt ?? .now, here = now.place(now: at) ?? (now.start > at ? 0 : 1), w = g.size.width, legs = now.legs ?? []
+            let at = isStale ? now.asOf ?? .now : shownAt ?? .now, here = now.place(now: at) ?? (
+                now.start > at ? 0 : 1
+            ),
+                w = g.size.width, legs = now.legs ?? []
             ZStack(alignment: .leading) {
                 ForEach(legs.indices, id: \.self) { n in
                     let a = n == 0 ? 0 : Double(legs[n - 1].to) / 1000, b = Double(legs[n].to) / 1000
-                    leg(legs[n], width: max(0, (b - a) * w - (legs[n].color == nil ? 0 : 4)), done: b > a ? min(1, max(0, (here - a) / (b - a))) : 1, side: n == 0 ? .leading : n == legs.count - 1 ? .trailing : .center).offset(x: a * w + (legs[n].color == nil ? 0 : 2))
+                    leg(
+                        legs[n],
+                        width: max(0, (b - a) * w - (legs[n].color == nil ? 0 : 4)),
+                        done: b > a ? min(1, max(0, (here - a) / (b - a))) : 1,
+                        side: n == 0 ? .leading : n == legs.count - 1 ? .trailing : .center
+                    ).offset(x: a * w + (legs[n].color == nil ? 0 : 2))
                 }
                 if now.place(now: at) != nil { ball.offset(x: min(w - 7, max(7, here * w)) - 10) }
             }
@@ -535,16 +643,28 @@ struct TripLineMark: View {
         if let c = l.color {
             let color = ink.isPlain ? Color.primary : Color(light: c, dark: l.dark ?? c)
             Capsule().fill(color.opacity(0.32)).frame(width: width, height: thick)
-                .overlay(alignment: .trailing) { if done < 1 { Capsule().fill(color).frame(width: max(done > 0 ? 0 : thick, width * (1 - done))) } }
+                .overlay(alignment: .trailing) { if done < 1 { Capsule().fill(color).frame(width: max(
+                    done > 0 ? 0 : thick,
+                    width * (1 - done)
+                )) } }
         } else {
             let n = max(1, Int((width + (side == .center ? 0 : 3)) / 7))
-            HStack(spacing: 3.5) { ForEach(0..<n, id: \.self) { k in Circle().fill(ink.quiet.opacity(Double(k) + 0.5 < done * Double(n) ? 0.4 : 0.9)).frame(width: 3.5, height: 3.5) } }.frame(width: width, alignment: side)
+            HStack(spacing: 3.5) { ForEach(0 ..< n, id: \.self) { k in
+                Circle().fill(ink.quiet.opacity(Double(k) + 0.5 < done * Double(n) ? 0.4 : 0.9)).frame(
+                    width: 3.5,
+                    height: 3.5
+                )
+            } }.frame(width: width, alignment: side)
         }
     }
 
     private var ball: some View {
         ZStack {
-            if ink.isPlain { Circle().fill(.primary).frame(width: 13, height: 13) } else if isStale { Circle().fill(TripGround.color).frame(width: 13, height: 13); Circle().strokeBorder(ink.quiet, lineWidth: 2.5).frame(width: 12, height: 12) } else {
+            if ink.isPlain { Circle().fill(.primary).frame(width: 13, height: 13) }
+            else if isStale { Circle().fill(TripGround.color).frame(
+                width: 13,
+                height: 13
+            ); Circle().strokeBorder(ink.quiet, lineWidth: 2.5).frame(width: 12, height: 12) } else {
                 if !isDimmed { Circle().fill(Palette.accent.opacity(0.24)).frame(width: 20, height: 20) }
                 Circle().fill(.white).frame(width: 13, height: 13)
                 Circle().fill(Palette.accent).frame(width: 9, height: 9)
@@ -565,7 +685,14 @@ struct TripBadge: View {
     var body: some View {
         // (in one colour a filled badge would hide its own number)
         let shape = RoundedRectangle(cornerRadius: isCompact ? 5 : 6, style: .continuous), isPlain = ink.isPlain
-        let c = LineColor(bg: badge.background, fg: badge.foreground, line: badge.background, darkLine: badge.background, edge: badge.lightEdge, darkEdge: badge.edge)
+        let c = LineColor(
+            bg: badge.background,
+            fg: badge.foreground,
+            line: badge.background,
+            darkLine: badge.background,
+            edge: badge.lightEdge,
+            darkEdge: badge.edge
+        )
         let edge = LineColors.edge(c, dark: scheme == .dark, strong: contrast == .increased)
         Text(verbatim: badge.label)
             .font(.system(isCompact ? .caption : .subheadline, weight: .semibold))
@@ -575,7 +702,13 @@ struct TripBadge: View {
             .padding(.horizontal, isCompact ? 6 : 7)
             .padding(.vertical, isCompact ? 1 : 2)
             .background { if !isPlain { shape.fill(Color(hex: badge.background)) } }
-            .overlay { if isPlain { shape.strokeBorder(.primary.opacity(0.55), lineWidth: 1) } else if let edge { shape.strokeBorder(Color(hex: edge), lineWidth: 1) } }
+            .overlay {
+                if isPlain { shape.strokeBorder(.primary.opacity(0.55), lineWidth: 1) }
+                else if let edge { shape.strokeBorder(
+                    Color(hex: edge),
+                    lineWidth: 1
+                ) }
+            }
             .accessibilityLabel(Text(verbatim: "\(badge.word) \(badge.label)"))
     }
 }

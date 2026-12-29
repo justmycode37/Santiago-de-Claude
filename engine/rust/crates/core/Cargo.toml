@@ -4,6 +4,7 @@ edition.workspace = true
 version.workspace = true
 
 [dependencies]
+kante-text.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 rustc-hash.workspace = true

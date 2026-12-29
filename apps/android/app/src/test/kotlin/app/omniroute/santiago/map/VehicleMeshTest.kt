@@ -11,11 +11,23 @@ class VehicleMeshTest {
     private fun stock(mode: Mode, operator: String = "", name: String = "") =
         VehicleBodies.forLine(Line.newBuilder().setMode(mode).setName(name).setOperator(operator).build())
 
-    private fun view(bearing: Double = 0.0, pitch: Double = 45.0) = MapProjection3d(
-        900, 1600, 2.0, 7.4391, 46.9488, 18.0, bearing, pitch, 36.86989764584402, 415.0, 599.0,
-    )
+    private fun view(bearing: Double = 0.0, pitch: Double = 45.0) =
+        MapProjection3d(
+            900,
+            1600,
+            2.0,
+            7.4391,
+            46.9488,
+            18.0,
+            bearing,
+            pitch,
+            36.86989764584402,
+            415.0,
+            599.0,
+        )
 
-    @Test fun fleetProfilesUseActualArticulationCentresInTravelOrder() {
+    @Test
+    fun fleetProfilesUseActualArticulationCentresInTravelOrder() {
         val bern = stock(Mode.MODE_TRAM, "BERNMOBIL", "6")
         assertEquals(7, bern.cars)
         assertTrue(bern.twoCabs)
@@ -32,7 +44,8 @@ class VehicleMeshTest {
         assertNull(stock(Mode.MODE_BOAT).design)
     }
 
-    @Test fun stationAndVehicleProjectionsAgreeAtEveryPitch() {
+    @Test
+    fun stationAndVehicleProjectionsAgreeAtEveryPitch() {
         val frame = StationFrame(7.4391, 46.9488)
         for (angle in listOf(0.0, 15.0, 45.0, 60.0)) {
             val camera = view(127.0, angle)
@@ -48,7 +61,8 @@ class VehicleMeshTest {
         }
     }
 
-    @Test fun publishedDoorsAndRigidPartLengthsMatchWebFleetData() {
+    @Test
+    fun publishedDoorsAndRigidPartLengthsMatchWebFleetData() {
         val bern = stock(Mode.MODE_TRAM, "BERNMOBIL", "9")
         assertEquals(7, bern.doors?.size)
         assertEquals(2.2, bern.doors!![0], 1e-8)
@@ -65,7 +79,8 @@ class VehicleMeshTest {
         }
     }
 
-    @Test fun shadeVehicleDarkensTowardsBlackAndLightensTowardsWhite() {
+    @Test
+    fun shadeVehicleDarkensTowardsBlackAndLightensTowardsWhite() {
         val sbbRed = 0xffeb0000.toInt()
         val darkened = shadeVehicle(sbbRed, 0.55f)
         assertEquals(129, (darkened ushr 16) and 255)

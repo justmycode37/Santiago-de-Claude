@@ -8,7 +8,8 @@ nonisolated extension TripFollower {
     func mapProgress(now: Double) -> JourneyMapParts.Progress? {
         guard var p = progress(now: now) else { return nil }
         if let t = activeTrack(now: now), t.i == p.i, let sure = t.snap.walkedKmIn { p.kmIn = sure }
-        let km = (min(p.kmIn, layout.lens[p.i]) * 100).rounded() / 100
+        let km = trip.steps[p.i].isStations ? min(p.kmIn, layout.lens[p.i]) : (min(p.kmIn, layout.lens[p.i]) * 100)
+            .rounded() / 100
         if let part = trip.part(ofStep: p.i) { return .init(step: part, km: km) }
         // (a change that is no walk: at the start of what follows)
         return trip.steps.indices[p.i...].lazy.compactMap(trip.part(ofStep:)).first.map { .init(step: $0, km: 0) }
@@ -20,7 +21,12 @@ nonisolated extension TripFollower {
         for (i, st) in trip.steps.enumerated() where st.isFoot && planned.steps.indices.contains(i) {
             let line = layout.steps[i].line.points, was = planned.steps[i].lines.flatMap { $0 }
             guard line.count > 1, let part = trip.part(ofStep: i) else { continue }
-            if line.count != was.count || zip(line, was).contains(where: { !$0.isSame(as: $1) }) { out[part] = .init(line: line, behind: layout.steps[i].walkedPoints, walk: mapWalk(i, part)) }
+            if line.count != was.count || zip(line, was).contains(where: { !$0.isSame(as: $1) }) { out[part] = .init(
+                line: line,
+                behind: layout.steps[i].walkedPoints,
+                pastLevels: walked[i]?.flatMap(\.levels) ?? [],
+                walk: mapWalk(i, part)
+            ) }
         }
         return out
     }
@@ -32,5 +38,7 @@ nonisolated extension TripFollower {
         return own.count == line.count && zip(own, line).allSatisfy { $0.isSame(as: $1) } ? w : nil
     }
     /// The walks that start where the traveller was, not at a ride.
-    var mapFromTraveller: Set<Int> { Set(trip.steps.indices.filter { trip.steps[$0].reroute != nil }.compactMap(trip.part(ofStep:))) }
+    var mapFromTraveller: Set<Int> {
+        Set(trip.steps.indices.filter { trip.steps[$0].reroute != nil }.compactMap(trip.part(ofStep:)))
+    }
 }

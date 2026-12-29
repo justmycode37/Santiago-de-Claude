@@ -58,7 +58,10 @@ nonisolated enum StationRouter {
     private static func stripPrefix(_ p: String?) -> String {
         var s = (p ?? "").uppercased().trimmingCharacters(in: .whitespaces)
         let rest = s.replacingOccurrences(of: pkPrefix, with: "", options: .regularExpression)
-        if rest != s, rest.range(of: "[0-9A-Z]", options: .regularExpression) != nil { s = rest.trimmingCharacters(in: .whitespaces) }
+        if rest != s,
+           rest
+               .range(of: "[0-9A-Z]", options: .regularExpression) !=
+               nil { s = rest.trimmingCharacters(in: .whitespaces) }
         return s
     }
 
@@ -79,7 +82,9 @@ nonisolated enum StationRouter {
     // MARK: - Dates
 
     /// Today in Switzerland, "YYYY-MM-DD".
-    static func today() -> String { swissDay(AppClock.now) }
+    static func today() -> String {
+        swissDay(AppClock.now)
+    }
     static func swissDay(_ d: Date) -> String {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "Europe/Zurich") ?? .current
@@ -92,7 +97,7 @@ nonisolated enum StationRouter {
     static func inRing(_ x: Double, _ y: Double, _ ring: [XY]) -> Bool {
         var inside = false
         var j = ring.count - 1
-        for i in 0..<ring.count {
+        for i in 0 ..< ring.count {
             let xi = ring[i].x, yi = ring[i].y, xj = ring[j].x, yj = ring[j].y
             if (yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi { inside.toggle() }
             j = i
@@ -109,7 +114,7 @@ nonisolated enum StationRouter {
     static func lineDist(_ x: Double, _ y: Double, _ line: [XY]) -> Double {
         if line.count == 1 { return hypot(x - line[0].x, y - line[0].y) }
         var best = Double.infinity
-        for i in 1..<max(1, line.count) { best = min(best, segDist(x, y, line[i - 1], line[i])) }
+        for i in 1 ..< max(1, line.count) { best = min(best, segDist(x, y, line[i - 1], line[i])) }
         return best
     }
 
@@ -160,6 +165,10 @@ nonisolated enum StationRouter {
         var main = -1
         var areas: [PArea] = []
         var platKeys: [[String]?] = []
+        /// By node: which nodes one gets to without another level. A platform between tracks is one by itself.
+        var flat: [Int] = []
+        /// What takes one up and down without a step: lifts and escalators.
+        var lifts: [Int] = []
         var closeSrc: [ClosureSource] = []
         var stopNodes: [[Int]] = []
         var platNodes: [String: [String]] = [:]
@@ -174,7 +183,9 @@ nonisolated enum StationRouter {
             E = model.graph.edges.count
         }
 
-        func zf(_ level: Double) -> Double { model.z(level) }
+        func zf(_ level: Double) -> Double {
+            model.z(level)
+        }
 
         func closed(on day: String) -> ClosedOn {
             if let c = lock.withLock({ closedCache[day] }) { return c }
@@ -214,18 +225,24 @@ nonisolated enum StationRouter {
         let nodes = P.nodes, edges = model.graph.edges, N = P.N, E = P.E
         P.nz = nodes.map { model.z($0.level) }
         P.EA = .init(repeating: 0, count: E); P.EB = .init(repeating: 0, count: E)
-        P.kind = .init(repeating: 0, count: E); P.L = .init(repeating: 0, count: E); P.dz = .init(repeating: 0, count: E)
+        P.kind = .init(repeating: 0, count: E); P.L = .init(repeating: 0, count: E); P.dz = .init(
+            repeating: 0,
+            count: E
+        )
         P.hd = .init(repeating: .nan, count: E); P.incl = .init(repeating: .nan, count: E)
-        P.outdoor = .init(repeating: false, count: E); P.oneway = .init(repeating: false, count: E); P.ok = .init(repeating: false, count: E)
+        P.outdoor = .init(repeating: false, count: E); P.oneway = .init(repeating: false, count: E); P.ok = .init(
+            repeating: false,
+            count: E
+        )
         P.vmask = .init(repeating: 0, count: E)
         P.outs = .init(repeating: [], count: N); P.ins = .init(repeating: [], count: N)
-        var parent = Array(0..<N)
+        var parent = Array(0 ..< N)
         func find(_ i: Int) -> Int {
             var i = i
             while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }
             return i
         }
-        for e in 0..<E {
+        for e in 0 ..< E {
             let ed = edges[e], a = ed.a, b = ed.b
             guard a >= 0, a < N, b >= 0, b < N, a != b else { continue }
             P.ok[e] = true
@@ -259,15 +276,15 @@ nonisolated enum StationRouter {
         // landings: a short walk between two flights carries their mask (stairs – landing – stairs is one run)
         P.tmask = P.vmask
         var nodeMask = [UInt8](repeating: 0, count: N)
-        for e in 0..<E where P.ok[e] && (P.kind[e] == STAIRS || P.kind[e] == ESC) {
+        for e in 0 ..< E where P.ok[e] && (P.kind[e] == STAIRS || P.kind[e] == ESC) {
             nodeMask[P.EA[e]] |= P.vmask[e]; nodeMask[P.EB[e]] |= P.vmask[e]
         }
-        for e in 0..<E where P.ok[e] && P.kind[e] == WALK && P.L[e] < 8 {
+        for e in 0 ..< E where P.ok[e] && P.kind[e] == WALK && P.L[e] < 8 {
             let common = nodeMask[P.EA[e]] & nodeMask[P.EB[e]] & (V_STAIRS | V_ESC)
             if common != 0 { P.tmask[e] |= common }
         }
         // the main connected part: the one with the stops, else the biggest
-        P.comp = (0..<N).map { find($0) }
+        P.comp = (0 ..< N).map { find($0) }
         if let st0 = model.stops.first(where: { $0.node >= 0 && $0.node < N }) { P.main = P.comp[st0.node] }
         else {
             var size: [Int: Int] = [:]
@@ -281,11 +298,26 @@ nonisolated enum StationRouter {
             let prio = a.kind == .platform ? 0 : a.kind == .floor ? 1 : a.kind == .plaza ? 2 : 3
             return PArea(area: a, level: Int(jsRound(a.level)), box: (x0, y0, x1, y1), prio: prio)
         }
+        P.flat = Array(repeating: -1, count: N)
+        for n in 0 ..< N where P.flat[n] < 0 {
+            var open = [n]
+            P.flat[n] = n
+            while let v = open.popLast() {
+                for x in P.outs[v] + P.ins[v] {
+                    let e = x >> 1, u = P.EA[e] == v ? P.EB[e] : P.EA[e]
+                    if P.flat[u] < 0, abs(nodes[u].level - nodes[v].level) < 0.3,
+                       P.kind[e] == WALK { P.flat[u] = n; open.append(u) }
+                }
+            }
+        }
+        P.lifts = (0 ..< E).filter { P.ok[$0] && ["elevator", "escalator"].contains(model.graph.edges[$0].kind) }
         // the platform each edge lies on
         P.platKeys = .init(repeating: nil, count: E)
-        for e in 0..<E where P.ok[e] {
+        for e in 0 ..< E where P.ok[e] {
             let pa = nodes[P.EA[e]], pb = nodes[P.EB[e]]
-            if let A = areasAt(P, (pa.x + pb.x) / 2, (pa.y + pb.y) / 2, (pa.level + pb.level) / 2).first(where: { $0.kind == .platform }) {
+            if let A = areasAt(P, (pa.x + pb.x) / 2, (pa.y + pb.y) / 2, (pa.level + pb.level) / 2)
+                .first(where: { $0.kind == .platform })
+            {
                 P.platKeys[e] = platformRefs(A)
             }
         }
@@ -305,16 +337,26 @@ nonisolated enum StationRouter {
     }
 
     static func nodeKey(_ p: XYL) -> String {
-        func r2(_ v: Double) -> Double { jsRound(v * 100) / 100 }
+        func r2(_ v: Double) -> Double {
+            jsRound(v * 100) / 100
+        }
         return "\(r2(p.x)),\(r2(p.y)),\(r2(p.level))"
     }
 
     private static func closureSources(_ P: Prepared) -> [ClosureSource] {
         var src: [ClosureSource] = []
         let model = P.model, nodes = P.nodes
-        func edgesOf(_ test: (Int) -> Bool) -> [Int] { (0..<P.E).filter { P.ok[$0] && test($0) } }
+        func edgesOf(_ test: (Int) -> Bool) -> [Int] {
+            (0 ..< P.E).filter { P.ok[$0] && test($0) }
+        }
         for (e, ed) in model.graph.edges.enumerated() {
-            if let c = ed.closed { src.append(ClosureSource(what: "edge", closure: c, kind: kindNames[Int(P.kind[e])], name: ed.name, edges: [e])) }
+            if let c = ed.closed { src.append(ClosureSource(
+                what: "edge",
+                closure: c,
+                kind: kindNames[Int(P.kind[e])],
+                name: ed.name,
+                edges: [e]
+            )) }
         }
         for c in model.connectors {
             guard let cl = c.closed else { continue }
@@ -322,7 +364,8 @@ nonisolated enum StationRouter {
             if c.kind == "elevator", let xy = c.xy {
                 let lv = c.levels
                 let at: (Int) -> Bool = { n in
-                    hypot(nodes[n].x - xy.x, nodes[n].y - xy.y) < 2.5 && (lv.isEmpty || lv.contains { abs($0 - nodes[n].level) < 0.3 })
+                    hypot(nodes[n].x - xy.x, nodes[n].y - xy.y) < 2.5 &&
+                        (lv.isEmpty || lv.contains { abs($0 - nodes[n].level) < 0.3 })
                 }
                 es = edgesOf { P.kind[$0] == LIFT && at(P.EA[$0]) && at(P.EB[$0]) }
             } else if c.line.count >= 2 {
@@ -330,7 +373,11 @@ nonisolated enum StationRouter {
                 let lvs = c.line.map(\.level)
                 let lo = (lvs.min() ?? 0) - 0.15, hi = (lvs.max() ?? 0) + 0.15
                 let line = c.line.map(\.xy)
-                let near: (Int) -> Bool = { n in nodes[n].level >= lo && nodes[n].level <= hi && lineDist(nodes[n].x, nodes[n].y, line) < 1.5 }
+                let near: (Int) -> Bool = { n in nodes[n].level >= lo && nodes[n].level <= hi && lineDist(
+                    nodes[n].x,
+                    nodes[n].y,
+                    line
+                ) < 1.5 }
                 es = edgesOf { P.kind[$0] == k && near(P.EA[$0]) && near(P.EB[$0]) }
             }
             src.append(ClosureSource(what: "connector", closure: cl, kind: c.kind, name: c.name, edges: es))
@@ -339,10 +386,21 @@ nonisolated enum StationRouter {
             guard let cl = a.closed, a.ring.count >= 3 else { continue }
             let lv = a.level
             let inside: (XYL) -> Bool = { p in
-                abs(p.level - lv) <= 0.3 && inRing(p.x, p.y, a.ring) && !a.holes.contains { $0.count >= 3 && inRing(p.x, p.y, $0) }
+                abs(p.level - lv) <= 0.3 && inRing(p.x, p.y, a.ring) && !a.holes.contains { $0.count >= 3 && inRing(
+                    p.x,
+                    p.y,
+                    $0
+                ) }
             }
             let es = edgesOf { inside(nodes[P.EA[$0]]) || inside(nodes[P.EB[$0]]) }
-            src.append(ClosureSource(what: "area", closure: cl, kind: a.kind.rawValue, name: a.name, ref: a.refs.joined(separator: "/"), edges: es))
+            src.append(ClosureSource(
+                what: "area",
+                closure: cl,
+                kind: a.kind.rawValue,
+                name: a.name,
+                ref: a.refs.joined(separator: "/"),
+                edges: es
+            ))
         }
         for en in model.entrances {
             guard let cl = en.closed, en.node >= 0, en.node < P.N else { continue }
@@ -387,14 +445,19 @@ nonisolated enum StationRouter {
         let key = platformKey(s.ref)
         let lvl = s.level
         if !key.isEmpty {
-            let plats = P.areas.filter { $0.area.kind == .platform && abs(Double($0.level) - lvl) < 0.3 && platformRefs($0.area).contains(key) }
+            let plats = P.areas
+                .filter {
+                    $0.area.kind == .platform && abs(Double($0.level) - lvl) < 0.3 && platformRefs($0.area)
+                        .contains(key)
+                }
             if !plats.isEmpty {
-                for n in 0..<P.N {
+                for n in 0 ..< P.N {
                     let p = P.nodes[n]
                     if abs(p.level - lvl) > 0.3 || P.comp[n] != P.comp[ok(s.node) ? s.node : n] { continue }
                     for A in plats {
                         let b = A.box
-                        if p.x < b.0 || p.x > b.2 || p.y < b.1 || p.y > b.3 || !inRing(p.x, p.y, A.area.ring) { continue }
+                        if p.x < b.0 || p.x > b.2 || p.y < b.1 || p.y > b
+                            .3 || !inRing(p.x, p.y, A.area.ring) { continue }
                         if A.area.holes.contains(where: { $0.count >= 3 && inRing(p.x, p.y, $0) }) { continue }
                         ns.append(n)
                         break
@@ -428,20 +491,39 @@ nonisolated enum StationRouter {
 
     /// The nearest point on an open edge to (x, y): on the given level (another floor only when nothing on this one is
     /// within ~30 m), else street level outdoors first. Far from everything: only a street-level outdoor walk.
-    static func snapToGraph(_ P: Prepared, _ x: Double, _ y: Double, _ level: Double?, closed: [Bool]?, filter: ((Int) -> Bool)? = nil) -> EdgePoint? {
+    static func snapToGraph(
+        _ P: Prepared,
+        _ x: Double,
+        _ y: Double,
+        _ level: Double?,
+        closed: [Bool]?,
+        filter: ((Int) -> Bool)? = nil
+    ) -> EdgePoint? {
         let hasLevel = level.map(\.isFinite) ?? false
-        func usable(_ e: Int) -> Bool { P.ok[e] && P.kind[e] != LIFT && !(closed?[e] ?? false) && (filter?(e) ?? true) }
+        func usable(_ e: Int) -> Bool {
+            P.ok[e] && P.kind[e] != LIFT && !(closed?[e] ?? false) && (filter?(e) ?? true)
+        }
         func onEdge(_ e: Int) -> EdgePoint {
             let pa = P.nodes[P.EA[e]], pb = P.nodes[P.EB[e]]
             let dx = pb.x - pa.x, dy = pb.y - pa.y, l2 = dx * dx + dy * dy
             var t = l2 > 1e-9 ? ((x - pa.x) * dx + (y - pa.y) * dy) / l2 : 0
             t = max(0, min(1, t))
             let px = pa.x + t * dx, py = pa.y + t * dy
-            return EdgePoint(edge: e, s: t, point: XYL(px, py, pa.level + t * (pb.level - pa.level)), dist: hypot(x - px, y - py))
+            return EdgePoint(
+                edge: e,
+                s: t,
+                point: XYL(px, py, pa.level + t * (pb.level - pa.level)),
+                dist: hypot(x - px, y - py)
+            )
         }
-        func street(_ e: Int, _ c: EdgePoint) -> Bool { P.kind[e] == WALK && P.outdoor[e] && abs(c.point.level) <= 0.6 && P.platKeys[e] == nil }
+        func street(_ e: Int,
+                    _ c: EdgePoint) -> Bool
+        {
+            P.kind[e] == WALK && P.outdoor[e] && abs(c.point.level) <= 0.6 && P
+                .platKeys[e] == nil
+        }
         var best: EdgePoint?, bestStreet: EdgePoint?, bestOut: EdgePoint?, bestWalk: EdgePoint?
-        for e in 0..<P.E where usable(e) {
+        for e in 0 ..< P.E where usable(e) {
             var c = onEdge(e)
             let lv = c.point.level
             var score = c.dist
@@ -471,12 +553,16 @@ nonisolated enum StationRouter {
     static func sectorsOf(_ model: Station3D.Model, _ key: String) -> [Station3D.Sector] {
         // (a sector is where it says, else at its node: there has to be one)
         let nodes = model.graph.nodes.indices
-        return model.sectors.filter { s in platformKey(s.ref) == key && (s.xy != nil || s.node.map { nodes.contains($0) } == true) }.sorted { $0.name < $1.name }
+        return model.sectors
+            .filter { s in platformKey(s.ref) == key && (s.xy != nil || s.node.map { nodes.contains($0) } == true) }
+            .sorted { $0.name < $1.name }
     }
 
     /// The point to aim at for some sectors of a platform: the sector's node (one sector), else the middle of the
     /// range snapped onto that platform's edges.
-    static func sectorAim(_ P: Prepared, _ key: String, _ spec: SectorSpec?, _ level: Double?, _ closed: [Bool]?) -> End? {
+    static func sectorAim(_ P: Prepared, _ key: String, _ spec: SectorSpec?, _ level: Double?,
+                          _ closed: [Bool]?) -> End?
+    {
         let all = sectorsOf(P.model, key)
         guard !all.isEmpty, let spec else { return nil }
         let chosen: [Station3D.Sector]
@@ -492,12 +578,18 @@ nonisolated enum StationRouter {
         if chosen.count == 1, let n = first.node, n >= 0, n < P.N {
             return End(node: n, point: P.nodes[n], sectors: names)
         }
-        func xyOf(_ s: Station3D.Sector) -> XY { s.xy ?? P.nodes[s.node!].xy }
+        func xyOf(_ s: Station3D.Sector) -> XY {
+            s.xy ?? P.nodes[s.node!].xy
+        }
         let mx = (xyOf(first).x + xyOf(last).x) / 2, my = (xyOf(first).y + xyOf(last).y) / 2
         let lv = level ?? 0
-        var c = snapToGraph(P, mx, my, lv, closed: closed) { e in (P.platKeys[e]?.contains(key) ?? false) && abs(P.nodes[P.EA[e]].level - lv) < 0.3 }
+        var c = snapToGraph(P, mx, my, lv, closed: closed) { e in
+            (P.platKeys[e]?.contains(key) ?? false) && abs(P.nodes[P.EA[e]].level - lv) < 0.3
+        }
         if c == nil || c!.dist > 25 {
-            c = snapToGraph(P, mx, my, lv, closed: closed) { e in P.kind[e] == WALK && abs(P.nodes[P.EA[e]].level - lv) < 0.3 }
+            c = snapToGraph(P, mx, my, lv, closed: closed) { e in
+                P.kind[e] == WALK && abs(P.nodes[P.EA[e]].level - lv) < 0.3
+            }
         }
         guard let c, c.dist <= 25 else { return nil }
         return End(edge: c.edge, s: c.s, point: c.point, sectors: names)
@@ -508,7 +600,9 @@ nonisolated enum StationRouter {
         let model = P.model
         let closed = P.closed(on: day).mask
         let nodeOk: (Int) -> Bool = { $0 >= 0 && $0 < P.N }
-        func fromNode(_ n: Int) -> End { End(node: n, point: P.nodes[n]) }
+        func fromNode(_ n: Int) -> End {
+            End(node: n, point: P.nodes[n])
+        }
         func fromXY(_ xy: XY, _ level: Double?, keepDist: Bool) -> End? {
             guard let s = snapToGraph(P, xy.x, xy.y, level, closed: closed) else { return nil }
             return End(edge: s.edge, s: s.s, point: s.point, dist: keepDist ? s.dist : 0)
@@ -555,11 +649,21 @@ nonisolated enum StationRouter {
             out = openFirst(out) { $0.closedStop }
             if let first = out.first, let at = ref.at, !key.isEmpty {
                 let lv = model.stops[first.stop!].level
-                let c = snapToGraph(P, at.x, at.y, lv, closed: closed) { e in (P.platKeys[e]?.contains(key) ?? false) && abs(P.nodes[P.EA[e]].level - lv) < 0.3 }
+                let c = snapToGraph(P, at.x, at.y, lv, closed: closed) { e in
+                    (P.platKeys[e]?.contains(key) ?? false) && abs(P.nodes[P.EA[e]].level - lv) < 0.3
+                }
                 if let c, c.dist <= atMaxM {
-                    var e = End(edge: c.edge, s: c.s, point: c.point, stop: first.stop, closedStop: first.closedStop, at: true)
+                    var e = End(
+                        edge: c.edge,
+                        s: c.s,
+                        point: c.point,
+                        stop: first.stop,
+                        closedStop: first.closedStop,
+                        at: true
+                    )
                     if let sector = ref.sector { e.sectors = [sector.uppercased()] }
-                    else if sec != nil, key.allSatisfy(\.isNumber) { e.sectors = sectorAim(P, key, sec, lv, closed)?.sectors }
+                    else if sec != nil,
+                            key.allSatisfy(\.isNumber) { e.sectors = sectorAim(P, key, sec, lv, closed)?.sectors }
                     return [e]
                 }
             }
@@ -582,10 +686,21 @@ nonisolated enum StationRouter {
             for i in c {
                 let en = ents[i]
                 let isClosed = en.closed?.active(on: day) ?? false
-                if nodeOk(en.node) { var e = fromNode(en.node); e.entrance = i; e.closedEntrance = isClosed; out.append(e) }
-                else if var e = fromXY(en.xy, en.level, keepDist: false) { e.entrance = i; e.closedEntrance = isClosed; out.append(e) }
+                if nodeOk(en.node) {
+                    var e = fromNode(en.node); e.entrance = i; e.closedEntrance = isClosed; out.append(e)
+                } else if var e = fromXY(en.xy, en.level, keepDist: false) {
+                    e.entrance = i; e.closedEntrance = isClosed; out.append(e)
+                }
             }
             return openFirst(out) { $0.closedEntrance }
+        case .matched(let e, let t):
+            guard (0 ..< P.E).contains(e), P.ok[e], !closed[e], (0 ... 1).contains(t) else { return [] }
+            let a = P.nodes[P.EA[e]], b = P.nodes[P.EB[e]]
+            return [End(
+                edge: e,
+                s: t,
+                point: XYL(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.level + t * (b.level - a.level))
+            )]
         case .position(let xy, let level):
             fallback = (xy, level)
         }
@@ -603,7 +718,10 @@ nonisolated enum StationRouter {
             let isClosed = s.closed?.active(on: day) ?? false
             let ns = P.stopNodes[si]
             if !ns.isEmpty {
-                return ns.map { n in var e = fromNode(n); e.stop = si; e.closedStop = isClosed; e.onPlatform = ns.count > 1; return e }
+                return ns
+                    .map { n in
+                        var e = fromNode(n); e.stop = si; e.closedStop = isClosed; e.onPlatform = ns.count > 1; return e
+                    }
             }
             if var e = fromXY(s.xy, s.level, keepDist: false) { e.stop = si; e.closedStop = isClosed; return [e] }
         }

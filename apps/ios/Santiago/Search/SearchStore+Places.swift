@@ -39,7 +39,11 @@ extension SearchStore {
 
     /// A category: its best places in the part of the map in view, with their pins.
     func open(_ c: SearchCategory) {
-        history.record(.category(HistoryCategory(key: c.key, label: c.label, query: c.key.hasPrefix("q:") ? c.query : nil)))
+        history.record(.category(HistoryCategory(
+            key: c.key,
+            label: c.label,
+            query: c.key.hasPrefix("q:") ? c.query : nil
+        )))
         setQuery("")
         page = nil
         if c.opensEvents { app?.open(.languageCourses); return }
@@ -64,27 +68,43 @@ extension SearchStore {
                 if inView { flash(why) } else { list?.message = why; Haptics.play(.warning) }
                 return
             }
-            show(PlaceList(title: c.label, text: c.query ?? "", category: c, places: answer.places, openNow: answer.openNow), fit: !inView, isAnswer: true)
+            show(
+                PlaceList(title: c.label, text: c.query ?? "", category: c, places: answer.places,
+                          openNow: answer.openNow),
+                fit: !inView,
+                isAnswer: true
+            )
             if let better = await search.better(answer, of: c), id == listID { update(better) }
         }
     }
 
     /// What the row over the results says that shows their places on the map; nil without one.
     var showPlacesText: String? {
-        assigning != nil || typedCategory != nil ? nil : PlaceList.rowText(results: session.results, category: session.placeCategory, field: .to)
+        assigning != nil || typedCategory != nil ? nil : PlaceList.rowText(
+            results: session.results,
+            category: session.placeCategory,
+            field: .to
+        )
     }
 
     /// The typed search's places on the map, as a list.
     func showPlaces() {
         let q = typed, found = session.places
         guard !found.isEmpty else { return }
-        let l = PlaceList(title: session.placeCategory ?? "“\(q)”", text: q, places: found, openNow: PlaceSearch.splitOpenNow(q).openNow)
+        let l = PlaceList(
+            title: session.placeCategory ?? "“\(q)”",
+            text: q,
+            places: found,
+            openNow: PlaceSearch.splitOpenNow(q).openNow
+        )
         setQuery("")
         show(l, id: startList())
     }
 
     /// The map was moved by hand.
-    func mapMovedByHand() { if list != nil, !areaOffered { areaOffered = true } }
+    func mapMovedByHand() {
+        if list != nil, !areaOffered { areaOffered = true }
+    }
 
     /// "Search this area": what the list shows, in the part of the map in view now.
     func searchArea() {
@@ -98,7 +118,13 @@ extension SearchStore {
             guard let self, id == listID else { return }
             list?.loading = false
             guard let found, !found.places.isEmpty else { flash(PlaceList.nothingInArea(l.text)); return }
-            show(PlaceList(title: search.placeCategory ?? "“\(l.text)”", text: l.text, places: found.places, openNow: found.openNow), fit: false, id: id, isAnswer: true)
+            show(
+                PlaceList(title: search.placeCategory ?? "“\(l.text)”", text: l.text, places: found.places,
+                          openNow: found.openNow),
+                fit: false,
+                id: id,
+                isAnswer: true
+            )
         }
     }
 
@@ -116,7 +142,9 @@ extension SearchStore {
     }
 
     /// The list is what they look at: no other page, nothing opened over it, no search, and the map waits for no tap.
-    private var isListInFront: Bool { app.map { $0.page == .map && $0.mapPath.isEmpty && !$0.searching } ?? true && pickingOnMap == nil }
+    private var isListInFront: Bool {
+        app.map { $0.page == .map && $0.mapPath.isEmpty && !$0.searching } ?? true && pickingOnMap == nil
+    }
 
     /// Shows a list and its pins; with an `id`, photos and hours its places lack are looked up and join it.
     /// - Parameter isAnswer: what the list that is there was waiting for. Where they went meanwhile they stay, and the map as it is.
@@ -127,7 +155,12 @@ extension SearchStore {
             // (an open card keeps its pin)
             if selectedID == nil { pins = l.places }
         } else {
-            if let app, app.isTripOpen, let to = app.to, app.journeys.followedID == nil { tripUnder = .init(from: app.from, to: to, via: app.journeys.via, query: app.journeys.query) }
+            if let app, app.isTripOpen, let to = app.to, app.journeys.followedID == nil { tripUnder = .init(
+                from: app.from,
+                to: to,
+                via: app.journeys.via,
+                query: app.journeys.query
+            ) }
             list = l
             areaOffered = false
             clearPins()
@@ -174,7 +207,9 @@ extension SearchStore {
         let me = app.location.location?.coordinate
         Task { [weak self] in
             guard let near = await stops.nearestStops(to: me ?? app.map.center, count: 1).first else {
-                self?.flash(me == nil ? String(localized: "No stop within 1 km of the map’s centre.") : String(localized: "No stop within 1 km of you."))
+                self?
+                    .flash(me == nil ? String(localized: "No stop within 1 km of the map’s centre.") :
+                        String(localized: "No stop within 1 km of you."))
                 return
             }
             self?.openDepartures(near.place)
@@ -193,7 +228,9 @@ extension SearchStore {
     }
 
     /// Shows the places: the camera takes them all in.
-    func fit(_ places: [SearchResult]) { if !places.isEmpty { app?.map.fit(places.map(\.coordinate), maxZoom: 16) } }
+    func fit(_ places: [SearchResult]) {
+        if !places.isEmpty { app?.map.fit(places.map(\.coordinate), maxZoom: 16) }
+    }
 
     static var onlySwitzerland: String { String(localized: "Pins can only be placed in Switzerland.") }
 
@@ -201,7 +238,14 @@ extension SearchStore {
     static var pinName: String { String(localized: "Dropped pin") }
 
     static func pin(_ at: LatLon, title: String? = nil) -> SearchResult {
-        var r = SearchResult(id: String(format: "pin:%.5f,%.5f", at.lat, at.lon), title: title ?? "", ownName: title == nil ? .pin : nil, kind: .address, origin: .pin, position: at)
+        var r = SearchResult(
+            id: String(format: "pin:%.5f,%.5f", at.lat, at.lon),
+            title: title ?? "",
+            ownName: title == nil ? .pin : nil,
+            kind: .address,
+            origin: .pin,
+            position: at
+        )
         r.iconOverride = SearchIcon(symbol: "mappin")
         return r
     }
@@ -237,9 +281,16 @@ extension SearchStore {
         if app?.from?.id == r.id { app?.from = named.appPlace }
         app?.journeys.name(JourneyEnd(r.appPlace), title)
         // (the trip under a list comes back with it)
-        if let t = tripUnder { tripUnder = .init(from: t.from.map(latest), to: latest(t.to), via: app?.journeys.named(t.via) ?? t.via, query: t.query) }
+        if let t = tripUnder { tripUnder = .init(
+            from: t.from.map(latest),
+            to: latest(t.to),
+            via: app?.journeys.named(t.via) ?? t.via,
+            query: t.query
+        ) }
     }
 
     /// The card's place with its name once it is known.
-    func latest(_ p: AppPlace) -> AppPlace { renamed[p.id] ?? p }
+    func latest(_ p: AppPlace) -> AppPlace {
+        renamed[p.id] ?? p
+    }
 }

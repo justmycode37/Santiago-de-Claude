@@ -9,7 +9,9 @@ nonisolated struct ModelReach: Sendable {
     static let blend: Float = 0.15
 
     /// How much of the finer shape there is, 0…1.
-    func share(_ size: Float, _ from: Float) -> Float { min(1, max(0, (size / (from * by) - 1) / Self.blend)) }
+    func share(_ size: Float, _ from: Float) -> Float {
+        min(1, max(0, (size / (from * by) - 1) / Self.blend))
+    }
 
     /// - Parameter used: how much of what there may be would be drawn
     /// - Returns: whether it is still on its way
@@ -28,7 +30,8 @@ nonisolated struct ModelReach: Sendable {
 final class TrafficPart: WorldPart {
     /// What the map has handed over last.
     private var traffic: Traffic?
-    private var program: (any MTLRenderPipelineState)?, marks: (any MTLRenderPipelineState)?, bodies: (any MTLRenderPipelineState)?, shades: (any MTLRenderPipelineState)?
+    private var program: (any MTLRenderPipelineState)?, marks: (any MTLRenderPipelineState)?,
+                bodies: (any MTLRenderPipelineState)?, shades: (any MTLRenderPipelineState)?
     /// Where a draw's coaches are listed in the ring, and how many they are.
     private struct Run { var at = 0, count = 0 }
     /// Plain shapes, round (near) and less round (further away); all that are in the picture.
@@ -49,7 +52,10 @@ final class TrafficPart: WorldPart {
     private let roster: @Sendable () -> VehicleRoster?
     private weak var world: WorldContext?
 
-    init(roster: @escaping @Sendable () -> VehicleRoster? = { .shared }, files: @escaping TrafficModels.Files = TrafficModels.bundled) {
+    init(
+        roster: @escaping @Sendable () -> VehicleRoster? = { .shared },
+        files: @escaping TrafficModels.Files = TrafficModels.bundled
+    ) {
         self.roster = roster
         models = TrafficModels(files: files)
     }
@@ -92,14 +98,18 @@ final class TrafficPart: WorldPart {
         (program, marks) = try await coach
     }
 
-    private static func makeCoach(_ gpu: WorldGPU) async throws -> (any MTLRenderPipelineState, any MTLRenderPipelineState) {
+    private static func makeCoach(_ gpu: WorldGPU) async throws
+        -> (any MTLRenderPipelineState, any MTLRenderPipelineState)
+    {
         let l = try await gpu.library(TrafficShader.source)
         async let coach = gpu.pipeline(l, "coachVertex", "coachFragment")
         async let mark = gpu.pipeline(l, "markVertex", "markFragment", blend: .unseen)
         return try await (coach, mark)
     }
 
-    private static func makeModels(_ gpu: WorldGPU) async throws -> (any MTLRenderPipelineState, any MTLRenderPipelineState) {
+    private static func makeModels(_ gpu: WorldGPU) async throws
+        -> (any MTLRenderPipelineState, any MTLRenderPipelineState)
+    {
         let m = try await gpu.library(ModelShader.source)
         async let body = gpu.pipeline(m, "modelVertex", "modelFragment")
         async let shade = gpu.pipeline(m, "shadeVertex", "shadeFragment", blend: .over)
@@ -125,12 +135,23 @@ final class TrafficPart: WorldPart {
         guard !Self.isOff, let t = traffic, !t.coaches.isEmpty, t.coaches.count < 0x4000 else { return false }
         let n = t.coaches.count, ring = world.gpu.ring, hasModels = bodies != nil
         // (and what joins two of them: a shape of its own)
-        guard let room = ring.room(n + t.coaches.count { $0.link > 0 && $0.model != nil }, of: Traffic.Coach.self), let which = ring.room(6 * n + 2 * Self.most.groups + 16, of: UInt16.self) else { return false }
+        guard let room = ring.room(n + t.coaches.count { $0.link > 0 && $0.model != nil }, of: Traffic.Coach.self),
+              let which = ring.room(
+                  6 * n + 2 * Self.most.groups + 16,
+                  of: UInt16.self
+              ) else { return false }
         if picks.count < n {
-            (picks, others, spot) = (Array(repeating: 0, count: n * 2), Array(repeating: 0, count: n * 2), Array(repeating: 0, count: n * 2))
+            (picks, others, spot) = (
+                Array(repeating: 0, count: n * 2),
+                Array(repeating: 0, count: n * 2),
+                Array(repeating: 0, count: n * 2)
+            )
             (nears, plains) = (Array(repeating: 0, count: n * 2), Array(repeating: .none, count: n * 2))
         }
-        if lengths.count != models.levels.count * 2 { lengths = Array(repeating: 0, count: models.levels.count * 2); kindsSeen = Array(repeating: false, count: models.kinds.count) }
+        if lengths.count != models.levels.count * 2 { lengths = Array(
+            repeating: 0,
+            count: models.levels.count * 2
+        ); kindsSeen = Array(repeating: false, count: models.kinds.count) }
         for i in kindsSeen.indices { kindsSeen[i] = false }
         touched.removeAll(keepingCapacity: true)
 
@@ -144,15 +165,28 @@ final class TrafficPart: WorldPart {
         }
 
         // Which are in the picture, and how large.
-        let place = frame.place(t.zero), c = frame.clip, pixels = Float(frame.focal * frame.scale * world.quality.resolution)
-        let x = SIMD3(c.columns.0.x, c.columns.1.x, c.columns.2.x), y = SIMD3(c.columns.0.y, c.columns.1.y, c.columns.2.y), w = SIMD3(c.columns.0.w, c.columns.1.w, c.columns.2.w)
+        let place = frame.place(t.zero), c = frame.clip,
+            pixels = Float(frame.focal * frame.scale * world.quality.resolution)
+        let x = SIMD3(c.columns.0.x, c.columns.1.x, c.columns.2.x), y = SIMD3(
+            c.columns.0.y,
+            c.columns.1.y,
+            c.columns.2.y
+        ), w = SIMD3(c.columns.0.w, c.columns.1.w, c.columns.2.w)
         let edges = (simd_normalize(w + x), simd_normalize(w - x), simd_normalize(w + y), simd_normalize(w - y))
-        let box = (near: TrafficShader.triangles(TrafficShader.round), far: TrafficShader.triangles(TrafficShader.rough))
+        let box = (
+            near: TrafficShader.triangles(TrafficShader.round),
+            far: TrafficShader.triangles(TrafficShader.rough)
+        )
         var triangles = 0, round = Float(Self.round)
-        for i in 0..<n {
+        for i in 0 ..< n {
             let coach = room.values[i], a = coach.rear, b = coach.front
-            let m = (a + b) / 2 * SIMD3(place.scale, place.scale, place.rise) + place.offset, r = simd_distance(a, b) / 2 + coach.width + coach.height
-            let isSeen = simd_dot(edges.0, m) > -r && simd_dot(edges.1, m) > -r && simd_dot(edges.2, m) > -r && simd_dot(edges.3, m) > -r && simd_dot(w, m) > -r
+            let m = (a + b) / 2 * SIMD3(place.scale, place.scale, place.rise) + place.offset,
+                r = simd_distance(a, b) / 2 + coach.width + coach.height
+            let isSeen = simd_dot(edges.0, m) > -r && simd_dot(edges.1, m) > -r && simd_dot(edges.2, m) > -r &&
+                simd_dot(
+                    edges.3,
+                    m
+                ) > -r && simd_dot(w, m) > -r
             nears[i] = isSeen ? pixels / max(1, simd_dot(w, m) - r / 2) : 0
             (picks[i], others[i], plains[i]) = (-1, -1, isSeen ? .all : .none)
             // (its shade, and what lets it through where it is hidden)
@@ -164,8 +198,14 @@ final class TrafficPart: WorldPart {
         }
 
         // As what: from the nearest on, as long as there is room. Between two shapes it is some of both, so that nothing jumps.
-        let most = isFilm ? .max : Self.most.triangles, from = isFilm ? (shaped: Float(0.01), whole: Float(0.01)) : (shaped: Float(Self.shaped), whole: Float(Self.whole))
-        let calls = isFilm ? Self.most.groups : max(8, min(Self.most.groups, world.quality.calls - world.calls - Self.after)), left = max(1, most - triangles)
+        let most = isFilm ? .max : Self.most.triangles, from = isFilm ? (shaped: Float(0.01), whole: Float(0.01)) : (
+            shaped: Float(Self.shaped),
+            whole: Float(Self.whole)
+        )
+        let calls = isFilm ? Self.most.groups : max(
+            8,
+            min(Self.most.groups, world.quality.calls - world.calls - Self.after)
+        ), left = max(1, most - triangles)
         var whole = 0, shaped = 0, wishes = 0
         (counts, isBetween) = ((0, 0, 0), false)
         func group(_ car: Int, _ isWhole: Bool) -> Int32? {
@@ -181,7 +221,10 @@ final class TrafficPart: WorldPart {
             guard let car = room.values[i].model else { continue }
             kindsSeen[models.kindOf[car]] = true
             guard let l = models.levels[car] else { continue }
-            let there = reach.shaped.share(nears[i], from.shaped) * models.share(car), all = reach.whole.share(nears[i], from.whole), size = (near: l.near.count / 3, middle: l.middle.count / 3)
+            let there = reach.shaped.share(nears[i], from.shaped) * models.share(car), all = reach.whole.share(
+                nears[i],
+                from.whole
+            ), size = (near: l.near.count / 3, middle: l.middle.count / 3)
             let mix = UInt32((there < 1 ? there : all) * 255 + 0.5)
             guard there >= 1 || mix > 0 else { continue }
             // (what comes, and what it takes the place of: the plain shape, or the simpler one)
@@ -192,10 +235,16 @@ final class TrafficPart: WorldPart {
             var more = (isWhole ? size.near : size.middle) + (hasBoth ? size.middle : 0) + rest
             shaped += more
             if isWhole { whole += size.near }
-            func shape() -> Int32? { triangles + more <= most ? group(car, isWhole) : nil }
+            func shape() -> Int32? {
+                triangles + more <= most ? group(car, isWhole) : nil
+            }
             var pick = shape()
             // (no room for all of it: the simpler one, before it is a plain shape; are the draws used up, only if that is drawn already, or it would count as two that want one)
-            if pick == nil, isWhole, touched.count < calls || lengths[car * 2] > 0 { (isWhole, hasBoth, more) = (false, false, size.middle + rest); pick = shape() }
+            if pick == nil, isWhole, touched.count < calls || lengths[car * 2] > 0 { (isWhole, hasBoth, more) = (
+                false,
+                false,
+                size.middle + rest
+            ); pick = shape() }
             guard let g = pick else { continue }
             triangles += more
             lengths[Int(g)] += 1
@@ -218,11 +267,18 @@ final class TrafficPart: WorldPart {
             counts.plain -= 1
         }
         // (whose file could not be read has lost its model above, and still waits for it)
-        if models.hasFailed { for (j, c) in t.coaches.enumerated() where nears[Int(spot[j])] > 0 { if let car = c.model, models.kindOf.indices.contains(car) { kindsSeen[models.kindOf[car]] = true } } }
+        if models
+            .hasFailed
+        {
+            for (j, c) in t.coaches.enumerated()
+                where nears[Int(spot[j])] >
+                0 { if let car = c.model, models.kindOf.indices.contains(car) { kindsSeen[models.kindOf[car]] = true } }
+        }
         models.want(kindsSeen, world)
         // (as many draws as there are: the houses leave them room from the next frame on)
         world.vehicleCalls = wishes + 4
-        let moves = reach.shaped.next(max(Double(shaped) / Double(left), Double(wishes) / Double(calls))), goes = reach.whole.next(Double(whole) / Double(Self.most.whole))
+        let moves = reach.shaped.next(max(Double(shaped) / Double(left), Double(wishes) / Double(calls))),
+            goes = reach.whole.next(Double(whole) / Double(Self.most.whole))
 
         // The numbers of each kind's coaches, one kind after the other. (Each list begins at a multiple of four bytes.)
         var at = 0
@@ -238,7 +294,7 @@ final class TrafficPart: WorldPart {
             which.values[(groups[g].at - which.offset) / 2 + groups[g].count] = UInt16(i) | (isGoing ? Self.going : 0)
             groups[g].count += 1
         }
-        for i in 0..<n { list(i, in: picks[i], false); list(i, in: others[i], true) }
+        for i in 0 ..< n { list(i, in: picks[i], false); list(i, in: others[i], true) }
         for i in lengths.indices { lengths[i] = 0 }
         func run(_ fill: (_ put: (Int, Bool) -> Void) -> Void) -> Run {
             let first = at
@@ -247,9 +303,12 @@ final class TrafficPart: WorldPart {
             return Run(at: which.offset + first * 2, count: at - first)
         }
         let limit = round
-        let plainNear = run { put in for i in 0..<n where plains[i] != .none && nears[i] > limit { put(i, plains[i] == .going) } }
+        let plainNear = run { put in for i in 0 ..< n where plains[i] != .none && nears[i] > limit { put(
+            i,
+            plains[i] == .going
+        ) } }
         let plainFar = run { put in
-            for i in 0..<n where plains[i] != .none && nears[i] <= limit { put(i, plains[i] == .going) }
+            for i in 0 ..< n where plains[i] != .none && nears[i] <= limit { put(i, plains[i] == .going) }
             // What joins a car that has its own shape to the next: into both of them, so that nothing opens in a bend. (Plain shapes go on into the next by themselves.)
             guard !touched.isEmpty else { return }
             var all = n
@@ -257,10 +316,19 @@ final class TrafficPart: WorldPart {
                 for i in v.dropLast() where t.coaches[i].link > 0 && picks[Int(spot[i])] >= 0 {
                     let a = t.coaches[i], b = t.coaches[i + 1], own = Int(spot[i])
                     guard let p = models.join(a), let q = models.join(b) else { continue }
-                    let low = max(p.y, q.y), high = min(p.z, q.z), wide = min(p.x, q.x), way = b.rear - a.front, l = simd_length(way)
+                    let low = max(p.y, q.y), high = min(p.z, q.z), wide = min(p.x, q.x), way = b.rear - a.front,
+                        l = simd_length(way)
                     guard wide > 0, high > low, l < 4 else { continue }
                     let on = (l > 0.05 ? way / l : simd_normalize(a.front - a.rear)) * 0.3, up = SIMD3<Float>(0, 0, low)
-                    var joint = Traffic.Coach(rear: a.front - on + up, width: wide, front: b.rear + on + up, height: high - low, colour: a.colour, flags: a.flags & (0xffff_0000 | Traffic.Coach.clear) | Traffic.Coach.joint, before: min(a.before, b.before))
+                    var joint = Traffic.Coach(
+                        rear: a.front - on + up,
+                        width: wide,
+                        front: b.rear + on + up,
+                        height: high - low,
+                        colour: a.colour,
+                        flags: a.flags & (0xffff_0000 | Traffic.Coach.clear) | Traffic.Coach.joint,
+                        before: min(a.before, b.before)
+                    )
                     joint.mix = plains[own] == .going ? room.values[own].mix : 255
                     room.values[all] = joint
                     put(all, false)
@@ -268,7 +336,12 @@ final class TrafficPart: WorldPart {
                 }
             }
         }
-        draw = Draw(ring: ring.buffer, coaches: room.offset, plain: (plainNear, plainFar), seen: run { put in for i in 0..<n where nears[i] > 0 { put(i, false) } })
+        draw = Draw(
+            ring: ring.buffer,
+            coaches: room.offset,
+            plain: (plainNear, plainFar),
+            seen: run { put in for i in 0 ..< n where nears[i] > 0 { put(i, false) } }
+        )
         world.vehicles = triangles
         world.triangles += triangles
         world.calls += 4 + groups.count
@@ -319,7 +392,12 @@ final class TrafficPart: WorldPart {
             var round = UInt32(round)
             e.setVertexBytes(&round, length: 4, index: 8)
             e.setVertexBufferOffset(r.at, index: 6)
-            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3 * TrafficShader.triangles(Int(round)), instanceCount: r.count)
+            e.drawPrimitives(
+                type: .triangle,
+                vertexStart: 0,
+                vertexCount: 3 * TrafficShader.triangles(Int(round)),
+                instanceCount: r.count
+            )
         }
         if let bodies, !groups.isEmpty {
             e.setRenderPipelineState(bodies)
@@ -328,7 +406,14 @@ final class TrafficPart: WorldPart {
                 let level = g.near ? l.near : l.middle
                 e.setVertexBuffer(s.buffer, offset: level.corners, index: 4)
                 e.setVertexBufferOffset(g.at, index: 6)
-                e.drawIndexedPrimitives(type: .triangle, indexCount: level.count, indexType: .uint16, indexBuffer: s.buffer, indexBufferOffset: level.numbers, instanceCount: g.count)
+                e.drawIndexedPrimitives(
+                    type: .triangle,
+                    indexCount: level.count,
+                    indexType: .uint16,
+                    indexBuffer: s.buffer,
+                    indexBufferOffset: level.numbers,
+                    instanceCount: g.count
+                )
             }
         }
         e.setCullMode(.none)
@@ -341,5 +426,7 @@ final class TrafficPart: WorldPart {
         groups.removeAll(keepingCapacity: true)
         models.shrink(world)
     }
-    func makeRoom(_ bytes: Int) { if let world { models.makeRoom(world) } }
+    func makeRoom(_ bytes: Int) {
+        if let world { models.makeRoom(world) }
+    }
 }

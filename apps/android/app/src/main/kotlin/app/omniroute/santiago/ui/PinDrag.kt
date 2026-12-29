@@ -57,8 +57,7 @@ internal const val PIN_DRAG_EDGE_MAX_STEP_DP = 9f
 internal const val PIN_DRAG_CARD_ALPHA = 0.55f
 internal const val PIN_DRAG_OFF_ALPHA = 0.35f
 
-private const val GHOST_PIN_BODY_PATH =
-    "M13,34 C10,25 0,20 0,13 A13,13 0 0,1 26,13 C26,20 16,25 13,34 Z"
+private const val GHOST_PIN_BODY_PATH = "M13,34 C10,25 0,20 0,13 A13,13 0 0,1 26,13 C26,20 16,25 13,34 Z"
 
 /** Active drag snapshot exposed to [PinDragOverlay] and [PlannerBar]. */
 @Immutable
@@ -69,8 +68,11 @@ internal data class PinDragState(
     val liftPx: Float,
     val dropPointInRoot: Offset?,
 ) {
-    val tipInRoot: Offset get() = Offset(pointerInRoot.x, pointerInRoot.y - liftPx)
-    val canDrop: Boolean get() = dropPointInRoot != null
+    val tipInRoot: Offset
+        get() = Offset(pointerInRoot.x, pointerInRoot.y - liftPx)
+
+    val canDrop: Boolean
+        get() = dropPointInRoot != null
 }
 
 /** Matches apps/web/src/app/pins.ts: finger/stylus lifts 52dp above pointer; mouse stays at 0dp. */
@@ -82,9 +84,8 @@ internal fun exceedsPinDragSlop(start: Offset, current: Offset, slopPx: Float): 
     hypot(current.x - start.x, current.y - start.y) >= slopPx
 
 /**
- * Matches apps/web/src/app/pins.ts pinDropPoint().
- * Returns the tip coordinate in root space when valid, or null when outside the map viewport,
- * over/above the planner card (with 6dp margin), or over/below an open sheet.
+ * Matches apps/web/src/app/pins.ts pinDropPoint(). Returns the tip coordinate in root space when valid, or null when
+ * outside the map viewport, over/above the planner card (with 6dp margin), or over/below an open sheet.
  */
 internal fun computePinDropPoint(
     pointerInRoot: Offset,
@@ -97,24 +98,20 @@ internal fun computePinDropPoint(
     if (viewportBounds.isEmpty) return null
     val x = pointerInRoot.x
     val y = pointerInRoot.y - liftPx
-    if (x < viewportBounds.left || y < viewportBounds.top ||
-        x > viewportBounds.right || y > viewportBounds.bottom
-    ) {
+    if (x < viewportBounds.left || y < viewportBounds.top || x > viewportBounds.right || y > viewportBounds.bottom) {
         return null
     }
     if (cardBounds != null && !cardBounds.isEmpty) {
-        if (x >= cardBounds.left - cardMarginPx &&
-            x <= cardBounds.right + cardMarginPx &&
-            y <= cardBounds.bottom + cardMarginPx
+        if (
+            x >= cardBounds.left - cardMarginPx &&
+                x <= cardBounds.right + cardMarginPx &&
+                y <= cardBounds.bottom + cardMarginPx
         ) {
             return null
         }
     }
     if (sheetBounds != null && !sheetBounds.isEmpty) {
-        if (x >= sheetBounds.left &&
-            x <= sheetBounds.right &&
-            y >= sheetBounds.top
-        ) {
+        if (x >= sheetBounds.left && x <= sheetBounds.right && y >= sheetBounds.top) {
             return null
         }
     }
@@ -122,9 +119,8 @@ internal fun computePinDropPoint(
 }
 
 /**
- * Matches apps/web/src/app/pins.ts panAtEdge().
- * Returns the per-60Hz-frame camera pan delta in pixels (+x pans right/east, +y pans down/south),
- * or [Offset.Zero] when the pin cannot drop or is away from the 56dp edge zones.
+ * Matches apps/web/src/app/pins.ts panAtEdge(). Returns the per-60Hz-frame camera pan delta in pixels (+x pans
+ * right/east, +y pans down/south), or [Offset.Zero] when the pin cannot drop or is away from the 56dp edge zones.
  * Bottom edge tracks raw finger Y while top edge tracks lifted tip Y, matching web feel.
  */
 internal fun computePinEdgePan(
@@ -138,27 +134,32 @@ internal fun computePinEdgePan(
     maxStepPx: Float,
 ): Offset {
     if (edgeMarginPx <= 0f || maxStepPx <= 0f) return Offset.Zero
-    val drop = computePinDropPoint(
-        pointerInRoot = pointerInRoot,
-        liftPx = liftPx,
-        viewportBounds = viewportBounds,
-        cardBounds = cardBounds,
-        sheetBounds = sheetBounds,
-        cardMarginPx = cardMarginPx,
-    ) ?: return Offset.Zero
+    val drop =
+        computePinDropPoint(
+            pointerInRoot = pointerInRoot,
+            liftPx = liftPx,
+            viewportBounds = viewportBounds,
+            cardBounds = cardBounds,
+            sheetBounds = sheetBounds,
+            cardMarginPx = cardMarginPx,
+        ) ?: return Offset.Zero
 
-    val bottom = if (sheetBounds != null && !sheetBounds.isEmpty &&
-        pointerInRoot.x >= sheetBounds.left && pointerInRoot.x <= sheetBounds.right
-    ) {
-        minOf(viewportBounds.bottom, sheetBounds.top)
-    } else {
-        viewportBounds.bottom
-    }
+    val bottom =
+        if (
+            sheetBounds != null &&
+                !sheetBounds.isEmpty &&
+                pointerInRoot.x >= sheetBounds.left &&
+                pointerInRoot.x <= sheetBounds.right
+        ) {
+            minOf(viewportBounds.bottom, sheetBounds.top)
+        } else {
+            viewportBounds.bottom
+        }
     fun over(v: Float): Float = (v / edgeMarginPx).coerceIn(0f, 1f) * maxStepPx
-    val dx = over(pointerInRoot.x - (viewportBounds.right - edgeMarginPx)) -
-        over((viewportBounds.left + edgeMarginPx) - pointerInRoot.x)
-    val dy = over(pointerInRoot.y - (bottom - edgeMarginPx)) -
-        over((viewportBounds.top + edgeMarginPx) - drop.y)
+    val dx =
+        over(pointerInRoot.x - (viewportBounds.right - edgeMarginPx)) -
+            over((viewportBounds.left + edgeMarginPx) - pointerInRoot.x)
+    val dy = over(pointerInRoot.y - (bottom - edgeMarginPx)) - over((viewportBounds.top + edgeMarginPx) - drop.y)
     return if (dx == 0f && dy == 0f) Offset.Zero else Offset(dx, dy)
 }
 
@@ -171,11 +172,11 @@ internal fun toMapLocalOffset(pointInRoot: Offset, mapBoundsInRoot: Rect): Offse
  *
  * Host wiring (e.g. `Santiago.kt`):
  * - Call [updateMapBounds] from `SantiagoMap`'s `onGloballyPositioned { it.boundsInRoot() }`.
- * - Call [updateSheetBounds] from the active sheet's `onGloballyPositioned { it.boundsInRoot() }`
- *   (and `null` when no sheet is visible).
+ * - Call [updateSheetBounds] from the active sheet's `onGloballyPositioned { it.boundsInRoot() }` (and `null` when no
+ *   sheet is visible).
  * - Render [PinDragOverlay] in the full-screen root `Box` above map chrome and sheets.
- * - Supply [onEdgePan] (`+x` right / `+y` down; negate for MapLibre Android `scrollBy`) and
- *   [onDrop] (receives `start` and map-local pixel [Offset] to unproject into `Planner.dropped`).
+ * - Supply [onEdgePan] (`+x` right / `+y` down; negate for MapLibre Android `scrollBy`) and [onDrop] (receives `start`
+ *   and map-local pixel [Offset] to unproject into `Planner.dropped`).
  */
 @Stable
 internal class PinDragController(
@@ -190,8 +191,11 @@ internal class PinDragController(
     var needsEdgePan by mutableStateOf(false)
         private set
 
-    val isDragging: Boolean get() = active != null
-    val draggingStart: Boolean? get() = active?.start
+    val isDragging: Boolean
+        get() = active != null
+
+    val draggingStart: Boolean?
+        get() = active?.start
 
     private var nextSessionId = 0L
     private var currentSessionId = 0L
@@ -245,13 +249,14 @@ internal class PinDragController(
         val id = ++nextSessionId
         currentSessionId = id
         val drop = evaluateDropPoint(pointerInRoot, liftPx)
-        active = PinDragState(
-            sessionId = id,
-            start = start,
-            pointerInRoot = pointerInRoot,
-            liftPx = liftPx,
-            dropPointInRoot = drop,
-        )
+        active =
+            PinDragState(
+                sessionId = id,
+                start = start,
+                pointerInRoot = pointerInRoot,
+                liftPx = liftPx,
+                dropPointInRoot = drop,
+            )
         needsEdgePan = evaluateEdgePan(pointerInRoot, liftPx) != Offset.Zero
         onDragStart(start)
         return id
@@ -323,10 +328,12 @@ internal class PinDragController(
         )
 
     private fun refreshDropPoint() {
-        val current = active ?: run {
-            needsEdgePan = false
-            return
-        }
+        val current =
+            active
+                ?: run {
+                    needsEdgePan = false
+                    return
+                }
         val drop = evaluateDropPoint(current.pointerInRoot, current.liftPx)
         if (drop != current.dropPointInRoot) {
             active = current.copy(dropPointInRoot = drop)
@@ -355,8 +362,8 @@ internal fun rememberPinDragController(
 }
 
 /**
- * Full-screen non-interactive overlay rendering the lifted ghost pin, landing shadow oval,
- * and "Start here" / "Go here" pill matching web `.pin-ghost` (index.html lines 842-849).
+ * Full-screen non-interactive overlay rendering the lifted ghost pin, landing shadow oval, and "Start here" / "Go here"
+ * pill matching web `.pin-ghost` (index.html lines 842-849).
  */
 @Composable
 internal fun PinDragOverlay(
@@ -375,18 +382,18 @@ internal fun PinDragOverlay(
     }
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .onGloballyPositioned { coords ->
+        modifier =
+            modifier.fillMaxSize().onGloballyPositioned { coords ->
                 overlayOriginInRoot = coords.positionInRoot()
                 controller.updateFallbackViewport(coords.boundsInRoot())
             },
     ) {
         val tip = active.tipInRoot - overlayOriginInRoot
 
-        val entryScale = remember(active.sessionId, reducedMotion) {
-            Animatable(if (reducedMotion) 1f else 0.4f)
-        }
+        val entryScale =
+            remember(active.sessionId, reducedMotion) {
+                Animatable(if (reducedMotion) 1f else 0.4f)
+            }
         LaunchedEffect(active.sessionId, reducedMotion) {
             if (reducedMotion) {
                 entryScale.snapTo(1f)
@@ -399,28 +406,26 @@ internal fun PinDragOverlay(
         }
 
         val labelText = tr(if (active.start) "Start here" else "Go here")
-        val shadowOffset = IntOffset(
-            x = (tip.x - 7f * density).roundToInt(),
-            y = (tip.y - 3f * density).roundToInt(),
-        )
-        val pinBoxOffset = IntOffset(
-            x = (tip.x - 33f * density).roundToInt(),
-            y = (tip.y - 53f * density).roundToInt(),
-        )
+        val shadowOffset =
+            IntOffset(
+                x = (tip.x - 7f * density).roundToInt(),
+                y = (tip.y - 3f * density).roundToInt(),
+            )
+        val pinBoxOffset =
+            IntOffset(
+                x = (tip.x - 33f * density).roundToInt(),
+                y = (tip.y - 53f * density).roundToInt(),
+            )
         val labelBottomOffsetPx = 58f * density
         val labelEdgePadPx = 8f * density
 
         Layout(
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("pin-drag-ghost"),
+            modifier = Modifier.fillMaxSize().testTag("pin-drag-ghost"),
             content = {
                 // 0: Landing shadow oval (.pin-ghost i), hidden when off-zone
                 if (active.canDrop) {
                     Canvas(
-                        modifier = Modifier
-                            .size(width = 14.dp, height = 6.dp)
-                            .testTag("pin-drag-shadow"),
+                        modifier = Modifier.size(width = 14.dp, height = 6.dp).testTag("pin-drag-shadow"),
                     ) {
                         drawOval(color = Color.Black.copy(alpha = 0.35f))
                     }
@@ -430,10 +435,8 @@ internal fun PinDragOverlay(
                 GhostPinArt(
                     start = active.start,
                     palette = palette,
-                    modifier = Modifier
-                        .size(width = 66.dp, height = 76.dp)
-                        .testTag("pin-drag-pin")
-                        .graphicsLayer {
+                    modifier =
+                        Modifier.size(width = 66.dp, height = 76.dp).testTag("pin-drag-pin").graphicsLayer {
                             alpha = if (active.canDrop) 1f else PIN_DRAG_OFF_ALPHA
                             scaleX = entryScale.value
                             scaleY = entryScale.value
@@ -474,11 +477,12 @@ internal fun PinDragOverlay(
                 val labelPlaceable = measurables[2].measure(loose)
                 val pad = labelEdgePadPx.roundToInt()
                 val centeredX = (tip.x - labelPlaceable.width / 2f).roundToInt()
-                val labelX = if (width > labelPlaceable.width + 2 * pad) {
-                    centeredX.coerceIn(pad, width - labelPlaceable.width - pad)
-                } else {
-                    centeredX
-                }
+                val labelX =
+                    if (width > labelPlaceable.width + 2 * pad) {
+                        centeredX.coerceIn(pad, width - labelPlaceable.width - pad)
+                    } else {
+                        centeredX
+                    }
                 val labelY = (tip.y - labelBottomOffsetPx - labelPlaceable.height).roundToInt()
                 layout(width, height) {
                     shadowPlaceable.place(shadowOffset.x, shadowOffset.y)

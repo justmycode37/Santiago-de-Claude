@@ -5,10 +5,18 @@ import Testing
 /// How the Now page looks for the traveller, and what it says when there is only a rough place, or none.
 struct HereLookTests {
     private let bern = LatLon(lat: 46.95, lon: 7.44)
-    private func fix(_ accuracy: Double, age: Double = 0) -> HereLook.Fix { .init(at: bern, accuracy: accuracy, age: age) }
+    private func fix(_ accuracy: Double, age: Double = 0) -> HereLook
+        .Fix
+    {
+        .init(at: bern, accuracy: accuracy, age: age)
+    }
 
     /// The page on show for so many seconds: when it looked, and what it made of it each time.
-    private func watch(_ seconds: Double, isPrecise: Bool = true, _ phone: (Double) -> (isGood: Bool, fix: HereLook.Fix?)) -> [(at: Double, place: HereLook.Place)] {
+    private func watch(
+        _ seconds: Double,
+        isPrecise: Bool = true,
+        _ phone: (Double) -> (isGood: Bool, fix: HereLook.Fix?)
+    ) -> [(at: Double, place: HereLook.Place)] {
         var look = HereLook(), now = 1000.0, out: [(at: Double, place: HereLook.Place)] = []
         while now < 1000 + seconds {
             let p = phone(now - 1000), place = look.look(isGood: p.isGood, p.fix, isPrecise: isPrecise, now: now)
@@ -47,7 +55,12 @@ struct HereLookTests {
     @Test func afterARoughPlaceTheHalfMinuteBeginsAnew() {
         for isPrecise in [false, true] {
             var look = HereLook()
-            for t in stride(from: 0.0, through: 1200, by: 15) { #expect(look.look(isGood: false, fix(4000, age: 0), isPrecise: false, now: t).isRough) }
+            for t in stride(from: 0.0, through: 1200, by: 15) { #expect(look.look(
+                isGood: false,
+                fix(4000, age: 0),
+                isPrecise: false,
+                now: t
+            ).isRough) }
             #expect(look.look(isGood: false, nil, isPrecise: isPrecise, now: 1215) == .looking)
             #expect(look.look(isGood: false, nil, isPrecise: isPrecise, now: 1245) == .missing)
         }
@@ -76,7 +89,13 @@ struct HereLookTests {
 
     /// Cards without a time never stand there without a reason: it is said above them, or at "From here" below, never twice.
     @Test func whatIsMissingIsSaidOnce() {
-        func note(_ place: HereLook.Place, isKnown: Bool = false, rough: Bool = false, sought: Bool = false, isOnline: Bool = true) -> HereNote? {
+        func note(
+            _ place: HereLook.Place,
+            isKnown: Bool = false,
+            rough: Bool = false,
+            sought: Bool = false,
+            isOnline: Bool = true
+        ) -> HereNote? {
             .of(isKnown: isKnown, place, stopsAreRough: rough, stopsAreSought: sought, isOnline: isOnline)
         }
         let circle = HereLook.Place.rough(bern, within: 800)

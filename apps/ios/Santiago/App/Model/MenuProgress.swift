@@ -23,5 +23,7 @@ nonisolated enum MenuProgress {
         return abs(speed.x) > abs(speed.y) * 1.4 && (isOpen ? across < 0 : across > 0)
     }
 
-    private static func inwards(_ x: CGFloat, _ isRightToLeft: Bool) -> CGFloat { isRightToLeft ? -x : x }
+    private static func inwards(_ x: CGFloat, _ isRightToLeft: Bool) -> CGFloat {
+        isRightToLeft ? -x : x
+    }
 }

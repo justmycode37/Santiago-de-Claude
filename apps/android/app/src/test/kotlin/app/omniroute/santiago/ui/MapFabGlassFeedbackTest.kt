@@ -73,8 +73,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapFabGlassFeedbackTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
 
@@ -91,10 +90,11 @@ class MapFabGlassFeedbackTest {
     }
 
     private fun lumaAt(bitmap: Bitmap, x: Int, y: Int): Int {
-        val px = bitmap.getPixel(
-            x.coerceIn(0, bitmap.width - 1),
-            y.coerceIn(0, bitmap.height - 1),
-        )
+        val px =
+            bitmap.getPixel(
+                x.coerceIn(0, bitmap.width - 1),
+                y.coerceIn(0, bitmap.height - 1),
+            )
         return (AndroidColor.red(px) + AndroidColor.green(px) + AndroidColor.blue(px)) / 3
     }
 
@@ -109,17 +109,19 @@ class MapFabGlassFeedbackTest {
         assertEquals(22f - 22f * MAP_FAB_CONTACT_MAX_OFFSET_RATIO, clamped.x, 0.01f)
         assertEquals(22f, clamped.y, 0.01f)
 
-        val frameClock = object : MonotonicFrameClock {
-            override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
-                delay(16L)
-                return onFrame(testScheduler.currentTime * 1_000_000L)
+        val frameClock =
+            object : MonotonicFrameClock {
+                override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+                    delay(16L)
+                    return onFrame(testScheduler.currentTime * 1_000_000L)
+                }
             }
-        }
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + frameClock)
         try {
             val state = MapFabGlassFeedbackState()
 
-            // Quick tap: down for 32ms then release still produces visible lift + contact envelope, then sleeps at 0 Hz.
+            // Quick tap: down for 32ms then release still produces visible lift + contact envelope, then sleeps at 0
+            // Hz.
             state.onPress(Offset(12f, 12f), reducedMotion = false, scope = scope)
             assertTrue("Expected immediate contact attack on press", state.contactLight > 0.5f)
             assertTrue(state.contactRunning)
@@ -128,8 +130,14 @@ class MapFabGlassFeedbackTest {
             state.onRelease(reducedMotion = false, scope = scope)
             advanceTimeBy(48L)
             runCurrent()
-            assertTrue("Quick tap should sustain tactile lift briefly (${state.pressSpring.value})", state.pressSpring.value > 0.2f)
-            assertTrue("Quick tap should keep contact light lit during hold (${state.contactLight})", state.contactLight > 0.8f)
+            assertTrue(
+                "Quick tap should sustain tactile lift briefly (${state.pressSpring.value})",
+                state.pressSpring.value > 0.2f,
+            )
+            assertTrue(
+                "Quick tap should keep contact light lit during hold (${state.contactLight})",
+                state.contactLight > 0.8f,
+            )
 
             advanceTimeBy(1800L)
             runCurrent()
@@ -149,7 +157,10 @@ class MapFabGlassFeedbackTest {
             state.onRelease(reducedMotion = false, scope = scope)
             advanceTimeBy(128L)
             runCurrent()
-            assertTrue("Contact light should decay after hold release (${state.contactLight})", state.contactLight in 0.2f..0.95f)
+            assertTrue(
+                "Contact light should decay after hold release (${state.contactLight})",
+                state.contactLight in 0.2f..0.95f,
+            )
             advanceTimeBy(1800L)
             runCurrent()
             assertFalse(state.contactRunning)
@@ -185,9 +196,7 @@ class MapFabGlassFeedbackTest {
                 ) {
                     MaterialTheme(colorScheme = darkColorScheme()) {
                         Box(
-                            modifier = Modifier
-                                .size(80.dp)
-                                .background(Color.Black),
+                            modifier = Modifier.size(80.dp).background(Color.Black),
                             contentAlignment = Alignment.Center,
                         ) {
                             MapFab(
@@ -235,7 +244,11 @@ class MapFabGlassFeedbackTest {
         flushPausedFrame()
 
         assertEquals(1, clicks)
-        assertEquals("Tap animation must not recompose MapFab content per frame", initialRecompositions, contentRecompositions)
+        assertEquals(
+            "Tap animation must not recompose MapFab content per frame",
+            initialRecompositions,
+            contentRecompositions,
+        )
         assertEquals("GL press must stay 0 so GL never paints a uniform white disc", 0f, entry.press, 0.0001f)
         assertEquals(restFabBounds, fabNode.fetchSemanticsNode().boundsInRoot)
         assertEquals(restEntryRect[0], entry.left, 0.5f)
@@ -298,7 +311,8 @@ class MapFabGlassFeedbackTest {
         val resolver = host.get().contentResolver
         val previousScale = runCatching {
             Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-        }.getOrDefault(1f)
+        }
+            .getOrDefault(1f)
         Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
 
         var glassEnabled by mutableStateOf(true)
@@ -311,9 +325,7 @@ class MapFabGlassFeedbackTest {
                     CompositionLocalProvider(LocalLiquidGlassEnabled provides glassEnabled) {
                         MaterialTheme(colorScheme = lightColorScheme()) {
                             Box(
-                                modifier = Modifier
-                                    .size(80.dp)
-                                    .background(Color.Black),
+                                modifier = Modifier.size(80.dp).background(Color.Black),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 MapFab(
@@ -360,9 +372,7 @@ class MapFabGlassFeedbackTest {
             ui.runOnIdle { glassEnabled = false }
             ui.waitForIdle()
             assertTrue(requireNotNull(capturedRegistry).registered.isEmpty())
-            ui.onNodeWithContentDescription("Reduced motion fab")
-                .assertIsSelected()
-                .performClick()
+            ui.onNodeWithContentDescription("Reduced motion fab").assertIsSelected().performClick()
             assertEquals(2, clicks)
         } finally {
             Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, previousScale)
@@ -372,8 +382,8 @@ class MapFabGlassFeedbackTest {
     @Test
     fun nightGlassFabIconsStayReadableAtThePeakOfThePressLight() {
         val palette = liquidGlassChromePalette(light = false)
-        val pressLight = mapFabContactTint(lightGlass = false, active = false)
-            .copy(alpha = mapFabContactPeakAlpha(active = false))
+        val pressLight =
+            mapFabContactTint(lightGlass = false, active = false).copy(alpha = mapFabContactPeakAlpha(active = false))
         // The night glass that leaves a map button the least room: the brightest neutrals and a saturated red.
         for (glass in listOf(Color(0xFF485C58), Color(0xFF585856), Color(0xFFB10404))) {
             val pressed = pressLight.compositeOver(glass)
@@ -409,9 +419,10 @@ class MapFabGlassFeedbackTest {
             ) >= 4.5f,
         )
         // Peak light-glass contact press over worst-case black-map light glass still preserves >= 4.5:1 ink and accent.
-        val peakPressedLight = mapFabContactTint(lightGlass = true, active = false)
-            .copy(alpha = mapFabContactPeakAlpha(active = false))
-            .compositeOver(Color(0xFFCDCDCE))
+        val peakPressedLight =
+            mapFabContactTint(lightGlass = true, active = false)
+                .copy(alpha = mapFabContactPeakAlpha(active = false))
+                .compositeOver(Color(0xFFCDCDCE))
         assertTrue(chromeContrastRatio(lightPalette.icon, peakPressedLight) >= 4.5f)
         assertTrue(chromeContrastRatio(lightPalette.accentInk, peakPressedLight) >= 4.5f)
 
@@ -434,9 +445,7 @@ class MapFabGlassFeedbackTest {
                 ) {
                     MaterialTheme(colorScheme = darkColorScheme()) {
                         Box(
-                            modifier = Modifier
-                                .size(80.dp)
-                                .background(Color(0xFFF2EFE9)),
+                            modifier = Modifier.size(80.dp).background(Color(0xFFF2EFE9)),
                             contentAlignment = Alignment.Center,
                         ) {
                             MapFab(
@@ -524,11 +533,12 @@ class MapFabGlassFeedbackTest {
         val sweeps = floatArrayOf(-1.4143f, 0f, 1.4143f)
         val localLumas = floatArrayOf(0f, 0.1f, 0.5f, 1f)
         val backdrops = intArrayOf(0x000000, 0x808080, 0xFFFFFF, 0xFF0000, 0x00FF00, 0xFFFF00, 0xF2EFE9)
-        fun linear(hex: Int): FloatArray = floatArrayOf(
-            GlassOptics.toLinear(((hex shr 16) and 0xFF) / 255f),
-            GlassOptics.toLinear(((hex shr 8) and 0xFF) / 255f),
-            GlassOptics.toLinear((hex and 0xFF) / 255f),
-        )
+        fun linear(hex: Int): FloatArray =
+            floatArrayOf(
+                GlassOptics.toLinear(((hex shr 16) and 0xFF) / 255f),
+                GlassOptics.toLinear(((hex shr 8) and 0xFF) / 255f),
+                GlassOptics.toLinear((hex and 0xFF) / 255f),
+            )
 
         for (lightGlass in listOf(false, true)) {
             val palette = liquidGlassChromePalette(light = lightGlass)
@@ -565,7 +575,13 @@ class MapFabGlassFeedbackTest {
                                 val selfLm = GlassOptics.luma(rgb[0], rgb[1], rgb[2])
                                 for (lm in localLumas + selfLm) {
                                     GlassOptics.interiorSrgb(rgb, lm, m, high, sweep, out)
-                                    val c = Color(out[0].coerceIn(0f, 1f), out[1].coerceIn(0f, 1f), out[2].coerceIn(0f, 1f), 1f)
+                                    val c =
+                                        Color(
+                                            out[0].coerceIn(0f, 1f),
+                                            out[1].coerceIn(0f, 1f),
+                                            out[2].coerceIn(0f, 1f),
+                                            1f,
+                                        )
                                     surfaces += "GL(light=$lightGlass,t=$t,d=$d,bg=${hex.toString(16)})" to c
                                 }
                             }
@@ -578,11 +594,12 @@ class MapFabGlassFeedbackTest {
             for (f in steps) {
                 for (t in steps) {
                     for (d in steps) {
-                        val spec = LiquidGlassTokens.specFor(
-                            GlassKind.PILL,
-                            opaqueBackdrop = false,
-                            GlassStyle.adjusted(lightGlass, f, t, d),
-                        )
+                        val spec =
+                            LiquidGlassTokens.specFor(
+                                GlassKind.PILL,
+                                opaqueBackdrop = false,
+                                GlassStyle.adjusted(lightGlass, f, t, d),
+                            )
                         for (y in steps) {
                             for (sheen in floatArrayOf(0f, 1f)) {
                                 val veilOverWhite = spec.bodyAt(y, sheen).compositeOver(Color.White)
@@ -631,9 +648,7 @@ class MapFabGlassFeedbackTest {
                 ) {
                     MaterialTheme(colorScheme = darkColorScheme()) {
                         Box(
-                            modifier = Modifier
-                                .size(80.dp)
-                                .background(Color.White),
+                            modifier = Modifier.size(80.dp).background(Color.White),
                             contentAlignment = Alignment.Center,
                         ) {
                             MapFab(
@@ -654,12 +669,13 @@ class MapFabGlassFeedbackTest {
 
         val fabNode = ui.onNodeWithTag("active-glass-fab", useUnmergedTree = true)
         val brightExtreme = GlassAppearance(frost = 0f, tint = 0f, depth = 1f)
-        for ((light, look) in listOf(
-            false to GlassAppearance(),
-            false to brightExtreme,
-            true to GlassAppearance(),
-            true to brightExtreme,
-        )) {
+        for ((light, look) in
+            listOf(
+                false to GlassAppearance(),
+                false to brightExtreme,
+                true to GlassAppearance(),
+                true to brightExtreme,
+            )) {
             ui.mainClock.autoAdvance = true
             ui.runOnIdle {
                 glassLight = light

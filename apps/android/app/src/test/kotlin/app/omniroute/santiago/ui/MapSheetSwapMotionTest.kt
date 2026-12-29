@@ -47,8 +47,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapSheetSwapMotionTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
 
@@ -90,11 +89,9 @@ class MapSheetSwapMotionTest {
                             }
                             Box(modifier, contentAlignment = Alignment.Center) {
                                 Box(
-                                    Modifier
-                                        .size(80.dp)
-                                        .testTag(ACTION)
-                                        .background(Color.Black)
-                                        .clickable { actions.add(t.panel) },
+                                    Modifier.size(80.dp).testTag(ACTION).background(Color.Black).clickable {
+                                        actions.add(t.panel)
+                                    },
                                 )
                             }
                         }
@@ -194,8 +191,7 @@ class MapSheetSwapMotionTest {
     @Test
     fun surfaceBoundsFollowResizeAndExitThenClearOnce() {
         mount()
-        fun surface() = ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true)
-            .fetchSemanticsNode().boundsInRoot
+        fun surface() = ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
 
         val resting = requireNotNull(reports.last())
         assertEquals(surface().top, resting.top, 0.5f)

@@ -36,10 +36,14 @@ final class SkiDayStore {
         var id: Int { valley.lift }
 
         /// As the journeys say it, with the walk to the platform.
-        var leave: Date { journey.map { Date(timeIntervalSince1970: $0.start) } ?? Date(timeIntervalSince1970: trip.dep) }
+        var leave: Date {
+            journey.map { Date(timeIntervalSince1970: $0.start) } ?? Date(timeIntervalSince1970: trip.dep)
+        }
         var there: Date { journey.map { Date(timeIntervalSince1970: $0.end) } ?? Date(timeIntervalSince1970: trip.arr) }
         /// The last way home, where one leaves after you are there.
-        var wayHome: JourneyTimeline? { if case .known(let last?, _) = home, Double(last.journey.dep) > trip.arr { last } else { nil } }
+        var wayHome: JourneyTimeline? { if case .known(let last?, _) = home,
+                                           Double(last.journey.dep) > trip.arr { last } else { nil }
+        }
     }
     enum Home {
         case unasked, asking, failed
@@ -81,7 +85,13 @@ final class SkiDayStore {
     private let services: Services
     private let now: () -> Date
 
-    init(_ areaID: String, from: JourneyEnd? = nil, lifts: LiftStates, services: Services, now: @escaping () -> Date = { AppClock.now }) {
+    init(
+        _ areaID: String,
+        from: JourneyEnd? = nil,
+        lifts: LiftStates,
+        services: Services,
+        now: @escaping () -> Date = { AppClock.now }
+    ) {
         self.areaID = areaID
         self.from = from
         self.lifts = lifts
@@ -127,14 +137,19 @@ final class SkiDayStore {
 
     /// Another day, at the usual time.
     func be(on day: Date) {
-        if let moment = SwissTime.moment(date: SwissTime.date(day), time: SkiDay.usual(now: now()).by) { be(at: moment) }
+        if let moment = SwissTime
+            .moment(date: SwissTime.date(day), time: SkiDay.usual(now: now()).by) { be(at: moment) }
     }
 
     /// Too late to be there in time: when you can be there at the earliest.
-    func planFromNow() { compare(soonest: true) }
+    func planFromNow() {
+        compare(soonest: true)
+    }
 
     /// There is a new position.
-    func located() { if phase == .noStart, from == nil, services.here() != nil { compare() } }
+    func located() {
+        if phase == .noStart, from == nil, services.here() != nil { compare() }
+    }
 
     /// The page or the app is in front again: what got no answer is asked for once more, and the lifts of today.
     func returned() {
@@ -155,9 +170,14 @@ final class SkiDayStore {
         let asked = number
         guard phase == .ready, let leaves = chosen?.leave, from == nil || leaves <= now() else { return }
         await services.awaitHere()
-        guard asked == number, !Task.isCancelled, let plan, let leaves = chosen?.leave, let here = services.here() else { return }
+        guard asked == number, !Task.isCancelled, let plan, let leaves = chosen?.leave,
+              let here = services.here() else { return }
         let isAtStart = LiveGeo.distM(here.coordinate, plan.start.coordinate) < StartPosition.nearM
-        if SkiDay.isOutdated(leaves: leaves, isFromHere: from == nil, isAtStart: isAtStart, now: now()) { compare(soonest: plan.isSoonest) }
+        if SkiDay
+            .isOutdated(leaves: leaves, isFromHere: from == nil, isAtStart: isAtStart, now: now())
+        {
+            compare(soonest: plan.isSoonest)
+        }
     }
 
     func pick(_ id: Int) {
@@ -190,14 +210,24 @@ final class SkiDayStore {
         if from == nil { await services.awaitHere() }
         guard asked == number else { return }
         guard let area = read else {
-            phase = .failed(String(localized: "The ski area could not be loaded. Check your connection."), canRetry: true)
+            phase = .failed(
+                String(localized: "The ski area could not be loaded. Check your connection."),
+                canRetry: true
+            )
             return
         }
         self.area = area
         let known = from ?? services.here()
-        let stations = await Self.valleys(area, start: known.map { SportPoint($0.coordinate) }, await services.stops(area))
+        let stations = await Self.valleys(
+            area,
+            start: known.map { SportPoint($0.coordinate) },
+            await services.stops(area)
+        )
         guard asked == number else { return }
-        guard !stations.isEmpty else { phase = .failed(String(localized: "No valley station is known here."), canRetry: false); return }
+        guard !stations.isEmpty else { phase = .failed(
+            String(localized: "No valley station is known here."),
+            canRetry: false
+        ); return }
         guard let start = known ?? services.here() else { phase = .noStart; return }
 
         let now = now(), today = SwissTime.date(now), day = soonest ? today : SwissTime.date(at)
@@ -207,7 +237,15 @@ final class SkiDayStore {
         let states = Task { [lifts] in await lifts.dayReady(area) }
         let asks = (by > now ? stations : []).map { v in
             Task { () -> Result<Choice?, any Error> in
-                do { return .success(try await way(to: v, in: area, from: start, query, morning: morning, by: by, soonest: soonest)) } catch { return .failure(error) }
+                do { return .success(try await way(
+                    to: v,
+                    in: area,
+                    from: start,
+                    query,
+                    morning: morning,
+                    by: by,
+                    soonest: soonest
+                )) } catch { return .failure(error) }
             }
         }
         var all: [Choice] = [], errors: [any Error] = []
@@ -238,23 +276,49 @@ final class SkiDayStore {
             }
             return
         }
-        (choices, plan, isMissingSome) = (list, Plan(start: start, day: day, by: by, isSoonest: soonest, asked: now), !errors.isEmpty)
+        (choices, plan, isMissingSome) = (
+            list,
+            Plan(start: start, day: day, by: by, isSoonest: soonest, asked: now),
+            !errors.isEmpty
+        )
         phase = .ready
         lookUpHome()
     }
 
-    private func way(to v: SkiDay.Valley, in area: SportArea, from start: JourneyEnd, _ query: JourneyTimeQuery, morning: Date, by: Date, soonest: Bool) async throws -> Choice? {
+    private func way(
+        to v: SkiDay.Valley,
+        in area: SportArea,
+        from start: JourneyEnd,
+        _ query: JourneyTimeQuery,
+        morning: Date,
+        by: Date,
+        soonest: Bool
+    ) async throws -> Choice? {
         let to = Self.end(v), longest = Double(services.maxWalkMin()) * 60
         guard let r = try await services.plan(start, to, query) else { return nil }
-        let going = r.list.filter { !$0.cancelled && !$0.missedConnection && !$0.isWalkOnly }, walkS = r.walk.map { Double($0.durationS) }
+        let going = r.list.filter { $0.canBeMade && !$0.isWalkOnly },
+            walkS = r.walk.map { Double($0.durationS) }
         let trips = going.map { SkiDay.Trip(dep: Double($0.dep), arr: Double($0.arr), changes: $0.transfers) }
-        guard let best = SkiDay.pick(trips, walkS: walkS.flatMap { going.isEmpty || $0 <= longest ? $0 : nil }, from: morning.timeIntervalSince1970,
-                                     by: by.timeIntervalSince1970, soonest: soonest) else { return nil }
-        return Choice(valley: v, trip: best.trip, journey: best.index.map { JourneyTimeline(going[$0], destination: to.title) },
-                      isFar: best.index == nil && best.trip.arr - best.trip.dep > longest)
+        guard let best = SkiDay.pick(
+            trips,
+            walkS: walkS.flatMap { going.isEmpty || $0 <= longest ? $0 : nil },
+            from: morning.timeIntervalSince1970,
+            by: by.timeIntervalSince1970,
+            soonest: soonest
+        ) else { return nil }
+        return Choice(
+            valley: v,
+            trip: best.trip,
+            journey: best.index.map { JourneyTimeline(going[$0], destination: to.title) },
+            isFar: best.index == nil && best.trip.arr - best.trip.dep > longest
+        )
     }
 
-    @concurrent private nonisolated static func valleys(_ area: SportArea, start: SportPoint?, _ stop: @Sendable (SportPoint) -> SkiDay.Stop?) async -> [SkiDay.Valley] {
+    @concurrent private nonisolated static func valleys(
+        _ area: SportArea,
+        start: SportPoint?,
+        _ stop: @Sendable (SportPoint) -> SkiDay.Stop?
+    ) async -> [SkiDay.Valley] {
         SkiDay.valleys(area, start: start, stop: stop)
     }
 
@@ -268,7 +332,10 @@ final class SkiDayStore {
     /// The best first; those whose lift is closed today come last.
     var ranked: [Choice] {
         guard let plan else { return [] }
-        func order(_ list: [Choice]) -> [Choice] { SkiDay.ranked(list, soonest: plan.isSoonest) { ($0.valley, $0.trip) } }
+        func order(_ list: [Choice]) -> [Choice] {
+            SkiDay
+                .ranked(list, soonest: plan.isSoonest) { ($0.valley, $0.trip) }
+        }
         return order(choices.filter { closedAsOf($0) == nil }) + order(choices.filter { closedAsOf($0) != nil })
     }
     /// The one on show.
@@ -276,27 +343,45 @@ final class SkiDayStore {
 
     /// Its lift is known to be closed on the day that is planned: since when that is known.
     func closedAsOf(_ c: Choice) -> LiftRadar.Time? {
-        guard let area, let plan, plan.day == SwissTime.date(now()), let s = lifts.dayStatus(areaID), s.at.indices.contains(c.valley.lift),
+        guard let area, let plan, plan.day == SwissTime.date(now()), let s = lifts.dayStatus(areaID),
+              s.at.indices.contains(c.valley.lift),
               SkiDay.isShut(area, c.valley, open: SkiDay.openToday(s, now: now())) else { return nil }
         return s.time(ofLift: c.valley.lift)
     }
 
-    static func name(_ v: SkiDay.Valley) -> String { v.name ?? Sport.ski.liftName(v.kind) }
-    private static func end(_ v: SkiDay.Valley) -> JourneyEnd { JourneyEnd(title: name(v), at: v.at.coordinate) }
+    static func name(_ v: SkiDay.Valley) -> String {
+        v.name ?? Sport.ski.liftName(v.kind)
+    }
+    private static func end(_ v: SkiDay.Valley) -> JourneyEnd {
+        JourneyEnd(title: name(v), at: v.at.coordinate)
+    }
 
     /// The very journey that is said here, to be opened; "" as its rides: on foot.
     func journey(_ c: Choice) -> SharedJourney? {
         plan.map { p in
-            Self.shared(c.journey?.journey, from: p.start, to: Self.end(c.valley), arriveBy: !p.isSoonest, at: p.isSoonest ? p.asked : p.by)
+            Self.shared(
+                c.journey?.journey,
+                from: p.start,
+                to: Self.end(c.valley),
+                arriveBy: !p.isSoonest,
+                at: p.isSoonest ? p.asked : p.by
+            )
         }
     }
     func journeyHome(_ c: Choice) -> SharedJourney? {
         guard let plan, let last = c.wayHome?.journey else { return nil }
         return Self.shared(last, from: Self.end(c.valley), to: plan.start, arriveBy: false, at: last.departure)
     }
-    private static func shared(_ j: Journey?, from: JourneyEnd, to: JourneyEnd, arriveBy: Bool, at: Date) -> SharedJourney {
-        let core = j?.coreKey ?? ""
-        return SharedJourney(from: from, to: to, arriveBy: arriveBy, at: Int(at.timeIntervalSince1970), rides: j?.ridesKey ?? "", core: core.isEmpty ? nil : core)
+    private static func shared(_ j: Journey?, from: JourneyEnd, to: JourneyEnd, arriveBy: Bool,
+                               at: Date) -> SharedJourney
+    {
+        SharedJourney(
+            from: from,
+            to: to,
+            arriveBy: arriveBy,
+            at: Int(at.timeIntervalSince1970),
+            rides: j?.ridesKey ?? ""
+        )
     }
 
     /// The last way home from the station on show, once for each. Another one is on show: that of the one before is not waited for any more.
@@ -314,19 +399,31 @@ final class SkiDayStore {
             let home: Home
             do {
                 let found = try await services.home(Self.end(c.valley), plan.start, plan.day)
-                home = .known(last: found.last.map { JourneyTimeline($0, destination: plan.start.title) }, canWalk: found.walk != nil)
+                home = .known(
+                    last: found.last.map { JourneyTimeline($0, destination: plan.start.title) },
+                    canWalk: found.walk != nil
+                )
             } catch { home = .failed }
             if asked == number, !Task.isCancelled { keep(home, of: c.id) }
         }
     }
-    private func keep(_ home: Home, of id: Int) { if let i = choices.firstIndex(where: { $0.id == id }) { choices[i].home = home } }
+    private func keep(_ home: Home, of id: Int) {
+        if let i = choices.firstIndex(where: { $0.id == id }) { choices[i].home = home }
+    }
 
     // MARK: Lifts
 
     /// What is known of the lifts; nil before the area is.
     var liftsNow: SkiDayLifts? {
         guard let area, let plan else { return nil }
-        return .of(area, status: lifts.dayStatus(areaID), mayAsk: lifts.mayAsk(areaID), isAnswered: lifts.answered.contains(areaID), day: plan.day, now: now())
+        return .of(
+            area,
+            status: lifts.dayStatus(areaID),
+            mayAsk: lifts.mayAsk(areaID),
+            isAnswered: lifts.answered.contains(areaID),
+            day: plan.day,
+            now: now()
+        )
     }
 
     /// "Check which lifts are open" was tapped: LiftRadar is asked about this area, and about no other.

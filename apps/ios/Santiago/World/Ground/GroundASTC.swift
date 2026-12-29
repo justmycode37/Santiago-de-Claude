@@ -13,18 +13,28 @@ import simd
 ///   On one line the share, 0 or 255, outweighs every colour, and a road's edge along a shore came out in blots of 4×4 points.
 final class GroundASTC: @unchecked Sendable {
     nonisolated struct MipLayout: Sendable {
-        let level: Int, width: Int, height: Int, blocksX: Int, blocksY: Int, offset: Int, bytesPerRow: Int, bytesPerImage: Int
+        let level: Int, width: Int, height: Int, blocksX: Int, blocksY: Int, offset: Int, bytesPerRow: Int,
+            bytesPerImage: Int
     }
 
     /// Exact 4-mip ASTC 4×4 byte layout for a `528×528` ground page (`370,528` bytes total vs `1,481,040` BGRA8).
     nonisolated static let mips: [MipLayout] = {
         var out: [MipLayout] = []
         var offset = 0
-        for level in 0..<4 {
+        for level in 0 ..< 4 {
             let w = max(1, GroundPages.full >> level), h = max(1, GroundPages.full >> level)
             let bx = (w + 3) / 4, by = (h + 3) / 4
             let bpr = bx * 16, bpi = bpr * by
-            out.append(MipLayout(level: level, width: w, height: h, blocksX: bx, blocksY: by, offset: offset, bytesPerRow: bpr, bytesPerImage: bpi))
+            out.append(MipLayout(
+                level: level,
+                width: w,
+                height: h,
+                blocksX: bx,
+                blocksY: by,
+                offset: offset,
+                bytesPerRow: bpr,
+                bytesPerImage: bpi
+            ))
             offset += bpi
         }
         return out
@@ -33,7 +43,8 @@ final class GroundASTC: @unchecked Sendable {
     nonisolated static let pageBytes: Int = mips.reduce(0) { $0 + $1.bytesPerImage }
 
     private nonisolated static let supportCache = OSAllocatedUnfairLock<[ObjectIdentifier: Bool]>(initialState: [:])
-    private nonisolated static let pipelineCache = OSAllocatedUnfairLock<[ObjectIdentifier: any MTLComputePipelineState]>(initialState: [:])
+    private nonisolated static let pipelineCache =
+        OSAllocatedUnfairLock<[ObjectIdentifier: any MTLComputePipelineState]>(initialState: [:])
 
     /// Runtime capability check for hardware `.astc_4x4_ldr` textures (true on all Apple Silicon Macs and Apple2+ iPhones; false on software/unsupported devices).
     nonisolated static func isSupported(_ device: any MTLDevice) -> Bool {
@@ -41,7 +52,12 @@ final class GroundASTC: @unchecked Sendable {
         if let cached = supportCache.withLock({ $0[key] }) { return cached }
         var supported = false
         if device.supportsFamily(.apple2) {
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .astc_4x4_ldr, width: 4, height: 4, mipmapped: false)
+            let d = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .astc_4x4_ldr,
+                width: 4,
+                height: 4,
+                mipmapped: false
+            )
             d.usage = .shaderRead
             d.storageMode = .private
             supported = device.makeTexture(descriptor: d) != nil
@@ -72,7 +88,12 @@ final class GroundASTC: @unchecked Sendable {
             Self.pipelineCache.withLock { $0[key] = made }
             pso = made
         }
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: GroundPages.full, height: GroundPages.full, mipmapped: true)
+        let d = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm,
+            width: GroundPages.full,
+            height: GroundPages.full,
+            mipmapped: true
+        )
         d.mipmapLevelCount = 4
         d.usage = [.shaderRead, .renderTarget]
         d.storageMode = .private
@@ -88,13 +109,22 @@ final class GroundASTC: @unchecked Sendable {
     }
 
     /// Encodes all 4 mips of `source` (defaults to `scratch`) into `destination` (`>= GroundASTC.pageBytes`).
-    nonisolated func encode(from source: (any MTLTexture)? = nil, into destination: any MTLBuffer, commands: any MTLCommandBuffer) {
+    nonisolated func encode(
+        from source: (any MTLTexture)? = nil,
+        into destination: any MTLBuffer,
+        commands: any MTLCommandBuffer
+    ) {
         guard let enc = commands.makeComputeCommandEncoder() else { return }
         enc.label = "GroundASTCEncode"
         enc.setComputePipelineState(pipeline)
         enc.setTexture(source ?? scratch, index: 0)
         for m in Self.mips {
-            var p = Params(width: UInt32(m.width), height: UInt32(m.height), blocksX: UInt32(m.blocksX), mipLevel: UInt32(m.level))
+            var p = Params(
+                width: UInt32(m.width),
+                height: UInt32(m.height),
+                blocksX: UInt32(m.blocksX),
+                mipLevel: UInt32(m.level)
+            )
             enc.setBuffer(destination, offset: m.offset, index: 0)
             enc.setBytes(&p, length: MemoryLayout<Params>.stride, index: 1)
             let tg = MTLSize(width: 8, height: 8, depth: 1)
@@ -107,10 +137,24 @@ final class GroundASTC: @unchecked Sendable {
     /// Runs one page through it, off the main thread: what Metal makes at the first use falls into no frame.
     @concurrent private nonisolated func tryOut(_ device: any MTLDevice) async {
         let n = GroundPages.full
-        guard let raw = device.makeBuffer(length: n * n * 4, options: .storageModePrivate), let encoded = device.makeBuffer(length: Self.pageBytes, options: .storageModePrivate),
-              let commands = device.makeCommandQueue()?.makeCommandBuffer(), let blit = commands.makeBlitCommandEncoder() else { return }
-        blit.copy(from: raw, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4, sourceSize: MTLSize(width: n, height: n, depth: 1),
-                  to: scratch, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+        guard let raw = device.makeBuffer(length: n * n * 4, options: .storageModePrivate),
+              let encoded = device.makeBuffer(
+                  length: Self.pageBytes,
+                  options: .storageModePrivate
+              ),
+              let commands = device.makeCommandQueue()?.makeCommandBuffer(),
+              let blit = commands.makeBlitCommandEncoder() else { return }
+        blit.copy(
+            from: raw,
+            sourceOffset: 0,
+            sourceBytesPerRow: n * 4,
+            sourceBytesPerImage: n * n * 4,
+            sourceSize: MTLSize(width: n, height: n, depth: 1),
+            to: scratch,
+            destinationSlice: 0,
+            destinationLevel: 0,
+            destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0)
+        )
         blit.generateMipmaps(for: scratch)
         blit.endEncoding()
         encode(into: encoded, commands: commands)
@@ -122,7 +166,8 @@ final class GroundASTC: @unchecked Sendable {
 
     /// Writes something into the first of `texture`'s layers.
     @concurrent nonisolated static func touch(_ texture: any MTLTexture, _ device: any MTLDevice) async {
-        guard let some = device.makeBuffer(length: pageBytes, options: .storageModePrivate), let commands = device.makeCommandQueue()?.makeCommandBuffer(),
+        guard let some = device.makeBuffer(length: pageBytes, options: .storageModePrivate),
+              let commands = device.makeCommandQueue()?.makeCommandBuffer(),
               let e = commands.makeBlitCommandEncoder() else { return }
         blit(some, to: texture, layer: 0, encoder: e)
         e.endEncoding()
@@ -133,12 +178,22 @@ final class GroundASTC: @unchecked Sendable {
     }
 
     /// Blits all 4 pre-encoded ASTC mips from `buffer` into `texture` slice `layer`.
-    nonisolated static func blit(_ buffer: any MTLBuffer, to texture: any MTLTexture, layer: Int, encoder: any MTLBlitCommandEncoder) {
+    nonisolated static func blit(
+        _ buffer: any MTLBuffer,
+        to texture: any MTLTexture,
+        layer: Int,
+        encoder: any MTLBlitCommandEncoder
+    ) {
         for m in Self.mips {
             encoder.copy(
-                from: buffer, sourceOffset: m.offset, sourceBytesPerRow: m.bytesPerRow, sourceBytesPerImage: m.bytesPerImage,
+                from: buffer, sourceOffset: m.offset, sourceBytesPerRow: m.bytesPerRow,
+                sourceBytesPerImage: m.bytesPerImage,
                 sourceSize: MTLSize(width: m.width, height: m.height, depth: 1),
-                to: texture, destinationSlice: layer, destinationLevel: m.level, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0)
+                to: texture, destinationSlice: layer, destinationLevel: m.level, destinationOrigin: MTLOrigin(
+                    x: 0,
+                    y: 0,
+                    z: 0
+                )
             )
         }
     }

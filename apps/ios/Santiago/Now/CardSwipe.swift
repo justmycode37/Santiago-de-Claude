@@ -44,15 +44,20 @@ final class CardSwipe {
     func leave(_ then: @escaping () -> Void) {
         guard !isLeaving else { return }
         isLeaving = true
-        withAnimation(.easeOut(duration: 0.18), completionCriteria: .logicallyComplete) { x = -rules.width - 24 } completion: { then() }
+        withAnimation(.easeOut(duration: 0.18), completionCriteria: .logicallyComplete) { x = -rules.width - 24
+        } completion: { then() }
     }
 
     /// In its place.
-    func begin() { (x, isPast, isLeaving) = (0, false, false) }
+    func begin() {
+        (x, isPast, isLeaving) = (0, false, false)
+    }
 
     #if DEBUG
-    /// Half way, for a picture.
-    func hold(at x: CGFloat) { (self.x, isPast) = (x, rules.share(x) >= 1) }
+        /// Half way, for a picture.
+        func hold(at x: CGFloat) {
+            (self.x, isPast) = (x, rules.share(x) >= 1)
+        }
     #endif
 }
 
@@ -64,7 +69,9 @@ final class CardSwipes {
     /// The page is being scrolled, or still runs on: a finger lifted now has tapped nothing.
     @ObservationIgnored var isScrolling = false
 
-    static func motion(_ still: Bool) -> Animation { still ? .easeOut(duration: 0.12) : .smooth(duration: 0.3) }
+    static func motion(_ still: Bool) -> Animation {
+        still ? .easeOut(duration: 0.12) : .smooth(duration: 0.3)
+    }
 
     func settle(_ s: CardSwipe, open isOpen: Bool, still: Bool) {
         if open !== s, isOpen { close(still: still) }
@@ -79,7 +86,9 @@ final class CardSwipes {
     }
 
     /// Its card goes: with none open, the others take taps again.
-    func gone(_ s: CardSwipe) { if open === s { open = nil } }
+    func gone(_ s: CardSwipe) {
+        if open === s { open = nil }
+    }
 
     /// The card's own.
     func of(_ id: String) -> CardSwipe {
@@ -118,7 +127,9 @@ struct ClosesCards: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onScrollPhaseChange { _, phase in
-                swipes.isScrolling = phase == .interacting || phase == .decelerating // (`tracking` is a finger that only rests on it, as in a tap)
+                swipes
+                    .isScrolling = phase == .interacting || phase ==
+                    .decelerating // (`tracking` is a finger that only rests on it, as in a tap)
                 if phase == .interacting { swipes.close(still: still) }
             }
             // (after the buttons: the bin's tap is the bin's, and a card has a cover of its own for this)
@@ -146,11 +157,28 @@ struct SwipeCard: ViewModifier {
         content
             .overlay {
                 // (with one open the first tap on any card only closes it)
-                if swipes.open != nil { Color.clear.contentShape(shape).onTapGesture { swipes.close(still: still) }.accessibilityHidden(true) }
+                if swipes
+                    .open !=
+                    nil
+                {
+                    Color.clear.contentShape(shape).onTapGesture { swipes.close(still: still) }
+                        .accessibilityHidden(true)
+                }
             }
             .modifier(Slid(swipe: swipe, shape: shape))
-            .background { SwipeGround(swipe: swipe, shape: shape, isPinned: isPinned, isOpen: swipes.open === swipe, still: still) { if !swipe.isDragged { delete() } } }
-            .gesture(CardPan(swipe: swipe, menu: app.menu, isRightToLeft: direction == .rightToLeft, begins: { swipes.close(swipe, still: still) }) { rest in
+            .background { SwipeGround(
+                swipe: swipe,
+                shape: shape,
+                isPinned: isPinned,
+                isOpen: swipes.open === swipe,
+                still: still
+            ) { if !swipe.isDragged { delete() } } }
+            .gesture(CardPan(
+                swipe: swipe,
+                menu: app.menu,
+                isRightToLeft: direction == .rightToLeft,
+                begins: { swipes.close(swipe, still: still) }
+            ) { rest in
                 switch rest {
                 case .closed, .open: swipes.settle(swipe, open: rest == .open, still: still)
                 case .deleted: delete()
@@ -159,11 +187,14 @@ struct SwipeCard: ViewModifier {
                     pin()
                 }
             })
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { swipe.rules = SwipeRules(width: $0, goesAtOnce: goesAtOnce) }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { swipe.rules = SwipeRules(
+                width: $0,
+                goesAtOnce: goesAtOnce
+            ) }
             .onAppear {
                 swipe.begin()
                 #if DEBUG
-                if let x = NowScenes.swiped(id) { swipe.hold(at: x) }
+                    if let x = NowScenes.swiped(id) { swipe.hold(at: x) }
                 #endif
             }
             .onDisappear {
@@ -178,7 +209,9 @@ private struct Slid: ViewModifier {
     let swipe: CardSwipe
     let shape: RoundedRectangle
 
-    func body(content: Content) -> some View { content.modifier(At(x: swipe.x, shape: shape)) }
+    func body(content: Content) -> some View {
+        content.modifier(At(x: swipe.x, shape: shape))
+    }
 
     private struct At: ViewModifier, Animatable {
         var x: CGFloat
@@ -202,7 +235,15 @@ private struct SwipeGround: View {
     let still: Bool
     let delete: () -> Void
 
-    var body: some View { At(x: swipe.x, isPast: swipe.isPast, shape: shape, isPinned: isPinned, isOpen: isOpen, still: still, delete: delete) }
+    var body: some View { At(
+        x: swipe.x,
+        isPast: swipe.isPast,
+        shape: shape,
+        isPinned: isPinned,
+        isOpen: isOpen,
+        still: still,
+        delete: delete
+    ) }
 
     private struct At: View, Animatable {
         var x: CGFloat
@@ -230,9 +271,11 @@ private struct SwipeGround: View {
                     }
                     .overlay(alignment: .trailing) {
                         if isOpen {
-                            Button(action: delete) { Color.clear.frame(width: SwipeRules.button).contentShape(Rectangle()) }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Remove")
+                            Button(action: delete) {
+                                Color.clear.frame(width: SwipeRules.button).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Remove")
                         }
                     }
                     .accessibilityHidden(!isOpen)
@@ -250,7 +293,9 @@ private struct CardPan: UIGestureRecognizerRepresentable {
     let begins: () -> Void
     let ends: (SwipeRules.Rest) -> Void
 
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> CardFinger { CardFinger() }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> CardFinger {
+        CardFinger()
+    }
 
     func makeUIGestureRecognizer(context: Context) -> CardPanRecognizer {
         let pan = CardPanRecognizer()
@@ -260,9 +305,18 @@ private struct CardPan: UIGestureRecognizerRepresentable {
         return pan
     }
 
-    func updateUIGestureRecognizer(_ pan: CardPanRecognizer, context: Context) { update(pan, context.coordinator) }
+    func updateUIGestureRecognizer(_ pan: CardPanRecognizer, context: Context) {
+        update(pan, context.coordinator)
+    }
 
-    private func update(_ pan: CardPanRecognizer, _ c: CardFinger) { (pan.swipe, c.swipe, c.menu, c.isRightToLeft) = (swipe, swipe, menu, isRightToLeft) }
+    private func update(_ pan: CardPanRecognizer, _ c: CardFinger) {
+        (pan.swipe, c.swipe, c.menu, c.isRightToLeft) = (
+            swipe,
+            swipe,
+            menu,
+            isRightToLeft
+        )
+    }
 
     func handleUIGestureRecognizerAction(_ pan: CardPanRecognizer, context: Context) {
         let way: CGFloat = isRightToLeft ? -1 : 1
@@ -286,7 +340,8 @@ final class CardPanRecognizer: UIPanGestureRecognizer {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         // (only the first finger begins anew: a second one in the middle of a drag does not make a tap of it)
-        let others = (event.touches(for: self) ?? []).subtracting(touches).filter { $0.phase != .ended && $0.phase != .cancelled }
+        let others = (event.touches(for: self) ?? []).subtracting(touches)
+            .filter { $0.phase != .ended && $0.phase != .cancelled }
         if let t = touches.first, others.isEmpty {
             began = t.location(in: nil)
             swipe?.hasMoved = false
@@ -294,7 +349,8 @@ final class CardPanRecognizer: UIPanGestureRecognizer {
         super.touchesBegan(touches, with: event)
     }
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-        if let t = touches.first?.location(in: nil), hypot(t.x - began.x, t.y - began.y) >= 10 { swipe?.hasMoved = true }
+        if let t = touches.first?.location(in: nil),
+           hypot(t.x - began.x, t.y - began.y) >= 10 { swipe?.hasMoved = true }
         super.touchesMoved(touches, with: event)
     }
 }
@@ -308,7 +364,13 @@ final class CardFinger: NSObject, UIGestureRecognizerDelegate {
         swipe.hasMoved = true
         guard !swipe.isLeaving, menu?.isOpen != true else { return false }
         let window = pan.view?.window ?? pan.view, from = pan.location(in: window).x - pan.translation(in: window).x
-        return SwipeRules.begins(pan.velocity(in: window), from: from, screen: window?.bounds.width ?? 0, isOpen: swipe.x != 0, isRightToLeft: isRightToLeft)
+        return SwipeRules.begins(
+            pan.velocity(in: window),
+            from: from,
+            screen: window?.bounds.width ?? 0,
+            isOpen: swipe.x != 0,
+            isRightToLeft: isRightToLeft
+        )
     }
 
     /// The page's scrolling and the menu wait for the card.

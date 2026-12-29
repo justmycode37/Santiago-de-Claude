@@ -4,6 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.omniroute.santiago.kante.EngineClock
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 import kante.v1.Departure
 import kante.v1.DeparturesRequest
 import kante.v1.DeparturesResponse
@@ -16,9 +19,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.temporal.ChronoUnit
-import java.util.Locale
 
 internal const val BOARD_INITIAL_LIMIT: Int = 12
 internal const val BOARD_PAGE_STEP: Int = 12
@@ -30,9 +30,9 @@ internal const val BOARD_RECENT_CACHE_MS: Long = 60_000L
 internal const val BOARD_STALE_MS: Long = 75_000L
 
 /**
- * Exact delay until the next visible departure-board state transition: a countdown minute flip,
- * a departed row expiring at `depSec + 31 s`, or the board crossing [BOARD_STALE_MS]. Returns null
- * when there are no active rows and no pending stale boundary.
+ * Exact delay until the next visible departure-board state transition: a countdown minute flip, a departed row expiring
+ * at `depSec + 31 s`, or the board crossing [BOARD_STALE_MS]. Returns null when there are no active rows and no pending
+ * stale boundary.
  */
 internal fun nextBoardTickDelayMs(
     rows: List<BoardRow>,
@@ -50,11 +50,12 @@ internal fun nextBoardTickDelayMs(
     for (row in rows) {
         if (row.depSec < engineNowSec - 30L) continue
         val diff = row.depSec - engineNowSec
-        val secUntilChange = if (diff < 60L) {
-            (row.depSec + 31L - engineNowSec).coerceAtLeast(1L)
-        } else {
-            (diff % 60L) + 1L
-        }
+        val secUntilChange =
+            if (diff < 60L) {
+                (row.depSec + 31L - engineNowSec).coerceAtLeast(1L)
+            } else {
+                (diff % 60L) + 1L
+            }
         soonestMs = minOf(soonestMs, secUntilChange * 1_000L)
         if (++seen >= visibleLimit) break
     }
@@ -101,15 +102,16 @@ internal enum class DepartureStatusKind {
     SCHEDULED,
 }
 
-internal fun BoardRow.statusKind(): DepartureStatusKind = when {
-    cancelled -> DepartureStatusKind.CANCELLED
-    platformChanged -> DepartureStatusKind.PLATFORM_CHANGED
-    lateMin > 0 -> DepartureStatusKind.DELAYED
-    earlyMin > 0 -> DepartureStatusKind.EARLY
-    isExtra -> DepartureStatusKind.EXTRA
-    live -> DepartureStatusKind.LIVE_ON_TIME
-    else -> DepartureStatusKind.SCHEDULED
-}
+internal fun BoardRow.statusKind(): DepartureStatusKind =
+    when {
+        cancelled -> DepartureStatusKind.CANCELLED
+        platformChanged -> DepartureStatusKind.PLATFORM_CHANGED
+        lateMin > 0 -> DepartureStatusKind.DELAYED
+        earlyMin > 0 -> DepartureStatusKind.EARLY
+        isExtra -> DepartureStatusKind.EXTRA
+        live -> DepartureStatusKind.LIVE_ON_TIME
+        else -> DepartureStatusKind.SCHEDULED
+    }
 
 internal data class BoardDisruptionSummary(
     val cancelledCount: Int,
@@ -195,12 +197,11 @@ internal data class BoardUiState(
     val isOffline: Boolean = false,
 )
 
-internal fun departureDedupKey(dep: Departure): String =
-    "${dep.tripId}|${dep.serviceDate}|${dep.seq}"
+internal fun departureDedupKey(dep: Departure): String = "${dep.tripId}|${dep.serviceDate}|${dep.seq}"
 
 /**
- * Converts a [DeparturesResponse] into sorted, deduplicated [BoardRow] items,
- * merging quay-specific `top_ups` (so quieter platforms retain departures when filtered).
+ * Converts a [DeparturesResponse] into sorted, deduplicated [BoardRow] items, merging quay-specific `top_ups` (so
+ * quieter platforms retain departures when filtered).
  */
 internal fun mergeDepartures(response: DeparturesResponse): List<BoardRow> {
     val quaysById = response.quaysList.associateBy { it.id }
@@ -221,9 +222,7 @@ internal fun mergeDepartures(response: DeparturesResponse): List<BoardRow> {
         }
     }
 
-    return merged
-        .sortedBy { uint32ToLong(it.dep) }
-        .map { d -> toBoardRow(d, quaysById[d.quayId]) }
+    return merged.sortedBy { uint32ToLong(it.dep) }.map { d -> toBoardRow(d, quaysById[d.quayId]) }
 }
 
 internal fun toBoardRow(d: Departure, quay: Quay?): BoardRow {
@@ -231,11 +230,13 @@ internal fun toBoardRow(d: Departure, quay: Quay?): BoardRow {
     val number = if (d.hasNumber() && d.number.isNotBlank()) d.number.trim() else null
     val depSec = uint32ToLong(d.dep)
     val aimedDepSec = if (d.hasAimedDep()) uint32ToLong(d.aimedDep) else null
+    val delayMin = liveDelayMinutes(aimedDepSec, depSec, d.live)
     val label = quay?.label?.trim().orEmpty()
     val planned = if (d.hasPlannedLabel() && d.plannedLabel.isNotBlank()) d.plannedLabel.trim() else null
     val changed = isPlatformChanged(label, planned)
-    val mode = line?.mode?.takeIf { it != Mode.MODE_UNSPECIFIED }
-        ?: quay?.modesList?.firstOrNull { it != Mode.MODE_UNSPECIFIED }
+    val mode =
+        line?.mode?.takeIf { it != Mode.MODE_UNSPECIFIED }
+            ?: quay?.modesList?.firstOrNull { it != Mode.MODE_UNSPECIFIED }
 
     return BoardRow(
         key = departureDedupKey(d),
@@ -249,7 +250,7 @@ internal fun toBoardRow(d: Departure, quay: Quay?): BoardRow {
         towards = if (d.hasTowards() && d.towards.isNotBlank()) d.towards.trim() else null,
         depSec = depSec,
         aimedDepSec = aimedDepSec,
-        lateMin = delayMinutesFloor(depSec, aimedDepSec, d.live),
+        lateMin = delayMin.coerceAtLeast(0),
         live = d.live,
         cancelled = d.cancelled,
         headwayS = if (d.hasHeadwayS() && d.headwayS > 0) d.headwayS else null,
@@ -263,7 +264,7 @@ internal fun toBoardRow(d: Departure, quay: Quay?): BoardRow {
         nounKey = quayNounKey(quay?.noun ?: kante.v1.QuayNoun.QUAY_NOUN_UNSPECIFIED, mode),
         sectors = if (quay != null && quay.hasSectors() && quay.sectors.isNotBlank()) quay.sectors.trim() else null,
         access = quay?.access ?: QuayAccess.QUAY_ACCESS_UNSPECIFIED,
-        earlyMin = earlyMinutesFloor(depSec, aimedDepSec, d.live),
+        earlyMin = (-delayMin).coerceAtLeast(0),
         isExtra = d.live && !d.hasAimedDep(),
     )
 }
@@ -282,9 +283,9 @@ internal fun buildPlatformFilterOptions(quays: List<Quay>, rows: List<BoardRow>)
         .map { (key, list) ->
             val primary = list.first()
             val mode = primary.modesList.firstOrNull { it != Mode.MODE_UNSPECIFIED }
-            val access = list.map { it.access }
-                .firstOrNull { it != QuayAccess.QUAY_ACCESS_UNSPECIFIED }
-                ?: QuayAccess.QUAY_ACCESS_UNSPECIFIED
+            val access =
+                list.map { it.access }.firstOrNull { it != QuayAccess.QUAY_ACCESS_UNSPECIFIED }
+                    ?: QuayAccess.QUAY_ACCESS_UNSPECIFIED
             val level = list.firstOrNull { it.hasLevel() }?.level
             val sideText = list.firstOrNull { it.hasSide() && it.side.text.isNotBlank() }?.side?.text
             PlatformFilterOption(
@@ -314,9 +315,9 @@ internal fun extractRelatedStations(
 }
 
 /**
- * Drops already-departed rows and applies platform & step-free wheelchair filtering.
- * When filtering by a platform, moved-away departures planned for that platform remain visible
- * with their platform-change warning (matching `platforms.ts`).
+ * Drops already-departed rows and applies platform & step-free wheelchair filtering. When filtering by a platform,
+ * moved-away departures planned for that platform remain visible with their platform-change warning (matching
+ * `platforms.ts`).
  */
 internal fun filterVisibleRows(
     rows: List<BoardRow>,
@@ -326,11 +327,12 @@ internal fun filterVisibleRows(
 ): FilteredBoardResult {
     // Keep rows that haven't departed yet (30 s grace matches Android widget & live boarding feel).
     val active = rows.filter { it.depSec >= nowSec - 30L }
-    val afterWheelchair = if (wheelchairOnly) {
-        active.filter { it.access == QuayAccess.QUAY_ACCESS_AUTONOMOUS }
-    } else {
-        active
-    }
+    val afterWheelchair =
+        if (wheelchairOnly) {
+            active.filter { it.access == QuayAccess.QUAY_ACCESS_AUTONOMOUS }
+        } else {
+            active
+        }
 
     if (selectedPlatformKey.isNullOrEmpty()) {
         return FilteredBoardResult(
@@ -341,8 +343,7 @@ internal fun filterVisibleRows(
     }
 
     val onPlatform = afterWheelchair.filter { row ->
-        row.platformKey == selectedPlatformKey ||
-            (row.platformChanged && row.plannedPlatformKey == selectedPlatformKey)
+        row.platformKey == selectedPlatformKey || (row.platformChanged && row.plannedPlatformKey == selectedPlatformKey)
     }
     if (onPlatform.isNotEmpty() || afterWheelchair.isEmpty()) {
         return FilteredBoardResult(
@@ -365,16 +366,19 @@ internal fun filterVisibleRows(
 internal fun resolvePlatformHint(hint: String?, quays: List<Quay>): String? {
     val h = hint?.trim().orEmpty()
     if (h.isEmpty()) return null
-    quays.firstOrNull { it.id == h || (it.sloid.isNotEmpty() && it.sloid == h) }?.let { q ->
-        return platformKey(q.label).ifEmpty { null }
-    }
+    quays
+        .firstOrNull { it.id == h || (it.sloid.isNotEmpty() && it.sloid == h) }
+        ?.let { q ->
+            return platformKey(q.label).ifEmpty { null }
+        }
     val key = platformKey(h)
     if (key.isEmpty()) return null
     return if (quays.isEmpty() || quays.any { platformKey(it.label) == key }) key else null
 }
 
-internal fun hasWheelchairAccessInfo(quays: List<Quay>): Boolean =
-    quays.any { it.access != QuayAccess.QUAY_ACCESS_UNSPECIFIED }
+internal fun hasWheelchairAccessInfo(quays: List<Quay>): Boolean = quays.any {
+    it.access != QuayAccess.QUAY_ACCESS_UNSPECIFIED
+}
 
 internal fun combineBoardPages(existing: List<BoardRow>, extra: List<BoardRow>): List<BoardRow> {
     val byKey = LinkedHashMap<String, BoardRow>(existing.size + extra.size)
@@ -390,8 +394,8 @@ internal fun combineBoardPages(existing: List<BoardRow>, extra: List<BoardRow>):
  * - Future clock-hour blocks (`"16:00"`, `"17:00"`) for departures >= 60 min ahead in later hours
  * - Next-day rollovers (`"Tomorrow"` or ISO date)
  *
- * When all visible departures fall into a single same-day bucket, returns one section with no heading
- * so dense boards stay completely clutter-free.
+ * When all visible departures fall into a single same-day bucket, returns one section with no heading so dense boards
+ * stay completely clutter-free.
  */
 internal fun groupBoardRows(rows: List<BoardRow>, nowSec: Long): List<BoardSection> {
     if (rows.isEmpty()) return emptyList()
@@ -415,27 +419,28 @@ internal fun groupBoardRows(rows: List<BoardRow>, nowSec: Long): List<BoardSecti
         val date = zdt.toLocalDate()
         val delta = row.depSec - nowSec
         val hourStartSec = zdt.truncatedTo(ChronoUnit.HOURS).toEpochSecond()
-        val tag = when {
-            date.isAfter(today) -> {
-                if (date == tomorrow) {
-                    BucketTag(BoardGroupKind.NEXT_DAY, "day:$date", "Tomorrow", null)
-                } else {
-                    BucketTag(BoardGroupKind.NEXT_DAY, "day:$date", null, date.toString())
+        val tag =
+            when {
+                date.isAfter(today) -> {
+                    if (date == tomorrow) {
+                        BucketTag(BoardGroupKind.NEXT_DAY, "day:$date", "Tomorrow", null)
+                    } else {
+                        BucketTag(BoardGroupKind.NEXT_DAY, "day:$date", null, date.toString())
+                    }
+                }
+                delta < 300L -> {
+                    highestNearHourStartSec = maxOf(highestNearHourStartSec, hourStartSec)
+                    BucketTag(BoardGroupKind.IMMINENT, "imminent", "Leaves now", null)
+                }
+                delta < 3600L || hourStartSec <= highestNearHourStartSec -> {
+                    highestNearHourStartSec = maxOf(highestNearHourStartSec, hourStartSec)
+                    BucketTag(BoardGroupKind.UPCOMING, "upcoming", null, null)
+                }
+                else -> {
+                    val hourStr = String.format(Locale.ROOT, "%02d:00", zdt.hour)
+                    BucketTag(BoardGroupKind.HOUR_BLOCK, "hour:$hourStartSec", null, hourStr)
                 }
             }
-            delta < 300L -> {
-                highestNearHourStartSec = maxOf(highestNearHourStartSec, hourStartSec)
-                BucketTag(BoardGroupKind.IMMINENT, "imminent", "Leaves now", null)
-            }
-            delta < 3600L || hourStartSec <= highestNearHourStartSec -> {
-                highestNearHourStartSec = maxOf(highestNearHourStartSec, hourStartSec)
-                BucketTag(BoardGroupKind.UPCOMING, "upcoming", null, null)
-            }
-            else -> {
-                val hourStr = String.format(Locale.ROOT, "%02d:00", zdt.hour)
-                BucketTag(BoardGroupKind.HOUR_BLOCK, "hour:$hourStartSec", null, hourStr)
-            }
-        }
         val last = rawGroups.lastOrNull()
         if (last != null && last.first.key == tag.key) {
             last.second.add(row)
@@ -464,11 +469,12 @@ internal fun groupBoardRows(rows: List<BoardRow>, nowSec: Long): List<BoardSecti
     val sameDayCount = rawGroups.count { it.first.kind != BoardGroupKind.NEXT_DAY }
 
     return rawGroups.map { (tag, list) ->
-        val resolvedTitle = when {
-            tag.kind == BoardGroupKind.UPCOMING && hasImminent -> "Later"
-            tag.kind == BoardGroupKind.UPCOMING && hasNextDay && sameDayCount == 1 -> "Today"
-            else -> tag.titleKey
-        }
+        val resolvedTitle =
+            when {
+                tag.kind == BoardGroupKind.UPCOMING && hasImminent -> "Later"
+                tag.kind == BoardGroupKind.UPCOMING && hasNextDay && sameDayCount == 1 -> "Today"
+                else -> tag.titleKey
+            }
         BoardSection(
             key = tag.key,
             kind = tag.kind,
@@ -480,9 +486,8 @@ internal fun groupBoardRows(rows: List<BoardRow>, nowSec: Long): List<BoardSecti
 }
 
 /**
- * Coordinates primary board refreshes and later-departure pagination for a single [station],
- * eliminating out-of-order request races and keeping later-page failures isolated from the
- * live board's staleness state.
+ * Coordinates primary board refreshes and later-departure pagination for a single [station], eliminating out-of-order
+ * request races and keeping later-page failures isolated from the live board's staleness state.
  */
 internal class BoardSessionController(
     private val station: Place,
@@ -492,14 +497,12 @@ internal class BoardSessionController(
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val engineNowMs: () -> Long = EngineClock::nowMs,
 ) {
-    var uiState by mutableStateOf(
-        BoardUiState(
-            selectedPlatformKey = initialPlatform
-                ?.takeIf { ':' !in it }
-                ?.let(::platformKey)
-                ?.ifEmpty { null },
-        ),
-    )
+    var uiState by
+        mutableStateOf(
+            BoardUiState(
+                selectedPlatformKey = initialPlatform?.takeIf { ':' !in it }?.let(::platformKey)?.ifEmpty { null },
+            ),
+        )
         private set
 
     private var platformHintPending: Boolean = !initialPlatform.isNullOrBlank()
@@ -528,9 +531,10 @@ internal class BoardSessionController(
 
     fun togglePlatform(key: String) {
         platformHintPending = false
-        uiState = uiState.copy(
-            selectedPlatformKey = if (uiState.selectedPlatformKey == key) null else key,
-        )
+        uiState =
+            uiState.copy(
+                selectedPlatformKey = if (uiState.selectedPlatformKey == key) null else key,
+            )
     }
 
     fun toggleWheelchair() {
@@ -577,10 +581,11 @@ internal class BoardSessionController(
         forceRestart: Boolean = false,
     ): Job? {
         if (hasMoreLocal) {
-            uiState = uiState.copy(
-                visibleLimit = uiState.visibleLimit + BOARD_PAGE_STEP,
-                laterLoadFailed = false,
-            )
+            uiState =
+                uiState.copy(
+                    visibleLimit = uiState.visibleLimit + BOARD_PAGE_STEP,
+                    laterLoadFailed = false,
+                )
             return null
         }
         if (uiState.isLoadingLater && !forceRestart) return laterJob
@@ -607,46 +612,50 @@ internal class BoardSessionController(
                 if (activeCached.isNotEmpty()) {
                     val res = cached.response
                     val resolved = if (res.hasStation()) res.station else station
-                    val hinted = if (platformHintPending && res.quaysList.isNotEmpty()) {
-                        platformHintPending = false
-                        resolvePlatformHint(initialPlatform, res.quaysList) ?: uiState.selectedPlatformKey
-                    } else {
-                        uiState.selectedPlatformKey
-                    }
-                    uiState = uiState.copy(
-                        selectedPlatformKey = hinted,
-                        isLoading = false,
-                        isRefreshing = true,
-                        isLoadingLater = false,
-                        laterLoadFailed = false,
-                        error = null,
-                        isOffline = false,
-                        resolvedStation = resolved,
-                        realtime = res.realtime,
-                        allRows = cached.rows,
-                        quays = res.quaysList,
-                        platformOptions = buildPlatformFilterOptions(res.quaysList, cached.rows),
-                        relatedStations = extractRelatedStations(resolved.id.ifEmpty { station.id }, res.quaysList),
-                        lastLoadedMs = cached.atMs,
-                        hasMoreServerPages = res.departuresList.size >= BOARD_SERVER_LIMIT / 2,
-                    )
+                    val hinted =
+                        if (platformHintPending && res.quaysList.isNotEmpty()) {
+                            platformHintPending = false
+                            resolvePlatformHint(initialPlatform, res.quaysList) ?: uiState.selectedPlatformKey
+                        } else {
+                            uiState.selectedPlatformKey
+                        }
+                    uiState =
+                        uiState.copy(
+                            selectedPlatformKey = hinted,
+                            isLoading = false,
+                            isRefreshing = true,
+                            isLoadingLater = false,
+                            laterLoadFailed = false,
+                            error = null,
+                            isOffline = false,
+                            resolvedStation = resolved,
+                            realtime = res.realtime,
+                            allRows = cached.rows,
+                            quays = res.quaysList,
+                            platformOptions = buildPlatformFilterOptions(res.quaysList, cached.rows),
+                            relatedStations = extractRelatedStations(resolved.id.ifEmpty { station.id }, res.quaysList),
+                            lastLoadedMs = cached.atMs,
+                            hasMoreServerPages = res.departuresList.size >= BOARD_SERVER_LIMIT / 2,
+                        )
                 } else {
-                    uiState = uiState.copy(
+                    uiState =
+                        uiState.copy(
+                            isLoading = uiState.allRows.isEmpty(),
+                            isRefreshing = uiState.allRows.isNotEmpty(),
+                            isLoadingLater = false,
+                            laterLoadFailed = false,
+                            error = null,
+                        )
+                }
+            } else {
+                uiState =
+                    uiState.copy(
                         isLoading = uiState.allRows.isEmpty(),
                         isRefreshing = uiState.allRows.isNotEmpty(),
                         isLoadingLater = false,
                         laterLoadFailed = false,
                         error = null,
                     )
-                }
-            } else {
-                uiState = uiState.copy(
-                    isLoading = uiState.allRows.isEmpty(),
-                    isRefreshing = uiState.allRows.isNotEmpty(),
-                    isLoadingLater = false,
-                    laterLoadFailed = false,
-                    error = null,
-                )
             }
         } else {
             uiState = uiState.copy(isRefreshing = true)
@@ -670,11 +679,12 @@ internal class BoardSessionController(
                 pagedTailRows = preservedTail
                 // Fresh primary rows overwrite any overlapping keys from older paged pages.
                 mergedRows = if (preservedTail.isEmpty()) rows else combineBoardPages(preservedTail, rows)
-                nextHasMorePages = when {
-                    serverPagesExhausted -> false
-                    hasLoadedLaterPages -> uiState.hasMoreServerPages
-                    else -> primaryHasMore
-                }
+                nextHasMorePages =
+                    when {
+                        serverPagesExhausted -> false
+                        hasLoadedLaterPages -> uiState.hasMoreServerPages
+                        else -> primaryHasMore
+                    }
             } else {
                 pagedTailRows = emptyList()
                 hasLoadedLaterPages = false
@@ -683,29 +693,31 @@ internal class BoardSessionController(
                 nextHasMorePages = primaryHasMore
             }
             answeredPrimaryGen = myGen
-            val hintedKey = if (platformHintPending) {
-                platformHintPending = false
-                resolvePlatformHint(initialPlatform, response.quaysList) ?: uiState.selectedPlatformKey
-            } else {
-                uiState.selectedPlatformKey
-            }
-            uiState = uiState.copy(
-                selectedPlatformKey = hintedKey,
-                isLoading = false,
-                isRefreshing = false,
-                error = null,
-                staleSinceMs = null,
-                isOffline = false,
-                laterLoadFailed = if (silent) uiState.laterLoadFailed else false,
-                resolvedStation = resolved,
-                realtime = response.realtime,
-                allRows = mergedRows,
-                quays = response.quaysList,
-                platformOptions = buildPlatformFilterOptions(response.quaysList, mergedRows),
-                relatedStations = extractRelatedStations(canonicalId, response.quaysList),
-                lastLoadedMs = loadedAt,
-                hasMoreServerPages = nextHasMorePages,
-            )
+            val hintedKey =
+                if (platformHintPending) {
+                    platformHintPending = false
+                    resolvePlatformHint(initialPlatform, response.quaysList) ?: uiState.selectedPlatformKey
+                } else {
+                    uiState.selectedPlatformKey
+                }
+            uiState =
+                uiState.copy(
+                    selectedPlatformKey = hintedKey,
+                    isLoading = false,
+                    isRefreshing = false,
+                    error = null,
+                    staleSinceMs = null,
+                    isOffline = false,
+                    laterLoadFailed = if (silent) uiState.laterLoadFailed else false,
+                    resolvedStation = resolved,
+                    realtime = response.realtime,
+                    allRows = mergedRows,
+                    quays = response.quaysList,
+                    platformOptions = buildPlatformFilterOptions(response.quaysList, mergedRows),
+                    relatedStations = extractRelatedStations(canonicalId, response.quaysList),
+                    lastLoadedMs = loadedAt,
+                    hasMoreServerPages = nextHasMorePages,
+                )
             return loadedAt
         } catch (ce: CancellationException) {
             if (myGen == primaryGen) {
@@ -716,26 +728,28 @@ internal class BoardSessionController(
             if (myGen != primaryGen) return null
             val offlineNow = isOffline ?: networkOffline
             val hadRows = uiState.allRows.isNotEmpty()
-            uiState = if (hadRows) {
-                uiState.copy(
-                    isLoading = false,
-                    isRefreshing = false,
-                    isOffline = offlineNow,
-                    staleSinceMs = uiState.staleSinceMs ?: uiState.lastLoadedMs ?: clockMs(),
-                )
-            } else {
-                val message = when {
-                    offlineNow -> "No connection"
-                    classifyRpcFailure(err) == RpcFailureKind.NOT_FOUND -> "Stop not found"
-                    else -> "Departures could not be loaded."
+            uiState =
+                if (hadRows) {
+                    uiState.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        isOffline = offlineNow,
+                        staleSinceMs = uiState.staleSinceMs ?: uiState.lastLoadedMs ?: clockMs(),
+                    )
+                } else {
+                    val message =
+                        when {
+                            offlineNow -> "No connection"
+                            classifyRpcFailure(err) == RpcFailureKind.NOT_FOUND -> "Stop not found"
+                            else -> "Departures could not be loaded."
+                        }
+                    uiState.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        isOffline = offlineNow,
+                        error = message,
+                    )
                 }
-                uiState.copy(
-                    isLoading = false,
-                    isRefreshing = false,
-                    isOffline = offlineNow,
-                    error = message,
-                )
-            }
             return null
         }
     }
@@ -746,25 +760,28 @@ internal class BoardSessionController(
         val startPrimaryGen = primaryGen
         uiState = uiState.copy(isLoadingLater = true, laterLoadFailed = false)
         try {
-            val extraRes = fetchDeparturesWithFallback(
-                dataSource = dataSource,
-                stationId = station.id,
-                fromTimeSec = lastDep + 1L,
-                limit = BOARD_SERVER_LIMIT,
-                topUp = 0,
-            )
+            val extraRes =
+                fetchDeparturesWithFallback(
+                    dataSource = dataSource,
+                    stationId = station.id,
+                    fromTimeSec = lastDep + 1L,
+                    limit = BOARD_SERVER_LIMIT,
+                    topUp = 0,
+                )
             if (myLaterGen != laterGen) return false
             val extraRows = mergeDepartures(extraRes)
             val pagedKeys = pagedTailRows.mapTo(HashSet(pagedTailRows.size)) { it.key }
-            val primaryKeys = uiState.allRows.mapNotNullTo(HashSet(uiState.allRows.size)) { row ->
-                if (row.key in pagedKeys) null else row.key
-            }
+            val primaryKeys =
+                uiState.allRows.mapNotNullTo(HashSet(uiState.allRows.size)) { row ->
+                    if (row.key in pagedKeys) null else row.key
+                }
             val primaryAdvanced = primaryGen != startPrimaryGen
-            val rowsToApply = if (primaryAdvanced) {
-                extraRows.filterNot { it.key in primaryKeys }
-            } else {
-                extraRows
-            }
+            val rowsToApply =
+                if (primaryAdvanced) {
+                    extraRows.filterNot { it.key in primaryKeys }
+                } else {
+                    extraRows
+                }
             val combined = combineBoardPages(uiState.allRows, rowsToApply)
             val added = combined.size > uiState.allRows.size
             val tailUpdates = extraRows.filterNot { it.key in primaryKeys }
@@ -774,22 +791,23 @@ internal class BoardSessionController(
             serverPagesExhausted = !morePages
             val quays = uiState.quays.ifEmpty { extraRes.quaysList }
             val offlineNow = isOffline ?: networkOffline
-            // Live data can be back before the next refresh: the header says so once such a page is on the board. A page
+            // Live data can be back before the next refresh: the header says so once such a page is on the board. A
+            // page
             // never takes it away (the rows above keep their live times until a refresh answers), and one asked before
             // the answer now shown has nothing newer to say.
-            val liveReturned =
-                extraRes.realtime && rowsToApply.isNotEmpty() && answeredPrimaryGen <= startPrimaryGen
-            uiState = uiState.copy(
-                isLoadingLater = false,
-                realtime = uiState.realtime || liveReturned,
-                laterLoadFailed = false,
-                isOffline = if (uiState.staleSinceMs == null) false else offlineNow,
-                allRows = combined,
-                quays = quays,
-                platformOptions = buildPlatformFilterOptions(quays, combined),
-                visibleLimit = uiState.visibleLimit + BOARD_PAGE_STEP,
-                hasMoreServerPages = morePages,
-            )
+            val liveReturned = extraRes.realtime && rowsToApply.isNotEmpty() && answeredPrimaryGen <= startPrimaryGen
+            uiState =
+                uiState.copy(
+                    isLoadingLater = false,
+                    realtime = uiState.realtime || liveReturned,
+                    laterLoadFailed = false,
+                    isOffline = if (uiState.staleSinceMs == null) false else offlineNow,
+                    allRows = combined,
+                    quays = quays,
+                    platformOptions = buildPlatformFilterOptions(quays, combined),
+                    visibleLimit = uiState.visibleLimit + BOARD_PAGE_STEP,
+                    hasMoreServerPages = morePages,
+                )
             return true
         } catch (ce: CancellationException) {
             if (myLaterGen == laterGen) {
@@ -799,10 +817,11 @@ internal class BoardSessionController(
         } catch (_: Throwable) {
             if (myLaterGen != laterGen) return false
             // Keep existing live rows healthy (never set staleSinceMs); surface inline pagination retry instead.
-            uiState = uiState.copy(
-                isLoadingLater = false,
-                laterLoadFailed = true,
-            )
+            uiState =
+                uiState.copy(
+                    isLoadingLater = false,
+                    laterLoadFailed = true,
+                )
             return false
         }
     }
@@ -852,8 +871,8 @@ internal object SharedBoardCache {
 }
 
 /**
- * Fetches departures for [stationId], falling back to the non-`Parent` station ID when the engine
- * refuses a `st:Parentch:1:sloid:...` ID (matching `engine-departures.ts`).
+ * Fetches departures for [stationId], falling back to the non-`Parent` station ID when the engine refuses a
+ * `st:Parentch:1:sloid:...` ID (matching `engine-departures.ts`).
  */
 internal suspend fun fetchDeparturesWithFallback(
     dataSource: BoardDataSource,
@@ -863,10 +882,7 @@ internal suspend fun fetchDeparturesWithFallback(
     topUp: Int = BOARD_TOP_UP_LIMIT,
 ): DeparturesResponse {
     fun buildReq(id: String): DeparturesRequest {
-        val builder = DeparturesRequest.newBuilder()
-            .setStation(id)
-            .setLimit(limit)
-            .setTopUp(topUp)
+        val builder = DeparturesRequest.newBuilder().setStation(id).setLimit(limit).setTopUp(topUp)
         if (fromTimeSec != null) {
             builder.setTime(fromTimeSec.toInt())
         }

@@ -60,15 +60,13 @@ source: their 20 stations all have 8-9 Commons photos.
   hands their bytes to the worker. Scan's own reader (`apps/web/scan-bench.html`, no AR camera) ends with its worker when Scan
   closes; with the AR camera's reader, Scan's readings still waiting are skipped. Without a worker the models open
   on the page, with the same results.
-- `layoutOf()` turns PP-OCR's lines into words: each line split at its spaces, a word's box the share of the line
-  its characters take, its confidence the line's score × 100. The stop name is the biggest text on a sign;
-  destinations under it are smaller. All words count for matching names; the typical text size uses confident
-  words only.
+- What a sign says is worked out by the rules shared with the phones ([ar-matching.md](ar-matching.md)), asked in `useText()`:
+  which stop it names, whether that is sure, which edge, how many of the stop's lines are on it, the plate around the
+  name, and a stop far away.
 - One latin recogniser reads German, French and Italian signs, light-on-dark and dark-on-light alike, so there is
   no language to pick and no inverted second reading. A photo is read once.
-- Every reading is sent to the app as a `scan:text` event (`{ text, tap }`, lines in reading order);
-  platform/bay words are parsed with `SIGNLOC.parse` (signloc.ts) when it is loaded. A bay letter counts only
-  next to a word like Kante, Gleis or Voie, so a bare "A" on a pole does not.
+- Every reading is sent to the app as a `scan:text` event (`{ text, tap }`, lines in reading order), for indoor
+  positioning.
 
 ## Tested
 
@@ -79,7 +77,7 @@ no verdict at the Aarau bus station (several bays close together). Missed: signs
 scenes, small angled signs) stay "Nearby".
 
 On 162 Commons photos of Swiss stop signs (`tools/scan-ocr-bench/`), with GPS at the stop: the right stop recognised
-from 106 with PP-OCR, 77 with Tesseract.js (which Scan used before), each of de/fr/it better; no wrong stop with
+from 118. Before the matching was shared, from 106 with PP-OCR, 77 with Tesseract.js (which Scan used before), each of de/fr/it better; no wrong stop with
 either; about the same time per photo on a desktop (Node, one thread). None of the 10 platform letters was taken
 from a sign (bare letters, see above). Not measured: speed on phones, and live video.
 
@@ -92,12 +90,10 @@ with the CPU slowed 4×, about a phone's), the three of a photo one task of 1.8�
 
 | Piece | Where | What it does |
 | --- | --- | --- |
-| Sign layout | `layoutOf()`, `locateName()`, `signRegion()` in `stopvision.ts` | PP-OCR lines → words with picture-pixel boxes; where a name is written; the sign plate around it |
 | Highlight overlay | `drawHighlight()` | Outline + dim + label for any box in picture pixels on a `object-fit: cover` video or image |
 | Side of the road | `sideOf()`, `standing()` | Which of two facing edges you are at, from GPS + accuracy (abstains when unclear) |
 | Edge names | `edgeName()`, `towards()` | "Bay A (towards …)" / "the stop towards …" from data/stops/platforms.js + GTFS lines |
 | Next boarding point | `route` hook in `index.html` | The next ride of the journey under way: stop, edge index (also for Kante journeys), line, time, whether the edge is confirmed |
 | Live boarding check | `checkRoute()` + `due` hook | Ties a ride to an edge with Kante `Due` (quay label or departure bearing) |
-| Sign/GPS conflict | in `useText()` | A big, distinctive stop name far from the GPS fix |
 | Text events | `scan:text` | Everything Scan reads, for other features (indoor positioning) |
-| Word events | `scan:words` | Every word of each reading with its box in picture pixels and confidence (`ScanWordsDetail`), e.g. for vehicle displays (`ARCORE.read`) |
+| What was read | `scan:words` | Every line of each reading, how sure and its box as shares of the picture (`ScanTextsDetail`), e.g. for vehicle displays |

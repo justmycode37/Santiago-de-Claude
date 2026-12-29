@@ -1,0 +1,19 @@
+# Where programs of the trip server's users may connect to: the internet's HTTPS and names. Not the other services of this
+# machine, the home network or the tailnet. Answers to who asked them are let through.
+table inet kante
+delete table inet kante
+table inet kante {
+  chain out {
+    type filter hook output priority filter; policy accept;
+    # Only theirs is looked at. (What the kernel itself sends has no user: "not theirs: accept" would stop its IPv6.)
+    meta skuid { "kante", "kante-in" } jump theirs
+  }
+  chain theirs {
+    ct state established,related accept
+    ip daddr 127.0.0.53 meta l4proto { tcp, udp } th dport 53 accept
+    ip daddr 127.0.0.1 tcp dport { 8479, 8480 } accept
+    ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3 } reject
+    meta nfproto ipv4 tcp dport 443 accept
+    reject
+  }
+}

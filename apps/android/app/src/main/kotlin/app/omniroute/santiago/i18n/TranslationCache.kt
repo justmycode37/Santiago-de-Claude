@@ -4,7 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Bounded on-device cache of machine-translated static UI labels (`apps/web/src/translate.ts` `CACHE_KEY` / `CACHE_MAX`).
+ * Bounded on-device cache of machine-translated static UI labels (`apps/web/src/translate.ts` `CACHE_KEY` /
+ * `CACHE_MAX`).
  *
  * Only keys present in the static allowlist are ever stored or restored, and cached values pass through
  * [TranslateRules.applyFixes] on read.
@@ -24,53 +25,56 @@ internal class TranslationCache(
 
     private val lock = Any()
 
-    fun load(language: String, allowlist: Set<String>): Map<String, String> = synchronized(lock) {
-        if (language in BUNDLED_LANGUAGES || allowlist.isEmpty()) return emptyMap()
-        val out = LinkedHashMap<String, String>()
+    fun load(language: String, allowlist: Set<String>): Map<String, String> =
+        synchronized(lock) {
+            if (language in BUNDLED_LANGUAGES || allowlist.isEmpty()) return emptyMap()
+            val out = LinkedHashMap<String, String>()
 
-        // Optional web-format cache (`{ "lang": "es", "items": [["en", "tr"], ...] }`) if present in store.
-        store[LEGACY_WEB_KEY]?.let { legacy ->
-            runCatching {
-                val obj = JSONObject(legacy)
-                if (obj.optString("lang") == language) {
-                    readPairs(obj.optJSONArray("items"), language, allowlist, out)
+            // Optional web-format cache (`{ "lang": "es", "items": [["en", "tr"], ...] }`) if present in store.
+            store[LEGACY_WEB_KEY]?.let { legacy ->
+                runCatching {
+                    val obj = JSONObject(legacy)
+                    if (obj.optString("lang") == language) {
+                        readPairs(obj.optJSONArray("items"), language, allowlist, out)
+                    }
+                }
+            }
+
+            store[PREFIX + language]?.let { raw ->
+                runCatching {
+                    readPairs(JSONArray(raw), language, allowlist, out)
+                }
+            }
+            trimToMax(out)
+            return HashMap(out)
+        }
+
+    fun save(language: String, entries: Map<String, String>, allowlist: Set<String>) =
+        synchronized(lock) {
+            if (language in BUNDLED_LANGUAGES || allowlist.isEmpty()) return@synchronized
+            val bounded = LinkedHashMap<String, String>()
+            for ((en, tr) in entries) {
+                if (en in allowlist && TranslateRules.isSafeStaticKey(en) && tr.isNotEmpty()) {
+                    bounded[en] = tr
+                }
+            }
+            trimToMax(bounded)
+            val array = JSONArray()
+            for ((en, tr) in bounded) {
+                array.put(JSONArray().put(en).put(tr))
+            }
+            store.put(PREFIX + language, array.toString())
+            touchLanguageOrder(language)
+        }
+
+    fun clearAll() =
+        synchronized(lock) {
+            for (key in store.keys()) {
+                if (key.startsWith(PREFIX) || key == ORDER_KEY || key == LEGACY_WEB_KEY) {
+                    store.put(key, null)
                 }
             }
         }
-
-        store[PREFIX + language]?.let { raw ->
-            runCatching {
-                readPairs(JSONArray(raw), language, allowlist, out)
-            }
-        }
-        trimToMax(out)
-        return HashMap(out)
-    }
-
-    fun save(language: String, entries: Map<String, String>, allowlist: Set<String>) = synchronized(lock) {
-        if (language in BUNDLED_LANGUAGES || allowlist.isEmpty()) return@synchronized
-        val bounded = LinkedHashMap<String, String>()
-        for ((en, tr) in entries) {
-            if (en in allowlist && TranslateRules.isSafeStaticKey(en) && tr.isNotEmpty()) {
-                bounded[en] = tr
-            }
-        }
-        trimToMax(bounded)
-        val array = JSONArray()
-        for ((en, tr) in bounded) {
-            array.put(JSONArray().put(en).put(tr))
-        }
-        store.put(PREFIX + language, array.toString())
-        touchLanguageOrder(language)
-    }
-
-    fun clearAll() = synchronized(lock) {
-        for (key in store.keys()) {
-            if (key.startsWith(PREFIX) || key == ORDER_KEY || key == LEGACY_WEB_KEY) {
-                store.put(key, null)
-            }
-        }
-    }
 
     private fun readPairs(
         items: JSONArray?,

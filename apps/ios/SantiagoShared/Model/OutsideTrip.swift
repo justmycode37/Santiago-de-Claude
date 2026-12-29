@@ -4,41 +4,52 @@ import Foundation
 nonisolated enum OutsideTrip {
     /// All rides of a journey that can be asked for, one after the other: there are two or three. One the engine does not know is nil; without an answer the
     /// whole of it has failed.
-    static func load(_ j: OutsideJourney, engine: String, send: (URLRequest) async throws -> (Data, URLResponse) = OutsideBoard.send) async throws -> [OutsideJourney.Ride?] {
+    static func load(
+        _ j: OutsideJourney,
+        engine: String,
+        send: (URLRequest) async throws -> (Data, URLResponse) = OutsideBoard.send
+    ) async throws -> [OutsideJourney.Ride?] {
         var out: [OutsideJourney.Ride?] = []
         for r in j.rides {
             guard let ask = r.ask else { out.append(nil); continue }
             guard let request = request(ask, engine: engine) else { throw OutsideBoardError.noAnswer("no address") }
             let (data, response) = try await send(request)
-            do { out.append(try ride(try OutsideBoard.message(data, response), ask)) } catch OutsideBoardError.unknownStop { out.append(nil) }
+            do { out.append(try ride(try OutsideBoard.message(data, response), ask)) } catch OutsideBoardError
+                .unknownStop { out.append(nil) }
         }
         return out
     }
 
     /// Asks for the journeys that need it now, and keeps what came. An ask that failed leaves what was known.
     /// - Returns: what is known of all of them
-    static func ask(_ store: OutsideStore, now: Double, send: (URLRequest) async throws -> (Data, URLResponse) = OutsideBoard.send) async -> [String: OutsideHeard] {
+    static func ask(
+        _ store: OutsideStore,
+        now: Double,
+        send: (URLRequest) async throws -> (Data, URLResponse) = OutsideBoard.send
+    ) async -> [String: OutsideHeard] {
         let heard = store.heard, engine = store.state.engine
         for j in OutsideJourney.due(of: store.journeys.map({ $0.with(heard[$0.id]) }), heard: heard, now: now) {
             var h = heard[j.id] ?? OutsideHeard(tried: now)
             h.tried = now
-            do { (h.rides, h.at, h.fails) = (try await load(j, engine: engine, send: send), now, 0) } catch { h.fails += 1 }
+            do { (h.rides, h.at, h.fails) = (try await load(j, engine: engine, send: send), now, 0) } catch {
+                h.fails += 1
+            }
             store.keep(h, of: j.id)
         }
         return store.heard
     }
 
-    static func request(_ ask: OutsideJourney.Ride.Ask, engine: String) -> URLRequest? {
+    static func request(_ ask: String, engine: String) -> URLRequest? {
         var message = PbWriter()
-        message.string(1, ask.trip)
-        message.string(2, ask.date)
+        message.string(1, ask)
         return OutsideBoard.request("GetTrip", message, engine: engine)
     }
 
-    /// Trip: line 3, headsign 4, number 5, calls 6, cancelled 12. nil where it does not make the two stops. The same as the app's `SavedRide(trip, ask)`:
-    /// OutsideJourneyTests compares the two.
-    static func ride(_ bytes: ArraySlice<UInt8>, _ ask: OutsideJourney.Ride.Ask) throws -> OutsideJourney.Ride? {
-        var r = PbReader(bytes), name = "", own = "", mode: UInt64 = 0, op = "", headsign = "", cancelled = false, a: Call?, b: Call?
+    /// Trip: line 3, headsign 4, number 5, calls 6, cancelled 12, where one gets on 17 and off 18. nil where it does not make the two stops. The same as
+    /// the app's `SavedRide(trip)`: OutsideJourneyTests compares the two.
+    static func ride(_ bytes: ArraySlice<UInt8>, _ ask: String) throws -> OutsideJourney.Ride? {
+        var r = PbReader(bytes), name = "", own = "", mode: UInt64 = 0, op = "", headsign = "", cancelled = false,
+            calls: [Call] = [], from: UInt64?, to: UInt64?
         while let f = try r.next() {
             switch f.number {
             case 3:
@@ -54,32 +65,50 @@ nonisolated enum OutsideTrip {
                 }
             case 4: headsign = try f.string()
             case 6:
-                let c = try Call(f.message())
-                if a == nil, c.seq == ask.from { a = c }
-                if b == nil, c.seq == ask.to { b = c }
+                calls.append(try Call(f.message()))
             case 12: cancelled = f.varint != 0
+            case 17: from = f.varint
+            case 18: to = f.varint
             default: break
             }
         }
-        guard let a, let b, let dep = a.dep ?? a.aimedDep, let arr = b.arr ?? b.aimedArr else { return nil }
+        guard let a = calls.first(where: { $0.seq == from }), let b = calls.first(where: { $0.seq == to }),
+              let dep = a.dep ?? a.aimedDep, let arr = b.arr ?? b.aimedArr else { return nil }
         let upper = own.uppercased(), category = LineColors.shownCategory(as: LineMode(engine: mode), upper)
-        let number = category == upper && name.uppercased().hasPrefix(upper) ? String(name.dropFirst(upper.count)).trimmingCharacters(in: .whitespaces) : name
-        let line = ShownLine(category: category, number: number, operator: op, to: headsign), now = a.platform, plan = a.plannedLabel
-        return OutsideJourney.Ride(label: line.label, category: category, number: number, operator: op, toward: headsign, from: a.station, to: b.station, dep: Double(dep), arr: Double(arr),
-                                   late: a.late(a.dep, a.aimedDep), lateArr: b.late(b.arr, b.aimedArr), platform: now.isEmpty ? nil : now, planned: now.isEmpty || plan.isEmpty || plan == now ? nil : plan,
-                                   kind: line.mode == .boat ? .pier : line.mode == .train || line.mode == .cable ? .platform : .bay,
-                                   trouble: cancelled ? .cancelled : a.skipped ? .from : b.skipped ? .to : nil, ask: ask)
+        let number = category == upper && name.uppercased().hasPrefix(upper) ? String(name.dropFirst(upper.count))
+            .trimmingCharacters(in: .whitespaces) : name
+        let line = ShownLine(category: category, number: number, operator: op, to: headsign), now = a.platform,
+            plan = a.plannedLabel
+        return OutsideJourney.Ride(
+            label: line.label,
+            category: category,
+            number: number,
+            operator: op,
+            toward: headsign,
+            from: a.station,
+            to: b.station,
+            dep: Double(dep),
+            arr: Double(arr),
+            late: a.late(a.dep, a.aimedDep),
+            lateArr: b.late(b.arr, b.aimedArr),
+            platform: now.isEmpty ? nil : now,
+            planned: now.isEmpty || plan.isEmpty || plan == now ? nil : plan,
+            kind: line.mode == .boat ? .pier : line.mode == .train || line.mode == .cable ? .platform : .bay,
+            trouble: cancelled ? .cancelled : a.skipped ? .from : b.skipped ? .to : nil,
+            ask: ask
+        )
     }
 
     /// StopCall: seq 1, quay 2 (station_name 4, label 5), arr 3, dep 4, aimed_arr 5, aimed_dep 6, planned_label 7, skipped 8, live 10.
     private struct Call {
-        var seq: UInt32 = 0, station = "", label = "", arr: UInt64?, dep: UInt64?, aimedArr: UInt64?, aimedDep: UInt64?, planned = "", skipped = false, live = false
+        var seq: UInt64 = 0, station = "", label = "", arr: UInt64?, dep: UInt64?, aimedArr: UInt64?, aimedDep: UInt64?,
+            planned = "", skipped = false, live = false
 
         init(_ message: PbReader) throws {
             var r = message
             while let f = try r.next() {
                 switch f.number {
-                case 1: seq = UInt32(clamping: f.varint)
+                case 1: seq = f.varint
                 case 2:
                     var q = try f.message()
                     while let g = try q.next() {
@@ -105,7 +134,7 @@ nonisolated enum OutsideTrip {
         }
         func late(_ expected: UInt64?, _ aimed: UInt64?) -> Int {
             guard live, let expected, let aimed else { return 0 }
-            return max(0, Int(((Double(expected) - Double(aimed)) / 60).rounded()))
+            return max(0, Int(expected) / 60 - Int(aimed) / 60)
         }
     }
 }

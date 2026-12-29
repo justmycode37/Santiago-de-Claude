@@ -18,20 +18,23 @@ class TripTimeLogicTest {
     @Test
     fun initialDraftSeedsFromExplicitTimeAndPreservesAutumnLaterOffset() {
         // 2026-10-25 02:30 CET (+01:00) is the second occurrence during autumn DST fallback.
-        val secondOccurrence = ZonedDateTime.of(
-            LocalDate.of(2026, 10, 25),
-            LocalTime.of(2, 30),
-            swissZone,
-        ).withLaterOffsetAtOverlap()
+        val secondOccurrence =
+            ZonedDateTime.of(
+                    LocalDate.of(2026, 10, 25),
+                    LocalTime.of(2, 30),
+                    swissZone,
+                )
+                .withLaterOffsetAtOverlap()
 
-        val draft = initialTripTimeDraft(
-            requestedTimeSeconds = secondOccurrence.toEpochSecond().toInt(),
-            requestedArriveBy = true,
-            lastArriveBy = false,
-            activeDepSeconds = null,
-            activeArrSeconds = null,
-            nowMs = Instant.parse("2026-10-24T10:00:00Z").toEpochMilli(),
-        )
+        val draft =
+            initialTripTimeDraft(
+                requestedTimeSeconds = secondOccurrence.toEpochSecond().toInt(),
+                requestedArriveBy = true,
+                lastArriveBy = false,
+                activeDepSeconds = null,
+                activeArrSeconds = null,
+                nowMs = Instant.parse("2026-10-24T10:00:00Z").toEpochMilli(),
+            )
 
         assertEquals(LocalDate.of(2026, 10, 25), draft.date)
         assertEquals(LocalTime.of(2, 30), draft.time)
@@ -47,43 +50,48 @@ class TripTimeLogicTest {
 
     @Test
     fun initialDraftSeedsFromActiveJourneyOrClockUsingRememberedMode() {
-        val depSec = ZonedDateTime.of(LocalDate.of(2026, 12, 17), LocalTime.of(14, 12), swissZone).toEpochSecond().toInt()
-        val arrSec = ZonedDateTime.of(LocalDate.of(2026, 12, 17), LocalTime.of(15, 8), swissZone).toEpochSecond().toInt()
+        val depSec =
+            ZonedDateTime.of(LocalDate.of(2026, 12, 17), LocalTime.of(14, 12), swissZone).toEpochSecond().toInt()
+        val arrSec =
+            ZonedDateTime.of(LocalDate.of(2026, 12, 17), LocalTime.of(15, 8), swissZone).toEpochSecond().toInt()
         // 23:31 UTC is 00:31 next day in Switzerland (CET +01:00).
         val lateUtcMs = Instant.parse("2026-12-15T23:31:00Z").toEpochMilli()
 
-        val fromDep = initialTripTimeDraft(
-            requestedTimeSeconds = null,
-            requestedArriveBy = false,
-            lastArriveBy = false,
-            activeDepSeconds = depSec,
-            activeArrSeconds = arrSec,
-            nowMs = lateUtcMs,
-        )
+        val fromDep =
+            initialTripTimeDraft(
+                requestedTimeSeconds = null,
+                requestedArriveBy = false,
+                lastArriveBy = false,
+                activeDepSeconds = depSec,
+                activeArrSeconds = arrSec,
+                nowMs = lateUtcMs,
+            )
         assertFalse(fromDep.arriveBy)
         assertEquals(LocalDate.of(2026, 12, 17), fromDep.date)
         assertEquals(LocalTime.of(14, 12), fromDep.time)
 
-        val fromArr = initialTripTimeDraft(
-            requestedTimeSeconds = null,
-            requestedArriveBy = false,
-            lastArriveBy = true,
-            activeDepSeconds = depSec,
-            activeArrSeconds = arrSec,
-            nowMs = lateUtcMs,
-        )
+        val fromArr =
+            initialTripTimeDraft(
+                requestedTimeSeconds = null,
+                requestedArriveBy = false,
+                lastArriveBy = true,
+                activeDepSeconds = depSec,
+                activeArrSeconds = arrSec,
+                nowMs = lateUtcMs,
+            )
         assertTrue(fromArr.arriveBy)
         assertEquals(LocalDate.of(2026, 12, 17), fromArr.date)
         assertEquals(LocalTime.of(15, 8), fromArr.time)
 
-        val fromClock = initialTripTimeDraft(
-            requestedTimeSeconds = null,
-            requestedArriveBy = false,
-            lastArriveBy = false,
-            activeDepSeconds = null,
-            activeArrSeconds = null,
-            nowMs = lateUtcMs,
-        )
+        val fromClock =
+            initialTripTimeDraft(
+                requestedTimeSeconds = null,
+                requestedArriveBy = false,
+                lastArriveBy = false,
+                activeDepSeconds = null,
+                activeArrSeconds = null,
+                nowMs = lateUtcMs,
+            )
         assertEquals(LocalDate.of(2026, 12, 16), fromClock.date)
         assertEquals(LocalTime.of(0, 31), fromClock.time)
         assertEquals(LocalDate.of(2026, 12, 16), swissToday(lateUtcMs))
@@ -125,7 +133,10 @@ class TripTimeLogicTest {
         assertEquals(foldDate, second0200.date)
         assertEquals(LocalTime.of(2, 0), second0200.time)
         assertTrue(second0200.preferLaterOverlap)
-        assertEquals(ZoneOffset.ofHours(1), resolveSwissDateTime(second0200.date, second0200.time, second0200.preferLaterOverlap).zoned.offset)
+        assertEquals(
+            ZoneOffset.ofHours(1),
+            resolveSwissDateTime(second0200.date, second0200.time, second0200.preferLaterOverlap).zoned.offset,
+        )
 
         val second0215 = stepSwissMinutes(second0200, 15L)
         assertEquals(LocalTime.of(2, 15), second0215.time)

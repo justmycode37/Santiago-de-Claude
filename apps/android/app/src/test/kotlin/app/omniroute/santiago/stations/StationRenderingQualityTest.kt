@@ -1,14 +1,14 @@
 package app.omniroute.santiago.stations
 
+import javax.microedition.khronos.egl.EGL10
+import kotlin.math.floor
+import kotlin.math.pow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import javax.microedition.khronos.egl.EGL10
-import kotlin.math.floor
-import kotlin.math.pow
 
 /**
  * Pure-logic tests for [StationGlSetup], linear color math, [StationRenderer] lighting profiles & GLSL ES 1.00
@@ -24,10 +24,22 @@ class StationRenderingQualityTest {
         assertEquals(2, StationGlSetup.recommendedSamples(lowMemory = true))
         assertEquals(listOf(3, 2), StationGlSetup.preferredContextVersions().toList())
         // ES 3.0 multisampled FBO activates whenever window MSAA is 0x, and stays off when window MSAA is already >=2x
-        assertEquals(4, StationGlSetup.shouldUseMsaaFbo(windowSamples = 0, isEs3 = true, targetSamples = 4, maxFboSamples = 8))
-        assertEquals(2, StationGlSetup.shouldUseMsaaFbo(windowSamples = 0, isEs3 = true, targetSamples = 4, maxFboSamples = 2))
-        assertEquals(0, StationGlSetup.shouldUseMsaaFbo(windowSamples = 4, isEs3 = true, targetSamples = 4, maxFboSamples = 8))
-        assertEquals(0, StationGlSetup.shouldUseMsaaFbo(windowSamples = 0, isEs3 = false, targetSamples = 4, maxFboSamples = 0))
+        assertEquals(
+            4,
+            StationGlSetup.shouldUseMsaaFbo(windowSamples = 0, isEs3 = true, targetSamples = 4, maxFboSamples = 8),
+        )
+        assertEquals(
+            2,
+            StationGlSetup.shouldUseMsaaFbo(windowSamples = 0, isEs3 = true, targetSamples = 4, maxFboSamples = 2),
+        )
+        assertEquals(
+            0,
+            StationGlSetup.shouldUseMsaaFbo(windowSamples = 4, isEs3 = true, targetSamples = 4, maxFboSamples = 8),
+        )
+        assertEquals(
+            0,
+            StationGlSetup.shouldUseMsaaFbo(windowSamples = 0, isEs3 = false, targetSamples = 4, maxFboSamples = 0),
+        )
         assertEquals(listOf(4, 2, 0), StationGlSetup.sampleFallbackLadder(4))
         assertEquals(listOf(2, 0), StationGlSetup.sampleFallbackLadder(2))
         assertEquals(listOf(0), StationGlSetup.sampleFallbackLadder(0))
@@ -51,7 +63,19 @@ class StationRenderingQualityTest {
         val d24Msaa2 = StationEglTraits(8, 8, 8, 8, depth = 24, stencil = 8, sampleBuffers = 1, samples = 2)
         val d24Msaa4 = StationEglTraits(8, 8, 8, 8, depth = 24, stencil = 8, sampleBuffers = 1, samples = 4)
         val d24Msaa8 = StationEglTraits(8, 8, 8, 8, depth = 24, stencil = 8, sampleBuffers = 1, samples = 8)
-        val d24Csaa = StationEglTraits(8, 8, 8, 8, depth = 24, stencil = 8, sampleBuffers = 0, samples = 0, coverageBuffers = 1, coverageSamples = 2)
+        val d24Csaa =
+            StationEglTraits(
+                8,
+                8,
+                8,
+                8,
+                depth = 24,
+                stencil = 8,
+                sampleBuffers = 0,
+                samples = 0,
+                coverageBuffers = 1,
+                coverageSamples = 2,
+            )
         val d16Msaa4 = StationEglTraits(8, 8, 8, 8, depth = 16, stencil = 8, sampleBuffers = 1, samples = 4)
         val slowMsaa4 = d24Msaa4.copy(caveat = StationGlSetup.EGL_SLOW_CONFIG)
         val noStencil = StationEglTraits(8, 8, 8, 8, depth = 24, stencil = 0, sampleBuffers = 1, samples = 4)
@@ -65,7 +89,8 @@ class StationRenderingQualityTest {
         assertEquals(0, StationGlSetup.selectBestIndex(listOf(d24NoMsaa, d16Msaa4), 4))
         // Low-memory target=2 prefers 2x over 4x to cap tile memory
         assertEquals(0, StationGlSetup.selectBestIndex(listOf(d24Msaa2, d24Msaa4), 2))
-        // Hardware-conformant config beats slow caveat, yet slow config is still accepted when it is the only option (SwiftShader)
+        // Hardware-conformant config beats slow caveat, yet slow config is still accepted when it is the only option
+        // (SwiftShader)
         assertEquals(0, StationGlSetup.selectBestIndex(listOf(d24NoMsaa, slowMsaa4), 4))
         assertEquals(0, StationGlSetup.selectBestIndex(listOf(slowMsaa4), 4))
         // Explicit target=0 prefers non-MSAA
@@ -93,20 +118,27 @@ class StationRenderingQualityTest {
         assertTrue(((half shr 16) and 0xFF) in 185..190)
 
         // Multi-level ramp separates below-ground levels AND upper decks while staying darker than the light backdrop
-        val levels = listOf(
-            Station3D.Level(-2.0, -9.0, "RBS"),
-            Station3D.Level(-1.0, -4.5, "Passage"),
-            Station3D.Level(0.0, 0.0, "Street"),
-            Station3D.Level(1.0, 4.5, "Bridge"),
-            Station3D.Level(2.0, 9.0, "Deck"),
-        )
+        val levels =
+            listOf(
+                Station3D.Level(-2.0, -9.0, "RBS"),
+                Station3D.Level(-1.0, -4.5, "Passage"),
+                Station3D.Level(0.0, 0.0, "Street"),
+                Station3D.Level(1.0, 4.5, "Bridge"),
+                Station3D.Level(2.0, 9.0, "Deck"),
+            )
         val lightColors = levels.map { StationGeometry.levelColour(levels, it.id, StationPalette.LIGHT) }
         assertEquals(levels.size, lightColors.distinct().size)
         val bgLum = luminance(StationPalette.LIGHT.background)
         for (k in 1 until lightColors.size) {
-            assertTrue("Expected ascending luminance from level ${levels[k - 1].id} to ${levels[k].id}", luminance(lightColors[k]) > luminance(lightColors[k - 1]))
+            assertTrue(
+                "Expected ascending luminance from level ${levels[k - 1].id} to ${levels[k].id}",
+                luminance(lightColors[k]) > luminance(lightColors[k - 1]),
+            )
         }
-        assertTrue("Topmost deck must remain visually separated from light backdrop", bgLum - luminance(lightColors.last()) > 0.04)
+        assertTrue(
+            "Topmost deck must remain visually separated from light backdrop",
+            bgLum - luminance(lightColors.last()) > 0.04,
+        )
 
         val darkColors = levels.map { StationGeometry.levelColour(levels, it.id, StationPalette.DARK) }
         assertEquals(levels.size, darkColors.distinct().size)
@@ -132,7 +164,8 @@ class StationRenderingQualityTest {
         assertEquals(2.2f, darkOver.hemiIntensity, 1e-6f)
         assertEquals(1.4f, darkOver.sunIntensity, 1e-6f)
 
-        // First-person outdoor has crisp daylight sun + cool fill; underground softens sun while keeping orthogonal corner separation
+        // First-person outdoor has crisp daylight sun + cool fill; underground softens sun while keeping orthogonal
+        // corner separation
         assertTrue(povLightOutdoor.sunIntensity > 1.1f)
         assertTrue(povLightOutdoor.sunIntensity > povLightUnder.sunIntensity)
         assertTrue(povLightUnder.sunIntensity > 0.7f)
@@ -140,30 +173,49 @@ class StationRenderingQualityTest {
         assertTrue(povLightUnder.fillIntensity >= 0.20f)
         assertTrue(povDarkOutdoor.sunIntensity > povDarkUnder.sunIntensity)
 
-        // Horizontal irradiance in both light overhead and light outdoor POV stays below 1.0 so stone floors never blow out
-        val horizOverhead = (0.975f * lightMsaa.hemiIntensity + 0.67f * lightMsaa.sunIntensity + 0.22f * lightMsaa.fillIntensity) / 3.14159f
-        val horizPovOut = (0.98f * povLightOutdoor.hemiIntensity + 0.67f * povLightOutdoor.sunIntensity + 0.22f * povLightOutdoor.fillIntensity) / 3.14159f
+        // Horizontal irradiance in both light overhead and light outdoor POV stays below 1.0 so stone floors never blow
+        // out
+        val horizOverhead =
+            (0.975f * lightMsaa.hemiIntensity + 0.67f * lightMsaa.sunIntensity + 0.22f * lightMsaa.fillIntensity) /
+                3.14159f
+        val horizPovOut =
+            (0.98f * povLightOutdoor.hemiIntensity +
+                0.67f * povLightOutdoor.sunIntensity +
+                0.22f * povLightOutdoor.fillIntensity) / 3.14159f
         assertTrue("Overhead irradiance $horizOverhead should stay well below 1.0", horizOverhead in 0.72f..0.90f)
         assertTrue("Outdoor POV irradiance $horizPovOut should stay well below 1.0", horizPovOut in 0.72f..0.90f)
 
-        // Vertical sunlit vs shadowed face contrast in light POV exceeds 14% sRGB (eliminating flat uniform walls/beams)
-        val sunlitVert = ((0.5f * (povLightOutdoor.hemiG + 0.98f)) * povLightOutdoor.hemiIntensity + 0.64f * povLightOutdoor.sunIntensity) / 3.14159f
+        // Vertical sunlit vs shadowed face contrast in light POV exceeds 14% sRGB (eliminating flat uniform
+        // walls/beams)
+        val sunlitVert =
+            ((0.5f * (povLightOutdoor.hemiG + 0.98f)) * povLightOutdoor.hemiIntensity +
+                0.64f * povLightOutdoor.sunIntensity) / 3.14159f
         val shadedVert = ((0.5f * (povLightOutdoor.hemiG + 0.98f)) * povLightOutdoor.hemiIntensity) / 3.14159f
         val srgbDiff = sunlitVert.toDouble().pow(0.4545) - shadedVert.toDouble().pow(0.4545)
         assertTrue("Expected >= 0.14 sRGB directional contrast on POV walls, got $srgbDiff", srgbDiff >= 0.14)
 
-        // Shader declares anti-aliased uniforms, eliminates hard step branches on ceiling LED strips, and obeys strict GLSL ES 1.00 float literals
+        // Shader declares anti-aliased uniforms, eliminates hard step branches on ceiling LED strips, and obeys strict
+        // GLSL ES 1.00 float literals
         val fs = StationRenderer.FRAGMENT
         assertTrue(Regex("""uniform\s+vec4\s+uStyle\s*;""").containsMatchIn(fs))
         assertTrue(Regex("""uniform\s+vec2\s+uLineFade\s*;""").containsMatchIn(fs))
         assertTrue(Regex("""uniform\s+vec4\s+uFogColor\s*;""").containsMatchIn(fs))
         assertTrue(fs.contains("aniso"))
-        assertFalse("Ceiling light strips must use smoothstep rather than hard if (d < 0.0)", fs.contains("if (d < 0.0)"))
-        val codeOnly = (StationRenderer.VERTEX + "\n" + fs).lines()
-            .map { it.substringBefore("//") }
-            .filter { !it.trimStart().startsWith("#") }
-            .joinToString("\n")
-        val numbers = Regex("""(?<![A-Za-z_.\d])\d+(?:\.\d*)?(?:[eE][+-]?\d+)?(?![A-Za-z_.\d])""").findAll(codeOnly).map { it.value }.toList()
+        assertFalse(
+            "Ceiling light strips must use smoothstep rather than hard if (d < 0.0)",
+            fs.contains("if (d < 0.0)"),
+        )
+        val codeOnly =
+            (StationRenderer.VERTEX + "\n" + fs)
+                .lines()
+                .map { it.substringBefore("//") }
+                .filter { !it.trimStart().startsWith("#") }
+                .joinToString("\n")
+        val numbers =
+            Regex("""(?<![A-Za-z_.\d])\d+(?:\.\d*)?(?:[eE][+-]?\d+)?(?![A-Za-z_.\d])""")
+                .findAll(codeOnly)
+                .map { it.value }
+                .toList()
         for (lit in numbers) {
             assertTrue("Bare integer literal '$lit' in GLSL ES 1.00 shader", '.' in lit || 'e' in lit || 'E' in lit)
         }
@@ -171,18 +223,24 @@ class StationRenderingQualityTest {
 
     @Test
     fun atmosphereKeepsOutdoorPlatformsClearOfPaleFogAndDarkensUndergroundTunnels() {
-        val povCam = StationFirstPerson.camera(doubleArrayOf(0.0, 1.65, 0.0), StationFirstPerson.Look(1.0, 0.0, 0.0), 60.0)
-        val baseFrame = StationFrame(
-            camera = povCam,
-            stretch = 1f,
-            background = StationPalette.LIGHT.background,
-            fogNear = StationFirstPerson.FOG_NEAR.toFloat(),
-            fogFar = StationFirstPerson.FOG_FAR.toFloat(),
-        )
-        // Level 0 outdoor platform (z = 0, eyeY = 1.65): zero underground darkening, cool daylight sky, zero fog within 130 m
+        val povCam =
+            StationFirstPerson.camera(doubleArrayOf(0.0, 1.65, 0.0), StationFirstPerson.Look(1.0, 0.0, 0.0), 60.0)
+        val baseFrame =
+            StationFrame(
+                camera = povCam,
+                stretch = 1f,
+                background = StationPalette.LIGHT.background,
+                fogNear = StationFirstPerson.FOG_NEAR.toFloat(),
+                fogFar = StationFirstPerson.FOG_FAR.toFloat(),
+            )
+        // Level 0 outdoor platform (z = 0, eyeY = 1.65): zero underground darkening, cool daylight sky, zero fog within
+        // 130 m
         val outdoor = StationRenderer.atmosphereFor(baseFrame, eyeY = 1.65f)
         assertEquals(0f, outdoor.underground, 1e-6f)
-        assertTrue("Outdoor sky should be cool daylight (blue > red), not muddy grey", outdoor.bgB > outdoor.bgR && outdoor.bgR > 0.85f)
+        assertTrue(
+            "Outdoor sky should be cool daylight (blue > red), not muddy grey",
+            outdoor.bgB > outdoor.bgR && outdoor.bgR > 0.85f,
+        )
         assertTrue("Outdoor fog must not start within 130 m: ${outdoor.fogNear}", outdoor.fogNear >= 130f)
         assertTrue("Outdoor fog far plane should cover >= 350 m platforms: ${outdoor.fogFar}", outdoor.fogFar >= 350f)
         assertTrue("Outdoor haze cap must stay gentle (< 0.65): ${outdoor.fogMax}", outdoor.fogMax < 0.65f)
@@ -196,50 +254,70 @@ class StationRenderingQualityTest {
         assertEquals(1.0f, under.fogMax, 1e-6f)
 
         // Dark mode & overhead frame contracts remain intact
-        val darkOut = StationRenderer.atmosphereFor(baseFrame.copy(background = StationPalette.DARK.background), eyeY = 1.65f)
+        val darkOut =
+            StationRenderer.atmosphereFor(baseFrame.copy(background = StationPalette.DARK.background), eyeY = 1.65f)
         assertTrue(darkOut.bgR < 0.15f && darkOut.bgB < 0.15f)
-        val over = StationRenderer.atmosphereFor(StationFrame(camera = StationCamera(), background = StationPalette.LIGHT.background))
+        val over =
+            StationRenderer.atmosphereFor(
+                StationFrame(camera = StationCamera(), background = StationPalette.LIGHT.background),
+            )
         assertEquals(0f, over.fogFar, 1e-6f)
         assertEquals(((StationPalette.LIGHT.background shr 16) and 0xFF) / 255f, over.bgR, 1e-6f)
     }
 
     @Test
     fun atmosphereRelievesAscendingShallowRampPortalWhileKeepingDeepLevelsDark() {
-        val upCam = StationFirstPerson.camera(
-            doubleArrayOf(0.0, -3.35, 0.0),
-            StationFirstPerson.Look(0.993, 0.115, 0.0),
-            60.0,
-        )
-        val upFrame = StationFrame(
-            camera = upCam,
-            stretch = 1f,
-            background = StationPalette.LIGHT.background,
-            fogNear = StationFirstPerson.FOG_NEAR.toFloat(),
-            fogFar = StationFirstPerson.FOG_FAR.toFloat(),
-        )
+        val upCam =
+            StationFirstPerson.camera(
+                doubleArrayOf(0.0, -3.35, 0.0),
+                StationFirstPerson.Look(0.993, 0.115, 0.0),
+                60.0,
+            )
+        val upFrame =
+            StationFrame(
+                camera = upCam,
+                stretch = 1f,
+                background = StationPalette.LIGHT.background,
+                fogNear = StationFirstPerson.FOG_NEAR.toFloat(),
+                fogFar = StationFirstPerson.FOG_FAR.toFloat(),
+            )
         // Ascending from shallow level -1 (z = -5.0) toward surface: portal daylight sky & extended sightline fog
         val ascending = StationRenderer.atmosphereFor(upFrame, eyeY = -3.35f)
-        assertTrue("Ascending shallow ramp should relieve underground darkness (< 0.25): ${ascending.underground}", ascending.underground < 0.25f)
-        assertTrue("Ascending shallow ramp sky should be cool bright daylight: (${ascending.bgR}, ${ascending.bgB})", ascending.bgB > ascending.bgR && ascending.bgR > 0.72f)
-        assertTrue("Ascending ramp fog should open past 90 m to show upper platform: ${ascending.fogNear}", ascending.fogNear > 90f)
+        assertTrue(
+            "Ascending shallow ramp should relieve underground darkness (< 0.25): ${ascending.underground}",
+            ascending.underground < 0.25f,
+        )
+        assertTrue(
+            "Ascending shallow ramp sky should be cool bright daylight: (${ascending.bgR}, ${ascending.bgB})",
+            ascending.bgB > ascending.bgR && ascending.bgR > 0.72f,
+        )
+        assertTrue(
+            "Ascending ramp fog should open past 90 m to show upper platform: ${ascending.fogNear}",
+            ascending.fogNear > 90f,
+        )
 
         // Deep underground (z = -8.5, level -2) stays fully enclosed even when looking upward
         val deepUp = StationRenderer.atmosphereFor(upFrame, eyeY = -6.85f)
         assertEquals(1f, deepUp.underground, 1e-6f)
         assertTrue("Deep underground must keep dark backdrop (< 0.25): ${deepUp.bgR}", deepUp.bgR < 0.25f)
 
-        // Descending ramp from level 0 -> -1 transitions monotonically without early darkening while eyes are above platform
-        val downCam = StationFirstPerson.camera(
-            doubleArrayOf(0.0, 1.65, 0.0),
-            StationFirstPerson.Look(0.993, -0.115, 0.0),
-            60.0,
-        )
+        // Descending ramp from level 0 -> -1 transitions monotonically without early darkening while eyes are above
+        // platform
+        val downCam =
+            StationFirstPerson.camera(
+                doubleArrayOf(0.0, 1.65, 0.0),
+                StationFirstPerson.Look(0.993, -0.115, 0.0),
+                60.0,
+            )
         val downFrame = upFrame.copy(camera = downCam)
-        val topDown = StationRenderer.atmosphereFor(downFrame, eyeY = 0.45f)  // z = -1.2 m (eyes still above platform)
+        val topDown = StationRenderer.atmosphereFor(downFrame, eyeY = 0.45f) // z = -1.2 m (eyes still above platform)
         val midDown = StationRenderer.atmosphereFor(downFrame, eyeY = -1.15f) // z = -2.8 m
         val botDown = StationRenderer.atmosphereFor(downFrame, eyeY = -3.35f) // z = -5.0 m
         assertEquals(0f, topDown.underground, 1e-6f)
-        assertTrue("Mid-ramp descent should blend smoothly between outdoor and underground: ${midDown.underground}", midDown.underground in 0.35f..0.65f)
+        assertTrue(
+            "Mid-ramp descent should blend smoothly between outdoor and underground: ${midDown.underground}",
+            midDown.underground in 0.35f..0.65f,
+        )
         assertEquals(1f, botDown.underground, 1e-6f)
     }
 
@@ -250,31 +328,55 @@ class StationRenderingQualityTest {
         val levels = listOf(Station3D.Level(-1.0, -4.5, "Passage"), Station3D.Level(0.0, 0.0, "Platforms"))
         val rect = listOf(XY(0.0, 0.0), XY(20.0, 0.0), XY(20.0, 12.0), XY(0.0, 12.0))
         val roomRing = listOf(XY(2.0, 2.0), XY(6.0, 2.0), XY(6.0, 5.0), XY(2.0, 5.0))
-        val solid = StationSolid(
-            key = "t", name = "T", levels = levels,
-            slabs = listOf(StationSolid.Slab(0.0, 0.0, listOf(rect))),
-            walls = listOf(
-                StationSolid.Wall(0.0, 0.0, listOf(XY(0.0, 6.0), XY(10.0, 6.0)), "wall"),
-                StationSolid.Wall(0.0, 0.0, listOf(XY(10.0, 6.0), XY(16.0, 6.0)), "rail"),
-            ),
-            rooms = listOf(StationSolid.Room(0.0, 0.0, roomRing, "Shop", "shop", 2.0)),
-            pins = emptyList(),
-            connectors = listOf(
-                StationSolid.Connector(
-                    kind = "elevator", pts = emptyList(), width = 2.0, dir = null,
-                    levels = listOf(-1.0, 0.0), steep = false, steps = null, xy = XY(14.0, 8.0), zs = listOf(-4.5, 0.0),
-                ),
-            ),
-            tracks = listOf(StationSolid.Track(-1.1, listOf(XY(0.0, 14.0), XY(20.0, 14.0)), null)),
-            labels = emptyList(),
-            shell = listOf(StationSolid.Shell("building", listOf(XY(-10.0, -10.0), XY(-2.0, -10.0), XY(-2.0, -2.0), XY(-10.0, -2.0)), 0.0, 12.0, "Ctx")),
-            attribution = emptyList(),
-        )
-        val model = Station3D.Model(
-            key = "t", name = "T", levels = levels,
-            areas = listOf(Station3D.Area(0.0, Station3D.AreaKind.PLATFORM, rect, emptyList(), listOf("1"))),
-            graph = Station3D.Graph(emptyList(), emptyList()),
-        )
+        val solid =
+            StationSolid(
+                key = "t",
+                name = "T",
+                levels = levels,
+                slabs = listOf(StationSolid.Slab(0.0, 0.0, listOf(rect))),
+                walls =
+                    listOf(
+                        StationSolid.Wall(0.0, 0.0, listOf(XY(0.0, 6.0), XY(10.0, 6.0)), "wall"),
+                        StationSolid.Wall(0.0, 0.0, listOf(XY(10.0, 6.0), XY(16.0, 6.0)), "rail"),
+                    ),
+                rooms = listOf(StationSolid.Room(0.0, 0.0, roomRing, "Shop", "shop", 2.0)),
+                pins = emptyList(),
+                connectors =
+                    listOf(
+                        StationSolid.Connector(
+                            kind = "elevator",
+                            pts = emptyList(),
+                            width = 2.0,
+                            dir = null,
+                            levels = listOf(-1.0, 0.0),
+                            steep = false,
+                            steps = null,
+                            xy = XY(14.0, 8.0),
+                            zs = listOf(-4.5, 0.0),
+                        ),
+                    ),
+                tracks = listOf(StationSolid.Track(-1.1, listOf(XY(0.0, 14.0), XY(20.0, 14.0)), null)),
+                labels = emptyList(),
+                shell =
+                    listOf(
+                        StationSolid.Shell(
+                            "building",
+                            listOf(XY(-10.0, -10.0), XY(-2.0, -10.0), XY(-2.0, -2.0), XY(-10.0, -2.0)),
+                            0.0,
+                            12.0,
+                            "Ctx",
+                        ),
+                    ),
+                attribution = emptyList(),
+            )
+        val model =
+            Station3D.Model(
+                key = "t",
+                name = "T",
+                levels = levels,
+                areas = listOf(Station3D.Area(0.0, Station3D.AreaKind.PLATFORM, rect, emptyList(), listOf("1"))),
+                graph = Station3D.Graph(emptyList(), emptyList()),
+            )
         val scene = StationGeometry.build(solid, model, StationPalette.LIGHT, buildings = false)
 
         // Every line vertex must be UNLIT with a valid distance-fade floor and blended (<1.0) alpha

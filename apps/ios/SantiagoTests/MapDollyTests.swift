@@ -6,20 +6,41 @@ import Testing
 /// The camera on its way: nothing it does jumps.
 struct MapDollyTests {
     private static let zoom = 16.0, rate = 1 / 60.0
-    private static func at(_ east: Double, _ north: Double = 0) -> CLLocationCoordinate2D { LiveGeo.offset(.init(latitude: 46.95, longitude: 7.44), east: east, north: north) }
-    private static func shot(_ east: Double, zoom: Double = zoom, heading: Double = 0) -> MapShot { MapShot(center: at(east), zoom: zoom, heading: heading, pitch: 0) }
-    private static func metres(_ s: MapShot) -> Double { LiveGeo.xy(s.center, from: at(0)).x }
-    private static func points(_ metres: Double) -> Double { metres / MapZoom.metresPerPoint(zoom: zoom, latitude: 46.95) }
+    private static func at(_ east: Double, _ north: Double = 0) -> CLLocationCoordinate2D {
+        LiveGeo.offset(
+            .init(latitude: 46.95, longitude: 7.44),
+            east: east,
+            north: north
+        )
+    }
+    private static func shot(_ east: Double, zoom: Double = zoom, heading: Double = 0) -> MapShot {
+        MapShot(
+            center: at(east),
+            zoom: zoom,
+            heading: heading,
+            pitch: 0
+        )
+    }
+    private static func metres(_ s: MapShot) -> Double {
+        LiveGeo.xy(s.center, from: at(0)).x
+    }
+    private static func points(_ metres: Double) -> Double {
+        metres / MapZoom
+            .metresPerPoint(zoom: zoom, latitude: 46.95)
+    }
 
     /// The camera east of the start, m, frame by frame, and the most it changes its pace by from one frame to the next, in points.
-    private func film(_ d: inout MapDolly, from t0: Double, seconds: Double, _ place: (Double) -> Double?) -> (at: [Double], jolt: Double) {
+    private func film(_ d: inout MapDolly, from t0: Double, seconds: Double,
+                      _ place: (Double) -> Double?) -> (at: [Double], jolt: Double)
+    {
         var all: [Double] = [Self.metres(d.shot)], t = t0
         while t < t0 + seconds - 1e-9 {
             t += Self.rate
             d.move(to: t, place: place(t).map { Self.at($0) })
             all.append(Self.metres(d.shot))
         }
-        let steps = zip(all, all.dropFirst()).map { $1 - $0 }, jolts = zip(steps, steps.dropFirst()).map { abs($1 - $0) }
+        let steps = zip(all, all.dropFirst()).map { $1 - $0 },
+            jolts = zip(steps, steps.dropFirst()).map { abs($1 - $0) }
         return (all, Self.points(jolts.max() ?? 0))
     }
 
@@ -45,7 +66,9 @@ struct MapDollyTests {
     @Test func aCorrectionEasesIn() {
         var d = MapDolly(Self.shot(0), insets: .zero, at: 0)
         d.goAlong(zoom: Self.zoom, heading: 0, pitch: 0, takes: 0.9)
-        func place(_ t: Double) -> Double { 20 * t + (t > 3 ? 40 : 0) }
+        func place(_ t: Double) -> Double {
+            20 * t + (t > 3 ? 40 : 0)
+        }
         let f = film(&d, from: 0, seconds: 6, place)
         #expect(f.jolt < 1 && abs(f.at.last! - place(6)) < 0.05)
     }
@@ -67,8 +90,9 @@ struct MapDollyTests {
         _ = film(&d, from: 0, seconds: 3) { 20 * $0 }
         d.set(insets: SIMD4(60, 0, 450, 0))
         var feet = [d.insets[2]], t = 3.0
-        for _ in 0..<60 { t += Self.rate; d.move(to: t, place: Self.at(20 * t)); feet.append(d.insets[2]) }
-        #expect(feet[0] == 100 && abs(feet.last! - 450) < 0.2 && zip(feet, feet.dropFirst()).allSatisfy { $1 >= $0 && $1 - $0 < 30 })
+        for _ in 0 ..< 60 { t += Self.rate; d.move(to: t, place: Self.at(20 * t)); feet.append(d.insets[2]) }
+        #expect(feet[0] == 100 && abs(feet.last! - 450) < 0.2 && zip(feet, feet.dropFirst())
+            .allSatisfy { $1 >= $0 && $1 - $0 < 30 })
         #expect(abs(Self.metres(d.shot) - 20 * t) < 0.05)
     }
 
@@ -85,7 +109,7 @@ struct MapDollyTests {
     /// What follows the traveller sends it on again and again: an even pace, there in time.
     @Test func evenMovesGoOnFromOneToTheNext() {
         var d = MapDolly(Self.shot(0), insets: .zero, at: 0), all: [Double] = [0]
-        for k in 1...8 {
+        for k in 1 ... 8 {
             d.go(to: Self.shot(10 * Double(k)), takes: 1, evenly: true)
             all += film(&d, from: Double(k - 1), seconds: 1) { _ in nil }.at.dropFirst()
             #expect(abs(all.last! - 10 * Double(k)) < 0.1)
@@ -120,11 +144,18 @@ struct MapDollyTests {
     @Test func itGoesOutOfTheWayAndComesBack() {
         var d = MapDolly(Self.shot(0), insets: .zero, at: 0), t = 0.0
         d.goAlong(zoom: Self.zoom, heading: 0, pitch: 45, takes: 0.9)
-        func run(_ seconds: Double) -> [Double] { (0..<Int(seconds * 60)).map { _ in t += Self.rate; d.move(to: t, place: Self.at(20 * t)); return d.shot.zoom } }
+        func run(_ seconds: Double) -> [Double] {
+            (0 ..< Int(seconds * 60)).map { _ in t += Self.rate; d.move(
+                to: t,
+                place: Self.at(20 * t)
+            ); return d.shot.zoom }
+        }
         _ = run(2)
         d.set(lift: 1.2, takes: 1.5)
         let out = run(3), steps = zip(out, out.dropFirst()).map { $0 - $1 }
-        #expect(steps.allSatisfy { $0 > -1e-9 && $0 < 0.04 } && abs(out.last! - Self.zoom + 1.2) < 0.001 && abs(d.lift - 1.2) < 0.001)
+        #expect(steps
+            .allSatisfy { $0 > -1e-9 && $0 < 0.04 } && abs(out.last! - Self.zoom + 1.2) < 0.001 && abs(d.lift - 1.2) <
+            0.001)
         #expect(abs(d.pace.x - 20) < 0.1 && abs(d.pace.y) < 0.1)
         d.set(lift: 0, takes: 1.5)
         #expect(d.isBeside && !d.isThere)

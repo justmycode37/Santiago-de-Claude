@@ -25,7 +25,10 @@ struct TripListTests {
         #expect(Ask(height: .half, current: 3, isPinned: false).place == .top)
         #expect(Ask(height: .half, focus: 5, current: 3, isPinned: false).place == .step(5))
         #expect(Ask(height: .whole, current: 3, isPinned: false).place == .step(3))
-        #expect(Ask(height: .low, focus: 5, current: 3, isPinned: false).place == .top, "at the lowest height there is nothing else")
+        #expect(
+            Ask(height: .low, focus: 5, current: 3, isPinned: false).place == .top,
+            "at the lowest height there is nothing else"
+        )
         #expect(Ask(height: .low, focus: 5, current: 3).place == .step(5))
         #expect(TripList.pins(head: 120, sheet: 440))
         #expect(!TripList.pins(head: 230, sheet: 440))
@@ -33,7 +36,18 @@ struct TripListTests {
         #expect(!TripList.pins(head: 300, sheet: 440, was: true), "but it does where no list would be left")
         #expect(!TripList.pins(head: 120, sheet: 440, was: false))
         #expect(TripList.fits(head: 110, hint: 110, lowest: 260))
-        #expect(!TripList.fits(head: 110, hint: 150, lowest: 260), "nothing scrolls there: what does not fit comes after the journey")
+        #expect(
+            !TripList.fits(head: 110, hint: 150, lowest: 260),
+            "nothing scrolls there: what does not fit comes after the journey"
+        )
+    }
+
+    /// Going to its step it would come to rest in the middle of the heading.
+    @Test func staysAtTheTopWhereNearlyAllIsSeen() {
+        #expect(TripList.isWhole(over: 14, heading: 58))
+        #expect(TripList.isWhole(over: -120, heading: 58), "all of it")
+        #expect(!TripList.isWhole(over: 58, heading: 58), "the heading is gone, whole")
+        #expect(!TripList.isWhole(over: .infinity, heading: 58), "not known yet")
     }
 
     @Test func unfoldsWhatIsBehindThemForAStepOfIt() {

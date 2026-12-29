@@ -6,7 +6,9 @@ nonisolated struct NowPin: Codable, Hashable, Sendable {
     /// Only of a `route`.
     var p: HistoryPlace?
 
-    init(_ t: NowTarget) { (kind, p) = (t.kind, t.kind == .route ? t.to.rounded.cleaned(origins: SavedLog.origins) : nil) }
+    init(_ t: NowTarget) {
+        (kind, p) = (t.kind, t.kind == .route ? t.to.rounded.cleaned(origins: SavedLog.origins) : nil)
+    }
 
     /// The pin if it is as a stored one must be.
     var sanitized: NowPin? {
@@ -16,7 +18,9 @@ nonisolated struct NowPin: Codable, Hashable, Sendable {
     }
 
     /// Whether it is this card's. (A pinned place that has become your Home since is Home's.)
-    func isOf(_ t: NowTarget) -> Bool { p.map { NowTargets.isSame($0, t.to) } ?? (kind == t.kind) }
+    func isOf(_ t: NowTarget) -> Bool {
+        p.map { NowTargets.isSame($0, t.to) } ?? (kind == t.kind)
+    }
 
     /// For one place, perhaps under two names.
     func isSame(_ o: NowPin) -> Bool {
@@ -37,10 +41,13 @@ nonisolated struct NowPins: Sendable {
 
     static func read(_ defaults: UserDefaults) -> NowPins {
         var pins = NowPins()
-        for p in Stored.read(NowPin.self, defaults: defaults, key: key).compactMap(\.sanitized) where !pins.list.contains(where: p.isSame) { pins.list.append(p) }
+        for p in Stored.read(NowPin.self, defaults: defaults, key: key).compactMap(\.sanitized)
+            where !pins.list.contains(where: p.isSame) { pins.list.append(p) }
         return pins
     }
-    func write(_ defaults: UserDefaults) { Stored.write(list, defaults: defaults, key: Self.key) }
+    func write(_ defaults: UserDefaults) {
+        Stored.write(list, defaults: defaults, key: Self.key)
+    }
 
     mutating func add(_ t: NowTarget) {
         remove(t)

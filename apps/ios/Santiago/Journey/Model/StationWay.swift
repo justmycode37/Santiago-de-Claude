@@ -22,14 +22,23 @@ nonisolated struct StationAsk: Hashable, Sendable {
 nonisolated extension JourneyStations {
     /// Nil: no model of the station, or the walk is not one to route (nothing to walk; on another way already).
     /// From the journey's own start, not from where the traveller is by now.
-    func ask(forStep i: Int, options: Kante_V1_PlanOptions, prefs: (_ day: String?) -> StationRouter.Prefs) -> StationAsk? {
-        guard let t = timeline, t.steps.indices.contains(i), t.steps[i].isFoot, !t.steps[i].lines.isEmpty, t.steps[i].reroute == nil,
+    func ask(forStep i: Int, options: Kante_V1_PlanOptions,
+             prefs: (_ day: String?) -> StationRouter.Prefs) -> StationAsk?
+    {
+        guard let t = timeline, t.steps.indices.contains(i), t.steps[i].isFoot, !t.steps[i].lines.isEmpty,
+              t.steps[i].reroute == nil,
               let ends = ends(ofWalk: i), var whole = t.walkRequest(i, options: options) else { return nil }
         // (the time for a change moves with every delay, and the way through the station does not depend on it)
         whole.clearLimitS()
         let st = t.steps[i]
-        return StationAsk(station: ends.key, from: ends.from, to: ends.to, prefs: prefs(st.t0.map { SwissTime.date(Date(timeIntervalSince1970: $0)) }), whole: whole,
-                          toPlace: st.kind == .walk && (st.isFinal || st.via == .to))
+        return StationAsk(
+            station: ends.key,
+            from: ends.from,
+            to: ends.to,
+            prefs: prefs(st.t0.map { SwissTime.date(Date(timeIntervalSince1970: $0)) }),
+            whole: whole,
+            toPlace: st.kind == .walk && (st.isFinal || st.via == .to)
+        )
     }
 }
 
@@ -44,18 +53,23 @@ nonisolated struct StationWay: Sendable {
 
     /// Nil where the model knows no way, or the street to it could not be had: the engine's walk stands.
     static func find(_ ask: StationAsk, stations: StationWalks = .shared,
-                     street: @Sendable (Kante_V1_WalkRequest) async throws -> Kante_V1_Walk) async -> StationWay? {
+                     street: @Sendable (Kante_V1_WalkRequest) async throws -> Kante_V1_Walk) async -> StationWay?
+    {
         guard let inside = await stations.walk(at: ask.station, from: ask.from, to: ask.to, prefs: ask.prefs),
               let first = inside.coordinates.first, let last = inside.coordinates.last else { return nil }
         var way = StationWay(inside: inside)
-        func edge(_ c: CLLocationCoordinate2D) -> Kante_V1_PlaceRef { .with { $0.pos = Kante_V1_Coord(c); $0.exact = true } }
-        if !inside.startsAtPlatform, OutsideModel.distanceM(ask.whole.from.pos.coordinate, first) >= joinM {
+        func edge(_ c: CLLocationCoordinate2D)
+            -> Kante_V1_PlaceRef
+        {
+            .with { $0.pos = Kante_V1_Coord(c); $0.exact = true }
+        }
+        if !inside.startsAtPlatform, GuidanceMath.distance(ask.whole.from.pos.coordinate, first) >= joinM {
             var r = ask.whole
             r.to = edge(first)
             guard let w = try? await street(r) else { return nil }
             way.before = w
         }
-        if !inside.endsAtPlatform, ask.toPlace || OutsideModel.distanceM(last, ask.whole.to.pos.coordinate) >= joinM {
+        if !inside.endsAtPlatform, ask.toPlace || GuidanceMath.distance(last, ask.whole.to.pos.coordinate) >= joinM {
             var r = ask.whole
             r.from = edge(last)
             guard let w = try? await street(r) else { return nil }
@@ -68,7 +82,8 @@ nonisolated struct StationWay: Sendable {
     func walk(for old: Kante_V1_Walk) -> Kante_V1_Walk {
         var out = Kante_V1_Walk(), line: [CLLocationCoordinate2D] = [], seconds = 0
         (out.kind, out.from, out.to) = (old.kind, old.from, old.to)
-        var stepFree = inside.notice == nil && !inside.directions.contains { $0.connector == "stairs" || $0.connector == "escalator" }
+        var stepFree = inside.notice == nil && !inside.directions
+            .contains { $0.connector == "stairs" || $0.connector == "escalator" }
 
         func add(_ w: Kante_V1_Walk, isBefore: Bool) {
             var path = Polyline.decode(w.geometry)
@@ -76,14 +91,18 @@ nonisolated struct StationWay: Sendable {
             let at = UInt32(line.count), last = UInt32(line.count + path.count - 1)
             line += path
             out.levels += path.indices.map { $0 < w.levels.count ? w.levels[$0] : Kante_V1_Floor() }
-            out.steps += w.steps.filter { $0.kind != .arrive }.map { s in var s = s; s.from += at; s.to += at; return s }
+            out.steps += w.steps.filter { $0.kind != .arrive }
+                .map { s in var s = s; s.from += at; s.to += at; return s }
             out.covered += w.covered.map { c in var c = c; c.from += at; c.to += at; return c }
             // (a part no way is mapped for is a guess at the walk's end, not all of it)
-            if isBefore { if w.approximate { out.approxStart = last } else if w.hasApproxStart { out.approxStart = w.approxStart } }
-            else if w.approximate { out.approxEnd = at } else if w.hasApproxEnd { out.approxEnd = at + w.approxEnd }
+            if isBefore {
+                if w.approximate { out.approxStart = last }
+                else if w.hasApproxStart { out.approxStart = w.approxStart }
+            } else if w.approximate { out.approxEnd = at } else if w.hasApproxEnd { out.approxEnd = at + w.approxEnd }
             seconds += Int(w.durationS)
             out.distanceM += w.distanceM; out.climbM += w.climbM; out.descentM += w.descentM
-            out.stairsUp += w.stairsUp; out.stairsDown += w.stairsDown; out.escalators += w.escalators; out.lifts += w.lifts
+            out.stairsUp += w.stairsUp; out.stairsDown += w.stairsDown; out.escalators += w.escalators; out.lifts += w
+                .lifts
             stepFree = stepFree && w.stepFree
         }
 
@@ -107,7 +126,8 @@ nonisolated struct StationWay: Sendable {
     private func addInside(to out: inout Kante_V1_Walk, _ line: inout [CLLocationCoordinate2D]) {
         let at = line.count, points = inside.coordinates
         line += points
-        out.levels += points.indices.map { i in .with { if inside.levels.indices.contains(i) { $0.level = Float(inside.levels[i]) } } }
+        out.levels += points.indices
+            .map { i in .with { if inside.levels.indices.contains(i) { $0.level = Float(inside.levels[i]) } } }
         out.distanceM += UInt32(max(0, inside.length))
         var k = 0
         for d in inside.directions {
@@ -150,7 +170,11 @@ nonisolated extension Kante_V1_Walk {
 nonisolated extension JourneyTimeline {
     /// The engine's walk to another platform on the journey too, which the map draws. (One from where the traveller is has its own line there.)
     mutating func takeEngineWalk(_ walk: Kante_V1_Walk, for i: Int) {
-        guard steps.indices.contains(i), steps[i].reroute == nil, steps[i].walks.count == 1, WalkParts(walk) != nil, let p = JourneyStations.part(ofStep: i, in: self),
+        guard steps.indices.contains(i), steps[i].reroute == nil, steps[i].walks.count == 1, WalkParts(walk) != nil,
+              let p = JourneyStations.part(
+                  ofStep: i,
+                  in: self
+              ),
               let old = journey.parts[p].walk else { return }
         var walk = walk
         walk.kind = old.kind
@@ -165,13 +189,22 @@ nonisolated extension JourneyTimeline {
         guard steps.indices.contains(i), steps[i].isFoot, let old = steps[i].walks.last ?? bareWalk(i) else { return }
         let walk = way.walk(for: old)
         rewalked(i, walk, speed: speed)
+        (steps[i].stationExit, steps[i].stationFromKm) = (
+            way.after,
+            way.before.map { LiveGeo.lengthKm(Polyline.decode($0.geometry)) } ?? 0
+        )
         (steps[i].isStations, steps[i].notice) = (true, way.inside.notice)
         // (walks of several legs, and changes the engine has no walk for, are no single part of the journey)
-        if steps[i].walks.count == 1, let p = JourneyStations.part(ofStep: i, in: self), journey.parts[p].walk != nil { setWalk(walk, part: p) }
+        if steps[i].walks.count == 1, let p = JourneyStations.part(ofStep: i, in: self),
+           journey.parts[p].walk != nil
+        { setWalk(
+            walk,
+            part: p
+        ) }
     }
 
     /// A change the engine has no walk for, as one.
-    private func bareWalk(_ i: Int) -> Kante_V1_Walk? {
+    func bareWalk(_ i: Int) -> Kante_V1_Walk? {
         guard steps[i].kind == .change, let t0 = steps[i].t0 else { return nil }
         return .with { $0.kind = .transfer; $0.dep = UInt32(max(0, t0)) }
     }

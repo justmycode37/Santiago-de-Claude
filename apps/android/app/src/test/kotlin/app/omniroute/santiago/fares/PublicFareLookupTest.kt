@@ -1,5 +1,6 @@
 package app.omniroute.santiago.fares
 
+import java.io.IOException
 import kante.v1.Journey
 import kante.v1.Leg
 import kante.v1.Line
@@ -22,10 +23,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.IOException
 
 class PublicFareLookupTest {
+    @get:Rule val rules = FakeRules()
 
     private val http = OkHttpClient()
 
@@ -44,117 +46,77 @@ class PublicFareLookupTest {
     // 2026-12-16T14:00:00Z == 2026-12-16T15:00:00+0100 in Europe/Zurich
     private val arrEpochSec = 1_797_429_600
 
-    private fun bernToZurichJourney(): Journey = Journey.newBuilder()
-        .setId("ic8-bern-zh")
-        .setDep(depEpochSec)
-        .setArr(arrEpochSec)
-        .addLegs(
-            Leg.newBuilder().setRide(
-                RideLeg.newBuilder()
-                    .setTripId("ic8")
-                    .setServiceDate("2026-12-16")
-                    .setLine(Line.newBuilder().setCategory("IC").setName("IC8").setMode(Mode.MODE_RAIL))
-                    .setFrom(
-                        StopCall.newBuilder()
-                            .setAimedDep(depEpochSec)
-                            .setDep(depEpochSec + 180) // 3 min live delay; lookup must use timetabled aimedDep
-                            .setLive(true)
-                            .setQuay(
-                                Quay.newBuilder()
-                                    .setStationId("st:Parentch:1:sloid:7000")
-                                    .setStationName("Bern"),
-                            ),
-                    )
-                    .setTo(
-                        StopCall.newBuilder()
-                            .setAimedArr(arrEpochSec)
-                            .setArr(arrEpochSec + 120)
-                            .setLive(true)
-                            .setQuay(
-                                Quay.newBuilder()
-                                    .setStationId("st:Parentch:1:sloid:3000")
-                                    .setStationName("Zürich HB"),
+    private fun bernToZurichJourney(): Journey =
+        Journey.newBuilder()
+            .setId("ic8-bern-zh")
+            .setDep(depEpochSec)
+            .setArr(arrEpochSec)
+            .addLegs(
+                Leg.newBuilder()
+                    .setRide(
+                        RideLeg.newBuilder()
+                            .setTripId("ic8")
+                            .setServiceDate("2026-12-16")
+                            .setLine(Line.newBuilder().setCategory("IC").setName("IC8").setMode(Mode.MODE_RAIL))
+                            .setFrom(
+                                StopCall.newBuilder()
+                                    .setAimedDep(depEpochSec)
+                                    .setDep(depEpochSec + 180) // 3 min live delay; lookup must use timetabled aimedDep
+                                    .setLive(true)
+                                    .setQuay(
+                                        Quay.newBuilder()
+                                            .setStationId("st:Parentch:1:sloid:7000")
+                                            .setStationName("Bern"),
+                                    ),
+                            )
+                            .setTo(
+                                StopCall.newBuilder()
+                                    .setAimedArr(arrEpochSec)
+                                    .setArr(arrEpochSec + 120)
+                                    .setLive(true)
+                                    .setQuay(
+                                        Quay.newBuilder()
+                                            .setStationId("st:Parentch:1:sloid:3000")
+                                            .setStationName("Zürich HB"),
+                                    ),
                             ),
                     ),
-            ),
-        )
-        .build()
+            )
+            .build()
 
     @Test
-    fun matchesExactSingleConnectionWithCompactSwissOffsetAndQuotesChfSecondClass() = runBlocking {
+    fun sendsOnTheConnectionTheRulesFindAndHasThemReadTheFare() = runBlocking {
         val seenRequests = mutableListOf<Request>()
         var postedFareBody = ""
 
-        val connectionsPayload = """
-            {
-              "connections": [
-                {
-                  "from": { "station": { "id": "8507000", "name": "Bern" } },
-                  "to": { "station": { "id": "8503000", "name": "Zürich HB" } },
-                  "sections": [
-                    {
-                      "walk": { "duration": 120 },
-                      "journey": null
-                    },
-                    {
-                      "departure": {
-                        "station": { "id": "008507000", "name": "Bern" },
-                        "departure": "2026-12-16T14:04:00+0100"
-                      },
-                      "arrival": {
-                        "station": { "id": "8503000", "name": "Zürich HB" },
-                        "arrival": "2026-12-16T15:00:00+0100"
-                      },
-                      "journey": { "name": "IC 8", "category": "IC", "number": "808", "operator": "SBB" }
-                    }
-                  ]
-                },
-                {
-                  "sections": [
-                    {
-                      "departure": {
-                        "station": { "id": "8507000" },
-                        "departure": "2026-12-16T14:06:00+0100"
-                      },
-                      "arrival": {
-                        "station": { "id": "8503000" },
-                        "arrival": "2026-12-16T15:18:00+0100"
-                      },
-                      "journey": { "category": "IR" }
-                    }
-                  ]
-                }
-              ]
-            }
-        """.trimIndent()
+        val connectionsPayload = """{"connections":["as they came"]}"""
+        val farePayload = """{"currency":"CHF","fares":"as they came"}"""
+        val connection = """{"sections":[{"journey":{"operator":"SBB"}}]}"""
+        rules.answers["connection"] = connection
+        rules.answers["quote"] = JSONObject().put("fare", 56).put("halfFare", 28)
 
-        val farePayload = """
-            {
-              "currency": "CHF",
-              "fares": {
-                "2nd": { "full": 56.0, "halfFare": 28.0 },
-                "1st": { "full": 98.0, "halfFare": 49.0 }
-              }
-            }
-        """.trimIndent()
-
-        val lookup = PublicFareLookup(
-            baseUrl = "https://transport.example.invalid/v1/",
-            http = http.newBuilder().addInterceptor { chain ->
-                val req = chain.request()
-                seenRequests.add(req)
-                when (req.url.pathSegments.last()) {
-                    "connections" -> jsonResponse(req, connectionsPayload)
-                    "fare" -> {
-                        val buffer = Buffer()
-                        req.body!!.writeTo(buffer)
-                        postedFareBody = buffer.readUtf8()
-                        jsonResponse(req, farePayload)
-                    }
-                    else -> jsonResponse(req, "{}", 404)
-                }
-            }.build(),
-        )
+        val lookup =
+            PublicFareLookup(
+                baseUrl = "https://transport.example.invalid/v1/",
+                http =
+                    http
+                        .newBuilder()
+                        .addInterceptor { chain ->
+                            val req = chain.request()
+                            seenRequests.add(req)
+                            when (req.url.pathSegments.last()) {
+                                "connections" -> jsonResponse(req, connectionsPayload)
+                                "fare" -> {
+                                    val buffer = Buffer()
+                                    req.body!!.writeTo(buffer)
+                                    postedFareBody = buffer.readUtf8()
+                                    jsonResponse(req, farePayload)
+                                }
+                                else -> jsonResponse(req, "{}", 404)
+                            }
+                        }
+                        .build(),
+            )
 
         val journey = bernToZurichJourney()
         // Recording a trip locally never triggers PublicFareLookup
@@ -182,57 +144,47 @@ class PublicFareLookupTest {
 
         val postReq = seenRequests[1]
         assertEquals("POST", postReq.method)
-        assertEquals("SBB", JSONObject(postedFareBody).getJSONArray("sections").getJSONObject(1).getJSONObject("journey").getString("operator"))
+        assertEquals(connection, postedFareBody)
+
+        // the rules get both answers as they came, and the timetable's times
+        assertEquals(listOf("connection", "quote"), rules.asked.map { it.first })
+        val (match, read) = rules.asked.map { it.second }
+        assertEquals(connectionsPayload, match.getString("answer"))
+        val ride = match.getJSONArray("rides").getJSONObject(0)
+        assertEquals(1, match.getJSONArray("rides").length())
+        assertEquals("8507000", ride.getString("from"))
+        assertEquals("8503000", ride.getString("to"))
+        assertEquals(depEpochSec, ride.getInt("dep"))
+        assertEquals(arrEpochSec, ride.getInt("arr"))
+        assertEquals("IC", ride.getString("category"))
+        assertEquals(farePayload, read.getString("answer"))
     }
 
     @Test
-    fun returnsNullWithoutAssumingFareOnAmbiguousMismatchNonChfOrOffline() = runBlocking {
+    fun withoutACertainConnectionNoFareIsAskedForAndOfflineThereIsNone() = runBlocking {
+        val seen = mutableListOf<String>()
+        fun lookup(answer: (Request) -> Response) =
+            PublicFareLookup(
+                baseUrl = "https://transport.example.invalid/v1/",
+                http =
+                    http
+                        .newBuilder()
+                        .addInterceptor { chain ->
+                            seen += chain.request().url.pathSegments.last()
+                            answer(chain.request())
+                        }
+                        .build(),
+            )
         val journey = bernToZurichJourney()
+        assertNull(lookup { jsonResponse(it, "{}") }.lookupJourney(journey))
+        assertEquals(listOf("connections"), seen)
 
-        // 1. Ambiguous: two identical ride candidates -> must not guess either
-        var fareCalls = 0
-        val duplicateCandidate = """
-            {
-              "sections": [
-                {
-                  "departure": { "station": { "id": "8507000" }, "departure": "2026-12-16T14:04:00+0100" },
-                  "arrival": { "station": { "id": "8503000" }, "arrival": "2026-12-16T15:00:00+0100" },
-                  "journey": { "category": "IC" }
-                }
-              ]
-            }
-        """.trimIndent()
-        val ambiguousLookup = PublicFareLookup(
-            baseUrl = "https://transport.example.invalid/v1/",
-            http = http.newBuilder().addInterceptor { chain ->
-                val req = chain.request()
-                if (req.url.pathSegments.last() == "fare") fareCalls++
-                jsonResponse(req, """{"connections": [$duplicateCandidate, $duplicateCandidate]}""")
-            }.build(),
-        )
-        assertNull(ambiguousLookup.lookupJourney(journey))
-        assertEquals(0, fareCalls)
+        // a connection, but no fare in the answer
+        rules.answers["connection"] = "{}"
+        assertNull(lookup { jsonResponse(it, "{}") }.lookupJourney(journey))
+        assertEquals(listOf("connections", "connections", "fare"), seen)
 
-        // 2. Non-CHF currency -> rejected
-        val eurLookup = PublicFareLookup(
-            baseUrl = "https://transport.example.invalid/v1/",
-            http = http.newBuilder().addInterceptor { chain ->
-                val req = chain.request()
-                if (req.url.pathSegments.last() == "connections") {
-                    jsonResponse(req, """{"connections": [$duplicateCandidate]}""")
-                } else {
-                    jsonResponse(req, """{"currency": "EUR", "fares": {"2nd": {"full": 42.0, "halfFare": 21.0}}}""")
-                }
-            }.build(),
-        )
-        assertNull(eurLookup.lookupJourney(journey))
-
-        // 3. Offline / IOException -> returns null cleanly
-        val offlineLookup = PublicFareLookup(
-            baseUrl = "https://transport.example.invalid/v1/",
-            http = http.newBuilder().addInterceptor { throw IOException("offline") }.build(),
-        )
-        assertNull(offlineLookup.lookupJourney(journey))
+        assertNull(lookup { throw IOException("offline") }.lookupJourney(journey))
     }
 
     @Test

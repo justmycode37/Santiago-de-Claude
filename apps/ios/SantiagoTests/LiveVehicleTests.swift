@@ -6,16 +6,29 @@ import XCTest
 /// Where a ridden vehicle is, which vehicles are near, what a vehicle's card says, and which way the map turns.
 final class LiveVehicleTests: XCTestCase {
     private typealias T = Town
-    private func at(_ e: Double, _ n: Double) -> CLLocationCoordinate2D { Town.at(e, n) }
+    private func at(_ e: Double, _ n: Double) -> CLLocationCoordinate2D {
+        Town.at(e, n)
+    }
     private let t0 = Town.noon
 
     private func ride() -> JourneyRide {
-        let leg = T.ride("10", T.stop(1, "a", "Bern, Bahnhof", at(0, 0), at: t0), T.stop(3, "c", "Bern, Guisanplatz", at(2000, 0), at: t0 + 600), via: [T.stop(2, "b", "Bern, Zytglogge", at(1000, 0), at: t0 + 300)])
+        let leg = T.ride(
+            "10",
+            T.stop(1, "a", "Bern, Bahnhof", at(0, 0), at: t0),
+            T.stop(3, "c", "Bern, Guisanplatz", at(2000, 0), at: t0 + 600),
+            via: [T.stop(2, "b", "Bern, Zytglogge", at(1000, 0), at: t0 + 300)]
+        )
         return Journey(Fx.journey("j", [leg])).rides[0]
     }
     private func trip(_ r: JourneyRide) -> Kante_V1_Trip {
         var t = Kante_V1_Trip()
-        (t.tripID, t.serviceDate, t.line, t.headsign, t.calls) = (r.legs[0].tripID, r.legs[0].serviceDate, r.legs[0].line, "Guisanplatz", r.stops)
+        (t.tripID, t.serviceDate, t.line, t.headsign, t.calls) = (
+            r.legs[0].tripID,
+            r.legs[0].serviceDate,
+            r.legs[0].line,
+            "Guisanplatz",
+            r.stops
+        )
         t.liveInfo.state = .predicted
         return t
     }
@@ -25,11 +38,23 @@ final class LiveVehicleTests: XCTestCase {
 
     func testBetweenTwoStopsItGoesOnAtThePaceOfItsHop() throws {
         var p = Kante_V1_Position()
-        (p.state, p.seq, p.nextSeq, p.frac, p.dep, p.arr, p.t) = (.between, 1, 2, 0.25, UInt32(t0), UInt32(t0 + 300), UInt32(t0 + 75))
+        (p.state, p.seq, p.nextSeq, p.frac, p.dep, p.arr, p.t) = (
+            .between,
+            1,
+            2,
+            0.25,
+            UInt32(t0),
+            UInt32(t0 + 300),
+            UInt32(t0 + 75)
+        )
         let a = try XCTUnwrap(TripVehicle.advance(p, calls: ride().stops, tNow: t0 + 150))
         XCTAssertEqual(a.frac, 0.5, accuracy: 1e-6)
         XCTAssertFalse(a.stepped)
-        XCTAssertEqual(try XCTUnwrap(TripVehicle.advance(p, calls: ride().stops, tNow: t0 + 900)).frac, 1, "never past the next stop")
+        XCTAssertEqual(
+            try XCTUnwrap(TripVehicle.advance(p, calls: ride().stops, tNow: t0 + 900)).frac,
+            1,
+            "never past the next stop"
+        )
         let place = try XCTUnwrap(TripVehicle.rideKm(a, ride: ride(), leg: 0, kms: kms))
         XCTAssertEqual(place.km, 0.5, accuracy: 0.02)
         XCTAssertEqual([place.from, place.to], ["Bern, Bahnhof", "Bern, Zytglogge"])
@@ -56,29 +81,70 @@ final class LiveVehicleTests: XCTestCase {
 
     // MARK: Near the traveller
 
-    private func vehicle(_ id: String, _ from: CLLocationCoordinate2D, _ to: CLLocationCoordinate2D, at p: CLLocationCoordinate2D? = nil, heading: Float? = nil, extra: Bool = false) -> Kante_V1_Vehicle {
+    private func vehicle(
+        _ id: String,
+        _ from: CLLocationCoordinate2D,
+        _ to: CLLocationCoordinate2D,
+        at p: CLLocationCoordinate2D? = nil,
+        heading: Float? = nil,
+        extra: Bool = false
+    ) -> Kante_V1_Vehicle {
         var v = Kante_V1_Vehicle()
-        (v.tripID, v.serviceDate, v.from, v.to, v.extra, v.nextStop) = (id, "2026-12-08", Kante_V1_Coord(from), Kante_V1_Coord(to), extra, "Next")
+        (v.tripID, v.serviceDate, v.from, v.to, v.extra, v.nextStop) = (
+            id,
+            "2026-12-08",
+            Kante_V1_Coord(from),
+            Kante_V1_Coord(to),
+            extra,
+            "Next"
+        )
         if let p { v.point = Kante_V1_Coord(p) }
         if let heading { v.heading = heading }
         return v
     }
-    private func ids(_ p: NearVehicles.Picks) -> [String] { p.vehicles.map(\.tripID) }
+    private func ids(_ p: NearVehicles.Picks) -> [String] {
+        p.vehicles.map(\.tripID)
+    }
 
     func testOnlyVehiclesOnWhoseWayTheyAreAndThatGoTheirWay() {
-        let all = [vehicle("east", at(-500, 20), at(500, 20)), vehicle("west", at(500, 10), at(-500, 10)), vehicle("far", at(-500, 700), at(500, 700)), vehicle("extra", at(-500, 0), at(500, 0), extra: true)]
+        let all = [
+            vehicle("east", at(-500, 20), at(500, 20)),
+            vehicle("west", at(500, 10), at(-500, 10)),
+            vehicle("far", at(-500, 700), at(500, 700)),
+            vehicle("extra", at(-500, 0), at(500, 0), extra: true)
+        ]
         XCTAssertEqual(ids(NearVehicles.pick(all, near: at(0, 0), heading: 90)), ["east"])
-        XCTAssertEqual(ids(NearVehicles.pick(all, near: at(0, 0), heading: nil)), ["west", "east"], "the nearer way first")
-        XCTAssertEqual(ids(NearVehicles.pick(all, near: at(0, 0), heading: 90, onboard: true)), ["east", "west", "far"], "wider, those going elsewhere later")
-        XCTAssertEqual(ids(NearVehicles.pick(all, near: at(0, 0), heading: nil, onboard: true, toward: at(-3000, 0))).first, "west", "by where they are going")
-        let crowd = (0..<8).map { vehicle("v\($0)", at(-500, Double($0)), at(500, Double($0))) }
+        XCTAssertEqual(
+            ids(NearVehicles.pick(all, near: at(0, 0), heading: nil)),
+            ["west", "east"],
+            "the nearer way first"
+        )
+        XCTAssertEqual(
+            ids(NearVehicles.pick(all, near: at(0, 0), heading: 90, onboard: true)),
+            ["east", "west", "far"],
+            "wider, those going elsewhere later"
+        )
+        XCTAssertEqual(
+            ids(NearVehicles.pick(all, near: at(0, 0), heading: nil, onboard: true, toward: at(-3000, 0))).first,
+            "west",
+            "by where they are going"
+        )
+        let crowd = (0 ..< 8).map { vehicle("v\($0)", at(-500, Double($0)), at(500, Double($0))) }
         XCTAssertTrue(NearVehicles.pick(crowd, near: at(0, 0), heading: 90).crowded)
         XCTAssertEqual(ids(NearVehicles.pick(crowd, near: at(0, 0), heading: 90)).count, 6)
-        XCTAssertEqual([NearVehicles.half(speed: 0), NearVehicles.half(speed: 10), NearVehicles.half(speed: 60)], [900, 1200, 3000])
+        XCTAssertEqual(
+            [NearVehicles.half(speed: 0), NearVehicles.half(speed: 10), NearVehicles.half(speed: 60)],
+            [900, 1200, 3000]
+        )
     }
 
     func testTheNearestOfALineThatComesTheirWay() throws {
-        let gone = vehicle("gone", at(-200, 0), at(-900, 0), at: at(-250, 0)), coming = vehicle("coming", at(1200, 0), at(300, 0), at: at(900, 0))
+        let gone = vehicle("gone", at(-200, 0), at(-900, 0), at: at(-250, 0)), coming = vehicle(
+            "coming",
+            at(1200, 0),
+            at(300, 0),
+            at: at(900, 0)
+        )
         let a = try XCTUnwrap(NearVehicles.nearest([gone, coming], to: at(0, 0), known: true))
         XCTAssertTrue(a.vehicle.tripID == "coming" && a.coming)
         let b = try XCTUnwrap(NearVehicles.nearest([gone, coming], to: at(0, 0), known: false))
@@ -104,8 +170,17 @@ final class LiveVehicleTests: XCTestCase {
         XCTAssertEqual(said { $0.failure = .down }.text, "The live data isn’t answering")
 
         var t = trip(ride())
-        XCTAssertEqual(said { $0.trip = t; $0.tripAt = t0 + 140; $0.board = 2 }.text, "No position for it in the live data; at Bern, Zytglogge \(Guidance.clock(t0 + 300))")
-        (t.position.state, t.position.seq, t.position.nextSeq, t.position.frac, t.position.basis) = (.between, 1, 2, 0.5, .forecast)
+        XCTAssertEqual(
+            said { $0.trip = t; $0.tripAt = t0 + 140; $0.board = 2 }.text,
+            "No position for it in the live data; at Bern, Zytglogge \(Guidance.clock(t0 + 300))"
+        )
+        (t.position.state, t.position.seq, t.position.nextSeq, t.position.frac, t.position.basis) = (
+            .between,
+            1,
+            2,
+            0.5,
+            .forecast
+        )
         let here = said { $0.trip = t; $0.tripAt = t0 + 140 }
         XCTAssertEqual(here.text, "Approximate position")
         XCTAssertEqual(here.place.map { T.en($0).e } ?? -1, 500, accuracy: 2)
@@ -113,7 +188,10 @@ final class LiveVehicleTests: XCTestCase {
         t.position.state = .ended
         XCTAssertEqual(said { $0.trip = t; $0.tripAt = t0 + 140 }.text, "This trip has ended")
         t.position.state = .beforeStart
-        XCTAssertEqual(said { $0.trip = t; $0.tripAt = t0 + 140 }.text, "Not on its way yet: starts from Bern, Bahnhof at \(Guidance.clock(t0))")
+        XCTAssertEqual(
+            said { $0.trip = t; $0.tripAt = t0 + 140 }.text,
+            "Not on its way yet: starts from Bern, Bahnhof at \(Guidance.clock(t0))"
+        )
         t.cancelled = true
         XCTAssertEqual(said { $0.trip = t; $0.tripAt = t0 + 140 }.text, "Cancelled today")
     }
@@ -128,9 +206,15 @@ final class LiveVehicleTests: XCTestCase {
         XCTAssertNotNil(VehicleStatus.stand(t, age: 40, isNew: true))
         t.cancelled = false
         t.position.state = .beforeStart
-        XCTAssertEqual(VehicleStatus.stand(t, age: 40, isNew: true)?.longitude, t.calls[0].quay.pos.coordinate.longitude)
+        XCTAssertEqual(
+            VehicleStatus.stand(t, age: 40, isNew: true)?.longitude,
+            t.calls[0].quay.pos.coordinate.longitude
+        )
         t.position.state = .ended
-        XCTAssertEqual(VehicleStatus.stand(t, age: 40, isNew: true)?.longitude, t.calls.last?.quay.pos.coordinate.longitude)
+        XCTAssertEqual(
+            VehicleStatus.stand(t, age: 40, isNew: true)?.longitude,
+            t.calls.last?.quay.pos.coordinate.longitude
+        )
         // the phone was away for longer than an answer counts: it may be anywhere by now
         for state in [Kante_V1_PositionState.between, .at, .beforeStart, .ended] {
             t.position.state = state
@@ -152,8 +236,16 @@ final class LiveVehicleTests: XCTestCase {
         let k = LiveCourse(degrees: 90, spread: 10, at: 0)
         XCTAssertEqual(FollowCam.heading(onRide: true, course: k, compass: .init(deg: 0, spread: 5))?.deg, 90)
         XCTAssertNil(FollowCam.heading(onRide: true, course: nil, compass: .init(deg: 0, spread: 5)))
-        XCTAssertEqual(try XCTUnwrap(FollowCam.heading(onRide: false, course: k, compass: .init(deg: 70, spread: 10))).deg, 80, accuracy: 0.01)
-        XCTAssertEqual(FollowCam.heading(onRide: false, course: k, compass: .init(deg: 200, spread: 10))?.deg, 200, "looking elsewhere than they go")
+        XCTAssertEqual(
+            try XCTUnwrap(FollowCam.heading(onRide: false, course: k, compass: .init(deg: 70, spread: 10))).deg,
+            80,
+            accuracy: 0.01
+        )
+        XCTAssertEqual(
+            FollowCam.heading(onRide: false, course: k, compass: .init(deg: 200, spread: 10))?.deg,
+            200,
+            "looking elsewhere than they go"
+        )
         XCTAssertEqual(FollowCam.heading(onRide: false, course: k, compass: nil)?.deg, 90)
     }
 
@@ -162,9 +254,18 @@ final class LiveVehicleTests: XCTestCase {
         XCTAssertTrue(t.deg == 90 && t.deadband == 10)
         XCTAssertEqual(FollowCam.target(onRide: true, lineBearing: 10, heading: .init(deg: 90, spread: 30))?.deg, 10)
         XCTAssertNil(FollowCam.target(onRide: false, lineBearing: nil, heading: nil))
-        XCTAssertFalse(FollowCam.shouldTurn(current: 358, target: 2, deadband: 5))
-        XCTAssertTrue(FollowCam.shouldTurn(current: 350, target: 2, deadband: 5))
-        XCTAssertEqual(try XCTUnwrap(FollowCam.lineBearing(LiveLine([at(0, 0), at(0, 500)]), atKm: 0.3)), 0, accuracy: 1)
+        func turned(from: Double) -> Double {
+            var g = FollowGlide(at(0, 0), .init(heading: from, zoom: 17, pitch: 45), onRide: false, at: 0)
+            g.turn(to: 2, deadband: 5, onRide: false)
+            return stride(from: 0, through: 3, by: 1 / 60.0).map { g.shot(at: $0).heading }.last!
+        }
+        XCTAssertEqual(turned(from: 358), 358)
+        XCTAssertEqual(turned(from: 350), 362, accuracy: 0.1, "the short way round")
+        XCTAssertEqual(
+            try XCTUnwrap(FollowCam.lineBearing(LiveLine([at(0, 0), at(0, 500)]), atKm: 0.3)),
+            0,
+            accuracy: 1
+        )
         XCTAssertNil(FollowCam.lineBearing(LiveLine([at(0, 0)]), atKm: 0))
     }
 
@@ -186,34 +287,32 @@ final class LiveVehicleTests: XCTestCase {
         XCTAssertEqual(FollowCam.walkZoom(bend: 390, seen: 120), 17.6, "too far to be near them as well")
         let flat = FollowCam.ahead(below: 100, above: 200, height: 800, zoom: 17, latitude: 47, pitch: 0)
         XCTAssertEqual(flat, 300 * MapZoom.metresPerPoint(zoom: 17, latitude: 47), accuracy: 0.5)
-        XCTAssertGreaterThan(FollowCam.ahead(below: 100, above: 200, height: 800, zoom: 17, latitude: 47, pitch: 45), flat * 1.3, "tilted, more ground")
+        XCTAssertGreaterThan(
+            FollowCam.ahead(below: 100, above: 200, height: 800, zoom: 17, latitude: 47, pitch: 45),
+            flat * 1.3,
+            "tilted, more ground"
+        )
     }
 
     func testADisturbedCompassLeavesItToTheWay() {
         XCTAssertTrue(FollowCam.trusts(spread: 25, before: false))
         XCTAssertFalse(FollowCam.trusts(spread: 60, before: true))
-        XCTAssertTrue(FollowCam.trusts(spread: 45, before: true) && !FollowCam.trusts(spread: 45, before: false), "not to and fro")
-    }
-
-    func testTheCameraStaysForAFixThatOnlyJitters() {
-        func aim(_ e: Double, zoom: Double = 17.6, bearing: Double = 0) -> FollowCam.Aim { .init(center: at(e, 0), zoom: zoom, bearing: bearing, pitch: 45) }
-        XCTAssertTrue(FollowCam.shouldMove(from: nil, to: aim(0)))
-        XCTAssertFalse(FollowCam.shouldMove(from: aim(0), to: aim(0.8)), "under four points")
-        XCTAssertTrue(FollowCam.shouldMove(from: aim(0), to: aim(3)))
-        XCTAssertFalse(FollowCam.shouldMove(from: aim(0, zoom: 14), to: aim(6, zoom: 14)))
-        XCTAssertTrue(FollowCam.shouldMove(from: aim(0), to: aim(0, bearing: 20)) && FollowCam.shouldMove(from: aim(0), to: aim(0, zoom: 14)))
-    }
-
-    func testTheyAreShownLowOnTheMapWithTheWayAheadAbove() {
-        let flat = FollowCam.center(for: at(0, 0), below: 100, height: 800, zoom: 17, bearing: 90, pitch: 0), m = MapZoom.metresPerPoint(zoom: 17, latitude: T.origin.latitude)
-        XCTAssertEqual(T.en(flat).e, 100 * m, accuracy: 0.5)
-        XCTAssertEqual(T.en(flat).n, 0, accuracy: 0.5)
-        XCTAssertGreaterThan(T.en(FollowCam.center(for: at(0, 0), below: 100, height: 800, zoom: 17, bearing: 90, pitch: 45)).e, 120 * m, "tilted, more ground")
+        XCTAssertTrue(
+            FollowCam.trusts(spread: 45, before: true) && !FollowCam.trusts(spread: 45, before: false),
+            "not to and fro"
+        )
     }
 
     func testTheCourseOfTheFixesIsKeptUntilTheyStand() throws {
         var c = CourseTracker()
-        func fix(_ n: Double, _ s: Double, speed: Double? = nil) -> LiveFix { LiveFix(coordinate: at(0, n), accuracy: 10, time: s * 1000, speed: speed) }
+        func fix(_ n: Double, _ s: Double, speed: Double? = nil) -> LiveFix {
+            LiveFix(
+                coordinate: at(0, n),
+                accuracy: 10,
+                time: s * 1000,
+                speed: speed
+            )
+        }
         c.note(fix(0, 0))
         XCTAssertNil(c.course)
         c.note(fix(30, 3))

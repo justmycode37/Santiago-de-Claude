@@ -5,7 +5,6 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -25,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.Density
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
@@ -47,8 +47,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class IntroductionUiTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -113,9 +112,10 @@ class IntroductionUiTest {
         ui.runOnIdle { assertEquals(5.5, model.settings.prefs.walkKmh, 0.001) }
         ui.onNode(radioRole and hasText("Brisk")).assertIsSelected()
 
-        val autoRow = ui.onNode(
-            SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch) and hasText("Adjust to how I walk"),
-        )
+        val autoRow =
+            ui.onNode(
+                SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch) and hasText("Adjust to how I walk"),
+            )
         autoRow.performScrollTo().assertIsOff().performClick()
         ui.runOnIdle { assertTrue(model.settings.prefs.autoSpeed) }
         autoRow.assertIsOn()
@@ -178,7 +178,8 @@ class IntroductionUiTest {
             assertFalse(session.demoArrived)
         }
         val tabRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
-        ui.onNode(tabRole and hasText("Tram 9")).assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+        ui.onNode(tabRole and hasText("Tram 9"))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
 
         // Tapping Act 3 reaches arrival, and Next leads on to Question 1
         ui.onNode(tabRole and hasText("Walk to the station")).performClick()

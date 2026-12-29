@@ -44,7 +44,8 @@ internal fun GlyphBadge(glyph: String, fill: Long, ink: Long, size: Dp, modifier
 }
 
 @Composable
-internal fun KindBadge(kind: EventKind, size: Dp, modifier: Modifier = Modifier) = GlyphBadge(kind.glyph, kind.fill, kind.ink, size, modifier)
+internal fun KindBadge(kind: EventKind, size: Dp, modifier: Modifier = Modifier) =
+    GlyphBadge(kind.glyph, kind.fill, kind.ink, size, modifier)
 
 @Composable
 internal fun GroupBadge(group: PlaceGroup, size: Dp, modifier: Modifier = Modifier) {
@@ -54,9 +55,10 @@ internal fun GroupBadge(group: PlaceGroup, size: Dp, modifier: Modifier = Modifi
 
 // ---------- pictures from the app's own files (public/event-images/…), never from the network ----------
 
-private val pictures = object : LruCache<String, ImageBitmap>(10 * 1024 * 1024) {
-    override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
-}
+private val pictures =
+    object : LruCache<String, ImageBitmap>(10 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
+    }
 
 /** Releases decoded event bitmaps when the UI leaves the foreground. */
 internal fun clearAssetPictures() {
@@ -65,7 +67,9 @@ internal fun clearAssetPictures() {
 
 internal fun loadAssetPicture(context: Context, path: String, maxPx: Int): ImageBitmap? {
     val key = "$path@$maxPx"
-    pictures.get(key)?.let { return it }
+    pictures.get(key)?.let {
+        return it
+    }
     val assets = context.applicationContext.assets
     return runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -74,16 +78,22 @@ internal fun loadAssetPicture(context: Context, path: String, maxPx: Int): Image
         while (bounds.outWidth / (sample * 2) >= maxPx && bounds.outHeight / (sample * 2) >= maxPx) sample *= 2
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
         assets.open("public/$path").use { BitmapFactory.decodeStream(it, null, options) }?.asImageBitmap()
-    }.getOrNull()?.also { pictures.put(key, it) }
+    }
+        .getOrNull()
+        ?.also { pictures.put(key, it) }
 }
 
-/** An event picture of the app's assets, decoded to about [maxPx] on the shorter side; null while loading or when there is none. */
+/**
+ * An event picture of the app's assets, decoded to about [maxPx] on the shorter side; null while loading or when there
+ * is none.
+ */
 @Composable
 internal fun rememberPicture(path: String?, maxPx: Int): ImageBitmap? {
     val context = LocalContext.current
-    val image by produceState<ImageBitmap?>(null, path, maxPx) {
-        value = if (path == null) null else withContext(Dispatchers.IO) { loadAssetPicture(context, path, maxPx) }
-    }
+    val image by
+        produceState<ImageBitmap?>(null, path, maxPx) {
+            value = if (path == null) null else withContext(Dispatchers.IO) { loadAssetPicture(context, path, maxPx) }
+        }
     return image
 }
 
@@ -93,8 +103,7 @@ internal fun rememberPicture(path: String?, maxPx: Int): ImageBitmap? {
  * A round pin for a pin made by this package, drawn the way the web map draws its icons: the group's or kind's colour,
  * its glyph in ink on it, and a white ring. Null for any other place.
  */
-internal fun pinColor(fill: Long, dark: Boolean) =
-    if (dark && fill == 0xFF344D77L) 0xFF4A6AA3L else fill
+internal fun pinColor(fill: Long, dark: Boolean) = if (dark && fill == 0xFF344D77L) 0xFF4A6AA3L else fill
 
 fun communityPinBitmap(place: Place, sizePx: Int, dark: Boolean = false): Bitmap? {
     val style = communityPinStyle(place) ?: return null

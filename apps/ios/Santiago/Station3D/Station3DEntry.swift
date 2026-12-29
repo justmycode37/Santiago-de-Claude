@@ -7,7 +7,10 @@ import SwiftUI
 extension Addons {
     /// Whether to offer the 3D view of a station (a UIC number, an engine station id or a name): the 3D stations add-on is
     /// on, and the station has a model or a layout.
-    func offersStation3D(_ stationID: String) -> Bool { isEnabled(.station3D) && Station3DCatalog.viewKey(for: stationID) != nil }
+    func offersStation3D(_ stationID: String) -> Bool {
+        isEnabled(.station3D) && Station3DCatalog
+            .viewKey(for: stationID) != nil
+    }
 }
 
 extension AppModel {
@@ -17,13 +20,21 @@ extension AppModel {
     /// The same without where you are: which walks and platforms have a view.
     var plannedStationViews: JourneyStations { stationViews(user: nil) }
     private func stationViews(user: CLLocationCoordinate2D?) -> JourneyStations {
-        JourneyStations(journeys.timeline, user: user, startIsChosen: from != nil, destination: (journeys.plannedTo ?? to)?.coordinate)
+        JourneyStations(
+            journeys.timeline,
+            user: user,
+            startIsChosen: from != nil,
+            destination: (journeys.plannedTo ?? to)?.coordinate
+        )
     }
 
     /// "Done" on the last step: the view closes, and the journey goes on to its next step.
     func station3DDone(_ r: Station3DRequest) {
         station3D = nil
-        guard let i = r.step, let t = journeys.timeline, let j = journeys.selected, let part = JourneyStations.part(ofStep: i + 1, in: t) else { return }
+        guard let i = r.step, let t = journeys.timeline, let j = journeys.selected, let part = JourneyStations.part(
+            ofStep: i + 1,
+            in: t
+        ) else { return }
         journeys.focusedPart = part
         JourneyMapLayer.fit(j, app: self, part: part)
     }
@@ -38,10 +49,15 @@ struct StationStepButton: View {
 
     var body: some View {
         if addons.isEnabled(.station3D), app.plannedStationViews.offers(step: step) {
-            Button { if let r = app.stationViews.request(forStep: step) { app.open(.station3DWalk(r)) } } label: { Label("3D view", systemImage: "cube.transparent") }
-                .buttonStyle(.chip())
-                .padding(.vertical, 3)
-                .accessibilityLabel("Show this walk in 3D, inside the station")
+            Button { if let r = app.stationViews.request(forStep: step) { app.open(.station3DWalk(r)) } } label: {
+                Label(
+                    "3D view",
+                    systemImage: "cube.transparent"
+                )
+            }
+            .buttonStyle(.chip())
+            .padding(.vertical, 3)
+            .accessibilityLabel("Show this walk in 3D, inside the station")
         }
     }
 }
@@ -66,7 +82,9 @@ struct StationCardAction: View {
             }
         }
     }
-    private func open(_ v: JourneyStations.PlatformView) { app.open(.station3DWalk((view(app.stationViews) ?? v).request)) }
+    private func open(_ v: JourneyStations.PlatformView) {
+        app.open(.station3DWalk((view(app.stationViews) ?? v).request))
+    }
     private func view(_ s: JourneyStations) -> JourneyStations.PlatformView? {
         s.platform(uic: stationID, name: name, ref: platform, at: coordinate, whole: platform.isEmpty)
     }
@@ -89,11 +107,14 @@ private struct StationsAhead: ViewModifier {
                 guard app.journeys.selected != nil else { return }
                 try? await Task.sleep(for: .seconds(2.5))
                 guard !Task.isCancelled else { return }
-                let boarded = (app.journeys.timeline?.rides ?? []).flatMap { [$0.from.uic, $0.to.uic] }.compactMap { StationLevels.key(uic: $0) }
+                let boarded = (app.journeys.timeline?.rides ?? []).flatMap { [$0.from.uic, $0.to.uic] }
+                    .compactMap { StationLevels.key(uic: $0) }
                 for key in app.plannedStationViews.keys.union(boarded) { await Station3DLoader.shared.preload(key) }
             }
     }
 }
 extension View {
-    func stationsAhead(_ app: AppModel) -> some View { modifier(StationsAhead(app: app)) }
+    func stationsAhead(_ app: AppModel) -> some View {
+        modifier(StationsAhead(app: app))
+    }
 }

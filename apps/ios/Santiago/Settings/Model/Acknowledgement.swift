@@ -50,18 +50,22 @@ enum LicenceText: String, CaseIterable {
 
     func load() -> [Paragraph] {
         guard let url = Bundle.main.url(forResource: rawValue, withExtension: "txt")
-                ?? Bundle.main.url(forResource: rawValue, withExtension: "txt", subdirectory: "Data/Licences"),
-              let file = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+            ?? Bundle.main.url(forResource: rawValue, withExtension: "txt", subdirectory: "Data/Licences"),
+            let file = try? String(contentsOf: url, encoding: .utf8) else { return [] }
         return Self.paragraphs(file)
     }
 }
 
 extension Acknowledgement {
-    private static func page(_ title: String, _ address: String) -> Page { Page(title: title, url: URL(string: address)!) }
+    private static func page(_ title: String,
+                             _ address: String) -> Page
+    {
+        Page(title: title, url: URL(string: address)!)
+    }
 
     static let data: [Acknowledgement] = [
         .init(name: "OpenStreetMap",
-              use: "Places, walking routes with their stairs and entrances, railway tunnels, how bridges are built, cableways in 3D (how many people they carry, which ones no longer run, two new lines, and the halls of new stations), stations in 3D, shelter at stops, and part of the stop positions and line colours.",
+              use: "Places, walking routes with their stairs and entrances, railway tunnels, speed limits and platform numbers of tracks, how bridges are built, cableways in 3D (how many people they carry, which ones no longer run, two new lines, and the halls of new stations), stations in 3D, shelter at stops, and part of the stop positions and line colours.",
               change: "Merged with other sources, shortened and converted. What was made from OpenStreetMap is available under the same licence.",
               notice: "© OpenStreetMap contributors", licence: "Open Database License (ODbL) 1.0", text: .odbl,
               pages: [page("openstreetmap.org/copyright", "https://www.openstreetmap.org/copyright")]),
@@ -82,12 +86,19 @@ extension Acknowledgement {
         .init(name: "Wikipedia, Wikidata",
               use: "In 3D, how some three hundred well-known bridges are built: their kind, spans and height.",
               notice: "Wikipedia, Wikidata",
-              pages: [page("de.wikipedia.org", "https://de.wikipedia.org/"), page("fr.wikipedia.org", "https://fr.wikipedia.org/"), page("wikidata.org", "https://www.wikidata.org/")]),
+              pages: [
+                  page("de.wikipedia.org", "https://de.wikipedia.org/"),
+                  page("fr.wikipedia.org", "https://fr.wikipedia.org/"),
+                  page("wikidata.org", "https://www.wikidata.org/")
+              ]),
         .init(name: "Bundesamt für Verkehr BAV",
               use: "Cableways with a federal licence in 3D: their stations and supports.",
               change: "Merged with other sources, shortened and converted.",
               notice: "© Bundesamt für Verkehr BAV",
-              pages: [page("geocat.ch", "https://www.geocat.ch/datahub/dataset/43a660c0-baa2-4366-ad04-a458afe1ec2c"), page("bav.admin.ch", "https://www.bav.admin.ch/de/seilbahnen")]),
+              pages: [
+                  page("geocat.ch", "https://www.geocat.ch/datahub/dataset/43a660c0-baa2-4366-ad04-a458afe1ec2c"),
+                  page("bav.admin.ch", "https://www.bav.admin.ch/de/seilbahnen")
+              ]),
         .init(name: "SchweizMobil",
               use: "The hiking routes and their map.",
               notice: "© ASTRA, Kantone, SchweizMobil, swisstopo",
@@ -97,12 +108,18 @@ extension Acknowledgement {
               change: "Merged with other sources, shortened and converted.",
               notice: "SBB · Velospot · Kanton Bern · Kanton Basel-Stadt · Kanton Basel-Landschaft · Stadt Zürich · Ville de Genève · Stadt Luzern · Stadt St.Gallen · Stadt Zug · Stadt Biel",
               licence: "Creative Commons Attribution 4.0 (Kanton Basel-Stadt, Stadt St.Gallen)",
-              pages: [page("opendata.swiss", "https://opendata.swiss/en/terms-of-use"), page("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/")]),
+              pages: [
+                  page("opendata.swiss", "https://opendata.swiss/en/terms-of-use"),
+                  page("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/")
+              ]),
         .init(name: "ISOS",
               use: "The historic towns in Explore, from the federal inventory of townscapes worth protecting.",
               // author, title and link to the data, as its terms ask (docs/explore.md)
               notice: "© Bundesamt für Kultur BAK, Bern: ISOS - Bundesinventar der schützenswerten Ortsbilder der Schweiz von nationaler Bedeutung ab 2021 - Ortsbildaufnahmen",
-              pages: [page("geocat.ch", "https://www.geocat.ch/datahub/dataset/954451d0-f68a-4785-92e1-60aff077dd91"), page("bak.admin.ch", "https://www.bak.admin.ch/isos")]),
+              pages: [
+                  page("geocat.ch", "https://www.geocat.ch/datahub/dataset/954451d0-f68a-4785-92e1-60aff077dd91"),
+                  page("bak.admin.ch", "https://www.bak.admin.ch/isos")
+              ]),
         .init(name: "Opendata.ch",
               use: "Ticket prices, and train details that our server does not have.",
               notice: "transport.opendata.ch",
@@ -110,7 +127,10 @@ extension Acknowledgement {
         .init(name: "LiftRadar, infosnow",
               use: "Whether ski lifts are open.",
               notice: "infosnow via LiftRadar", licence: "Creative Commons Attribution 4.0",
-              pages: [page("liftradar.eu", "https://liftradar.eu/"), page("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/")]),
+              pages: [
+                  page("liftradar.eu", "https://liftradar.eu/"),
+                  page("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/")
+              ]),
         .init(name: photos,
               use: "Photos of places and stops. The page of each photo there names its author and licence. Those of Explore are listed below.",
               change: "Cut to size and made smaller, darker where words stand on them, and some blurred towards their lower edge.",
@@ -120,7 +140,10 @@ extension Acknowledgement {
               use: "Photos of stops, which Scan compares with the camera’s picture. The photo it shows has its author with it.",
               change: "Made smaller.",
               notice: "Panoramax", licence: "Creative Commons Attribution-ShareAlike 4.0",
-              pages: [page("panoramax.fr", "https://panoramax.fr/"), page("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/")]),
+              pages: [
+                  page("panoramax.fr", "https://panoramax.fr/"),
+                  page("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/")
+              ]),
         .init(name: "Google Translate",
               use: "Automatic translations of the app’s texts into languages other than English, German, French and Italian.",
               notice: "Google Translate",
@@ -131,11 +154,13 @@ extension Acknowledgement {
         .init(name: "DINOv2",
               use: "Recognises stops by their photos in Scan (ViT-S/14).",
               change: "The model’s weights were converted to Core ML and made smaller, and a step that shortens its result was added.",
-              notice: "Copyright (c) Meta Platforms, Inc. and affiliates.", licence: "Apache License 2.0", text: .apache,
+              notice: "Copyright (c) Meta Platforms, Inc. and affiliates.", licence: "Apache License 2.0",
+              text: .apache,
               pages: [page("github.com/facebookresearch/dinov2", "https://github.com/facebookresearch/dinov2")]),
         .init(name: "MapLibre Native",
               use: "Draws the map.",
-              notice: "Copyright (c) 2021 MapLibre contributors\nCopyright (c) 2018-2021 MapTiler.com\nCopyright (c) 2014-2020 Mapbox", licence: "BSD 2-Clause License", text: .maplibre,
+              notice: "Copyright (c) 2021 MapLibre contributors\nCopyright (c) 2018-2021 MapTiler.com\nCopyright (c) 2014-2020 Mapbox",
+              licence: "BSD 2-Clause License", text: .maplibre,
               pages: [page("maplibre.org", "https://maplibre.org/")]),
         .init(name: "Draco",
               use: "The format in which the shapes of swisstopo’s 3D buildings are packed.",
@@ -144,7 +169,9 @@ extension Acknowledgement {
               pages: [page("github.com/google/draco", "https://github.com/google/draco")]),
         .init(name: "SwiftProtobuf",
               use: "Reads and writes the messages to and from our server.",
-              notice: "Copyright (c) 2014 - 2016 Apple Inc. and the project authors", licence: "Apache License 2.0 with Runtime Library Exception", text: .apache,
+              notice: "Copyright (c) 2014 - 2016 Apple Inc. and the project authors",
+              licence: "Apache License 2.0 with Runtime Library Exception",
+              text: .apache,
               exception: """
               Runtime Library Exception to the Apache 2.0 License: As an exception, if you use this Software to compile your source code and portions of this \
               Software are embedded into the binary product as a result, you may redistribute such product without providing attribution as would \
@@ -154,9 +181,12 @@ extension Acknowledgement {
         .init(name: "YOLOX",
               use: "Finds vehicles in the camera’s picture (YOLOX-tiny).",
               change: "The model’s weights were converted to Core ML and made smaller.",
-              notice: "Copyright (c) 2021-2022 Megvii Inc. All rights reserved.", licence: "Apache License 2.0", text: .apache,
+              notice: "Copyright (c) 2021-2022 Megvii Inc. All rights reserved.", licence: "Apache License 2.0",
+              text: .apache,
               pages: [page("github.com/Megvii-BaseDetection/YOLOX", "https://github.com/Megvii-BaseDetection/YOLOX")]),
     ]
 
-    static func named(_ name: String) -> Acknowledgement? { (data + software).first { $0.name == name } }
+    static func named(_ name: String) -> Acknowledgement? {
+        (data + software).first { $0.name == name }
+    }
 }

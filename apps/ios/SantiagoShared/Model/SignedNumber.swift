@@ -18,5 +18,7 @@ nonisolated enum SignedNumber {
     }
 
     /// The same text for VoiceOver, without the marks.
-    static func spoken(_ s: String) -> String { s.replacing(leftToRight, with: "").replacing(end, with: "") }
+    static func spoken(_ s: String) -> String {
+        s.replacing(leftToRight, with: "").replacing(end, with: "")
+    }
 }

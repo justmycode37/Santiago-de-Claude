@@ -26,9 +26,14 @@ internal data class TerrainPath(
     val widthDp: Float,
     val kind: Kind,
 ) {
-    enum class Kind { TRAIL, RIDE, WALK }
+    enum class Kind {
+        TRAIL,
+        RIDE,
+        WALK,
+    }
 
-    val size get() = lats.size
+    val size
+        get() = lats.size
 }
 
 internal const val MAX_PATH_POINTS = 6_000
@@ -50,7 +55,11 @@ internal object TerrainRoutes {
     }
 
     private fun usable(lat: Double, lon: Double) =
-        lat.isFinite() && lon.isFinite() && lat in -MAX_LATITUDE..MAX_LATITUDE && lon in -180.0..180.0 && !(lat == 0.0 && lon == 0.0)
+        lat.isFinite() &&
+            lon.isFinite() &&
+            lat in -MAX_LATITUDE..MAX_LATITUDE &&
+            lon in -180.0..180.0 &&
+            !(lat == 0.0 && lon == 0.0)
 
     /** Drops unusable and repeated points and thins evenly to [MAX_PATH_POINTS]; null when under two points remain. */
     fun path(points: List<Coord>, color: Int, dashed: Boolean, widthDp: Float, kind: TerrainPath.Kind): TerrainPath? {
@@ -68,7 +77,14 @@ internal object TerrainRoutes {
         val step = ceil(lats.size / MAX_PATH_POINTS.toDouble()).toInt().coerceAtLeast(1)
         val idx = (lats.indices step step).toMutableList()
         if (idx.last() != lats.lastIndex) idx += lats.lastIndex
-        return TerrainPath(DoubleArray(idx.size) { lats[idx[it]] }, DoubleArray(idx.size) { lons[idx[it]] }, color, dashed, widthDp, kind)
+        return TerrainPath(
+            DoubleArray(idx.size) { lats[idx[it]] },
+            DoubleArray(idx.size) { lons[idx[it]] },
+            color,
+            dashed,
+            widthDp,
+            kind,
+        )
     }
 
     fun trails(trails: List<MapTrail>): List<TerrainPath> = trails.mapNotNull {
@@ -76,8 +92,8 @@ internal object TerrainRoutes {
     }
 
     /**
-     * Rides follow their recorded path or shape, else the straight line through their stops; walks
-     * their geometry, else from door to door (dashed, as a guess). The same sources as the 2D map.
+     * Rides follow their recorded path or shape, else the straight line through their stops; walks their geometry, else
+     * from door to door (dashed, as a guess). The same sources as the 2D map.
      */
     fun journey(journey: Journey?): List<TerrainPath> {
         if (journey == null) return emptyList()
@@ -86,13 +102,21 @@ internal object TerrainRoutes {
             if (leg.hasRide()) {
                 val ride = leg.ride
                 val color = parseColor(lineColors(ride.line, ride.headsign).line) ?: TRAIL_FALLBACK
-                val decoded = decodePath(ride.path).takeIf { it.size > 1 } ?: decodePath(ride.geometry).takeIf { it.size > 1 }
-                val stops = (listOf(ride.from) + ride.intermediateList + ride.to).filter { !it.skipped }.map { it.quay.pos }
+                val decoded =
+                    decodePath(ride.path).takeIf { it.size > 1 } ?: decodePath(ride.geometry).takeIf { it.size > 1 }
+                val stops =
+                    (listOf(ride.from) + ride.intermediateList + ride.to).filter { !it.skipped }.map { it.quay.pos }
                 path(decoded ?: stops, color, decoded == null, 6f, TerrainPath.Kind.RIDE)?.let(out::add)
             } else if (leg.hasWalk()) {
                 val walk = leg.walk
                 val decoded = decodePath(walk.geometry).takeIf { it.size > 1 }
-                path(decoded ?: listOf(walk.from.pos, walk.to.pos), WALK_COLOR, decoded == null || walk.approximate, 4f, TerrainPath.Kind.WALK)
+                path(
+                        decoded ?: listOf(walk.from.pos, walk.to.pos),
+                        WALK_COLOR,
+                        decoded == null || walk.approximate,
+                        4f,
+                        TerrainPath.Kind.WALK,
+                    )
                     ?.let(out::add)
             }
         }
@@ -117,7 +141,11 @@ internal object TerrainRoutes {
     }
 
     /** World extents west, south, east, north of all paths plus optional extra points, or null if empty. */
-    fun extents(frame: WorldFrame, paths: List<TerrainPath>, extra: List<Pair<Double, Double>> = emptyList()): DoubleArray? {
+    fun extents(
+        frame: WorldFrame,
+        paths: List<TerrainPath>,
+        extra: List<Pair<Double, Double>> = emptyList(),
+    ): DoubleArray? {
         var w = Double.POSITIVE_INFINITY
         var s = Double.POSITIVE_INFINITY
         var e = Double.NEGATIVE_INFINITY
@@ -125,7 +153,10 @@ internal object TerrainRoutes {
         fun add(lat: Double, lon: Double) {
             val x = frame.x(lon)
             val y = frame.y(lat)
-            w = min(w, x); e = max(e, x); s = min(s, y); n = max(n, y)
+            w = min(w, x)
+            e = max(e, x)
+            s = min(s, y)
+            n = max(n, y)
         }
         for (p in paths) for (i in 0 until p.size) add(p.lats[i], p.lons[i])
         for ((la, lo) in extra) if (usable(la, lo)) add(la, lo)
@@ -148,7 +179,9 @@ internal object Drape {
         val ys = ArrayList<Double>()
         val ds = ArrayList<Double>()
         var dist = 0.0
-        xs += xs0[0]; ys += ys0[0]; ds += 0.0
+        xs += xs0[0]
+        ys += ys0[0]
+        ds += 0.0
         for (i in 1 until path.size) {
             val dx = xs0[i] - xs0[i - 1]
             val dy = ys0[i] - ys0[i - 1]
@@ -172,9 +205,9 @@ internal object Drape {
     }
 
     /**
-     * Ribbon vertices for a triangle strip, 7 floats each: x, y, z, dirX, dirY, side (−1/1), distance.
-     * Runs without a known height are left out, never guessed: [heights] returns null there.
-     * Returns the vertex array and the (first, count) of each strip.
+     * Ribbon vertices for a triangle strip, 7 floats each: x, y, z, dirX, dirY, side (−1/1), distance. Runs without a
+     * known height are left out, never guessed: [heights] returns null there. Returns the vertex array and the (first,
+     * count) of each strip.
      */
     fun ribbon(path: WorldPath, heights: (Double, Double) -> Double?): Pair<FloatArray, List<IntArray>> {
         val n = path.xs.size
@@ -191,14 +224,23 @@ internal object Drape {
             runStart = -1
         }
         for (i in 0 until n) {
-            if (z[i].isNaN()) { close(); continue }
+            if (z[i].isNaN()) {
+                close()
+                continue
+            }
             if (runStart < 0) runStart = v
             val a = if (i > 0 && !z[i - 1].isNaN()) i - 1 else i
             val b = if (i < n - 1 && !z[i + 1].isNaN()) i + 1 else i
             var dx = path.xs[b] - path.xs[a]
             var dy = path.ys[b] - path.ys[a]
             val len = hypot(dx, dy)
-            if (len < 1e-9) { dx = 1.0; dy = 0.0 } else { dx /= len; dy /= len }
+            if (len < 1e-9) {
+                dx = 1.0
+                dy = 0.0
+            } else {
+                dx /= len
+                dy /= len
+            }
             for (side in intArrayOf(-1, 1)) {
                 val o = v * RIBBON_STRIDE
                 out[o] = path.xs[i].toFloat()
@@ -219,9 +261,9 @@ internal object Drape {
 internal const val RIBBON_STRIDE = 7
 
 /**
- * Length and real height figures of a route from the loaded elevation; null figures where they
- * cannot be told honestly. [approximate]: some part is a straight-line guess between stops or doors.
- * [demZoom]: the coarsest elevation zoom any height came from.
+ * Length and real height figures of a route from the loaded elevation; null figures where they cannot be told honestly.
+ * [approximate]: some part is a straight-line guess between stops or doors. [demZoom]: the coarsest elevation zoom any
+ * height came from.
  */
 internal data class RouteStats(
     val metres: Double,
@@ -241,16 +283,26 @@ internal object RouteFigures {
     const val MIN_RANGE_ZOOM = 9
 
     /** As [measure], for heights of unknown (taken as full) resolution. */
-    fun stats(paths: List<TerrainPath>, heightAt: (Double, Double) -> Double?, threshold: Double = 3.0, samplesPerKm: Double = 50.0): RouteStats? =
+    fun stats(
+        paths: List<TerrainPath>,
+        heightAt: (Double, Double) -> Double?,
+        threshold: Double = 3.0,
+        samplesPerKm: Double = 50.0,
+    ): RouteStats? =
         measure(paths, { la, lo -> heightAt(la, lo)?.let { HeightSample(it, 99) } }, threshold, samplesPerKm)
 
     /**
-     * Ascent and descent with a hysteresis of [threshold] metres so DEM noise does not add up. Heights
-     * come only from walks and trails, which follow the ground: rides run through tunnels and over
-     * bridges, so the land surface above them is not their height. Height figures need every sampled
-     * point to have a height, fine enough for what they claim.
+     * Ascent and descent with a hysteresis of [threshold] metres so DEM noise does not add up. Heights come only from
+     * walks and trails, which follow the ground: rides run through tunnels and over bridges, so the land surface above
+     * them is not their height. Height figures need every sampled point to have a height, fine enough for what they
+     * claim.
      */
-    fun measure(paths: List<TerrainPath>, sampleAt: (Double, Double) -> HeightSample?, threshold: Double = 3.0, samplesPerKm: Double = 50.0): RouteStats? {
+    fun measure(
+        paths: List<TerrainPath>,
+        sampleAt: (Double, Double) -> HeightSample?,
+        threshold: Double = 3.0,
+        samplesPerKm: Double = 50.0,
+    ): RouteStats? {
         if (paths.isEmpty()) return null
         var metres = 0.0
         var lo = Double.POSITIVE_INFINITY
@@ -267,20 +319,36 @@ internal object RouteFigures {
             var ref: Double? = null
             val step = 1000.0 / samplesPerKm
             for (i in 0 until p.size) {
-                val pieces = if (i == 0) 1 else max(1, ceil(TerrainRoutes.haversine(p.lats[i - 1], p.lons[i - 1], p.lats[i], p.lons[i]) / step).toInt())
+                val pieces =
+                    if (i == 0) 1
+                    else
+                        max(
+                            1,
+                            ceil(TerrainRoutes.haversine(p.lats[i - 1], p.lons[i - 1], p.lats[i], p.lons[i]) / step)
+                                .toInt(),
+                        )
                 for (k in 1..pieces) {
                     val t = k / pieces.toDouble()
                     val la = if (i == 0) p.lats[0] else p.lats[i - 1] + (p.lats[i] - p.lats[i - 1]) * t
                     val lo2 = if (i == 0) p.lons[0] else p.lons[i - 1] + (p.lons[i] - p.lons[i - 1]) * t
                     val sample = sampleAt(la, lo2)
-                    if (sample == null) { complete = false; continue }
+                    if (sample == null) {
+                        complete = false
+                        continue
+                    }
                     val h = sample.metres
                     coarsest = min(coarsest, sample.zoom)
-                    lo = min(lo, h); hi = max(hi, h)
+                    lo = min(lo, h)
+                    hi = max(hi, h)
                     val r = ref
                     if (r == null) ref = h
-                    else if (h - r >= threshold) { up += h - r; ref = h }
-                    else if (r - h >= threshold) { down += r - h; ref = h }
+                    else if (h - r >= threshold) {
+                        up += h - r
+                        ref = h
+                    } else if (r - h >= threshold) {
+                        down += r - h
+                        ref = h
+                    }
                 }
             }
         }

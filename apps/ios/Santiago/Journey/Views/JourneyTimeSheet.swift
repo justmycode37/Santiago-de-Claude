@@ -30,14 +30,18 @@ struct JourneyTimeSheet: View {
     }
 
     private var covered: ClosedRange<Date> {
-        meta.flatMap { JourneyTimeQuery.covered(validFrom: $0.validFrom, validTo: $0.validTo) } ?? Date.distantPast...Date.distantFuture
+        meta.flatMap { JourneyTimeQuery.covered(validFrom: $0.validFrom, validTo: $0.validTo) } ?? Date
+            .distantPast ... Date.distantFuture
     }
 
     var body: some View {
         NavigationStack {
             GroupedList {
                 Section {
-                    Picker("Time", selection: Binding(get: { arriveBy }, set: { Haptics.play(.select); arriveBy = $0 })) {
+                    Picker(
+                        "Time",
+                        selection: Binding(get: { arriveBy }, set: { Haptics.play(.select); arriveBy = $0 })
+                    ) {
                         Text("Depart at").tag(false)
                         Text("Arrive by").tag(true)
                     }
@@ -120,7 +124,13 @@ struct JourneyTimeSheet: View {
     }
 
     private func propose() {
-        date = JourneyTimeQuery.proposal(arriveBy: arriveBy, asked: query, start: journey?.start, end: journey?.end, now: AppClock.now)
+        date = JourneyTimeQuery.proposal(
+            arriveBy: arriveBy,
+            asked: query,
+            start: journey?.start,
+            end: journey?.end,
+            now: AppClock.now
+        )
     }
 }
 

@@ -12,7 +12,11 @@ nonisolated struct StationPlay: Sendable {
         /// The way the walker goes in plan; nil in a lift.
         var direction: Station3D.XY?
     }
-    struct Piece: Sendable { var step: Int; var start: Double; var end: Double; var first: Int; fileprivate var metres: [Double]; fileprivate var eased: Bool }
+    struct Piece: Sendable {
+        var step: Int; var start: Double; var end: Double; var first: Int; fileprivate var metres: [
+            Double
+        ]; fileprivate var eased: Bool
+    }
 
     static let speed = 6.0, firstPersonSpeed = 3.5
     let route: StationRouter.Route
@@ -24,9 +28,12 @@ nonisolated struct StationPlay: Sendable {
         var t = 0.0
         for (i, s) in route.steps.enumerated() where s.kind != .arrive && s.to > s.from {
             let conn = s.kind != .walk, sec = Double(s.seconds)
-            let d = firstPerson ? min(conn ? 14 : 30, max(conn ? 3 : 1.5, sec / Self.firstPersonSpeed)) : min(conn ? 5 : 9, max(conn ? 2.5 : 1.2, sec / Self.speed))
+            let d = firstPerson ? min(conn ? 14 : 30, max(conn ? 3 : 1.5, sec / Self.firstPersonSpeed)) : min(
+                conn ? 5 : 9,
+                max(conn ? 2.5 : 1.2, sec / Self.speed)
+            )
             var m = [0.0]
-            for k in (s.from + 1)...s.to {
+            for k in (s.from + 1) ... s.to {
                 let p = route.points[k - 1], q = route.points[k], dz = z(q.level) - z(p.level)
                 m.append(m[m.count - 1] + (pow(q.x - p.x, 2) + pow(q.y - p.y, 2) + dz * dz).squareRoot())
             }
@@ -35,7 +42,9 @@ nonisolated struct StationPlay: Sendable {
         }
     }
 
-    func piece(ofStep i: Int) -> Piece? { pieces.first { $0.step == i } }
+    func piece(ofStep i: Int) -> Piece? {
+        pieces.first { $0.step == i }
+    }
 
     func pose(at t: Double) -> Pose? {
         guard let pc = pieces.first(where: { t < $0.end }) ?? pieces.last else { return nil }
@@ -47,6 +56,7 @@ nonisolated struct StationPlay: Sendable {
         let seg = cum[k + 1] - cum[k], u = seg > 0 ? min(1, max(0, (L - cum[k]) / seg)) : 1
         let i = pc.first + k, a = route.points[i], q = route.points[i + 1], d = q.xy - a.xy, len = hypot(d.x, d.y)
         return Pose(point: .init(a.x + d.x * u, a.y + d.y * u, a.level + (q.level - a.level) * u), step: pc.step,
-                    along: route.dists[i] + (route.dists[i + 1] - route.dists[i]) * u, direction: len > 0.3 ? d / len : nil)
+                    along: route.dists[i] + (route.dists[i + 1] - route.dists[i]) * u,
+                    direction: len > 0.3 ? d / len : nil)
     }
 }

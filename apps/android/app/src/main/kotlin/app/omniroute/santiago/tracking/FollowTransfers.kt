@@ -15,9 +15,9 @@ import kante.v1.WalkKind
 /** Keep a tracked trip's leg numbers stable. A get-off alarm and a GPS snap both refer to a leg by index. */
 internal object FollowTransfers {
     /**
-     * Publish the new boarding points without displaying directions to an obsolete platform, even
-     * for the few seconds a replacement takes. Keep the original input for the route finder so it
-     * can tell which endpoints moved. A GPS reroute already starts partway through a walk.
+     * Publish the new boarding points without displaying directions to an obsolete platform, even for the few seconds a
+     * replacement takes. Keep the original input for the route finder so it can tell which endpoints moved. A GPS
+     * reroute already starts partway through a walk.
      */
     fun hideMoved(journey: Journey, first: Int, options: PlanOptions): Journey {
         val legs = journey.legsList.toMutableList()
@@ -50,22 +50,37 @@ internal object FollowTransfers {
         return current.legsList.indices.all { i ->
             val a = current.getLegs(i)
             val b = result.getLegs(i)
-            a == b || (i >= first && i !in walked && a.hasWalk() && b.hasWalk() && a.walk.kind == b.walk.kind &&
-                // A moved platform must never bring back a route to the old destination.
-                !b.walk.from.changed(result.legsList.getOrNull(i - 1)?.takeIf {
-                    it.hasRide() && (!b.walk.from.hasPos() || b.walk.from.hasQuay())
-                }?.ride?.to) &&
-                !b.walk.to.changed(result.legsList.getOrNull(i + 1)?.takeIf { it.hasRide() }?.ride?.from))
+            a == b ||
+                (i >= first &&
+                    i !in walked &&
+                    a.hasWalk() &&
+                    b.hasWalk() &&
+                    a.walk.kind == b.walk.kind &&
+                    // A moved platform must never bring back a route to the old destination.
+                    !b.walk.from.changed(
+                        result.legsList
+                            .getOrNull(i - 1)
+                            ?.takeIf {
+                                it.hasRide() && (!b.walk.from.hasPos() || b.walk.from.hasQuay())
+                            }
+                            ?.ride
+                            ?.to,
+                    ) &&
+                    !b.walk.to.changed(result.legsList.getOrNull(i + 1)?.takeIf { it.hasRide() }?.ride?.from))
         }
     }
 
-    fun firstPathChange(a: Journey, b: Journey): Int? = a.legsList.indices.firstOrNull { i ->
-        val old = a.getLegs(i)
-        val new = b.getLegs(i)
-        if (!old.hasWalk() || old == new) return@firstOrNull false
-        val w = old.walk
-        val v = new.walk
-        w.geometry != v.geometry || w.approximate != v.approximate ||
-            w.from.pos != v.from.pos || w.to.pos != v.to.pos || w.directionsUnavailable != v.directionsUnavailable
-    }
+    fun firstPathChange(a: Journey, b: Journey): Int? =
+        a.legsList.indices.firstOrNull { i ->
+            val old = a.getLegs(i)
+            val new = b.getLegs(i)
+            if (!old.hasWalk() || old == new) return@firstOrNull false
+            val w = old.walk
+            val v = new.walk
+            w.geometry != v.geometry ||
+                w.approximate != v.approximate ||
+                w.from.pos != v.from.pos ||
+                w.to.pos != v.to.pos ||
+                w.directionsUnavailable != v.directionsUnavailable
+        }
 }

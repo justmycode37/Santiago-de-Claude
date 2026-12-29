@@ -5,52 +5,87 @@ import { ensureApp, stillHere } from './app/app-bridge.ts';
 import { failed } from './shell/failed.ts';
 import { reloadAction, showToast } from './toast.ts';
 import {
-  EVENT_TAGS, LAYER_KEYS, SETTINGS_KEY, SPEED_PRESETS, settingsCopy,
-  type EventKey, type Settings, type TransportMode,
+  EVENT_TAGS,
+  LAYER_KEYS,
+  SETTINGS_KEY,
+  SPEED_PRESETS,
+  settingsCopy,
+  type EventKey,
+  type Settings,
+  type TransportMode,
 } from './settings-store.ts';
 import type { mountSettingsUI } from './settings-ui.ts';
 export type { Settings, SpeedPreset, TransportMode } from './settings-store.ts';
 export type SettingsChangedBy = 'auto' | 'tab';
-export type SettingsChangeListener = (patch: Partial<Settings>, by: SettingsChangedBy | undefined, before: Settings) => void;
+export type SettingsChangeListener = (
+  patch: Partial<Settings>,
+  by: SettingsChangedBy | undefined,
+  before: Settings,
+) => void;
 export type JourneySettings = Pick<Settings, 'stepFree' | 'fewerStairs' | 'noEscalators' | 'wheelchair' | 'walkKmh'>;
 
 const JOURNEY_KEYS: (keyof Settings)[] = [
-  'stepFree', 'fewerStairs', 'noEscalators', 'wheelchair', 'walkKmh', 'avoidHills', 'ignoreHills', 'flatterChanges', 'extraChangeMin', 'maxWalkMin', 'lessOutside', 'modes',
+  'stepFree',
+  'fewerStairs',
+  'noEscalators',
+  'wheelchair',
+  'walkKmh',
+  'avoidHills',
+  'ignoreHills',
+  'flatterChanges',
+  'extraChangeMin',
+  'maxWalkMin',
+  'lessOutside',
+  'modes',
 ];
 const copy = settingsCopy();
 let state = copy.get();
 const effective = () => {
-  const stepFree = state.stepFree || state.wheelchair, flatterChanges = state.avoidHills || (state.flatterChanges && !state.ignoreHills);
-  return { ...state, stepFree, fewerStairs: state.fewerStairs || stepFree, noEscalators: state.noEscalators || stepFree, flatterChanges };
+  const stepFree = state.stepFree || state.wheelchair,
+    flatterChanges = state.avoidHills || (state.flatterChanges && !state.ignoreHills);
+  return {
+    ...state,
+    stepFree,
+    fewerStairs: state.fewerStairs || stepFree,
+    noEscalators: state.noEscalators || stepFree,
+    flatterChanges,
+  };
 };
 const eventTags = () => (Object.keys(EVENT_TAGS) as EventKey[]).filter((k) => state[k]).flatMap((k) => EVENT_TAGS[k]);
-const mapGroups = () => LAYER_KEYS.filter((k) => !state.mapHidden.includes(k)), transportations = () => state.modes || [];
-const changeListeners: SettingsChangeListener[] = [], openListeners: (() => void)[] = [], closeListeners: ((journeyChanged: boolean) => void)[] = [];
+const mapGroups = () => LAYER_KEYS.filter((k) => !state.mapHidden.includes(k)),
+  transportations = () => state.modes || [];
+const changeListeners: SettingsChangeListener[] = [],
+  openListeners: (() => void)[] = [],
+  closeListeners: ((journeyChanged: boolean) => void)[] = [];
 
 type SettingsUI = ReturnType<typeof mountSettingsUI>;
 let ui: SettingsUI | null = null;
 let uiP: Promise<SettingsUI> | null = null;
-let wantOpen = false, wantAnchor = '', asks = 0;
+let wantOpen = false,
+  wantAnchor = '',
+  asks = 0;
 
 function ensureUI(): Promise<SettingsUI> {
   if (ui) return Promise.resolve(ui);
   // (its styles and its rows come with the app)
-  return uiP ??= Promise.all([load(import.meta.url, () => import('./settings-ui.ts')), ensureApp()]).then(([m]) => {
-    ui = m.mountSettingsUI({
-      state: () => state,
-      effective,
-      pull,
-      update,
-      close,
-      openListeners,
-      closeListeners,
-      journeyKeys: JOURNEY_KEYS,
-    });
-    return ui;
-  }).catch((e) => {
-    uiP = null;
-    throw e;
-  });
+  return (uiP ??= Promise.all([load(import.meta.url, () => import('./settings-ui.ts')), ensureApp()])
+    .then(([m]) => {
+      ui = m.mountSettingsUI({
+        state: () => state,
+        effective,
+        pull,
+        update,
+        close,
+        openListeners,
+        closeListeners,
+        journeyKeys: JOURNEY_KEYS,
+      });
+      return ui;
+    })
+    .catch((e) => {
+      uiP = null;
+      throw e;
+    }));
 }
 
 function notOpened(e: unknown) {
@@ -72,13 +107,16 @@ function pull() {
   const changed = copy.pull();
   if (!changed) return;
   state = copy.get();
-  if (changed.patch.fareTracking === false) document.querySelector<HTMLDialogElement>('dialog[data-fare-suggestions][open]')?.close();
+  if (changed.patch.fareTracking === false)
+    document.querySelector<HTMLDialogElement>('dialog[data-fare-suggestions][open]')?.close();
   document.documentElement.classList.toggle('dev-mode', state.devOptions);
   ui?.onPatch(changed.patch, true);
   changeListeners.forEach((fn) => fn(changed.patch, 'tab', changed.before));
 }
 
-SETTINGS_KEY.onChange((elsewhere) => { if (elsewhere) pull(); });
+SETTINGS_KEY.onChange((elsewhere) => {
+  if (elsewhere) pull();
+});
 
 const settingsLayer = LAYERS.kind('settings', {
   close: () => {
@@ -88,7 +126,9 @@ const settingsLayer = LAYERS.kind('settings', {
   reopen: () => {
     if (ui) return (!ui.isOpen() && ui.setOpen(true), true);
     wantOpen = true;
-    void ensureUI().then((u) => { if (wantOpen && !u.isOpen()) u.setOpen(true); }, notOpened);
+    void ensureUI().then((u) => {
+      if (wantOpen && !u.isOpen()) u.setOpen(true);
+    }, notOpened);
     return true;
   },
 });
@@ -97,9 +137,19 @@ const languageLayer = LAYERS.kind('language', {
   reopen: () => (!!ui?.isOpen() || wantOpen) && !!window.APP_LANG && (window.APP_LANG.picker.show(), true),
 });
 const SUBPAGES: Record<string, string> = { '#settings/language': 'language', '#settings/addons': 'addons' };
-LAYERS.readAddress(20, (url) => (url.hash === '#settings' || url.hash.startsWith('#settings/')
-  ? [{ k: 'settings', part: { h: 'settings' } }, ...(SUBPAGES[url.hash] ? [{ k: SUBPAGES[url.hash], part: { h: url.hash.slice(1) } }] : [])] : []));
-if (window.APP_LANG) Object.assign(window.APP_LANG.picker, { onOpen: () => languageLayer.open({ h: 'settings/language' }), onClose: () => languageLayer.closed() });
+LAYERS.readAddress(20, (url) =>
+  url.hash === '#settings' || url.hash.startsWith('#settings/')
+    ? [
+        { k: 'settings', part: { h: 'settings' } },
+        ...(SUBPAGES[url.hash] ? [{ k: SUBPAGES[url.hash], part: { h: url.hash.slice(1) } }] : []),
+      ]
+    : [],
+);
+if (window.APP_LANG)
+  Object.assign(window.APP_LANG.picker, {
+    onOpen: () => languageLayer.open({ h: 'settings/language' }),
+    onClose: () => languageLayer.closed(),
+  });
 
 function open(anchor?: string, sub?: string) {
   wantOpen = true;
@@ -109,7 +159,8 @@ function open(anchor?: string, sub?: string) {
     ui.isOpen() ? ui.reveal() : (ui.setOpen(true), settingsLayer.open({ h: 'settings' }));
     if (sub) LAYERS.openAddress('#settings/' + sub);
   } else {
-    const here = stillHere(), ask = ++asks;
+    const here = stillHere(),
+      ask = ++asks;
     void ensureUI().then((u) => {
       if (ask !== asks) return;
       if (!wantOpen || !here()) return void (wantOpen = false);
@@ -125,9 +176,21 @@ rememberWhen(() => state.searchHistory);
 document.documentElement.classList.toggle('dev-mode', state.devOptions);
 
 export const SETTINGS = {
-  open, render: (): void => ui?.render(), close, eventTags, mapGroups, transportations,
+  open,
+  render: (): void => ui?.render(),
+  close,
+  eventTags,
+  mapGroups,
+  transportations,
   prefs: (): Settings => ({ ...effective() }),
-  journey: (): JourneySettings => (({ stepFree, fewerStairs, noEscalators, wheelchair, walkKmh }) => ({ stepFree, fewerStairs, noEscalators, wheelchair, walkKmh }))(effective()),
+  journey: (): JourneySettings =>
+    (({ stepFree, fewerStairs, noEscalators, wheelchair, walkKmh }) => ({
+      stepFree,
+      fewerStairs,
+      noEscalators,
+      wheelchair,
+      walkKmh,
+    }))(effective()),
   speedPresets: SPEED_PRESETS.map((p) => ({ ...p })),
   set: (patch: Partial<Settings>, by?: SettingsChangedBy): void => update(patch, by),
   onChange: (fn: SettingsChangeListener): number => changeListeners.push(fn),

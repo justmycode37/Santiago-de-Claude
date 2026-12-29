@@ -10,25 +10,45 @@ week with it open, on slow connections or with data saving. `?engine=browser` an
 `kanteInBrowser: false` in `config.js` switches it off for everybody. It needs both of:
 
 - the program in the site: `engine/client/build.sh` before `npm run build` (`pages.yml` does so);
-- its files on the engine's server: `kante client --data DATA --out DATA/client` (`KANTE_CLIENT=1` in the host's
-  `config.env`), 0.8 GB for each release.
+- its files on the engine's server: `kante client --data DATA --out DATA/client` (`deploy.sh` does it for every release), 0.8 GB for each release.
 
 Without either of them every question goes to the server, as always.
 
 ## Who answers
 
-| Question | First | Else |
-| --- | --- | --- |
-| `Plan`, `PlanWalk`, `Reach`, `Departures`, `GetTrip`, `Reverse` | browser | server, when the browser cannot; beside it when it takes long (0.9 s for a trip, 0.5 s, 0.3 s for `Reverse`): the first answer counts |
-| `Plan` through other places, `Search` | server | browser, when the server does not answer (12 s and more for such a trip, 1.8 s for a search) |
-| vehicles, `Due`, formations, camera, shared journeys | server | — |
+The [shared Rust rule](../rust/crates/rules/src/sides.rs) chooses when to ask each side. The apps keep the
+requests and answers, run timers and cancel outstanding work. The rule needs the method, number of waypoints,
+availability and outcome of each attempt. It never sees coordinates or saved places.
 
-When the server was first three times in a row, the browser has a rest of five minutes. A server that did not answer is
-left alone for 30 s. Live data is at most a minute old. When it cannot be had and the server does not answer either, the browser answers by the
-timetable, and the app says so once. Without a connection it can answer where the squares of the map are kept from
-before; elsewhere the question fails as it does without this engine.
+| Question | When the server is available |
+| --- | --- |
+| Ordinary `Plan` | Start on the server. After 343 ms start a local plan with live data too. Allow a timetable answer after 7 s. |
+| `Plan` through one or more places | Start on the server. Allow a local answer after 12 s for one waypoint or 22 s for more. |
+| `Search` | Give the server 700 ms for its wider vocabulary, then try locally. A slow search alone never puts the app offline. |
+| `PlanWalk`, `Reach`, `Departures`, `GetTrip`, `Refresh`, `Reverse` | Start both. Allow a timetable answer after 3.5 s, or 1.2 s for `Reverse`. |
+| Vehicles, formations and other server methods | Ask the server only. |
+
+An app that has just been started, perhaps by a link, opens its engine a few seconds later. When the server cannot be
+reached before that, the engine is opened at once and the question waits for it, 15 s at most.
+
+In [30 phone measurements](../../apps/android/docs/engine.md#measured) on the same network, the server won every plan and
+answered 90% within 343 ms. Giving it that time avoids fetching and rebuilding a walking graph for a plan
+that already has an answer. The search deadline follows the existing phone typing budget.
+
+A failed connection lets the device try the timetable immediately. For 30 seconds the device starts first
+and the server joins after half the normal wait or a local miss. A successful server request or a restored
+connection clears that preference. A busy server remains eligible for the next request.
+
+The first usable answer wins. A refusal on one side still leaves the other side a chance. A known delay
+and a live refresh always need live data. A timetable answer cannot replace them. Without a connection,
+the device needs the relevant map files already in storage.
 
 ## How it works
+
+Every app has the engine and what goes on round it from here (`client/src/session.rs`): when it opens, rests, sleeps and closes, whose question is next,
+which files are fetched and which are no good, how old live data may be. The session does nothing by itself: the app tells it what happened and does what it
+says. In the browser that is `apps/web/src/local-engine.ts`, in a worker (`engine-worker.ts`) that has the network and the kept files. The page runs the
+shared decision through `rules.ts` and handles transport in `engine-rpc.ts`.
 
 `ask` runs the question over what is loaded. Every look at a place on the map notes the squares it needed
 (`kante_core::Ground`). If one was missing, the answer is thrown away, the missing files are loaded and the question is
@@ -49,8 +69,30 @@ The files are kept in Cache Storage (`docs/storage.md`) until the next release. 
 `FORMAT` in `client/src/lib.rs` to go up by one: a program that finds files of another format does not start.
 
 Measured on a desktop, for journeys between places all over the country: 0.25 s (90 %: 0.6 s) in two rounds of loading
-once both ends are prepared, else 0.3 s and four rounds, against 0.1 to 0.2 s on the server; 165 MB of memory at the
-start, up to 360 MB after dozens of them.
+once both ends are prepared, else 0.3 s and four rounds, against 0.1 to 0.2 s on the server.
+
+## Memory
+
+| Measured on a desktop, 95 mixed questions with live data | Browser | Library on a phone's settings (`compact`, 4 threads) |
+| --- | --- | --- |
+| open | 164 MB | 43 MB, and 104 MB in a file that the system reads as it needs it |
+| in a pause | does not shrink | 115 to 190 MB |
+| at most | 390 to 430 MB | 360 to 430 MB |
+
+- `rest` gives back what only makes a next question quicker: the searches' working memory, squares beyond the last places, lines of rides. The worker
+  calls it 5 s after the last question.
+- A browser never takes memory back from a program. When it has grown beyond 300 MB and nothing was asked for a minute, the
+  worker ends and another one takes its place, from the files that are kept (half a second). What is asked meanwhile waits for it, with the server beside it.
+- A question that needs more than 300,000 ways of the map (one trip in a hundred, mostly right across two cities) is left to the server.
+- `Engine::in_folder` (the phones') keeps what is unpacked of the timetable in `base.kept` and maps it into memory, where it does not count as
+  the app's own. A browser has nothing of the kind.
+
+```sh
+node engine/client/questions.mjs http://127.0.0.1:8080 /tmp/questions
+node engine/client/memory.mjs engine/data/client engine/client/program /tmp/questions
+cd engine/rust && cargo run --release -p kante-client --features mem,kante-raptor/compact --example memory -- \
+  ../data/client /tmp/questions                          # KEEP=folder REST=1 as on a phone, SIZES=1 what it is made of
+```
 
 ## Building and testing
 
@@ -64,4 +106,4 @@ node engine/client/two.mjs …                             # compares a server w
 ```
 
 `delays.mjs` writes a feed with made-up delays, cancellations, platforms and extra trains to compare with.
-`apps/web/tests/test_engine_browser.mts` tests who answers when.
+The decision tests run in `kante-rules`. `apps/web/tests/test_engine_browser.mts` checks the browser transport and worker.

@@ -10,7 +10,9 @@ nonisolated struct OutsideStop: Codable, Hashable, Sendable {
     var name: String
 
     /// Seven digits, a stop's number.
-    static func isNumber(_ s: String) -> Bool { s.count == 7 && s.allSatisfy { $0.isASCII && $0.isNumber } }
+    static func isNumber(_ s: String) -> Bool {
+        s.count == 7 && s.allSatisfy { $0.isASCII && $0.isNumber }
+    }
 
     /// How the engine may know it: a stop that is not part of a larger station has its id without "Parent".
     var stations: [String] {
@@ -48,9 +50,8 @@ nonisolated struct OutsideState: Codable, Equatable, Sendable {
     /// The app's language is written from right to left.
     var isRightToLeft = false
 
-    static let engine = "https://kante.omniroute.app"
     /// Before the app was ever opened: the texts in the phone's language, and nothing saved.
-    static var none: OutsideState { OutsideState(words: .own, share: .own, engine: engine, places: []) }
+    static var none: OutsideState { OutsideState(words: .own, share: .own, engine: OwnServer.address, places: []) }
 }
 
 /// What an earlier version of the app wrote is still read after an update: a text it did not have comes in the phone's language until the app
@@ -58,14 +59,21 @@ nonisolated struct OutsideState: Codable, Equatable, Sendable {
 nonisolated extension OutsideState {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(words: Self.filled(.own, try? c.decode([String: String].self, forKey: .words)), share: Self.filled(.own, try? c.decode([String: String].self, forKey: .share)),
-                  engine: (try? c.decode(String.self, forKey: .engine)) ?? Self.engine, places: (try? c.decode([OutsidePlace].self, forKey: .places)) ?? [],
-                  isRightToLeft: (try? c.decode(Bool.self, forKey: .isRightToLeft)) ?? false)
+        self.init(
+            words: Self.filled(.own, try? c.decode([String: String].self, forKey: .words)),
+            share: Self.filled(.own, try? c.decode([String: String].self, forKey: .share)),
+            engine: (try? c.decode(String.self, forKey: .engine)) ?? OwnServer.address,
+            places: (try? c.decode([OutsidePlace].self, forKey: .places)) ?? [],
+            isRightToLeft: (try? c.decode(Bool.self, forKey: .isRightToLeft)) ?? false
+        )
     }
 
     /// The texts of today's version, with those that were written in place of its own.
     private static func filled<T: Codable>(_ own: T, _ written: [String: String]?) -> T {
-        guard let written, let data = try? JSONEncoder().encode(own), let all = try? JSONDecoder().decode([String: String].self, from: data),
+        guard let written, let data = try? JSONEncoder().encode(own), let all = try? JSONDecoder().decode(
+                  [String: String].self,
+                  from: data
+              ),
               let mixed = try? JSONEncoder().encode(all.merging(written) { $1 }) else { return own }
         return (try? JSONDecoder().decode(T.self, from: mixed)) ?? own
     }
@@ -94,25 +102,43 @@ nonisolated struct OutsideStore: @unchecked Sendable {
     /// Before the first unlock after a restart nothing is read, and above all nothing written.
     let lock: (any KeptLock)?
 
-    init(defaults: UserDefaults, isShared: Bool = true, lock: (any KeptLock)? = nil) { (self.defaults, self.isShared, self.lock) = (defaults, isShared, lock) }
+    init(defaults: UserDefaults, isShared: Bool = true, lock: (any KeptLock)? = nil) {
+        (
+            self.defaults,
+            self.isShared,
+            self.lock
+        ) = (defaults, isShared, lock)
+    }
 
     /// What is kept here can be read now. Where not, a widget says so and asks again soon.
     var isOpen: Bool { lock.map { $0.state == .open } ?? true }
 
     static let shared: OutsideStore = {
         // (without the group `UserDefaults(suiteName:)` would give one that nobody else reads)
-        guard let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group), let d = UserDefaults(suiteName: group) else {
+        guard let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group),
+              let d = UserDefaults(suiteName: group)
+        else {
             return OutsideStore(defaults: .standard, isShared: false, lock: FirstUnlock.own)
         }
         return OutsideStore(defaults: d, lock: FirstUnlock.group(group, in: folder, defaults: d))
     }()
 
-    private enum Key { static let state = "outside.state.v1", stop = "outside.stop.v1", board = "outside.board.v2.", waiting = "outside.waiting.v1", indexed = "outside.indexed.v1" }
+    private enum Key { static let state = "outside.state.v1", stop = "outside.stop.v1", board = "outside.board.v2.",
+                                  waiting = "outside.waiting.v1", indexed = "outside.indexed.v1"
+    }
 
-    func read<T: Decodable>(_ key: String) -> T? { !isOpen ? nil : defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
+    func read<T: Decodable>(_ key: String) -> T? {
+        !isOpen ? nil : defaults.data(forKey: key)
+            .flatMap { try? JSONDecoder().decode(
+                T.self,
+                from: $0
+            ) }
+    }
     func write<T: Encodable>(_ value: T?, _ key: String) {
         guard isOpen else { return }
-        if let value, let data = try? JSONEncoder().encode(value) { defaults.set(data, forKey: key) } else { defaults.removeObject(forKey: key) }
+        if let value,
+           let data = try? JSONEncoder().encode(value) { defaults.set(data, forKey: key) }
+        else { defaults.removeObject(forKey: key) }
     }
 
     /// What the app said last; nil before it was opened (or without the group, in an extension).
@@ -128,7 +154,9 @@ nonisolated struct OutsideStore: @unchecked Sendable {
 
     /// The stop whose board was opened last: what a widget without a stop of its own shows.
     var lastStop: OutsideStop? { read(Key.stop) }
-    func remember(_ stop: OutsideStop) { write(stop, Key.stop) }
+    func remember(_ stop: OutsideStop) {
+        write(stop, Key.stop)
+    }
     /// Whatever tells which stops were looked at: it goes with the search history.
     func forgetStops() {
         guard isOpen else { return }
@@ -137,7 +165,9 @@ nonisolated struct OutsideStore: @unchecked Sendable {
 
     /// The places Spotlight has; nil: never given any.
     var indexed: [OutsidePlace]? { read(Key.indexed) }
-    func index(_ places: [OutsidePlace]) { write(places, Key.indexed) }
+    func index(_ places: [OutsidePlace]) {
+        write(places, Key.indexed)
+    }
 
     // MARK: The boards the widgets have
 
@@ -145,7 +175,9 @@ nonisolated struct OutsideStore: @unchecked Sendable {
     /// (all boards in one value, as the first builds had them: two widgets that wrote at once lost one)
     private static let oldBoards = "outside.boards.v1"
     private var boardKeys: [String] { defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix(Key.board) } }
-    func board(of uic: String) -> KeptBoard? { read(Key.board + uic) }
+    func board(of uic: String) -> KeptBoard? {
+        read(Key.board + uic)
+    }
     /// Keeps a stop's board, each under a key of its own, and of the others the newest.
     func keep(_ board: KeptBoard, of uic: String) {
         guard isOpen else { return }
@@ -154,13 +186,18 @@ nonisolated struct OutsideStore: @unchecked Sendable {
         if defaults.object(forKey: Self.oldBoards) != nil { defaults.removeObject(forKey: Self.oldBoards) }
         let others = boardKeys.filter { $0 != key }
         guard others.count >= Self.maxBoards else { return }
-        func tried(_ key: String) -> Date { (read(key) as KeptBoard?)?.tried ?? .distantPast }
-        for (old, _) in others.map({ ($0, tried($0)) }).sorted(by: { $0.1 < $1.1 }).prefix(others.count + 1 - Self.maxBoards) { defaults.removeObject(forKey: old) }
+        func tried(_ key: String) -> Date {
+            (read(key) as KeptBoard?)?.tried ?? .distantPast
+        }
+        for (old, _) in others.map({ ($0, tried($0)) }).sorted(by: { $0.1 < $1.1 })
+            .prefix(others.count + 1 - Self.maxBoards) { defaults.removeObject(forKey: old) }
     }
 
     // MARK: A shared place
 
-    func wait(_ s: SharedWaiting) { write(s, Key.waiting) }
+    func wait(_ s: SharedWaiting) {
+        write(s, Key.waiting)
+    }
     var hasWaiting: Bool { (read(Key.waiting) as SharedWaiting?) != nil }
     /// The place that waits, once; nil where it came too long ago.
     func takeWaiting(now: Date) -> SharedWaiting? {

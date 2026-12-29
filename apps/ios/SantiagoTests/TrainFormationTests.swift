@@ -7,7 +7,13 @@ final class TrainFormationTests: XCTestCase {
     private typealias F = TrainFormation
     private let bern = "8507000", olten = "8500218", zurich = "8503000", basel = "8500010", thun = "8507100", spiez = "8507483"
 
-    private func vehicle(_ pos: UInt32, _ stops: [(String, String)], evn: String = "", type: String = "IC2000", _ set: (inout Kante_V1_FormationVehicle) -> Void = { _ in }) -> Kante_V1_FormationVehicle {
+    private func vehicle(
+        _ pos: UInt32,
+        _ stops: [(String, String)],
+        evn: String = "",
+        type: String = "IC2000",
+        _ set: (inout Kante_V1_FormationVehicle) -> Void = { _ in }
+    ) -> Kante_V1_FormationVehicle {
         var v = Kante_V1_FormationVehicle()
         v.position = pos; v.evn = evn; v.typeCode = type
         v.stops = stops.map { s in .with { $0.uic = s.0; $0.sectors = s.1 } }
@@ -15,19 +21,30 @@ final class TrainFormationTests: XCTestCase {
         return v
     }
     private func stops(_ goals: [(String, [(UInt32, UInt32, String)])]) -> [Kante_V1_FormationStop] {
-        goals.map { g in .with { $0.uic = g.0; $0.goals = g.1.map { x in .with { $0.fromPosition = x.0; $0.toPosition = x.1; $0.destination = x.2 } } } }
+        goals
+            .map { g in .with { $0.uic = g.0; $0.goals = g.1.map { x in
+                .with { $0.fromPosition = x.0; $0.toPosition = x.1; $0.destination = x.2 }
+            } } }
     }
 
     /// Six vehicles from Bern: 1–3 to Olten, 4–6 on to Basel; the second list repeats one and has one that joins later.
     private func answer(basel on: Bool = false) -> Kante_V1_Formation {
-        func v(_ p: UInt32, _ s: String, type: String = "IC2000", _ set: (inout Kante_V1_FormationVehicle) -> Void) -> Kante_V1_FormationVehicle {
-            vehicle(p, [(bern, s), (olten, "N/A")] + (on && p >= 4 ? [(basel, "N/A")] : []), evn: "x\(p)", type: type) { $0.number = p; set(&$0) }
+        func v(_ p: UInt32, _ s: String, type: String = "IC2000",
+               _ set: (inout Kante_V1_FormationVehicle) -> Void) -> Kante_V1_FormationVehicle
+        {
+            vehicle(p, [(bern, s), (olten, "N/A")] + (on && p >= 4 ? [(basel, "N/A")] : []), evn: "x\(p)", type: type) {
+                $0.number = p; set(&$0)
+            }
         }
         var f = Kante_V1_Formation()
         f.stops = stops([(bern, [(1, 3, "Olten"), (4, 6, "Basel SBB")])])
         f.vehicles = [
-            v(2, "A,B") { $0.seatsFirst = 60; $0.lengthM = 26.8 }, v(1, "A", type: "Re460") { $0.lengthM = 18.5 }, v(3, "B") { $0.seatsSecond = 30; $0.restaurantPlaces = 40 },
-            v(4, "C") { $0.seatsSecond = 110; $0.wheelchair = true }, v(5, "C") { $0.seatsSecond = 110; $0.closed = true },
+            v(2, "A,B") { $0.seatsFirst = 60; $0.lengthM = 26.8 }, v(1, "A", type: "Re460") { $0.lengthM = 18.5 }, v(
+                3,
+                "B"
+            ) { $0.seatsSecond = 30; $0.restaurantPlaces = 40 },
+            v(4, "C") { $0.seatsSecond = 110; $0.wheelchair = true },
+            v(5, "C") { $0.seatsSecond = 110; $0.closed = true },
             v(6, "D") { $0.seatsFirst = 20; $0.seatsSecond = 80; $0.status = "Deklassiert"; $0.bike = true },
             v(4, "C") { $0.seatsSecond = 110 }, vehicle(7, [(olten, "A")], evn: "x7"),
         ]
@@ -35,12 +52,32 @@ final class TrainFormationTests: XCTestCase {
     }
 
     func testSectorsAndOperators() {
-        for (s, want) in [("A-D", "ABCD"), ("AB", "AB"), ("A,B", "AB"), ("c–e", "CDE"), ("D-A", "ABCD"), ("BA", "AB"), ("N/A", ""), ("", "")] {
+        for (s, want) in [
+            ("A-D", "ABCD"),
+            ("AB", "AB"),
+            ("A,B", "AB"),
+            ("c–e", "CDE"),
+            ("D-A", "ABCD"),
+            ("BA", "AB"),
+            ("N/A", ""),
+            ("", "")
+        ] {
             XCTAssertEqual(F.sectorList(s).joined(), want, s)
         }
-        for (op, want) in [("Schweizerische Bundesbahnen SBB", "SBBP"), ("SBB", "SBBP"), ("BLS AG (bls)", "BLSP"), ("Schweizerische Südostbahn (sob)", "SOB"), ("THURBO", "THURBO"),
-                           ("Rhätische Bahn", "RhB"), ("Zentralbahn", "ZB"), ("Oensingen-Balsthal-Bahn", "OeBB"), ("Österreichische Bundesbahnen", nil), ("ÖBB", nil),
-                           ("Regionalverkehr Bern-Solothurn", nil), ("", nil)] as [(String, String?)] {
+        for (op, want) in [
+            ("Schweizerische Bundesbahnen SBB", "SBBP"),
+            ("SBB", "SBBP"),
+            ("BLS AG (bls)", "BLSP"),
+            ("Schweizerische Südostbahn (sob)", "SOB"),
+            ("THURBO", "THURBO"),
+            ("Rhätische Bahn", "RhB"),
+            ("Zentralbahn", "ZB"),
+            ("Oensingen-Balsthal-Bahn", "OeBB"),
+            ("Österreichische Bundesbahnen", nil),
+            ("ÖBB", nil),
+            ("Regionalverkehr Bern-Solothurn", nil),
+            ("", nil)
+        ] as [(String, String?)] {
             XCTAssertEqual(F.evu(of: op), want, op)
         }
     }
@@ -62,7 +99,11 @@ final class TrainFormationTests: XCTestCase {
     func testSeatsAreAddedHoweverManyThereAre() throws {
         func kind(_ first: UInt32, _ second: UInt32, restaurant: UInt32) throws -> TrainCoach.Kind {
             var f = Kante_V1_Formation()
-            f.vehicles = [vehicle(1, [(bern, "A")]) { $0.seatsFirst = first; $0.seatsSecond = second; $0.restaurantPlaces = restaurant }]
+            f
+                .vehicles =
+                [vehicle(1, [(bern, "A")]) {
+                    $0.seatsFirst = first; $0.seatsSecond = second; $0.restaurantPlaces = restaurant
+                }]
             return try XCTUnwrap(F.coaches(f, at: bern)?.first).kind
         }
         XCTAssertEqual(try kind(.max, 1, restaurant: 0), .coach)
@@ -78,64 +119,151 @@ final class TrainFormationTests: XCTestCase {
             vehicle(p, [(bern, s)], evn: evn) { $0.seatsSecond = 100; $0.fromUic = from; $0.toUic = to }
         }
         var turn = Kante_V1_Formation()
-        turn.vehicles = [v(1, "a", "A", olten, bern), v(2, "b", "B", olten, bern), v(3, "c", "C", olten, bern), v(1, "b", "B", bern, basel), v(2, "a", "A", bern, basel)]
+        turn.vehicles = [
+            v(1, "a", "A", olten, bern),
+            v(2, "b", "B", olten, bern),
+            v(3, "c", "C", olten, bern),
+            v(1, "b", "B", bern, basel),
+            v(2, "a", "A", bern, basel)
+        ]
         XCTAssertEqual(F.coaches(turn, at: bern)?.map { "\($0.pos)\($0.sectors.joined())" }, ["1B", "2A"])
-        XCTAssertEqual(F.coaches(turn, at: bern, arriving: true)?.map { "\($0.pos)\($0.sectors.joined())" }, ["1A", "2B", "3C"])
+        XCTAssertEqual(
+            F.coaches(turn, at: bern, arriving: true)?.map { "\($0.pos)\($0.sectors.joined())" },
+            ["1A", "2B", "3C"]
+        )
 
         // a railcar whose coaches all carry the unit's number
         func part(_ p: UInt32, _ type: String, _ s: String, _ seats: UInt32) -> Kante_V1_FormationVehicle {
-            vehicle(p, [(bern, s)], evn: "94 85 7 526 803-2", type: type) { $0.seatsSecond = seats; $0.fromUic = bern; $0.toUic = olten }
+            vehicle(p, [(bern, s)], evn: "94 85 7 526 803-2", type: type) {
+                $0.seatsSecond = seats; $0.fromUic = bern; $0.toUic = olten
+            }
         }
         var unit = Kante_V1_Formation()
         unit.stops = stops([(bern, []), (olten, [])])
-        unit.vehicles = [part(1, "Bt526 AKL(F)", "C", 56), part(2, "Re526 AKL(.)", "C", 0), part(3, "B526 AKL(F)", "B,C", 56), part(4, "ABt526 AKL(F)", "B", 34)]
+        unit.vehicles = [
+            part(1, "Bt526 AKL(F)", "C", 56),
+            part(2, "Re526 AKL(.)", "C", 0),
+            part(3, "B526 AKL(F)", "B,C", 56),
+            part(4, "ABt526 AKL(F)", "B", 34)
+        ]
         let u = try XCTUnwrap(F.coaches(unit, at: bern, toUic: olten))
-        XCTAssertEqual(u.map { "\($0.pos)\($0.kind.rawValue.prefix(1))\($0.sectors.joined())" }, ["1cC", "2lC", "3cBC", "4cB"])
+        XCTAssertEqual(
+            u.map { "\($0.pos)\($0.kind.rawValue.prefix(1))\($0.sectors.joined())" },
+            ["1cC", "2lC", "3cBC", "4cB"]
+        )
         XCTAssertEqual(Set(u.map(\.id)).count, 4)
 
-        func leg(_ p: UInt32, _ evn: String, _ from: String, _ to: String, _ at: [(String, String)]) -> Kante_V1_FormationVehicle {
+        func leg(_ p: UInt32, _ evn: String, _ from: String, _ to: String,
+                 _ at: [(String, String)]) -> Kante_V1_FormationVehicle
+        {
             vehicle(p, at, evn: evn) { $0.seatsSecond = 80; $0.fromUic = from; $0.toUic = to }
         }
         var two = Kante_V1_Formation()
         two.stops = stops([(bern, []), (olten, []), (zurich, [])])
         two.vehicles = [
-            leg(1, "a", bern, olten, [(bern, "A"), (olten, "A"), (zurich, "A")]), leg(2, "b", bern, olten, [(bern, "B"), (olten, "B"), (zurich, "B")]),
-            leg(1, "c", olten, zurich, [(bern, "A"), (olten, "A"), (zurich, "C")]), leg(2, "d", olten, zurich, [(bern, "B"), (olten, "B"), (zurich, "D")]),
-            leg(3, "a", olten, zurich, [(olten, "C"), (zurich, "E")]), leg(4, "b", olten, zurich, [(olten, "D"), (zurich, "F")]),
+            leg(1, "a", bern, olten, [(bern, "A"), (olten, "A"), (zurich, "A")]), leg(
+                2,
+                "b",
+                bern,
+                olten,
+                [(bern, "B"), (olten, "B"), (zurich, "B")]
+            ),
+            leg(1, "c", olten, zurich, [(bern, "A"), (olten, "A"), (zurich, "C")]), leg(
+                2,
+                "d",
+                olten,
+                zurich,
+                [(bern, "B"), (olten, "B"), (zurich, "D")]
+            ),
+            leg(3, "a", olten, zurich, [(olten, "C"), (zurich, "E")]), leg(
+                4,
+                "b",
+                olten,
+                zurich,
+                [(olten, "D"), (zurich, "F")]
+            ),
         ]
         XCTAssertEqual(F.coaches(two, at: bern)?.map { $0.id + $0.sectors.joined() }, ["aA", "bB"])
-        XCTAssertEqual(F.coaches(two, at: zurich, arriving: true)?.map { $0.id + $0.sectors.joined() }, ["cC", "dD", "aE", "bF"])
+        XCTAssertEqual(
+            F.coaches(two, at: zurich, arriving: true)?.map { $0.id + $0.sectors.joined() },
+            ["cC", "dD", "aE", "bF"]
+        )
         XCTAssertEqual(F.coaches(two, at: bern, toUic: zurich)?.map(\.reaches), [nil, nil])
     }
 
     private func short() -> Kante_V1_Formation {
-        func v(_ p: UInt32, _ kind: String, _ from: String, _ to: String, _ at: [(String, String)], _ set: (inout Kante_V1_FormationVehicle) -> Void = { _ in }) -> Kante_V1_FormationVehicle {
+        func v(
+            _ p: UInt32,
+            _ kind: String,
+            _ from: String,
+            _ to: String,
+            _ at: [(String, String)],
+            _ set: (inout Kante_V1_FormationVehicle) -> Void = { _ in }
+        ) -> Kante_V1_FormationVehicle {
             vehicle(p, at, type: "") { $0.shortKind = kind; $0.fromUic = from; $0.toUic = to; set(&$0) }
         }
         let far = "8507492"
         var f = Kante_V1_Formation()
-        f.stops = stops([(bern, [(1, 2, "Spiez"), (3, 4, "Interlaken Ost")]), (thun, [(3, 4, "Interlaken Ost"), (1, 2, "Spiez")]), (spiez, []), (far, [])])
+        f.stops = stops([
+            (bern, [(1, 2, "Spiez"), (3, 4, "Interlaken Ost")]),
+            (thun, [(3, 4, "Interlaken Ost"), (1, 2, "Spiez")]),
+            (spiez, []),
+            (far, [])
+        ])
         f.vehicles = [
-            v(1, "LK", bern, spiez, [(bern, "A"), (thun, "E")]), v(2, "1", bern, spiez, [(bern, "A"), (thun, "E")]) { $0.number = 11 },
-            v(3, "2", bern, spiez, [(bern, "B"), (thun, "D")]) { $0.number = 12; $0.wheelchair = true; $0.lowFloor = true }, v(4, "2", bern, spiez, [(bern, "B"), (thun, "D")]) { $0.number = 13 },
-            v(1, "2", spiez, far, [(spiez, "A")]) { $0.number = 13 }, v(2, "2", spiez, far, [(spiez, "A")]) { $0.number = 12; $0.closed = true; $0.wheelchair = true; $0.lowFloor = true },
+            v(1, "LK", bern, spiez, [(bern, "A"), (thun, "E")]),
+            v(2, "1", bern, spiez, [(bern, "A"), (thun, "E")]) { $0.number = 11 },
+            v(3, "2", bern, spiez, [(bern, "B"), (thun, "D")]) {
+                $0.number = 12; $0.wheelchair = true; $0.lowFloor = true
+            }, v(
+                4,
+                "2",
+                bern,
+                spiez,
+                [(bern, "B"), (thun, "D")]
+            ) { $0.number = 13 },
+            v(1, "2", spiez, far, [(spiez, "A")]) { $0.number = 13 },
+            v(2, "2", spiez, far, [(spiez, "A")]) {
+                $0.number = 12; $0.closed = true; $0.wheelchair = true; $0.lowFloor = true
+            },
         ]
         return f
     }
 
     func testShortFormations() throws {
         let sb = try XCTUnwrap(F.coaches(short(), at: bern, toUic: thun))
-        XCTAssertEqual(sb.map { "\($0.pos)\($0.sectors.joined())\($0.classes?.rawValue ?? 0)\($0.kind.rawValue.prefix(1))" }, ["1A0l", "2A1c", "3B2c", "4B2c"])
+        XCTAssertEqual(
+            sb.map { "\($0.pos)\($0.sectors.joined())\($0.classes?.rawValue ?? 0)\($0.kind.rawValue.prefix(1))" },
+            ["1A0l", "2A1c", "3B2c", "4B2c"]
+        )
         XCTAssertEqual(sb.map(\.id), ["pos:1", "no:11", "no:12", "no:13"])
         XCTAssertEqual(sb.map(\.goesTo), ["Spiez", "Spiez", "Interlaken Ost", "Interlaken Ost"])
         XCTAssertEqual(F.coachesFor(sb, travelClass: 1, wheelchair: false).picks, [1])
         XCTAssertTrue(sb[2].wheelchair && sb[2].lowFloor && sb[1].length == 26.5 && sb[0].length == 18.5)
-        XCTAssertEqual(F.coaches(short(), at: thun)?.map { $0.id + $0.sectors.joined() }, ["pos:1E", "no:11E", "no:12D", "no:13D"])
+        XCTAssertEqual(
+            F.coaches(short(), at: thun)?.map { $0.id + $0.sectors.joined() },
+            ["pos:1E", "no:11E", "no:12D", "no:13D"]
+        )
         XCTAssertEqual(F.coaches(short(), at: spiez)?.map { $0.id + ($0.closed ? "-" : "") }, ["no:13", "no:12-"])
         var all = Kante_V1_Formation()
-        all.vehicles = ["12", "FA", "K", "CC", "WL", "WR", "W1", "W2", "D", "?"].enumerated().map { i, k in vehicle(UInt32(i + 1), [("1", "A")], type: "") { $0.shortKind = k } }
+        all.vehicles = ["12", "FA", "K", "CC", "WL", "WR", "W1", "W2", "D", "?"].enumerated().map { i, k in vehicle(
+            UInt32(i + 1),
+            [("1", "A")],
+            type: ""
+        ) { $0.shortKind = k } }
         XCTAssertEqual(F.coaches(all, at: "1")?.map { "\($0.kind.rawValue):\($0.classes?.rawValue ?? 0)" },
-                       ["coach:12", "coach:2", "other:0", "sleeper:2", "sleeper:0", "restaurant:0", "restaurant:1", "restaurant:2", "luggage:0", "other:0"])
+                       [
+                           "coach:12",
+                           "coach:2",
+                           "other:0",
+                           "sleeper:2",
+                           "sleeper:0",
+                           "restaurant:0",
+                           "restaurant:1",
+                           "restaurant:2",
+                           "luggage:0",
+                           "other:0"
+                       ])
     }
 
     private static let trip = #"""
@@ -156,8 +284,15 @@ final class TrainFormationTests: XCTestCase {
 
     func testFormationByTrip() throws {
         let stops = try JSONDecoder().decode(F.TripAnswer.self, from: Data(Self.trip.utf8)).stops
-        let a = try XCTUnwrap(F.coaches(trip: stops, at: "8507493", toUic: basel)), b = try XCTUnwrap(F.coaches(trip: stops, at: bern, toUic: basel))
-        XCTAssertEqual(a.map { "\($0.pos)\($0.sectors.joined())\($0.classes?.rawValue ?? 0)\($0.kind.rawValue.prefix(1))" }, ["1A0l", "2B1c", "3C2c", "4D2c"])
+        let a = try XCTUnwrap(F.coaches(trip: stops, at: "8507493", toUic: basel)), b = try XCTUnwrap(F.coaches(
+            trip: stops,
+            at: bern,
+            toUic: basel
+        ))
+        XCTAssertEqual(
+            a.map { "\($0.pos)\($0.sectors.joined())\($0.classes?.rawValue ?? 0)\($0.kind.rawValue.prefix(1))" },
+            ["1A0l", "2B1c", "3C2c", "4D2c"]
+        )
         XCTAssertEqual(a.map(\.reaches), [true, true, true, true])
         XCTAssertEqual(a.map(\.id), ["pos:1@8507493", "no:1", "no:2", "no:3"])
         XCTAssertTrue(a[1].wheelchair && a[1].business && a[3].family && a[0].length == 18.5 && a[1].length == 26.5)
@@ -174,13 +309,28 @@ final class TrainFormationTests: XCTestCase {
 
     func testCoachesThatSuit() throws {
         let plain = try XCTUnwrap(F.coaches(answer(), at: bern)).map { c in var c = c; c.goesTo = nil; return c }
-        func pos(_ cs: [TrainCoach], _ cls: Int, _ w: Bool = false) -> [Int] { F.coachesFor(cs, travelClass: cls, wheelchair: w).picks.map { cs[$0].pos } }
+        func pos(_ cs: [TrainCoach], _ cls: Int, _ w: Bool = false) -> [Int] {
+            F.coachesFor(
+                cs,
+                travelClass: cls,
+                wheelchair: w
+            ).picks.map { cs[$0].pos }
+        }
         XCTAssertEqual(pos(plain, 1), [2, 6])
         XCTAssertEqual(pos(plain, 2), [4, 6])
         XCTAssertEqual(pos(plain, 2, true), [4])
-        XCTAssertEqual(F.coachesFor(plain.filter { $0.classes == .second && $0.kind == .coach }, travelClass: 1, wheelchair: false).missing, .travelClass)
+        XCTAssertEqual(
+            F.coachesFor(plain.filter { $0.classes == .second && $0.kind == .coach }, travelClass: 1, wheelchair: false)
+                .missing,
+            .travelClass
+        )
         XCTAssertEqual(F.coachesFor(plain, travelClass: 1, wheelchair: true).missing, .wheelchair)
-        let toBasel = try XCTUnwrap(F.coaches(answer(basel: true), at: bern, toUic: basel)), toOlten = try XCTUnwrap(F.coaches(answer(basel: true), at: bern, toUic: olten))
+        let toBasel = try XCTUnwrap(F.coaches(answer(basel: true), at: bern, toUic: basel)),
+            toOlten = try XCTUnwrap(F.coaches(
+                answer(basel: true),
+                at: bern,
+                toUic: olten
+            ))
         XCTAssertEqual(toBasel.map(\.reaches), [false, false, false, true, true, true])
         XCTAssertEqual([pos(toBasel, 2), pos(toBasel, 1), pos(toOlten, 1)], [[4, 6], [6], [2, 6]])
         let unknown = try XCTUnwrap(F.coaches(answer(basel: true), at: bern, toUic: zurich))
@@ -193,8 +343,14 @@ final class TrainFormationTests: XCTestCase {
         let inf = Double.infinity
         for (list, want) in [
             ([C(id: "a", inS: 100, outS: 50), C(id: "b", inS: 60, outS: 60), C(id: "c", inS: 30, outS: 200)], "b"),
-            ([C(id: "a", inS: 100), C(id: "b", inS: 60)], "b"), ([C(id: "a", inS: 10, outS: inf), C(id: "b", inS: 60, outS: 60)], "b"),
-            ([C(id: "a", inS: inf, outS: 1)], nil), ([C(id: "a", inS: 50, outS: 50), C(id: "b", inS: 40, outS: 60)], "b"), ([C(id: "a")], "a"),
+            ([C(id: "a", inS: 100), C(id: "b", inS: 60)], "b"), (
+                [C(id: "a", inS: 10, outS: inf), C(id: "b", inS: 60, outS: 60)],
+                "b"
+            ),
+            ([C(id: "a", inS: inf, outS: 1)], nil), (
+                [C(id: "a", inS: 50, outS: 50), C(id: "b", inS: 40, outS: 60)],
+                "b"
+            ), ([C(id: "a")], "a"),
         ] as [([C], String?)] { XCTAssertEqual(CoachPlan.pick(list), want) }
     }
 
@@ -206,7 +362,12 @@ final class TrainFormationTests: XCTestCase {
         private let lock = NSLock() // (asked from several tasks at once)
         private(set) var asked = 0
         var answer: Result<Kante_V1_Formation, Error> = .failure(URLError(.timedOut))
-        func formation(evu: String, day: String, train: String) async throws -> Kante_V1_Formation { try lock.withLock { asked += 1; return try answer.get() } }
+        func formation(evu: String, day: String,
+                       train: String) async throws -> Kante_V1_Formation
+        {
+            try lock
+                .withLock { asked += 1; return try answer.get() }
+        }
     }
     nonisolated private final class Clock: @unchecked Sendable {
         private let lock = NSLock()
@@ -226,15 +387,37 @@ final class TrainFormationTests: XCTestCase {
         }
     }
     private let engine = Engine(), web = Web(), clock = Clock()
-    private func store() -> TrainFormationStore { TrainFormationStore(engine: engine, now: { [clock] in clock.now }, get: { [web] in try web.get($0) }) }
-    private func train(_ number: String, operator op: String = "SBB", trip: String? = nil, to: String? = nil) -> StationTrain {
-        StationTrain(id: "t\(number)", mode: .train, role: .board, board: .init(uic: bern, ref: "7", sectors: "A-D"), alight: .init(uic: to ?? olten, ref: "7"), number: number, trip: trip,
-                     operatorName: op, line: "IC8", day: "2026-12-10", departure: 1_797_000_000)
+    private func store() -> TrainFormationStore {
+        TrainFormationStore(
+            engine: engine,
+            now: { [clock] in clock.now },
+            get: { [web] in try web.get($0) }
+        )
+    }
+    private func train(_ number: String, operator op: String = "SBB", trip: String? = nil,
+                       to: String? = nil) -> StationTrain
+    {
+        StationTrain(
+            id: "t\(number)",
+            mode: .train,
+            role: .board,
+            board: .init(uic: bern, ref: "7", sectors: "A-D"),
+            alight: .init(uic: to ?? olten, ref: "7"),
+            number: number,
+            trip: trip,
+            operatorName: op,
+            line: "IC8",
+            day: "2026-12-10",
+            departure: 1_797_000_000
+        )
     }
 
     func testOccupancyFromTheEngineElseTheStationBoard() async throws {
         let at = ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: 1_797_000_000))
-        web.answers["stationboard"] = (#"{"stationboard":[{"name":"20900","stop":{"departure":"\#(at)","prognosis":{"capacity1st":1,"capacity2nd":3}}}]}"#, 200)
+        web.answers["stationboard"] = (
+            #"{"stationboard":[{"name":"20900","stop":{"departure":"\#(at)","prognosis":{"capacity1st":1,"capacity2nd":3}}}]}"#,
+            200
+        )
         var known = train("900", operator: "Unknown Railway")
         known.occupancy = TrainCrowd(first: 2)
         let s = store()
@@ -261,14 +444,27 @@ final class TrainFormationTests: XCTestCase {
         func entry(_ category: String, _ line: String, _ platform: String, _ level: Int) -> String {
             #"{"name":"20900","category":"\#(category)","number":"\#(line)","stop":{"departure":"\#(time)","platform":"\#(platform)","prognosis":{"capacity2nd":\#(level)}}}"#
         }
-        web.answers["stationboard"] = ("{\"stationboard\":[\(entry("IC", "6", "7", 1)),\(entry("IC", "8", "4", 2)),\(entry("IC", "8", "7!", 3))]}", 200)
+        web.answers["stationboard"] = (
+            "{\"stationboard\":[\(entry("IC", "6", "7", 1)),\(entry("IC", "8", "4", 2)),\(entry("IC", "8", "7!", 3))]}",
+            200
+        )
         let s = store(), bern = bern
         func crowd(_ line: String, _ platform: String, number: String = "", later: Double = 0) async throws -> Int? {
-            try await s.crowd(uic: bern, number: number, line: line, platform: platform, departure: at.addingTimeInterval(later))?.second
+            try await s.crowd(
+                uic: bern,
+                number: number,
+                line: line,
+                platform: platform,
+                departure: at.addingTimeInterval(later)
+            )?.second
         }
         let here = try await crowd("IC8", "7AB"), other = try await crowd("IC 8", "4")
         XCTAssertEqual(here, 3); XCTAssertEqual(other, 2)
-        let nowhere = try await crowd("IC8", ""), noLine = try await crowd("", "7"), later = try await crowd("IC8", "7", later: 120)
+        let nowhere = try await crowd("IC8", ""), noLine = try await crowd("", "7"), later = try await crowd(
+            "IC8",
+            "7",
+            later: 120
+        )
         XCTAssertNil(nowhere); XCTAssertNil(noLine); XCTAssertNil(later)
         let numbered = try await crowd("IC8", "7", number: "4711")
         XCTAssertNil(numbered, "a number that is not on the board is another train")
@@ -288,7 +484,9 @@ final class TrainFormationTests: XCTestCase {
     /// Counts how often each question is worked out.
     private actor Asked {
         private(set) var times: [String: Int] = [:]
-        func ask(_ id: String) -> String { times[id, default: 0] += 1; return id }
+        func ask(_ id: String) -> String {
+            times[id, default: 0] += 1; return id
+        }
     }
     private func ask(_ cache: AnswerCache<String>, _ id: String, of asked: Asked, keep: TimeInterval = 100) async {
         let v = await cache.value(id, keep: { _ in keep }) { await asked.ask(id) }
@@ -323,7 +521,9 @@ final class TrainFormationTests: XCTestCase {
     func testAnAnswerThatTookLongIsKept() async {
         let cache = AnswerCache<String>(limit: 2, now: { [clock] in clock.now }), asked = Asked()
         let (told, tell) = AsyncStream<Void>.makeStream()
-        let slow = Task { await cache.value("slow", keep: { _ in 100 }) { for await _ in told { break }; return await asked.ask("slow") } }
+        let slow = Task { await cache.value("slow", keep: { _ in 100 }) { for await _ in
+                told { break }; return await asked.ask("slow")
+        } }
         while await cache.count < 1 { await Task.yield() }
         for id in ["a", "b", "a", "b"] { await ask(cache, id, of: asked) }
         tell.yield(); tell.finish()
@@ -339,7 +539,9 @@ final class TrainFormationTests: XCTestCase {
         let cache = AnswerCache<String>(limit: 1, now: { [clock] in clock.now }), asked = Asked()
         await ask(cache, "done", of: asked)
         let (told, tell) = AsyncStream<Void>.makeStream()
-        let first = Task { await cache.value("open", keep: { _ in 100 }) { for await _ in told { break }; return await asked.ask("open") } }
+        let first = Task { await cache.value("open", keep: { _ in 100 }) { for await _ in
+                told { break }; return await asked.ask("open")
+        } }
         while await cache.count < 2 { await Task.yield() }
         await cache.letGo()
         var n = await cache.count
@@ -359,7 +561,7 @@ final class TrainFormationTests: XCTestCase {
     func testTheStoreLetsGoOfItsAnswers() async {
         engine.answer = .success(answer())
         let s = store()
-        for _ in 0..<2 { _ = await s.formation(of: train("1")) }
+        for _ in 0 ..< 2 { _ = await s.formation(of: train("1")) }
         XCTAssertEqual(engine.asked, 1)
         await s.letGo()
         _ = await s.formation(of: train("1"))
@@ -393,7 +595,9 @@ final class TrainFormationTests: XCTestCase {
 
     func testWhyThereIsNoFormation() async {
         let s = store()
-        func missing(_ t: StationTrain) async -> TrainShown.Missing? { await s.load(t).missing }
+        func missing(_ t: StationTrain) async -> TrainShown.Missing? {
+            await s.load(t).missing
+        }
         var m = await missing(train("10"))
         XCTAssertEqual(m, .failed)
         engine.answer = .failure(KanteError.status(KanteError.failedPrecondition, message: nil))
@@ -423,8 +627,15 @@ final class TrainFormationTests: XCTestCase {
 
     func testWhenAFormationIsPublished() {
         let dep = TrainFormationStore.parse("2026-12-11T13:08:00+01:00")!.timeIntervalSince1970
-        func from(_ s: String?, _ d: Double?) -> Date? { TrainFormationStore.publishedFrom(TrainFormationStore.parse(s), departure: d) }
-        func at(_ h: String) -> Date? { TrainFormationStore.parse("2026-12-11T\(h):08:00+0100") }
+        func from(_ s: String?, _ d: Double?) -> Date? {
+            TrainFormationStore.publishedFrom(
+                TrainFormationStore.parse(s),
+                departure: d
+            )
+        }
+        func at(_ h: String) -> Date? {
+            TrainFormationStore.parse("2026-12-11T\(h):08:00+0100")
+        }
         XCTAssertEqual(from("2026-12-11T16:08:00+0100", dep), at("10"))
         XCTAssertEqual(from("2026-12-11T10:08:00+0100", dep), at("10"))
         XCTAssertEqual(from("2026-12-11T16:08:00+0100", nil), at("16"))
@@ -440,11 +651,19 @@ final class TrainFormationTests: XCTestCase {
         var t = train("1083")
         t.section = "Domodossola (I)"
         t.through = false
-        return TrainFormationStore.coaches(.init(trip: try JSONDecoder().decode(F.TripAnswer.self, from: Data(json.utf8)).stops), at: t).coaches
+        return TrainFormationStore.coaches(
+            .init(trip: try JSONDecoder().decode(F.TripAnswer.self, from: Data(json.utf8)).stops),
+            at: t
+        ).coaches
     }
 
     func testThePartOfADividingTrain() throws {
-        let known = try XCTUnwrap(divided(#"{"fromPosition":1,"toPosition":2,"name":"Zweisimmen"},{"fromPosition":3,"toPosition":4,"name":"Domodossola"}"#))
+        let known =
+            try XCTUnwrap(
+                divided(
+                    #"{"fromPosition":1,"toPosition":2,"name":"Zweisimmen"},{"fromPosition":3,"toPosition":4,"name":"Domodossola"}"#
+                )
+            )
         XCTAssertEqual(F.coachesFor(known, travelClass: 2, wheelchair: false).picks, [2, 3])
         XCTAssertEqual(F.sectionSectors(known), ["C"], "not the sector both parts stand in")
         let unknown = try XCTUnwrap(divided(""))
@@ -453,7 +672,13 @@ final class TrainFormationTests: XCTestCase {
     }
 
     func testAChainAsksAgainOnceItsFormationIsBack() async throws {
-        actor Asked { var n = 0; var fails = true; func ask() -> Bool { n += 1; return fails }; func mend() { fails = false } }
+        actor Asked {
+            var n = 0; var fails = true; func ask() -> Bool {
+                n += 1; return fails
+            }; func mend() {
+                fails = false
+            }
+        }
         let asked = Asked(), clock = clock, f = answer()
         let planner = CoachPlanner(now: { clock.now }, formation: { t in
             if t.number == "2", await asked.ask() { return .init(missing: .failed) }

@@ -58,7 +58,10 @@ class TranslateRulesAndLanguagesTest {
         )
         assertEquals(
             "Voie & Quai · voie & quai · 'test'",
-            TranslateRules.cleanMachineTranslation("fr", "Plate-forme &amp; Baie · plate-forme &amp; baie · &#39;test&#39;"),
+            TranslateRules.cleanMachineTranslation(
+                "fr",
+                "Plate-forme &amp; Baie · plate-forme &amp; baie · &#39;test&#39;",
+            ),
         )
         assertEquals(
             "Binario & Corsia · binario & corsia",
@@ -85,23 +88,25 @@ class TranslateRulesAndLanguagesTest {
 
     @Test
     fun resolvesLanguageTagsAliasesSelfNamesAndSuggestions() {
-        val catalog = parseLanguagesJson(
-            """
-            {
-              "en": "English",
-              "de": "German",
-              "fr": "French",
-              "it": "Italian",
-              "es": "Spanish",
-              "iw": "Hebrew",
-              "no": "Norwegian",
-              "tl": "Filipino",
-              "zh-CN": "Chinese (Simplified)",
-              "zh-TW": "Chinese (Traditional)",
-              "ar": "Arabic"
-            }
-            """.trimIndent(),
-        )
+        val catalog =
+            parseLanguagesJson(
+                """
+                {
+                  "en": "English",
+                  "de": "German",
+                  "fr": "French",
+                  "it": "Italian",
+                  "es": "Spanish",
+                  "iw": "Hebrew",
+                  "no": "Norwegian",
+                  "tl": "Filipino",
+                  "zh-CN": "Chinese (Simplified)",
+                  "zh-TW": "Chinese (Traditional)",
+                  "ar": "Arabic"
+                }
+                """
+                    .trimIndent(),
+            )
         val supported = catalog.keys
 
         assertEquals("de", resolveLanguageCode("de-CH", supported))
@@ -123,7 +128,8 @@ class TranslateRulesAndLanguagesTest {
         assertEquals("zh", pickServiceLanguage("zh-TW", listOf("en", "zh")))
         assertEquals("en", pickServiceLanguage("es", listOf("de", "fr", "it", "en")))
 
-        val suggestions = suggestedLanguageCodes(catalog, currentLanguage = "es", deviceLanguageTags = listOf("he-IL", "de-CH"))
+        val suggestions =
+            suggestedLanguageCodes(catalog, currentLanguage = "es", deviceLanguageTags = listOf("he-IL", "de-CH"))
         assertEquals(listOf("en", "iw", "de", "es", "fr", "it"), suggestions)
 
         val entries = buildLanguageEntries(catalog, appLanguage = "en")

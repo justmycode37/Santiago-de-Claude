@@ -21,8 +21,8 @@ data class RouteSign(
 )
 
 /**
- * A hiking trail: either a signed SchweizMobil route (`id` starts with `"s:"`) or an imported
- * GPX hike (`id` starts with `"g:"`).
+ * A hiking trail: either a signed SchweizMobil route (`id` starts with `"s:"`) or an imported GPX hike (`id` starts
+ * with `"g:"`).
  */
 data class Hike(
     val id: String,
@@ -32,8 +32,11 @@ data class Hike(
     /** The way between the parts of an imported file, which nobody walked: not part of its length. */
     val gapKm: Double = 0.0,
 ) {
-    val isImported: Boolean get() = id.startsWith("g:")
-    val isSigned: Boolean get() = id.startsWith("s:")
+    val isImported: Boolean
+        get() = id.startsWith("g:")
+
+    val isSigned: Boolean
+        get() = id.startsWith("s:")
 }
 
 /** Lightweight listing entry for a signed route before its GeoJSON geometry is fetched. */

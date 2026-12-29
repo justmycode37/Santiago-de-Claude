@@ -98,10 +98,10 @@ final class ARGuidanceStore {
     @ObservationIgnored var screen = CGSize.zero
     private var view: CGSize { up.upright(screen) }
     #if DEBUG
-    /// The live board of a scene (ARScenes).
-    @ObservationIgnored var sceneBoard: VehicleBoard?
-    /// The compass' error of a scene: the simulator has none.
-    @ObservationIgnored var sceneCompassError: Double?
+        /// The live board of a scene (ARScenes).
+        @ObservationIgnored var sceneBoard: VehicleBoard?
+        /// The compass' error of a scene: the simulator has none.
+        @ObservationIgnored var sceneCompassError: Double?
     #endif
 
     @ObservationIgnored private var rides: [ARGuidanceContext.Ride]
@@ -117,7 +117,7 @@ final class ARGuidanceStore {
     @ObservationIgnored private var boardTask: Task<Void, Never>?
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
     #if DEBUG
-    @ObservationIgnored private var recorder: ARRecorder?
+        @ObservationIgnored private var recorder: ARRecorder?
     #endif
 
     @ObservationIgnored private var pose = CameraPose(heading: nil, pitch: 0)
@@ -154,7 +154,9 @@ final class ARGuidanceStore {
     @ObservationIgnored private var offline = false
 
     /// How often things happen, seconds (the web app's).
-    private enum Every { static let detect = 0.33, sign = 1.5, photo = 1.2, display = 0.2, stops = 3.0, board = 15.0, north = 20.0 }
+    private enum Every { static let detect = 0.33, sign = 1.5, photo = 1.2, display = 0.2, stops = 3.0, board = 15.0,
+                                    north = 20.0
+    }
 
     init(context: ARGuidanceContext?, location: LocationService, kante: KanteClient = .shared) {
         self.context = context
@@ -163,7 +165,11 @@ final class ARGuidanceStore {
         rides = context?.rides ?? []
         scan.position = { [weak location] in
             location?.location.flatMap { l in
-                l.horizontalAccuracy >= 0 ? ScanPosition(coordinate: l.coordinate, accuracy: l.horizontalAccuracy, age: Self.age(l)) : nil
+                l.horizontalAccuracy >= 0 ? ScanPosition(
+                    coordinate: l.coordinate,
+                    accuracy: l.horizontalAccuracy,
+                    age: Self.age(l)
+                ) : nil
             }
         }
         scan.say = { [weak self] in self?.tell($0) }
@@ -171,10 +177,15 @@ final class ARGuidanceStore {
         scan.linesOf = { [images] in images.lines($0) }
     }
 
-    private static func now() -> Double { AppClock.shared.seconds }
+    private static func now() -> Double {
+        AppClock.shared.seconds
+    }
 
     /// How old a fix is (its time stamp is the phone's clock, not the app's).
-    private static func age(_ l: CLLocation) -> Double { now() - l.timestamp.timeIntervalSince1970 - AppClock.shared.offset }
+    private static func age(_ l: CLLocation) -> Double {
+        now() - l.timestamp.timeIntervalSince1970 - AppClock.shared
+            .offset
+    }
 
     // MARK: Lifecycle
 
@@ -184,7 +195,7 @@ final class ARGuidanceStore {
         StayAwake.set(true, for: self) // the phone is held up, not touched
         EyesRest.cancel()
         #if DEBUG
-        if developer { recorder = ARRecorder() }
+            if developer { recorder = ARRecorder() }
         #endif
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] p in
@@ -242,7 +253,13 @@ final class ARGuidanceStore {
             let waiting = waitingRide(now), tracked = tracked(waiting)
             var c = context
             c.rides = rides
-            let suggested = tracked?.phase ?? ARPhase.of(c, now: AppClock.now, location: location.location, waiting: waiting, offset: AppClock.shared.offset)
+            let suggested = tracked?.phase ?? ARPhase.of(
+                c,
+                now: AppClock.now,
+                location: location.location,
+                waiting: waiting,
+                offset: AppClock.shared.offset
+            )
             setPhase(settling.settle(suggested, from: phase, now: now, sure: tracked != nil))
             refreshCard(now, tracked)
         }
@@ -250,12 +267,17 @@ final class ARGuidanceStore {
             if now - lastStops > Every.stops {
                 lastStops = now
                 scan.findCandidates()
-                if let pos = scan.here { images.load(around: pos.coordinate, metres: ScanSession.radius(pos.accuracy) + 300, now: now) }
+                if let pos = scan.here { images.load(
+                    around: pos.coordinate,
+                    metres: ScanSession.reach(pos.accuracy) + 300,
+                    now: now
+                ) }
             }
             scan.heading = goodHeading(now)
             scan.fieldOfView = ScanSession.screenField(picture: field.h, size: pictureSize, screen: view)
             scan.score(now)
-            if let top = scan.candidates.first, isScan || top.uic == wantedStop, scan.departuresDue(top.uic, now) { loadDepartures(top) }
+            if let top = scan.candidates.first, isScan || top.uic == wantedStop,
+               scan.departuresDue(top.uic, now) { loadDepartures(top) }
         }
         if let photo { look(photo, now: now) }
         askSession(now)
@@ -266,21 +288,28 @@ final class ARGuidanceStore {
     }
 
     /// The camera's direction, while it is known.
-    private func goodHeading(_ now: Double) -> (degrees: Double, accuracy: Double)? { now - poseAt < 3 ? direction : nil }
+    private func goodHeading(_ now: Double) -> (degrees: Double, accuracy: Double)? {
+        now - poseAt < 3 ? direction :
+            nil
+    }
 
     private func judgeCompass(_ now: Double) {
         var error = location.headingAccuracy
         #if DEBUG
-        if let e = sceneCompassError { error = e }
+            if let e = sceneCompassError { error = e }
         #endif
         direction = trust.check(pose, error: error, now: now)
         // a good compass that has long disagreed: ARKit took a wrong north when it began
-        if let since = trust.apartSince, now - since > 6, let error, error <= 15, now - lastNorth > Every.north { (lastNorth, northAgain) = (now, northAgain + 1) }
+        if let since = trust.apartSince, now - since > 6, let error, error <= 15, now - lastNorth > Every.north { (
+            lastNorth,
+            northAgain
+        ) = (now, northAgain + 1) }
     }
 
     /// The ride whose own run the live board has coming or standing at the stop.
     private func waitingRide(_ now: Double) -> Int? {
-        guard case .board(let i)? = phase, let run = seen.run, !run.cancelled, run.state == .approaching || run.state == .atStop else { return nil }
+        guard case .board(let i)? = phase, let run = seen.run, !run.cancelled,
+              run.state == .approaching || run.state == .atStop else { return nil }
         return i
     }
 
@@ -331,8 +360,8 @@ final class ARGuidanceStore {
         if let board { Task { [weak self] in let l = await s.board(board); self?.took(l, from: s) } }
         said = SaidLately()
         #if DEBUG
-        recorder?.begin(rides[i].rideToBoard)
-        if let board { recorder?.board(board) }
+            recorder?.begin(rides[i].rideToBoard)
+            if let board { recorder?.board(board) }
         #endif
     }
 
@@ -364,7 +393,8 @@ final class ARGuidanceStore {
         if let arr = r.arrival { req.arr = arr.kanteSeconds }
         req.line = r.line
         req.number = r.number ?? ""
-        guard let res = try? await kante.match(req), g == generation, res.reason == .unique, res.hasMatch else { return }
+        guard let res = try? await kante.match(req), g == generation, res.reason == .unique,
+              res.hasMatch else { return }
         rides[i].tripID = res.match.tripID
         rides[i].serviceDate = res.match.serviceDate
         startSession(i) // nothing has been read yet worth keeping
@@ -374,19 +404,23 @@ final class ARGuidanceStore {
     /// 40 s (no green or red without a fresh one).
     private func loadBoard(_ i: Int, generation g: Int) async {
         #if DEBUG
-        if var b = sceneBoard {
-            b.at = Self.now()
-            await take(b, for: i, generation: g)
-            return
-        }
+            if var b = sceneBoard {
+                b.at = Self.now()
+                await take(b, for: i, generation: g)
+                return
+            }
         #endif
         let r = rides[i]
-        let req = KanteAR.dueRequest(station: r.boardingStopID, near: Kante_V1_Coord(r.boardingCoordinate), to: r.alightStopID)
+        let req = KanteAR.dueRequest(
+            station: r.boardingStopID,
+            near: Kante_V1_Coord(r.boardingCoordinate),
+            to: r.alightStopID
+        )
         let due = try? await kante.due(req)
         guard g == generation else { return }
         guard let due else {
             #if DEBUG
-            recorder?.boardFailed(Self.now())
+                recorder?.boardFailed(Self.now())
             #endif
             return
         }
@@ -400,14 +434,15 @@ final class ARGuidanceStore {
         guard session === self.session else { return }
         took(now, from: session)
         #if DEBUG
-        recorder?.board(board)
+            recorder?.board(board)
         #endif
         if let run = now.run, rides[i].follow(run) {
             // from another platform: a new target, everything afresh
             startSession(i, board: board)
             tell(String(localized: "Your \(rides[i].line) leaves from \(rides[i].boardingPointName) now."))
         }
-        if !rides[i].boardingKnown, let at = await place(of: rides[i]), g == generation, !rides[i].boardingKnown { rides[i].board(at: at) }
+        if !rides[i].boardingKnown, let at = await place(of: rides[i]), g == generation,
+           !rides[i].boardingKnown { rides[i].board(at: at) }
     }
 
     /// Where the platform is that a ride leaves from now: as its trip has it, else by the platform's name among the stop's.
@@ -416,10 +451,12 @@ final class ARGuidanceStore {
             var q = Kante_V1_TripRequest()
             q.id = trip
             q.date = day
-            if let t = try? await kante.trip(q), let call = t.calls.first(where: { $0.quay.id == r.quayID }), !call.quay.pos.isZero { return call.quay.pos.coordinate }
+            if let t = try? await kante.trip(q), let call = t.calls.first(where: { $0.quay.id == r.quayID }),
+               !call.quay.pos.isZero { return call.quay.pos.coordinate }
         }
         let key = PlatformPack.platformKey(r.quayLabel)
-        guard !key.isEmpty, let uic = r.boardingStopID.flatMap(PlatformPack.uic), let st = await PlatformStore.shared.pack()?.stop(uic: uic) else { return nil }
+        guard !key.isEmpty, let uic = r.boardingStopID.flatMap(PlatformPack.uic),
+              let st = await PlatformStore.shared.pack()?.stop(uic: uic) else { return nil }
         let edges = st.edges.filter { $0.key == key }
         return edges.count == 1 ? edges[0].coordinate : nil
     }
@@ -434,7 +471,8 @@ final class ARGuidanceStore {
                 r.id = trip
                 r.date = day
                 if let t = try? await self?.kante.trip(r), let self, g == self.generation,
-                   let call = t.calls.last(where: { $0.quay.stationID == to }), call.hasArr { self.rides[i].arrival = Date(kante: call.arr) }
+                   let call = t.calls.last(where: { $0.quay.stationID == to }),
+                   call.hasArr { self.rides[i].arrival = Date(kante: call.arr) }
                 try? await Task.sleep(for: .seconds(30))
             }
         }
@@ -484,7 +522,8 @@ final class ARGuidanceStore {
         if isScan {
             let settled = scan.candidates.first.map { scan.recognised($0, now) == .sign } ?? false
             let known = scan.candidates.count { images.photos($0.uic) != nil }
-            let photoDue = !settled && photoFails < 3 && (known >= 2 || (photo != nil && known > 0)) && !(photo != nil && photoLooks > 0)
+            let photoDue = !settled && photoFails < 3 && (known >= 2 || (photo != nil && known > 0)) &&
+                !(photo != nil && photoLooks > 0)
                 ? now - lastPhoto - Every.photo * slower : -.infinity
             if signDue >= 0, signDue >= photoDue, tapAt != nil || photo == nil || photoReads == 0 { readSign(frame) }
             else if photoDue >= 0 { compare(frame) }
@@ -513,12 +552,17 @@ final class ARGuidanceStore {
             }
             self.detectFails = 0
             self.detectMs = (self.detectMs + [(Self.now() - t0) * 1000]).suffix(20)
-            guard session === self.session, frame.up == self.up else { return } // (another ride, another platform, or the phone turned by now)
+            guard session === self.session,
+                  frame.up == self.up else { return } // (another ride, another platform, or the phone turned by now)
             let moved = self.vehiclePose?.shift(to: frame.pose, field: frame.field)
             self.vehiclePose = frame.pose
-            self.took(await session.detections(found, at: frame.at, dx: moved?.dx, dy: moved?.dy, pan: moved?.pan, now: Self.now()), from: session)
+            self.took(
+                await session
+                    .detections(found, at: frame.at, dx: moved?.dx, dy: moved?.dy, pan: moved?.pan, now: Self.now()),
+                from: session
+            )
             #if DEBUG
-            self.recorder?.detections(found, at: frame.at, shift: moved)
+                self.recorder?.detections(found, at: frame.at, shift: moved)
             #endif
         }
     }
@@ -537,7 +581,7 @@ final class ARGuidanceStore {
             guard let texts, session === self.session, frame.up == self.up else { return }
             self.took(await session.words(texts, capturedAt: frame.at, now: now), from: session)
             #if DEBUG
-            self.recorder?.words(texts, capturedAt: frame.at, now: now)
+                self.recorder?.words(texts, capturedAt: frame.at, now: now)
             #endif
             self.refreshMarks(now)
         }
@@ -551,7 +595,12 @@ final class ARGuidanceStore {
         if still { photoReads += 1 }
         let region = tap.map { TextBox(max(0, min(0.3, $0.x - 0.35)), max(0, min(0.72, $0.y - 0.14)), 0.7, 0.28) }
         Task { [weak self] in
-            let texts = try? await SignReader.shared.read(frame, region: region, settings: .sign, sharpOnly: tap == nil && !still)
+            let texts = try? await SignReader.shared.read(
+                frame,
+                region: region,
+                settings: .sign,
+                sharpOnly: tap == nil && !still
+            )
             guard let self else { return }
             defer {
                 self.reading = false
@@ -559,27 +608,44 @@ final class ARGuidanceStore {
             }
             if tap != nil, tap == self.tapAt { (self.tapAt, self.tapped) = (nil, nil) }
             guard let texts, g == self.generation else { return }
-            let now = Self.now(), w = frame.size.width, h = frame.size.height
-            // (the boxes are shares of the whole picture already)
-            let layout = SignLayout(texts, region: PixelBox(x0: 0, y0: 0, x1: w, y1: h))
-            if self.photo == nil, !texts.isEmpty { IndoorNavigator.shared.sign(layout.text) } // (a sign of a station says where in it you are)
+            let now = Self.now()
+            if self.photo == nil,
+               !texts
+                   .isEmpty
+            {
+                IndoorNavigator.shared.sign(SeenText.inReadingOrder(texts))
+            } // (a sign of a station says where in it you are)
             if tap == nil, let session, session === self.session, frame.up == self.up {
                 // a display read with the signs is a read of that vehicle too
-                let seen = texts.filter { $0.score >= 0.3 }.map { SeenText(text: $0.text, box: $0.box, score: max(0.5, $0.score)) }
+                let seen = texts.filter { $0.score >= 0.3 }.map { SeenText(
+                    text: $0.text,
+                    box: $0.box,
+                    score: max(0.5, $0.score)
+                ) }
                 self.took(await session.words(seen, capturedAt: frame.at, now: now), from: session)
                 #if DEBUG
-                self.recorder?.words(seen, capturedAt: frame.at, now: now)
+                    self.recorder?.words(seen, capturedAt: frame.at, now: now)
                 #endif
             }
-            await self.scan.useText(layout.text, tap: tap != nil, layout: layout, shotHeading: frame.pose.heading, now: now)
+            await self.scan.useText(
+                texts,
+                size: frame.size,
+                tap: tap != nil,
+                shotHeading: frame.pose.heading,
+                now: now
+            )
             // (read all the same, but not marked, if the phone was turned meanwhile)
-            if self.photo == nil, frame.up != self.up { self.scan.turned() } else if self.scan.highlight?.at == now { self.signPose = frame.pose }
+            if self.photo == nil,
+               frame.up != self.up { self.scan.turned() }
+            else if self.scan.highlight?.at == now { self.signPose = frame.pose }
         }
     }
 
     /// The traveller pointed at a place on the screen: the sign there is read next. Answers false when that is not on the picture.
     func tap(_ p: CGPoint) {
-        guard wantsSigns, let at = ScreenFit(picture: pictureSize, screen: view)?.share(of: up.upright(p, on: screen)) else { return }
+        guard wantsSigns,
+              let at = ScreenFit(picture: pictureSize, screen: view)?.share(of: up.upright(p, on: screen))
+        else { return }
         (tapAt, tapped) = (at, at)
     }
 
@@ -603,7 +669,12 @@ final class ARGuidanceStore {
     /// Scan a photo instead of the camera; nil: the camera again.
     func use(_ picture: CIImage?) {
         generation += 1
-        photo = picture.map { CameraFrame(picture: $0, at: Self.now(), pose: CameraPose(heading: nil, pitch: 0), field: field) }
+        photo = picture.map { CameraFrame(
+            picture: $0,
+            at: Self.now(),
+            pose: CameraPose(heading: nil, pitch: 0),
+            field: field
+        ) }
         scan.still = photo != nil
         scan.reset()
         (sign, signPose, tapAt, tapped, tags) = (nil, nil, nil, nil, [])
@@ -636,9 +707,17 @@ final class ARGuidanceStore {
             self.scan.update(uic, askedIn: asked) { ev in
                 ev.departuresBusy = false
                 if let failure, failure.reason != .refused {
-                    (ev.departuresFailed, ev.departuresWhy, ev.departuresAt) = (true, failure.reason == .off ? .off : .down, now - 45)
+                    (ev.departuresFailed, ev.departuresWhy, ev.departuresAt) = (
+                        true,
+                        failure.reason == .off ? .off : .down,
+                        now - 45
+                    )
                 } else {
-                    (ev.departures, ev.departuresFailed, ev.departuresWhy) = (answer.map { QuayEdges.departures(stop, $0) } ?? [], false, nil)
+                    (ev.departures, ev.departuresFailed, ev.departuresWhy) = (
+                        answer.map { QuayEdges.departures(stop, $0) } ?? [],
+                        false,
+                        nil
+                    )
                     (ev.departuresAt, ev.departuresGoodAt) = (now, now)
                 }
             }
@@ -655,9 +734,20 @@ final class ARGuidanceStore {
         guard let uic = r.boardingStopID.flatMap(PlatformPack.uic) else { return nil }
         let key = PlatformPack.platformKey(r.quayLabel), st = scan.pack?.stop(uic: uic)
         // (moved to a platform whose place is not known yet: by its name alone)
-        let edge = st?.edges.indices.map { (i: $0, d: r.boardingKnown ? GuidanceMath.distance(st!.edges[$0].coordinate, r.boardingCoordinate) : 0) }
-            .filter { $0.d < 12 && (key.isEmpty ? r.boardingKnown : st!.edges[$0.i].key == key) }.min { $0.d < $1.d }?.i
-        return ScanRoute(uic: uic, name: r.boardingStopName, edge: edge, exact: edge != nil && !key.isEmpty, line: r.line, to: r.destination, time: r.departure)
+        let edge = st?.edges.indices.map { (
+            i: $0,
+            d: r.boardingKnown ? GuidanceMath.distance(st!.edges[$0].coordinate, r.boardingCoordinate) : 0
+        ) }
+        .filter { $0.d < 12 && (key.isEmpty ? r.boardingKnown : st!.edges[$0.i].key == key) }.min { $0.d < $1.d }?.i
+        return ScanRoute(
+            uic: uic,
+            name: r.boardingStopName,
+            edge: edge,
+            exact: edge != nil && !key.isEmpty,
+            line: r.line,
+            to: r.destination,
+            time: r.departure
+        )
     }
 
     private func checkRoute(_ r: ScanRoute, now: Double) {
@@ -693,8 +783,15 @@ final class ARGuidanceStore {
 
     /// The outlines on vehicles and the sign, as their readers have them.
     private func refreshMarks(_ now: Double) {
-        let labels = (session == nil ? [] : seen.labels).filter { $0.kind == .green || $0.kind == .red || !$0.text.isEmpty }
-        let marks = labels.map { VehicleMark(id: $0.track, box: $0.box, kind: $0.kind, text: $0.text, misleads: $0.kind == .red && $0.reason != "display_matches_other_departure") }
+        let labels = (session == nil ? [] : seen.labels)
+            .filter { $0.kind == .green || $0.kind == .red || !$0.text.isEmpty }
+        let marks = labels.map { VehicleMark(
+            id: $0.track,
+            box: $0.box,
+            kind: $0.kind,
+            text: $0.text,
+            misleads: $0.kind == .red && $0.reason != "display_matches_other_departure"
+        ) }
         if marks != vehicles { vehicles = marks }
         for l in labels {
             guard l.kind == .green || l.kind == .red, said.isNews(l.text, now: now) else { continue }
@@ -703,14 +800,15 @@ final class ARGuidanceStore {
         }
         var mark: SignMark?
         if let h = scan.highlight, isScan || (h.uic == wantedStop && wantsSigns), pictureSize.width > 0 {
-            let turned = (now - poseAt < 3 ? pose.heading : nil).flatMap { a in h.heading.map { ScanSession.angle(a, $0) >= 5 } } ?? false
+            let turned = (now - poseAt < 3 ? pose.heading : nil).flatMap { a in h.heading.map { ScanSession.angle(
+                a,
+                $0
+            ) >= 5 } } ?? false
             if photo != nil || (now - h.at < 5 && !turned) {
                 var box = h.box
                 // a sign that fills the screen: only its name
-                if box.width * box.height > 0.6 * pictureSize.width * pictureSize.height, let n = h.name {
-                    box = PixelBox(x0: n.x0 - 8, y0: n.y0 - 8, x1: n.x1 + 8, y1: n.y1 + 8)
-                }
-                mark = SignMark(box: box.normalized(pictureSize.width, pictureSize.height), kind: h.kind, label: h.label, note: h.note)
+                if box.area > 0.6 { box = h.name.grown(dx: 8 / pictureSize.width, dy: 8 / pictureSize.height) }
+                mark = SignMark(box: box, kind: h.kind, label: h.label, note: h.note)
             }
         }
         if mark != sign { sign = mark }
@@ -723,7 +821,11 @@ final class ARGuidanceStore {
             guard photo == nil, let s = from?.shift(to: pose, field: field), s.pan < 0.5 else { return .zero }
             return CGSize(width: s.dx, height: s.dy)
         }
-        func differs(_ a: CGSize, _ b: CGSize) -> Bool { abs(a.width - b.width) > 0.0015 || abs(a.height - b.height) > 0.0015 }
+        func differs(_ a: CGSize,
+                     _ b: CGSize) -> Bool
+        {
+            abs(a.width - b.width) > 0.0015 || abs(a.height - b.height) > 0.0015
+        }
         let v = vehicles.isEmpty ? .zero : shift(vehiclePose), s = sign == nil ? .zero : shift(signPose)
         if differs(v, vehicleShift) { vehicleShift = v }
         if differs(s, signShift) { signShift = s }
@@ -735,18 +837,32 @@ final class ARGuidanceStore {
         var out: [StopTag] = []
         if photo == nil, wantsSigns, let pos = scan.here, let look = goodHeading(now)?.degrees, view.width > 0 {
             let half = scan.fieldOfView / 2, want = wantedStop, ride = boardingRide.flatMap(route)
-            let shown = isScan ? Array(scan.candidates.prefix(12)) : scan.candidates.filter { $0.uic == want }.prefix(1).map { $0 }
+            let shown = isScan ? Array(scan.candidates.prefix(12)) : scan.candidates.filter { $0.uic == want }.prefix(1)
+                .map { $0 }
             for (n, c) in shown.enumerated() {
                 let mine = ride?.edge.flatMap { c.stop.edges.indices.contains($0) ? $0 : nil }
-                let e = c.stop.edges[mine ?? c.aheadEdge ?? c.nearEdge], ref = isScan || (mine != nil && ride?.exact == true) ? e.ref : ""
+                let e = c.stop.edges[mine ?? c.aheadEdge ?? c.nearEdge],
+                    ref = isScan || (mine != nil && ride?.exact == true) ? e.ref : ""
                 let off = GuidanceMath.turn(toward: GuidanceMath.bearing(pos.coordinate, e.coordinate), from: look)
                 guard abs(off) <= half + 4 else { continue }
                 let d = GuidanceMath.distance(pos.coordinate, e.coordinate)
                 let x = 0.5 + tan(off * .pi / 180) / tan(half * .pi / 180) * 0.5
                 // far stops hang higher; all of them go up and down with the horizon
-                let y = 0.42 - min(0.2, d / 1000) + max(-0.15, min(0.2, pose.pitch / field.v)) - Double(n % 3) * 34 / max(1, view.height)
-                out.append(StopTag(id: c.uic, name: SignText.shortName(c.stop.name), mode: c.stop.mode, ref: ref, metres: Int(d.rounded()), x: (x * 500).rounded() / 500,
-                                   y: (y * 500).rounded() / 500, recognised: n == 0 && scan.recognised(c, now) != nil))
+                let y = 0.42 - min(0.2, d / 1000) + max(-0.15, min(0.2, pose.pitch / field.v)) - Double(n % 3) * 34 /
+                    max(
+                        1,
+                        view.height
+                    )
+                out.append(StopTag(
+                    id: c.uic,
+                    name: StopName.short(c.stop.name),
+                    mode: c.stop.mode,
+                    ref: ref,
+                    metres: Int(d.rounded()),
+                    x: (x * 500).rounded() / 500,
+                    y: (y * 500).rounded() / 500,
+                    recognised: n == 0 && scan.recognised(c, now) != nil
+                ))
             }
         }
         if out != tags { tags = out }
@@ -756,15 +872,31 @@ final class ARGuidanceStore {
         let fix = location.location, look = goodHeading(now)?.degrees
         var target: CLLocationCoordinate2D?, name = "", way: [ARGuidanceContext.Point] = [], rail = false
         switch phase {
-        case .board(let i)?: (target, name, way, rail) = (rides[i].boardingKnown ? rides[i].boardingCoordinate : nil, rides[i].boardingPointName, rides[i].approach, rides[i].isRail)
-        case .walk?: (target, name, way) = (context?.destinationCoordinate, context?.destinationName ?? String(localized: "your destination"), context?.lastWalk ?? [])
+        case .board(let i)?: (target, name, way, rail) = (
+                rides[i].boardingKnown ? rides[i].boardingCoordinate : nil,
+                rides[i].boardingPointName,
+                rides[i].approach,
+                rides[i].isRail
+            )
+        case .walk?: (target, name, way) = (
+                context?.destinationCoordinate,
+                context?.destinationName ?? String(localized: "your destination"),
+                context?.lastWalk ?? []
+            )
         default: break
         }
         let distance = target.flatMap { t in fix.map { GuidanceMath.distance($0.coordinate, t) } }
-        if let target, let fix, let look, GuidanceMath.showsArrow(accuracy: fix.horizontalAccuracy, heading: look, distance: distance) {
+        if let target, let fix, let look, GuidanceMath.showsArrow(
+            accuracy: fix.horizontalAccuracy,
+            heading: look,
+            distance: distance
+        ) {
             // along the planned way; without one, or away from it, straight at the target and never on the ground
             let ahead = WayAhead(from: fix.coordinate, accuracy: fix.horizontalAccuracy, along: way.map(\.coordinate))
-            let b = ahead?.bearing ?? GuidanceMath.bearing(fix.coordinate, target), t = GuidanceMath.turn(toward: b, from: look), ground = ahead?.underfoot == true && !rail
+            let b = ahead?.bearing ?? GuidanceMath.bearing(fix.coordinate, target), t = GuidanceMath.turn(
+                toward: b,
+                from: look
+            ), ground = ahead?.underfoot == true && !rail
             if arrowBearing.map({ abs($0 - b) > 0.5 }) ?? true { arrowBearing = b }
             if turn.map({ abs($0 - t) > 1 }) ?? true { turn = t }
             if ground != arrowOnGround { arrowOnGround = ground }
@@ -773,7 +905,9 @@ final class ARGuidanceStore {
             if turn != nil { turn = nil }
             if arrowOnGround { arrowOnGround = false }
         }
-        let place = distance.map { $0 <= 8 ? String(localized: "You're at \(name)") : "\(name) · \(GuidanceMath.distanceWords($0))" } ?? name
+        let place = distance
+            .map { $0 <= 8 ? String(localized: "You're at \(name)") : "\(name) · \(GuidanceMath.distanceWords($0))" } ??
+            name
         var t = "", sub = ""
         switch phase {
         case .board(let i)?:
@@ -789,10 +923,17 @@ final class ARGuidanceStore {
             case "metro": String(localized: "On Metro \(line)")
             default: String(localized: "On Bus \(line)")
             }
-            let left = tracked?.stopsLeft ?? r.stopsLeft(now: AppClock.now, at: ARPhase.usable(fix, now: AppClock.now, offset: AppClock.shared.offset))
+            let left = tracked?.stopsLeft ?? r.stopsLeft(
+                now: AppClock.now,
+                at: ARPhase.usable(fix, now: AppClock.now, offset: AppClock.shared.offset)
+            )
             sub = [String(localized: "Get off at \(r.alightStopName)"),
-                   left.map { $0 > 1 ? String(localized: "\($0) stops") : $0 == 1 ? String(localized: "next stop") : "" } ?? "",
-                   (tracked?.arrival ?? r.arrival).map(SwissTime.clock) ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+                   left
+                       .map { $0 > 1 ? String(localized: "\($0) stops") : $0 == 1 ? String(localized: "next stop") : ""
+                       } ??
+                       "",
+                   (tracked?.arrival ?? r.arrival).map(SwissTime.clock) ?? ""].filter { !$0.isEmpty }
+                .joined(separator: " · ")
         case .walk?:
             t = String(localized: "Walk to \(name)")
             sub = distance == nil ? String(localized: "Turn on location for the way") : place
@@ -814,10 +955,23 @@ final class ARGuidanceStore {
         case .failed: s = ("No camera", Text("Tap the screen to try again."))
         case .limited(let what): s = ("\(what)", nil)
         case .live:
-            if ProcessInfo.processInfo.thermalState == .critical { s = ("Your iPhone is hot", Text("The camera reads less often until it has cooled down.")) }
-            else if isScan {
-                let pos = scan.here, title: LocalizedStringKey = pos == nil ? "Point at a stop sign" : goodHeading(Self.now()) != nil ? "Look around" : "Point at a stop"
-                s = (title, pos.map { $0.accuracy > 60 ? Text("Location ±\(Int($0.accuracy.rounded())) m. Tap a sign to read it.") : Text("Tap a sign to read it.") } ?? Text("Tap a sign to read it."))
+            if ProcessInfo.processInfo.thermalState == .critical { s = (
+                "Your iPhone is hot",
+                Text("The camera reads less often until it has cooled down.")
+            ) } else if isScan {
+                let pos = scan.here,
+                    title: LocalizedStringKey = pos == nil ? "Point at a stop sign" : goodHeading(Self.now()) != nil ?
+                    "Look around" : "Point at a stop"
+                s = (
+                    title,
+                    pos
+                        .map {
+                            $0
+                                .accuracy > 60 ?
+                                Text("Location ±\(Int($0.accuracy.rounded())) m. Tap a sign to read it.") :
+                                Text("Tap a sign to read it.")
+                        } ?? Text("Tap a sign to read it.")
+                )
             }
         }
         if s?.0 != status?.title || s?.1 != status?.detail { status = s }
@@ -826,9 +980,13 @@ final class ARGuidanceStore {
     // MARK: Developer mode
 
     private func diagnose(_ now: Double) {
-        func mean(_ a: [Double]) -> Int { a.isEmpty ? 0 : Int(a.reduce(0, +) / Double(a.count)) }
+        func mean(_ a: [Double]) -> Int {
+            a.isEmpty ? 0 : Int(a.reduce(0, +) / Double(a.count))
+        }
         let ls = seen.labels
-        let what = switch phase { case .board?: "board"; case .ride?: "ride"; case .walk?: "walk"; case .arrived?: "arrived"; case nil: "scan" }
+        let what = switch phase {
+        case .board?: "board"; case .ride?: "ride"; case .walk?: "walk"; case .arrived?: "arrived"; case nil: "scan"
+        }
         var line = "\(what) · video \(Int(pictureSize.width))×\(Int(pictureSize.height)) · detect \(mean(detectMs)) ms · Vision \(mean(readMs)) ms"
         if session != nil, !seen.usesGyro { line += " (gyro shift off)" }
         if goodHeading(now) == nil { line += " · compass not ready" }
@@ -841,10 +999,10 @@ final class ARGuidanceStore {
     }
 
     #if DEBUG
-    /// The last ten seconds as a file for the web's replay test (docs/ar-field-test.md); nil with nothing recorded.
-    func capture() -> URL? {
-        recorder?.file(now: Self.now(), labels: seen.labels, banner: seen.banner)
-    }
+        /// The last ten seconds as a file for the web's replay test (docs/ar-field-test.md); nil with nothing recorded.
+        func capture() -> URL? {
+            recorder?.file(now: Self.now(), labels: seen.labels, banner: seen.banner)
+        }
     #endif
 }
 
@@ -862,7 +1020,9 @@ enum EyesRest {
         }
     }
 
-    static func cancel() { task?.cancel(); task = nil }
+    static func cancel() {
+        task?.cancel(); task = nil
+    }
 }
 
 private extension Result where Failure == Error {

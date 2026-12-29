@@ -40,19 +40,40 @@ export interface UpdateWatchEnv {
  * `visible()` if it comes at such a moment).
  */
 export function updateWatcher(env: UpdateWatchEnv) {
-  let hiddenAt: number | null = null, asking = false, offered = '', pending = false;
-  const offer = (build: string) => { offered = build; env.offer(); };
+  let hiddenAt: number | null = null,
+    asking = false,
+    offered = '',
+    pending = false;
+  const offer = (build: string) => {
+    offered = build;
+    env.offer();
+  };
   return {
-    hide() { hiddenAt = env.now(); },
+    hide() {
+      hiddenAt = env.now();
+    },
     visible() {
       if (pending && !offered && !env.hidden() && !env.following()) return offer('*');
       if (!env.running || asking || !updateCheckDue(hiddenAt, env.now(), env.following())) return;
       hiddenAt = null;
       asking = true;
-      env.fetchPage().then((html) => {
-        const served = buildOf(html);
-        if (isNewBuild(env.running, served) && offered !== served && offered !== '*' && !env.hidden() && !env.following()) offer(served);
-      }).catch(() => {}).finally(() => { asking = false; });
+      env
+        .fetchPage()
+        .then((html) => {
+          const served = buildOf(html);
+          if (
+            isNewBuild(env.running, served) &&
+            offered !== served &&
+            offered !== '*' &&
+            !env.hidden() &&
+            !env.following()
+          )
+            offer(served);
+        })
+        .catch(() => {})
+        .finally(() => {
+          asking = false;
+        });
     },
     workerSaysNewer() {
       if (!env.running || offered) return;

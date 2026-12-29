@@ -9,7 +9,11 @@ nonisolated struct LevelPlaces: Sendable {
 
     /// - Parameter key: the model of a station, by its number
     init(_ stations: StationFile, key: (String) -> String?) {
-        all = stations.rows.compactMap { r in key(String(r.number / 10)).map { Place(key: $0, frame: r.frame, reach: r.reach) } }
+        all = stations.rows.compactMap { r in key(String(r.number / 10)).map { Place(
+            key: $0,
+            frame: r.frame,
+            reach: r.reach
+        ) } }
     }
 
     /// Metres round a station's middle it is looked for at least, and beyond what the survey has of it.

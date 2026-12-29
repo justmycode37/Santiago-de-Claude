@@ -28,9 +28,9 @@ import app.omniroute.santiago.storage.GlassAppearance
 private const val BLUR_LAYERS = 6
 
 /**
- * A scrap of line map under a piece of glass, drawn with the tuning from [look]. It only hints at the
- * result; the real glass is on the map behind the editor. [look] is read while drawing, so a slider
- * being dragged redraws the swatch without recomposing it. With [glass] off the pill is solid.
+ * A scrap of line map under a piece of glass, drawn with the tuning from [look]. It only hints at the result; the real
+ * glass is on the map behind the editor. [look] is read while drawing, so a slider being dragged redraws the swatch
+ * without recomposing it. With [glass] off the pill is solid.
  */
 @Composable
 internal fun AppearanceGlassSwatch(
@@ -42,11 +42,12 @@ internal fun AppearanceGlassSwatch(
     val colors = santiagoColors
     val land = if (colors.isDark) Color(0xFF2B3038) else Color(0xFFE6EBE1)
     val lineColors = listOf(colors.sun, colors.tang, colors.you)
-    val lightness by animateFloatAsState(
-        targetValue = if (light) 1f else 0f,
-        animationSpec = SantiagoMotion.easeTween(220, isReducedMotion),
-        label = "swatchTone",
-    )
+    val lightness by
+        animateFloatAsState(
+            targetValue = if (light) 1f else 0f,
+            animationSpec = SantiagoMotion.easeTween(220, isReducedMotion),
+            label = "swatchTone",
+        )
     Spacer(
         modifier.drawWithCache {
             val lines = transitLines(size)
@@ -85,13 +86,14 @@ internal fun AppearanceGlassSwatch(
                 }
                 val rim = lerp(0.6f, 2.4f, tuning.depth).dp.toPx()
                 drawRoundRect(
-                    brush = Brush.linearGradient(
-                        0f to Color.White.copy(alpha = lerp(0.45f, 1f, tuning.depth)),
-                        0.5f to Color.White.copy(alpha = 0.18f),
-                        1f to Color.White.copy(alpha = lerp(0.25f, 0.8f, tuning.depth)),
-                        start = pill.topLeft,
-                        end = pill.bottomRight,
-                    ),
+                    brush =
+                        Brush.linearGradient(
+                            0f to Color.White.copy(alpha = lerp(0.45f, 1f, tuning.depth)),
+                            0.5f to Color.White.copy(alpha = 0.18f),
+                            1f to Color.White.copy(alpha = lerp(0.25f, 0.8f, tuning.depth)),
+                            start = pill.topLeft,
+                            end = pill.bottomRight,
+                        ),
                     topLeft = pill.topLeft + Offset(rim / 2f, rim / 2f),
                     size = Size(pill.width - rim, pill.height - rim),
                     cornerRadius = CornerRadius((pill.height - rim) / 2f),
@@ -106,10 +108,11 @@ internal fun AppearanceGlassSwatch(
 private fun transitLines(size: Size): List<Path> {
     val w = size.width
     val h = size.height
-    fun line(vararg turns: Pair<Float, Float>) = Path().apply {
-        moveTo(turns[0].first, turns[0].second)
-        for ((x, y) in turns.drop(1)) lineTo(x, y)
-    }
+    fun line(vararg turns: Pair<Float, Float>) =
+        Path().apply {
+            moveTo(turns[0].first, turns[0].second)
+            for ((x, y) in turns.drop(1)) lineTo(x, y)
+        }
     return listOf(
         line(-h * 0.1f to h * 0.30f, w * 0.30f to h * 0.30f, w * 0.30f + h * 0.5f to h * 0.80f, w * 1.1f to h * 0.80f),
         line(w * 0.5f - h * 0.75f to h * 1.1f, w * 0.5f + h * 0.45f to -h * 0.1f),

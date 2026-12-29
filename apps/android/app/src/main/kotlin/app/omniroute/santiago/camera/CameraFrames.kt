@@ -66,7 +66,12 @@ internal data class SignFrame(
     val focused: Boolean,
 )
 
-internal enum class FrameFault { CAMERA, PHOTO, MODELS, MEMORY }
+internal enum class FrameFault {
+    CAMERA,
+    PHOTO,
+    MODELS,
+    MEMORY,
+}
 
 internal data class FrameOutput(
     val session: Any,
@@ -81,9 +86,9 @@ internal data class FrameOutput(
 )
 
 /**
- * One frame in flight, no backlog. Copy and close the camera image before inference. The UI
- * replaces the session token for every target, lifecycle, still image or zoom change, so a
- * slow answer cannot attach itself to a later scene. Camera frames are neither saved nor sent.
+ * One frame in flight, no backlog. Copy and close the camera image before inference. The UI replaces the session token
+ * for every target, lifecycle, still image or zoom change, so a slow answer cannot attach itself to a later scene.
+ * Camera frames are neither saved nor sent.
  */
 internal class CameraFrames(
     context: Context,
@@ -97,8 +102,9 @@ internal class CameraFrames(
     private val references by lazy {
         runCatching { StopReferences { name -> assets.open(name).use { it.readBytes() } } }.getOrNull()
     }
-    private var allowPhotos = context.getSystemService(ActivityManager::class.java)?.isLowRamDevice != true &&
-        Runtime.getRuntime().maxMemory() >= 192L * 1024 * 1024
+    private var allowPhotos =
+        context.getSystemService(ActivityManager::class.java)?.isLowRamDevice != true &&
+            Runtime.getRuntime().maxMemory() >= 192L * 1024 * 1024
     private var photoVotes = PhotoVotes()
     private var lastPhoto: PhotoMatch? = null
     private var lastCompare = 0L
@@ -115,6 +121,7 @@ internal class CameraFrames(
     private var signSize = 1280
     private var failed: Any? = null
     private val tracker = VehicleTracker()
+    private var stops: StopReader? = null
     private var vision: VisionModels? = null
     private var colors = IntArray(0)
 
@@ -125,13 +132,19 @@ internal class CameraFrames(
         val stamp = image.imageInfo.timestamp
         if (lastPowerCheck < 0 || at - lastPowerCheck >= 5_000) {
             lastPowerCheck = at
-            reduced = power?.isPowerSaveMode == true || (Build.VERSION.SDK_INT >= 29 &&
-                (power?.currentThermalStatus ?: 0) >= PowerManager.THERMAL_STATUS_SEVERE)
+            reduced =
+                power?.isPowerSaveMode == true ||
+                    (Build.VERSION.SDK_INT >= 29 &&
+                        (power?.currentThermalStatus ?: 0) >= PowerManager.THERMAL_STATUS_SEVERE)
         }
         val interval = if (state?.vehicles == true) (if (reduced) 520 else 260) else (if (reduced) 1_800 else 900)
-        if (closed || state == null || state.still || failed === state.session ||
-            session === state.session && (stamp == lastStamp || at - lastFrame < interval) ||
-            !busy.compareAndSet(false, true)
+        if (
+            closed ||
+                state == null ||
+                state.still ||
+                failed === state.session ||
+                session === state.session && (stamp == lastStamp || at - lastFrame < interval) ||
+                !busy.compareAndSet(false, true)
         ) {
             image.close()
             return
@@ -145,17 +158,26 @@ internal class CameraFrames(
                         image.close()
                         return@execute
                     }
-                    val pixels = try {
-                        image.upright().let { bitmap ->
-                            try { pixels(bitmap) } finally { bitmap.recycle() }
+                    val pixels =
+                        try {
+                            image.upright().let { bitmap ->
+                                try {
+                                    pixels(bitmap)
+                                } finally {
+                                    bitmap.recycle()
+                                }
+                            }
+                        } finally {
+                            image.close()
                         }
-                    } finally { image.close() }
                     process(pixels, state, at)
                 } catch (_: OutOfMemoryError) {
                     fail(state, FrameFault.MEMORY)
                 } catch (_: Exception) {
                     fail(state, FrameFault.CAMERA)
-                } finally { busy.set(false) }
+                } finally {
+                    busy.set(false)
+                }
             }
         } catch (_: RejectedExecutionException) {
             busy.set(false)
@@ -213,7 +235,8 @@ internal class CameraFrames(
         val tap = state.focus?.takeIf { it.at != lastTap && (state.still || at - it.at in 0..2_500) }
         val pulse = state.signs && (latestSign == null || at - (latestSign?.at ?: 0L) >= 3_000)
         try {
-            val models = vision ?: VisionModels { name -> assets.open(name).use { it.readBytes() } }.also { vision = it }
+            val models =
+                vision ?: VisionModels { name -> assets.open(name).use { it.readBytes() } }.also { vision = it }
             val searching = state.vehicles && !state.still
             val beforeDetect = SystemClock.elapsedRealtime()
             val detections = if (searching) models.vehicles(image, reduced) else emptyList()
@@ -226,17 +249,20 @@ internal class CameraFrames(
             tracker.detect(at, state.pose?.pan, detections, freshBoard)
             val target = tracker.target(at)
             // Never spend a long full-frame pass on a vehicle already in view.
-            if (state.still || tap != null || (state.signs && !searching) ||
-                (pulse && detections.isEmpty())
-            ) {
+            if (state.still || tap != null || (state.signs && !searching) || (pulse && detections.isEmpty())) {
                 if (tap != null) lastTap = tap.at
                 val crop = tap?.region(image) ?: ViewBox.Full
                 val precise = state.still || tap != null
                 val started = SystemClock.elapsedRealtime()
-                val readings = models.read(
-                    image, crop, longSide = if (precise) 1280 else if (reduced) min(768, signSize) else signSize,
-                    maxLines = if (precise) 30 else 16,
-                ) { active(state) }
+                val readings =
+                    models.read(
+                        image,
+                        crop,
+                        longSide = if (precise) 1280 else if (reduced) min(768, signSize) else signSize,
+                        maxLines = if (precise) 30 else 16,
+                    ) {
+                        active(state)
+                    }
                 if (!active(state)) return
                 val took = SystemClock.elapsedRealtime() - started
                 readMs = took
@@ -247,12 +273,29 @@ internal class CameraFrames(
                     else if (took < 400) signSize = min(1280, signSize + 128)
                 }
                 if (searching) tracker.read(crop, readings)
-                val words = if (state.stationSign) stationSignText(readings) else
-                    readings.filter { it.score >= .65f }.take(3).joinToString(" · ") { it.text }.take(96)
-                val sign = if (state.stationSign) null else state.platforms?.let { db ->
-                    StopReader(db, references).scan(readings, state.fix, state.pose?.heading, freshBoard,
-                        state.wanted, state.still)
-                }
+                val words =
+                    if (state.stationSign) stationSignText(readings)
+                    else readings.filter { it.score >= .65f }.take(3).joinToString(" · ") { it.text }.take(96)
+                val sign =
+                    if (state.stationSign) null
+                    else
+                        state.platforms?.let { db ->
+                            val reader =
+                                stops?.takeIf { it.platforms === db }
+                                    ?: StopReader(db, references).also {
+                                        stops?.close()
+                                        stops = it
+                                    }
+                            reader.scan(
+                                readings,
+                                image.width.toFloat() / image.height,
+                                state.fix,
+                                state.pose?.heading,
+                                freshBoard,
+                                state.wanted,
+                                state.still,
+                            )
+                        }
                 latestSign = SignFrame(at, state.pose, sign, words, tap != null)
                 if (!searching && sign?.evidence == StopEvidence.NEARBY && allowPhotos && !reduced && tap == null) {
                     // A cold photo comparison needn't hold up the first, GPS-only answer.
@@ -272,13 +315,29 @@ internal class CameraFrames(
                 tracker.read(target, readings)
             }
             val labels = tracker.labels(at)
-            val sample = if (!state.diagnostics) null else CameraSample(
-                at, image.width, image.height, models.detectorName.takeIf { searching }, detectionMs, detections,
-                readMs, readKind, lines, latestSign?.result?.evidence, photoMs, SystemClock.elapsedRealtime() - at,
-                freshBoard?.let { at - it.receivedAt }, freshBoard?.complete,
-                labels.map { CameraSample.Decision(it.box, it.verdict, it.observations, it.confidence) }, reduced,
-            )
-            val output = FrameOutput(state.session, at, state.pose, freshBoard, labels, latestSign, dark, sample = sample)
+            val sample =
+                if (!state.diagnostics) null
+                else
+                    CameraSample(
+                        at,
+                        image.width,
+                        image.height,
+                        models.detectorName.takeIf { searching },
+                        detectionMs,
+                        detections,
+                        readMs,
+                        readKind,
+                        lines,
+                        latestSign?.result?.evidence,
+                        photoMs,
+                        SystemClock.elapsedRealtime() - at,
+                        freshBoard?.let { at - it.receivedAt },
+                        freshBoard?.complete,
+                        labels.map { CameraSample.Decision(it.box, it.verdict, it.observations, it.confidence) },
+                        reduced,
+                    )
+            val output =
+                FrameOutput(state.session, at, state.pose, freshBoard, labels, latestSign, dark, sample = sample)
             main.execute { if (active(state)) onOutput(output) }
         } catch (_: Exception) {
             fail(state, FrameFault.MODELS)
@@ -288,7 +347,11 @@ internal class CameraFrames(
     }
 
     private fun comparePhotos(
-        models: VisionModels, image: Pixels, reading: StopReading, state: FrameInput, at: Long,
+        models: VisionModels,
+        image: Pixels,
+        reading: StopReading,
+        state: FrameInput,
+        at: Long,
     ): StopReading {
         val data = references ?: return reading
         val nearby = listOf(reading.place) + reading.alternatives
@@ -297,8 +360,8 @@ internal class CameraFrames(
         if (at - lastCompare >= 1_800 || lastCompare == 0L) {
             lastCompare = at
             try {
-                val candidates = pool.associateWith(data::lookup)
-                if (candidates.values.none { it.images.isNotEmpty() } || !active(state)) return reading
+                val candidates = pool.associateWith(data::photos)
+                if (candidates.values.all { it.isEmpty() } || !active(state)) return reading
                 val vector = models.photo(image, data.projection)
                 lastPhoto = photoVotes.select(candidates, vector, state.pose?.heading, state.still)
             } catch (_: Exception) {
@@ -315,8 +378,12 @@ internal class CameraFrames(
         val match = lastPhoto ?: return reading
         val choice = pool.firstOrNull { it.id == match.place.id } ?: return reading
         return reading.copy(
-            place = choice, credit = match.credit, visuallySimilar = true,
-            edges = emptyList(), signEdge = null, side = null,
+            place = choice,
+            credit = match.credit,
+            visuallySimilar = true,
+            edges = emptyList(),
+            signEdge = null,
+            side = null,
             alternatives = nearby.filter { it.id != choice.id },
         )
     }
@@ -324,7 +391,9 @@ internal class CameraFrames(
     private fun release() {
         vision?.close()
         vision = null
-        tracker.reset()
+        tracker.close()
+        stops?.close()
+        stops = null
         colors = IntArray(0)
     }
 
@@ -359,43 +428,53 @@ private fun ImageProxy.upright(): Bitmap {
 }
 
 /** Decode only the picked image, bounded in memory, and respect EXIF on the two pre-ImageDecoder APIs. */
-internal suspend fun openPhoto(context: Context, uri: Uri): Bitmap = withContext(Dispatchers.IO) {
-    val resolver = context.contentResolver
-    if (Build.VERSION.SDK_INT >= 28) {
-        val source = ImageDecoder.createSource(resolver, uri)
-        return@withContext ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            val w = info.size.width
-            val h = info.size.height
-            val scale = min(1f, 1920f / max(w, h))
-            decoder.setTargetSize(max(1, (w * scale).roundToInt()), max(1, (h * scale).roundToInt()))
+internal suspend fun openPhoto(context: Context, uri: Uri): Bitmap =
+    withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        if (Build.VERSION.SDK_INT >= 28) {
+            val source = ImageDecoder.createSource(resolver, uri)
+            return@withContext ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val w = info.size.width
+                val h = info.size.height
+                val scale = min(1f, 1920f / max(w, h))
+                decoder.setTargetSize(max(1, (w * scale).roundToInt()), max(1, (h * scale).roundToInt()))
+            }
         }
-    }
-    val orientation = runCatching {
-        resolver.openInputStream(uri)?.use {
-            ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        val orientation = runCatching {
+            resolver.openInputStream(uri)?.use {
+                ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            }
         }
-    }.getOrNull()
-    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-    require(options.outWidth > 0 && options.outHeight > 0)
-    options.inJustDecodeBounds = false
-    while (max(options.outWidth, options.outHeight) / options.inSampleSize.coerceAtLeast(1) > 2_560) {
-        options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
-    }
-    val bitmap = requireNotNull(resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) })
-    val transform = Matrix().apply {
-        when (orientation) {
-            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> setScale(-1f, 1f)
-            ExifInterface.ORIENTATION_FLIP_VERTICAL -> setScale(1f, -1f)
-            ExifInterface.ORIENTATION_ROTATE_90 -> setRotate(90f)
-            ExifInterface.ORIENTATION_ROTATE_180 -> setRotate(180f)
-            ExifInterface.ORIENTATION_ROTATE_270 -> setRotate(-90f)
-            ExifInterface.ORIENTATION_TRANSPOSE -> { setRotate(90f); postScale(-1f, 1f) }
-            ExifInterface.ORIENTATION_TRANSVERSE -> { setRotate(-90f); postScale(-1f, 1f) }
+            .getOrNull()
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        require(options.outWidth > 0 && options.outHeight > 0)
+        options.inJustDecodeBounds = false
+        while (max(options.outWidth, options.outHeight) / options.inSampleSize.coerceAtLeast(1) > 2_560) {
+            options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
         }
+        val bitmap =
+            requireNotNull(resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) })
+        val transform =
+            Matrix().apply {
+                when (orientation) {
+                    ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> setScale(-1f, 1f)
+                    ExifInterface.ORIENTATION_FLIP_VERTICAL -> setScale(1f, -1f)
+                    ExifInterface.ORIENTATION_ROTATE_90 -> setRotate(90f)
+                    ExifInterface.ORIENTATION_ROTATE_180 -> setRotate(180f)
+                    ExifInterface.ORIENTATION_ROTATE_270 -> setRotate(-90f)
+                    ExifInterface.ORIENTATION_TRANSPOSE -> {
+                        setRotate(90f)
+                        postScale(-1f, 1f)
+                    }
+                    ExifInterface.ORIENTATION_TRANSVERSE -> {
+                        setRotate(-90f)
+                        postScale(-1f, 1f)
+                    }
+                }
+            }
+        val upright = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, transform, false)
+        if (upright !== bitmap) bitmap.recycle()
+        upright
     }
-    val upright = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, transform, false)
-    if (upright !== bitmap) bitmap.recycle()
-    upright
-}

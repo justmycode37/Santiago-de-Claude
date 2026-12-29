@@ -2,7 +2,7 @@ import UIKit
 
 /// Lets go of what the 3D stations keep in memory: at once when memory is short, and when the app has been out of sight for a
 /// while. The station on screen stays, all else is read or worked out again when it is asked for.
-final class StationMemory {
+@MainActor final class StationMemory {
     static let shared = StationMemory()
 
     /// The station on screen: an engine id, UIC number, key or name.
@@ -14,7 +14,10 @@ final class StationMemory {
     private var watchers: [NSObjectProtocol] = []
     private var leaving: Task<Void, Never>?
 
-    init(away: Duration = .seconds(20), release: @escaping (_ keeping: String?) async -> Void = { await StationMemory.letGo(keeping: $0) }) {
+    init(
+        away: Duration = .seconds(20),
+        release: @escaping (_ keeping: String?) async -> Void = { await StationMemory.letGo(keeping: $0) }
+    ) {
         self.away = away; self.release = release
         watch(UIApplication.didReceiveMemoryWarningNotification) { m in Task { await m.release(m.shown) } }
         watch(UIApplication.didEnterBackgroundNotification) { $0.left() }
@@ -25,9 +28,10 @@ final class StationMemory {
         leaving?.cancel()
     }
     private func watch(_ name: Notification.Name, _ act: @escaping @MainActor (StationMemory) -> Void) {
-        watchers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { if let self { act(self) } }
-        })
+        watchers
+            .append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { if let self { act(self) } }
+            })
     }
 
     private func left() {

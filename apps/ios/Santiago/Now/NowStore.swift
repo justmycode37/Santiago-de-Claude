@@ -35,7 +35,6 @@ final class NowStore {
     @ObservationIgnored private let app: AppModel
     @ObservationIgnored private let search: SearchStore
     @ObservationIgnored private let engine: JourneyEngine
-    @ObservationIgnored private let shelter: @Sendable () -> Shelter
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let online: () -> Bool
@@ -55,20 +54,37 @@ final class NowStore {
     @ObservationIgnored private var askedWith: Kante_V1_PlanOptions?
     @ObservationIgnored private var askedLess = false
 
-    init(app: AppModel, search: SearchStore, engine: JourneyEngine? = nil, shelter: @autoclosure @escaping @Sendable () -> Shelter = .bundled, defaults: UserDefaults = .standard, savedJourneys: SavedJourneyStore? = nil,
-         finder: HereFinder? = nil, now: @escaping () -> Date = { AppClock.now }, secs: @escaping () -> Double = NowRetry.clock, online: (() -> Bool)? = nil, tell: ((NowKept) -> Void)? = nil) {
-        (self.app, self.search, self.shelter, self.defaults, self.now) = (app, search, shelter, defaults, now)
+    init(
+        app: AppModel,
+        search: SearchStore,
+        engine: JourneyEngine? = nil,
+        defaults: UserDefaults = .standard,
+        savedJourneys: SavedJourneyStore? = nil,
+        finder: HereFinder? = nil,
+        now: @escaping () -> Date = { AppClock.now },
+        secs: @escaping () -> Double = NowRetry.clock,
+        online: (() -> Bool)? = nil,
+        tell: ((NowKept) -> Void)? = nil
+    ) {
+        (self.app, self.search, self.defaults, self.now) = (app, search, defaults, now)
         self.tell = tell ?? { if defaults == .standard { OutsideStore.shared.tell($0) } }
         self.secs = secs
         self.finder = finder ?? HereFinder()
         let engine = engine ?? JourneyEngine(app.kante)
         self.engine = engine
-        journeys = SavedCardStore(list: { [weak app] t in (savedJourneys ?? app?.journeys.saved)?.list(now: t) ?? [] }, trip: engine.trip, defaults: defaults, now: now, secs: secs)
+        journeys = SavedCardStore(
+            list: { [weak app] t in (savedJourneys ?? app?.journeys.saved)?.list(now: t) ?? [] },
+            trip: engine.trip,
+            defaults: defaults,
+            now: now,
+            secs: secs
+        )
         self.online = online ?? { [weak app] in app?.journeys.isOnline ?? true }
         // (an app of before may have kept some all the same)
         if !app.settings.settings.searchHistory { defaults.removeObject(forKey: NowKept.key) }
         (kept, pins) = (.read(defaults), .read(defaults))
-        NowKept.dropGone(defaults, now: min(now(), Date()).timeIntervalSince1970) // (at a simulated later day none goes)
+        NowKept
+            .dropGone(defaults, now: min(now(), Date()).timeIntervalSince1970) // (at a simulated later day none goes)
     }
 
     /// The answers tell where they go and are: with "Remember searches" off none of them is kept.
@@ -80,7 +96,10 @@ final class NowStore {
     /// The widget "Saved places" says when to leave as the cards had it last: for Home and Work where they are now.
     func tellOutside() {
         var now = kept
-        now.answers = now.answers.filter { id, a in SavedRole(rawValue: id).flatMap { search.saved.get($0) }.map { a.to.isSame(.init($0.p)) } ?? false }
+        now.answers = now.answers
+            .filter { id, a in
+                SavedRole(rawValue: id).flatMap { search.saved.get($0) }.map { a.to.isSame(.init($0.p)) } ?? false
+            }
         tell(now)
     }
 
@@ -91,7 +110,7 @@ final class NowStore {
     /// The cards with what is kept of the last time, for the app's first picture.
     func showKept() {
         #if DEBUG
-        if isStandIn { return }
+            if isStandIn { return }
         #endif
         update(inOrder: true)
     }
@@ -99,7 +118,7 @@ final class NowStore {
     /// The page is on show: until the task ends the cards follow what is saved, where you are and the time.
     func run() async {
         #if DEBUG
-        if isStandIn { return }
+            if isStandIn { return }
         #endif
         var isBack = true // (looked at anew: the cards are still there, only their order may be another one)
         while !Task.isCancelled {
@@ -107,7 +126,11 @@ final class NowStore {
             isBack = false
             await refreshAll()
             let rest = app.location.isAuthorized ? HereLook.pauseS(finder.place) : HereLook.restS
-            await app.location.rest(here != nil && isOnline ? NowRetry.pause(cards.map(\.retry) + journeys.waiting, at: secs(), most: rest) : rest)
+            await app.location.rest(here != nil && isOnline ? NowRetry.pause(
+                cards.map(\.retry) + journeys.waiting,
+                at: secs(),
+                most: rest
+            ) : rest)
         }
     }
 
@@ -120,18 +143,29 @@ final class NowStore {
 
     /// What the card says now.
     func shown(_ c: Card, now: Double) -> NowShown {
-        .of(c.options, asked: c.asked, from: c.from, failed: c.retry.isSaid(), here: here, place: finder.place, isPrecise: !isRough, isOnline: isOnline, now: now)
+        .of(
+            c.options,
+            asked: c.asked,
+            from: c.from,
+            failed: c.retry.isSaid(),
+            here: here,
+            place: finder.place,
+            isPrecise: !isRough,
+            isOnline: isOnline,
+            now: now
+        )
     }
 
     /// When a connection can be reached no more, after `now`: another one takes its place.
     func goes(after now: Date) -> [Date] {
-        cards.flatMap(\.options).filter { !$0.isWalk }.map { Date(timeIntervalSince1970: $0.leave + NowOption.grace) }.filter { $0 > now } + journeys.goes(after: now)
+        cards.flatMap(\.options).filter { !$0.isWalk }.map { Date(timeIntervalSince1970: $0.leave + NowOption.grace) }
+            .filter { $0 > now } + journeys.goes(after: now)
     }
 
     /// Which cards there are; what is known of one stays. `inOrder`: the likeliest first, else each keeps its place.
     func update(inOrder: Bool = false) {
         #if DEBUG
-        if isStandIn { return }
+            if isStandIn { return }
         #endif
         // (the history was cleared, and the last answers with it)
         if deletions != NowKept.deletions { (deletions, kept, cards) = (NowKept.deletions, NowKept(), []) }
@@ -143,8 +177,13 @@ final class NowStore {
         look()
         let t = now(), ms = t.timeIntervalSince1970 * 1000
         let useHistory = keeps && search.history.isOn()
-        let wanted = NowTargets.targets(pins: pins.list, saved: search.saved.list, journeys: journeys.ends(now: t.timeIntervalSince1970), history: useHistory ? search.history.log.list : [],
-                                        here: here, hour: Self.hour(t), now: ms) { Self.hour(Date(timeIntervalSince1970: $0 / 1000)) }
+        let wanted = NowTargets
+            .targets(pins: pins.list, saved: search.saved.list, journeys: journeys.ends(now: t.timeIntervalSince1970),
+                     history: useHistory ? search.history.log.list : [],
+                     here: here, hour: Self.hour(t), now: ms)
+            {
+                Self.hour(Date(timeIntervalSince1970: $0 / 1000))
+            }
         let targets = inOrder ? wanted : NowTargets.keepingOrder(cards.map(\.target), wanted)
         if targets == cards.map(\.target) { return }
         cards = targets.map { target in
@@ -159,7 +198,9 @@ final class NowStore {
         }
     }
 
-    private static func hour(_ t: Date) -> Int { SwissTime.calendar.component(.hour, from: t) }
+    private static func hour(_ t: Date) -> Int {
+        SwissTime.calendar.component(.hour, from: t)
+    }
 
     /// The places' cards and the saved journeys', side by side.
     func refreshAll(_ all: Bool = false) async {
@@ -171,15 +212,22 @@ final class NowStore {
     /// Asks for the cards that need it, side by side; `all`: for every one (pulled down).
     func refresh(all: Bool = false) async {
         #if DEBUG
-        if isStandIn { return }
+            if isStandIn { return }
         #endif
         look()
         guard let from = here, isOnline else { return }
-        let options = app.settings.settings.planOptions, less = app.settings.settings.lessOutside, t = now().timeIntervalSince1970
+        let options = app.settings.settings.planOptions, less = app.settings.settings.lessOutside,
+            t = now().timeIntervalSince1970
         let isOther = askedWith.map { $0 != options || askedLess != less } ?? false
         let due = cards.filter { c in
             if all || isOther || c.retry.isDue(secs()) { return true }
-            return NowOption.isDue(c.options, asked: c.asked, tried: tried[c.id], moved: c.from.map { from.metres(to: $0) }, now: t)
+            return NowOption.isDue(
+                c.options,
+                asked: c.asked,
+                tried: tried[c.id],
+                moved: c.from.map { from.metres(to: $0) },
+                now: t
+            )
         }
         self.turn += 1
         // (what is asked for before the history is cleared is not kept, whenever its answer comes: `update` may have taken note of that by then)
@@ -189,12 +237,25 @@ final class NowStore {
             for c in due {
                 (tried[c.id], turns[c.id]) = (t, turn)
                 let end = JourneyEnd(c.target.to.searchResult.appPlace)
-                let trip = JourneyTrip(from: JourneyEnd(.currentLocation(from.coordinate)), to: end, query: JourneyTimeQuery(), options: options, lessOutside: less)
+                let trip = JourneyTrip(
+                    from: JourneyEnd(.currentLocation(from.coordinate)),
+                    to: end,
+                    query: JourneyTimeQuery(),
+                    options: options,
+                    lessOutside: less
+                )
                 let id = c.id
-                group.addTask { [engine, shelter] in
+                group.addTask { [engine] in
                     do {
-                        let r = try await trip.plan(engine, shelter: shelter()).result
-                        return NowAnswer(id: id, result: .success(((r?.list ?? []) + (r?.walk.map { [$0] } ?? [])).compactMap { NowOption(JourneyTimeline($0, destination: "")) }))
+                        let r = try await trip.plan(engine).result
+                        return NowAnswer(
+                            id: id,
+                            result: .success(((r?.list ?? []) + (r?.walk.map { [$0] } ?? []))
+                                .compactMap { NowOption(JourneyTimeline(
+                                    $0,
+                                    destination: ""
+                                )) })
+                        )
                     } catch { return NowAnswer(id: id, result: .failure(error)) }
                 }
             }
@@ -206,12 +267,19 @@ final class NowStore {
                 switch a.result {
                 case .success(let found):
                     (cards[i].options, cards[i].asked, cards[i].from, cards[i].retry) = (found, t, from, NowRetry())
-                    if keeps { kept.answers[id] = .init(options: found, asked: t, from: from, to: .init(cards[i].target.to)) }
+                    if keeps { kept.answers[id] = .init(
+                        options: found,
+                        asked: t,
+                        from: from,
+                        to: .init(cards[i].target.to)
+                    ) }
                 case .failure(let error): cards[i].retry.miss(error, at: secs())
                 }
             }
         }
-        for id in open where turns[id] == turn { tried[id] = nil } // (cancelled, the page was left: asked for at once when it is back)
+        for id in open
+            where turns[id] ==
+            turn { tried[id] = nil } // (cancelled, the page was left: asked for at once when it is back)
         if open.isEmpty, turn == self.turn { (askedWith, askedLess) = (options, less) }
         if !due.isEmpty, !Task.isCancelled, deletions == NowKept.deletions { write(t) }
     }
@@ -255,8 +323,10 @@ final class NowStore {
     }
 
     #if DEBUG
-    /// Cards that are not asked for (scenes, previews).
-    func show(_ cards: [Card], here: LatLon?) { (self.cards, self.here, isStandIn) = (cards, here, true) }
-    @ObservationIgnored private var isStandIn = false
+        /// Cards that are not asked for (scenes, previews).
+        func show(_ cards: [Card], here: LatLon?) {
+            (self.cards, self.here, isStandIn) = (cards, here, true)
+        }
+        @ObservationIgnored private var isStandIn = false
     #endif
 }

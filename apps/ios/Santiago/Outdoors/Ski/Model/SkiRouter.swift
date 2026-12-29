@@ -18,8 +18,13 @@ nonisolated enum SkiRouter {
     static let usualWait = 120.0
 
     /// How hard a run counts: as mapped, else easy for one skied both ways and intermediate for the others.
-    static func grade(_ w: SportWay) -> SkiGrade { w.grade.flatMap(SkiGrade.init(rawValue:)) ?? (w.twoWay ? .easy : .intermediate) }
-    static func takes(_ w: SportWay, _ max: SkiGrade) -> Bool { grade(w).rawValue <= max.rawValue }
+    static func grade(_ w: SportWay) -> SkiGrade {
+        w.grade
+            .flatMap(SkiGrade.init(rawValue:)) ?? (w.twoWay ? .easy : .intermediate)
+    }
+    static func takes(_ w: SportWay, _ max: SkiGrade) -> Bool {
+        grade(w).rawValue <= max.rawValue
+    }
 
     private struct Graph {
         /// The place of every node: the runs' and lifts' points, the start, the end, then the points again as reached on foot.
@@ -42,7 +47,8 @@ nonisolated enum SkiRouter {
         for (f, l) in area.lifts.enumerated() {
             let wait = prefs.waits.flatMap { f < $0.count ? $0[f] : nil } ?? usualWait
             if wait == .infinity || l.isOutOfService { continue }
-            let a = vertex(l.bottom, f), b = vertex(l.top, f), m = SportGeo.lengthM(l.path), ride = l.rideSeconds(length: m)
+            let a = vertex(l.bottom, f), b = vertex(l.top, f), m = SportGeo.lengthM(l.path),
+                ride = l.rideSeconds(length: m)
             out[a].append(SportEdge(to: b, s: ride + (l.goesOn ? 0 : wait), m: m, f: f, path: .lift(reversed: false)))
             if l.ridesDown, !prefs.skisDown {
                 let on = goneOn.contains(LiftEnd(name: l.name, kind: l.kind, at: l.top))
@@ -51,7 +57,7 @@ nonisolated enum SkiRouter {
         }
         for (j, w) in area.ways.enumerated() where takes(w, prefs.max) {
             let f = area.lifts.count + j, ms = prefs.kmh / 3.6 * grade(w).pace
-            for i in 1..<w.path.count {
+            for i in 1 ..< w.path.count {
                 let a = vertex(w.path[i - 1], f), b = vertex(w.path[i], f), m = SportGeo.distM(w.path[i - 1], w.path[i])
                 out[a].append(SportEdge(to: b, s: m / ms, m: m, f: f, path: .line))
                 if w.twoWay { out[b].append(SportEdge(to: a, s: m / ms, m: m, f: f, path: .line)) }
@@ -61,14 +67,18 @@ nonisolated enum SkiRouter {
         SportGraph.addWalks(v, grid, into: &out, foot: foot) { _, j, m in walk(j, m) }
         out += [[], []]
         grid.near(to, SportGeo.reachM) { i, m in out[i].append(walk(T, m)) }
-        for i in 0..<n { out.append(out[i].filter { $0.f >= 0 || $0.to == T }) }
+        for i in 0 ..< n { out.append(out[i].filter { $0.f >= 0 || $0.to == T }) }
         return Graph(points: v.points + [to, to] + v.points, out: out, S: n, T: T, grid: grid)
     }
 
     /// On foot, a metre a second.
-    private static func walk(_ to: Int, _ m: Double) -> SportEdge { SportEdge(to: to, s: m, m: m, f: -1, path: .line) }
+    private static func walk(_ to: Int, _ m: Double) -> SportEdge {
+        SportEdge(to: to, s: m, m: m, f: -1, path: .line)
+    }
 
-    static func route(_ area: SportArea, from: SportPoint, to: SportPoint, _ prefs: SkiPrefs = SkiPrefs()) -> SportRoute? {
+    static func route(_ area: SportArea, from: SportPoint, to: SportPoint,
+                      _ prefs: SkiPrefs = SkiPrefs()) -> SportRoute?
+    {
         var g = graph(area, to: to, prefs)
         g.points[g.S] = from
         g.grid.near(from, SportGeo.reachM) { i, m in g.out[g.S].append(walk(i, m)) }
@@ -82,20 +92,48 @@ nonisolated enum SkiRouter {
             if e.f < 0 { return SportLeg(kind: .walk, name: "", metres: e.m, seconds: e.s, path: path) }
             if e.f < area.lifts.count {
                 let l = area.lifts[e.f]
-                return SportLeg(kind: .lift, name: l.name ?? "", liftKind: l.kind, metres: e.m, seconds: e.s, path: path)
+                return SportLeg(
+                    kind: .lift,
+                    name: l.name ?? "",
+                    liftKind: l.kind,
+                    metres: e.m,
+                    seconds: e.s,
+                    path: path
+                )
             }
             let w = area.ways[e.f - area.lifts.count]
             hardest = max(hardest, grade(w).rawValue)
             return SportLeg(kind: .way, name: w.label, grade: w.grade, metres: e.m, seconds: e.s, path: path)
         }
-        return SportRoute(seconds: found.best[g.T], metres: legs.reduce(0) { $0 + $1.metres }, legs: legs, hardest: hardest)
+        return SportRoute(
+            seconds: found.best[g.T],
+            metres: legs.reduce(0) { $0 + $1.metres },
+            legs: legs,
+            hardest: hardest
+        )
     }
 
     /// The quickest way for each difficulty, easiest first, and only those worth it (`SportGraph.options`).
-    static func options(_ area: SportArea, from: SportPoint, to: SportPoint, kmh: Double, waits: [Double]? = nil, skisDown: Bool = false) -> [SportRoute] {
-        SportGraph.options([SkiGrade.easy, .intermediate, .advanced, .expert, .freeride].map(\.rawValue), solve: { max in
-            route(area, from: from, to: to, SkiPrefs(kmh: kmh, max: SkiGrade(rawValue: max) ?? .freeride, waits: waits, skisDown: skisDown))
-        }, harder: { $0 != $1 })
+    static func options(
+        _ area: SportArea,
+        from: SportPoint,
+        to: SportPoint,
+        kmh: Double,
+        waits: [Double]? = nil,
+        skisDown: Bool = false
+    ) -> [SportRoute] {
+        SportGraph.options(
+            [SkiGrade.easy, .intermediate, .advanced, .expert, .freeride].map(\.rawValue),
+            solve: { max in
+                route(
+                    area,
+                    from: from,
+                    to: to,
+                    SkiPrefs(kmh: kmh, max: SkiGrade(rawValue: max) ?? .freeride, waits: waits, skisDown: skisDown)
+                )
+            },
+            harder: { $0 != $1 }
+        )
     }
 
     /// The time from each of `froms` to one place (s), `.infinity` without a way.
@@ -119,7 +157,10 @@ nonisolated enum SkiRouter {
     }
 
     /// The tops of the lifts that bring you up from a valley, from which `to` is quickest on skis: the quickest first, at most n.
-    static func stations(_ area: SportArea, to: SportPoint, _ prefs: SkiPrefs, max n: Int = 3) -> [(point: SportPoint, seconds: Double)] {
+    static func stations(_ area: SportArea, to: SportPoint, _ prefs: SkiPrefs, max n: Int = 3) -> [(
+        point: SportPoint,
+        seconds: Double
+    )] {
         let tops = area.lifts.enumerated().filter { f, l in
             l.ridesDown && !l.isOutOfService && prefs.waits.flatMap { f < $0.count ? $0[f] : nil } != .infinity
         }.map(\.element.top)
@@ -142,12 +183,15 @@ nonisolated enum SkiRouter {
         let n = g.S, foot = n + 2, lifts = area.lifts.count
         // At the top of a gondola or cable car, the next lift can be a short walk through the village away (Unterterzen, Weglosen, Betten).
         for l in area.lifts where l.ridesDown {
-            g.grid.near(l.top, 1) { i, _ in g.grid.near(l.top, SportGeo.reachM) { j, m in g.out[i].append(walk(foot + j, m)) } }
+            g.grid.near(l.top, 1) { i, _ in g.grid.near(l.top, SportGeo.reachM) { j, m in g.out[i].append(walk(
+                foot + j,
+                m
+            )) } }
         }
         func km(_ allow: (SportEdge) -> Bool) -> Double {
             let best = SportGraph.dijkstra(g.out, from: g.S, allow: allow).best
             var m = 0.0
-            for v in 0..<n where min(best[v], best[foot + v]) < .infinity {
+            for v in 0 ..< n where min(best[v], best[foot + v]) < .infinity {
                 for e in g.out[v] where e.f >= lifts { m += e.m }
             }
             return m / 1000

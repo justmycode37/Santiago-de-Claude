@@ -9,7 +9,7 @@ nonisolated enum StopSearch {
         let text = fold(typed), words = text.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
         guard !words.isEmpty else { return [] }
         var found: [(rank: Int, length: Int, name: String, uic: Int)] = []
-        for i in 0..<pack.count {
+        for i in 0 ..< pack.count {
             let uic = pack.uics[i]
             guard uic > 8_500_000, uic < 8_600_000 else { continue } // (the engine's ids are those of Swiss numbers)
             let name = fold(pack.name(at: i))
@@ -17,14 +17,28 @@ nonisolated enum StopSearch {
             let own = name.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
             guard words.allSatisfy({ w in own.contains { $0.hasPrefix(w) } }) else { continue }
             let isTrain = pack.mode(at: i) == .train
-            found.append(((name == text ? 0 : name.hasPrefix(text) ? 2 : 4) + (isTrain ? 0 : 1), name.count, pack.name(at: i), uic))
+            found.append((
+                (name == text ? 0 : name.hasPrefix(text) ? 2 : 4) + (isTrain ? 0 : 1),
+                name.count,
+                pack.name(at: i),
+                uic
+            ))
         }
-        return found.sorted { ($0.rank, $0.length, $0.name, $0.uic) < ($1.rank, $1.length, $1.name, $1.uic) }.prefix(limit).map { OutsideStop(uic: String($0.uic), name: $0.name) }
+        return found.sorted { ($0.rank, $0.length, $0.name, $0.uic) < ($1.rank, $1.length, $1.name, $1.uic) }
+            .prefix(limit).map { OutsideStop(
+                uic: String($0.uic),
+                name: $0.name
+            ) }
     }
 
     static func stop(_ uic: String, in pack: PlatformPack) -> OutsideStop? {
         Int(uic).flatMap(pack.stop(uic:)).map { OutsideStop(uic: uic, name: $0.name) }
     }
 
-    private static func fold(_ s: String) -> String { s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).trimmingCharacters(in: .whitespaces) }
+    private static func fold(_ s: String) -> String {
+        s.folding(
+            options: [.caseInsensitive, .diacriticInsensitive],
+            locale: nil
+        ).trimmingCharacters(in: .whitespaces)
+    }
 }

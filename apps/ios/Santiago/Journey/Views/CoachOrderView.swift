@@ -14,7 +14,7 @@ struct CoachOrderView: View {
         }
         .font(.subheadline)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: "\(query.hashValue)|\(round)") { await model.run(query, engineHasCrowd: app.kante.has("occupancy")) }
+        .task(id: "\(query.hashValue)|\(round)") { await model.run(query) }
     }
 
     @ViewBuilder private func shown(_ order: CoachOrder, now: Date) -> some View {
@@ -23,10 +23,15 @@ struct CoachOrderView: View {
         } else {
             if let s = order.section {
                 let at = s.sectors.joined(separator: ", ")
-                Text("\(Text(verbatim: s.name).bold()) · \(s.sectors.count == 1 ? String(localized: "Sector \(at)") : String(localized: "Sectors \(at)"))")
+                Text(
+                    "\(Text(verbatim: s.name).bold()) · \(s.sectors.count == 1 ? String(localized: "Sector \(at)") : String(localized: "Sectors \(at)"))"
+                )
             }
             WrapLayout(spacing: 10, lineSpacing: 4) {
-                Text(verbatim: order.caption(now: now, retrying: model.retrying)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: order.caption(now: now, retrying: model.retrying)).foregroundStyle(.secondary).fixedSize(
+                    horizontal: false,
+                    vertical: true
+                )
                 if !model.retrying, order.missing == .failed || order.missing == .pending { again }
             }
             if let coaches = order.coaches { CoachStrip(cars: StationRide.row(coaches)) }
@@ -34,7 +39,8 @@ struct CoachOrderView: View {
                 WrapLayout(spacing: 12, lineSpacing: 4) {
                     Text("Expected crowding").foregroundStyle(.secondary)
                     if let n = crowd.first { CrowdWord(name: String(localized: "1st", comment: "1st class"), level: n) }
-                    if let n = crowd.second { CrowdWord(name: String(localized: "2nd", comment: "2nd class"), level: n) }
+                    if let n = crowd
+                        .second { CrowdWord(name: String(localized: "2nd", comment: "2nd class"), level: n) }
                 }
             } else if order.crowdFailed {
                 if model.retrying { waiting("Loading crowding…") } else {
@@ -49,7 +55,9 @@ struct CoachOrderView: View {
         }
     }
 
-    private var again: some View { Button("Try again") { round += 1 }.foregroundStyle(Palette.accentInk).fontWeight(.semibold) }
+    private var again: some View {
+        Button("Try again") { round += 1 }.foregroundStyle(Palette.accentInk).fontWeight(.semibold)
+    }
 
     private func waiting(_ text: LocalizedStringKey) -> some View {
         HStack(spacing: 8) { ProgressView().controlSize(.small); Text(text).foregroundStyle(.secondary) }
@@ -64,8 +72,10 @@ struct CrowdWord: View {
     var body: some View {
         HStack(spacing: 5) {
             HStack(alignment: .bottom, spacing: 2) {
-                ForEach(1...3, id: \.self) { n in
-                    Capsule().fill(n <= level ? level == 3 ? AnyShapeStyle(Palette.warn) : AnyShapeStyle(.secondary) : AnyShapeStyle(.quaternary))
+                ForEach(1 ... 3, id: \.self) { n in
+                    Capsule()
+                        .fill(n <= level ? level == 3 ? AnyShapeStyle(Palette.warn) : AnyShapeStyle(.secondary) :
+                            AnyShapeStyle(.quaternary))
                         .frame(width: 4, height: CGFloat(4 + n * 3))
                 }
             }

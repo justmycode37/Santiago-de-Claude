@@ -1,185 +1,183 @@
-// Answers the engine's questions in the browser, as the server does (local-engine.ts), with the server's live data.
-// Loads the timetable and pieces of the map from `/client/` of the server, and keeps them for the time without it.
-import * as program from 'kante-program';
+// The engine in the browser: a worker that answers its questions as the server does, with the server's live data. What is to be done when is said by its
+// session (local-engine.ts); here are the network, and the files that are kept for the time without it.
+import * as kanteProgram from 'kante-program';
 import type { EngineAsk, EngineSaid } from './engine-rpc.ts';
-import { openEngine, type LocalEngine, type Program } from './local-engine.ts';
+import { runEngine, steadyClock, type Got, type Program, type Task } from './local-engine.ts';
 
-interface Release { format: number; release: string; trips: string; feed: string }
-/** A release's files and what is kept of them; a question keeps to those it began with. */
-interface Shelf { base: string; kept: Cache | null }
-interface Open { release: string; engine: LocalEngine }
-
-const KEPT = 'santiago-engine-', LAST = 'santiago-engine', LIVE_MS = 25e3, LIVE_OLD_MS = 60e3, NO_LIVE_MS = 15e3, LIVE_WAIT_MS = 4000, FILE_WAIT_MS = 20e3, CHECK_MS = 30 * 60e3;
-const MAX_FILES = 4000, SPARE_FILES = 500;
+const KEPT = 'santiago-engine-',
+  LAST = 'santiago-engine',
+  /** The program's memory only ever grows: when it has grown beyond this and nothing is asked for a while, another worker takes over. */
+  ANEW_BYTES = 300e6,
+  MAX_FILES = 4000,
+  SPARE_FILES = 500;
+const program = kanteProgram as unknown as Program;
 const say = (m: EngineSaid, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer);
-const asked = new Map<number, AbortController>();
-let server = '', wasm = '', loaded: Promise<Program> | undefined, now: Open | null = null;
-let preparing: AbortController | null = null;
-let live: { at: number; etag: string; ok: boolean } = { at: 0, etag: '', ok: false }, checkedAt = 0, opening: Promise<void> | null = null, refreshing: Promise<boolean> | null = null;
+const none = () => undefined;
+const clock = steadyClock();
+let server = '',
+  memory: WebAssembly.Memory,
+  engine: ReturnType<typeof runEngine> | undefined,
+  why = '',
+  noted = '';
+/** What the page asked before the engine was there; the questions without an answer yet. */
+const early: EngineAsk[] = [],
+  asked = new Set<number>();
 
-async function get(url: string, ms: number, init: RequestInit = {}, signal?: AbortSignal): Promise<Response> {
-  // (AbortSignal.any() is newer than some of the browsers)
-  const stop = new AbortController(), end = () => stop.abort(), timer = setTimeout(end, ms);
-  if (signal?.aborted) end();
-  signal?.addEventListener('abort', end, { once: true });
-  try {
-    const r = await fetch(url, { credentials: 'omit', redirect: 'error', ...init, signal: stop.signal }), body = r.body && r.status === 200 ? await r.arrayBuffer() : null;
-    return new Response(body, { status: r.status, headers: r.headers });
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', end);
-  }
-}
-const bytes = async (r: Response) => new Uint8Array(await r.arrayBuffer());
-const last = () => caches.open(LAST).catch(() => null);
-const noted = async (what: string) => (await last())?.match(`/${what}`).catch(() => undefined);
-const note = async (what: string, body: BodyInit) => void (await last())?.put(`/${what}`, new Response(body)).catch(() => {});
-
-/** Files that could not be read: no copy of them is good, the browser's own included. */
-const bad = new Set<string>(), keeping = new Map<string, Promise<unknown>>();
-async function broken({ base, kept }: Shelf, name: string): Promise<void> {
-  const url = `${base}/${name}.bin`;
-  bad.add(url);
-  await keeping.get(url);
-  await kept?.delete(url).catch(() => {});
-}
-/** This worker has done, and its memory is free again. */
-function off(why: string): void {
-  say({ type: 'off', why });
+const last = () => caches.open(LAST).catch(none);
+const read = async (what: string) => (await last())?.match(`/${what}`).catch(none);
+const note = async (what: string, body: BodyInit) =>
+  void (await last())?.put(`/${what}`, new Response(body)).catch(none);
+/** This worker has done, and its memory is free again. `isSoon`: worth another try before long. */
+function off(isSoon: boolean): void {
+  say({ type: 'off', why, isSoon });
   self.close();
 }
-/** After a crash the program's memory is not to be relied on. */
-const crashed = (e: unknown): boolean => e instanceof WebAssembly.RuntimeError && (off(String(e)), true);
-/** On their way for what was called off since. */
-const coming = new Map<string, Promise<Uint8Array>>();
-function file(shelf: Shelf, name: string, signal?: AbortSignal): Promise<Uint8Array> {
-  const url = `${shelf.base}/${name}.bin`, there = coming.get(url);
-  if (there) return there;
-  const p = fetched(shelf, url, name, signal).finally(() => coming.delete(url));
-  coming.set(url, p);
-  return p;
-}
-async function fetched({ kept }: Shelf, url: string, name: string, signal?: AbortSignal): Promise<Uint8Array> {
-  const had = await kept?.match(url).catch(() => undefined);
-  if (had) return bytes(had);
-  const r = await get(url, FILE_WAIT_MS, bad.has(url) ? { cache: 'reload' } : {}, signal);
-  if (!r.ok) throw new Error(`${name}: ${r.status}`);
-  const data = await bytes(r);
-  bad.delete(url);
-  // (a full disk only means that it is loaded again)
-  const stored = kept?.put(url, new Response(data.slice())).catch(() => {}).finally(() => keeping.delete(url));
-  if (stored) keeping.set(url, stored);
-  return data;
-}
-async function liveFile(name: string, signal?: AbortSignal): Promise<Uint8Array | null> {
-  if (!live.ok) return null;
-  const r = await get(`${server}/live/${name}`, FILE_WAIT_MS, { cache: 'no-cache' }, signal).catch((e) => {
-    if (!signal?.aborted) live.at = 0; // (whether there is any live data still is found out before the next question)
-    throw e;
-  });
-  if (r.status === 404) return null;
-  if (!r.ok) throw new Error(`${name}: ${r.status}`);
-  return bytes(r);
-}
-/** The delays and all that, not older than a minute. False: they cannot be had. */
-function freshLive(): Promise<boolean> {
-  const age = Date.now() - live.at;
-  if (age >= 0 && age < (live.ok ? LIVE_MS : NO_LIVE_MS)) return Promise.resolve(live.ok);
-  const fresh = refreshing ??= refresh().finally(() => { refreshing = null; });
-  // (not waited for while those there are hardly older)
-  return live.ok && age >= 0 && age < LIVE_OLD_MS ? Promise.resolve(true) : fresh;
-}
-async function refresh(): Promise<boolean> {
-  const { engine } = now!;
-  try {
-    const r = await get(`${server}/live/now`, LIVE_WAIT_MS, { cache: 'no-cache' }), etag = r.headers.get('etag') ?? '';
-    if (!r.ok) throw new Error(`live: ${r.status}`);
-    if (!live.ok || !etag || etag !== live.etag) {
-      const data = await bytes(r);
-      if (now?.engine !== engine) return false;
-      await engine.setLive(data, Date.parse(r.headers.get('date') ?? '') / 1000 || undefined);
-    }
-    if (now?.engine !== engine) return false; // (another release meanwhile)
-    live = { at: Date.now(), etag, ok: true };
-  } catch (e) {
-    if (crashed(e) || now?.engine !== engine) return false;
-    if (live.ok) await engine.setLive(null);
-    if (now?.engine !== engine) return false;
-    live = { at: Date.now(), etag: '', ok: false };
-    // Perhaps the server has another timetable by now.
-    if (Date.now() - checkedAt > 60e3) reopen();
-  }
-  return live.ok;
-}
-const reopen = () => void (opening ??= start().finally(() => { opening = null; }));
 
-/** The newest release there is, or the one of last time if the server does not answer. */
-async function newest(): Promise<Release | null> {
+/** Files that could not be read: no copy of them is good, the browser's own included. */
+const bad = new Set<string>();
+async function fetched(path: string, pauseMs: number, cache: RequestCache): Promise<Got> {
+  const stop = new AbortController();
+  let timer = setTimeout(() => stop.abort(), pauseMs);
   try {
-    const r = await get(`${server}/client/release.json`, 6000, { cache: 'no-store' });
-    if (r.ok) return await r.json() as Release;
-    if (r.status === 404) return null;
-  } catch { /* the one of last time */ }
-  return (await noted('release'))?.json().catch(() => null) ?? null;
-}
-async function start(): Promise<void> {
-  checkedAt = Date.now();
-  try {
-    const next = await newest();
-    if (!next) return off('no files');
-    const Kante = await (loaded ??= program.default({ module_or_path: wasm }).then(() => program.Kante as Program));
-    if (next.format !== Kante.format()) return off('files for another version');
-    if (next.release === now?.release) return;
-    if (!/^[0-9a-f]{16}$/.test(next.release)) throw new Error('no such release');
-    // The old one answers until the new timetable is here.
-    const kept = await caches.open(KEPT + next.release).catch(() => null), shelf = { base: `${server}/client/${next.release}`, kept }, base = await file(shelf, 'base'), old = now;
-    [now, live] = [null, { at: 0, etag: '', ok: false }];
-    await old?.engine.close();
-    let engine: LocalEngine;
-    try { engine = openEngine(Kante, base, { file: (name, signal) => file(shelf, name, signal), live: liveFile, broken: (name) => void broken(shelf, name) }); } catch (e) { throw (void broken(shelf, 'base'), e); }
-    now = { release: next.release, engine };
-    await note('release', JSON.stringify(next));
-    for (const k of await caches.keys().catch(() => [])) if (k.startsWith(KEPT) && k !== KEPT + next.release) await caches.delete(k);
-    // Of the oldest pieces some go once there are very many (the timetable, asked for first, stays).
-    const all = await kept?.keys().catch(() => []) ?? [];
-    if (all.length > MAX_FILES) for (const k of all.filter((r) => /\/(ground|near|search)\//.test(r.url)).slice(0, all.length - MAX_FILES + SPARE_FILES)) await kept!.delete(k);
-    const meta = await noted('meta');
-    say({ type: 'ready', feed: engine.feed, meta: meta && await bytes(meta) });
-  } catch (e) {
-    if (crashed(e)) return;
-    if (now) return; // (the old one goes on; the next check tries again)
-    off(String(e));
+    const r = await fetch(`${server}/${path}`, { credentials: 'omit', redirect: 'error', cache, signal: stop.signal }),
+      came = clock(),
+      parts: BlobPart[] = [],
+      body = r.status === 200 ? r.body?.getReader() : undefined;
+    for (let part; body && !(part = await body.read()).done; parts.push(part.value as BlobPart)) {
+      clearTimeout(timer);
+      timer = setTimeout(() => stop.abort(), pauseMs);
+    }
+    return {
+      status: r.status,
+      data: new Uint8Array(await new Blob(parts).arrayBuffer()),
+      etag: r.headers.get('etag') ?? '',
+      date: Date.parse(r.headers.get('date') ?? '') / 1000 || 0,
+      came,
+    };
+  } finally {
+    clearTimeout(timer);
   }
 }
-async function answer({ id, method, request, alone }: EngineAsk & { type: 'ask' }): Promise<void> {
-  const stop = new AbortController(), t0 = performance.now();
-  asked.set(id, stop);
-  preparing?.abort();
-  const tell = (m: { done?: Uint8Array; code?: string; message?: string; noLive?: boolean }) =>
-    say({ type: 'answer', id, live: live.ok, ms: performance.now() - t0, ...m }, m.done ? [m.done.buffer as ArrayBuffer] : []);
-  try {
-    if (Date.now() - checkedAt > CHECK_MS) reopen();
-    if (now && !(await freshLive()) && !alone) return tell({ noLive: true });
-    if (!now) return tell({});
-    const a = await now.engine.ask(method, request, stop.signal);
-    tell('elsewhere' in a ? {} : 'done' in a ? { done: a.done } : { code: a.code, message: a.message });
-  } catch (e) {
-    if (!crashed(e)) tell({});
-  } finally { asked.delete(id); }
+/** Of the files of a release: `client/<release>/…`. */
+let shelf = { release: '', kept: Promise.resolve<Cache | undefined>(undefined) };
+function keptFor(path: string): Promise<Cache | undefined> {
+  const release = path.split('/')[1]!;
+  if (shelf.release !== release) shelf = { release, kept: caches.open(KEPT + release).catch(none) };
+  return shelf.kept;
 }
-async function prepare(request: Uint8Array): Promise<void> {
-  preparing?.abort();
-  const stop = preparing = new AbortController();
-  if (!now) return;
-  void freshLive();
-  await now.engine.prepare(request, stop.signal).catch(crashed);
+async function get(path: string, pauseMs: number, etag: string): Promise<Got> {
+  if (path.startsWith('live/')) {
+    const got = await fetched(path, pauseMs, 'no-cache');
+    // (the browser has asked for a newer one itself, and says 200 either way)
+    return etag && got.status === 200 && got.etag === etag ? { ...got, status: 304 } : got;
+  }
+  if (path === 'client/release.json') return fetched(path, pauseMs, 'no-store');
+  const it = coming.get(path) ?? piece(path, pauseMs).finally(() => coming.delete(path));
+  coming.set(path, it);
+  return it;
 }
+const coming = new Map<string, Promise<Got>>(),
+  /** What is still being kept. */
+  puts = new Map<string, Promise<unknown>>();
+async function piece(path: string, pauseMs: number): Promise<Got> {
+  const url = `${server}/${path}`,
+    kept = await keptFor(path),
+    there = bad.has(url) ? undefined : await kept?.match(url).catch(none);
+  if (there) return { status: 200, data: new Uint8Array(await there.arrayBuffer()) };
+  const got = await fetched(path, pauseMs, bad.has(url) ? 'reload' : 'default');
+  // (a full disk only means that it is loaded again)
+  if (got.status === 200 && kept) {
+    bad.delete(url);
+    const put = kept.put(url, new Response(got.data!.slice())).catch(none);
+    puts.set(url, put);
+    void put.then(() => puts.get(url) === put && puts.delete(url));
+  }
+  return got;
+}
+async function drop(path: string): Promise<void> {
+  const url = `${server}/${path}`;
+  bad.add(url);
+  await puts.get(url);
+  await (await keptFor(path))?.delete(url).catch(none);
+}
+async function tidy(release: string): Promise<void> {
+  for (const k of await caches.keys().catch(() => []))
+    if (k.startsWith(KEPT) && k !== KEPT + release) await caches.delete(k);
+  // Of the oldest pieces some go once there are very many. (When one was used last, the browser does not say.)
+  const kept = await caches.open(KEPT + release).catch(none),
+    all = (await kept?.keys().catch(() => [])) ?? [];
+  if (all.length > MAX_FILES)
+    for (const k of all
+      .filter((r) => /\/(ground|near|search)\//.test(r.url))
+      .slice(0, all.length - MAX_FILES + SPARE_FILES))
+      await kept!.delete(k);
+}
+/** Only where the next one finds the timetable without the server. */
+async function anew(): Promise<void> {
+  if (memory.buffer.byteLength <= ANEW_BYTES) return;
+  const { release } = JSON.parse(noted) as { release: string },
+    path = `client/${release}/base.bin`;
+  if (!(await (await keptFor(path))?.match(`${server}/${path}`).catch(none))) return;
+  if ((await (await read('release'))?.text().catch(none)) !== noted || asked.size) return;
+  say({ type: 'anew' });
+  self.close();
+}
+
+function told({ kind, id, text, code, live, soon, data }: Task): void {
+  const answer = (m: Partial<EngineSaid & { type: 'answer' }>, transfer?: Transferable[]) =>
+    asked.delete(id) && say({ type: 'answer', id, live, ...m }, transfer);
+  if (kind === 'done') answer({ done: data! }, [data!.buffer as ArrayBuffer]);
+  else if (kind === 'refused') answer({ code, message: text });
+  else if (kind === 'none') answer({});
+  else if (kind === 'servers') answer({ elsewhere: true });
+  else if (kind === 'open')
+    void read('meta')
+      .then((r) => r?.arrayBuffer())
+      .catch(none)
+      .then((m) => say({ type: 'ready', meta: m && new Uint8Array(m) }));
+  else if (kind === 'closed') off(soon);
+  else if (kind === 'note') void note('release', (noted = text));
+  else if (kind === 'drop') void drop(text);
+  else if (kind === 'tidy') void tidy(text);
+  else if (kind === 'quiet') void anew();
+  else if (kind === 'log') why = text;
+}
+
+async function start(wasm: string, again: boolean): Promise<void> {
+  noted = (await (await read('release'))?.text().catch(none)) ?? '';
+  // Whether the server has anything for it at all is found out before the program is loaded.
+  let first = again && noted ? undefined : await get('client/release.json', 6000, '').catch((): Got => ({ status: 0 }));
+  if (first && first.status !== 200 && (first.status === 404 || !noted)) {
+    const isNone = first.status === 404;
+    why = isNone ? 'the server has no files for it' : 'the server does not answer';
+    return off(!isNone);
+  }
+  ({ memory } = await program.default({ module_or_path: wasm }));
+  const session = new program.Session(noted || undefined, again, clock());
+  engine = runEngine(session, {
+    clock,
+    told,
+    get: (...a) => {
+      const it = a[0] === 'client/release.json' && first;
+      first = undefined;
+      return it ? Promise.resolve(it) : get(...a);
+    },
+    crashed: (e) => ((why = String(e)), say({ type: 'broke' }), self.close()),
+  });
+  engine.say(() => session.front(true, clock()));
+  hear = (m) =>
+    engine!.say(() => {
+      if (m.type === 'ask') asked.add(m.id), session.ask(m.id, m.method, m.request, m.alone, clock());
+      else if (m.type === 'prepare') session.prepare(m.request, true, clock());
+      else if (m.type === 'abort') asked.delete(m.id), session.cancel(m.id, clock());
+    });
+  for (const m of early.splice(0)) hear(m);
+}
+let hear = (m: EngineAsk): void => void early.push(m);
 self.onmessage = ({ data: m }: MessageEvent<EngineAsk>) => {
   if (m.type === 'start') {
-    [server, wasm] = [m.server, m.wasm];
-    reopen();
+    ({ server } = m);
+    start(m.wasm, !!m.again).catch((e) => ((why = String(e)), off(false)));
   } else if (m.type === 'meta') void note('meta', m.meta as BodyInit);
-  else if (m.type === 'abort') asked.get(m.id)?.abort();
-  else if (m.type === 'prepare') void prepare(m.request);
-  else void answer(m);
+  else hear(m);
 };

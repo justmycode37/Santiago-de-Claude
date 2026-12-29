@@ -76,10 +76,14 @@ nonisolated final class AppClock: @unchecked Sendable {
     // MARK: Setting
 
     /// Runs the app from `date` on.
-    func start(at date: Date) { set(date.timeIntervalSince1970 - source.wall()) }
+    func start(at date: Date) {
+        set(date.timeIntervalSince1970 - source.wall())
+    }
 
     /// Back to the real time.
-    func stop() { if isSimulated { set(nil) } }
+    func stop() {
+        if isSimulated { set(nil) }
+    }
 
     private func set(_ next: Double?) {
         lock.withLock {
@@ -128,7 +132,9 @@ nonisolated final class AppClock: @unchecked Sendable {
     private struct Guarded<T>: @unchecked Sendable {
         let value: T
         let lock = NSLock()
-        func withLock<R>(_ body: (T) -> R) -> R { lock.withLock { body(value) } }
+        func withLock<R>(_ body: (T) -> R) -> R {
+            lock.withLock { body(value) }
+        }
     }
 
     private static let httpDate: Guarded<DateFormatter> = {
@@ -144,9 +150,22 @@ nonisolated final class AppClock: @unchecked Sendable {
     /// "2026-11-23T08:00", "2026-11-23 08:00", "2026-11-23": Swiss wall time; with "Z" or "+01:00" the moment itself.
     static func parse(_ text: String) -> Date? {
         let s = text.trimmingCharacters(in: .whitespaces)
-        guard let m = s.wholeMatch(of: #/(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:([zZ])|([+-])(\d{2}):?(\d{2}))?)?/#) else { return nil }
-        func n(_ v: Substring?) -> Int { v.flatMap { Int($0) } ?? 0 }
-        let parts = DateComponents(year: n(m.1), month: n(m.2), day: n(m.3), hour: n(m.4), minute: n(m.5), second: n(m.6))
+        guard let m = s
+            .wholeMatch(
+                of: #/(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:([zZ])|([+-])(\d{2}):?(\d{2}))?)?/#
+            )
+        else { return nil }
+        func n(_ v: Substring?) -> Int {
+            v.flatMap { Int($0) } ?? 0
+        }
+        let parts = DateComponents(
+            year: n(m.1),
+            month: n(m.2),
+            day: n(m.3),
+            hour: n(m.4),
+            minute: n(m.5),
+            second: n(m.6)
+        )
         guard parts.hour! < 24, parts.minute! < 60, parts.second! < 60 else { return nil }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = m.7 == nil && m.8 == nil ? TimeZone(identifier: "Europe/Zurich")! : .gmt

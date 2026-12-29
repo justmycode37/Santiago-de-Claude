@@ -25,7 +25,12 @@ extension XCTestCase {
             if same >= 2 { return }
             let passed = Date.now.timeIntervalSince(start)
             if passed > 180 || passed > 30 && looks >= 8 {
-                return XCTFail(String(format: "still moving after %.0f s and %d looks of %.1f s each: ", passed, looks, looking / Double(looks)) + "\(last)")
+                return XCTFail(String(
+                    format: "still moving after %.0f s and %d looks of %.1f s each: ",
+                    passed,
+                    looks,
+                    looking / Double(looks)
+                ) + "\(last)")
             }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5))
         }
@@ -34,6 +39,7 @@ extension XCTestCase {
     /// Which of these is called exactly so and lies at the same height as `other`: a name can be on the screen, or on the page behind the map, twice.
     @MainActor func find(_ name: String, in all: XCUIElementQuery, beside other: XCUIElement) -> XCUIElement? {
         let y = other.frame.midY
-        return all.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex.first { abs($0.frame.midY - y) < 22 }
+        return all.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex
+            .first { abs($0.frame.midY - y) < 22 }
     }
 }

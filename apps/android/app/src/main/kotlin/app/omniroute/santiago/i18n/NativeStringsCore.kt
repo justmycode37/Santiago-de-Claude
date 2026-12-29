@@ -1,17 +1,18 @@
 package app.omniroute.santiago.i18n
 
 /**
- * Offline German (Swiss spelling), French and Italian text for the common native screens: settings, onboarding,
- * map chrome, travel options, saved places and journeys, planner messages and system actions.
+ * Offline German (Swiss spelling), French and Italian text for the common native screens: settings, onboarding, map
+ * chrome, travel options, saved places and journeys, planner messages and system actions.
  *
  * One entry per line: `English || Deutsch || Français || Italiano`. English is the exact static key passed to `tr(...)`
- * (numbers appear as `{1}`, `{2}` and must survive in every language). Terminology follows the files under `shared/i18n/`:
- * Gleis/voie/binario, Verbindung/trajet/viaggio, Velo, Fussweg, Billett, Kante/quai/corsia.
- * Parsed by [NativeOfflineDictionary]; never contains user, stop, line or place names.
+ * (numbers appear as `{1}`, `{2}` and must survive in every language). Terminology follows the files under
+ * `shared/i18n/`: Gleis/voie/binario, Verbindung/trajet/viaggio, Velo, Fussweg, Billett, Kante/quai/corsia. Parsed by
+ * [NativeOfflineDictionary]; never contains user, stop, line or place names.
  */
 internal object NativeStringsCore {
     /** Settings, onboarding, travel options, library. */
-    const val SETTINGS: String = """
+    const val SETTINGS: String =
+        """
 Train stations as outlines, outside and in, and your walk at its floors. Off: the tilted map shows the route as the flat map does. || Bahnhöfe als Umrisse, aussen und innen, und Ihr Fussweg auf den jeweiligen Ebenen. Aus: Die geneigte Karte zeigt die Route wie die flache Karte. || Gares sous forme de contours, à l’extérieur et à l’intérieur, et votre parcours à ses étages. Désactivé : la carte inclinée montre l’itinéraire comme la carte plate. || Stazioni ferroviarie come contorni, fuori e dentro, e il tragitto ai loro piani. Disattivato: la mappa inclinata mostra il percorso come la mappa piana.
 This walk includes stairs or escalators || Dieser Fussweg enthält Treppen oder Rolltreppen || Ce trajet à pied comporte des escaliers ou des escalators || Questo percorso a piedi include scale o scale mobili
 Walking directions unavailable || Keine Wegbeschreibung verfügbar || Itinéraire à pied indisponible || Indicazioni a piedi non disponibili
@@ -167,7 +168,6 @@ That connection is no longer available. Here are the alternatives. || Diese Verb
 No connections found. Check the stops and travel options. || Keine Verbindungen gefunden. Haltestellen und Reiseoptionen prüfen. || Aucune correspondance trouvée. Vérifiez les arrêts et les options de voyage. || Nessun collegamento trovato. Controlla le fermate e le opzioni di viaggio.
 This stop or journey is no longer available. || Diese Haltestelle oder Verbindung ist nicht mehr verfügbar. || Cet arrêt ou ce trajet n’est plus disponible. || Questa fermata o questo viaggio non è più disponibile.
 The journey planner is busy. Try again in a moment. || Der Verbindungsplaner ist ausgelastet. Gleich nochmals versuchen. || Le planificateur de trajets est occupé. Réessayez dans un instant. || Il pianificatore di viaggi è occupato. Riprova tra un attimo.
-Invalid journey link || Ungültiger Verbindungslink || Lien de trajet non valide || Link del viaggio non valido
 No app can open this link || Keine App kann diesen Link öffnen || Aucune application ne peut ouvrir ce lien || Nessuna app può aprire questo link
 No place found in what was shared. || Im Geteilten wurde kein Ort gefunden. || Aucun lieu trouvé dans ce qui a été partagé. || Nessun luogo trovato in ciò che è stato condiviso.
 Settings could not be synchronized. Saved data is still on this device. || Die Einstellungen konnten nicht synchronisiert werden. Gespeicherte Daten sind weiterhin auf diesem Gerät. || Les réglages n’ont pas pu être synchronisés. Les données enregistrées sont toujours sur cet appareil. || Impossibile sincronizzare le impostazioni. I dati salvati sono ancora su questo dispositivo.
@@ -182,7 +182,8 @@ Allow alarms in Android settings || Alarme in den Android-Einstellungen erlauben
 """
 
     /** Introduction, demo, appearance and map chrome added with the native intro. */
-    const val INTRO: String = """
+    const val INTRO: String =
+        """
 # Appearance and map chrome
 System || System || Système || Sistema
 Light || Hell || Clair || Chiaro

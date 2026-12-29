@@ -6,7 +6,9 @@ import XCTest
 final class TripEndsTests: XCTestCase {
     private final class Trip: TripHost {
         var from: AppPlace?, to: AppPlace?, resets = 0, isTripOpen = true
-        func resetTime() { resets += 1 }
+        func resetTime() {
+            resets += 1
+        }
     }
     private let trip = Trip()
     private lazy var history = SearchHistory(defaults: {

@@ -9,32 +9,63 @@ struct MapControls: View {
     @State private var isTurned = false
     /// Where they begin on the screen.
     @State private var top: CGFloat = 0
-    /// How far from the screen's other side they end.
-    @State private var end: CGFloat = 0
+    /// Where they are across the screen.
+    @State private var sides = [CGFloat](repeating: 0, count: 2)
+    @Environment(\.layoutDirection) private var direction
 
     private var room: CGFloat? {
         guard app.sheetIsUp(search), app.screenHeight > 0, app.sheetHeight > 0 else { return nil }
         return app.screenHeight - app.sheetHeight - MapButtons.gap - top
     }
+    /// How high and how wide the levels may be, all of them open.
+    private func listRoom(_ shown: Int) -> CGFloat? {
+        guard app.screenHeight > 0 else { return nil }
+        let isUp = app.sheetIsUp(search) && app.sheetHeight > 0
+        return MapButtons.listRoom(
+            screen: app.screenHeight,
+            covered: isUp ? app.sheetHeight : ShellSize.tabs + ShellSize.gap + app.stripHeight,
+            top: top,
+            shown: shown
+        )
+    }
+    private var listWidth: CGFloat {
+        MapButtons.reach(
+            from: sides[0],
+            to: sides[1],
+            screen: app.screenWidth,
+            isRightToLeft: direction == .rightToLeft
+        ) - 12
+    }
 
     var body: some View {
-        let shown = MapButtons.shown(room: room, isTurned: isTurned, hasLevels: app.map.levels.station != nil), isOpen = app.map.levels.isListed && shown.contains(.levels)
-        GlassEffectContainer(spacing: 6) {
-            VStack(alignment: .trailing, spacing: MapButtons.gap) {
-                ForEach(shown, id: \.self) { b in
-                    button(b).transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
+        let shown = MapButtons.shown(room: room, isTurned: isTurned, hasLevels: app.map.levels.station != nil),
+            isOpen = app.map.levels.isListed && shown.contains(.levels)
+        VStack(alignment: .trailing, spacing: MapButtons.gap) {
+            GlassEffectContainer(spacing: 6) {
+                VStack(alignment: .trailing, spacing: MapButtons.gap) {
+                    ForEach(shown, id: \.self) { b in
+                        button(b).transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
+                    }
                 }
-                if isOpen { LevelFan(room: room.map { $0 - CGFloat(shown.count) * (MapButtons.size + MapButtons.gap) }, width: end - 12).transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.8, anchor: .topTrailing))) }
             }
+            // (with glass of its own: what lies in the buttons' would be drawn where the list has ended, too)
+            if isOpen { LevelFan(
+                room: listRoom(shown.count),
+                width: listWidth
+            ).transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.8, anchor: .topTrailing))) }
         }
         .frame(width: MapButtons.size, alignment: .topTrailing)
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top = $0 }
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { end = $0 }
+        .onGeometryChange(for: [CGFloat].self) { let f = $0.frame(in: .global); return [f.minX, f.maxX] } action: {
+            sides = $0
+        }
         .background { MapTurn(map: app.map, isTurned: $isTurned) }
         .animation(.easeOut(duration: 0.2), value: shown)
         .animation(still ? .easeOut(duration: 0.15) : .bouncy(duration: 0.35, extraBounce: 0.05), value: isOpen)
         #if DEBUG
-        .onChange(of: app.map.levels.station?.key, initial: true) { if DebugScene.showsLevels { app.map.levels.isListed = true } }
+            .onChange(of: app.map.levels.station?.key, initial: true) {
+                if DebugScene.showsLevels { app.map.levels.isListed = true }
+            }
         #endif
     }
 
@@ -56,7 +87,9 @@ private struct MapTurn: View {
 
     private final class Ears {}
 
-    private func hear(_ heading: Double) { if (min(heading, 360 - heading) > 1) != isTurned { isTurned.toggle() } }
+    private func hear(_ heading: Double) {
+        if (min(heading, 360 - heading) > 1) != isTurned { isTurned.toggle() }
+    }
 
     var body: some View {
         Color.clear.onAppear {
@@ -79,17 +112,22 @@ struct LocateButton: View {
     private var isOnMap: Bool { app.page == .map }
 
     var body: some View {
-        RoundGlassButton(isOnMap ? symbol : "location", label: isOnMap ? label : "Show where I am", isOn: isOnMap && (map.follow != .none || tracking.camera.isHere), action: locate)
-            .onChange(of: app.location.isAuthorized) { _, may in
-                if may, wantsToFollow { map.arrivalIsFelt = true; app.page = .map; map.follow = .location }
-                wantsToFollow = false
-            }
-            .alert(Text("Location is off"), isPresented: $asksForLocation) {
-                Button("Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
-                Button("Not now", role: .cancel) {}
-            } message: {
-                Text("Allow it in Settings to see where you are and plan from there.")
-            }
+        RoundGlassButton(
+            isOnMap ? symbol : "location",
+            label: isOnMap ? label : "Show where I am",
+            isOn: isOnMap && (map.follow != .none || tracking.camera.isHere),
+            action: locate
+        )
+        .onChange(of: app.location.isAuthorized) { _, may in
+            if may, wantsToFollow { map.arrivalIsFelt = true; app.page = .map; map.follow = .location }
+            wantsToFollow = false
+        }
+        .alert(Text("Location is off"), isPresented: $asksForLocation) {
+            Button("Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
+            Button("Not now", role: .cancel) {}
+        } message: {
+            Text("Allow it in Settings to see where you are and plan from there.")
+        }
     }
 
     private var symbol: String {
@@ -147,6 +185,7 @@ private struct MapCompass: View {
                 .rotationEffect(.degrees(-heading))
                 .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
                 .contentShape(Circle())
+                .contrastEdge(Circle())
                 .glassEffect(.regular.interactive(), in: .circle)
         }
         .buttonStyle(.feltPlain)

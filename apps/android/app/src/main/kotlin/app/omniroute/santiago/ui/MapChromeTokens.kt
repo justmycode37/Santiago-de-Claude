@@ -5,7 +5,6 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import java.util.WeakHashMap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -71,6 +70,7 @@ import app.omniroute.santiago.ui.glass.AnalyticalSpring
 import app.omniroute.santiago.ui.glass.GlassDayColors
 import app.omniroute.santiago.ui.glass.GlassSprings
 import app.omniroute.santiago.ui.glass.LiquidGlassTokens
+import java.util.WeakHashMap
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -108,66 +108,68 @@ internal data class ChromePalette(
     val pinFromDot: Color,
 )
 
-private val LightChromePalette = ChromePalette(
-    dark = false,
-    barBg = Color(0xFFFFFFFF),
-    barText = Color(0xFF1C1C1E),
-    barSecondary = Color(0xFF6C6C70),
-    icon = Color(0xFF000000),
-    pressed = Color(0xFFF2F2F7),
-    clearBg = Color(0xFFC7C7CC),
-    rowBg = Color(0xFFF2F2F7),
-    hair = Color(0x1F3C3C43),
-    navy = Color(0xFF344D77),
-    accentInk = Color(0xFF344D77),
-    you = Color(0xFF0A84FF),
-    rose = Color(0xFFC55A82),
-    sun = Color(0xFFFFD34B),
-    sunInk = Color(0xFF344D77),
-    tang = Color(0xFFFF7241),
-    alert = Color(0xFFA8456B),
-    glass = Color(0xD1F6F6F8),
-    spOff = Color(0x2E1C1C1E),
-    northRed = Color(0xFFE5484D),
-    pinToFill = Color(0xFF14161A),
-    pinToDot = Color(0xFFFFD34B),
-    pinFromFill = Color(0xFFFFFFFF),
-    pinFromStroke = Color(0xFF14161A),
-    pinFromDot = Color(0xFF14161A),
-)
+private val LightChromePalette =
+    ChromePalette(
+        dark = false,
+        barBg = Color(0xFFFFFFFF),
+        barText = Color(0xFF1C1C1E),
+        barSecondary = Color(0xFF6C6C70),
+        icon = Color(0xFF000000),
+        pressed = Color(0xFFF2F2F7),
+        clearBg = Color(0xFFC7C7CC),
+        rowBg = Color(0xFFF2F2F7),
+        hair = Color(0x1F3C3C43),
+        navy = Color(0xFF344D77),
+        accentInk = Color(0xFF344D77),
+        you = Color(0xFF0A84FF),
+        rose = Color(0xFFC55A82),
+        sun = Color(0xFFFFD34B),
+        sunInk = Color(0xFF344D77),
+        tang = Color(0xFFFF7241),
+        alert = Color(0xFFA8456B),
+        glass = Color(0xD1F6F6F8),
+        spOff = Color(0x2E1C1C1E),
+        northRed = Color(0xFFE5484D),
+        pinToFill = Color(0xFF14161A),
+        pinToDot = Color(0xFFFFD34B),
+        pinFromFill = Color(0xFFFFFFFF),
+        pinFromStroke = Color(0xFF14161A),
+        pinFromDot = Color(0xFF14161A),
+    )
 
-private val DarkChromePalette = ChromePalette(
-    dark = true,
-    barBg = Color(0xFF2C2C2E),
-    barText = Color(0xFFFFFFFF),
-    barSecondary = Color(0xFFAEAEB2),
-    icon = Color(0xFFFFFFFF),
-    pressed = Color(0xFF3A3A3C),
-    clearBg = Color(0xFF636366),
-    rowBg = Color(0xFF3A3A3C),
-    hair = Color(0x1AFFFFFF),
-    navy = Color(0xFF4A6AA3),
-    accentInk = Color(0xFF9DB4DD),
-    you = Color(0xFF0A84FF),
-    rose = Color(0xFFC55A82),
-    sun = Color(0xFFFFD34B),
-    sunInk = Color(0xFF344D77),
-    tang = Color(0xFFFF7241),
-    alert = Color(0xFFE28CAD),
-    glass = Color(0xC71C1C1E),
-    spOff = Color(0x2EFFFFFF),
-    northRed = Color(0xFFE5484D),
-    pinToFill = Color(0xFFF2F3F5),
-    pinToDot = Color(0xFF14161A),
-    pinFromFill = Color(0xFF14161A),
-    pinFromStroke = Color(0xFFF2F3F5),
-    pinFromDot = Color(0xFFF2F3F5),
-)
+private val DarkChromePalette =
+    ChromePalette(
+        dark = true,
+        barBg = Color(0xFF2C2C2E),
+        barText = Color(0xFFFFFFFF),
+        barSecondary = Color(0xFFAEAEB2),
+        icon = Color(0xFFFFFFFF),
+        pressed = Color(0xFF3A3A3C),
+        clearBg = Color(0xFF636366),
+        rowBg = Color(0xFF3A3A3C),
+        hair = Color(0x1AFFFFFF),
+        navy = Color(0xFF4A6AA3),
+        accentInk = Color(0xFF9DB4DD),
+        you = Color(0xFF0A84FF),
+        rose = Color(0xFFC55A82),
+        sun = Color(0xFFFFD34B),
+        sunInk = Color(0xFF344D77),
+        tang = Color(0xFFFF7241),
+        alert = Color(0xFFE28CAD),
+        glass = Color(0xC71C1C1E),
+        spOff = Color(0x2EFFFFFF),
+        northRed = Color(0xFFE5484D),
+        pinToFill = Color(0xFFF2F3F5),
+        pinToDot = Color(0xFF14161A),
+        pinFromFill = Color(0xFF14161A),
+        pinFromStroke = Color(0xFFF2F3F5),
+        pinFromDot = Color(0xFFF2F3F5),
+    )
 
 /**
- * Dedicated text tokens for opt-in dark Liquid Glass surfaces, lifted so colored inks stay above
- * WCAG 4.5:1 with margin across all slider extremes, fallback veils, and [CONTACT_LIGHT_NIGHT]
- * while remaining distinct from white primary ink, secondary text, and each other.
+ * Dedicated text tokens for opt-in dark Liquid Glass surfaces, lifted so colored inks stay above WCAG 4.5:1 with margin
+ * across all slider extremes, fallback veils, and [CONTACT_LIGHT_NIGHT] while remaining distinct from white primary
+ * ink, secondary text, and each other.
  */
 internal object GlassNightColors {
     val AccentText = Color(0xFFA1E5FF)
@@ -177,67 +179,68 @@ internal object GlassNightColors {
     val LiveText = Color(0xFF90EABC)
 }
 
-private val LiquidDarkChromePalette = ChromePalette(
-    dark = true,
-    barBg = LiquidGlassTokens.BarSolid,
-    barText = LiquidGlassTokens.TextPrimary,
-    barSecondary = LiquidGlassTokens.TextSecondary,
-    icon = LiquidGlassTokens.TextPrimary,
-    pressed = LiquidGlassTokens.Pressed,
-    clearBg = Color(0x8CFFFFFF),
-    rowBg = LiquidGlassTokens.Selected,
-    hair = LiquidGlassTokens.Separator,
-    navy = Color(0xFF4A6AA3),
-    accentInk = GlassNightColors.AccentText,
-    you = Color(0xFF4DA6FF),
-    rose = Color(0xFFC55A82),
-    sun = Color(0xFFFFD34B),
-    sunInk = Color(0xFF344D77),
-    tang = Color(0xFFFF7241),
-    alert = GlassNightColors.AlertText,
-    glass = LiquidGlassTokens.TintBase.copy(alpha = LiquidGlassTokens.SheetTintAlpha),
-    spOff = LiquidGlassTokens.Track,
-    northRed = Color(0xFFFF696E),
-    pinToFill = Color(0xFFF2F3F5),
-    pinToDot = Color(0xFF14161A),
-    pinFromFill = Color(0xFF14161A),
-    pinFromStroke = Color(0xFFF2F3F5),
-    pinFromDot = Color(0xFFF2F3F5),
-)
+private val LiquidDarkChromePalette =
+    ChromePalette(
+        dark = true,
+        barBg = LiquidGlassTokens.BarSolid,
+        barText = LiquidGlassTokens.TextPrimary,
+        barSecondary = LiquidGlassTokens.TextSecondary,
+        icon = LiquidGlassTokens.TextPrimary,
+        pressed = LiquidGlassTokens.Pressed,
+        clearBg = Color(0x8CFFFFFF),
+        rowBg = LiquidGlassTokens.Selected,
+        hair = LiquidGlassTokens.Separator,
+        navy = Color(0xFF4A6AA3),
+        accentInk = GlassNightColors.AccentText,
+        you = Color(0xFF4DA6FF),
+        rose = Color(0xFFC55A82),
+        sun = Color(0xFFFFD34B),
+        sunInk = Color(0xFF344D77),
+        tang = Color(0xFFFF7241),
+        alert = GlassNightColors.AlertText,
+        glass = LiquidGlassTokens.TintBase.copy(alpha = LiquidGlassTokens.SheetTintAlpha),
+        spOff = LiquidGlassTokens.Track,
+        northRed = Color(0xFFFF696E),
+        pinToFill = Color(0xFFF2F3F5),
+        pinToDot = Color(0xFF14161A),
+        pinFromFill = Color(0xFF14161A),
+        pinFromStroke = Color(0xFFF2F3F5),
+        pinFromDot = Color(0xFFF2F3F5),
+    )
 
-private val LiquidLightChromePalette = ChromePalette(
-    dark = false,
-    barBg = GlassDayColors.Surface,
-    barText = GlassDayColors.Ink,
-    barSecondary = GlassDayColors.InkSecondary,
-    icon = GlassDayColors.Ink,
-    pressed = GlassDayColors.Pressed,
-    clearBg = GlassDayColors.ControlMuted,
-    rowBg = GlassDayColors.Ink.copy(alpha = 0x1C / 255f),
-    hair = GlassDayColors.Hairline,
-    navy = GlassDayColors.Navy,
-    accentInk = GlassDayColors.AccentInk,
-    you = GlassDayColors.You,
-    rose = Color(0xFFC55A82),
-    sun = Color(0xFFFFD34B),
-    sunInk = Color(0xFF344D77),
-    tang = Color(0xFFFF7241),
-    alert = GlassDayColors.Alert,
-    glass = Color(0x5CF8FAFC),
-    spOff = GlassDayColors.Ink.copy(alpha = 0x8C / 255f),
-    northRed = Color(0xFFC4272F),
-    pinToFill = GlassDayColors.Ink,
-    pinToDot = Color(0xFFFFD34B),
-    pinFromFill = Color(0xFFFFFFFF),
-    pinFromStroke = GlassDayColors.Ink,
-    pinFromDot = GlassDayColors.Ink,
-)
+private val LiquidLightChromePalette =
+    ChromePalette(
+        dark = false,
+        barBg = GlassDayColors.Surface,
+        barText = GlassDayColors.Ink,
+        barSecondary = GlassDayColors.InkSecondary,
+        icon = GlassDayColors.Ink,
+        pressed = GlassDayColors.Pressed,
+        clearBg = GlassDayColors.ControlMuted,
+        rowBg = GlassDayColors.Ink.copy(alpha = 0x1C / 255f),
+        hair = GlassDayColors.Hairline,
+        navy = GlassDayColors.Navy,
+        accentInk = GlassDayColors.AccentInk,
+        you = GlassDayColors.You,
+        rose = Color(0xFFC55A82),
+        sun = Color(0xFFFFD34B),
+        sunInk = Color(0xFF344D77),
+        tang = Color(0xFFFF7241),
+        alert = GlassDayColors.Alert,
+        glass = Color(0x5CF8FAFC),
+        spOff = GlassDayColors.Ink.copy(alpha = 0x8C / 255f),
+        northRed = Color(0xFFC4272F),
+        pinToFill = GlassDayColors.Ink,
+        pinToDot = Color(0xFFFFD34B),
+        pinFromFill = Color(0xFFFFFFFF),
+        pinFromStroke = GlassDayColors.Ink,
+        pinFromDot = GlassDayColors.Ink,
+    )
 
 /**
- * High-contrast palette for opt-in Liquid Glass surfaces.
- * Defaults to dark glass (`light = false`) for white ink; `light = true` supplies crisp navy ink
- * (`#1A1D21`), legible accents, light-surface pin assets, and accessible controls for luminous
- * light glass over dark, busy, or bright maps.
+ * High-contrast palette for opt-in Liquid Glass surfaces. Defaults to dark glass (`light = false`) for white ink;
+ * `light = true` supplies crisp navy ink (`#1A1D21`), legible accents, light-surface pin assets, and accessible
+ * controls for luminous light glass over dark, busy, or bright maps.
  */
 internal fun liquidGlassChromePalette(light: Boolean = false): ChromePalette =
     if (light) LiquidLightChromePalette else LiquidDarkChromePalette
@@ -252,33 +255,36 @@ internal data class MapBarSurfaceStyle(
 )
 
 /**
- * Floating bottom-bar surface tokens. When floating over an extended mobile bottom sheet
- * (`overSheet == true`), lift the pill with a distinct contrasting surface, crisp 1dp edge,
- * and stronger shadow so it never blends into the sheet filler in either light or dark theme.
+ * Floating bottom-bar surface tokens. When floating over an extended mobile bottom sheet (`overSheet == true`), lift
+ * the pill with a distinct contrasting surface, crisp 1dp edge, and stronger shadow so it never blends into the sheet
+ * filler in either light or dark theme.
  */
 internal fun mapBarSurfaceStyle(palette: ChromePalette, overSheet: Boolean): MapBarSurfaceStyle =
     when {
-        !overSheet -> MapBarSurfaceStyle(
-            containerColor = palette.barBg,
-            cursorColor = palette.rowBg,
-            borderColor = palette.hair,
-            borderWidth = 0.5.dp,
-            shadowElevation = 6.dp,
-        )
-        palette.dark -> MapBarSurfaceStyle(
-            containerColor = Color(0xFF303238),
-            cursorColor = Color(0xFF454852),
-            borderColor = Color(0x33FFFFFF),
-            borderWidth = 1.dp,
-            shadowElevation = 12.dp,
-        )
-        else -> MapBarSurfaceStyle(
-            containerColor = Color(0xFFF3F4F8),
-            cursorColor = Color(0xFFE2E5EC),
-            borderColor = Color(0x2E1C1C1E),
-            borderWidth = 1.dp,
-            shadowElevation = 10.dp,
-        )
+        !overSheet ->
+            MapBarSurfaceStyle(
+                containerColor = palette.barBg,
+                cursorColor = palette.rowBg,
+                borderColor = palette.hair,
+                borderWidth = 0.5.dp,
+                shadowElevation = 6.dp,
+            )
+        palette.dark ->
+            MapBarSurfaceStyle(
+                containerColor = Color(0xFF303238),
+                cursorColor = Color(0xFF454852),
+                borderColor = Color(0x33FFFFFF),
+                borderWidth = 1.dp,
+                shadowElevation = 12.dp,
+            )
+        else ->
+            MapBarSurfaceStyle(
+                containerColor = Color(0xFFF3F4F8),
+                cursorColor = Color(0xFFE2E5EC),
+                borderColor = Color(0x2E1C1C1E),
+                borderWidth = 1.dp,
+                shadowElevation = 10.dp,
+            )
     }
 
 @Composable
@@ -291,6 +297,7 @@ internal fun chromePalette(): ChromePalette {
 private class SharedReducedMotion(private val appContext: Context) {
     var reduced by mutableStateOf(readScale())
         private set
+
     private var refs = 0
     private var observer: ContentObserver? = null
 
@@ -300,23 +307,28 @@ private class SharedReducedMotion(private val appContext: Context) {
             Settings.Global.ANIMATOR_DURATION_SCALE,
             1f,
         ) == 0f
-    }.getOrDefault(false)
+    }
+        .getOrDefault(false)
 
     fun retain() {
         if (refs++ > 0) return
         reduced = readScale()
-        val uri = runCatching {
-            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
-        }.getOrNull() ?: return
-        val obs = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                reduced = readScale()
+        val uri =
+            runCatching {
+                Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
             }
-        }
+                .getOrNull() ?: return
+        val obs =
+            object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) {
+                    reduced = readScale()
+                }
+            }
         val registered = runCatching {
             appContext.contentResolver.registerContentObserver(uri, false, obs)
             true
-        }.getOrDefault(false)
+        }
+            .getOrDefault(false)
         if (registered) observer = obs
     }
 
@@ -334,8 +346,7 @@ private class SharedReducedMotion(private val appContext: Context) {
 private val sharedReducedMotion = WeakHashMap<Context, SharedReducedMotion>()
 
 /** Matches Android's "Remove animations" (web prefers-reduced-motion: reduce) or the app's own wish for less. */
-@Composable
-internal fun rememberReducedMotion(): Boolean = isReducedMotion || rememberSystemReducedMotion()
+@Composable internal fun rememberReducedMotion(): Boolean = isReducedMotion || rememberSystemReducedMotion()
 
 /**
  * Android's "Remove animations" alone. It can be switched while the app runs: `ANIMATOR_DURATION_SCALE` is observed
@@ -346,9 +357,10 @@ internal fun rememberSystemReducedMotion(): Boolean {
     if (LocalInspectionMode.current) return false
     val rawContext = LocalContext.current
     val appContext = remember(rawContext) { rawContext.applicationContext ?: rawContext }
-    val holder = remember(appContext) {
-        sharedReducedMotion.getOrPut(appContext) { SharedReducedMotion(appContext) }
-    }
+    val holder =
+        remember(appContext) {
+            sharedReducedMotion.getOrPut(appContext) { SharedReducedMotion(appContext) }
+        }
     DisposableEffect(appContext, holder) {
         holder.retain()
         onDispose {
@@ -361,12 +373,13 @@ internal fun rememberSystemReducedMotion(): Boolean {
 }
 
 /** Overlay button name from apps/web/src/app/overlays.ts syncButton(). */
-internal fun chromeOverlayLabel(eventsEnabled: Boolean, placesEnabled: Boolean): String? = when {
-    eventsEnabled && placesEnabled -> "Events and places"
-    eventsEnabled -> "Events"
-    placesEnabled -> "Places"
-    else -> null
-}
+internal fun chromeOverlayLabel(eventsEnabled: Boolean, placesEnabled: Boolean): String? =
+    when {
+        eventsEnabled && placesEnabled -> "Events and places"
+        eventsEnabled -> "Events"
+        placesEnabled -> "Places"
+        else -> null
+    }
 
 /** Shared 44dp circular floating action button matching web `.fab` and `.fab.active`. */
 @Composable
@@ -384,30 +397,32 @@ internal fun ChromeFab(
     val interaction = remember { MutableInteractionSource() }
     val isPressed by interaction.collectIsPressedAsState()
     val activePressed = remember(palette.navy) { lerp(palette.navy, Color.Black, 0.18f) }
-    val targetBg = when {
-        active && isPressed -> activePressed
-        active -> palette.navy
-        isPressed -> palette.pressed
-        else -> palette.barBg
-    }
+    val targetBg =
+        when {
+            active && isPressed -> activePressed
+            active -> palette.navy
+            isPressed -> palette.pressed
+            else -> palette.barBg
+        }
     val targetFg = contentColorOverride ?: if (active) Color.White else palette.icon
     val bg by animateColorAsState(targetBg, tween(if (isPressed) 60 else 300), label = "fabBg")
     val fg by animateColorAsState(targetFg, tween(300), label = "fabFg")
 
     Surface(
-        modifier = modifier
-            .size(44.dp)
-            .clickable(
-                enabled = enabled,
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .semantics {
-                contentDescription = description
-                if (toggleSelected != null) selected = toggleSelected
-            },
+        modifier =
+            modifier
+                .size(44.dp)
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .semantics {
+                    contentDescription = description
+                    if (toggleSelected != null) selected = toggleSelected
+                },
         shape = CircleShape,
         color = bg,
         shadowElevation = 6.dp,
@@ -442,30 +457,32 @@ internal fun ChromeSwitch(
         )
         return
     }
-    val trackColorState = animateColorAsState(
-        targetValue = if (checked) palette.navy else palette.spOff,
-        animationSpec = tween(if (reducedMotion) 0 else 250),
-        label = "switchTrack",
-    )
-    val thumbOffsetState = animateDpAsState(
-        targetValue = if (checked) 16.dp else 0.dp,
-        animationSpec = tween(if (reducedMotion) 0 else 300, easing = ChromeSpringEasing),
-        label = "switchThumb",
-    )
+    val trackColorState =
+        animateColorAsState(
+            targetValue = if (checked) palette.navy else palette.spOff,
+            animationSpec = tween(if (reducedMotion) 0 else 250),
+            label = "switchTrack",
+        )
+    val thumbOffsetState =
+        animateDpAsState(
+            targetValue = if (checked) 16.dp else 0.dp,
+            animationSpec = tween(if (reducedMotion) 0 else 300, easing = ChromeSpringEasing),
+            label = "switchThumb",
+        )
     Box(
-        modifier = modifier
-            .size(width = 41.dp, height = 25.dp)
-            .clip(RoundedCornerShape(13.dp))
-            .drawBehind { drawRect(trackColorState.value) },
+        modifier =
+            modifier.size(width = 41.dp, height = 25.dp).clip(RoundedCornerShape(13.dp)).drawBehind {
+                drawRect(trackColorState.value)
+            },
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
-            modifier = Modifier
-                .offset { IntOffset((1.7.dp + thumbOffsetState.value).roundToPx(), 0) }
-                .size(21.6.dp)
-                .shadow(2.dp, CircleShape)
-                .clip(CircleShape)
-                .background(Color.White),
+            modifier =
+                Modifier.offset { IntOffset((1.7.dp + thumbOffsetState.value).roundToPx(), 0) }
+                    .size(21.6.dp)
+                    .shadow(2.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(Color.White),
         )
     }
 }
@@ -486,41 +503,44 @@ internal data class LiquidGlassSwitchColors(
     val dispersionWarm: Color,
 )
 
-/** Accessible switch tokens for opt-in Liquid Glass in dark (`light = false`) and luminous light (`light = true`) tones. */
+/**
+ * Accessible switch tokens for opt-in Liquid Glass in dark (`light = false`) and luminous light (`light = true`) tones.
+ */
 internal fun liquidGlassSwitchColors(
     palette: ChromePalette,
     light: Boolean = false,
-): LiquidGlassSwitchColors = if (light) {
-    // Off is a pale neutral: a dark fill read as a second active state beside navy. The outline
-    // carries the 3:1 boundary on every light glass surface, the thumb's edge marks the thumb.
-    LiquidGlassSwitchColors(
-        offTrack = Color(0xFFE2E5EA),
-        offShade = Color.Transparent,
-        onTrack = palette.navy,
-        offHairline = Color(0xFF656A73),
-        onHairline = GlassDayColors.Ink.copy(alpha = 0x38 / 255f),
-        thumb = Color.White,
-        thumbShadow = GlassDayColors.Ink.copy(alpha = 0x33 / 255f),
-        thumbBorder = GlassDayColors.Ink.copy(alpha = 0x33 / 255f),
-        offThumbBorder = Color(0xFF767B84),
-        dispersionCool = Color(0xFF42A8E0),
-        dispersionWarm = Color(0xFFE0824E),
-    )
-} else {
-    LiquidGlassSwitchColors(
-        offTrack = LiquidGlassTokens.Track,
-        offShade = LiquidGlassTokens.TrackShade,
-        onTrack = palette.navy,
-        offHairline = Color(0x80FFFFFF),
-        onHairline = Color(0x40FFFFFF),
-        thumb = Color.White,
-        thumbShadow = Color(0x3D000000),
-        thumbBorder = Color.Transparent,
-        offThumbBorder = Color.Transparent,
-        dispersionCool = LiquidGlassTokens.DispersionCool,
-        dispersionWarm = LiquidGlassTokens.DispersionWarm,
-    )
-}
+): LiquidGlassSwitchColors =
+    if (light) {
+        // Off is a pale neutral: a dark fill read as a second active state beside navy. The outline
+        // carries the 3:1 boundary on every light glass surface, the thumb's edge marks the thumb.
+        LiquidGlassSwitchColors(
+            offTrack = Color(0xFFE2E5EA),
+            offShade = Color.Transparent,
+            onTrack = palette.navy,
+            offHairline = Color(0xFF656A73),
+            onHairline = GlassDayColors.Ink.copy(alpha = 0x38 / 255f),
+            thumb = Color.White,
+            thumbShadow = GlassDayColors.Ink.copy(alpha = 0x33 / 255f),
+            thumbBorder = GlassDayColors.Ink.copy(alpha = 0x33 / 255f),
+            offThumbBorder = Color(0xFF767B84),
+            dispersionCool = Color(0xFF42A8E0),
+            dispersionWarm = Color(0xFFE0824E),
+        )
+    } else {
+        LiquidGlassSwitchColors(
+            offTrack = LiquidGlassTokens.Track,
+            offShade = LiquidGlassTokens.TrackShade,
+            onTrack = palette.navy,
+            offHairline = Color(0x80FFFFFF),
+            onHairline = Color(0x40FFFFFF),
+            thumb = Color.White,
+            thumbShadow = Color(0x3D000000),
+            thumbBorder = Color.Transparent,
+            offThumbBorder = Color.Transparent,
+            dispersionCool = LiquidGlassTokens.DispersionCool,
+            dispersionWarm = LiquidGlassTokens.DispersionWarm,
+        )
+    }
 
 @Composable
 private fun LiquidGlassSwitch(
@@ -541,13 +561,13 @@ private fun LiquidGlassSwitch(
             scope = scope,
         )
     }
-    val colors = remember(palette.navy, lightGlass) {
-        liquidGlassSwitchColors(palette = palette, light = lightGlass)
-    }
+    val colors =
+        remember(palette.navy, lightGlass) {
+            liquidGlassSwitchColors(palette = palette, light = lightGlass)
+        }
     Box(
-        modifier = modifier
-            .size(width = 41.dp, height = 25.dp)
-            .drawWithCache {
+        modifier =
+            modifier.size(width = 41.dp, height = 25.dp).drawWithCache {
                 val r = CornerRadius(size.height * 0.5f, size.height * 0.5f)
                 val strokePx = 1.dp.toPx()
                 val inset = strokePx * 0.5f
@@ -576,59 +596,60 @@ private fun LiquidGlassSwitch(
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
-            modifier = Modifier
-                .offset { IntOffset((1.7.dp.toPx() + 16.dp.toPx() * progress.value).roundToInt(), 0) }
-                .size(21.6.dp)
-                .graphicsLayer {
-                    val travel = if (reducedMotion) 0f else (abs(progress.velocity) / 10f).coerceIn(0f, 1f)
-                    scaleX = 1f + 0.16f * travel
-                    scaleY = 1f + 0.10f * travel
-                }
-                .drawWithCache {
-                    val offInset = if (lightGlass) 1.2.dp.toPx() else 0f
-                    val shadowCenter = Offset(size.width * 0.5f, size.height * 0.5f + 1.dp.toPx())
-                    val dispPx = 1.1.dp.toPx()
-                    val dispStroke = Stroke(width = dispPx)
-                    val dispBrush = Brush.linearGradient(
-                        0f to colors.dispersionCool.copy(alpha = 0.28f),
-                        0.5f to Color.Transparent,
-                        1f to colors.dispersionWarm.copy(alpha = 0.28f),
-                        start = Offset.Zero,
-                        end = Offset(size.width, size.height),
-                    )
-                    val offBorderStroke = Stroke(width = 1.dp.toPx())
-                    val onBorderStroke = Stroke(width = 0.75.dp.toPx())
-                    onDrawBehind {
+            modifier =
+                Modifier.offset { IntOffset((1.7.dp.toPx() + 16.dp.toPx() * progress.value).roundToInt(), 0) }
+                    .size(21.6.dp)
+                    .graphicsLayer {
                         val travel = if (reducedMotion) 0f else (abs(progress.velocity) / 10f).coerceIn(0f, 1f)
-                        val t = progress.value.coerceIn(0f, 1f)
-                        // Day glass draws the off thumb a little smaller, so its edge and the track's
-                        // outline read as two things rather than one heavy rim.
-                        val r = size.minDimension * 0.5f - offInset * (1f - t)
-                        drawCircle(
-                            color = colors.thumbShadow,
-                            radius = r,
-                            center = shadowCenter,
-                        )
-                        drawCircle(color = colors.thumb.copy(alpha = 1f - 0.12f * travel), radius = r)
-                        val edge = lerp(colors.offThumbBorder, colors.thumbBorder, t)
-                        if (edge.alpha > 0f) {
-                            val stroke = if (t < 0.5f) offBorderStroke else onBorderStroke
-                            drawCircle(
-                                color = edge,
-                                radius = (r - stroke.width * 0.5f).coerceAtLeast(0f),
-                                style = stroke,
-                            )
-                        }
-                        if (travel > 0.02f) {
-                            drawCircle(
-                                brush = dispBrush,
-                                radius = (r - dispPx * 0.5f).coerceAtLeast(0f),
-                                alpha = travel,
-                                style = dispStroke,
-                            )
-                        }
+                        scaleX = 1f + 0.16f * travel
+                        scaleY = 1f + 0.10f * travel
                     }
-                },
+                    .drawWithCache {
+                        val offInset = if (lightGlass) 1.2.dp.toPx() else 0f
+                        val shadowCenter = Offset(size.width * 0.5f, size.height * 0.5f + 1.dp.toPx())
+                        val dispPx = 1.1.dp.toPx()
+                        val dispStroke = Stroke(width = dispPx)
+                        val dispBrush =
+                            Brush.linearGradient(
+                                0f to colors.dispersionCool.copy(alpha = 0.28f),
+                                0.5f to Color.Transparent,
+                                1f to colors.dispersionWarm.copy(alpha = 0.28f),
+                                start = Offset.Zero,
+                                end = Offset(size.width, size.height),
+                            )
+                        val offBorderStroke = Stroke(width = 1.dp.toPx())
+                        val onBorderStroke = Stroke(width = 0.75.dp.toPx())
+                        onDrawBehind {
+                            val travel = if (reducedMotion) 0f else (abs(progress.velocity) / 10f).coerceIn(0f, 1f)
+                            val t = progress.value.coerceIn(0f, 1f)
+                            // Day glass draws the off thumb a little smaller, so its edge and the track's
+                            // outline read as two things rather than one heavy rim.
+                            val r = size.minDimension * 0.5f - offInset * (1f - t)
+                            drawCircle(
+                                color = colors.thumbShadow,
+                                radius = r,
+                                center = shadowCenter,
+                            )
+                            drawCircle(color = colors.thumb.copy(alpha = 1f - 0.12f * travel), radius = r)
+                            val edge = lerp(colors.offThumbBorder, colors.thumbBorder, t)
+                            if (edge.alpha > 0f) {
+                                val stroke = if (t < 0.5f) offBorderStroke else onBorderStroke
+                                drawCircle(
+                                    color = edge,
+                                    radius = (r - stroke.width * 0.5f).coerceAtLeast(0f),
+                                    style = stroke,
+                                )
+                            }
+                            if (travel > 0.02f) {
+                                drawCircle(
+                                    brush = dispBrush,
+                                    radius = (r - dispPx * 0.5f).coerceAtLeast(0f),
+                                    alpha = travel,
+                                    style = dispStroke,
+                                )
+                            }
+                        }
+                    },
         )
     }
 }
@@ -642,17 +663,13 @@ internal fun TopicIconTile(
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(
-        modifier = modifier
-            .size(size)
-            .clip(RoundedCornerShape(9.dp))
-            .background(background),
+        modifier = modifier.size(size).clip(RoundedCornerShape(9.dp)).background(background),
         contentAlignment = Alignment.Center,
         content = content,
     )
 }
 
-private const val PIN_ART_BODY_PATH =
-    "M13,34 C10,25 0,20 0,13 A13,13 0 0,1 26,13 C26,20 16,25 13,34 Z"
+private const val PIN_ART_BODY_PATH = "M13,34 C10,25 0,20 0,13 A13,13 0 0,1 26,13 C26,20 16,25 13,34 Z"
 
 private val PinFromStroke = Stroke(width = 3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
 private val MapChevronStroke = Stroke(width = 2.1f, cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -687,8 +704,7 @@ internal fun PinArtIcon(
 }
 
 private const val MAP_TAB_CHEVRON_PATH = "M7,6 L12,2.5 L17,6"
-private const val MAP_TAB_PIN_PATH =
-    "M20,18 c0,5.5 -8,13 -8,13 s-8,-7.5 -8,-13 a8,8 0 1,1 16,0 Z"
+private const val MAP_TAB_PIN_PATH = "M20,18 c0,5.5 -8,13 -8,13 s-8,-7.5 -8,-13 a8,8 0 1,1 16,0 Z"
 
 /** Exact web `.ic-map` SVG (viewBox="0 0 24 34", 25x34dp) with 180deg rotating chevron. */
 @Composable
@@ -700,15 +716,16 @@ internal fun MapsPinIcon(
     reducedMotion: Boolean,
     modifier: Modifier = Modifier.size(width = 25.dp, height = 34.dp),
     cutoutHole: Boolean = false,
-) = MapsPinIcon(
-    selected = selected,
-    chevronFlipped = chevronFlipped,
-    tintProvider = { tint },
-    palette = palette,
-    reducedMotion = reducedMotion,
-    modifier = modifier,
-    cutoutHole = cutoutHole,
-)
+) =
+    MapsPinIcon(
+        selected = selected,
+        chevronFlipped = chevronFlipped,
+        tintProvider = { tint },
+        palette = palette,
+        reducedMotion = reducedMotion,
+        modifier = modifier,
+        cutoutHole = cutoutHole,
+    )
 
 /** Draw-phase tint variant so tab color crossfades never recompose the icon. */
 @Composable
@@ -723,18 +740,20 @@ internal fun MapsPinIcon(
 ) {
     val chevronPath = remember { PathParser().parsePathString(MAP_TAB_CHEVRON_PATH).toPath() }
     val pinPath = remember { PathParser().parsePathString(MAP_TAB_PIN_PATH).toPath() }
-    val pinCutoutPath = remember(pinPath) {
-        Path().apply {
-            fillType = PathFillType.EvenOdd
-            addPath(pinPath)
-            addOval(Rect(center = Offset(12f, 18f), radius = 3f))
+    val pinCutoutPath =
+        remember(pinPath) {
+            Path().apply {
+                fillType = PathFillType.EvenOdd
+                addPath(pinPath)
+                addOval(Rect(center = Offset(12f, 18f), radius = 3f))
+            }
         }
-    }
-    val chevronRotationState = animateFloatAsState(
-        targetValue = if (chevronFlipped) 180f else 0f,
-        animationSpec = tween(if (reducedMotion) 0 else 200, easing = ChromeSpringEasing),
-        label = "pinChevronRotate",
-    )
+    val chevronRotationState =
+        animateFloatAsState(
+            targetValue = if (chevronFlipped) 180f else 0f,
+            animationSpec = tween(if (reducedMotion) 0 else 200, easing = ChromeSpringEasing),
+            label = "pinChevronRotate",
+        )
     Canvas(modifier) {
         val tint = tintProvider()
         val sx = size.width / 24f

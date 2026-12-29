@@ -9,15 +9,25 @@ final class MapReturnTests: XCTestCase {
         let d = UserDefaults(suiteName: "map-return-tests")!
         d.removePersistentDomain(forName: "map-return-tests")
         let m = MapModel(defaults: d), bern = CLLocationCoordinate2D(latitude: 46.948, longitude: 7.4474)
-        m.settled(MapViewport(center: bern, region: .init(center: bern, latitudinalMeters: 900, longitudinalMeters: 900), bounds: GeoBox(west: 7.4, south: 46.9, east: 7.5, north: 47),
-                              zoom: 15, heading: 20, pitch: 0, distance: 1500, size: CGSize(width: 393, height: 852)))
+        m.settled(MapViewport(
+            center: bern,
+            region: .init(center: bern, latitudinalMeters: 900, longitudinalMeters: 900),
+            bounds: GeoBox(west: 7.4, south: 46.9, east: 7.5, north: 47),
+            zoom: 15,
+            heading: 20,
+            pitch: 0,
+            distance: 1500,
+            size: CGSize(width: 393, height: 852)
+        ))
         return m
     }()
     private lazy var back = MapReturn(map: map)
     private let card = SheetRoute.vehicle("a|1")
     private var returns = 0
 
-    private func go(_ old: [SheetRoute], _ path: [SheetRoute]) { back.moved(from: old, to: path) { self.returns += 1 } }
+    private func go(_ old: [SheetRoute], _ path: [SheetRoute]) {
+        back.moved(from: old, to: path) { self.returns += 1 }
+    }
 
     func testBackFromTheCardReturns() {
         back.keep(for: "a|1")

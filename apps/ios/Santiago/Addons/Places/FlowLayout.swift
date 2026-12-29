@@ -29,7 +29,8 @@ struct FlowLayout: Layout {
         for (i, view) in subviews.enumerated() {
             var size = view.sizeThatFits(.unspecified)
             if size.width > maxWidth { size = view.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil)) }
-            if rows[rows.count - 1].width + size.width > maxWidth, !rows[rows.count - 1].items.isEmpty { rows.append(Row()) }
+            if rows[rows.count - 1].width + size.width > maxWidth,
+               !rows[rows.count - 1].items.isEmpty { rows.append(Row()) }
             rows[rows.count - 1].items.append((i, size))
             rows[rows.count - 1].width += size.width + (rows[rows.count - 1].items.count > 1 ? spacing : 0)
             rows[rows.count - 1].height = max(rows[rows.count - 1].height, size.height)

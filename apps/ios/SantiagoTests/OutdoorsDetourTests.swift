@@ -13,10 +13,13 @@ final class OutdoorsDetourTests: XCTestCase {
         var plan: (Kante_V1_PlanRequest) throws -> Kante_V1_PlanResponse = { _ in .init() }
         var now = Date(kante: Fx.noon)
         var engine: JourneyEngine {
-            JourneyEngine(known: { .with { $0.features = ["via", "via_place"] } }, ready: { .with { $0.features = ["via", "via_place"] } },
-                          plan: { r in self.lock.withLock { self._asked.append(r) }; return try self.plan(r) },
-                          walk: { _ in throw KanteError(reason: .down) }, trip: { _ in throw KanteError(reason: .down) },
-                          saveShare: { _ in throw KanteError(reason: .down) }, share: { _ in throw KanteError(reason: .down) })
+            JourneyEngine(
+                known: { .init() },
+                ready: { .init() },
+                plan: { r in self.lock.withLock { self._asked.append(r) }; return Fx.chosen(try self.plan(r), for: r) },
+                walk: { _ in throw KanteError(reason: .down) },
+                trip: { _ in throw KanteError(reason: .down) }
+            )
         }
     }
 
@@ -31,7 +34,15 @@ final class OutdoorsDetourTests: XCTestCase {
         let engine = Engine()
         self.engine = engine
         engine.plan = { _ in .with { $0.journeys = [Fx.direct("a", dep: 30), Fx.direct("b", dep: 60)] } }
-        store = JourneyStore(app: app, shelter: .empty, engine: engine.engine, stations: StationWalks(load: { _ in throw KanteError(reason: .off) }), defaults: defaults, now: { engine.now }, online: { true }, fetch: { _ in nil })
+        store = JourneyStore(
+            app: app,
+            engine: engine.engine,
+            stations: StationWalks(load: { _ in throw KanteError(reason: .off) }),
+            defaults: defaults,
+            now: { engine.now },
+            online: { true },
+            fetch: { _ in nil }
+        )
         app.from = place("Top", top)
         app.to = place("Bern", away)
     }
@@ -40,9 +51,22 @@ final class OutdoorsDetourTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
     }
 
-    private func place(_ name: String, _ p: SportPoint) -> AppPlace { AppPlace(id: name, name: name, coordinate: p.coordinate, kind: .pin) }
-    private var down: TripDetour { TripDetour(from: place("Valley", valley), leaving: Date(kante: Fx.noon + 1200), wayS: 1200) }
-    private func take(_ d: TripDetour?) async { store.take(d); await store.settled() }
+    private func place(_ name: String, _ p: SportPoint) -> AppPlace {
+        AppPlace(
+            id: name,
+            name: name,
+            coordinate: p.coordinate,
+            kind: .pin
+        )
+    }
+    private var down: TripDetour { TripDetour(
+        from: place("Valley", valley),
+        leaving: Date(kante: Fx.noon + 1200),
+        wayS: 1200
+    ) }
+    private func take(_ d: TripDetour?) async {
+        store.take(d); await store.settled()
+    }
 
     func testTheJourneysStartInTheValley() async throws {
         store.plan()
@@ -101,28 +125,35 @@ final class OutdoorsDetourTests: XCTestCase {
             return .with { $0.journeys = [Fx.direct("whole", dep: 30)] }
         }
         store.take(down)
-        for _ in 0..<200 where store.phase != .loaded { try? await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0 ..< 200 where store.phase != .loaded { try? await Task.sleep(for: .milliseconds(10)) }
         XCTAssertNil(store.detour)
         XCTAssertEqual(store.journeys.map(\.id), ["whole"])
         // nor does one that cannot be asked for stay
         engine.plan = { _ in throw KanteError(reason: .down) }
         store.take(down)
-        for _ in 0..<200 { if case .failed = store.phase { break }; try? await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0 ..< 200 { if case .failed = store.phase { break }; try? await Task.sleep(for: .milliseconds(10)) }
         XCTAssertNil(store.detour)
     }
 
     /// "Replan" while the journey on show is followed.
     private func replan(from here: CLLocationCoordinate2D) throws {
-        let j = try XCTUnwrap(store.selected), trip = try XCTUnwrap(store.followed(j.id)), t = try XCTUnwrap(store.timelines[j.id])
-        store.replan(trip.ahead(on: t, place: StepPlace(i: 1, kmIn: 0), here: here, now: engine.now.timeIntervalSince1970), isFromHere: true)
+        let j = try XCTUnwrap(store.selected), trip = try XCTUnwrap(store.followed(j.id)),
+            t = try XCTUnwrap(store.timelines[j.id])
+        store.replan(
+            trip.ahead(on: t, place: StepPlace(i: 1, kmIn: 0), here: here, now: engine.now.timeIntervalSince1970),
+            isFromHere: true
+        )
     }
 
     /// Replanned on the way: the slope is behind them. Without an answer all stays, the detour too.
     func testReplanning() async throws {
         await take(down)
         // (the phone knows where it is: another start for the new way)
-        app.location.locationManager(CLLocationManager(), didUpdateLocations: [CLLocation(latitude: 46.3, longitude: 7.8)])
-        for _ in 0..<200 where app.location.location == nil { await Task.yield() }
+        app.location.locationManager(
+            CLLocationManager(),
+            didUpdateLocations: [CLLocation(latitude: 46.3, longitude: 7.8)]
+        )
+        for _ in 0 ..< 200 where app.location.location == nil { await Task.yield() }
         XCTAssertNotNil(app.location.location)
         engine.plan = { _ in throw KanteError(reason: .down) }
         try replan(from: SportPoint(7.8, 46.3).coordinate)

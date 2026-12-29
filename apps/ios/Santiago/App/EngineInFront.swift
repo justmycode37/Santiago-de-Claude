@@ -23,34 +23,49 @@ struct EngineInFront: ViewModifier {
                 .task {
                     for await _ in sides.aloneBegan {
                         saysAlone = true
-                        AccessibilityNotification.Announcement(String(localized: "No connection to the server: times by the timetable, without delays")).post()
+                        AccessibilityNotification
+                            .Announcement(
+                                String(localized: "No connection to the server: times by the timetable, without delays")
+                            )
+                            .post()
                         try? await Task.sleep(for: .seconds(7))
                         saysAlone = false
                     }
                 }
-                .onChange(of: scene) { mark($1 == .active && engine.isReady) }
+                .onChange(of: scene) { mark($1 == .active && engine.state == .open) }
                 .task {
-                    for await _ in engine.opens {
-                        mark(scene == .active && engine.isReady)
+                    var isAsleep = false
+                    for await state in engine.states {
+                        mark(scene == .active && state == .open)
+                        defer { isAsleep = state == .asleep }
+                        // (what wakes it is what it is to get ready for)
+                        guard state == .open, !isAsleep else { continue }
                         app.kante.localOpened()
                         last = nil
                         if let here = app.location.location { isNear(here) }
                     }
                 }
                 .task(id: scene == .background) { await turn(engine, inFront: scene != .background) }
-                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
-                    Task {
-                        await engine.memoryIsShort()
-                        mark(false)
-                    }
+                .onReceive(NotificationCenter.default
+                    .publisher(for: UIApplication.didReceiveMemoryWarningNotification))
+                { _ in
+                    Task { await engine.memoryIsShort() }
                 }
                 .task { app.location.listen("engine", isNear) }
                 .task(id: search.session.results.first?.id) {
-                    guard let r = search.session.results.first, (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
+                    guard let r = search.session.results.first,
+                          (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
                     app.kante.prepare(.with {
-                        $0.to = .with { $0.pos = Kante_V1_Coord(r.position.coordinate); if let id = r.kanteID, id.hasPrefix("st:") { $0.id = id } }
+                        $0
+                            .to = .with { $0.pos = Kante_V1_Coord(r.position.coordinate); if let id = r.kanteID,
+                                                                                             id
+                                                                                                 .hasPrefix("st:")
+                                {
+                                    $0.id = id
+                                }
+                            }
                         $0.options = app.settings.settings.planOptions
-                    })
+                    }, wakes: true)
                 }
         } else { content }
     }
@@ -76,22 +91,27 @@ struct EngineInFront: ViewModifier {
     private func turn(_ engine: LocalEngine, inFront: Bool) async {
         if ends == nil {
             var e = EngineEnds.read(.standard)
-            e.started(at: Date().timeIntervalSince1970, build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")
+            e.started(
+                at: Date().timeIntervalSince1970,
+                build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+            )
             e.write(.standard)
             ends = e
         }
-        guard ends?.isTooOften == false else { return }
-        if inFront, (try? await Task.sleep(for: .seconds(Self.afterS))) == nil { return }
+        guard ends?.isTooOften == false else { return await engine.isInFront(false) }
+        if inFront { await engine.notYet(Self.afterS) }
+        if Task.isCancelled { return }
         if !inFront { mark(false) }
         await engine.isInFront(inFront)
     }
 
     private func isNear(_ here: CLLocation) {
-        guard here.speed < Self.onFootMps, last.map({ here.distance(from: $0) > Self.movedM }) ?? true, app.kante.sides?.local.isReady == true else { return }
+        guard here.speed < Self.onFootMps, last.map({ here.distance(from: $0) > Self.movedM }) ?? true,
+              engine?.state == .open else { return } // (while it sleeps it does not get ready for them)
         last = here
         app.kante.prepare(.with {
             $0.from = .with { $0.pos = Kante_V1_Coord(here.coordinate) }
             $0.options = app.settings.settings.planOptions
-        })
+        }, wakes: false)
     }
 }

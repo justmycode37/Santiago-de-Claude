@@ -30,7 +30,8 @@ struct OnboardCard: View {
             Button { Task { await store.find() } } label: {
                 HStack(spacing: 12) {
                     Text("Already on board?").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                    Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
             }
@@ -58,7 +59,12 @@ struct OnboardCard: View {
                 WrapLayout(spacing: 6, lineSpacing: 4) {
                     Text("On board")
                     LineBadge(p.trip.line, headsign: p.trip.headsign)
-                    if let stop = app.journeys.onboardJourney?.rides.first?.to.stopName { Text("· get off at \(Text(verbatim: stop))").fixedSize(horizontal: false, vertical: true) }
+                    if let stop = app.journeys.onboardJourney?.rides.first?.to
+                        .stopName
+                    { Text("· get off at \(Text(verbatim: stop))").fixedSize(
+                        horizontal: false,
+                        vertical: true
+                    ) }
                 }
                 .font(.headline)
                 .accessibilityElement(children: .combine)
@@ -69,8 +75,12 @@ struct OnboardCard: View {
 
     private var head: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(verbatim: said ?? "").font(.title3.bold()).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-            if case .pick = store.state { RoundButton("arrow.clockwise", label: "Look again") { Task { await store.find() } } }
+            Text(verbatim: said ?? "").font(.title3.bold()).fixedSize(horizontal: false, vertical: true).frame(
+                maxWidth: .infinity,
+                alignment: .leading
+            )
+            if case .pick = store
+                .state { RoundButton("arrow.clockwise", label: "Look again") { Task { await store.find() } } }
             CloseButton { store.reset() }
         }
     }
@@ -82,10 +92,17 @@ struct OnboardCard: View {
     }
 
     private func row(_ p: OnboardStore.Pick) -> some View {
-        choice { Task { await store.choose(p) } } badge: { LineBadge(p.trip.line, headsign: p.trip.headsign) } title: { Text(verbatim: p.trip.headsign) } detail: { detail(p) }
+        choice { Task { await store.choose(p) } } badge: { LineBadge(p.trip.line, headsign: p.trip.headsign) } title: {
+            Text(verbatim: p.trip.headsign)
+        } detail: { detail(p) }
     }
 
-    private func choice(_ action: @escaping () -> Void, @ViewBuilder badge: () -> some View, title: () -> Text, detail: () -> Text) -> some View {
+    private func choice(
+        _ action: @escaping () -> Void,
+        @ViewBuilder badge: () -> some View,
+        title: () -> Text,
+        detail: () -> Text
+    ) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 badge().frame(minWidth: 44)
@@ -105,7 +122,10 @@ struct OnboardCard: View {
 
     /// "Next: Zytglogge · 120 m · your way".
     private func detail(_ p: OnboardStore.Pick) -> Text {
-        let rest = [p.distM.map(JourneyTimeline.distance), OnboardModel.way(track: p.track, turn: p.turn, toward: p.toward)].compactMap { $0 }.joined(separator: " · ")
+        let rest = [
+            p.distM.map(JourneyTimeline.distance),
+            OnboardModel.way(track: p.track, turn: p.turn, toward: p.toward)
+        ].compactMap { $0 }.joined(separator: " · ")
         guard let next = p.next else { return Text(verbatim: rest) }
         return Text("Next: \(Text(verbatim: next).fontWeight(.semibold))\(rest.isEmpty ? "" : " · \(rest)")")
     }
@@ -116,11 +136,15 @@ extension OnboardStore.State {
     var said: String? {
         switch self {
         case .idle, .chosen: nil
-        case .busy(let planning): planning ? String(localized: "Planning from on board…") : String(localized: "Finding your vehicle…")
-        case .pick(let picks, _): picks.isEmpty ? String(localized: "No vehicle found around you") : String(localized: "Which one are you on?")
+        case .busy(let planning): planning ? String(localized: "Planning from on board…") :
+            String(localized: "Finding your vehicle…")
+        case .pick(let picks, _): picks
+            .isEmpty ? String(localized: "No vehicle found around you") : String(localized: "Which one are you on?")
         case .fail(.gps, _): String(localized: "Waiting for your location")
         case .fail(.down, _): String(localized: "Live vehicles unavailable right now")
-        case .fail(.noroute, let line): line.map { String(localized: "No way on from \(ShownLine($0, to: "").label)") } ?? String(localized: "No way on from that vehicle")
+        case .fail(.noroute, let line): line
+            .map { String(localized: "No way on from \(ShownLine($0, to: "").label)") } ??
+            String(localized: "No way on from that vehicle")
         }
     }
     var isBusy: Bool { if case .busy = self { true } else { false } }

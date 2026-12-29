@@ -12,7 +12,12 @@ nonisolated struct StillHere: Sendable {
     }
 
     /// Good enough to say what leaves from there and when to go (`LocationService.goodFix`).
-    static func isGood(_ fix: Fix, now: Double) -> Bool { (0..<StartPosition.roughM).contains(fix.accuracy) && abs(now - fix.at) < StartPosition.freshS }
+    static func isGood(_ fix: Fix,
+                       now: Double) -> Bool
+    {
+        (0 ..< StartPosition.roughM).contains(fix.accuracy) && abs(now - fix.at) < StartPosition
+            .freshS
+    }
 
     enum Step: Equatable, Sendable {
         case rest
@@ -32,7 +37,11 @@ nonisolated struct StillHere: Sendable {
     /// - Parameters:
     ///   - age: how old it is, in seconds; nil: there is none
     ///   - asked: seconds since it was last asked for
-    static func isRoughOld(age: Double?, asked: Double) -> Bool { (age ?? .infinity) > roughRenewS && asked >= roughRenewS }
+    static func isRoughOld(age: Double?,
+                           asked: Double) -> Bool
+    {
+        (age ?? .infinity) > roughRenewS && asked >= roughRenewS
+    }
     static let roughRenewS = 300.0
 
     private var since: Double?, begun = 0.0, gaveUp: Double?
@@ -47,7 +56,8 @@ nonisolated struct StillHere: Sendable {
             return .ask(anew: true)
         }
         let waited = abs(now - since)
-        if let good, good.at >= since, good.accuracy <= Self.exactM || waited >= Self.waitS { self.since = nil; return .rest }
+        if let good, good.at >= since,
+           good.accuracy <= Self.exactM || waited >= Self.waitS { self.since = nil; return .rest }
         if waited >= Self.mostS { (self.since, gaveUp) = (nil, now); return .rest }
         guard abs(now - begun) >= Self.anewS else { return .ask(anew: false) }
         begun = now

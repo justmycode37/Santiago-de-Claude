@@ -37,7 +37,10 @@ final class SettingsTests: XCTestCase {
 
     func testOneValueThatCannotBeReadLeavesTheOthers() {
         let d = defaults()
-        d.set(Data(#"{"wheelchair":true,"walkKmh":"fast","modes":["train","rocket"],"language":"de"}"#.utf8), forKey: SettingsStore.key)
+        d.set(
+            Data(#"{"wheelchair":true,"walkKmh":"fast","modes":["train","rocket"],"language":"de"}"#.utf8),
+            forKey: SettingsStore.key
+        )
         let s = SettingsStore(defaults: d).settings
         XCTAssertTrue(s.wheelchair)
         XCTAssertEqual(s.walkKmh, 4.7)
@@ -47,7 +50,10 @@ final class SettingsTests: XCTestCase {
     }
 
     func testUnknownAndMissingFieldsKeepTheirDefaults() throws {
-        let s = try JSONDecoder().decode(Settings.self, from: Data(#"{"walkKmh":4.9,"extraChangeMin":99,"somethingNew":1}"#.utf8))
+        let s = try JSONDecoder().decode(
+            Settings.self,
+            from: Data(#"{"walkKmh":4.9,"extraChangeMin":99,"somethingNew":1}"#.utf8)
+        )
         XCTAssertEqual(s.walkKmh, 4.7) // snaps to the nearest of the five speeds
         XCTAssertEqual(s.extraChangeMin, 0) // out of its range: the default
         XCTAssertTrue(s.flatterChanges)
@@ -55,8 +61,13 @@ final class SettingsTests: XCTestCase {
     }
 
     func testWhatWasSavedIsCleaned() throws {
-        func read(_ json: String) throws -> Settings { try JSONDecoder().decode(Settings.self, from: Data(json.utf8)) }
-        let s = try read(#"{"avoidHills":true,"ignoreHills":true,"maxWalkMin":61,"modes":["bus","rocket"],"mapHidden":["food","gone","toilets"],"liveVehicles":"yes"}"#)
+        func read(_ json: String) throws -> Settings {
+            try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
+        }
+        let s =
+            try read(
+                #"{"avoidHills":true,"ignoreHills":true,"maxWalkMin":61,"modes":["bus","rocket"],"mapHidden":["food","gone","toilets"],"liveVehicles":"yes"}"#
+            )
         XCTAssertTrue(s.avoidHills && !s.ignoreHills)
         XCTAssertEqual(s.maxWalkMin, 20)
         XCTAssertEqual(s.modes, [.bus])
@@ -71,10 +82,14 @@ final class SettingsTests: XCTestCase {
     func testTheDefaultsAreTheWebsButForTheVehicles() {
         let s = Settings()
         XCTAssertTrue(s.liveVehicles)
-        XCTAssertTrue(s.flatterChanges && s.map3d && s.twoFingerTurn && s.alightBuzz && s.tripNotice && s.haptics && s.searchHistory)
-        XCTAssertFalse(s.stepFree || s.fewerStairs || s.noEscalators || s.wheelchair || s.autoSpeed || s.avoidHills || s.ignoreHills || s.lessOutside)
-        XCTAssertFalse(s.firstPerson || s.newcomer || s.lowVision || s.freeFood || s.women || s.adaptiveSport || s.fareTracking || s.devOptions)
-        XCTAssertTrue(s.walkKmh == 4.7 && s.extraChangeMin == 0 && s.maxWalkMin == 20 && s.modes == nil && s.language == nil)
+        XCTAssertTrue(s.flatterChanges && s.map3d && s.twoFingerTurn && s.alightBuzz && s.tripNotice && s.haptics && s
+            .searchHistory)
+        XCTAssertFalse(s.stepFree || s.fewerStairs || s.noEscalators || s.wheelchair || s.autoSpeed || s.avoidHills || s
+            .ignoreHills || s.lessOutside)
+        XCTAssertFalse(s.firstPerson || s.newcomer || s.lowVision || s.freeFood || s.women || s.adaptiveSport || s
+            .fareTracking || s.devOptions)
+        XCTAssertTrue(s.walkKmh == 4.7 && s.extraChangeMin == 0 && s.maxWalkMin == 20 && s.modes == nil && s
+            .language == nil)
     }
 
     /// Up to version 5 they were off at first, and every saved setting stored that: whoever comes from there has them on once. Off by choice stays off.
@@ -219,7 +234,10 @@ final class AddonsTests: XCTestCase {
         s.show(.toilets, false)
         s.show(.toilets, false)
         XCTAssertTrue(s.shows(.food) && !s.shows(.toilets) && s.shows(.events))
-        XCTAssertEqual(s.mapHidden, MapGroup.allCases.map(\.rawValue).filter { !["events", "water", "food"].contains($0) })
+        XCTAssertEqual(
+            s.mapHidden,
+            MapGroup.allCases.map(\.rawValue).filter { !["events", "water", "food"].contains($0) }
+        )
         s.show(.food, false)
         s.show(.toilets, true)
         XCTAssertEqual(s, Settings())

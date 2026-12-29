@@ -10,7 +10,9 @@ struct PlainCameraView: UIViewRepresentable {
     var torch = false
     var events: CameraEvents
 
-    func makeCoordinator() -> Coordinator { Coordinator(events) }
+    func makeCoordinator() -> Coordinator {
+        Coordinator(events)
+    }
 
     func makeUIView(context: Context) -> Preview {
         let view = Preview()
@@ -27,7 +29,9 @@ struct PlainCameraView: UIViewRepresentable {
         view.turn()
     }
 
-    static func dismantleUIView(_ view: Preview, coordinator: Coordinator) { coordinator.set(runs: false) }
+    static func dismantleUIView(_ view: Preview, coordinator: Coordinator) {
+        coordinator.set(runs: false)
+    }
 
     final class Preview: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
@@ -57,7 +61,9 @@ struct PlainCameraView: UIViewRepresentable {
         private var watchers: [NSObjectProtocol] = []
         private var runs = false
 
-        init(_ events: CameraEvents) { self.events = events }
+        init(_ events: CameraEvents) {
+            self.events = events
+        }
 
         func set(runs on: Bool) {
             guard on != runs else { return }
@@ -73,7 +79,8 @@ struct PlainCameraView: UIViewRepresentable {
         /// The camera and what it hands on; false: there is none.
         private func prepare() -> Bool {
             guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
-                  let input = try? AVCaptureDeviceInput(device: device), session.canAddInput(input) else { return false }
+                  let input = try? AVCaptureDeviceInput(device: device),
+                  session.canAddInput(input) else { return false }
             self.device = device
             session.beginConfiguration()
             session.sessionPreset = session.canSetSessionPreset(.hd1920x1080) ? .hd1920x1080 : .high
@@ -91,12 +98,18 @@ struct PlainCameraView: UIViewRepresentable {
         private func watch() {
             let center = NotificationCenter.default
             watchers = [
-                center.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.events.onState(.busy) }
-                },
-                center.addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: session, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.events.onState(.failed) }
-                },
+                center
+                    .addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: session,
+                                 queue: .main)
+                    { [weak self] _ in
+                        MainActor.assumeIsolated { self?.events.onState(.busy) }
+                    },
+                center
+                    .addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: session,
+                                 queue: .main)
+                    { [weak self] _ in
+                        MainActor.assumeIsolated { self?.events.onState(.failed) }
+                    },
             ]
         }
 
@@ -113,7 +126,11 @@ struct PlainCameraView: UIViewRepresentable {
             torch.wanted = on // (brought about at the next picture)
         }
 
-        nonisolated func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
+        nonisolated func captureOutput(
+            _ output: AVCaptureOutput,
+            didOutput sample: CMSampleBuffer,
+            from connection: AVCaptureConnection
+        ) {
             guard let buffer = CMSampleBufferGetImageBuffer(sample), gate.enter() else { return }
             let picture = CIImage(cvPixelBuffer: buffer), at = AppClock.shared.seconds
             Task { @MainActor [weak self, gate] in
@@ -129,7 +146,10 @@ struct PlainCameraView: UIViewRepresentable {
             let look = compass.direction, pose = CameraPose(heading: look?.heading, pitch: look?.pitch ?? 0)
             if torch.keep(device, now: ProcessInfo.processInfo.systemUptime) { events.onTorchOff() }
             events.onFrame(CameraFrame(picture: picture.oriented(held.up.orientation), at: at, pose: pose,
-                                       field: held.up.isSideways ? (field.across, field.down) : (field.down, field.across), up: held.up))
+                                       field: held.up.isSideways ? (field.across, field.down) : (
+                                           field.down,
+                                           field.across
+                                       ), up: held.up))
         }
     }
 }

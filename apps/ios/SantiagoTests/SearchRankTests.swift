@@ -4,12 +4,19 @@ import XCTest
 
 /// tools/test_search_rank.mts and the combining of the sources (apps/web/src/app/search-places.ts).
 final class SearchRankTests: XCTestCase {
-    let bern = LatLon(lat: 46.9488, lon: 7.4391), zurich = LatLon(lat: 47.3782, lon: 8.5402), geneva = LatLon(lat: 46.2102, lon: 6.1424)
-    func near(_ km: Double) -> LatLon { LatLon(lat: bern.lat + km / 111.2, lon: bern.lon) }
+    let bern = LatLon(lat: 46.9488, lon: 7.4391), zurich = LatLon(lat: 47.3782, lon: 8.5402), geneva = LatLon(
+        lat: 46.2102,
+        lon: 6.1424
+    )
+    func near(_ km: Double) -> LatLon {
+        LatLon(lat: bern.lat + km / 111.2, lon: bern.lon)
+    }
     func r(_ title: String, _ p: LatLon, kind: SearchKind = .address, origin: SearchOrigin = .address) -> SearchResult {
         SearchResult(title: title, kind: kind, origin: origin, position: p)
     }
-    func order(_ l: [SearchResult]) -> String { l.map(\.title).joined(separator: ", ") }
+    func order(_ l: [SearchResult]) -> String {
+        l.map(\.title).joined(separator: ", ")
+    }
 
     func testThePull() {
         XCTAssertEqual(SearchRank.pull(km: 0), 0)
@@ -21,16 +28,33 @@ final class SearchRankTests: XCTestCase {
     }
 
     func testTheOrder() {
-        let list = [r("Coop Zürich", zurich), r("Coop Bern", near(0.5)), r("Coop Genève", geneva), r("Coop Wankdorf", near(1))]
-        XCTAssertEqual(order(SearchRank.nudgeNearYou(text: "coop", list: list, nearestFirst: false, here: nil)), order(list))
-        XCTAssertEqual(order(SearchRank.nudgeNearYou(text: "coop", list: list, nearestFirst: true, here: bern)), order(list))
+        let list = [
+            r("Coop Zürich", zurich),
+            r("Coop Bern", near(0.5)),
+            r("Coop Genève", geneva),
+            r("Coop Wankdorf", near(1))
+        ]
+        XCTAssertEqual(
+            order(SearchRank.nudgeNearYou(text: "coop", list: list, nearestFirst: false, here: nil)),
+            order(list)
+        )
+        XCTAssertEqual(
+            order(SearchRank.nudgeNearYou(text: "coop", list: list, nearestFirst: true, here: bern)),
+            order(list)
+        )
         let got = SearchRank.nudgeNearYou(text: "coop", list: list, nearestFirst: false, here: bern)
         XCTAssertEqual(order(got), "Coop Bern, Coop Zürich, Coop Wankdorf, Coop Genève")
         for (i, x) in got.enumerated() { XCTAssertLessThanOrEqual(abs(list.firstIndex(of: x)! - i), 1) }
         let exact = [r("Zürich HB", zurich), r("Zürich HB Sihlquai", near(0.2))]
-        XCTAssertEqual(order(SearchRank.nudgeNearYou(text: "zürich hb", list: exact, nearestFirst: false, here: bern)), "Zürich HB, Zürich HB Sihlquai")
+        XCTAssertEqual(
+            order(SearchRank.nudgeNearYou(text: "zürich hb", list: exact, nearestFirst: false, here: bern)),
+            "Zürich HB, Zürich HB Sihlquai"
+        )
         let far3 = [r("A", geneva), r("B", zurich), r("C", near(1))]
-        XCTAssertEqual(order(SearchRank.nudgeNearYou(text: "x", list: far3, nearestFirst: false, here: bern)), "A, C, B")
+        XCTAssertEqual(
+            order(SearchRank.nudgeNearYou(text: "x", list: far3, nearestFirst: false, here: bern)),
+            "A, C, B"
+        )
     }
 
     // MARK: Combining
@@ -52,13 +76,20 @@ final class SearchRankTests: XCTestCase {
     func testSwisstopoLeadsForAnAddress() {
         let swiss = [r("Kramgasse 12", near(1), kind: .address, origin: .address)]
         let online = PlaceAnswer(category: nil, openNow: false, results: [place("Kram Shop", near(0.2), metres: 200)])
-        XCTAssertEqual(order(SearchRank.combine(text: "Kramgasse 12", .init(swisstopo: swiss, online: online, kante: nil)).results), "Kramgasse 12, Kram Shop")
+        XCTAssertEqual(
+            order(SearchRank.combine(text: "Kramgasse 12", .init(swisstopo: swiss, online: online, kante: nil))
+                .results),
+            "Kramgasse 12, Kram Shop"
+        )
     }
 
     func testTheEngineLeadsAndTwinsAreLeftOut() {
         var kante = r("Bern", bern, kind: .station, origin: .kante)
         kante.kanteID = "st:1"
-        let swiss = [r("Bern", near(0.05), kind: .city, origin: .gg25), r("Bernstrasse", near(5), kind: .address, origin: .address)]
+        let swiss = [
+            r("Bern", near(0.05), kind: .city, origin: .gg25),
+            r("Bernstrasse", near(5), kind: .address, origin: .address)
+        ]
         let list = SearchRank.combine(text: "bern", .init(swisstopo: swiss, online: nil, kante: [kante])).results
         XCTAssertEqual(order(list), "Bern, Bernstrasse")
         XCTAssertEqual(list.first?.kanteID, "st:1")
@@ -69,15 +100,24 @@ final class SearchRankTests: XCTestCase {
         k.kanteID = "poi:7"; k.distance = 400
         var station = r("Bern Bahnhof", bern, kind: .station, origin: .kante)
         station.kanteID = "st:1"
-        let online = PlaceAnswer(category: "Pharmacies", openNow: false, results: [place("Amavita", near(0.1), metres: 100), place("Sun Store", near(0.9), metres: 900)])
-        let list = SearchRank.combine(text: "apotheke", .init(swisstopo: nil, online: online, kante: [station, k])).results
+        let online = PlaceAnswer(
+            category: "Pharmacies",
+            openNow: false,
+            results: [place("Amavita", near(0.1), metres: 100), place("Sun Store", near(0.9), metres: 900)]
+        )
+        let list = SearchRank.combine(text: "apotheke", .init(swisstopo: nil, online: online, kante: [station, k]))
+            .results
         XCTAssertEqual(order(list), "Amavita, Apotheke Rose, Sun Store, Bern Bahnhof")
     }
 
     func testPlaceFoundTwiceKeepsTheEnginesRow() {
         var k = place("Trattoria", near(0.1), metres: 110)
         k.origin = .kante; k.kanteID = "poi:9"
-        let online = PlaceAnswer(category: "Restaurants", openNow: false, results: [place("Trattoria", near(0.1), metres: 100)])
+        let online = PlaceAnswer(
+            category: "Restaurants",
+            openNow: false,
+            results: [place("Trattoria", near(0.1), metres: 100)]
+        )
         let list = SearchRank.combine(text: "restaurant", .init(swisstopo: nil, online: online, kante: [k])).results
         XCTAssertEqual(list.count, 1)
         XCTAssertEqual(list.first?.kanteID, "poi:9")

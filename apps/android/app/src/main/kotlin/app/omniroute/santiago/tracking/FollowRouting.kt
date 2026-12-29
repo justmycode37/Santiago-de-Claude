@@ -1,5 +1,6 @@
 package app.omniroute.santiago.tracking
 
+import java.util.Base64
 import kante.v1.Choose
 import kante.v1.Coord
 import kante.v1.Journey
@@ -9,12 +10,11 @@ import kante.v1.PlanOptions
 import kante.v1.PlanRequest
 import kante.v1.Trip
 import kante.v1.WalkRequest
-import java.util.Base64
 
 /**
- * One immutable routing snapshot for manual replans, detected rides and automatic walk reroutes.
- * A change replaces the snapshot even after A → B → A. Requests retained by the old snapshot can
- * therefore be dropped by identity, including stale failures that would put planning into backoff.
+ * One immutable routing snapshot for manual replans, detected rides and automatic walk reroutes. A change replaces the
+ * snapshot even after A → B → A. Requests retained by the old snapshot can therefore be dropped by identity, including
+ * stale failures that would put planning into backoff.
  */
 internal class FollowRouting(val options: PlanOptions) {
     fun updated(next: PlanOptions) = if (next == options) this else FollowRouting(next)
@@ -43,7 +43,14 @@ internal class FollowRouting(val options: PlanOptions) {
     fun replan(state: FollowState, lastFix: Coord?, now: Long): PlanRequest? {
         val b = plan(state.journey, now) ?: return null
         val leg = state.journey.legsList.getOrNull(state.legIndex)
-        if (leg != null && leg.hasRide() && !leg.ride.cancelled && state.onBoard && !state.offRoute && state.missedLeg == null) {
+        if (
+            leg != null &&
+                leg.hasRide() &&
+                !leg.ride.cancelled &&
+                state.onBoard &&
+                !state.offRoute &&
+                state.missedLeg == null
+        ) {
             b.setOnboard(OnboardRef.newBuilder().setTripId(leg.ride.tripId).setServiceDate(leg.ride.serviceDate))
         } else {
             val pos = state.position ?: lastFix ?: return null
@@ -53,24 +60,28 @@ internal class FollowRouting(val options: PlanOptions) {
     }
 
     /** [lastSeq]: the call passed last. What gets off by then is no way on. */
-    fun fromVehicle(journey: Journey, trip: Trip, nextSeq: Int?, now: Long, lastSeq: Int? = null): PlanRequest? =
-        plan(journey, now)?.setOnboard(
-            OnboardRef.newBuilder().setTripId(trip.tripId).setServiceDate(trip.serviceDate)
-                .apply {
+    fun fromVehicle(journey: Journey, trip: Trip, nextSeq: Int?, now: Long, lastSeq: Int): PlanRequest? =
+        plan(journey, now)
+            ?.setOnboard(
+                OnboardRef.newBuilder().setTripId(trip.tripId).setServiceDate(trip.serviceDate).apply {
                     // A delayed response can name a stop already passed. Omit the hint and let Kante
                     // choose the next one whenever its call is missing, skipped or no longer ahead.
                     val call = trip.callsList.firstOrNull { it.seq == nextSeq && !it.skipped }
                     if (call != null && (call.arrMs() ?: call.depMs() ?: 0L) >= now - 60_000L) setNextSeq(call.seq)
-                }
-        )?.apply { if (lastSeq != null) setChoose(Choose.newBuilder().setAfterSeq(lastSeq)) }?.build()
+                },
+            )
+            ?.setChoose(Choose.newBuilder().setAfterSeq(lastSeq))
+            ?.build()
 
     fun walk(a: WalkRerouter.Ask, now: Long): WalkRequest =
         WalkRequest.newBuilder()
             .setFrom(PlaceRef.newBuilder().setPos(a.from.coord()).apply { a.heading?.let { setHeading(it.toFloat()) } })
-            .setTo(PlaceRef.newBuilder().apply {
-                a.to?.let { setPos(it.coord()) }
-                a.toQuay?.let { setQuay(it) }
-            })
+            .setTo(
+                PlaceRef.newBuilder().apply {
+                    a.to?.let { setPos(it.coord()) }
+                    a.toQuay?.let { setQuay(it) }
+                },
+            )
             .setTime((now / 1000).toInt())
             .setOptions(options)
             .apply { a.limitS?.let { setLimitS(it.toFloat()) } }

@@ -4,7 +4,9 @@ import XCTest
 /// engine answers with journeys makes no difference here.
 final class SkiDayTests: XCTestCase {
     /// (longer than it takes: the Mac may have much to do)
-    override func setUp() { executionTimeAllowance = 360 }
+    override func setUp() {
+        executionTimeAllowance = 360
+    }
 
     @MainActor func testFromTheSearchToTheSkiDayOfAnAreaAndBack() {
         continueAfterFailure = false
@@ -18,7 +20,8 @@ final class SkiDayTests: XCTestCase {
         let field = app.textFields["Destination: search places, food, shops and addresses"]
         XCTAssertTrue(field.waitForExistence(timeout: 20))
         field.typeText("Skitag")
-        let entry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Ski day' AND label CONTAINS 'Where to go up'")).firstMatch
+        let entry = app.buttons
+            .matching(NSPredicate(format: "label BEGINSWITH 'Ski day' AND label CONTAINS 'Where to go up'")).firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 10))
         entry.tap()
 
@@ -42,10 +45,11 @@ final class SkiDayTests: XCTestCase {
         keep(app, "ski day")
         // another start can be chosen (the first ✕ there ends the typing, the next one the page)
         if let from = onTop(app.buttons.matching(from)) { rest(of: from); from.tap() }
-        let start = app.textFields["Search a start"], cancel = app.buttons.matching(identifier: "Cancel"), close = app.buttons.matching(identifier: "Close")
+        let start = app.textFields["Search a start"], cancel = app.buttons.matching(identifier: "Cancel"),
+            close = app.buttons.matching(identifier: "Close")
         XCTAssertTrue(start.waitForExistence(timeout: 20))
         rest(of: start)
-        for _ in 1...3 where start.exists {
+        for _ in 1 ... 3 where start.exists {
             (onTop(cancel) ?? onTop(close))?.tap()
             sleep(1)
         }
@@ -54,7 +58,7 @@ final class SkiDayTests: XCTestCase {
         onTop(close)?.tap()
         XCTAssertTrue(until { row.exists && row.isHittable }, "back at the ski areas, with what was typed")
         // and out of it (the first ✕ ends the typing here too)
-        for _ in 1...3 where app.searchFields.firstMatch.exists {
+        for _ in 1 ... 3 where app.searchFields.firstMatch.exists {
             onTop(close)?.tap()
             sleep(1)
         }
@@ -69,5 +73,8 @@ final class SkiDayTests: XCTestCase {
     }
 
     /// The one that can be tapped: the pages behind have buttons called the same.
-    @MainActor private func onTop(_ all: XCUIElementQuery) -> XCUIElement? { all.allElementsBoundByIndex.first { $0.isHittable } }
+    @MainActor private func onTop(_ all: XCUIElementQuery) -> XCUIElement? {
+        all.allElementsBoundByIndex
+            .first { $0.isHittable }
+    }
 }

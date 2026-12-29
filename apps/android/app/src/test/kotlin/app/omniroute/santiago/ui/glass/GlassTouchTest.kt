@@ -89,7 +89,15 @@ class GlassTouchTest {
         var reads = 0
         var strength = 0f
         var at = Offset(0.2f, 0.5f)
-        val touch = GlassTouch(GlassEntry(Any()), focus = { reads++; at }, pressure = { strength })
+        val touch =
+            GlassTouch(
+                GlassEntry(Any()),
+                focus = {
+                    reads++
+                    at
+                },
+                pressure = { strength },
+            )
         touch.style(GlassKind.BAR, 30f, 1f, press = 1f)
         assertEquals("the pressure stands in for the press", 0f, touch.entry.press, 0f)
         at = Offset(0.9f, 0.5f)
@@ -148,13 +156,18 @@ class GlassTouchTest {
                     val round = unrelated
                     SideEffect { compositions++ }
                     Box(
-                        Modifier
-                            .liquidGlassSurface(
+                        Modifier.liquidGlassSurface(
                                 kind = GlassKind.BAR,
                                 radius = 30.dp,
                                 // New lambdas in every composition, as from a careless caller.
-                                focus = { reads += 1 + round * 0; Offset(x, 0.5f) },
-                                pressure = { reads += 1 + round * 0; strength },
+                                focus = {
+                                    reads += 1 + round * 0
+                                    Offset(x, 0.5f)
+                                },
+                                pressure = {
+                                    reads += 1 + round * 0
+                                    strength
+                                },
                             )
                             .layout { measurable, constraints ->
                                 layouts++
@@ -184,7 +197,10 @@ class GlassTouchTest {
         assertEquals("a finger that bends nothing wakes nobody", 0, reads)
         assertTrue(calls.isEmpty())
 
-        change { x = 0.4f; strength = 0.6f }
+        change {
+            x = 0.4f
+            strength = 0.6f
+        }
         assertEquals("one snapshot for both", listOf(false), calls)
         assertEquals(0.4f, entry.focusX, 0f)
         assertEquals(0.6f, entry.press, 0f)
@@ -195,7 +211,7 @@ class GlassTouchTest {
         assertEquals(laidOut, layouts)
 
         reads = 0
-        change { }
+        change {}
         ui.mainClock.advanceTimeBy(1000L)
         ui.waitForIdle()
         assertEquals("held still, it is not asked again", 0, reads)
@@ -213,7 +229,10 @@ class GlassTouchTest {
         change { enabled = false }
         assertTrue(glass.registered.isEmpty())
         reads = 0
-        change { x = 0.9f; strength = 1f }
+        change {
+            x = 0.9f
+            strength = 1f
+        }
         assertEquals("switched off, nothing listens", 0, reads)
         assertTrue(calls.isEmpty())
     }
@@ -306,11 +325,9 @@ class GlassTouchTest {
         assertTrue("nor does a bar at rest", calls.isEmpty())
     }
 
-    @Test
-    fun theBarsGlassBulgesUnderTheLens() = theGlassBulgesUnderTheLens(rtl = false)
+    @Test fun theBarsGlassBulgesUnderTheLens() = theGlassBulgesUnderTheLens(rtl = false)
 
-    @Test
-    fun theBarsGlassBulgesUnderTheLensInRtl() = theGlassBulgesUnderTheLens(rtl = true)
+    @Test fun theBarsGlassBulgesUnderTheLensInRtl() = theGlassBulgesUnderTheLens(rtl = true)
 
     @Test
     fun withReducedMotionTheBarsGlassStaysFlat() {

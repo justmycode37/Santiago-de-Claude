@@ -11,10 +11,13 @@ import org.junit.Test
 
 /** The boarding texts, the walk offer, the train's floor opened up, and names kept inside the view. */
 class StationBoardingPolishTest {
-    private val F get() = StationRouterTest.F
+    private val F
+        get() = StationRouterTest.F
+
     private val order = listOf("A", "B", "C", "D", "E", "F", "G", "H")
 
-    @Test fun sectorsThatFollowEachOtherAreARange() {
+    @Test
+    fun sectorsThatFollowEachOtherAreARange() {
         assertEquals("C–H", StationTrain.sectorList(order, listOf("C", "D", "E", "F", "G", "H")))
         // given out of order, spelled differently or twice: still the platform's order
         assertEquals("C–E", StationTrain.sectorList(order, listOf("E", "c", "D", "C")))
@@ -23,7 +26,8 @@ class StationBoardingPolishTest {
         assertEquals("", StationTrain.sectorList(order, emptyList()))
     }
 
-    @Test fun bernEightUsesTheSameRangeAsTheDepartureBoardEvenWhenTheTrackIsReversed() {
+    @Test
+    fun bernEightUsesTheSameRangeAsTheDepartureBoardEvenWhenTheTrackIsReversed() {
         val backwards = order.asReversed()
         assertEquals("C–H", StationTrain.sectorList(backwards, listOf("H", "G", "F", "E", "D", "C")))
         assertEquals("C–D", StationTrain.sectorList(backwards, listOf("D", "C")))
@@ -31,14 +35,16 @@ class StationBoardingPolishTest {
         assertEquals("B–A", StationTrain.sectorList(listOf("B", "A", "C"), listOf("A", "B")))
     }
 
-    @Test fun gapsAndUnknownSectorsAreListed() {
+    @Test
+    fun gapsAndUnknownSectorsAreListed() {
         assertEquals("C, E", StationTrain.sectorList(order, listOf("E", "C")))
         // without the platform's order nothing is shortened to a range (no guessing from the letters)
         assertEquals("C, D", StationTrain.sectorList(emptyList(), listOf("C", "D")))
         assertEquals("C, D, X", StationTrain.sectorList(order, listOf("X", "C", "D")))
     }
 
-    @Test fun walkOfferKeepsASectorYouChose() {
+    @Test
+    fun walkOfferKeepsASectorYouChose() {
         val picks = listOf("A", "B", "C")
         // nothing chosen yet: the middle of the sectors to board in
         assertEquals("B", StationTrain.walkOffer(F, "1", picks, null))
@@ -54,8 +60,14 @@ class StationBoardingPolishTest {
         assertNull(StationTrain.walkOffer(F, "3", picks, null))
     }
 
-    @Test fun coachCueNamesARangeInPlatformOrder() {
-        val coaches = listOf(Coach(5, 2, listOf("A"), recommended = true), Coach(4, 2, listOf("B"), recommended = true), Coach(8, 1, listOf("C")))
+    @Test
+    fun coachCueNamesARangeInPlatformOrder() {
+        val coaches =
+            listOf(
+                Coach(5, 2, listOf("A"), recommended = true),
+                Coach(4, 2, listOf("B"), recommended = true),
+                Coach(8, 1, listOf("C")),
+            )
         val t = requireNotNull(StationTrain.layout(F, "1", coaches, listOf("A", "B", "C")))
         val cue = requireNotNull(StationTrain.boardingCue(t, null))
         assertEquals(listOf(5, 4), cue.numbers)
@@ -63,7 +75,8 @@ class StationBoardingPolishTest {
         assertEquals("A–B", range)
     }
 
-    @Test fun namesOnlyWhollyInsideTheView() {
+    @Test
+    fun namesOnlyWhollyInsideTheView() {
         assertTrue(labelFits(10f, 10f, 60f, 30f, 400f, 300f))
         assertTrue(labelFits(0f, 0f, 400f, 300f, 400f, 300f))
         // over the top (the screen's header), the sides or the bottom
@@ -75,12 +88,20 @@ class StationBoardingPolishTest {
 
     private fun state(): StationViewState {
         val s = StationViewState("8507000", CoroutineScope(Dispatchers.Unconfined), null, null, StationRouter.Prefs())
-        s.train = requireNotNull(StationTrain.layout(F, "1",
-            listOf(Coach(5, 2, listOf("A"), recommended = true), Coach(8, 1, listOf("C"))), listOf("A", "B", "C")))
+        s.train =
+            requireNotNull(
+                StationTrain.layout(
+                    F,
+                    "1",
+                    listOf(Coach(5, 2, listOf("A"), recommended = true), Coach(8, 1, listOf("C"))),
+                    listOf("A", "B", "C"),
+                ),
+            )
         return s
     }
 
-    @Test fun focusingCoachesOpensTheTrainsFloor() {
+    @Test
+    fun focusingCoachesOpensTheTrainsFloor() {
         val s = state()
         val lv = s.train!!.level
         // nothing about the train yet
@@ -97,7 +118,8 @@ class StationBoardingPolishTest {
         assertEquals(lv, s.trainFloor!!, 1e-9)
     }
 
-    @Test fun allFloorsChosenByHandStays() {
+    @Test
+    fun allFloorsChosenByHandStays() {
         val s = state()
         s.selectedCoach = 1
         s.chooseFloor(null)

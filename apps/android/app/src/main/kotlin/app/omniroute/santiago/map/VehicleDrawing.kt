@@ -6,11 +6,11 @@ import android.os.SystemClock
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
+import java.util.concurrent.atomic.AtomicLong
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.LiveState
 import kante.v1.Vehicle
-import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -48,14 +48,18 @@ internal class VehicleStep(
     val hasVisibleMoving: Boolean,
     val maxVisibleSpeedMps: Double,
     val nextStaticEventMs: Long,
-    /** The soonest a vehicle that moves out of sight, outside the screen or under a sheet, needs a look (-1: none does). */
+    /**
+     * The soonest a vehicle that moves out of sight, outside the screen or under a sheet, needs a look (-1: none does).
+     */
     val nextArrivalMs: Long = -1L,
 )
 
 /** Gives a vehicle's sprites their place in the vehicle layer's atlas: -1 where there is none. */
 internal interface VehicleSprites {
     fun badge(key: VehicleBadgeKey): Int
+
     fun headsign(key: VehicleHeadsignKey): Int
+
     fun sector(key: VehicleSectorKey): Int
 }
 
@@ -83,7 +87,8 @@ internal fun vehicleUpdateDelayMs(
     if (!hasAnyActiveVehicles) return -1L
     if (!hasVisibleVehicles) return -1L
     if (reducedMotion) return REDUCED_MOTION_STEP_MS
-    val arrival = if (nextArrivalMs < 0L) Long.MAX_VALUE else nextArrivalMs.coerceIn(MIN_VEHICLE_STEP_MS, MAX_ARRIVAL_WAIT_MS)
+    val arrival =
+        if (nextArrivalMs < 0L) Long.MAX_VALUE else nextArrivalMs.coerceIn(MIN_VEHICLE_STEP_MS, MAX_ARRIVAL_WAIT_MS)
     if (hasVisibleMoving) {
         val speedPxPerSec = max(0.5, maxVisibleSpeedMps) * pxPerMetre.toDouble().coerceAtLeast(0.01)
         val stepMs = (1000.0 * TARGET_VEHICLE_STEP_PX / speedPxPerSec).roundToLong()
@@ -94,9 +99,9 @@ internal fun vehicleUpdateDelayMs(
 }
 
 /**
- * Steps live vehicle motion and queue spacing into a [MarkerScene], which the vehicle layer draws inside
- * MapLibre's own frame: no drift across pan, zoom, rotation and tilt, and no style source to update when a
- * vehicle moves. Tap hit-testing projects visible candidates on demand at tap time only.
+ * Steps live vehicle motion and queue spacing into a [MarkerScene], which the vehicle layer draws inside MapLibre's own
+ * frame: no drift across pan, zoom, rotation and tilt, and no style source to update when a vehicle moves. Tap
+ * hit-testing projects visible candidates on demand at tap time only.
  */
 internal class VehicleDrawing(
     motions: List<VehicleMotion>,
@@ -116,11 +121,12 @@ internal class VehicleDrawing(
         val extra = motion.vehicle.extra
         val live: Boolean = run {
             val v = motion.vehicle
-            val state = if (v.hasLiveInfo() && v.liveInfo.state != LiveState.LIVE_STATE_UNSPECIFIED) {
-                v.liveInfo.state
-            } else {
-                v.live
-            }
+            val state =
+                if (v.hasLiveInfo() && v.liveInfo.state != LiveState.LIVE_STATE_UNSPECIFIED) {
+                    v.liveInfo.state
+                } else {
+                    v.live
+                }
             state != LiveState.LIVE_STATE_STALE && state != LiveState.LIVE_STATE_TIMETABLE
         }
         val iconLight = VehicleBadgeKey(glyph, bg, fg, "", extra, dark = false)
@@ -225,10 +231,15 @@ internal class VehicleDrawing(
         }
 
         fun iconKey(dark: Boolean) = if (dark) iconDark else iconLight
+
         fun pillKey(dark: Boolean) = if (dark) pillDark else pillLight
+
         fun headsignKey(dark: Boolean) = if (dark) headsignDark else headsignLight
+
         fun fill(dark: Boolean) = if (dark) night else bg
+
         fun edge(dark: Boolean) = if (dark) edgeDark else edgeLight
+
         fun focus(dark: Boolean) = if (dark) night else day
     }
 
@@ -239,7 +250,10 @@ internal class VehicleDrawing(
     var placesInFocus = false
     var animating = false
         private set
-    internal val vehicleCount: Int get() = pieces.size
+
+    internal val vehicleCount: Int
+        get() = pieces.size
+
     private val pieces: List<Drawn>
     private val slotKeys: Set<FleetSlotKey>
 
@@ -250,7 +264,8 @@ internal class VehicleDrawing(
         for (i in sorted.indices) {
             val motion = sorted[i]
             val candidate = slotKeyFor(motion.vehicle, snapshotId, i)
-            val key = if (assigned.add(candidate)) candidate
+            val key =
+                if (assigned.add(candidate)) candidate
                 else FleetSlotKey.Transient(snapshotId, i).also { assigned.add(it) }
             list.add(Drawn(motion, key))
         }
@@ -279,8 +294,8 @@ internal class VehicleDrawing(
     internal fun containsKey(key: VehicleKey): Boolean = FleetSlotKey.Stable(key) in slotKeys
 
     /**
-     * Optional off-main-thread warmup for distinct badges (and nearest station headsigns when zoomed in)
-     * in this fleet snapshot.
+     * Optional off-main-thread warmup for distinct badges (and nearest station headsigns when zoomed in) in this fleet
+     * snapshot.
      */
     fun prewarm(
         density: Float,
@@ -358,12 +373,14 @@ internal class VehicleDrawing(
                 if (consider(pieces[i])) break
             }
         }
-        return if (keys.isEmpty()) 0 else VehicleGlyphCache.prewarmHeadsigns(
-            keys = keys,
-            density = density,
-            maxNew = maxNew,
-            shouldContinue = shouldContinue,
-        )
+        return if (keys.isEmpty()) 0
+        else
+            VehicleGlyphCache.prewarmHeadsigns(
+                keys = keys,
+                density = density,
+                maxNew = maxNew,
+                shouldContinue = shouldContinue,
+            )
     }
 
     /** The camera follows the actual glided, queue-adjusted centre, even outside the last drawn frame. */
@@ -380,11 +397,12 @@ internal class VehicleDrawing(
         val entry = selectedEntry?.takeIf { it.motion.vehicle.key == key } ?: return null
         val motion = entry.motion
         val receivedAt = motion.receivedAt ?: received
-        val expired = if (motion.sourceTrip != null) {
-            isTripSubstituteExpired(motion.sourceTrip, receivedAt, nowMs, engineNowS)
-        } else {
-            nowMs - receivedAt >= VEHICLE_EXPIRE_MS
-        }
+        val expired =
+            if (motion.sourceTrip != null) {
+                isTripSubstituteExpired(motion.sourceTrip, receivedAt, nowMs, engineNowS)
+            } else {
+                nowMs - receivedAt >= VEHICLE_EXPIRE_MS
+            }
         if (expired) return null
         val seconds = motion.elapsedAt(engineNowS, nowMs - receivedAt)
         return layout.sampleFollowPoint(
@@ -397,16 +415,15 @@ internal class VehicleDrawing(
     }
 
     /**
-     * Advance glided vehicle positions and queue spacing, and write the visible + pan-buffer vehicles into
-     * [scene] (already begun by the caller): coach outlines, bellows, badges and labels as the vehicle layer
-     * draws them. [zoom] decides what is worth laying out, the layer decides per frame what shows.
-     * [dark] colours the vehicles, [nightMap] their headsign and sector letters, which read as the map's own
-     * labels: over satellite imagery those keep the day colours in dark mode too.
-     * [edgeMarginM] is how far outside [visibleBounds] a vehicle still shows by its badge or label while the camera
-     * rests: only what reaches that far sets the pace, and only that is compared before the scene is published.
-     * Negative: the camera moves, and everything it may bring into view counts. [openBounds] is the part of
-     * [visibleBounds] no sheet stands over: what moves under the sheet does not set the pace either.
-     * Performs zero screen projections.
+     * Advance glided vehicle positions and queue spacing, and write the visible + pan-buffer vehicles into [scene]
+     * (already begun by the caller): coach outlines, bellows, badges and labels as the vehicle layer draws them. [zoom]
+     * decides what is worth laying out, the layer decides per frame what shows. [dark] colours the vehicles, [nightMap]
+     * their headsign and sector letters, which read as the map's own labels: over satellite imagery those keep the day
+     * colours in dark mode too. [edgeMarginM] is how far outside [visibleBounds] a vehicle still shows by its badge or
+     * label while the camera rests: only what reaches that far sets the pace, and only that is compared before the
+     * scene is published. Negative: the camera moves, and everything it may bring into view counts. [openBounds] is the
+     * part of [visibleBounds] no sheet stands over: what moves under the sheet does not set the pace either. Performs
+     * zero screen projections.
      */
     internal fun step(
         scene: MarkerScene,
@@ -431,8 +448,7 @@ internal class VehicleDrawing(
 
         layout.beginFrame()
 
-        val hasBounds = visibleBounds != null &&
-            visibleBounds.southWest.usable() && visibleBounds.northEast.usable()
+        val hasBounds = visibleBounds != null && visibleBounds.southWest.usable() && visibleBounds.northEast.usable()
         val swLat = if (hasBounds) visibleBounds.southWest.lat else -90.0
         val swLon = if (hasBounds) visibleBounds.southWest.lon else -180.0
         val neLat = if (hasBounds) visibleBounds.northEast.lat else 90.0
@@ -453,7 +469,9 @@ internal class VehicleDrawing(
         val west = swLon - edgeLon
         val east = neLon + edgeLon
         if (resting) scene.limit(scene.x(west), scene.y(south), scene.x(east), scene.y(north))
-        val open = openBounds?.takeIf { resting && it !== visibleBounds && it.southWest.usable() && it.northEast.usable() }
+        val open = openBounds?.takeIf {
+            resting && it !== visibleBounds && it.southWest.usable() && it.northEast.usable()
+        }
 
         // Wider pan-buffer / queue-reach margin so fast pans slide vehicles already laid out smoothly in.
         val spanLat = if (hasBounds) max(0.004, neLat - swLat) else 1.0
@@ -480,11 +498,12 @@ internal class VehicleDrawing(
             item.moving = false
             item.speedMps = 0.0
             item.backMetres = 0.0
-            item.expired = if (item.motion.sourceTrip != null) {
-                isTripSubstituteExpired(item.motion.sourceTrip, receivedAt, nowMs, engineNowS)
-            } else {
-                age >= VEHICLE_EXPIRE_MS
-            }
+            item.expired =
+                if (item.motion.sourceTrip != null) {
+                    isTripSubstituteExpired(item.motion.sourceTrip, receivedAt, nowMs, engineNowS)
+                } else {
+                    age >= VEHICLE_EXPIRE_MS
+                }
             item.dim = age >= VEHICLE_DIM_MS || !item.live || item.motion.estimate
             item.aside = (placesInFocus || selected != null) && !item.motion.selected
             if (item.expired) continue
@@ -492,16 +511,17 @@ internal class VehicleDrawing(
 
             val seconds = item.motion.elapsedAt(engineNowS, age)
             val tNow = item.motion.answerTime + seconds
-            val state = layout.stepOrReuse(
-                index = i,
-                key = item.slotKey,
-                wasNear = item.wasNear || !hasBounds,
-                selected = item.motion.selected,
-                motion = item.motion,
-                tNow = tNow,
-                nowMs = nowMs,
-                reducedMotion = reducedMotion,
-            )
+            val state =
+                layout.stepOrReuse(
+                    index = i,
+                    key = item.slotKey,
+                    wasNear = item.wasNear || !hasBounds,
+                    selected = item.motion.selected,
+                    motion = item.motion,
+                    tNow = tNow,
+                    nowMs = nowMs,
+                    reducedMotion = reducedMotion,
+                )
             item.shownState = state
             item.anchorLat = state.lat
             item.anchorLon = state.lon
@@ -510,14 +530,16 @@ internal class VehicleDrawing(
 
             val holdLat = if (hasHeld) layout.heldBackMetres(item.slotKey) / METRES_PER_DEG else 0.0
             val holdLon = if (hasHeld) holdLat / cosLat else 0.0
-            val inView = !hasBounds || item.motion.selected || (
-                state.lat in (swLat - visPadLat - holdLat)..(neLat + visPadLat + holdLat) &&
-                    state.lon in (swLon - visPadLon - holdLon)..(neLon + visPadLon + holdLon)
-                )
-            val isNear = !hasBounds || item.motion.selected || (
-                state.lat in (swLat - reachLat - holdLat)..(neLat + reachLat + holdLat) &&
-                    state.lon in (swLon - reachLon - holdLon)..(neLon + reachLon + holdLon)
-                )
+            val inView =
+                !hasBounds ||
+                    item.motion.selected ||
+                    (state.lat in (swLat - visPadLat - holdLat)..(neLat + visPadLat + holdLat) &&
+                        state.lon in (swLon - visPadLon - holdLon)..(neLon + visPadLon + holdLon))
+            val isNear =
+                !hasBounds ||
+                    item.motion.selected ||
+                    (state.lat in (swLat - reachLat - holdLat)..(neLat + reachLat + holdLat) &&
+                        state.lon in (swLon - reachLon - holdLon)..(neLon + reachLon + holdLon))
             item.inViewport = inView
             item.wasNear = isNear
             item.near = isNear
@@ -569,7 +591,8 @@ internal class VehicleDrawing(
         }
 
         val safePxPerM = pxPerMetre.toDouble().coerceAtLeast(0.01)
-        val minBodyWidthM = (VehicleGlyphMetrics.minBodyWidthDp(max(zoom, VehicleGlyphMetrics.BODY_MIN_ZOOM)) * density) / safePxPerM
+        val minBodyWidthM =
+            (VehicleGlyphMetrics.minBodyWidthDp(max(zoom, VehicleGlyphMetrics.BODY_MIN_ZOOM)) * density) / safePxPerM
         val needPill = zoom >= MarkerRules.PILL_READY_ZOOM
         val needHeadsign = zoom >= MarkerRules.HEADSIGN_READY_ZOOM
 
@@ -622,7 +645,8 @@ internal class VehicleDrawing(
                         val color = item.focus(dark)
                         for (sIdx in approach.labels.indices) {
                             scene.sector(
-                                scene.x(approach.coordinates[2 * sIdx + 1]), scene.y(approach.coordinates[2 * sIdx]),
+                                scene.x(approach.coordinates[2 * sIdx + 1]),
+                                scene.y(approach.coordinates[2 * sIdx]),
                                 sprites.sector(VehicleSectorKey(approach.labels[sIdx].name, color, nightMap)),
                             )
                         }
@@ -633,10 +657,16 @@ internal class VehicleDrawing(
             if (item.inViewport && item.moving) {
                 val seen = !resting || item.motion.selected
                 val outside = if (seen) 0.0 else item.metresOutside(south, west, north, east, cosLat)
-                val away = if (seen || open == null) outside else item.metresOutside(
-                    open.southWest.lat - edgeLat, open.southWest.lon - edgeLon,
-                    open.northEast.lat + edgeLat, open.northEast.lon + edgeLon, cosLat,
-                )
+                val away =
+                    if (seen || open == null) outside
+                    else
+                        item.metresOutside(
+                            open.southWest.lat - edgeLat,
+                            open.southWest.lon - edgeLon,
+                            open.northEast.lat + edgeLat,
+                            open.northEast.lon + edgeLon,
+                            cosLat,
+                        )
                 if (away > 0.0) {
                     var ms = (away / max(item.speedMps * 1.5, ARRIVAL_MPS) * 1000.0).toLong()
                     if (outside <= 0.0) ms = min(ms, HIDDEN_STEP_MS)
@@ -651,13 +681,17 @@ internal class VehicleDrawing(
             val y = scene.y(item.anchorLat)
             if (item.motion.selected) scene.focus(x, y, item.focus(dark))
 
-            val iconOpacity = when {
-                item.aside -> 0.30f
-                item.dim -> 0.45f
-                else -> 1.0f
-            }
+            val iconOpacity =
+                when {
+                    item.aside -> 0.30f
+                    item.dim -> 0.45f
+                    else -> 1.0f
+                }
             scene.badge(
-                x, y, iconOpacity, if (item.dim) 0.70f else 1.0f,
+                x,
+                y,
+                iconOpacity,
+                if (item.dim) 0.70f else 1.0f,
                 icon = item.resolveIcon(sprites, atlasGen, dark),
                 pill = if (needPill && !item.aside) item.resolvePill(sprites, atlasGen, dark) else -1,
                 headsign = if (needHeadsign && !item.aside) item.resolveHeadsign(sprites, atlasGen, nightMap) else -1,
@@ -678,17 +712,18 @@ internal class VehicleDrawing(
     }
 
     private fun addDisc(item: Drawn, dark: Boolean, scene: MarkerScene) {
-        val alpha = when {
-            item.aside -> 0.30f
-            item.dim -> 0.55f
-            else -> 1.0f
-        }
+        val alpha =
+            when {
+                item.aside -> 0.30f
+                item.dim -> 0.55f
+                else -> 1.0f
+            }
         scene.disc(scene.x(item.anchorLon), scene.y(item.anchorLat), alpha, item.fill(dark), item.edge(dark))
     }
 
     /**
-     * Adds the coach outlines (with tapered end cabs) and the bellows between them to [scene].
-     * Returns true if at least one coach was added.
+     * Adds the coach outlines (with tapered end cabs) and the bellows between them to [scene]. Returns true if at least
+     * one coach was added.
      */
     private fun addBody(
         item: Drawn,
@@ -707,11 +742,12 @@ internal class VehicleDrawing(
         val baseHeightM = (design?.height ?: 1.8) * min(2.0, widthM / body.width)
         val fill = item.fill(dark)
         val edge = item.edge(dark)
-        val baseAlpha = when {
-            item.aside -> 0.30f
-            item.dim -> 0.55f
-            else -> 1.0f
-        }
+        val baseAlpha =
+            when {
+                item.aside -> 0.30f
+                item.dim -> 0.55f
+                else -> 1.0f
+            }
 
         var emitted = false
         var prevRearX = Double.NaN
@@ -759,11 +795,12 @@ internal class VehicleDrawing(
             val under = onRails && tunnels.onTunnel(coords, frontIdx)
             val carAlpha = if (under) baseAlpha * 0.5f else baseAlpha
             // Standing, a coach is one of three strengths, as its three extrusion layers were.
-            val raisedAlpha = when {
-                item.aside -> 0.30f
-                item.dim || under -> 0.50f
-                else -> 0.96f
-            }
+            val raisedAlpha =
+                when {
+                    item.aside -> 0.30f
+                    item.dim || under -> 0.50f
+                    else -> 0.96f
+                }
             val heightM = if (under) 0.2 else baseHeightM
 
             // The coach is laid out in true metres from its rear end; the scene counts Mercator metres.
@@ -775,7 +812,13 @@ internal class VehicleDrawing(
             val curFrontX = rearX + fx * k
             val curFrontY = rearY + fy * k
             if (car > 0 && prevRearX.isFinite()) {
-                scene.bellows(curFrontX, curFrontY, prevRearX, prevRearY, if (under || prevUnder) baseAlpha * 0.5f else baseAlpha)
+                scene.bellows(
+                    curFrontX,
+                    curFrontY,
+                    prevRearX,
+                    prevRearY,
+                    if (under || prevUnder) baseAlpha * 0.5f else baseAlpha,
+                )
             }
 
             val frontCab = car == 0 && design != null
@@ -789,27 +832,48 @@ internal class VehicleDrawing(
 
             scene.car(
                 n = 4 + (if (taperedRear) 2 else 0) + (if (taperedFront) 2 else 0),
-                height = heightM.toFloat(), alpha = carAlpha, alphaRaised = raisedAlpha, fill = fill, edge = edge, under = under,
+                height = heightM.toFloat(),
+                alpha = carAlpha,
+                alphaRaised = raisedAlpha,
+                fill = fill,
+                edge = edge,
+                under = under,
             )
             var corner = 0
 
             if (taperedRear) {
                 scene.corner(corner++, rearX + (bx + sx * tipHalfW) * k, rearY + (by + sy * tipHalfW) * k)
-                scene.corner(corner++, rearX + (bx + ux * rearTaper + sx * halfW) * k, rearY + (by + uy * rearTaper + sy * halfW) * k)
+                scene.corner(
+                    corner++,
+                    rearX + (bx + ux * rearTaper + sx * halfW) * k,
+                    rearY + (by + uy * rearTaper + sy * halfW) * k,
+                )
             } else {
                 scene.corner(corner++, rearX + (bx + sx * halfW) * k, rearY + (by + sy * halfW) * k)
             }
             if (taperedFront) {
-                scene.corner(corner++, rearX + (fx - ux * frontTaper + sx * halfW) * k, rearY + (fy - uy * frontTaper + sy * halfW) * k)
+                scene.corner(
+                    corner++,
+                    rearX + (fx - ux * frontTaper + sx * halfW) * k,
+                    rearY + (fy - uy * frontTaper + sy * halfW) * k,
+                )
                 scene.corner(corner++, rearX + (fx + sx * tipHalfW) * k, rearY + (fy + sy * tipHalfW) * k)
                 scene.corner(corner++, rearX + (fx - sx * tipHalfW) * k, rearY + (fy - sy * tipHalfW) * k)
-                scene.corner(corner++, rearX + (fx - ux * frontTaper - sx * halfW) * k, rearY + (fy - uy * frontTaper - sy * halfW) * k)
+                scene.corner(
+                    corner++,
+                    rearX + (fx - ux * frontTaper - sx * halfW) * k,
+                    rearY + (fy - uy * frontTaper - sy * halfW) * k,
+                )
             } else {
                 scene.corner(corner++, rearX + (fx + sx * halfW) * k, rearY + (fy + sy * halfW) * k)
                 scene.corner(corner++, rearX + (fx - sx * halfW) * k, rearY + (fy - sy * halfW) * k)
             }
             if (taperedRear) {
-                scene.corner(corner++, rearX + (bx + ux * rearTaper - sx * halfW) * k, rearY + (by + uy * rearTaper - sy * halfW) * k)
+                scene.corner(
+                    corner++,
+                    rearX + (bx + ux * rearTaper - sx * halfW) * k,
+                    rearY + (by + uy * rearTaper - sy * halfW) * k,
+                )
                 scene.corner(corner++, rearX + (bx - sx * tipHalfW) * k, rearY + (by - sy * tipHalfW) * k)
             } else {
                 scene.corner(corner++, rearX + (bx - sx * halfW) * k, rearY + (by - sy * halfW) * k)
@@ -824,8 +888,8 @@ internal class VehicleDrawing(
     }
 
     /**
-     * On-demand tap hit-testing: projects visible vehicle anchors (and carriage joints at z >= 15)
-     * once at tap time without any per-frame projections during pans or gliding.
+     * On-demand tap hit-testing: projects visible vehicle anchors (and carriage joints at z >= 15) once at tap time
+     * without any per-frame projections during pans or gliding.
      */
     internal fun hitAt(
         point: PointF,
@@ -863,7 +927,8 @@ internal class VehicleDrawing(
 
         val aboveBody = zoom >= VehicleGlyphMetrics.BODY_MIN_ZOOM
         val usePill = zoom >= VehicleGlyphMetrics.VEH_PILL_ZOOM
-        val badgeScale = if (aboveBody) VehicleGlyphMetrics.badgeScaleAboveBody(zoom)
+        val badgeScale =
+            if (aboveBody) VehicleGlyphMetrics.badgeScaleAboveBody(zoom)
             else VehicleGlyphMetrics.iconScaleBelowBody(zoom)
         val badgeOffsetPx = (if (tilt >= 3.0) VEHICLE_BADGE_OFFSET_3D_DP else VEHICLE_BADGE_OFFSET_2D_DP) * density
         val marginDp = VehicleGlyphMetrics.BADGE_MARGIN_DP
@@ -879,14 +944,15 @@ internal class VehicleDrawing(
             val sprite = VehicleGlyphCache.badge(key, density) ?: continue
             val halfW = (sprite.widthDp - 2f * marginDp) * 0.5f * badgeScale * density
             val drawH = (sprite.heightDp - 2f * marginDp) * badgeScale * density
-            val hitBadge = if (aboveBody) {
-                val bottom = ay - badgeOffsetPx
-                val top = bottom - drawH
-                point.x in (ax - halfW)..(ax + halfW) && point.y in top..bottom
-            } else {
-                val halfH = drawH * 0.5f
-                point.x in (ax - halfW)..(ax + halfW) && point.y in (ay - halfH)..(ay + halfH)
-            }
+            val hitBadge =
+                if (aboveBody) {
+                    val bottom = ay - badgeOffsetPx
+                    val top = bottom - drawH
+                    point.x in (ax - halfW)..(ax + halfW) && point.y in top..bottom
+                } else {
+                    val halfH = drawH * 0.5f
+                    point.x in (ax - halfW)..(ax + halfW) && point.y in (ay - halfH)..(ay + halfH)
+                }
             if (hitBadge) return item.motion.vehicle
         }
 
@@ -901,11 +967,12 @@ internal class VehicleDrawing(
                 val ay = hitAnchorPixels[c * 2 + 1].toFloat()
                 if (!ax.isFinite() || !ay.isFinite()) continue
                 val sprite = VehicleGlyphCache.badge(item.iconKey(dark), density)
-                val half = if (sprite != null) {
-                    max(sprite.widthDp, sprite.heightDp) * 0.5f * badgeScale * density + 4f * density
-                } else {
-                    16f * density
-                }
+                val half =
+                    if (sprite != null) {
+                        max(sprite.widthDp, sprite.heightDp) * 0.5f * badgeScale * density + 4f * density
+                    } else {
+                        16f * density
+                    }
                 val out = hypot(point.x - ax, point.y - ay) - half
                 if (out < bestOut) {
                     bestOut = out
@@ -962,11 +1029,12 @@ internal class VehicleDrawing(
                 continue
             }
             val hitHalf = w * 0.5f + 2f * density
-            val liftPx = if (sinTilt > 0f && body.design != null) {
-                (body.design.height.toFloat() * sinTilt * pxPerMetre * 0.5f)
-            } else {
-                0f
-            }
+            val liftPx =
+                if (sinTilt > 0f && body.design != null) {
+                    (body.design.height.toFloat() * sinTilt * pxPerMetre * 0.5f)
+                } else {
+                    0f
+                }
             for (car in 0 until body.cars) {
                 val fi = off + car * 2
                 val ri = fi + 2
@@ -976,11 +1044,12 @@ internal class VehicleDrawing(
                 val ry = hitBodyPixels[ri + 1].toFloat()
                 if (!fx.isFinite() || !fy.isFinite() || !rx.isFinite() || !ry.isFinite()) continue
                 val dGround = segmentDistance(point.x, point.y, rx, ry, fx, fy) - hitHalf
-                val d = if (liftPx > 1f) {
-                    min(dGround, segmentDistance(point.x, point.y, rx, ry - liftPx, fx, fy - liftPx) - hitHalf)
-                } else {
-                    dGround
-                }
+                val d =
+                    if (liftPx > 1f) {
+                        min(dGround, segmentDistance(point.x, point.y, rx, ry - liftPx, fx, fy - liftPx) - hitHalf)
+                    } else {
+                        dGround
+                    }
                 if (d < bestOut) {
                     bestOut = d
                     best = item.motion.vehicle
@@ -1000,12 +1069,13 @@ internal class VehicleDrawing(
     }
 
     private companion object {
-        val NOTHING = VehicleStep(
-            hasVisibleVehicles = false,
-            hasAnyActiveVehicles = false,
-            hasVisibleMoving = false,
-            maxVisibleSpeedMps = 0.0,
-            nextStaticEventMs = -1L,
-        )
+        val NOTHING =
+            VehicleStep(
+                hasVisibleVehicles = false,
+                hasAnyActiveVehicles = false,
+                hasVisibleMoving = false,
+                maxVisibleSpeedMps = 0.0,
+                nextStaticEventMs = -1L,
+            )
     }
 }

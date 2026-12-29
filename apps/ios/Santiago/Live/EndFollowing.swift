@@ -11,9 +11,16 @@ struct EndFollowing: ViewModifier {
 
     func body(content: Content) -> some View {
         if let trip {
-            content.alert(Text("End following this journey?"), isPresented: $asks) { answers } message: { Text(verbatim: trip) }
+            content
+                .alert(Text("End following this journey?"), isPresented: $asks) { answers } message: {
+                    Text(verbatim: trip)
+                }
         } else {
-            content.confirmationDialog(Text("End following this journey?"), isPresented: $asks, titleVisibility: .visible) { answers }
+            content.confirmationDialog(
+                Text("End following this journey?"),
+                isPresented: $asks,
+                titleVisibility: .visible
+            ) { answers }
         }
     }
 

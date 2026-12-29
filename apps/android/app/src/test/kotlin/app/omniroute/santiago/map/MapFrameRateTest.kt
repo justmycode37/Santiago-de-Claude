@@ -21,16 +21,22 @@ class MapFrameRateTest {
         now = end
     }
 
-    private fun drive(steps: Int, every: Long = 33) = repeat(steps) { pass(every); rate.stepped() }
+    private fun drive(steps: Int, every: Long = 33) =
+        repeat(steps) {
+            pass(every)
+            rate.stepped()
+        }
 
-    @Test fun steadyStepsGiveTheHintOnce() {
+    @Test
+    fun steadyStepsGiveTheHintOnce() {
         drive(10)
         assertEquals(emptyList<Float>(), hints)
         drive(200)
         assertEquals(listOf(60f), hints)
     }
 
-    @Test fun aMapNothingMovesOnGivesItBack() {
+    @Test
+    fun aMapNothingMovesOnGivesItBack() {
         drive(60)
         pass(2_500)
         assertEquals(listOf(60f, 0f), hints)
@@ -39,17 +45,23 @@ class MapFrameRateTest {
         assertEquals(listOf(60f, 0f, 60f), hints)
     }
 
-    @Test fun slowStepsNeedNoRate() {
+    @Test
+    fun slowStepsNeedNoRate() {
         drive(60, every = 500)
         assertEquals(emptyList<Float>(), hints)
     }
 
-    @Test fun aFingerEndsItAtOnceAndForAWhile() {
+    @Test
+    fun aFingerEndsItAtOnceAndForAWhile() {
         drive(60)
         rate.busy()
         assertEquals(listOf(60f, 0f), hints)
         // Vehicles drive on while the finger moves the glass, and for a moment after.
-        repeat(50) { pass(16); rate.busy(); rate.stepped() }
+        repeat(50) {
+            pass(16)
+            rate.busy()
+            rate.stepped()
+        }
         assertEquals(listOf(60f, 0f), hints)
         drive(25)
         assertEquals(listOf(60f, 0f), hints)
@@ -57,7 +69,8 @@ class MapFrameRateTest {
         assertEquals(listOf(60f, 0f, 60f), hints)
     }
 
-    @Test fun aNewSurfaceIsToldAgain() {
+    @Test
+    fun aNewSurfaceIsToldAgain() {
         drive(60)
         rate.surfaceCreated()
         drive(60)

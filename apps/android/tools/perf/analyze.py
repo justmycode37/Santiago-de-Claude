@@ -2,6 +2,7 @@
 
 Reuses the cached trace_processor_shell from ~/.local/share/perfetto/prebuilts/ (no downloads).
 """
+
 import argparse
 import ctypes
 import glob
@@ -24,17 +25,11 @@ def open_trace(path: str) -> TraceProcessor:
         k.GetCurrentProcess.restype = ctypes.c_void_p
         k.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint]
         k.SetPriorityClass(k.GetCurrentProcess(), 0x4000)
-    shells = glob.glob(
-        os.path.expanduser("~/.local/share/perfetto/prebuilts/trace_processor_shell*.exe")
-    )
+    shells = glob.glob(os.path.expanduser("~/.local/share/perfetto/prebuilts/trace_processor_shell*.exe"))
     if not shells:
-        shells = glob.glob(
-            os.path.expanduser("~/.local/share/perfetto/prebuilts/trace_processor_shell*")
-        )
+        shells = glob.glob(os.path.expanduser("~/.local/share/perfetto/prebuilts/trace_processor_shell*"))
     if not shells:
-        raise RuntimeError(
-            "No cached trace_processor_shell found under ~/.local/share/perfetto/prebuilts/"
-        )
+        raise RuntimeError("No cached trace_processor_shell found under ~/.local/share/perfetto/prebuilts/")
     return TraceProcessor(
         trace=path,
         config=TraceProcessorConfig(bin_path=max(shells, key=os.path.getmtime)),
@@ -315,8 +310,7 @@ def analyze_trace(
         other_by_name[nm] = other_by_name.get(nm, 0.0) + ms
 
     other_threads_ms_s = {
-        k: round(v / win_s, 2)
-        for k, v in sorted(other_by_name.items(), key=lambda kv: kv[1], reverse=True)[:15]
+        k: round(v / win_s, 2) for k, v in sorted(other_by_name.items(), key=lambda kv: kv[1], reverse=True)[:15]
     }
     sf_cpu_ms = overlap_ns(sf_sched, win_a, win_b) / MS
     guest_cpu_ms = overlap_ns(guest_sched, win_a, win_b) / MS
@@ -374,10 +368,7 @@ def analyze_trace(
     gc_slices = [
         s
         for s in app_slices
-        if win_a <= s.ts <= win_b
-        and s.depth == 0
-        and gc_re.search(s.name)
-        and not s.name.startswith("Choreographer")
+        if win_a <= s.ts <= win_b and s.depth == 0 and gc_re.search(s.name) and not s.name.startswith("Choreographer")
     ]
     gc_count = len(gc_slices)
     heap_daemon_ms = sum(

@@ -1,0 +1,5 @@
+# Only the form: no rule here changes what the code says (tools/format.mts)
+--rules indent,wrap,wrapFunctionBodies,wrapArguments,wrapMultilineStatementBraces,braces,elseOnSameLine,semicolons,trailingSpace,consecutiveSpaces,consecutiveBlankLines,linebreakAtEndOfFile,spaceAroundBraces,spaceAroundBrackets,spaceAroundComments,spaceAroundGenerics,spaceAroundOperators,spaceAroundParens,spaceInsideBraces,spaceInsideBrackets,spaceInsideComments,spaceInsideGenerics,spaceInsideParens
+--indent 4
+--max-width 120
+--swift-version 6.0

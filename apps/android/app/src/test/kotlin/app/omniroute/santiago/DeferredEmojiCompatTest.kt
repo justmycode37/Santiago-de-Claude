@@ -31,7 +31,8 @@ class DeferredEmojiCompatTest {
     @get:Rule val ui = createEmptyComposeRule()
     private val host = Robolectric.buildActivity(ComponentActivity::class.java)
 
-    @After fun cleanUp() {
+    @After
+    fun cleanUp() {
         host.pause().stop().destroy()
         DeferredEmojiCompat.resetForTest()
     }
@@ -53,9 +54,13 @@ class DeferredEmojiCompatTest {
         val before = layouts
         assertTrue(before > 0)
 
-        val config = object : EmojiCompat.Config(
-            EmojiCompat.MetadataRepoLoader { callback -> callback.onLoaded(MetadataRepo.create(Typeface.DEFAULT)) },
-        ) {}
+        val config =
+            object :
+                EmojiCompat.Config(
+                    EmojiCompat.MetadataRepoLoader { callback ->
+                        callback.onLoaded(MetadataRepo.create(Typeface.DEFAULT))
+                    },
+                ) {}
         val compat = EmojiCompat.reset(config)
         DeferredEmojiCompat.initializeWith(config)
         shadowOf(Looper.getMainLooper()).idle()

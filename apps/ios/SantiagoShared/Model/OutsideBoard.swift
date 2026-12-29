@@ -25,20 +25,28 @@ nonisolated struct OutsideDeparture: Codable, Hashable, Sendable {
 
     var date: Date { Date(timeIntervalSince1970: TimeInterval(dep)) }
     var line: ShownLine { ShownLine(category: category, number: number, operator: `operator`, to: isSigned ? to : "") }
-    /// Whole minutes, rounded down, so that the planned time and the delay make the time shown.
-    var late: Int { live && aimed > 0 && dep > aimed ? Int(dep - aimed) / 60 : 0 }
+    var late: Int { live && aimed > 0 ? max(0, OutsideClock.delay(dep, aimed)) : 0 }
     var time: String { OutsideClock.hm(date) }
 
     /// All of it in one sentence, for VoiceOver.
     func spoken(_ w: OutsideWords) -> String {
         var parts = [time, "\(w.mode(line.mode)) \(line.label)", OutsideWords.fill(w.to, to)]
-        if cancelled { parts.append(w.cancelled) } else if late > 0 { parts.append(OutsideWords.fill(w.late, String(late))) }
-        if let platform { parts.append("\(w.noun(kind)) \(platform)"); if let planned { parts.append(OutsideWords.fill(w.instead, planned)) } }
+        if cancelled { parts.append(w.cancelled) } else if late > 0 { parts.append(OutsideWords.fill(
+            w.late,
+            String(late)
+        )) }
+        if let platform { parts.append("\(w.noun(kind)) \(platform)"); if let planned { parts.append(OutsideWords.fill(
+            w.instead,
+            planned
+        )) } }
         return parts.joined(separator: ", ")
     }
 }
 
 nonisolated enum OutsideClock {
+    static func delay(_ expected: UInt32, _ planned: UInt32) -> Int {
+        Int(expected / 60) - Int(planned / 60)
+    }
     private static let format: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -47,9 +55,13 @@ nonisolated enum OutsideClock {
         return f
     }()
     /// "14:05" in Swiss time, as everywhere in the app.
-    static func hm(_ d: Date) -> String { format.string(from: d) }
+    static func hm(_ d: Date) -> String {
+        format.string(from: d)
+    }
     /// From 23 to 5 o'clock, when little runs.
-    static func isNight(_ d: Date) -> Bool { Int(hm(d).prefix(2)).map { $0 >= 23 || $0 < 5 } ?? false }
+    static func isNight(_ d: Date) -> Bool {
+        Int(hm(d).prefix(2)).map { $0 >= 23 || $0 < 5 } ?? false
+    }
 }
 
 /// A stop's board as a widget keeps it: the last answer, when it came, and what has gone wrong since.
@@ -71,13 +83,23 @@ nonisolated struct KeptBoard: Codable, Equatable, Sendable {
     func after(_ answer: Result<[OutsideDeparture], Error>, now: Date) -> KeptBoard {
         switch answer {
         case .success(let d):
-            var b = KeptBoard(departures: d.filter { $0.date < now.addingTimeInterval(Self.keepsS) }, at: now, tried: now)
+            var b = KeptBoard(
+                departures: d.filter { $0.date < now.addingTimeInterval(Self.keepsS) },
+                at: now,
+                tried: now
+            )
             let old = upcoming(now), new = b.upcoming(now)
             if fails == 0, at != nil, new.count >= old.count, zip(old, new).allSatisfy(==) { b.same = same + 1 }
             return b
         case .failure(let e):
             var b = self
-            (b.tried, b.fails, b.isUnknown, b.isOffline, b.same) = (now, fails + 1, (e as? OutsideBoardError) == .unknownStop, e is URLError, 0)
+            (b.tried, b.fails, b.isUnknown, b.isOffline, b.same) = (
+                now,
+                fails + 1,
+                (e as? OutsideBoardError) == .unknownStop,
+                e is URLError,
+                0
+            )
             return b
         }
     }
@@ -85,7 +107,10 @@ nonisolated struct KeptBoard: Codable, Equatable, Sendable {
     static let keepsS = 12 * 3600.0
 
     /// Those not gone yet, soonest first; one leaving now stays half a minute.
-    func upcoming(_ now: Date) -> [OutsideDeparture] { departures.filter { $0.date >= now.addingTimeInterval(-Self.staysS) }.sorted { $0.dep < $1.dep } }
+    func upcoming(_ now: Date) -> [OutsideDeparture] {
+        departures
+            .filter { $0.date >= now.addingTimeInterval(-Self.staysS) }.sorted { $0.dep < $1.dep }
+    }
     static let staysS = 30.0
 
     // MARK: What it says
@@ -98,7 +123,10 @@ nonisolated struct KeptBoard: Codable, Equatable, Sendable {
         return time.map { OutsideWords.fill(w.asOf, $0) } ?? ""
     }
     /// In place of the departures, where none is left to show.
-    func empty(_ w: OutsideWords) -> String { isUnknown ? w.unknown : fails > 0 || at == nil ? w.failed : departures.isEmpty ? w.noDepartures : w.ranOut }
+    func empty(_ w: OutsideWords) -> String {
+        isUnknown ? w.unknown : fails > 0 || at == nil ? w.failed : departures
+            .isEmpty ? w.noDepartures : w.ranOut
+    }
 
     // MARK: When
 
@@ -134,7 +162,11 @@ nonisolated struct KeptBoard: Codable, Equatable, Sendable {
         let least = next.contains(where: \.live) ? 20 * 60.0 : 30 * 60
         let every = OutsideClock.isNight(now) ? hour : min(least + Double(same) * 600, hour)
         let ends = last.date.timeIntervalSince(now) + Self.staysS
-        return now.addingTimeInterval(max(least, min(every, ends), min(first.date.timeIntervalSince(now) - 1800, 3 * hour)))
+        return now.addingTimeInterval(max(
+            least,
+            min(every, ends),
+            min(first.date.timeIntervalSince(now) - 1800, 3 * hour)
+        ))
     }
 }
 
@@ -145,16 +177,21 @@ nonisolated enum OutsideBoardError: Error, Equatable {
     case noAnswer(String)
 }
 
-/// Engine/Departures as the widgets ask it: one gRPC-Web call, its protobuf written and read here (android-web's BoardWidget.java does the same).
+/// Engine/Departures as the widgets ask it: one gRPC-Web call, its protobuf written and read here.
 nonisolated enum OutsideBoard {
     static let limit: UInt32 = 200
     static let timeoutS = 10.0
     static let maxBytes = 1_000_000
 
     /// A stop's departures; the id that it has as part of a station first, then the one it has by itself.
-    static func load(_ stop: OutsideStop, engine: String, send: (URLRequest) async throws -> (Data, URLResponse) = send) async -> Result<[OutsideDeparture], Error> {
+    static func load(
+        _ stop: OutsideStop,
+        engine: String,
+        send: (URLRequest) async throws -> (Data, URLResponse) = send
+    ) async -> Result<[OutsideDeparture], Error> {
         for station in stop.stations {
-            guard let request = request(station: station, engine: engine) else { return .failure(OutsideBoardError.noAnswer("no address")) }
+            guard let request = request(station: station, engine: engine)
+            else { return .failure(OutsideBoardError.noAnswer("no address")) }
             do {
                 let (data, response) = try await send(request)
                 return .success(try read(data, response))
@@ -166,7 +203,12 @@ nonisolated enum OutsideBoard {
     /// Nothing of it is kept on disk, and no cookie follows.
     static func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
         let config = URLSessionConfiguration.ephemeral
-        (config.urlCache, config.httpShouldSetCookies, config.httpCookieAcceptPolicy, config.waitsForConnectivity) = (nil, false, .never, false)
+        (config.urlCache, config.httpShouldSetCookies, config.httpCookieAcceptPolicy, config.waitsForConnectivity) = (
+            nil,
+            false,
+            .never,
+            false
+        )
         config.timeoutIntervalForResource = timeoutS
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
@@ -194,18 +236,26 @@ nonisolated enum OutsideBoard {
 
     /// One call of the engine's.
     static func request(_ call: String, _ message: PbWriter, engine: String) -> URLRequest? {
-        guard let base = URL(string: engine), let scheme = base.scheme, ["http", "https"].contains(scheme), base.host() != nil else { return nil }
+        guard let base = URL(string: engine), let scheme = base.scheme, ["http", "https"].contains(scheme),
+              base.host() != nil else { return nil }
         var r = URLRequest(url: base.appending(path: "kante.v1.Engine/\(call)"), timeoutInterval: timeoutS)
         r.httpMethod = "POST"
         r.setValue("application/grpc-web+proto", forHTTPHeaderField: "Content-Type")
         r.setValue("application/grpc-web+proto", forHTTPHeaderField: "Accept")
         r.setValue("1", forHTTPHeaderField: "X-Grpc-Web")
         let n = message.bytes.count
-        r.httpBody = Data([0, UInt8(n >> 24 & 255), UInt8(n >> 16 & 255), UInt8(n >> 8 & 255), UInt8(n & 255)] + message.bytes)
+        r
+            .httpBody =
+            Data([0, UInt8(n >> 24 & 255), UInt8(n >> 16 & 255), UInt8(n >> 8 & 255), UInt8(n & 255)] + message.bytes)
         return r
     }
 
-    static func read(_ data: Data, _ response: URLResponse) throws -> [OutsideDeparture] { try departures(try message(data, response)) }
+    static func read(_ data: Data, _ response: URLResponse) throws -> [OutsideDeparture] {
+        try departures(try message(
+            data,
+            response
+        ))
+    }
 
     /// The message of an answer, whatever was asked.
     static func message(_ data: Data, _ response: URLResponse) throws -> ArraySlice<UInt8> {
@@ -213,7 +263,8 @@ nonisolated enum OutsideBoard {
         try check(http.value(forHTTPHeaderField: "grpc-status"))
         guard http.statusCode == 200 else { throw OutsideBoardError.noAnswer("HTTP \(http.statusCode)") }
         // (not the engine: a Wi-Fi's sign-in page, say)
-        guard http.value(forHTTPHeaderField: "Content-Type")?.lowercased().hasPrefix("application/grpc-web") == true, data.count <= maxBytes else { throw OutsideBoardError.noAnswer("not the engine's") }
+        guard http.value(forHTTPHeaderField: "Content-Type")?.lowercased().hasPrefix("application/grpc-web") == true,
+              data.count <= maxBytes else { throw OutsideBoardError.noAnswer("not the engine's") }
         return try message(in: [UInt8](data))
     }
 
@@ -227,14 +278,16 @@ nonisolated enum OutsideBoard {
     static func message(in body: [UInt8]) throws -> ArraySlice<UInt8> {
         var at = 0, message: ArraySlice<UInt8>?, isWhole = false
         while body.count - at >= 5 {
-            let length = body[at + 1...at + 4].reduce(0) { $0 << 8 | Int($1) }, from = at + 5
+            let length = body[at + 1 ... at + 4].reduce(0) { $0 << 8 | Int($1) }, from = at + 5
             guard length <= body.count - from else { break }
-            let bytes = body[from..<from + length]
+            let bytes = body[from ..< from + length]
             if body[at] & 0x80 != 0 {
                 isWhole = true
                 for line in String(decoding: bytes, as: UTF8.self).split(whereSeparator: \.isNewline) {
                     let kv = line.split(separator: ":", maxSplits: 1)
-                    if kv.count == 2, kv[0].trimmingCharacters(in: .whitespaces).lowercased() == "grpc-status" { try check(String(kv[1])) }
+                    if kv.count == 2,
+                       kv[0].trimmingCharacters(in: .whitespaces)
+                           .lowercased() == "grpc-status" { try check(String(kv[1])) }
                 }
             } else if message == nil { message = bytes }
             at = from + length
@@ -255,7 +308,11 @@ nonisolated enum OutsideBoard {
             default: break
             }
         }
-        return try raw.map { try OutsideDeparture($0, quays: quays) }.enumerated().sorted { ($0.element.dep, $0.offset) < ($1.element.dep, $1.offset) }.map(\.element)
+        return try raw.map { try OutsideDeparture($0, quays: quays) }.enumerated()
+            .sorted { ($0.element.dep, $0.offset) < (
+                $1.element.dep,
+                $1.offset
+            ) }.map(\.element)
     }
 
     /// Quay: id 1, label 5, sectors 6, precision 9 (3: only the station is known).
@@ -282,7 +339,8 @@ nonisolated extension OutsideDeparture {
     /// planned_label 12, towards 13.
     fileprivate init(_ message: PbReader, quays: [String: OutsideBoard.Quay]) throws {
         var r = message
-        var name = "", own = "", mode: UInt64 = 0, op = "", headsign = "", towards = "", trip = "", quayID = "", plannedLabel = ""
+        var name = "", own = "", mode: UInt64 = 0, op = "", headsign = "", towards = "", trip = "", quayID = "",
+            plannedLabel = ""
         var dep: UInt64 = 0, aimed: UInt64 = 0, live = false, cancelled = false
         while let f = try r.next() {
             switch f.number {
@@ -310,15 +368,28 @@ nonisolated extension OutsideDeparture {
             }
         }
         // (the line as the badges read it, and the platform: as `DepartureBoard.board` has them)
-        let upper = own.uppercased(), cat = LineColors.shownCategory(as: LineMode(engine: mode), upper), road = mode == 2 || mode == 3
-        let rest = !road && !cat.isEmpty && cat == upper && name.uppercased().hasPrefix(cat.uppercased()) ? String(name.dropFirst(cat.count)).trimmingCharacters(in: .whitespaces) : name
+        let upper = own.uppercased(), cat = LineColors.shownCategory(as: LineMode(engine: mode), upper),
+            road = mode == 2 || mode == 3
+        let rest = !road && !cat.isEmpty && cat == upper && name.uppercased()
+            .hasPrefix(cat.uppercased()) ? String(name.dropFirst(cat.count)).trimmingCharacters(in: .whitespaces) : name
         let quay = quays[quayID], label = quay?.label ?? ""
         var platform: String?
         if let quay, !label.isEmpty, quay.precision != OutsideBoard.Quay.stationOnly { platform = label + quay.sectors }
-        self.init(dep: UInt32(clamping: dep), aimed: UInt32(clamping: aimed), live: live, cancelled: cancelled, category: cat, number: !rest.isEmpty ? rest : road ? "" : trip, operator: op,
-                  to: headsign.isEmpty ? towards : headsign, platform: platform,
-                  planned: !plannedLabel.isEmpty && PlatformPack.platformKey(plannedLabel) != PlatformPack.platformKey(label) ? plannedLabel : nil,
-                  kind: mode == 5 ? .pier : [2, 3, 4, 10].contains(mode) ? .bay : .platform, isSigned: !headsign.isEmpty)
+        self.init(
+            dep: UInt32(clamping: dep),
+            aimed: UInt32(clamping: aimed),
+            live: live,
+            cancelled: cancelled,
+            category: cat,
+            number: !rest.isEmpty ? rest : road ? "" : trip,
+            operator: op,
+            to: headsign.isEmpty ? towards : headsign,
+            platform: platform,
+            planned: !plannedLabel.isEmpty && PlatformPack.platformKey(plannedLabel) != PlatformPack
+                .platformKey(label) ? plannedLabel : nil,
+            kind: mode == 5 ? .pier : [2, 3, 4, 10].contains(mode) ? .bay : .platform,
+            isSigned: !headsign.isEmpty
+        )
     }
 }
 
@@ -347,8 +418,12 @@ nonisolated struct PbReader {
         var varint: UInt64 = 0
         /// The bytes of a text or a message.
         var bytes: ArraySlice<UInt8>?
-        func string() throws -> String { String(decoding: try payload(), as: UTF8.self) }
-        func message() throws -> PbReader { PbReader(try payload()) }
+        func string() throws -> String {
+            String(decoding: try payload(), as: UTF8.self)
+        }
+        func message() throws -> PbReader {
+            PbReader(try payload())
+        }
         private func payload() throws -> ArraySlice<UInt8> {
             guard let bytes else { throw OutsideBoardError.noAnswer("broken") }
             return bytes
@@ -356,7 +431,9 @@ nonisolated struct PbReader {
     }
 
     private var rest: ArraySlice<UInt8>
-    init(_ bytes: ArraySlice<UInt8>) { rest = bytes }
+    init(_ bytes: ArraySlice<UInt8>) {
+        rest = bytes
+    }
 
     mutating func next() throws -> Field? {
         guard !rest.isEmpty else { return nil }
@@ -389,7 +466,9 @@ nonisolated struct PbReader {
 
 nonisolated struct PbWriter {
     private(set) var bytes: [UInt8] = []
-    mutating func varint(_ field: Int, _ value: UInt64) { put(UInt64(field << 3)); put(value) }
+    mutating func varint(_ field: Int, _ value: UInt64) {
+        put(UInt64(field << 3)); put(value)
+    }
     mutating func string(_ field: Int, _ s: String) {
         let utf8 = Array(s.utf8)
         put(UInt64(field << 3 | 2))

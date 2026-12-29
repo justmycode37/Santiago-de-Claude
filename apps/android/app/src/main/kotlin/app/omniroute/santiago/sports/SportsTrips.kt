@@ -6,14 +6,15 @@ import kotlin.math.ceil
 import kotlin.math.floor
 
 /**
- * "Ski down" / "Ride down" and "Ski there" / "Ride there" (apps/web/src/extensions/ski/index.ts, mtb/index.ts, ski/route.ts): on a
- * mountain, the journeys to a place outside the area begin with the lifts down; skiing (riding) down to where they leave the
- * lifts, and on by public transport from there, is often quicker. To a place on the slopes, the journeys may end with a long
- * walk from a lift: the journeys to a lift's top and skiing (riding) on from there may arrive first.
+ * "Ski down" / "Ride down" and "Ski there" / "Ride there" (apps/web/src/extensions/ski/index.ts, mtb/index.ts,
+ * ski/route.ts): on a mountain, the journeys to a place outside the area begin with the lifts down; skiing (riding)
+ * down to where they leave the lifts, and on by public transport from there, is often quicker. To a place on the
+ * slopes, the journeys may end with a long walk from a lift: the journeys to a lift's top and skiing (riding) on from
+ * there may arrive first.
  *
- * This file is the part that does not need the journey planner: which stop the journeys reach the valley at, the way down to
- * it, which top stations to plan journeys to, and the times. The journey list asks it, plans the journeys it names, and
- * compares their arrivals (see [SportsTrips.bestThere]). Nothing here leaves the device.
+ * This file is the part that does not need the journey planner: which stop the journeys reach the valley at, the way
+ * down to it, which top stations to plan journeys to, and the times. The journey list asks it, plans the journeys it
+ * names, and compares their arrivals (see [SportsTrips.bestThere]). Nothing here leaves the device.
  */
 object SportsTrips {
     private val ZURICH: ZoneId = ZoneId.of("Europe/Zurich")
@@ -28,15 +29,25 @@ object SportsTrips {
     /** A walk at the end of the journeys there this short: they get there already (no Ski there worked out), s. */
     const val THERE_WALK_S = 5 * 60.0
 
-    /** A part of a journey as these read it: a walk, or a ride (`cable`: the timetable's cable car, gondola or funicular) to a stop. */
-    data class Part(val walk: Boolean, val cable: Boolean = false, val toName: String = "", val toAt: LngLat? = null, val seconds: Double = 0.0)
+    /**
+     * A part of a journey as these read it: a walk, or a ride (`cable`: the timetable's cable car, gondola or
+     * funicular) to a stop.
+     */
+    data class Part(
+        val walk: Boolean,
+        val cable: Boolean = false,
+        val toName: String = "",
+        val toAt: LngLat? = null,
+        val seconds: Double = 0.0,
+    )
 
     /** The stop where the journeys reach the valley, its name and where it is. */
     data class Stop(val name: String, val at: LngLat)
 
     /**
-     * Where the journeys ride down to the valley: the stop at which the first of them that starts with a lift gets off it,
-     * after any more lifts straight after it (a cable car, then a gondola: one way down). Null: none starts with a lift.
+     * Where the journeys ride down to the valley: the stop at which the first of them that starts with a lift gets off
+     * it, after any more lifts straight after it (a cable car, then a gondola: one way down). Null: none starts with a
+     * lift.
      */
     fun valleyStop(journeys: List<List<Part>>): Stop? {
         for (j in journeys) {
@@ -52,16 +63,20 @@ object SportsTrips {
         return null
     }
 
-    /** The way down to the valley stop, the time with its buffer to the whole minute (`s`), and the time on the way as shown (`moving`). */
+    /**
+     * The way down to the valley stop, the time with its buffer to the whole minute (`s`), and the time on the way as
+     * shown (`moving`).
+     */
     class Down(val area: AreaInfo, val valley: Stop, val route: Route, val s: Double, val moving: Double)
 
     /** The time on skis or the bike with a buffer, to the whole minute, s. */
     fun withBuffer(s: Double, buffer: Double) = ceil((s + buffer) / 60) * 60
 
     /**
-     * Ski down / Ride down for a trip from `origin` to `dest`: from the area (boxes overlap: any there, nearest first) to a place
-     * outside them, the way down to the valley stop of the journeys, on skis (or by bike) only, ending on a run or trail (not a
-     * walk down from a lift). Null: no such way, or the trip does not start in an area or ends in one.
+     * Ski down / Ride down for a trip from `origin` to `dest`: from the area (boxes overlap: any there, nearest first)
+     * to a place outside them, the way down to the valley stop of the journeys, on skis (or by bike) only, ending on a
+     * run or trail (not a walk down from a lift). Null: no such way, or the trip does not start in an area or ends in
+     * one.
      *
      * @param areas the sport's areas (areas.json); `load` reads one (the app's own files, nothing fetched).
      * @param kmh the speed in use (the ski speed, or the bike preset's / the measured one with `climb`).
@@ -86,22 +101,34 @@ object SportsTrips {
         for (a in holding) load(a)?.let { loaded[a.id] = it }
         for (info in areasAt(holding, loaded, origin.lon, origin.lat, REACH_M)) {
             val area = loaded[info.id] ?: continue
-            val r = if (sport == Sport.SKI) SkiRouter.options(area, origin, stop.at, kmh, waits?.invoke(info, area), skisDown = true).lastOrNull()
-            else MtbRouter.options(area, origin, stop.at, kmh, climb, noLiftDown = true).lastOrNull()
+            val r =
+                if (sport == Sport.SKI)
+                    SkiRouter.options(area, origin, stop.at, kmh, waits?.invoke(info, area), skisDown = true)
+                        .lastOrNull()
+                else MtbRouter.options(area, origin, stop.at, kmh, climb, noLiftDown = true).lastOrNull()
             if (r == null || r.legs.lastOrNull { it.kind != LegKind.WALK }?.kind != LegKind.TRACK) continue
-            return Down(info, stop, r, withBuffer(r.s, if (sport == Sport.SKI) SKI_DOWN_BUFFER_S else BIKE_BUFFER_S), r.s)
+            return Down(
+                info,
+                stop,
+                r,
+                withBuffer(r.s, if (sport == Sport.SKI) SKI_DOWN_BUFFER_S else BIKE_BUFFER_S),
+                r.s,
+            )
         }
         return null
     }
 
-    /** A top station to plan journeys to, and the time on skis (bike) from it to the place, as shown and with its buffer. */
+    /**
+     * A top station to plan journeys to, and the time on skis (bike) from it to the place, as shown and with its
+     * buffer.
+     */
     class Top(val area: AreaInfo, val at: LngLat, val moving: Double, val s: Double)
 
     /**
-     * Ski there / Ride there for a trip to `dest` on the slopes (or near a bike area's trails) from outside the area: the top
-     * stations to plan journeys to, quickest first (at most 3), each with the time on from it. Empty when the trip starts in
-     * the area, the place is not on the slopes, or the journeys there end with a walk of THERE_WALK_S or less (`lastWalkS`).
-     * Plan the journeys to each [Top.at], then pass them to [bestThere].
+     * Ski there / Ride there for a trip to `dest` on the slopes (or near a bike area's trails) from outside the area:
+     * the top stations to plan journeys to, quickest first (at most 3), each with the time on from it. Empty when the
+     * trip starts in the area, the place is not on the slopes, or the journeys there end with a walk of THERE_WALK_S or
+     * less (`lastWalkS`). Plan the journeys to each [Top.at], then pass them to [bestThere].
      */
     suspend fun there(
         sport: Sport,
@@ -151,14 +178,17 @@ object SportsTrips {
     /** A journey to a top station as bestThere() reads it: when its ride ends (ms) and where its last stop is. */
     data class Arrival(val rideEndMs: Long, val lastStop: LngLat?)
 
-    /** The quickest: to a top station by `journey` (an index into the top's list), then on skis (bike), arriving at `arriveMs`. */
+    /**
+     * The quickest: to a top station by `journey` (an index into the top's list), then on skis (bike), arriving at
+     * `arriveMs`.
+     */
     data class Best(val top: Top, val journey: Int, val arriveMs: Long)
 
     /**
-     * Of the journeys planned to each top (`byTop[i]` for `tops[i]`), the one that, with the way on from its last stop, arrives
-     * first; null unless it arrives a minute or more before the direct journeys do (`directArriveMs`, null: none).
-     * `onFrom` gives the way on from a journey's last stop (null: none); by default the top's own time when the stop is within
-     * REACH_M of it.
+     * Of the journeys planned to each top (`byTop[i]` for `tops[i]`), the one that, with the way on from its last stop,
+     * arrives first; null unless it arrives a minute or more before the direct journeys do (`directArriveMs`, null:
+     * none). `onFrom` gives the way on from a journey's last stop (null: none); by default the top's own time when the
+     * stop is within REACH_M of it.
      */
     fun bestThere(
         tops: List<Top>,
@@ -186,10 +216,15 @@ object SportsTrips {
     fun downAt(askedMs: Long?, nowMs: Long, s: Double): Long =
         (ceil((askedAt(askedMs, nowMs) + s * 1000) / 60_000.0) * 60_000).toLong()
 
-    /** When a Ski down trip really starts: the journey's departure less the way down with its buffer, to the minute before, ms. */
+    /**
+     * When a Ski down trip really starts: the journey's departure less the way down with its buffer, to the minute
+     * before, ms.
+     */
     fun startMs(departMs: Long, d: Down): Long = (floor((departMs - d.s * 1000) / 60_000.0) * 60_000).toLong()
 
-    /** Ski rows only in ski season (December to April, Swiss time), bike rows only outside it when both add-ons are on. */
+    /**
+     * Ski rows only in ski season (December to April, Swiss time), bike rows only outside it when both add-ons are on.
+     */
     fun skiSeason(ms: Long): Boolean {
         val m = Instant.ofEpochMilli(ms).atZone(ZURICH).monthValue
         return m == 12 || m <= 4
@@ -200,12 +235,16 @@ object SportsTrips {
 }
 
 /**
- * What a [SportsTripRequest] asks the sheet for: a journey's way ([JOURNEY]: both ends given), or a place of an ordinary place
- * card or a long press (apps/web/src/extensions/ski/index.ts, mtb/index.ts: "Ski route", "Ski here" / "Ride here" and the start-here
- * buttons): the route [TO_PLACE] it (from you, when you are in the area, else the start is picked next), or [FROM_PLACE] it
- * (the end is picked next).
+ * What a [SportsTripRequest] asks the sheet for: a journey's way ([JOURNEY]: both ends given), or a place of an
+ * ordinary place card or a long press (apps/web/src/extensions/ski/index.ts, mtb/index.ts: "Ski route", "Ski here" /
+ * "Ride here" and the start-here buttons): the route [TO_PLACE] it (from you, when you are in the area, else the start
+ * is picked next), or [FROM_PLACE] it (the end is picked next).
  */
-enum class TripRole { JOURNEY, TO_PLACE, FROM_PLACE }
+enum class TripRole {
+    JOURNEY,
+    TO_PLACE,
+    FROM_PLACE,
+}
 
 /** A journey's way on skis or by bike for the sports sheet to open (its `trip` parameter): a new `id` each time. */
 data class SportsTripRequest(
@@ -218,7 +257,10 @@ data class SportsTripRequest(
     val toTitle: String,
     /** Ski down / Ride down: no lift ridden down. */
     val downOnly: Boolean,
-    /** A place's route instead of a journey's way: then `from` and `to` are both the place and `areaId` may be empty (the sheet picks the area). */
+    /**
+     * A place's route instead of a journey's way: then `from` and `to` are both the place and `areaId` may be empty
+     * (the sheet picks the area).
+     */
     val role: TripRole = TripRole.JOURNEY,
 ) {
     companion object {
@@ -227,7 +269,10 @@ data class SportsTripRequest(
         /** A new id for a request made here (never the same twice). */
         fun nextId(): Long = ids.incrementAndGet()
 
-        /** The way to a place of an ordinary place card or a long press: from you if you are in the area, else a start to pick. */
+        /**
+         * The way to a place of an ordinary place card or a long press: from you if you are in the area, else a start
+         * to pick.
+         */
         fun toPlace(bike: Boolean, at: LngLat, title: String, areaId: String = "", id: Long = nextId()) =
             SportsTripRequest(id, bike, areaId, at, title, at, title, downOnly = false, role = TripRole.TO_PLACE)
 

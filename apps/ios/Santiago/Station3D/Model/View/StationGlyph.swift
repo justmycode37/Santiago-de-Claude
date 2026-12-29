@@ -14,12 +14,19 @@ nonisolated enum StationGlyph {
         }
     }
     static let escalatorUp = "escalator.up", escalatorDown = "escalator.down"
-    static func isDrawn(_ name: String) -> Bool { name == escalatorUp || name == escalatorDown }
+    static func isDrawn(_ name: String) -> Bool {
+        name == escalatorUp || name == escalatorDown
+    }
 
     /// The escalator's strokes in a square of side `s`, y down.
     static func escalator(down: Bool, side s: CGFloat) -> CGPath {
         let p = CGMutablePath()
-        func line(_ pts: [(CGFloat, CGFloat)]) { p.addLines(between: pts.map { CGPoint(x: (down ? 24 - $0.0 : $0.0) * s / 24, y: $0.1 * s / 24) }) }
+        func line(_ pts: [(CGFloat, CGFloat)]) {
+            p.addLines(between: pts.map { CGPoint(
+                x: (down ? 24 - $0.0 : $0.0) * s / 24,
+                y: $0.1 * s / 24
+            ) })
+        }
         line([(2, 20), (6.5, 20), (17, 9), (22, 9)])
         // (the arrow over it, the way it runs)
         line([(4, 13), (11, 5.7)])

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,6 +77,7 @@ import app.omniroute.santiago.board.formatSwissTime
 import app.omniroute.santiago.board.rememberBoardPalette
 import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.lineLabel
+import app.omniroute.santiago.journeys.shownMinutes
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.live.backoffWithJitterMs
@@ -89,7 +91,7 @@ import app.omniroute.santiago.ui.glass.GlassDayColors
 import app.omniroute.santiago.ui.glass.LiquidGlassTokens
 import app.omniroute.santiago.ui.glass.liquidGlassSurface
 import app.omniroute.santiago.ui.tr
-import androidx.compose.material3.MaterialTheme
+import java.io.IOException
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Place
@@ -98,6 +100,7 @@ import kante.v1.Trip
 import kante.v1.TripRequest
 import kante.v1.Vehicle
 import kante.v1.VehiclesResponse
+import kotlin.math.roundToInt
 import kotlin.random.Random
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
@@ -108,12 +111,10 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.io.IOException
-import kotlin.math.roundToInt
 
 /**
- * Polls trip updates for the vehicle explorer card only while online, stops once the trip ends,
- * and backs off exponentially with jitter on consecutive I/O failures.
+ * Polls trip updates for the vehicle explorer card only while online, stops once the trip ends, and backs off
+ * exponentially with jitter on consecutive I/O failures.
  */
 internal suspend fun runExplorerTripPolling(
     online: Flow<Boolean>,
@@ -143,21 +144,22 @@ internal suspend fun runExplorerTripPolling(
                 wasOffline = false
                 var failures = 0
                 while (currentCoroutineContext().isActive) {
-                    val waitMs = try {
-                        val fresh = fetch()
-                        failures = 0
-                        onAnswer(fresh)
-                        if (isEnded(fresh)) {
-                            this@launch.cancel()
-                            return@collectLatest
+                    val waitMs =
+                        try {
+                            val fresh = fetch()
+                            failures = 0
+                            onAnswer(fresh)
+                            if (isEnded(fresh)) {
+                                this@launch.cancel()
+                                return@collectLatest
+                            }
+                            intervalMs
+                        } catch (_: IOException) {
+                            onFailed()
+                            val ms = backoffWithJitterMs(failures, intervalMs, maxBackoffMs, randomUnit = randomUnit)
+                            failures = (failures + 1).coerceAtMost(4)
+                            ms
                         }
-                        intervalMs
-                    } catch (_: IOException) {
-                        onFailed()
-                        val ms = backoffWithJitterMs(failures, intervalMs, maxBackoffMs, randomUnit = randomUnit)
-                        failures = (failures + 1).coerceAtMost(4)
-                        ms
-                    }
                     delay(waitMs)
                 }
             }
@@ -176,13 +178,12 @@ private class VehicleClockFloor(
 )
 
 /**
- * Computes the monotonic evaluation clock for the card from the timer-driven [clock], the latest
- * input-change sample [sampled], and timestamps already carried by the active selection, line,
- * fleet source, and trip answer.
+ * Computes the monotonic evaluation clock for the card from the timer-driven [clock], the latest input-change sample
+ * [sampled], and timestamps already carried by the active selection, line, fleet source, and trip answer.
  *
- * Advancing with sufficiently current source/answer time prevents a long fresh stream from leaving
- * `clock` frozen at session start and reviving an expired seed or stale onward leg when the vehicle
- * later disappears from the stream, without restoring per-frame or 1 s full-card ticks.
+ * Advancing with sufficiently current source/answer time prevents a long fresh stream from leaving `clock` frozen at
+ * session start and reviving an expired seed or stale onward leg when the vehicle later disappears from the stream,
+ * without restoring per-frame or 1 s full-card ticks.
  */
 internal fun effectiveVehicleCardClock(
     clock: VehicleCardClock,
@@ -221,9 +222,9 @@ internal fun effectiveVehicleCardClock(
 }
 
 /**
- * Ensures an overlay handed to the map can never publish an already-expired focus vehicle or
- * expired line peer fleet even if composition runs before the wake timer updates [VehicleCardClock].
- * Returns the same instance when nothing is expired to preserve overlay publish deduplication.
+ * Ensures an overlay handed to the map can never publish an already-expired focus vehicle or expired line peer fleet
+ * even if composition runs before the wake timer updates [VehicleCardClock]. Returns the same instance when nothing is
+ * expired to preserve overlay publish deduplication.
  */
 internal fun sanitizeVehicleOverlay(
     overlay: VehicleOverlay,
@@ -241,10 +242,10 @@ internal fun sanitizeVehicleOverlay(
 }
 
 /**
- * Exact milliseconds until the next discrete state boundary in [VehicleSelection.activeAt],
- * [lineReport], or [vehicleReport]. Sleeping until the next real transition (rather than ticking
- * every 1 s) prevents full-card per-second recompositions while preserving exact dim/expiry/onward
- * transitions. Returns null when no future time threshold can alter the derived state.
+ * Exact milliseconds until the next discrete state boundary in [VehicleSelection.activeAt], [lineReport], or
+ * [vehicleReport]. Sleeping until the next real transition (rather than ticking every 1 s) prevents full-card
+ * per-second recompositions while preserving exact dim/expiry/onward transitions. Returns null when no future time
+ * threshold can alter the derived state.
  */
 internal fun nextVehicleStateWakeMs(
     selection: VehicleSelection?,
@@ -281,11 +282,15 @@ internal fun nextVehicleStateWakeMs(
         val effectiveTrip = (answer ?: active.trip)?.takeIf { it.trip.key == active.key }
         val cancelled = effectiveTrip?.trip?.cancelled ?: active.cancelled
         if (!cancelled) {
-            val liveMarker = source?.vehicles?.firstOrNull {
-                it.tripId == active.key.tripId &&
-                    it.serviceDate == active.key.serviceDate &&
-                    it.location != null
-            }?.let { TimedVehicle(it, source.time, source.received) }
+            val liveMarker =
+                source
+                    ?.vehicles
+                    ?.firstOrNull {
+                        it.tripId == active.key.tripId &&
+                            it.serviceDate == active.key.serviceDate &&
+                            it.location != null
+                    }
+                    ?.let { TimedVehicle(it, source.time, source.received) }
             val effectiveMarker = listOfNotNull(liveMarker, active.seed).maxByOrNull { it.received }
             if (effectiveMarker != null) {
                 considerReceipt(effectiveMarker.received, VEHICLE_DIM_MS)
@@ -323,10 +328,11 @@ private inline fun considerOnwardSwitch(
     consider: (Long) -> Unit,
 ) {
     if (vehicle.hasOnward() && vehicle.from != vehicle.to) {
-        val switchSec = maxOf(
-            vehicle.onward.dep.toUInt().toLong(),
-            vehicle.arr.toUInt().toLong(),
-        )
+        val switchSec =
+            maxOf(
+                vehicle.onward.dep.toUInt().toLong(),
+                vehicle.arr.toUInt().toLong(),
+            )
         if (switchSec > nowSec) {
             consider((switchSec - nowSec) * 1_000L)
         }
@@ -334,8 +340,8 @@ private inline fun considerOnwardSwitch(
 }
 
 /**
- * Computes the rounded-up ETA minutes (`0..120`, where `0` renders as `"Now"`), or null when the
- * stop timestamp has passed or is > 120 minutes away.
+ * Computes the rounded-up ETA minutes (`0..120`, where `0` renders as `"Now"`), or null when the stop timestamp has
+ * passed or is > 120 minutes away.
  */
 internal fun computeStopEtaMinutes(stopTimeSec: Long, nowSec: Long): Long? {
     if (stopTimeSec < nowSec) return null
@@ -344,8 +350,8 @@ internal fun computeStopEtaMinutes(stopTimeSec: Long, nowSec: Long): Long? {
 }
 
 /**
- * Exact milliseconds until [computeStopEtaMinutes] changes value (once per minute boundary, plus
- * 1 s after `0` to hide `"Now"`), or null once [stopTimeSec] has passed.
+ * Exact milliseconds until [computeStopEtaMinutes] changes value (once per minute boundary, plus 1 s after `0` to hide
+ * `"Now"`), or null once [stopTimeSec] has passed.
  */
 internal fun nextStopEtaWakeMs(stopTimeSec: Long, nowSec: Long): Long? {
     if (nowSec > stopTimeSec) return null
@@ -360,54 +366,56 @@ internal fun nextStopEtaWakeMs(stopTimeSec: Long, nowSec: Long): Long? {
 internal val VEHICLE_LIGHT_GLASS_SURFACE = GlassDayColors.Surface
 
 /**
- * High-contrast [BoardPalette] for opt-in Liquid Glass [VehicleExplorerCard] surfaces.
- * Defaults to dark glass (`light = false`); `light = true` pairs crisp navy ink (`#1A1D21`) and
- * secondary `#3F434B` with luminous frosted inner cards so text clears 4.5:1 and controls clear
- * 3:1 across black, busy, and bright maps.
+ * High-contrast [BoardPalette] for opt-in Liquid Glass [VehicleExplorerCard] surfaces. Defaults to dark glass (`light =
+ * false`); `light = true` pairs crisp navy ink (`#1A1D21`) and secondary `#3F434B` with luminous frosted inner cards so
+ * text clears 4.5:1 and controls clear 3:1 across black, busy, and bright maps.
  */
-internal fun vehicleGlassPalette(light: Boolean = false): BoardPalette = if (light) {
-    boardPaletteFor(isDark = false, hostSurface = Color.Transparent).copy(
-        card = Color(0x7AFFFFFF),
-        tonal = GlassDayColors.Ink.copy(alpha = 0x1A / 255f),
-        tonal2 = GlassDayColors.Hairline,
-        ink = GlassDayColors.Ink,
-        ink2 = GlassDayColors.InkSecondary,
-        ink3 = GlassDayColors.InkSecondary,
-        line = GlassDayColors.Ink.copy(alpha = 0x26 / 255f),
-        hair = GlassDayColors.Ink.copy(alpha = 0x24 / 255f),
-        navy = GlassDayColors.Navy,
-        accentInk = GlassDayColors.AccentInk,
-        you = GlassDayColors.You,
-        alert = GlassDayColors.Alert,
-        alertContainer = Color(0xE0F7EAEF),
-        warn = GlassDayColors.Warn,
-        warnTextOnTint = GlassDayColors.Warn,
-        warnContainer = Color(0xE0FFECE5),
-        ok = GlassDayColors.AccentInk,
-        okContainer = Color(0xD9E9EBF0),
-        live = GlassDayColors.Live,
-    )
-} else {
-    boardPaletteFor(isDark = true, hostSurface = Color.Transparent).copy(
-        card = LiquidGlassTokens.Field,
-        tonal = Color(0x1AFFFFFF),
-        tonal2 = LiquidGlassTokens.Selected,
-        ink = LiquidGlassTokens.TextPrimary,
-        ink2 = Color(0xFFE2E7F0),
-        ink3 = Color(0xFFD2D9E5),
-        line = LiquidGlassTokens.FieldLine,
-        hair = LiquidGlassTokens.Separator,
-        accentInk = GlassNightColors.AccentText,
-        alert = GlassNightColors.AlertText,
-        warnTextOnTint = GlassNightColors.WarnText,
-        warnContainer = Color(0xD9452B25),
-        live = GlassNightColors.LiveText,
-    )
-}
+internal fun vehicleGlassPalette(light: Boolean = false): BoardPalette =
+    if (light) {
+        boardPaletteFor(isDark = false, hostSurface = Color.Transparent)
+            .copy(
+                card = Color(0x7AFFFFFF),
+                tonal = GlassDayColors.Ink.copy(alpha = 0x1A / 255f),
+                tonal2 = GlassDayColors.Hairline,
+                ink = GlassDayColors.Ink,
+                ink2 = GlassDayColors.InkSecondary,
+                ink3 = GlassDayColors.InkSecondary,
+                line = GlassDayColors.Ink.copy(alpha = 0x26 / 255f),
+                hair = GlassDayColors.Ink.copy(alpha = 0x24 / 255f),
+                navy = GlassDayColors.Navy,
+                accentInk = GlassDayColors.AccentInk,
+                you = GlassDayColors.You,
+                alert = GlassDayColors.Alert,
+                alertContainer = Color(0xE0F7EAEF),
+                warn = GlassDayColors.Warn,
+                warnTextOnTint = GlassDayColors.Warn,
+                warnContainer = Color(0xE0FFECE5),
+                ok = GlassDayColors.AccentInk,
+                okContainer = Color(0xD9E9EBF0),
+                live = GlassDayColors.Live,
+            )
+    } else {
+        boardPaletteFor(isDark = true, hostSurface = Color.Transparent)
+            .copy(
+                card = LiquidGlassTokens.Field,
+                tonal = Color(0x1AFFFFFF),
+                tonal2 = LiquidGlassTokens.Selected,
+                ink = LiquidGlassTokens.TextPrimary,
+                ink2 = Color(0xFFE2E7F0),
+                ink3 = Color(0xFFD2D9E5),
+                line = LiquidGlassTokens.FieldLine,
+                hair = LiquidGlassTokens.Separator,
+                accentInk = GlassNightColors.AccentText,
+                alert = GlassNightColors.AlertText,
+                warnTextOnTint = GlassNightColors.WarnText,
+                warnContainer = Color(0xD9452B25),
+                live = GlassNightColors.LiveText,
+            )
+    }
 
 /**
- * Place above the map, with its measured height included in SantiagoMap's top inset.
- * The host owns the existing vehicle stream. Only a selected trip needs an extra lookup.
+ * Place above the map, with its measured height included in SantiagoMap's top inset. The host owns the existing vehicle
+ * stream. Only a selected trip needs an extra lookup.
  */
 @Composable
 fun VehicleExplorerCard(
@@ -427,65 +435,73 @@ fun VehicleExplorerCard(
     val glass = LocalLiquidGlassEnabled.current
     val glassLight = if (glass) LocalGlassLight.current else false
     val basePalette = rememberBoardPalette()
-    val palette = remember(glass, glassLight, basePalette) {
-        if (glass) vehicleGlassPalette(light = glassLight) else basePalette
-    }
+    val palette =
+        remember(glass, glassLight, basePalette) {
+            if (glass) vehicleGlassPalette(light = glassLight) else basePalette
+        }
     val session = state.session
     val line = state.line
     val selection = state.selection
     val following = state.following
 
-    var clock by remember(session) {
-        mutableStateOf(
+    var clock by
+        remember(session) {
+            mutableStateOf(
+                VehicleCardClock(
+                    elapsedMs = EngineClock.elapsedMs(),
+                    nowSec = EngineClock.engineNow().toLong(),
+                ),
+            )
+        }
+    val clockFloor = remember(session) { VehicleClockFloor(clock) }
+
+    val source =
+        remember(state, live) {
+            live?.let { TimedFleet(it.vehiclesList, it.t, state.timeOf(it)) }
+        }
+    // Sample current monotonic/engine time only when discrete feed or selection inputs change
+    // (never on 60 fps camera updates), so long fresh streams keep the clock current without 1 s ticks.
+    val inputSample =
+        remember(session, selection, line, source) {
             VehicleCardClock(
                 elapsedMs = EngineClock.elapsedMs(),
                 nowSec = EngineClock.engineNow().toLong(),
-            ),
-        )
-    }
-    val clockFloor = remember(session) { VehicleClockFloor(clock) }
-
-    val source = remember(state, live) {
-        live?.let { TimedFleet(it.vehiclesList, it.t, state.timeOf(it)) }
-    }
-    // Sample current monotonic/engine time only when discrete feed or selection inputs change
-    // (never on 60 fps camera updates), so long fresh streams keep the clock current without 1 s ticks.
-    val inputSample = remember(session, selection, line, source) {
-        VehicleCardClock(
-            elapsedMs = EngineClock.elapsedMs(),
-            nowSec = EngineClock.engineNow().toLong(),
-        )
-    }
-    val targetClock = remember(clock, inputSample, selection, line, source) {
-        effectiveVehicleCardClock(
-            clock = effectiveVehicleCardClock(clock, clockFloor.value),
-            sampled = inputSample,
-            selection = selection,
-            line = line,
-            source = source,
-        )
-    }
-    val target = remember(selection, targetClock.nowSec) {
-        selection?.activeAt(targetClock.nowSec)
-    }
+            )
+        }
+    val targetClock =
+        remember(clock, inputSample, selection, line, source) {
+            effectiveVehicleCardClock(
+                clock = effectiveVehicleCardClock(clock, clockFloor.value),
+                sampled = inputSample,
+                selection = selection,
+                line = line,
+                source = source,
+            )
+        }
+    val target =
+        remember(selection, targetClock.nowSec) {
+            selection?.activeAt(targetClock.nowSec)
+        }
 
     var answer by remember(target?.key) { mutableStateOf(target?.trip) }
     var failed by remember(target?.key) { mutableStateOf(false) }
     var attempt by remember(target?.key) { mutableIntStateOf(0) }
 
-    val answerSample = remember(session, answer, failed) {
-        VehicleCardClock(
-            elapsedMs = EngineClock.elapsedMs(),
-            nowSec = EngineClock.engineNow().toLong(),
-        )
-    }
-    val effectiveClock = remember(targetClock, answerSample, answer) {
-        effectiveVehicleCardClock(
-            clock = targetClock,
-            sampled = answerSample,
-            answer = answer,
-        )
-    }
+    val answerSample =
+        remember(session, answer, failed) {
+            VehicleCardClock(
+                elapsedMs = EngineClock.elapsedMs(),
+                nowSec = EngineClock.engineNow().toLong(),
+            )
+        }
+    val effectiveClock =
+        remember(targetClock, answerSample, answer) {
+            effectiveVehicleCardClock(
+                clock = targetClock,
+                sampled = answerSample,
+                answer = answer,
+            )
+        }
 
     // Sleep directly until the next real dim / expiry / onward / through-leg boundary instead of waking every 1 s.
     LaunchedEffect(owner, session, preview, selection, line, source, answer) {
@@ -494,14 +510,15 @@ fun VehicleExplorerCard(
             while (isActive) {
                 val nowElapsed = EngineClock.elapsedMs()
                 val nowEngineSec = EngineClock.engineNow().toLong()
-                val curClock = effectiveVehicleCardClock(
-                    clock = effectiveVehicleCardClock(clock, clockFloor.value),
-                    sampled = effectiveVehicleCardClock(inputSample, answerSample),
-                    selection = selection,
-                    line = line,
-                    source = source,
-                    answer = answer,
-                )
+                val curClock =
+                    effectiveVehicleCardClock(
+                        clock = effectiveVehicleCardClock(clock, clockFloor.value),
+                        sampled = effectiveVehicleCardClock(inputSample, answerSample),
+                        selection = selection,
+                        line = line,
+                        source = source,
+                        answer = answer,
+                    )
                 if (nowElapsed > curClock.elapsedMs || nowEngineSec > curClock.nowSec) {
                     val nextTarget = selection?.activeAt(nowEngineSec)
                     val nextPeers = line?.let { lineReport(it, source, nowElapsed) }
@@ -517,14 +534,15 @@ fun VehicleExplorerCard(
                         clock = VehicleCardClock(nowElapsed, nowEngineSec)
                     }
                 }
-                val wakeMs = nextVehicleStateWakeMs(
-                    selection = selection,
-                    line = line,
-                    source = source,
-                    answer = answer,
-                    elapsedMs = nowElapsed,
-                    nowSec = nowEngineSec,
-                ) ?: break
+                val wakeMs =
+                    nextVehicleStateWakeMs(
+                        selection = selection,
+                        line = line,
+                        source = source,
+                        answer = answer,
+                        elapsedMs = nowElapsed,
+                        nowSec = nowEngineSec,
+                    ) ?: break
                 delay(wakeMs)
             }
         }
@@ -539,7 +557,7 @@ fun VehicleExplorerCard(
                 online = networkAvailability(appContext),
                 initialAgeMs = { answer?.let { EngineClock.elapsedMs() - it.received } },
                 initiallyFailed = { failed },
-                fetch = { client.getTrip(request) },
+                fetch = { if (answer == null) client.getTrip(request) else client.liveTrip(request) },
                 onAnswer = { fresh ->
                     if (fresh.key == target.key) {
                         answer = TimedTrip(fresh, vehicleReceipt(fresh.position.t))
@@ -550,39 +568,42 @@ fun VehicleExplorerCard(
                 },
                 onFailed = { failed = true },
                 isEnded = { fresh ->
-                    fresh.key == target.key && fresh.hasPosition() &&
+                    fresh.key == target.key &&
+                        fresh.hasPosition() &&
                         fresh.position.state == PositionState.POSITION_STATE_ENDED
                 },
             )
         }
     }
 
-    val peers = remember(line, source, effectiveClock.elapsedMs) {
-        line?.let { lineReport(it, source, effectiveClock.elapsedMs) }
-    }
-    val report = remember(target, answer, failed, source, effectiveClock) {
-        target?.let { vehicleReport(it, source, answer, failed, effectiveClock.elapsedMs, effectiveClock.nowSec) }
-    }
-    val overlay = remember(peers, report, target?.key, following, session) {
-        VehicleOverlay(
-            line = peers,
-            focus = report?.position,
-            key = target?.key,
-            following = following,
-            still = report?.still.orEmpty(),
-            session = session,
-        )
-    }
+    val peers =
+        remember(line, source, effectiveClock.elapsedMs) {
+            line?.let { lineReport(it, source, effectiveClock.elapsedMs) }
+        }
+    val report =
+        remember(target, answer, failed, source, effectiveClock) {
+            target?.let { vehicleReport(it, source, answer, failed, effectiveClock.elapsedMs, effectiveClock.nowSec) }
+        }
+    val overlay =
+        remember(peers, report, target?.key, following, session) {
+            VehicleOverlay(
+                line = peers,
+                focus = report?.position,
+                key = target?.key,
+                following = following,
+                still = report?.still.orEmpty(),
+                session = session,
+            )
+        }
     SideEffect {
-        if (effectiveClock.elapsedMs > clockFloor.value.elapsedMs ||
-            effectiveClock.nowSec > clockFloor.value.nowSec
-        ) {
+        if (effectiveClock.elapsedMs > clockFloor.value.elapsedMs || effectiveClock.nowSec > clockFloor.value.nowSec) {
             clockFloor.value = effectiveVehicleCardClock(clockFloor.value, effectiveClock)
         }
-        val safeOverlay = sanitizeVehicleOverlay(
-            overlay = overlay,
-            elapsedMs = maxOf(effectiveClock.elapsedMs, EngineClock.elapsedMs()),
-        )
+        val safeOverlay =
+            sanitizeVehicleOverlay(
+                overlay = overlay,
+                elapsedMs = maxOf(effectiveClock.elapsedMs, EngineClock.elapsedMs()),
+            )
         // Deduplicate overlay publishes across camera pans and unrelated recompositions.
         if (state.overlay != safeOverlay) {
             state.publish(safeOverlay)
@@ -597,15 +618,16 @@ fun VehicleExplorerCard(
 
     val borderColor = if (palette.isDark) palette.tonal2 else palette.line
     val outerScheme = MaterialTheme.colorScheme
-    val cardScheme = remember(glass, glassLight, outerScheme) {
-        if (glass) {
-            outerScheme.copy(
-                surface = if (glassLight) VEHICLE_LIGHT_GLASS_SURFACE else LiquidGlassTokens.CardSolid,
-            )
-        } else {
-            outerScheme
+    val cardScheme =
+        remember(glass, glassLight, outerScheme) {
+            if (glass) {
+                outerScheme.copy(
+                    surface = if (glassLight) VEHICLE_LIGHT_GLASS_SURFACE else LiquidGlassTokens.CardSolid,
+                )
+            } else {
+                outerScheme
+            }
         }
-    }
 
     MaterialTheme(
         colorScheme = cardScheme,
@@ -613,9 +635,10 @@ fun VehicleExplorerCard(
         shapes = MaterialTheme.shapes,
     ) {
         Surface(
-            modifier = modifier
-                .testTag("vehicle-card")
-                .then(if (glass) Modifier.liquidGlassSurface(GlassKind.CARD, 22.dp) else Modifier),
+            modifier =
+                modifier
+                    .testTag("vehicle-card")
+                    .then(if (glass) Modifier.liquidGlassSurface(GlassKind.CARD, 22.dp) else Modifier),
             shape = RoundedCornerShape(22.dp),
             color = if (glass) Color.Transparent else palette.surface,
             contentColor = palette.ink,
@@ -626,50 +649,71 @@ fun VehicleExplorerCard(
             BoxWithConstraints {
                 val cardMaxWidth = maxWidth
                 val largeFont = LocalDensity.current.fontScale >= 1.15f
-                val limit = when {
-                    maxHeight < 400.dp -> maxHeight * 0.52f
-                    largeFont -> 348.dp
-                    else -> 308.dp
-                }
+                val limit =
+                    when {
+                        maxHeight < 400.dp -> maxHeight * 0.52f
+                        largeFont -> 348.dp
+                        else -> 308.dp
+                    }
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = limit)
-                        .verticalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = limit).verticalScroll(rememberScrollState()),
                 ) {
                     if (target != null && report != null) {
-                        val onShowLineAction = remember(state, target, report.position) {
-                            {
-                                if (currentLine != null) {
-                                    state.back()
-                                } else {
-                                    val v = report.position?.vehicle
-                                    val list = currentSource?.vehicles.orEmpty()
-                                    val all = if (v == null || list.any { it.key == target.key }) list else list + v
-                                    // After following at street zoom, also ask for the rest of the town.
-                                    val area = lineSearchBox(
-                                        v?.location ?: target.station?.pos?.takeIf { it.usable() } ?: currentCenter,
-                                    )
-                                    state.explore(target.line, all, area, currentSource?.time ?: report.position?.time)
+                        val onShowLineAction =
+                            remember(state, target, report.position) {
+                                {
+                                    if (currentLine != null) {
+                                        state.back()
+                                    } else {
+                                        val v = report.position?.vehicle
+                                        val list = currentSource?.vehicles.orEmpty()
+                                        val all = if (v == null || list.any { it.key == target.key }) list else list + v
+                                        // After following at street zoom, also ask for the rest of the town.
+                                        val area =
+                                            lineSearchBox(
+                                                v?.location
+                                                    ?: target.station?.pos?.takeIf { it.usable() }
+                                                    ?: currentCenter,
+                                            )
+                                        state.explore(
+                                            target.line,
+                                            all,
+                                            area,
+                                            currentSource?.time ?: report.position?.time,
+                                        )
+                                    }
+                                    Unit
                                 }
-                                Unit
                             }
-                        }
-                        val onOpenTripAction = remember(state, target.key) {
-                            {
-                                state.close()
-                                currentOnTrip(target.key.tripId, target.key.serviceDate)
+                        val onOpenTripAction =
+                            remember(state, target.key) {
+                                {
+                                    state.close()
+                                    currentOnTrip(target.key.tripId, target.key.serviceDate)
+                                }
                             }
-                        }
-                        val onOpenBoardAction = remember(state) {
-                            { stationPlace: Place ->
-                                state.close()
-                                currentOnBoard(stationPlace)
+                        val onOpenBoardAction =
+                            remember(state) {
+                                { stationPlace: Place ->
+                                    state.close()
+                                    currentOnBoard(stationPlace)
+                                }
                             }
-                        }
                         val onFollowAction = remember(state) { { state.beginFollowing() } }
-                        val onBackOrCloseAction = remember(state) { { state.back(); Unit } }
-                        val onRetryAction = remember(target.key) { { attempt++; Unit } }
+                        val onBackOrCloseAction =
+                            remember(state) {
+                                {
+                                    state.back()
+                                    Unit
+                                }
+                            }
+                        val onRetryAction =
+                            remember(target.key) {
+                                {
+                                    attempt++
+                                    Unit
+                                }
+                            }
 
                         FocusedVehicleSection(
                             target = target,
@@ -686,9 +730,10 @@ fun VehicleExplorerCard(
                             onRetry = onRetryAction,
                         )
                     } else if (line != null && peers != null) {
-                        val picks = remember(peers, center, bounds, userLocation) {
-                            vehicleChoices(peers.vehicles, center, bounds, userLocation)
-                        }
+                        val picks =
+                            remember(peers, center, bounds, userLocation) {
+                                vehicleChoices(peers.vehicles, center, bounds, userLocation)
+                            }
                         LinePicker(
                             line = line,
                             peers = peers,
@@ -705,8 +750,8 @@ fun VehicleExplorerCard(
 }
 
 /**
- * Whether [status] indicates the card still has a usable live or scheduled vehicle state even when
- * the secondary `getTrip` details request failed.
+ * Whether [status] indicates the card still has a usable live or scheduled vehicle state even when the secondary
+ * `getTrip` details request failed.
  */
 internal fun isHealthyVehicleTrackingStatus(status: VehicleStatus): Boolean =
     status == VehicleStatus.OBSERVED ||
@@ -717,9 +762,9 @@ internal fun isHealthyVehicleTrackingStatus(status: VehicleStatus): Boolean =
         status == VehicleStatus.ENDED
 
 /**
- * Localized message key for [VehicleRetryBanner]. Distinguishes a failed `getTrip` details lookup
- * from live fleet tracking so the banner neither contradicts healthy live tracking nor duplicates
- * the header's `"Live updates unavailable"` status.
+ * Localized message key for [VehicleRetryBanner]. Distinguishes a failed `getTrip` details lookup from live fleet
+ * tracking so the banner neither contradicts healthy live tracking nor duplicates the header's `"Live updates
+ * unavailable"` status.
  */
 internal fun vehicleRetryBannerMessageKey(): String = "Trip could not be loaded."
 
@@ -735,10 +780,9 @@ internal fun shouldStackRetryBanner(
 }
 
 /**
- * Determines whether [FocusHeader] should stack its primary action pill (`Follow` / `End`) onto
- * a dedicated row below the identity row so the headsign and live status keep comfortable reading
- * width across narrow screens, 1.3x+ font scales, large badges (`IC 61`), and long localized labels
- * (such as German `"Mitverfolgen"`).
+ * Determines whether [FocusHeader] should stack its primary action pill (`Follow` / `End`) onto a dedicated row below
+ * the identity row so the headsign and live status keep comfortable reading width across narrow screens, 1.3x+ font
+ * scales, large badges (`IC 61`), and long localized labels (such as German `"Mitverfolgen"`).
  */
 internal fun shouldStackFocusHeaderActions(
     cardWidthDp: Float,
@@ -760,8 +804,8 @@ internal fun shouldStackFocusHeaderActions(
 }
 
 /**
- * Isolated from [VehicleExplorerCard]'s map camera parameters (`center`, `bounds`, `userLocation`)
- * so 60 fps camera tracking while following a vehicle never recomposes the card's UI tree.
+ * Isolated from [VehicleExplorerCard]'s map camera parameters (`center`, `bounds`, `userLocation`) so 60 fps camera
+ * tracking while following a vehicle never recomposes the card's UI tree.
  */
 @Composable
 private fun FocusedVehicleSection(
@@ -813,9 +857,7 @@ private fun FocusedVehicleSection(
         color = palette.hair,
     )
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -824,18 +866,14 @@ private fun FocusedVehicleSection(
             icon = Icons.Rounded.Route,
             palette = palette,
             onClick = onShowLine,
-            modifier = Modifier
-                .weight(1f)
-                .testTag("vehicle-line"),
+            modifier = Modifier.weight(1f).testTag("vehicle-line"),
         )
         VehicleFooterButton(
             label = tr("Trip details"),
             icon = BoardIcons.Info,
             palette = palette,
             onClick = onOpenTrip,
-            modifier = Modifier
-                .weight(1f)
-                .testTag("vehicle-trip"),
+            modifier = Modifier.weight(1f).testTag("vehicle-trip"),
         )
     }
 }
@@ -855,31 +893,25 @@ private fun VehicleRetryBanner(
     val iconTint = if (trackingHealthy) palette.accentInk else palette.warnTextOnTint
     val message = tr(vehicleRetryBannerMessageKey())
     val retryLabel = tr("Retry")
-    val stackAction = shouldStackRetryBanner(
-        cardWidthDp = cardMaxWidth.value,
-        fontScale = LocalDensity.current.fontScale,
-        retryLabelLength = retryLabel.length,
-    )
+    val stackAction =
+        shouldStackRetryBanner(
+            cardWidthDp = cardMaxWidth.value,
+            fontScale = LocalDensity.current.fontScale,
+            retryLabelLength = retryLabel.length,
+        )
 
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 3.dp)
-            .testTag("vehicle-retry-banner"),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp).testTag("vehicle-retry-banner"),
         shape = RoundedCornerShape(12.dp),
         color = containerColor,
         contentColor = messageColor,
     ) {
         if (stackAction) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 2.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 2.dp),
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(end = 6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
@@ -899,13 +931,13 @@ private fun VehicleRetryBanner(
                     )
                 }
                 Box(
-                    modifier = Modifier
-                        .align(Alignment.End)
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(role = Role.Button, onClick = onRetry)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                        .testTag("vehicle-retry"),
+                    modifier =
+                        Modifier.align(Alignment.End)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(role = Role.Button, onClick = onRetry)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .testTag("vehicle-retry"),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -936,17 +968,15 @@ private fun VehicleRetryBanner(
                     lineHeight = 16.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(vertical = 6.dp),
+                    modifier = Modifier.weight(1f).padding(vertical = 6.dp),
                 )
                 Box(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(role = Role.Button, onClick = onRetry)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                        .testTag("vehicle-retry"),
+                    modifier =
+                        Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(role = Role.Button, onClick = onRetry)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .testTag("vehicle-retry"),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -1016,18 +1046,19 @@ private fun VehicleHeaderPill(
     val outerShape = RoundedCornerShape(if (fillWidth) 16.dp else 24.dp)
     val innerShape = RoundedCornerShape(if (fillWidth) 14.dp else 18.dp)
     Box(
-        modifier = modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .clip(outerShape)
-            .clickable(role = Role.Button, onClick = onClick),
+        modifier =
+            modifier
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                .clip(outerShape)
+                .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            modifier = Modifier
-                .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
-                .heightIn(min = if (fillWidth) 38.dp else 36.dp)
-                .background(bg, innerShape)
-                .padding(horizontal = 14.dp, vertical = 7.dp),
+            modifier =
+                Modifier.then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+                    .heightIn(min = if (fillWidth) 38.dp else 36.dp)
+                    .background(bg, innerShape)
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -1080,9 +1111,7 @@ private fun FocusHeaderIdentity(
     ) {
         Text(
             text = headsign,
-            modifier = Modifier
-                .testTag("vehicle-headsign")
-                .semantics { heading() },
+            modifier = Modifier.testTag("vehicle-headsign").semantics { heading() },
             fontSize = 16.sp,
             lineHeight = 20.sp,
             fontWeight = FontWeight.Bold,
@@ -1096,18 +1125,20 @@ private fun FocusHeaderIdentity(
         ) {
             when {
                 isLiveStatus -> LiveDot(live = true)
-                isAlertStatus || isWarnStatus -> Icon(
-                    imageVector = BoardIcons.Alert,
-                    contentDescription = null,
-                    tint = statusColor,
-                    modifier = Modifier.size(13.dp),
-                )
-                else -> Icon(
-                    imageVector = BoardIcons.Clock,
-                    contentDescription = null,
-                    tint = palette.ink3,
-                    modifier = Modifier.size(13.dp),
-                )
+                isAlertStatus || isWarnStatus ->
+                    Icon(
+                        imageVector = BoardIcons.Alert,
+                        contentDescription = null,
+                        tint = statusColor,
+                        modifier = Modifier.size(13.dp),
+                    )
+                else ->
+                    Icon(
+                        imageVector = BoardIcons.Clock,
+                        contentDescription = null,
+                        tint = palette.ink3,
+                        modifier = Modifier.size(13.dp),
+                    )
             }
             Text(
                 text = notes,
@@ -1133,65 +1164,70 @@ private fun FocusHeader(
     onFollow: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val status = tr(
-        when (report.status) {
-            VehicleStatus.SEARCHING -> "Looking for it…"
-            VehicleStatus.UNAVAILABLE -> "Live updates unavailable"
-            VehicleStatus.MISSING -> "No position for it in the live data"
-            VehicleStatus.CANCELLED -> "Cancelled today"
-            VehicleStatus.BEFORE -> "Not on its way yet"
-            VehicleStatus.ENDED -> "This trip has ended"
-            VehicleStatus.PAUSED -> "Live updates paused"
-            VehicleStatus.TIMETABLE -> "Timetable only"
-            VehicleStatus.OBSERVED -> "Last stop observed"
-            VehicleStatus.PREDICTED -> "Estimated position"
-            VehicleStatus.APPROXIMATE -> "Approximate position"
-        },
-    )
-    val notes = listOfNotNull(
-        status,
-        if (report.uncertain) tr("Times may vary") else null,
-        if (report.congestion) tr("Congestion") else null,
-    ).joinToString(" · ")
+    val status =
+        tr(
+            when (report.status) {
+                VehicleStatus.SEARCHING -> "Looking for it…"
+                VehicleStatus.UNAVAILABLE -> "Live updates unavailable"
+                VehicleStatus.MISSING -> "No position for it in the live data"
+                VehicleStatus.CANCELLED -> "Cancelled today"
+                VehicleStatus.BEFORE -> "Not on its way yet"
+                VehicleStatus.ENDED -> "This trip has ended"
+                VehicleStatus.PAUSED -> "Live updates paused"
+                VehicleStatus.TIMETABLE -> "Timetable only"
+                VehicleStatus.OBSERVED -> "Last stop observed"
+                VehicleStatus.PREDICTED -> "Estimated position"
+                VehicleStatus.APPROXIMATE -> "Approximate position"
+            },
+        )
+    val notes =
+        listOfNotNull(
+                status,
+                if (report.uncertain) tr("Times may vary") else null,
+                if (report.congestion) tr("Congestion") else null,
+            )
+            .joinToString(" · ")
 
-    val isLiveStatus = report.status == VehicleStatus.OBSERVED ||
-        report.status == VehicleStatus.PREDICTED ||
-        report.status == VehicleStatus.APPROXIMATE
-    val isWarnStatus = report.status == VehicleStatus.PAUSED ||
-        report.status == VehicleStatus.UNAVAILABLE ||
-        report.status == VehicleStatus.MISSING
+    val isLiveStatus =
+        report.status == VehicleStatus.OBSERVED ||
+            report.status == VehicleStatus.PREDICTED ||
+            report.status == VehicleStatus.APPROXIMATE
+    val isWarnStatus =
+        report.status == VehicleStatus.PAUSED ||
+            report.status == VehicleStatus.UNAVAILABLE ||
+            report.status == VehicleStatus.MISSING
     val isAlertStatus = report.status == VehicleStatus.CANCELLED
 
-    val statusColor = when {
-        isAlertStatus -> palette.alert
-        isWarnStatus -> palette.warnTextOnTint
-        else -> palette.ink2
-    }
+    val statusColor =
+        when {
+            isAlertStatus -> palette.alert
+            isWarnStatus -> palette.warnTextOnTint
+            else -> palette.ink2
+        }
 
     val badgeText = lineLabel(target.line)
     val headsign = target.headsign.ifBlank { badgeText }
     val actionLabel = tr(if (following) "End" else "Follow")
-    val stackActions = shouldStackFocusHeaderActions(
-        cardWidthDp = cardMaxWidth.value,
-        fontScale = LocalDensity.current.fontScale,
-        following = following,
-        badgeLabelLength = badgeText.length,
-        actionLabelLength = actionLabel.length,
-    )
+    val stackActions =
+        shouldStackFocusHeaderActions(
+            cardWidthDp = cardMaxWidth.value,
+            fontScale = LocalDensity.current.fontScale,
+            following = following,
+            badgeLabelLength = badgeText.length,
+            actionLabelLength = actionLabel.length,
+        )
 
     if (stackActions) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp, bottom = 2.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = 14.dp,
-                        end = if (following) 14.dp else 4.dp,
-                    ),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(
+                            start = 14.dp,
+                            end = if (following) 14.dp else 4.dp,
+                        ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 LineBadge(
@@ -1209,9 +1245,7 @@ private fun FocusHeader(
                     isWarnStatus = isWarnStatus,
                     statusColor = statusColor,
                     palette = palette,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 10.dp, end = if (following) 0.dp else 4.dp),
+                    modifier = Modifier.weight(1f).padding(start = 10.dp, end = if (following) 0.dp else 4.dp),
                 )
                 if (!following) {
                     CloseButton(onClose = onClose, palette = palette)
@@ -1223,22 +1257,22 @@ private fun FocusHeader(
                 fillWidth = true,
                 palette = palette,
                 onClick = if (following) onClose else onFollow,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .testTag(if (following) "vehicle-end" else "vehicle-follow"),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .testTag(if (following) "vehicle-end" else "vehicle-follow"),
             )
         }
     } else {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = 14.dp,
-                    end = if (following) 10.dp else 4.dp,
-                    top = 8.dp,
-                    bottom = 4.dp,
-                ),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(
+                        start = 14.dp,
+                        end = if (following) 10.dp else 4.dp,
+                        top = 8.dp,
+                        bottom = 4.dp,
+                    ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LineBadge(
@@ -1256,9 +1290,7 @@ private fun FocusHeader(
                 isWarnStatus = isWarnStatus,
                 statusColor = statusColor,
                 palette = palette,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 10.dp),
+                modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
             )
             if (following) {
                 VehicleHeaderPill(
@@ -1292,47 +1324,44 @@ private fun FocusStop(
 ) {
     val open = stop.station != null
     val largeFont = LocalDensity.current.fontScale >= 1.15f
-    val label = when {
-        status == VehicleStatus.ENDED -> tr("Last stop")
-        status == VehicleStatus.BEFORE -> tr("First stop")
-        stop.departure -> tr("Departure")
-        else -> tr("Next stop")
-    }
-    val metaCaption = if (stop.platform.isBlank()) {
-        label
-    } else {
-        "$label · ${tr("Platform")} ${stop.platform}"
-    }
+    val label =
+        when {
+            status == VehicleStatus.ENDED -> tr("Last stop")
+            status == VehicleStatus.BEFORE -> tr("First stop")
+            stop.departure -> tr("Departure")
+            else -> tr("Next stop")
+        }
+    val metaCaption =
+        if (stop.platform.isBlank()) {
+            label
+        } else {
+            "$label · ${tr("Platform")} ${stop.platform}"
+        }
 
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         shape = RoundedCornerShape(14.dp),
         color = palette.card,
         border = BorderStroke(1.dp, palette.line),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("vehicle-board")
-                .clickable(
-                    enabled = open,
-                    role = Role.Button,
-                    onClickLabel = tr("Departures"),
-                    onClick = onClick,
-                )
-                .defaultMinSize(minHeight = 52.dp)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .testTag("vehicle-board")
+                    .clickable(
+                        enabled = open,
+                        role = Role.Button,
+                        onClickLabel = tr("Departures"),
+                        onClick = onClick,
+                    )
+                    .defaultMinSize(minHeight = 52.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (open) {
                 Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(palette.tonal),
+                    modifier = Modifier.size(32.dp).clip(CircleShape).background(palette.tonal),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -1368,8 +1397,7 @@ private fun FocusStop(
             }
             if (stop.time != null && status != VehicleStatus.CANCELLED) {
                 val timeSec = stop.time.toUInt().toLong()
-                val aimedSec = stop.aimed?.toUInt()?.toLong()
-                val delay = aimedSec?.let { ((timeSec - it) / 60.0).roundToInt() }
+                val delay = stop.aimed?.let { shownMinutes(it, stop.time) }
                 Column(horizontalAlignment = Alignment.End) {
                     val clockText = formatSwissTime(timeSec)
                     FlowRow(
@@ -1419,9 +1447,8 @@ private fun FocusStop(
 }
 
 /**
- * Isolated leaf composable for the stop ETA minute label (`"Now"` / `"3 min"`).
- * Sleeps directly until the next minute boundary so minute rollovers recompose ONLY this leaf text,
- * never the enclosing [VehicleExplorerCard].
+ * Isolated leaf composable for the stop ETA minute label (`"Now"` / `"3 min"`). Sleeps directly until the next minute
+ * boundary so minute rollovers recompose ONLY this leaf text, never the enclosing [VehicleExplorerCard].
  */
 @Composable
 private fun VehicleStopEtaText(
@@ -1430,9 +1457,10 @@ private fun VehicleStopEtaText(
 ) {
     val owner = LocalLifecycleOwner.current
     val preview = LocalInspectionMode.current
-    var etaMinutes by remember(stopTimeSec) {
-        mutableStateOf(computeStopEtaMinutes(stopTimeSec, EngineClock.engineNow().toLong()))
-    }
+    var etaMinutes by
+        remember(stopTimeSec) {
+            mutableStateOf(computeStopEtaMinutes(stopTimeSec, EngineClock.engineNow().toLong()))
+        }
     LaunchedEffect(owner, stopTimeSec, preview) {
         if (preview) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -1467,9 +1495,7 @@ private fun LinePicker(
     close: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1491,11 +1517,12 @@ private fun LinePicker(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = if (peers.vehicles.isEmpty()) {
-                    tr("None on the way nearby right now")
-                } else {
-                    tr("{1} on the way nearby").replace("{1}", peers.vehicles.size.toString())
-                },
+                text =
+                    if (peers.vehicles.isEmpty()) {
+                        tr("None on the way nearby right now")
+                    } else {
+                        tr("{1} on the way nearby").replace("{1}", peers.vehicles.size.toString())
+                    },
                 fontSize = 12.5.sp,
                 lineHeight = 16.sp,
                 color = palette.ink2,
@@ -1510,11 +1537,11 @@ private fun LinePicker(
         key(picks.recommended.key) {
             Surface(
                 onClick = { follow(picks.recommended) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("vehicle-nearest"),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("vehicle-nearest"),
                 shape = RoundedCornerShape(16.dp),
                 color = palette.navy,
                 contentColor = Color.White,
@@ -1530,13 +1557,14 @@ private fun LinePicker(
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = tr(
-                            when {
-                                picks.approaching -> "Follow the nearest coming your way"
-                                picks.byLocation -> "Follow the nearest"
-                                else -> "Follow the nearest to the map centre"
-                            },
-                        ),
+                        text =
+                            tr(
+                                when {
+                                    picks.approaching -> "Follow the nearest coming your way"
+                                    picks.byLocation -> "Follow the nearest"
+                                    else -> "Follow the nearest to the map centre"
+                                },
+                            ),
                         fontSize = 13.5.sp,
                         lineHeight = 18.sp,
                         fontWeight = FontWeight.Bold,
@@ -1550,9 +1578,7 @@ private fun LinePicker(
 
     if (picks.nearest.isNotEmpty()) {
         Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
             shape = RoundedCornerShape(14.dp),
             color = palette.card,
             border = BorderStroke(1.dp, palette.line),
@@ -1568,12 +1594,12 @@ private fun LinePicker(
                         }
                         val v = choice.vehicle
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("vehicle-peer-$i")
-                                .clickable(role = Role.Button, onClickLabel = tr("Follow")) { follow(v) }
-                                .defaultMinSize(minHeight = 50.dp)
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .testTag("vehicle-peer-$i")
+                                    .clickable(role = Role.Button, onClickLabel = tr("Follow")) { follow(v) }
+                                    .defaultMinSize(minHeight = 50.dp)
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {

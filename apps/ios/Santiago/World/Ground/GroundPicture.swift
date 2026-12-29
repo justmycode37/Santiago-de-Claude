@@ -34,7 +34,8 @@ final class GroundPicture {
     static let astcFreshMaxBatch = 1, astcWarmStartBatch = 2, astcWarmMaxBatch = 2
     /// Main-thread ceiling (seconds) for scheduling extra copies beyond the first in a single frame, for extra page height lookups beyond the per-frame floor,
     /// and for encoding extra Metal blit/compute passes inside `before()` (4 ms while the 3D world is still hidden at `blend == 0`, 1.5 ms once shown).
-    static let defaultCopyPrepBudget = 0.00015, defaultHeightPrepBudget = 0.00015, defaultEncodeBudget = 0.0015, defaultHiddenEncodeBudget = 0.004
+    static let defaultCopyPrepBudget = 0.00015, defaultHeightPrepBudget = 0.00015, defaultEncodeBudget = 0.0015,
+               defaultHiddenEncodeBudget = 0.004
     /// Overridable by tests so batching, encode deferral, and cold-height progress do not depend on wall-clock load.
     var copyPrepBudget = GroundPicture.defaultCopyPrepBudget
     var heightPrepBudget = GroundPicture.defaultHeightPrepBudget
@@ -67,7 +68,8 @@ final class GroundPicture {
     func build(_ gpu: WorldGPU) async throws {
         try begin(gpu)
         // (a picture proves nothing about the encoder where the graphics chip cannot read its pages)
-        Logger(subsystem: "app.omniroute.santiago", category: "World").notice("GROUND \(self.isASTC ? "ASTC" : "BGRA", privacy: .public), \(self.pages.layers.count) pages")
+        Logger(subsystem: "app.omniroute.santiago", category: "World")
+            .notice("GROUND \(self.isASTC ? "ASTC" : "BGRA", privacy: .public), \(self.pages.layers.count) pages")
         await getEncoder(gpu)
     }
 
@@ -84,10 +86,16 @@ final class GroundPicture {
             maker.startsOver()
             (kind, known) = (nil, nil)
             do { try begin(gpu, isCompressed: false) } catch {
-                Logger(subsystem: "app.omniroute.santiago", category: "World").error("GROUND has no pages: \(error.localizedDescription, privacy: .public)")
+                Logger(subsystem: "app.omniroute.santiago", category: "World")
+                    .error("GROUND has no pages: \(error.localizedDescription, privacy: .public)")
                 // (something has to be bound all the same)
                 let d = MTLTextureDescriptor()
-                (d.textureType, d.pixelFormat, d.usage, d.storageMode) = (.type2DArray, .bgra8Unorm, .shaderRead, .private)
+                (d.textureType, d.pixelFormat, d.usage, d.storageMode) = (
+                    .type2DArray,
+                    .bgra8Unorm,
+                    .shaderRead,
+                    .private
+                )
                 texture = gpu.device.makeTexture(descriptor: d)
             }
         }
@@ -112,7 +120,12 @@ final class GroundPicture {
             let d = MTLTextureDescriptor()
             d.textureType = .type2DArray
             d.pixelFormat = .astc_4x4_ldr
-            (d.width, d.height, d.arrayLength, d.mipmapLevelCount) = (GroundPages.full, GroundPages.full, astcPages.layers.count, 4)
+            (d.width, d.height, d.arrayLength, d.mipmapLevelCount) = (
+                GroundPages.full,
+                GroundPages.full,
+                astcPages.layers.count,
+                4
+            )
             d.usage = .shaderRead
             d.storageMode = .private
             if let t = makeTexture(gpu.device, d), maker.build(gpu, astc: true) {
@@ -130,18 +143,30 @@ final class GroundPicture {
         let d = MTLTextureDescriptor()
         d.textureType = .type2DArray
         d.pixelFormat = .bgra8Unorm
-        (d.width, d.height, d.arrayLength, d.mipmapLevelCount) = (GroundPages.full, GroundPages.full, pages.layers.count, 4)
+        (d.width, d.height, d.arrayLength, d.mipmapLevelCount) = (
+            GroundPages.full,
+            GroundPages.full,
+            pages.layers.count,
+            4
+        )
         d.usage = [.shaderRead, .renderTarget]
         d.storageMode = .private
         guard let t = makeTexture(gpu.device, d) else { throw CocoaError(.featureUnsupported) }
         t.label = "Ground"
-        let each = (0..<d.arrayLength).compactMap { t.makeTextureView(pixelFormat: d.pixelFormat, textureType: .type2D, levels: 0..<4, slices: $0..<$0 + 1) }
+        let each = (0 ..< d.arrayLength).compactMap { t.makeTextureView(
+            pixelFormat: d.pixelFormat,
+            textureType: .type2D,
+            levels: 0 ..< 4,
+            slices: $0 ..< $0 + 1
+        ) }
         guard each.count == d.arrayLength, maker.build(gpu, astc: false) else { throw CocoaError(.featureUnsupported) }
         (texture, views, hasRoom) = (t, each, true)
     }
 
     /// Installs style-file hashes precomputed off the main thread in `LandPart.build()` so `prepare()` never reads style files.
-    func configure(styleHashes: GroundMaker.StyleHashes) { maker.styleHashes = styleHashes }
+    func configure(styleHashes: GroundMaker.StyleHashes) {
+        maker.styleHashes = styleHashes
+    }
     /// Whether off-main style hashes have been installed (exposed for tests).
     var hasPrecomputedStyleHashes: Bool { maker.styleHashes != nil }
     /// Latest `LandStore.version` whose visible page heights have all resolved (`nil` while lookups are still trailing; exposed for tests).
@@ -149,7 +174,14 @@ final class GroundPicture {
 
     /// Updates the adaptive per-frame copy cap from the previous copy frame's measured GPU and copy-loop durations and quality strain.
     /// When `gpuMs` is nil (a later non-copy frame overwrote `ring.gpuTime`), the cap never grows without a measured copy GPU time.
-    static func nextBatchLimit(current: Int, lastCopied: Int, gpuMs: Double?, prepMs: Double = 0, isLight: Bool, maxCap: Int = maxBatch) -> Int {
+    static func nextBatchLimit(
+        current: Int,
+        lastCopied: Int,
+        gpuMs: Double?,
+        prepMs: Double = 0,
+        isLight: Bool,
+        maxCap: Int = maxBatch
+    ) -> Int {
         guard lastCopied > 0 else { return current }
         if isLight || (gpuMs.map { $0 > 4.5 } ?? false) || prepMs > 0.35 { return max(minBatch, current - 1) }
         if let gpuMs, gpuMs > 0, gpuMs < 3.0, prepMs < 0.25, lastCopied >= current { return min(maxCap, current + 1) }
@@ -174,7 +206,10 @@ final class GroundPicture {
             return false
         }
         if maker.decks == nil, let b = world.decks as? BridgePart { maker.decks = b.index }
-        let kind: GroundMaker.Kind = world.look.satellite ? .photo : .map(dark: world.look.isDark, decks: maker.decks != nil || world.awaitsDecks)
+        let kind: GroundMaker.Kind = world.look.satellite ? .photo : .map(
+            dark: world.look.isDark,
+            decks: maker.decks != nil || world.awaitsDecks
+        )
         if self.kind != kind {
             self.kind = kind
             // (what is there stays until the new picture has come, page by page)
@@ -199,7 +234,13 @@ final class GroundPicture {
         } else if let batch = pendingBatch, ring.finished >= batch.frame {
             let measured = copyFrames.last(where: { $0.frame == ring.finished })
             let gpuMs = measured != nil ? ring.gpuTime * 1000 : nil
-            batchLimit = Self.nextBatchLimit(current: batchLimit, lastCopied: measured?.count ?? batch.count, gpuMs: gpuMs, prepMs: measured?.prepMs ?? batch.prepMs, isLight: world.quality.isLight)
+            batchLimit = Self.nextBatchLimit(
+                current: batchLimit,
+                lastCopied: measured?.count ?? batch.count,
+                gpuMs: gpuMs,
+                prepMs: measured?.prepMs ?? batch.prepMs,
+                isLight: world.quality.isLight
+            )
             pendingBatch = nil
             copyFrames.removeAll { $0.frame <= ring.finished }
         }
@@ -212,7 +253,16 @@ final class GroundPicture {
         // Vector maps clamp `z15..z19` covers at `z14` (zero extra server requests) and only request `< z14` covers when >= 4 bare pages share one (e.g. zoom-out to z12).
         let allowCovers = !world.lean && world.sight.counts <= 0
         let coverFloor = kind == .photo ? GroundPages.first : 14
-        pages.choose(frame, sharp: sharp, count: ring.frame, bounds: kind.bounds, most: kind.last, lacks: { [maker, feed = world.feed] in maker.lacks(kind, $0, feed) }, covers: allowCovers, coverFloor: coverFloor) { [self] k in
+        pages.choose(
+            frame,
+            sharp: sharp,
+            count: ring.frame,
+            bounds: kind.bounds,
+            most: kind.last,
+            lacks: { [maker, feed = world.feed] in maker.lacks(kind, $0, feed) },
+            covers: allowCovers,
+            coverFloor: coverFloor
+        ) { [self] k in
             let old = heights[k]
             if let old, old.version == version { return (old.low, old.high) }
             let r = GroundPages.rect(k), half = r.width / metre / 2
@@ -220,19 +270,26 @@ final class GroundPicture {
             let standIn = Self.standInHeight(shift: frame.shift, half: half)
             if let old {
                 // Guarantee at least `minLooks` (`Self.looks = 8` when idle) stale refreshes per frame before applying the time budget.
-                if staleDone + coldDone >= maxLooks || (staleDone >= minLooks && CACurrentMediaTime() - heightStart >= heightPrepBudget) {
+                if staleDone + coldDone >= maxLooks ||
+                    (staleDone >= minLooks && CACurrentMediaTime() - heightStart >= heightPrepBudget)
+                {
                     late = true
                     return (old.low, old.high)
                 }
             } else {
                 if store.slots.isEmpty { return standIn }
                 // Guarantee at least `minCold` real cold lookups per frame before applying the time cap so a loaded CPU can never livelock `known == nil`.
-                if staleDone + coldDone >= maxLooks || (coldDone >= minCold && CACurrentMediaTime() - heightStart >= heightPrepBudget) {
+                if staleDone + coldDone >= maxLooks ||
+                    (coldDone >= minCold && CACurrentMediaTime() - heightStart >= heightPrepBudget)
+                {
                     late = true
                     return heights[GroundPages.parent(k)].map { ($0.low, $0.high) } ?? standIn
                 }
             }
-            let middle = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - (r.north + r.south)))) * 180 / .pi, longitude: (r.west + r.east) * 180 - 180)
+            let middle = CLLocationCoordinate2D(
+                latitude: atan(sinh(.pi * (1 - (r.north + r.south)))) * 180 / .pi,
+                longitude: (r.west + r.east) * 180 - 180
+            )
             guard let h = store.height(at: middle) else {
                 // Never save a stand-in, count it in `coldDone`/`staleDone`, or set `late` so warm starts, another z6 root, shift changes, and border tiles stay exact.
                 return old.map { ($0.low, $0.high) } ?? standIn
@@ -242,11 +299,20 @@ final class GroundPicture {
             heights[k] = (out.0, out.1, version)
             return out
         }
-        let cameraStill = lastEye.x.isNaN || (simd_distance(lastEye, frame.eye) < 1 && simd_dot(lastLook, frame.look) > 0.9999)
+        let cameraStill = lastEye.x
+            .isNaN || (simd_distance(lastEye, frame.eye) < 1 && simd_dot(lastLook, frame.look) > 0.9999)
         (lastEye, lastLook) = (frame.eye, frame.look)
         // Wake shortly after a pan stops while bare vector pages remain so `base`-only interim pages paint without waiting for `relief`.
         if !cameraStill, kind != .photo, pages.bare > 0 { world.soon(0.05) }
-        var again = maker.prepare(kind, Self.due(pages.wishes, kind, awaitsDecks: world.awaitsDecks), frame, world, isBusy: isBusy, forceDue: world.feed.isLocalLandJustSettled, interimAllowed: { [pages] in cameraStill && pages.isBarePage($0) }) || pages.moving || late
+        var again = maker.prepare(
+            kind,
+            Self.due(pages.wishes, kind, awaitsDecks: world.awaitsDecks),
+            frame,
+            world,
+            isBusy: isBusy,
+            forceDue: world.feed.isLocalLandJustSettled,
+            interimAllowed: { [pages] in cameraStill && pages.isBarePage($0) }
+        ) || pages.moving || late
         if late {
             known = nil
             if world.feed.isLocalLandJustSettled { world.feed.deferLocalLandSettle() }
@@ -267,8 +333,13 @@ final class GroundPicture {
             cap = fixed
         } else if isWarmASTCBatch {
             cap = !world.isSeen
-                ? (batchLimit < Self.startBatch ? batchLimit : (world.quality.isLight ? Self.startBatch : Self.astcWarmMaxBatch))
-                : (world.quality.isLight ? min(batchLimit, Self.startBatch) : min(Self.astcWarmMaxBatch, batchLimit * 2))
+                ?
+                (batchLimit < Self
+                    .startBatch ? batchLimit : (world.quality.isLight ? Self.startBatch : Self.astcWarmMaxBatch))
+                : (world.quality.isLight ? min(batchLimit, Self.startBatch) : min(
+                    Self.astcWarmMaxBatch,
+                    batchLimit * 2
+                ))
         } else if !world.isSeen {
             // While the 3D world is still hidden (`blend == 0`), burst up to 6 pages per frame (bounded by `hiddenEncodeBudget = 4 ms` in `before()`).
             cap = batchLimit < Self.startBatch ? batchLimit : (world.quality.isLight ? Self.startBatch : Self.maxBatch)
@@ -313,7 +384,10 @@ final class GroundPicture {
             var fresh: [(key: TileKey, layer: Int)] = []
             var precompressed: [(key: TileKey, layer: Int)] = []
             for (key, layer) in coming {
-                if maker.isReadyPrecompressed(key) { precompressed.append((key, layer)) } else { fresh.append((key, layer)) }
+                if maker.isReadyPrecompressed(key) { precompressed.append((key, layer)) } else { fresh.append((
+                    key,
+                    layer
+                )) }
             }
             var pendingSaves: [(key: TileKey, buffer: GroundMaker.SendableBuffer, shelf: TileShelf, turn: Int)] = []
             for item in fresh {
@@ -336,7 +410,11 @@ final class GroundPicture {
                 }
                 blit1.copy(from: take.buffer, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4,
                            sourceSize: MTLSize(width: n, height: n, depth: 1),
-                           to: astc.scratch, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+                           to: astc.scratch, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(
+                               x: 0,
+                               y: 0,
+                               z: 0
+                           ))
                 blit1.generateMipmaps(for: astc.scratch)
                 blit1.endEncoding()
                 astc.encode(into: astcBuf, commands: commands)
@@ -398,7 +476,8 @@ final class GroundPicture {
             lastCopied = copied
             lastBeforeMs = copied == 0 ? 0 : (CACurrentMediaTime() - beforeStart) * 1000
             if copied > 0, !hidden {
-                if pendingBatch == nil || copied > pendingBatch!.count { pendingBatch = (copied, count, lastCopyPrepMs) }
+                if pendingBatch == nil || copied > pendingBatch!
+                    .count { pendingBatch = (copied, count, lastCopyPrepMs) }
                 copyFrames.append((count, copied, lastCopyPrepMs))
             }
             return
@@ -418,8 +497,17 @@ final class GroundPicture {
                 pages.leave(key)
                 continue
             }
-            e.copy(from: take.buffer, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4, sourceSize: MTLSize(width: n, height: n, depth: 1),
-                   to: texture, destinationSlice: layer, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+            e.copy(
+                from: take.buffer,
+                sourceOffset: 0,
+                sourceBytesPerRow: n * 4,
+                sourceBytesPerImage: n * n * 4,
+                sourceSize: MTLSize(width: n, height: n, depth: 1),
+                to: texture,
+                destinationSlice: layer,
+                destinationLevel: 0,
+                destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0)
+            )
             e.generateMipmaps(for: views[layer])
             pages.made(key, at: frame.time, count: count, immediate: hidden, isInterim: take.isInterim)
             copied += 1
@@ -435,10 +523,14 @@ final class GroundPicture {
     }
 
     /// The colour of the ground, and of roofs, where there is no picture: the flat map's (`MapStyle.ground`).
-    static func plain(_ l: WorldLook) -> SIMD3<Float> { WorldLook.rgb(l.satellite ? 0x5A6A54 : l.isDark ? 0x151515 : 0xF8F8F8) }
+    static func plain(_ l: WorldLook) -> SIMD3<Float> {
+        WorldLook
+            .rgb(l.satellite ? 0x5A6A54 : l.isDark ? 0x151515 : 0xF8F8F8)
+    }
 
     private func write(_ frame: WorldFrame, _ world: WorldContext) {
-        let head = MemoryLayout<GroundShader.Head>.stride, levels = GroundPages.levels * MemoryLayout<GroundShader.Level>.stride, table = pages.table.count * 4
+        let head = MemoryLayout<GroundShader.Head>.stride,
+            levels = GroundPages.levels * MemoryLayout<GroundShader.Level>.stride, table = pages.table.count * 4
         guard let room = world.gpu.ring.room(head + levels + table, of: UInt8.self) else { return }
         offset = room.offset
         let to = UnsafeMutableRawPointer(room.values)
@@ -448,16 +540,29 @@ final class GroundPicture {
         h.finest = Int32(pages.finest)
         h.high = Float(frame.eye.z + frame.shift * frame.order)
         h.most = Int32((kind?.last ?? GroundPages.last) - GroundPages.first)
-        if let v = world.sight.view?.seen(from: frame) { h.sight = (SIMD4(v.columns.0, 1), SIMD4(v.columns.1, world.sight.counts), SIMD4(v.columns.2, 0)) }
+        if let v = world.sight.view?.seen(from: frame) { h.sight = (
+            SIMD4(v.columns.0, 1),
+            SIMD4(v.columns.1, world.sight.counts),
+            SIMD4(v.columns.2, 0)
+        ) }
         // (the land and its pictures end some way beyond the border: there it goes over into the air)
         let ends = kind.map { $0.bounds.common(LandGrid.ends) } ?? LandGrid.ends, a = frame.anchor
-        h.ends = SIMD4<Float>(SIMD4((ends.west - a.x) / a.metre - frame.eye.x, (a.y - ends.south) / a.metre - frame.eye.y, (ends.east - a.x) / a.metre - frame.eye.x, (a.y - ends.north) / a.metre - frame.eye.y))
+        h.ends = SIMD4<Float>(SIMD4(
+            (ends.west - a.x) / a.metre - frame.eye.x,
+            (a.y - ends.south) / a.metre - frame.eye.y,
+            (ends.east - a.x) / a.metre - frame.eye.x,
+            (a.y - ends.north) / a.metre - frame.eye.y
+        ))
         to.storeBytes(of: h, as: GroundShader.Head.self)
         let l = (to + head).bindMemory(to: GroundShader.Level.self, capacity: GroundPages.levels)
         let x = frame.anchor.x + frame.eye.x * frame.anchor.metre, y = frame.anchor.y - frame.eye.y * frame.anchor.metre
-        for i in 0..<GroundPages.levels {
+        for i in 0 ..< GroundPages.levels {
             let n = Double(1 << (GroundPages.first + i)), c = pages.corners[i]
-            l[i] = GroundShader.Level(corner: c, eye: SIMD2(Float(x * n - Double(c.x)), Float(y * n - Double(c.y))), scale: Float(frame.anchor.metre * n))
+            l[i] = GroundShader.Level(
+                corner: c,
+                eye: SIMD2(Float(x * n - Double(c.x)), Float(y * n - Double(c.y))),
+                scale: Float(frame.anchor.metre * n)
+            )
         }
         pages.table.withUnsafeBytes { (to + head + levels).copyMemory(from: $0.baseAddress!, byteCount: table) }
     }

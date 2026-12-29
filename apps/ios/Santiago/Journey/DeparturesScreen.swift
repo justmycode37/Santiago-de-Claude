@@ -16,7 +16,8 @@ final class DeparturesModel {
     var staleNote: String? { staleSince.map { Self.staleNote(since: $0, isOnline: isOnline) } }
     static func staleNote(since t: Date, isOnline: Bool) -> String {
         let at = SwissTime.clock(t.kanteSeconds)
-        return isOnline ? String(localized: "Departures as of \(at)") : String(localized: "No connection · departures as of \(at)")
+        return isOnline ? String(localized: "Departures as of \(at)") :
+            String(localized: "No connection · departures as of \(at)")
     }
     /// The platform the board is of: its boarding points by their place in `stop.edges` (none where the map does not know it), and its key.
     private(set) var edge: DepartureList.Edge?
@@ -37,9 +38,18 @@ final class DeparturesModel {
     var isOnline: Bool { watch.isOnline }
 
     /// Shows the platform `ref`, nil: the whole stop. Where several points have that name: the one nearest `near`, else all of them.
-    func choose(_ ref: String?, near: CLLocationCoordinate2D? = nil) { edge = ref.map { DepartureList.Edge($0, of: stop?.edges ?? [], near: near) } }
+    func choose(_ ref: String?, near: CLLocationCoordinate2D? = nil) {
+        edge = ref.map { DepartureList.Edge(
+            $0,
+            of: stop?.edges ?? [],
+            near: near
+        ) }
+    }
 
-    private var boardStop: BoardStop? { stop.map { s in BoardStop(edges: s.edges.map { .init(key: $0.key, coordinate: $0.coordinate) }) } }
+    private var boardStop: BoardStop? { stop.map { s in BoardStop(edges: s.edges.map { .init(
+        key: $0.key,
+        coordinate: $0.coordinate
+    ) }) } }
 
     /// The engine's id of the stop: the place's own, else the nearest station of that name.
     private func resolve(_ place: AppPlace) async throws -> String? {
@@ -54,10 +64,12 @@ final class DeparturesModel {
 
     /// A turn begins (`BoardTurn`). After a while in which nobody looked, the board says from when it is until there is an answer.
     func open(_ place: AppPlace, stops: StopStore?) async {
-        if phase == .loaded, staleSince == nil, AppClock.now.timeIntervalSince(askedAt) > DepartureBoard.recentS { staleSince = askedAt }
+        if phase == .loaded, staleSince == nil,
+           AppClock.now.timeIntervalSince(askedAt) > DepartureBoard.recentS { staleSince = askedAt }
         let known = stop != nil
         if stop == nil, let pack = await stops?.load()?.pack { stop = pack.stop(of: place) }
-        if !isPlaced { choose(place.info?["platform"], near: place.coordinate) } else if !known, stop != nil, let edge { choose(edge.key) }
+        if !isPlaced { choose(place.info?["platform"], near: place.coordinate) } else if !known, stop != nil,
+                                                                                         let edge { choose(edge.key) }
         isPlaced = true
     }
 
@@ -66,28 +78,51 @@ final class DeparturesModel {
         do {
             if stationID == nil { stationID = try await resolve(place) }
             guard let stationID else { board = []; phase = .loaded; return }
-            if board.isEmpty, let recent = await boards.recent(stationID, at: boardStop, edges: edges) { board = recent; phase = .loaded }
-            let fresh = try await boards.load(stationID, at: boardStop, edges: edges, topUp: kante.has("departures-top-up"))
+            if board.isEmpty,
+               let recent = await boards
+                   .recent(stationID, at: boardStop, edges: edges) { board = recent; phase = .loaded }
+            let fresh = try await boards.load(stationID, at: boardStop, edges: edges)
             if Task.isCancelled { return }
             (board, askedAt, staleSince, phase) = (fresh, AppClock.now, nil, .loaded)
         } catch {
             if Task.isCancelled || error is CancellationError { return }
             // (an old board stays where there is one)
             if phase == .loaded { staleSince = askedAt }
-            else if !isOnline { phase = .failed(String(localized: "No connection. Departures load once you’re back online.")) }
-            else { phase = .failed((error as? KanteError)?.reason == .refused ? String(localized: "Departures could not be loaded.") : String(localized: "Departures unavailable right now.")) }
+            else if !isOnline {
+                phase = .failed(String(localized: "No connection. Departures load once you’re back online."))
+            } else {
+                phase = .failed((error as? KanteError)?
+                    .reason == .refused ? String(localized: "Departures could not be loaded.") :
+                    String(localized: "Departures unavailable right now."))
+            }
         }
     }
 
-    func again() { if case .failed = phase { phase = .loading } }
+    func again() {
+        if case .failed = phase { phase = .loading }
+    }
 
     #if DEBUG
-    /// A board that is not asked for (previews and scenes).
-    init(stop: PlatformStop?, board: [BoardDeparture], phase: Phase = .loaded, askedAt: Date = AppClock.now, staleSince: Date? = nil, kante: KanteClient = .shared) {
-        self.kante = kante
-        boards = kante === KanteClient.shared ? Self.shared : DepartureBoardLoader { try await kante.departures($0) }
-        (self.stop, self.board, self.phase, self.askedAt, self.staleSince) = (stop, board, phase, askedAt, staleSince)
-    }
+        /// A board that is not asked for (previews and scenes).
+        init(
+            stop: PlatformStop?,
+            board: [BoardDeparture],
+            phase: Phase = .loaded,
+            askedAt: Date = AppClock.now,
+            staleSince: Date? = nil,
+            kante: KanteClient = .shared
+        ) {
+            self.kante = kante
+            boards = kante === KanteClient.shared ? Self
+                .shared : DepartureBoardLoader { try await kante.departures($0) }
+            (self.stop, self.board, self.phase, self.askedAt, self.staleSince) = (
+                stop,
+                board,
+                phase,
+                askedAt,
+                staleSince
+            )
+        }
     #endif
 }
 
@@ -122,7 +157,10 @@ struct DeparturesScreen: View {
                 head
                 platforms
                 Ticking(every: 5) { list(now: $0) }
-                if let note = model.staleNote { QuietLine(text: Text(line: note), symbol: model.isOnline ? "exclamationmark.triangle" : "wifi.slash").padding(.vertical, 10) }
+                if let note = model.staleNote { QuietLine(
+                    text: Text(line: note),
+                    symbol: model.isOnline ? "exclamationmark.triangle" : "wifi.slash"
+                ).padding(.vertical, 10) }
                 if model.edge == nil { alsoNear }
             }
             .padding(.horizontal, 20)
@@ -132,7 +170,13 @@ struct DeparturesScreen: View {
         .softEdges()
         .navigationTitle(Text("Departures"))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { app.path.removeAll { if case .departures = $0 { return true } else { return false } } } } }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Close", systemImage: "xmark") {
+                    app.path.removeAll { if case .departures = $0 { return true } else { return false } }
+                }
+            }
+        }
         .refreshable {
             await model.load(stop)
             Haptics.refreshed(model.staleNote == nil && model.phase == .loaded)
@@ -145,7 +189,13 @@ struct DeparturesScreen: View {
     }
 
     private var turn: BoardTurn {
-        BoardTurn(stop: stop.id, round: round, isOnline: model.isOnline, isLookedAt: isLive && app.isLookedAt(page, route, search), isInBackground: scene == .background)
+        BoardTurn(
+            stop: stop.id,
+            round: round,
+            isOnline: model.isOnline,
+            isLookedAt: isLive && app.isLookedAt(page, route, search),
+            isInBackground: scene == .background
+        )
     }
 
     /// The stop is brought into view where the map shows something else.
@@ -169,15 +219,20 @@ struct DeparturesScreen: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             // (very large text: below each other, so that their words are read in full)
-            let actions = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+            let actions = typeSize
+                .isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
             actions {
                 CardAction("Directions", symbol: AppSymbol.directions, prominent: true) {
                     if app.isElsewhere { app.beginAnew() }
                     app.to = model.stop?.place() ?? stop
                     app.open(.journeys)
                 }
-                StationCardAction(stationID: model.stop.map { String($0.uic) } ?? stop.kanteID ?? stop.id, name: name, platform: ref ?? "",
-                                  coordinate: point?.coordinate ?? stop.coordinate)
+                StationCardAction(
+                    stationID: model.stop.map { String($0.uic) } ?? stop.kanteID ?? stop.id,
+                    name: name,
+                    platform: ref ?? "",
+                    coordinate: point?.coordinate ?? stop.coordinate
+                )
             }
         }
         .padding(.top, 6)
@@ -203,8 +258,12 @@ struct DeparturesScreen: View {
     private var word: String { mode?.noun ?? QuayText.Kind.platform.word }
     /// "Platform 7 · Level −1", "Station", "Stop".
     private var subtitle: String {
-        guard let ref, !ref.isEmpty else { return mode == .train || mode == .cable ? String(localized: "Station") : String(localized: "Stop") }
-        return "\(word) \(ref)" + (point?.level.map { $0 == 0 ? "" : " · \(String(localized: "Level \(QuayText.level(Float($0)))"))" } ?? "")
+        guard let ref,
+              !ref.isEmpty
+        else { return mode == .train || mode == .cable ? String(localized: "Station") : String(localized: "Stop")
+        }
+        return "\(word) \(ref)" +
+            (point?.level.map { $0 == 0 ? "" : " · \(String(localized: "Level \(QuayText.level(Float($0)))"))" } ?? "")
     }
 
     @ViewBuilder private var platforms: some View {
@@ -212,7 +271,8 @@ struct DeparturesScreen: View {
         if all.count > 1 || model.edge != nil {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    Button("All") { pick(nil) }.buttonStyle(.chip(on: model.edge == nil)).accessibilityAddTraits(model.edge == nil ? .isSelected : [])
+                    Button("All") { pick(nil) }.buttonStyle(.chip(on: model.edge == nil))
+                        .accessibilityAddTraits(model.edge == nil ? .isSelected : [])
                     ForEach(all, id: \.self) { p in
                         let on = model.edge?.key == p
                         Button { pick(on ? nil : p) } label: { Text(verbatim: p).monospacedDigit() }
@@ -243,7 +303,8 @@ struct DeparturesScreen: View {
         switch model.phase {
         case .loading:
             HStack(spacing: 10) { ProgressView(); Text("Loading departures…").foregroundStyle(.secondary) }
-                .font(.subheadline).frame(maxWidth: .infinity).padding(.vertical, 28).accessibilityElement(children: .combine)
+                .font(.subheadline).frame(maxWidth: .infinity).padding(.vertical, 28)
+                .accessibilityElement(children: .combine)
         case .failed(let why):
             SheetNote(verbatim: why, symbol: model.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
                 Button("Try again") { model.again(); round += 1 }.buttonStyle(.chip())
@@ -258,14 +319,20 @@ struct DeparturesScreen: View {
                 ForEach(board.rows) { row in
                     if row.id != board.rows.first?.id { Divider() }
                     if let vehicle = row.vehicle {
-                        Button { app.open(.vehicle(vehicle)) } label: { DepartureRow(row: row) }.buttonStyle(.row).accessibilityHint("Follows it on the map")
+                        Button { app.open(.vehicle(vehicle)) } label: { DepartureRow(row: row) }.buttonStyle(.row)
+                            .accessibilityHint("Follows it on the map")
                     } else { DepartureRow(row: row) }
                 }
                 if board.hasMore {
                     Divider()
                     Button { withAnimation(.snappy) { limit += DepartureBoard.few } } label: {
-                        Label("Later departures", systemImage: "chevron.down").labelStyle(TightLabel(spacing: 6)).font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Palette.accentInk).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                        Label("Later departures", systemImage: "chevron.down").labelStyle(TightLabel(spacing: 6))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Palette.accentInk).frame(
+                                maxWidth: .infinity,
+                                minHeight: 44,
+                                alignment: .leading
+                            ).contentShape(Rectangle())
                     }
                     .buttonStyle(.words)
                 }
@@ -284,7 +351,8 @@ struct DeparturesScreen: View {
                         Image(systemName: s.mode.symbol).foregroundStyle(Palette.accentInk).rowSymbol()
                         Text(verbatim: s.name).multilineTextAlignment(.leading)
                         Spacer(minLength: 8)
-                        Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
                     }
                     .frame(minHeight: 44)
                 }
@@ -298,13 +366,16 @@ struct DeparturesScreen: View {
     private func findNear() async {
         guard let pack = await (app.stops as? StopStore)?.load()?.pack else { return }
         let own = pack.stop(of: stop)
-        near = pack.stops(near: stop.coordinate, within: 1000).filter { $0.stop.uic != own?.uic && $0.stop.name != stop.name }.prefix(3).map(\.stop)
+        near = pack.stops(near: stop.coordinate, within: 1000)
+            .filter { $0.stop.uic != own?.uic && $0.stop.name != stop.name }.prefix(3).map(\.stop)
     }
 }
 
 private extension PlatformPack {
     /// The stop a place is, by the engine's id or its own ("stop:8507000").
-    func stop(of place: AppPlace) -> PlatformStop? { place.kanteID.flatMap(stop(id:)) ?? stop(id: place.id) }
+    func stop(of place: AppPlace) -> PlatformStop? {
+        place.kanteID.flatMap(stop(id:)) ?? stop(id: place.id)
+    }
 }
 
 /// "12:04 +3  S7  Zürich HB   Platform 7".
@@ -315,10 +386,14 @@ private struct DepartureRow: View {
 
     var body: some View {
         let d = row.departure, big = size.isAccessibilitySize
-        let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+        let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5)) : AnyLayout(HStackLayout(
+            alignment: .firstTextBaseline,
+            spacing: 10
+        ))
         layout {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(verbatim: SwissTime.clock(d.api.dep)).font(.body.weight(.semibold).monospacedDigit()).strikethrough(d.cancelled)
+                Text(verbatim: SwissTime.clock(d.api.dep)).font(.body.weight(.semibold).monospacedDigit())
+                    .strikethrough(d.cancelled)
                     .contentTransition(.numericText()).frame(minWidth: big ? nil : timeWidth, alignment: .leading)
                 LineBadge(d.line, compact: false)
             }
@@ -351,13 +426,22 @@ private struct DepartureRow: View {
         .foregroundStyle(row.insteadOf == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.alert))
         .padding(.horizontal, 7)
         .padding(.vertical, 2)
-        .background(row.insteadOf == nil ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(Palette.alert.opacity(0.12)), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .background(
+            row.insteadOf == nil ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(Palette.alert.opacity(0.12)),
+            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+        )
     }
 
     private var spoken: String {
         let d = row.departure
-        return [SwissTime.clock(d.api.dep), "\(d.line.mode.word) \(d.line.label)", d.towards, d.cancelled ? String(localized: "Cancelled") : d.lateMinutes > 0 ? SheetTime.spoken(late: d.lateMinutes) : nil,
-                d.cancelled ? nil : d.headwayMin.map { String(localized: "every \($0) min") },
-                row.platform.map { "\(d.noun) \($0)" + (row.insteadOf.map { ", \(String(localized: "not \($0)"))" } ?? "") }].compactMap { $0 }.joined(separator: ", ")
+        return [
+            SwissTime.clock(d.api.dep),
+            "\(d.line.mode.word) \(d.line.label)",
+            d.towards,
+            d.cancelled ? String(localized: "Cancelled") : d.lateMinutes > 0 ? SheetTime
+                .spoken(late: d.lateMinutes) : nil,
+            d.cancelled ? nil : d.headwayMin.map { String(localized: "every \($0) min") },
+            row.platform.map { "\(d.noun) \($0)" + (row.insteadOf.map { ", \(String(localized: "not \($0)"))" } ?? "") }
+        ].compactMap { $0 }.joined(separator: ", ")
     }
 }

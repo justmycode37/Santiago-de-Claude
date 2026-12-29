@@ -4,8 +4,14 @@ package app.omniroute.santiago.tracking
 internal data class RideNews(val title: String, val text: String, val untilMs: Long, val revision: Int)
 
 internal class RideChanges {
-    private enum class Issue { CANCELLED, SKIPPED, PLATFORM }
+    private enum class Issue {
+        CANCELLED,
+        SKIPPED,
+        PLATFORM,
+    }
+
     private data class Seen(val platform: String, val issue: Issue?)
+
     private data class Told(val issue: Issue, val was: String)
 
     private val seen = HashMap<String, Seen>()
@@ -13,9 +19,9 @@ internal class RideChanges {
     private var revision = 0
 
     /**
-     * Seed on the visible journey before refreshing GetTrip. Unknown platforms retain their last
-     * known value, and a delay never turns the same departure into a new one. A through service has
-     * one boarding point, even if any of its constituent trips can subsequently be cancelled.
+     * Seed on the visible journey before refreshing GetTrip. Unknown platforms retain their last known value, and a
+     * delay never turns the same departure into a new one. A through service has one boarding point, even if any of its
+     * constituent trips can subsequently be cancelled.
      */
     fun observe(
         model: TripModel,
@@ -37,11 +43,12 @@ internal class RideChanges {
             val previous = seen[key]
             val q = ride.leg.from.quay
             val label = q.label.ifBlank { previous?.platform.orEmpty() }
-            val issue = when {
-                (i..end).any { (model.steps[it] as RideStep).cancelled } -> Issue.CANCELLED
-                (i..end).any { model.skipsEndpoint(model.steps[it] as RideStep) } -> Issue.SKIPPED
-                else -> null
-            }
+            val issue =
+                when {
+                    (i..end).any { (model.steps[it] as RideStep).cancelled } -> Issue.CANCELLED
+                    (i..end).any { model.skipsEndpoint(model.steps[it] as RideStep) } -> Issue.SKIPPED
+                    else -> null
+                }
             seen[key] = Seen(label, issue)
             val departure = ride.t0
             if (!background || previous == null || end < fromLeg || departure == null || now >= departure + AHEAD_MS) {
@@ -49,11 +56,12 @@ internal class RideChanges {
                 continue
             }
 
-            val changed = when {
-                issue != null && previous.issue != issue -> issue
-                issue == null && previous.platform.isNotEmpty() && previous.platform != label -> Issue.PLATFORM
-                else -> null
-            }
+            val changed =
+                when {
+                    issue != null && previous.issue != issue -> issue
+                    issue == null && previous.platform.isNotEmpty() && previous.platform != label -> Issue.PLATFORM
+                    else -> null
+                }
             if (changed != null) {
                 told[key] = Told(changed, previous.platform)
                 revision++
@@ -62,22 +70,25 @@ internal class RideChanges {
                 told.remove(key)
             }
             val news = told[key] ?: continue
-            val instruction = when (news.issue) {
-                Issue.CANCELLED -> {
-                    title = "A ride is cancelled"
-                    tr("A ride is cancelled")
+            val instruction =
+                when (news.issue) {
+                    Issue.CANCELLED -> {
+                        title = "A ride is cancelled"
+                        tr("A ride is cancelled")
+                    }
+                    Issue.SKIPPED -> {
+                        if (title != "A ride is cancelled") title = "This stop or journey is no longer available."
+                        tr("This stop or journey is no longer available.")
+                    }
+                    Issue.PLATFORM -> {
+                        val quay = if (q.label == label) q else q.toBuilder().setLabel(label).build()
+                        FollowText.quay(quay, tr) + " (" + tr("was") + " " + news.was + ")"
+                    }
                 }
-                Issue.SKIPPED -> {
-                    if (title != "A ride is cancelled") title = "This stop or journey is no longer available."
-                    tr("This stop or journey is no longer available.")
-                }
-                Issue.PLATFORM -> {
-                    val quay = if (q.label == label) q else q.toBuilder().setLabel(label).build()
-                    FollowText.quay(quay, tr) + " (" + tr("was") + " " + news.was + ")"
-                }
-            }
-            lines += listOf(FollowText.line(ride.leg), FollowText.clock(departure), q.stationName, instruction)
-                .filter { it.isNotBlank() }.joinToString(" · ")
+            lines +=
+                listOf(FollowText.line(ride.leg), FollowText.clock(departure), q.stationName, instruction)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
             until = maxOf(until, departure + AHEAD_MS)
         }
         seen.keys.retainAll(present)

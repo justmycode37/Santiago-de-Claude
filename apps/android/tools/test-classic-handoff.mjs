@@ -10,7 +10,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const src = (p) => readFileSync(resolve(root, p), 'utf8');
-const { cases } = JSON.parse(src('apps/android/app/src/test/kotlin/app/omniroute/santiago/compat/classic-handoff-cases.json'));
+const { cases } = JSON.parse(
+  src('apps/android/app/src/test/kotlin/app/omniroute/santiago/compat/classic-handoff-cases.json'),
+);
 const { sharedIn, sharedPlace } = await import(pathToFileURL(resolve(root, 'apps/web/src/shared-journey.ts')).href);
 
 /** The source has this text: the reader the test applies below is still the web's. */
@@ -27,7 +29,10 @@ has('apps/web/src/settings.ts', "url.hash === '#settings' || url.hash.startsWith
 has('apps/web/src/settings.ts', "'#settings/addons': 'addons'");
 has('apps/web/src/app-boot.ts', 'sharedIn(h, url.search)');
 // the start path is the local page's address (WebActivity.appLink): the fragment as it is, after the site's '#'
-has('apps/android/app/src/main/java/app/omniroute/santiago/WebActivity.java', 'return frag == null || frag.isEmpty() ? LOCAL : LOCAL + "#" + frag;');
+has(
+  'apps/android/app/src/main/java/app/omniroute/santiago/WebActivity.java',
+  'return frag == null || frag.isEmpty() ? LOCAL : LOCAL + "#" + frag;',
+);
 
 // What the browser gives the page for https://localhost/<fragment>
 const hashOf = (fragment) => new URL('https://localhost/' + fragment).hash;
@@ -39,7 +44,9 @@ for (const c of cases) {
   assert.equal(hash, c.fragment, `${c.fragment} is not kept as it is`);
   assert.match(c.fragment, SAFE, `${c.fragment} has characters that should be encoded`);
   switch (c.kind) {
-    case 'hikes': assert.equal(hash, '#hikes'); break;
+    case 'hikes':
+      assert.equal(hash, '#hikes');
+      break;
     case 'hike': {
       const m = hash.match(/^#hike\/(.+)$/);
       assert.ok(m, hash);
@@ -52,9 +59,15 @@ for (const c of cases) {
       assert.equal(decodeURIComponent(m[1]), c.id);
       break;
     }
-    case 'board': assert.equal(/^#go=board&id=(\d{7})$/.exec(hash)?.[1], c.uic); break;
-    case 'settings': assert.equal(hash, '#settings'); break;
-    case 'addons': assert.equal(hash, '#settings/addons'); break;
+    case 'board':
+      assert.equal(/^#go=board&id=(\d{7})$/.exec(hash)?.[1], c.uic);
+      break;
+    case 'settings':
+      assert.equal(hash, '#settings');
+      break;
+    case 'addons':
+      assert.equal(hash, '#settings/addons');
+      break;
     case 'destination': {
       const shared = sharedIn(hash, '');
       assert.ok(shared, hash);
@@ -66,7 +79,8 @@ for (const c of cases) {
       if (c.pinName) assert.equal(place.name, c.pinName);
       break;
     }
-    default: assert.fail('unknown kind ' + c.kind);
+    default:
+      assert.fail('unknown kind ' + c.kind);
   }
   n++;
 }

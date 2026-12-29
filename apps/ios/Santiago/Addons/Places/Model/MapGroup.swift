@@ -85,7 +85,9 @@ nonisolated enum MapGroup: String, CaseIterable, Identifiable, Sendable {
 
 extension Settings {
     /// Whether a group's icons are on the map.
-    nonisolated func shows(_ group: MapGroup) -> Bool { !mapHidden.contains(group.rawValue) }
+    nonisolated func shows(_ group: MapGroup) -> Bool {
+        !mapHidden.contains(group.rawValue)
+    }
 
     nonisolated mutating func show(_ group: MapGroup, _ on: Bool) {
         let hidden = mapHidden.filter { $0 != group.rawValue } + (on ? [] : [group.rawValue])
@@ -100,7 +102,8 @@ nonisolated enum PlaceGlyph {
     }
 
     private static let table: [String: String] = [
-        "calendar": "calendar", "wc": "toilet.fill", "drop": "drop.fill", "cross": "cross.fill", "hospital": "cross.case.fill",
+        "calendar": "calendar", "wc": "toilet.fill", "drop": "drop.fill", "cross": "cross.fill",
+        "hospital": "cross.case.fill",
         "aed": "bolt.heart.fill", "tooth": "mouth.fill", "phone": "phone.fill", "shield": "shield.fill", "info": "info",
         "people": "person.2.fill", "heart": "heart.fill", "building": "building.columns.fill", "book": "book.fill",
         "wifi": "wifi", "mail": "envelope.fill", "plug": "powerplug.fill", "lock": "lock.fill", "fork": "fork.knife",
@@ -108,8 +111,10 @@ nonisolated enum PlaceGlyph {
         "cart": "cart.fill", "stall": "storefront.fill", "cash": "banknote.fill", "bench": "chair.lounge.fill",
         "shelter": "house.lodge.fill", "wheelchair": "figure.roll", "elevator": "arrow.up.arrow.down",
         "tactile": "square.grid.3x3.fill", "sound": "speaker.wave.2.fill", "ticket": "ticket.fill", "bus": "bus.fill",
-        "train": "tram.fill", "sign": "signpost.right.fill", "bike": "bicycle", "wrench": "wrench.fill", "car": "car.fill",
-        "parking": "parkingsign", "bolt": "bolt.fill", "swing": "figure.and.child.holdinghands", "child": "figure.child",
+        "train": "tram.fill", "sign": "signpost.right.fill", "bike": "bicycle", "wrench": "wrench.fill",
+        "car": "car.fill",
+        "parking": "parkingsign", "bolt": "bolt.fill", "swing": "figure.and.child.holdinghands",
+        "child": "figure.child",
         "school": "graduationcap.fill", "ball": "sportscourt.fill", "tree": "tree.fill", "swim": "figure.pool.swim",
         "star": "binoculars.fill", "brush": "paintbrush.fill", "bed": "bed.double.fill", "worship": "building.fill",
         "bin": "trash.fill", "briefcase": "briefcase.fill",
@@ -130,7 +135,8 @@ nonisolated enum OverlayHint: Equatable {
     ///   - events, places: which of the two add-ons is on
     init?(showsTrip: Bool, hidden: [String], events: Bool, places: Bool, zoom: Double) {
         let isThere = MapGroup.allCases.contains { ($0 == .events ? events : places) && !hidden.contains($0.rawValue) }
-        if showsTrip { self = .trip } else if !isThere { self = .noKind } else if zoom < PlaceLayout.minZoom { self = .zoom } else { return nil }
+        if showsTrip { self = .trip } else if !isThere { self = .noKind }
+        else if zoom < PlaceLayout.minZoom { self = .zoom } else { return nil }
     }
 
     var text: String {

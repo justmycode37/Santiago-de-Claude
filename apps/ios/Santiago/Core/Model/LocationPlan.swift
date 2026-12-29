@@ -14,6 +14,8 @@ nonisolated enum LocationNeed: Sendable, Hashable {
     case record
     /// The same while you stay where you are, in a hut perhaps: enough to notice that you go on.
     case recordAtRest
+    /// They go in a vehicle, or as fast as one: which one, and where it is, is told from the fixes (`OwnTracker`).
+    case vehicle
     /// The way the phone points is shown: the cone of the map's dot.
     case compass
 }
@@ -47,15 +49,29 @@ nonisolated struct LocationPlan: Equatable, Sendable {
         }
         // (`SportStore` has a spacing of its own: it looks at one in half a minute)
         guard isInFront else { return rests ? LocationPlan(accuracy: .hundredMetres) : LocationPlan(runs: false) }
-        if !isSettled || !needs.isDisjoint(with: [.map, .way, .camera, .measure]) { return LocationPlan(compass: compass) }
+        if !isSettled || !needs
+            .isDisjoint(with: [.map, .way, .camera, .measure]) { return LocationPlan(compass: compass) }
+        // (each as it comes, also from a train that stands: how it halts and goes on tells which one it is)
+        if needs.contains(.vehicle) { return LocationPlan(accuracy: .tenMetres, compass: compass) }
         return LocationPlan(accuracy: .hundredMetres, filterM: 25, compass: compass)
     }
 
     /// What goes on in the background, each for a reason of its own: a journey that is followed, a day on skis or a bike that is measured.
-    static func goesOnUnseen(tracking: GpsMode, needs: Set<LocationNeed>) -> Bool { tracking != .off || !needs.isDisjoint(with: [.record, .recordAtRest]) }
+    static func goesOnUnseen(tracking: GpsMode,
+                             needs: Set<LocationNeed>) -> Bool
+    {
+        tracking != .off || !needs.isDisjoint(with: [
+            .record,
+            .recordAtRest
+        ])
+    }
 
     /// A fix good enough to go on with less, or no better one to be had.
-    static func isSettled(accuracy: Double, waited: TimeInterval) -> Bool { (accuracy >= 0 && accuracy <= settledM) || waited > settleS }
+    static func isSettled(accuracy: Double,
+                          waited: TimeInterval) -> Bool
+    {
+        (accuracy >= 0 && accuracy <= settledM) || waited > settleS
+    }
     static let settledM = 30.0, settleS = 30.0
 }
 
@@ -76,7 +92,8 @@ nonisolated struct FixSieve: Sendable {
 
     /// - Parameter time: when it was taken, in seconds
     mutating func passes(_ at: LatLon, time: Double, _ spacing: FixSpacing?) -> Bool {
-        if let spacing, let last, (0..<spacing.seconds).contains(time - last.time), last.at.metres(to: at) < spacing.metres { return false }
+        if let spacing, let last, (0 ..< spacing.seconds).contains(time - last.time),
+           last.at.metres(to: at) < spacing.metres { return false }
         last = (at, time)
         return true
     }

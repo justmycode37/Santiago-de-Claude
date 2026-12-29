@@ -71,18 +71,18 @@ import app.omniroute.santiago.map.MapTrail
 import app.omniroute.santiago.ui.SantiagoMotion
 import app.omniroute.santiago.ui.isReducedMotion
 import app.omniroute.santiago.ui.tr
+import java.util.Locale
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Place
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 private data class NoticeState(
     val message: String,
@@ -91,8 +91,11 @@ private data class NoticeState(
 
 private sealed interface RoutesListState {
     data object Loading : RoutesListState
+
     data object TooZoomedOut : RoutesListState
+
     data class Ready(val rows: List<RouteRow>) : RoutesListState
+
     data object Error : RoutesListState
 }
 
@@ -118,16 +121,16 @@ internal fun hikingViewTransition(
 
 /**
  * Native Android hiking add-on sheet mirroring `docs/hiking.md`, `hiking.css`, and `apps/web/src/extensions/hiking/`:
- * - Browse Switzerland's signed hiking routes (`ch.astra.wanderland`) in the current map [bounds]
- *   or by name search via swisstopo's `geo.admin.ch` API.
- * - Inspect a trail's distance, climb, DIN 33466 walking time, and interactive elevation profile
- *   (GPX `<ele>` when mostly present, else swisstopo `profile.json` in LV95).
- * - Import GPX files via Android SAF (bounded to 50 MB, thinned to 1,500 points, persisted in
- *   app-private storage under a 2M-char cap), rename, reverse, export back to GPX, or delete.
- * - Draw the active hike on the MapLibre map via [onRoutes] and plan journeys to trail endpoints
- *   via [onDirections] (keeping the trail drawn on the map through the journey).
- * - Report the open hike's start and end as [Place]s through [onEndpoints] (both null when no hike card is open) and the
- *   height profile's scrub position through [onScrubMarker] (null when the scrub is cleared), so the root can draw
+ * - Browse Switzerland's signed hiking routes (`ch.astra.wanderland`) in the current map [bounds] or by name search via
+ *   swisstopo's `geo.admin.ch` API.
+ * - Inspect a trail's distance, climb, DIN 33466 walking time, and interactive elevation profile (GPX `<ele>` when
+ *   mostly present, else swisstopo `profile.json` in LV95).
+ * - Import GPX files via Android SAF (bounded to 50 MB, thinned to 1,500 points, persisted in app-private storage under
+ *   a 2M-char cap), rename, reverse, export back to GPX, or delete.
+ * - Draw the active hike on the MapLibre map via [onRoutes] and plan journeys to trail endpoints via [onDirections]
+ *   (keeping the trail drawn on the map through the journey).
+ * - Report the open hike's start and end as [Place]s through [onEndpoints] (both null when no hike card is open) and
+ *   the height profile's scrub position through [onScrubMarker] (null when the scrub is cleared), so the root can draw
  *   pins and a marker. Both are optional and do nothing unless given.
  */
 @Composable
@@ -222,14 +225,16 @@ internal fun HikingSheetContent(
     // Preserve list scroll position across opening a hike card and navigating Back (matching web place-sheet.ts).
     val listScrollState = rememberLazyListState()
 
-    val allMyHikes = remember(savedHikes, unsavedHikes) {
-        val seen = HashSet<String>()
-        (unsavedHikes + savedHikes).filter { seen.add(it.id) }
-    }
+    val allMyHikes =
+        remember(savedHikes, unsavedHikes) {
+            val seen = HashSet<String>()
+            (unsavedHikes + savedHikes).filter { seen.add(it.id) }
+        }
     val unsavedIds = remember(unsavedHikes) { unsavedHikes.mapTo(HashSet()) { it.id } }
-    val myHikeSubtitles = remember(allMyHikes) {
-        allMyHikes.associate { it.id to hikeSubtitle(it) }
-    }
+    val myHikeSubtitles =
+        remember(allMyHikes) {
+            allMyHikes.associate { it.id to hikeSubtitle(it) }
+        }
 
     fun emitScrubCoord(next: Coord?) {
         if (lastScrubCoord != next) {
@@ -273,34 +278,38 @@ internal fun HikingSheetContent(
             try {
                 val remote = repository.profileHeights(hike.points)
                 val current = selectedHike
-                if (current != null &&
-                    current.id == targetId &&
-                    current.points.size == targetCount &&
-                    current.points.firstOrNull() == targetFirst
+                if (
+                    current != null &&
+                        current.id == targetId &&
+                        current.points.size == targetCount &&
+                        current.points.firstOrNull() == targetFirst
                 ) {
                     val chosen = if (remote.count { it.isFinite() } >= 2) remote else fileHeights
                     heights = chosen
-                    heightsStatus = if (chosen.count { it.isFinite() } >= 2) {
-                        HeightsStatus.READY
-                    } else {
-                        HeightsStatus.UNAVAILABLE
-                    }
+                    heightsStatus =
+                        if (chosen.count { it.isFinite() } >= 2) {
+                            HeightsStatus.READY
+                        } else {
+                            HeightsStatus.UNAVAILABLE
+                        }
                 }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Throwable) {
                 val current = selectedHike
-                if (current != null &&
-                    current.id == targetId &&
-                    current.points.size == targetCount &&
-                    current.points.firstOrNull() == targetFirst
+                if (
+                    current != null &&
+                        current.id == targetId &&
+                        current.points.size == targetCount &&
+                        current.points.firstOrNull() == targetFirst
                 ) {
                     heights = fileHeights
-                    heightsStatus = if (fileHeights.size >= 2) {
-                        HeightsStatus.READY
-                    } else {
-                        HeightsStatus.UNAVAILABLE
-                    }
+                    heightsStatus =
+                        if (fileHeights.size >= 2) {
+                            HeightsStatus.READY
+                        } else {
+                            HeightsStatus.UNAVAILABLE
+                        }
                 }
             }
         }
@@ -353,10 +362,11 @@ internal fun HikingSheetContent(
             } catch (_: Throwable) {
                 if (myPick == pickSerial) {
                     loadingRouteId = null
-                    notice = NoticeState(
-                        message = "Could not load that route from swisstopo.",
-                        isError = true,
-                    )
+                    notice =
+                        NoticeState(
+                            message = "Could not load that route from swisstopo.",
+                            isError = true,
+                        )
                 }
             }
         }
@@ -376,25 +386,27 @@ internal fun HikingSheetContent(
     }
 
     // Effective bounds key quantized to ~11 m so tiny map jitter does not re-fetch
-    val effectiveBounds = remember(center, bounds) {
-        if (bounds != null && bounds.hasSouthWest() && bounds.hasNorthEast()) {
-            val lonSpan = abs(bounds.northEast.lon - bounds.southWest.lon)
-            val latSpan = abs(bounds.northEast.lat - bounds.southWest.lat)
-            if (lonSpan > 1e-5 && latSpan > 1e-5) bounds else fallbackBoundsFor(center)
-        } else {
-            fallbackBoundsFor(center)
+    val effectiveBounds =
+        remember(center, bounds) {
+            if (bounds != null && bounds.hasSouthWest() && bounds.hasNorthEast()) {
+                val lonSpan = abs(bounds.northEast.lon - bounds.southWest.lon)
+                val latSpan = abs(bounds.northEast.lat - bounds.southWest.lat)
+                if (lonSpan > 1e-5 && latSpan > 1e-5) bounds else fallbackBoundsFor(center)
+            } else {
+                fallbackBoundsFor(center)
+            }
         }
-    }
-    val boundsKey = remember(effectiveBounds) {
-        String.format(
-            Locale.US,
-            "%.4f,%.4f,%.4f,%.4f",
-            effectiveBounds.southWest.lon,
-            effectiveBounds.southWest.lat,
-            effectiveBounds.northEast.lon,
-            effectiveBounds.northEast.lat,
-        )
-    }
+    val boundsKey =
+        remember(effectiveBounds) {
+            String.format(
+                Locale.US,
+                "%.4f,%.4f,%.4f,%.4f",
+                effectiveBounds.southWest.lon,
+                effectiveBounds.southWest.lat,
+                effectiveBounds.northEast.lon,
+                effectiveBounds.northEast.lat,
+            )
+        }
 
     // Fetch signed routes by text search or current viewport bounds while the list is open
     val isListVisible = selectedHike == null
@@ -409,11 +421,12 @@ internal fun HikingSheetContent(
         delay(if (trimmed.isNotEmpty()) 300L else 250L)
         routesState = RoutesListState.Loading
         try {
-            val rows = if (trimmed.isNotEmpty()) {
-                repository.searchRoutes(trimmed, apiLang)
-            } else {
-                repository.routesInView(effectiveBounds, lang = apiLang)
-            }
+            val rows =
+                if (trimmed.isNotEmpty()) {
+                    repository.searchRoutes(trimmed, apiLang)
+                } else {
+                    repository.routesInView(effectiveBounds, lang = apiLang)
+                }
             routesState = RoutesListState.Ready(rows)
         } catch (ce: CancellationException) {
             throw ce
@@ -423,104 +436,113 @@ internal fun HikingSheetContent(
     }
 
     // SAF: Import GPX document
-    val importLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val myPick = ++pickSerial
-        isImporting = true
-        notice = null
-        scope.launch {
-            try {
-                val outcome = withContext(Dispatchers.IO) {
-                    readAndParseGpxFromUri(context, uri)
-                }
-                when (outcome) {
-                    is GpxImportOutcome.TooLarge -> {
-                        notice = NoticeState("That file is too big for a hike.", isError = true)
-                    }
-                    is GpxImportOutcome.NoTrack -> {
-                        notice = NoticeState("No track found in that file.", isError = true)
-                    }
-                    is GpxImportOutcome.Success -> {
-                        val hike = outcome.hike
-                        val latestSaved = withContext(Dispatchers.IO) { store.load() }
-                        val nextSaved = listOf(hike) + latestSaved
-                        when (withContext(Dispatchers.IO) { store.saveAll(nextSaved) }) {
-                            StorageWriteResult.Saved -> {
-                                savedHikes = nextSaved
-                                if (myPick == pickSerial) {
-                                    showHikeCard(hike)
+    val importLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument(),
+        ) { uri: Uri? ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            val myPick = ++pickSerial
+            isImporting = true
+            notice = null
+            scope.launch {
+                try {
+                    val outcome =
+                        withContext(Dispatchers.IO) {
+                            readAndParseGpxFromUri(context, uri)
+                        }
+                    when (outcome) {
+                        is GpxImportOutcome.TooLarge -> {
+                            notice = NoticeState("That file is too big for a hike.", isError = true)
+                        }
+                        is GpxImportOutcome.NoTrack -> {
+                            notice = NoticeState("No track found in that file.", isError = true)
+                        }
+                        is GpxImportOutcome.Success -> {
+                            val hike = outcome.hike
+                            val latestSaved = withContext(Dispatchers.IO) { store.load() }
+                            val nextSaved = listOf(hike) + latestSaved
+                            when (withContext(Dispatchers.IO) { store.saveAll(nextSaved) }) {
+                                StorageWriteResult.Saved -> {
+                                    savedHikes = nextSaved
+                                    if (myPick == pickSerial) {
+                                        showHikeCard(hike)
+                                    }
                                 }
-                            }
-                            StorageWriteResult.QuotaExceeded -> {
-                                notice = NoticeState(
-                                    "No room for more hikes on this device. Delete one of yours to import another.",
-                                    isError = true,
-                                )
-                            }
-                            is StorageWriteResult.Failed -> {
-                                unsavedHikes = listOf(hike) + unsavedHikes
-                                savedHikes = latestSaved
-                                notice = NoticeState(
-                                    "Not enough room on this device to keep it: it is here until you close the app.",
-                                    isError = false,
-                                )
-                                if (myPick == pickSerial) {
-                                    showHikeCard(hike, clearNotice = false)
+                                StorageWriteResult.QuotaExceeded -> {
+                                    notice =
+                                        NoticeState(
+                                            "No room for more hikes on this device. Delete one of yours to import another.",
+                                            isError = true,
+                                        )
+                                }
+                                is StorageWriteResult.Failed -> {
+                                    unsavedHikes = listOf(hike) + unsavedHikes
+                                    savedHikes = latestSaved
+                                    notice =
+                                        NoticeState(
+                                            "Not enough room on this device to keep it: it is here until you close the app.",
+                                            isError = false,
+                                        )
+                                    if (myPick == pickSerial) {
+                                        showHikeCard(hike, clearNotice = false)
+                                    }
                                 }
                             }
                         }
                     }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    notice = NoticeState("No track found in that file.", isError = true)
+                } finally {
+                    isImporting = false
                 }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Throwable) {
-                notice = NoticeState("No track found in that file.", isError = true)
-            } finally {
-                isImporting = false
             }
         }
-    }
 
     // SAF: Export GPX document
-    val exportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/gpx+xml"),
-    ) { uri: Uri? ->
-        val hikeToExport = pendingExportHike
-        pendingExportHike = null
-        if (uri == null || hikeToExport == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    val xml = serializeGpx(hikeToExport)
-                    context.contentResolver.openOutputStream(uri)?.use { stream ->
-                        stream.write(xml.toByteArray(Charsets.UTF_8))
-                        stream.flush()
-                    } ?: error("Output stream unavailable")
-                }.isSuccess
-            }
-            notice = if (ok) {
-                NoticeState("GPX exported.", isError = false)
-            } else {
-                NoticeState("Could not export GPX file.", isError = true)
+    val exportLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument("application/gpx+xml"),
+        ) { uri: Uri? ->
+            val hikeToExport = pendingExportHike
+            pendingExportHike = null
+            if (uri == null || hikeToExport == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                val ok =
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            val xml = serializeGpx(hikeToExport)
+                            context.contentResolver.openOutputStream(uri)?.use { stream ->
+                                stream.write(xml.toByteArray(Charsets.UTF_8))
+                                stream.flush()
+                            } ?: error("Output stream unavailable")
+                        }
+                            .isSuccess
+                    }
+                notice =
+                    if (ok) {
+                        NoticeState("GPX exported.", isError = false)
+                    } else {
+                        NoticeState("Could not export GPX file.", isError = true)
+                    }
             }
         }
-    }
 
     // System back closes the hike detail card back to the list before closing the sheet
     BackHandler(enabled = selectedHike != null) {
         returnToList()
     }
 
-    val filteredMine = remember(allMyHikes, searchQuery) {
-        val q = searchQuery.trim().lowercase(Locale.getDefault())
-        if (q.isEmpty()) {
-            allMyHikes
-        } else {
-            allMyHikes.filter { "${it.name} ${it.stretch}".lowercase(Locale.getDefault()).contains(q) }
+    val filteredMine =
+        remember(allMyHikes, searchQuery) {
+            val q = searchQuery.trim().lowercase(Locale.getDefault())
+            if (q.isEmpty()) {
+                allMyHikes
+            } else {
+                allMyHikes.filter { "${it.name} ${it.stretch}".lowercase(Locale.getDefault()).contains(q) }
+            }
         }
-    }
 
     AnimatedContent(
         targetState = selectedHike?.id,
@@ -531,22 +553,17 @@ internal fun HikingSheetContent(
             val toKey = targetState ?: "list"
             when (hikingViewTransition(fromKey, toKey, reduced)) {
                 HikingViewTransition.NONE -> ContentTransform(EnterTransition.None, ExitTransition.None)
-                HikingViewTransition.OPEN_CARD -> (
-                    slideInHorizontally(SantiagoMotion.springTween<IntOffset>(260, false)) { dir * it / 5 } +
-                        fadeIn(SantiagoMotion.easeTween<Float>(180, false))
-                    ) togetherWith (
-                    slideOutHorizontally(SantiagoMotion.easeTween<IntOffset>(200, false)) { -dir * it / 10 } +
-                        fadeOut(SantiagoMotion.easeTween<Float>(140, false))
-                    )
-                HikingViewTransition.BACK_TO_LIST -> (
-                    (
-                        slideInHorizontally(SantiagoMotion.springTween<IntOffset>(240, false)) { -dir * it / 10 } +
-                            fadeIn(SantiagoMotion.easeTween<Float>(170, false))
-                        ) togetherWith (
-                        slideOutHorizontally(SantiagoMotion.springTween<IntOffset>(220, false)) { dir * it / 5 } +
-                            fadeOut(SantiagoMotion.easeTween<Float>(150, false))
-                        )
-                    ).apply { targetContentZIndex = -1f }
+                HikingViewTransition.OPEN_CARD ->
+                    (slideInHorizontally(SantiagoMotion.springTween<IntOffset>(260, false)) { dir * it / 5 } +
+                        fadeIn(SantiagoMotion.easeTween<Float>(180, false))) togetherWith
+                        (slideOutHorizontally(SantiagoMotion.easeTween<IntOffset>(200, false)) { -dir * it / 10 } +
+                            fadeOut(SantiagoMotion.easeTween<Float>(140, false)))
+                HikingViewTransition.BACK_TO_LIST ->
+                    ((slideInHorizontally(SantiagoMotion.springTween<IntOffset>(240, false)) { -dir * it / 10 } +
+                            fadeIn(SantiagoMotion.easeTween<Float>(170, false))) togetherWith
+                            (slideOutHorizontally(SantiagoMotion.springTween<IntOffset>(220, false)) { dir * it / 5 } +
+                                fadeOut(SantiagoMotion.easeTween<Float>(150, false))))
+                        .apply { targetContentZIndex = -1f }
                 HikingViewTransition.SWITCH_CARD ->
                     fadeIn(SantiagoMotion.easeTween<Float>(170, false)) togetherWith
                         fadeOut(SantiagoMotion.easeTween<Float>(130, false))
@@ -589,16 +606,21 @@ internal fun HikingSheetContent(
                     },
                     onWeb = { currentOnWeb(cardHike.id) },
                     onDirectionsStart = {
-                        // The trail and its pins stay on the map while the journey to the start is planned (docs/hiking.md).
+                        // The trail and its pins stay on the map while the journey to the start is planned
+                        // (docs/hiking.md).
                         publishTrail(cardHike)
                         emitScrubCoord(null)
-                        currentOnDirections(endpointPlace(cardHike, atEnd = false, translate = AppLocalization::translate))
+                        currentOnDirections(
+                            endpointPlace(cardHike, atEnd = false, translate = AppLocalization::translate),
+                        )
                         publishTrail(cardHike)
                     },
                     onDirectionsEnd = {
                         publishTrail(cardHike)
                         emitScrubCoord(null)
-                        currentOnDirections(endpointPlace(cardHike, atEnd = true, translate = AppLocalization::translate))
+                        currentOnDirections(
+                            endpointPlace(cardHike, atEnd = true, translate = AppLocalization::translate),
+                        )
                         publishTrail(cardHike)
                     },
                     onReverse = {
@@ -638,10 +660,11 @@ internal fun HikingSheetContent(
                         pendingExportHike = cardHike
                         runCatching {
                             exportLauncher.launch(suggestedGpxFilename(cardHike))
-                        }.onFailure {
-                            pendingExportHike = null
-                            notice = NoticeState("Could not open file saver.", isError = true)
                         }
+                            .onFailure {
+                                pendingExportHike = null
+                                notice = NoticeState("Could not open file saver.", isError = true)
+                            }
                     },
                     onRename = { showRenameDialog = true },
                     onDelete = { showDeleteDialog = true },
@@ -667,9 +690,10 @@ internal fun HikingSheetContent(
                 onImportClick = {
                     runCatching {
                         importLauncher.launch(arrayOf("*/*"))
-                    }.onFailure {
-                        notice = NoticeState("Could not open file picker.", isError = true)
                     }
+                        .onFailure {
+                            notice = NoticeState("Could not open file picker.", isError = true)
+                        }
                 },
                 onRetryRoutes = { refreshNonce++ },
                 onOpenHike = { id -> openRouteById(id) },
@@ -763,16 +787,12 @@ private fun HikesListView(
     Column(modifier = Modifier.fillMaxWidth()) {
         // Web .ps-head.hk-head: title + subtitle on the left, compact tonal .ps-btn circles on the right
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 6.dp, top = 2.dp, bottom = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 2.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 6.dp),
+                modifier = Modifier.weight(1f).padding(end = 6.dp),
             ) {
                 Text(
                     text = tr("Hikes"),
@@ -785,11 +805,12 @@ private fun HikesListView(
                     modifier = Modifier.semantics { heading() },
                 )
                 Text(
-                    text = if (loadingRouteId != null) {
-                        tr("Loading the route…")
-                    } else {
-                        tr("Signed routes in Switzerland and your own")
-                    },
+                    text =
+                        if (loadingRouteId != null) {
+                            tr("Loading the route…")
+                        } else {
+                            tr("Signed routes in Switzerland and your own")
+                        },
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     color = palette.ink3,
@@ -817,9 +838,7 @@ private fun HikesListView(
 
         LazyColumn(
             state = listState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f, fill = false),
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
             contentPadding = PaddingValues(bottom = 10.dp),
         ) {
             item(key = "search") {
@@ -835,9 +854,7 @@ private fun HikesListView(
             // Web .ps-actions pill strip: Import GPX + Refresh (wraps cleanly at 200% text)
             item(key = "list_actions") {
                 FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -898,9 +915,7 @@ private fun HikesListView(
                 RoutesListState.Loading -> {
                     item(key = "routes_loading") {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 16.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -925,19 +940,20 @@ private fun HikesListView(
                             fontSize = 14.5.sp,
                             lineHeight = 20.sp,
                             color = palette.ink3,
-                            modifier = Modifier
-                                .padding(horizontal = 16.dp, vertical = 16.dp)
-                                .semantics { liveRegion = LiveRegionMode.Polite },
+                            modifier =
+                                Modifier.padding(horizontal = 16.dp, vertical = 16.dp).semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                },
                         )
                     }
                 }
                 RoutesListState.Error -> {
                     item(key = "routes_error") {
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                                .semantics { liveRegion = LiveRegionMode.Polite },
+                            modifier =
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp).semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                },
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
@@ -958,17 +974,19 @@ private fun HikesListView(
                     if (routesState.rows.isEmpty()) {
                         item(key = "routes_empty") {
                             Text(
-                                text = if (trimmed.isNotEmpty()) {
-                                    tr("No hiking route by that name.")
-                                } else {
-                                    tr("No signed hiking route here. Move the map, or search for one.")
-                                },
+                                text =
+                                    if (trimmed.isNotEmpty()) {
+                                        tr("No hiking route by that name.")
+                                    } else {
+                                        tr("No signed hiking route here. Move the map, or search for one.")
+                                    },
                                 fontSize = 14.5.sp,
                                 lineHeight = 20.sp,
                                 color = palette.ink3,
-                                modifier = Modifier
-                                    .padding(horizontal = 16.dp, vertical = 16.dp)
-                                    .semantics { liveRegion = LiveRegionMode.Polite },
+                                modifier =
+                                    Modifier.padding(horizontal = 16.dp, vertical = 16.dp).semantics {
+                                        liveRegion = LiveRegionMode.Polite
+                                    },
                             )
                         }
                     } else {
@@ -999,9 +1017,7 @@ private fun HikesListView(
                     lineHeight = 15.sp,
                     color = palette.ink3,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
                 )
             }
         }
@@ -1033,18 +1049,17 @@ private fun HikeDetailView(
     val reduced = isReducedMotion
     val sign = remember(hike.id) { routeSign(hike.id) }
     val walkedKm = (trailIndex.totalKm - hike.gapKm).coerceAtLeast(0.0)
-    val stats = remember(walkedKm, heights, heightsStatus) {
-        computeHikeStats(walkedKm, heights, heightsStatus)
-    }
+    val stats =
+        remember(walkedKm, heights, heightsStatus) {
+            computeHikeStats(walkedKm, heights, heightsStatus)
+        }
     val hasProfile = stats.minEle != null && stats.maxEle != null && heights.count { it.isFinite() } >= 2
     val listState = rememberLazyListState()
 
     Column(modifier = Modifier.fillMaxWidth()) {
         // Web .ps-head.hk-head: Back (.ps-btn), title, Web (.ps-btn), Close (.ps-btn)
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -1055,9 +1070,7 @@ private fun HikeDetailView(
                 mirrorInRtl = true,
             )
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 4.dp),
+                modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
             ) {
                 Text(
                     text = tr("Hikes"),
@@ -1068,11 +1081,12 @@ private fun HikeDetailView(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val kindSubtitle = when {
-                    sign != null -> routeSignLabel(sign)
-                    isUnsaved -> tr("Imported GPX · temporary")
-                    else -> tr("Imported GPX")
-                }
+                val kindSubtitle =
+                    when {
+                        sign != null -> routeSignLabel(sign)
+                        isUnsaved -> tr("Imported GPX · temporary")
+                        else -> tr("Imported GPX")
+                    }
                 Text(
                     text = kindSubtitle,
                     fontSize = 12.sp,
@@ -1108,17 +1122,13 @@ private fun HikeDetailView(
 
         LazyColumn(
             state = listState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f, fill = false),
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
             contentPadding = PaddingValues(bottom = 12.dp),
         ) {
             // Web .ps-card-head + .hk-name-row: signed route badge (if signed) + full wrapped title + stretch
             item(key = "card_head") {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Row(
@@ -1136,9 +1146,7 @@ private fun HikeDetailView(
                             lineHeight = 28.sp,
                             fontWeight = FontWeight.Bold,
                             color = palette.ink,
-                            modifier = Modifier
-                                .weight(1f)
-                                .semantics { heading() },
+                            modifier = Modifier.weight(1f).semantics { heading() },
                         )
                     }
                     if (hike.stretch.isNotBlank()) {
@@ -1161,9 +1169,8 @@ private fun HikeDetailView(
             if (heightsStatus == HeightsStatus.LOADING) {
                 item(key = "profile_loading") {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
+                        modifier =
+                            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -1193,9 +1200,7 @@ private fun HikeDetailView(
             // Web .ps-actions pill strip directly below the height profile, wrapping cleanly at 200% text
             item(key = "card_actions") {
                 FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -1243,9 +1248,7 @@ private fun HikeDetailView(
                 val startPt = hike.points.first()
                 val endPt = hike.points.last()
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 ) {
                     HorizontalDivider(thickness = 0.5.dp, color = palette.line)
                     EndpointSummaryRow(
@@ -1277,9 +1280,7 @@ private fun HikeDetailView(
                     lineHeight = 15.sp,
                     color = palette.ink3,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
                 )
             }
         }
@@ -1297,16 +1298,18 @@ private fun HikingNoticeSlot(
 
     AnimatedVisibility(
         visible = notice != null,
-        enter = if (reducedMotion) {
-            EnterTransition.None
-        } else {
-            expandVertically(SantiagoMotion.sizeSpring(false)) + fadeIn(SantiagoMotion.easeTween(160, false))
-        },
-        exit = if (reducedMotion) {
-            ExitTransition.None
-        } else {
-            shrinkVertically(SantiagoMotion.sizeSpring(false)) + fadeOut(SantiagoMotion.easeTween(120, false))
-        },
+        enter =
+            if (reducedMotion) {
+                EnterTransition.None
+            } else {
+                expandVertically(SantiagoMotion.sizeSpring(false)) + fadeIn(SantiagoMotion.easeTween(160, false))
+            },
+        exit =
+            if (reducedMotion) {
+                ExitTransition.None
+            } else {
+                shrinkVertically(SantiagoMotion.sizeSpring(false)) + fadeOut(SantiagoMotion.easeTween(120, false))
+            },
     ) {
         val current = lastNotice.value
         if (current != null) {
@@ -1337,10 +1340,10 @@ private fun EndpointSummaryRow(
         }
     }
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .clearAndSetSemantics { contentDescription = spokenLine(label, coordText) },
+        modifier =
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).clearAndSetSemantics {
+                contentDescription = spokenLine(label, coordText)
+            },
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1358,11 +1361,12 @@ private fun EndpointSummaryRow(
             )
             Text(
                 text = coordText,
-                style = androidx.compose.material3.MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    fontFeatureSettings = "tnum",
-                ),
+                style =
+                    androidx.compose.material3.MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
                 color = palette.ink2,
             )
         }
@@ -1371,7 +1375,9 @@ private fun EndpointSummaryRow(
 
 private sealed interface GpxImportOutcome {
     data object TooLarge : GpxImportOutcome
+
     data object NoTrack : GpxImportOutcome
+
     data class Success(val hike: Hike) : GpxImportOutcome
 }
 
@@ -1379,32 +1385,35 @@ private fun readAndParseGpxFromUri(context: Context, uri: Uri): GpxImportOutcome
     var displayName = ""
     var reportedSize = -1L
     runCatching {
-        context.contentResolver.query(
-            uri,
-            arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
-            null,
-            null,
-            null,
-        )?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
-                    displayName = cursor.getString(nameIdx).orEmpty()
-                }
-                val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
-                if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
-                    reportedSize = cursor.getLong(sizeIdx)
+        context.contentResolver
+            .query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                null,
+                null,
+                null,
+            )
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+                        displayName = cursor.getString(nameIdx).orEmpty()
+                    }
+                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                        reportedSize = cursor.getLong(sizeIdx)
+                    }
                 }
             }
-        }
     }
     if (reportedSize > MAX_IMPORT_FILE_BYTES) {
         return GpxImportOutcome.TooLarge
     }
     val stream = context.contentResolver.openInputStream(uri) ?: return GpxImportOutcome.NoTrack
-    val bytes = stream.use { input ->
-        readBoundedBytes(input, MAX_IMPORT_FILE_BYTES)
-    } ?: return GpxImportOutcome.TooLarge
+    val bytes =
+        stream.use { input ->
+            readBoundedBytes(input, MAX_IMPORT_FILE_BYTES)
+        } ?: return GpxImportOutcome.TooLarge
 
     val text = decodeGpx(bytes)
     val parsed = parseGpx(text) ?: return GpxImportOutcome.NoTrack
@@ -1413,12 +1422,13 @@ private fun readAndParseGpxFromUri(context: Context, uri: Uri): GpxImportOutcome
     val kept = prepareImportedPoints(parsed.points, KEEP_POINTS)
     if (kept.size < 2) return GpxImportOutcome.NoTrack
 
-    val hike = Hike(
-        id = newImportedHikeId(),
-        name = title.name.ifBlank { "Hike" },
-        stretch = title.stretch,
-        points = kept,
-        gapKm = keptGapKm(parsed, kept),
-    )
+    val hike =
+        Hike(
+            id = newImportedHikeId(),
+            name = title.name.ifBlank { "Hike" },
+            stretch = title.stretch,
+            points = kept,
+            gapKm = keptGapKm(parsed, kept),
+        )
     return GpxImportOutcome.Success(hike)
 }

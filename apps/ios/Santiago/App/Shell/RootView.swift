@@ -13,7 +13,9 @@ struct RootView: View {
 
     private var sheetIsUp: Bool { app.sheetIsUp(search) }
     /// (also from outside: a link, a widget, a notification)
-    private var wantsMap: Bool { app.page == .map || !app.mapPath.isEmpty || search.list != nil || search.pickingOnMap != nil }
+    private var wantsMap: Bool {
+        app.page == .map || !app.mapPath.isEmpty || search.list != nil || search.pickingOnMap != nil
+    }
     private var wantsExplore: Bool { app.page == .explore || !app.paths[.explore].isEmpty }
 
     var body: some View {
@@ -24,10 +26,14 @@ struct RootView: View {
             ShellFoot(isAway: sheetIsUp)
                 .modifier(OnPhoto())
                 .frame(maxHeight: .infinity, alignment: .bottom)
-                .ignoresSafeArea(app.searching ? [] : .all, edges: .bottom) // (from the edge of the screen: right from the first frame on every iPhone)
+                .ignoresSafeArea(app.searching ? [] : .all,
+                                 edges: .bottom) // (from the edge of the screen: right from the first frame on every iPhone)
                 .zIndex(2)
         }
-        .overlay(alignment: .top) { if !app.searching { ShellTop(sheetIsUp: sheetIsUp).modifier(OnPhoto(isTop: true)).ignoresSafeArea(.keyboard) } }
+        .overlay(alignment: .top) {
+            if !app
+                .searching { ShellTop(sheetIsUp: sheetIsUp).modifier(OnPhoto(isTop: true)).ignoresSafeArea(.keyboard) }
+        }
         .animation(.smooth(duration: 0.32), value: app.searching)
         .animation(.smooth(duration: 0.28), value: sheetIsUp)
         .modifier(ShellNotices(isOn: !sheetIsUp))
@@ -84,7 +90,11 @@ struct RootView: View {
                     .zIndex(0.5)
             }
             page(.now) { PageStack(page: .now) { NowPage() } }
-            if hasExplore || wantsExplore { page(.explore) { PageStack(page: .explore) { ExplorePage() } }.modifier(PhotosOfExplore()) }
+            if hasExplore ||
+                wantsExplore
+            {
+                page(.explore) { PageStack(page: .explore) { ExplorePage() } }.modifier(PhotosOfExplore())
+            }
         }
     }
 
@@ -132,7 +142,11 @@ private struct MadeAhead: ViewModifier {
         if !hasMap, !Task.isCancelled {
             let map = app.map, zoom = map.start.zoom
             // (its programs come first, on a thread of their own: Now needs none of this one for them)
-            if !MapWarmUp.prepare(map.style == .satellite ? .satellite : .light, zoom: zoom, pitch: map.in3D ? MapTilt().pitch(at: zoom) : 0) { await calm(2) }
+            if !MapWarmUp.prepare(
+                map.style == .satellite ? .satellite : .light,
+                zoom: zoom,
+                pitch: map.in3D ? MapTilt().pitch(at: zoom) : 0
+            ) { await calm(2) }
             guard !Task.isCancelled else { return }
             hasMap = true
         }
@@ -144,7 +158,7 @@ private struct MadeAhead: ViewModifier {
     /// Goes on once nobody has dragged a page, typed or had the menu open for so many tenths of a second, after 12 s at the latest.
     private func calm(_ tenths: Int) async {
         var n = 0
-        for _ in 0..<120 where n < tenths {
+        for _ in 0 ..< 120 where n < tenths {
             guard (try? await Task.sleep(for: .milliseconds(100))) != nil else { return }
             n = RunLoop.main.currentMode == .tracking || app.menu.isOpen || app.searching ? 0 : n + 1
         }
@@ -158,7 +172,9 @@ private struct PageOpacity: ViewModifier {
     @Environment(AppModel.self) private var app
     let isShown: Bool, isMap: Bool
 
-    func body(content: Content) -> some View { content.opacity(isShown || isMap && app.map.isDrawnBehind ? 1 : 0) }
+    func body(content: Content) -> some View {
+        content.opacity(isShown || isMap && app.map.isDrawnBehind ? 1 : 0)
+    }
 }
 
 /// When Explore's photos are made and loaded, and when they have to go (`PhotoStage`, `PhotoShelf`).
@@ -170,7 +186,8 @@ private struct PhotosOfExplore: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: app.page == .explore && scene != .background, initial: true) { gallery.turn(inFront: $1) }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in gallery.memoryIsShort() }
+            .onReceive(NotificationCenter.default
+                .publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in gallery.memoryIsShort() }
             .onChange(of: app.journeys.takesPhotos) { if $1 { gallery.retry() } }
     }
 }
@@ -184,7 +201,10 @@ private struct PageClock: View {
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
 
     /// (what lies over the page has the clock on its own ground; a sheet pulled all the way up dims the page and leaves the clock on it)
-    var body: some View { WhiteClock(isOn: scheme == .light && app.isTopDark(isSolid: contrast == .increased || isOpaque) && !app.hasCover(search)) }
+    var body: some View {
+        WhiteClock(isOn: scheme == .light && app.isTopDark(isSolid: contrast == .increased || isOpaque) && !app
+            .hasCover(search))
+    }
 }
 
 extension AppModel {
@@ -194,7 +214,9 @@ extension AppModel {
     }
 
     /// The strip stands over the tabs. (A page that was opened has its own content there; the trip under way is on every one.)
-    func showsStrip(isUnderWay: Bool) -> Bool { searching || path.isEmpty || isUnderWay }
+    func showsStrip(isUnderWay: Bool) -> Bool {
+        searching || path.isEmpty || isUnderWay
+    }
 }
 
 /// How large the things are that are always there, in points from the foot of the screen up.
@@ -225,7 +247,8 @@ struct ShellFoot: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { app.stripHeight = $0 }
                     .transition(still ? .opacity : .opacity.combined(with: .offset(y: 24)))
             }
-            if !app.searching { PageTabs(page: app.page, isOnPhoto: app.isOnPhoto) { app.show($0) }.transition(.opacity) }
+            if !app
+                .searching { PageTabs(page: app.page, isOnPhoto: app.isOnPhoto) { app.show($0) }.transition(.opacity) }
         }
         .padding(.horizontal, ShellSize.side)
         .padding(.bottom, app.searching ? ShellSize.field : ShellSize.foot)
@@ -259,6 +282,7 @@ struct ShellTop: View {
             // (on the map they stand under the trip's bar, MapTopBar, and on a page that was opened over its own bar, PageStack)
             if app.page != .map, app.path.isEmpty { TripQuestions() }
             SimulatedTime()
+            RideRecordingChip()
             LocationCard()
         }
         .padding(.horizontal, ShellSize.side)
@@ -280,12 +304,15 @@ private struct MenuButton: View {
             .foregroundStyle(Palette.ink)
             .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
             .contentShape(Circle())
+            .contrastEdge(Circle())
             .glassEffect(.regular.interactive(), in: .circle)
         }
         .buttonStyle(.feltPlain)
         .accessibilityLabel("Menu")
         .accessibilityFocused($isFocused)
-        .onChange(of: app.menu.isOpen) { _, isOpen in if !isOpen { Task { isFocused = true } } } // (once the page is there for VoiceOver again)
+        .onChange(of: app.menu.isOpen) { _, isOpen in
+            if !isOpen { Task { isFocused = true } }
+        } // (once the page is there for VoiceOver again)
     }
 }
 
@@ -305,6 +332,8 @@ private struct ShellNotices: ViewModifier {
         let foot = app.searching ? strip + 16 : ShellSize.tabs + ShellSize.gap + strip + 10 - app.footInset
         content
             .notices(isOn: isOn, foot: foot)
-            .onChange(of: keepsTrips) { _, on in if !on { search.closeNotice() } } // (the "Undo" of a removed trip would bring nothing back)
+            .onChange(of: keepsTrips) { _, on in
+                if !on { search.closeNotice() }
+            } // (the "Undo" of a removed trip would bring nothing back)
     }
 }

@@ -12,23 +12,27 @@ import kotlin.math.min
  *
  * Rectangles are ints x0, y0, x1, y1 (end exclusive) in GL pixels relative to MapLibre's viewport (y up).
  * - capture: framebuffer pixels copied into the capture texture, whose texel 0 is the pixel ([originX], [originY]).
- * - down: the pre-downsampled ("small") texels the horizontal pass reads, the lane's [lanePre] × [lanePre] boxes of
- *   the capture (pre 1: there is no small texture, the pass reads the capture and down is capture).
+ * - down: the pre-downsampled ("small") texels the horizontal pass reads, the lane's [lanePre] × [lanePre] boxes of the
+ *   capture (pre 1: there is no small texture, the pass reads the capture and down is capture).
  * - rows: the horizontal pass's output in its lane's tmp texture (x downsampled by the lane's step, y by its pre).
- * - frost: the vertical pass's output in the lane's frosted texture (both downsampled by the step).
- * A lane is one blur (BAR and PILL share lane 0, CARD uses lane 1); its textures are viewport-aligned, so regions of
- * one lane that overlap write the same values and never disagree. Regions of one lane whose frosted rectangles
- * overlap are blurred once as their bounding rectangle when that costs no more than blurring both ([blurs]).
+ * - frost: the vertical pass's output in the lane's frosted texture (both downsampled by the step). A lane is one blur
+ *   (BAR and PILL share lane 0, CARD uses lane 1); its textures are viewport-aligned, so regions of one lane that
+ *   overlap write the same values and never disagree. Regions of one lane whose frosted rectangles overlap are blurred
+ *   once as their bounding rectangle when that costs no more than blurring both ([blurs]).
  */
 internal class GlassPlan {
     var count = 0
         private set
+
     var viewportX = 0
         private set
+
     var viewportY = 0
         private set
+
     var viewportWidth = 0
         private set
+
     var viewportHeight = 0
         private set
 
@@ -63,6 +67,7 @@ internal class GlassPlan {
     /** Merged framebuffer copy rectangles (x0, y0, x1, y1 end-exclusive, GL viewport px) for capture. */
     var blitCount = 0
         private set
+
     val blits = IntArray(MAX_REGIONS * 4)
     val down = IntArray(MAX_REGIONS * 4)
     val rows = IntArray(MAX_REGIONS * 4)
@@ -75,10 +80,13 @@ internal class GlassPlan {
     /** Capture texel (0, 0) is this viewport pixel; the texture must be at least [areaWidth] × [areaHeight]. */
     var originX = 0
         private set
+
     var originY = 0
         private set
+
     var areaWidth = 0
         private set
+
     var areaHeight = 0
         private set
 
@@ -109,6 +117,7 @@ internal class GlassPlan {
     /** Incremented whenever [plan] recomputes (invalidates [bind] cache; inspected by tests). */
     var planGeneration = 0
         private set
+
     private var boundGen = -1
     private var boundCapW = -1
     private var boundCapH = -1
@@ -123,10 +132,15 @@ internal class GlassPlan {
     private val shadowBelow = FloatArray(LANES)
 
     fun smallWidth(l: Int) = ceilDiv(viewportWidth, lanePre[l])
+
     fun smallHeight(l: Int) = ceilDiv(viewportHeight, lanePre[l])
+
     fun tmpWidth(l: Int) = ceilDiv(viewportWidth, laneStep[l])
+
     fun tmpHeight(l: Int) = smallHeight(l)
+
     fun frostWidth(l: Int) = ceilDiv(viewportWidth, laneStep[l])
+
     fun frostHeight(l: Int) = ceilDiv(viewportHeight, laneStep[l])
 
     fun material(kind: GlassKind): GlassMaterial = if (kind == GlassKind.CARD) sheet else bar
@@ -134,8 +148,8 @@ internal class GlassPlan {
     /**
      * Lays out [regions] (drawn in list order, later ones on top) for MapLibre's viewport. [msaa]: the framebuffer is
      * multisampled, so every copy must keep its rectangle (the capture texture then starts at the framebuffer's
-     * origin). At most [MAX_REGIONS] regions; empty, invisible and off-screen ones are left out ([plannedMask] says which
-     * were kept).
+     * origin). At most [MAX_REGIONS] regions; empty, invisible and off-screen ones are left out ([plannedMask] says
+     * which were kept).
      */
     fun plan(regions: List<GlassRegion>, vpX: Int, vpY: Int, vpW: Int, vpH: Int, style: GlassStyle, msaa: Boolean) {
         if (sameInput(regions, vpX, vpY, vpW, vpH, style, msaa)) return
@@ -143,9 +157,13 @@ internal class GlassPlan {
         boundGen = -1
         count = 0
         blitCount = 0
-        viewportX = vpX; viewportY = vpY; viewportWidth = vpW; viewportHeight = vpH
+        viewportX = vpX
+        viewportY = vpY
+        viewportWidth = vpW
+        viewportHeight = vpH
         for (l in 0 until LANES) laneUsed[l] = false
-        areaWidth = 0; areaHeight = 0
+        areaWidth = 0
+        areaHeight = 0
         if (vpW <= 0 || vpH <= 0) {
             hasPlan = false
             lastRegions.clear()
@@ -156,9 +174,15 @@ internal class GlassPlan {
             this.style = style
             bar = GlassMaterial.of(GlassKind.BAR, style)
             sheet = GlassMaterial.of(GlassKind.CARD, style)
-            for (l in 0 until LANES) { shadowDp[l] = -1f; shadowFade[l] = -1f }
+            for (l in 0 until LANES) {
+                shadowDp[l] = -1f
+                shadowFade[l] = -1f
+            }
         }
-        var ax0 = Int.MAX_VALUE; var ay0 = Int.MAX_VALUE; var ax1 = Int.MIN_VALUE; var ay1 = Int.MIN_VALUE
+        var ax0 = Int.MAX_VALUE
+        var ay0 = Int.MAX_VALUE
+        var ax1 = Int.MIN_VALUE
+        var ay1 = Int.MIN_VALUE
         for (i in 0 until regions.size) {
             if (count == MAX_REGIONS) break
             val g = regions[i]
@@ -183,7 +207,14 @@ internal class GlassPlan {
             val k = count
             val c = k * 4
             if (laneFrosted[l]) {
-                set(frost, c, bx0 / step, by0 / step, min(ceilDiv(bx1, step), frostWidth(l)), min(ceilDiv(by1, step), frostHeight(l)))
+                set(
+                    frost,
+                    c,
+                    bx0 / step,
+                    by0 / step,
+                    min(ceilDiv(bx1, step), frostWidth(l)),
+                    min(ceilDiv(by1, step), frostHeight(l)),
+                )
             } else {
                 set(frost, c, 0, 0, 0, 0)
                 set(rows, c, 0, 0, 0, 0)
@@ -207,8 +238,10 @@ internal class GlassPlan {
                 if (gc != c) for (j in 0 until 4) frost[c + j] = frost[gc + j]
                 expand(c, l, vpW, vpH)
             }
-            ax0 = min(ax0, capture[c]); ay0 = min(ay0, capture[c + 1])
-            ax1 = max(ax1, capture[c + 2]); ay1 = max(ay1, capture[c + 3])
+            ax0 = min(ax0, capture[c])
+            ay0 = min(ay0, capture[c + 1])
+            ax1 = max(ax1, capture[c + 2])
+            ay1 = max(ay1, capture[c + 3])
         }
         mergeBlits()
         originX = if (msaa) -vpX else ax0
@@ -219,7 +252,10 @@ internal class GlassPlan {
 
     private fun sameInput(
         regions: List<GlassRegion>,
-        vpX: Int, vpY: Int, vpW: Int, vpH: Int,
+        vpX: Int,
+        vpY: Int,
+        vpW: Int,
+        vpH: Int,
         style: GlassStyle,
         msaa: Boolean,
     ): Boolean {
@@ -238,12 +274,18 @@ internal class GlassPlan {
 
     private fun recordInput(
         regions: List<GlassRegion>,
-        vpX: Int, vpY: Int, vpW: Int, vpH: Int,
+        vpX: Int,
+        vpY: Int,
+        vpW: Int,
+        vpH: Int,
         style: GlassStyle,
         msaa: Boolean,
     ) {
         hasPlan = true
-        lastVpX = vpX; lastVpY = vpY; lastVpW = vpW; lastVpH = vpH
+        lastVpX = vpX
+        lastVpY = vpY
+        lastVpW = vpW
+        lastVpH = vpH
         lastStyle = style
         lastMsaa = msaa
         lastRegions.clear()
@@ -274,8 +316,13 @@ internal class GlassPlan {
         val frosted = GlassBlur.enabled(sigma)
         laneFrosted[l] = frosted
         if (!frosted) {
-            laneStep[l] = 1; lanePre[l] = 1; laneHalf[l] = false
-            laneSigma[l] = 0f; laneRadius[l] = 0; lanePairs[l] = 0; laneCenter[l] = 1f
+            laneStep[l] = 1
+            lanePre[l] = 1
+            laneHalf[l] = false
+            laneSigma[l] = 0f
+            laneRadius[l] = 0
+            lanePairs[l] = 0
+            laneCenter[l] = 1f
             tapSigma[l] = -1f // the taps are written again when the lane frosts again
             return
         }
@@ -284,11 +331,16 @@ internal class GlassPlan {
         val kernel = GlassBlur.kernelSigma(sigma, pre, step)
         val radius = GlassBlur.radius(kernel)
         val half = GlassBlur.halfPhase(step, pre)
-        laneStep[l] = step; lanePre[l] = pre; laneHalf[l] = half
-        laneSigma[l] = kernel; laneRadius[l] = radius
+        laneStep[l] = step
+        lanePre[l] = pre
+        laneHalf[l] = half
+        laneSigma[l] = kernel
+        laneRadius[l] = radius
         lanePairs[l] = GlassBlur.pairs(radius)
         if (tapSigma[l] != kernel || tapRadius[l] != radius || tapHalf[l] != half) {
-            tapSigma[l] = kernel; tapRadius[l] = radius; tapHalf[l] = half
+            tapSigma[l] = kernel
+            tapRadius[l] = radius
+            tapHalf[l] = half
             laneCenter[l] = GlassBlur.taps(kernel, radius, taps, l * GlassBlur.MAX_PAIRS * 2, half)
             laneTapVersion[l]++
         }
@@ -362,8 +414,8 @@ internal class GlassPlan {
     }
 
     /**
-     * From the (group's) frosted rectangle at [c], what each earlier pass must write: the vertical pass reads tmp
-     * rows around (j + 0.5) · step / pre, the horizontal pass small columns around (i + 0.5) · step / pre, the
+     * From the (group's) frosted rectangle at [c], what each earlier pass must write: the vertical pass reads tmp rows
+     * around (j + 0.5) · step / pre, the horizontal pass small columns around (i + 0.5) · step / pre, the
      * pre-downsample pre × pre capture pixels per small texel. One kernel radius + 2 texels reach.
      */
     private fun expand(c: Int, l: Int, vpW: Int, vpH: Int) {
@@ -398,7 +450,8 @@ internal class GlassPlan {
         val most = small * 0.9f
         if (bevel > most) {
             val f = most / bevel
-            bevel *= f; refraction *= f
+            bevel *= f
+            refraction *= f
         }
         val press = g.press.coerceIn(0f, 1f)
         val local = g.kind != GlassKind.CARD
@@ -419,16 +472,39 @@ internal class GlassPlan {
         val up: Float
         val below: Float
         if (shadowDp[l] == dp && shadowFade[l] == fade) {
-            side = shadowSide[l]; up = shadowUp[l]; below = shadowBelow[l]
+            side = shadowSide[l]
+            up = shadowUp[l]
+            below = shadowBelow[l]
         } else {
             val sideTail = combinedShadowReach(m.shadowAlpha, shadowSigma, 0f, m.contactAlpha, contactSigma, 0f, fade)
-            val upTail = combinedShadowReach(m.shadowAlpha, shadowSigma, -shadowOffset, m.contactAlpha, contactSigma, -contactOffset, fade)
-            val belowTail = combinedShadowReach(m.shadowAlpha, shadowSigma, shadowOffset, m.contactAlpha, contactSigma, contactOffset, fade)
+            val upTail =
+                combinedShadowReach(
+                    m.shadowAlpha,
+                    shadowSigma,
+                    -shadowOffset,
+                    m.contactAlpha,
+                    contactSigma,
+                    -contactOffset,
+                    fade,
+                )
+            val belowTail =
+                combinedShadowReach(
+                    m.shadowAlpha,
+                    shadowSigma,
+                    shadowOffset,
+                    m.contactAlpha,
+                    contactSigma,
+                    contactOffset,
+                    fade,
+                )
             side = if (sideTail > 0f) sideTail + 1f else 1f
             up = if (upTail > 0f) upTail + 1f else 1f
             below = if (belowTail > 0f) belowTail + 1f else 1f
-            shadowDp[l] = dp; shadowFade[l] = fade
-            shadowSide[l] = side; shadowUp[l] = up; shadowBelow[l] = below
+            shadowDp[l] = dp
+            shadowFade[l] = fade
+            shadowSide[l] = side
+            shadowUp[l] = up
+            shadowBelow[l] = below
         }
         val tint = m.tint
         val v = k * COMPOSITE * 4
@@ -438,7 +514,14 @@ internal class GlassPlan {
         put(v, V_TONE, m.saturation, m.lumLimit, m.lumKnee, if (m.light) 1f else 0f)
         put(v, V_TONE2, m.lumPeak, m.lumPeakKnee, m.edgeClear, m.tone)
         put(v, V_MIX, m.edgeSharp, m.adapt * dp, g.alpha.coerceIn(0f, 1f), if (frosted) 1f else 0f)
-        put(v, V_TINT, ((tint shr 16) and 0xFF) / 255f, ((tint shr 8) and 0xFF) / 255f, (tint and 0xFF) / 255f, m.tintAlpha)
+        put(
+            v,
+            V_TINT,
+            ((tint shr 16) and 0xFF) / 255f,
+            ((tint shr 8) and 0xFF) / 255f,
+            (tint and 0xFF) / 255f,
+            m.tintAlpha,
+        )
         put(v, V_RIM, m.rimLit, m.rimBack, m.rimBase, m.rimWidth * dp)
         put(v, V_RIM2, m.rimFocus, m.hairline * dp, m.edgeAlpha, pressLight)
         put(v, V_GLOW, m.glow, m.glowWidth * dp, m.innerShadow, m.innerShadowWidth * dp)
@@ -456,31 +539,38 @@ internal class GlassPlan {
         surfaceQuad[q4 + 1] = 1f - 2f * (g.top + g.height + 1f) / vpH
         surfaceQuad[q4 + 2] = 2f * (g.left + g.width + 1f) / vpW - 1f
         surfaceQuad[q4 + 3] = 1f - 2f * (g.top - 1f) / vpH
-        // Every point inside this box has signed distance <= -1.5 px (strictly opaque surface interior, skipped by shadow).
+        // Every point inside this box has signed distance <= -1.5 px (strictly opaque surface interior, skipped by
+        // shadow).
         val cin = radius * (1f - INV_SQRT2) + 1.5f
         var il = g.left + cin
         var ir = g.left + g.width - cin
         var it = g.top + cin
         var ib = g.top + g.height - cin
         if (il >= ir || it >= ib) {
-            il = g.left + g.width * 0.5f; ir = il
-            it = g.top + g.height * 0.5f; ib = it
+            il = g.left + g.width * 0.5f
+            ir = il
+            it = g.top + g.height * 0.5f
+            ib = it
         }
         shadowInner[q4] = 2f * il / vpW - 1f
         shadowInner[q4 + 1] = 1f - 2f * ib / vpH
         shadowInner[q4 + 2] = 2f * ir / vpW - 1f
         shadowInner[q4 + 3] = 1f - 2f * it / vpH
         put(
-            v, V_PRESS,
-            g.left + g.width * unitOrHalf(g.focusX), g.top + g.height * unitOrHalf(g.focusY),
-            if (local) 1f / pressX else 0f, if (local) 1f / pressY else 0f,
+            v,
+            V_PRESS,
+            g.left + g.width * unitOrHalf(g.focusX),
+            g.top + g.height * unitOrHalf(g.focusY),
+            if (local) 1f / pressX else 0f,
+            if (local) 1f / pressY else 0f,
         )
     }
 
     /**
-     * The end of the run of regions from [start] on whose shadows can all be drawn before their surfaces: it stops at the
-     * first region whose shadow falls on the surface of an earlier one of the run, since that one has to be there first.
-     * Shadows that only meet each other don't mind. The programs change twice per run instead of twice per region.
+     * The end of the run of regions from [start] on whose shadows can all be drawn before their surfaces: it stops at
+     * the first region whose shadow falls on the surface of an earlier one of the run, since that one has to be there
+     * first. Shadows that only meet each other don't mind. The programs change twice per run instead of twice per
+     * region.
      */
     fun runEnd(start: Int): Int {
         var end = start + 1
@@ -494,8 +584,11 @@ internal class GlassPlan {
         val q = (k * COMPOSITE + V_QUAD) * 4
         for (a in first until k) {
             val s = a * 4
-            if (surfaceQuad[s] < composite[q + 2] && surfaceQuad[s + 2] > composite[q] &&
-                surfaceQuad[s + 1] < composite[q + 3] && surfaceQuad[s + 3] > composite[q + 1]
+            if (
+                surfaceQuad[s] < composite[q + 2] &&
+                    surfaceQuad[s + 2] > composite[q] &&
+                    surfaceQuad[s + 1] < composite[q + 3] &&
+                    surfaceQuad[s + 3] > composite[q + 1]
             ) {
                 return true
             }
@@ -504,11 +597,17 @@ internal class GlassPlan {
     }
 
     /**
-     * Fills the texture maps once the capture texture is [captureWidth] × [captureHeight] (at least the area),
-     * anchored at viewport pixel ([ox], [oy]) (defaults to this plan's [originX], [originY]).
+     * Fills the texture maps once the capture texture is [captureWidth] × [captureHeight] (at least the area), anchored
+     * at viewport pixel ([ox], [oy]) (defaults to this plan's [originX], [originY]).
      */
     fun bind(captureWidth: Int, captureHeight: Int, ox: Int = originX, oy: Int = originY) {
-        if (boundGen == planGeneration && boundCapW == captureWidth && boundCapH == captureHeight && boundOx == ox && boundOy == oy) {
+        if (
+            boundGen == planGeneration &&
+                boundCapW == captureWidth &&
+                boundCapH == captureHeight &&
+                boundOx == ox &&
+                boundOy == oy
+        ) {
             return
         }
         boundGen = planGeneration
@@ -526,7 +625,14 @@ internal class GlassPlan {
             val v = k * COMPOSITE * 4
             // screen (y down) -> capture uv: ((x - ox) / cw, (vpH - y - oy) / ch)
             put(v, V_SHARP_MAP, 1f / cw, -1f / ch, -ox / cw, (vpH - oy) / ch)
-            putClamp(v, V_SHARP_CLAMP, capture[c] + 0.5f, vpH - capture[c + 3] + 0.5f, capture[c + 2] - 0.5f, vpH - capture[c + 1] - 0.5f)
+            putClamp(
+                v,
+                V_SHARP_CLAMP,
+                capture[c] + 0.5f,
+                vpH - capture[c + 3] + 0.5f,
+                capture[c + 2] - 0.5f,
+                vpH - capture[c + 1] - 0.5f,
+            )
             val pv = k * 2 * BLUR * 4
             if (laneFrosted[l]) {
                 val fw = frostWidth(l).toFloat()
@@ -537,45 +643,77 @@ internal class GlassPlan {
                 val ratio = (laneStep[l] / pre).toFloat()
                 put(v, V_BLUR_MAP, 1f / (step * fw), -1f / (step * fh), 0f, vpH / (step * fh))
                 putClamp(
-                    v, V_BLUR_CLAMP,
-                    (frost[c] + 0.5f) * step, vpH - (frost[c + 3] - 0.5f) * step,
-                    (frost[c + 2] - 0.5f) * step, vpH - (frost[c + 1] + 0.5f) * step,
+                    v,
+                    V_BLUR_CLAMP,
+                    (frost[c] + 0.5f) * step,
+                    vpH - (frost[c + 3] - 0.5f) * step,
+                    (frost[c + 2] - 0.5f) * step,
+                    vpH - (frost[c + 1] + 0.5f) * step,
                 )
-                putPass(pv, P_QUAD, ndc(frost[c], tw), ndc(rows[c + 1], th), ndc(frost[c + 2], tw), ndc(rows[c + 3], th))
+                putPass(
+                    pv,
+                    P_QUAD,
+                    ndc(frost[c], tw),
+                    ndc(rows[c + 1], th),
+                    ndc(frost[c + 2], tw),
+                    ndc(rows[c + 3], th),
+                )
                 if (pre > 1) {
                     // Pre-downsample: small texel (a, b) averages capture texels (a·pre, b·pre) - origin .. + pre - 1.
                     val sw = smallWidth(l).toFloat()
                     val sh = smallHeight(l).toFloat()
                     val q = k * 4
-                    preQuad[q] = ndc(down[c], sw); preQuad[q + 1] = ndc(down[c + 1], sh)
-                    preQuad[q + 2] = ndc(down[c + 2], sw); preQuad[q + 3] = ndc(down[c + 3], sh)
-                    preBox[q] = capture[c] - ox; preBox[q + 1] = capture[c + 1] - oy
-                    preBox[q + 2] = capture[c + 2] - ox - 1; preBox[q + 3] = capture[c + 3] - oy - 1
+                    preQuad[q] = ndc(down[c], sw)
+                    preQuad[q + 1] = ndc(down[c + 1], sh)
+                    preQuad[q + 2] = ndc(down[c + 2], sw)
+                    preQuad[q + 3] = ndc(down[c + 3], sh)
+                    preBox[q] = capture[c] - ox
+                    preBox[q + 1] = capture[c + 1] - oy
+                    preBox[q + 2] = capture[c + 2] - ox - 1
+                    preBox[q + 3] = capture[c + 3] - oy - 1
                     // Horizontal: tmp texel (i, r) is the small point ((i + 0.5) * step / pre, r + 0.5), read in
                     // linear light (the small texture is sRGB8: decoded before it is filtered).
                     putPass(pv, P_MAP, ratio / sw, 1f / sh, 0f, 0f)
                     putPassClamp(
-                        pv, P_CLAMP,
-                        (down[c] + 0.5f) / sw, (down[c + 1] + 0.5f) / sh, (down[c + 2] - 0.5f) / sw, (down[c + 3] - 0.5f) / sh,
+                        pv,
+                        P_CLAMP,
+                        (down[c] + 0.5f) / sw,
+                        (down[c + 1] + 0.5f) / sh,
+                        (down[c + 2] - 0.5f) / sw,
+                        (down[c + 3] - 0.5f) / sh,
                     )
                     putPass(pv, P_DIR, 1f / sw, 0f, 0f, 0f)
                 } else {
                     // Horizontal: tmp texel (i, j) is the full-resolution point ((i + 0.5) * step, j + 0.5).
                     putPass(pv, P_MAP, step / cw, 1f / ch, -ox / cw, -oy / ch)
                     putPassClamp(
-                        pv, P_CLAMP,
-                        (capture[c] - ox + 0.5f) / cw, (capture[c + 1] - oy + 0.5f) / ch,
-                        (capture[c + 2] - ox - 0.5f) / cw, (capture[c + 3] - oy - 0.5f) / ch,
+                        pv,
+                        P_CLAMP,
+                        (capture[c] - ox + 0.5f) / cw,
+                        (capture[c + 1] - oy + 0.5f) / ch,
+                        (capture[c + 2] - ox - 0.5f) / cw,
+                        (capture[c + 3] - oy - 0.5f) / ch,
                     )
                     putPass(pv, P_DIR, 1f / cw, 0f, 0f, 0f)
                 }
                 // Vertical: frosted texel (i, j) is tmp's column i at the small row (j + 0.5) * step / pre.
                 val vv = pv + BLUR * 4
-                putPass(vv, P_QUAD, ndc(frost[c], fw), ndc(frost[c + 1], fh), ndc(frost[c + 2], fw), ndc(frost[c + 3], fh))
+                putPass(
+                    vv,
+                    P_QUAD,
+                    ndc(frost[c], fw),
+                    ndc(frost[c + 1], fh),
+                    ndc(frost[c + 2], fw),
+                    ndc(frost[c + 3], fh),
+                )
                 putPass(vv, P_MAP, 1f / tw, ratio / th, 0f, 0f)
                 putPassClamp(
-                    vv, P_CLAMP,
-                    (frost[c] + 0.5f) / tw, (rows[c + 1] + 0.5f) / th, (frost[c + 2] - 0.5f) / tw, (rows[c + 3] - 0.5f) / th,
+                    vv,
+                    P_CLAMP,
+                    (frost[c] + 0.5f) / tw,
+                    (rows[c + 1] + 0.5f) / th,
+                    (frost[c + 2] - 0.5f) / tw,
+                    (rows[c + 3] - 0.5f) / th,
                 )
                 putPass(vv, P_DIR, 0f, 1f / th, 0f, 0f)
             } else {
@@ -595,19 +733,32 @@ internal class GlassPlan {
 
     private fun put(v: Int, index: Int, a: Float, b: Float, c: Float, d: Float) {
         val at = v + index * 4
-        composite[at] = a; composite[at + 1] = b; composite[at + 2] = c; composite[at + 3] = d
+        composite[at] = a
+        composite[at + 1] = b
+        composite[at + 2] = c
+        composite[at + 3] = d
     }
 
     /** A clamp box whose maximum is never below its minimum (a degenerate box clamps to its middle). */
     private fun putClamp(v: Int, index: Int, x0: Float, y0: Float, x1: Float, y1: Float) {
         val mx = if (x1 >= x0) 0f else (x0 + x1) * 0.5f
         val my = if (y1 >= y0) 0f else (y0 + y1) * 0.5f
-        put(v, index, if (x1 >= x0) x0 else mx, if (y1 >= y0) y0 else my, if (x1 >= x0) x1 else mx, if (y1 >= y0) y1 else my)
+        put(
+            v,
+            index,
+            if (x1 >= x0) x0 else mx,
+            if (y1 >= y0) y0 else my,
+            if (x1 >= x0) x1 else mx,
+            if (y1 >= y0) y1 else my,
+        )
     }
 
     private fun putPass(v: Int, index: Int, a: Float, b: Float, c: Float, d: Float) {
         val at = v + index * 4
-        passes[at] = a; passes[at + 1] = b; passes[at + 2] = c; passes[at + 3] = d
+        passes[at] = a
+        passes[at + 1] = b
+        passes[at + 2] = c
+        passes[at + 3] = d
     }
 
     private fun putPassClamp(v: Int, index: Int, x0: Float, y0: Float, x1: Float, y1: Float) {
@@ -619,7 +770,10 @@ internal class GlassPlan {
     }
 
     private fun set(a: IntArray, at: Int, x0: Int, y0: Int, x1: Int, y1: Int) {
-        a[at] = x0; a[at + 1] = y0; a[at + 2] = x1; a[at + 3] = y1
+        a[at] = x0
+        a[at + 1] = y0
+        a[at + 2] = x1
+        a[at + 3] = y1
     }
 
     private fun area(a: IntArray, at: Int): Long = area(a[at], a[at + 1], a[at + 2], a[at + 3])
@@ -628,7 +782,10 @@ internal class GlassPlan {
         /** The most regions one frame draws. The layout's cap is this one, so every placed surface can be drawn. */
         const val MAX_REGIONS = 8
         const val LANES = 2
-        /** Spec mirror_rim reach floor (24 dp) and mobile-bounded cap (48 dp: exact for bars/pills, lean for tall cards). */
+        /**
+         * Spec mirror_rim reach floor (24 dp) and mobile-bounded cap (48 dp: exact for bars/pills, lean for tall
+         * cards).
+         */
         const val MIN_MIRROR_REACH_DP = 24f
         const val MAX_MIRROR_REACH_DP = 48f
 
@@ -638,10 +795,10 @@ internal class GlassPlan {
         }
 
         /**
-         * Half axes (px) of the dome a press raises, which has faded to nothing there (to half at 0.54 of them). A bar's
-         * is a little wider than half of one of its three tabs, so it lies under the selection droplet and leaves the
-         * next tab alone. A pill's shows on both sides of a fingertip; the caps keep it that size on a pill that grows
-         * into a panel.
+         * Half axes (px) of the dome a press raises, which has faded to nothing there (to half at 0.54 of them). A
+         * bar's is a little wider than half of one of its three tabs, so it lies under the selection droplet and leaves
+         * the next tab alone. A pill's shows on both sides of a fingertip; the caps keep it that size on a pill that
+         * grows into a panel.
          */
         fun pressHalfWidth(kind: GlassKind, width: Float, height: Float, dp: Float): Float =
             max(if (kind == GlassKind.BAR) 0.62f * width / 3f else min(1.4f * height, 84f * dp), 1f)
@@ -682,8 +839,8 @@ internal class GlassPlan {
         private const val INV_SQRT2 = 0.70710678f
 
         /**
-         * How far (px) outside its box a shadow of [alpha] and [sigma] still reaches [SHADOW_CUTOFF], with the
-         * shader's erf; 0 when not even its edge (half coverage) does.
+         * How far (px) outside its box a shadow of [alpha] and [sigma] still reaches [SHADOW_CUTOFF], with the shader's
+         * erf; 0 when not even its edge (half coverage) does.
          */
         fun shadowReach(alpha: Float, sigma: Float): Float {
             if (!(alpha > 0f) || !sigma.isFinite()) return 0f
@@ -704,8 +861,12 @@ internal class GlassPlan {
          * side by [sShift] and [cShift]) still reaches [SHADOW_CUTOFF] after [fade]; 0 when already below at the edge.
          */
         private fun combinedShadowReach(
-            sAlpha: Float, sSigma: Float, sShift: Float,
-            cAlpha: Float, cSigma: Float, cShift: Float,
+            sAlpha: Float,
+            sSigma: Float,
+            sShift: Float,
+            cAlpha: Float,
+            cSigma: Float,
+            cShift: Float,
             fade: Float,
         ): Float {
             if (!(fade > 0f)) return 0f
@@ -719,10 +880,11 @@ internal class GlassPlan {
                 val c = if (ca > 0f) ca * coverAt(m - cShift, cs) else 0f
                 return (1f - (1f - s) * (1f - c)) * fade
             }
-            val hi = max(
-                if (sa > 0f) SHADOW_TAIL_SIGMAS * ss + sShift else 0f,
-                if (ca > 0f) SHADOW_TAIL_SIGMAS * cs + cShift else 0f,
-            )
+            val hi =
+                max(
+                    if (sa > 0f) SHADOW_TAIL_SIGMAS * ss + sShift else 0f,
+                    if (ca > 0f) SHADOW_TAIL_SIGMAS * cs + cShift else 0f,
+                )
             if (hi <= 0f || alphaAt(0f) < SHADOW_CUTOFF) return 0f
             var lo = 0f
             var top = hi
@@ -748,6 +910,7 @@ internal class GlassPlan {
             if (x1 <= x0 || y1 <= y0) 0L else (x1 - x0).toLong() * (y1 - y0).toLong()
 
         fun ceilDiv(a: Int, b: Int): Int = if (b <= 0) 0 else (a + b - 1) / b
+
         private fun ndc(texel: Int, size: Float) = 2f * texel / size - 1f
     }
 }

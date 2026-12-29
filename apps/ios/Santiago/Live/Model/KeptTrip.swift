@@ -1,8 +1,8 @@
+import CoreLocation
 import Foundation
 import os
 
-/// The followed journey as it is kept on the device, for when iOS (or the traveller) ends the app on the way: it is offered again, and its
-/// alarms stay until they have answered.
+/// The followed journey as it is kept on the device, for when iOS (or the traveller) ends the app on the way: its alarms and live times survive a restart.
 nonisolated struct KeptTrip: Codable, Sendable, Equatable {
     var journey: SharedJourney
     /// When it is over (Unix seconds).
@@ -17,19 +17,72 @@ nonisolated struct KeptTrip: Codable, Sendable, Equatable {
     static let key = "santiago.followed"
 
     /// Worth going on with.
-    func isUnderWay(now: Double) -> Bool { now < end }
+    func isUnderWay(now: Double) -> Bool {
+        now < end
+    }
 
-    init(journey: SharedJourney, end: Double, trip: FollowedTrip? = nil, asked: JourneyTimeQuery? = nil, plan: KeptJourney? = nil) {
+    /// They are clearly somewhere else: a fix of this moment, exact, and far from all of the way. (Nobody waits for one: without it the journey goes on.)
+    func elsewhere(_ fix: CLLocation?, at date: Date) -> Bool {
+        guard let fix, Self.isGood(fix, at: date), let t = plan?.timeline(to: journey.to.title) else { return false }
+        let distances = TripLayout(t).steps.compactMap { $0.line.project(fix.coordinate)?.d }
+        return !distances.isEmpty && distances.allSatisfy { $0 > 3000 }
+    }
+
+    /// Good enough to say so. (By Wi-Fi alone a place can be kilometres off, and is called exact to 60 m or so.)
+    static func isGood(_ fix: CLLocation,
+                       at date: Date) -> Bool
+    {
+        (0 ... 50)
+            .contains(fix.horizontalAccuracy) && abs(fix.timestamp.timeIntervalSince(date)) <= 30
+    }
+
+    /// Whether they are on the trip that went on by itself: one fix on its way says yes, but only two that agree, some seconds apart, say no.
+    struct Check: Sendable {
+        enum Answer { case onIt, elsewhere, open }
+        static let apartS = 5.0
+        let kept: KeptTrip
+        private var away: CLLocation?
+
+        init(_ kept: KeptTrip) {
+            self.kept = kept
+        }
+        /// - Parameter isAway: what `elsewhere` says of `fix`
+        mutating func take(_ fix: CLLocation, isAway: Bool) -> Answer {
+            guard isAway else { return .onIt }
+            guard let first = away else { away = fix; return .open }
+            let s = fix.timestamp.timeIntervalSince(first.timestamp)
+            guard s >= Self.apartS else { return .open }
+            // (they may be on the move there, but no faster than a train)
+            if fix.distance(from: first) <= first.horizontalAccuracy + fix
+                .horizontalAccuracy + 60 * s { return .elsewhere }
+            away = fix
+            return .open
+        }
+    }
+
+    init(
+        journey: SharedJourney,
+        end: Double,
+        trip: FollowedTrip? = nil,
+        asked: JourneyTimeQuery? = nil,
+        plan: KeptJourney? = nil
+    ) {
         (self.journey, self.end, self.trip, self.asked, self.plan) = (journey, end, trip, asked, plan)
     }
     /// What is there, with all that was still to be written.
     init?(_ defaults: UserDefaults) {
         Self.line.sync {}
         let id = ObjectIdentifier(defaults)
-        guard let data = Self.made.withLock({ $0[id]?.data }) ?? defaults.data(forKey: Self.key), let k = try? JSONDecoder().decode(KeptTrip.self, from: data) else { return nil }
+        guard let data = Self.made.withLock({ $0[id]?.data }) ?? defaults.data(forKey: Self.key),
+              let k = try? JSONDecoder().decode(
+                  KeptTrip.self,
+                  from: data
+              ) else { return nil }
         self = k
     }
-    func keep(_ defaults: UserDefaults) { Self.keep(defaults) { self } }
+    func keep(_ defaults: UserDefaults) {
+        Self.keep(defaults) { self }
+    }
     /// Makes it away from the main thread: with a long journey that takes some milliseconds, and it happens all along the way.
     ///
     /// Written it is on the main thread, always. `UserDefaults` tells SwiftUI of each change there and then (`@AppStorage`), and SwiftUI waits for its own lock,
@@ -58,7 +111,10 @@ nonisolated struct KeptTrip: Codable, Sendable, Equatable {
             defer { m = [:] }
             return m
         }
-        for m in all.values { m.defaults.set(m.data, forKey: key) } // (not within the lock: whoever hears of it may ask for it)
+        for m in all.values { m.defaults.set(
+            m.data,
+            forKey: key
+        ) } // (not within the lock: whoever hears of it may ask for it)
     }
 
     /// One after the other, in the order it was asked for. The main thread waits for it, so nothing on it may wait for the main thread or tell anybody anything.

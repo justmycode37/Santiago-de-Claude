@@ -10,6 +10,7 @@ that folder is to be had, and nothing is written with fewer tiles than there are
 
 Usage: apps/ios/scripts/make-land-overview.py [--last 9] [--cache folder]
 """
+
 import argparse, gzip, json, pathlib, re, struct, sys, time, urllib.error, urllib.request, zlib
 
 ROOT = "https://3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1"
@@ -22,7 +23,9 @@ OUT = pathlib.Path(__file__).resolve().parent.parent / "Santiago/Resources/Data/
 def get(url):
     """The answer's body; None where the service says that there is nothing."""
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "MapClient/1.0"}), timeout=20) as r:
+        with urllib.request.urlopen(
+            urllib.request.Request(url, headers={"User-Agent": "MapClient/1.0"}), timeout=20
+        ) as r:
             data = r.read()
     except urllib.error.HTTPError as e:
         if e.code not in (403, 404):

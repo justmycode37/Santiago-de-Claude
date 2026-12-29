@@ -23,9 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.IntSize
 
-/**
- * Web palette, typography helpers, and motion curves mirrored from `index.html` (`:root`, `.kj`, `.set-page`).
- */
+/** Web palette, typography helpers, and motion curves mirrored from `index.html` (`:root`, `.kj`, `.set-page`). */
 @Immutable
 internal data class SantiagoColors(
     val isDark: Boolean,
@@ -54,78 +52,75 @@ internal data class SantiagoColors(
     val settingsOff: Color,
     val settingsRail: Color,
 ) {
-    fun iconTintFor(tileColor: Color): Color =
-        if (tileColor.luminance() > 0.55f) Navy else Color.White
+    fun iconTintFor(tileColor: Color): Color = if (tileColor.luminance() > 0.55f) Navy else Color.White
 }
 
-internal val LightSantiagoColors = SantiagoColors(
-    isDark = false,
-    navy = Color(0xFF344D77),
-    rose = Color(0xFFC55A82),
-    sun = Color(0xFFFFD34B),
-    onSun = Color(0xFF344D77),
-    tang = Color(0xFFFF7241),
-    you = Color(0xFF0A84FF),
-    userBlue = Color(0xFF344D77),
-    accentInk = Color(0xFF344D77),
-    alert = Color(0xFFA8456B),
-    warn = Color(0xFFA64826),
-    pageBg = Color(0xFFFCFCFC),
-    sheetBg = Color(0xFFFFFFFF),
-    barBg = Color(0xFFFFFFFF),
-    barText = Color(0xFF1C1C1E),
-    barSecondary = Color(0xFF6C6C70),
-    pressed = Color(0xFFF2F2F7),
-    rowBg = Color(0xFFF2F2F7),
-    hair = Color(0x1F3C3C43),
-    clearBg = Color(0xFFC7C7CC),
-    settingsBg = Color(0xFFF2F2F7),
-    settingsCard = Color(0xFFFFFFFF),
-    settingsFill = Color(0x29787880),
-    settingsOff = Color(0x29787880),
-    settingsRail = Color(0xFFD1D1D6),
-)
+internal val LightSantiagoColors =
+    SantiagoColors(
+        isDark = false,
+        navy = Color(0xFF344D77),
+        rose = Color(0xFFC55A82),
+        sun = Color(0xFFFFD34B),
+        onSun = Color(0xFF344D77),
+        tang = Color(0xFFFF7241),
+        you = Color(0xFF0A84FF),
+        userBlue = Color(0xFF344D77),
+        accentInk = Color(0xFF344D77),
+        alert = Color(0xFFA8456B),
+        warn = Color(0xFFA64826),
+        pageBg = Color(0xFFFCFCFC),
+        sheetBg = Color(0xFFFFFFFF),
+        barBg = Color(0xFFFFFFFF),
+        barText = Color(0xFF1C1C1E),
+        barSecondary = Color(0xFF6C6C70),
+        pressed = Color(0xFFF2F2F7),
+        rowBg = Color(0xFFF2F2F7),
+        hair = Color(0x1F3C3C43),
+        clearBg = Color(0xFFC7C7CC),
+        settingsBg = Color(0xFFF2F2F7),
+        settingsCard = Color(0xFFFFFFFF),
+        settingsFill = Color(0x29787880),
+        settingsOff = Color(0x29787880),
+        settingsRail = Color(0xFFD1D1D6),
+    )
 
-internal val DarkSantiagoColors = SantiagoColors(
-    isDark = true,
-    navy = Color(0xFF4A6AA3),
-    rose = Color(0xFFC55A82),
-    sun = Color(0xFFFFD34B),
-    onSun = Color(0xFF344D77),
-    tang = Color(0xFFFF7241),
-    you = Color(0xFF0A84FF),
-    userBlue = Color(0xFF4A6AA3),
-    accentInk = Color(0xFF9DB4DD),
-    alert = Color(0xFFE28CAD),
-    warn = Color(0xFFFF7241),
-    pageBg = Color(0xFF1C1F24),
-    sheetBg = Color(0xFF1C1C1E),
-    barBg = Color(0xFF2C2C2E),
-    barText = Color(0xFFFFFFFF),
-    barSecondary = Color(0xFFAEAEB2),
-    pressed = Color(0xFF3A3A3C),
-    rowBg = Color(0xFF3A3A3C),
-    hair = Color(0x1AFFFFFF),
-    clearBg = Color(0xFF636366),
-    settingsBg = Color(0xFF000000),
-    settingsCard = Color(0xFF1C1C1E),
-    settingsFill = Color(0x3D787880),
-    settingsOff = Color(0x52787880),
-    settingsRail = Color(0xFF3A3A3C),
-)
+internal val DarkSantiagoColors =
+    SantiagoColors(
+        isDark = true,
+        navy = Color(0xFF4A6AA3),
+        rose = Color(0xFFC55A82),
+        sun = Color(0xFFFFD34B),
+        onSun = Color(0xFF344D77),
+        tang = Color(0xFFFF7241),
+        you = Color(0xFF0A84FF),
+        userBlue = Color(0xFF4A6AA3),
+        accentInk = Color(0xFF9DB4DD),
+        alert = Color(0xFFE28CAD),
+        warn = Color(0xFFFF7241),
+        pageBg = Color(0xFF1C1F24),
+        sheetBg = Color(0xFF1C1C1E),
+        barBg = Color(0xFF2C2C2E),
+        barText = Color(0xFFFFFFFF),
+        barSecondary = Color(0xFFAEAEB2),
+        pressed = Color(0xFF3A3A3C),
+        rowBg = Color(0xFF3A3A3C),
+        hair = Color(0x1AFFFFFF),
+        clearBg = Color(0xFF636366),
+        settingsBg = Color(0xFF000000),
+        settingsCard = Color(0xFF1C1C1E),
+        settingsFill = Color(0x3D787880),
+        settingsOff = Color(0x52787880),
+        settingsRail = Color(0xFF3A3A3C),
+    )
 
 internal val LocalSantiagoColors = staticCompositionLocalOf { LightSantiagoColors }
 internal val LocalReducedMotion = staticCompositionLocalOf { false }
 
 internal val santiagoColors: SantiagoColors
-    @Composable
-    @ReadOnlyComposable
-    get() = LocalSantiagoColors.current
+    @Composable @ReadOnlyComposable get() = LocalSantiagoColors.current
 
 internal val isReducedMotion: Boolean
-    @Composable
-    @ReadOnlyComposable
-    get() = LocalReducedMotion.current
+    @Composable @ReadOnlyComposable get() = LocalReducedMotion.current
 
 internal object SantiagoMotion {
     val SpringEasing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
@@ -159,16 +154,18 @@ internal fun SantiagoSectionVisibility(
     content: @Composable () -> Unit,
 ) {
     val reduced = isReducedMotion
-    val enter: EnterTransition = if (reduced) {
-        fadeIn(tween(150))
-    } else {
-        expandVertically(SantiagoMotion.sizeSpring(false)) + fadeIn(tween(180))
-    }
-    val exit: ExitTransition = if (reduced) {
-        fadeOut(tween(150))
-    } else {
-        shrinkVertically(SantiagoMotion.sizeSpring(false)) + fadeOut(tween(140))
-    }
+    val enter: EnterTransition =
+        if (reduced) {
+            fadeIn(tween(150))
+        } else {
+            expandVertically(SantiagoMotion.sizeSpring(false)) + fadeIn(tween(180))
+        }
+    val exit: ExitTransition =
+        if (reduced) {
+            fadeOut(tween(150))
+        } else {
+            shrinkVertically(SantiagoMotion.sizeSpring(false)) + fadeOut(tween(140))
+        }
     AnimatedVisibility(visible = visible, enter = enter, exit = exit) {
         content()
     }

@@ -7,19 +7,33 @@ struct WrapLayout: Layout {
     var spacing: CGFloat = 6
     var lineSpacing: CGFloat = 6
 
-    private func lines(_ width: CGFloat, _ subviews: Subviews) -> [(items: [(index: Int, size: CGSize)], width: CGFloat, height: CGFloat)] {
+    private func lines(_ width: CGFloat, _ subviews: Subviews) -> [(
+        items: [(index: Int, size: CGSize)],
+        width: CGFloat,
+        height: CGFloat
+    )] {
         let sizes = subviews.map { view in
             let size = view.sizeThatFits(.unspecified)
-            return size.width > width + LineBreaks.slack ? view.sizeThatFits(ProposedViewSize(width: width, height: nil)) : size
+            return size.width > width + LineBreaks.slack ? view.sizeThatFits(ProposedViewSize(
+                width: width,
+                height: nil
+            )) : size
         }
         return LineBreaks.lines(sizes.map { Double($0.width) }, spacing: spacing, in: width).map { line in
-            (line.map { ($0, sizes[$0]) }, line.reduce(spacing * CGFloat(line.count - 1)) { $0 + sizes[$1].width }, line.map { sizes[$0].height }.max() ?? 0)
+            (
+                line.map { ($0, sizes[$0]) },
+                line.reduce(spacing * CGFloat(line.count - 1)) { $0 + sizes[$1].width },
+                line.map { sizes[$0].height }.max() ?? 0
+            )
         }
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let all = lines(proposal.width ?? .infinity, subviews)
-        return CGSize(width: all.map(\.width).max() ?? 0, height: all.reduce(0) { $0 + $1.height } + lineSpacing * CGFloat(max(0, all.count - 1)))
+        return CGSize(
+            width: all.map(\.width).max() ?? 0,
+            height: all.reduce(0) { $0 + $1.height } + lineSpacing * CGFloat(max(0, all.count - 1))
+        )
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -27,7 +41,10 @@ struct WrapLayout: Layout {
         for line in lines(bounds.width, subviews) {
             var x = bounds.minX
             for item in line.items {
-                subviews[item.index].place(at: CGPoint(x: x, y: y + (line.height - item.size.height) / 2), proposal: ProposedViewSize(item.size))
+                subviews[item.index].place(
+                    at: CGPoint(x: x, y: y + (line.height - item.size.height) / 2),
+                    proposal: ProposedViewSize(item.size)
+                )
                 x += item.size.width + spacing
             }
             y += line.height + lineSpacing
@@ -53,17 +70,30 @@ struct JourneyChainView: View {
         .accessibilityLabel(Text(verbatim: chain.spoken))
     }
 
-    private func line(_ gap: CGFloat, quiet: Set<Int> = []) -> some View { HStack(spacing: gap) { legs(gap, quiet: quiet) }.lineLimit(1).fixedSize() }
+    private func line(_ gap: CGFloat,
+                      quiet: Set<Int> = []) -> some View
+    {
+        HStack(spacing: gap) { legs(gap, quiet: quiet) }.lineLimit(1).fixedSize(
+        )
+    }
 
     @ViewBuilder private func legs(_ gap: CGFloat, quiet: Set<Int> = []) -> some View {
         ForEach(Array(chain.items.enumerated()), id: \.offset) { n, item in
             // (the arrow belongs to what is before it: a new line begins with a badge or a name)
             HStack(spacing: gap) {
                 part(item, isQuiet: quiet.contains(n))
-                if n < chain.items.count - 1 { Image(systemName: "chevron.compact.forward").font(.caption).foregroundStyle(.tertiary) }
+                if n < chain.items
+                    .count -
+                    1 { Image(systemName: "chevron.compact.forward").font(.caption).foregroundStyle(.tertiary) }
             }
         }
-        if chain.more > 0 { Text(verbatim: SwissTime.shortDelay(chain.more)).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
+        if chain
+            .more >
+            0
+        {
+            Text(verbatim: SwissTime.shortDelay(chain.more)).font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+        }
     }
 
     @ViewBuilder private func part(_ item: JourneyChain.Item, isQuiet: Bool) -> some View {
@@ -77,10 +107,12 @@ struct JourneyChainView: View {
             .font(.subheadline.weight(over ? .semibold : .regular))
             .foregroundStyle(over ? Palette.warn : .secondary)
         case .via(let name, let seated):
-            Label { Text(verbatim: name).lineLimit(1) } icon: { Image(systemName: seated ? "smallcircle.filled.circle" : "mappin.and.ellipse") }
-                .labelStyle(TightLabel())
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            Label { Text(verbatim: name).lineLimit(1) } icon: {
+                Image(systemName: seated ? "smallcircle.filled.circle" : "mappin.and.ellipse")
+            }
+            .labelStyle(TightLabel())
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
         }
     }
 }
@@ -89,7 +121,9 @@ struct JourneyChainView: View {
 struct TightLabel: LabelStyle {
     var spacing: CGFloat = 4
     func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: spacing) { configuration.icon.imageScale(.small); configuration.title }
+        HStack(alignment: .firstTextBaseline, spacing: spacing) {
+            configuration.icon.imageScale(.small); configuration.title
+        }
     }
 }
 
@@ -104,7 +138,9 @@ struct PlatformSign: View {
         if !platform.label.isEmpty {
             HStack(spacing: 4) {
                 if platform.planned != nil { Image(systemName: "exclamationmark.triangle.fill").imageScale(.small) }
-                Text("\(Text(verbatim: full ? platform.word : platform.short)) \(Text(verbatim: platform.label + (full && !platform.sectors.isEmpty ? " \(platform.sectors)" : "")).fontWeight(.bold))")
+                Text(
+                    "\(Text(verbatim: full ? platform.word : platform.short)) \(Text(verbatim: platform.label + (full && !platform.sectors.isEmpty ? " \(platform.sectors)" : "")).fontWeight(.bold))"
+                )
             }
             .monospacedDigit()
             .foregroundStyle(platform.planned == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.alert))
@@ -135,14 +171,17 @@ struct DelayText: View {
 /// "Share journey" and "Save journey" in a menu.
 struct JourneyKeepItems: View {
     let journey: Journey
-    @Binding var share: JourneySharing.Share?
+    @Binding var share: ShareItems?
 
     @Environment(JourneyStore.self) private var store
 
     var body: some View {
-        Button("Share journey", systemImage: "square.and.arrow.up") { share = .init { await store.share(journey) } }.disabled(share != nil)
+        Button("Share journey", systemImage: "square.and.arrow.up") { share = store.share(journey) }
         if let saved = store.isSaved(journey) {
-            Button(saved ? "Remove from saved journeys" : "Save journey", systemImage: saved ? "bookmark.slash" : "bookmark") { store.toggleSaved(journey) }
+            Button(
+                saved ? "Remove from saved journeys" : "Save journey",
+                systemImage: saved ? "bookmark.slash" : "bookmark"
+            ) { store.toggleSaved(journey) }
         }
     }
 }
@@ -169,7 +208,11 @@ struct RoughStartNote: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            QuietLine(text: Text("Precise location is off: your start may be a few kilometres off."), symbol: "location.slash", color: Palette.warn)
+            QuietLine(
+                text: Text("Precise location is off: your start may be a few kilometres off."),
+                symbol: "location.slash",
+                color: Palette.warn
+            )
             WrapLayout(spacing: 8, lineSpacing: 8) {
                 Button("Use exact location") { app.location.askForPrecise(to: .plan) }.buttonStyle(.chip())
                 Button("Choose a start") { app.tripSheet = .end(.from) }.buttonStyle(.chip())
@@ -179,7 +222,7 @@ struct RoughStartNote: View {
     }
 }
 
-extension ChangeSpare.Level {
+extension Spare.Level {
     var color: Color? { self == .missed ? Palette.alert : self == .tight ? Palette.warn : nil }
 }
 
@@ -203,11 +246,20 @@ struct StepNoteView: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            if let icon = note.icon { Image(systemName: icon.symbol).imageScale(.small).frame(minWidth: 16).accessibilityHidden(true) }
+            if let icon = note
+                .icon
+            { Image(systemName: icon.symbol).imageScale(.small).frame(minWidth: 16).accessibilityHidden(true)
+            }
             WrapLayout(spacing: 5, lineSpacing: 2) {
-                if note.isOperators { OperatorText(text: note.text) } else { Text(verbatim: note.text).fixedSize(horizontal: false, vertical: true) }
+                if note.isOperators { OperatorText(text: note.text) } else { Text(verbatim: note.text).fixedSize(
+                    horizontal: false,
+                    vertical: true
+                ) }
                 if let line = note.line { LineBadge(line, compact: true) }
-                if let name = note.name { Text(verbatim: name).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true) }
+                if let name = note.name { Text(verbatim: name).fontWeight(.semibold).fixedSize(
+                    horizontal: false,
+                    vertical: true
+                ) }
                 if let time = note.time { Text(verbatim: time).monospacedDigit() }
             }
         }
@@ -223,7 +275,8 @@ struct SpareLineView: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: spare.level == .ok ? "checkmark.circle" : "exclamationmark.triangle.fill").imageScale(.small).frame(minWidth: 16).accessibilityHidden(true)
+            Image(systemName: spare.level == .ok ? "checkmark.circle" : "exclamationmark.triangle.fill")
+                .imageScale(.small).frame(minWidth: 16).accessibilityHidden(true)
             Text("\(Text(verbatim: spare.text).fontWeight(.semibold))\(spare.note.map { " — \($0)" } ?? "")")
                 .fixedSize(horizontal: false, vertical: true)
         }

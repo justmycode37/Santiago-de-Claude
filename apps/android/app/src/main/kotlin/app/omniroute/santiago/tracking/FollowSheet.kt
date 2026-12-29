@@ -99,13 +99,14 @@ import app.omniroute.santiago.journeys.PlatformBadge
 import app.omniroute.santiago.journeys.SpareLevel
 import app.omniroute.santiago.journeys.TIMELINE_NAME_GAP
 import app.omniroute.santiago.journeys.TIMELINE_RAIL_WIDTH
-import app.omniroute.santiago.journeys.delay as callDelay
 import app.omniroute.santiago.journeys.duration
 import app.omniroute.santiago.journeys.formatLevel
 import app.omniroute.santiago.journeys.kjColors
 import app.omniroute.santiago.journeys.lineColors
+import app.omniroute.santiago.journeys.minutesFromSchedule
 import app.omniroute.santiago.journeys.parts
 import app.omniroute.santiago.journeys.reduceJourneyMotion
+import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.journeys.stroke
 import app.omniroute.santiago.journeys.timelineTimeWidth
 import app.omniroute.santiago.journeys.walkMetaSummary
@@ -119,22 +120,18 @@ import kante.v1.Walk
 import kante.v1.WalkStep
 import kante.v1.WalkStepKind
 import kotlinx.coroutines.delay
-import kotlin.math.roundToInt
 
 /** Honors both Compose `LocalReducedMotion` overrides and Android's system animator scale. */
-@Composable
-internal fun rememberFollowReducedMotion(): Boolean =
-    LocalReducedMotion.current || reduceJourneyMotion()
+@Composable internal fun rememberFollowReducedMotion(): Boolean = LocalReducedMotion.current || reduceJourneyMotion()
 
 internal fun FollowState.hasFreshTimes(): Boolean = liveAtMs != null && !offline && !liveStale
 
 /**
  * The bottom sheet of a journey being followed, aligned with Santiago mobile web (`.kj` sheet tokens,
  * `apps/web/src/app/live-line.ts` live header cues, `.ride-note` vehicle switch offer, `.tl` Swiss timeline, and
- * `.actionbar` controls). The top `JourneyProgressPill` already carries overall trip progress and times,
- * so this sheet avoids duplicate progress bars and duplicate instruction cards while keeping the live
- * next action legible across all three detents (`low`, `mid`, `full`), tall font scales, Swiss locales,
- * and tablet widths.
+ * `.actionbar` controls). The top `JourneyProgressPill` already carries overall trip progress and times, so this sheet
+ * avoids duplicate progress bars and duplicate instruction cards while keeping the live next action legible across all
+ * three detents (`low`, `mid`, `full`), tall font scales, Swiss locales, and tablet widths.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -157,23 +154,26 @@ fun FollowSheet(
     val language = currentTranslationSnapshot().language
     val owner = LocalLifecycleOwner.current
     val offset by EngineClock.offsetMs.collectAsState()
-    val now by produceState(EngineClock.nowMs(), owner, offset) {
-        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                value = EngineClock.nowMs()
-                delay(15_000)
+    val now by
+        produceState(EngineClock.nowMs(), owner, offset) {
+            owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    value = EngineClock.nowMs()
+                    delay(15_000)
+                }
             }
         }
-    }
 
     val needsReroute = state.needsRerouteAction()
     val offer = state.rideOffer?.takeIf { !state.arrived }
-    val headline = remember(state, now, language, translator) {
-        buildGuidanceHeadline(state, now, language, translator)
-    }
-    val status = remember(state, language, translator) {
-        buildStatusSummary(state, translator, language)
-    }
+    val headline =
+        remember(state, now, language, translator) {
+            buildGuidanceHeadline(state, now, language, translator)
+        }
+    val status =
+        remember(state, language, translator) {
+            buildStatusSummary(state, translator, language)
+        }
     val parts = remember(state.journey) { state.journey.parts() }
     val fontScale = LocalDensity.current.fontScale
 
@@ -185,18 +185,21 @@ fun FollowSheet(
     ) {
         val boundedHeight = constraints.hasBoundedHeight
         val fillViewport = boundedHeight && constraints.minHeight > 0
-        val layout = remember(maxWidth, maxHeight, boundedHeight, fontScale, needsReroute, state.arrived, offer != null) {
-            computeFollowLayoutPolicy(
-                maxWidthDp = maxWidth.value,
-                maxHeightDp = maxHeight.value,
-                fontScale = fontScale,
-                hasUrgentHeaderAction = needsReroute || state.arrived || offer != null,
-                boundedHeight = boundedHeight,
-            )
-        }
-        val frameMod = Modifier
-            .then(if (layout.maxContentWidth != null) Modifier.widthIn(max = layout.maxContentWidth) else Modifier)
-            .fillMaxWidth()
+        val layout =
+            remember(maxWidth, maxHeight, boundedHeight, fontScale, needsReroute, state.arrived, offer != null) {
+                computeFollowLayoutPolicy(
+                    maxWidthDp = maxWidth.value,
+                    maxHeightDp = maxHeight.value,
+                    fontScale = fontScale,
+                    hasUrgentHeaderAction = needsReroute || state.arrived || offer != null,
+                    boundedHeight = boundedHeight,
+                )
+            }
+        val frameMod =
+            Modifier.then(
+                    if (layout.maxContentWidth != null) Modifier.widthIn(max = layout.maxContentWidth) else Modifier,
+                )
+                .fillMaxWidth()
         val scrollState = rememberScrollState()
 
         when {
@@ -229,10 +232,7 @@ fun FollowSheet(
                 // route are never trapped in a tiny clipped slot.
                 Column(if (fillViewport) frameMod.height(maxHeight) else frameMod) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = fillViewport)
-                            .verticalScroll(scrollState),
+                        modifier = Modifier.fillMaxWidth().weight(1f, fill = fillViewport).verticalScroll(scrollState),
                     ) {
                         FollowTopBlock(
                             state = state,
@@ -294,10 +294,7 @@ fun FollowSheet(
                         onDismissOffer = onDismissOffer,
                     )
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = fillViewport)
-                            .verticalScroll(scrollState),
+                        modifier = Modifier.fillMaxWidth().weight(1f, fill = fillViewport).verticalScroll(scrollState),
                     ) {
                         FollowBodyContent(
                             state = state,
@@ -371,8 +368,8 @@ fun FollowSheet(
 }
 
 /**
- * Polite 1.dp live region that speaks discrete guidance transitions (next walking manoeuvre, get-off-next,
- * off-route, missed connection, arrival) without chattering on 15s clock ticks or stealing TalkBack focus.
+ * Polite 1.dp live region that speaks discrete guidance transitions (next walking manoeuvre, get-off-next, off-route,
+ * missed connection, arrival) without chattering on 15s clock ticks or stealing TalkBack focus.
  */
 @Composable
 private fun FollowTransitionAnnouncer(
@@ -398,12 +395,10 @@ private fun FollowTransitionAnnouncer(
     }
 
     Box(
-        Modifier
-            .size(1.dp)
-            .semantics {
-                liveRegion = LiveRegionMode.Polite
-                if (spoken.isNotEmpty()) contentDescription = spoken
-            },
+        Modifier.size(1.dp).semantics {
+            liveRegion = LiveRegionMode.Polite
+            if (spoken.isNotEmpty()) contentDescription = spoken
+        },
     )
 }
 
@@ -426,22 +421,24 @@ private fun FollowTopBlock(
     onDismissOffer: () -> Unit,
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(
-                start = 16.dp,
-                end = 16.dp,
-                top = 2.dp,
-                bottom = if (tightSpacing) 6.dp else 8.dp,
-            ),
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 2.dp,
+                    bottom = if (tightSpacing) 6.dp else 8.dp,
+                ),
         verticalArrangement = Arrangement.spacedBy(if (tightSpacing) 4.dp else 6.dp),
     ) {
         AnimatedVisibility(
             visible = offer != null,
-            enter = if (reducedMotion) EnterTransition.None
-            else expandVertically(tween(240, easing = KjSpring)) + fadeIn(tween(160)),
-            exit = if (reducedMotion) ExitTransition.None
-            else shrinkVertically(tween(180, easing = KjEase)) + fadeOut(tween(120)),
+            enter =
+                if (reducedMotion) EnterTransition.None
+                else expandVertically(tween(240, easing = KjSpring)) + fadeIn(tween(160)),
+            exit =
+                if (reducedMotion) ExitTransition.None
+                else shrinkVertically(tween(180, easing = KjEase)) + fadeOut(tween(120)),
         ) {
             offer?.let {
                 OfferCard(
@@ -462,8 +459,9 @@ private fun FollowTopBlock(
                 if (reducedMotion) {
                     (EnterTransition.None togetherWith ExitTransition.None).using(SizeTransform(clip = false))
                 } else {
-                    (fadeIn(tween(180, easing = KjEase)) togetherWith fadeOut(tween(120, easing = KjEase)))
-                        .using(SizeTransform(clip = false))
+                    (fadeIn(tween(180, easing = KjEase)) togetherWith fadeOut(tween(120, easing = KjEase))).using(
+                        SizeTransform(clip = false),
+                    )
                 }
             },
             label = "followLiveHeadline",
@@ -510,9 +508,7 @@ private fun GuidanceHeadlineCard(
                     contentColor = kj.ok,
                 )
                 Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics(mergeDescendants = true) { heading() },
+                    modifier = Modifier.weight(1f).semantics(mergeDescendants = true) { heading() },
                 ) {
                     Text(
                         text = "${tr("Arrived")} · ${headline.destination}".trimEnd(' ', '·'),
@@ -572,18 +568,16 @@ private fun GuidanceHeadlineCard(
                 shape = RoundedCornerShape(14.dp),
             ) {
                 FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .padding(end = 8.dp)
-                            .semantics(mergeDescendants = true) { heading() },
+                        modifier =
+                            Modifier.weight(1f, fill = false).padding(end = 8.dp).semantics(mergeDescendants = true) {
+                                heading()
+                            },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -644,25 +638,27 @@ private fun GuidanceHeadlineCard(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     KjGlyphTile(
-                        icon = if (headline.directionsUnavailable) KIcons.Alert
-                        else FollowIcons.stepVector(headline.kind, headline.rawStepText),
+                        icon =
+                            if (headline.directionsUnavailable) KIcons.Alert
+                            else FollowIcons.stepVector(headline.kind, headline.rawStepText),
                         containerColor = if (headline.directionsUnavailable) kj.warnBg else kj.tonal,
                         contentColor = if (headline.directionsUnavailable) kj.warn else kj.ink,
                         modifier = if (compact) Modifier else Modifier.padding(top = 2.dp),
                     )
                     Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .semantics(mergeDescendants = true) { heading() },
+                        modifier = Modifier.weight(1f).semantics(mergeDescendants = true) { heading() },
                     ) {
-                        val primaryInstruction = if (headline.stepDistance != null) {
-                            "${headline.stepDistance} · ${headline.instruction}"
-                        } else {
-                            headline.instruction
-                        }
+                        val primaryInstruction =
+                            if (headline.stepDistance != null) {
+                                "${headline.stepDistance} · ${headline.instruction}"
+                            } else {
+                                headline.instruction
+                            }
                         Text(
                             text = primaryInstruction,
-                            color = if (headline.directionsUnavailable && headline.platformChangedAlert) kj.warn else kj.ink,
+                            color =
+                                if (headline.directionsUnavailable && headline.platformChangedAlert) kj.warn
+                                else kj.ink,
                             fontSize = 16.5.sp,
                             lineHeight = 21.sp,
                             fontWeight = FontWeight.Bold,
@@ -670,10 +666,12 @@ private fun GuidanceHeadlineCard(
                             overflow = if (compact) TextOverflow.Ellipsis else TextOverflow.Clip,
                         )
                         if (headline.instruction != headline.title && !headline.directionsUnavailable) {
-                            val sub = listOfNotNull(
-                                headline.title,
-                                headline.remainingDistance,
-                            ).joinToString(" · ")
+                            val sub =
+                                listOfNotNull(
+                                        headline.title,
+                                        headline.remainingDistance,
+                                    )
+                                    .joinToString(" · ")
                             if (sub.isNotBlank()) {
                                 Text(
                                     text = sub,
@@ -705,7 +703,8 @@ private fun GuidanceHeadlineCard(
                     }
                 }
 
-                // Live connection cue under the walk manoeuvre (`[IC 1] Départ 08:31 · 9 min +1 min Voie 6` + GPS hurry cue)
+                // Live connection cue under the walk manoeuvre (`[IC 1] Départ 08:31 · 9 min +1 min Voie 6` + GPS hurry
+                // cue)
                 if (headline.nextRide != null) {
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
@@ -719,10 +718,12 @@ private fun GuidanceHeadlineCard(
                             itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
                             KjLineBadge(line = headline.nextRide.line, headsign = headline.nextRide.headsign)
-                            val depSummary = listOfNotNull(
-                                headline.nextDepClock?.let { "${tr("Leaves")} $it" },
-                                headline.nextInMinutes,
-                            ).joinToString(" · ")
+                            val depSummary =
+                                listOfNotNull(
+                                        headline.nextDepClock?.let { "${tr("Leaves")} $it" },
+                                        headline.nextInMinutes,
+                                    )
+                                    .joinToString(" · ")
                             if (depSummary.isNotBlank()) {
                                 Text(
                                     text = depSummary,
@@ -741,11 +742,12 @@ private fun GuidanceHeadlineCard(
                             }
                         }
                         headline.hurry?.let { cue ->
-                            val cueColor = when (cue.level) {
-                                HurryLevel.LATE -> kj.alarm
-                                HurryLevel.TIGHT -> kj.warn
-                                HurryLevel.OK -> kj.ok
-                            }
+                            val cueColor =
+                                when (cue.level) {
+                                    HurryLevel.LATE -> kj.alarm
+                                    HurryLevel.TIGHT -> kj.warn
+                                    HurryLevel.OK -> kj.ok
+                                }
                             Text(
                                 text = cue.text,
                                 color = cueColor,
@@ -773,9 +775,7 @@ private fun GuidanceHeadlineCard(
                 ) {
                     KjLineBadge(line = r.line, headsign = r.headsign, large = true)
                     Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .semantics(mergeDescendants = true) { heading() },
+                        modifier = Modifier.weight(1f).semantics(mergeDescendants = true) { heading() },
                     ) {
                         Text(
                             text = r.headsign.ifBlank { r.to.quay.stationName },
@@ -786,11 +786,13 @@ private fun GuidanceHeadlineCard(
                             maxLines = if (compact) 2 else Int.MAX_VALUE,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        val depText = listOfNotNull(
-                            headline.stationName.takeIf { it.isNotBlank() },
-                            headline.depClock?.let { "${tr("Leaves")} $it" },
-                            headline.inMinutes,
-                        ).joinToString(" · ")
+                        val depText =
+                            listOfNotNull(
+                                    headline.stationName.takeIf { it.isNotBlank() },
+                                    headline.depClock?.let { "${tr("Leaves")} $it" },
+                                    headline.inMinutes,
+                                )
+                                .joinToString(" · ")
                         if (depText.isNotBlank()) {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -835,14 +837,14 @@ private fun GuidanceHeadlineCard(
 
         is GuidanceHeadline.OnBoardRide -> {
             val r = headline.ride
-            val highlightMod = if (headline.getOffNext) {
-                Modifier
-                    .fillMaxWidth()
-                    .background(kj.brandTint, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
-            } else {
-                Modifier.fillMaxWidth()
-            }
+            val highlightMod =
+                if (headline.getOffNext) {
+                    Modifier.fillMaxWidth()
+                        .background(kj.brandTint, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                } else {
+                    Modifier.fillMaxWidth()
+                }
             Column(
                 modifier = highlightMod,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -854,19 +856,23 @@ private fun GuidanceHeadlineCard(
                 ) {
                     KjLineBadge(line = r.line, headsign = r.headsign, large = true)
                     Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .semantics(mergeDescendants = true) { heading() },
+                        modifier = Modifier.weight(1f).semantics(mergeDescendants = true) { heading() },
                     ) {
-                        val mainLine = if (headline.getOffNext) {
-                            "${tr("Get off at the next stop")} · ${headline.exitStation}"
-                        } else {
-                            val stopWord = headline.stopsToGo?.let { count ->
-                                val noun = if (count == 1) followWord("stop", language, tr) else followWord("stops", language, tr)
-                                " · $count $noun"
-                            }.orEmpty()
-                            "${followWord("Get off at", language, tr)} ${headline.exitStation}$stopWord"
-                        }
+                        val mainLine =
+                            if (headline.getOffNext) {
+                                "${tr("Get off at the next stop")} · ${headline.exitStation}"
+                            } else {
+                                val stopWord =
+                                    headline.stopsToGo
+                                        ?.let { count ->
+                                            val noun =
+                                                if (count == 1) followWord("stop", language, tr)
+                                                else followWord("stops", language, tr)
+                                            " · $count $noun"
+                                        }
+                                        .orEmpty()
+                                "${followWord("Get off at", language, tr)} ${headline.exitStation}$stopWord"
+                            }
                         Text(
                             text = mainLine,
                             color = kj.ink,
@@ -938,9 +944,7 @@ private fun KjGlyphTile(
     modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = modifier
-            .size(38.dp)
-            .background(containerColor, RoundedCornerShape(11.dp)),
+        modifier = modifier.size(38.dp).background(containerColor, RoundedCornerShape(11.dp)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = contentColor)
@@ -952,50 +956,54 @@ private fun KjGlyphTile(
 private fun StatusLine(status: StatusSummary, reducedMotion: Boolean) {
     val kj = kjColors()
     val youBlue = santiagoColors.you
-    val dotAlpha = if ((status.isGps || status.isLive) && !status.isWarning && !reducedMotion) {
-        val infinite = rememberInfiniteTransition(label = "followLiveDot")
-        val a by infinite.animateFloat(
-            initialValue = 1f,
-            targetValue = 0.35f,
-            animationSpec = infiniteRepeatable(tween(800, easing = KjEase), RepeatMode.Reverse),
-            label = "followLiveDotAlpha",
-        )
-        a
-    } else {
-        1f
-    }
+    val dotAlpha =
+        if ((status.isGps || status.isLive) && !status.isWarning && !reducedMotion) {
+            val infinite = rememberInfiniteTransition(label = "followLiveDot")
+            val a by
+                infinite.animateFloat(
+                    initialValue = 1f,
+                    targetValue = 0.35f,
+                    animationSpec = infiniteRepeatable(tween(800, easing = KjEase), RepeatMode.Reverse),
+                    label = "followLiveDotAlpha",
+                )
+            a
+        } else {
+            1f
+        }
 
-    val textColor = when {
-        status.isWarning -> kj.warn
-        else -> kj.ink2
-    }
+    val textColor =
+        when {
+            status.isWarning -> kj.warn
+            else -> kj.ink2
+        }
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = true) {},
+        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         when {
-            status.isWarning -> Icon(
-                imageVector = KIcons.Alert,
-                contentDescription = null,
-                modifier = Modifier.size(13.dp),
-                tint = kj.warn,
-            )
-            status.isGps || status.isLive -> Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .alpha(dotAlpha)
-                    .background(if (status.isGps) youBlue else kj.ok, CircleShape),
-            )
-            else -> Icon(
-                imageVector = KIcons.Clock,
-                contentDescription = null,
-                modifier = Modifier.size(12.dp),
-                tint = kj.ink2,
-            )
+            status.isWarning ->
+                Icon(
+                    imageVector = KIcons.Alert,
+                    contentDescription = null,
+                    modifier = Modifier.size(13.dp),
+                    tint = kj.warn,
+                )
+            status.isGps || status.isLive ->
+                Box(
+                    modifier =
+                        Modifier.size(7.dp)
+                            .alpha(dotAlpha)
+                            .background(if (status.isGps) youBlue else kj.ok, CircleShape),
+                )
+            else ->
+                Icon(
+                    imageVector = KIcons.Clock,
+                    contentDescription = null,
+                    modifier = Modifier.size(12.dp),
+                    tint = kj.ink2,
+                )
         }
         Text(
             text = status.text,
@@ -1009,8 +1017,8 @@ private fun StatusLine(status: StatusSummary, reducedMotion: Boolean) {
 }
 
 /**
- * Vehicle switch prompt matching web `.pace-note.ride-note` (`index.html:406-441`, `pill.ts:311-352`):
- * "Looks like you are on 10 to Ostring", arrival comparison, one-tap "Update route" or "No".
+ * Vehicle switch prompt matching web `.pace-note.ride-note` (`index.html:406-441`, `pill.ts:311-352`): "Looks like you
+ * are on 10 to Ostring", arrival comparison, one-tap "Update route" or "No".
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1023,25 +1031,23 @@ private fun OfferCard(
     onDismiss: () -> Unit,
 ) {
     val kj = kjColors()
-    val arrivalText = remember(offer, currentArrivalMs, language, tr) {
-        formatOfferArrivalText(offer, currentArrivalMs, language, tr)
-    }
-    val firstOfferRide = remember(offer.journey) {
-        offer.journey.legsList.firstOrNull { it.hasRide() }?.ride
-    }
+    val arrivalText =
+        remember(offer, currentArrivalMs, language, tr) {
+            formatOfferArrivalText(offer, currentArrivalMs, language, tr)
+        }
+    val firstOfferRide =
+        remember(offer.journey) {
+            offer.journey.legsList.firstOrNull { it.hasRide() }?.ride
+        }
 
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
         color = kj.card,
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, kj.ok.copy(alpha = 0.28f)),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
@@ -1049,9 +1055,7 @@ private fun OfferCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .background(kj.okBg, CircleShape),
+                    modifier = Modifier.size(34.dp).background(kj.okBg, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -1092,10 +1096,13 @@ private fun OfferCard(
                             fontWeight = FontWeight.Bold,
                         )
                     }
-                    val metaParts = listOfNotNull(
-                        offer.nextStop?.takeIf { it.isNotBlank() }?.let { "${tr("Next stop")}${followColon(language)}$it" },
-                        arrivalText,
-                    )
+                    val metaParts =
+                        listOfNotNull(
+                            offer.nextStop
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { "${tr("Next stop")}${followColon(language)}$it" },
+                            arrivalText,
+                        )
                     if (metaParts.isNotEmpty()) {
                         Text(
                             text = metaParts.joinToString(" · "),
@@ -1147,22 +1154,20 @@ private fun FollowBodyContent(
     val kj = kjColors()
     if (!state.arrived) {
         Box(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .layout { measurable, constraints ->
-                    val placeable = measurable.measure(constraints)
-                    val gap = if (placeable.height > 0) 8.dp.roundToPx() else 0
-                    layout(placeable.width, placeable.height + gap) {
-                        placeable.placeRelative(0, 0)
-                    }
-                },
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                val gap = if (placeable.height > 0) 8.dp.roundToPx() else 0
+                layout(placeable.width, placeable.height + gap) {
+                    placeable.placeRelative(0, 0)
+                }
+            },
         ) {
             accessNotice()
         }
     }
 
-    // Non-duplicate active step details (next turn preview + step list on foot, or boarding position strip before a ride)
+    // Non-duplicate active step details (next turn preview + step list on foot, or boarding position strip before a
+    // ride)
     var hasContextCard = false
     when (headline) {
         is GuidanceHeadline.Walking -> {
@@ -1195,12 +1200,13 @@ private fun FollowBodyContent(
     }
 
     HorizontalDivider(
-        modifier = Modifier.padding(
-            start = 16.dp,
-            end = 16.dp,
-            top = if (hasContextCard) 8.dp else 4.dp,
-            bottom = 8.dp,
-        ),
+        modifier =
+            Modifier.padding(
+                start = 16.dp,
+                end = 16.dp,
+                top = if (hasContextCard) 8.dp else 4.dp,
+                bottom = 8.dp,
+            ),
         thickness = 1.dp,
         color = kj.line,
     )
@@ -1233,16 +1239,12 @@ private fun ActiveWalkContextCard(
     var expanded by rememberSaveable(legIndex, walk.geometry) { mutableStateOf(false) }
 
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         color = kj.card,
         shape = RoundedCornerShape(14.dp),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 7.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (!thenInstruction.isNullOrBlank()) {
@@ -1281,8 +1283,9 @@ private fun ActiveWalkContextCard(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = if (expanded) followWord("Hide directions", language, tr)
-                        else followPhrase("Walking directions ({1})", language, tr, walk.stepsCount),
+                        text =
+                            if (expanded) followWord("Hide directions", language, tr)
+                            else followPhrase("Walking directions ({1})", language, tr, walk.stepsCount),
                         color = kj.ink,
                         fontSize = 14.sp,
                         lineHeight = 18.sp,
@@ -1291,10 +1294,12 @@ private fun ActiveWalkContextCard(
                 }
                 AnimatedVisibility(
                     visible = expanded,
-                    enter = if (reducedMotion) EnterTransition.None
-                    else expandVertically(tween(220, easing = KjEase)) + fadeIn(tween(150)),
-                    exit = if (reducedMotion) ExitTransition.None
-                    else shrinkVertically(tween(180, easing = KjEase)) + fadeOut(tween(120)),
+                    enter =
+                        if (reducedMotion) EnterTransition.None
+                        else expandVertically(tween(220, easing = KjEase)) + fadeIn(tween(150)),
+                    exit =
+                        if (reducedMotion) ExitTransition.None
+                        else shrinkVertically(tween(180, easing = KjEase)) + fadeOut(tween(120)),
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
@@ -1324,20 +1329,21 @@ private fun FollowWalkStepRow(
 ) {
     val kj = kjColors()
     val arrive = step.kind == WalkStepKind.WALK_STEP_KIND_ARRIVE
-    val label = if (step.text.isNotBlank()) {
-        localizeWalkInstruction(step.text, language, tr)
-    } else {
-        step.name.ifBlank { FollowText.distance(step.distM) }
-    }
+    val label =
+        if (step.text.isNotBlank()) {
+            localizeWalkInstruction(step.text, language, tr)
+        } else {
+            step.name.ifBlank { FollowText.distance(step.distM) }
+        }
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .then(if (active) Modifier.background(kj.brandTint) else Modifier)
-            .semantics(mergeDescendants = true) {
-                if (active) selected = true
-            }
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .then(if (active) Modifier.background(kj.brandTint) else Modifier)
+                .semantics(mergeDescendants = true) {
+                    if (active) selected = true
+                }
+                .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -1357,10 +1363,10 @@ private fun FollowWalkStepRow(
         )
         if (step.hasLevel() && step.hasToLevel() && step.level != step.toLevel) {
             Row(
-                modifier = Modifier
-                    .heightIn(min = 20.dp)
-                    .background(kj.tonal, RoundedCornerShape(4.dp))
-                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                modifier =
+                    Modifier.heightIn(min = 20.dp)
+                        .background(kj.tonal, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 1.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
@@ -1395,16 +1401,12 @@ private fun WaitingStandStrip(
 ) {
     val kj = kjColors()
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         color = kj.card,
         shape = RoundedCornerShape(14.dp),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 9.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (!sideText.isNullOrBlank()) {
@@ -1454,7 +1456,7 @@ private fun FollowTimeline(
         val firstPart = parts.firstOrNull()
         if (firstPart is Part.Foot && state.from.isNotBlank()) {
             Box(Modifier.alpha(if (state.arrived || state.legIndex > firstPart.index) 0.5f else 1f)) {
-                PlaceRow(time = firstPart.walk.dep, name = state.from, isOrigin = true)
+                PlaceRow(time = firstPart.walk.dep, name = shownName(state.from, tr), isOrigin = true)
             }
         }
 
@@ -1483,24 +1485,21 @@ private fun FollowTimeline(
                         isCurrent = isCurrent,
                         isDone = isDone,
                         isTransfer = prevRide != null && nextRide != null,
-                        targetName = nextRide?.from?.quay?.stationName
-                            ?: state.to.ifBlank { part.walk.to.name },
+                        targetName =
+                            nextRide?.from?.quay?.stationName ?: shownName(state.to, tr).ifBlank { part.walk.to.name },
                         tr = tr,
                     )
                 }
             }
         }
 
-        val destName = state.to.ifBlank { followWord("Destination", language, tr) }
-        val arrMs = state.arrivalMs ?: (secs(state.journey.arr).takeIf { state.journey.arr > 0 })
+        val destName = shownName(state.to, tr).ifBlank { followWord("Destination", language, tr) }
+        val arrMs = state.arrivalMs ?: (secs(state.journey.shownArr).takeIf { state.journey.arr > 0 })
         if (arrMs != null || destName.isNotBlank()) {
-            val arrDelay = if (arrMs != null && state.journey.arr > 0) {
-                ((arrMs - secs(state.journey.arr)) / 60_000.0).roundToInt()
-            } else 0
             FollowDestinationRow(
                 name = destName,
                 arrivalClock = arrMs?.let(FollowText::clock),
-                delayMin = arrDelay,
+                delayMin = state.arrivalDelayMin,
                 kj = kj,
             )
         }
@@ -1525,48 +1524,43 @@ private fun FollowTimelineRideRow(
     val rowAlpha = if (isDone) 0.48f else 1f
     val depClock = part.from.depMs()?.let(FollowText::clock)
     val arrClock = part.to.arrMs()?.let(FollowText::clock)
-    val depDelay = part.from.callDelay(boarding = true) ?: run {
-        val live = part.from.depMs()
-        val aimed = part.from.aimedDepMs()
-        if (live != null && aimed != null) ((live - aimed) / 60_000.0).roundToInt() else 0
-    }
+    val depDelay = part.from.minutesFromSchedule(boarding = true) ?: 0
     val intermediate = remember(part) { part.intermediate() }
     var stopsOpen by rememberSaveable(part.index, r.tripId) { mutableStateOf(false) }
 
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .then(if (isCurrent) Modifier.background(kj.card) else Modifier)
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-            .alpha(rowAlpha)
-            .drawBehind {
-                val isRtl = layoutDirection == LayoutDirection.Rtl
-                val railPx = railW.toPx()
-                val railLeft = if (isRtl) size.width - timeW.toPx() - railPx else timeW.toPx()
-                val capR = railPx / 2f
-                val top = 6.dp.toPx()
-                val bot = (size.height - 6.dp.toPx()).coerceAtLeast(top + railPx)
-                val p = Path().apply {
-                    addRoundRect(
-                        RoundRect(
-                            rect = Rect(railLeft, top, railLeft + railPx, bot),
-                            cornerRadius = CornerRadius(capR, capR),
-                        ),
-                    )
-                }
-                drawPath(p, stroke)
-            },
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(horizontal = 8.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .then(if (isCurrent) Modifier.background(kj.card) else Modifier)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .alpha(rowAlpha)
+                .drawBehind {
+                    val isRtl = layoutDirection == LayoutDirection.Rtl
+                    val railPx = railW.toPx()
+                    val railLeft = if (isRtl) size.width - timeW.toPx() - railPx else timeW.toPx()
+                    val capR = railPx / 2f
+                    val top = 6.dp.toPx()
+                    val bot = (size.height - 6.dp.toPx()).coerceAtLeast(top + railPx)
+                    val p =
+                        Path().apply {
+                            addRoundRect(
+                                RoundRect(
+                                    rect = Rect(railLeft, top, railLeft + railPx, bot),
+                                    cornerRadius = CornerRadius(capR, capR),
+                                ),
+                            )
+                        }
+                    drawPath(p, stroke)
+                },
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
             verticalAlignment = Alignment.Top,
         ) {
             Column(
-                modifier = Modifier
-                    .width(timeW)
-                    .padding(top = 6.dp, bottom = 6.dp, end = 6.dp),
+                modifier = Modifier.width(timeW).padding(top = 6.dp, bottom = 6.dp, end = 6.dp),
             ) {
                 if (depClock != null) {
                     Text(
@@ -1600,12 +1594,12 @@ private fun FollowTimelineRideRow(
                 contentAlignment = Alignment.TopCenter,
             ) {
                 Box(
-                    modifier = Modifier
-                        .padding(top = 4.dp)
-                        .requiredSize(24.dp)
-                        .shadow(2.dp, CircleShape)
-                        .background(Color.White, CircleShape)
-                        .border(2.dp, stroke, CircleShape),
+                    modifier =
+                        Modifier.padding(top = 4.dp)
+                            .requiredSize(24.dp)
+                            .shadow(2.dp, CircleShape)
+                            .background(Color.White, CircleShape)
+                            .border(2.dp, stroke, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -1618,9 +1612,7 @@ private fun FollowTimelineRideRow(
             }
 
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = TIMELINE_NAME_GAP, top = 4.dp, bottom = 4.dp),
+                modifier = Modifier.weight(1f).padding(start = TIMELINE_NAME_GAP, top = 4.dp, bottom = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 FlowRow(
@@ -1672,8 +1664,10 @@ private fun FollowTimelineRideRow(
 
                 if (intermediate.isNotEmpty()) {
                     val stopCount = intermediate.size + 1
-                    val durSec = (((part.to.arrMs() ?: 0L) - (part.from.depMs() ?: 0L)) / 1000L).toInt().coerceAtLeast(0)
-                    val stopNoun = if (stopCount == 1) followWord("stop", language, tr) else followWord("stops", language, tr)
+                    val durSec =
+                        (((part.to.arrMs() ?: 0L) - (part.from.depMs() ?: 0L)) / 1000L).toInt().coerceAtLeast(0)
+                    val stopNoun =
+                        if (stopCount == 1) followWord("stop", language, tr) else followWord("stops", language, tr)
                     Disclosure(
                         open = stopsOpen,
                         toggle = { stopsOpen = !stopsOpen },
@@ -1689,10 +1683,12 @@ private fun FollowTimelineRideRow(
                     }
                     AnimatedVisibility(
                         visible = stopsOpen,
-                        enter = if (reducedMotion) EnterTransition.None
-                        else expandVertically(tween(200, easing = KjEase)) + fadeIn(tween(140)),
-                        exit = if (reducedMotion) ExitTransition.None
-                        else shrinkVertically(tween(160, easing = KjEase)) + fadeOut(tween(100)),
+                        enter =
+                            if (reducedMotion) EnterTransition.None
+                            else expandVertically(tween(200, easing = KjEase)) + fadeIn(tween(140)),
+                        exit =
+                            if (reducedMotion) ExitTransition.None
+                            else shrinkVertically(tween(160, easing = KjEase)) + fadeOut(tween(100)),
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             intermediate.forEach { stop ->
@@ -1745,35 +1741,33 @@ private fun FollowTimelineWalkRow(
     val timeLabel = if (wk.directionsUnavailable || wk.durationS <= 0) "" else duration(wk.durationS)
 
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .then(if (isCurrent) Modifier.background(kj.card) else Modifier)
-            .padding(horizontal = 8.dp, vertical = 2.dp)
-            .alpha(rowAlpha)
-            .drawBehind {
-                val isRtl = layoutDirection == LayoutDirection.Rtl
-                val railPx = railW.toPx()
-                val railLeft = if (isRtl) size.width - timeW.toPx() - railPx else timeW.toPx()
-                val railCenter = railLeft + railPx / 2f
-                val dotRadius = 3.2.dp.toPx()
-                val dotStep = 14.dp.toPx()
-                var y = 6.dp.toPx() + dotRadius
-                while (y < size.height - dotRadius) {
-                    drawCircle(kj.dot, dotRadius, Offset(railCenter, y))
-                    y += dotStep
-                }
-            },
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(horizontal = 8.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .then(if (isCurrent) Modifier.background(kj.card) else Modifier)
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+                .alpha(rowAlpha)
+                .drawBehind {
+                    val isRtl = layoutDirection == LayoutDirection.Rtl
+                    val railPx = railW.toPx()
+                    val railLeft = if (isRtl) size.width - timeW.toPx() - railPx else timeW.toPx()
+                    val railCenter = railLeft + railPx / 2f
+                    val dotRadius = 3.2.dp.toPx()
+                    val dotStep = 14.dp.toPx()
+                    var y = 6.dp.toPx() + dotRadius
+                    while (y < size.height - dotRadius) {
+                        drawCircle(kj.dot, dotRadius, Offset(railCenter, y))
+                        y += dotStep
+                    }
+                },
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                modifier = Modifier
-                    .width(timeW)
-                    .padding(top = 6.dp, bottom = 6.dp, end = 6.dp),
+                modifier = Modifier.width(timeW).padding(top = 6.dp, bottom = 6.dp, end = 6.dp),
             ) {
                 if (timeLabel.isNotEmpty()) {
                     Text(
@@ -1791,29 +1785,28 @@ private fun FollowTimelineWalkRow(
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
-                    modifier = Modifier
-                        .requiredSize(22.dp)
-                        .background(if (isCurrent) kj.card else kj.surface, CircleShape),
+                    modifier =
+                        Modifier.requiredSize(22.dp).background(if (isCurrent) kj.card else kj.surface, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(KIcons.Walk, contentDescription = null, modifier = Modifier.size(16.dp), tint = kj.ink)
                 }
             }
-            val summary = when {
-                wk.directionsUnavailable -> tr("Walking directions unavailable")
-                targetName.isNotBlank() -> {
-                    val verb = if (isTransfer) tr("Change to") else tr("Walk to")
-                    val dist = if (wk.distanceM > 0) " · ${FollowText.distance(wk.distanceM)}" else ""
-                    "$verb $targetName$dist"
+            val summary =
+                when {
+                    wk.directionsUnavailable -> tr("Walking directions unavailable")
+                    targetName.isNotBlank() -> {
+                        val verb = if (isTransfer) tr("Change to") else tr("Walk to")
+                        val dist = if (wk.distanceM > 0) " · ${FollowText.distance(wk.distanceM)}" else ""
+                        "$verb $targetName$dist"
+                    }
+                    else ->
+                        "${tr("Walk")} $mins ${tr("min")}" +
+                            (if (wk.distanceM > 0) " · ${FollowText.distance(wk.distanceM)}" else "")
                 }
-                else -> "${tr("Walk")} $mins ${tr("min")}" +
-                    (if (wk.distanceM > 0) " · ${FollowText.distance(wk.distanceM)}" else "")
-            }
             Text(
                 text = summary,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = TIMELINE_NAME_GAP, top = 6.dp, bottom = 6.dp),
+                modifier = Modifier.weight(1f).padding(start = TIMELINE_NAME_GAP, top = 6.dp, bottom = 6.dp),
                 color = if (wk.directionsUnavailable) kj.warn else if (isCurrent) kj.ink else kj.ink2,
                 fontSize = 14.5.sp,
                 lineHeight = 19.sp,
@@ -1833,17 +1826,14 @@ private fun FollowDestinationRow(
 ) {
     val timeW = timelineTimeWidth()
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 38.dp)
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .semantics(mergeDescendants = true) {},
+        modifier =
+            Modifier.fillMaxWidth().heightIn(min = 38.dp).padding(horizontal = 16.dp, vertical = 6.dp).semantics(
+                mergeDescendants = true,
+            ) {},
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(
-            modifier = Modifier
-                .width(timeW)
-                .padding(end = 6.dp),
+            modifier = Modifier.width(timeW).padding(end = 6.dp),
         ) {
             if (arrivalClock != null) {
                 Text(
@@ -1865,18 +1855,16 @@ private fun FollowDestinationRow(
             contentAlignment = Alignment.Center,
         ) {
             Box(
-                modifier = Modifier
-                    .size(14.dp)
-                    .background(kj.ink, CircleShape)
-                    .padding(4.dp)
-                    .background(kj.brand, CircleShape),
+                modifier =
+                    Modifier.size(14.dp)
+                        .background(kj.ink, CircleShape)
+                        .padding(4.dp)
+                        .background(kj.brand, CircleShape),
             )
         }
         Text(
             text = name,
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = TIMELINE_NAME_GAP),
+            modifier = Modifier.weight(1f).padding(start = TIMELINE_NAME_GAP),
             color = kj.ink,
             fontSize = 15.5.sp,
             lineHeight = 20.sp,
@@ -1908,10 +1896,7 @@ private fun FollowActionBar(
         Column(Modifier.fillMaxWidth()) {
             HorizontalDivider(thickness = 1.dp, color = kj.line)
             FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .heightIn(min = 44.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).heightIn(min = 44.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,

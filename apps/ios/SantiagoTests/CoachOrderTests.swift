@@ -3,7 +3,12 @@ import XCTest
 
 /// The coaches of a train at its platform (apps/web/src/train-formation.ts): the second service's answers, and what is said without them.
 final class CoachOrderTests: XCTestCase {
-    private func answer(_ json: String, status: Int = 200) -> CoachOrder.Found { CoachOrderModel.read(Data(json.utf8), status: status) }
+    private func answer(_ json: String, status: Int = 200) -> CoachOrder.Found {
+        CoachOrderModel.read(
+            Data(json.utf8),
+            status: status
+        )
+    }
 
     func testTheAnswersOfTheService() {
         XCTAssertEqual(answer("", status: 404).missing, CoachOrder.Missing.none)
@@ -59,8 +64,14 @@ final class CoachOrderTests: XCTestCase {
 
     func testAPublishingTimeADayLateIsReadEarlier() {
         let dep = Date(timeIntervalSince1970: 1_796_727_600)
-        XCTAssertEqual(CoachOrder.published(dep.addingTimeInterval(-4 * 3600), departure: dep), dep.addingTimeInterval(-4 * 3600))
-        XCTAssertEqual(CoachOrder.published(dep.addingTimeInterval(2 * 3600), departure: dep), dep.addingTimeInterval(-4 * 3600))
+        XCTAssertEqual(
+            CoachOrder.published(dep.addingTimeInterval(-4 * 3600), departure: dep),
+            dep.addingTimeInterval(-4 * 3600)
+        )
+        XCTAssertEqual(
+            CoachOrder.published(dep.addingTimeInterval(2 * 3600), departure: dep),
+            dep.addingTimeInterval(-4 * 3600)
+        )
         XCTAssertNil(CoachOrder.published(dep.addingTimeInterval(9 * 3600), departure: dep))
     }
 }

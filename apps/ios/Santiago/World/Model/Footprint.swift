@@ -21,9 +21,12 @@ nonisolated struct Footprint: Sendable {
             let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
             guard abs(area) > 1e-6 else { continue }
             let least = simd_min(a, simd_min(b, c)), most = simd_max(a, simd_max(b, c))
-            for y in Int(least.y.rounded(.down))...Int(most.y.rounded(.down)) { for x in Int(least.x.rounded(.down))...Int(most.x.rounded(.down)) {
+            for y in Int(least.y.rounded(.down)) ...
+                Int(most.y.rounded(.down))
+            { for x in Int(least.x.rounded(.down)) ... Int(most.x.rounded(.down)) {
                 let p = SIMD2(Double(x) + 0.5, Double(y) + 0.5)
-                let u = ((p.x - a.x) * (c.y - a.y) - (p.y - a.y) * (c.x - a.x)) / area, v = ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / area
+                let u = ((p.x - a.x) * (c.y - a.y) - (p.y - a.y) * (c.x - a.x)) / area,
+                    v = ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / area
                 if u >= 0, v >= 0, u + v <= 1 { squares[(y - low.y) * wide + x - low.x] = true }
             } }
         }
@@ -39,12 +42,16 @@ nonisolated struct Footprint: Sendable {
 
     /// The levels of a station that reach under it, a bit for each.
     func floors(by o: WorldOpening) -> UInt32 {
-        guard o.isNear(frame, SIMD2(Double(max(abs(low.x), abs(low.x + wide))), Double(max(abs(low.y), abs(low.y + deep))))) else { return 0 }
+        guard o.isNear(
+            frame,
+            SIMD2(Double(max(abs(low.x), abs(low.x + wide))), Double(max(abs(low.y), abs(low.y + deep))))
+        ) else { return 0 }
         let t = o.from(frame)
         var out: UInt32 = 0
-        for y in 0..<deep { for x in 0..<wide where squares[y * wide + x] {
+        for y in 0 ..< deep { for x in 0 ..< wide where squares[y * wide + x] {
             let p = t.offset + SIMD2(Double(low.x + x) + 0.5, Double(low.y + y) + 0.5) * t.scale
-            for (k, f) in o.fields.prefix(16).enumerated() where out >> UInt32(k) & 1 == 0 && f.contains(p) { out |= 1 << UInt32(k) }
+            for (k, f) in o.fields.prefix(16).enumerated()
+                where out >> UInt32(k) & 1 == 0 && f.contains(p) { out |= 1 << UInt32(k) }
         } }
         return out
     }
@@ -52,7 +59,8 @@ nonisolated struct Footprint: Sendable {
     /// Whether it may touch what is within `reach` metres to each side of a place.
     func isNear(_ p: CLLocationCoordinate2D, _ reach: SIMD2<Double>) -> Bool {
         let m = frame.metres(p)
-        return m.x + reach.x >= Double(low.x) && m.x - reach.x <= Double(low.x + wide) && m.y + reach.y >= Double(low.y) && m.y - reach.y <= Double(low.y + deep)
+        return m.x + reach.x >= Double(low.x) && m.x - reach.x <= Double(low.x + wide) && m.y + reach
+            .y >= Double(low.y) && m.y - reach.y <= Double(low.y + deep)
     }
 }
 

@@ -97,7 +97,9 @@ class AppearanceOverlayMotionTest {
 
     /** Buttons take keyboard focus only outside touch mode, which Robolectric does not leave by itself. */
     private object KeyboardMode : InputModeManager {
-        override val inputMode get() = InputMode.Keyboard
+        override val inputMode
+            get() = InputMode.Keyboard
+
         override fun requestInputMode(inputMode: InputMode) = inputMode == InputMode.Keyboard
     }
 
@@ -119,20 +121,28 @@ class AppearanceOverlayMotionTest {
                     // Older than the editor's handler, so it only gets Back once the editor has let go of it.
                     BackHandler { pageBacks++ }
                     Box(
-                        Modifier
-                            .fillMaxSize()
-                            .onKeyEvent {
-                                onUnhandledKey(it.key)
-                                false
-                            },
+                        Modifier.fillMaxSize().onKeyEvent {
+                            onUnhandledKey(it.key)
+                            false
+                        },
                     ) {
                         Box(Modifier.fillMaxSize().concealedBy(shown)) {
                             Box(
-                                Modifier.align(Alignment.TopCenter).fillMaxWidth().height(56.dp)
-                                    .testTag(PAGE_TAG).clickable { pageTaps++ },
+                                Modifier.align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .height(56.dp)
+                                    .testTag(PAGE_TAG)
+                                    .clickable { pageTaps++ },
                             )
                         }
-                        AppearanceEditorHost(shown, settings, onClose = { closes++; open = false })
+                        AppearanceEditorHost(
+                            shown,
+                            settings,
+                            onClose = {
+                                closes++
+                                open = false
+                            },
+                        )
                     }
                 }
             }
@@ -171,13 +181,19 @@ class AppearanceOverlayMotionTest {
 
     private fun tapDone() {
         // Unmerged: a leaving editor is off accessibility but still on screen.
-        ui.onNodeWithTag(GLASS_EDITOR_DONE_TAG, useUnmergedTree = true).performTouchInput { down(center); up() }
+        ui.onNodeWithTag(GLASS_EDITOR_DONE_TAG, useUnmergedTree = true).performTouchInput {
+            down(center)
+            up()
+        }
         frame()
     }
 
     /** Where the stand-in page has its control, whatever the semantics tree says about it. */
     private fun tapPage() {
-        ui.onRoot().performTouchInput { down(Offset(centerX, 28f)); up() }
+        ui.onRoot().performTouchInput {
+            down(Offset(centerX, 28f))
+            up()
+        }
         frame()
     }
 
@@ -375,14 +391,21 @@ class AppearanceOverlayMotionTest {
         open = true
         ui.waitForIdle()
         ui.onNodeWithTag(GLASS_EDITOR_SWITCH_TAG).requestFocus().assertIsFocused()
-        ui.onRoot().performKeyInput { keyDown(Key.Enter); keyUp(Key.Enter) }
+        ui.onRoot().performKeyInput {
+            keyDown(Key.Enter)
+            keyUp(Key.Enter)
+        }
         ui.waitForIdle()
         assertFalse("Switch should toggle on Enter while open", settings.liquidGlass)
-        ui.onRoot().performKeyInput { keyDown(Key.Enter); keyUp(Key.Enter) }
+        ui.onRoot().performKeyInput {
+            keyDown(Key.Enter)
+            keyUp(Key.Enter)
+        }
         ui.waitForIdle()
         assertTrue("Switch should toggle back on Enter while open", settings.liquidGlass)
 
-        // 1) Still-focused switch: Enter held before Back, released during dismissal; plus fresh NumPadEnter during dismissal.
+        // 1) Still-focused switch: Enter held before Back, released during dismissal; plus fresh NumPadEnter during
+        // dismissal.
         ui.onNodeWithTag(GLASS_EDITOR_SWITCH_TAG).requestFocus().assertIsFocused()
         ui.onRoot().performKeyInput { keyDown(Key.Enter) }
         ui.waitForIdle()
@@ -397,7 +420,10 @@ class AppearanceOverlayMotionTest {
         frames(2)
         assertTrue("Releasing Enter during dismissal must not toggle the switch", settings.liquidGlass)
         assertTrue("Editor should still be dismissing", overlay.present && !overlay.open)
-        ui.onRoot().performKeyInput { keyDown(Key.NumPadEnter); keyUp(Key.NumPadEnter) }
+        ui.onRoot().performKeyInput {
+            keyDown(Key.NumPadEnter)
+            keyUp(Key.NumPadEnter)
+        }
         frames(2)
         assertTrue("Pressing NumPadEnter during dismissal must not toggle the switch", settings.liquidGlass)
         assertSlidesAway()
@@ -405,7 +431,8 @@ class AppearanceOverlayMotionTest {
         assertEquals("1", raw.getString(NATIVE_LIQUID_GLASS_KEY, null))
         assertEquals(custom, saved())
 
-        // 2) Still-focused preset: Space held before Back, released during dismissal; plus fresh Space during dismissal.
+        // 2) Still-focused preset: Space held before Back, released during dismissal; plus fresh Space during
+        // dismissal.
         ui.mainClock.autoAdvance = true
         ui.runOnIdle { settings.setLiquidGlass(false) }
         open = true
@@ -425,7 +452,10 @@ class AppearanceOverlayMotionTest {
         assertFalse("Releasing Space during dismissal must not turn on glass via preset", settings.liquidGlass)
         assertEquals("Releasing Space during dismissal must not overwrite tuning", custom, settings.glassAppearance)
         assertTrue("Editor should still be dismissing", overlay.present && !overlay.open)
-        ui.onRoot().performKeyInput { keyDown(Key.Spacebar); keyUp(Key.Spacebar) }
+        ui.onRoot().performKeyInput {
+            keyDown(Key.Spacebar)
+            keyUp(Key.Spacebar)
+        }
         frames(2)
         assertFalse(settings.liquidGlass)
         assertEquals(custom, settings.glassAppearance)
@@ -433,7 +463,8 @@ class AppearanceOverlayMotionTest {
         assertFalse(raw.contains(NATIVE_LIQUID_GLASS_KEY))
         assertEquals(custom, saved())
 
-        // 3) Still-focused Reset glass button: DPAD center held before Back, released during dismissal; Back still reaches page.
+        // 3) Still-focused Reset glass button: DPAD center held before Back, released during dismissal; Back still
+        // reaches page.
         ui.mainClock.autoAdvance = true
         ui.runOnIdle { settings.setLiquidGlass(true) }
         open = true
@@ -453,7 +484,10 @@ class AppearanceOverlayMotionTest {
         assertEquals("Releasing DPAD center during dismissal must not reset glass", custom, settings.glassAppearance)
         assertEquals(custom, saved())
         assertTrue("Editor should still be dismissing", overlay.present && !overlay.open)
-        ui.onRoot().performKeyInput { keyDown(Key.Enter); keyUp(Key.Enter) }
+        ui.onRoot().performKeyInput {
+            keyDown(Key.Enter)
+            keyUp(Key.Enter)
+        }
         frames(2)
         assertEquals("Pressing Enter during dismissal must not reset glass", custom, settings.glassAppearance)
         pressBack()
@@ -496,7 +530,8 @@ class AppearanceOverlayMotionTest {
         assertEquals(custom, settings.glassAppearance)
         assertSlidesAway()
 
-        // Holding Enter before close and releasing it after the editor has fully closed mutates neither editor nor page.
+        // Holding Enter before close and releasing it after the editor has fully closed mutates neither editor nor
+        // page.
         ui.mainClock.autoAdvance = true
         open = true
         ui.waitForIdle()

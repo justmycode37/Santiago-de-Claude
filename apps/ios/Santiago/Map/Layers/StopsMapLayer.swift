@@ -35,7 +35,9 @@ final class StopsMapLayer: MapLayer {
         surface = nil
         last.clear()
     }
-    func cameraSettled(_ viewport: MapViewport) { draw() }
+    func cameraSettled(_ viewport: MapViewport) {
+        draw()
+    }
 
     private func draw() {
         guard let surface, let view = surface.viewport, let index = store.index else { return }
@@ -45,14 +47,24 @@ final class StopsMapLayer: MapLayer {
             surface.setMarkers([])
             return
         }
-        let shown = index.select(in: box, zoom: z, detail: detail), perMetre = 1 / MapZoom.metresPerPoint(zoom: z, latitude: view.center.latitude)
+        let shown = index.select(in: box, zoom: z, detail: detail), perMetre = 1 / MapZoom.metresPerPoint(
+            zoom: z,
+            latitude: view.center.latitude
+        )
         var out: [MapMarker] = []
         for (n, e) in shown.enumerated() {
             let stop = index.pack.stop(at: Int(e.stop)), id = "stop:\(stop.uic)", rail = e.mode == .train
             let named = rail || detail.signs, middle = e.coordinate
             var name = left == .all && named ? stop.name : nil
-            var style = MapNameStyle(size: rail ? 13 : 11, weight: rail ? .semibold : .medium, ink: 0x176B87, darkInk: 0x65B5CE, maxWidth: 130, lines: 2,
-                                     sides: [.right, .below, .left, .above])
+            var style = MapNameStyle(
+                size: rail ? 13 : 11,
+                weight: rail ? .semibold : .medium,
+                ink: 0x176B87,
+                darkInk: 0x65B5CE,
+                maxWidth: 130,
+                lines: 2,
+                sides: [.right, .below, .left, .above]
+            )
             // (which stops there are is chosen when the map comes to rest: zoomed out quickly, those that are not there from so far away would lie in a heap until then)
             let zooms = openID == id ? ZoomSpan.all : ZoomSpan(from: StopIndex.Detail.from(e, isAlone: true))
             let isOpened = opened.contains(String(stop.uic))
@@ -64,11 +76,17 @@ final class StopsMapLayer: MapLayer {
                     return CGFloat((r * 2).rounded() / 2)
                 }
                 let away = stop.edges.map { LiveGeo.distM($0.coordinate, middle) * perMetre }
-                signShown = left == .all && !e.isCrowded && (away.min() ?? .infinity) > 26 && view.bounds.contains(middle)
+                signShown = left == .all && !e.isCrowded && (away.min() ?? .infinity) > 26 && view.bounds
+                    .contains(middle)
                 // (the name goes to an edge in view: a large station's middle may be far outside)
-                let closest = away.indices.filter { view.bounds.contains(stop.edges[$0].coordinate) }.min { away[$0] < away[$1] }
+                let closest = away.indices.filter { view.bounds.contains(stop.edges[$0].coordinate) }
+                    .min { away[$0] < away[$1] }
                 for (k, edge) in stop.edges.enumerated() where box.contains(edge.coordinate) {
-                    var m = MapMarker(id: "\(id)#\(k)", coordinate: edge.coordinate, icon: .edge(edge.ref, radius: radius(edge.ref)))
+                    var m = MapMarker(
+                        id: "\(id)#\(k)",
+                        coordinate: edge.coordinate,
+                        icon: .edge(edge.ref, radius: radius(edge.ref))
+                    )
                     m.band = .stops
                     m.order = 0.3
                     m.rank = .stop
@@ -88,7 +106,11 @@ final class StopsMapLayer: MapLayer {
                 if !signShown { name = nil }
             }
             guard signShown else { continue }
-            var m = MapMarker(id: id, coordinate: middle, icon: rail ? .station(detail.from >= 14 ? 12 : 10) : .stopDot(named ? 9 : 7))
+            var m = MapMarker(
+                id: id,
+                coordinate: middle,
+                icon: rail ? .station(detail.from >= 14 ? 12 : 10) : .stopDot(named ? 9 : 7)
+            )
             m.name = name
             m.isStation = rail && name != nil
             m.nameStyle = style
@@ -106,8 +128,10 @@ final class StopsMapLayer: MapLayer {
 
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {
         let parts = id.split(separator: "#")
-        guard let uic = parts.first.flatMap({ Int($0.dropFirst("stop:".count)) }), let stop = store.index?.pack.stop(uic: uic) else { return }
-        let edge = parts.count > 1 ? Int(parts[1]).flatMap { stop.edges.indices.contains($0) ? stop.edges[$0] : nil } : nil
+        guard let uic = parts.first.flatMap({ Int($0.dropFirst("stop:".count)) }),
+              let stop = store.index?.pack.stop(uic: uic) else { return }
+        let edge = parts.count > 1 ? Int(parts[1])
+            .flatMap { stop.edges.indices.contains($0) ? stop.edges[$0] : nil } : nil
         if case .departures? = app.path.last { app.path.removeLast() }
         app.open(.departures(stop.place(edge: edge)))
     }

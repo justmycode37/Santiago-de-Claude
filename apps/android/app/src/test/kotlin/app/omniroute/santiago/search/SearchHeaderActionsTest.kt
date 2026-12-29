@@ -101,8 +101,7 @@ class SearchHeaderActionsTest {
                 ) {
                     val focus = remember { FocusRequester() }
                     Box(
-                        Modifier
-                            .testTag(SCENE)
+                        Modifier.testTag(SCENE)
                             .background(if (dark) Color(0xFF15181D) else Color(0xFFE4E7EC))
                             .width(barWidth + 24.dp)
                             .padding(horizontal = 12.dp),
@@ -152,7 +151,8 @@ class SearchHeaderActionsTest {
         settle()
     }
 
-    private val px: Float get() = host.get().resources.displayMetrics.density
+    private val px: Float
+        get() = host.get().resources.displayMetrics.density
 
     private fun words(): List<SemanticsNode> =
         ui.onAllNodesWithTag(SEARCH_HEADER_WORD_TAG, useUnmergedTree = true).fetchSemanticsNodes()
@@ -176,7 +176,10 @@ class SearchHeaderActionsTest {
             assertEquals("$where: $description is cut", word.size.width.toFloat(), seen.width, 1f)
             assertEquals("$where: $description is cut", word.size.height.toFloat(), seen.height, 1f)
             assertTrue("$where: ${seen.width / px} dp", seen.width / px <= COMPACT_WORD_ROOM_DP + 0.5f)
-            assertTrue("$where: $seen in $target", seen.top >= target.top + 4f * px && seen.bottom <= target.bottom - 4f * px)
+            assertTrue(
+                "$where: $seen in $target",
+                seen.top >= target.top + 4f * px && seen.bottom <= target.bottom - 4f * px,
+            )
         }
     }
 
@@ -191,21 +194,31 @@ class SearchHeaderActionsTest {
     @Test
     fun theWordsFollowTheLanguageAtOnceAndFit() {
         show()
-        val names = mapOf(
-            "en" to listOf("Choose on map", "Choose where the trip starts", "Where to?"),
-            "de" to listOf("Auf der Karte wählen", "Startort wählen", "Wohin?"),
-            "fr" to listOf("Choisir sur la carte", "Choisir le point de départ", "Où aller?"),
-            "it" to listOf("Scegli sulla mappa", "Scegli dove inizia il viaggio", "Verso dove?"),
-        )
-        val short = mapOf(
-            "de" to listOf("Karte", "Von", "Nach"), "fr" to listOf("Carte", "De", "À"), "it" to listOf("Mappa", "Da", "A"),
-        )
+        val names =
+            mapOf(
+                "en" to listOf("Choose on map", "Choose where the trip starts", "Where to?"),
+                "de" to listOf("Auf der Karte wählen", "Startort wählen", "Wohin?"),
+                "fr" to listOf("Choisir sur la carte", "Choisir le point de départ", "Où aller?"),
+                "it" to listOf("Scegli sulla mappa", "Scegli dove inizia il viaggio", "Verso dove?"),
+            )
+        val short =
+            mapOf(
+                "de" to listOf("Karte", "Von", "Nach"),
+                "fr" to listOf("Carte", "De", "À"),
+                "it" to listOf("Mappa", "Da", "A"),
+            )
         val mapWidths = mutableListOf<Int>()
         var place: Rect? = null
         for ((code, said) in names) {
-            change { language = code; start = false }
+            change {
+                language = code
+                start = false
+            }
             val (map, from, to) = said
-            assertEquals(short[code] ?: listOf("Map", "From", "To"), listOf("Map", "From", "To").map { AppLocalization.translate(it) })
+            assertEquals(
+                short[code] ?: listOf("Map", "From", "To"),
+                listOf("Map", "From", "To").map { AppLocalization.translate(it) },
+            )
             assertWordsWhole("$code, from", map, from)
             mapWidths += words().single { action(map).contains(it.boundsInRoot.center) }.size.width
             assertEquals("$code moves the pin", place ?: action(map), action(map))
@@ -220,9 +233,13 @@ class SearchHeaderActionsTest {
     fun typingMovesNothing() {
         show()
         for (width in listOf(336.dp, 387.dp)) {
-            change { barWidth = width; text = TextFieldValue("", TextRange(0)) }
-            fun places() = listOf(header(), action("Choose on map"), action("Choose where the trip starts")) +
-                words().map { it.boundsInRoot }
+            change {
+                barWidth = width
+                text = TextFieldValue("", TextRange(0))
+            }
+            fun places() =
+                listOf(header(), action("Choose on map"), action("Choose where the trip starts")) +
+                    words().map { it.boundsInRoot }
             fun fieldStart() = ui.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot.left
             val before = places()
             val field = fieldStart()
@@ -247,7 +264,10 @@ class SearchHeaderActionsTest {
         ui.onNodeWithContentDescription("Choose where the trip starts").performClick()
         // With both ends known the same button swaps, from either end. No word can say that in every language.
         for (from in listOf(false, true)) {
-            change { ends = true; start = from }
+            change {
+                ends = true
+                start = from
+            }
             assertWordsWhole("swap", "Choose on map")
             ui.onAllNodesWithContentDescription("Swap start and destination").assertCountEquals(1)
             ui.onNodeWithContentDescription("Swap start and destination").performClick()
@@ -315,7 +335,11 @@ class SearchHeaderActionsTest {
         for (night in listOf(true, false)) for (liquid in listOf(true, false)) {
             val look = (if (night) "dark" else "light") + if (liquid) "-glass" else "-plain"
             for ((state, set) in states) {
-                change { dark = night; glass = liquid; set() }
+                change {
+                    dark = night
+                    glass = liquid
+                    set()
+                }
                 val scene = ui.onNodeWithTag(SCENE).captureToImage().asAndroidBitmap()
                 save("search-header-$look-$state", scene)
                 for (word in words()) {
@@ -323,29 +347,50 @@ class SearchHeaderActionsTest {
                     // The chip beside the glyph, clear of both glyph and word.
                     val chip = scene.color(box.center.x - 16f * px, box.top - 8f * px)
                     var inked = 0
-                    for (y in box.top.toInt() until box.bottom.toInt()) for (x in box.left.toInt() until box.right.toInt()) {
+                    for (y in box.top.toInt() until box.bottom.toInt()) for (x in
+                        box.left.toInt() until box.right.toInt()) {
                         if (contrast(scene.color(x.toFloat(), y.toFloat()), chip) >= 4.5f) inked++
                     }
                     assertTrue("$look, $state: $inked px of ink in $box", inked > 40)
                     if (night) {
                         // Between the end of the field's text and the Clear button.
                         val bar = scene.color(header().left + header().width * 0.65f, box.top - 8f * px)
-                        assertTrue("$look, $state: the chip is lighter than the bar", chip.luminance() > bar.luminance())
+                        assertTrue(
+                            "$look, $state: the chip is lighter than the bar",
+                            chip.luminance() > bar.luminance(),
+                        )
                     }
                 }
             }
         }
     }
 
-    private val states: List<Pair<String, () -> Unit>> = listOf(
-        "from-en" to { language = "en"; start = false; ends = false; text = TextFieldValue("", TextRange(0)) },
-        "typed-en" to { text = TextFieldValue("Oer", TextRange(3)) },
-        "to-de" to { language = "de"; start = true },
-        "to-it" to { language = "it" },
-        "swap-fr" to { language = "fr"; start = false; ends = true },
-    )
+    private val states: List<Pair<String, () -> Unit>> =
+        listOf(
+            "from-en" to
+                {
+                    language = "en"
+                    start = false
+                    ends = false
+                    text = TextFieldValue("", TextRange(0))
+                },
+            "typed-en" to { text = TextFieldValue("Oer", TextRange(3)) },
+            "to-de" to
+                {
+                    language = "de"
+                    start = true
+                },
+            "to-it" to { language = "it" },
+            "swap-fr" to
+                {
+                    language = "fr"
+                    start = false
+                    ends = true
+                },
+        )
 
-    private fun Bitmap.color(x: Float, y: Float) = Color(getPixel(x.toInt().coerceIn(0, width - 1), y.toInt().coerceIn(0, height - 1)))
+    private fun Bitmap.color(x: Float, y: Float) =
+        Color(getPixel(x.toInt().coerceIn(0, width - 1), y.toInt().coerceIn(0, height - 1)))
 
     private fun save(name: String, image: Bitmap) {
         val dir = System.getProperty("santiago.uiDir")?.let(::File) ?: return

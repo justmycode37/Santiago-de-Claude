@@ -5,7 +5,7 @@ import XCTest
 /// The search's flows across the sheet and the map: Home set by a tap on the map, a list's pins while a trip is on, what is remembered.
 final class SearchStoreTests: XCTestCase {
     private let clock = StoppedClock()
-    private let engine = FakeEngine(["reverse-poi"]), web = FakeWeb()
+    private let engine = FakeEngine(), web = FakeWeb()
     private lazy var defaults: UserDefaults = {
         let d = UserDefaults(suiteName: "search-store-tests")!
         d.removePersistentDomain(forName: "search-store-tests")
@@ -14,19 +14,33 @@ final class SearchStoreTests: XCTestCase {
     private lazy var app = AppModel(settings: SettingsStore(defaults: defaults))
     private lazy var store: SearchStore = {
         let s = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
-                            places: PlaceSearch(engine: engine, web: web.web, memory: AnswerMemory(), pictures: WikidataMemory()))
+                            places: PlaceSearch(
+                                engine: engine,
+                                web: web.web,
+                                memory: AnswerMemory(),
+                                pictures: WikidataMemory()
+                            ))
         s.attach(app)
         return s
     }()
     private let spot = CLLocationCoordinate2D(latitude: 46.9512, longitude: 7.4386)
 
-    override func setUp() { clock.stop(for: self) }
+    override func setUp() {
+        clock.stop(for: self)
+    }
 
     private func names(_ name: String) {
         engine.reverses { _ in enginePlace("poi:1", name, lon: 7.4386, lat: 46.9512) { $0.distM = 3 } }
     }
     private func place(_ name: String, _ lon: Double) -> SearchResult {
-        SearchResult(title: name, subtitle: "Restaurant", kind: .food, origin: .kante, position: LatLon(lat: 46.95, lon: lon), kanteID: "poi:\(name)")
+        SearchResult(
+            title: name,
+            subtitle: "Restaurant",
+            kind: .food,
+            origin: .kante,
+            position: LatLon(lat: 46.95, lon: lon),
+            kanteID: "poi:\(name)"
+        )
     }
     private func showList() -> [SearchResult] {
         let all = [place("One", 7.44), place("Two", 7.45)]
@@ -41,7 +55,10 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertFalse(app.uncover(), "nothing there")
         (app.showSettings, app.showAR, app.showMapLayers) = (true, true, true)
         app.menu.open()
-        app.pisteMap = .init(area: .init(id: "a", name: "A", box: SportBox(8, 46, 8.1, 46.1)), map: PisteMap(url: URL(filePath: "/a.jpg")))
+        app.pisteMap = .init(
+            area: .init(id: "a", name: "A", box: SportBox(8, 46, 8.1, 46.1)),
+            map: PisteMap(url: URL(filePath: "/a.jpg"))
+        )
         XCTAssertTrue(app.uncover())
         XCTAssertFalse(app.showSettings || app.showAR || app.showMapLayers || app.menu.isOpen)
         XCTAssertNil(app.pisteMap)
@@ -51,7 +68,10 @@ final class SearchStoreTests: XCTestCase {
     /// The way back goes by the same stops the other way round, each with its stay.
     func testTheWayBackTurnsTheStopsRound() {
         (app.from, app.to) = (place("One", 7.44).appPlace, place("Two", 7.45).appPlace)
-        app.journeys.via = .chain([("A", 600), ("B", 0), ("C", 1800)].map { JourneyVia(place: JourneyEnd(title: $0.0, latitude: 47, longitude: 7.5), stayS: $0.1) })
+        app.journeys.via = .chain([("A", 600), ("B", 0), ("C", 1800)].map { JourneyVia(
+            place: JourneyEnd(title: $0.0, latitude: 47, longitude: 7.5),
+            stayS: $0.1
+        ) })
         XCTAssertEqual(store.swapEnds(), .trip)
         XCTAssertEqual(app.to?.name, "One")
         XCTAssertEqual(app.journeys.vias.map(\.place.title), ["C", "B", "A"])
@@ -68,7 +88,11 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertFalse(app.searching)
         XCTAssertEqual(app.detent, .peek, "the map is free")
         XCTAssertTrue(app.sheetIsUp(store), "with the hint in it")
-        XCTAssertEqual(store.pickingOnMap, .saved(.home), "the hint with its Cancel stands in place of the field, which peek shows")
+        XCTAssertEqual(
+            store.pickingOnMap,
+            .saved(.home),
+            "the hint with its Cancel stands in place of the field, which peek shows"
+        )
         store.leavePicking()
         XCTAssertNil(store.pickingOnMap)
         XCTAssertNil(store.assigning)
@@ -92,10 +116,14 @@ final class SearchStoreTests: XCTestCase {
 
     func testCancelledWhileTheSpotIsNamedSetsNothing() async {
         let gate = Gate()
-        engine.features = [] // (Photon is asked, and answers late)
         let slow = SearchWeb { _, _ in await gate.wait(); return Data(#"{"features":[]}"#.utf8) }
         let s = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
-                            places: PlaceSearch(engine: engine, web: slow, memory: AnswerMemory(), pictures: WikidataMemory()))
+                            places: PlaceSearch(
+                                engine: engine,
+                                web: slow,
+                                memory: AnswerMemory(),
+                                pictures: WikidataMemory()
+                            ))
         s.attach(app)
         s.startAssigning(.home)
         s.pickOnMap(.saved(.home))
@@ -110,9 +138,13 @@ final class SearchStoreTests: XCTestCase {
 
     func testASpotWithoutAnAnswerIsStillSet() async {
         let never = Gate()
-        engine.features = []
         let s = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
-                            places: PlaceSearch(engine: engine, web: SearchWeb { _, _ in await never.wait(); return Data() }, memory: AnswerMemory(), pictures: WikidataMemory()))
+                            places: PlaceSearch(
+                                engine: engine,
+                                web: SearchWeb { _, _ in await never.wait(); return Data() },
+                                memory: AnswerMemory(),
+                                pictures: WikidataMemory()
+                            ))
         s.attach(app)
         s.pickOnMap(.saved(.work))
         s.mapTapped(spot)
@@ -124,16 +156,24 @@ final class SearchStoreTests: XCTestCase {
 
     /// A slow network: the spot is set after two seconds, and is called by its name once that is there.
     func testASpotGetsItsNameLater() async {
-        engine.features = []
         let answer = #"{"features":[{"geometry":{"coordinates":[7.4386,46.9512]},"properties":{"name":"Grosse Schanze","osm_key":"leisure","osm_value":"park"}}]}"#
         let app = app
-        let ways: [(MapPick, (SearchStore) -> String?)] = [(.saved(.home), { $0.saved.get(.home)?.p.title }), (.trip(.from), { _ in app.from?.name }),
-                                                           (.trip(.to), { _ in app.to?.name }), (.trip(.via(0)), { _ in app.journeys.via?.place.title })]
+        let ways: [(MapPick, (SearchStore) -> String?)] = [
+            (.saved(.home), { $0.saved.get(.home)?.p.title }),
+            (.trip(.from), { _ in app.from?.name }),
+            (.trip(.to), { _ in app.to?.name }),
+            (.trip(.via(0)), { _ in app.journeys.via?.place.title })
+        ]
         for (pick, name) in ways {
             let gate = Gate()
             (app.from, app.to) = (nil, nil)
             let s = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
-                                places: PlaceSearch(engine: engine, web: SearchWeb { _, _ in await gate.wait(); return Data(answer.utf8) }, memory: AnswerMemory(), pictures: WikidataMemory()))
+                                places: PlaceSearch(
+                                    engine: engine,
+                                    web: SearchWeb { _, _ in await gate.wait(); return Data(answer.utf8) },
+                                    memory: AnswerMemory(),
+                                    pictures: WikidataMemory()
+                                ))
             s.attach(app)
             s.pickOnMap(pick)
             s.mapTapped(spot)
@@ -238,7 +278,13 @@ final class SearchStoreTests: XCTestCase {
         app.journeys.followedID = "a"
         app.open(.tracking("a"))
         var told: [String] = []
-        func pick() { store.pickOnMap(.underWay) { [app] in told.append($0.name); XCTAssertEqual(app.mapPath.last, .tracking("a"), "the guide is back first") } }
+        func pick() {
+            store.pickOnMap(.underWay) { [app] in told.append($0.name); XCTAssertEqual(
+                app.mapPath.last,
+                .tracking("a"),
+                "the guide is back first"
+            ) }
+        }
         pick()
         XCTAssertTrue(app.mapPath.isEmpty)
         XCTAssertTrue(app.sheetIsUp(store))
@@ -380,14 +426,24 @@ final class SearchStoreTests: XCTestCase {
 
     /// A category is looked for, and they go elsewhere meanwhile: its places come into the list, and nothing else moves.
     func testALateListLeavesThemWhereTheyWent() async throws {
-        let bars = try XCTUnwrap(SearchCategories.byKey("bars")), board = SheetRoute.departures(AppPlace.currentLocation(spot))
-        engine.features = ["search-tags"]
+        let bars = try XCTUnwrap(SearchCategories.byKey("bars")),
+            board = SheetRoute.departures(AppPlace.currentLocation(spot))
         for inView in [false, true] {
-            let ways: [(String, () -> Void)] = [("a stop", { self.app.open(board) }), ("another page", { self.app.show(.now) }), ("the search", { self.app.searching = true }),
-                                                ("a tap on the map", { self.store.pickOnMap(.saved(.home)) }), ("nowhere", {})]
+            let ways: [(String, () -> Void)] = [
+                ("a stop", { self.app.open(board) }),
+                ("another page", { self.app.show(.now) }),
+                ("the search", { self.app.searching = true }),
+                ("a tap on the map", { self.store.pickOnMap(.saved(.home)) }),
+                ("nowhere", {})
+            ]
             for (what, leave) in ways {
                 let gate = Gate()
-                engine.answers { r in await gate.wait(); return r.tags.isEmpty ? [] : [enginePlace("poi:3", "Bar A", "Bar", lon: 7.449) { $0.tag = "amenity:bar" }] }
+                engine.answers { r in await gate.wait(); return r.tags.isEmpty ? [] : [enginePlace(
+                    "poi:3",
+                    "Bar A",
+                    "Bar",
+                    lon: 7.449
+                ) { $0.tag = "amenity:bar" }] }
                 store.leaveSearch()
                 app.page = .map
                 app.popToRoot()
@@ -396,7 +452,13 @@ final class SearchStoreTests: XCTestCase {
                 XCTAssertEqual(store.list?.loading, true)
                 app.detent = .large
                 leave()
-                let (page, path, isTyping, detent, moves) = (app.page, app.mapPath, app.searching, app.detent, app.map.moves)
+                let (page, path, isTyping, detent, moves) = (
+                    app.page,
+                    app.mapPath,
+                    app.searching,
+                    app.detent,
+                    app.map.moves
+                )
                 await gate.open()
                 await eventually { self.store.list?.loading == false }
                 XCTAssertEqual(store.list?.places.map(\.title), ["Bar A"], what)
@@ -413,9 +475,13 @@ final class SearchStoreTests: XCTestCase {
 
     /// The place opened from the list of before keeps its pin alone.
     func testALateListLeavesTheOpenCardItsPin() async throws {
-        engine.features = ["search-tags"]
         let gate = Gate(), bars = try XCTUnwrap(SearchCategories.byKey("bars"))
-        engine.answers { r in await gate.wait(); return r.tags.isEmpty ? [] : [enginePlace("poi:3", "Bar A", "Bar", lon: 7.449) { $0.tag = "amenity:bar" }] }
+        engine.answers { r in await gate.wait(); return r.tags.isEmpty ? [] : [enginePlace(
+            "poi:3",
+            "Bar A",
+            "Bar",
+            lon: 7.449
+        ) { $0.tag = "amenity:bar" }] }
         app.page = .map
         store.load(bars)
         let other = place("Other", 7.46)
@@ -431,11 +497,28 @@ final class SearchStoreTests: XCTestCase {
 
     /// Thun to Bern by Münsingen, tomorrow, and a category opened over it.
     private struct Over {
-        var start = AppPlace(id: "thun", name: "Thun", coordinate: .init(latitude: 46.7548, longitude: 7.6296), kind: .address)
-        let bern = AppPlace(id: "bern", name: "Bern", coordinate: .init(latitude: 46.949, longitude: 7.439), kind: .address)
+        var start = AppPlace(
+            id: "thun",
+            name: "Thun",
+            coordinate: .init(latitude: 46.7548, longitude: 7.6296),
+            kind: .address
+        )
+        let bern = AppPlace(
+            id: "bern",
+            name: "Bern",
+            coordinate: .init(latitude: 46.949, longitude: 7.439),
+            kind: .address
+        )
         var via = JourneyVia(place: JourneyEnd(title: "Münsingen", latitude: 46.874, longitude: 7.561), stayS: 600)
         var at = JourneyTimeQuery.picked(arriveBy: false, AppClock.now.addingTimeInterval(86_400))
-        func cafe(_ id: String, _ lon: Double = 7.4386) -> AppPlace { AppPlace(id: id, name: id, coordinate: .init(latitude: 46.9512, longitude: lon), kind: .address) }
+        func cafe(_ id: String, _ lon: Double = 7.4386) -> AppPlace {
+            AppPlace(
+                id: id,
+                name: id,
+                coordinate: .init(latitude: 46.9512, longitude: lon),
+                kind: .address
+            )
+        }
     }
     private func openList(over t: Over) throws {
         app.page = .map
@@ -493,7 +576,10 @@ final class SearchStoreTests: XCTestCase {
 
     /// A slow network: what stands at the trip's start and at its stop is known once the list is over it.
     func testTheTripUnderAListGetsItsNamesToo() throws {
-        let start = SearchStore.pin(LatLon(lat: 46.7548, lon: 7.6296)), stop = SearchStore.pin(LatLon(lat: 46.874, lon: 7.561))
+        let start = SearchStore.pin(LatLon(lat: 46.7548, lon: 7.6296)), stop = SearchStore.pin(LatLon(
+            lat: 46.874,
+            lon: 7.561
+        ))
         var t = Over()
         (t.start, t.via) = (start.appPlace, JourneyVia(place: JourneyEnd(stop.appPlace), stayS: 600))
         try openList(over: t)
@@ -571,10 +657,14 @@ final class SearchStoreTests: XCTestCase {
 
     func testAPinStarredBeforeItsNameCameStaysSaved() async {
         let gate = Gate()
-        engine.features = []
         let answer = #"{"features":[{"geometry":{"coordinates":[7.4386,46.9512]},"properties":{"name":"Grosse Schanze","osm_key":"leisure","osm_value":"park"}}]}"#
         let s = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
-                            places: PlaceSearch(engine: engine, web: SearchWeb { _, _ in await gate.wait(); return Data(answer.utf8) }, memory: AnswerMemory(), pictures: WikidataMemory()))
+                            places: PlaceSearch(
+                                engine: engine,
+                                web: SearchWeb { _, _ in await gate.wait(); return Data(answer.utf8) },
+                                memory: AnswerMemory(),
+                                pictures: WikidataMemory()
+                            ))
         s.attach(app)
         s.dropPin(at: spot)
         guard case .place(let pin) = app.path.last else { return XCTFail("no card") }
@@ -609,9 +699,18 @@ final class SearchStoreTests: XCTestCase {
         defer { AppText.shared.table = before }
         let kind = MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
         func name(_ own: String?) -> String {
-            MapPlace(tile: "t", index: 0, row: PlaceRow(lon: 7.44, lat: 46.95, cat: 0, name: own, details: nil), category: kind).appPlace(sources: []).name
+            MapPlace(
+                tile: "t",
+                index: 0,
+                row: PlaceRow(lon: 7.44, lat: 46.95, cat: 0, name: own, details: nil),
+                category: kind
+            ).appPlace(sources: []).name
         }
-        for (code, words, quay) in [("de", "Öffentliches WC", "Kante T"), ("fr", "Toilettes publiques", "Quai T"), ("it", "WC pubblico", "Corsia T")] {
+        for (code, words, quay) in [
+            ("de", "Öffentliches WC", "Kante T"),
+            ("fr", "Toilettes publiques", "Quai T"),
+            ("it", "WC pubblico", "Corsia T")
+        ] {
             let language = AppLanguage.of(code)!
             AppText.shared.table = .init(language: language, bundle: LanguageFiles.standard.bundle(language))
             XCTAssertEqual(name(nil), words)
@@ -621,7 +720,10 @@ final class SearchStoreTests: XCTestCase {
     }
 
     func testTheFactsOfAPlaceOnTheMapInOneLine() {
-        XCTAssertEqual(SearchWords.facts(["Fee CHF 1.00", "Wheelchair toilet", "Eurokey"]), "Fee CHF 1.00\u{A0}· Wheelchair toilet\u{A0}· Eurokey")
+        XCTAssertEqual(
+            SearchWords.facts(["Fee CHF 1.00", "Wheelchair toilet", "Eurokey"]),
+            "Fee CHF 1.00\u{A0}· Wheelchair toilet\u{A0}· Eurokey"
+        )
         XCTAssertEqual(SearchWords.facts(["Fee"]), "Fee")
     }
 }

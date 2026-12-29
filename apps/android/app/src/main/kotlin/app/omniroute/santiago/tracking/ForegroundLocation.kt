@@ -7,14 +7,18 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
-import app.omniroute.santiago.system.subscribePosition
-import app.omniroute.santiago.kante.withinSwissMap
 import android.os.SystemClock
+import app.omniroute.santiago.kante.withinSwissMap
+import app.omniroute.santiago.system.subscribePosition
 
 /** Activity fallback only when both the regular UI position source and location service are absent. */
 internal object ForegroundLocation {
     private val updates = FollowLocationUpdates()
-    fun request(context: Context, ms: Long) { updates.request(context, ms) }
+
+    fun request(context: Context, ms: Long) {
+        updates.request(context, ms)
+    }
+
     fun stop() = updates.stop()
 }
 
@@ -24,7 +28,8 @@ internal fun Location.validFix(now: Long, elapsedNanos: Long): Fix? {
     if (!withinSwissMap(latitude, longitude)) return null
     val at = FixPolicy.timestamp(now, elapsedNanos, elapsedRealtimeNanos, time) ?: return null
     return FixPolicy.sample(
-        LL(latitude, longitude), at,
+        LL(latitude, longitude),
+        at,
         if (hasAccuracy()) accuracy else null,
         if (hasSpeed()) speed else null,
         if (hasBearing()) bearing else null,
@@ -42,23 +47,34 @@ internal class FollowLocationUpdates {
 
     @SuppressLint("MissingPermission")
     fun request(context: Context, ms: Long): Boolean {
-        if (ms <= 0) { stop(); return true }
-        if (!FollowService.hasLocation(context)) { stop(); return false }
-        val fine = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (ms <= 0) {
+            stop()
+            return true
+        }
+        if (!FollowService.hasLocation(context)) {
+            stop()
+            return false
+        }
+        val fine =
+            context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (ms == requested && fine == precise && listener != null) return true
         val m = context.getSystemService(LocationManager::class.java) ?: return false
         val first = listener == null
         stop()
-        val next = object : LocationListener {
-            override fun onLocationChanged(location: Location) {
-                // A callback queued on the main looper before removing an old listener may arrive late.
-                if (listener === this) Follow.onLocation(location)
+        val next =
+            object : LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    // A callback queued on the main looper before removing an old listener may arrive late.
+                    if (listener === this) Follow.onLocation(location)
+                }
+
+                override fun onProviderEnabled(provider: String) = Unit
+
+                override fun onProviderDisabled(provider: String) = Unit
+
+                @Deprecated("Deprecated in Java")
+                override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
             }
-            override fun onProviderEnabled(provider: String) = Unit
-            override fun onProviderDisabled(provider: String) = Unit
-            @Deprecated("Deprecated in Java")
-            override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
-        }
         val sources = m.subscribePosition(context, next, ms, fine) ?: return false
         manager = m
         listener = next
@@ -70,10 +86,13 @@ internal class FollowLocationUpdates {
         if (first) {
             val now = System.currentTimeMillis()
             val elapsed = SystemClock.elapsedRealtimeNanos()
-            val cached = sources.cached.mapNotNull { provider ->
-                val loc = runCatching { m.getLastKnownLocation(provider) }.getOrNull() ?: return@mapNotNull null
-                loc.validFix(now, elapsed)?.let { loc to it }
-            }.sortedBy { it.second.t }
+            val cached =
+                sources.cached
+                    .mapNotNull { provider ->
+                        val loc = runCatching { m.getLastKnownLocation(provider) }.getOrNull() ?: return@mapNotNull null
+                        loc.validFix(now, elapsed)?.let { loc to it }
+                    }
+                    .sortedBy { it.second.t }
             var best: Pair<Location, Fix>? = null
             for (entry in cached) if (FixPolicy.accept(best?.second, entry.second, now)) best = entry
             best?.first?.let(next::onLocationChanged)

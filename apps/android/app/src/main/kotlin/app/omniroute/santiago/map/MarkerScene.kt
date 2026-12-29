@@ -15,9 +15,9 @@ private const val RADIUS = 6_378_137.0
 private const val ORIGIN_GRID = 4096.0
 
 /**
- * Sizes, zoom steps and offsets of the vehicle and Follow markers, in MapLibre's logical pixels: what the style
- * layers they replaced said (`vehicle-*` and `follow-*`), kept in one place for the map layer, the drawing without
- * it and the tap test.
+ * Sizes, zoom steps and offsets of the vehicle and Follow markers, in MapLibre's logical pixels: what the style layers
+ * they replaced said (`vehicle-*` and `follow-*`), kept in one place for the map layer, the drawing without it and the
+ * tap test.
  */
 internal object MarkerRules {
     /** From this tilt on, coaches stand up as boxes and the badge rises above them. */
@@ -43,14 +43,26 @@ internal object MarkerRules {
         v0 + (v1 - v0) * ((zoom - z0) / (z1 - z0)).coerceIn(0.0, 1.0)
 
     fun bodies(zoom: Double) = zoom >= VehicleGlyphMetrics.BODY_MIN_ZOOM
+
     fun bellowsPx(zoom: Double) = line(zoom, 15.0, 3.5, 18.0, 12.0)
+
     fun discPx(zoom: Double) = line(zoom, 15.0, 4.5, 17.0, 7.0)
-    fun focusPx(zoom: Double) = if (zoom < 15.0) line(zoom, 12.0, 16.0, 15.0, 18.0) else line(zoom, 15.0, 18.0, 18.0, 24.0)
-    fun pictogramScale(zoom: Double) = if (zoom < 14.0) line(zoom, 8.0, 0.5, 14.0, 0.62) else line(zoom, 14.0, 0.62, 15.0, 0.70)
+
+    fun focusPx(zoom: Double) =
+        if (zoom < 15.0) line(zoom, 12.0, 16.0, 15.0, 18.0) else line(zoom, 15.0, 18.0, 18.0, 24.0)
+
+    fun pictogramScale(zoom: Double) =
+        if (zoom < 14.0) line(zoom, 8.0, 0.5, 14.0, 0.62) else line(zoom, 14.0, 0.62, 15.0, 0.70)
+
     fun badgeScale(zoom: Double) = if (zoom >= 18.0) 0.95 else 0.8
+
     fun pill(zoom: Double) = zoom >= VehicleGlyphMetrics.VEH_PILL_ZOOM
+
     fun labels(zoom: Double) = zoom >= VehicleGlyphMetrics.DEST_MIN_ZOOM
-    fun badgeOffset(raised: Boolean) = -(if (raised) VEHICLE_BADGE_OFFSET_3D_DP else VEHICLE_BADGE_OFFSET_2D_DP).toDouble()
+
+    fun badgeOffset(raised: Boolean) =
+        -(if (raised) VEHICLE_BADGE_OFFSET_3D_DP else VEHICLE_BADGE_OFFSET_2D_DP).toDouble()
+
     /** The headsign's lower edge above the vehicle's point. */
     fun headsignOffset(zoom: Double, raised: Boolean): Double {
         val em = if (zoom >= 18.0) (if (raised) -4.0 else -3.3) else (if (raised) -3.5 else -2.8)
@@ -59,45 +71,91 @@ internal object MarkerRules {
 }
 
 /**
- * What the vehicle layer or the Follow layer shows at one moment: plain numbers the main thread writes in a motion
- * step and MapLibre's render thread lays out for each frame's camera ([paint]). Places are Web Mercator metres
- * east and north of an origin near the camera, so single precision holds them to the millimetre.
+ * What the vehicle layer or the Follow layer shows at one moment: plain numbers the main thread writes in a motion step
+ * and MapLibre's render thread lays out for each frame's camera ([paint]). Places are Web Mercator metres east and
+ * north of an origin near the camera, so single precision holds them to the millimetre.
  */
 internal class MarkerScene : MarkerPicture {
     override var atlasGeneration = 0
-    var originX = 0.0; private set
-    var originY = 0.0; private set
+    var originX = 0.0
+        private set
+
+    var originY = 0.0
+        private set
+
     var dark = false
 
     /** A coach: up to eight corners (x, y each), its height in metres, its alpha flat and its alpha standing. */
-    var carF = FloatArray(CAR_F * 32); private set
+    var carF = FloatArray(CAR_F * 32)
+        private set
+
     /** A coach: corner count, fill, edge, 1 when it runs underground. */
-    var carI = IntArray(CAR_I * 32); private set
-    var cars = 0; private set
+    var carI = IntArray(CAR_I * 32)
+        private set
+
+    var cars = 0
+        private set
+
     /** A bellows between two coaches: both ends and its alpha. */
-    var bellowsF = FloatArray(BELLOWS_F * 32); private set
-    var bellows = 0; private set
+    var bellowsF = FloatArray(BELLOWS_F * 32)
+        private set
+
+    var bellows = 0
+        private set
+
     /** A vehicle without a body to draw: its point and alpha; fill and edge. */
-    var discF = FloatArray(DISC_F * 8); private set
-    var discI = IntArray(DISC_I * 8); private set
-    var discs = 0; private set
+    var discF = FloatArray(DISC_F * 8)
+        private set
+
+    var discI = IntArray(DISC_I * 8)
+        private set
+
+    var discs = 0
+        private set
+
     /** The ring round the selected vehicle: its point; its colour. */
-    var focusF = FloatArray(FOCUS_F * 2); private set
-    var focusI = IntArray(2); private set
-    var focuses = 0; private set
+    var focusF = FloatArray(FOCUS_F * 2)
+        private set
+
+    var focusI = IntArray(2)
+        private set
+
+    var focuses = 0
+        private set
+
     /** A platform sector letter: its point; its sprite. */
-    var sectorF = FloatArray(SECTOR_F * 8); private set
-    var sectorI = IntArray(8); private set
-    var sectors = 0; private set
-    /** A vehicle's badge: its point, the pictogram's alpha, the badge's alpha; icon, pill and headsign sprites, 1 when set aside. */
-    var badgeF = FloatArray(BADGE_F * 64); private set
-    var badgeI = IntArray(BADGE_I * 64); private set
-    var badges = 0; private set
+    var sectorF = FloatArray(SECTOR_F * 8)
+        private set
+
+    var sectorI = IntArray(8)
+        private set
+
+    var sectors = 0
+        private set
+
+    /**
+     * A vehicle's badge: its point, the pictogram's alpha, the badge's alpha; icon, pill and headsign sprites, 1 when
+     * set aside.
+     */
+    var badgeF = FloatArray(BADGE_F * 64)
+        private set
+
+    var badgeI = IntArray(BADGE_I * 64)
+        private set
+
+    var badges = 0
+        private set
 
     /** Follow markers: -1 for a sprite means the marker is not shown. */
-    var estimatedSprite = -1; private set
-    var rideSprite = -1; private set
-    var gpsSprite = -1; private set
+    var estimatedSprite = -1
+        private set
+
+    var rideSprite = -1
+        private set
+
+    var gpsSprite = -1
+        private set
+
     private var coneSprite = -1
     private val followF = FloatArray(12)
 
@@ -113,8 +171,16 @@ internal class MarkerScene : MarkerPicture {
     private var depth = FloatArray(0)
 
     override val empty: Boolean
-        get() = cars == 0 && bellows == 0 && discs == 0 && focuses == 0 && sectors == 0 && badges == 0 &&
-            estimatedSprite < 0 && rideSprite < 0 && gpsSprite < 0
+        get() =
+            cars == 0 &&
+                bellows == 0 &&
+                discs == 0 &&
+                focuses == 0 &&
+                sectors == 0 &&
+                badges == 0 &&
+                estimatedSprite < 0 &&
+                rideSprite < 0 &&
+                gpsSprite < 0
 
     /** Starts a new scene round [longitude], [latitude]. */
     fun begin(longitude: Double, latitude: Double, dark: Boolean, atlasGeneration: Int) {
@@ -122,41 +188,70 @@ internal class MarkerScene : MarkerPicture {
         originY = floor(cityMercY(latitude.coerceIn(-85.0, 85.0)) / ORIGIN_GRID) * ORIGIN_GRID
         this.dark = dark
         this.atlasGeneration = atlasGeneration
-        cars = 0; bellows = 0; discs = 0; focuses = 0; sectors = 0; badges = 0
-        estimatedSprite = -1; rideSprite = -1; gpsSprite = -1; coneSprite = -1
-        limitWest = Float.NEGATIVE_INFINITY; limitSouth = Float.NEGATIVE_INFINITY
-        limitEast = Float.POSITIVE_INFINITY; limitNorth = Float.POSITIVE_INFINITY
+        cars = 0
+        bellows = 0
+        discs = 0
+        focuses = 0
+        sectors = 0
+        badges = 0
+        estimatedSprite = -1
+        rideSprite = -1
+        gpsSprite = -1
+        coneSprite = -1
+        limitWest = Float.NEGATIVE_INFINITY
+        limitSouth = Float.NEGATIVE_INFINITY
+        limitEast = Float.POSITIVE_INFINITY
+        limitNorth = Float.POSITIVE_INFINITY
     }
 
     /** While the camera rests, only this part can be seen: [differsVisibly] passes over what moves outside it. */
     fun limit(west: Double, south: Double, east: Double, north: Double) {
-        limitWest = west.toFloat(); limitSouth = south.toFloat(); limitEast = east.toFloat(); limitNorth = north.toFloat()
+        limitWest = west.toFloat()
+        limitSouth = south.toFloat()
+        limitEast = east.toFloat()
+        limitNorth = north.toFloat()
     }
 
     /** Neither [f] nor [g], the same shape at two moments, reaches the [limit]: [n] points from [at] on. */
     private fun away(f: FloatArray, g: FloatArray, at: Int, n: Int): Boolean {
-        var x0 = f[at]; var x1 = x0; var y0 = f[at + 1]; var y1 = y0
+        var x0 = f[at]
+        var x1 = x0
+        var y0 = f[at + 1]
+        var y1 = y0
         for (k in 0 until n) {
             val p = at + 2 * k
-            x0 = minOf(x0, f[p], g[p]); x1 = maxOf(x1, f[p], g[p])
-            y0 = minOf(y0, f[p + 1], g[p + 1]); y1 = maxOf(y1, f[p + 1], g[p + 1])
+            x0 = minOf(x0, f[p], g[p])
+            x1 = maxOf(x1, f[p], g[p])
+            y0 = minOf(y0, f[p + 1], g[p + 1])
+            y1 = maxOf(y1, f[p + 1], g[p + 1])
         }
         // (a place that is no number compares as false: not away)
         return x1 < limitWest || x0 > limitEast || y1 < limitSouth || y0 > limitNorth
     }
 
     fun x(longitude: Double) = cityMercX(longitude) - originX
+
     fun y(latitude: Double) = cityMercY(latitude) - originY
+
     fun longitude(x: Double) = Math.toDegrees((originX + x) / RADIUS)
+
     fun latitude(y: Double) = Math.toDegrees(atan(sinh((originY + y) / RADIUS)))
 
     /** Opens a coach of [n] corners; [corner] follows for each. */
     fun car(n: Int, height: Float, alpha: Float, alphaRaised: Float, fill: Int, edge: Int, under: Boolean) {
-        if ((cars + 1) * CAR_F > carF.size) { carF = carF.copyOf(carF.size * 2); carI = carI.copyOf(carI.size * 2) }
+        if ((cars + 1) * CAR_F > carF.size) {
+            carF = carF.copyOf(carF.size * 2)
+            carI = carI.copyOf(carI.size * 2)
+        }
         val f = cars * CAR_F
-        carF[f + 16] = height; carF[f + 17] = alpha; carF[f + 18] = alphaRaised
+        carF[f + 16] = height
+        carF[f + 17] = alpha
+        carF[f + 18] = alphaRaised
         val i = cars * CAR_I
-        carI[i] = n.coerceAtMost(MarkerPen.MAX_POINTS); carI[i + 1] = fill; carI[i + 2] = edge; carI[i + 3] = if (under) 1 else 0
+        carI[i] = n.coerceAtMost(MarkerPen.MAX_POINTS)
+        carI[i + 1] = fill
+        carI[i + 2] = edge
+        carI[i + 3] = if (under) 1 else 0
         cars++
     }
 
@@ -164,106 +259,195 @@ internal class MarkerScene : MarkerPicture {
     fun corner(index: Int, x: Double, y: Double) {
         if (cars == 0 || index !in 0 until MarkerPen.MAX_POINTS) return
         val f = (cars - 1) * CAR_F + 2 * index
-        carF[f] = x.toFloat(); carF[f + 1] = y.toFloat()
+        carF[f] = x.toFloat()
+        carF[f + 1] = y.toFloat()
     }
 
     fun bellows(x0: Double, y0: Double, x1: Double, y1: Double, alpha: Float) {
         if ((bellows + 1) * BELLOWS_F > bellowsF.size) bellowsF = bellowsF.copyOf(bellowsF.size * 2)
         val f = bellows++ * BELLOWS_F
-        bellowsF[f] = x0.toFloat(); bellowsF[f + 1] = y0.toFloat(); bellowsF[f + 2] = x1.toFloat(); bellowsF[f + 3] = y1.toFloat()
+        bellowsF[f] = x0.toFloat()
+        bellowsF[f + 1] = y0.toFloat()
+        bellowsF[f + 2] = x1.toFloat()
+        bellowsF[f + 3] = y1.toFloat()
         bellowsF[f + 4] = alpha
     }
 
     fun disc(x: Double, y: Double, alpha: Float, fill: Int, edge: Int) {
-        if ((discs + 1) * DISC_F > discF.size) { discF = discF.copyOf(discF.size * 2); discI = discI.copyOf(discI.size * 2) }
+        if ((discs + 1) * DISC_F > discF.size) {
+            discF = discF.copyOf(discF.size * 2)
+            discI = discI.copyOf(discI.size * 2)
+        }
         val f = discs * DISC_F
-        discF[f] = x.toFloat(); discF[f + 1] = y.toFloat(); discF[f + 2] = alpha
-        discI[discs * DISC_I] = fill; discI[discs * DISC_I + 1] = edge
+        discF[f] = x.toFloat()
+        discF[f + 1] = y.toFloat()
+        discF[f + 2] = alpha
+        discI[discs * DISC_I] = fill
+        discI[discs * DISC_I + 1] = edge
         discs++
     }
 
     fun focus(x: Double, y: Double, color: Int) {
-        if ((focuses + 1) * FOCUS_F > focusF.size) { focusF = focusF.copyOf(focusF.size * 2); focusI = focusI.copyOf(focusI.size * 2) }
-        focusF[focuses * FOCUS_F] = x.toFloat(); focusF[focuses * FOCUS_F + 1] = y.toFloat()
+        if ((focuses + 1) * FOCUS_F > focusF.size) {
+            focusF = focusF.copyOf(focusF.size * 2)
+            focusI = focusI.copyOf(focusI.size * 2)
+        }
+        focusF[focuses * FOCUS_F] = x.toFloat()
+        focusF[focuses * FOCUS_F + 1] = y.toFloat()
         focusI[focuses++] = color
     }
 
     fun sector(x: Double, y: Double, sprite: Int) {
         if (sprite < 0) return
-        if ((sectors + 1) * SECTOR_F > sectorF.size) { sectorF = sectorF.copyOf(sectorF.size * 2); sectorI = sectorI.copyOf(sectorI.size * 2) }
-        sectorF[sectors * SECTOR_F] = x.toFloat(); sectorF[sectors * SECTOR_F + 1] = y.toFloat()
+        if ((sectors + 1) * SECTOR_F > sectorF.size) {
+            sectorF = sectorF.copyOf(sectorF.size * 2)
+            sectorI = sectorI.copyOf(sectorI.size * 2)
+        }
+        sectorF[sectors * SECTOR_F] = x.toFloat()
+        sectorF[sectors * SECTOR_F + 1] = y.toFloat()
         sectorI[sectors++] = sprite
     }
 
     /** Badges are drawn in the order they are added: the selected vehicle's last. */
-    fun badge(x: Double, y: Double, iconAlpha: Float, badgeAlpha: Float, icon: Int, pill: Int, headsign: Int, aside: Boolean) {
-        if ((badges + 1) * BADGE_F > badgeF.size) { badgeF = badgeF.copyOf(badgeF.size * 2); badgeI = badgeI.copyOf(badgeI.size * 2) }
+    fun badge(
+        x: Double,
+        y: Double,
+        iconAlpha: Float,
+        badgeAlpha: Float,
+        icon: Int,
+        pill: Int,
+        headsign: Int,
+        aside: Boolean,
+    ) {
+        if ((badges + 1) * BADGE_F > badgeF.size) {
+            badgeF = badgeF.copyOf(badgeF.size * 2)
+            badgeI = badgeI.copyOf(badgeI.size * 2)
+        }
         val f = badges * BADGE_F
-        badgeF[f] = x.toFloat(); badgeF[f + 1] = y.toFloat(); badgeF[f + 2] = iconAlpha; badgeF[f + 3] = badgeAlpha
+        badgeF[f] = x.toFloat()
+        badgeF[f + 1] = y.toFloat()
+        badgeF[f + 2] = iconAlpha
+        badgeF[f + 3] = badgeAlpha
         val i = badges * BADGE_I
-        badgeI[i] = icon; badgeI[i + 1] = pill; badgeI[i + 2] = headsign; badgeI[i + 3] = if (aside) 1 else 0
+        badgeI[i] = icon
+        badgeI[i + 1] = pill
+        badgeI[i + 2] = headsign
+        badgeI[i + 3] = if (aside) 1 else 0
         badges++
     }
 
     /** `.route-now`: the estimated position while no GPS fix leads the journey. */
     fun estimated(x: Double, y: Double, alpha: Float, sprite: Int) {
-        followF[0] = x.toFloat(); followF[1] = y.toFloat(); followF[2] = alpha
+        followF[0] = x.toFloat()
+        followF[1] = y.toFloat()
+        followF[2] = alpha
         estimatedSprite = sprite
     }
 
     /** `.route-veh`: the ride being followed. */
     fun ride(x: Double, y: Double, alpha: Float, sprite: Int) {
-        followF[3] = x.toFloat(); followF[4] = y.toFloat(); followF[5] = alpha
+        followF[3] = x.toFloat()
+        followF[4] = y.toFloat()
+        followF[5] = alpha
         rideSprite = sprite
     }
 
     /** `.user-dot`: [accuracy] in Mercator metres (0: no ring), [heading] in degrees from north (NaN: no cone). */
     fun gps(x: Double, y: Double, alpha: Float, accuracy: Float, heading: Float, dot: Int, cone: Int) {
-        followF[6] = x.toFloat(); followF[7] = y.toFloat(); followF[8] = alpha
-        followF[9] = accuracy; followF[10] = heading
+        followF[6] = x.toFloat()
+        followF[7] = y.toFloat()
+        followF[8] = alpha
+        followF[9] = accuracy
+        followF[10] = heading
         gpsSprite = dot
         coneSprite = cone
     }
 
-    val estimatedX get() = followF[0]; val estimatedY get() = followF[1]; val estimatedAlpha get() = followF[2]
-    val rideX get() = followF[3]; val rideY get() = followF[4]; val rideAlpha get() = followF[5]
-    val gpsX get() = followF[6]; val gpsY get() = followF[7]; val gpsAlpha get() = followF[8]
-    val gpsAccuracy get() = followF[9]; val gpsHeading get() = followF[10]
-    val gpsCone get() = coneSprite
+    val estimatedX
+        get() = followF[0]
+
+    val estimatedY
+        get() = followF[1]
+
+    val estimatedAlpha
+        get() = followF[2]
+
+    val rideX
+        get() = followF[3]
+
+    val rideY
+        get() = followF[4]
+
+    val rideAlpha
+        get() = followF[5]
+
+    val gpsX
+        get() = followF[6]
+
+    val gpsY
+        get() = followF[7]
+
+    val gpsAlpha
+        get() = followF[8]
+
+    val gpsAccuracy
+        get() = followF[9]
+
+    val gpsHeading
+        get() = followF[10]
+
+    val gpsCone
+        get() = coneSprite
 
     /**
      * True when [other] differs in any appearance/structure field or when any vertex moved by at least
-     * [maxDeltaMercatorM] (Euclidean) in Web Mercator metres. Used to skip publishing sub-quarter-pixel ticks.
-     * What moved outside the [limit] of this scene, then and now, does not count.
+     * [maxDeltaMercatorM] (Euclidean) in Web Mercator metres. Used to skip publishing sub-quarter-pixel ticks. What
+     * moved outside the [limit] of this scene, then and now, does not count.
      */
     fun differsVisibly(other: MarkerScene, maxDeltaMercatorM: Float): Boolean {
         if (atlasGeneration != other.atlasGeneration || dark != other.dark) return true
-        if (originX.toRawBits() != other.originX.toRawBits() || originY.toRawBits() != other.originY.toRawBits()) return true
+        if (originX.toRawBits() != other.originX.toRawBits() || originY.toRawBits() != other.originY.toRawBits())
+            return true
         val nCars = cars
         val nBel = bellows
         val nDisc = discs
         val nFoc = focuses
         val nSec = sectors
         val nBdg = badges
-        if (nCars != other.cars || nBel != other.bellows || nDisc != other.discs ||
-            nFoc != other.focuses || nSec != other.sectors || nBdg != other.badges
-        ) return true
-        if (estimatedSprite != other.estimatedSprite || rideSprite != other.rideSprite ||
-            gpsSprite != other.gpsSprite || coneSprite != other.coneSprite
-        ) return true
+        if (
+            nCars != other.cars ||
+                nBel != other.bellows ||
+                nDisc != other.discs ||
+                nFoc != other.focuses ||
+                nSec != other.sectors ||
+                nBdg != other.badges
+        )
+            return true
+        if (
+            estimatedSprite != other.estimatedSprite ||
+                rideSprite != other.rideSprite ||
+                gpsSprite != other.gpsSprite ||
+                coneSprite != other.coneSprite
+        )
+            return true
 
         val maxSq = maxDeltaMercatorM * maxDeltaMercatorM
-        val cf = carF; val ocf = other.carF
-        val ci = carI; val oci = other.carI
+        val cf = carF
+        val ocf = other.carF
+        val ci = carI
+        val oci = other.carI
         for (c in 0 until nCars) {
             val i = c * CAR_I
             val n = ci[i]
-            if (n != oci[i] || ci[i + 1] != oci[i + 1] || ci[i + 2] != oci[i + 2] || ci[i + 3] != oci[i + 3]) return true
+            if (n != oci[i] || ci[i + 1] != oci[i + 1] || ci[i + 2] != oci[i + 2] || ci[i + 3] != oci[i + 3])
+                return true
             val f = c * CAR_F
-            if (cf[f + 16].toRawBits() != ocf[f + 16].toRawBits() ||
-                cf[f + 17].toRawBits() != ocf[f + 17].toRawBits() ||
-                cf[f + 18].toRawBits() != ocf[f + 18].toRawBits()
-            ) return true
+            if (
+                cf[f + 16].toRawBits() != ocf[f + 16].toRawBits() ||
+                    cf[f + 17].toRawBits() != ocf[f + 17].toRawBits() ||
+                    cf[f + 18].toRawBits() != ocf[f + 18].toRawBits()
+            )
+                return true
             for (k in 0 until n) {
                 val p = f + 2 * k
                 val dx = cf[p] - ocf[p]
@@ -274,55 +458,77 @@ internal class MarkerScene : MarkerPicture {
                 }
             }
         }
-        val bf = bellowsF; val obf = other.bellowsF
+        val bf = bellowsF
+        val obf = other.bellowsF
         for (b in 0 until nBel) {
             val f = b * BELLOWS_F
             if (bf[f + 4].toRawBits() != obf[f + 4].toRawBits()) return true
-            val dx0 = bf[f] - obf[f]; val dy0 = bf[f + 1] - obf[f + 1]
-            val dx1 = bf[f + 2] - obf[f + 2]; val dy1 = bf[f + 3] - obf[f + 3]
+            val dx0 = bf[f] - obf[f]
+            val dy0 = bf[f + 1] - obf[f + 1]
+            val dx1 = bf[f + 2] - obf[f + 2]
+            val dy1 = bf[f + 3] - obf[f + 3]
             if (!(dx0 * dx0 + dy0 * dy0 < maxSq && dx1 * dx1 + dy1 * dy1 < maxSq) && !away(bf, obf, f, 2)) return true
         }
-        val df = discF; val odf = other.discF
-        val di = discI; val odi = other.discI
+        val df = discF
+        val odf = other.discF
+        val di = discI
+        val odi = other.discI
         for (d in 0 until nDisc) {
             val i = d * DISC_I
             if (di[i] != odi[i] || di[i + 1] != odi[i + 1]) return true
             val f = d * DISC_F
             if (df[f + 2].toRawBits() != odf[f + 2].toRawBits()) return true
-            val dx = df[f] - odf[f]; val dy = df[f + 1] - odf[f + 1]
+            val dx = df[f] - odf[f]
+            val dy = df[f + 1] - odf[f + 1]
             if (!(dx * dx + dy * dy < maxSq) && !away(df, odf, f, 1)) return true
         }
-        val ff = focusF; val off = other.focusF
-        val fi = focusI; val ofi = other.focusI
+        val ff = focusF
+        val off = other.focusF
+        val fi = focusI
+        val ofi = other.focusI
         for (r in 0 until nFoc) {
             if (fi[r] != ofi[r]) return true
             val f = r * FOCUS_F
-            val dx = ff[f] - off[f]; val dy = ff[f + 1] - off[f + 1]
+            val dx = ff[f] - off[f]
+            val dy = ff[f + 1] - off[f + 1]
             if (!(dx * dx + dy * dy < maxSq)) return true
         }
-        val sf = sectorF; val osf = other.sectorF
-        val si = sectorI; val osi = other.sectorI
+        val sf = sectorF
+        val osf = other.sectorF
+        val si = sectorI
+        val osi = other.sectorI
         for (s in 0 until nSec) {
             if (si[s] != osi[s]) return true
             val f = s * SECTOR_F
-            val dx = sf[f] - osf[f]; val dy = sf[f + 1] - osf[f + 1]
+            val dx = sf[f] - osf[f]
+            val dy = sf[f + 1] - osf[f + 1]
             if (!(dx * dx + dy * dy < maxSq)) return true
         }
-        val bdgF = badgeF; val obdgF = other.badgeF
-        val bdgI = badgeI; val obdgI = other.badgeI
+        val bdgF = badgeF
+        val obdgF = other.badgeF
+        val bdgI = badgeI
+        val obdgI = other.badgeI
         for (b in 0 until nBdg) {
             val i = b * BADGE_I
-            if (bdgI[i] != obdgI[i] || bdgI[i + 1] != obdgI[i + 1] ||
-                bdgI[i + 2] != obdgI[i + 2] || bdgI[i + 3] != obdgI[i + 3]
-            ) return true
+            if (
+                bdgI[i] != obdgI[i] ||
+                    bdgI[i + 1] != obdgI[i + 1] ||
+                    bdgI[i + 2] != obdgI[i + 2] ||
+                    bdgI[i + 3] != obdgI[i + 3]
+            )
+                return true
             val f = b * BADGE_F
-            if (bdgF[f + 2].toRawBits() != obdgF[f + 2].toRawBits() ||
-                bdgF[f + 3].toRawBits() != obdgF[f + 3].toRawBits()
-            ) return true
-            val dx = bdgF[f] - obdgF[f]; val dy = bdgF[f + 1] - obdgF[f + 1]
+            if (
+                bdgF[f + 2].toRawBits() != obdgF[f + 2].toRawBits() ||
+                    bdgF[f + 3].toRawBits() != obdgF[f + 3].toRawBits()
+            )
+                return true
+            val dx = bdgF[f] - obdgF[f]
+            val dy = bdgF[f + 1] - obdgF[f + 1]
             if (!(dx * dx + dy * dy < maxSq) && !away(bdgF, obdgF, f, 1)) return true
         }
-        val fol = followF; val ofol = other.followF
+        val fol = followF
+        val ofol = other.followF
         if (estimatedSprite >= 0) for (i in 0..2) if (fol[i].toRawBits() != ofol[i].toRawBits()) return true
         if (rideSprite >= 0) for (i in 3..5) if (fol[i].toRawBits() != ofol[i].toRawBits()) return true
         if (gpsSprite >= 0) for (i in 6..10) if (fol[i].toRawBits() != ofol[i].toRawBits()) return true
@@ -411,8 +617,12 @@ internal class MarkerScene : MarkerPicture {
             for (b in 0 until bellows) {
                 val f = b * BELLOWS_F
                 pen.band(
-                    bellowsF[f].toDouble(), bellowsF[f + 1].toDouble(), bellowsF[f + 2].toDouble(), bellowsF[f + 3].toDouble(),
-                    width, MarkerBatch.rgba(color, bellowsF[f + 4]),
+                    bellowsF[f].toDouble(),
+                    bellowsF[f + 1].toDouble(),
+                    bellowsF[f + 2].toDouble(),
+                    bellowsF[f + 3].toDouble(),
+                    width,
+                    MarkerBatch.rgba(color, bellowsF[f + 4]),
                 )
             }
             if (raised) paintRaised(pen) else paintFlat(pen)
@@ -420,15 +630,22 @@ internal class MarkerScene : MarkerPicture {
             for (d in 0 until discs) {
                 val alpha = discF[d * DISC_F + 2]
                 pen.circle(
-                    discF[d * DISC_F].toDouble(), discF[d * DISC_F + 1].toDouble(), radius, MarkerRules.DISC_STROKE_PX,
-                    MarkerBatch.rgba(discI[d * DISC_I], alpha), MarkerBatch.rgba(discI[d * DISC_I + 1], alpha),
+                    discF[d * DISC_F].toDouble(),
+                    discF[d * DISC_F + 1].toDouble(),
+                    radius,
+                    MarkerRules.DISC_STROKE_PX,
+                    MarkerBatch.rgba(discI[d * DISC_I], alpha),
+                    MarkerBatch.rgba(discI[d * DISC_I + 1], alpha),
                 )
             }
         }
         for (r in 0 until focuses) {
             pen.circle(
-                focusF[r * FOCUS_F].toDouble(), focusF[r * FOCUS_F + 1].toDouble(), MarkerRules.focusPx(zoom),
-                MarkerRules.FOCUS_STROKE_PX, MarkerBatch.rgba(focusI[r], MarkerRules.FOCUS_FILL_ALPHA),
+                focusF[r * FOCUS_F].toDouble(),
+                focusF[r * FOCUS_F + 1].toDouble(),
+                MarkerRules.focusPx(zoom),
+                MarkerRules.FOCUS_STROKE_PX,
+                MarkerBatch.rgba(focusI[r], MarkerRules.FOCUS_FILL_ALPHA),
                 MarkerBatch.rgba(focusI[r], MarkerRules.FOCUS_STROKE_ALPHA),
             )
         }
@@ -443,9 +660,15 @@ internal class MarkerScene : MarkerPicture {
             val alpha = carF[f + 17]
             val under = carI[i + 3] != 0
             pen.polygon(
-                carF, f, carI[i], 0.0, MarkerBatch.rgba(carI[i + 1], alpha),
+                carF,
+                f,
+                carI[i],
+                0.0,
+                MarkerBatch.rgba(carI[i + 1], alpha),
                 // (the dashes of a coach underground keep their full strength, as the tunnel line they replace did)
-                MarkerBatch.rgba(carI[i + 2], if (under) 1f else alpha), MarkerRules.OUTLINE_PX, dashed = under,
+                MarkerBatch.rgba(carI[i + 2], if (under) 1f else alpha),
+                MarkerRules.OUTLINE_PX,
+                dashed = under,
             )
         }
     }
@@ -470,10 +693,14 @@ internal class MarkerScene : MarkerPicture {
             val f = c * CAR_F
             val i = c * CAR_I
             val n = ci[i]
-            if (ci[i + 3] != 0) pen.polygon(cf, f, n, 0.0, 0, MarkerBatch.rgba(ci[i + 2], 1f), MarkerRules.OUTLINE_PX, dashed = true)
+            if (ci[i + 3] != 0)
+                pen.polygon(cf, f, n, 0.0, 0, MarkerBatch.rgba(ci[i + 2], 1f), MarkerRules.OUTLINE_PX, dashed = true)
             var mx = 0.0
             var my = 0.0
-            for (k in 0 until n) { mx += cf[f + 2 * k]; my += cf[f + 2 * k + 1] }
+            for (k in 0 until n) {
+                mx += cf[f + 2 * k]
+                my += cf[f + 2 * k + 1]
+            }
             val w = camera.projectW(mx / n, my / n, 0.0).toFloat()
             depth[c] = w
             order[c] = c
@@ -533,13 +760,27 @@ internal class MarkerScene : MarkerPicture {
         if (src !== order) System.arraycopy(src, 0, order, 0, n)
     }
 
-    private fun paintBadges(pen: MarkerPen, atlas: MarkerAtlas, table: MarkerAtlas.Table, zoom: Double, raised: Boolean) {
+    private fun paintBadges(
+        pen: MarkerPen,
+        atlas: MarkerAtlas,
+        table: MarkerAtlas.Table,
+        zoom: Double,
+        raised: Boolean,
+    ) {
         if (MarkerRules.labels(zoom)) {
             for (s in 0 until sectors) {
                 if (!atlas.sprite(table, sectorI[s], sprite)) continue
                 pen.sprite(
-                    sectorF[s * SECTOR_F].toDouble(), sectorF[s * SECTOR_F + 1].toDouble(), 0.0, sprite, 1.0, 0.5, 0.5,
-                    0.0, MarkerRules.SECTOR_OFFSET_PX, 1f,
+                    sectorF[s * SECTOR_F].toDouble(),
+                    sectorF[s * SECTOR_F + 1].toDouble(),
+                    0.0,
+                    sprite,
+                    1.0,
+                    0.5,
+                    0.5,
+                    0.0,
+                    MarkerRules.SECTOR_OFFSET_PX,
+                    1f,
                 )
             }
         }
@@ -547,7 +788,18 @@ internal class MarkerScene : MarkerPicture {
             val scale = MarkerRules.pictogramScale(zoom)
             for (b in 0 until badges) {
                 if (!atlas.sprite(table, badgeI[b * BADGE_I], sprite)) continue
-                pen.sprite(badgeF[b * BADGE_F].toDouble(), badgeF[b * BADGE_F + 1].toDouble(), 0.0, sprite, scale, 0.5, 0.5, 0.0, 0.0, badgeF[b * BADGE_F + 2])
+                pen.sprite(
+                    badgeF[b * BADGE_F].toDouble(),
+                    badgeF[b * BADGE_F + 1].toDouble(),
+                    0.0,
+                    sprite,
+                    scale,
+                    0.5,
+                    0.5,
+                    0.0,
+                    0.0,
+                    badgeF[b * BADGE_F + 2],
+                )
             }
             return
         }
@@ -561,8 +813,16 @@ internal class MarkerScene : MarkerPicture {
             val slot = if (pill && badgeI[i + 1] >= 0) badgeI[i + 1] else badgeI[i]
             if (!atlas.sprite(table, slot, sprite)) continue
             pen.sprite(
-                badgeF[b * BADGE_F].toDouble(), badgeF[b * BADGE_F + 1].toDouble(), 0.0, sprite, if (pill) scale else 0.8,
-                0.5, 1.0, 0.0, offset, badgeF[b * BADGE_F + 3],
+                badgeF[b * BADGE_F].toDouble(),
+                badgeF[b * BADGE_F + 1].toDouble(),
+                0.0,
+                sprite,
+                if (pill) scale else 0.8,
+                0.5,
+                1.0,
+                0.0,
+                offset,
+                badgeF[b * BADGE_F + 3],
             )
         }
         if (!MarkerRules.labels(zoom)) return
@@ -571,15 +831,34 @@ internal class MarkerScene : MarkerPicture {
             val i = b * BADGE_I
             if (badgeI[i + 3] != 0 || !atlas.sprite(table, badgeI[i + 2], sprite)) continue
             pen.sprite(
-                badgeF[b * BADGE_F].toDouble(), badgeF[b * BADGE_F + 1].toDouble(), 0.0, sprite, 1.0, 0.5, 1.0,
-                0.0, lift + HEADSIGN_BELOW_TEXT_PX, badgeF[b * BADGE_F + 3],
+                badgeF[b * BADGE_F].toDouble(),
+                badgeF[b * BADGE_F + 1].toDouble(),
+                0.0,
+                sprite,
+                1.0,
+                0.5,
+                1.0,
+                0.0,
+                lift + HEADSIGN_BELOW_TEXT_PX,
+                badgeF[b * BADGE_F + 3],
             )
         }
     }
 
     private fun paintFollow(pen: MarkerPen, atlas: MarkerAtlas, table: MarkerAtlas.Table?) {
         if (table != null && atlas.sprite(table, estimatedSprite, sprite)) {
-            pen.sprite(estimatedX.toDouble(), estimatedY.toDouble(), 0.0, sprite, 1.0, 0.5, 0.5, 0.0, 0.0, estimatedAlpha)
+            pen.sprite(
+                estimatedX.toDouble(),
+                estimatedY.toDouble(),
+                0.0,
+                sprite,
+                1.0,
+                0.5,
+                0.5,
+                0.0,
+                0.0,
+                estimatedAlpha,
+            )
         }
         if (table != null && atlas.sprite(table, rideSprite, sprite)) {
             pen.sprite(rideX.toDouble(), rideY.toDouble(), 0.0, sprite, 1.0, 0.5, 0.5, 0.0, 0.0, rideAlpha)
@@ -589,11 +868,25 @@ internal class MarkerScene : MarkerPicture {
         val y = gpsY.toDouble()
         val alpha = gpsAlpha
         if (gpsAccuracy > 0f) {
-            pen.groundRing(x, y, gpsAccuracy.toDouble(), 1.0, MarkerBatch.rgba(MarkerRules.GPS_BLUE, MarkerRules.GPS_ACCURACY_ALPHA * alpha))
+            pen.groundRing(
+                x,
+                y,
+                gpsAccuracy.toDouble(),
+                1.0,
+                MarkerBatch.rgba(MarkerRules.GPS_BLUE, MarkerRules.GPS_ACCURACY_ALPHA * alpha),
+            )
         }
-        pen.circle(x, y, MarkerRules.GPS_HALO_PX, 0.0, MarkerBatch.rgba(MarkerRules.GPS_BLUE, MarkerRules.GPS_HALO_ALPHA * alpha), 0)
+        pen.circle(
+            x,
+            y,
+            MarkerRules.GPS_HALO_PX,
+            0.0,
+            MarkerBatch.rgba(MarkerRules.GPS_BLUE, MarkerRules.GPS_HALO_ALPHA * alpha),
+            0,
+        )
         if (table == null) return
-        if (!gpsHeading.isNaN() && atlas.sprite(table, coneSprite, sprite)) pen.groundSprite(x, y, sprite, gpsHeading.toDouble(), alpha)
+        if (!gpsHeading.isNaN() && atlas.sprite(table, coneSprite, sprite))
+            pen.groundSprite(x, y, sprite, gpsHeading.toDouble(), alpha)
         if (atlas.sprite(table, gpsSprite, sprite)) pen.sprite(x, y, 0.0, sprite, 1.0, 0.5, 0.5, 0.0, 0.0, alpha)
     }
 

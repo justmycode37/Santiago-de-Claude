@@ -24,5 +24,7 @@ nonisolated struct NameShift: Sendable {
     }
 
     /// The flat map, asked for its names again, has drawn a frame with all that belongs to it.
-    mutating func flatIsThere() { if !isOurs { flatStands = true } }
+    mutating func flatIsThere() {
+        if !isOurs { flatStands = true }
+    }
 }

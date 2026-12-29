@@ -22,13 +22,26 @@ nonisolated struct CablewayHall: Sendable {
             if parts.first == "hall" {
                 let n = parts.dropFirst().prefix(5).compactMap { Double($0) }
                 // (the bars of a damaged one go with it)
-                isGood = n.count == 5 && abs(n[0]) < 180 && abs(n[1]) < 85 && (-500..<10_000).contains(n[2]) && (0..<500).contains(n[3]) && (0..<200).contains(n[4])
+                isGood = n.count == 5 && abs(n[0]) < 180 && abs(n[1]) < 85 && (-500 ..< 10_000)
+                    .contains(n[2]) && (0 ..< 500).contains(n[3]) && (0 ..< 200).contains(n[4])
                 guard isGood else { continue }
-                out.append(CablewayHall(middle: CLLocationCoordinate2D(latitude: n[1], longitude: n[0]), floor: n[2], wide: n[3], high: n[4], name: parts.dropFirst(6).joined(separator: " ")))
+                out.append(CablewayHall(
+                    middle: CLLocationCoordinate2D(latitude: n[1], longitude: n[0]),
+                    floor: n[2],
+                    wide: n[3],
+                    high: n[4],
+                    name: parts.dropFirst(6).joined(separator: " ")
+                ))
             } else {
                 let n = parts.compactMap { Double($0) }
-                guard isGood, n.count == 9, parts.count == 9, n.allSatisfy({ abs($0) < 500 }), n[6] > 0, n[7] > 0, let tone = UInt8(exactly: n[8]).flatMap(CablewayMesh.Tone.init) else { continue }
-                let bar = Bar(a: SIMD3(n[0], n[1], n[2]), b: SIMD3(n[3], n[4], n[5]), half: SIMD2(n[6], n[7]), tone: tone)
+                guard isGood, n.count == 9, parts.count == 9, n.allSatisfy({ abs($0) < 500 }), n[6] > 0, n[7] > 0,
+                      let tone = UInt8(exactly: n[8]).flatMap(CablewayMesh.Tone.init) else { continue }
+                let bar = Bar(
+                    a: SIMD3(n[0], n[1], n[2]),
+                    b: SIMD3(n[3], n[4], n[5]),
+                    half: SIMD2(n[6], n[7]),
+                    tone: tone
+                )
                 // (one without a length has no direction)
                 if simd_distance(bar.a, bar.b) > 0.01 { out[out.count - 1].bars.append(bar) }
             }
@@ -38,7 +51,11 @@ nonisolated struct CablewayHall: Sendable {
 
     /// The app's; none without an app round this.
     static func app() -> [CablewayHall] {
-        (Bundle.main.url(forResource: "cableway-halls", withExtension: "txt", subdirectory: "Data/Map") ?? Bundle.main.url(forResource: "cableway-halls", withExtension: "txt"))
+        (Bundle.main.url(forResource: "cableway-halls", withExtension: "txt", subdirectory: "Data/Map") ?? Bundle.main
+            .url(
+                forResource: "cableway-halls",
+                withExtension: "txt"
+            ))
             .flatMap { try? String(contentsOf: $0, encoding: .utf8) }.map(read) ?? []
     }
 }

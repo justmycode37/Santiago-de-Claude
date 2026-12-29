@@ -13,6 +13,7 @@ import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.storage.metres
+import java.text.Normalizer
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Departure
@@ -23,15 +24,16 @@ import kante.v1.RideLeg
 import kante.v1.Trip
 import kante.v1.Vehicle
 import kante.v1.VehiclesResponse
-import java.text.Normalizer
 import kotlin.math.cos
 
 internal const val VEHICLE_DIM_MS = 45_000L
 internal const val VEHICLE_EXPIRE_MS = 120_000L
 
-/** Reopening a card or switching to Follow must not make an old position fresh.
- * Convert the server timestamp into the same monotonic time base as all other feed
- * receipts. Missing timestamps and subsecond clock skew can never extend a receipt. */
+/**
+ * Reopening a card or switching to Follow must not make an old position fresh. Convert the server timestamp into the
+ * same monotonic time base as all other feed receipts. Missing timestamps and subsecond clock skew can never extend a
+ * receipt.
+ */
 internal fun vehicleReceipt(
     timestamp: Int?,
     elapsedMs: Long = EngineClock.elapsedMs(),
@@ -43,11 +45,16 @@ internal fun vehicleReceipt(
 }
 
 internal data class VehicleKey(val tripId: String, val serviceDate: String)
-internal val Vehicle.key get() = VehicleKey(tripId, serviceDate)
-internal val Trip.key get() = VehicleKey(tripId, serviceDate)
-internal val RideLeg.key get() = VehicleKey(tripId, serviceDate)
+
+internal val Vehicle.key
+    get() = VehicleKey(tripId, serviceDate)
+internal val Trip.key
+    get() = VehicleKey(tripId, serviceDate)
+internal val RideLeg.key
+    get() = VehicleKey(tripId, serviceDate)
 
 private val nonLetters = Regex("[^a-z0-9]")
+
 internal fun String.plainLine() = Normalizer.normalize(lowercase(), Normalizer.Form.NFD).replace(nonLetters, "")
 
 /** Same identity as vehicle-pick.ts. Operators sharing a number still run different lines. */
@@ -61,7 +68,9 @@ internal fun BBox.contains(point: Coord): Boolean =
     point.lat in southWest.lat..northEast.lat && point.lon in southWest.lon..northEast.lon
 
 internal data class TimedFleet(val vehicles: List<Vehicle>, val time: Int?, val received: Long)
+
 internal data class TimedTrip(val trip: Trip, val received: Long)
+
 internal data class TimedVehicle(
     val vehicle: Vehicle,
     val time: Int?,
@@ -76,6 +85,7 @@ internal data class LineSelection(
     val area: BBox?,
     val awaitPeers: Boolean = false,
 )
+
 internal data class VehicleSelection(
     val key: VehicleKey,
     val line: Line,
@@ -92,22 +102,43 @@ internal data class VehicleSelection(
     /** At a through-service join the vehicle continues under the next trip's identity. */
     fun activeAt(now: Long): VehicleSelection {
         if (legs.isEmpty()) return this
-        val leg = legs.lastOrNull { it.from.departure?.toUInt()?.toLong()?.let { time -> time <= now } == true }
-            ?: legs.first()
+        val leg =
+            legs.lastOrNull { it.from.departure?.toUInt()?.toLong()?.let { time -> time <= now } == true }
+                ?: legs.first()
         if (leg.key == key) return this
-        return copy(key = leg.key, line = leg.line, headsign = leg.headsign, seq = leg.from.seq,
-            station = leg.from.quay.asPlace(), departure = leg.from.departure, cancelled = leg.cancelled)
+        return copy(
+            key = leg.key,
+            line = leg.line,
+            headsign = leg.headsign,
+            seq = leg.from.seq,
+            station = leg.from.quay.asPlace(),
+            departure = leg.from.departure,
+            cancelled = leg.cancelled,
+        )
     }
 }
 
-private fun Journey.throughLegs(ride: RideLeg) = parts().filterIsInstance<Part.Ride>().firstOrNull { part ->
-    part.legs.any { it.key == ride.key && it.from.seq == ride.from.seq }
-}?.legs
+private fun Journey.throughLegs(ride: RideLeg) =
+    parts()
+        .filterIsInstance<Part.Ride>()
+        .firstOrNull { part ->
+            part.legs.any { it.key == ride.key && it.from.seq == ride.from.seq }
+        }
+        ?.legs
 
 private fun rideSelection(legs: List<RideLeg>, bound: Boolean): VehicleSelection {
     val first = legs.first()
-    return VehicleSelection(first.key, first.line, first.headsign, first.from.seq, first.from.quay.asPlace(),
-        legs = legs, departure = first.from.departure, cancelled = first.cancelled, boundToJourney = bound)
+    return VehicleSelection(
+        first.key,
+        first.line,
+        first.headsign,
+        first.from.seq,
+        first.from.quay.asPlace(),
+        legs = legs,
+        departure = first.from.departure,
+        cancelled = first.cancelled,
+        boundToJourney = bound,
+    )
 }
 
 /** Immutable handoff from the card to the map. The renderer owns the high-frequency animation. */
@@ -121,6 +152,7 @@ internal data class VehicleOverlay(
 )
 
 internal data class VehicleDistance(val vehicle: Vehicle, val distance: Double)
+
 internal data class VehicleChoices(
     val nearest: List<VehicleDistance>,
     val recommended: Vehicle?,
@@ -130,47 +162,64 @@ internal data class VehicleChoices(
 
 /** GPS is meaningful for a nearby suggestion only while it lies within the viewport. */
 internal fun vehicleChoices(
-    vehicles: List<Vehicle>, center: Coord, bounds: BBox?, user: Coord?,
+    vehicles: List<Vehicle>,
+    center: Coord,
+    bounds: BBox?,
+    user: Coord?,
 ): VehicleChoices {
     val gps = user?.takeIf { it.usable() && bounds?.contains(it) == true }
     val at = gps ?: center
-    val rows = vehicles.mapNotNull { v ->
-        v.location?.let { VehicleDistance(v, metres(at, it)) }
-    }.sortedBy { it.distance }
-    val approaching = if (gps == null) null else rows.firstOrNull { (v, _) ->
-        val to = if (v.from == v.to && v.hasOnward()) v.onward.to else v.to
-        if (!v.from.usable() || !to.usable()) return@firstOrNull false
-        val remaining = metres(gps, to)
-        remaining < 2_000 && remaining + 20 < metres(gps, v.from)
-    }
+    val rows =
+        vehicles
+            .mapNotNull { v ->
+                v.location?.let { VehicleDistance(v, metres(at, it)) }
+            }
+            .sortedBy { it.distance }
+    val approaching =
+        if (gps == null) null
+        else
+            rows.firstOrNull { (v, _) ->
+                val to = if (v.from == v.to && v.hasOnward()) v.onward.to else v.to
+                if (!v.from.usable() || !to.usable()) return@firstOrNull false
+                val remaining = metres(gps, to)
+                remaining < 2_000 && remaining + 20 < metres(gps, v.from)
+            }
     return VehicleChoices(rows.take(3), (approaching ?: rows.firstOrNull())?.vehicle, gps != null, approaching != null)
 }
 
 internal fun vehicleWindow(center: Coord, radiusM: Double = 3_000.0): BBox {
     val dy = radiusM / 111_195.0
     val dx = dy / cos(Math.toRadians(center.lat)).coerceAtLeast(0.1)
-    return BBox.newBuilder().setSouthWest(coord(center.lat - dy, center.lon - dx))
-        .setNorthEast(coord(center.lat + dy, center.lon + dx)).build()
+    return BBox.newBuilder()
+        .setSouthWest(coord(center.lat - dy, center.lon - dx))
+        .setNorthEast(coord(center.lat + dy, center.lon + dx))
+        .build()
 }
 
 /**
- * A map session, independent of GPS journey guidance. Keep this in the host's view model.
- * The live stream can keep its subscription across small camera movements. A line keeps its
- * search area when zoomed in, and Back from a vehicle returns to that line.
+ * A map session, independent of GPS journey guidance. Keep this in the host's view model. The live stream can keep its
+ * subscription across small camera movements. A line keeps its search area when zoomed in, and Back from a vehicle
+ * returns to that line.
  */
 @Stable
 class VehicleExplorer {
     internal var line by mutableStateOf<LineSelection?>(null)
         private set
+
     internal var selection by mutableStateOf<VehicleSelection?>(null)
         private set
+
     internal var session by mutableStateOf(0L)
         private set
+
     internal var overlay by mutableStateOf<VehicleOverlay?>(null)
         private set
+
     var following by mutableStateOf(false)
         private set
-    val active: Boolean get() = selection != null || line != null
+
+    val active: Boolean
+        get() = selection != null || line != null
 
     private var area by mutableStateOf<BBox?>(null)
     private var anchor: Coord? = null
@@ -182,15 +231,22 @@ class VehicleExplorer {
     fun explore(line: Line, vehicles: List<Vehicle>, bounds: BBox?, engineTime: Int? = null) {
         val key = line.explorerKey
         val same = vehicles.filter { it.line.explorerKey == key && it.location != null }.distinctBy { it.key }
-        val box = bounds?.takeIf { it.southWest.usable() && it.northEast.usable() &&
-            metres(it.southWest, it.northEast) <= 118_000 }
-            ?: same.firstOrNull()?.location?.let { vehicleWindow(it, 8_000.0) }
-        this.line = LineSelection(line, TimedFleet(same, engineTime, vehicleReceipt(engineTime)), box,
-            awaitPeers = selection != null)
+        val box =
+            bounds?.takeIf {
+                it.southWest.usable() && it.northEast.usable() && metres(it.southWest, it.northEast) <= 118_000
+            } ?: same.firstOrNull()?.location?.let { vehicleWindow(it, 8_000.0) }
+        this.line =
+            LineSelection(
+                line,
+                TimedFleet(same, engineTime, vehicleReceipt(engineTime)),
+                box,
+                awaitPeers = selection != null,
+            )
         select(null, false)
     }
 
     fun inspect(vehicle: Vehicle, engineTime: Int? = null) = open(vehicle, engineTime, false)
+
     fun follow(vehicle: Vehicle, engineTime: Int? = null) = open(vehicle, engineTime, true)
 
     private fun open(vehicle: Vehicle, engineTime: Int?, follow: Boolean) {
@@ -199,8 +255,13 @@ class VehicleExplorer {
         val known = overlay?.focus?.takeIf { it.vehicle == vehicle }
         val source = overlay?.line ?: line?.seed
         val time = engineTime ?: source?.time
-        val seed = known ?: TimedVehicle(vehicle, time,
-            source?.takeIf { it.time == time }?.received ?: vehicleReceipt(time))
+        val seed =
+            known
+                ?: TimedVehicle(
+                    vehicle,
+                    time,
+                    source?.takeIf { it.time == time }?.received ?: vehicleReceipt(time),
+                )
         select(VehicleSelection(vehicle.key, vehicle.line, vehicle.headsign, seed = seed), follow)
     }
 
@@ -208,8 +269,19 @@ class VehicleExplorer {
         if (trip.tripId.isBlank()) return
         val call = trip.callsList.firstOrNull { it.seq == seq }
         line = null
-        select(VehicleSelection(trip.key, trip.line, trip.headsign, seq, call?.quay?.asPlace(),
-            trip = TimedTrip(trip, vehicleReceipt(trip.position.t)), departure = call?.departure, cancelled = trip.cancelled), true)
+        select(
+            VehicleSelection(
+                trip.key,
+                trip.line,
+                trip.headsign,
+                seq,
+                call?.quay?.asPlace(),
+                trip = TimedTrip(trip, vehicleReceipt(trip.position.t)),
+                departure = call?.departure,
+                cancelled = trip.cancelled,
+            ),
+            true,
+        )
     }
 
     fun followRide(ride: RideLeg, journey: Journey? = null) {
@@ -234,11 +306,28 @@ class VehicleExplorer {
     fun followDeparture(departure: Departure, station: Place? = null) {
         if (departure.tripId.isBlank()) return
         line = null
-        select(VehicleSelection(VehicleKey(departure.tripId, departure.serviceDate), departure.line,
-            departure.headsign, departure.seq, station, departure = departure.dep, cancelled = departure.cancelled), true)
+        select(
+            VehicleSelection(
+                VehicleKey(departure.tripId, departure.serviceDate),
+                departure.line,
+                departure.headsign,
+                departure.seq,
+                station,
+                departure = departure.dep,
+                cancelled = departure.cancelled,
+            ),
+            true,
+        )
     }
 
-    fun followDeparture(tripId: String, serviceDate: String, seq: Int, line: Line, headsign: String, station: Place? = null) {
+    fun followDeparture(
+        tripId: String,
+        serviceDate: String,
+        seq: Int,
+        line: Line,
+        headsign: String,
+        station: Place? = null,
+    ) {
         if (tripId.isBlank()) return
         this.line = null
         select(VehicleSelection(VehicleKey(tripId, serviceDate), line, headsign, seq, station), true)
@@ -257,8 +346,10 @@ class VehicleExplorer {
         anchor = null
         area = line?.area
         if (following) {
-            val point = target?.seed?.vehicle?.location ?: target?.trip?.trip?.position?.point?.takeIf { it.usable() }
-                ?: target?.station?.pos?.takeIf { it.usable() }
+            val point =
+                target?.seed?.vehicle?.location
+                    ?: target?.trip?.trip?.position?.point?.takeIf { it.usable() }
+                    ?: target?.station?.pos?.takeIf { it.usable() }
             if (point != null) recenter(point)
         }
     }

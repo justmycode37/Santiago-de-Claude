@@ -8,7 +8,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ClassicStartupTest {
-    @Test fun onlyOneProviderIsStartedForTwoConcurrentUsers() = runBlocking {
+    @Test
+    fun onlyOneProviderIsStartedForTwoConcurrentUsers() = runBlocking {
         val gate = ClassicStartup()
         lateinit var finish: (Boolean) -> Unit
         val first = async(start = CoroutineStart.UNDISPATCHED) { gate.await { finish = it } }
@@ -20,7 +21,8 @@ class ClassicStartupTest {
         assertTrue(gate.ready)
     }
 
-    @Test fun noProviderOrFailedProviderCanBeRetried() = runBlocking {
+    @Test
+    fun noProviderOrFailedProviderCanBeRetried() = runBlocking {
         val gate = ClassicStartup()
         assertFalse(gate.await { throw IllegalStateException() })
         assertFalse(gate.await { it(false) })
@@ -28,7 +30,8 @@ class ClassicStartupTest {
         assertTrue(gate.await { it(true) })
     }
 
-    @Test fun aCancelledOrTimedOutCallCannotOpenClassicLater() = runBlocking {
+    @Test
+    fun aCancelledOrTimedOutCallCannotOpenClassicLater() = runBlocking {
         val gate = ClassicStartup(25)
         lateinit var finish: (Boolean) -> Unit
         val waiting = async(start = CoroutineStart.UNDISPATCHED) { gate.await { finish = it } }

@@ -12,7 +12,8 @@ struct OnPhoto: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
 
     func body(content: Content) -> some View {
-        let isSolid = contrast == .increased || isOpaque, isOn = isTop ? app.isTopDark(isSolid: isSolid) : app.isOnPhoto && !isSolid
+        let isSolid = contrast == .increased || isOpaque,
+            isOn = isTop ? app.isTopDark(isSolid: isSolid) : app.isOnPhoto && !isSolid
         content
             .environment(\.colorScheme, isOn ? .dark : scheme)
             .animation(.smooth(duration: 0.3), value: isOn)
@@ -24,9 +25,15 @@ struct OnPhoto: ViewModifier {
 struct WhiteClock: UIViewRepresentable {
     let isOn: Bool
 
-    func makeUIView(context: Context) -> Spot { Spot() }
-    func updateUIView(_ view: Spot, context: Context) { view.isOn = isOn }
-    static func dismantleUIView(_ view: Spot, coordinator: ()) { view.end() }
+    func makeUIView(context: Context) -> Spot {
+        Spot()
+    }
+    func updateUIView(_ view: Spot, context: Context) {
+        view.isOn = isOn
+    }
+    static func dismantleUIView(_ view: Spot, coordinator: ()) {
+        view.end()
+    }
 
     final class Spot: UIView {
         var isOn = false { didSet { if isOn != oldValue { show() } } }
@@ -93,7 +100,9 @@ extension AppModel {
 extension AppModel {
     /// The clock and what stands beside it are white: not on the map where its edge is solid; Explore's photos lie under the clock with every setting, and are
     /// shaded for white.
-    func isTopDark(isSolid: Bool) -> Bool { isTopOnPhoto && !(isOnPhoto && isSolid) }
+    func isTopDark(isSolid: Bool) -> Bool {
+        isTopOnPhoto && !(isOnPhoto && isSolid)
+    }
 }
 
 /// What lies under the clock on Explore: on the page itself (starts true so a lazily mounted Explore never flashes a dark clock on its first frame), and on the card of a suggestion.

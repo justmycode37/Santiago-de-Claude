@@ -18,20 +18,36 @@ final class CablewayLandPart: WorldPart, WorldGround {
 
     init(_ name: String) throws {
         let data = try RepoFiles.data("apps/ios/SantiagoTests/Fixtures/tower-\(name).bin")
-        func place(_ at: Int) -> Double { Double(data.withUnsafeBytes { Int32(littleEndian: $0.loadUnaligned(fromByteOffset: at, as: Int32.self)) }) / 5e5 }
-        let level = (0..<Self.side * Self.side).map { i in Double(data.withUnsafeBytes { UInt16(littleEndian: $0.loadUnaligned(fromByteOffset: 8 + 2 * i, as: UInt16.self)) }) / 10 }
+        func place(_ at: Int) -> Double {
+            Double(data.withUnsafeBytes { Int32(littleEndian: $0.loadUnaligned(
+                fromByteOffset: at,
+                as: Int32.self
+            )) }) / 5e5
+        }
+        let level = (0 ..< Self.side * Self.side)
+            .map { i in Double(data.withUnsafeBytes { UInt16(littleEndian: $0.loadUnaligned(
+                fromByteOffset: 8 + 2 * i,
+                as: UInt16.self
+            )) }) / 10 }
         middle = CLLocationCoordinate2D(latitude: place(4), longitude: place(0))
         let frame = LocalFrame(middle)
         (self.level, self.frame, heights) = (level, frame, WorldHeights { Self.height(level, frame.metres($0)) })
     }
 
     nonisolated private static func height(_ level: [Double], _ p: SIMD2<Double>) -> Double {
-        let n = 61, q = simd_clamp(p / 2.5 + 30, .zero, SIMD2(repeating: Double(n - 1) - 0.001)), x = Int(q.x), y = Int(q.y), u = q.x - Double(x), v = q.y - Double(y)
-        func at(_ i: Int, _ j: Int) -> Double { level[(y + j) * n + x + i] }
+        let n = 61, q = simd_clamp(p / 2.5 + 30, .zero, SIMD2(repeating: Double(n - 1) - 0.001)), x = Int(q.x),
+            y = Int(q.y), u = q.x - Double(x), v = q.y - Double(y)
+        func at(_ i: Int, _ j: Int) -> Double {
+            level[(y + j) * n + x + i]
+        }
         return (at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - v) + (at(0, 1) * (1 - u) + at(1, 1) * u) * v
     }
-    func height(at p: CLLocationCoordinate2D) -> Double? { Self.height(level, frame.metres(p)) }
-    func off(at p: CLLocationCoordinate2D) -> Double? { 0 }
+    func height(at p: CLLocationCoordinate2D) -> Double? {
+        Self.height(level, frame.metres(p))
+    }
+    func off(at p: CLLocationCoordinate2D) -> Double? {
+        0
+    }
     func bind(_ encoder: any MTLRenderCommandEncoder) {}
 
     func build(_ gpu: WorldGPU) async throws {
@@ -39,7 +55,9 @@ final class CablewayLandPart: WorldPart, WorldGround {
         let z = level.map { Float($0 - level[level.count / 2]) }
         points = gpu.device.makeBuffer(bytes: z, length: z.count * 4)
     }
-    func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool { false }
+    func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
+        false
+    }
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
         guard pass == .solid, let land, let points else { return }
         var place = frame.place(self.frame, height: level[level.count / 2])

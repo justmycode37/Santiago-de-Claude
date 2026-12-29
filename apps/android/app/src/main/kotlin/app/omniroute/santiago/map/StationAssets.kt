@@ -4,35 +4,35 @@ import android.content.res.AssetManager
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.stations.StationScript
+import java.io.IOException
 import kante.v1.BBox
 import kante.v1.Coord
-import org.json.JSONArray
-import org.json.JSONException
-import org.json.JSONObject
-import java.io.IOException
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
 
 /** Safe to skip a bad optional file: the native map and its other stations remain usable. */
-private inline fun <T> optionalAsset(read: () -> T): T? = try {
-    read()
-} catch (_: IOException) {
-    null
-} catch (_: JSONException) {
-    null
-} catch (_: StationScript.Failure) {
-    null
-} catch (_: IllegalArgumentException) {
-    null
-}
+private inline fun <T> optionalAsset(read: () -> T): T? =
+    try {
+        read()
+    } catch (_: IOException) {
+        null
+    } catch (_: JSONException) {
+        null
+    } catch (_: StationScript.Failure) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
 
 /**
- * Read the same local files as station-ghost.ts. Hand-modelled stations have solid.js with
- * measured slabs, rooms, walls, pillars, vertical links and fallback building/canopy shells.
- * Rail layouts supply only the coordinate frame here: they have level numbers but no measured
- * floor elevations. Both can have a surveyed swissBUILDINGS3D roof mesh.
+ * Read the same local files as station-ghost.ts. Hand-modelled stations have solid.js with measured slabs, rooms,
+ * walls, pillars, vertical links and fallback building/canopy shells. Rail layouts supply only the coordinate frame
+ * here: they have level numbers but no measured floor elevations. Both can have a surveyed swissBUILDINGS3D roof mesh.
  * All parsing, including the inert JSON assignments inside scripts, happens on a worker.
  */
 internal class StationAssets(
@@ -69,21 +69,27 @@ internal class StationAssets(
             site.n++
         }
         byUic?.let { index -> for (uic in index.keys()) add(index.optString(uic), uic) }
-        if (layouts != null) for (key in exteriors.keys) {
-            if (!railKey.matches(key)) continue
-            val uic = key.removePrefix("rail-")
-            if (byUic?.has(uic) != true) add(key, uic)
-        }
+        if (layouts != null)
+            for (key in exteriors.keys) {
+                if (!railKey.matches(key)) continue
+                val uic = key.removePrefix("rail-")
+                if (byUic?.has(uic) != true) add(key, uic)
+            }
         locations
     }
 
     fun nearest(center: Coord, box: BBox): List<String> {
         val dx = 111195 * cos(Math.toRadians(center.lat))
         val dy = 111195.0
-        val radius = 600.0 + min(3000.0, hypot(
-            dx * (box.northEast.lon - box.southWest.lon),
-            dy * (box.northEast.lat - box.southWest.lat),
-        ) / 2)
+        val radius =
+            600.0 +
+                min(
+                    3000.0,
+                    hypot(
+                        dx * (box.northEast.lon - box.southWest.lon),
+                        dy * (box.northEast.lat - box.southWest.lat),
+                    ) / 2,
+                )
         val near = ArrayList<Pair<String, Double>>()
         for ((key, station) in sites) {
             val x = (station.longitude / station.n - center.lon) * dx
@@ -102,11 +108,12 @@ internal class StationAssets(
     fun load(key: String): StationMesh? = optionalAsset {
         require(assetName.matches(key))
         val rail = railKey.matches(key)
-        val model = if (rail) {
-            val uic = key.removePrefix("rail-")
-            if (layouts == null) return@optionalAsset null
-            data("stations3d/$layouts/$uic.json")?.getJSONObject("stations")?.getJSONObject(uic)
-        } else data("stations3d/$key.solid.js")
+        val model =
+            if (rail) {
+                val uic = key.removePrefix("rail-")
+                if (layouts == null) return@optionalAsset null
+                data("stations3d/$layouts/$uic.json")?.getJSONObject("stations")?.getJSONObject(uic)
+            } else data("stations3d/$key.solid.js")
         if (model == null) return@optionalAsset null
         val anchor = model.getJSONArray("origin")
         val origin = StationFrame(anchor.getDouble(0), anchor.getDouble(1))
@@ -127,9 +134,9 @@ internal class StationAssets(
                     if (level.isFinite() && height in -500.0..500.0) levels[level] = height
                 }
             }
-            val ownFloors = ghostPart?.optJSONArray("floors")?.rings(0.0)
-                ?.takeIf { it.isNotEmpty() }
-                ?: model.aboveGroundSlabRings()
+            val ownFloors =
+                ghostPart?.optJSONArray("floors")?.rings(0.0)?.takeIf { it.isNotEmpty() }
+                    ?: model.aboveGroundSlabRings()
             geometry.stationFloors(ownFloors)
             geometry.interior(model, levels)
         }
@@ -139,18 +146,23 @@ internal class StationAssets(
         if (curated != null && curated.length() > 0) {
             geometry.roofs(curated, 1.0)
             credits.add(SWISS_BUILDINGS)
-        } else exteriors[key]?.let { file ->
-            val pack = data("stations3d/exterior/$file.json") ?: return@let
-            val exterior = pack.optJSONObject("stations")?.optJSONObject(key) ?: pack
-            val meshes = exterior.optJSONArray("meshes") ?: return@let
-            geometry.roofs(meshes, exterior.optDouble("scale", 1.0))
-            if (meshes.length() > 0) credits.add(SWISS_BUILDINGS)
-        }
+        } else
+            exteriors[key]?.let { file ->
+                val pack = data("stations3d/exterior/$file.json") ?: return@let
+                val exterior = pack.optJSONObject("stations")?.optJSONObject(key) ?: pack
+                val meshes = exterior.optJSONArray("meshes") ?: return@let
+                geometry.roofs(meshes, exterior.optDouble("scale", 1.0))
+                if (meshes.length() > 0) credits.add(SWISS_BUILDINGS)
+            }
         // Measured fallback station buildings and canopies where no surveyed roof mesh stands.
         if (!rail) geometry.fallbackShells(model)
-        geometry.finish(credits.filterNot {
-            it == "© OpenStreetMap contributors" || it == "opentransportdata.swiss" || it == "© swisstopo"
-        }, uics, levels)
+        geometry.finish(
+            credits.filterNot {
+                it == "© OpenStreetMap contributors" || it == "opentransportdata.swiss" || it == "© swisstopo"
+            },
+            uics,
+            levels,
+        )
     }
 
     companion object {
@@ -166,15 +178,16 @@ internal class StationAssets(
                 platforms,
                 find("public/stations3d", "layouts-"),
                 find("public", "station-ghosts"),
-            ) { path -> assets.open("public/$path").bufferedReader().use { it.readText() } }
+            ) { path ->
+                assets.open("public/$path").bufferedReader().use { it.readText() }
+            }
         }
     }
 }
 
 private fun JSONArray.strings() = List(length()) { opt(it) as? String }.filterNotNull()
 
-private fun JSONArray.vertex(z: Double? = null) =
-    StationPoint(getDouble(0), getDouble(1), z ?: getDouble(2))
+private fun JSONArray.vertex(z: Double? = null) = StationPoint(getDouble(0), getDouble(1), z ?: getDouble(2))
 
 private fun JSONArray.line(z: Double? = null) = List(length()) { getJSONArray(it).vertex(z) }
 
@@ -308,10 +321,14 @@ private fun StationMeshBuilder.roofs(meshes: JSONArray, scale: Double) {
         val vertices = mesh.getJSONArray("positions")
         val triangles = mesh.getJSONArray("indices")
         require(vertices.length() % 3 == 0)
-        val positions = List(vertices.length() / 3) { j ->
-            StationPoint(vertices.getDouble(3 * j) * scale, vertices.getDouble(3 * j + 1) * scale,
-                vertices.getDouble(3 * j + 2) * scale)
-        }
+        val positions =
+            List(vertices.length() / 3) { j ->
+                StationPoint(
+                    vertices.getDouble(3 * j) * scale,
+                    vertices.getDouble(3 * j + 1) * scale,
+                    vertices.getDouble(3 * j + 2) * scale,
+                )
+            }
         exterior(positions, IntArray(triangles.length()) { triangles.getInt(it) })
     }
 }

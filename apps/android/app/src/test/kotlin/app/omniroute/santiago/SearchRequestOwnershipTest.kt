@@ -67,6 +67,7 @@ class SearchRequestOwnershipTest {
         val job: Job = CoroutineScope(steps).launch { model.performSearch() }
 
         fun runUntilAsked(query: String) = steps.runUntil { gate(query).asked.count == 0L }
+
         fun finish() = steps.runUntil { job.isCompleted }
     }
 
@@ -74,41 +75,68 @@ class SearchRequestOwnershipTest {
         const val NOWHERE = "Xqzzvq"
     }
 
-    private val app: Application get() = ApplicationProvider.getApplicationContext()
+    private val app: Application
+        get() = ApplicationProvider.getApplicationContext()
+
     private val gates = ConcurrentHashMap<String, Gate>()
     private lateinit var model: Planner
 
     private fun gate(query: String) = gates.getOrPut(query) { Gate() }
 
-    private fun gatedClient() = KanteClient(http = OkHttpClient.Builder().addInterceptor { chain ->
-        val request = chain.request()
-        val raw = Buffer()
-        request.body!!.writeTo(raw)
-        raw.skip(5)
-        val query = SearchRequest.parseFrom(raw.readByteArray()).q
-        gate(query).asked.countDown()
-        if (!gate(query).answer.await(20, TimeUnit.SECONDS)) throw IOException("Never answered")
-        // Eight stations, so the bundled stops are not added.
-        val found = if (query == NOWHERE) IntRange.EMPTY else 1..8
-        val body = SearchResponse.newBuilder().addAllResults(found.map { n ->
-            Place.newBuilder().setName("$query stop $n").setId("$query-$n")
-                .setKind(PlaceKind.PLACE_KIND_STATION).setPos(coord(47.4 + n * .01, 8.5)).build()
-        }).build()
-        val frame = Buffer()
-        fun emit(flag: Int, data: ByteArray) { frame.writeByte(flag).writeInt(data.size).write(data) }
-        emit(0, body.toByteArray())
-        emit(128, "grpc-status: 0\r\n".toByteArray())
-        Response.Builder().request(request).protocol(Protocol.HTTP_2).code(200).message("OK")
-            .header("Content-Type", "application/grpc-web+proto").body(frame.readByteArray().toResponseBody()).build()
-    }.build())
+    private fun gatedClient() =
+        KanteClient(
+            http =
+                OkHttpClient.Builder()
+                    .addInterceptor { chain ->
+                        val request = chain.request()
+                        val raw = Buffer()
+                        request.body!!.writeTo(raw)
+                        raw.skip(5)
+                        val query = SearchRequest.parseFrom(raw.readByteArray()).q
+                        gate(query).asked.countDown()
+                        if (!gate(query).answer.await(20, TimeUnit.SECONDS)) throw IOException("Never answered")
+                        // Eight stations, so the bundled stops are not added.
+                        val found = if (query == NOWHERE) IntRange.EMPTY else 1..8
+                        val body =
+                            SearchResponse.newBuilder()
+                                .addAllResults(
+                                    found.map { n ->
+                                        Place.newBuilder()
+                                            .setName("$query stop $n")
+                                            .setId("$query-$n")
+                                            .setKind(PlaceKind.PLACE_KIND_STATION)
+                                            .setPos(coord(47.4 + n * .01, 8.5))
+                                            .build()
+                                    },
+                                )
+                                .build()
+                        val frame = Buffer()
+                        fun emit(flag: Int, data: ByteArray) {
+                            frame.writeByte(flag).writeInt(data.size).write(data)
+                        }
+                        emit(0, body.toByteArray())
+                        emit(128, "grpc-status: 0\r\n".toByteArray())
+                        Response.Builder()
+                            .request(request)
+                            .protocol(Protocol.HTTP_2)
+                            .code(200)
+                            .message("OK")
+                            .header("Content-Type", "application/grpc-web+proto")
+                            .body(frame.readByteArray().toResponseBody())
+                            .build()
+                    }
+                    .build(),
+        )
 
-    @Before fun setup() {
+    @Before
+    fun setup() {
         assertTrue(app.getSharedPreferences("santiago.shared", 0).edit().clear().commit())
-        model = Planner(app, gatedClient()).apply {
-            ready = true
-            settings.completeIntro()
-            search(false, "Oe")
-        }
+        model =
+            Planner(app, gatedClient()).apply {
+                ready = true
+                settings.completeIntro()
+                search(false, "Oe")
+            }
         // Opening Search reads the categories, and a search waits for them. They are there before the first letter.
         val categories = model.ensureCategories()
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
@@ -120,11 +148,13 @@ class SearchRequestOwnershipTest {
         assertTrue(model.categories.isNotEmpty())
     }
 
-    @After fun release() {
+    @After
+    fun release() {
         gates.values.forEach { it.answer.countDown() }
     }
 
-    @Test fun aReplacedRequestFinishingLateLeavesTheNewerOneBusy() {
+    @Test
+    fun aReplacedRequestFinishingLateLeavesTheNewerOneBusy() {
         val first = Request()
         first.runUntilAsked("Oe")
 
@@ -143,7 +173,8 @@ class SearchRequestOwnershipTest {
         assertTrue(names.all { it.startsWith("Oer ") })
     }
 
-    @Test fun cancellingTheOnlyRequestStopsTheBusyState() {
+    @Test
+    fun cancellingTheOnlyRequestStopsTheBusyState() {
         val only = Request()
         only.runUntilAsked("Oe")
         assertTrue(model.searchBusy)
@@ -156,7 +187,8 @@ class SearchRequestOwnershipTest {
         assertNull(model.searchReply)
     }
 
-    @Test fun clearingTheTextStopsTheBusyState() {
+    @Test
+    fun clearingTheTextStopsTheBusyState() {
         val first = Request()
         first.runUntilAsked("Oe")
 
@@ -179,7 +211,8 @@ class SearchRequestOwnershipTest {
         request.finish()
     }
 
-    @Test fun aNewLetterWaitsBeforeItsRequestHasStarted() {
+    @Test
+    fun aNewLetterWaitsBeforeItsRequestHasStarted() {
         assertTrue("Opened with text, nothing asked yet", model.searchWaiting)
         assertNull(model.replyInSight())
         answer("Oe")
@@ -203,7 +236,8 @@ class SearchRequestOwnershipTest {
         assertFalse(model.searchWaiting)
     }
 
-    @Test fun aReplyWithoutResultsEndsTheWait() {
+    @Test
+    fun aReplyWithoutResultsEndsTheWait() {
         answer(NOWHERE)
         assertTrue(model.searchReply!!.items.isEmpty())
         assertFalse(model.searchBusy)
@@ -214,7 +248,8 @@ class SearchRequestOwnershipTest {
         assertNull("No word about the new text yet", model.replyInSight())
     }
 
-    @Test fun theSameSearchOpenedAgainWaitsForItsOwnReply() {
+    @Test
+    fun theSameSearchOpenedAgainWaitsForItsOwnReply() {
         answer("Oe")
         model.back()
         assertFalse("No search, nothing to wait for", model.searchWaiting)
@@ -223,7 +258,8 @@ class SearchRequestOwnershipTest {
         assertNull(model.replyInSight())
     }
 
-    @Test fun aReplyArrivingAfterDismissalButBeforeCancellationIsDropped() {
+    @Test
+    fun aReplyArrivingAfterDismissalButBeforeCancellationIsDropped() {
         val only = Request()
         only.runUntilAsked("Oe")
 

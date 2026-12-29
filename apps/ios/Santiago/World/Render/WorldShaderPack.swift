@@ -32,11 +32,11 @@ enum WorldShaderPack {
     /// Target SDK name whose `.metallib` format matches this runtime.
     nonisolated static var platform: String {
         #if targetEnvironment(simulator)
-        "iphonesimulator"
+            "iphonesimulator"
         #elseif os(iOS)
-        "iphoneos"
+            "iphoneos"
         #else
-        "macosx"
+            "macosx"
         #endif
     }
 
@@ -63,10 +63,10 @@ enum WorldShaderPack {
     }
 
     #if DEBUG
-    /// Catalog name for a shader source string, for debug startup logging only.
-    static func name(for source: String) -> String? {
-        catalog.first { $0.source == source }?.name
-    }
+        /// Catalog name for a shader source string, for debug startup logging only.
+        static func name(for source: String) -> String? {
+            catalog.first { $0.source == source }?.name
+        }
     #endif
 
     /// Compile options used identically by offline precompilation and runtime fallback.
@@ -81,7 +81,11 @@ enum WorldShaderPack {
     }
 
     /// Lowercase SHA-256 hex of the full MSL source plus every compile option, language version, and minimum iOS version.
-    nonisolated static func hash(fullSource: String, options: MTLCompileOptions = compileOptions(), minimumIOS: String = Self.minimumIOS) -> String {
+    nonisolated static func hash(
+        fullSource: String,
+        options: MTLCompileOptions = compileOptions(),
+        minimumIOS: String = Self.minimumIOS
+    ) -> String {
         var hasher = SHA256()
         func feed(_ text: String) {
             hasher.update(data: Data(text.utf8))
@@ -103,7 +107,12 @@ enum WorldShaderPack {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    nonisolated static func hash(common: String, source: String, options: MTLCompileOptions = compileOptions(), minimumIOS: String = Self.minimumIOS) -> String {
+    nonisolated static func hash(
+        common: String,
+        source: String,
+        options: MTLCompileOptions = compileOptions(),
+        minimumIOS: String = Self.minimumIOS
+    ) -> String {
         hash(fullSource: common + source, options: options, minimumIOS: minimumIOS)
     }
 
@@ -140,7 +149,11 @@ enum WorldShaderPack {
     }
 
     /// Checks a pack folder (`<dir>/<platform>/<hash>.<platform>.metallib`) against `expected` (`name`, `hash`) pairs.
-    nonisolated static func audit(in directory: URL, platforms: [String] = ["iphoneos", "iphonesimulator"], expected: [(name: String, hash: String)]) -> Audit {
+    nonisolated static func audit(
+        in directory: URL,
+        platforms: [String] = ["iphoneos", "iphonesimulator"],
+        expected: [(name: String, hash: String)]
+    ) -> Audit {
         var out = Audit()
         let fm = FileManager.default
         for platform in platforms {
@@ -153,7 +166,8 @@ enum WorldShaderPack {
                     out.missing.append("\(platform)/\(name)")
                 } else {
                     let path = folder.appending(path: file)
-                    let head = (try? FileHandle(forReadingFrom: path)).flatMap { fh -> Data? in defer { try? fh.close() }; return try? fh.read(upToCount: 4) }
+                    let head = (try? FileHandle(forReadingFrom: path))
+                        .flatMap { fh -> Data? in defer { try? fh.close() }; return try? fh.read(upToCount: 4) }
                     if head != Data("MTLB".utf8) { out.corrupt.append("\(platform)/\(name)") }
                 }
             }
@@ -183,7 +197,7 @@ enum WorldShaderPack {
     ) async throws -> (library: any MTLLibrary, isPrecompiled: Bool, seconds: Double) {
         try Task.checkCancellation()
         #if DEBUG
-        let began = DispatchTime.now().uptimeNanoseconds
+            let began = DispatchTime.now().uptimeNanoseconds
         #endif
         let options = compileOptions()
         let full = common + source
@@ -192,18 +206,18 @@ enum WorldShaderPack {
             let opened = open != nil ? (try? open!(url)) : (try? device.makeLibrary(URL: url))
             if let library = opened, !library.functionNames.isEmpty {
                 #if DEBUG
-                return (library, true, Double(DispatchTime.now().uptimeNanoseconds - began) / 1e9)
+                    return (library, true, Double(DispatchTime.now().uptimeNanoseconds - began) / 1e9)
                 #else
-                return (library, true, 0)
+                    return (library, true, 0)
                 #endif
             }
         }
         try Task.checkCancellation()
         let library = try await device.makeLibrary(source: full, options: options)
         #if DEBUG
-        return (library, false, Double(DispatchTime.now().uptimeNanoseconds - began) / 1e9)
+            return (library, false, Double(DispatchTime.now().uptimeNanoseconds - began) / 1e9)
         #else
-        return (library, false, 0)
+            return (library, false, 0)
         #endif
     }
 }

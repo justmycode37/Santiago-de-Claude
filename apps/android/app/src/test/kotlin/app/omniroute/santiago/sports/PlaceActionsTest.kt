@@ -14,20 +14,26 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private const val PA_SKI_LIST = """[{"id":"testhorn","n":"Testhorn/Nebenhorn","b":[6.99,45.99,7.02,46.02]},{"id":"other","n":"Other","b":[8.0,46.0,8.1,46.1]}]"""
+private const val PA_SKI_LIST =
+    """[{"id":"testhorn","n":"Testhorn/Nebenhorn","b":[6.99,45.99,7.02,46.02]},{"id":"other","n":"Other","b":[8.0,46.0,8.1,46.1]}]"""
 private const val PA_BIKE_LIST = """[{"id":"bikehorn","n":"Bikehorn","b":[6.99,45.99,7.02,46.02]}]"""
-private const val PA_SKI_AREA = """{"n":"Testhorn","b":[6.99,45.99,7.02,46.02],
+private const val PA_SKI_AREA =
+    """{"n":"Testhorn","b":[6.99,45.99,7.02,46.02],
  "lifts":[{"n":"Testhorn-Express","k":"gondola","c":[[7.0,46.0],[7.0,46.01]]}],
  "pistes":[{"n":"Blue 1","r":"1","d":"easy","c":[[7.0,46.01],[7.01,46.005],[7.0,46.0002]]}],
  "places":[{"n":"Hütte","k":"restaurant","c":[7.0,46.0052]}]}"""
-private const val PA_BIKE_AREA = """{"n":"Bikehorn","b":[6.99,45.99,7.02,46.02],
+private const val PA_BIKE_AREA =
+    """{"n":"Bikehorn","b":[6.99,45.99,7.02,46.02],
  "lifts":[{"n":"Bikelift","k":"gondola","c":[[7.0,46.0],[7.0,46.01]]}],
  "trails":[{"n":"Flow","r":"","d":1,"c":[[7.005,46.003,1500.0],[7.005,46.008,1400.0]]},
            {"n":"","r":"","c":[[7.0125,46.015,1500.0],[7.0145,46.015,1500.0]]}]}"""
 
 private fun at(lon: Double, lat: Double) = LngLat(lon, lat)
 
-/** Ski and bike buttons of a place card and a long press, and the handoff to the sheet (docs: apps/web/src/extensions/ski, mtb index.ts). */
+/**
+ * Ski and bike buttons of a place card and a long press, and the handoff to the sheet (docs:
+ * apps/web/src/extensions/ski, mtb index.ts).
+ */
 class PlaceActionsTest {
     private val skiAreas = parseAreaList(PA_SKI_LIST)
     private val skiLoaded = mapOf("testhorn" to parseArea(Sport.SKI, PA_SKI_AREA)!!)
@@ -39,8 +45,13 @@ class PlaceActionsTest {
     private val offSlopes = at(7.019, 46.019)
     private val valley = at(7.2, 46.0)
 
-    private fun ski(pos: LngLat, pin: Boolean, tripStart: LngLat? = null, you: LngLat? = null, loaded: Map<String, Area> = skiLoaded) =
-        SportsPlaceActions.offered(Sport.SKI, skiAreas, loaded, pos, pin, tripStart, you)
+    private fun ski(
+        pos: LngLat,
+        pin: Boolean,
+        tripStart: LngLat? = null,
+        you: LngLat? = null,
+        loaded: Map<String, Area> = skiLoaded,
+    ) = SportsPlaceActions.offered(Sport.SKI, skiAreas, loaded, pos, pin, tripStart, you)
 
     private fun bike(pos: LngLat, pin: Boolean, tripStart: LngLat? = null, you: LngLat? = null) =
         SportsPlaceActions.offered(Sport.BIKE, bikeAreas, bikeLoaded, pos, pin, tripStart, you)
@@ -140,21 +151,40 @@ class PlaceActionsTest {
         assertEquals(TripRole.FROM_PLACE, from.role)
         assertEquals("Dropped pin", from.fromTitle)
         // a journey's request is as before
-        assertEquals(TripRole.JOURNEY, SportsTripRequest(7, false, "testhorn", onSlopes, "a", offSlopes, "b", true).role)
+        assertEquals(
+            TripRole.JOURNEY,
+            SportsTripRequest(7, false, "testhorn", onSlopes, "a", offSlopes, "b", true).role,
+        )
         assertTrue(SportsTripRequest.toPlace(true, onSlopes, "x").bike)
     }
 
     // ---- from the app's own files ----
 
-    private val files = mapOf(
-        "ski/areas.json" to PA_SKI_LIST, "ski/testhorn.json" to PA_SKI_AREA, "ski/other.json" to "{}",
-        "mtb/areas.json" to PA_BIKE_LIST, "mtb/bikehorn.json" to PA_BIKE_AREA,
-    )
+    private val files =
+        mapOf(
+            "ski/areas.json" to PA_SKI_LIST,
+            "ski/testhorn.json" to PA_SKI_AREA,
+            "ski/other.json" to "{}",
+            "mtb/areas.json" to PA_BIKE_LIST,
+            "mtb/bikehorn.json" to PA_BIKE_AREA,
+        )
     private val reads = ArrayList<String>()
-    private val repo = SportsRepository(SportsSource { path -> reads.add(path); files[path] })
+    private val repo =
+        SportsRepository(
+            SportsSource { path ->
+                reads.add(path)
+                files[path]
+            },
+        )
 
-    private fun labels(ski: Boolean, bike: Boolean, pos: LngLat, pin: Boolean, tripStart: LngLat? = null, you: LngLat? = null) =
-        runBlocking { SportsPlaceActions.forPlace(repo, ski, bike, pos, pin, tripStart, you) }.map { it.label }
+    private fun labels(
+        ski: Boolean,
+        bike: Boolean,
+        pos: LngLat,
+        pin: Boolean,
+        tripStart: LngLat? = null,
+        you: LngLat? = null,
+    ) = runBlocking { SportsPlaceActions.forPlace(repo, ski, bike, pos, pin, tripStart, you) }.map { it.label }
 
     @Test
     fun onlyTheAddOnsSwitchedOnAreAskedAndNothingMoreIsRead() {
@@ -173,7 +203,10 @@ class PlaceActionsTest {
             listOf("Ski here", "Ski from here", "Ride here", "Ride from here"),
             labels(ski = true, bike = true, pos = at(7.0, 46.0099), pin = true),
         )
-        assertEquals(listOf("Ski here", "Ski from here"), labels(ski = true, bike = false, pos = at(7.0, 46.0099), pin = true))
+        assertEquals(
+            listOf("Ski here", "Ski from here"),
+            labels(ski = true, bike = false, pos = at(7.0, 46.0099), pin = true),
+        )
         assertTrue(labels(ski = true, bike = true, pos = valley, pin = true).isEmpty())
         // (an area of another box is not read for a pin elsewhere)
         assertTrue(reads.none { it == "ski/other.json" })
@@ -188,7 +221,9 @@ class PlaceActionsTest {
     // ---- the sheet's side of the handoff ----
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     private fun controller() = SportsController(Sport.SKI, repo, SportsStore(null), scope, null)
+
     private fun until(cond: () -> Boolean) = runBlocking { withTimeout(5000) { while (!cond()) delay(5) } }
 
     private fun ready(): SportsController = controller().also { c -> until { c.indexState == Load.READY } }
@@ -258,7 +293,9 @@ class PlaceActionsTest {
     @Test
     fun aPlaceRouteAfterAJourneysWayStartsFresh() {
         val c = ready()
-        c.openTrip(SportsTripRequest(1, false, "testhorn", at(7.0, 46.0), "Base", at(7.0, 46.0099), "Top", downOnly = true))
+        c.openTrip(
+            SportsTripRequest(1, false, "testhorn", at(7.0, 46.0), "Base", at(7.0, 46.0099), "Top", downOnly = true),
+        )
         assertTrue(c.downOnly)
         c.openTrip(SportsTripRequest.toPlace(false, at(7.0, 46.0099), "Hütte"))
         assertFalse(c.downOnly)
@@ -270,10 +307,36 @@ class PlaceActionsTest {
     @Test
     fun aJourneysWayOpensAsBeforeAndAPlaceOutsideEveryAreaIsRefused() {
         val c = ready()
-        assertTrue(c.openTrip(SportsTripRequest(1, false, "testhorn", at(7.0, 46.0), "Base", at(7.0, 46.0099), "Top", downOnly = false)))
+        assertTrue(
+            c.openTrip(
+                SportsTripRequest(
+                    1,
+                    false,
+                    "testhorn",
+                    at(7.0, 46.0),
+                    "Base",
+                    at(7.0, 46.0099),
+                    "Top",
+                    downOnly = false,
+                ),
+            ),
+        )
         assertEquals("Base → Top", c.routeTitle())
         assertNull(c.picking)
-        assertFalse(c.openTrip(SportsTripRequest(2, false, "nowhere", at(7.0, 46.0), "Base", at(7.0, 46.0099), "Top", downOnly = false)))
+        assertFalse(
+            c.openTrip(
+                SportsTripRequest(
+                    2,
+                    false,
+                    "nowhere",
+                    at(7.0, 46.0),
+                    "Base",
+                    at(7.0, 46.0099),
+                    "Top",
+                    downOnly = false,
+                ),
+            ),
+        )
         assertFalse(c.openTrip(SportsTripRequest.toPlace(false, at(8.5, 46.0), "Far")))
     }
 }

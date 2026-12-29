@@ -18,6 +18,7 @@ Format ("SNWI", v1, little-endian):
 
 Usage: apps/ios/scripts/make-world-index.py
 """
+
 import concurrent.futures
 import gzip
 import json
@@ -65,7 +66,7 @@ def fetch_bytes(url, proof_url=None, retries=4):
         except urllib.error.URLError:
             pass
         if attempt + 1 < retries:
-            time.sleep(1.5 * (2 ** attempt))
+            time.sleep(1.5 * (2**attempt))
     raise RuntimeError(f"Failed to fetch {url} reliably after {retries} attempts (proof={proof_url})")
 
 
@@ -202,27 +203,33 @@ def main():
     sections = []
 
     print("Crawling sb3_0...")
-    n3, b3 = crawl_tileset(f"https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/{BUILDINGS_DAY}/sb3_0/", ".b3dm", 11)
+    n3, b3 = crawl_tileset(
+        f"https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/{BUILDINGS_DAY}/sb3_0/", ".b3dm", 11
+    )
     p3 = deflate(b3)
-    print(f"  sb3_0: {n3} tiles, raw={len(b3)}B, packed={len(p3)}B ({len(p3)/1024:.1f}KB)")
+    print(f"  sb3_0: {n3} tiles, raw={len(b3)}B, packed={len(p3)}B ({len(p3) / 1024:.1f}KB)")
     sections.append((1, BUILDINGS_DAY, 11, len(b3), p3))
 
     print("Crawling sb2_0...")
-    n2, b2 = crawl_tileset(f"https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/{BUILDINGS_DAY}/sb2_0/", ".b3dm", 9)
+    n2, b2 = crawl_tileset(
+        f"https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/{BUILDINGS_DAY}/sb2_0/", ".b3dm", 9
+    )
     p2 = deflate(b2)
-    print(f"  sb2_0: {n2} tiles, raw={len(b2)}B, packed={len(p2)}B ({len(p2)/1024:.1f}KB)")
+    print(f"  sb2_0: {n2} tiles, raw={len(b2)}B, packed={len(p2)}B ({len(p2) / 1024:.1f}KB)")
     sections.append((2, BUILDINGS_DAY, 9, len(b2), p2))
 
     print("Crawling trees...")
     nt, bt = crawl_tileset(f"https://3d.geo.admin.ch/ch.swisstopo.vegetation.3d/v1/{TREES_DAY}/", ".i3dm", 10)
     pt = deflate(bt)
-    print(f"  trees: {nt} tiles, raw={len(bt)}B, packed={len(pt)}B ({len(pt)/1024:.1f}KB)")
+    print(f"  trees: {nt} tiles, raw={len(bt)}B, packed={len(pt)}B ({len(pt) / 1024:.1f}KB)")
     sections.append((3, TREES_DAY, 10, len(bt), pt))
 
     print("Fetching terrain z10 availability metadata (512 tiles)...")
     nl, nrects, bl = fetch_terrain_index()
     pl = deflate(bl)
-    print(f"  terrain: {nl}/512 z10 tiles, {nrects} avail rects, raw={len(bl)}B, packed={len(pl)}B ({len(pl)/1024:.1f}KB)")
+    print(
+        f"  terrain: {nl}/512 z10 tiles, {nrects} avail rects, raw={len(bl)}B, packed={len(pl)}B ({len(pl) / 1024:.1f}KB)"
+    )
     sections.append((4, TERRAIN_DAY, 10, len(bl), pl))
 
     at = 16 + len(sections) * 24

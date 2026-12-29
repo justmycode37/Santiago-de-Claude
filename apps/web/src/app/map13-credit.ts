@@ -3,7 +3,8 @@
 import { firstView } from './overlays.ts';
 import { map } from './map.ts';
 import { h } from './sheet.ts';
-const SEEN_MS = 5000, root = document.documentElement;
+const SEEN_MS = 5000,
+  root = document.documentElement;
 /** Whose data and software the map is made of. */
 export const SOURCES: [name: string, use: string, url: string][] = [
   ['© swisstopo', 'Map, aerial photos, buildings, trees and terrain', 'https://www.swisstopo.admin.ch/en'],
@@ -12,16 +13,21 @@ export const SOURCES: [name: string, use: string, url: string][] = [
   ['MapLibre', 'Draws the map', 'https://maplibre.org'],
 ];
 /** Whether the map is what is looked at now. */
-export const mapIsSeen = (d: { page?: string; size?: string; busy?: string }, hidden: boolean) => !hidden && (d.page === 'map' || d.busy != null || (d.size === 'desktop' && d.page !== 'explore'));
+export const mapIsSeen = (d: { page?: string; size?: string; busy?: string }, hidden: boolean) =>
+  !hidden && (d.page === 'map' || d.busy != null || (d.size === 'desktop' && d.page !== 'explore'));
 function fade() {
-  let left = SEEN_MS, since = 0, timer = 0;
+  let left = SEEN_MS,
+    since = 0,
+    timer = 0;
   const count = () => {
     clearTimeout(timer);
     if (since) left -= performance.now() - since;
     since = mapIsSeen(root.dataset, document.hidden) ? performance.now() : 0;
     if (since) timer = window.setTimeout(gone, Math.max(0, left));
   };
-  const watch = new MutationObserver(count), box = map.getCanvasContainer(), touch = () => mapIsSeen(root.dataset, document.hidden) && gone();
+  const watch = new MutationObserver(count),
+    box = map.getCanvasContainer(),
+    touch = () => mapIsSeen(root.dataset, document.hidden) && gone();
   const gone = () => {
     clearTimeout(timer);
     watch.disconnect();
@@ -35,12 +41,24 @@ function fade() {
   count();
 }
 function inSettings() {
-  const before = document.getElementById('settingsReset')?.closest('.set-group'), head = Object.assign(h('h2', 'set-head', 'Map sources & licences'), { id: 'mapSourcesHead' });
+  const before = document.getElementById('settingsReset')?.closest('.set-group'),
+    head = Object.assign(h('h2', 'set-head', 'Map sources & licences'), { id: 'mapSourcesHead' });
   if (!before) return;
-  const group = h('div', 'set-group', ...SOURCES.map(([name, use, url]) => {
-    const a = Object.assign(h('a', 'set-row', h('span', 'set-text', Object.assign(h('b', null, name), { translate: false }), h('small', null, use))), { href: url, target: '_blank', rel: 'noopener noreferrer' });
-    return a;
-  }));
+  const group = h(
+    'div',
+    'set-group',
+    ...SOURCES.map(([name, use, url]) => {
+      const a = Object.assign(
+        h(
+          'a',
+          'set-row',
+          h('span', 'set-text', Object.assign(h('b', null, name), { translate: false }), h('small', null, use)),
+        ),
+        { href: url, target: '_blank', rel: 'noopener noreferrer' },
+      );
+      return a;
+    }),
+  );
   group.setAttribute('role', 'group');
   group.setAttribute('aria-labelledby', head.id);
   before.before(head, group);

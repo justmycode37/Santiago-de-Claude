@@ -4,16 +4,16 @@ import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.MapTrail
-import kante.v1.BBox
-import kante.v1.Coord
-import kante.v1.Place
-import kante.v1.PlaceKind
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
 import java.util.Locale
+import kante.v1.BBox
+import kante.v1.Coord
+import kante.v1.Place
+import kante.v1.PlaceKind
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.asin
@@ -32,9 +32,10 @@ private const val DEG_TO_RAD = PI / 180.0
 
 private val XML_ENCODING_RE = Regex("""^<\?xml[^>]*\bencoding\s*=\s*["']([\w.:-]+)["']""")
 private val UTF16_LABEL_RE = Regex("""^utf-?16""", RegexOption.IGNORE_CASE)
-private val NS_PREFIX_RE = Regex(
-    """<(/?)[\w.-]+:(gpx|metadata|wpt|trk|trkseg|trkpt|rte|rtept|name|ele|author|link|extensions|copyright)(?=[\s/>])""",
-)
+private val NS_PREFIX_RE =
+    Regex(
+        """<(/?)[\w.-]+:(gpx|metadata|wpt|trk|trkseg|trkpt|rte|rtept|name|ele|author|link|extensions|copyright)(?=[\s/>])""",
+    )
 private val LAT_ATTR_RE = Regex("""(?:^|\s)lat\s*=\s*["']\s*([-+\d.eE]+)\s*["']""")
 private val LON_ATTR_RE = Regex("""(?:^|\s)lon\s*=\s*["']\s*([-+\d.eE]+)\s*["']""")
 private val ELE_NUM_RE = Regex("""^[-+\d.,eE]+$""")
@@ -45,20 +46,21 @@ private val STRETCH_REPLACE_RE = Regex("""\s+-\s+""")
 private val HTML_TAG_RE = Regex("""<[^>]*>""")
 private val FILENAME_UNSAFE_RE = Regex("""[^A-Za-z0-9._-]+""")
 
-private val NAMED_ENTITIES = mapOf(
-    "amp" to "&",
-    "lt" to "<",
-    "gt" to ">",
-    "quot" to "\"",
-    "apos" to "'",
-)
+private val NAMED_ENTITIES =
+    mapOf(
+        "amp" to "&",
+        "lt" to "<",
+        "gt" to ">",
+        "quot" to "\"",
+        "apos" to "'",
+    )
 
 private val IGNORED_META_TAGS = listOf("author", "link", "extensions", "copyright")
 
 /**
- * Decode raw GPX file bytes to text: UTF-16 by BOM, else strict UTF-8 (regardless of any
- * misleading XML encoding header such as .NET's `utf-16` over UTF-8), else the declared XML
- * encoding (e.g. ISO-8859-1 from older GPS devices), else Windows-1252.
+ * Decode raw GPX file bytes to text: UTF-16 by BOM, else strict UTF-8 (regardless of any misleading XML encoding header
+ * such as .NET's `utf-16` over UTF-8), else the declared XML encoding (e.g. ISO-8859-1 from older GPS devices), else
+ * Windows-1252.
  */
 fun decodeGpx(bytes: ByteArray): String {
     if (bytes.isEmpty()) return ""
@@ -73,9 +75,10 @@ fun decodeGpx(bytes: ByteArray): String {
         }
     }
     try {
-        val decoder = Charsets.UTF_8.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
+        val decoder =
+            Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
         val decoded = decoder.decode(ByteBuffer.wrap(bytes)).toString()
         return if (decoded.startsWith('\uFEFF')) decoded.substring(1) else decoded
     } catch (_: Exception) {
@@ -93,18 +96,19 @@ fun decodeGpx(bytes: ByteArray): String {
             // Unknown charset label; fall through to Windows-1252.
         }
     }
-    val fallback = try {
-        Charset.forName("windows-1252")
-    } catch (_: Exception) {
-        Charsets.ISO_8859_1
-    }
+    val fallback =
+        try {
+            Charset.forName("windows-1252")
+        } catch (_: Exception) {
+            Charsets.ISO_8859_1
+        }
     val decoded = String(bytes, fallback)
     return if (decoded.startsWith('\uFEFF')) decoded.substring(1) else decoded
 }
 
 /**
- * Read at most [maxBytes] from [input]; returns `null` if the stream contains more than [maxBytes]
- * so unbounded SAF documents cannot exhaust heap memory.
+ * Read at most [maxBytes] from [input]; returns `null` if the stream contains more than [maxBytes] so unbounded SAF
+ * documents cannot exhaust heap memory.
  */
 fun readBoundedBytes(input: InputStream, maxBytes: Long = MAX_IMPORT_FILE_BYTES): ByteArray? {
     val out = ByteArrayOutputStream()
@@ -121,8 +125,8 @@ fun readBoundedBytes(input: InputStream, maxBytes: Long = MAX_IMPORT_FILE_BYTES)
 }
 
 /**
- * Remove XML comments (`<!-- ... -->`) in a single linear pass while keeping CDATA sections
- * intact so HTML comments inside `<desc><![CDATA[...]]></desc>` are not treated as XML comments.
+ * Remove XML comments (`<!-- ... -->`) in a single linear pass while keeping CDATA sections intact so HTML comments
+ * inside `<desc><![CDATA[...]]></desc>` are not treated as XML comments.
  */
 internal fun stripComments(s: String): String {
     val out = StringBuilder(s.length)
@@ -154,8 +158,8 @@ internal fun stripComments(s: String): String {
 }
 
 /**
- * Replace every `<![CDATA[...]]>` (or unclosed CDATA running to EOF) with XML-escaped plain text
- * in one linear, stack-safe pass so tags embedded in descriptions cannot be mistaken for GPX nodes.
+ * Replace every `<![CDATA[...]]>` (or unclosed CDATA running to EOF) with XML-escaped plain text in one linear,
+ * stack-safe pass so tags embedded in descriptions cannot be mistaken for GPX nodes.
  */
 internal fun escapeCdataSections(s: String): String {
     val first = s.indexOf("<![CDATA[")
@@ -191,11 +195,12 @@ internal fun unescapeXml(s: String): String {
         if (!e.startsWith('#')) {
             NAMED_ENTITIES[e] ?: m.value
         } else {
-            val cp = if (e.startsWith("#x") || e.startsWith("#X")) {
-                e.substring(2).toIntOrNull(16)
-            } else {
-                e.substring(1).toIntOrNull(10)
-            }
+            val cp =
+                if (e.startsWith("#x") || e.startsWith("#X")) {
+                    e.substring(2).toIntOrNull(16)
+                } else {
+                    e.substring(1).toIntOrNull(10)
+                }
             if (cp != null && cp in 0..0x10FFFF) {
                 String(Character.toChars(cp))
             } else {
@@ -386,10 +391,7 @@ private fun stripIgnoredMetaTags(window: String): String {
         var matchedTag: String? = null
         for (tag in IGNORED_META_TAGS) {
             val endName = lt + 1 + tag.length
-            if (endName < n &&
-                window.regionMatches(lt + 1, tag, 0, tag.length) &&
-                isTagBoundary(window[endName])
-            ) {
+            if (endName < n && window.regionMatches(lt + 1, tag, 0, tag.length) && isTagBoundary(window[endName])) {
                 matchedTag = tag
                 break
             }
@@ -525,9 +527,8 @@ private fun nameIn(xml: String, tag: String, stops: List<String>): String {
 }
 
 /**
- * Parse a GPX 1.0 or 1.1 document into its hike name and points (all track segments joined in
- * order, else route points). Returns `null` when fewer than 2 valid coordinates are found or when
- * the input exceeds [MAX_GPX_TEXT_CHARS].
+ * Parse a GPX 1.0 or 1.1 document into its hike name and points (all track segments joined in order, else route
+ * points). Returns `null` when fewer than 2 valid coordinates are found or when the input exceeds [MAX_GPX_TEXT_CHARS].
  */
 fun parseGpx(text: String, maxPoints: Int = MAX_PARSED_GPX_POINTS): ParsedGpx? {
     if (text.isEmpty() || text.length > MAX_GPX_TEXT_CHARS) return null
@@ -543,27 +544,29 @@ fun parseGpx(text: String, maxPoints: Int = MAX_PARSED_GPX_POINTS): ParsedGpx? {
     }
     if (track.points.size < 2) return null
 
-    val own = if (kind == "trk") {
-        nameIn(xml, "trk", listOf("<trkseg", "<trkpt", "</trk"))
-    } else {
-        nameIn(xml, "rte", listOf("<rtept", "</rte"))
-    }
-    val name = own
-        .ifEmpty { nameIn(xml, "metadata", listOf("</metadata", "<wpt", "<rte", "<trk")) }
-        .ifEmpty { nameIn(xml, "gpx", listOf("<metadata", "<wpt", "<rte", "<trk")) }
+    val own =
+        if (kind == "trk") {
+            nameIn(xml, "trk", listOf("<trkseg", "<trkpt", "</trk"))
+        } else {
+            nameIn(xml, "rte", listOf("<rtept", "</rte"))
+        }
+    val name =
+        own.ifEmpty { nameIn(xml, "metadata", listOf("</metadata", "<wpt", "<rte", "<trk")) }
+            .ifEmpty { nameIn(xml, "gpx", listOf("<metadata", "<wpt", "<rte", "<trk")) }
     return ParsedGpx(name = name, points = track.points, gapKm = track.gapKm)
 }
 
 /**
- * Serialize a [Hike] into a GPX 1.1 XML document suitable for export via Android SAF.
- * Encodes `stretch` in `"Name (From - To)"` form when present so re-import preserves both fields.
+ * Serialize a [Hike] into a GPX 1.1 XML document suitable for export via Android SAF. Encodes `stretch` in `"Name
+ * (From - To)"` form when present so re-import preserves both fields.
  */
 fun serializeGpx(hike: Hike): String {
-    val fullTitle = if (hike.stretch.isNotBlank()) {
-        "${hike.name} (${hike.stretch.replace(" – ", " - ")})"
-    } else {
-        hike.name
-    }
+    val fullTitle =
+        if (hike.stretch.isNotBlank()) {
+            "${hike.name} (${hike.stretch.replace(" – ", " - ")})"
+        } else {
+            hike.name
+        }
     val escapedTitle = escapeXml(fullTitle.ifBlank { "Hike" })
     val sb = StringBuilder(256 + hike.points.size * 72)
     sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
@@ -579,11 +582,15 @@ fun serializeGpx(hike: Hike): String {
         val ele = p.ele?.takeIf { it.isFinite() }
         if (ele != null) {
             val eleStr = String.format(Locale.US, "%.1f", ele)
-            sb.append("      <trkpt lat=\"").append(latStr).append("\" lon=\"").append(lonStr)
-                .append("\"><ele>").append(eleStr).append("</ele></trkpt>\n")
+            sb.append("      <trkpt lat=\"")
+                .append(latStr)
+                .append("\" lon=\"")
+                .append(lonStr)
+                .append("\"><ele>")
+                .append(eleStr)
+                .append("</ele></trkpt>\n")
         } else {
-            sb.append("      <trkpt lat=\"").append(latStr).append("\" lon=\"").append(lonStr)
-                .append("\"/>\n")
+            sb.append("      <trkpt lat=\"").append(latStr).append("\" lon=\"").append(lonStr).append("\"/>\n")
         }
     }
     sb.append("    </trkseg>\n")
@@ -594,11 +601,7 @@ fun serializeGpx(hike: Hike): String {
 
 /** Produce a filesystem-safe `.gpx` filename from [hike]. */
 fun suggestedGpxFilename(hike: Hike): String {
-    val base = hike.name.trim()
-        .replace(FILENAME_UNSAFE_RE, "-")
-        .trim('-', '.')
-        .take(64)
-        .ifEmpty { "hike" }
+    val base = hike.name.trim().replace(FILENAME_UNSAFE_RE, "-").trim('-', '.').take(64).ifEmpty { "hike" }
     return if (base.endsWith(".gpx", ignoreCase = true)) base else "$base.gpx"
 }
 
@@ -610,8 +613,8 @@ fun routeRowOf(featureId: String, rawLabel: String): RouteRow {
 }
 
 /**
- * Split SchweizMobil's `"Name (From - To)"` into `name` and `stretch` (`"From – To"`).
- * Titles like `"Säntis (2502 m)"` or `"Track (1)"` stay intact.
+ * Split SchweizMobil's `"Name (From - To)"` into `name` and `stretch` (`"From – To"`). Titles like `"Säntis (2502 m)"`
+ * or `"Track (1)"` stay intact.
  */
 fun splitTitle(label: String): SplitTitle {
     val t = label.trim()
@@ -638,17 +641,18 @@ fun splitTitle(label: String): SplitTitle {
 }
 
 /**
- * Parse a SchweizMobil route number and tier from its hike id (`"s:2.09"` -> National route 2).
- * Returns `null` for GPX hikes (`"g:..."`) or malformed ids.
+ * Parse a SchweizMobil route number and tier from its hike id (`"s:2.09"` -> National route 2). Returns `null` for GPX
+ * hikes (`"g:..."`) or malformed ids.
  */
 fun routeSign(id: String): RouteSign? {
     val n = ROUTE_ID_RE.find(id)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: return null
     if (n <= 0) return null
-    val kind = when {
-        n < 10 -> RouteKind.NATIONAL
-        n < 100 -> RouteKind.REGIONAL
-        else -> RouteKind.LOCAL
-    }
+    val kind =
+        when {
+            n < 10 -> RouteKind.NATIONAL
+            n < 100 -> RouteKind.REGIONAL
+            else -> RouteKind.LOCAL
+        }
     return RouteSign(number = n, kind = kind)
 }
 
@@ -668,8 +672,8 @@ fun <T> thin(pts: List<T>, max: Int): List<T> {
 }
 
 /**
- * Thin hike points to at most [max], inheriting the nearest elevation within half a step when a
- * picked point has no `<ele>` of its own so sparse GPX height gaps never erase height data.
+ * Thin hike points to at most [max], inheriting the nearest elevation within half a step when a picked point has no
+ * `<ele>` of its own so sparse GPX height gaps never erase height data.
  */
 fun thinHike(pts: List<HikePoint>, max: Int): List<HikePoint> {
     if (pts.size <= max) return pts.toList()
@@ -698,8 +702,8 @@ fun ownHeights(pts: List<HikePoint>, max: Int = PROFILE_MAX_POINTS): List<Double
 }
 
 /**
- * Join the segments of a GeoJSON MultiLineString into one continuous trail by greedily attaching
- * whichever remaining segment has an endpoint nearest either end of the accumulated path.
+ * Join the segments of a GeoJSON MultiLineString into one continuous trail by greedily attaching whichever remaining
+ * segment has an endpoint nearest either end of the accumulated path.
  */
 fun joinParts(parts: List<List<HikePoint>>): List<HikePoint> {
     val left = parts.filter { it.isNotEmpty() }.toMutableList()
@@ -721,13 +725,29 @@ fun joinParts(parts: List<List<HikePoint>>): List<HikePoint> {
             val a = p.first()
             val b = p.last()
             val c0 = d2(tail, a)
-            if (c0 < best) { best = c0; pick = i; how = 0 }
+            if (c0 < best) {
+                best = c0
+                pick = i
+                how = 0
+            }
             val c1 = d2(tail, b)
-            if (c1 < best) { best = c1; pick = i; how = 1 }
+            if (c1 < best) {
+                best = c1
+                pick = i
+                how = 1
+            }
             val c2 = d2(head, b)
-            if (c2 < best) { best = c2; pick = i; how = 2 }
+            if (c2 < best) {
+                best = c2
+                pick = i
+                how = 2
+            }
             val c3 = d2(head, a)
-            if (c3 < best) { best = c3; pick = i; how = 3 }
+            if (c3 < best) {
+                best = c3
+                pick = i
+                how = 3
+            }
         }
         val p = left.removeAt(pick)
         when (how) {
@@ -764,8 +784,8 @@ fun climb(heights: List<Double>, noise: Double = 3.0): ClimbStats {
 }
 
 /**
- * DIN 33466 walking-time estimate in minutes: 4 km/h horizontal, 300 m/h ascent, 500 m/h descent;
- * the longer of the horizontal and vertical times plus half the shorter.
+ * DIN 33466 walking-time estimate in minutes: 4 km/h horizontal, 300 m/h ascent, 500 m/h descent; the longer of the
+ * horizontal and vertical times plus half the shorter.
  */
 fun hikeMinutes(km: Double, up: Int, down: Int): Int {
     val flat = km / 4.0 * 60.0
@@ -839,22 +859,24 @@ fun prepareImportedPoints(points: List<HikePoint>, maxPoints: Int = KEEP_POINTS)
     }
 
 /** Flip a hike's travel direction (points and `"From – To"` stretch). */
-fun reverseHike(hike: Hike): Hike = hike.copy(
-    points = hike.points.asReversed(),
-    stretch = if (hike.stretch.contains(" – ")) {
-        hike.stretch.split(" – ").asReversed().joinToString(" – ")
-    } else {
-        hike.stretch
-    },
-)
+fun reverseHike(hike: Hike): Hike =
+    hike.copy(
+        points = hike.points.asReversed(),
+        stretch =
+            if (hike.stretch.contains(" – ")) {
+                hike.stretch.split(" – ").asReversed().joinToString(" – ")
+            } else {
+                hike.stretch
+            },
+    )
 
 /** Compute stats for [hike] given its current [heights] and [heightsStatus]. */
 fun computeHikeStats(hike: Hike, heights: List<Double>, heightsStatus: HeightsStatus): HikeStats =
     computeHikeStats(hikeKm(hike), heights, heightsStatus)
 
 /**
- * Compute stats from a precomputed [distanceKm] so height profile arrival never re-runs Haversine
- * distance summation across thousands of trail points.
+ * Compute stats from a precomputed [distanceKm] so height profile arrival never re-runs Haversine distance summation
+ * across thousands of trail points.
  */
 fun computeHikeStats(distanceKm: Double, heights: List<Double>, heightsStatus: HeightsStatus): HikeStats {
     var finiteCount = 0
@@ -888,28 +910,30 @@ fun hasMostlyOwnHeights(points: List<HikePoint>): Boolean {
 /** Convert a selected [hike] into the [MapTrail] list consumed by `SantiagoMap`. */
 fun toMapTrails(hike: Hike?): List<MapTrail> {
     if (hike == null) return emptyList()
-    val coords = hike.points.mapNotNull { p ->
-        if (p.lat in -85.0..85.0 && p.lon in -180.0..180.0 && (p.lat != 0.0 || p.lon != 0.0)) {
-            coord(p.lat, p.lon)
-        } else {
-            null
+    val coords =
+        hike.points.mapNotNull { p ->
+            if (p.lat in -85.0..85.0 && p.lon in -180.0..180.0 && (p.lat != 0.0 || p.lon != 0.0)) {
+                coord(p.lat, p.lon)
+            } else {
+                null
+            }
         }
-    }
     if (coords.size < 2) return emptyList()
     return listOf(MapTrail(points = coords, color = HIKE_TRAIL_COLOR, dashed = false))
 }
 
 /**
- * Build a Kante [Place] for routing to a trail endpoint. For privacy (matching `docs/hiking.md`),
- * imported GPX hike names are never included in the routing destination title.
+ * Build a Kante [Place] for routing to a trail endpoint. For privacy (matching `docs/hiking.md`), imported GPX hike
+ * names are never included in the routing destination title.
  */
 fun endpointPlace(hike: Hike, atEnd: Boolean = false, translate: (String) -> String = { it }): Place {
     val point = if (atEnd) hike.points.last() else hike.points.first()
-    val label = if (hike.isImported) {
-        translate(if (atEnd) "End of hike" else "Start of hike")
-    } else {
-        translate(if (atEnd) "End of {1}" else "Start of {1}").replace("{1}", hike.name)
-    }
+    val label =
+        if (hike.isImported) {
+            translate(if (atEnd) "End of hike" else "Start of hike")
+        } else {
+            translate(if (atEnd) "End of {1}" else "Start of {1}").replace("{1}", hike.name)
+        }
     return Place.newBuilder()
         .setKind(PlaceKind.PLACE_KIND_COORD)
         .setName(label.take(120))
@@ -945,22 +969,23 @@ fun hikeSubtitle(hike: Hike): String {
 }
 
 /**
- * Precomputed cumulative great-circle distance index along [points].
- * Resolves [pointAtFraction] in O(log N) via binary search with zero per-frame array allocations
- * or trigonometric calls during height-profile scrubbing, and exposes [totalKm] in O(1).
+ * Precomputed cumulative great-circle distance index along [points]. Resolves [pointAtFraction] in O(log N) via binary
+ * search with zero per-frame array allocations or trigonometric calls during height-profile scrubbing, and exposes
+ * [totalKm] in O(1).
  */
 internal class TrailDistanceIndex(val points: List<HikePoint>) {
-    private val cumKm: DoubleArray = if (points.size < 2) {
-        DoubleArray(0)
-    } else {
-        DoubleArray(points.size).also { arr ->
-            var acc = 0.0
-            for (i in 1 until points.size) {
-                acc += distKm(points[i - 1], points[i])
-                arr[i] = acc
+    private val cumKm: DoubleArray =
+        if (points.size < 2) {
+            DoubleArray(0)
+        } else {
+            DoubleArray(points.size).also { arr ->
+                var acc = 0.0
+                for (i in 1 until points.size) {
+                    acc += distKm(points[i - 1], points[i])
+                    arr[i] = acc
+                }
             }
         }
-    }
 
     val totalKm: Double
         get() = if (cumKm.isEmpty()) 0.0 else cumKm[cumKm.lastIndex]
@@ -990,11 +1015,12 @@ internal class TrailDistanceIndex(val points: List<HikePoint>) {
         val t = if (segLen <= 0.0) 0.0 else ((target - segStart) / segLen).coerceIn(0.0, 1.0)
         val a = points[lo]
         val b = points[lo + 1]
-        val ele = if (a.ele != null && b.ele != null && a.ele.isFinite() && b.ele.isFinite()) {
-            a.ele + (b.ele - a.ele) * t
-        } else {
-            null
-        }
+        val ele =
+            if (a.ele != null && b.ele != null && a.ele.isFinite() && b.ele.isFinite()) {
+                a.ele + (b.ele - a.ele) * t
+            } else {
+                null
+            }
         return HikePoint(
             lon = a.lon + (b.lon - a.lon) * t,
             lat = a.lat + (b.lat - a.lat) * t,
@@ -1006,7 +1032,8 @@ internal class TrailDistanceIndex(val points: List<HikePoint>) {
 /**
  * The point [fraction] (0 to 1) of the way along the trail's length, between its two nearest points, with the height
  * interpolated when both have one. This is where the profile's scrub marker goes on the map: the profile's x axis is
- * the distance walked, as its "km" readout says. Null for a trail of fewer than two points or a fraction that is not a number.
+ * the distance walked, as its "km" readout says. Null for a trail of fewer than two points or a fraction that is not a
+ * number.
  */
 fun pointAtFraction(points: List<HikePoint>, fraction: Double): HikePoint? =
     TrailDistanceIndex(points).pointAtFraction(fraction)
@@ -1044,12 +1071,12 @@ internal fun nearestFiniteHeightIndex(heights: List<Double>, fraction: Float): I
 }
 
 /** Switch `.hk-stats` from 4 columns to a 2×2 grid when text scale or viewport width would clip values. */
-internal fun useCompactStatsGrid(fontScale: Float, widthDp: Int): Boolean =
-    fontScale >= 1.25f || widthDp < 340
+internal fun useCompactStatsGrid(fontScale: Float, widthDp: Int): Boolean = fontScale >= 1.25f || widthDp < 340
 
-/** Profile plot height in dp: web's exact 64 dp at normal text, growing smoothly so 200% Y-axis labels never collide. */
-internal fun profileChartHeightDp(fontScale: Float): Float =
-    max(64f, 42f * fontScale.coerceAtLeast(1f))
+/**
+ * Profile plot height in dp: web's exact 64 dp at normal text, growing smoothly so 200% Y-axis labels never collide.
+ */
+internal fun profileChartHeightDp(fontScale: Float): Float = max(64f, 42f * fontScale.coerceAtLeast(1f))
 
 /** [HikePoint] as the map's [Coord]. */
 fun HikePoint.toCoord(): Coord = coord(lat, lon)

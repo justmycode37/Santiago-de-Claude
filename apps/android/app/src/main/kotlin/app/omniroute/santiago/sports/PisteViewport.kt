@@ -4,8 +4,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Where a piste map picture sits in its viewport: drawn at scale [k] (viewport px per picture px), its top left corner at
- * ([x], [y]). Pure arithmetic, so it can be tested on the JVM.
+ * Where a piste map picture sits in its viewport: drawn at scale [k] (viewport px per picture px), its top left corner
+ * at ([x], [y]). Pure arithmetic, so it can be tested on the JVM.
  */
 internal data class PisteViewport(val k: Float, val x: Float, val y: Float) {
     companion object {

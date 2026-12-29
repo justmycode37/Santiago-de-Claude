@@ -1,5 +1,17 @@
 package app.omniroute.santiago.i18n
 
+import app.omniroute.santiago.SITE
+import app.omniroute.santiago.kante.ENGINE
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.io.InputStream
+import java.net.URI
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -16,28 +28,20 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.ByteArrayInputStream
-import java.io.File
-import java.io.FileNotFoundException
-import java.io.IOException
-import java.io.InputStream
-import java.util.Collections
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 
 private class MemoryAssetSource(
     private val files: Map<String, String>,
 ) : TranslationAssetSource {
     override fun list(path: String): List<String> {
         val prefix = if (path.isEmpty()) "" else "${path.trimEnd('/')}/"
-        return files.keys.mapNotNull { key ->
-            if (!key.startsWith(prefix)) null
-            else key.removePrefix(prefix).substringBefore('/').takeIf { it.isNotEmpty() }
-        }.distinct()
+        return files.keys
+            .mapNotNull { key ->
+                if (!key.startsWith(prefix)) null
+                else key.removePrefix(prefix).substringBefore('/').takeIf { it.isNotEmpty() }
+            }
+            .distinct()
     }
 
     override fun open(path: String): InputStream {
@@ -53,11 +57,12 @@ private class RepoAssetSource(private val repoRoot: File) : TranslationAssetSour
     }
 
     override fun open(path: String): InputStream {
-        val candidates = listOf(
-            File(repoRoot, path),
-            File(repoRoot, "apps/android/app/build/santiagoAssets/$path"),
-            File(repoRoot, "shared/$path"),
-        )
+        val candidates =
+            listOf(
+                File(repoRoot, path),
+                File(repoRoot, "apps/android/app/build/santiagoAssets/$path"),
+                File(repoRoot, "shared/$path"),
+            )
         val found = candidates.firstOrNull { it.isFile } ?: throw FileNotFoundException(path)
         return found.inputStream()
     }
@@ -65,11 +70,15 @@ private class RepoAssetSource(private val repoRoot: File) : TranslationAssetSour
 
 private class MemoryKeyValueStore : TranslationKeyValueStore {
     private val data = LinkedHashMap<String, String>()
+
     override fun get(key: String): String? = synchronized(data) { data[key] }
-    override fun put(key: String, value: String?) = synchronized(data) {
-        if (value == null) data.remove(key) else data[key] = value
-        Unit
-    }
+
+    override fun put(key: String, value: String?) =
+        synchronized(data) {
+            if (value == null) data.remove(key) else data[key] = value
+            Unit
+        }
+
     override fun keys(): Set<String> = synchronized(data) { data.keys.toSet() }
 }
 
@@ -80,7 +89,8 @@ private data class CapturedBatch(
 
 class LocalizationPrivacyAndEngineTest {
 
-    private val sampleLanguagesJson = """
+    private val sampleLanguagesJson =
+        """
         {
           "en": "English",
           "de": "German",
@@ -90,24 +100,27 @@ class LocalizationPrivacyAndEngineTest {
           "ja": "Japanese",
           "ar": "Arabic"
         }
-    """.trimIndent()
+        """
+            .trimIndent()
 
-    private val sampleAllowlist = listOf(
-        "Saved",
-        "Try again",
-        "Directions",
-        "{1} escalators",
-        "in {1} min",
-        "Reminder set for {1}",
-        "Following your trip",
-        "Arrived",
-        "Platform",
-        "Stop",
-    )
+    private val sampleAllowlist =
+        listOf(
+            "Saved",
+            "Try again",
+            "Directions",
+            "{1} escalators",
+            "in {1} min",
+            "Reminder set for {1}",
+            "Following your trip",
+            "Arrived",
+            "Platform",
+            "Stop",
+        )
 
     private fun testAssets(extraAllowlist: List<String> = emptyList()): MemoryAssetSource {
         val allKeys = JSONArray(sampleAllowlist + extraAllowlist).toString()
-        val deJson = """
+        val deJson =
+            """
             {
               "Get ticket": "Billett lösen",
               "Saved": "Gespeichert",
@@ -115,7 +128,8 @@ class LocalizationPrivacyAndEngineTest {
               "{1} escalators": "{1} Rolltreppen",
               "in {1} min": "in {1} min"
             }
-        """.trimIndent()
+            """
+                .trimIndent()
         val frJson = """{"Get ticket": "Acheter un billet", "Saved": "Enregistré"}"""
         val itJson = """{"Get ticket": "Acquista biglietto", "Saved": "Salvato"}"""
         return MemoryAssetSource(
@@ -158,24 +172,28 @@ class LocalizationPrivacyAndEngineTest {
     @Test
     fun offlineBundledDictionariesWorkWithoutInternetAndNeverCallGoogle() = runBlocking {
         val calls = AtomicInteger(0)
-        val offlineHttp = OkHttpClient.Builder().addInterceptor {
-            calls.incrementAndGet()
-            throw IOException("Internet unavailable")
-        }.build()
+        val offlineHttp =
+            OkHttpClient.Builder()
+                .addInterceptor {
+                    calls.incrementAndGet()
+                    throw IOException("Internet unavailable")
+                }
+                .build()
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             val store = MemoryKeyValueStore()
-            val engine = TranslationEngine(
-                assets = testAssets(),
-                store = store,
-                client = GoogleTranslateClient(offlineHttp),
-                scope = scope,
-                ioDispatcher = Dispatchers.Unconfined,
-                coalesceDelayMs = 0L,
-                saveCacheDelayMs = 0L,
-                retryDelayMs = 0L,
-            )
+            val engine =
+                TranslationEngine(
+                    assets = testAssets(),
+                    store = store,
+                    client = GoogleTranslateClient(offlineHttp),
+                    scope = scope,
+                    ioDispatcher = Dispatchers.Unconfined,
+                    coalesceDelayMs = 0L,
+                    saveCacheDelayMs = 0L,
+                    retryDelayMs = 0L,
+                )
             // Even if user previously opted in, bundled languages (en/de/fr/it) must stay 100% offline.
             engine.setMachineTranslationOptIn(true)
 
@@ -208,21 +226,25 @@ class LocalizationPrivacyAndEngineTest {
     @Test
     fun realRepositoryDictionariesLoadOffline() = runBlocking {
         val root = findRepoRoot() ?: return@runBlocking
-        val offlineHttp = OkHttpClient.Builder().addInterceptor {
-            throw IOException("Offline")
-        }.build()
+        val offlineHttp =
+            OkHttpClient.Builder()
+                .addInterceptor {
+                    throw IOException("Offline")
+                }
+                .build()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
-            val engine = TranslationEngine(
-                assets = RepoAssetSource(root),
-                store = MemoryKeyValueStore(),
-                client = GoogleTranslateClient(offlineHttp),
-                scope = scope,
-                ioDispatcher = Dispatchers.Unconfined,
-                coalesceDelayMs = 0L,
-                saveCacheDelayMs = 0L,
-                retryDelayMs = 0L,
-            )
+            val engine =
+                TranslationEngine(
+                    assets = RepoAssetSource(root),
+                    store = MemoryKeyValueStore(),
+                    client = GoogleTranslateClient(offlineHttp),
+                    scope = scope,
+                    ioDispatcher = Dispatchers.Unconfined,
+                    coalesceDelayMs = 0L,
+                    saveCacheDelayMs = 0L,
+                    retryDelayMs = 0L,
+                )
             engine.setLanguage("de")
             assertEquals("Billett lösen", engine.translate("Get ticket"))
             assertEquals("Wagen 4", engine.format("Coach {1}", 4))
@@ -234,33 +256,38 @@ class LocalizationPrivacyAndEngineTest {
     @Test
     fun privacyInvariantStrictlyBlocksStopCustomAndDynamicStringsAndRequiresOptIn() = runBlocking {
         val captured = Collections.synchronizedList(ArrayList<CapturedBatch>())
-        val translationsEs = mapOf(
-            "Saved" to "Guardado",
-            "Try again" to "Intentar de nuevo",
-            "{1} escalators" to "{1} escaleras mecánicas",
-            "Reminder set for {1}" to "Recordatorio para las {1}",
-        )
-        val http = OkHttpClient.Builder().addInterceptor { chain ->
-            val req = chain.request()
-            val queries = extractFormQueries(req)
-            captured.add(CapturedBatch(req.url.queryParameter("tl"), queries))
-            jsonOkResponse(req, queries.map { translationsEs[it] ?: "[$it]" })
-        }.build()
+        val translationsEs =
+            mapOf(
+                "Saved" to "Guardado",
+                "Try again" to "Intentar de nuevo",
+                "{1} escalators" to "{1} escaleras mecánicas",
+                "Reminder set for {1}" to "Recordatorio para las {1}",
+            )
+        val http =
+            OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val req = chain.request()
+                    val queries = extractFormQueries(req)
+                    captured.add(CapturedBatch(req.url.queryParameter("tl"), queries))
+                    jsonOkResponse(req, queries.map { translationsEs[it] ?: "[$it]" })
+                }
+                .build()
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             val assets = testAssets()
             val store = MemoryKeyValueStore()
-            val engine = TranslationEngine(
-                assets = assets,
-                store = store,
-                client = GoogleTranslateClient(http),
-                scope = scope,
-                ioDispatcher = Dispatchers.IO,
-                coalesceDelayMs = 15L,
-                saveCacheDelayMs = 0L,
-                retryDelayMs = 0L,
-            )
+            val engine =
+                TranslationEngine(
+                    assets = assets,
+                    store = store,
+                    client = GoogleTranslateClient(http),
+                    scope = scope,
+                    ioDispatcher = Dispatchers.IO,
+                    coalesceDelayMs = 15L,
+                    saveCacheDelayMs = 0L,
+                    retryDelayMs = 0L,
+                )
             val allowlist = engine.staticAllowlist()
 
             // 1. Before opt-in: selecting Spanish must NEVER contact Google Translate.
@@ -272,22 +299,23 @@ class LocalizationPrivacyAndEngineTest {
             // 2. Opt in to Google machine translation.
             engine.setMachineTranslationOptIn(true)
 
-            val privateAndDynamicInputs = listOf(
-                "Zürich HB",
-                "Bern Bahnhof",
-                "Genève Cornavin",
-                "Bahnhofstrasse 42, 8001 Zürich",
-                "Grandma's home",
-                "Walk to Alpenstrasse 17",
-                "Turn left onto Museumstrasse",
-                "46.94800, 7.44740",
-                "https://kante.omniroute.app/s/AbCdEf1234",
-                "secret.user@example.ch",
-                "620 m",
-                "CHF 16",
-                "IC 8",
-                "S12",
-            )
+            val privateAndDynamicInputs =
+                listOf(
+                    "Zürich HB",
+                    "Bern Bahnhof",
+                    "Genève Cornavin",
+                    "Bahnhofstrasse 42, 8001 Zürich",
+                    "Grandma's home",
+                    "Walk to Alpenstrasse 17",
+                    "Turn left onto Museumstrasse",
+                    "46.94800, 7.44740",
+                    "${SITE}#AbCdEf1234",
+                    "secret.user@example.ch",
+                    "620 m",
+                    "CHF 16",
+                    "IC 8",
+                    "S12",
+                )
             for (secret in privateAndDynamicInputs) {
                 assertEquals("Private/dynamic text must stay untouched: $secret", secret, engine.translate(secret))
             }
@@ -306,7 +334,19 @@ class LocalizationPrivacyAndEngineTest {
             for (q in allSentQueries) {
                 assertTrue("Wire query '$q' MUST be in static allowlist", q in allowlist)
                 assertFalse("Raw dynamic time '14:35' must never be sent", q.contains("14:35"))
-                for (secret in listOf("Zürich", "Bern", "Genève", "Bahnhofstrasse", "Grandma", "Alpenstrasse", "Museumstrasse", "46.948", "kante.omniroute", "example.ch")) {
+                for (secret in
+                    listOf(
+                        "Zürich",
+                        "Bern",
+                        "Genève",
+                        "Bahnhofstrasse",
+                        "Grandma",
+                        "Alpenstrasse",
+                        "Museumstrasse",
+                        "46.948",
+                        URI(ENGINE).host,
+                        "example.ch",
+                    )) {
                     assertFalse("Forbidden token '$secret' leaked in '$q'", q.contains(secret, ignoreCase = true))
                 }
             }
@@ -315,25 +355,27 @@ class LocalizationPrivacyAndEngineTest {
             // 3. Direct transport-level defense-in-depth check on GoogleTranslateClient:
             val client = GoogleTranslateClient(http)
             val beforeDirect = captured.size
-            val directOut = client.translateBatch(
-                language = "es",
-                queries = listOf("Zürich HB", "My secret note", "Try again", "46.94800, 7.44740"),
-                staticKeyAllowlist = allowlist,
-                allowedLanguages = engine.languageCatalog().keys,
-                consentGranted = true,
-            )
+            val directOut =
+                client.translateBatch(
+                    language = "es",
+                    queries = listOf("Zürich HB", "My secret note", "Try again", "46.94800, 7.44740"),
+                    staticKeyAllowlist = allowlist,
+                    allowedLanguages = engine.languageCatalog().keys,
+                    consentGranted = true,
+                )
             assertEquals(mapOf("Try again" to "Intentar de nuevo"), directOut)
             assertEquals(listOf("Try again"), captured[beforeDirect].queries)
 
             // Unlisted target language code is rejected before transport.
             val beforeInvalidLang = captured.size
-            val rejectedLangOut = client.translateBatch(
-                language = "xx-evil",
-                queries = listOf("Saved"),
-                staticKeyAllowlist = allowlist,
-                allowedLanguages = engine.languageCatalog().keys,
-                consentGranted = true,
-            )
+            val rejectedLangOut =
+                client.translateBatch(
+                    language = "xx-evil",
+                    queries = listOf("Saved"),
+                    staticKeyAllowlist = allowlist,
+                    allowedLanguages = engine.languageCatalog().keys,
+                    consentGranted = true,
+                )
             assertTrue(rejectedLangOut.isEmpty())
             assertEquals(beforeInvalidLang, captured.size)
         } finally {
@@ -344,28 +386,32 @@ class LocalizationPrivacyAndEngineTest {
     @Test
     fun cachesTranslationsOnDeviceForOfflineReuseAndClearsOnOptOut() = runBlocking {
         val networkCalls = AtomicInteger(0)
-        val onlineHttp = OkHttpClient.Builder().addInterceptor { chain ->
-            networkCalls.incrementAndGet()
-            val req = chain.request()
-            val queries = extractFormQueries(req)
-            jsonOkResponse(req, queries.map { if (it == "Saved") "Guardado" else "[$it]" })
-        }.build()
+        val onlineHttp =
+            OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    networkCalls.incrementAndGet()
+                    val req = chain.request()
+                    val queries = extractFormQueries(req)
+                    jsonOkResponse(req, queries.map { if (it == "Saved") "Guardado" else "[$it]" })
+                }
+                .build()
 
         val store = MemoryKeyValueStore()
         val assets = testAssets()
 
         val scope1 = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            val engine1 = TranslationEngine(
-                assets = assets,
-                store = store,
-                client = GoogleTranslateClient(onlineHttp),
-                scope = scope1,
-                ioDispatcher = Dispatchers.IO,
-                coalesceDelayMs = 10L,
-                saveCacheDelayMs = 5000L,
-                retryDelayMs = 0L,
-            )
+            val engine1 =
+                TranslationEngine(
+                    assets = assets,
+                    store = store,
+                    client = GoogleTranslateClient(onlineHttp),
+                    scope = scope1,
+                    ioDispatcher = Dispatchers.IO,
+                    coalesceDelayMs = 10L,
+                    saveCacheDelayMs = 5000L,
+                    retryDelayMs = 0L,
+                )
             engine1.setMachineTranslationOptIn(true)
             engine1.setLanguage("es")
             assertEquals("Guardado", engine1.translateAsync("Saved"))
@@ -377,23 +423,27 @@ class LocalizationPrivacyAndEngineTest {
 
         // New session completely offline: cached translation must still work without network.
         val offlineCalls = AtomicInteger(0)
-        val offlineHttp = OkHttpClient.Builder().addInterceptor {
-            offlineCalls.incrementAndGet()
-            throw IOException("Offline")
-        }.build()
+        val offlineHttp =
+            OkHttpClient.Builder()
+                .addInterceptor {
+                    offlineCalls.incrementAndGet()
+                    throw IOException("Offline")
+                }
+                .build()
 
         val scope2 = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
-            val engine2 = TranslationEngine(
-                assets = assets,
-                store = store,
-                client = GoogleTranslateClient(offlineHttp),
-                scope = scope2,
-                ioDispatcher = Dispatchers.Unconfined,
-                coalesceDelayMs = 0L,
-                saveCacheDelayMs = 0L,
-                retryDelayMs = 0L,
-            )
+            val engine2 =
+                TranslationEngine(
+                    assets = assets,
+                    store = store,
+                    client = GoogleTranslateClient(offlineHttp),
+                    scope = scope2,
+                    ioDispatcher = Dispatchers.Unconfined,
+                    coalesceDelayMs = 0L,
+                    saveCacheDelayMs = 0L,
+                    retryDelayMs = 0L,
+                )
             assertTrue(engine2.machineTranslationOptIn)
             engine2.setLanguage("es")
             assertEquals("Guardado", engine2.translate("Saved"))
@@ -428,32 +478,36 @@ class LocalizationPrivacyAndEngineTest {
         // Verify in-flight request cancellation / generation isolation on rapid language switch.
         val startedEs = CountDownLatch(1)
         val releaseEs = CountDownLatch(1)
-        val slowHttp = OkHttpClient.Builder().addInterceptor { chain ->
-            val req = chain.request()
-            val queries = extractFormQueries(req)
-            if (req.url.queryParameter("tl") == "es") {
-                startedEs.countDown()
-                releaseEs.await(2, TimeUnit.SECONDS)
-                if (chain.call().isCanceled()) throw IOException("Canceled")
-                jsonOkResponse(req, queries.map { "ES:$it" })
-            } else {
-                jsonOkResponse(req, queries.map { "JA:$it" })
-            }
-        }.build()
+        val slowHttp =
+            OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val req = chain.request()
+                    val queries = extractFormQueries(req)
+                    if (req.url.queryParameter("tl") == "es") {
+                        startedEs.countDown()
+                        releaseEs.await(2, TimeUnit.SECONDS)
+                        if (chain.call().isCanceled()) throw IOException("Canceled")
+                        jsonOkResponse(req, queries.map { "ES:$it" })
+                    } else {
+                        jsonOkResponse(req, queries.map { "JA:$it" })
+                    }
+                }
+                .build()
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             val store = MemoryKeyValueStore().apply { put(TranslationEngine.OPT_IN_KEY, "true") }
-            val engine = TranslationEngine(
-                assets = testAssets(),
-                store = store,
-                client = GoogleTranslateClient(slowHttp),
-                scope = scope,
-                ioDispatcher = Dispatchers.IO,
-                coalesceDelayMs = 5L,
-                saveCacheDelayMs = 0L,
-                retryDelayMs = 0L,
-            )
+            val engine =
+                TranslationEngine(
+                    assets = testAssets(),
+                    store = store,
+                    client = GoogleTranslateClient(slowHttp),
+                    scope = scope,
+                    ioDispatcher = Dispatchers.IO,
+                    coalesceDelayMs = 5L,
+                    saveCacheDelayMs = 0L,
+                    retryDelayMs = 0L,
+                )
             engine.setLanguage("es")
             engine.translate("Saved")
             assertTrue("Expected Spanish request to start", startedEs.await(2, TimeUnit.SECONDS))

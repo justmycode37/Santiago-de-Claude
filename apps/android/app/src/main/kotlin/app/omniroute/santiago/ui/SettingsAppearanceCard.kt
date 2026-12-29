@@ -69,7 +69,11 @@ internal const val SETTINGS_APPEARANCE_CARD_TAG = "settings-appearance-card"
 
 private val ArtworkHeight = 88.dp
 
-internal enum class AppearanceStatus { Off, Paused, On }
+internal enum class AppearanceStatus {
+    Off,
+    Paused,
+    On,
+}
 
 /** What the card says about the glass. [preset] is null for tuning that matches no named look. */
 @Immutable
@@ -86,37 +90,41 @@ internal fun resolveAppearanceCardState(
     appearance: GlassAppearance,
 ): AppearanceCardState {
     val clean = appearance.sanitized()
-    val status = when {
-        !liquidGlassEnabled -> AppearanceStatus.Off
-        highContrastActive -> AppearanceStatus.Paused
-        else -> AppearanceStatus.On
-    }
+    val status =
+        when {
+            !liquidGlassEnabled -> AppearanceStatus.Off
+            highContrastActive -> AppearanceStatus.Paused
+            else -> AppearanceStatus.On
+        }
     return AppearanceCardState(
         status = status,
         preset = GlassPreset.of(clean),
-        spokenKeys = when (status) {
-            AppearanceStatus.Off -> emptyList()
-            AppearanceStatus.Paused -> listOf("Paused by high contrast")
-            AppearanceStatus.On -> listOfNotNull(
-                when (clean.tone) {
-                    GlassTone.Auto -> null
-                    GlassTone.Light -> "Light glass"
-                    GlassTone.Dark -> "Dark glass"
-                },
-                "Calm motion".takeIf { clean.calm },
-            )
-        },
+        spokenKeys =
+            when (status) {
+                AppearanceStatus.Off -> emptyList()
+                AppearanceStatus.Paused -> listOf("Paused by high contrast")
+                AppearanceStatus.On ->
+                    listOfNotNull(
+                        when (clean.tone) {
+                            GlassTone.Auto -> null
+                            GlassTone.Light -> "Light glass"
+                            GlassTone.Dark -> "Dark glass"
+                        },
+                        "Calm motion".takeIf { clean.calm },
+                    )
+            },
     )
 }
 
 /** One line for the feature and its look, so no node reads just "Liquid Glass" like the switch under Dev. */
 @Composable
 private fun AppearanceCardState.statusLabel(): String {
-    val look = when (status) {
-        AppearanceStatus.Off -> tr("Off")
-        AppearanceStatus.Paused -> tr("Paused")
-        AppearanceStatus.On -> preset?.label() ?: tr("Custom")
-    }
+    val look =
+        when (status) {
+            AppearanceStatus.Off -> tr("Off")
+            AppearanceStatus.Paused -> tr("Paused")
+            AppearanceStatus.On -> preset?.label() ?: tr("Custom")
+        }
     return "${tr("Liquid Glass")} · $look"
 }
 
@@ -131,8 +139,8 @@ internal fun appearancePressedCard(colors: SantiagoColors): Color =
     if (colors.isDark) Color(0xFF25262A) else Color(0xFFF6F7FA)
 
 /**
- * Prominent top card in Settings previewing Santiago's map chrome appearance with native
- * miniature Swiss transit-map artwork and a single accessible 48dp+ entry action.
+ * Prominent top card in Settings previewing Santiago's map chrome appearance with native miniature Swiss transit-map
+ * artwork and a single accessible 48dp+ entry action.
  */
 @Composable
 internal fun SettingsAppearanceCard(
@@ -149,35 +157,40 @@ internal fun SettingsAppearanceCard(
     val fontScale = LocalDensity.current.fontScale
 
     val cleanAppearance = remember(appearance) { appearance.sanitized() }
-    val state = remember(liquidGlassEnabled, highContrastActive, cleanAppearance) {
-        resolveAppearanceCardState(liquidGlassEnabled, highContrastActive, cleanAppearance)
-    }
+    val state =
+        remember(liquidGlassEnabled, highContrastActive, cleanAppearance) {
+            resolveAppearanceCardState(liquidGlassEnabled, highContrastActive, cleanAppearance)
+        }
     val effectiveGlass = state.status == AppearanceStatus.On
-    val effectiveLightGlass = when (cleanAppearance.tone) {
-        GlassTone.Auto -> !colors.isDark
-        GlassTone.Light -> true
-        GlassTone.Dark -> false
-    }
+    val effectiveLightGlass =
+        when (cleanAppearance.tone) {
+            GlassTone.Auto -> !colors.isDark
+            GlassTone.Light -> true
+            GlassTone.Dark -> false
+        }
 
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val pressScaleState = animateFloatAsState(
-        targetValue = if (pressed && !reduced) 0.985f else 1f,
-        animationSpec = SantiagoMotion.springTween(180, reduced),
-        label = "appearanceCardScale",
-    )
+    val pressScaleState =
+        animateFloatAsState(
+            targetValue = if (pressed && !reduced) 0.985f else 1f,
+            animationSpec = SantiagoMotion.springTween(180, reduced),
+            label = "appearanceCardScale",
+        )
     val baseCardBg = if (pressed) appearancePressedCard(colors) else colors.settingsCard
-    val animatedCardBgState = animateColorAsState(
-        targetValue = baseCardBg,
-        animationSpec = SantiagoMotion.easeTween(120, reduced),
-        label = "appearanceCardBg",
-    )
-    val cardBorderColor = when {
-        effectiveGlass && colors.isDark -> Color.White.copy(alpha = 0.14f)
-        effectiveGlass -> colors.navy.copy(alpha = 0.18f)
-        colors.isDark -> Color.White.copy(alpha = 0.08f)
-        else -> colors.hair
-    }
+    val animatedCardBgState =
+        animateColorAsState(
+            targetValue = baseCardBg,
+            animationSpec = SantiagoMotion.easeTween(120, reduced),
+            label = "appearanceCardBg",
+        )
+    val cardBorderColor =
+        when {
+            effectiveGlass && colors.isDark -> Color.White.copy(alpha = 0.14f)
+            effectiveGlass -> colors.navy.copy(alpha = 0.18f)
+            colors.isDark -> Color.White.copy(alpha = 0.08f)
+            else -> colors.hair
+        }
     val washColor = if (effectiveGlass) appearanceCardWash(colors) else Color.Transparent
 
     val statusLabel = state.statusLabel()
@@ -186,42 +199,44 @@ internal fun SettingsAppearanceCard(
 
     val cardShape = RoundedCornerShape(22.dp)
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = hPad)
-            .graphicsLayer {
-                val s = pressScaleState.value
-                scaleX = s
-                scaleY = s
-            }
-            .testTag(SETTINGS_APPEARANCE_CARD_TAG)
-            .semantics { if (spokenState.isNotEmpty()) stateDescription = spokenState }
-            .clip(cardShape)
-            .clickable(
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .heightIn(min = 48.dp),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = hPad)
+                .graphicsLayer {
+                    val s = pressScaleState.value
+                    scaleX = s
+                    scaleY = s
+                }
+                .testTag(SETTINGS_APPEARANCE_CARD_TAG)
+                .semantics { if (spokenState.isNotEmpty()) stateDescription = spokenState }
+                .clip(cardShape)
+                .clickable(
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .heightIn(min = 48.dp),
         shape = cardShape,
         color = Color.Transparent,
         border = BorderStroke(0.75.dp, cardBorderColor),
     ) {
-        val innerMod = Modifier
-            .fillMaxWidth()
-            .drawWithCache {
-                val washBrush = if (effectiveGlass) {
-                    Brush.linearGradient(colors = listOf(washColor, Color.Transparent))
-                } else {
-                    null
+        val innerMod =
+            Modifier.fillMaxWidth()
+                .drawWithCache {
+                    val washBrush =
+                        if (effectiveGlass) {
+                            Brush.linearGradient(colors = listOf(washColor, Color.Transparent))
+                        } else {
+                            null
+                        }
+                    onDrawBehind {
+                        drawRect(animatedCardBgState.value)
+                        if (washBrush != null) drawRect(washBrush)
+                    }
                 }
-                onDrawBehind {
-                    drawRect(animatedCardBgState.value)
-                    if (washBrush != null) drawRect(washBrush)
-                }
-            }
-            .padding(14.dp)
+                .padding(14.dp)
 
         @Composable
         fun CardBody(innerWidth: Dp) {
@@ -237,9 +252,7 @@ internal fun SettingsAppearanceCard(
                         glassOn = effectiveGlass,
                         lightGlass = effectiveLightGlass,
                         appearance = cleanAppearance,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(ArtworkHeight),
+                        modifier = Modifier.fillMaxWidth().height(ArtworkHeight),
                     )
                     AppearanceCardCopy(statusLabel)
                 }
@@ -255,9 +268,7 @@ internal fun SettingsAppearanceCard(
                         glassOn = effectiveGlass,
                         lightGlass = effectiveLightGlass,
                         appearance = cleanAppearance,
-                        modifier = Modifier
-                            .width(artworkWidth)
-                            .height(ArtworkHeight),
+                        modifier = Modifier.width(artworkWidth).height(ArtworkHeight),
                     )
                 }
             }
@@ -319,8 +330,8 @@ private fun AppearanceCardCopy(statusLabel: String, modifier: Modifier = Modifie
 }
 
 /**
- * Miniature native Swiss transit-map artwork topped with either a frosted/refracted Liquid Glass
- * capsule sample or a crisp matte bar capsule matching the user's current settings.
+ * Miniature native Swiss transit-map artwork topped with either a frosted/refracted Liquid Glass capsule sample or a
+ * crisp matte bar capsule matching the user's current settings.
  */
 @Composable
 private fun TransitGlassPreviewCanvas(
@@ -337,15 +348,11 @@ private fun TransitGlassPreviewCanvas(
     val depth = appearance.depth.coerceIn(0f, 1f)
 
     Box(
-        modifier = modifier
-            .clip(frameShape)
-            .border(0.75.dp, frameBorder, frameShape)
-            .clearAndSetSemantics {},
+        modifier = modifier.clip(frameShape).border(0.75.dp, frameBorder, frameShape).clearAndSetSemantics {},
     ) {
         Spacer(
-            modifier = Modifier
-                .matchParentSize()
-                .drawWithCache {
+            modifier =
+                Modifier.matchParentSize().drawWithCache {
                     val w = size.width
                     val h = size.height
                     if (w <= 1f || h <= 1f) {
@@ -354,11 +361,12 @@ private fun TransitGlassPreviewCanvas(
 
                     val palette = if (darkMap) DarkPreviewPalette else LightPreviewPalette
                     val mapGeom = buildMiniTransitMapGeometry(w, h, density)
-                    val landBrush = Brush.linearGradient(
-                        colors = listOf(palette.landTop, palette.landBottom),
-                        start = Offset.Zero,
-                        end = Offset(w, h),
-                    )
+                    val landBrush =
+                        Brush.linearGradient(
+                            colors = listOf(palette.landTop, palette.landBottom),
+                            start = Offset.Zero,
+                            end = Offset(w, h),
+                        )
                     val sharpStrokes = buildMiniTransitStrokes(h, density, softness = 0f)
 
                     val capW = (w * 0.78f).coerceAtMost(148.dp.toPx())
@@ -367,14 +375,15 @@ private fun TransitGlassPreviewCanvas(
                     val capTop = (h - capH - (h * 0.15f).coerceAtLeast(8.dp.toPx())).coerceAtLeast(0f)
                     val capRadius = capH * 0.5f
                     val capCenter = Offset(capLeft + capW * 0.5f, capTop + capH * 0.5f)
-                    val capsulePath = Path().apply {
-                        addRoundRect(
-                            RoundRect(
-                                rect = Rect(capLeft, capTop, capLeft + capW, capTop + capH),
-                                cornerRadius = CornerRadius(capRadius, capRadius),
-                            ),
-                        )
-                    }
+                    val capsulePath =
+                        Path().apply {
+                            addRoundRect(
+                                RoundRect(
+                                    rect = Rect(capLeft, capTop, capLeft + capW, capTop + capH),
+                                    cornerRadius = CornerRadius(capRadius, capRadius),
+                                ),
+                            )
+                        }
                     val chromeGeom = buildPreviewBarChromeGeometry(capLeft, capTop, capW, capH, density)
 
                     val blurSpread = 0.45f + frost * 1.45f
@@ -387,67 +396,78 @@ private fun TransitGlassPreviewCanvas(
                     val lensMag = 1.03f + depth * 0.12f
                     val lensShiftY = -(depth - 0.5f) * 3.5.dp.toPx()
 
-                    val washBrush = if (glassOn) {
-                        val washBase = if (lightGlass) GlassDayColors.Surface else Color(0xFF1D222D)
-                        val washTopAlpha = when {
-                            lightGlass && darkMap -> 0.74f + frost * 0.10f + tint * 0.06f
-                            lightGlass -> 0.28f + frost * 0.24f + tint * 0.18f
-                            else -> 0.32f + frost * 0.20f + tint * 0.22f
-                        }.coerceIn(0.18f, 0.90f)
-                        val washBottomAlpha = when {
-                            lightGlass && darkMap -> washTopAlpha - 0.06f
-                            else -> washTopAlpha * 0.68f
-                        }.coerceIn(0.12f, 0.84f)
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                washBase.copy(alpha = washTopAlpha),
-                                washBase.copy(alpha = washBottomAlpha),
-                            ),
-                            startY = capTop,
-                            endY = capTop + capH,
-                        )
-                    } else null
-
-                    val dispBrush = if (glassOn) {
-                        val dispAlpha = 0.08f + depth * 0.12f
-                        Brush.linearGradient(
-                            colors = listOf(
-                                LiquidGlassTokens.DispersionCool.copy(alpha = dispAlpha),
-                                Color.Transparent,
-                                LiquidGlassTokens.DispersionWarm.copy(alpha = dispAlpha * 0.85f),
-                            ),
-                            start = Offset(capLeft, capTop),
-                            end = Offset(capLeft + capW, capTop + capH),
-                        )
-                    } else null
-
-                    val sheenBrush = if (glassOn) {
-                        val sheenAlpha = (if (lightGlass) 0.52f else 0.26f) * (0.65f + depth * 0.35f)
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = sheenAlpha),
-                                Color.White.copy(alpha = sheenAlpha * 0.22f),
-                                Color.Transparent,
-                            ),
-                            startY = capTop,
-                            endY = capTop + capH * 0.58f,
-                        )
-                    } else null
-
-                    val rimBrush = if (glassOn) {
-                        val rimScale = if (lightGlass) 0.92f else 0.68f
-                        val rimStops = Array(LiquidGlassTokens.RimStops.size) { i ->
-                            val alpha = LiquidGlassTokens.RimAlphas[i]
-                            LiquidGlassTokens.RimStops[i] to Color.White.copy(
-                                alpha = (alpha * rimScale * (0.75f + depth * 0.25f)).coerceIn(0f, 1f),
+                    val washBrush =
+                        if (glassOn) {
+                            val washBase = if (lightGlass) GlassDayColors.Surface else Color(0xFF1D222D)
+                            val washTopAlpha =
+                                when {
+                                    lightGlass && darkMap -> 0.74f + frost * 0.10f + tint * 0.06f
+                                    lightGlass -> 0.28f + frost * 0.24f + tint * 0.18f
+                                    else -> 0.32f + frost * 0.20f + tint * 0.22f
+                                }.coerceIn(0.18f, 0.90f)
+                            val washBottomAlpha =
+                                when {
+                                    lightGlass && darkMap -> washTopAlpha - 0.06f
+                                    else -> washTopAlpha * 0.68f
+                                }.coerceIn(0.12f, 0.84f)
+                            Brush.verticalGradient(
+                                colors =
+                                    listOf(
+                                        washBase.copy(alpha = washTopAlpha),
+                                        washBase.copy(alpha = washBottomAlpha),
+                                    ),
+                                startY = capTop,
+                                endY = capTop + capH,
                             )
-                        }
-                        Brush.linearGradient(
-                            colorStops = rimStops,
-                            start = Offset(capLeft, capTop),
-                            end = Offset(capLeft + capW, capTop + capH),
-                        )
-                    } else null
+                        } else null
+
+                    val dispBrush =
+                        if (glassOn) {
+                            val dispAlpha = 0.08f + depth * 0.12f
+                            Brush.linearGradient(
+                                colors =
+                                    listOf(
+                                        LiquidGlassTokens.DispersionCool.copy(alpha = dispAlpha),
+                                        Color.Transparent,
+                                        LiquidGlassTokens.DispersionWarm.copy(alpha = dispAlpha * 0.85f),
+                                    ),
+                                start = Offset(capLeft, capTop),
+                                end = Offset(capLeft + capW, capTop + capH),
+                            )
+                        } else null
+
+                    val sheenBrush =
+                        if (glassOn) {
+                            val sheenAlpha = (if (lightGlass) 0.52f else 0.26f) * (0.65f + depth * 0.35f)
+                            Brush.verticalGradient(
+                                colors =
+                                    listOf(
+                                        Color.White.copy(alpha = sheenAlpha),
+                                        Color.White.copy(alpha = sheenAlpha * 0.22f),
+                                        Color.Transparent,
+                                    ),
+                                startY = capTop,
+                                endY = capTop + capH * 0.58f,
+                            )
+                        } else null
+
+                    val rimBrush =
+                        if (glassOn) {
+                            val rimScale = if (lightGlass) 0.92f else 0.68f
+                            val rimStops =
+                                Array(LiquidGlassTokens.RimStops.size) { i ->
+                                    val alpha = LiquidGlassTokens.RimAlphas[i]
+                                    LiquidGlassTokens.RimStops[i] to
+                                        Color.White.copy(
+                                            alpha = (alpha * rimScale * (0.75f + depth * 0.25f)).coerceIn(0f, 1f),
+                                        )
+                                }
+                            Brush.linearGradient(
+                                colorStops = rimStops,
+                                start = Offset(capLeft, capTop),
+                                end = Offset(capLeft + capW, capTop + capH),
+                            )
+                        } else null
 
                     val glassRimStroke = Stroke(width = 1.15.dp.toPx())
                     val glassHairStroke = Stroke(width = 0.65.dp.toPx())
@@ -497,9 +517,21 @@ private fun TransitGlassPreviewCanvas(
                                     )
                                 }
 
-                                drawRect(brush = washBrush!!, topLeft = Offset(capLeft, capTop), size = Size(capW, capH))
-                                drawRect(brush = dispBrush!!, topLeft = Offset(capLeft, capTop), size = Size(capW, capH))
-                                drawRect(brush = sheenBrush!!, topLeft = Offset(capLeft, capTop), size = Size(capW, capH * 0.58f))
+                                drawRect(
+                                    brush = washBrush!!,
+                                    topLeft = Offset(capLeft, capTop),
+                                    size = Size(capW, capH),
+                                )
+                                drawRect(
+                                    brush = dispBrush!!,
+                                    topLeft = Offset(capLeft, capTop),
+                                    size = Size(capW, capH),
+                                )
+                                drawRect(
+                                    brush = sheenBrush!!,
+                                    topLeft = Offset(capLeft, capTop),
+                                    size = Size(capW, capH * 0.58f),
+                                )
 
                                 drawPreviewBarChrome(
                                     geom = chromeGeom,
@@ -573,39 +605,41 @@ private data class MiniMapPalette(
     val stationRing: Color,
 )
 
-private val LightPreviewPalette = MiniMapPalette(
-    landTop = Color(0xFFF6F3EC),
-    landBottom = Color(0xFFEBE7DD),
-    park = Color(0xFFD6E6CB),
-    parkAlt = Color(0xFFC9DFBC),
-    block = Color(0xFFE2DCD0),
-    water = Color(0xFFB7DBF2),
-    waterEdge = Color(0xFF9AC6E5),
-    street = Color(0xC9FFFFFF),
-    rail = Color(0xFFC55A82),
-    tram = Color(0xFFFF7241),
-    regional = Color(0xFF344D77),
-    ferry = Color(0xFFCE9A14),
-    stationFill = Color(0xFFFFFFFF),
-    stationRing = Color(0xFF284169),
-)
+private val LightPreviewPalette =
+    MiniMapPalette(
+        landTop = Color(0xFFF6F3EC),
+        landBottom = Color(0xFFEBE7DD),
+        park = Color(0xFFD6E6CB),
+        parkAlt = Color(0xFFC9DFBC),
+        block = Color(0xFFE2DCD0),
+        water = Color(0xFFB7DBF2),
+        waterEdge = Color(0xFF9AC6E5),
+        street = Color(0xC9FFFFFF),
+        rail = Color(0xFFC55A82),
+        tram = Color(0xFFFF7241),
+        regional = Color(0xFF344D77),
+        ferry = Color(0xFFCE9A14),
+        stationFill = Color(0xFFFFFFFF),
+        stationRing = Color(0xFF284169),
+    )
 
-private val DarkPreviewPalette = MiniMapPalette(
-    landTop = Color(0xFF1D2431),
-    landBottom = Color(0xFF141923),
-    park = Color(0xFF1F302B),
-    parkAlt = Color(0xFF243933),
-    block = Color(0xFF222A37),
-    water = Color(0xFF163652),
-    waterEdge = Color(0xFF214E73),
-    street = Color(0x992D3849),
-    rail = Color(0xFFE0789F),
-    tram = Color(0xFFFF8A60),
-    regional = Color(0xFF7298D8),
-    ferry = Color(0xFFFFD34B),
-    stationFill = Color(0xFF141923),
-    stationRing = Color(0xFFE6ECF7),
-)
+private val DarkPreviewPalette =
+    MiniMapPalette(
+        landTop = Color(0xFF1D2431),
+        landBottom = Color(0xFF141923),
+        park = Color(0xFF1F302B),
+        parkAlt = Color(0xFF243933),
+        block = Color(0xFF222A37),
+        water = Color(0xFF163652),
+        waterEdge = Color(0xFF214E73),
+        street = Color(0x992D3849),
+        rail = Color(0xFFE0789F),
+        tram = Color(0xFFFF8A60),
+        regional = Color(0xFF7298D8),
+        ferry = Color(0xFFFFD34B),
+        stationFill = Color(0xFF141923),
+        stationRing = Color(0xFFE6ECF7),
+    )
 
 private class MiniTransitMapGeometry(
     val parkLeft: Path,
@@ -641,47 +675,54 @@ private class MiniTransitStrokes(
 )
 
 private fun buildMiniTransitMapGeometry(w: Float, h: Float, density: Float): MiniTransitMapGeometry {
-    val parkLeft = Path().apply {
-        moveTo(0f, h * 0.56f)
-        lineTo(w * 0.27f, h * 0.48f)
-        lineTo(w * 0.34f, h * 0.72f)
-        lineTo(w * 0.16f, h)
-        lineTo(0f, h)
-        close()
-    }
-    val parkRight = Path().apply {
-        moveTo(w * 0.74f, 0f)
-        lineTo(w, 0f)
-        lineTo(w, h * 0.34f)
-        lineTo(w * 0.80f, h * 0.28f)
-        close()
-    }
-    val riverPath = Path().apply {
-        moveTo(-w * 0.08f, h * 0.26f)
-        cubicTo(w * 0.22f, h * 0.14f, w * 0.34f, h * 0.62f, w * 0.64f, h * 0.56f)
-        cubicTo(w * 0.82f, h * 0.52f, w * 0.90f, h * 0.76f, w * 1.08f, h * 0.70f)
-    }
-    val ferryPath = Path().apply {
-        moveTo(w * 0.04f, h * 0.23f)
-        cubicTo(w * 0.24f, h * 0.17f, w * 0.37f, h * 0.58f, w * 0.63f, h * 0.56f)
-    }
-    val railPath = Path().apply {
-        moveTo(-w * 0.04f, h * 0.76f)
-        lineTo(w * 0.36f, h * 0.76f)
-        lineTo(w * 0.62f, h * 0.24f)
-        lineTo(w * 1.04f, h * 0.24f)
-    }
-    val regionalPath = Path().apply {
-        moveTo(w * 0.26f, -h * 0.06f)
-        lineTo(w * 0.26f, h * 0.36f)
-        lineTo(w * 0.54f, h * 0.66f)
-        lineTo(w * 0.54f, h * 1.06f)
-    }
-    val tramPath = Path().apply {
-        moveTo(w * 0.08f, h * 1.04f)
-        lineTo(w * 0.48f, h * 0.44f)
-        lineTo(w * 0.96f, h * 0.54f)
-    }
+    val parkLeft =
+        Path().apply {
+            moveTo(0f, h * 0.56f)
+            lineTo(w * 0.27f, h * 0.48f)
+            lineTo(w * 0.34f, h * 0.72f)
+            lineTo(w * 0.16f, h)
+            lineTo(0f, h)
+            close()
+        }
+    val parkRight =
+        Path().apply {
+            moveTo(w * 0.74f, 0f)
+            lineTo(w, 0f)
+            lineTo(w, h * 0.34f)
+            lineTo(w * 0.80f, h * 0.28f)
+            close()
+        }
+    val riverPath =
+        Path().apply {
+            moveTo(-w * 0.08f, h * 0.26f)
+            cubicTo(w * 0.22f, h * 0.14f, w * 0.34f, h * 0.62f, w * 0.64f, h * 0.56f)
+            cubicTo(w * 0.82f, h * 0.52f, w * 0.90f, h * 0.76f, w * 1.08f, h * 0.70f)
+        }
+    val ferryPath =
+        Path().apply {
+            moveTo(w * 0.04f, h * 0.23f)
+            cubicTo(w * 0.24f, h * 0.17f, w * 0.37f, h * 0.58f, w * 0.63f, h * 0.56f)
+        }
+    val railPath =
+        Path().apply {
+            moveTo(-w * 0.04f, h * 0.76f)
+            lineTo(w * 0.36f, h * 0.76f)
+            lineTo(w * 0.62f, h * 0.24f)
+            lineTo(w * 1.04f, h * 0.24f)
+        }
+    val regionalPath =
+        Path().apply {
+            moveTo(w * 0.26f, -h * 0.06f)
+            lineTo(w * 0.26f, h * 0.36f)
+            lineTo(w * 0.54f, h * 0.66f)
+            lineTo(w * 0.54f, h * 1.06f)
+        }
+    val tramPath =
+        Path().apply {
+            moveTo(w * 0.08f, h * 1.04f)
+            lineTo(w * 0.48f, h * 0.44f)
+            lineTo(w * 0.96f, h * 0.54f)
+        }
     val cornerPx = 2f * density
     return MiniTransitMapGeometry(
         parkLeft = parkLeft,
@@ -703,26 +744,30 @@ private fun buildMiniTransitStrokes(h: Float, density: Float, softness: Float): 
     val riverBaseWidth = (h * 0.21f).coerceAtLeast(14f * density)
     val extraSpread = softness * 6f * density
     val dash = 3f * density
-    fun lineCore(baseDp: Float) = Stroke(
-        width = baseDp * density + softness * 0.8f * density,
-        cap = StrokeCap.Round,
-        join = StrokeJoin.Round,
-    )
-    fun lineMid(baseDp: Float) = if (softness > 0f) {
-        Stroke(width = baseDp * density + softness * 3f * density, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    } else null
-    fun lineOuter(baseDp: Float) = if (softness > 0f) {
-        Stroke(width = baseDp * density + softness * 6.5f * density, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    } else null
+    fun lineCore(baseDp: Float) =
+        Stroke(
+            width = baseDp * density + softness * 0.8f * density,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        )
+    fun lineMid(baseDp: Float) =
+        if (softness > 0f) {
+            Stroke(width = baseDp * density + softness * 3f * density, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        } else null
+    fun lineOuter(baseDp: Float) =
+        if (softness > 0f) {
+            Stroke(width = baseDp * density + softness * 6.5f * density, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        } else null
     return MiniTransitStrokes(
         riverEdge = Stroke(width = riverBaseWidth + 2f * density + extraSpread, cap = StrokeCap.Round),
         riverFill = Stroke(width = riverBaseWidth + extraSpread * 0.45f, cap = StrokeCap.Round),
         streetWidth = 1f * density + softness * 1.4f * density,
-        ferry = Stroke(
-            width = 1.6f * density + softness * 2f * density,
-            cap = StrokeCap.Round,
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash)),
-        ),
+        ferry =
+            Stroke(
+                width = 1.6f * density + softness * 2f * density,
+                cap = StrokeCap.Round,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash)),
+            ),
         regionalOuter = lineOuter(2.7f),
         regionalMid = lineMid(2.7f),
         regionalCore = lineCore(2.7f),
@@ -802,7 +847,13 @@ private fun DrawScope.drawMiniTransitMap(
         drawPath(path = path, color = color.copy(alpha = alphaScale), style = core)
     }
 
-    drawTransitLine(geom.regionalPath, palette.regional, strokes.regionalOuter, strokes.regionalMid, strokes.regionalCore)
+    drawTransitLine(
+        geom.regionalPath,
+        palette.regional,
+        strokes.regionalOuter,
+        strokes.regionalMid,
+        strokes.regionalCore,
+    )
     drawTransitLine(geom.tramPath, palette.tram, strokes.tramOuter, strokes.tramMid, strokes.tramCore)
     drawTransitLine(geom.railPath, palette.rail, strokes.railOuter, strokes.railMid, strokes.railCore)
 
@@ -848,13 +899,14 @@ private fun buildPreviewBarChromeGeometry(
     val slotW = capW / 3f
     val s1x = capLeft + slotW * 0.5f
     val d = 3.2f * density
-    val diamond = Path().apply {
-        moveTo(s1x, cy - d)
-        lineTo(s1x + d, cy)
-        lineTo(s1x, cy + d)
-        lineTo(s1x - d, cy)
-        close()
-    }
+    val diamond =
+        Path().apply {
+            moveTo(s1x, cy - d)
+            lineTo(s1x + d, cy)
+            lineTo(s1x, cy + d)
+            lineTo(s1x - d, cy)
+            close()
+        }
     val s2x = capLeft + slotW * 1.5f
     val s3x = activePillLeft + activePillW * 0.5f
     return PreviewBarChromeGeometry(
@@ -880,12 +932,13 @@ private fun DrawScope.drawPreviewBarChrome(
     lightSurface: Boolean,
     glassOn: Boolean,
 ) {
-    val activeFill = when {
-        glassOn && lightSurface -> Color.White.copy(alpha = 0.58f)
-        glassOn -> Color.White.copy(alpha = 0.18f)
-        lightSurface -> Color(0x20344D77)
-        else -> Color(0xFF3A3D45)
-    }
+    val activeFill =
+        when {
+            glassOn && lightSurface -> Color.White.copy(alpha = 0.58f)
+            glassOn -> Color.White.copy(alpha = 0.18f)
+            lightSurface -> Color(0x20344D77)
+            else -> Color(0xFF3A3D45)
+        }
     drawRoundRect(
         color = activeFill,
         topLeft = geom.activePillTopLeft,
@@ -902,20 +955,27 @@ private fun DrawScope.drawPreviewBarChrome(
         )
     }
 
-    val mutedInk = when {
-        lightSurface && glassOn -> GlassDayColors.InkSecondary
-        lightSurface -> Color(0x8C1C1C1E)
-        else -> Color(0x99FFFFFF)
-    }
-    val activeInk = when {
-        lightSurface && glassOn -> GlassDayColors.AccentInk
-        lightSurface -> Color(0xFF284169)
-        else -> Color.White
-    }
+    val mutedInk =
+        when {
+            lightSurface && glassOn -> GlassDayColors.InkSecondary
+            lightSurface -> Color(0x8C1C1C1E)
+            else -> Color(0x99FFFFFF)
+        }
+    val activeInk =
+        when {
+            lightSurface && glassOn -> GlassDayColors.AccentInk
+            lightSurface -> Color(0xFF284169)
+            else -> Color.White
+        }
 
     drawPath(geom.diamond, color = mutedInk, style = geom.diamondStroke)
     drawCircle(color = mutedInk, radius = geom.pinOuterR, center = geom.pinCenter, style = geom.pinStroke)
     drawCircle(color = mutedInk, radius = geom.pinInnerR, center = geom.pinCenter)
-    drawCircle(color = activeInk, radius = geom.settingsOuterR, center = geom.settingsCenter, style = geom.settingsStroke)
+    drawCircle(
+        color = activeInk,
+        radius = geom.settingsOuterR,
+        center = geom.settingsCenter,
+        style = geom.settingsStroke,
+    )
     drawCircle(color = activeInk, radius = geom.settingsInnerR, center = geom.settingsCenter)
 }

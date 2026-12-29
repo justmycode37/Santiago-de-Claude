@@ -6,10 +6,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StorageMergeTest {
-    private fun library(vararg ids: String) = JSONObject().put("v", 1).put("items",
-        JSONArray(ids.map { JSONObject().put("id", it).put("role", "home") })).toString()
+    private fun library(vararg ids: String) =
+        JSONObject()
+            .put("v", 1)
+            .put(
+                "items",
+                JSONArray(ids.map { JSONObject().put("id", it).put("role", "home") }),
+            )
+            .toString()
 
-    @Test fun retryAfterAnInterruptedUpgradeSavesBothHomes() {
+    @Test
+    fun retryAfterAnInterruptedUpgradeSavesBothHomes() {
         val older = library("original")
         val newer = library("new")
         val next = MergeInput(newer, older, pending = true).resolve("saved-places-v1")
@@ -21,7 +28,8 @@ class StorageMergeTest {
         assertEquals("original", items.getJSONObject(1).getString("id"))
     }
 
-    @Test fun retryKeepsUnknownKeysAndMobilityPreferencesWhenOnlyOneNativeSwitchChanged() {
+    @Test
+    fun retryKeepsUnknownKeysAndMobilityPreferencesWhenOnlyOneNativeSwitchChanged() {
         val web = """{"wheelchair":true,"extraChangeMin":4,"custom":"settings from the previous release"}"""
         val local = Preferences(liveVehicles = true).encode().toString()
         val merged = JSONObject(MergeInput(local, web).resolve("app-settings")!!)
@@ -31,7 +39,8 @@ class StorageMergeTest {
         assertEquals("settings from the previous release", merged.getString("custom"))
     }
 
-    @Test fun deletedRecordsDoNotComeBackEvenWhenWebAndNativeRepresentationsDiffer() {
+    @Test
+    fun deletedRecordsDoNotComeBackEvenWhenWebAndNativeRepresentationsDiffer() {
         val native = "[1.0]"
         val web = "[1]"
         val input = MergeInput(native, web, native.fingerprint(), web.fingerprint())
@@ -41,9 +50,14 @@ class StorageMergeTest {
         assertEquals("[]", input.copy(local = "[]").resolve(HIKES_KEY))
     }
 
-    @Test fun previousLanguageAndExtensionsSurviveASecondRunOfOnboarding() {
-        val merged = MergeInput("""{"v":1,"on":{"ar":true}}""",
-            """{"v":1,"on":{"ski":true,"events":false}}""").resolve("app-extensions")
+    @Test
+    fun previousLanguageAndExtensionsSurviveASecondRunOfOnboarding() {
+        val merged =
+            MergeInput(
+                    """{"v":1,"on":{"ar":true}}""",
+                    """{"v":1,"on":{"ski":true,"events":false}}""",
+                )
+                .resolve("app-extensions")
         val on = JSONObject(merged!!).getJSONObject("on")
         assertTrue(on.getBoolean("ski"))
         assertTrue(on.getBoolean("ar"))
@@ -51,15 +65,21 @@ class StorageMergeTest {
         assertEquals("it", MergeInput(null, "it", pending = true).resolve("app-language"))
     }
 
-    @Test fun retriedHikesDeduplicateIdsAndLocalRenameWins() {
-        val next = MergeInput("""[{"id":"g:a","name":"Renamed"}]""",
-            """[{"id":"g:a","name":"Earlier"},{"id":"g:b","name":"Second"}]""").resolve(HIKES_KEY)
+    @Test
+    fun retriedHikesDeduplicateIdsAndLocalRenameWins() {
+        val next =
+            MergeInput(
+                    """[{"id":"g:a","name":"Renamed"}]""",
+                    """[{"id":"g:a","name":"Earlier"},{"id":"g:b","name":"Second"}]""",
+                )
+                .resolve(HIKES_KEY)
         val arr = JSONArray(next!!)
         assertEquals(2, arr.length())
         assertEquals("Renamed", arr.getJSONObject(0).getString("name"))
     }
 
-    @Test fun selectingTheSameLibraryAndARegularClassicEditDoNotMergeStaleData() {
+    @Test
+    fun selectingTheSameLibraryAndARegularClassicEditDoNotMergeStaleData() {
         val one = library("one")
         val two = library("two")
         val base = MergeInput(one, one, one.fingerprint(), one.fingerprint())

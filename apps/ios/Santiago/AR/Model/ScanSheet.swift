@@ -13,7 +13,8 @@ nonisolated struct ScanSheet: Equatable, Sendable {
         /// A route line that is certain and good.
         var good = false
     }
-    struct Other: Identifiable, Hashable, Sendable { var id: Int; var name: String; var mode: PlatformStop.Mode; var metres: Int? }
+    struct Other: Identifiable, Hashable,
+        Sendable { var id: Int; var name: String; var mode: PlatformStop.Mode; var metres: Int? }
     struct Photo: Equatable, Sendable { var credit: String; var thumb: URL?; var page: URL? }
     struct Row: Identifiable, Equatable, Sendable {
         var id: String; var time: Date; var late: Int; var line: ShownLine; var to: String
@@ -61,16 +62,25 @@ extension ScanSession {
             }
             return out
         }
-        let ev = evidence(c.uic), how = clash != nil ? nil : recognised(c, now), seen = edge(c, now), stand = pos != nil ? standing(c, seen) : nil
+        let ev = evidence(c.uic), how = clash != nil ? nil : recognised(c, now), seen = edge(c, now),
+            stand = pos != nil ? standing(
+                c,
+                seen
+            ) : nil
         var route = plan
         let live = plan.flatMap { r in routeLive.flatMap { $0.key == r.key && $0.found ? $0 : nil } }
         if let e = live?.edge { (route!.edge, route!.exact) = (e, live!.exact) }
         let routeHere = route.map { $0.uic == c.uic } ?? false
         let focus = (routeHere ? route!.edge : nil) ?? stand?.index ?? seen?.index
-        func probably(_ t: String, _ maybe: Bool) -> String { maybe ? String(localized: "\(t) (probably)") : t }
+        func probably(_ t: String, _ maybe: Bool) -> String {
+            maybe ? String(localized: "\(t) (probably)") : t
+        }
 
         (out.uic, out.edge, out.mode, out.name) = (c.uic, seen?.index, c.stop.mode, c.stop.name)
-        out.state = how != nil ? String(localized: "Recognised") : clash != nil ? String(localized: "Check location") : pos == nil ? String(localized: "Possible match") : c.ahead == true ? String(localized: "Nearby · ahead") : String(localized: "Nearby")
+        out
+            .state = how != nil ? String(localized: "Recognised") : clash != nil ? String(localized: "Check location") :
+            pos == nil ? String(localized: "Possible match") : c
+            .ahead == true ? String(localized: "Nearby · ahead") : String(localized: "Nearby")
         out.tone = how != nil ? .good : clash != nil ? .warning : .plain
         var parts = [c.stop.mode.stopWord]
         if let seen, stand?.index == nil, !c.stop.edges[seen.index].ref.isEmpty {
@@ -79,18 +89,32 @@ extension ScanSession {
         if pos != nil { parts.append("\(Int(c.distance.rounded())) m") }
         out.detail = parts.joined(separator: " · ")
 
-        if fresh(ev.ocrAt, Self.readFreshS, now), let ocr = ev.ocr, ocr >= 0.72 { out.chips.append(.init(text: String(localized: "Sign read “\(ev.ocrWhat)”"), strong: true)) }
+        if fresh(ev.ocrAt, Self.readFreshS, now), let ocr = ev.ocr, ocr >= 0.72 { out.chips.append(.init(
+            text: String(localized: "Sign read “\(StopName.short(c.stop.name))”"),
+            strong: true
+        )) }
         if let seen, seen.why != .onlyOne {
             out.chips.append(.init(text: seen.why.said(destination: ev.destWhat), strong: !seen.maybe))
         }
-        if ev.visStreak >= Self.photoFrames { out.chips.append(.init(text: String(localized: "Looks like its photos"), strong: how == .photo)) }
-        else if ev.vis != nil, ev.visRel > 0.02 { out.chips.append(.init(text: String(localized: "Similar to its photos"), strong: false)) }
+        if ev.visStreak >= Self.photoFrames { out.chips.append(.init(
+            text: String(localized: "Looks like its photos"),
+            strong: how == .photo
+        )) } else if ev.vis != nil, ev.visRel > 0.02 { out.chips.append(.init(
+            text: String(localized: "Similar to its photos"),
+            strong: false
+        )) }
         if c.ahead == true { out.chips.append(.init(text: String(localized: "In front of the camera"), strong: false)) }
-        if photosOf(c.uic) == nil { out.chips.append(.init(text: String(localized: "No reference photos yet"), strong: false)) }
+        if photosOf(c.uic) == nil { out.chips.append(.init(
+            text: String(localized: "No reference photos yet"),
+            strong: false
+        )) }
 
         if let clash { out.lines.append(.init(text: Self.disagree(clash), kind: .warning)) }
         if let seen, c.stop.edges.count > 1, seen.why != .onlyOne {
-            out.lines.append(.init(text: String(localized: "You're looking at \(probably(edgeName(c, seen.index), seen.maybe))."), kind: .fact))
+            out.lines.append(.init(
+                text: String(localized: "You're looking at \(probably(edgeName(c, seen.index), seen.maybe))."),
+                kind: .fact
+            ))
         }
         if let stand, let i = stand.index, c.stop.edges.count > 1 {
             var t = String(localized: "You're at \(probably(edgeName(c, i), stand.maybe)).")
@@ -100,36 +124,85 @@ extension ScanSession {
             }
             out.lines.append(.init(text: t, kind: .fact))
         } else if stand?.unsure == true {
-            out.lines.append(.init(text: String(localized: "Which side of the road you're on is not clear from GPS (±\(Int(pos!.accuracy.rounded())) m). Point the camera at the sign."), kind: .unsure))
+            out.lines.append(.init(
+                text: String(
+                    localized: "Which side of the road you're on is not clear from GPS (±\(Int(pos!.accuracy.rounded())) m). Point the camera at the sign."
+                ),
+                kind: .unsure
+            ))
         }
         if routeHere, let route {
             out.lines.append(routeLine(c, route, live: live, how: how, stand: stand, seen: seen, clash: clash != nil))
         } else if let route, !route.name.isEmpty {
-            out.lines.append(.init(text: String(localized: "Your \(route.line.isEmpty ? String(localized: "ride") : route.line) leaves from \(route.name), not from this stop."), kind: .route))
+            out.lines.append(.init(
+                text: String(
+                    localized: "Your \(route.line.isEmpty ? String(localized: "ride") : route.line) leaves from \(route.name), not from this stop."
+                ),
+                kind: .route
+            ))
         }
 
-        let deps = ev.departures.map { all in all.filter { d in focus.map { d.edges.contains($0) || (d.edges.isEmpty && c.stop.edges.count == 1) } ?? true } }
-        out.departures = (deps ?? []).prefix(4).map { .init(id: $0.id, time: $0.time, late: $0.late, line: $0.line, to: $0.to) }
+        let deps = ev.departures
+            .map { all in all.filter { d in
+                focus.map { d.edges.contains($0) || (d.edges.isEmpty && c.stop.edges.count == 1) } ?? true
+            } }
+        out.departures = (deps ?? []).prefix(4).map { .init(
+            id: $0.id,
+            time: $0.time,
+            late: $0.late,
+            line: $0.line,
+            to: $0.to
+        ) }
         if ev.departuresFailed {
-            let reason = ev.departuresWhy.map { Self.unavailable($0, offline: offline, developer: developer) } ?? String(localized: "Departures could not be loaded.")
-            out.note = (deps != nil ? ev.departuresGoodAt.map { String(localized: "Not updated since \(SwissClock.hm($0)).") + " " } ?? "" : "") + reason
+            let reason = ev.departuresWhy
+                .map { Self.unavailable($0, offline: offline, developer: developer) } ??
+                String(localized: "Departures could not be loaded.")
+            out
+                .note = (deps != nil ? ev.departuresGoodAt
+                    .map { String(localized: "Not updated since \(SwissClock.hm($0)).") + " " } ?? "" : "") + reason
             out.canRetry = ev.departuresWhy != .off
-        } else if out.departures.isEmpty { out.note = deps != nil ? String(localized: "No departures in the next hours.") : String(localized: "Loading departures…") }
+        } else if out.departures
+            .isEmpty
+        {
+            out
+                .note = deps != nil ? String(localized: "No departures in the next hours.") :
+                String(localized: "Loading departures…")
+        }
 
         if let p = ev.visPhoto, let vis = ev.vis, vis >= Self.photoMin {
             let links = p.links
-            out.photo = .init(credit: String(localized: "Closest reference photo: \(p.credit + (p.licence.isEmpty ? "" : ", " + p.licence))"), thumb: links.thumb, page: links.page)
+            out.photo = .init(
+                credit: String(
+                    localized: "Closest reference photo: \(p.credit + (p.licence.isEmpty ? "" : ", " + p.licence))"
+                ),
+                thumb: links.thumb,
+                page: links.page
+            )
         }
-        out.others = candidates.dropFirst().prefix(3).map { .init(id: $0.uic, name: $0.stop.name, mode: $0.stop.mode, metres: pos != nil ? Int($0.distance.rounded()) : nil) }
+        out.others = candidates.dropFirst().prefix(3).map { .init(
+            id: $0.uic,
+            name: $0.stop.name,
+            mode: $0.stop.mode,
+            metres: pos != nil ? Int($0.distance.rounded()) : nil
+        ) }
         return out
     }
 
     /// "Your 10 to Rüti at 14:05 (arriving in 3 min) leaves from this side of the road: Bay B (towards …)."
-    private func routeLine(_ c: Candidate, _ route: ScanRoute, live: RouteLive?, how: How?, stand: Standing?, seen: EdgeGuess?, clash: Bool) -> ScanSheet.Line {
+    private func routeLine(
+        _ c: Candidate,
+        _ route: ScanRoute,
+        live: RouteLive?,
+        how: How?,
+        stand: Standing?,
+        seen: EdgeGuess?,
+        clash: Bool
+    ) -> ScanSheet.Line {
         var ride = route.line.isEmpty ? String(localized: "ride") : route.line
-        if let to = route.to, !to.isEmpty { ride = String(localized: "\(ride) to \(SignText.shortName(to))") }
+        if let to = route.to, !to.isEmpty { ride = String(localized: "\(ride) to \(StopName.short(to))") }
         if let t = route.time { ride = String(localized: "\(ride) at \(SwissClock.hm(t.timeIntervalSince1970))") }
-        if live?.state == .approaching, let eta = live?.etaS, eta < 900 { ride = String(localized: "\(ride) (arriving in \(max(1, Int((eta / 60).rounded()))) min)") }
+        if live?.state == .approaching, let eta = live?.etaS,
+           eta < 900 { ride = String(localized: "\(ride) (arriving in \(max(1, Int((eta / 60).rounded()))) min)") }
         else if live?.state == .atStop { ride = String(localized: "\(ride) (at the stop now)") }
         let here = String(localized: "Your \(ride) leaves from this stop.")
         guard let e = route.edge, c.stop.edges.indices.contains(e) else { return .init(text: here, kind: .route) }
@@ -138,7 +211,8 @@ extension ScanSession {
         let text = side && stand?.other == nil ? here
             : side ? (sure ? String(localized: "Your \(ride) leaves from this side of the road: \(name).")
                 : String(localized: "Your \(ride) leaves from this side of the road (probably): \(name)."))
-            : across ? (sure ? String(localized: "Your \(ride) leaves from the other side of the road: \(name). Cross over.")
+            : across ?
+            (sure ? String(localized: "Your \(ride) leaves from the other side of the road: \(name). Cross over.")
                 : String(localized: "Your \(ride) leaves from \(name), probably on the other side of the road."))
             : seen?.index == e ? String(localized: "Your \(ride) leaves from \(name), the one you are looking at.")
             : String(localized: "Your \(ride) leaves from \(name).")
@@ -146,13 +220,16 @@ extension ScanSession {
     }
 
     static func disagree(_ k: Conflict) -> String {
-        String(localized: "Sign and location disagree: the sign says “\(k.stop.name)”, \(String(format: "%.1f", k.distance / 1000)) km from your GPS position.")
+        String(
+            localized: "Sign and location disagree: the sign says “\(k.stop.name)”, \(String(format: "%.1f", k.distance / 1000)) km from your GPS position."
+        )
     }
 
     /// apps/web/src/dom.ts `serviceUnavailable`, for the departures.
     static func unavailable(_ why: KanteDown, offline: Bool, developer: Bool) -> String {
         if why == .down, offline { return String(localized: "No connection. Departures load once you're back online.") }
         guard developer else { return String(localized: "Departures unavailable right now.") }
-        return why == .off ? String(localized: "Departures unavailable: the Kante engine is switched off.") : String(localized: "Departures unavailable: the Kante engine is not responding.")
+        return why == .off ? String(localized: "Departures unavailable: the Kante engine is switched off.") :
+            String(localized: "Departures unavailable: the Kante engine is not responding.")
     }
 }

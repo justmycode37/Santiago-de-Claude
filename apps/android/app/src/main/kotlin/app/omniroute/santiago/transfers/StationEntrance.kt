@@ -13,28 +13,46 @@ import kante.v1.WalkStepKind
 import kotlin.math.abs
 
 /**
- * A longer approach to a station (or the street after it). Reuse the engine's
- * street directions only when a whole direction ends at a known entrance, on
- * the correct floor. No new street segment is inferred or sent for routing.
+ * A longer approach to a station (or the street after it). Reuse the engine's street directions only when a whole
+ * direction ends at a known entrance, on the correct floor. No new street segment is inferred or sent for routing.
  */
-internal class StationEntrance private constructor(
+internal class StationEntrance
+private constructor(
     val endpoint: StationRouter.Endpoint.Node,
     val section: StreetSection,
 ) {
     companion object {
         fun find(
-            model: Station3D.Model, walk: Walk, incoming: Boolean, prefs: StationRouter.Prefs,
+            model: Station3D.Model,
+            walk: Walk,
+            incoming: Boolean,
+            prefs: StationRouter.Prefs,
             forViewer: Boolean = false,
         ): StationEntrance? {
-            if (walk.stepsCount < 2 || walk.approximate || walk.hasApproxStart() || walk.hasApproxEnd() ||
-                walk.unmappedLevelChanges > 0 || walk.closedM > 0 || !walk.hasNetwork() ||
-                (prefs.stepFree && !walk.stepFree)) return null
+            if (
+                walk.stepsCount < 2 ||
+                    walk.approximate ||
+                    walk.hasApproxStart() ||
+                    walk.hasApproxEnd() ||
+                    walk.unmappedLevelChanges > 0 ||
+                    walk.closedM > 0 ||
+                    !walk.hasNetwork() ||
+                    (prefs.stepFree && !walk.stepFree)
+            )
+                return null
             val points = decodePath(walk.geometry)
             val steps = walk.stepsList
-            if (points.size < 3 || walk.levelsCount != points.size || steps.first().from != 0 ||
-                steps.last().to != points.lastIndex || steps.zipWithNext().any { (a, b) -> a.to != b.from } ||
-                steps.any { it.from !in points.indices || it.to !in it.from..points.lastIndex } ||
-                walk.network.from !in points.indices || walk.network.to !in points.indices) return null
+            if (
+                points.size < 3 ||
+                    walk.levelsCount != points.size ||
+                    steps.first().from != 0 ||
+                    steps.last().to != points.lastIndex ||
+                    steps.zipWithNext().any { (a, b) -> a.to != b.from } ||
+                    steps.any { it.from !in points.indices || it.to !in it.from..points.lastIndex } ||
+                    walk.network.from !in points.indices ||
+                    walk.network.to !in points.indices
+            )
+                return null
             val day = prefs.day ?: StationRouter.today()
             val splits = 1..steps.lastIndex
             for (i in if (incoming) splits else splits.reversed()) {
@@ -42,28 +60,41 @@ internal class StationEntrance private constructor(
                 if (cut <= 0 || cut >= points.lastIndex || cut !in walk.network.from..walk.network.to) continue
                 val floor = walk.getLevels(cut)
                 val at = model.toLocal(points[cut].lat, points[cut].lon)
-                val entrance = model.entrances.firstOrNull { e ->
-                    val node = model.graph.nodes.getOrNull(e.node) ?: return@firstOrNull false
-                    (at - e.xy).length <= 2.0 && (at - node.xy).length <= 2.0 && e.closed?.active(day) != true &&
-                        node.level == e.level && if (floor.hasLevel()) abs(e.level - floor.level) < .01 else e.level == 0.0
-                } ?: continue
+                val entrance =
+                    model.entrances.firstOrNull { e ->
+                        val node = model.graph.nodes.getOrNull(e.node) ?: return@firstOrNull false
+                        (at - e.xy).length <= 2.0 &&
+                            (at - node.xy).length <= 2.0 &&
+                            e.closed?.active(day) != true &&
+                            node.level == e.level &&
+                            if (floor.hasLevel()) abs(e.level - floor.level) < .01 else e.level == 0.0
+                    } ?: continue
                 val retained = if (incoming) steps.take(i) else steps.drop(i)
                 // Street-only steps carry over. A second indoor section or a
                 // separate change of floor needs its original complete path.
                 if (!forViewer && retained.any { it.kind !in streetKinds }) continue
-                return StationEntrance(StationRouter.Endpoint.Node(entrance.node),
-                    StreetSection(walk, points, incoming, cut, retained))
+                return StationEntrance(
+                    StationRouter.Endpoint.Node(entrance.node),
+                    StreetSection(walk, points, incoming, cut, retained),
+                )
             }
             return null
         }
 
-        private val streetKinds = setOf(WalkStepKind.WALK_STEP_KIND_DEPART, WalkStepKind.WALK_STEP_KIND_WALK,
-            WalkStepKind.WALK_STEP_KIND_CROSS, WalkStepKind.WALK_STEP_KIND_ARRIVE)
+        private val streetKinds =
+            setOf(
+                WalkStepKind.WALK_STEP_KIND_DEPART,
+                WalkStepKind.WALK_STEP_KIND_WALK,
+                WalkStepKind.WALK_STEP_KIND_CROSS,
+                WalkStepKind.WALK_STEP_KIND_ARRIVE,
+            )
     }
 }
 
-/** A verified prefix or suffix of the original walk, or all of a fresh
- * street walk requested to a known entrance using PlanWalk. */
+/**
+ * A verified prefix or suffix of the original walk, or all of a fresh street walk requested to a known entrance using
+ * PlanWalk.
+ */
 internal class StreetSection(
     private val original: Walk,
     private val points: List<Coord>,
@@ -78,27 +109,39 @@ internal class StreetSection(
         if (route.size < 2) return null
         // Keep the street's own time and distance, including any short link
         // through a door. Only remove the old directions inside the station.
-        val removed = when {
-            complete -> emptyList()
-            incoming -> original.stepsList.drop(street.size)
-            else -> original.stepsList.dropLast(street.size)
-        }
+        val removed =
+            when {
+                complete -> emptyList()
+                incoming -> original.stepsList.drop(street.size)
+                else -> original.stepsList.dropLast(street.size)
+            }
         val metres = original.distanceM - removed.sumOf { it.distM }
         val seconds = original.durationS - removed.sumOf { it.durS }
         if (metres <= 0 || seconds <= 0 || street.none { it.distM > 0 }) return null
         val vertices = if (incoming) points.take(cut) + route else route + points.drop(cut + 1)
-        val levels = if (incoming) original.levelsList.take(cut) + inside.levelsList
+        val levels =
+            if (incoming) original.levelsList.take(cut) + inside.levelsList
             else inside.levelsList + original.levelsList.drop(cut + 1)
         val offset = if (incoming) 0 else route.lastIndex - cut
-        val graph = if (incoming) Range.newBuilder().setFrom(original.network.from).setTo(vertices.lastIndex)
+        val graph =
+            if (incoming) Range.newBuilder().setFrom(original.network.from).setTo(vertices.lastIndex)
             else Range.newBuilder().setTo(original.network.to + offset)
-        val out = inside.toBuilder().setGeometry(encodePath(vertices))
-            .setDurationS(inside.durationS + seconds).setDistanceM(inside.distanceM + metres)
-            .setStepFree(inside.stepFree && original.stepFree)
-            .clearLevels().addAllLevels(levels).setNetwork(graph).clearSteps()
+        val out =
+            inside
+                .toBuilder()
+                .setGeometry(encodePath(vertices))
+                .setDurationS(inside.durationS + seconds)
+                .setDistanceM(inside.distanceM + metres)
+                .setStepFree(inside.stepFree && original.stepFree)
+                .clearLevels()
+                .addAllLevels(levels)
+                .setNetwork(graph)
+                .clearSteps()
         if (complete) {
-            out.setStairsUp(original.stairsUp).setStairsDown(original.stairsDown)
-                .setLifts(original.lifts + inside.lifts).setEscalators(original.escalators + inside.escalators)
+            out.setStairsUp(original.stairsUp)
+                .setStairsDown(original.stairsDown)
+                .setLifts(original.lifts + inside.lifts)
+                .setEscalators(original.escalators + inside.escalators)
         }
         // Terrain totals cannot be apportioned between the two old sections.
         // Reporting only the station's climb as the total would be misleading.
@@ -109,8 +152,13 @@ internal class StreetSection(
                 if (step.kind == WalkStepKind.WALK_STEP_KIND_ARRIVE) {
                     // The exact entrance can lie just beyond the last mapped
                     // street vertex. Keep the link, but the journey continues.
-                    if (step.from != step.to) out.addSteps(step.toBuilder()
-                        .setKind(WalkStepKind.WALK_STEP_KIND_WALK).setText("Walk to the station entrance"))
+                    if (step.from != step.to)
+                        out.addSteps(
+                            step
+                                .toBuilder()
+                                .setKind(WalkStepKind.WALK_STEP_KIND_WALK)
+                                .setText("Walk to the station entrance"),
+                        )
                 } else out.addSteps(step)
             }
             for (step in inside.stepsList) {
@@ -125,10 +173,14 @@ internal class StreetSection(
             for ((i, step) in street.withIndex()) {
                 val shifted = step.shifted(offset)
                 // Turning angles at the exit depended on the old approach.
-                if (i == 0 && (step.kind == WalkStepKind.WALK_STEP_KIND_WALK ||
-                        step.kind == WalkStepKind.WALK_STEP_KIND_DEPART)) {
+                if (
+                    i == 0 &&
+                        (step.kind == WalkStepKind.WALK_STEP_KIND_WALK ||
+                            step.kind == WalkStepKind.WALK_STEP_KIND_DEPART)
+                ) {
                     val along = if (step.name.isBlank()) "" else " along " + step.name
-                    shifted.setKind(WalkStepKind.WALK_STEP_KIND_WALK)
+                    shifted
+                        .setKind(WalkStepKind.WALK_STEP_KIND_WALK)
                         .setText(if (step.distM == 0) "Continue" + along else "Walk " + step.distM + " m" + along)
                 }
                 out.addSteps(shifted)

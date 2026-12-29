@@ -16,7 +16,14 @@ struct NowHead: View {
                 .contentTransition(.opacity)
             if hasWay {
                 WrapLayout(spacing: 8, lineSpacing: 4) {
-                    if let m = g.metres { Text(g.isAlarm ? "\(JourneyTimeline.distance(m)) away" : "\(Text(verbatim: JourneyTimeline.distance(m)))").fontWeight(.semibold).monospacedDigit().contentTransition(.numericText()) }
+                    if let m = g
+                        .metres
+                    {
+                        Text(g
+                            .isAlarm ? "\(JourneyTimeline.distance(m)) away" :
+                            "\(Text(verbatim: JourneyTimeline.distance(m)))").fontWeight(.semibold).monospacedDigit()
+                            .contentTransition(.numericText())
+                    }
                     if let t = g.onward { Text(verbatim: t) }
                     if let t = g.second { Text(verbatim: t) }
                     if let line = g.line, !g.isAlarm || g.action == .noTime { LineBadge(line) }
@@ -27,7 +34,12 @@ struct NowHead: View {
             if hasTimes {
                 WrapLayout(spacing: 6, lineSpacing: 2) {
                     if let t = g.departureText { Text(verbatim: t) }
-                    if let t = g.leaves { Text(verbatim: t.prefix(1).uppercased() + t.dropFirst()).foregroundStyle(.primary).fontWeight(.semibold) }
+                    if let t = g
+                        .leaves
+                    {
+                        Text(verbatim: t.prefix(1).uppercased() + t.dropFirst()).foregroundStyle(.primary)
+                            .fontWeight(.semibold)
+                    }
                     if let t = g.stopsText { Text(verbatim: t).foregroundStyle(.primary).fontWeight(.semibold) }
                     if let t = g.arrivesAt { Text(verbatim: Guidance.clock(t)) }
                     if g.late >= 2 { DelayText(minutes: g.late) }
@@ -40,7 +52,12 @@ struct NowHead: View {
             // (one under the other, each a thing to do or to know)
             VStack(alignment: .leading, spacing: 4) {
                 if let t = g.movedText { Text(verbatim: t).foregroundStyle(Palette.alert).fontWeight(.semibold) }
-                if let h = g.hurry { Text(verbatim: h.text).foregroundStyle(h.level == .late ? Palette.alert : Palette.warn).fontWeight(.semibold) }
+                if let h = g
+                    .hurry
+                {
+                    Text(verbatim: h.text).foregroundStyle(h.level == .late ? Palette.alert : Palette.warn)
+                        .fontWeight(.semibold)
+                }
                 if let t = g.cue { Text(verbatim: t) }
                 if let t = g.changeText { Text(verbatim: t) }
                 if let t = g.nextStop { Text("Next stop \(t)").foregroundStyle(.secondary) }
@@ -55,10 +72,14 @@ struct NowHead: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    private var hasWay: Bool { guidance.metres != nil || guidance.second != nil || guidance.toward != nil || (guidance.line != nil && (!guidance.isAlarm || guidance.action == .noTime)) }
+    private var hasWay: Bool {
+        guidance.metres != nil || guidance.second != nil || guidance
+            .toward != nil || (guidance.line != nil && (!guidance.isAlarm || guidance.action == .noTime))
+    }
     private var hasTimes: Bool {
         let g = guidance
-        return g.departure != nil || g.leaves != nil || g.stopsText != nil || g.arrivesAt != nil || g.late >= 2 || g.timetable
+        return g.departure != nil || g.leaves != nil || g.stopsText != nil || g.arrivesAt != nil || g.late >= 2 || g
+            .timetable
     }
 }
 

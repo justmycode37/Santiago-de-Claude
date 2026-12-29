@@ -35,7 +35,13 @@ nonisolated extension StationRouter {
     static func placeName(_ s: String) -> String {
         guard AppText.language != .english else { return s }
         let low = s.trimmingCharacters(in: .whitespaces).lowercased()
-        if let n = after("level ", low), n.wholeMatch(of: #/[+\-−]?\d+/#) != nil { return String(localized: "Level \(SignedNumber.kept(n, isRightToLeft: AppText.language.isRightToLeft))") }
+        if let n = after("level ", low),
+           n
+               .wholeMatch(of: #/[+\-−]?\d+/#) !=
+               nil
+        {
+            return String(localized: "Level \(SignedNumber.kept(n, isRightToLeft: AppText.language.isRightToLeft))")
+        }
         return word(low.hasPrefix("the ") ? String(low.dropFirst(4)) : low) ?? s
     }
 
@@ -43,14 +49,21 @@ nonisolated extension StationRouter {
     static func said(_ place: String) -> String {
         guard AppText.language != .english else { return place }
         let parts = place.components(separatedBy: " and ").map { p -> String in
-            if let n = after("platform ", p), n.allSatisfy({ $0.isNumber || $0 == "/" }) { return String(localized: "platform \(n)") }
-            if let n = after("level ", p) { return String(localized: "level \(SignedNumber.kept(n, isRightToLeft: AppText.language.isRightToLeft))") }
+            if let n = after("platform ", p),
+               n.allSatisfy({ $0.isNumber || $0 == "/" }) { return String(localized: "platform \(n)") }
+            if let n = after("level ", p) {
+                return String(localized: "level \(SignedNumber.kept(n, isRightToLeft: AppText.language.isRightToLeft))")
+            }
             let bare = after("the ", p) ?? p
             return word(bare.lowercased()) ?? bare
         }
         return parts.dropFirst().reduce(parts[0]) { String(localized: "\($0) and \($1)") }
     }
-    private static func after(_ start: String, _ s: String) -> String? { s.hasPrefix(start) ? String(s.dropFirst(start.count)) : nil }
+    private static func after(_ start: String,
+                              _ s: String) -> String?
+    {
+        s.hasPrefix(start) ? String(s.dropFirst(start.count)) : nil
+    }
 
     private static func word(_ s: String) -> String? {
         switch s {
@@ -97,14 +110,21 @@ nonisolated extension StationRouter {
     enum Prep: Sendable { case along, across, through }
 
     static func sectorText(_ names: [String]) -> String {
-        names.count == 1 ? String(localized: "sector \(names[0])") : String(localized: "sectors \(names[0])–\(names[names.count - 1])")
+        names
+            .count == 1 ? String(localized: "sector \(names[0])") :
+            String(localized: "sectors \(names[0])–\(names[names.count - 1])")
     }
 
     /// "through the underpass", "along platform 7 to sector B".
     static func whereText(_ place: (text: String, prep: Prep)?, sectors: [String]?) -> String? {
         let to = sectors.map(sectorText)
         guard let place else {
-            return sectors.map { s in s.count == 1 ? String(localized: "to sector \(s[0])") : String(localized: "to sectors \(s[0])–\(s[s.count - 1])") }
+            return sectors
+                .map { s in
+                    s
+                        .count == 1 ? String(localized: "to sector \(s[0])") :
+                        String(localized: "to sectors \(s[0])–\(s[s.count - 1])")
+                }
         }
         let p = said(place.text)
         switch (place.prep, to) {
@@ -141,21 +161,29 @@ nonisolated extension StationRouter {
     static func changeText(_ turn: Turn?, _ kind: String, few: Bool, dir: String?, to place: String?) -> String {
         let p = place.map(said), up = dir == "up"
         let act: String = switch (kind, dir == nil, p) {
-        case ("stairs", false, _) where few: up ? String(localized: "take the steps up") : String(localized: "take the steps down")
+        case ("stairs", false, _)
+            where few: up ? String(localized: "take the steps up") : String(localized: "take the steps down")
         case ("stairs", true, _) where few: String(localized: "take the steps")
-        case ("stairs", false, let p?): up ? String(localized: "take the stairs up to \(p)") : String(localized: "take the stairs down to \(p)")
-        case ("stairs", false, nil): up ? String(localized: "take the stairs up") : String(localized: "take the stairs down")
+        case ("stairs", false, let p?): up ? String(localized: "take the stairs up to \(p)") :
+            String(localized: "take the stairs down to \(p)")
+        case ("stairs", false, nil): up ? String(localized: "take the stairs up") :
+            String(localized: "take the stairs down")
         case ("stairs", true, let p?): String(localized: "take the stairs to \(p)")
         case ("stairs", true, nil): String(localized: "take the stairs")
-        case ("escalator", false, let p?): up ? String(localized: "take the escalator up to \(p)") : String(localized: "take the escalator down to \(p)")
-        case ("escalator", false, nil): up ? String(localized: "take the escalator up") : String(localized: "take the escalator down")
+        case ("escalator", false, let p?): up ? String(localized: "take the escalator up to \(p)") :
+            String(localized: "take the escalator down to \(p)")
+        case ("escalator", false, nil): up ? String(localized: "take the escalator up") :
+            String(localized: "take the escalator down")
         case ("escalator", true, let p?): String(localized: "take the escalator to \(p)")
         case ("escalator", true, nil): String(localized: "take the escalator")
-        case ("elevator", false, let p?): up ? String(localized: "take the lift up to \(p)") : String(localized: "take the lift down to \(p)")
-        case ("elevator", false, nil): up ? String(localized: "take the lift up") : String(localized: "take the lift down")
+        case ("elevator", false, let p?): up ? String(localized: "take the lift up to \(p)") :
+            String(localized: "take the lift down to \(p)")
+        case ("elevator", false, nil): up ? String(localized: "take the lift up") :
+            String(localized: "take the lift down")
         case ("elevator", true, let p?): String(localized: "take the lift to \(p)")
         case ("elevator", true, nil): String(localized: "take the lift")
-        case (_, false, let p?): up ? String(localized: "take the ramp up to \(p)") : String(localized: "take the ramp down to \(p)")
+        case (_, false, let p?): up ? String(localized: "take the ramp up to \(p)") :
+            String(localized: "take the ramp down to \(p)")
         case (_, false, nil): up ? String(localized: "take the ramp up") : String(localized: "take the ramp down")
         case (_, true, let p?): String(localized: "take the ramp to \(p)")
         case (_, true, nil): String(localized: "take the ramp")
@@ -172,7 +200,8 @@ nonisolated extension StationRouter {
 
     struct Hindrances: OptionSet, Sendable {
         let rawValue: Int
-        static let stairs = Hindrances(rawValue: 1), escalator = Hindrances(rawValue: 2), unsuitable = Hindrances(rawValue: 4), steep = Hindrances(rawValue: 8)
+        static let stairs = Hindrances(rawValue: 1), escalator = Hindrances(rawValue: 2),
+                   unsuitable = Hindrances(rawValue: 4), steep = Hindrances(rawValue: 8)
     }
     /// "No step-free way here: this route has stairs and an escalator."
     static func relaxedSentence(_ h: Hindrances, wheelchair: Bool, stepFree: Bool) -> String {
@@ -183,14 +212,21 @@ nonisolated extension StationRouter {
         if h.contains(.steep) { what.append(String(localized: "a steep slope")) }
         let list = what.dropFirst().reduce(what.first ?? "") { String(localized: "\($0) and \($1)") }
         if wheelchair { return String(localized: "No wheelchair-accessible way here: this route has \(list).") }
-        return stepFree ? String(localized: "No step-free way here: this route has \(list).") : String(localized: "No way here without escalators: this route has \(list).")
+        return stepFree ? String(localized: "No step-free way here: this route has \(list).") :
+            String(localized: "No way here without escalators: this route has \(list).")
     }
 
     /// "8 Dec".
     static func fmtDay(_ s: String?) -> String {
-        guard let d = Station3D.Closure.validDay(s), let m = Int(d.dropFirst(5).prefix(2)), let day = Int(d.suffix(2)), (1...12).contains(m) else { return "" }
+        guard let d = Station3D.Closure.validDay(s), let m = Int(d.dropFirst(5).prefix(2)), let day = Int(d.suffix(2)),
+              (1 ... 12).contains(m) else { return "" }
         guard AppText.language == .english else {
-            let date = Calendar(identifier: .gregorian).date(from: DateComponents(year: Int(d.prefix(4)), month: m, day: day, hour: 12))
+            let date = Calendar(identifier: .gregorian).date(from: DateComponents(
+                year: Int(d.prefix(4)),
+                month: m,
+                day: day,
+                hour: 12
+            ))
             return date?.formatted(.dateTime.day().month(.abbreviated).locale(AppText.locale)) ?? ""
         }
         return "\(day) \(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m - 1])"
@@ -203,9 +239,12 @@ nonisolated extension StationRouter {
         let part = o.what != "stop" && o.what != "entrance" && o.what != "area", name = o.name.map(placeName)
         var what: String
         switch (o.what, o.kind) {
-        case ("stop", _): what = o.ref.flatMap { $0.isEmpty ? nil : Berth(o.mode).named($0) } ?? String(localized: "This stop")
-        case ("entrance", _): what = name.map { String(localized: "The entrance \($0)") } ?? String(localized: "This entrance")
-        case ("area", _): what = name ?? o.ref.map { String(localized: "Platform \($0)") } ?? String(localized: "Part of the station")
+        case ("stop", _): what = o.ref
+            .flatMap { $0.isEmpty ? nil : Berth(o.mode).named($0) } ?? String(localized: "This stop")
+        case ("entrance", _): what = name
+            .map { String(localized: "The entrance \($0)") } ?? String(localized: "This entrance")
+        case ("area", _): what = name ?? o.ref
+            .map { String(localized: "Platform \($0)") } ?? String(localized: "Part of the station")
         case (_, "stairs"): what = String(localized: "The stairs")
         case (_, "escalator"): what = String(localized: "The escalator")
         case (_, "elevator"): what = String(localized: "The lift")
@@ -217,7 +256,9 @@ nonisolated extension StationRouter {
             if o.what == "edge" { what = String(localized: "\(what) on the way") }
         }
         let are = o.kind == "stairs" && (o.what == "connector" || o.what == "edge")
-        guard let until = o.until.map(fmtDay) else { return are ? String(localized: "\(what) are closed.") : String(localized: "\(what) is closed.") }
-        return are ? String(localized: "\(what) are closed, reopens on \(until).") : String(localized: "\(what) is closed, reopens on \(until).")
+        guard let until = o.until.map(fmtDay)
+        else { return are ? String(localized: "\(what) are closed.") : String(localized: "\(what) is closed.") }
+        return are ? String(localized: "\(what) are closed, reopens on \(until).") :
+            String(localized: "\(what) is closed, reopens on \(until).")
     }
 }

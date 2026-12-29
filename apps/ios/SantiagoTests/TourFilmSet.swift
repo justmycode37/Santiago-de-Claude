@@ -23,7 +23,9 @@ struct FilmSet: Decodable {
         device = gpu.device
         program = try await gpu.pipeline(gpu.library(Self.source), "setVertex", "setFragment")
     }
-    func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool { false }
+    func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
+        false
+    }
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ f: WorldFrame, _ world: WorldContext) {
         guard pass == .solid, count > 0, let program, let corners else { return }
@@ -43,28 +45,82 @@ struct FilmSet: Decodable {
         (frame, foot) = (way.zero, way.sea(0))
         let foot = foot
         /// Metres along, to the right, and above the rails.
-        func at(_ s: Double, _ right: Double, _ up: Double) -> SIMD3<Float> { SIMD3<Float>(way.rail(s, right: right, up: up) - SIMD3(0, 0, foot)) }
-        func quad(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, _ d: SIMD3<Float>, _ t: Tone) { for p in [a, b, c, a, c, d] { out.append(SIMD4(p, t.rawValue)) } }
+        func at(_ s: Double, _ right: Double, _ up: Double) -> SIMD3<Float> {
+            SIMD3<Float>(way.rail(
+                s,
+                right: right,
+                up: up
+            ) - SIMD3(0, 0, foot))
+        }
+        func quad(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, _ d: SIMD3<Float>, _ t: Tone) {
+            for p in [
+                a,
+                b,
+                c,
+                a,
+                c,
+                d
+            ] { out.append(SIMD4(p, t.rawValue)) }
+        }
         /// Something long: from one place along to another, between two sides, with its upper edge and its foot.
-        func beam(_ s: Double, _ e: Double, _ l: Double, _ r: Double, _ top: Double, _ low: Double, _ t: Tone, ends: Bool = false) {
+        func beam(
+            _ s: Double,
+            _ e: Double,
+            _ l: Double,
+            _ r: Double,
+            _ top: Double,
+            _ low: Double,
+            _ t: Tone,
+            ends: Bool = false
+        ) {
             quad(at(s, l, top), at(e, l, top), at(e, r, top), at(s, r, top), t)
             quad(at(s, l, low), at(e, l, low), at(e, l, top), at(s, l, top), t)
             quad(at(s, r, top), at(e, r, top), at(e, r, low), at(s, r, low), t)
-            if ends { quad(at(s, l, low), at(s, l, top), at(s, r, top), at(s, r, low), t); quad(at(e, l, low), at(e, l, top), at(e, r, top), at(e, r, low), t) }
+            if ends { quad(at(s, l, low), at(s, l, top), at(s, r, top), at(s, r, low), t); quad(
+                at(e, l, low),
+                at(e, l, top),
+                at(e, r, top),
+                at(e, r, low),
+                t
+            ) }
         }
         /// A metre of rail: a bright band where the wheels run, its head, the thin web under it, its foot.
         func rail(_ s: Double, _ x: Double) {
             quad(at(s, x - 0.022, 0), at(s + 1, x - 0.022, 0), at(s + 1, x + 0.022, 0), at(s, x + 0.022, 0), .steel)
-            for k in [-1.0, 1.0] { for (a, b, t) in [((0.022, 0.0), (0.036, -0.006), Tone.rail), ((0.036, -0.006), (0.034, -0.04), .rail), ((0.034, -0.04), (0.009, -0.05), .web), ((0.009, -0.05), (0.012, -0.145), .web), ((0.012, -0.145), (0.07, -0.165), .rail)] {
-                quad(at(s, x + k * a.0, a.1), at(s + 1, x + k * a.0, a.1), at(s + 1, x + k * b.0, b.1), at(s, x + k * b.0, b.1), t)
+            for k in [-1.0, 1.0] { for (a, b, t) in [
+                ((0.022, 0.0), (0.036, -0.006), Tone.rail),
+                ((0.036, -0.006), (0.034, -0.04), .rail),
+                ((0.034, -0.04), (0.009, -0.05), .web),
+                ((0.009, -0.05), (0.012, -0.145), .web),
+                ((0.012, -0.145), (0.07, -0.165), .rail)
+            ] {
+                quad(
+                    at(s, x + k * a.0, a.1),
+                    at(s + 1, x + k * a.0, a.1),
+                    at(s + 1, x + k * b.0, b.1),
+                    at(s, x + k * b.0, b.1),
+                    t
+                )
             } }
         }
         if let b = set.bed, b.count == 4 {
             let tracks = set.tracks ?? [0], top = -0.24
             for s in stride(from: b[0], to: b[1], by: 1) {
                 quad(at(s, b[2], top), at(s + 1, b[2], top), at(s + 1, b[3], top), at(s, b[3], top), .ballast)
-                quad(at(s, b[2] - 2.4, top - 1.6), at(s + 1, b[2] - 2.4, top - 1.6), at(s + 1, b[2], top), at(s, b[2], top), .ballast)
-                quad(at(s, b[3], top), at(s + 1, b[3], top), at(s + 1, b[3] + 2.4, top - 1.6), at(s, b[3] + 2.4, top - 1.6), .ballast)
+                quad(
+                    at(s, b[2] - 2.4, top - 1.6),
+                    at(s + 1, b[2] - 2.4, top - 1.6),
+                    at(s + 1, b[2], top),
+                    at(s, b[2], top),
+                    .ballast
+                )
+                quad(
+                    at(s, b[3], top),
+                    at(s + 1, b[3], top),
+                    at(s + 1, b[3] + 2.4, top - 1.6),
+                    at(s, b[3] + 2.4, top - 1.6),
+                    .ballast
+                )
                 for t in tracks { for x in [-0.7525, 0.7525] { rail(s, t + x) } }
             }
             if let h = set.bank {
@@ -83,35 +139,77 @@ struct FilmSet: Decodable {
                     out += [c[0], c[1], c[2], c[0], c[2], c[3]]
                 } }
             }
-            for s in stride(from: b[0], to: b[1], by: 0.6) { for t in tracks { beam(s, s + 0.26, t - 1.3, t + 1.3, -0.16, top - 0.1, .sleeper, ends: true) } }
+            for s in stride(from: b[0], to: b[1], by: 0.6) { for t in tracks { beam(
+                s,
+                s + 0.26,
+                t - 1.3,
+                t + 1.3,
+                -0.16,
+                top - 0.1,
+                .sleeper,
+                ends: true
+            ) } }
         }
         if let s = set.portal {
             // An arch of cut stones, a little out of the rock, and the dark behind it.
             let wide = 2.35, high = 3.3, rim = 0.75, back = 14.0, parts = 11
-            func inner(_ i: Int) -> (Double, Double) { (wide * cos(Double(i) / Double(parts) * .pi), high + wide * sin(Double(i) / Double(parts) * .pi)) }
-            func outer(_ i: Int) -> (Double, Double) { ((wide + rim) * cos(Double(i) / Double(parts) * .pi), high + (wide + rim) * sin(Double(i) / Double(parts) * .pi)) }
+            func inner(_ i: Int) -> (Double, Double) {
+                (
+                    wide * cos(Double(i) / Double(parts) * .pi),
+                    high + wide * sin(Double(i) / Double(parts) * .pi)
+                )
+            }
+            func outer(_ i: Int) -> (Double, Double) {
+                (
+                    (wide + rim) * cos(Double(i) / Double(parts) * .pi),
+                    high + (wide + rim) * sin(Double(i) / Double(parts) * .pi)
+                )
+            }
             /// One stone: its four corners across the track, its face, and what goes into the rock.
-            func stone(_ a: (Double, Double), _ b: (Double, Double), _ c: (Double, Double), _ d: (Double, Double), _ t: Tone) {
+            func stone(
+                _ a: (Double, Double),
+                _ b: (Double, Double),
+                _ c: (Double, Double),
+                _ d: (Double, Double),
+                _ t: Tone
+            ) {
                 quad(at(s, a.0, a.1), at(s, b.0, b.1), at(s, c.0, c.1), at(s, d.0, d.1), t)
                 quad(at(s, b.0, b.1), at(s + back, b.0, b.1), at(s + back, c.0, c.1), at(s, c.0, c.1), .stone)
                 quad(at(s, a.0, a.1), at(s + 0.6, a.0, a.1), at(s + 0.6, d.0, d.1), at(s, d.0, d.1), .joint)
             }
             for side in [-1.0, 1.0] {
                 let courses = 5, low = -1.6
-                for i in 0..<courses {
-                    let y = low + (high - low) * Double(i) / Double(courses), z = low + (high - low) * Double(i + 1) / Double(courses)
-                    stone((side * wide, y), (side * (wide + rim), y), (side * (wide + rim), z), (side * wide, z), i % 2 == 0 ? .stone : .joint)
+                for i in 0 ..< courses {
+                    let y = low + (high - low) * Double(i) / Double(courses),
+                        z = low + (high - low) * Double(i + 1) / Double(courses)
+                    stone(
+                        (side * wide, y),
+                        (side * (wide + rim), y),
+                        (side * (wide + rim), z),
+                        (side * wide, z),
+                        i % 2 == 0 ? .stone : .joint
+                    )
                 }
             }
-            for i in 0..<parts { stone(inner(i), outer(i), outer(i + 1), inner(i + 1), i % 2 == 0 ? .stone : .joint) }
+            for i in 0 ..< parts { stone(inner(i), outer(i), outer(i + 1), inner(i + 1), i % 2 == 0 ? .stone : .joint) }
             // (what drives in is gone behind it)
             let middle = at(s + 0.6, 0, high)
-            func dark(_ a: (Double, Double), _ b: (Double, Double)) { for p in [middle, at(s + 0.6, a.0, a.1), at(s + 0.6, b.0, b.1)] { out.append(SIMD4(p, Tone.dark.rawValue)) } }
-            for i in 0..<parts { dark(inner(i), inner(i + 1)) }
+            func dark(_ a: (Double, Double), _ b: (Double, Double)) {
+                for p in [
+                    middle,
+                    at(s + 0.6, a.0, a.1),
+                    at(s + 0.6, b.0, b.1)
+                ] { out.append(SIMD4(p, Tone.dark.rawValue)) }
+            }
+            for i in 0 ..< parts { dark(inner(i), inner(i + 1)) }
             dark((-wide, high), (-wide, -1.6)); dark((-wide, -1.6), (wide, -1.6)); dark((wide, -1.6), (wide, high))
         }
         guard !out.isEmpty else { return }
-        corners = device.makeBuffer(bytes: out, length: out.count * MemoryLayout<SIMD4<Float>>.stride, options: .storageModeShared)
+        corners = device.makeBuffer(
+            bytes: out,
+            length: out.count * MemoryLayout<SIMD4<Float>>.stride,
+            options: .storageModeShared
+        )
         count = out.count
     }
 
@@ -137,11 +235,23 @@ struct FilmSet: Decodable {
 enum FilmHouses {
     static let source: String = {
         var s = BuildingShader.source
-        func put(_ new: String, after old: String) { precondition(s.components(separatedBy: old).count == 2, "the houses' shader has changed: \(old)"); s = s.replacingOccurrences(of: old, with: old + new) }
-        func put(_ new: String, before old: String) { precondition(s.components(separatedBy: old).count == 2, "the houses' shader has changed: \(old)"); s = s.replacingOccurrences(of: old, with: new + old) }
+        func put(_ new: String, after old: String) {
+            precondition(
+                s.components(separatedBy: old).count == 2,
+                "the houses' shader has changed: \(old)"
+            ); s = s.replacingOccurrences(of: old, with: old + new)
+        }
+        func put(_ new: String, before old: String) {
+            precondition(
+                s.components(separatedBy: old).count == 2,
+                "the houses' shader has changed: \(old)"
+            ); s = s.replacingOccurrences(of: old, with: new + old)
+        }
         put("\n        float along, top [[flat]], key [[flat]];", after: "float tint [[flat]], isStation [[flat]];")
-        put("\n        o.along = dot(float2(c.x, c.y) * 0.1, normalize(float2(-o.n.y, o.n.x) + 1e-5)); o.top = info.top - info.foot; o.key = float(info.key & 1023);",
-            after: "o.tint = float((info.key * 2654435761u) >> 24) / 255 - 0.5;")
+        put(
+            "\n        o.along = dot(float2(c.x, c.y) * 0.1, normalize(float2(-o.n.y, o.n.x) + 1e-5)); o.top = info.top - info.foot; o.key = float(info.key & 1023);",
+            after: "o.tint = float((info.key * 2654435761u) >> 24) / 255 - 0.5;"
+        )
         put("""
         if (abs(n.z) < 0.2 && in.top > 4) {
             float2 at = float2(in.along / 2.7 + in.key * 0.137, (in.height - 1.0) / 3.0), cell = floor(at), f = at - cell, px = max(fwidth(at), 1e-4);

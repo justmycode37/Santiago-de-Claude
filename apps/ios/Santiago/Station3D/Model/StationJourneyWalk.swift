@@ -9,9 +9,20 @@ nonisolated struct StationJourneyWalk: Hashable, Sendable {
         var text: String
         /// "stairs", "lift", "escalator", "ramp"; nil on the flat.
         var connector: String?
-        init(coords: [CLLocationCoordinate2D], text: String, connector: String? = nil) { self.coords = coords; self.text = text; self.connector = connector }
-        static func == (a: Direction, b: Direction) -> Bool { a.text == b.text && a.connector == b.connector && StationJourneyWalk.same(a.coords, b.coords) }
-        func hash(into h: inout Hasher) { h.combine(text); h.combine(coords.count) }
+        init(coords: [CLLocationCoordinate2D], text: String, connector: String? = nil) {
+            self.coords = coords; self.text = text; self.connector = connector
+        }
+        static func == (a: Direction,
+                        b: Direction) -> Bool
+        {
+            a.text == b.text && a.connector == b.connector && StationJourneyWalk.same(
+                a.coords,
+                b.coords
+            )
+        }
+        func hash(into h: inout Hasher) {
+            h.combine(text); h.combine(coords.count)
+        }
     }
     struct Part: Hashable, Sendable {
         var coords: [CLLocationCoordinate2D]
@@ -23,13 +34,27 @@ nonisolated struct StationJourneyWalk: Hashable, Sendable {
         /// The straight line at its end starts at this point, the one at its start ends at that one.
         var approxFrom: Int?
         var approxTo: Int?
-        init(coords: [CLLocationCoordinate2D], levels: [Double?] = [], directions: [Direction] = [], approx: Bool = false, approxFrom: Int? = nil, approxTo: Int? = nil) {
-            self.coords = coords; self.levels = levels; self.directions = directions; self.approx = approx; self.approxFrom = approxFrom; self.approxTo = approxTo
+        init(
+            coords: [CLLocationCoordinate2D],
+            levels: [Double?] = [],
+            directions: [Direction] = [],
+            approx: Bool = false,
+            approxFrom: Int? = nil,
+            approxTo: Int? = nil
+        ) {
+            self.coords = coords; self.levels = levels; self.directions = directions; self.approx = approx; self
+                .approxFrom = approxFrom; self.approxTo = approxTo
         }
         static func == (a: Part, b: Part) -> Bool {
-            a.approx == b.approx && a.approxFrom == b.approxFrom && a.approxTo == b.approxTo && a.levels == b.levels && a.directions == b.directions && StationJourneyWalk.same(a.coords, b.coords)
+            a.approx == b.approx && a.approxFrom == b.approxFrom && a.approxTo == b.approxTo && a.levels == b
+                .levels && a.directions == b.directions && StationJourneyWalk.same(
+                    a.coords,
+                    b.coords
+                )
         }
-        func hash(into h: inout Hasher) { h.combine(coords.count); h.combine(levels); h.combine(directions) }
+        func hash(into h: inout Hasher) {
+            h.combine(coords.count); h.combine(levels); h.combine(directions)
+        }
     }
     var parts: [Part]
     /// The walk leads to a train here (its last stretch in the station is shown), else from one (its first).
@@ -46,7 +71,13 @@ nonisolated struct StationJourneyWalk: Hashable, Sendable {
     func route(in model: Station3D.Model, fallbackLevel: Double = 0) -> StationRouter.Route? {
         typealias XYL = Station3D.XYL
         let box = model.bbox
-        func lerp(_ a: XYL, _ b: XYL, _ t: Double) -> XYL { XYL(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.level + t * (b.level - a.level)) }
+        func lerp(_ a: XYL, _ b: XYL, _ t: Double) -> XYL {
+            XYL(
+                a.x + t * (b.x - a.x),
+                a.y + t * (b.y - a.y),
+                a.level + t * (b.level - a.level)
+            )
+        }
         func clip(_ a: XYL, _ b: XYL) -> (start: XYL, end: XYL, exits: Bool)? {
             var lo = 0.0, hi = 1.0
             for (s, d, mn, mx) in [(a.x, b.x - a.x, box.x - 12, box.z + 12), (a.y, b.y - a.y, box.y - 12, box.w + 12)] {
@@ -58,7 +89,9 @@ nonisolated struct StationJourneyWalk: Hashable, Sendable {
         }
         var directions: [Direction] = []
         var runs: [[Piece]] = [], run: [Piece] = []
-        func endRun() { if !run.isEmpty { runs.append(run) }; run = [] }
+        func endRun() {
+            if !run.isEmpty { runs.append(run) }; run = []
+        }
         for part in parts {
             let first = part.approxTo ?? 0, last = part.approxFrom ?? part.coords.count - 1
             if part.approx || last <= first { endRun(); continue }
@@ -74,23 +107,32 @@ nonisolated struct StationJourneyWalk: Hashable, Sendable {
                     byEdge[Pair(a: a.longitude, b: a.latitude, c: b.longitude, d: b.latitude)] = id
                 }
             }
-            func levelAt(_ i: Int) -> Double? { i < part.levels.count ? part.levels[i] : nil }
-            var level = (first...last).lazy.compactMap(levelAt).first ?? run.last?.end.level ?? fallbackLevel
+            func levelAt(_ i: Int) -> Double? {
+                i < part.levels.count ? part.levels[i] : nil
+            }
+            var level = (first ... last).lazy.compactMap(levelAt).first ?? run.last?.end.level ?? fallbackLevel
             func point(_ i: Int) -> XYL {
                 level = levelAt(i) ?? level
                 let p = model.toLocal(part.coords[i])
                 return XYL(p.x, p.y, level)
             }
             var a = point(first)
-            for i in first..<last {
+            for i in first ..< last {
                 let b = point(i + 1), seg = clip(a, b)
                 a = b
                 guard let seg else { endRun(); continue }
-                if let prev = run.last?.end, hypot(prev.x - seg.start.x, prev.y - seg.start.y) > 0.05 || abs(prev.level - seg.start.level) > 0.001 { endRun() }
+                if let prev = run.last?.end,
+                   hypot(prev.x - seg.start.x, prev.y - seg.start.y) > 0.05 || abs(prev.level - seg.start.level) >
+                   0.001 { endRun() }
                 if hypot(seg.start.x - seg.end.x, seg.start.y - seg.end.y) > 0.01 || seg.start.level != seg.end.level {
                     let c = part.coords[i], n = part.coords[i + 1]
                     run.append(Piece(start: seg.start, end: seg.end,
-                                     direction: byEdge[Pair(a: c.longitude, b: c.latitude, c: n.longitude, d: n.latitude)] ?? byPoint[Pair(a: c.longitude, b: c.latitude, c: 0, d: 0)]))
+                                     direction: byEdge[Pair(
+                                         a: c.longitude,
+                                         b: c.latitude,
+                                         c: n.longitude,
+                                         d: n.latitude
+                                     )] ?? byPoint[Pair(a: c.longitude, b: c.latitude, c: 0, d: 0)]))
                 }
                 if seg.exits { endRun() }
             }
@@ -113,19 +155,50 @@ nonisolated struct StationJourneyWalk: Hashable, Sendable {
             repeat {
                 let p = path[i]
                 i += 1
-                let dz = model.z(p.end.level) - model.z(p.start.level), flat = hypot(p.end.x - p.start.x, p.end.y - p.start.y)
+                let dz = model.z(p.end.level) - model.z(p.start.level), flat = hypot(
+                    p.end.x - p.start.x,
+                    p.end.y - p.start.y
+                )
                 dists.append(dists[dists.count - 1] + (kind == .elevator ? 0 : hypot(flat, dz)))
             } while i < path.count && path[i].direction == direction
             let level = points[from].level, toLevel = points[i].level, len = dists[i] - dists[from]
             let s = kind == .elevator ? 15 : len / 1.3
             seconds += s
             let text = direction.map { directions[$0].text } ?? ""
-            steps.append(.init(kind: kind, from: from, to: i, level: level, toLevel: toLevel, dir: toLevel == level ? nil : toLevel > level ? "up" : "down",
-                               len: Int(StationRouter.jsRound(len)), seconds: Int(StationRouter.jsRound(s)), text: text.isEmpty ? String(localized: "Follow the walking route") : text))
+            steps.append(.init(
+                kind: kind,
+                from: from,
+                to: i,
+                level: level,
+                toLevel: toLevel,
+                dir: toLevel == level ? nil : toLevel > level ? "up" : "down",
+                len: Int(StationRouter.jsRound(len)),
+                seconds: Int(StationRouter.jsRound(s)),
+                text: text.isEmpty ? String(localized: "Follow the walking route") : text
+            ))
         }
         let end = points.count - 1, level = points[end].level
-        steps.append(.init(kind: .arrive, from: end, to: end, level: level, toLevel: level, dir: nil, len: 0, seconds: 0, text: String(localized: "Arrive at the end of the station walk")))
-        return .init(points: points, nodes: [], length: Int(StationRouter.jsRound(dists[end])), seconds: Int(StationRouter.jsRound(seconds)), steps: steps,
-                     dists: dists, edges: path.map { _ in -1 }, fromDist: 0, toDist: 0)
+        steps.append(.init(
+            kind: .arrive,
+            from: end,
+            to: end,
+            level: level,
+            toLevel: level,
+            dir: nil,
+            len: 0,
+            seconds: 0,
+            text: String(localized: "Arrive at the end of the station walk")
+        ))
+        return .init(
+            points: points,
+            nodes: [],
+            length: Int(StationRouter.jsRound(dists[end])),
+            seconds: Int(StationRouter.jsRound(seconds)),
+            steps: steps,
+            dists: dists,
+            edges: path.map { _ in -1 },
+            fromDist: 0,
+            toDist: 0
+        )
     }
 }

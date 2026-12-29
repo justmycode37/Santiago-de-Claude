@@ -122,15 +122,5 @@
         }
       ]
     }
-  },
-  "differs": [
-    {
-      "app": "android",
-      "at": "opened.alerts",
-      "shows": [
-        "A ride on this journey is cancelled."
-      ],
-      "known": "android-why-not"
-    }
-  ]
+  }
 }

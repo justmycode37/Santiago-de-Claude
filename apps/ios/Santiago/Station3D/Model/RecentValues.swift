@@ -5,7 +5,9 @@ nonisolated struct RecentValues<Value> {
     /// The names, the one asked for last at the end.
     private var order: [String] = []
 
-    init(limit: Int) { self.limit = max(1, limit) }
+    init(limit: Int) {
+        self.limit = max(1, limit)
+    }
 
     var count: Int { values.count }
 

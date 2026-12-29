@@ -1,4 +1,5 @@
 """python3 -m unittest discover -s apps/ios/scripts -p 'test_make_*.py' — without a network."""
+
 import importlib.util, json, pathlib, tempfile, unittest
 
 spec = importlib.util.spec_from_file_location("overview", pathlib.Path(__file__).with_name("make-land-overview.py"))
@@ -8,6 +9,7 @@ spec.loader.exec_module(overview)
 
 class Service:
     """swisstopo's service, with every tile of a level but `none`."""
+
     def __init__(self, day="20270101", none=(), refuses=None):
         self.day, self.none, self.refuses, self.asked = day, set(none), refuses, []
 

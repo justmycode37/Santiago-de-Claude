@@ -42,6 +42,7 @@ import app.omniroute.santiago.board.BoardingCoaches
 import app.omniroute.santiago.i18n.instructionText
 import app.omniroute.santiago.stations.StationPoint
 import app.omniroute.santiago.stations.StationRouter
+import app.omniroute.santiago.tracking.followStopLabel
 import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.tr
 import kante.v1.AlertKind
@@ -51,8 +52,10 @@ import kante.v1.Quay
 import kante.v1.RideLeg
 import kotlin.math.roundToInt
 
-/** Unavailable actions stay out of the sheet. Leg and walking step indices always correspond
- * to the underlying protocol message, even when through-service rides are grouped. */
+/**
+ * Unavailable actions stay out of the sheet. Leg and walking step indices always correspond to the underlying protocol
+ * message, even when through-service rides are grouped.
+ */
 data class JourneyActions(
     val onFollow: (() -> Unit)? = null,
     val onShare: (() -> Unit)? = null,
@@ -73,8 +76,10 @@ data class JourneyActions(
     val boarding: BoardingFormationSource? = null,
     /** Opens the station 3D view at a boarding platform with the coaches the ride's strip shows (null: none known). */
     val onPlatform3D: ((Quay, BoardingCoaches?) -> Unit)? = null,
-    /** Like [onStationWalk], with the coaches of the train boarded after the change (null: none known); used in
-     *  place of it when set. */
+    /**
+     * Like [onStationWalk], with the coaches of the train boarded after the change (null: none known); used in place of
+     * it when set.
+     */
     val onStationWalkBoarding: ((Quay, Quay, BoardingCoaches?) -> Unit)? = null,
     val stationWalkPrefs: StationRouter.Prefs? = null,
     /** Viable startable alternative already in the current plan when this journey cannot start. */
@@ -85,9 +90,11 @@ data class JourneyActions(
     val onReplan: (() -> Unit)? = null,
 )
 
-/** Chrome pinning decisions for [JourneyDetails]. Mirrors mobile web `.kj` and `.sheet-scroll-all`
- *  (`index.html:1108-1120`, `apps/web/src/app/sheet.ts:202-209`), while keeping compact action buttons pinned
- *  on short sheets (e.g. 360x640 MID) when they leave ample vertical scrolling room. */
+/**
+ * Chrome pinning decisions for [JourneyDetails]. Mirrors mobile web `.kj` and `.sheet-scroll-all`
+ * (`index.html:1108-1120`, `apps/web/src/app/sheet.ts:202-209`), while keeping compact action buttons pinned on short
+ * sheets (e.g. 360x640 MID) when they leave ample vertical scrolling room.
+ */
 internal data class DetailsChromeLayout(
     val pinHeader: Boolean,
     val pinActions: Boolean,
@@ -140,9 +147,10 @@ internal fun decideDetailsChromeLayout(
     // 3. Compact height (e.g. 360x640 rest MID) or large font scale: scroll header + timeline + fare together
     //    (like web .sheet-scroll-all) while keeping Start & basic actions pinned at the bottom if compact.
     val maxPinnedActionsOnlyPx = (availableHeightPx * 0.36f).roundToInt()
-    if (hasActions &&
-        effectiveActionsPx <= maxPinnedActionsOnlyPx &&
-        availableHeightPx - effectiveActionsPx >= minScrollViewportPx
+    if (
+        hasActions &&
+            effectiveActionsPx <= maxPinnedActionsOnlyPx &&
+            availableHeightPx - effectiveActionsPx >= minScrollViewportPx
     ) {
         return DetailsChromeLayout(
             pinHeader = false,
@@ -177,7 +185,6 @@ fun JourneyDetails(
     onExpand: (() -> Unit)? = null,
     transferMarginS: Int = 0,
     fare: (@Composable () -> Unit)? = null,
-    onOwnTiming: (() -> Unit)? = null,
 ) {
     val kj = kjColors()
     val reducedMotion = reduceJourneyMotion()
@@ -187,40 +194,43 @@ fun JourneyDetails(
     val rides = remember(parts) { parts.filterIsInstance<Part.Ride>() }
     val ridesEmpty = rides.isEmpty()
     val firstRide = rides.firstOrNull()
-    val shelters = rememberShelters(lessOutside)
-    val outdoor = remember(journey, lessOutside, shelters) { journeyExposure(journey, lessOutside, shelters) }
+    val outdoor = remember(journey, lessOutside) { journeyExposure(journey, lessOutside) }
     val now = journeyNow()
     val cannotStart = remember(journey, changes, now) { journeyCannotStartReason(journey, changes, now) }
     val ended = cannotStart == JourneyCannotStartReason.ENDED
     val canStart = cannotStart == JourneyCannotStartReason.NONE
     val hasMissed = cannotStart == JourneyCannotStartReason.MISSED
-    val showBell = !following && actions.onReminder != null && (reminded || now < journey.dep && !journey.cancelled && !hasMissed)
+    val showBell = !following && actions.onReminder != null && (reminded || now < journey.dep && canStart)
     val aboard = journey.legsList.firstOrNull()?.let { it.hasRide() && it.ride.onboard } == true
-    val longWalkLegs = remember(journey) {
-        journey.alertsList
-            .filter { it.kind == AlertKind.ALERT_KIND_LONG_WALK && it.hasLeg() }
-            .mapTo(hashSetOf()) { it.leg }
-    }
+    val longWalkLegs =
+        remember(journey) {
+            journey.alertsList
+                .filter { it.kind == AlertKind.ALERT_KIND_LONG_WALK && it.hasLeg() }
+                .mapTo(hashSetOf()) { it.leg }
+        }
     val alerts = remember(journey, transferMarginS) { journey.detailAlerts(parts, changes, transferMarginS) }
     val paths = remember(parts) { previewPaths(parts) }
     var focusedLeg by rememberSaveable(journey.id, journey.legsCount, paths) { mutableIntStateOf(-1) }
     var focusedStep by rememberSaveable(journey.id, journey.legsCount, paths) { mutableIntStateOf(-1) }
-    val preview = actions.copy(
-        onLeg = actions.onLeg?.let { show ->
-            { index ->
-                focusedLeg = index
-                focusedStep = -1
-                show(index)
-            }
-        },
-        onStep = actions.onStep?.let { show ->
-            { index, step ->
-                focusedLeg = index
-                focusedStep = step
-                show(index, step)
-            }
-        },
-    )
+    val preview =
+        actions.copy(
+            onLeg =
+                actions.onLeg?.let { show ->
+                    { index ->
+                        focusedLeg = index
+                        focusedStep = -1
+                        show(index)
+                    }
+                },
+            onStep =
+                actions.onStep?.let { show ->
+                    { index, step ->
+                        focusedLeg = index
+                        focusedStep = step
+                        show(index, step)
+                    }
+                },
+        )
     val overview: () -> Unit = {
         focusedLeg = -1
         focusedStep = -1
@@ -229,80 +239,105 @@ fun JourneyDetails(
     }
 
     // Identify which transfers render as parallel ladders and which walk indices they absorb.
-    val ladderByTransferKey = remember(changes) {
-        changes.mapNotNull { change ->
-            val stops = sharedStops(change.before.legs.last())
-            if (stops.isNotEmpty()) change.key to stops else null
-        }.toMap()
-    }
-    val ladderBeforeRide = remember(changes, ladderByTransferKey) {
-        changes.mapNotNull { change ->
-            ladderByTransferKey[change.key]?.let { change.after.index to it }
-        }.toMap()
-    }
-    val ladderAfterRide = remember(changes, ladderByTransferKey) {
-        changes.mapNotNull { change ->
-            ladderByTransferKey[change.key]?.let { change.before.index to it }
-        }.toMap()
-    }
-    val absorbedWalks = remember(changes, ladderByTransferKey) {
-        buildSet {
-            for (change in changes) {
-                if (change.key in ladderByTransferKey) {
-                    change.walks.forEach { add(it.index) }
+    val ladderByTransferKey =
+        remember(changes) {
+            changes
+                .mapNotNull { change ->
+                    val stops = sharedStops(change.before.legs.last())
+                    if (stops.isNotEmpty()) change.key to stops else null
+                }
+                .toMap()
+        }
+    val ladderBeforeRide =
+        remember(changes, ladderByTransferKey) {
+            changes
+                .mapNotNull { change ->
+                    ladderByTransferKey[change.key]?.let { change.after.index to it }
+                }
+                .toMap()
+        }
+    val ladderAfterRide =
+        remember(changes, ladderByTransferKey) {
+            changes
+                .mapNotNull { change ->
+                    ladderByTransferKey[change.key]?.let { change.before.index to it }
+                }
+                .toMap()
+        }
+    val absorbedWalks =
+        remember(changes, ladderByTransferKey) {
+            buildSet {
+                for (change in changes) {
+                    if (change.key in ladderByTransferKey) {
+                        change.walks.forEach { add(it.index) }
+                    }
                 }
             }
         }
-    }
-    val singleWalkTransfer = remember(changes, ladderByTransferKey) {
-        changes.filter { it.key !in ladderByTransferKey && it.walks.size == 1 }
-            .associateBy { it.walks.single().index }
-    }
+    val singleWalkTransfer =
+        remember(changes, ladderByTransferKey) {
+            changes
+                .filter { it.key !in ladderByTransferKey && it.walks.size == 1 }
+                .associateBy { it.walks.single().index }
+        }
 
     val coachMap = rememberBoardingCoachMap(journey.id)
     val strips = remember(collapsed, coachMap) { BoardingStrips(active = !collapsed, coaches = coachMap) }
 
-    val durationText = shownDuration(journey.dep, journey.arr)
-    val modeSummary = if (ridesEmpty) {
-        if (journey.walkM > 0) distance(journey.walkM) + " " + tr("on foot") else tr("On foot")
-    } else {
-        changeLabel(rides.size - 1)
-    }
-    val outsideSummary = if (outdoor != null) {
-        " · " + phrase("{1} min outside", (outdoor.seconds / 60).roundToInt())
-    } else ""
-    val nights = swissDate(journey.arr).toEpochDay() - swissDate(journey.dep).toEpochDay()
+    val durationText = shownDuration(journey.dep, journey.shownArr)
+    val modeSummary =
+        if (ridesEmpty) {
+            if (journey.walkM > 0) distance(journey.walkM) + " " + tr("on foot") else tr("On foot")
+        } else {
+            changeLabel(rides.size - 1)
+        }
+    val outsideSummary =
+        if (outdoor != null) {
+            " · " + phrase("{1} min outside", (outdoor.seconds / 60).roundToInt())
+        } else ""
+    val nights = swissDate(journey.shownArr).toEpochDay() - swissDate(journey.dep).toEpochDay()
 
     val firstDep = journey.firstDepartureEpoch()
     val gone = !aboard && (firstDep - now) < -45
-    val delay = firstRide?.from?.delay(true)
+    val delay = journey.startDelay()
     val leftOut = journey.leftOut
-    val disruptedHeader = !aboard && (journey.cancelled || hasMissed || leftOut != null)
-    val headerActText = when {
-        ended -> tr("This journey has ended")
-        aboard && firstRide != null -> phrase("On board · get off at {1}", firstRide.to.quay.stationName)
-        journey.cancelled -> tr("Cancelled")
-        hasMissed -> tr("Missed")
-        leftOut != null -> tr("No longer stops at") + " " + leftOut
-        else -> departureMessage(journey, now)
-    }
-    val headerActColor = when {
-        ended -> kj.ink3
-        disruptedHeader -> kj.alarm
-        gone -> kj.ink3
-        aboard -> kj.ok
-        delay != null && delay > 0 -> kj.alarm
-        delay != null -> kj.ok
-        else -> kj.ink
-    }
+    val disruptedHeader = journey.cancelled || hasMissed || leftOut != null
+    val headerActText =
+        when {
+            ended -> tr("This journey has ended")
+            journey.cancelled -> tr("Cancelled")
+            hasMissed ->
+                changes
+                    .firstOrNull { it.missed }
+                    ?.after
+                    ?.let { late ->
+                        phrase("Not enough time to change at {1}", late.from.quay.stationName) +
+                            " · " +
+                            phrase("{1} leaves {2}", lineLabel(late.first.line), swissTime(late.from.departure))
+                    } ?: tr("Missed connection")
+            leftOut != null -> phrase("{1} no longer stops at {2}", lineLabel(leftOut.first.line), leftOut.second)
+            aboard && firstRide != null -> phrase("On board · get off at {1}", firstRide.to.quay.stationName)
+            else -> departureMessage(journey, now)
+        }
+    val headerActColor =
+        when {
+            ended -> kj.ink3
+            disruptedHeader -> kj.alarm
+            gone -> kj.ink3
+            aboard -> kj.ok
+            delay != null && delay > 0 -> kj.alarm
+            delay != null -> kj.ok
+            else -> kj.ink
+        }
     val headerActWeight = if (ended || gone) FontWeight.Normal else FontWeight.Bold
 
     val resolvedActions = rememberFooterActions(actions, ridesEmpty, saved, ended, following, canStart)
     val activeFare = fare?.takeIf { !ridesEmpty }
     val currentFare by rememberUpdatedState(activeFare)
-    val movableFare = remember(activeFare != null) {
-        if (activeFare == null) null else movableContentOf { currentFare?.invoke() }
-    }
+    val movableFare =
+        remember(activeFare != null) {
+            if (activeFare == null) null else movableContentOf { currentFare?.invoke() }
+        }
 
     val scrollState = rememberSaveable(journey.id, saver = ScrollState.Saver) { ScrollState(0) }
     var rawHeaderPx by remember(journey.id) { mutableIntStateOf(0) }
@@ -329,42 +364,51 @@ fun JourneyDetails(
             val fareGapPx = with(density) { fareGap.roundToPx() }
 
             val useCompactHeader = !collapsed && !following && sheetWidth >= 384.dp && fontScale < 1.2f
-            val estHeaderPx = with(density) {
-                val baseDp = when {
-                    collapsed -> 76f
-                    following -> 80f
-                    useCompactHeader -> 90f
-                    else -> 108f
+            val estHeaderPx =
+                with(density) {
+                    val baseDp =
+                        when {
+                            collapsed -> 76f
+                            following -> 80f
+                            useCompactHeader -> 90f
+                            else -> 108f
+                        }
+                    (baseDp * fontScale).dp.roundToPx()
                 }
-                (baseDp * fontScale).dp.roundToPx()
-            }
-            val estActionsRowPx = with(density) {
-                (if (fontScale >= 1.35f && resolvedActions.count >= 4) 96.dp else 44.dp).roundToPx()
-            }
+            val estActionsRowPx =
+                with(density) {
+                    (if (fontScale >= 1.35f && resolvedActions.count >= 4) 96.dp else 44.dp).roundToPx()
+                }
             val headerHeightPx = if (rawHeaderPx > 0) rawHeaderPx else estHeaderPx
-            val actionsHeightPx = if (!resolvedActions.hasButtons) 0 else {
-                (if (rawActionsPx > 0) rawActionsPx else estActionsRowPx) + footerFramePx
-            }
-            val fareHeightPx = if (activeFare == null || rawFarePx <= 0) 0 else {
-                rawFarePx + (if (resolvedActions.hasButtons) fareGapPx else footerFramePx)
-            }
-            val minTimelineHeightPx = with(density) {
-                (196f * fontScale.coerceIn(1f, 1.35f)).dp.roundToPx()
-            }
+            val actionsHeightPx =
+                if (!resolvedActions.hasButtons) 0
+                else {
+                    (if (rawActionsPx > 0) rawActionsPx else estActionsRowPx) + footerFramePx
+                }
+            val fareHeightPx =
+                if (activeFare == null || rawFarePx <= 0) 0
+                else {
+                    rawFarePx + (if (resolvedActions.hasButtons) fareGapPx else footerFramePx)
+                }
+            val minTimelineHeightPx =
+                with(density) {
+                    (196f * fontScale.coerceIn(1f, 1.35f)).dp.roundToPx()
+                }
             val minScrollViewportPx = with(density) { 144.dp.roundToPx() }
 
-            val chrome = decideDetailsChromeLayout(
-                collapsed = collapsed,
-                boundedHeight = boundedHeight,
-                availableHeightPx = availableHeightPx,
-                headerHeightPx = headerHeightPx,
-                actionsHeightPx = actionsHeightPx,
-                fareHeightPx = fareHeightPx,
-                hasActions = resolvedActions.hasButtons,
-                hasFare = activeFare != null,
-                minTimelineHeightPx = minTimelineHeightPx,
-                minScrollViewportPx = minScrollViewportPx,
-            )
+            val chrome =
+                decideDetailsChromeLayout(
+                    collapsed = collapsed,
+                    boundedHeight = boundedHeight,
+                    availableHeightPx = availableHeightPx,
+                    headerHeightPx = headerHeightPx,
+                    actionsHeightPx = actionsHeightPx,
+                    fareHeightPx = fareHeightPx,
+                    hasActions = resolvedActions.hasButtons,
+                    hasFare = activeFare != null,
+                    minTimelineHeightPx = minTimelineHeightPx,
+                    minScrollViewportPx = minScrollViewportPx,
+                )
 
             var lastHeaderPinned by remember(journey.id) { mutableStateOf(chrome.pinHeader) }
             LaunchedEffect(chrome.pinHeader) {
@@ -389,7 +433,7 @@ fun JourneyDetails(
                 lastFarePinned = chrome.pinFare
                 prevRawFarePx = rawFarePx
                 if (fareExpandedOutOfFooter) {
-                    withFrameNanos { }
+                    withFrameNanos {}
                     if (reducedMotion) scrollState.scrollTo(scrollState.maxValue)
                     else scrollState.animateScrollTo(scrollState.maxValue)
                 }
@@ -398,33 +442,43 @@ fun JourneyDetails(
             @Composable
             fun HeaderSection() {
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onSizeChanged { if (rawHeaderPx != it.height) rawHeaderPx = it.height },
+                    modifier =
+                        Modifier.fillMaxWidth().onSizeChanged { if (rawHeaderPx != it.height) rawHeaderPx = it.height },
                 ) {
                     if (collapsed && focusedLeg >= 0 && focusedLeg in previewLegs(parts)) {
                         StepPreview(journey, parts, focusedLeg, focusedStep, preview, overview, onExpand)
                     } else {
-                        val platCall = firstRide?.from?.takeIf { !aboard && !gone && !disruptedHeader && it.quay.label.isNotBlank() }
+                        val platCall =
+                            firstRide?.from?.takeIf {
+                                !aboard && !gone && !disruptedHeader && it.quay.label.isNotBlank()
+                            }
                         val onReminder = actions.onReminder?.takeIf { showBell }
-                        val headerDelay = if (!ended && !gone && !aboard && !journey.cancelled && delay != null && delay != 0) delay else null
-                        val showActRow = (!collapsed || following) &&
-                            (headerActText.isNotEmpty() || headerDelay != null || platCall != null || onReminder != null)
+                        val headerDelay =
+                            if (!ended && !gone && !aboard && !disruptedHeader && delay != null && delay != 0) delay
+                            else null
+                        val showActRow =
+                            (!collapsed || following) &&
+                                (headerActText.isNotEmpty() ||
+                                    headerDelay != null ||
+                                    platCall != null ||
+                                    onReminder != null)
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(
-                                    start = 10.dp,
-                                    end = 10.dp,
-                                    bottom = when {
-                                        useCompactHeader -> 2.dp
-                                        showActRow && onReminder != null -> 4.dp
-                                        else -> 8.dp
-                                    },
-                                ),
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .padding(
+                                        start = 10.dp,
+                                        end = 10.dp,
+                                        bottom =
+                                            when {
+                                                useCompactHeader -> 2.dp
+                                                showActRow && onReminder != null -> 4.dp
+                                                else -> 8.dp
+                                            },
+                                    ),
                         ) {
                             if (useCompactHeader) {
-                                // Compact 2-row header on >= 384dp at normal font scale so mid-sheet shows the boarding step.
+                                // Compact 2-row header on >= 384dp at normal font scale so mid-sheet shows the boarding
+                                // step.
                                 Row(
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -436,9 +490,7 @@ fun JourneyDetails(
                                         icon = KIcons.Back,
                                     )
                                     FlowRow(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .semantics(mergeDescendants = true) { heading() },
+                                        modifier = Modifier.weight(1f).semantics(mergeDescendants = true) { heading() },
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         verticalArrangement = Arrangement.spacedBy(2.dp),
                                         itemVerticalAlignment = Alignment.Bottom,
@@ -446,13 +498,15 @@ fun JourneyDetails(
                                         Row(verticalAlignment = Alignment.Bottom) {
                                             val cancelledHeader = journey.cancelled && !aboard
                                             Text(
-                                                text = swissTime(journey.dep) + " – " + swissTime(journey.arr),
+                                                text = swissTime(journey.dep) + " – " + swissTime(journey.shownArr),
                                                 color = if (cancelledHeader) kj.ink3 else kj.ink,
                                                 fontSize = 19.sp,
                                                 lineHeight = 24.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 letterSpacing = (-0.2).sp,
-                                                textDecoration = if (cancelledHeader) TextDecoration.LineThrough else TextDecoration.None,
+                                                textDecoration =
+                                                    if (cancelledHeader) TextDecoration.LineThrough
+                                                    else TextDecoration.None,
                                                 style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                                                 maxLines = 1,
                                             )
@@ -484,17 +538,16 @@ fun JourneyDetails(
                                     }
                                 }
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 6.dp)
-                                        .heightIn(min = if (onReminder != null) 44.dp else 28.dp),
+                                    modifier =
+                                        Modifier.fillMaxWidth()
+                                            .padding(start = 6.dp)
+                                            .heightIn(min = if (onReminder != null) 44.dp else 28.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     FlowRow(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .padding(end = if (onReminder != null) 2.dp else 6.dp),
+                                        modifier =
+                                            Modifier.weight(1f).padding(end = if (onReminder != null) 2.dp else 6.dp),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp),
                                         itemVerticalAlignment = Alignment.CenterVertically,
@@ -515,9 +568,9 @@ fun JourneyDetails(
                                                     if (disruptedHeader || aboard) {
                                                         val pillBg = if (disruptedHeader) kj.alarmBg else kj.okBg
                                                         Box(
-                                                            modifier = Modifier
-                                                                .background(pillBg, RoundedCornerShape(6.dp))
-                                                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                                                            modifier =
+                                                                Modifier.background(pillBg, RoundedCornerShape(6.dp))
+                                                                    .padding(horizontal = 7.dp, vertical = 2.dp),
                                                         ) {
                                                             Text(
                                                                 text = headerActText,
@@ -555,7 +608,11 @@ fun JourneyDetails(
                                     if (onReminder != null) {
                                         KjRoundButton(
                                             onClick = onReminder,
-                                            contentDescription = tr(if (reminded) "Reminder set: cancel it" else "Remind me when to leave"),
+                                            contentDescription =
+                                                tr(
+                                                    if (reminded) "Reminder set: cancel it"
+                                                    else "Remind me when to leave",
+                                                ),
                                             icon = KIcons.Bell,
                                             containerColor = if (reminded) kj.accentInk else kj.tonal,
                                             contentColor = if (reminded) kj.surface else kj.ink,
@@ -564,171 +621,182 @@ fun JourneyDetails(
                                     }
                                 }
                             } else {
-                            // Row 1 (.sheet-title): Back · leg chain · Map/Expand
-                            Row(
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                KjRoundButton(
-                                    onClick = onBack,
-                                    contentDescription = tr("All journeys"),
-                                    icon = KIcons.Back,
-                                )
-                                PartChain(
-                                    parts = parts,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .expandOnTap(collapsed, onExpand)
-                                        .semantics(mergeDescendants = true) { heading() },
-                                    longWalkLegs = longWalkLegs,
-                                    fadeWidth = 28.dp,
-                                    allowWrap = !collapsed,
-                                )
-                                if (collapsed && onExpand != null) {
-                                    KjRoundButton(
-                                        onClick = onExpand,
-                                        contentDescription = tr("Journey details"),
-                                        icon = KIcons.Up,
-                                    )
-                                } else if (!collapsed && onClose != null) {
-                                    KjRoundButton(
-                                        onClick = onClose,
-                                        contentDescription = tr("Close journey"),
-                                        icon = KIcons.Close,
-                                    )
-                                }
-                            }
-
-                            // Row 2 (.jhead-times): departure – arrival · duration · changes · outside
-                            if (!following) {
-                                FlowRow(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 6.dp, end = 6.dp, top = 2.dp)
-                                        .expandOnTap(collapsed, onExpand),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    itemVerticalAlignment = Alignment.Bottom,
+                                // Row 1 (.sheet-title): Back · leg chain · Map/Expand
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Row(verticalAlignment = Alignment.Bottom) {
-                                        val cancelledHeader = journey.cancelled && !aboard
-                                        Text(
-                                            text = swissTime(journey.dep) + " – " + swissTime(journey.arr),
-                                            color = if (cancelledHeader) kj.ink3 else kj.ink,
-                                            fontSize = 19.sp,
-                                            lineHeight = 24.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = (-0.2).sp,
-                                            textDecoration = if (cancelledHeader) TextDecoration.LineThrough else TextDecoration.None,
-                                            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-                                            maxLines = 1,
+                                    KjRoundButton(
+                                        onClick = onBack,
+                                        contentDescription = tr("All journeys"),
+                                        icon = KIcons.Back,
+                                    )
+                                    PartChain(
+                                        parts = parts,
+                                        modifier =
+                                            Modifier.weight(1f).expandOnTap(collapsed, onExpand).semantics(
+                                                mergeDescendants = true,
+                                            ) {
+                                                heading()
+                                            },
+                                        longWalkLegs = longWalkLegs,
+                                        fadeWidth = 28.dp,
+                                        allowWrap = !collapsed,
+                                    )
+                                    if (collapsed && onExpand != null) {
+                                        KjRoundButton(
+                                            onClick = onExpand,
+                                            contentDescription = tr("Journey details"),
+                                            icon = KIcons.Up,
                                         )
-                                        if (nights > 0) {
-                                            Text(
-                                                text = " +$nights",
-                                                color = kj.ink2,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                            )
-                                        }
+                                    } else if (!collapsed && onClose != null) {
+                                        KjRoundButton(
+                                            onClick = onClose,
+                                            contentDescription = tr("Close journey"),
+                                            icon = KIcons.Close,
+                                        )
                                     }
-                                    Text(
-                                        text = "$durationText · $modeSummary$outsideSummary",
-                                        color = kj.ink2,
-                                        fontSize = 14.sp,
-                                        lineHeight = 20.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = if (collapsed) 1 else 3,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
                                 }
-                            }
 
-                            // Row 3 (.jhead-act): countdown/status + delay + platform + reminder bell
-                            if (showActRow) {
-                                FlowRow(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(
-                                            start = 6.dp,
-                                            end = 0.dp,
-                                            top = if (onReminder != null) 0.dp else 2.dp,
-                                        ),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    itemVerticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    if (headerActText.isNotEmpty() || headerDelay != null) {
-                                        FlowRow(
-                                            modifier = Modifier.padding(end = 8.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                                            itemVerticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            if (headerActText.isNotEmpty()) {
-                                                if (disruptedHeader || aboard) {
-                                                    val pillBg = if (disruptedHeader) kj.alarmBg else kj.okBg
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .background(pillBg, RoundedCornerShape(6.dp))
-                                                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                                                    ) {
+                                // Row 2 (.jhead-times): departure – arrival · duration · changes · outside
+                                if (!following) {
+                                    FlowRow(
+                                        modifier =
+                                            Modifier.fillMaxWidth()
+                                                .padding(start = 6.dp, end = 6.dp, top = 2.dp)
+                                                .expandOnTap(collapsed, onExpand),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        itemVerticalAlignment = Alignment.Bottom,
+                                    ) {
+                                        Row(verticalAlignment = Alignment.Bottom) {
+                                            val cancelledHeader = journey.cancelled && !aboard
+                                            Text(
+                                                text = swissTime(journey.dep) + " – " + swissTime(journey.shownArr),
+                                                color = if (cancelledHeader) kj.ink3 else kj.ink,
+                                                fontSize = 19.sp,
+                                                lineHeight = 24.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = (-0.2).sp,
+                                                textDecoration =
+                                                    if (cancelledHeader) TextDecoration.LineThrough
+                                                    else TextDecoration.None,
+                                                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                                                maxLines = 1,
+                                            )
+                                            if (nights > 0) {
+                                                Text(
+                                                    text = " +$nights",
+                                                    color = kj.ink2,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = "$durationText · $modeSummary$outsideSummary",
+                                            color = kj.ink2,
+                                            fontSize = 14.sp,
+                                            lineHeight = 20.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = if (collapsed) 1 else 3,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+
+                                // Row 3 (.jhead-act): countdown/status + delay + platform + reminder bell
+                                if (showActRow) {
+                                    FlowRow(
+                                        modifier =
+                                            Modifier.fillMaxWidth()
+                                                .padding(
+                                                    start = 6.dp,
+                                                    end = 0.dp,
+                                                    top = if (onReminder != null) 0.dp else 2.dp,
+                                                ),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        itemVerticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (headerActText.isNotEmpty() || headerDelay != null) {
+                                            FlowRow(
+                                                modifier = Modifier.padding(end = 8.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                itemVerticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                if (headerActText.isNotEmpty()) {
+                                                    if (disruptedHeader || aboard) {
+                                                        val pillBg = if (disruptedHeader) kj.alarmBg else kj.okBg
+                                                        Box(
+                                                            modifier =
+                                                                Modifier.background(pillBg, RoundedCornerShape(6.dp))
+                                                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                                                        ) {
+                                                            Text(
+                                                                text = headerActText,
+                                                                color = headerActColor,
+                                                                fontSize = 14.sp,
+                                                                lineHeight = 18.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                            )
+                                                        }
+                                                    } else {
                                                         Text(
                                                             text = headerActText,
                                                             color = headerActColor,
-                                                            fontSize = 14.sp,
-                                                            lineHeight = 18.sp,
-                                                            fontWeight = FontWeight.Bold,
+                                                            fontSize = 16.sp,
+                                                            lineHeight = 20.sp,
+                                                            fontWeight = headerActWeight,
                                                         )
                                                     }
-                                                } else {
-                                                    Text(
-                                                        text = headerActText,
-                                                        color = headerActColor,
-                                                        fontSize = 16.sp,
-                                                        lineHeight = 20.sp,
-                                                        fontWeight = headerActWeight,
-                                                    )
+                                                }
+                                                if (headerDelay != null) {
+                                                    DelayBadge(headerDelay, fontSize = 14.sp)
                                                 }
                                             }
-                                            if (headerDelay != null) {
-                                                DelayBadge(headerDelay, fontSize = 14.sp)
-                                            }
+                                        } else {
+                                            Spacer(Modifier.width(1.dp))
                                         }
-                                    } else {
-                                        Spacer(Modifier.width(1.dp))
-                                    }
-                                    if (platCall != null || onReminder != null) {
-                                        val maxPlatWidth = (160f * fontScale).dp.coerceAtMost(260.dp)
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            if (platCall != null) {
-                                                PlatformBadge(
-                                                    call = platCall,
-                                                    long = true,
-                                                    bold = false,
-                                                    fontSize = 15.sp,
-                                                    maxWidth = maxPlatWidth,
-                                                    modifier = Modifier.padding(end = if (onReminder != null) 0.dp else 6.dp),
-                                                )
-                                            }
-                                            if (onReminder != null) {
-                                                KjRoundButton(
-                                                    onClick = onReminder,
-                                                    contentDescription = tr(if (reminded) "Reminder set: cancel it" else "Remind me when to leave"),
-                                                    icon = KIcons.Bell,
-                                                    containerColor = if (reminded) kj.accentInk else kj.tonal,
-                                                    contentColor = if (reminded) kj.surface else kj.ink,
-                                                    selected = reminded,
-                                                )
+                                        if (platCall != null || onReminder != null) {
+                                            val maxPlatWidth = (160f * fontScale).dp.coerceAtMost(260.dp)
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                if (platCall != null) {
+                                                    PlatformBadge(
+                                                        call = platCall,
+                                                        long = true,
+                                                        bold = false,
+                                                        fontSize = 15.sp,
+                                                        maxWidth = maxPlatWidth,
+                                                        modifier =
+                                                            Modifier.padding(
+                                                                end = if (onReminder != null) 0.dp else 6.dp,
+                                                            ),
+                                                    )
+                                                }
+                                                if (onReminder != null) {
+                                                    KjRoundButton(
+                                                        onClick = onReminder,
+                                                        contentDescription =
+                                                            tr(
+                                                                if (reminded) "Reminder set: cancel it"
+                                                                else "Remind me when to leave",
+                                                            ),
+                                                        icon = KIcons.Bell,
+                                                        containerColor = if (reminded) kj.accentInk else kj.tonal,
+                                                        contentColor = if (reminded) kj.surface else kj.ink,
+                                                        selected = reminded,
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                 }
-                            }
                             }
                         }
                     }
@@ -742,17 +810,15 @@ fun JourneyDetails(
                 }
 
                 // ---- .sheet-body (unified .tl timeline, plus header/fare/footer when compact or large text) ----
-                val scrollMod = if (boundedHeight) {
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = !collapsed && (chrome.pinActions || chrome.pinFare))
-                        .verticalScroll(scrollState)
-                        .listWhenExpanded(collapsed)
-                } else {
-                    Modifier
-                        .fillMaxWidth()
-                        .listWhenExpanded(collapsed)
-                }
+                val scrollMod =
+                    if (boundedHeight) {
+                        Modifier.fillMaxWidth()
+                            .weight(1f, fill = !collapsed && (chrome.pinActions || chrome.pinFare))
+                            .verticalScroll(scrollState)
+                            .listWhenExpanded(collapsed)
+                    } else {
+                        Modifier.fillMaxWidth().listWhenExpanded(collapsed)
+                    }
                 Column(modifier = scrollMod) {
                     if (!chrome.pinHeader) {
                         HeaderSection()
@@ -783,52 +849,10 @@ fun JourneyDetails(
                             )
                         }
                     }
-                    if (onOwnTiming != null) {
-                        key("sender-timing") {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = kj.card,
-                                border = BorderStroke(1.dp, kj.line),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                            ) {
-                                Column(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.Top,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Icon(
-                                            KIcons.Info,
-                                            contentDescription = null,
-                                            modifier = Modifier.padding(top = 1.dp).size(16.dp),
-                                            tint = kj.ink2,
-                                        )
-                                        Text(
-                                            text = tr("Timed with the sender's settings: your walks and changes may take longer."),
-                                            color = kj.ink2,
-                                            fontSize = 13.5.sp,
-                                            lineHeight = 18.sp,
-                                        )
-                                    }
-                                    KjPillButton(onClick = onOwnTiming, minHeight = 38.dp, horizontalPadding = 14.dp) {
-                                        Text(tr("Plan with my settings"), fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                        }
-                    }
                     if (alerts.top.isNotEmpty()) {
                         key("top-alerts") {
                             Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 alerts.top.forEach { alert ->
@@ -877,45 +901,54 @@ fun JourneyDetails(
                             }
                         } else if (transfer != null && transfer.walks.size != 1) {
                             key("change:" + part.index) {
-                                TransferBlock(transfer, preview, outdoor?.beforeLeg?.get(transfer.after.index), transferMarginS)
+                                TransferBlock(
+                                    transfer,
+                                    preview,
+                                    outdoor?.beforeLeg?.get(transfer.after.index),
+                                    transferMarginS,
+                                )
                             }
                         }
 
                         when (part) {
-                            is Part.Ride -> key("ride:" + part.index) {
-                                val next = rides.firstOrNull { it.index > part.index }
-                                RideBlock(
-                                    part = part,
-                                    next = next,
-                                    actions = preview,
-                                    stepFree = stepFree,
-                                    beforeLadder = ladderBeforeRide[part.index],
-                                    afterLadder = ladderAfterRide[part.index],
-                                )
-                            }
-                            is Part.Foot -> if (part.index !in absorbedWalks) {
-                                val inlineTransfer = singleWalkTransfer[part.index]
-                                key("walk:" + part.index) {
-                                    WalkBlock(
+                            is Part.Ride ->
+                                key("ride:" + part.index) {
+                                    val next = rides.firstOrNull { it.index > part.index }
+                                    RideBlock(
                                         part = part,
+                                        next = next,
                                         actions = preview,
-                                        start = "",
-                                        end = if (i == parts.lastIndex) to else "",
-                                        next = parts.getOrNull(i + 1) as? Part.Ride,
-                                        long = part.index in longWalkLegs,
                                         stepFree = stepFree,
-                                        transfer = inlineTransfer != null || transfer != null,
-                                        warnings = alerts.byWalk[part.index].orEmpty(),
-                                        activeStep = if (focusedLeg == part.index) focusedStep else -1,
-                                        wait = (inlineTransfer?.after?.index ?: parts.getOrNull(i + 1)?.index)?.let {
-                                            outdoor?.beforeLeg?.get(it)
-                                        },
-                                        change = inlineTransfer,
-                                        transferMarginS = transferMarginS,
-                                        focused = focusedLeg == part.index,
+                                        beforeLadder = ladderBeforeRide[part.index],
+                                        afterLadder = ladderAfterRide[part.index],
                                     )
                                 }
-                            }
+                            is Part.Foot ->
+                                if (part.index !in absorbedWalks) {
+                                    val inlineTransfer = singleWalkTransfer[part.index]
+                                    key("walk:" + part.index) {
+                                        WalkBlock(
+                                            part = part,
+                                            actions = preview,
+                                            start = "",
+                                            end = if (i == parts.lastIndex) to else "",
+                                            previous = parts.getOrNull(i - 1) as? Part.Ride,
+                                            next = parts.getOrNull(i + 1) as? Part.Ride,
+                                            long = part.index in longWalkLegs,
+                                            stepFree = stepFree,
+                                            transfer = inlineTransfer != null || transfer != null,
+                                            warnings = alerts.byWalk[part.index].orEmpty(),
+                                            activeStep = if (focusedLeg == part.index) focusedStep else -1,
+                                            wait =
+                                                (inlineTransfer?.after?.index ?: parts.getOrNull(i + 1)?.index)?.let {
+                                                    outdoor?.beforeLeg?.get(it)
+                                                },
+                                            change = inlineTransfer,
+                                            transferMarginS = transferMarginS,
+                                            focused = focusedLeg == part.index,
+                                        )
+                                    }
+                                }
                         }
                     }
 
@@ -923,15 +956,16 @@ fun JourneyDetails(
                     val lastPart = parts.lastOrNull()
                     if (lastPart is Part.Foot && to.isNotBlank()) {
                         key("destination") {
-                            PlaceRow(time = lastPart.walk.arr, name = to, isOrigin = false)
+                            PlaceRow(time = journey.shownArr, name = to, isOrigin = false)
                         }
                     }
 
                     // .foot-note: Total walking
                     if (journey.walkS > 0 && !ridesEmpty && !journey.unknownWalk) {
                         key("walking") {
-                            val amount = duration(journey.walkS) +
-                                if (journey.walkM > 0) " (" + distance(journey.walkM) + ")" else ""
+                            val amount =
+                                duration(journey.walkS) +
+                                    if (journey.walkM > 0) " (" + distance(journey.walkM) + ")" else ""
                             Text(
                                 text = phrase("Total walking: {1}", amount),
                                 modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp),
@@ -1008,12 +1042,21 @@ private data class ResolvedFooterActions(
     val onSave: (() -> Unit)? = null,
     val onMore: (() -> Unit)? = null,
 ) {
-    val showAr: Boolean get() = onAr != null
-    val showSave: Boolean get() = onSave != null
-    val showTicket: Boolean get() = onTickets != null
-    val hasPrimary: Boolean get() = onFollow != null || onReplan != null
+    val showAr: Boolean
+        get() = onAr != null
+
+    val showSave: Boolean
+        get() = onSave != null
+
+    val showTicket: Boolean
+        get() = onTickets != null
+
+    val hasPrimary: Boolean
+        get() = onFollow != null || onReplan != null
+
     val count: Int = (if (hasPrimary) 1 else 0) + listOfNotNull(onAr, onTickets, onShare, onSave, onMore).size
-    val hasButtons: Boolean get() = count > 0
+    val hasButtons: Boolean
+        get() = count > 0
 }
 
 private val EmptyFooterActions = ResolvedFooterActions()
@@ -1026,19 +1069,22 @@ private fun rememberFooterActions(
     ended: Boolean,
     following: Boolean,
     canStart: Boolean,
-): ResolvedFooterActions = remember(actions, ridesEmpty, saved, ended, following, canStart) {
-    ResolvedFooterActions(
-        onFollow = actions.onFollow,
-        onReplan = actions.onReplan?.takeIf { !following && !canStart },
-        onAr = actions.onAr,
-        onTickets = actions.onTickets?.takeIf { !ridesEmpty },
-        onShare = actions.onShare,
-        onSave = actions.onSave?.takeIf { saved || !ended },
-        onMore = actions.onMore,
-    )
-}
+): ResolvedFooterActions =
+    remember(actions, ridesEmpty, saved, ended, following, canStart) {
+        ResolvedFooterActions(
+            onFollow = actions.onFollow,
+            onReplan = actions.onReplan?.takeIf { !following && !canStart },
+            onAr = actions.onAr,
+            onTickets = actions.onTickets?.takeIf { !ridesEmpty },
+            onShare = actions.onShare,
+            onSave = actions.onSave?.takeIf { saved || !ended },
+            onMore = actions.onMore,
+        )
+    }
 
-/** Measures [content] at its true height without a nested scroll trap; collapses to 0x0 when [content] emits nothing. */
+/**
+ * Measures [content] at its true height without a nested scroll trap; collapses to 0x0 when [content] emits nothing.
+ */
 @Composable
 private fun CollapsibleFareSlot(
     topSpacing: Dp,
@@ -1054,16 +1100,13 @@ private fun CollapsibleFareSlot(
     Layout(
         content = {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onSizeChanged { onRawHeightChanged(it.height) },
+                modifier = Modifier.fillMaxWidth().onSizeChanged { onRawHeightChanged(it.height) },
             ) {
                 content()
             }
         },
-        modifier = Modifier
-            .fillMaxWidth()
-            .drawBehind {
+        modifier =
+            Modifier.fillMaxWidth().drawBehind {
                 if (showTopDivider && size.height > 0f) {
                     val strokePx = dividerThickness.toPx()
                     val padX = horizontalPadding.toPx()
@@ -1079,11 +1122,12 @@ private fun CollapsibleFareSlot(
     ) { measurables, constraints ->
         val padX = (horizontalPadding.roundToPx() * 2).coerceAtMost(constraints.maxWidth)
         val childWidth = (constraints.maxWidth - padX).coerceAtLeast(0)
-        val childConstraints = constraints.copy(
-            minWidth = childWidth,
-            maxWidth = childWidth,
-            minHeight = 0,
-        )
+        val childConstraints =
+            constraints.copy(
+                minWidth = childWidth,
+                maxWidth = childWidth,
+                minHeight = 0,
+            )
         val placeables = measurables.map { it.measure(childConstraints) }
         val contentHeight = placeables.sumOf { it.height }
         if (contentHeight == 0) {
@@ -1133,20 +1177,23 @@ private fun JourneySheetFooter(
     val compact = innerWidth < 430.dp
     val narrow = innerWidth < 383.dp
     val tight = sheetWidth < 383.dp && (resolved.count >= 5 || fontScale >= 1.15f)
-    val ticketIconOnly = (compact && resolved.showAr) ||
-        (narrow && resolved.showSave) ||
-        (compact && fontScale >= 1.25f && (resolved.showSave || resolved.onMore != null))
+    val ticketIconOnly =
+        (compact && resolved.showAr) ||
+            (narrow && resolved.showSave) ||
+            (compact && fontScale >= 1.25f && (resolved.showSave || resolved.onMore != null))
     val ticketShort = resolved.showSave || innerWidth < 410.dp
-    val startHPad = when {
-        tight || (narrow && resolved.showAr) -> 12.dp
-        compact -> 16.dp
-        else -> 20.dp
-    }
-    val colGap = when {
-        tight -> 6.dp
-        compact -> 8.dp
-        else -> 12.dp
-    }
+    val startHPad =
+        when {
+            tight || (narrow && resolved.showAr) -> 12.dp
+            compact -> 16.dp
+            else -> 20.dp
+        }
+    val colGap =
+        when {
+            tight -> 6.dp
+            compact -> 8.dp
+            else -> 12.dp
+        }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -1155,16 +1202,14 @@ private fun JourneySheetFooter(
         Column(Modifier.fillMaxWidth()) {
             HorizontalDivider(thickness = 1.dp, color = kj.line)
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = verticalPadding),
             ) {
                 if (hasButtons) {
                     FlowRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 44.dp)
-                            .onSizeChanged { onActionsHeightChanged(it.height) },
+                        modifier =
+                            Modifier.fillMaxWidth().heightIn(min = 44.dp).onSizeChanged {
+                                onActionsHeightChanged(it.height)
+                            },
                         horizontalArrangement = Arrangement.spacedBy(colGap),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         itemVerticalAlignment = Alignment.CenterVertically,
@@ -1172,6 +1217,7 @@ private fun JourneySheetFooter(
                         val onFollow = resolved.onFollow
                         val onReplan = resolved.onReplan
                         if (following && onFollow != null) {
+                            val stop = tr("Stop")
                             KjPillButton(
                                 onClick = onFollow,
                                 containerColor = kj.tonal,
@@ -1180,7 +1226,7 @@ private fun JourneySheetFooter(
                                 contentDescription = tr("Stop following the trip"),
                             ) {
                                 Text(
-                                    text = tr("Stop"),
+                                    text = followStopLabel(currentTranslationSnapshot().language) { stop },
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
@@ -1312,9 +1358,9 @@ private fun JourneySheetFooter(
 }
 
 /**
- * Recovery panel shown when a journey cannot start (cancelled, missed connection, or ended).
- * Offers a 1-tap switch to a viable alternative already in the current plan when available,
- * and a constraint-preserving Replan action so the traveller is never stranded at a dead Start button.
+ * What to do instead of a journey that cannot start (cancelled, missed connection, a stop left out, or ended): the top
+ * of the page says why. Offers a 1-tap switch to a viable alternative already in the current plan when available, and a
+ * constraint-preserving Replan action so the traveller is never stranded at a dead Start button.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1328,16 +1374,9 @@ private fun JourneyRecoveryCard(
 ) {
     if (reason == JourneyCannotStartReason.NONE) return
     val kj = kjColors()
-    val severe = reason == JourneyCannotStartReason.CANCELLED || reason == JourneyCannotStartReason.MISSED
+    val severe = reason != JourneyCannotStartReason.ENDED
     val bg = if (severe) kj.alarmBg else kj.card
     val borderColor = if (severe) kj.alarm.copy(alpha = 0.45f) else kj.line
-    val accent = if (severe) kj.alarm else kj.ink
-    val headline = when (reason) {
-        JourneyCannotStartReason.CANCELLED -> tr("A ride on this journey is cancelled.")
-        JourneyCannotStartReason.MISSED -> tr("Not enough time to change.")
-        JourneyCannotStartReason.ENDED -> tr("This journey has ended")
-        JourneyCannotStartReason.NONE -> ""
-    }
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -1349,36 +1388,18 @@ private fun JourneyRecoveryCard(
             modifier = Modifier.fillMaxWidth().padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = if (severe) KIcons.Alert else KIcons.Clock,
-                    contentDescription = null,
-                    modifier = Modifier.padding(top = 1.dp).size(18.dp),
-                    tint = accent,
-                )
-                Text(
-                    text = headline,
-                    color = accent,
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-
             if (alternative != null && onSelectAlternative != null) {
                 val altParts = remember(alternative) { alternative.parts() }
                 val altRides = remember(altParts) { altParts.filterIsInstance<Part.Ride>() }
                 val altPlat = altRides.firstOrNull()?.from?.takeIf { it.quay.label.isNotBlank() }
-                val altSummary = if (altRides.isEmpty()) {
-                    if (alternative.walkM > 0) distance(alternative.walkM) + " " + tr("on foot") else tr("On foot")
-                } else {
-                    changeLabel(altRides.size - 1)
-                }
-                val altTimes = swissTime(alternative.dep) + " – " + swissTime(alternative.arr)
-                val altDuration = shownDuration(alternative.dep, alternative.arr)
+                val altSummary =
+                    if (altRides.isEmpty()) {
+                        if (alternative.walkM > 0) distance(alternative.walkM) + " " + tr("on foot") else tr("On foot")
+                    } else {
+                        changeLabel(altRides.size - 1)
+                    }
+                val altTimes = swissTime(alternative.dep) + " – " + swissTime(alternative.shownArr)
+                val altDuration = shownDuration(alternative.dep, alternative.shownArr)
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
@@ -1396,10 +1417,10 @@ private fun JourneyRecoveryCard(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 56.dp)
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .heightIn(min = 56.dp)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -1495,9 +1516,9 @@ private fun JourneyRecoveryCard(
 }
 
 /**
- * Tactile Swiss action sheet replacing the raw AlertDialog behind "More".
- * Gives clear labels for trip actions (helpful when narrow screens collapse footer controls to icons)
- * and surfaces active travel constraints alongside planning and map options.
+ * Tactile Swiss action sheet replacing the raw AlertDialog behind "More". Gives clear labels for trip actions (helpful
+ * when narrow screens collapse footer controls to icons) and surfaces active travel constraints alongside planning and
+ * map options.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1581,16 +1602,22 @@ internal fun JourneyMoreSheetContent(
     val parts = remember(journey) { journey.parts() }
     val canStart = cannotStart == JourneyCannotStartReason.NONE
     val routeTitle = if (from.isNotBlank() && to.isNotBlank()) "$from → $to" else tr("Journey")
-    val tripTimeLine = swissTime(journey.dep) + " – " + swissTime(journey.arr) + " · " + shownDuration(journey.dep, journey.arr)
-    val hasTripActions = (!following && onReplan != null) || onReminder != null ||
-        onSave != null || onShare != null || onTickets != null
+    val tripTimeLine =
+        swissTime(journey.dep) +
+            " – " +
+            swissTime(journey.shownArr) +
+            " · " +
+            shownDuration(journey.dep, journey.shownArr)
+    val hasTripActions =
+        (!following && onReplan != null) || onReminder != null || onSave != null || onShare != null || onTickets != null
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // Sheet header with route, badges, and tabular time summary
@@ -1629,7 +1656,8 @@ internal fun JourneyMoreSheetContent(
                     )
                     when (cannotStart) {
                         JourneyCannotStartReason.CANCELLED -> KjTag(tr("Cancelled"), KjTagStyle.ALARM)
-                        JourneyCannotStartReason.MISSED -> KjTag(tr("Missed"), KjTagStyle.ALARM)
+                        JourneyCannotStartReason.MISSED -> KjTag(tr("Missed connection"), KjTagStyle.ALARM)
+                        JourneyCannotStartReason.LEFT_OUT -> KjTag(tr("Skipped"), KjTagStyle.ALARM)
                         JourneyCannotStartReason.ENDED -> KjTag(tr("This journey has ended"), KjTagStyle.NEUTRAL)
                         JourneyCannotStartReason.NONE -> Unit
                     }
@@ -1661,11 +1689,12 @@ internal fun JourneyMoreSheetContent(
                     var first = true
                     @Composable
                     fun dividerIfNeeded() {
-                        if (!first) HorizontalDivider(
-                            modifier = Modifier.padding(start = 52.dp),
-                            thickness = 1.dp,
-                            color = kj.line,
-                        )
+                        if (!first)
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 52.dp),
+                                thickness = 1.dp,
+                                color = kj.line,
+                            )
                         first = false
                     }
                     if (!following && onReplan != null) {
@@ -1674,7 +1703,10 @@ internal fun JourneyMoreSheetContent(
                             icon = Icons.Rounded.Refresh,
                             title = tr(if (!canStart) "Replan" else "Update route"),
                             accent = !canStart,
-                            onClick = { onDismiss(); onReplan() },
+                            onClick = {
+                                onDismiss()
+                                onReplan()
+                            },
                         )
                     }
                     if (onReminder != null) {
@@ -1683,7 +1715,10 @@ internal fun JourneyMoreSheetContent(
                             icon = KIcons.Bell,
                             title = tr(if (reminded) "Reminder set: cancel it" else "Remind me when to leave"),
                             accent = reminded,
-                            onClick = { onDismiss(); onReminder() },
+                            onClick = {
+                                onDismiss()
+                                onReminder()
+                            },
                         )
                     }
                     if (onSave != null) {
@@ -1692,7 +1727,10 @@ internal fun JourneyMoreSheetContent(
                             icon = if (saved) KIcons.BookmarkFilled else KIcons.Bookmark,
                             title = tr(if (saved) "Remove from saved journeys" else "Save journey"),
                             accent = saved,
-                            onClick = { onDismiss(); onSave() },
+                            onClick = {
+                                onDismiss()
+                                onSave()
+                            },
                         )
                     }
                     if (onShare != null) {
@@ -1700,7 +1738,10 @@ internal fun JourneyMoreSheetContent(
                         JourneySheetActionRow(
                             icon = KIcons.Share,
                             title = tr("Share journey"),
-                            onClick = { onDismiss(); onShare() },
+                            onClick = {
+                                onDismiss()
+                                onShare()
+                            },
                         )
                     }
                     if (onTickets != null) {
@@ -1709,7 +1750,10 @@ internal fun JourneyMoreSheetContent(
                             icon = KIcons.Ticket,
                             title = tr("Get ticket"),
                             detail = "sbb.ch",
-                            onClick = { onDismiss(); onTickets() },
+                            onClick = {
+                                onDismiss()
+                                onTickets()
+                            },
                         )
                     }
                 }
@@ -1735,7 +1779,10 @@ internal fun JourneyMoreSheetContent(
                     JourneySheetActionRow(
                         icon = Icons.Rounded.ConfirmationNumber,
                         title = tr("Fare optimizer"),
-                        onClick = { onDismiss(); onFares() },
+                        onClick = {
+                            onDismiss()
+                            onFares()
+                        },
                     )
                     HorizontalDivider(Modifier.padding(start = 52.dp), thickness = 1.dp, color = kj.line)
                 }
@@ -1743,19 +1790,28 @@ internal fun JourneyMoreSheetContent(
                     icon = Icons.Rounded.Tune,
                     title = tr("Travel options"),
                     detail = constraintsSummary,
-                    onClick = { onDismiss(); onOptions() },
+                    onClick = {
+                        onDismiss()
+                        onOptions()
+                    },
                 )
                 HorizontalDivider(Modifier.padding(start = 52.dp), thickness = 1.dp, color = kj.line)
                 JourneySheetActionRow(
                     icon = Icons.Rounded.Schedule,
                     title = tr("Date and time"),
-                    onClick = { onDismiss(); onTime() },
+                    onClick = {
+                        onDismiss()
+                        onTime()
+                    },
                 )
                 HorizontalDivider(Modifier.padding(start = 52.dp), thickness = 1.dp, color = kj.line)
                 JourneySheetActionRow(
                     icon = Icons.Rounded.Layers,
                     title = tr("Classic map"),
-                    onClick = { onDismiss(); onClassic() },
+                    onClick = {
+                        onDismiss()
+                        onClassic()
+                    },
                 )
             }
         }
@@ -1774,19 +1830,16 @@ private fun JourneySheetActionRow(
     val tileBg = if (accent) kj.okBg else kj.tonal
     val iconTint = if (accent) kj.accentInk else kj.ink
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(tileBg),
+            modifier = Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(tileBg),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = iconTint)

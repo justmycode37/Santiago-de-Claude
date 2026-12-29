@@ -43,7 +43,9 @@ protocol MapLayer: AnyObject {
 }
 
 extension MapLayer {
-    func hits(at point: CGPoint) -> [MapHit<String>] { [] }
+    func hits(at point: CGPoint) -> [MapHit<String>] {
+        []
+    }
     func detach() {}
     func cameraSettled(_ viewport: MapViewport) {}
     func cameraMoved(_ camera: MapCameraFrame) {}
@@ -51,7 +53,9 @@ extension MapLayer {
     func drivesChanged() {}
     func themeChanged(_ theme: MapTheme) {}
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {}
-    func moved(_ id: String, to coordinate: CLLocationCoordinate2D) -> Bool { false }
+    func moved(_ id: String, to coordinate: CLLocationCoordinate2D) -> Bool {
+        false
+    }
 }
 
 /// A layer's own part of the map: it says which markers and shapes there are, and the surface works out what changed.
@@ -75,37 +79,66 @@ final class MapSurface {
     /// nil until the map has come to rest once. Not observed: `cameraSettled` says when it is another.
     var viewport: MapViewport? { host.viewport }
     var camera: MapCameraFrame { host.frame }
-    func point(for c: CLLocationCoordinate2D) -> CGPoint { host.view.point(for: c) }
-    func coordinate(at p: CGPoint) -> CLLocationCoordinate2D { host.view.coordinate(at: p) }
+    func point(for c: CLLocationCoordinate2D) -> CGPoint {
+        host.view.point(for: c)
+    }
+    func coordinate(at p: CGPoint) -> CLLocationCoordinate2D {
+        host.view.coordinate(at: p)
+    }
 
     // MARK: What the layer draws
 
     /// The markers there are now; those with the same id move, change or stay.
     /// - Parameter moving: seconds in which markers glide to a new place (0: at once)
-    func setMarkers(_ list: [MapMarker], moving: TimeInterval = 0) { host.setMarkers(list, of: self, moving: moving) }
+    func setMarkers(_ list: [MapMarker], moving: TimeInterval = 0) {
+        host.setMarkers(list, of: self, moving: moving)
+    }
 
     /// Markers of this layer to new places, and nothing else: for what moves many times a second. Names keep their side.
     /// - Parameter moving: seconds in which they glide there (0: at once)
-    func moveMarkers(_ to: [String: CLLocationCoordinate2D], moving: TimeInterval = 0) { host.moveMarkers(to, of: self, moving: moving) }
+    func moveMarkers(_ to: [String: CLLocationCoordinate2D], moving: TimeInterval = 0) {
+        host.moveMarkers(
+            to,
+            of: self,
+            moving: moving
+        )
+    }
 
-    func setShapes(_ list: [MapShape]) { host.setShapes(list, of: self) }
+    func setShapes(_ list: [MapShape]) {
+        host.setShapes(list, of: self)
+    }
+
+    /// The traveller has gone on along the lines (`MapShape.passed`).
+    func linesMoved() {
+        host.linesMoved()
+    }
+    /// Where their dot is seen this moment.
+    var dot: CLLocationCoordinate2D? { host.dot }
+    /// The map cannot draw them itself (`MapShape.behind`), or not yet.
+    var isPlain: Bool { host.flowing?.isThere != true }
 
     /// The whole map on the screen.
     var bounds: CGRect { host.view.bounds }
     /// nil: the map has no size yet.
-    func projection() -> MapProjection? { host.projection() }
+    func projection() -> MapProjection? {
+        host.projection()
+    }
     /// The camera is on its way.
     var isMoving: Bool { host.isMoving }
     /// Nobody sees the map (`MapModel.isCovered`). Observed.
     var isCovered: Bool { host.model.isCovered }
     /// A sheet of the map to draw on frame by frame; taken away with `close()`.
-    func ground(band: MapBand) -> MapGround { MapGround(host: host, band: band) }
+    func ground(band: MapBand) -> MapGround {
+        MapGround(host: host, band: band)
+    }
 
     // MARK: What makes room for the layer
 
     /// The stops are gone while this layer shows something else to look at: from near only their edges with the numbers are
     /// left (`.edges`), or nothing (`.none`). Of several layers that ask the one that leaves less counts; nil takes it back.
-    func setStops(_ left: MapStops?) { host.setStops(left, by: self) }
+    func setStops(_ left: MapStops?) {
+        host.setStops(left, by: self)
+    }
 
     /// Runs `update` now and again after anything observable it read has changed.
     func observe(_ update: @escaping () -> Void) {
@@ -127,7 +160,9 @@ final class MapSurface {
 final class ObservationLoop {
     private var update: (() -> Void)?
 
-    init(_ update: @escaping () -> Void) { self.update = update }
+    init(_ update: @escaping () -> Void) {
+        self.update = update
+    }
 
     func run() {
         guard let update else { return }
@@ -136,5 +171,7 @@ final class ObservationLoop {
         }
     }
 
-    func stop() { update = nil }
+    func stop() {
+        update = nil
+    }
 }

@@ -13,14 +13,14 @@ the answer is in memory), asks the engine ahead while the letters come in (at on
 |---|---|
 | Kante engine (`KanteSearch`, `PlaceSearch`) | always first; stops, addresses, places |
 | The map's places (`BundledPlaces`, tiles of `PlacesStore`) | always; also without a connection once they are on the device |
-| swisstopo (`SwisstopoSearch`) | only while the engine lacks `search-register` and `search-names`, or did not answer |
-| Photon (`PhotonSearch`) | places, only while the engine lacks `search-tags` or did not answer; a point's name likewise. As of swisstopo, a result nowhere on earth is left out |
+| swisstopo (`SwisstopoSearch`) | only when the engine did not answer |
+| Photon (`PhotonSearch`) | places and a point's name, only when the engine did not answer. Places also while the server is away: the engine in the app has none. As of swisstopo, a result nowhere on earth is left out |
 | The stops that come with the app (`PlatformStore`) | the platform's row of "Bern Gleis 7" |
-| OpenStreetMap API, Wikidata (`PlaceEnrichment`) | hours and photos the engine did not bring |
+| OpenStreetMap API, Wikidata (`PlaceEnrichment`) | hours and photos of the places Photon found |
 
 `SearchRank` combines them. Answers are kept in memory for ten minutes, nothing asked is written to disk. After a failure the
-engine rests for 30 s. Once the network is back (`ConnectionWatch`) it is asked at once what it can do, and a search that found no
-connection runs again; a search that was overtaken asks for nothing more (what is under way already still goes into the memory); any answer of the engine does the same while its features are unknown. Enter takes the first row as soon as
+engine rests for 30 s. Once the network is back (`ConnectionWatch`) it is asked again at once, and a search that found no
+connection runs again; a search that was overtaken asks for nothing more (what is under way already still goes into the memory); any answer of the engine asks for what it says of itself, where that is not known yet. Enter takes the first row as soon as
 no source still missing can change it: a stop, town or address of the engine at once, a place once all have answered.
 
 ## What is where
@@ -48,7 +48,7 @@ no source still missing can change it: a stop, town or address of the engine at 
 
 ## Other features can use
 
-- `SearchStore.makeSession(_ field:)`: a search of its own for "from" or "via" (a via is a station while the engine lacks `via_place`).
+- `SearchStore.makeSession(_ field:)`: a search of its own for "from" or "via".
 - `SearchStore.openLine`: set it to show a line's vehicles; the line rows ("Bus 10") are offered once it is set (`Map/MapPage` does).
 - `openShared(_:)`, `openRecent(_:)`: a place from another app, a shortcut of the icon (`Outside/AppRouter` calls them).
 - `plan(to:)`, `plan(from:to:)`: refuse two ends at one spot, remember the place and the trip, open the journeys.

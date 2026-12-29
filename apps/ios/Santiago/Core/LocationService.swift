@@ -15,7 +15,9 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private(set) var isKnown = false
     /// There is a `goodFix`, for a view that needs no more than that. It runs out by the clock: noticed while `keepFixGood` runs.
     private(set) var hasGoodFix = false
-    func lookAtFix() { if hasGoodFix != (goodFix != nil) { hasGoodFix.toggle() } }
+    func lookAtFix() {
+        if hasGoodFix != (goodFix != nil) { hasGoodFix.toggle() }
+    }
     /// How old the fix is, in seconds (by the phone's own clock, which stamps the fixes: `AppClock` may be at another time).
     var fixAge: TimeInterval? { location.map { -$0.timestamp.timeIntervalSinceNow } }
     /// It is where the traveller is now: not the one from before the iPhone was locked, nor a first guess kilometres wide.
@@ -41,7 +43,9 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         listeners[who] = body
         recentFixes.forEach(body)
     }
-    func stopListening(_ who: String) { listeners[who] = nil }
+    func stopListening(_ who: String) {
+        listeners[who] = nil
+    }
     /// The fixes of the last two and a half minutes, oldest first: "Already on board?" tells which vehicle you are on from them.
     @ObservationIgnored private(set) var recentFixes: [CLLocation] = []
 
@@ -58,9 +62,13 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     /// What the exact position is asked for: the reasons in Info.plist.
     enum PreciseReason: String { case follow = "FollowJourney", plan = "PlanJourney" }
     /// Asks for the exact position until the app is left.
-    func askForPrecise(to reason: PreciseReason = .follow) { manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: reason.rawValue) }
+    func askForPrecise(to reason: PreciseReason = .follow) {
+        manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: reason.rawValue)
+    }
 
-    func requestPermission() { manager.requestWhenInUseAuthorization() }
+    func requestPermission() {
+        manager.requestWhenInUseAuthorization()
+    }
 
     func start() {
         if authorization == .notDetermined { requestPermission() }
@@ -74,7 +82,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     /// Asks for a position of now, also where the iPhone has not moved since the last one. (iOS gives one at once only after a stop.)
     /// Not in the background, where a stop could end the app, and not again while the last time may still bring one.
     func renew() {
-        guard isAuthorized, isStarted, isInFront, !isSimulated, renewedAt.map({ $0.duration(to: .now) > .seconds(10) }) ?? true else { return }
+        guard isAuthorized, isStarted, isInFront, !isSimulated,
+              renewedAt.map({ $0.duration(to: .now) > .seconds(10) }) ?? true else { return }
         renewedAt = .now
         manager.stopUpdatingLocation()
         plan = nil
@@ -87,9 +96,14 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     /// The compass says where the top of the screen points, also with the phone on its side.
     private func watchTheScreen() {
-        guard turning == nil, let scene = UIApplication.shared.connectedScenes.lazy.compactMap({ $0 as? UIWindowScene }).first else { return }
+        guard turning == nil,
+              let scene = UIApplication.shared.connectedScenes.lazy.compactMap({ $0 as? UIWindowScene }).first
+        else { return }
         turning = scene.observe(\.effectiveGeometry, options: .initial) { [weak self] scene, _ in
-            MainActor.assumeIsolated { self?.manager.headingOrientation = Self.heading(scene.effectiveGeometry.interfaceOrientation) }
+            MainActor
+                .assumeIsolated {
+                    self?.manager.headingOrientation = Self.heading(scene.effectiveGeometry.interfaceOrientation)
+                }
         }
     }
 
@@ -148,13 +162,20 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     @ObservationIgnored private var unsettledAt = ContinuousClock.now
     @ObservationIgnored private(set) var plan: LocationPlan?
 
-    private func unsettle() { (isSettled, unsettledAt) = (false, .now) }
+    private func unsettle() {
+        (isSettled, unsettledAt) = (false, .now)
+    }
 
     private func adjust() {
         let needs = needs.values.reduce(into: Set<LocationNeed>()) { $0.formUnion($1) }
         goOnUnseen(LocationPlan.goesOnUnseen(tracking: tracking, needs: needs))
         guard isStarted else { return }
-        let next = LocationPlan.of(tracking: tracking, needs: needs, isInFront: isInFront, isSettled: isSettled || !isPrecise) // (without "Precise Location" no better one is to be had)
+        let next = LocationPlan.of(
+            tracking: tracking,
+            needs: needs,
+            isInFront: isInFront,
+            isSettled: isSettled || !isPrecise
+        ) // (without "Precise Location" no better one is to be had)
         guard next != plan else { return }
         let was = plan
         plan = next
@@ -164,23 +185,24 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         case .hundredMetres: kCLLocationAccuracyHundredMeters
         }
         manager.distanceFilter = next.filterM ?? kCLDistanceFilterNone
-        if next.runs != was?.runs { if next.runs { manager.startUpdatingLocation() } else { manager.stopUpdatingLocation() } }
+        if next.runs != was?
+            .runs { if next.runs { manager.startUpdatingLocation() } else { manager.stopUpdatingLocation() } }
         if next.compass != was?.compass, CLLocationManager.headingAvailable() {
             if next.compass { manager.startUpdatingHeading() } else { manager.stopUpdatingHeading() }
         }
     }
 
     #if DEBUG
-    /// For the scenes: fixes as if from the phone; its own are left aside from then on.
-    func pretend(_ l: CLLocation, heading h: Double? = nil, isRough rough: Bool? = nil) {
-        isPretending = true
-        take([l])
-        if let rough { isRough = rough }
-        if let h { (heading, headingAccuracy) = (h, 10) }
-    }
-    @ObservationIgnored private var isPretending = false
+        /// For the scenes: fixes as if from the phone; its own are left aside from then on.
+        func pretend(_ l: CLLocation, heading h: Double? = nil, isRough rough: Bool? = nil) {
+            isPretending = true
+            take([l])
+            if let rough { isRough = rough }
+            if let h { (heading, headingAccuracy) = (h, 10) }
+        }
+        @ObservationIgnored private var isPretending = false
     #else
-    private let isPretending = false
+        private let isPretending = false
     #endif
 
     @ObservationIgnored private var sieve = FixSieve()
@@ -188,13 +210,20 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private func take(_ all: [CLLocation]) {
         // (whoever simulates a place is there until the next fix, near or not)
         if isSimulated { sieve = FixSieve() }
-        let locations = all.filter { sieve.passes(LatLon($0.coordinate), time: $0.timestamp.timeIntervalSince1970, plan?.spacing) }
+        let locations = all.filter { sieve.passes(
+            LatLon($0.coordinate),
+            time: $0.timestamp.timeIntervalSince1970,
+            plan?.spacing
+        ) }
         guard let last = locations.last else { return }
         (isSimulated, location) = (false, last) // (in this order: a simulated place always counts as good)
         // (once allowed, the next fix may still be an old one)
         let rough = !isPrecise || (isRough && last.horizontalAccuracy > StartPosition.roughM)
         if rough != isRough { isRough = rough }
-        if !isSettled, LocationPlan.isSettled(accuracy: last.horizontalAccuracy, waited: unsettledAt.duration(to: .now) / .seconds(1)) {
+        if !isSettled, LocationPlan.isSettled(
+            accuracy: last.horizontalAccuracy,
+            waited: unsettledAt.duration(to: .now) / .seconds(1)
+        ) {
             isSettled = true
             adjust()
         }
@@ -208,7 +237,13 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     /// A position that is not the phone's (Settings › Testing tools): the app is there until the next real fix.
     func simulate(_ c: CLLocationCoordinate2D) {
         (isRough, isSimulated) = (false, true)
-        location = CLLocation(coordinate: c, altitude: 0, horizontalAccuracy: 8, verticalAccuracy: -1, timestamp: Date())
+        location = CLLocation(
+            coordinate: c,
+            altitude: 0,
+            horizontalAccuracy: 8,
+            verticalAccuracy: -1,
+            timestamp: Date()
+        )
     }
 
     @ObservationIgnored private(set) var isSimulated = false

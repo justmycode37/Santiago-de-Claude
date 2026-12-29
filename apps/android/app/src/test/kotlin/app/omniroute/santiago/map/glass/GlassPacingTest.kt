@@ -1,10 +1,10 @@
 package app.omniroute.santiago.map.glass
 
+import kotlin.math.roundToLong
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.roundToLong
 
 private const val MS = 1_000_000L
 private const val VSYNC = 1000.0 / 60
@@ -53,13 +53,14 @@ class GlassPacingTest {
     @Test
     fun isolatedSpikesNeverTrip() {
         // A 150 ms hitch every 10th frame and two in a row every 50th, on an otherwise 60 fps pan.
-        val intervals = (1..600).map { i ->
-            when {
-                i % 50 == 0 || i % 50 == 1 -> 150.0
-                i % 10 == 0 -> 150.0
-                else -> VSYNC
+        val intervals =
+            (1..600).map { i ->
+                when {
+                    i % 50 == 0 || i % 50 == 1 -> 150.0
+                    i % 10 == 0 -> 150.0
+                    else -> VSYNC
+                }
             }
-        }
         val reads = listOf(0.0) + intervals.runningReduce(Double::plus)
         assertTrue(trips(reads, every(VSYNC, 3.0, reads.last())).isEmpty())
     }
@@ -172,10 +173,11 @@ class GlassPacingTest {
         val meter = GlassFrameMeter()
         var t = 0.0
         assertFalse(meter.frame(ns(t), ns(t)))
-        val verdicts = (1..6).map {
-            t += 55
-            meter.frame(ns(t), CONTINUOUS_DEMAND)
-        }
+        val verdicts =
+            (1..6).map {
+                t += 55
+                meter.frame(ns(t), CONTINUOUS_DEMAND)
+            }
         assertEquals(listOf(false, false, true, false, false, true), verdicts)
         // A healthy fling keeps its glass.
         val healthy = GlassFrameMeter()
@@ -381,7 +383,8 @@ class GlassPacingTest {
         assertFalse(pacing.settled(1400)) // settling twice changes nothing
     }
 
-    // --- GlassWithdrawal: from the verdict to GL letting the glass go -------------------------------------------------
+    // --- GlassWithdrawal: from the verdict to GL letting the glass go
+    // -------------------------------------------------
 
     @Test
     fun theVeilHasItsTimeAndTwoFramesMoreBeforeGlLetsGo() {
@@ -453,7 +456,12 @@ class GlassPacingTest {
     @Test
     fun aSlowGpuFrostsEverySwipeEarlyAndRestsOnLiveGlass() {
         // Glass 55 ms a frame, 36 ms without it. A one-second pan, then twelve 400 ms swipes 300 ms apart.
-        val swipes = listOf(0L..1000L) + (0 until 12).map { val s = 1500L + it * 700; s..s + 400 }
+        val swipes =
+            listOf(0L..1000L) +
+                (0 until 12).map {
+                    val s = 1500L + it * 700
+                    s..s + 400
+                }
         val run = session(glassMs = 55, bareMs = 36, swipes = swipes)
         assertEquals(swipes.size, run.frostings)
         assertFalse(run.frostedAtRest)
@@ -464,7 +472,11 @@ class GlassPacingTest {
 
     @Test
     fun healthyAndThirtyFpsGpusKeepLiveGlassThroughEverySwipe() {
-        val swipes = (0 until 20).map { val s = it * 500L; s..s + 350 }
+        val swipes =
+            (0 until 20).map {
+                val s = it * 500L
+                s..s + 350
+            }
         for (glassMs in listOf(8L, 16L, 33L)) {
             val run = session(glassMs = glassMs, bareMs = glassMs, swipes = swipes)
             assertEquals("glass at $glassMs ms", 0, run.frostings)
@@ -476,8 +488,8 @@ class GlassPacingTest {
     private class Session(val frostings: Int, val frostedAtRest: Boolean, val glassFrames: List<Int>)
 
     /**
-     * Swipes as GlassLayer sees them: frames back to back while the finger moves (the camera changes again within
-     * a vsync of every read), [glassMs] while glass is drawn and [bareMs] once GL no longer gets it (about three UI
+     * Swipes as GlassLayer sees them: frames back to back while the finger moves (the camera changes again within a
+     * vsync of every read), [glassMs] while glass is drawn and [bareMs] once GL no longer gets it (about three UI
      * frames after the surfaces turned frosted), and a settle check when the camera rested.
      */
     private fun session(glassMs: Long, bareMs: Long, swipes: List<LongRange>): Session {

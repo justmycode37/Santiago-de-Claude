@@ -176,13 +176,16 @@
     },
     {
       "app": "android",
-      "at": "opened.steps.3",
-      "shows": {
-        "walk": "Walking directions unavailable",
-        "notes": [
-          "Platform changed. Check the station signs for the new walking route."
-        ]
-      },
+      "at": "opened.steps.3.spare",
+      "shows": "About 8 min to spare — the walk is estimated",
+      "known": "android-no-new-way"
+    },
+    {
+      "app": "android",
+      "at": "opened.steps.3.notes",
+      "shows": [
+        "Platform changed. Check the station signs for the new walking route."
+      ],
       "known": "android-no-new-way"
     }
   ],

@@ -60,8 +60,7 @@ npm run search-eval -- --suite kinds                  # also: --suite reverse, -
 `osm-points.py` reads out of Geofabrik's Switzerland, the engine's, and Liechtenstein), its answers and its
 baseline (`baseline-<suite>.json`).
 They measure moving the app's place lists, pin labels and Liechtenstein's search onto the engine, against what the
-app does today; the engine side needs the features of `engine/proto` at commit 85b26bfe, and an engine without them is
-reported as not able to answer (`--check` then fails).
+app does today.
 
 - **`li`**: Liechtenstein's stops, addresses, named places, postcodes 9485–9498 and villages, scored like the main
   cases. Its queries are made by rule (the name; lower case without commas; cut short), not by subagents.
@@ -73,7 +72,7 @@ reported as not able to answer (`--check` then fails).
   them (`PlaceSearch.search(…, { via: 'photon' })`). The candidate is the same call with `via: 'engine'`: the
   engine's `Search` with `tags`, `named`, `near` and `radius_m`, its places listed by `nearestFirst` (one without a
   name as if 250 m further away), the 30 nearest and the 30 nearest with a name (`nearestPool`) ranked alike (by
-  `prominence`, else the details it carries; Wikidata's photo when the engine lacks `search-pictures`). Scored:
+  `prominence`, else the details it carries). Scored:
   **rec40**, the share of the app's places among the engine's answer (the same OpenStreetMap object when both say,
   else the same name within 50 m); **rec10**, of the ten the app shows first; **pool**, among the places
   `categories.ts` ranks (`nearestPool`); **near5**, of the app's five nearest among the
@@ -84,13 +83,12 @@ reported as not able to answer (`--check` then fails).
 - **`reverse`**: about 500 dropped pins: 450 a few metres off an address (Switzerland, and 30 in Liechtenstein) and
   50 right on a named place. The reference is `PlaceSearch.reverse()` (Photon: a named place within 30 m, else the
   house or street, "Near …" beyond 80 m; `via: 'photon'`); the candidate is the same call with `via: 'engine'`, the
-  engine's `Reverse` with that rule applied to its answer and `dist_m` (an engine without `reverse-poi`: its address
-  search, as the app did). Scored: the share of the same label (**exact**) and of the same place or street ("Near" and
+  engine's `Reverse` with that rule applied to its answer and `dist_m`. Scored: the share of the same label (**exact**) and of the same place or street ("Near" and
   house numbers aside), how often each **says nothing**, and on the named places how often each names it. `--show
   <n>` lists pins labelled differently.
 
 Their baselines hold each case's scores at `--update-baseline` and the engine they came from; `--check` exits 1
-when the baseline or an answer is missing, the engine cannot answer, or its mean (rec40; the same-place share) fell
+when the baseline or an answer is missing, or its mean (rec40; the same-place share) fell
 below the baseline's. `--parallel <n>` runs n of their cases at once (6 when recording); each server is still asked
 no more often than above.
 

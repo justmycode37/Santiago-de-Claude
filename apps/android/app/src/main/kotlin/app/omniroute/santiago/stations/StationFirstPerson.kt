@@ -16,16 +16,30 @@ import kotlin.math.sqrt
 import kotlin.math.tan
 
 /**
- * The clock of a play-through, as the web view times it (`buildTimeline` in apps/web/src/station3d-solid.ts): each step that
- * moves gets a duration from the router's seconds, sped up and capped so a long walk does not drag — around the model
- * about six times walking pace (1.2 … 9 s a walk, 2.5 … 5 s a stair, escalator, ramp or lift), in first person 3.5 times
- * (1.5 … 30 s, 3 … 14 s). Within a step the walker goes by 3D metres (a lift ride by its height), starting and stopping
- * gently on stairs, escalators and in lifts. Times are seconds of real time.
+ * The clock of a play-through, as the web view times it (`buildTimeline` in apps/web/src/station3d-solid.ts): each step
+ * that moves gets a duration from the router's seconds, sped up and capped so a long walk does not drag — around the
+ * model about six times walking pace (1.2 … 9 s a walk, 2.5 … 5 s a stair, escalator, ramp or lift), in first person
+ * 3.5 times (1.5 … 30 s, 3 … 14 s). Within a step the walker goes by 3D metres (a lift ride by its height), starting
+ * and stopping gently on stairs, escalators and in lifts. Times are seconds of real time.
  */
-class StationPlayClock(val route: StationRouter.Route, private val heightOf: (Double) -> Double, val firstPerson: Boolean) {
-    class Piece(val step: Int, val t0: Double, val t1: Double, val idx: IntArray, val cum: DoubleArray, val conn: Boolean)
+class StationPlayClock(
+    val route: StationRouter.Route,
+    private val heightOf: (Double) -> Double,
+    val firstPerson: Boolean,
+) {
+    class Piece(
+        val step: Int,
+        val t0: Double,
+        val t1: Double,
+        val idx: IntArray,
+        val cum: DoubleArray,
+        val conn: Boolean,
+    )
 
-    /** Where the walker is: its point, the step it is in, metres along the route, and the way it faces in plan (radians from east, counter-clockwise; null in a lift shaft). */
+    /**
+     * Where the walker is: its point, the step it is in, metres along the route, and the way it faces in plan (radians
+     * from east, counter-clockwise; null in a lift shaft).
+     */
     data class Pose(val point: XYL, val step: Int, val along: Double, val dir: Double?)
 
     val pieces: List<Piece>
@@ -38,13 +52,16 @@ class StationPlayClock(val route: StationRouter.Route, private val heightOf: (Do
             if (s.kind == StationRouter.StepKind.ARRIVE || s.to <= s.from) return@forEachIndexed
             val conn = s.kind != StationRouter.StepKind.WALK
             val sec = max(0, s.seconds).toDouble()
-            val d = if (firstPerson) min(if (conn) 14.0 else 30.0, max(if (conn) 3.0 else 1.5, sec / POV_SPEED))
-            else min(if (conn) 5.0 else 9.0, max(if (conn) 2.5 else 1.2, sec / PLAY_SPEED))
-            val a = min(s.from, route.points.size - 1); val b = min(s.to, route.points.size - 1)
+            val d =
+                if (firstPerson) min(if (conn) 14.0 else 30.0, max(if (conn) 3.0 else 1.5, sec / POV_SPEED))
+                else min(if (conn) 5.0 else 9.0, max(if (conn) 2.5 else 1.2, sec / PLAY_SPEED))
+            val a = min(s.from, route.points.size - 1)
+            val b = min(s.to, route.points.size - 1)
             val idx = IntArray(b - a + 1) { a + it }
             val cum = DoubleArray(idx.size)
             for (k in 1 until idx.size) {
-                val p = route.points[idx[k - 1]]; val q = route.points[idx[k]]
+                val p = route.points[idx[k - 1]]
+                val q = route.points[idx[k]]
                 val dz = heightOf(q.level) - heightOf(p.level)
                 cum[k] = cum[k - 1] + sqrt((q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y) + dz * dz)
             }
@@ -62,13 +79,17 @@ class StationPlayClock(val route: StationRouter.Route, private val heightOf: (Do
 
     fun stepAt(t: Double): Int = pieceAt(t)?.step ?: 0
 
-    /** The time at which the walker is [along] metres along the route (the first such time; a lift ride is passed at its start). */
+    /**
+     * The time at which the walker is [along] metres along the route (the first such time; a lift ride is passed at its
+     * start).
+     */
     fun timeAtAlong(along: Double): Double {
         if (pieces.isEmpty()) return 0.0
         val end = route.dists.lastOrNull() ?: 0.0
         if (along >= end - 1e-6) return total
         val pc = pieces.firstOrNull { route.dists[it.idx.last()] > along + 1e-6 } ?: return total
-        var lo = pc.t0; var hi = pc.t1
+        var lo = pc.t0
+        var hi = pc.t1
         if (poseAt(lo).along >= along) return lo
         repeat(40) {
             val mid = (lo + hi) / 2
@@ -91,9 +112,11 @@ class StationPlayClock(val route: StationRouter.Route, private val heightOf: (Do
         val kb = min(k + 1, pc.idx.size - 1)
         val seg = pc.cum[kb] - pc.cum[k]
         val u = if (seg > 0) ((L - pc.cum[k]) / seg).coerceIn(0.0, 1.0) else 1.0
-        val a = route.points[pc.idx[k]]; val q = route.points[pc.idx[kb]]
+        val a = route.points[pc.idx[k]]
+        val q = route.points[pc.idx[kb]]
         val p = XYL(a.x + (q.x - a.x) * u, a.y + (q.y - a.y) * u, a.level + (q.level - a.level) * u)
-        val da = route.dists[pc.idx[k]]; val db = route.dists[pc.idx[kb]]
+        val da = route.dists[pc.idx[k]]
+        val db = route.dists[pc.idx[kb]]
         val flat = hypot(q.x - a.x, q.y - a.y)
         return Pose(p, pc.step, da + (db - da) * u, if (flat > 0.3) atan2(q.y - a.y, q.x - a.x) else null)
     }
@@ -105,7 +128,14 @@ class StationPlayClock(val route: StationRouter.Route, private val heightOf: (Do
 }
 
 /** A sign for what comes next on the way: the step it starts, how far ahead it is, its turn or change of floor. */
-data class StationCue(val step: Int, val metres: Int, val kind: StationRouter.StepKind, val turn: StationRouter.Turn?, val dir: String?, val toLevel: Double)
+data class StationCue(
+    val step: Int,
+    val metres: Int,
+    val kind: StationRouter.StepKind,
+    val turn: StationRouter.Turn?,
+    val dir: String?,
+    val toLevel: Double,
+)
 
 /**
  * First person: the walk at eye height (1.65 m) and true heights, looking where the way goes 7 m ahead (2.5 m on
@@ -128,11 +158,15 @@ object StationFirstPerson {
 
     /** A unit look direction in world terms (x east, y up, z south). */
     data class Look(val x: Double, val y: Double, val z: Double) {
-        val yaw: Double get() = atan2(z, x)
-        val pitch: Double get() = asin(y.coerceIn(-1.0, 1.0))
+        val yaw: Double
+            get() = atan2(z, x)
+
+        val pitch: Double
+            get() = asin(y.coerceIn(-1.0, 1.0))
 
         companion object {
             fun of(yaw: Double, pitch: Double) = Look(cos(pitch) * cos(yaw), sin(pitch), cos(pitch) * sin(yaw))
+
             /** Along a plan direction (radians from east, counter-clockwise, as [StationPlayClock.Pose.dir]). */
             fun plan(dir: Double) = Look(cos(dir), 0.0, -sin(dir))
         }
@@ -146,8 +180,13 @@ object StationFirstPerson {
      * soon to see that far, that is where the point ahead is on another floor or hidden behind a wall); null where
      * nothing ahead lies off the vertical (a lift shaft: keep looking the way you did).
      */
-    fun want(route: StationRouter.Route, heightOf: (Double) -> Double, eye: DoubleArray, along: Double, kind: StationRouter.StepKind?): Look? =
-        want(route, heightOf, eye, along, kind, null)
+    fun want(
+        route: StationRouter.Route,
+        heightOf: (Double) -> Double,
+        eye: DoubleArray,
+        along: Double,
+        kind: StationRouter.StepKind?,
+    ): Look? = want(route, heightOf, eye, along, kind, null)
 
     internal fun want(
         route: StationRouter.Route,
@@ -164,20 +203,27 @@ object StationFirstPerson {
         for (L in tries) {
             val a = way?.pointAt(along + L) ?: route.pointAt(along + L)
             pick = a
-            // on a walk, a point on another floor or behind an opaque corner wall is round a bend we cannot see past: look less far
+            // on a walk, a point on another floor or behind an opaque corner wall is round a bend we cannot see past:
+            // look less far
             val sameFloor = conn || abs(heightOf(a.level) - eyeLevelZ) < 0.6
-            val clearSight = conn || way == null || !way.arch.wallBetween(eye[0], -eye[2], a.x, a.y, a.level, whole = true)
+            val clearSight =
+                conn || way == null || !way.arch.wallBetween(eye[0], -eye[2], a.x, a.y, a.level, whole = true)
             if (sameFloor && clearSight) break
         }
         val a = pick ?: return null
-        val wx = a.x - eye[0]; val wz = -a.y - eye[2]; val wy = heightOf(a.level) + EYE - eye[1]
+        val wx = a.x - eye[0]
+        val wz = -a.y - eye[2]
+        val wy = heightOf(a.level) + EYE - eye[1]
         val h = hypot(wx, wz)
         if (h <= 0.5) return null
         val pitch = atan2(wy, h).coerceIn(-MAX_PITCH, MAX_PITCH)
         return Look.of(atan2(wz, wx), pitch)
     }
 
-    /** Turns [from] towards [to] by yaw and pitch (never a blend of the vectors, which would not turn round when the way doubles back). */
+    /**
+     * Turns [from] towards [to] by yaw and pitch (never a blend of the vectors, which would not turn round when the way
+     * doubles back).
+     */
     fun turnTowards(from: Look, to: Look, dt: Double): Look {
         val k = 1 - exp(-dt * 3.5)
         return Look.of(from.yaw + wrap(to.yaw - from.yaw) * k, from.pitch + (to.pitch - from.pitch) * k)
@@ -210,9 +256,9 @@ object StationFirstPerson {
     }
 
     /**
-     * Route distance (`along`, metres) where [StationViewState.povJump] places the eye for step [stepIndex].
-     * Keeps the step's exact start unless a walk step begins inside a recessed connector pocket or tight wall corner
-     * that obscures the upcoming turn, in which case it steps up to 3.4 m past the doorway jamb onto the open floor.
+     * Route distance (`along`, metres) where [StationViewState.povJump] places the eye for step [stepIndex]. Keeps the
+     * step's exact start unless a walk step begins inside a recessed connector pocket or tight wall corner that
+     * obscures the upcoming turn, in which case it steps up to 3.4 m past the doorway jamb onto the open floor.
      */
     internal fun jumpAlong(route: StationRouter.Route, stepIndex: Int, way: StationFirstPersonWay? = null): Double {
         if (route.steps.isEmpty() || route.dists.isEmpty()) return 0.0
@@ -260,7 +306,16 @@ object StationFirstPerson {
         // StationCamera: eye = target + d·(cos p·sin yaw, sin p, cos p·cos yaw), so that vector is −look
         val yaw = atan2(-look.x, -look.z)
         val pitch = asin((-look.y).coerceIn(-1.0, 1.0))
-        return StationCamera(eye[0] + look.x * d, eye[1] + look.y * d, eye[2] + look.z * d, d, yaw, pitch, fovDeg, firstPerson = true)
+        return StationCamera(
+            eye[0] + look.x * d,
+            eye[1] + look.y * d,
+            eye[2] + look.z * d,
+            d,
+            yaw,
+            pitch,
+            fovDeg,
+            firstPerson = true,
+        )
     }
 
     /** What a first-person camera looks along. */
@@ -294,7 +349,9 @@ object StationFirstPerson {
         return null
     }
 
-    /** The step under way at [along] metres: the last that starts at or before it (the arrival only at the very end). */
+    /**
+     * The step under way at [along] metres: the last that starts at or before it (the arrival only at the very end).
+     */
     fun stepAt(r: StationRouter.Route, along: Double): Int {
         var s = 0
         val end = r.dists.lastOrNull() ?: 0.0
@@ -324,7 +381,8 @@ object StationFirstPerson {
  * - keeps at least [CLEAR_M] off obstacles without cutting across any wall that the raw route went around;
  * - leaves stairs, escalators, ramps, and lift shafts locked to their exact 3D connector geometry.
  */
-internal class StationFirstPersonWay private constructor(
+internal class StationFirstPersonWay
+private constructor(
     val arch: StationArch,
     val route: StationRouter.Route,
     private val along: DoubleArray,
@@ -333,7 +391,10 @@ internal class StationFirstPersonWay private constructor(
     private val l: DoubleArray,
     private val walk: BooleanArray,
 ) {
-    /** Smoothed position at [dist] metres along the route (exact connector geometry on stairs, escalators, ramps, and lifts). */
+    /**
+     * Smoothed position at [dist] metres along the route (exact connector geometry on stairs, escalators, ramps, and
+     * lifts).
+     */
     fun pointAt(dist: Double): XYL {
         val stIdx = StationFirstPerson.stepAt(route, dist)
         val kind = route.steps.getOrNull(stIdx)?.kind
@@ -400,11 +461,20 @@ internal class StationFirstPersonWay private constructor(
                 val isWalk = s.kind == StationRouter.StepKind.WALK || s.kind == StationRouter.StepKind.ARRIVE
                 val endK = min(s.to, route.points.size - 1)
                 for (k in max(0, s.from) until endK) {
-                    val p0 = route.points[k]; val p1 = route.points[k + 1]
-                    val a0 = route.dists[k]; val a1 = route.dists[k + 1]
+                    val p0 = route.points[k]
+                    val p1 = route.points[k + 1]
+                    val a0 = route.dists[k]
+                    val a1 = route.dists[k + 1]
                     if (a1 - a0 < 1e-3) continue
                     val n = max(1, ceil((a1 - a0) / SMOOTH_M).toInt())
-                    val startJ = if (alongList.isNotEmpty() && abs(alongList.last() - a0) < 1e-6 && abs(lList.last() - p0.level) < 1e-6) 1 else 0
+                    val startJ =
+                        if (
+                            alongList.isNotEmpty() &&
+                                abs(alongList.last() - a0) < 1e-6 &&
+                                abs(lList.last() - p0.level) < 1e-6
+                        )
+                            1
+                        else 0
                     for (j in startJ..n) {
                         val f = j.toDouble() / n
                         alongList.add(a0 + (a1 - a0) * f)
@@ -434,20 +504,41 @@ internal class StationFirstPersonWay private constructor(
                 var w = if (i == 0 || i == N - 1) 0.0 else SMOOTH_W
                 var j = i - 1
                 while (j >= 0 && alongArr[i] - alongArr[j] <= w) {
-                    if (!sameWalkFloor(i, j)) { w = min(w, alongArr[i] - alongArr[j + 1]); break }
+                    if (!sameWalkFloor(i, j)) {
+                        w = min(w, alongArr[i] - alongArr[j + 1])
+                        break
+                    }
                     j--
                 }
                 j = i + 1
                 while (j < N && alongArr[j] - alongArr[i] <= w) {
-                    if (!sameWalkFloor(i, j)) { w = min(w, alongArr[j - 1] - alongArr[i]); break }
+                    if (!sameWalkFloor(i, j)) {
+                        w = min(w, alongArr[j - 1] - alongArr[i])
+                        break
+                    }
                     j++
                 }
-                var sx = 0.0; var sy = 0.0; var cnt = 0
+                var sx = 0.0
+                var sy = 0.0
+                var cnt = 0
                 j = i
-                while (j >= 0 && alongArr[i] - alongArr[j] <= w + 1e-6) { sx += rawX[j]; sy += rawY[j]; cnt++; j-- }
+                while (j >= 0 && alongArr[i] - alongArr[j] <= w + 1e-6) {
+                    sx += rawX[j]
+                    sy += rawY[j]
+                    cnt++
+                    j--
+                }
                 j = i + 1
-                while (j < N && alongArr[j] - alongArr[i] <= w + 1e-6) { sx += rawX[j]; sy += rawY[j]; cnt++; j++ }
-                if (cnt > 0) { x[i] = sx / cnt; y[i] = sy / cnt }
+                while (j < N && alongArr[j] - alongArr[i] <= w + 1e-6) {
+                    sx += rawX[j]
+                    sy += rawY[j]
+                    cnt++
+                    j++
+                }
+                if (cnt > 0) {
+                    x[i] = sx / cnt
+                    y[i] = sy / cnt
+                }
             }
 
             centre(arch, alongArr, rawX, rawY, lArr, lvSnap, walkArr, x, y)
@@ -466,11 +557,16 @@ internal class StationFirstPersonWay private constructor(
                     val lv = lvSnap[i]
                     val bounds = arch.openBoundsOn(lv)
                     fun hit(ax: Double, ay: Double, bx: Double, by: Double) =
-                        arch.wallBetween(ax, ay, bx, by, lv, whole = true, includeKeepOff = true) || crossesGrid(bounds, ax, ay, bx, by)
+                        arch.wallBetween(ax, ay, bx, by, lv, whole = true, includeKeepOff = true) ||
+                            crossesGrid(bounds, ax, ay, bx, by)
                     if (!hit(x[i], y[i], x[i + 1], y[i + 1])) continue
                     if (hit(rawX[i], rawY[i], rawX[i + 1], rawY[i + 1])) continue
                     for (j in max(0, i - 4)..min(N - 1, i + 5)) {
-                        if (walkArr[j]) { x[j] = rawX[j]; y[j] = rawY[j]; fixed++ }
+                        if (walkArr[j]) {
+                            x[j] = rawX[j]
+                            y[j] = rawY[j]
+                            fixed++
+                        }
                     }
                 }
                 if (fixed == 0) break
@@ -503,11 +599,17 @@ internal class StationFirstPersonWay private constructor(
                 val lv = lvSnap[i]
                 if (arch.slabs[lv].isNullOrEmpty()) continue
                 val W = arch.openBoundsOn(lv)
-                val ax = rawX[i]; val ay = rawY[i]; val bx = rawX[i + 1]; val by = rawY[i + 1]
+                val ax = rawX[i]
+                val ay = rawY[i]
+                val bx = rawX[i + 1]
+                val by = rawY[i + 1]
                 val segL = hypot(bx - ax, by - ay)
                 if (segL < 1e-6) continue
                 W.inBox(min(ax, bx), min(ay, by), max(ax, bx), max(ay, by)) { k ->
-                    val sx = W.ax(k); val sy = W.ay(k); val tx = W.bx(k); val ty = W.by(k)
+                    val sx = W.ax(k)
+                    val sy = W.ay(k)
+                    val tx = W.bx(k)
+                    val ty = W.by(k)
                     val sl = hypot(tx - sx, ty - sy).takeIf { it > 1e-6 } ?: 1.0
                     val sinA = abs((bx - ax) * (ty - sy) - (by - ay) * (tx - sx)) / (segL * sl)
                     if (sinA > 0.5 && segmentsCross(ax, ay, bx, by, sx, sy, tx, ty)) doors.add(along[i])
@@ -528,12 +630,16 @@ internal class StationFirstPersonWay private constructor(
                 if (!walk[i] || abs(lArr[i] - lvSnap[i]) > 0.05) continue
                 val lv = lvSnap[i]
                 if (arch.slabs[lv].isNullOrEmpty()) continue
-                val a = max(0, i - 3); val b = min(N - 1, i + 3)
-                var tx = x[b] - x[a]; var ty = y[b] - y[a]
+                val a = max(0, i - 3)
+                val b = min(N - 1, i + 3)
+                var tx = x[b] - x[a]
+                var ty = y[b] - y[a]
                 val tl = hypot(tx, ty)
                 if (tl < 0.5) continue
-                tx /= tl; ty /= tl
-                nx[i] = -ty; ny[i] = tx
+                tx /= tl
+                ty /= tl
+                nx[i] = -ty
+                ny[i] = tx
                 val W = arch.openBoundsOn(lv)
                 val here = arch.walkable(lv, x[i], y[i])
                 val room0 = nearDist(W, x[i], y[i], OPEN_M)
@@ -547,7 +653,10 @@ internal class StationFirstPersonWay private constructor(
                         val py = y[i] + ny[i] * o
                         if (arch.walkable(lv, px, py) && !(here && crossesGrid(W, x[i], y[i], px, py))) {
                             val room = nearDist(W, px, py, OPEN_M) - 0.04 * abs(o)
-                            if (room > best + 0.05) { best = room; bo = o }
+                            if (room > best + 0.05) {
+                                best = room
+                                bo = o
+                            }
                         }
                     }
                     o += 0.25
@@ -557,15 +666,22 @@ internal class StationFirstPersonWay private constructor(
 
             for (i in 0 until N) {
                 if (nx[i] == 0.0 && ny[i] == 0.0) continue
-                var sum = 0.0; var cnt = 0
+                var sum = 0.0
+                var cnt = 0
                 var j = i
                 while (j >= 0 && along[i] - along[j] <= SHIFT_W) {
-                    if (nx[j] != 0.0 || ny[j] != 0.0) { sum += shift[j]; cnt++ }
+                    if (nx[j] != 0.0 || ny[j] != 0.0) {
+                        sum += shift[j]
+                        cnt++
+                    }
                     j--
                 }
                 j = i + 1
                 while (j < N && along[j] - along[i] <= SHIFT_W) {
-                    if (nx[j] != 0.0 || ny[j] != 0.0) { sum += shift[j]; cnt++ }
+                    if (nx[j] != 0.0 || ny[j] != 0.0) {
+                        sum += shift[j]
+                        cnt++
+                    }
                     j++
                 }
                 val k = (if (cnt > 0) sum / cnt else 0.0) * taper(i)
@@ -582,13 +698,20 @@ internal class StationFirstPersonWay private constructor(
             if (inside >= 0) {
                 val r = arch.solid.rooms[inside].ring
                 var best = Double.POSITIVE_INFINITY
-                var bx = x; var by = y
+                var bx = x
+                var by = y
                 for (k in r.indices) {
-                    val a = r[k]; val c = r[(k + 1) % r.size]
+                    val a = r[k]
+                    val c = r[(k + 1) % r.size]
                     val t = segT(x, y, a.x, a.y, c.x, c.y)
-                    val qx = a.x + (c.x - a.x) * t; val qy = a.y + (c.y - a.y) * t
+                    val qx = a.x + (c.x - a.x) * t
+                    val qy = a.y + (c.y - a.y) * t
                     val q = hypot(qx - x, qy - y)
-                    if (q < best) { best = q; bx = qx; by = qy }
+                    if (q < best) {
+                        best = q
+                        bx = qx
+                        by = qy
+                    }
                 }
                 val L = max(best, 1e-4)
                 x = bx + (bx - x) / L * d
@@ -596,17 +719,30 @@ internal class StationFirstPersonWay private constructor(
             }
             val hasSlabs = arch.slabs[level]?.isNotEmpty() == true
             repeat(2) {
-                var px = 0.0; var py = 0.0; var best = 0.0
+                var px = 0.0
+                var py = 0.0
+                var best = 0.0
                 W.near(x, y, d) { i ->
-                    val ax = W.ax(i); val ay = W.ay(i); val bx = W.bx(i); val by = W.by(i)
-                    val dx = bx - ax; val dy = by - ay
+                    val ax = W.ax(i)
+                    val ay = W.ay(i)
+                    val bx = W.bx(i)
+                    val by = W.by(i)
+                    val dx = bx - ax
+                    val dy = by - ay
                     val dl = hypot(dx, dy)
                     if (dl >= 1e-6) {
                         val t = segT(x, y, ax, ay, bx, by)
                         var qx = x - ax - dx * t
                         var qy = y - ay - dy * t
                         var q = hypot(qx, qy)
-                        if (q < 1e-4) { qx = -dy / dl; qy = dx / dl; q = 0.0 } else { qx /= q; qy /= q }
+                        if (q < 1e-4) {
+                            qx = -dy / dl
+                            qy = dx / dl
+                            q = 0.0
+                        } else {
+                            qx /= q
+                            qy /= q
+                        }
                         if (q < d && d - q > best) {
                             best = d - q
                             px = qx * best

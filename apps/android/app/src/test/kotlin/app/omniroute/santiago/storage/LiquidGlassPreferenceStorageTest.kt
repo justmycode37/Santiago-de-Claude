@@ -20,8 +20,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class LiquidGlassPreferenceStorageTest {
-    private val app: Context get() = ApplicationProvider.getApplicationContext()
-    private val base get() = sharedKeys.associateWith { null as String? }
+    private val app: Context
+        get() = ApplicationProvider.getApplicationContext()
+
+    private val base
+        get() = sharedKeys.associateWith { null as String? }
 
     @Before
     fun clearPrefs() {
@@ -67,14 +70,16 @@ class LiquidGlassPreferenceStorageTest {
 
         // Native-only flag must not be exported to Classic localStorage.
         var exported: Map<String, String?>? = null
-        assertTrue(db.reconcile(base, enteringWeb = true) { exported = it; true })
+        assertTrue(
+            db.reconcile(base, enteringWeb = true) {
+                exported = it
+                true
+            },
+        )
         assertNull(exported)
 
         // Classic edits app-settings and strips any keys it does not know about.
-        val classicAppSettings = JSONObject()
-            .put("liveVehicles", true)
-            .put("wheelchair", true)
-            .toString()
+        val classicAppSettings = JSONObject().put("liveVehicles", true).put("wheelchair", true).toString()
         val afterClassicVisit = base + mapOf("app-settings" to classicAppSettings, "theme" to "dark")
         assertTrue(db.reconcile(afterClassicVisit, enteringWeb = false) { error("read only") })
 

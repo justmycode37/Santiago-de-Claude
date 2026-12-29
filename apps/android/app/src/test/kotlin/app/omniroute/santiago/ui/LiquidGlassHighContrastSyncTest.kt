@@ -58,8 +58,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class LiquidGlassHighContrastSyncTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
 
@@ -100,10 +99,11 @@ class LiquidGlassHighContrastSyncTest {
     @Test
     fun foregroundHighTextContrastSwitchKeepsComposeAndDevNoteInSyncWithoutPause() {
         val activity = host.get()
-        val settings = Settings(WebStorage(activity)).apply {
-            load()
-            setLiquidGlass(true)
-        }
+        val settings =
+            Settings(WebStorage(activity)).apply {
+                load()
+                setLiquidGlass(true)
+            }
         var observedEnabled = false
         var observedHighContrast = true
         val siblingCounters = SiblingCounters()
@@ -147,8 +147,14 @@ class LiquidGlassHighContrastSyncTest {
         assertFalse("Compose glass must pause immediately without ON_RESUME", observedEnabled)
         assertTrue("Policy must report high contrast immediately", observedHighContrast)
         assertTrue("Stored opt-in must remain saved", settings.liquidGlass)
-        assertTrue("Persisted opt-in must stay saved on disk", Settings(WebStorage(activity)).apply { load() }.liquidGlass)
-        assertTrue("Registered glass surfaces must unregister immediately", requireNotNull(registry).registered.isEmpty())
+        assertTrue(
+            "Persisted opt-in must stay saved on disk",
+            Settings(WebStorage(activity)).apply { load() }.liquidGlass,
+        )
+        assertTrue(
+            "Registered glass surfaces must unregister immediately",
+            requireNotNull(registry).registered.isEmpty(),
+        )
         assertFalse(readGlassConditions(activity).allowed)
         assertEquals("Unrelated sibling must not recompose on contrast change", 1, siblingCounters.count)
         ui.onNodeWithTag(LIQUID_GLASS_TOGGLE_TAG).assertIsOn()
@@ -174,10 +180,11 @@ class LiquidGlassHighContrastSyncTest {
     fun foregroundAndroid14ContrastSwitchUpdatesComposeAndRespectsCombinedSources() {
         val activity = host.get()
         val uiMode = requireNotNull(activity.applicationContext.getSystemService(UiModeManager::class.java))
-        val settings = Settings(WebStorage(activity)).apply {
-            load()
-            setLiquidGlass(true)
-        }
+        val settings =
+            Settings(WebStorage(activity)).apply {
+                load()
+                setLiquidGlass(true)
+            }
         var observedEnabled = false
         var observedHighContrast = true
 
@@ -275,13 +282,20 @@ class LiquidGlassHighContrastSyncTest {
         assertTrue(resolverShadow.getContentObservers(highTextContrastUri).isEmpty())
         ui.runOnIdle { Shadows.shadowOf(uiMode).setContrast(1.0f) }
         ui.waitForIdle()
-        assertEquals("ContrastChangeListener must not be registered while preference is off", 0, countingContext.executions)
+        assertEquals(
+            "ContrastChangeListener must not be registered while preference is off",
+            0,
+            countingContext.executions,
+        )
         assertEquals(listOf(false), seenEnabled)
 
         // Enabling preference while Android 14 contrast is already active must never flash enabled = true.
         ui.runOnIdle { settings.setLiquidGlass(true) }
         ui.waitForIdle()
-        assertFalse("Must not flash LocalLiquidGlassEnabled = true when high contrast is already on", true in seenEnabled)
+        assertFalse(
+            "Must not flash LocalLiquidGlassEnabled = true when high contrast is already on",
+            true in seenEnabled,
+        )
         assertTrue(observedHighContrast)
         assertEquals(1, resolverShadow.getContentObservers(highTextContrastUri).size)
 
@@ -300,7 +314,11 @@ class LiquidGlassHighContrastSyncTest {
         val executionsAfterOff = countingContext.executions
         ui.runOnIdle { Shadows.shadowOf(uiMode).setContrast(1.0f) }
         ui.waitForIdle()
-        assertEquals("ContrastChangeListener must be removed when preference turns off", executionsAfterOff, countingContext.executions)
+        assertEquals(
+            "ContrastChangeListener must be removed when preference turns off",
+            executionsAfterOff,
+            countingContext.executions,
+        )
 
         // Reuse: turning preference back on attaches exactly one observer and one contrast listener.
         ui.runOnIdle {
@@ -323,7 +341,11 @@ class LiquidGlassHighContrastSyncTest {
         val executionsAfterDispose = countingContext.executions
         ui.runOnIdle { Shadows.shadowOf(uiMode).setContrast(0f) }
         ui.waitForIdle()
-        assertEquals("ContrastChangeListener must be removed on disposal", executionsAfterDispose, countingContext.executions)
+        assertEquals(
+            "ContrastChangeListener must be removed on disposal",
+            executionsAfterDispose,
+            countingContext.executions,
+        )
     }
 
     @Test
@@ -332,10 +354,11 @@ class LiquidGlassHighContrastSyncTest {
         val uiMode = requireNotNull(activity.applicationContext.getSystemService(UiModeManager::class.java))
         val countingContext = CountingExecutorContext(activity.applicationContext)
         val resolverShadow = Shadows.shadowOf(countingContext.contentResolver)
-        val settings = Settings(WebStorage(activity)).apply {
-            load()
-            setLiquidGlass(true)
-        }
+        val settings =
+            Settings(WebStorage(activity)).apply {
+                load()
+                setLiquidGlass(true)
+            }
         var active by mutableStateOf(true)
         var observedEnabled = false
         var observedHighContrast = true
@@ -387,10 +410,11 @@ class LiquidGlassHighContrastSyncTest {
         val countingContext = CountingExecutorContext(activity.applicationContext)
         val resolverShadow = Shadows.shadowOf(countingContext.contentResolver)
         val lifecycleOwner = ControlledLifecycleOwner(Lifecycle.State.RESUMED)
-        val settings = Settings(WebStorage(activity)).apply {
-            load()
-            setLiquidGlass(true)
-        }
+        val settings =
+            Settings(WebStorage(activity)).apply {
+                load()
+                setLiquidGlass(true)
+            }
         var observedEnabled = false
 
         activity.setContent {
@@ -450,10 +474,11 @@ class LiquidGlassHighContrastSyncTest {
         // Even a context whose contentResolver and UiModeManager both throw SecurityException must not crash.
         assertFalse(readSystemHighContrast(FullyDeniedContext(activity.applicationContext)))
 
-        val settings = Settings(WebStorage(activity)).apply {
-            load()
-            setLiquidGlass(true)
-        }
+        val settings =
+            Settings(WebStorage(activity)).apply {
+                load()
+                setLiquidGlass(true)
+            }
         var observedEnabled = false
         var observedHighContrast = true
 
@@ -522,10 +547,12 @@ class LiquidGlassHighContrastSyncTest {
 }
 
 private class ControlledLifecycleOwner(initialState: Lifecycle.State) : LifecycleOwner {
-    val registry: LifecycleRegistry = LifecycleRegistry.createUnsafe(this).apply {
-        currentState = initialState
-    }
-    override val lifecycle: Lifecycle get() = registry
+    val registry: LifecycleRegistry =
+        LifecycleRegistry.createUnsafe(this).apply {
+            currentState = initialState
+        }
+    override val lifecycle: Lifecycle
+        get() = registry
 }
 
 private class CountingExecutorContext(base: Context) : ContextWrapper(base) {
@@ -577,8 +604,7 @@ private fun SyncGlassSection(
 ) {
     ProbeReader(onRead = onRead)
     Box(
-        Modifier
-            .size(160.dp, 48.dp)
+        Modifier.size(160.dp, 48.dp)
             .liquidGlassSurface(kind = GlassKind.BAR, radius = 24.dp)
             .testTag("sync-glass-surface"),
     )

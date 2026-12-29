@@ -41,13 +41,19 @@ struct VehicleCardScreen: View {
         .onChange(of: said) { _, now in if let now { AccessibilityNotification.Announcement(now).post() } }
     }
 
-    private func leave() { app.leave(vehicle: key, vehicles) }
+    private func leave() {
+        app.leave(vehicle: key, vehicles)
+    }
 
     /// Its line and where it goes, and whether the map goes along with it.
     private var head: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                RoundGlassButton("chevron.backward", label: vehicles.followedKey == key ? "Stop following" : "Back", action: leave)
+                RoundGlassButton(
+                    "chevron.backward",
+                    label: vehicles.followedKey == key ? "Stop following" : "Back",
+                    action: leave
+                )
                 Spacer(minLength: 0)
                 follow
             }
@@ -60,10 +66,17 @@ struct VehicleCardScreen: View {
     private var name: some View {
         // (large text needs the whole width)
         let isLarge = typeSize.isAccessibilitySize
-        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(
+            alignment: .firstTextBaseline,
+            spacing: 10
+        ))
         return layout {
             if let line = vehicle?.line ?? trip?.line { LineBadge(ShownLine(line, to: headsign)).font(.title3) }
-            Text(verbatim: headsign).font(.title2.bold()).lineLimit(isLarge ? 4 : 2).minimumScaleFactor(0.8).dynamicTypeSize(...DynamicTypeSize.accessibility2).fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: headsign).font(.title2.bold()).lineLimit(isLarge ? 4 : 2).minimumScaleFactor(0.8)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2).fixedSize(
+                    horizontal: false,
+                    vertical: true
+                )
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -90,7 +103,8 @@ struct VehicleCardScreen: View {
         let said = vehicles.status(of: key, board: board), next = nextCall
         return VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(verbatim: said.text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).contentTransition(.opacity)
+                Text(verbatim: said.text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .contentTransition(.opacity)
                 if vehicle?.extra == true { Text("Extra journey, not in the timetable").foregroundStyle(.secondary) }
                 lateness(next)
                 if let o = trip.flatMap({ VehicleStatus.occupancy($0, from: next?.seq ?? 0) }) { crowding(o) }
@@ -109,7 +123,8 @@ struct VehicleCardScreen: View {
         } else if let next, LiveText.isLive(trip?.liveInfo ?? vehicle?.liveInfo) {
             let late = next.delayMinutes
             if late == 0 { Text("On time").fontWeight(.semibold) } else {
-                Text(late > 0 ? "\(late) min late" : "\(-late) min early").foregroundStyle(late > 0 ? Palette.alert : .primary).fontWeight(.semibold)
+                Text(late > 0 ? "\(late) min late" : "\(-late) min early")
+                    .foregroundStyle(late > 0 ? Palette.alert : .primary).fontWeight(.semibold)
             }
         }
     }
@@ -117,8 +132,14 @@ struct VehicleCardScreen: View {
     private func crowding(_ o: Kante_V1_Occupancy) -> some View {
         WrapLayout(spacing: 8, lineSpacing: 3) {
             Text("Expected crowding").foregroundStyle(.secondary)
-            if let n = Crowding.level(o.first) { CrowdWord(name: String(localized: "1st", comment: "1st class"), level: n) }
-            if let n = Crowding.level(o.second) { CrowdWord(name: String(localized: "2nd", comment: "2nd class"), level: n) }
+            if let n = Crowding.level(o.first) { CrowdWord(
+                name: String(localized: "1st", comment: "1st class"),
+                level: n
+            ) }
+            if let n = Crowding.level(o.second) { CrowdWord(
+                name: String(localized: "2nd", comment: "2nd class"),
+                level: n
+            ) }
         }
         .accessibilityElement(children: .combine)
     }
@@ -167,19 +188,35 @@ struct VehicleCardScreen: View {
 
     @ViewBuilder private func stops(_ next: Kante_V1_StopCall?) -> some View {
         if let trip {
-            let rows = trip.calls(from: next?.seq ?? 0), color = Rail.line(LineColors.color(for: ShownLine(trip.line, to: trip.headsign)).stroke)
+            let rows = trip.calls(from: next?.seq ?? 0), color = Rail.line(LineColors.color(for: ShownLine(
+                trip.line,
+                to: trip.headsign
+            )).stroke)
             if !rows.isEmpty, !trip.cancelled {
                 VStack(alignment: .leading, spacing: 0) {
                     SheetHeading("Next stops")
                     ForEach(Array(rows.enumerated()), id: \.element.seq) { n, c in
                         let isLast = n == rows.count - 1, size: CGFloat = isLast || n == 0 ? 16 : 11
                         // (open: the system's background is half seen through on the glass of the sheet)
-                        RailRow(above: n == 0 && vehicle == nil ? nil : color, below: isLast ? nil : color, padding: 6, begins: n == 0,
-                                ring: RailRing(size: CGSize(width: size, height: size), edge: .primary, width: isLast || n == 0 ? 3 : 1.5)) {
+                        RailRow(
+                            above: n == 0 && vehicle == nil ? nil : color,
+                            below: isLast ? nil : color,
+                            padding: 6,
+                            begins: n == 0,
+                            ring: RailRing(
+                                size: CGSize(width: size, height: size),
+                                edge: .primary,
+                                width: isLast || n == 0 ? 3 : 1.5
+                            )
+                        ) {
                             RailTime(SheetTime(c, arrival: isLast), strong: n == 0 || isLast)
                         } mark: {} content: {
                             WrapLayout(spacing: 8, lineSpacing: 3) {
-                                Text(verbatim: c.stopName).fontWeight(n == 0 || isLast ? .semibold : .regular).fixedSize(horizontal: false, vertical: true)
+                                Text(verbatim: c.stopName).fontWeight(n == 0 || isLast ? .semibold : .regular)
+                                    .fixedSize(
+                                        horizontal: false,
+                                        vertical: true
+                                    )
                                 PlatformSign(platform: QuayInfo(c, line: ShownLine(trip.line, to: trip.headsign)))
                             }
                         }

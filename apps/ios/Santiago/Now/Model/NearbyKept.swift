@@ -26,7 +26,9 @@ nonisolated struct NearbyKept: Codable, Sendable {
     static let maxDepartures = 48
 
     /// Another one after each `forget`: what was asked for before is not written any more.
-    @MainActor static func generation(of defaults: UserDefaults = .standard) -> Int { deletions(of: defaults) }
+    @MainActor static func generation(of defaults: UserDefaults = .standard) -> Int {
+        deletions(of: defaults)
+    }
 
     static func read(_ defaults: UserDefaults = .standard) -> NearbyKept? {
         guard let data = defaults.data(forKey: key),
@@ -82,7 +84,10 @@ nonisolated struct NearbyKept: Codable, Sendable {
     }
 
     /// The same, observed: who has them in memory lets go of them too.
-    @MainActor static func deletions(of defaults: UserDefaults = .standard) -> Int { NearbyKeptMemory.shared.deletions[ObjectIdentifier(defaults)] ?? 0 }
+    @MainActor static func deletions(of defaults: UserDefaults = .standard) -> Int {
+        NearbyKeptMemory.shared
+            .deletions[ObjectIdentifier(defaults)] ?? 0
+    }
 
     @MainActor static func forget(_ defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: key)
@@ -95,5 +100,7 @@ nonisolated struct NearbyKept: Codable, Sendable {
 private final class NearbyKeptMemory {
     static let shared = NearbyKeptMemory()
     private(set) var deletions: [ObjectIdentifier: Int] = [:]
-    func bump(_ id: ObjectIdentifier) { deletions[id, default: 0] += 1 }
+    func bump(_ id: ObjectIdentifier) {
+        deletions[id, default: 0] += 1
+    }
 }

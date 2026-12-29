@@ -61,7 +61,11 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** What a slider changes. Its line is drawn as that change, from none at the start to full at the end. */
-internal enum class TuningLine { Frost, Tint, Depth }
+internal enum class TuningLine {
+    Frost,
+    Tint,
+    Depth,
+}
 
 /** The designed look sits in the middle and holds the thumb slightly. */
 private const val REST = 0.5f
@@ -76,7 +80,8 @@ private val ThumbReach = 24.dp
 internal fun tuningPercent(value: Float): Int = (value * 100f).roundToInt()
 
 /** The keys that move a slider. */
-internal val TuningKeys = setOf(Key.DirectionLeft, Key.DirectionRight, Key.PageUp, Key.PageDown, Key.MoveHome, Key.MoveEnd)
+internal val TuningKeys =
+    setOf(Key.DirectionLeft, Key.DirectionRight, Key.PageUp, Key.PageDown, Key.MoveHome, Key.MoveEnd)
 
 /** The key whose preview is running: what the slider showed when it went down, and what it shows for it. */
 private class HeldKey(val key: Key, val from: Float, val to: Float)
@@ -84,11 +89,10 @@ private class HeldKey(val key: Key, val from: Float, val to: Float)
 /**
  * A 0 to 1 slider drawn as a transit line with an interchange as its thumb.
  *
- * [onPreview] runs for every move of a drag or held key and must not write to disk. Each preview ends
- * with exactly one [onCommit] (finger or key lifted) or [onCancel] (the system took the gesture, for
- * example for Back, the keyboard moved on with the key still down, or the slider left the screen). A key
- * counts only where it went down. Taps and accessibility actions only commit; a tap on the thumb itself
- * changes nothing.
+ * [onPreview] runs for every move of a drag or held key and must not write to disk. Each preview ends with exactly one
+ * [onCommit] (finger or key lifted) or [onCancel] (the system took the gesture, for example for Back, the keyboard
+ * moved on with the key still down, or the slider left the screen). A key counts only where it went down. Taps and
+ * accessibility actions only commit; a tap on the thumb itself changes nothing.
  */
 @Composable
 internal fun AppearanceTuningSlider(
@@ -120,16 +124,18 @@ internal fun AppearanceTuningSlider(
     DisposableEffect(Unit) { onDispose { dropHeld() } }
 
     var dragging by remember { mutableStateOf(false) }
-    val settled = animateFloatAsState(
-        targetValue = value,
-        animationSpec = if (dragging || reduced) snap() else SantiagoMotion.springTween(280),
-        label = "tuningPosition",
-    )
-    val grab by animateFloatAsState(
-        targetValue = if (dragging) 1f else 0f,
-        animationSpec = SantiagoMotion.easeTween(160, reduced),
-        label = "tuningGrab",
-    )
+    val settled =
+        animateFloatAsState(
+            targetValue = value,
+            animationSpec = if (dragging || reduced) snap() else SantiagoMotion.springTween(280),
+            label = "tuningPosition",
+        )
+    val grab by
+        animateFloatAsState(
+            targetValue = if (dragging) 1f else 0f,
+            animationSpec = SantiagoMotion.easeTween(160, reduced),
+            label = "tuningGrab",
+        )
     val percent = "${tuningPercent(value)}%"
 
     // The 48dp touch strip reaches up under the label row to keep the rows compact.
@@ -154,8 +160,7 @@ internal fun AppearanceTuningSlider(
             )
         }
         Canvas(
-            Modifier
-                .fillMaxWidth()
+            Modifier.fillMaxWidth()
                 .height(48.dp)
                 .semantics {
                     contentDescription = label
@@ -170,15 +175,16 @@ internal fun AppearanceTuningSlider(
                 // Elsewhere the release would never arrive, and saving here could write through Back or the switch.
                 .onFocusChanged { if (!it.isFocused) dropHeld() }
                 .onKeyEvent { event ->
-                    val target = when (event.key) {
-                        Key.DirectionRight -> latest + if (rtl) -0.01f else 0.01f
-                        Key.DirectionLeft -> latest + if (rtl) 0.01f else -0.01f
-                        Key.PageUp -> latest + 0.1f
-                        Key.PageDown -> latest - 0.1f
-                        Key.MoveHome -> 0f
-                        Key.MoveEnd -> 1f
-                        else -> return@onKeyEvent false
-                    }
+                    val target =
+                        when (event.key) {
+                            Key.DirectionRight -> latest + if (rtl) -0.01f else 0.01f
+                            Key.DirectionLeft -> latest + if (rtl) 0.01f else -0.01f
+                            Key.PageUp -> latest + 0.1f
+                            Key.PageDown -> latest - 0.1f
+                            Key.MoveHome -> 0f
+                            Key.MoveEnd -> 1f
+                            else -> return@onKeyEvent false
+                        }
                     val hold = held
                     if (event.type == KeyEventType.KeyDown) {
                         // Repeats of a key that went down before the focus came here are not a gesture on this slider.
@@ -207,10 +213,11 @@ internal fun AppearanceTuningSlider(
                     awaitEachGesture {
                         val down = awaitFirstDown()
                         var past = 0f
-                        val slop = awaitHorizontalTouchSlopOrCancellation(down.id) { change, overSlop ->
-                            past = overSlop
-                            change.consume()
-                        }
+                        val slop =
+                            awaitHorizontalTouchSlopOrCancellation(down.id) { change, overSlop ->
+                                past = overSlop
+                                change.consume()
+                            }
                         if (slop == null) {
                             // Lifted without moving is a tap; a vertical scroll or a cancel consumed the pointer.
                             val up = currentEvent.changes.firstOrNull { it.id == down.id }
@@ -222,11 +229,14 @@ internal fun AppearanceTuningSlider(
                             return@awaitEachGesture
                         }
                         // Grabbed at the thumb it keeps its place under the finger, elsewhere it comes to the finger.
-                        val hold = if (abs(down.position.x - thumbX()) <= ThumbReach.toPx()) slop.position.x - past - thumbX() else 0f
+                        val hold =
+                            if (abs(down.position.x - thumbX()) <= ThumbReach.toPx()) slop.position.x - past - thumbX()
+                            else 0f
                         var shown = latest
                         fun moveTo(x: Float) {
                             val next = valueAt(x - hold)
-                            if (next == REST && shown != REST) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (next == REST && shown != REST)
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             shown = next
                             preview(next)
                         }
@@ -234,10 +244,11 @@ internal fun AppearanceTuningSlider(
                         dragging = true
                         try {
                             moveTo(slop.position.x)
-                            lifted = horizontalDrag(slop.id) { change ->
-                                change.consume()
-                                moveTo(change.position.x)
-                            }
+                            lifted =
+                                horizontalDrag(slop.id) { change ->
+                                    change.consume()
+                                    moveTo(change.position.x)
+                                }
                         } finally {
                             dragging = false
                             if (lifted) commit(shown) else cancel()
@@ -275,19 +286,24 @@ internal fun AppearanceTuningSlider(
 /** Frost goes from a sharp to a blurred line, Tint from an empty to a filled one, Depth from thin to thick. */
 private fun DrawScope.drawTuningLine(line: TuningLine, start: Float, end: Float, y: Float, color: Color, alpha: Float) {
     when (line) {
-        TuningLine.Frost -> for (layer in 1..5) {
-            drawPath(taper(start, 1.75.dp.toPx(), end, (1f + 1.8f * layer).dp.toPx(), y), color.copy(alpha = 0.3f * alpha))
-        }
+        TuningLine.Frost ->
+            for (layer in 1..5) {
+                drawPath(
+                    taper(start, 1.75.dp.toPx(), end, (1f + 1.8f * layer).dp.toPx(), y),
+                    color.copy(alpha = 0.3f * alpha),
+                )
+            }
         TuningLine.Tint -> {
             val half = 4.5.dp.toPx()
             val topLeft = Offset(start - half, y - half)
             val size = Size(end - start + 2 * half, 2 * half)
             drawRoundRect(
-                brush = Brush.horizontalGradient(
-                    listOf(color.copy(alpha = 0f), color.copy(alpha = alpha)),
-                    startX = start,
-                    endX = end,
-                ),
+                brush =
+                    Brush.horizontalGradient(
+                        listOf(color.copy(alpha = 0f), color.copy(alpha = alpha)),
+                        startX = start,
+                        endX = end,
+                    ),
                 topLeft = topLeft,
                 size = size,
                 cornerRadius = CornerRadius(half),
@@ -299,11 +315,12 @@ private fun DrawScope.drawTuningLine(line: TuningLine, start: Float, end: Float,
 }
 
 /** A line with round ends that is [startHalf] thick to each side at [start] and [endHalf] at [end]. */
-private fun taper(start: Float, startHalf: Float, end: Float, endHalf: Float, y: Float): Path = Path().apply {
-    moveTo(start, y - startHalf)
-    lineTo(end, y - endHalf)
-    arcTo(Rect(Offset(end, y), endHalf), -90f, 180f, forceMoveTo = false)
-    lineTo(start, y + startHalf)
-    arcTo(Rect(Offset(start, y), startHalf), 90f, 180f, forceMoveTo = false)
-    close()
-}
+private fun taper(start: Float, startHalf: Float, end: Float, endHalf: Float, y: Float): Path =
+    Path().apply {
+        moveTo(start, y - startHalf)
+        lineTo(end, y - endHalf)
+        arcTo(Rect(Offset(end, y), endHalf), -90f, 180f, forceMoveTo = false)
+        lineTo(start, y + startHalf)
+        arcTo(Rect(Offset(start, y), startHalf), 90f, 180f, forceMoveTo = false)
+        close()
+    }

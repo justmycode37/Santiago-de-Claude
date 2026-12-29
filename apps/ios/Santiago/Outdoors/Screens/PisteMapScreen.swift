@@ -16,7 +16,12 @@ struct PisteMapScreen: View {
         ZStack {
             Color(.systemBackground).ignoresSafeArea()
             if let image {
-                PisteMapView(image: image, size: CGSize(width: map.width, height: map.height), spot: spot, name: area.name).ignoresSafeArea()
+                PisteMapView(
+                    image: image,
+                    size: CGSize(width: map.width, height: map.height),
+                    spot: spot,
+                    name: area.name
+                ).ignoresSafeArea()
             } else if hasFailed {
                 SheetNote("The piste map did not load.", symbol: "map") {
                     HStack {
@@ -29,15 +34,20 @@ struct PisteMapScreen: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)).frame(width: 30, height: 30) }
-                .buttonStyle(.feltGlass)
-                .buttonBorderShape(.circle)
-                .accessibilityLabel("Close")
-                .padding(.trailing, 16)
+            Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)).frame(
+                width: 30,
+                height: 30
+            ) }
+            .floatingRound()
+            .accessibilityLabel("Close")
+            .padding(.trailing, 16)
         }
         .overlay(alignment: .bottom) {
             if image != nil, spot == nil {
-                Text("You are not on this map.").font(.subheadline.weight(.medium)).padding(.horizontal, 16).padding(.vertical, 10).glassEffect().padding(.bottom, 8)
+                Text("You are not on this map.").font(.subheadline.weight(.medium)).padding(.horizontal, 16).padding(
+                    .vertical,
+                    10
+                ).glassEffect().padding(.bottom, 8)
             }
         }
         .task(id: hasFailed) {
@@ -53,12 +63,25 @@ struct PisteMapScreen: View {
     /// The picture, ready to draw; nil when it did not come, or is not the one the places were marked on.
     @concurrent
     private static func load(_ map: PisteMap) async -> UIImage? {
-        guard let (file, response) = try? await URLSession.shared.download(for: URLRequest(url: map.url, timeoutInterval: 30)) else { return nil }
+        guard let (file, response) = try? await URLSession.shared.download(for: URLRequest(
+            url: map.url,
+            timeoutInterval: 30
+        )) else { return nil }
         defer { try? FileManager.default.removeItem(at: file) }
         guard response.isOK, let bytes = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, bytes <= maxBytes,
-              let source = CGImageSourceCreateWithURL(file as CFURL, nil), let about = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              about[kCGImagePropertyPixelWidth] as? Double == map.width, about[kCGImagePropertyPixelHeight] as? Double == map.height,
-              let picture = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return nil }
+              let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+              let about = CGImageSourceCopyPropertiesAtIndex(
+                  source,
+                  0,
+                  nil
+              ) as? [CFString: Any],
+              about[kCGImagePropertyPixelWidth] as? Double == map.width,
+              about[kCGImagePropertyPixelHeight] as? Double == map.height,
+              let picture = CGImageSourceCreateImageAtIndex(
+                  source,
+                  0,
+                  [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+              ) else { return nil }
         return UIImage(cgImage: picture)
     }
 }
@@ -70,8 +93,16 @@ private struct PisteMapView: UIViewRepresentable {
     let spot: CGPoint?
     let name: String
 
-    func makeUIView(context: Context) -> PisteScrollView { PisteScrollView(image: image, size: size, label: String(localized: "The piste map of \(name), from its lift company")) }
-    func updateUIView(_ view: PisteScrollView, context: Context) { view.spot = spot }
+    func makeUIView(context: Context) -> PisteScrollView {
+        PisteScrollView(
+            image: image,
+            size: size,
+            label: String(localized: "The piste map of \(name), from its lift company")
+        )
+    }
+    func updateUIView(_ view: PisteScrollView, context: Context) {
+        view.spot = spot
+    }
 }
 
 private final class PisteScrollView: UIScrollView, UIScrollViewDelegate {
@@ -114,31 +145,55 @@ private final class PisteScrollView: UIScrollView, UIScrollViewDelegate {
         addGestureRecognizer(twice)
     }
 
-    required init?(coder: NSCoder) { nil }
+    required init?(coder: NSCoder) {
+        nil
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.size != laidOut, bounds.width > 0, bounds.height > 0 else { return }
-        let first = laidOut == .zero, middle = first ? spot ?? CGPoint(x: size.width / 2, y: size.height / 2) : center(in: laidOut), before = zoomScale
+        let first = laidOut == .zero,
+            middle = first ? spot ?? CGPoint(x: size.width / 2, y: size.height / 2) : center(in: laidOut),
+            before = zoomScale
         laidOut = bounds.size
-        let fit = min(bounds.width / size.width, bounds.height / size.height), fill = max(bounds.width / size.width, bounds.height / size.height)
+        let fit = min(bounds.width / size.width, bounds.height / size.height), fill = max(
+            bounds.width / size.width,
+            bounds.height / size.height
+        )
         minimumZoomScale = fit
         maximumZoomScale = max(2, fill)
         zoomScale = first ? fill : min(maximumZoomScale, max(fit, before))
         keepInMiddle()
         // (at the start it fills the screen, with you in the middle)
-        contentOffset = CGPoint(x: clamp(middle.x * zoomScale - bounds.width / 2, contentSize.width - bounds.width, contentInset.left),
-                                y: clamp(middle.y * zoomScale - bounds.height / 2, contentSize.height - bounds.height, contentInset.top))
+        contentOffset = CGPoint(
+            x: clamp(middle.x * zoomScale - bounds.width / 2, contentSize.width - bounds.width, contentInset.left),
+            y: clamp(middle.y * zoomScale - bounds.height / 2, contentSize.height - bounds.height, contentInset.top)
+        )
         placeDot()
     }
 
-    private func clamp(_ v: CGFloat, _ most: CGFloat, _ inset: CGFloat) -> CGFloat { most <= 0 ? -inset : min(most, max(0, v)) }
+    private func clamp(_ v: CGFloat, _ most: CGFloat, _ inset: CGFloat) -> CGFloat {
+        most <= 0 ? -inset : min(
+            most,
+            max(0, v)
+        )
+    }
 
     /// What is in the middle of the screen, in the picture's pixels.
-    private func center(in bounds: CGSize) -> CGPoint { CGPoint(x: (contentOffset.x + bounds.width / 2) / zoomScale, y: (contentOffset.y + bounds.height / 2) / zoomScale) }
+    private func center(in bounds: CGSize) -> CGPoint {
+        CGPoint(
+            x: (contentOffset.x + bounds.width / 2) / zoomScale,
+            y: (contentOffset.y + bounds.height / 2) / zoomScale
+        )
+    }
 
     private func keepInMiddle() {
-        contentInset = UIEdgeInsets(top: max(0, (bounds.height - contentSize.height) / 2), left: max(0, (bounds.width - contentSize.width) / 2), bottom: 0, right: 0)
+        contentInset = UIEdgeInsets(
+            top: max(0, (bounds.height - contentSize.height) / 2),
+            left: max(0, (bounds.width - contentSize.width) / 2),
+            bottom: 0,
+            right: 0
+        )
     }
 
     private func placeDot() {
@@ -146,7 +201,9 @@ private final class PisteScrollView: UIScrollView, UIScrollViewDelegate {
         if let spot { dot.center = CGPoint(x: spot.x * zoomScale, y: spot.y * zoomScale) }
     }
 
-    func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+        picture
+    }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         keepInMiddle()
@@ -157,7 +214,10 @@ private final class PisteScrollView: UIScrollView, UIScrollViewDelegate {
         let fill = max(bounds.width / size.width, bounds.height / size.height), at = tap.location(in: picture)
         let near = zoomScale < maximumZoomScale * 0.95 ? min(maximumZoomScale, zoomScale * 2.5) : fill
         let shown = CGSize(width: bounds.width / near, height: bounds.height / near)
-        zoom(to: CGRect(x: at.x - shown.width / 2, y: at.y - shown.height / 2, width: shown.width, height: shown.height), animated: !UIAccessibility.isReduceMotionEnabled)
+        zoom(
+            to: CGRect(x: at.x - shown.width / 2, y: at.y - shown.height / 2, width: shown.width, height: shown.height),
+            animated: !UIAccessibility.isReduceMotionEnabled
+        )
     }
 }
 

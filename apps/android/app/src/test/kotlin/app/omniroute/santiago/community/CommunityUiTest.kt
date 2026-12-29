@@ -14,6 +14,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
@@ -21,8 +23,6 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -57,8 +57,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class CommunityUiTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private var host: ActivityController<ComponentActivity>? = null
 
@@ -83,26 +82,27 @@ class CommunityUiTest {
         kind: EventKind = EventKind.FOOD,
         title: String = "Free dinner at Speak-Out",
         whenText: String = "Weekdays from 20:00",
-    ) = CommunityEvent(
-        id = id,
-        kind = kind,
-        title = title,
-        lon = 8.544008,
-        lat = 47.374928,
-        city = "Zürich",
-        venue = "Gassenküche Speak-Out, Häringstrasse 3",
-        whenText = whenText,
-        through = null,
-        cost = "Free meal",
-        attendance = "Drop in",
-        about = "A warm meal is served from 20:00.",
-        audience = "Open to everyone",
-        tags = listOf("free-food"),
-        url = "https://www.speakout-zueri.ch/besuchen",
-        image = null,
-        imageSource = null,
-        areaOnly = false,
-    )
+    ) =
+        CommunityEvent(
+            id = id,
+            kind = kind,
+            title = title,
+            lon = 8.544008,
+            lat = 47.374928,
+            city = "Zürich",
+            venue = "Gassenküche Speak-Out, Häringstrasse 3",
+            whenText = whenText,
+            through = null,
+            cost = "Free meal",
+            attendance = "Drop in",
+            about = "A warm meal is served from 20:00.",
+            audience = "Open to everyone",
+            tags = listOf("free-food"),
+            url = "https://www.speakout-zueri.ch/besuchen",
+            image = null,
+            imageSource = null,
+            areaOnly = false,
+        )
 
     @Test
     fun webGlyphsColorsTransitionLogicAndFallbackCardMatchSpec() {
@@ -124,29 +124,42 @@ class CommunityUiTest {
         val ev1 = CommunitySheetView.EventView(sampleEvent("a"))
         val ev2 = CommunitySheetView.EventView(sampleEvent("b"))
         val place = CommunitySheetView.PlaceView(testPlace(placeId("toilets", 7.439, 46.948)))
-        assertEquals(CommunityTransitionKind.EVENT_OPEN, communityTransitionKind(CommunitySheetView.ListView, ev1, false))
-        assertEquals(CommunityTransitionKind.EVENT_BACK, communityTransitionKind(ev1, CommunitySheetView.ListView, false))
+        assertEquals(
+            CommunityTransitionKind.EVENT_OPEN,
+            communityTransitionKind(CommunitySheetView.ListView, ev1, false),
+        )
+        assertEquals(
+            CommunityTransitionKind.EVENT_BACK,
+            communityTransitionKind(ev1, CommunitySheetView.ListView, false),
+        )
         assertEquals(CommunityTransitionKind.EVENT_SWITCH, communityTransitionKind(ev1, ev2, false))
-        assertEquals(CommunityTransitionKind.PLACE_OPEN, communityTransitionKind(CommunitySheetView.ListView, place, false))
-        assertEquals(CommunityTransitionKind.PLACE_BACK, communityTransitionKind(place, CommunitySheetView.ListView, false))
+        assertEquals(
+            CommunityTransitionKind.PLACE_OPEN,
+            communityTransitionKind(CommunitySheetView.ListView, place, false),
+        )
+        assertEquals(
+            CommunityTransitionKind.PLACE_BACK,
+            communityTransitionKind(place, CommunitySheetView.ListView, false),
+        )
         assertEquals(CommunityTransitionKind.NONE, communityTransitionKind(CommunitySheetView.ListView, ev1, true))
         assertEquals(CommunityTransitionKind.NONE, communityTransitionKind(place, CommunitySheetView.ListView, true))
 
         // fallbackCard preserves exact place glyph, maps 24/7, extracts website host, and blocks non-http links
-        val pin = Place.newBuilder()
-            .setId(placeId("health", 7.441, 46.950))
-            .setName("Inselspital")
-            .setCategory("Hospital")
-            .setIcon("hospital")
-            .setPos(coord(46.950, 7.441))
-            .setInfo(
-                PoiInfo.newBuilder()
-                    .setOpeningHours("24/7")
-                    .setPhone("+41 31 632 21 11")
-                    .setWebsite("https://www.insel.ch/de")
-                    .build(),
-            )
-            .build()
+        val pin =
+            Place.newBuilder()
+                .setId(placeId("health", 7.441, 46.950))
+                .setName("Inselspital")
+                .setCategory("Hospital")
+                .setIcon("hospital")
+                .setPos(coord(46.950, 7.441))
+                .setInfo(
+                    PoiInfo.newBuilder()
+                        .setOpeningHours("24/7")
+                        .setPhone("+41 31 632 21 11")
+                        .setWebsite("https://www.insel.ch/de")
+                        .build(),
+                )
+                .build()
         val card = fallbackCard(pin)
         assertEquals("hospital", card.glyph)
         assertEquals(PlaceLine("Open", "Day and night", translate = true), card.lines.first { it.label == "Open" })
@@ -205,23 +218,25 @@ class CommunityUiTest {
 
     @Test
     fun placeDetailMatchesWebRowsFullRowLinksAndSwissGerman() {
-        val card = PlaceCard(
-            title = "Public toilet",
-            subtitle = null,
-            label = "Public toilet",
-            group = "toilets",
-            glyph = "wc",
-            lon = 7.439,
-            lat = 46.948,
-            tags = listOf("Fee CHF 1.00", "Wheelchair toilet", "Eurokey"),
-            lines = listOf(
-                PlaceLine("Address", "Bahnhofplatz 1, 3011 Bern"),
-                PlaceLine("Opening hours", "Tu-Su 06:00-22:00"),
-                PlaceLine("Phone", "+41 31 123 45 67", "tel:+41311234567"),
-                PlaceLine("Website", "bern.ch", "https://www.bern.ch"),
-            ),
-            source = "Stadt Bern",
-        )
+        val card =
+            PlaceCard(
+                title = "Public toilet",
+                subtitle = null,
+                label = "Public toilet",
+                group = "toilets",
+                glyph = "wc",
+                lon = 7.439,
+                lat = 46.948,
+                tags = listOf("Fee CHF 1.00", "Wheelchair toilet", "Eurokey"),
+                lines =
+                    listOf(
+                        PlaceLine("Address", "Bahnhofplatz 1, 3011 Bern"),
+                        PlaceLine("Opening hours", "Tu-Su 06:00-22:00"),
+                        PlaceLine("Phone", "+41 31 123 45 67", "tel:+41311234567"),
+                        PlaceLine("Website", "bern.ch", "https://www.bern.ch"),
+                    ),
+                source = "Stadt Bern",
+            )
         var backed = false
         var directed = false
         val opened = mutableListOf<String>()
@@ -287,9 +302,15 @@ class CommunityUiTest {
                         query = query,
                         onQuery = { query = it },
                         filters = filters,
-                        onFilters = { filters = it; lastFilters = it },
+                        onFilters = {
+                            filters = it
+                            lastFilters = it
+                        },
                         layerOn = layerOn,
-                        onLayer = { layerOn = it; lastLayer = it },
+                        onLayer = {
+                            layerOn = it
+                            lastLayer = it
+                        },
                         visibleCount = 30,
                         onMore = {},
                         onOpen = { opened = it },
@@ -316,14 +337,15 @@ class CommunityUiTest {
 
     @Test
     fun placesListSearchQuickActionsAndWholeRowSwitchWork() {
-        val pin = Place.newBuilder()
-            .setId(placeId("toilets", 7.439, 46.948))
-            .setName("Public toilet")
-            .setCategory("Public toilet")
-            .setIcon("wc")
-            .setDistM(120)
-            .setPos(coord(46.948, 7.439))
-            .build()
+        val pin =
+            Place.newBuilder()
+                .setId(placeId("toilets", 7.439, 46.948))
+                .setName("Public toilet")
+                .setCategory("Public toilet")
+                .setIcon("wc")
+                .setDistM(120)
+                .setPos(coord(46.948, 7.439))
+                .build()
         var opened: Place? = null
         var toggledLayer: Pair<String, Boolean>? = null
         var allOffCalled = false

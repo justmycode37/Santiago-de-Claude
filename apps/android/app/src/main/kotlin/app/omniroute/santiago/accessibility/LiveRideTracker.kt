@@ -2,17 +2,17 @@ package app.omniroute.santiago.accessibility
 
 import app.omniroute.santiago.journeys.Part
 import app.omniroute.santiago.journeys.lineLabel
+import app.omniroute.santiago.journeys.minutesFromSchedule
 import app.omniroute.santiago.journeys.parts
 import app.omniroute.santiago.journeys.sameAs
+import java.util.Locale
 import kante.v1.Journey
 import kante.v1.Line
 import kante.v1.Mode
 import kante.v1.Quay
 import kante.v1.QuayNoun
 import kante.v1.StopCall
-import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.floor
 
 /*
  * Native counterpart of src/app/live-say.ts: which live changes of the open or followed journey are worth telling a
@@ -21,9 +21,19 @@ import kotlin.math.floor
  */
 
 /** The kind of vehicle as it is said ("Tram 7"); a train is said by its label alone ("S44", "IC 5"). */
-internal enum class RideKind(val word: String?) { TRAIN(null), TRAM("Tram"), BUS("Bus"), BOAT("Boat"), CABLE("Cable car") }
+internal enum class RideKind(val word: String?) {
+    TRAIN(null),
+    TRAM("Tram"),
+    BUS("Bus"),
+    BOAT("Boat"),
+    CABLE("Cable car"),
+}
 
-internal enum class PlatformNoun { PLATFORM, STAND, PIER }
+internal enum class PlatformNoun {
+    PLATFORM,
+    STAND,
+    PIER,
+}
 
 /** How a ride is named in a sentence. */
 internal data class RideRef(val kind: RideKind, val label: String)
@@ -33,6 +43,7 @@ internal sealed interface LiveChange {
     val ride: RideRef
 
     data class Cancelled(override val ride: RideRef) : LiveChange
+
     data class PlatformChanged(override val ride: RideRef, val noun: PlatformNoun, val platform: String) : LiveChange
 
     /** [lateMin] > 0 late, < 0 early, 0 on time again; [departureMs] is the expected departure. */
@@ -41,57 +52,85 @@ internal sealed interface LiveChange {
 
 /** The platform of a call ('7', '7AB'); [NO_PLATFORM] at a stop without one. As live-vehicles.ts's platformOf. */
 internal const val NO_PLATFORM = "–"
-internal fun platformOf(stop: StopCall): String =
-    (stop.quay.label + stop.quay.sectors).ifEmpty { NO_PLATFORM }
+
+internal fun platformOf(stop: StopCall): String = (stop.quay.label + stop.quay.sectors).ifEmpty { NO_PLATFORM }
 
 /** The expected departure in ms, only when the engine gave one (live-say.ts's liveMs; no fallback to the timetable). */
 internal fun StopCall.expectedDepartureMs(): Long? = if (hasDep()) Integer.toUnsignedLong(dep) * 1000L else null
 
-/** Whole minutes later than timetabled, 0 without a live forecast to compare (journey-steps.ts's lateMin, with
- *  JavaScript's rounding: -1.5 → -1, 1.5 → 2). */
-internal fun lateMinutes(stop: StopCall): Int {
-    if (!hasForecast(stop)) return 0
-    val seconds = Integer.toUnsignedLong(stop.dep) - Integer.toUnsignedLong(stop.aimedDep)
-    return floor(seconds / 60.0 + 0.5).toInt()
-}
+internal fun lateMinutes(stop: StopCall): Int = if (stop.live) stop.minutesFromSchedule(boarding = true) ?: 0 else 0
 
-private fun hasForecast(stop: StopCall) = stop.hasDep() && stop.live && stop.hasAimedDep()
-
-private val RAIL = setOf("IC", "ICE", "ICN", "EC", "IR", "RJ", "RJX", "TGV", "NJ", "EN", "PE", "GEX", "BEX", "VAE", "EXT",
-    "RE", "IRE", "RB", "TER", "S", "SN", "R")
+private val RAIL =
+    setOf(
+        "IC",
+        "ICE",
+        "ICN",
+        "EC",
+        "IR",
+        "RJ",
+        "RJX",
+        "TGV",
+        "NJ",
+        "EN",
+        "PE",
+        "GEX",
+        "BEX",
+        "VAE",
+        "EXT",
+        "RE",
+        "IRE",
+        "RB",
+        "TER",
+        "S",
+        "SN",
+        "R",
+    )
 private val TRAM = setOf("T", "TRAM", "M")
 private val BOAT = setOf("BAT", "FAE", "BAV")
 private val CABLE = setOf("FUN", "PB", "GB", "SL", "LB", "ASC")
 
-internal fun rideKindOf(line: Line): RideKind = when (line.mode) {
-    Mode.MODE_RAIL, Mode.MODE_RACK -> RideKind.TRAIN
-    Mode.MODE_TRAM, Mode.MODE_METRO -> RideKind.TRAM
-    Mode.MODE_BOAT -> RideKind.BOAT
-    Mode.MODE_CABLEWAY, Mode.MODE_FUNICULAR, Mode.MODE_LIFT -> RideKind.CABLE
-    Mode.MODE_BUS, Mode.MODE_ON_DEMAND -> RideKind.BUS
-    // A line the engine gave no usable mode: its category says what it is (as the web's modeOf does); a bus otherwise.
-    else -> line.category.uppercase(Locale.ROOT).let {
-        when (it) {
-            in RAIL -> RideKind.TRAIN
-            in TRAM -> RideKind.TRAM
-            in BOAT -> RideKind.BOAT
-            in CABLE -> RideKind.CABLE
-            else -> RideKind.BUS
-        }
+internal fun rideKindOf(line: Line): RideKind =
+    when (line.mode) {
+        Mode.MODE_RAIL,
+        Mode.MODE_RACK -> RideKind.TRAIN
+        Mode.MODE_TRAM,
+        Mode.MODE_METRO -> RideKind.TRAM
+        Mode.MODE_BOAT -> RideKind.BOAT
+        Mode.MODE_CABLEWAY,
+        Mode.MODE_FUNICULAR,
+        Mode.MODE_LIFT -> RideKind.CABLE
+        Mode.MODE_BUS,
+        Mode.MODE_ON_DEMAND -> RideKind.BUS
+        // A line the engine gave no usable mode: its category says what it is (as the web's modeOf does); a bus
+        // otherwise.
+        else ->
+            line.category.uppercase(Locale.ROOT).let {
+                when (it) {
+                    in RAIL -> RideKind.TRAIN
+                    in TRAM -> RideKind.TRAM
+                    in BOAT -> RideKind.BOAT
+                    in CABLE -> RideKind.CABLE
+                    else -> RideKind.BUS
+                }
+            }
     }
-}
 
 /** "Platform" for a track, "Pier" for a pier, else the stand; a quay with no noun by the kind of vehicle. */
-internal fun platformNounOf(quay: Quay, kind: RideKind): PlatformNoun = when (quay.noun) {
-    QuayNoun.QUAY_NOUN_TRACK -> PlatformNoun.PLATFORM
-    QuayNoun.QUAY_NOUN_PIER -> PlatformNoun.PIER
-    QuayNoun.QUAY_NOUN_EDGE, QuayNoun.QUAY_NOUN_STOP, QuayNoun.QUAY_NOUN_BAY -> PlatformNoun.STAND
-    else -> when (kind) {
-        RideKind.TRAIN, RideKind.CABLE -> PlatformNoun.PLATFORM
-        RideKind.BOAT -> PlatformNoun.PIER
-        else -> PlatformNoun.STAND
+internal fun platformNounOf(quay: Quay, kind: RideKind): PlatformNoun =
+    when (quay.noun) {
+        QuayNoun.QUAY_NOUN_TRACK -> PlatformNoun.PLATFORM
+        QuayNoun.QUAY_NOUN_PIER -> PlatformNoun.PIER
+        QuayNoun.QUAY_NOUN_EDGE,
+        QuayNoun.QUAY_NOUN_STOP,
+        QuayNoun.QUAY_NOUN_BAY -> PlatformNoun.STAND
+        else ->
+            when (kind) {
+                RideKind.TRAIN,
+                RideKind.CABLE -> PlatformNoun.PLATFORM
+                RideKind.BOAT -> PlatformNoun.PIER
+                else -> PlatformNoun.STAND
+            }
     }
-}
 
 internal class LiveRideTracker(private val nowMs: () -> Long) {
     private class Said(var late: Int, var platform: String, var cancelled: Boolean)
@@ -107,9 +146,13 @@ internal class LiveRideTracker(private val nowMs: () -> Long) {
         silentNext = false
     }
 
-    /** The next journey given is taken as it is, nothing said of what happened meanwhile (the app was out of sight:
-     *  the sheet shows it as you come back; the web says nothing in a hidden tab either). */
-    fun rebase() { silentNext = true }
+    /**
+     * The next journey given is taken as it is, nothing said of what happened meanwhile (the app was out of sight: the
+     * sheet shows it as you come back; the web says nothing in a hidden tab either).
+     */
+    fun rebase() {
+        silentNext = true
+    }
 
     /**
      * The journey as it is now. The first time (and for another journey) it only becomes what changes are measured

@@ -107,12 +107,13 @@ class SearchGlassWashContrastTest {
 
     @Test
     fun otherSearchPalettesKeepTheirWashes() {
-        val others = listOf(
-            searchPalette(dark = false),
-            searchPalette(dark = true),
-            liquidGlassSearchPalette(searchPalette(dark = true), light = true),
-            liquidGlassSearchPalette(night, light = true),
-        )
+        val others =
+            listOf(
+                searchPalette(dark = false),
+                searchPalette(dark = true),
+                liquidGlassSearchPalette(searchPalette(dark = true), light = true),
+                liquidGlassSearchPalette(night, light = true),
+            )
         for (p in others) {
             assertFalse(p.nightGlass)
             assertEquals(p.openGreen.copy(alpha = if (p.dark) 0.18f else 0.12f), p.openWash)

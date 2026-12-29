@@ -16,11 +16,16 @@ final class Outdoors {
     init(app: AppModel, files: SiteFiles = .live) {
         self.app = app
         /// Your position, when it is not older than a quarter of an hour.
-        func you() -> SportPoint? { app.location.location.flatMap { $0.timestamp.timeIntervalSinceNow > -900 ? SportPoint($0.coordinate) : nil } }
+        func you() -> SportPoint? {
+            app.location.location
+                .flatMap { $0.timestamp.timeIntervalSinceNow > -900 ? SportPoint($0.coordinate) : nil }
+        }
         ski = SportStore(.ski, files: files, you: you)
         bike = SportStore(.mtb, files: files, you: you)
         func trip(_ store: SportStore) -> SportTripPlanner {
-            SportTripPlanner(store: store, plan: SportTripPlanner.engine(app), onDetour: app.journeys.timesOnDetour) { app.journeys.take($0) }
+            SportTripPlanner(store: store, plan: SportTripPlanner.engine(app), onDetour: app.journeys.timesOnDetour) {
+                app.journeys.take($0)
+            }
         }
         skiTrip = trip(ski)
         bikeTrip = trip(bike)
@@ -48,8 +53,14 @@ final class Outdoors {
     func listen(_ location: LocationService) {
         location.listen("outdoors") { [weak self, weak location] l in
             guard let self, let location, let fix = LiveFix(l) else { return }
-            let height = l.verticalAccuracy > 0 && l.verticalAccuracy <= 30 ? l.altitude : nil, age = -l.timestamp.timeIntervalSinceNow
-            for s in [ski, bike] { s.position(fix, height: height, ageS: age, simulated: l.sourceInformation?.isSimulatedBySoftware == true) }
+            let height = l.verticalAccuracy > 0 && l.verticalAccuracy <= 30 ? l.altitude : nil,
+                age = -l.timestamp.timeIntervalSinceNow
+            for s in [ski, bike] { s.position(
+                fix,
+                height: height,
+                ageS: age,
+                simulated: l.sourceInformation?.isSimulatedBySoftware == true
+            ) }
             hikes.position(fix)
             location.want(locationNeeds(isPrecise: location.isPrecise), for: "outdoors")
         }
@@ -63,10 +74,17 @@ final class Outdoors {
     }
 
     /// Shows a piste map over everything (`AppModel.uncover` closes it).
-    func show(_ map: OpenMap) { openMap = map }
+    func show(_ map: OpenMap) {
+        openMap = map
+    }
 
-    func store(_ sport: Sport) -> SportStore { sport == .ski ? ski : bike }
-    var sports: [(store: SportStore, trip: SportTripPlanner, places: SportPlaceActions, addon: Addon)] { [(ski, skiTrip, skiPlaces, .ski), (bike, bikeTrip, bikePlaces, .mtb)] }
+    func store(_ sport: Sport) -> SportStore {
+        sport == .ski ? ski : bike
+    }
+    var sports: [(store: SportStore, trip: SportTripPlanner, places: SportPlaceActions, addon: Addon)] { [
+        (ski, skiTrip, skiPlaces, .ski),
+        (bike, bikeTrip, bikePlaces, .mtb)
+    ] }
 
     /// The piste map open over everything.
     var openMap: OpenMap? { get { app.pisteMap } set { app.pisteMap = newValue } }
@@ -92,7 +110,8 @@ final class Outdoors {
     func skiDay(_ id: String) -> SkiDayStore? {
         if let day, day.areaID == id { return day }
         guard let lifts = ski.lifts else { return nil }
-        let start = app.journeys.followedID == nil ? app.from.flatMap { $0.kind == .currentLocation ? nil : JourneyEnd($0) } : nil
+        let start = app.journeys.followedID == nil ? app.from
+            .flatMap { $0.kind == .currentLocation ? nil : JourneyEnd($0) } : nil
         let new = SkiDayStore(id, from: start, lifts: lifts, services: .live(app, ski))
         day?.close()
         day = new
@@ -139,11 +158,19 @@ struct OutdoorStores: ViewModifier {
     }
 
     private var on: [Bool] { [addons.isEnabled(.ski), addons.isEnabled(.mtb), addons.isEnabled(.hiking)] }
-    private var trip: Trip { Trip(answers: app.journeys.answers, trip: app.journeys.tripNumber, detour: app.journeys.detour, isOwn: app.journeys.isOwnTrip, on: on) }
+    private var trip: Trip { Trip(
+        answers: app.journeys.answers,
+        trip: app.journeys.tripNumber,
+        detour: app.journeys.detour,
+        isOwn: app.journeys.isOwnTrip,
+        on: on
+    ) }
 
     /// What the way shown means for the journey it is part of.
     private struct Way: Equatable { var side: TripSide?, seconds: Double? }
-    private func way(_ s: SportStore) -> Way { Way(side: s.way?.trip, seconds: s.way?.route?.seconds) }
+    private func way(_ s: SportStore) -> Way {
+        Way(side: s.way?.trip, seconds: s.way?.route?.seconds)
+    }
 
     /// Where you are, and the speed measured there. (A view of its own: one long chain takes the compiler too long.)
     private func located(_ content: Content) -> some View {
@@ -159,8 +186,15 @@ struct OutdoorStores: ViewModifier {
                     receive(url)
                 }
             }
-            .onChange(of: outdoors.locationNeeds(isPrecise: app.location.isPrecise), initial: true) { _, needs in app.location.want(needs, for: "outdoors") }
-            .onChange(of: app.location.isAuthorized && app.location.isPrecise, initial: true) { _, may in outdoors.hikes.know(may) }
+            .onChange(of: outdoors.locationNeeds(isPrecise: app.location.isPrecise), initial: true) { _, needs in
+                app.location.want(
+                    needs,
+                    for: "outdoors"
+                )
+            }
+            .onChange(of: app.location.isAuthorized && app.location.isPrecise, initial: true) { _, may in
+                outdoors.hikes.know(may)
+            }
             .onChange(of: app.journeys.isOnline) { _, isOnline in
                 if isOnline { for s in [outdoors.ski, outdoors.bike] { Task { await s.readAgain() } } }
             }
@@ -211,14 +245,23 @@ struct OutdoorStores: ViewModifier {
 
     /// A way or a hike goes from the map with its screen.
     private func follow(_ old: [SheetRoute], _ new: [SheetRoute]) {
-        func left(_ route: OutdoorRoute) -> Bool { old.contains(.outdoor(route)) && !new.contains(.outdoor(route)) }
+        func left(_ route: OutdoorRoute) -> Bool {
+            old.contains(.outdoor(route)) && !new.contains(.outdoor(route))
+        }
         for s in outdoors.sports.map(\.store) where left(.way(s.sport)) && s.isShown {
             if s.way?.trip == nil { s.close() } else { s.isShown = false }
         }
         if !new.contains(where: \.isSkiDay) { outdoors.closeSkiDay() }
         let hikes = outdoors.hikes, isList = new.contains(.outdoor(.hikes))
         if !isList { hikes.closeList() }
-        if let shown = hikes.shown, !new.contains(.outdoor(.hike(shown.id))) { hikes.close() } else if hikes.isLoading, !new.contains(where: \.isHike) { hikes.close() }
+        if let shown = hikes.shown, !new.contains(.outdoor(.hike(shown.id))) { hikes.close() } else if hikes.isLoading,
+                                                                                                       !new
+                                                                                                           .contains(
+                                                                                                               where: \.isHike
+                                                                                                           )
+        {
+            hikes.close()
+        }
         if isList, !hikes.isListOpen { hikes.openList() }
     }
 
@@ -246,7 +289,8 @@ struct OutdoorStores: ViewModifier {
         for s in outdoors.sports {
             let isOn = addons.isEnabled(s.addon)
             s.store.setOn(isOn)
-            if isOn { tripAddons.add(s.trip); placeAddons.add(s.places) } else { tripAddons.remove(s.trip); placeAddons.remove(s.places) }
+            if isOn { tripAddons.add(s.trip); placeAddons.add(s.places) }
+            else { tripAddons.remove(s.trip); placeAddons.remove(s.places) }
         }
         if addons.isEnabled(.hiking) {
             Task { await outdoors.hikes.readWaiting() }
@@ -260,7 +304,8 @@ struct OutdoorStores: ViewModifier {
 
     private func isOn(_ r: OutdoorRoute) -> Bool {
         switch r {
-        case .area(let s, _), .lift(let s, _, _), .place(let s, _, _), .way(let s): return addons.isEnabled(s == .ski ? .ski : .mtb)
+        case .area(let s, _), .lift(let s, _, _), .place(let s, _, _),
+             .way(let s): return addons.isEnabled(s == .ski ? .ski : .mtb)
         case .skiDay: return addons.isEnabled(.ski)
         case .hikes, .hike: return addons.isEnabled(.hiking)
         }
@@ -269,10 +314,22 @@ struct OutdoorStores: ViewModifier {
     private func updateTrip() {
         let j = app.journeys
         var planned: SportTripPlanner.Trip?
-        if j.phase == .loaded, j.isOwnTrip, let from = j.plannedFrom, let to = j.plannedTo, let best = j.bestID.flatMap(j.journey(id:)) {
-            planned = .init(from: from, to: to, query: j.query, plans: SportPlans(journeys: j.journeys, walk: j.walkOnly, best: best), vias: (j.via?.all ?? []).map { SportVia($0) })
+        if j.phase == .loaded, j.isOwnTrip, let from = j.plannedFrom, let to = j.plannedTo,
+           let best = j.bestID.flatMap(j.journey(id:))
+        {
+            planned = .init(
+                from: from,
+                to: to,
+                query: j.query,
+                plans: SportPlans(journeys: j.journeys, walk: j.walkOnly, best: best),
+                vias: (j.via?.all ?? []).map { SportVia($0) }
+            )
         }
-        for s in outdoors.sports { s.trip.update(planned, detour: j.detour, otherIsOn: addons.isEnabled(s.addon == .ski ? .mtb : .ski)) }
+        for s in outdoors.sports { s.trip.update(
+            planned,
+            detour: j.detour,
+            otherIsOn: addons.isEnabled(s.addon == .ski ? .mtb : .ski)
+        ) }
     }
 
     private func showRegion() {
@@ -281,14 +338,26 @@ struct OutdoorStores: ViewModifier {
         for s in outdoors.sports { s.store.show(box, zoom: zoom) }
         // (the size only tells swisstopo how fine to look)
         let perDegree = 512 * pow(2, zoom) / 360
-        func points(_ v: Double) -> Int { Int(min(2000, max(100, v * perDegree))) }
-        outdoors.hikes.show(box, zoom: zoom, width: points(b.east - b.west), height: points((b.north - b.south) / cos((b.north + b.south) / 2 * .pi / 180)))
+        func points(_ v: Double) -> Int {
+            Int(min(2000, max(100, v * perDegree)))
+        }
+        outdoors.hikes.show(
+            box,
+            zoom: zoom,
+            width: points(b.east - b.west),
+            height: points((b.north - b.south) / cos((b.north + b.south) / 2 * .pi / 180))
+        )
     }
 }
 
 extension View {
     /// The ski, bike and hiking add-ons' stores (see `OutdoorStores`).
-    func outdoorStores(_ app: AppModel, files: SiteFiles = .live) -> some View { modifier(OutdoorStores(app: app, files: files)) }
+    func outdoorStores(_ app: AppModel, files: SiteFiles = .live) -> some View {
+        modifier(OutdoorStores(
+            app: app,
+            files: files
+        ))
+    }
 }
 
 extension SportTripPlanner {
@@ -297,10 +366,15 @@ extension SportTripPlanner {
         let engine = JourneyEngine(app.kante)
         return { from, to, query, vias in
             let settings = app.settings.settings
-            let trip = JourneyTrip(from: JourneyEnd(from), to: JourneyEnd(to), query: JourneyTimeQuery(date: query.date),
-                                   via: .chain(vias.map { JourneyVia(place: JourneyEnd($0.place), stayS: Int(max(0, $0.stayS))) }),
-                                   options: settings.planOptions, lessOutside: settings.lessOutside)
-            guard let r = try? await trip.plan(engine, shelter: .bundled).result else { return nil }
+            let trip = JourneyTrip(
+                from: JourneyEnd(from),
+                to: JourneyEnd(to),
+                query: JourneyTimeQuery(date: query.date),
+                via: .chain(vias.map { JourneyVia(place: JourneyEnd($0.place), stayS: Int(max(0, $0.stayS))) }),
+                options: settings.planOptions,
+                lessOutside: settings.lessOutside
+            )
+            guard let r = try? await trip.plan(engine).result else { return nil }
             return SportPlans(journeys: r.list, walk: r.walk, best: r.best)
         }
     }
@@ -311,7 +385,10 @@ extension SkiDayStore.Services {
         let engine = JourneyEngine(app.kante)
         func here() -> JourneyEnd? {
             let l = app.location
-            return (l.isSimulated ? l.location : SkiDay.start(at: l.location, isPrecise: l.isPrecise)).map { JourneyEnd(title: JourneyEnd.yourLocation, at: $0.coordinate) }
+            return (l.isSimulated ? l.location : SkiDay.start(at: l.location, isPrecise: l.isPrecise)).map { JourneyEnd(
+                title: JourneyEnd.yourLocation,
+                at: $0.coordinate
+            ) }
         }
         return Self(
             area: { id in await ski.ready(); return await ski.load(id) },
@@ -319,7 +396,10 @@ extension SkiDayStore.Services {
                 guard let pack = await PlatformStore.shared.pack() else { return { _ in nil } }
                 return { p in
                     let near = pack.stops(near: p.coordinate, within: SkiDay.stopM).filter { $0.stop.mode != .cable }
-                    return SkiDay.Stop(metres: near.first?.distance ?? .infinity, hasTrain: near.contains { $0.stop.mode == .train })
+                    return SkiDay.Stop(
+                        metres: near.first?.distance ?? .infinity,
+                        hasTrain: near.contains { $0.stop.mode == .train }
+                    )
                 }
             },
             here: here,
@@ -330,22 +410,43 @@ extension SkiDayStore.Services {
             },
             plan: { from, to, query in
                 let s = app.settings.settings
-                return try await JourneyTrip(from: from, to: to, query: query, options: s.planOptions, lessOutside: s.lessOutside).plan(engine, shelter: .bundled).result
+                return try await JourneyTrip(
+                    from: from,
+                    to: to,
+                    query: query,
+                    options: s.planOptions,
+                    lessOutside: s.lessOutside
+                ).plan(engine).result
             },
             home: { from, to, day in
                 let s = app.settings.settings
-                return try await JourneyPlanner(plan: engine.plan, shelter: .bundled)
-                    .lastConnection(from: from.coordinate, to: to.coordinate, toKanteID: to.kanteID, date: day, options: s.planOptions, lessOutside: s.lessOutside)
+                return try await JourneyPlanner(plan: engine.plan)
+                    .lastConnection(
+                        from: from.coordinate,
+                        to: to.coordinate,
+                        toKanteID: to.kanteID,
+                        date: day,
+                        options: s.planOptions,
+                        lessOutside: s.lessOutside
+                    )
             },
             maxWalkMin: { app.settings.settings.effective.maxWalkMin },
-            trouble: { app.journeys.reason($0) })
+            trouble: { app.journeys.reason($0) }
+        )
     }
 }
 
 nonisolated extension JourneyEnd {
-    init(_ p: SportTripPlace) { self.init(title: p.title, at: p.point.coordinate, kanteID: p.id) }
+    init(_ p: SportTripPlace) {
+        self.init(title: p.title, at: p.point.coordinate, kanteID: p.id)
+    }
 }
 
 nonisolated extension SportVia {
-    init(_ v: JourneyVia) { self.init(place: SportTripPlace(title: v.place.title, point: SportPoint(v.place.coordinate), id: v.place.kanteID), stayS: Double(v.stayS)) }
+    init(_ v: JourneyVia) {
+        self.init(
+            place: SportTripPlace(title: v.place.title, point: SportPoint(v.place.coordinate), id: v.place.kanteID),
+            stayS: Double(v.stayS)
+        )
+    }
 }

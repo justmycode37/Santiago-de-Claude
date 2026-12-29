@@ -15,9 +15,13 @@ nonisolated struct PhotoShelf: Equatable, Sendable {
     /// Another number once all were forgotten: what was on its way by then does not count.
     private(set) var era = 0
 
-    init(there: Set<String> = []) { self.there = there }
+    init(there: Set<String> = []) {
+        self.there = there
+    }
 
-    mutating func came(_ file: String, era: Int) { if era == self.era { there.insert(file); doubtful.remove(file) } }
+    mutating func came(_ file: String, era: Int) {
+        if era == self.era { there.insert(file); doubtful.remove(file) }
+    }
 
     mutating func failed(_ file: String, isClosed: Bool, era: Int) {
         guard era == self.era else { return }
@@ -26,9 +30,16 @@ nonisolated struct PhotoShelf: Equatable, Sendable {
     }
 
     /// As far as one can say before it is asked for.
-    func canBeHad(_ photo: ExplorePhoto, isOnline: Bool) -> Bool { photo.isBundled || there.contains(photo.file) || (isOnline && !doubtful.contains(photo.file)) }
+    func canBeHad(_ photo: ExplorePhoto,
+                  isOnline: Bool) -> Bool
+    {
+        photo.isBundled || there
+            .contains(photo.file) || (isOnline && !doubtful.contains(photo.file))
+    }
 
-    mutating func gone(_ files: Set<String>) { there.subtract(files) }
+    mutating func gone(_ files: Set<String>) {
+        there.subtract(files)
+    }
 
     /// Another try for those that could not be had.
     mutating func retry() {
@@ -55,8 +66,12 @@ nonisolated struct PhotoStage: Equatable, Sendable {
         if inFront { making = .all }
     }
 
-    mutating func memoryIsShort() { if !isInFront { making = .none } }
+    mutating func memoryIsShort() {
+        if !isInFront { making = .none }
+    }
 
-    func makes(first: Bool) -> Bool { making == .all || (making == .first && first) }
+    func makes(first: Bool) -> Bool {
+        making == .all || (making == .first && first)
+    }
     var makesNone: Bool { making == .none }
 }

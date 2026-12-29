@@ -16,7 +16,9 @@ nonisolated enum SeasonalHours: Hashable, Sendable {
 
     init(_ value: String, on day: Day) {
         // (most have no season, and are read as they are)
-        guard value.contains(where: { $0 == "\"" || $0 == "[" || $0 == "|" }) || Self.words.contains(where: value.contains) else {
+        guard value.contains(where: { $0 == "\"" || $0 == "[" || $0 == "|" }) || Self.words
+            .contains(where: value.contains)
+        else {
             self = OpeningHours.hours(value) == nil ? .unknown : .hours(value)
             return
         }
@@ -67,21 +69,32 @@ nonisolated enum SeasonalHours: Hashable, Sendable {
         var text: String
         var remark: String
 
-        func applies(on day: Day) -> Bool { dates.isEmpty || dates.contains { $0.contains(day) } }
+        func applies(on day: Day) -> Bool {
+            dates.isEmpty || dates.contains { $0.contains(day) }
+        }
         /// How closely it names the day: always, by a season, or as this very day.
         enum Reach: Int, Comparable {
             case year, season, day
-            static func < (a: Reach, b: Reach) -> Bool { a.rawValue < b.rawValue }
+            static func < (a: Reach, b: Reach) -> Bool {
+                a.rawValue < b.rawValue
+            }
         }
-        func reach(on day: Day) -> Reach { dates.isEmpty ? .year : dates.contains { $0.to == nil && !$0.from.isMonth && $0.contains(day) } ? .day : .season }
+        func reach(on day: Day) -> Reach {
+            dates.isEmpty ? .year : dates
+                .contains { $0.to == nil && !$0.from.isMonth && $0.contains(day) } ? .day : .season
+        }
     }
 
     private static let monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     /// What a value with seasons, or with more than the week, has one of.
     private static let words = monthNames + ["easter", "SH", "week", "sun"]
     private static let dayNames = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
-    private static var startsWithDate: Regex<Substring> { #/^(?:\d{4} )?(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|easter)\b/# }
-    private static func isOff(_ text: String) -> Bool { ["off", "closed"].contains(text.lowercased()) }
+    private static var startsWithDate: Regex<Substring> {
+        #/^(?:\d{4} )?(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|easter)\b/#
+    }
+    private static func isOff(_ text: String) -> Bool {
+        ["off", "closed"].contains(text.lowercased())
+    }
 
     /// Each value is taken apart once: the page asks again every minute.
     private static let read = Mutex<[String: [Rule]?]>([:])
@@ -110,7 +123,9 @@ nonisolated enum SeasonalHours: Hashable, Sendable {
             var pieces: [String] = []
             for piece in part.split(separator: ",").map({ $0.trimmingCharacters(in: .whitespaces) }) {
                 // a comma before a date begins a rule once the one before has its hours; before that it lists dates
-                if let last = pieces.last, piece.firstMatch(of: startsWithDate) == nil || last.firstMatch(of: #/\d:\d\d|off|closed/#) == nil {
+                if let last = pieces.last,
+                   piece.firstMatch(of: startsWithDate) == nil || last.firstMatch(of: #/\d:\d\d|off|closed/#) == nil
+                {
                     pieces[pieces.count - 1] = last + "," + piece
                 } else { pieces.append(piece) }
             }
@@ -122,7 +137,11 @@ nonisolated enum SeasonalHours: Hashable, Sendable {
                     remark.append(remarks.removeFirst())
                     left = left[..<mark] + left[left.index(after: mark)...]
                 }
-                rules.append(Rule(dates: dates, text: left.trimmingCharacters(in: .whitespaces), remark: remark.joined(separator: " ")))
+                rules.append(Rule(
+                    dates: dates,
+                    text: left.trimmingCharacters(in: .whitespaces),
+                    remark: remark.joined(separator: " ")
+                ))
             }
         }
         return rules
@@ -137,10 +156,18 @@ nonisolated enum SeasonalHours: Hashable, Sendable {
     private static func meaning(of rule: Rule, beside rest: String) -> Meaning {
         let remark = rule.remark
         if remark.isEmpty || isOff(rest) { return .nothing }
-        if remark.firstMatch(of: #/(?i)^(?:Führung|guided|visites? guidée|visite guidate|last entry|letzter Einlass|dernière entrée|ultima entrata|Sommerzeit|Winterzeit)/#) != nil { return .nothing }
+        if remark
+            .firstMatch(
+                of: #/(?i)^(?:Führung|guided|visites? guidée|visite guidate|last entry|letzter Einlass|dernière entrée|ultima entrata|Sommerzeit|Winterzeit)/#
+            ) !=
+            nil { return .nothing }
         guard rest.isEmpty else { return .unsure }
         if remark.firstMatch(of: #/(?i)geschlossen|closed|fermé|chius[oa]/#) != nil { return .closed }
-        guard remark.firstMatch(of: #/(?i)vereinbarung|absprache|anfrage|anmeldung|nur mit einer führung|rendez-vous|sur demande|appointment|booking|appuntamento|prenotazione/#) != nil else { return .unsure }
+        guard remark
+            .firstMatch(
+                of: #/(?i)vereinbarung|absprache|anfrage|anmeldung|nur mit einer führung|rendez-vous|sur demande|appointment|booking|appuntamento|prenotazione/#
+            ) !=
+            nil else { return .unsure }
         return rule.dates.isEmpty ? .nothing : .closed
     }
 
@@ -150,7 +177,9 @@ nonisolated enum SeasonalHours: Hashable, Sendable {
     private static func nth(_ text: String, on day: Day) -> String? {
         guard !["SH", "week", "sun", "dawn", "dusk", "open"].contains(where: text.contains) else { return nil }
         guard text.contains("[") else { return text }
-        guard let head = text.prefixMatch(of: #/(?:(?:Mo|Tu|We|Th|Fr|Sa|Su|PH)(?:\[[-\d,]+\]|-(?:Mo|Tu|We|Th|Fr|Sa|Su))?,?)+/#) else { return nil }
+        guard let head = text
+            .prefixMatch(of: #/(?:(?:Mo|Tu|We|Th|Fr|Sa|Su|PH)(?:\[[-\d,]+\]|-(?:Mo|Tu|We|Th|Fr|Sa|Su))?,?)+/#)
+        else { return nil }
         let rest = text[head.range.upperBound...]
         guard !rest.contains("[") else { return nil }
         let days = head.0.matches(of: #/([A-Z][a-zH])(?:\[([-\d,]+)\]|(-[A-Z][a-z]))?/#).compactMap { m -> String? in
@@ -162,10 +191,20 @@ nonisolated enum SeasonalHours: Hashable, Sendable {
     }
 
     /// The first (1), second … or last (-1) of its weekday in the month.
-    private static func isNth(_ n: Int, _ day: Day) -> Bool { n > 0 ? (day.day - 1) / 7 + 1 == n : n < 0 && (length(day.year, day.month) - day.day) / 7 + 1 == -n }
+    private static func isNth(_ n: Int, _ day: Day) -> Bool {
+        n > 0 ? (day.day - 1) / 7 + 1 == n : n < 0 && (length(
+            day.year,
+            day.month
+        ) - day.day) / 7 + 1 == -n
+    }
 
     private static func length(_ year: Int, _ month: Int) -> Int {
-        OpeningHours.daysFromCivil(month == 12 ? year + 1 : year, month == 12 ? 1 : month + 1, 1) - OpeningHours.daysFromCivil(year, month, 1)
+        OpeningHours.daysFromCivil(month == 12 ? year + 1 : year, month == 12 ? 1 : month + 1, 1) - OpeningHours
+            .daysFromCivil(
+                year,
+                month,
+                1
+            )
     }
 
     // MARK: Dates
@@ -183,11 +222,16 @@ nonisolated enum SeasonalHours: Hashable, Sendable {
 
         /// As a day's number, in a year; of a month its first or its last day.
         func number(_ y: Int, isEnd: Bool) -> Int {
-            guard let month else { let e = OpeningHours.easter(y); return OpeningHours.daysFromCivil(y, e.month + 1, e.day) + plus }
+            guard let month else { let e = OpeningHours.easter(y); return OpeningHours.daysFromCivil(
+                y,
+                e.month + 1,
+                e.day
+            ) + plus }
             let length = SeasonalHours.length(y, month)
             if let weekday {
                 let first = (weekday.day - Day(year: y, month: month, day: 1).weekday + 7) % 7 + 1
-                let day = weekday.nth > 0 ? first + 7 * (weekday.nth - 1) : first + 7 * ((length - first) / 7 + 1 + weekday.nth)
+                let day = weekday
+                    .nth > 0 ? first + 7 * (weekday.nth - 1) : first + 7 * ((length - first) / 7 + 1 + weekday.nth)
                 return OpeningHours.daysFromCivil(y, month, day) + plus
             }
             return OpeningHours.daysFromCivil(y, month, min(day ?? (isEnd ? length : 1), length)) + plus
@@ -208,7 +252,7 @@ nonisolated enum SeasonalHours: Hashable, Sendable {
                 let a = from.number(y, isEnd: false)
                 var b = end.number(to?.year ?? y, isEnd: true)
                 if b < a, to?.year == nil { b = end.number(y + 1, isEnd: true) }
-                return (a...max(a, b)).contains(n) && a <= b
+                return (a ... max(a, b)).contains(n) && a <= b
             }
         }
     }
@@ -227,7 +271,9 @@ nonisolated enum SeasonalHours: Hashable, Sendable {
             }
             all.append(range)
             // ("Dec 25,26": another; "Aug 01,10:00": not a date)
-            guard text.hasPrefix(","), let next = Optional(text.dropFirst()), next.firstMatch(of: startsWithDate) != nil || next.firstMatch(of: #/^\d{1,2}(?!\d|:\d)/#) != nil else { break }
+            guard text.hasPrefix(","), let next = Optional(text.dropFirst()),
+                  next.firstMatch(of: startsWithDate) != nil || next.firstMatch(of: #/^\d{1,2}(?!\d|:\d)/#) != nil
+            else { break }
             text = next
         }
         if text.hasPrefix(":") { text.removeFirst() }
@@ -243,15 +289,27 @@ nonisolated enum SeasonalHours: Hashable, Sendable {
             text = text[m.range.upperBound...]
             return valid(p)
         }
-        guard let m = text.prefixMatch(of: #/(?:(\d{4}) )?(?:easter|(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?: (\d{1,2})(?!\d|:\d)| (Mo|Tu|We|Th|Fr|Sa|Su)\[(-?\d)\])?)(?: ?([+-]\d+) days?)?/#) else { return nil }
+        guard let m = text
+            .prefixMatch(
+                of: #/(?:(\d{4}) )?(?:easter|(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?: (\d{1,2})(?!\d|:\d)| (Mo|Tu|We|Th|Fr|Sa|Su)\[(-?\d)\])?)(?: ?([+-]\d+) days?)?/#
+            )
+        else { return nil }
         p.year = m.1.flatMap { Int($0) }
         p.month = m.2.flatMap { monthNames.firstIndex(of: String($0)) }.map { $0 + 1 }
         p.day = m.3.flatMap { Int($0) }
-        if let name = m.4, let day = dayNames.firstIndex(of: String(name)), let nth = m.5.flatMap({ Int($0) }) { p.weekday = (day, nth) }
+        if let name = m.4, let day = dayNames.firstIndex(of: String(name)),
+           let nth = m.5.flatMap({ Int($0) })
+        { p.weekday = (
+            day,
+            nth
+        ) }
         p.plus = m.6.flatMap { Int($0) } ?? 0
         text = text[m.range.upperBound...]
         return valid(p)
     }
 
-    private static func valid(_ p: Point) -> Point? { (p.day.map { (1...31).contains($0) } ?? true) && (p.weekday.map { $0.nth != 0 && abs($0.nth) <= 5 } ?? true) ? p : nil }
+    private static func valid(_ p: Point) -> Point? {
+        (p.day.map { (1 ... 31).contains($0) } ?? true) &&
+            (p.weekday.map { $0.nth != 0 && abs($0.nth) <= 5 } ?? true) ? p : nil
+    }
 }

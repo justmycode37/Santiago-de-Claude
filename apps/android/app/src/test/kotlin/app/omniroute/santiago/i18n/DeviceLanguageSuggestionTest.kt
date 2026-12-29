@@ -5,10 +5,16 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DeviceLanguageSuggestionTest {
-    private val catalog = linkedMapOf(
-        "en" to "English", "de" to "German", "fr" to "French", "it" to "Italian",
-        "es" to "Spanish", "iw" to "Hebrew", "zh-CN" to "Chinese (Simplified)",
-    )
+    private val catalog =
+        linkedMapOf(
+            "en" to "English",
+            "de" to "German",
+            "fr" to "French",
+            "it" to "Italian",
+            "es" to "Spanish",
+            "iw" to "Hebrew",
+            "zh-CN" to "Chinese (Simplified)",
+        )
 
     @Test
     fun swissAndRegionalTagsMapToBundledLanguagesWithoutConsent() {
@@ -26,8 +32,14 @@ class DeviceLanguageSuggestionTest {
         assertEquals(DeviceLanguageSuggestion("iw", false), suggestDeviceLanguage(listOf("he-IL"), catalog))
         assertEquals(DeviceLanguageSuggestion("zh-CN", false), suggestDeviceLanguage(listOf("zh-Hans-CN"), catalog))
         // Offline-capable second choice can be preferred when the caller wants to avoid machine translation.
-        assertEquals(DeviceLanguageSuggestion("de", true), suggestDeviceLanguage(listOf("es-ES", "de-CH"), catalog, preferOffline = true))
-        assertEquals(DeviceLanguageSuggestion("es", false), suggestDeviceLanguage(listOf("es-ES"), catalog, preferOffline = true))
+        assertEquals(
+            DeviceLanguageSuggestion("de", true),
+            suggestDeviceLanguage(listOf("es-ES", "de-CH"), catalog, preferOffline = true),
+        )
+        assertEquals(
+            DeviceLanguageSuggestion("es", false),
+            suggestDeviceLanguage(listOf("es-ES"), catalog, preferOffline = true),
+        )
     }
 
     @Test

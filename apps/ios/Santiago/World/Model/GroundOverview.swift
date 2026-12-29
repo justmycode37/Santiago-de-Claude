@@ -19,7 +19,7 @@ nonisolated struct GroundOverview: Sendable {
         guard data.count >= headerEnd else { return nil }
         var places: [TileKey: Range<Int>] = [:]
         places.reserveCapacity(n)
-        for i in 0..<n {
+        for i in 0 ..< n {
             let at = 8 + i * 20
             let z = word(at), x = word(at + 4), y = word(at + 8), from = word(at + 12), size = word(at + 16)
             guard z <= 14 else { return nil }
@@ -27,13 +27,15 @@ nonisolated struct GroundOverview: Sendable {
             guard x >= 0, x < limit, y >= 0, y < limit,
                   from >= headerEnd, size >= 0, size <= 8_000_000,
                   from <= data.count - size else { return nil }
-            places[TileKey(z, x, y)] = from..<(from + size)
+            places[TileKey(z, x, y)] = from ..< (from + size)
         }
         (self.data, self.places) = (data, places)
     }
 
     var keys: Set<TileKey> { Set(places.keys) }
-    func contains(_ k: TileKey) -> Bool { places[k] != nil }
+    func contains(_ k: TileKey) -> Bool {
+        places[k] != nil
+    }
 
     /// Decompressed MVT payload for `k`, empty `Data()` when the tile has no kept layers, or `nil` if absent.
     func tile(_ k: TileKey) -> Data? {
@@ -43,11 +45,18 @@ nonisolated struct GroundOverview: Sendable {
     }
 
     /// The app's bundled coarse vector overview, mapped into memory; nil when absent.
-    static let app: GroundOverview? = (Bundle.main.url(forResource: "ground-overview", withExtension: "bin", subdirectory: "Data/Map")
+    static let app: GroundOverview? = (Bundle.main.url(
+        forResource: "ground-overview",
+        withExtension: "bin",
+        subdirectory: "Data/Map"
+    )
         ?? Bundle.main.url(forResource: "ground-overview", withExtension: "bin")
-        ?? ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { URL(filePath: $0 + "/Map/ground-overview.bin") })
+        ?? ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"]
+        .map { URL(filePath: $0 + "/Map/ground-overview.bin") })
         .flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }.flatMap(GroundOverview.init)
 
     /// Maps and indexes `ground-overview.bin` off the main actor before Frame 1.
-    @concurrent static func warm() async { _ = app }
+    @concurrent static func warm() async {
+        _ = app
+    }
 }

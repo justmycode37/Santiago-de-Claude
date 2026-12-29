@@ -28,24 +28,43 @@ import santiago.android.v1.SessionSnapshot
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class TaskStoreTest {
-    private val app: Application get() = ApplicationProvider.getApplicationContext()
+    private val app: Application
+        get() = ApplicationProvider.getApplicationContext()
+
     private val start = Place.newBuilder().setName("Bern").setPos(coord(46.95, 7.44)).build()
     private val end = Place.newBuilder().setName("Zürich").setPos(coord(47.37, 8.55)).build()
     private val a = trip("transfer", ride("1", 20, 40), walk(40, 20), ride("2", 90, 200))
     private val b = trip("direct", ride("3", 100, 250))
     private val onFoot = trip("onFoot", walk(0, 4500, WalkKind.WALK_KIND_DIRECT))
 
-    private fun snapshot(store: TaskStore, now: Long, index: Int = 1) = SessionSnapshot.newBuilder()
-        .setKey(store.key).setSavedAtMs(now).setFreshAtMs(now)
-        .setCenter(start.pos).setZoom(15.8).setBearing(87.0).setTilt(46.0)
-        .setOrigin(start).setDestination(end).setPlannedFrom(start).setPlannedTo(end)
-        .setTime(T).setArriveBy(true).setRequest(PlanRequest.newBuilder().setOptions(Preferences().options()))
-        .setRoutingPreferences(Preferences().options())
-        .setPlan(offer(a, b, direct = onFoot)).setSelection(index).setSheetFraction(.58f)
-        .addPages(Panel.Results.savePage()).addPages(Panel.Details.savePage())
-        .addPages(Panel.Settings.savePage()).addPages(Panel.Language.savePage()).build()
+    private fun snapshot(store: TaskStore, now: Long, index: Int = 1) =
+        SessionSnapshot.newBuilder()
+            .setKey(store.key)
+            .setSavedAtMs(now)
+            .setFreshAtMs(now)
+            .setCenter(start.pos)
+            .setZoom(15.8)
+            .setBearing(87.0)
+            .setTilt(46.0)
+            .setOrigin(start)
+            .setDestination(end)
+            .setPlannedFrom(start)
+            .setPlannedTo(end)
+            .setTime(T)
+            .setArriveBy(true)
+            .setRequest(PlanRequest.newBuilder().setOptions(Preferences().options()))
+            .setRoutingPreferences(Preferences().options())
+            .setPlan(offer(a, b, direct = onFoot))
+            .setSelection(index)
+            .setSheetFraction(.58f)
+            .addPages(Panel.Results.savePage())
+            .addPages(Panel.Details.savePage())
+            .addPages(Panel.Settings.savePage())
+            .addPages(Panel.Language.savePage())
+            .build()
 
-    @Test fun onlyTheOriginalAndroidTaskCanReadItsCopyAndItExpires() = runBlocking {
+    @Test
+    fun onlyTheOriginalAndroidTaskCanReadItsCopyAndItExpires() = runBlocking {
         val file = TaskStore(app)
         val now = System.currentTimeMillis()
         val saved = snapshot(file, now)
@@ -56,20 +75,23 @@ class TaskStoreTest {
         assertNull(file.restore(file.key, now + 3))
     }
 
-    @Test fun coldLaunchRestoreDoesNotSuspendAndStillDeletesStaleTask() = runBlocking {
+    @Test
+    fun coldLaunchRestoreDoesNotSuspendAndStillDeletesStaleTask() = runBlocking {
         val file = TaskStore(app)
         file.schedule(snapshot(file, System.currentTimeMillis())).join()
         var completed = false
-        val job = launch(start = CoroutineStart.UNDISPATCHED) {
-            assertNull(file.restore(null))
-            completed = true
-        }
+        val job =
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                assertNull(file.restore(null))
+                completed = true
+            }
         assertTrue("Cold launch restore(null) must not suspend before the first frame", completed)
         job.join()
         assertNull(file.restore(file.key))
     }
 
-    @Test fun coldLaunchAndCorruptBytesDoNotResurrectTheLastDestination() = runBlocking {
+    @Test
+    fun coldLaunchAndCorruptBytesDoNotResurrectTheLastDestination() = runBlocking {
         val file = TaskStore(app)
         file.schedule(snapshot(file, System.currentTimeMillis())).join()
         assertNull(file.restore(null))
@@ -78,7 +100,8 @@ class TaskStoreTest {
         assertNull(file.restore(file.key))
     }
 
-    @Test fun originalSelectionCameraAndBackStackSurviveAProcessRestartWithoutAPlanCall() = runBlocking {
+    @Test
+    fun originalSelectionCameraAndBackStackSurviveAProcessRestartWithoutAPlanCall() = runBlocking {
         val first = Planner(app)
         val now = System.currentTimeMillis()
         first.ready = true
@@ -110,7 +133,8 @@ class TaskStoreTest {
         first.discardTask()
     }
 
-    @Test fun walkOnlyAndPlatformBoardSelectionsSurvive() {
+    @Test
+    fun walkOnlyAndPlatformBoardSelectionsSurvive() {
         val planner = Planner(app)
         val state = snapshot(TaskStore(app), System.currentTimeMillis(), -1)
         planner.restoreTask(state)

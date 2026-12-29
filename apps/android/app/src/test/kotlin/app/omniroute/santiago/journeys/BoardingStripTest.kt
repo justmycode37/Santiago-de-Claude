@@ -43,25 +43,48 @@ class BoardingStripTest {
     private val zurich = "8503000"
     private val chur = "8509000"
 
-    private fun call(uic: String, name: String, seq: Int, aimed: Int?, live: Int? = null, label: String = "7", sectors: String = "A-D") =
-        StopCall.newBuilder().setSeq(seq).setQuay(
-            Quay.newBuilder().setId("ch:1:sloid:${uic.takeLast(4).trimStart('0')}:0:$label")
-                .setStationId("st:ch:1:sloid:${uic.takeLast(4).trimStart('0')}").setStationName(name)
-                .setLabel(label).setSectors(sectors),
-        ).apply {
-            if (aimed != null) setAimedDep(T + aimed).setAimedArr(T + aimed)
-            if (live != null) setDep(T + live).setLive(true)
-        }.build()
+    private fun call(
+        uic: String,
+        name: String,
+        seq: Int,
+        aimed: Int?,
+        live: Int? = null,
+        label: String = "7",
+        sectors: String = "A-D",
+    ) =
+        StopCall.newBuilder()
+            .setSeq(seq)
+            .setQuay(
+                Quay.newBuilder()
+                    .setId("ch:1:sloid:${uic.takeLast(4).trimStart('0')}:0:$label")
+                    .setStationId("st:ch:1:sloid:${uic.takeLast(4).trimStart('0')}")
+                    .setStationName(name)
+                    .setLabel(label)
+                    .setSectors(sectors),
+            )
+            .apply {
+                if (aimed != null) setAimedDep(T + aimed).setAimedArr(T + aimed)
+                if (live != null) setDep(T + live).setLive(true)
+            }
+            .build()
 
     private fun trainLeg(
         from: StopCall = call(zurich, "Zürich HB", 1, 0),
         to: StopCall = call(bern, "Bern", 9, 3600),
         customize: kante.v1.RideLeg.Builder.() -> Unit = {},
-    ) = Leg.newBuilder().setRide(
-        kante.v1.RideLeg.newBuilder().setTripId("ch:trip:1083").setServiceDate("2026-12-16").setNumber("1083")
-            .setLine(testLine(Mode.MODE_RAIL, "IC", "IC8", "Schweizerische Bundesbahnen SBB"))
-            .setFrom(from).setTo(to).apply(customize),
-    ).build()
+    ) =
+        Leg.newBuilder()
+            .setRide(
+                kante.v1.RideLeg.newBuilder()
+                    .setTripId("ch:trip:1083")
+                    .setServiceDate("2026-12-16")
+                    .setNumber("1083")
+                    .setLine(testLine(Mode.MODE_RAIL, "IC", "IC8", "Schweizerische Bundesbahnen SBB"))
+                    .setFrom(from)
+                    .setTo(to)
+                    .apply(customize),
+            )
+            .build()
 
     private fun rideOf(vararg legs: Leg) = Part.Ride(0, legs.map { it.ride })
 
@@ -87,7 +110,8 @@ class BoardingStripTest {
         assertEquals(planned.depSec, late.depSec)
         assertEquals(240, late.delayS)
         assertNull(planned.delayS)
-        val moved = rideOf(trainLeg(from = call(zurich, "Zürich HB", 1, 0, label = "8", sectors = "C-F"))).boardingTrain()!!
+        val moved =
+            rideOf(trainLeg(from = call(zurich, "Zürich HB", 1, 0, label = "8", sectors = "C-F"))).boardingTrain()!!
         assertFalse(planned.key == moved.key)
         assertEquals("C-F", moved.sectors)
     }
@@ -95,9 +119,10 @@ class BoardingStripTest {
     @Test
     fun throughTrainIsBoardedOnItsFirstTripAndLeftAtItsEnd() {
         val first = trainLeg(to = call(bern, "Bern", 9, 3600))
-        val second = trainLeg(from = call(bern, "Bern", 1, 3700), to = call(chur, "Chur", 5, 9000)) {
-            setTripId("ch:trip:2000").setNumber("2000").setStayOnBoard(true)
-        }
+        val second =
+            trainLeg(from = call(bern, "Bern", 1, 3700), to = call(chur, "Chur", 5, 9000)) {
+                setTripId("ch:trip:2000").setNumber("2000").setStayOnBoard(true)
+            }
         val t = rideOf(first, second).boardingTrain()!!
         assertEquals("1083", t.number)
         assertEquals(bern, t.toUic)
@@ -108,17 +133,31 @@ class BoardingStripTest {
         assertNull(rideOf(trainLeg { setLine(testLine(Mode.MODE_TRAM, "T", "4")) }).boardingTrain())
         assertNull(rideOf(trainLeg { setOnboard(true) }).boardingTrain())
         assertNull(rideOf(trainLeg { setCancelled(true) }).boardingTrain())
-        assertNull(rideOf(trainLeg(from = call(zurich, "Zürich HB", 1, 0).toBuilder().setSkipped(true).build())).boardingTrain())
+        assertNull(
+            rideOf(trainLeg(from = call(zurich, "Zürich HB", 1, 0).toBuilder().setSkipped(true).build()))
+                .boardingTrain(),
+        )
     }
 
     @Test
     fun engineForecastWithThePlanIsUsedAsIs() {
         val busy = Occupancy.newBuilder().setSecond(OccupancyLevel.OCCUPANCY_LEVEL_HIGH).build()
-        val t = rideOf(trainLeg(from = call(zurich, "Zürich HB", 1, 0).toBuilder().setOccupancy(busy).build())).boardingTrain()!!
+        val t =
+            rideOf(trainLeg(from = call(zurich, "Zürich HB", 1, 0).toBuilder().setOccupancy(busy).build()))
+                .boardingTrain()!!
         assertEquals(OccupancyLevel.OCCUPANCY_LEVEL_HIGH, t.occupancy!!.second)
         // an empty forecast is none: the public board is asked instead
-        val empty = rideOf(trainLeg(from = call(zurich, "Zürich HB", 1, 0).toBuilder()
-            .setOccupancy(Occupancy.getDefaultInstance()).build())).boardingTrain()!!
+        val empty =
+            rideOf(
+                    trainLeg(
+                        from =
+                            call(zurich, "Zürich HB", 1, 0)
+                                .toBuilder()
+                                .setOccupancy(Occupancy.getDefaultInstance())
+                                .build(),
+                    ),
+                )
+                .boardingTrain()!!
         assertNull(empty.occupancy)
     }
 
@@ -130,11 +169,24 @@ class BoardingStripTest {
         assertEquals(3_620_000L, later.delayMs)
         assertFalse(later.backoff)
         // more than three hours ahead: left to "Try again"
-        assertNull(boardingRetry(FormationLoadState.Unavailable(FormationMissing.PENDING, now + 4 * 3_600_000L), 0, now))
+        assertNull(
+            boardingRetry(FormationLoadState.Unavailable(FormationMissing.PENDING, now + 4 * 3_600_000L), 0, now),
+        )
         // due now or time not known: the retry schedule, then nothing more
-        assertEquals(FORMATION_RETRY_DELAYS_MS[0], boardingRetry(FormationLoadState.Unavailable(FormationMissing.PENDING), 0, now)!!.delayMs)
-        assertTrue(boardingRetry(FormationLoadState.Unavailable(FormationMissing.PENDING, now + 30_000L), 1, now)!!.backoff)
-        assertNull(boardingRetry(FormationLoadState.Unavailable(FormationMissing.PENDING), FORMATION_RETRY_DELAYS_MS.size, now))
+        assertEquals(
+            FORMATION_RETRY_DELAYS_MS[0],
+            boardingRetry(FormationLoadState.Unavailable(FormationMissing.PENDING), 0, now)!!.delayMs,
+        )
+        assertTrue(
+            boardingRetry(FormationLoadState.Unavailable(FormationMissing.PENDING, now + 30_000L), 1, now)!!.backoff,
+        )
+        assertNull(
+            boardingRetry(
+                FormationLoadState.Unavailable(FormationMissing.PENDING),
+                FORMATION_RETRY_DELAYS_MS.size,
+                now,
+            ),
+        )
         // failures are retried by the loader itself; answers and missing data are final
         assertNull(boardingRetry(FormationLoadState.Unavailable(FormationMissing.FAILED), 0, now))
         assertNull(boardingRetry(FormationLoadState.Unavailable(FormationMissing.OPERATOR), 0, now))
@@ -143,21 +195,39 @@ class BoardingStripTest {
 
     @Test
     fun splitTrainRecommendsThePartThatStopsWhereYouGetOff() = runBlocking {
-        val split = Formation.newBuilder()
-            .addStops(FormationStop.newBuilder().setUic(zurich)
-                .addGoals(FormationGoal.newBuilder().setFromPosition(1).setToPosition(1).setDestination("Chur"))
-                .addGoals(FormationGoal.newBuilder().setFromPosition(2).setToPosition(2).setDestination("Bern")))
-            .addStops(FormationStop.newBuilder().setUic(bern))
-            .addStops(FormationStop.newBuilder().setUic(chur))
-            .addVehicles(vehicle(1, "e1", "A", chur))
-            .addVehicles(vehicle(2, "e2", "B", bern))
-            .build()
+        val split =
+            Formation.newBuilder()
+                .addStops(
+                    FormationStop.newBuilder()
+                        .setUic(zurich)
+                        .addGoals(FormationGoal.newBuilder().setFromPosition(1).setToPosition(1).setDestination("Chur"))
+                        .addGoals(
+                            FormationGoal.newBuilder().setFromPosition(2).setToPosition(2).setDestination("Bern"),
+                        ),
+                )
+                .addStops(FormationStop.newBuilder().setUic(bern))
+                .addStops(FormationStop.newBuilder().setUic(chur))
+                .addVehicles(vehicle(1, "e1", "A", chur))
+                .addVehicles(vehicle(2, "e2", "B", bern))
+                .build()
         val engine = CountingEngine(split)
         val public = CountingPublic()
         val cache = FormationCache()
         val train = rideOf(trainLeg()).boardingTrain()!!
-        suspend fun load() = loadFormationWithFallback(engine, train.operator, train.serviceDate, train.number, train.tripId,
-            train.uic, train.depSec, public, cache = cache, tripCache = PublicAnswerCache(), retryDelaysMs = LongArray(0)) {}
+        suspend fun load() =
+            loadFormationWithFallback(
+                engine,
+                train.operator,
+                train.serviceDate,
+                train.number,
+                train.tripId,
+                train.uic,
+                train.depSec,
+                public,
+                cache = cache,
+                tripCache = PublicAnswerCache(),
+                retryDelaysMs = LongArray(0),
+            ) {}
         val state = load()
         load()
         // one engine call for the train however often the strip (or the trip sheet) asks; no public fallback needed
@@ -175,8 +245,20 @@ class BoardingStripTest {
         val engine = CountingEngine(Formation.getDefaultInstance())
         val public = CountingPublic(TripFormationGot(missing = TripFormationMissing.NONE))
         val train = rideOf(trainLeg()).boardingTrain()!!
-        val state = loadFormationWithFallback(engine, train.operator, train.serviceDate, train.number, train.tripId,
-            train.uic, train.depSec, public, cache = FormationCache(), tripCache = PublicAnswerCache(), retryDelaysMs = LongArray(0)) {}
+        val state =
+            loadFormationWithFallback(
+                engine,
+                train.operator,
+                train.serviceDate,
+                train.number,
+                train.tripId,
+                train.uic,
+                train.depSec,
+                public,
+                cache = FormationCache(),
+                tripCache = PublicAnswerCache(),
+                retryDelaysMs = LongArray(0),
+            ) {}
         assertEquals(1, public.formationCalls)
         val view = stopFormationFor(state, train.uic, train.sectors, train.toUic)
         assertNull(view.coaches)
@@ -188,11 +270,13 @@ class BoardingStripTest {
     fun crowdLoaderTellsAFailedAskFromNoForecast() = runBlocking {
         val none = PublicAnswerCache<Boolean>()
         val down = CountingPublic(board = null)
-        val failed = loadStationboardCrowd(down, zurich, T.toLong(), "1083", "IC8", "7", PublicAnswerCache(), none) { 0L }
+        val failed =
+            loadStationboardCrowd(down, zurich, T.toLong(), "1083", "IC8", "7", PublicAnswerCache(), none) { 0L }
         assertTrue(failed.failed)
         assertNull(failed.occupancy)
         val empty = CountingPublic(board = emptyList())
-        val nothing = loadStationboardCrowd(empty, zurich, T.toLong(), "1083", "IC8", "7", PublicAnswerCache(), none) { 0L }
+        val nothing =
+            loadStationboardCrowd(empty, zurich, T.toLong(), "1083", "IC8", "7", PublicAnswerCache(), none) { 0L }
         assertFalse(nothing.failed)
         assertNull(nothing.occupancy)
         // no forecast is kept: not asked again
@@ -200,15 +284,25 @@ class BoardingStripTest {
         assertEquals(1, empty.boardCalls)
     }
 
-    private fun vehicle(pos: Int, evn: String, sector: String, to: String) = FormationVehicle.newBuilder()
-        .setPosition(pos).setNumber(pos).setEvn(evn).setSeatsSecond(60).setFromUic(zurich).setToUic(to)
-        .addStops(FormationVehicleAt.newBuilder().setUic(zurich).setSectors(sector))
-        .addStops(FormationVehicleAt.newBuilder().setUic(to).setSectors(sector))
+    private fun vehicle(pos: Int, evn: String, sector: String, to: String) =
+        FormationVehicle.newBuilder()
+            .setPosition(pos)
+            .setNumber(pos)
+            .setEvn(evn)
+            .setSeatsSecond(60)
+            .setFromUic(zurich)
+            .setToUic(to)
+            .addStops(FormationVehicleAt.newBuilder().setUic(zurich).setSectors(sector))
+            .addStops(FormationVehicleAt.newBuilder().setUic(to).setSectors(sector))
 
     private class CountingEngine(val formation: Formation) : BoardDataSource {
         var calls = 0
-        override suspend fun departures(request: DeparturesRequest): DeparturesResponse = DeparturesResponse.getDefaultInstance()
+
+        override suspend fun departures(request: DeparturesRequest): DeparturesResponse =
+            DeparturesResponse.getDefaultInstance()
+
         override suspend fun getTrip(request: TripRequest): Trip = Trip.getDefaultInstance()
+
         override suspend fun getFormation(request: FormationRequest): Formation {
             calls++
             return formation
@@ -221,10 +315,12 @@ class BoardingStripTest {
     ) : PublicTrainSource {
         var formationCalls = 0
         var boardCalls = 0
+
         override suspend fun tripFormation(tripId: String, serviceDate: String): TripFormationGot {
             formationCalls++
             return formation
         }
+
         override suspend fun stationboard(uic: String, depSec: Long): List<StationboardEntry>? {
             boardCalls++
             return board

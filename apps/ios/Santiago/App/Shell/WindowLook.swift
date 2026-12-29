@@ -14,8 +14,12 @@ struct WindowLook: UIViewRepresentable {
         }
     }
 
-    func makeUIView(context: Context) -> Spot { Spot(Self.style(appearance)) }
-    func updateUIView(_ view: Spot, context: Context) { view.style = Self.style(appearance) }
+    func makeUIView(context: Context) -> Spot {
+        Spot(Self.style(appearance))
+    }
+    func updateUIView(_ view: Spot, context: Context) {
+        view.style = Self.style(appearance)
+    }
 
     final class Spot: UIView {
         var style: UIUserInterfaceStyle {
@@ -30,10 +34,22 @@ struct WindowLook: UIViewRepresentable {
             super.init(frame: .zero)
             isUserInteractionEnabled = false
             let center = NotificationCenter.default
-            center.addObserver(self, selector: #selector(wentBehind), name: UIApplication.didEnterBackgroundNotification, object: nil)
-            center.addObserver(self, selector: #selector(comesBack), name: UIApplication.willEnterForegroundNotification, object: nil)
+            center.addObserver(
+                self,
+                selector: #selector(wentBehind),
+                name: UIApplication.didEnterBackgroundNotification,
+                object: nil
+            )
+            center.addObserver(
+                self,
+                selector: #selector(comesBack),
+                name: UIApplication.willEnterForegroundNotification,
+                object: nil
+            )
         }
-        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+        @available(*, unavailable) required init?(coder: NSCoder) {
+            fatalError()
+        }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -43,7 +59,10 @@ struct WindowLook: UIViewRepresentable {
 
         private func fade() {
             guard let window, window.overrideUserInterfaceStyle != shown else { return }
-            UIView.transition(with: window, duration: 0.35, options: [.transitionCrossDissolve, .allowUserInteraction]) { window.overrideUserInterfaceStyle = self.shown }
+            UIView
+                .transition(with: window, duration: 0.35, options: [.transitionCrossDissolve, .allowUserInteraction]) {
+                    window.overrideUserInterfaceStyle = self.shown
+                }
         }
 
         /// In the background the look stays as it is. iOS takes the app switcher's pictures there, one in light and one in dark: every page would be laid out anew twice, on the

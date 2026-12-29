@@ -125,28 +125,25 @@ class SearchPhonePolishTest {
     }
 
     private fun place(id: String, name: String, lat: Double = 46.9488, lon: Double = 7.4391): Place =
-        Place.newBuilder()
-            .setId(id)
-            .setName(name)
-            .setKind(PlaceKind.PLACE_KIND_STATION)
-            .setPos(coord(lat, lon))
-            .build()
+        Place.newBuilder().setId(id).setName(name).setKind(PlaceKind.PLACE_KIND_STATION).setPos(coord(lat, lon)).build()
 
-    private fun favorites(count: Int, singleLabel: String? = null): List<SavedPlace> = (1..count).map { i ->
-        val label = if (count == 1 && singleLabel != null) singleLabel else "Favorite $i"
-        SavedPlace(
-            id = "fav$i",
-            place = Place.newBuilder()
-                .setId("poi:f$i")
-                .setName(label)
-                .setKind(PlaceKind.PLACE_KIND_POI)
-                .setPos(coord(46.94 + i * 0.001, 7.44 + i * 0.001))
-                .build(),
-            role = "fav",
-            name = label,
-            time = 1_000L + i,
-        )
-    }
+    private fun favorites(count: Int, singleLabel: String? = null): List<SavedPlace> =
+        (1..count).map { i ->
+            val label = if (count == 1 && singleLabel != null) singleLabel else "Favorite $i"
+            SavedPlace(
+                id = "fav$i",
+                place =
+                    Place.newBuilder()
+                        .setId("poi:f$i")
+                        .setName(label)
+                        .setKind(PlaceKind.PLACE_KIND_POI)
+                        .setPos(coord(46.94 + i * 0.001, 7.44 + i * 0.001))
+                        .build(),
+                role = "fav",
+                name = label,
+                time = 1_000L + i,
+            )
+        }
 
     private fun nodeLabel(node: SemanticsNode): String {
         val text = node.config.getOrNull(SemanticsProperties.Text)?.joinToString(" | ") { it.text }.orEmpty()
@@ -155,8 +152,8 @@ class SearchPhonePolishTest {
     }
 
     private fun assertNoNestedClickables() {
-        val clickableNodes = ui.onAllNodes(hasClickAction(), useUnmergedTree = false)
-            .fetchSemanticsNodes(atLeastOneRootRequired = true)
+        val clickableNodes =
+            ui.onAllNodes(hasClickAction(), useUnmergedTree = false).fetchSemanticsNodes(atLeastOneRootRequired = true)
         val ids = clickableNodes.map { it.id }.toSet()
         for (node in clickableNodes) {
             var parent = node.parent
@@ -173,8 +170,8 @@ class SearchPhonePolishTest {
     private fun assertAllClickablesAtLeast48dp() {
         val density = host.get().resources.displayMetrics.density
         val minPx = 47.5f * density
-        val clickables = ui.onAllNodes(hasClickAction(), useUnmergedTree = false)
-            .fetchSemanticsNodes(atLeastOneRootRequired = true)
+        val clickables =
+            ui.onAllNodes(hasClickAction(), useUnmergedTree = false).fetchSemanticsNodes(atLeastOneRootRequired = true)
         assertTrue(clickables.isNotEmpty())
         for (node in clickables) {
             assertTrue(
@@ -426,18 +423,57 @@ class SearchPhonePolishTest {
     @Test
     fun liquidGlassHeaderKeepsOneGlassAndItsHeightWhileResultsOnlyGetGlassAsASmallRestingCard() {
         // Pure live-GL gating contract.
-        assertFalse(searchHeaderLiveBackdrop(glassEnabled = false, activeSearchPanel = true, terrainOpen = false, settled = true))
-        assertFalse(searchHeaderLiveBackdrop(glassEnabled = true, activeSearchPanel = false, terrainOpen = false, settled = true))
-        assertFalse(searchHeaderLiveBackdrop(glassEnabled = true, activeSearchPanel = true, terrainOpen = true, settled = true))
-        assertFalse(searchHeaderLiveBackdrop(glassEnabled = true, activeSearchPanel = true, terrainOpen = false, settled = false))
-        assertTrue(searchHeaderLiveBackdrop(glassEnabled = true, activeSearchPanel = true, terrainOpen = false, settled = true))
+        assertFalse(
+            searchHeaderLiveBackdrop(
+                glassEnabled = false,
+                activeSearchPanel = true,
+                terrainOpen = false,
+                settled = true,
+            ),
+        )
+        assertFalse(
+            searchHeaderLiveBackdrop(
+                glassEnabled = true,
+                activeSearchPanel = false,
+                terrainOpen = false,
+                settled = true,
+            ),
+        )
+        assertFalse(
+            searchHeaderLiveBackdrop(glassEnabled = true, activeSearchPanel = true, terrainOpen = true, settled = true),
+        )
+        assertFalse(
+            searchHeaderLiveBackdrop(
+                glassEnabled = true,
+                activeSearchPanel = true,
+                terrainOpen = false,
+                settled = false,
+            ),
+        )
+        assertTrue(
+            searchHeaderLiveBackdrop(
+                glassEnabled = true,
+                activeSearchPanel = true,
+                terrainOpen = false,
+                settled = true,
+            ),
+        )
         assertTrue(searchPaneLiveBackdrop(headerLive = true, resting = true, compact = true))
         assertFalse(searchPaneLiveBackdrop(headerLive = false, resting = true, compact = true))
-        assertFalse("Results that change with every key stay frosted", searchPaneLiveBackdrop(headerLive = true, resting = false, compact = true))
-        assertFalse("A tall pane must not blur most of the screen", searchPaneLiveBackdrop(headerLive = true, resting = true, compact = false))
+        assertFalse(
+            "Results that change with every key stay frosted",
+            searchPaneLiveBackdrop(headerLive = true, resting = false, compact = true),
+        )
+        assertFalse(
+            "A tall pane must not blur most of the screen",
+            searchPaneLiveBackdrop(headerLive = true, resting = true, compact = false),
+        )
         assertTrue(searchPaneCompact(before = false, paneArea = 44f, windowArea = 100f))
         assertFalse(searchPaneCompact(before = false, paneArea = 48f, windowArea = 100f))
-        assertTrue("A pane near the limit keeps what it has", searchPaneCompact(before = true, paneArea = 48f, windowArea = 100f))
+        assertTrue(
+            "A pane near the limit keeps what it has",
+            searchPaneCompact(before = true, paneArea = 48f, windowArea = 100f),
+        )
         assertFalse(searchPaneCompact(before = true, paneArea = 55f, windowArea = 100f))
         assertFalse(searchPaneCompact(before = true, paneArea = 0f, windowArea = 0f))
 
@@ -449,10 +485,20 @@ class SearchPhonePolishTest {
         assertTrue(contrastRatio(composite(glassPalette.barSecondary, 1f, worstGlass), worstGlass) >= 4.75)
         assertTrue(contrastRatio(glassPalette.accentInk, worstGlass) >= 4.5)
         val pillSpec = LiquidGlassTokens.specFor(GlassKind.PILL)
-        val pillTop = composite(pillSpec.tintColor, pillSpec.tintTopAlpha, composite(pillSpec.baseColor, pillSpec.fallbackAlpha, Color.White))
+        val pillTop =
+            composite(
+                pillSpec.tintColor,
+                pillSpec.tintTopAlpha,
+                composite(pillSpec.baseColor, pillSpec.fallbackAlpha, Color.White),
+            )
         assertTrue(contrastRatio(glassPalette.barText, pillTop) >= 9.0)
         val cardSpec = LiquidGlassTokens.specFor(GlassKind.CARD)
-        val cardTop = composite(cardSpec.tintColor, cardSpec.tintTopAlpha, composite(cardSpec.baseColor, cardSpec.fallbackAlpha, Color.White))
+        val cardTop =
+            composite(
+                cardSpec.tintColor,
+                cardSpec.tintTopAlpha,
+                composite(cardSpec.baseColor, cardSpec.fallbackAlpha, Color.White),
+            )
         assertTrue(contrastRatio(glassPalette.barText, cardTop) >= 9.0)
 
         // Live GlassRegistry test with real SearchScreen.
@@ -488,10 +534,14 @@ class SearchPhonePolishTest {
         val density = activity.resources.displayMetrics.density
         fun headers() = registry.registered.filter { it.kind == GlassKind.PILL }
         fun panes() = registry.registered.filter { it.kind == GlassKind.CARD }
-        fun headerBounds() = ui.onNodeWithTag(SEARCH_HEADER_SURFACE_TAG, useUnmergedTree = true)
-            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        fun headerBounds() =
+            ui.onNodeWithTag(SEARCH_HEADER_SURFACE_TAG, useUnmergedTree = true)
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
         fun paneShare(): Float {
-            val pane = ui.onNodeWithTag(SEARCH_RESULTS_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val pane =
+                ui.onNodeWithTag(SEARCH_RESULTS_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             val root = ui.onRoot().fetchSemanticsNode().boundsInRoot
             return pane.width * pane.height / (root.width * root.height)
         }
@@ -500,7 +550,10 @@ class SearchPhonePolishTest {
         val header = headers().single()
         assertEquals("Pane covers ${paneShare()} of the window", if (paneShare() <= 0.45f) 1 else 0, panes().size)
         val emptyBounds = headerBounds()
-        assertTrue("A single row keeps capsule height, was ${emptyBounds.height / density}dp", emptyBounds.height / density <= 56f)
+        assertTrue(
+            "A single row keeps capsule height, was ${emptyBounds.height / density}dp",
+            emptyBounds.height / density <= 56f,
+        )
         ui.onNodeWithTag(SEARCH_RESULTS_SURFACE_TAG, useUnmergedTree = true).assertIsDisplayed()
         ui.onNode(hasSetTextAction()).assertIsDisplayed()
         assertNoNestedClickables()
@@ -601,8 +654,11 @@ class SearchPhonePolishTest {
         val registry = requireNotNull(capturedRegistry)
         val entry = registry.registered.single()
         assertEquals(GlassKind.PILL, entry.kind)
-        fun height(): Float = ui.onNodeWithTag(SEARCH_HEADER_SURFACE_TAG, useUnmergedTree = true)
-            .fetchSemanticsNode().boundsInRoot.height / host.get().resources.displayMetrics.density
+        fun height(): Float =
+            ui.onNodeWithTag(SEARCH_HEADER_SURFACE_TAG, useUnmergedTree = true)
+                .fetchSemanticsNode()
+                .boundsInRoot
+                .height / host.get().resources.displayMetrics.density
         fun check(expected: Float, where: String) {
             ui.waitForIdle()
             assertSame("$where: the header must keep its glass", entry, registry.registered.single())
@@ -670,7 +726,8 @@ class SearchPhonePolishTest {
                 )
             }
         }
-        fun bounds() = ui.onNodeWithTag(SEARCH_HEADER_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        fun bounds() =
+            ui.onNodeWithTag(SEARCH_HEADER_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val before = bounds()
         assertTrue("Large text needs the second row from the start, was ${before.height}", before.height > 90f)
         ui.onNode(hasSetTextAction()).performTextInput("B")

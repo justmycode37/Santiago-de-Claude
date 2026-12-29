@@ -58,22 +58,21 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Controls that wait for a late map while Search comes over them, and that come back from under it. The first half is
- * the real app over a map that keeps the glass until the test says so. What must not show through is found by
- * comparing it with the same frames over a map that let the glass go at once: any trace of the controls is as strong
- * as they still are, and that differs between the two. The second half is a black strip under places set by hand, where
- * every pixel is known. One pixel is one dp.
+ * the real app over a map that keeps the glass until the test says so. What must not show through is found by comparing
+ * it with the same frames over a map that let the glass go at once: any trace of the controls is as strong as they
+ * still are, and that differs between the two. The second half is a black strip under places set by hand, where every
+ * pixel is known. One pixel is one dp.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class GlassExitCoverTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
     private lateinit var glass: GlassRegistry
-    private val map = GlassRegistry.Listener { }
+    private val map = GlassRegistry.Listener {}
     private var held = emptyList<GlassEntry>()
 
     @Before
@@ -156,12 +155,19 @@ class GlassExitCoverTest {
 
     /** From the top: More, where there is no bar, and Locate. */
     private fun buttons(): List<Rect> =
-        glass.registered.filter { it.kind == GlassKind.PILL && it.right - it.left < 60f }.map { it.box() }.sortedBy { it.top }
+        glass.registered
+            .filter { it.kind == GlassKind.PILL && it.right - it.left < 60f }
+            .map { it.box() }
+            .sortedBy { it.top }
 
     private fun plate(): GlassEntry = glass.registered.single { it.kind == GlassKind.PILL && it.right - it.left > 200f }
 
     private fun assertButton(what: String, name: String) =
-        assertEquals("$what: $name", 1, ui.onAllNodesWithContentDescription(name, useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(
+            "$what: $name",
+            1,
+            ui.onAllNodesWithContentDescription(name, useUnmergedTree = true).fetchSemanticsNodes().size,
+        )
 
     // Only a capture draws here, and without one there is no picture to leave.
     private fun shot(): Bitmap = ui.onNodeWithTag("scene").captureToImage().asAndroidBitmap()
@@ -172,8 +178,7 @@ class GlassExitCoverTest {
         return IntArray(w * h).also { getPixels(it, 0, w, box.left.roundToInt(), box.top.roundToInt(), w, h) }
     }
 
-    private fun apart(a: Int, b: Int): Int =
-        listOf(16, 8, 0).maxOf { abs((a shr it and 0xFF) - (b shr it and 0xFF)) }
+    private fun apart(a: Int, b: Int): Int = listOf(16, 8, 0).maxOf { abs((a shr it and 0xFF) - (b shr it and 0xFF)) }
 
     /** Share of [box] that is not the same to the eye. */
     private fun differing(a: Bitmap, b: Bitmap, box: Rect): Float {
@@ -209,9 +214,12 @@ class GlassExitCoverTest {
     }
 
     /** Across the middle of [button], where the round ends of the plate are as wide as its box: what it covers. */
-    private fun covered(button: Rect, plate: Rect): Rect? = band(
-        button, maxOf(button.left + 8f, plate.left + 2f), minOf(button.right - 8f, plate.right - 2f),
-    )
+    private fun covered(button: Rect, plate: Rect): Rect? =
+        band(
+            button,
+            maxOf(button.left + 8f, plate.left + 2f),
+            minOf(button.right - 8f, plate.right - 2f),
+        )
 
     /** The same for what it has not reached. It comes from the left, or from the right in a right-to-left window. */
     private fun uncovered(button: Rect, plate: Rect, rtl: Boolean): Rect? =
@@ -222,7 +230,13 @@ class GlassExitCoverTest {
         if (right - left >= 4f) Rect(left, button.center.y - 5f, right, button.center.y + 5f) else null
 
     /** [late] and [prompt] show the same frames; only what is left of the controls is stronger in the first. */
-    private fun assertNothingThroughThePlate(what: String, button: Rect, late: List<Still>, prompt: List<Still>, least: Int) {
+    private fun assertNothingThroughThePlate(
+        what: String,
+        button: Rect,
+        late: List<Still>,
+        prompt: List<Still>,
+        least: Int,
+    ) {
         var seen = 0
         for (i in late.indices) {
             assertEquals("$what: the two films run together (frame $i)", late[i].plate, prompt[i].plate)
@@ -264,7 +278,10 @@ class GlassExitCoverTest {
                 if (icon < 10) continue
                 waiting++
                 val left = now.picture.icons(rest)
-                assertTrue("$what: $left of $icon pixels of More are left beside the plate in frame $i", left >= icon * 0.7f)
+                assertTrue(
+                    "$what: $left of $icon pixels of More are left beside the plate in frame $i",
+                    left >= icon * 0.7f,
+                )
             }
             assertTrue("$what: More was seen beside the plate in $waiting frames only", waiting >= 3)
             assertTrue("$what: Search has its own icon there", late.last().picture.icons(more) > 20)
@@ -289,7 +306,12 @@ class GlassExitCoverTest {
             if (barBox != null) {
                 val inside = barBox.deflate(3f) // (the bright line on the veil's outline is no icon)
                 val icons = live.icons(inside)
-                assertEquals("$what: the bar's icons wait", icons.toFloat(), waiting.icons(inside).toFloat(), icons * 0.2f)
+                assertEquals(
+                    "$what: the bar's icons wait",
+                    icons.toFloat(),
+                    waiting.icons(inside).toFloat(),
+                    icons * 0.2f,
+                )
             }
 
             letGo()
@@ -444,8 +466,11 @@ class GlassExitCoverTest {
                             Box(Modifier.fillMaxSize().background(Color.White).testTag("scene")) {
                                 if (shown) {
                                     Box(
-                                        Modifier.padding(start = 20.dp, top = top).size(300.dp, 60.dp)
-                                            .underSearch(state).glassExitPicture(left).background(Color.Black),
+                                        Modifier.padding(start = 20.dp, top = top)
+                                            .size(300.dp, 60.dp)
+                                            .underSearch(state)
+                                            .glassExitPicture(left)
+                                            .background(Color.Black),
                                     )
                                 } else {
                                     GlassExitGhost(left, state)
@@ -477,7 +502,9 @@ class GlassExitCoverTest {
 
     private fun Bitmap.level(x: Float, y: Float): Float = (getPixel(x.roundToInt(), y.roundToInt()) and 0xFF).toFloat()
 
-    /** [strength]: how much of the strip there is to see where Search leaves it alone. Returns how far the results are. */
+    /**
+     * [strength]: how much of the strip there is to see where Search leaves it alone. Returns how far the results are.
+     */
     private fun assertStrip(what: String, y: Float, plated: Boolean, strength: Float = 1f): Float {
         val picture = shot()
         val seen = paneInk(shell.paneProgress)

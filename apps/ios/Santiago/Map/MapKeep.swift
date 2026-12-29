@@ -22,7 +22,9 @@ final class MapKeep {
         keep(.place, MapKept.key(c)) { [MapKept.place(c)] }
     }
 
-    func journey(_ id: String, _ parts: @escaping () -> [MapKept.Part]) { keep(.journey, "journey|\(id)", parts) }
+    func journey(_ id: String, _ parts: @escaping () -> [MapKept.Part]) {
+        keep(.journey, "journey|\(id)", parts)
+    }
 
     /// The app may not know where the traveller is any more: what is kept round there goes too, and what is still on its way does not come.
     func forgetPlace() {
@@ -41,14 +43,18 @@ final class MapKeep {
         }
     }
     /// (there may be no map yet, and with a pack MapLibre clears what is over its limit; not waited for, as where the map is made)
-    private static func limitTiles() { MLNOfflineStorage.shared.setMaximumAmbientCacheSize(MapStyle.kept) { _ in } }
+    private static func limitTiles() {
+        MLNOfflineStorage.shared.setMaximumAmbientCacheSize(MapStyle.kept) { _ in }
+    }
 
-    private func isForgotten(_ kind: Kind, since times: Int) -> Bool { kind == .place && times != timesForgotten }
+    private func isForgotten(_ kind: Kind, since times: Int) -> Bool {
+        kind == .place && times != timesForgotten
+    }
 
     /// (they are read when they are first asked for)
     private static func packs() async -> [MLNOfflinePack]? {
         let store = MLNOfflineStorage.shared
-        for _ in 0..<50 where store.packs == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0 ..< 50 where store.packs == nil { try? await Task.sleep(for: .milliseconds(100)) }
         return store.packs
     }
 
@@ -59,16 +65,23 @@ final class MapKeep {
         Task {
             try? await Task.sleep(for: .seconds(kind == .place ? 8 : 2)) // (after what is seen)
             guard !isForgotten(kind, since: times) else { return }
-            guard wanted[kind] == key, await !Self.isDear() else { wanted[kind] = wanted[kind] == key ? nil : wanted[kind]; return }
+            guard wanted[kind] == key,
+                  await !Self.isDear() else { wanted[kind] = wanted[kind] == key ? nil : wanted[kind]; return }
             if kind == .place { await forgetting?.value } // (it would take the new one with it)
             let store = MLNOfflineStorage.shared
             guard let packs = await Self.packs(), wanted[kind] == key, !isForgotten(kind, since: times) else { return }
-            let mine = packs.filter { Self.name($0).hasPrefix(kind.rawValue) }, there = mine.filter { Self.name($0) == key }
+            let mine = packs.filter { Self.name($0).hasPrefix(kind.rawValue) },
+                there = mine.filter { Self.name($0) == key }
             for p in there { p.resume() }
             if there.isEmpty {
                 for p in parts() {
                     let lines = p.lines.map { MLNPolyline(coordinates: $0, count: UInt($0.count)) }
-                    let region = MLNShapeOfflineRegion(styleURL: style, shape: MLNMultiPolyline(polylines: lines), fromZoomLevel: p.from, toZoomLevel: p.to)
+                    let region = MLNShapeOfflineRegion(
+                        styleURL: style,
+                        shape: MLNMultiPolyline(polylines: lines),
+                        fromZoomLevel: p.from,
+                        toZoomLevel: p.to
+                    )
                     let pack = try? await store.addPack(for: region, withContext: Data(key.utf8))
                     guard !isForgotten(kind, since: times) else {
                         if let pack, pack.state != .invalid { try? await store.removePack(pack) }
@@ -82,7 +95,12 @@ final class MapKeep {
         }
     }
 
-    private static func name(_ p: MLNOfflinePack) -> String { p.state == .invalid ? "" : String(decoding: p.context, as: UTF8.self) }
+    private static func name(_ p: MLNOfflinePack) -> String {
+        p.state == .invalid ? "" : String(
+            decoding: p.context,
+            as: UTF8.self
+        )
+    }
 
     /// Low Data Mode, or no network at all.
     static func isDear() async -> Bool {

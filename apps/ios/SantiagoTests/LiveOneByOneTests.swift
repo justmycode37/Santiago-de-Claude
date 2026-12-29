@@ -11,7 +11,9 @@ final class LiveOneByOneTests: XCTestCase {
             done.append(Task.isCancelled ? "\(word) given up" : word)
         }
     }
-    private func until(_ n: Int) async { for _ in 0..<500 where done.count < n { try? await Task.sleep(for: .milliseconds(5)) } }
+    private func until(_ n: Int) async {
+        for _ in 0 ..< 500 where done.count < n { try? await Task.sleep(for: .milliseconds(5)) }
+    }
 
     func testTheLaterOneWins() async {
         let tasks = OneByOne(), (gate, open) = AsyncStream<Void>.makeStream()
@@ -31,7 +33,7 @@ final class LiveOneByOneTests: XCTestCase {
         open.finish()
         await until(1)
         XCTAssertEqual(done, ["first"])
-        for _ in 0..<100 where tasks.isRunning("trips") { try? await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0 ..< 100 where tasks.isRunning("trips") { try? await Task.sleep(for: .milliseconds(5)) }
         XCTAssertFalse(tasks.isRunning("trips"))
         let (never, _) = AsyncStream<Void>.makeStream()
         tasks.run("trips", work("third", never))

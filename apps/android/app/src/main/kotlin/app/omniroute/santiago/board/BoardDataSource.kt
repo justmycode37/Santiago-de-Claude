@@ -10,31 +10,35 @@ import kante.v1.Trip
 import kante.v1.TripRequest
 
 /**
- * Thin abstraction over [KanteClient] limited strictly to the RPCs needed by the departure board,
- * trip detail, and train formation views. Keeping this internal allows unit tests to exercise
- * caching, retry, fallback, and live refresh logic without instantiating network transports.
+ * Thin abstraction over [KanteClient] limited strictly to the RPCs needed by the departure board, trip detail, and
+ * train formation views. Keeping this internal allows unit tests to exercise caching, retry, fallback, and live refresh
+ * logic without instantiating network transports.
  */
 internal interface BoardDataSource {
     suspend fun departures(request: DeparturesRequest): DeparturesResponse
+
     suspend fun getTrip(request: TripRequest): Trip
+
+    /** For a ride whose times are known: not by the timetable alone. */
+    suspend fun liveTrip(request: TripRequest): Trip = getTrip(request)
+
     suspend fun getFormation(request: FormationRequest): Formation
 }
 
 internal class KanteBoardDataSource(
     private val client: KanteClient,
 ) : BoardDataSource {
-    override suspend fun departures(request: DeparturesRequest): DeparturesResponse =
-        client.departures(request)
+    override suspend fun departures(request: DeparturesRequest): DeparturesResponse = client.departures(request)
 
-    override suspend fun getTrip(request: TripRequest): Trip =
-        client.getTrip(request)
+    override suspend fun getTrip(request: TripRequest): Trip = client.getTrip(request)
 
-    override suspend fun getFormation(request: FormationRequest): Formation =
-        client.getFormation(request)
+    override suspend fun liveTrip(request: TripRequest): Trip = client.liveTrip(request)
+
+    override suspend fun getFormation(request: FormationRequest): Formation = client.getFormation(request)
 }
 
 internal enum class RpcFailureKind {
-    /** Engine has no formation key or does not implement the RPC (FAILED_PRECONDITION / UNIMPLEMENTED). */
+    /** The engine cannot ask for formations: it has no key (FAILED_PRECONDITION). */
     NO_KEY,
     /** Requested station, trip, or formation does not exist (NOT_FOUND / INVALID_ARGUMENT). */
     NOT_FOUND,
@@ -43,9 +47,8 @@ internal enum class RpcFailureKind {
 }
 
 /**
- * Classifies gRPC / transport failures using [KanteException.code] when available
- * (gRPC codes: 3=INVALID_ARGUMENT, 5=NOT_FOUND, 9=FAILED_PRECONDITION, 12=UNIMPLEMENTED),
- * falling back to status-name matching on generic throwables.
+ * Classifies gRPC / transport failures using [KanteException.code] when available (gRPC codes: 3=INVALID_ARGUMENT,
+ * 5=NOT_FOUND, 9=FAILED_PRECONDITION), falling back to status-name matching on generic throwables.
  */
 internal fun classifyRpcFailure(throwable: Throwable): RpcFailureKind {
     var current: Throwable? = throwable
@@ -53,8 +56,9 @@ internal fun classifyRpcFailure(throwable: Throwable): RpcFailureKind {
     while (current != null && depth < 6) {
         if (current is KanteException) {
             return when (current.code) {
-                9, 12 -> RpcFailureKind.NO_KEY
-                3, 5 -> RpcFailureKind.NOT_FOUND
+                9 -> RpcFailureKind.NO_KEY
+                3,
+                5 -> RpcFailureKind.NOT_FOUND
                 else -> RpcFailureKind.TRANSIENT
             }
         }
@@ -71,12 +75,11 @@ internal fun classifyRpcFailure(throwable: Throwable): RpcFailureKind {
             current = current.cause
             d++
         }
-    }.uppercase()
+    }
+        .uppercase()
 
     return when {
-        "FAILED_PRECONDITION" in combined ||
-            "FAILEDPRECONDITION" in combined ||
-            "UNIMPLEMENTED" in combined -> RpcFailureKind.NO_KEY
+        "FAILED_PRECONDITION" in combined || "FAILEDPRECONDITION" in combined -> RpcFailureKind.NO_KEY
         "NOT_FOUND" in combined ||
             "NOTFOUND" in combined ||
             "INVALID_ARGUMENT" in combined ||

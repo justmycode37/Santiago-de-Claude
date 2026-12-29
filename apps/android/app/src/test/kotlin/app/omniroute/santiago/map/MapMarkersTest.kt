@@ -10,6 +10,7 @@ import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
+import java.util.concurrent.TimeUnit
 import kante.v1.Coord
 import kante.v1.HopWay
 import kante.v1.Line
@@ -25,6 +26,9 @@ import kante.v1.Quay
 import kante.v1.StopCall
 import kante.v1.Trip
 import kante.v1.Vehicle
+import kotlin.coroutines.CoroutineContext
+import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,10 +45,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.util.concurrent.TimeUnit
-import kotlin.coroutines.CoroutineContext
-import kotlin.math.cos
-import kotlin.math.roundToInt
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], manifest = Config.NONE)
@@ -79,25 +79,22 @@ class MapMarkersTest {
     private var nowMs = 10_000L
     private var engineNowS = 100.0
 
-    private val tram9Line: Line = Line.newBuilder()
-        .setMode(Mode.MODE_TRAM)
-        .setCategory("T")
-        .setName("9")
-        .setOperator("BERNMOBIL")
-        .build()
+    private val tram9Line: Line =
+        Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setName("9").setOperator("BERNMOBIL").build()
 
-    @Before fun setUp() {
+    @Before
+    fun setUp() {
         VehicleGlyphCache.configure(lowMemory = false)
         VehicleGlyphCache.trim()
         FollowMarkerSprites.trim()
     }
 
-    @After fun tearDown() {
+    @After
+    fun tearDown() {
         scope.cancel()
     }
 
-    private fun atMetres(eastM: Double, northM: Double): Coord =
-        coord(originLat + northM / ky, originLon + eastM / kx)
+    private fun atMetres(eastM: Double, northM: Double): Coord = coord(originLat + northM / ky, originLon + eastM / kx)
 
     private fun encodeHopPath(vararg points: Coord): String {
         val sb = StringBuilder()
@@ -122,8 +119,7 @@ class MapMarkersTest {
         return sb.toString()
     }
 
-    private fun hopWay(vararg points: Coord): HopWay =
-        HopWay.newBuilder().setPath(encodeHopPath(*points)).build()
+    private fun hopWay(vararg points: Coord): HopWay = HopWay.newBuilder().setPath(encodeHopPath(*points)).build()
 
     private fun pointVehicle(id: String, eastM: Double, northM: Double): Vehicle =
         Vehicle.newBuilder()
@@ -162,63 +158,65 @@ class MapMarkersTest {
         hiking: Boolean = false,
         reducedMotion: Boolean = false,
         onVehicle: (Vehicle) -> Unit = {},
-    ): MapFrame = MapFrame(
-        dark = false,
-        satellite = false,
-        origin = null,
-        destination = null,
-        route = RouteInput(null, trip, false, null, SignText()),
-        userLocation = null,
-        heading = null,
-        vehicles = vehicles,
-        places = places,
-        selectedPlace = selectedPlace,
-        platform = null,
-        camera = null,
-        topInset = 0.dp,
-        bottomInset = 0.dp,
-        trails = emptyList(),
-        vehicleTime = vehicleTime,
-        rotateGestures = true,
-        buildings = false,
-        hiking = hiking,
-        stations3d = false,
-        relief = false,
-        accuracy = null,
-        error = "",
-        onTap = {},
-        onPlace = {},
-        onVehicle = onVehicle,
-        onViewport = { _, _ -> },
-        onGesture = {},
-        onFailure = {},
-        onLongPress = {},
-        onMapReady = {},
-        onCameraChanged = { _, _, _, _ -> },
-        onPlatform = { _, _ -> },
-        onPinMove = null,
-        onStationCredits = {},
-        explorer = null,
-        overlay = null,
-        reducedMotion = reducedMotion,
-        searchPins = searchPins,
-    )
+    ): MapFrame =
+        MapFrame(
+            dark = false,
+            satellite = false,
+            origin = null,
+            destination = null,
+            route = RouteInput(null, trip, false, null, SignText()),
+            userLocation = null,
+            heading = null,
+            vehicles = vehicles,
+            places = places,
+            selectedPlace = selectedPlace,
+            platform = null,
+            camera = null,
+            topInset = 0.dp,
+            bottomInset = 0.dp,
+            trails = emptyList(),
+            vehicleTime = vehicleTime,
+            rotateGestures = true,
+            buildings = false,
+            hiking = hiking,
+            stations3d = false,
+            relief = false,
+            accuracy = null,
+            error = "",
+            onTap = {},
+            onPlace = {},
+            onVehicle = onVehicle,
+            onViewport = { _, _ -> },
+            onGesture = {},
+            onFailure = {},
+            onLongPress = {},
+            onMapReady = {},
+            onCameraChanged = { _, _, _, _ -> },
+            onPlatform = { _, _ -> },
+            onPinMove = null,
+            onStationCredits = {},
+            explorer = null,
+            overlay = null,
+            reducedMotion = reducedMotion,
+            searchPins = searchPins,
+        )
 
     private fun createMarkers(): MapMarkers =
         MapMarkers(
-            context = context,
-            scope = scope,
-            allowMeshes = false,
-            work = workQueue,
-            clockMs = { nowMs },
-            engineClockS = { engineNowS },
-            // Keep both phases on the controlled worker instead of launching
-            // an unrelated real-time asset decode outside the test scheduler.
-            platforms = { null },
-        ).apply {
-            layout(0, 0, 640, 640)
-            running = true
-        }
+                context = context,
+                scope = scope,
+                allowMeshes = false,
+                work = workQueue,
+                clockMs = { nowMs },
+                engineClockS = { engineNowS },
+                // Keep both phases on the controlled worker instead of launching
+                // an unrelated real-time asset decode outside the test scheduler.
+                platforms = { null },
+            )
+            .apply {
+                layout(0, 0, 640, 640)
+                running = true
+            }
 
     private fun drainAll() {
         while (workQueue.tasks.isNotEmpty()) {
@@ -227,14 +225,25 @@ class MapMarkersTest {
         }
     }
 
-    @Test fun openingCachedTripAndFeedDoesNotResetPositionAge() {
+    @Test
+    fun openingCachedTripAndFeedDoesNotResetPositionAge() {
         val view = createMarkers()
-        val cached = Trip.newBuilder().setTripId("old").setServiceDate("2026-12-17")
-            .setLine(tram9Line)
-            .addCalls(StopCall.newBuilder().setSeq(1).setDep(100)
-                .setQuay(Quay.newBuilder().setPos(atMetres(80.0, 0.0))))
-            .setPosition(Position.newBuilder().setT(100).setState(PositionState.POSITION_STATE_AT)
-                .setSeq(1).setPoint(atMetres(80.0, 0.0))).build()
+        val cached =
+            Trip.newBuilder()
+                .setTripId("old")
+                .setServiceDate("2026-12-17")
+                .setLine(tram9Line)
+                .addCalls(
+                    StopCall.newBuilder().setSeq(1).setDep(100).setQuay(Quay.newBuilder().setPos(atMetres(80.0, 0.0))),
+                )
+                .setPosition(
+                    Position.newBuilder()
+                        .setT(100)
+                        .setState(PositionState.POSITION_STATE_AT)
+                        .setSeq(1)
+                        .setPoint(atMetres(80.0, 0.0)),
+                )
+                .build()
         val feed = listOf(pointVehicle("second", eastM = 20.0, northM = 0.0))
         assertFalse(isTripSubstituteExpired(cached, nowMs, nowMs, 219.9))
         engineNowS = 220.0
@@ -248,7 +257,8 @@ class MapMarkersTest {
         view.release()
     }
 
-    @Test fun panOver800mNeverBuildsInsideOnDrawCoalescesRapidPansAndBuildsOffMain() {
+    @Test
+    fun panOver800mNeverBuildsInsideOnDrawCoalescesRapidPansAndBuildsOffMain() {
         val view = createMarkers()
         val westCluster = (1..360).map { i -> pointVehicle("west-$i", eastM = i * 0.5, northM = 0.0) }
         val eastCluster = (1..360).map { i -> pointVehicle("east-$i", eastM = 3_200.0 + i * 0.5, northM = 0.0) }
@@ -270,7 +280,10 @@ class MapMarkersTest {
         nowMs += 16L
         val pan1 = atMetres(950.0, 0.0)
         view.stepFleetForTest(
-            pan1.lat, pan1.lon, zoom = 15.2, pxPerMetre = 1.24f,
+            pan1.lat,
+            pan1.lon,
+            zoom = 15.2,
+            pxPerMetre = 1.24f,
             projectBulk = planarProjector(1.24f, pan1.lat, pan1.lon),
         )
         assertEquals("step pass must never schedule/build synchronously", beforeFirstPan, workQueue.dispatched)
@@ -280,13 +293,17 @@ class MapMarkersTest {
         assertEquals(beforeFirstPan + 1, workQueue.dispatched)
         drainAll()
 
-        // Rapid multi-step pan across 1.9 km -> 3.3 km within the coalesce window coalesces into a single off-main build.
+        // Rapid multi-step pan across 1.9 km -> 3.3 km within the coalesce window coalesces into a single off-main
+        // build.
         val beforeBurst = workQueue.dispatched
         for (eastM in listOf(1_900.0, 2_400.0, 2_900.0, 3_300.0)) {
             nowMs += 15L
             val target = atMetres(eastM, 0.0)
             view.stepFleetForTest(
-                target.lat, target.lon, zoom = 15.2, pxPerMetre = 1.24f,
+                target.lat,
+                target.lon,
+                zoom = 15.2,
+                pxPerMetre = 1.24f,
                 projectBulk = planarProjector(1.24f, target.lat, target.lon),
             )
             shadowOf(Looper.getMainLooper()).idle()
@@ -306,7 +323,8 @@ class MapMarkersTest {
         assertFalse(view.activeDrawing.containsKey(VehicleKey("west-1", "2026-12-17")))
     }
 
-    @Test fun poiTapAndPanWhileAnswerQueuedPreserveNewAnswerAndMissedGraceContinuity() {
+    @Test
+    fun poiTapAndPanWhileAnswerQueuedPreserveNewAnswerAndMissedGraceContinuity() {
         val view = createMarkers()
         val v1 = pointVehicle("v1", eastM = 0.0, northM = 0.0)
         val v2 = pointVehicle("v2", eastM = 30.0, northM = 0.0)
@@ -323,19 +341,28 @@ class MapMarkersTest {
         view.bind(frameFor(vehicles = answer2List, vehicleTime = 115))
 
         // While Answer 2 is still in flight, user taps a POI and selects a trip (newAnswer = false rebinds).
-        val tappedPoi = Place.newBuilder()
-            .setId("poi:cafe")
-            .setKind(PlaceKind.PLACE_KIND_POI)
-            .setName("Café Federal")
-            .setPos(atMetres(25.0, 15.0))
-            .build()
-        val routeTrip = Trip.newBuilder()
-            .setTripId("v1")
-            .setServiceDate("2026-12-17")
-            .setLine(tram9Line)
-            .addCalls(StopCall.newBuilder().setSeq(1).setDep(100).setQuay(Quay.newBuilder().setPos(atMetres(80.0, 0.0))))
-            .setPosition(Position.newBuilder().setState(PositionState.POSITION_STATE_AT).setSeq(1).setPoint(atMetres(80.0, 0.0)))
-            .build()
+        val tappedPoi =
+            Place.newBuilder()
+                .setId("poi:cafe")
+                .setKind(PlaceKind.PLACE_KIND_POI)
+                .setName("Café Federal")
+                .setPos(atMetres(25.0, 15.0))
+                .build()
+        val routeTrip =
+            Trip.newBuilder()
+                .setTripId("v1")
+                .setServiceDate("2026-12-17")
+                .setLine(tram9Line)
+                .addCalls(
+                    StopCall.newBuilder().setSeq(1).setDep(100).setQuay(Quay.newBuilder().setPos(atMetres(80.0, 0.0))),
+                )
+                .setPosition(
+                    Position.newBuilder()
+                        .setState(PositionState.POSITION_STATE_AT)
+                        .setSeq(1)
+                        .setPoint(atMetres(80.0, 0.0)),
+                )
+                .build()
         view.bind(
             frameFor(
                 vehicles = answer2List,
@@ -344,14 +371,17 @@ class MapMarkersTest {
                 places = listOf(tappedPoi),
                 selectedPlace = tappedPoi,
                 searchPins = true,
-            )
+            ),
         )
         drainAll()
 
         // Answer 2 was accepted and v2 survived with missed = 1 (not lost and not double-incremented).
         assertEquals(setOf(v1.key, v2.key), view.activeKeysSnapshot)
         view.stepFleetForTest(
-            originLat, originLon, zoom = 15.5, pxPerMetre = 1.5f,
+            originLat,
+            originLon,
+            zoom = 15.5,
+            pxPerMetre = 1.5f,
             projectBulk = planarProjector(1.5f),
         )
         assertTrue(view.activeDrawing.placesInFocus)
@@ -369,7 +399,8 @@ class MapMarkersTest {
         assertEquals(setOf(v1.key), view.activeKeysSnapshot)
     }
 
-    @Test fun disableAndReleaseDiscardInFlightBuildsAndClearCaches() {
+    @Test
+    fun disableAndReleaseDiscardInFlightBuildsAndClearCaches() {
         val view = createMarkers()
         val feed = (1..350).map { i -> pointVehicle("v-$i", eastM = i.toDouble(), northM = 0.0) }
 
@@ -411,42 +442,91 @@ class MapMarkersTest {
         assertEquals(0, view.activeDrawing.vehicleCount)
     }
 
-    @Test fun reducedMotionUsesOneSecondCadenceSkipsThreeSecondGlideAndStopsQueueShuffleOnPan() {
+    @Test
+    fun reducedMotionUsesOneSecondCadenceSkipsThreeSecondGlideAndStopsQueueShuffleOnPan() {
         val view = createMarkers()
         val pxPerM = 2.0f
         val start = atMetres(-200.0, 0.0)
         val end = atMetres(200.0, 0.0)
         val track = hopWay(start, end)
 
-        val moving1 = Vehicle.newBuilder()
-            .setTripId("glide-rm").setServiceDate("2026-12-17").setLine(tram9Line)
-            .setFrom(start).setTo(end).setDep(0).setArr(100).setNextSeq(2).setFrac(0.20f)
-            .setWay(track).setLive(LiveState.LIVE_STATE_OBSERVED).build()
+        val moving1 =
+            Vehicle.newBuilder()
+                .setTripId("glide-rm")
+                .setServiceDate("2026-12-17")
+                .setLine(tram9Line)
+                .setFrom(start)
+                .setTo(end)
+                .setDep(0)
+                .setArr(100)
+                .setNextSeq(2)
+                .setFrac(0.20f)
+                .setWay(track)
+                .setLive(LiveState.LIVE_STATE_OBSERVED)
+                .build()
 
         val stop = atMetres(0.0, 60.0)
         val prevStop = atMetres(-200.0, 60.0)
         val nextStop = atMetres(200.0, 60.0)
-        fun queuedTram(id: String, dep: Int): Vehicle = Vehicle.newBuilder()
-            .setTripId(id).setServiceDate("2026-12-17").setLine(tram9Line)
-            .setFrom(stop).setTo(stop).setPoint(stop).setDep(dep).setNextSeq(4)
-            .setBehind(hopWay(prevStop, stop))
-            .setOnward(Onward.newBuilder().setNextSeq(5).setTo(nextStop).setDep(dep).setArr(dep + 60).setWay(hopWay(stop, nextStop)))
-            .setLive(LiveState.LIVE_STATE_OBSERVED).build()
+        fun queuedTram(id: String, dep: Int): Vehicle =
+            Vehicle.newBuilder()
+                .setTripId(id)
+                .setServiceDate("2026-12-17")
+                .setLine(tram9Line)
+                .setFrom(stop)
+                .setTo(stop)
+                .setPoint(stop)
+                .setDep(dep)
+                .setNextSeq(4)
+                .setBehind(hopWay(prevStop, stop))
+                .setOnward(
+                    Onward.newBuilder()
+                        .setNextSeq(5)
+                        .setTo(nextStop)
+                        .setDep(dep)
+                        .setArr(dep + 60)
+                        .setWay(hopWay(stop, nextStop)),
+                )
+                .setLive(LiveState.LIVE_STATE_OBSERVED)
+                .build()
 
         val qFront = queuedTram("q-front", 110)
         val qRear = queuedTram("q-rear", 160)
-        val selectedTrip = Trip.newBuilder()
-            .setTripId("glide-rm").setServiceDate("2026-12-17").setLine(tram9Line)
-            .addCalls(StopCall.newBuilder().setSeq(1).setDep(0).setQuay(Quay.newBuilder().setPos(start)))
-            .setPosition(Position.newBuilder().setState(PositionState.POSITION_STATE_BETWEEN).setSeq(1).setNextSeq(2).setPoint(start))
-            .build()
+        val selectedTrip =
+            Trip.newBuilder()
+                .setTripId("glide-rm")
+                .setServiceDate("2026-12-17")
+                .setLine(tram9Line)
+                .addCalls(StopCall.newBuilder().setSeq(1).setDep(0).setQuay(Quay.newBuilder().setPos(start)))
+                .setPosition(
+                    Position.newBuilder()
+                        .setState(PositionState.POSITION_STATE_BETWEEN)
+                        .setSeq(1)
+                        .setNextSeq(2)
+                        .setPoint(start),
+                )
+                .build()
 
         // Normal motion steps the source every 1.5 px on screen: 4 m/s × 2 px/m = 8 px/s → 1500 / 8 ≈ 188 ms.
         nowMs = 10_000L
         engineNowS = 20.0
-        view.bind(frameFor(vehicles = listOf(moving1, qFront, qRear), vehicleTime = 20, trip = selectedTrip, reducedMotion = false))
+        view.bind(
+            frameFor(
+                vehicles = listOf(moving1, qFront, qRear),
+                vehicleTime = 20,
+                trip = selectedTrip,
+                reducedMotion = false,
+            ),
+        )
         drainAll()
-        val normalDelay = view.stepFleetForTest(originLat, originLon, zoom = 16.2, pxPerMetre = pxPerM, projectBulk = planarProjector(pxPerM))
+        val normalDelay =
+            view.stepFleetForTest(
+                originLat,
+                originLon,
+                zoom = 16.2,
+                pxPerMetre = pxPerM,
+                projectBulk = planarProjector(pxPerM),
+            )
         assertEquals(188L, normalDelay)
 
         // Enable reduced motion and send an answer jumping moving1 from frac 0.20 (-120 m) to frac 0.65 (+60 m).
@@ -461,11 +541,18 @@ class MapMarkersTest {
                 trip = selectedTrip,
                 reducedMotion = true,
                 onVehicle = { tappedId = it.tripId },
-            )
+            ),
         )
         drainAll()
 
-        val reducedDelay = view.stepFleetForTest(originLat, originLon, zoom = 16.2, pxPerMetre = pxPerM, projectBulk = planarProjector(pxPerM))
+        val reducedDelay =
+            view.stepFleetForTest(
+                originLat,
+                originLon,
+                zoom = 16.2,
+                pxPerMetre = pxPerM,
+                projectBulk = planarProjector(pxPerM),
+            )
         assertEquals("reduced motion must use 1000 ms low-rate cadence", 1000L, reducedDelay)
 
         // Honest updated location (+60 m east) is shown immediately without easing over 3 seconds.
@@ -477,7 +564,13 @@ class MapMarkersTest {
         // Lead queued tram departs at t = 112 s; step once at 1s tick, then pan 8 steps within <1000 ms.
         nowMs = 102_100L
         engineNowS = 112.0
-        view.stepFleetForTest(originLat, originLon, zoom = 16.2, pxPerMetre = pxPerM, projectBulk = planarProjector(pxPerM))
+        view.stepFleetForTest(
+            originLat,
+            originLon,
+            zoom = 16.2,
+            pxPerMetre = pxPerM,
+            projectBulk = planarProjector(pxPerM),
+        )
         val rearY = 320f - 60f * pxPerM
         // Find q-rear's geographic east offset at the start of the pan.
         val rearTramLen = VehicleBodies.forLine(tram9Line).length
@@ -487,19 +580,27 @@ class MapMarkersTest {
             nowMs += 20L
             engineNowS += 0.02
             val panCenter = atMetres(step * 15.0, 0.0)
-            val delay = view.stepFleetForTest(
-                panCenter.lat, panCenter.lon, zoom = 16.2, pxPerMetre = pxPerM,
-                projectBulk = planarProjector(pxPerM, panCenter.lat, panCenter.lon),
-            )
+            val delay =
+                view.stepFleetForTest(
+                    panCenter.lat,
+                    panCenter.lon,
+                    zoom = 16.2,
+                    pxPerMetre = pxPerM,
+                    projectBulk = planarProjector(pxPerM, panCenter.lat, panCenter.lon),
+                )
             assertEquals(1000L, delay)
             val rearScreenX = 320f + (expectedRearEastM - step * 15.0).toFloat() * pxPerM
             tappedId = null
-            assertTrue("queued rear tram must not shuffle while panning (step $step)", view.select(PointF(rearScreenX, rearY), exact = true))
+            assertTrue(
+                "queued rear tram must not shuffle while panning (step $step)",
+                view.select(PointF(rearScreenX, rearY), exact = true),
+            )
             assertEquals("q-rear", tappedId)
         }
     }
 
-    @Test fun mapMarkersDoesNotDrawWhenIdleAndStopsTickingWhenPausedOrEmpty() {
+    @Test
+    fun mapMarkersDoesNotDrawWhenIdleAndStopsTickingWhenPausedOrEmpty() {
         val view = createMarkers()
         assertTrue("MapMarkers must set WILL_NOT_DRAW outside an active pin drag", view.willNotDraw())
         view.bind(frameFor(vehicles = emptyList(), vehicleTime = null))

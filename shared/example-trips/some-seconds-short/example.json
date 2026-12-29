@@ -46,7 +46,7 @@
         ],
         "boards": "08:20",
         "platform": "Platform 4",
-        "late": 9,
+        "late": 8,
         "flag": "Tight connection"
       },
       {
@@ -120,7 +120,7 @@
       "arrives": "09:28",
       "lasts": "1 h 10 min",
       "changes": "1 change",
-      "says": "Leave in 8 min +9 min",
+      "says": "Leave in 8 min +8 min",
       "platform": "Platform 4",
       "steps": [
         {
@@ -137,14 +137,14 @@
           "to": "Fribourg/Freiburg",
           "board": {
             "time": "08:20",
-            "late": 9,
+            "late": 8,
             "stop": "Thun",
             "platform": "Platform 4"
           },
           "stops": "9 stops · 31 min",
           "leave": {
             "time": "08:51",
-            "late": 9,
+            "late": 8,
             "stop": "Bern",
             "platform": "Platform 3"
           }
@@ -181,98 +181,9 @@
       ]
     }
   },
-  "differs": [
-    {
-      "app": "android",
-      "at": "trips.0.says",
-      "shows": null,
-      "known": "android-seconds-short"
-    },
-    {
-      "app": "android",
-      "at": "trips.0.leaves",
-      "shows": "08:17",
-      "known": "android-start-not-moved"
-    },
-    {
-      "app": "android",
-      "at": "trips.0.lasts",
-      "shows": "1 h 11 min",
-      "known": "android-start-not-moved"
-    },
-    {
-      "app": "android",
-      "at": "trips.0.flag",
-      "shows": "Missed",
-      "known": "android-seconds-short"
-    },
-    {
-      "app": "android",
-      "at": "opened.leaves",
-      "shows": "08:17",
-      "known": "android-start-not-moved"
-    },
-    {
-      "app": "android",
-      "at": "opened.lasts",
-      "shows": "1 h 11 min",
-      "known": "android-start-not-moved"
-    },
-    {
-      "app": "android",
-      "at": "opened.says",
-      "shows": "Missed +9 min",
-      "known": "android-seconds-short"
-    },
-    {
-      "app": "android",
-      "at": "opened.platform",
-      "shows": null,
-      "known": "android-seconds-short"
-    },
-    {
-      "app": "android",
-      "at": "opened.steps.0.time",
-      "shows": "08:17",
-      "known": "android-start-not-moved"
-    },
-    {
-      "app": "android",
-      "at": "opened.steps.2.board.time",
-      "shows": "08:12",
-      "known": "android-timetable-times"
-    },
-    {
-      "app": "android",
-      "at": "opened.steps.2.leave.time",
-      "shows": "08:43",
-      "known": "android-timetable-times"
-    },
-    {
-      "app": "android",
-      "at": "opened.steps.3.spare",
-      "shows": "Missed change — 28 s too late",
-      "known": "android-seconds-short"
-    },
-    {
-      "app": "android",
-      "at": "opened.alerts",
-      "shows": [
-        "Not enough time to change."
-      ],
-      "known": "android-seconds-short"
-    },
-    {
-      "app": "android",
-      "at": "opened.steps.1.notes",
-      "shows": [
-        "Leave by 08:17 to be there 2 min early"
-      ],
-      "known": "android-start-not-moved"
-    }
-  ],
   "own": {
     "android": {
+      "trips.0.gap": "1 min",
       "trips.1.gap": "12 min",
       "trips.2.gap": "10 min",
       "trips.3.gap": "12 min",

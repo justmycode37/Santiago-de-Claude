@@ -26,15 +26,15 @@ nonisolated struct PaceStretch: Codable, Equatable, Sendable {
 
 /// Turns location fixes into walked stretches, each handed to `commit`.
 nonisolated struct PaceTracker {
-    static let readSeconds = 12.0   // one pace reading spans at least this long, so the scatter of single fixes evens out
-    static let gapSeconds = 45.0    // fixes further apart than this don't belong to one stretch
-    static let maxAccuracy = 25.0   // m: a less accurate fix can't measure a pace
-    static let walkMin = 0.5        // m/s: slower than this is standing
-    static let walkMax = 2.3        // m/s: faster than this is running or riding
-    static let minSeconds = 45.0    // a stretch counts from this long…
-    static let minMetres = 50.0     // …and this far,
-    static let straight = 0.5       // …and when it led somewhere: start to end at least half its length
-    static let maxSeconds = 180.0   // a longer walk is kept as several stretches
+    static let readSeconds = 12.0 // one pace reading spans at least this long, so the scatter of single fixes evens out
+    static let gapSeconds = 45.0 // fixes further apart than this don't belong to one stretch
+    static let maxAccuracy = 25.0 // m: a less accurate fix can't measure a pace
+    static let walkMin = 0.5 // m/s: slower than this is standing
+    static let walkMax = 2.3 // m/s: faster than this is running or riding
+    static let minSeconds = 45.0 // a stretch counts from this long…
+    static let minMetres = 50.0 // …and this far,
+    static let straight = 0.5 // …and when it led somewhere: start to end at least half its length
+    static let maxSeconds = 180.0 // a longer walk is kept as several stretches
 
     private struct Reading { var t: Double; var at: CLLocationCoordinate2D; var speeds: [Double] }
     private struct Bout { var s = 0.0; var m = 0.0; var a: CLLocationCoordinate2D; var b: CLLocationCoordinate2D }
@@ -48,7 +48,12 @@ nonisolated struct PaceTracker {
         func end(_ tracker: inout PaceTracker) {
             guard let w = tracker.bout else { return }
             tracker.bout = nil
-            if w.s >= PaceTracker.minSeconds, w.m >= PaceTracker.minMetres, PaceTracker.distance(w.a, w.b) >= PaceTracker.straight * w.m { done.append(PaceStretch(s: w.s, m: w.m)) }
+            if w.s >= PaceTracker.minSeconds, w.m >= PaceTracker.minMetres,
+               PaceTracker.distance(w.a, w.b) >= PaceTracker.straight * w.m
+            { done.append(PaceStretch(
+                s: w.s,
+                m: w.m
+            )) }
         }
         guard f.accuracy <= Self.maxAccuracy else { end(&self); from = nil; return done }
         guard var reading = from, f.time >= reading.t, f.time - reading.t <= Self.gapSeconds else {
@@ -61,9 +66,16 @@ nonisolated struct PaceTracker {
         let dt = f.time - reading.t
         guard dt >= Self.readSeconds else { return done }
         // The phone's own speed (from the satellite signal) when it gives one, else distance over time
-        let v = reading.speeds.count >= 3 ? reading.speeds.reduce(0, +) / Double(reading.speeds.count) : Self.distance(reading.at, f.coordinate) / dt
+        let v = reading.speeds.count >= 3 ? reading.speeds.reduce(0, +) / Double(reading.speeds.count) : Self.distance(
+            reading.at,
+            f.coordinate
+        ) / dt
         from = Reading(t: f.time, at: f.coordinate, speeds: [])
-        if v > Self.walkMax { bout = nil; riding = true; return done } // drops the stretch so far: a tram that crawled, then sped up
+        if v > Self
+            .walkMax
+        {
+            bout = nil; riding = true; return done
+        } // drops the stretch so far: a tram that crawled, then sped up
         if v < Self.walkMin { end(&self); riding = false; return done }
         if riding { return done } // a vehicle slowing down or crawling
         if bout == nil { bout = Bout(a: reading.at, b: f.coordinate) }
@@ -84,13 +96,16 @@ nonisolated struct PaceTracker {
         return done
     }
 
-    mutating func drop() { from = nil; bout = nil; riding = false }
+    mutating func drop() {
+        from = nil; bout = nil; riding = false
+    }
 
     /// Metres between two positions (haversine).
     static func distance(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double {
         let r = 6_371_000.0, p = Double.pi / 180
         let dLat = (b.latitude - a.latitude) * p, dLon = (b.longitude - a.longitude) * p
-        let h = sin(dLat / 2) * sin(dLat / 2) + cos(a.latitude * p) * cos(b.latitude * p) * sin(dLon / 2) * sin(dLon / 2)
+        let h = sin(dLat / 2) * sin(dLat / 2) + cos(a.latitude * p) * cos(b.latitude * p) * sin(dLon / 2) *
+            sin(dLon / 2)
         return 2 * r * asin(min(1, sqrt(h)))
     }
 }
@@ -112,11 +127,11 @@ nonisolated struct PaceData: Codable, Equatable, Sendable {
 
 /// Deciding which stop of the slider fits the pace.
 enum PaceDecision {
-    static let keep = 40          // stretches kept, newest
+    static let keep = 40 // stretches kept, newest
     static let keepDays = 60
-    static let needWalks = 3      // nothing changes before this many stretches…
+    static let needWalks = 3 // nothing changes before this many stretches…
     static let needSeconds = 480.0 // …and this much walking
-    static let margin = 0.15      // km/h past the halfway point between two stops before the speed moves on
+    static let margin = 0.15 // km/h past the halfway point between two stops before the speed moves on
 
     /// Your usual pace in km/h: the middle one of the stretches, each counted by how long it was; nil = too little walking.
     static func usualKmh(_ walks: [PaceData.Walk], dev: Bool = false) -> Double? {
@@ -150,7 +165,11 @@ enum PaceDecision {
         return s < 60 ? "\(s) s" : "\(s / 60) min" + (s % 60 > 0 ? " \(s % 60) s" : "")
     }
 
-    static func many(_ n: Int, _ word: String) -> String { "\(n) \(word)\(n == 1 ? "" : word.hasSuffix("ch") ? "es" : "s")" }
+    static func many(_ n: Int,
+                     _ word: String) -> String
+    {
+        "\(n) \(word)\(n == 1 ? "" : word.hasSuffix("ch") ? "es" : "s")"
+    }
 
     static let needs = "at least \(span(needSeconds)) of walking in \(many(needWalks, "stretch"))"
 
@@ -167,7 +186,12 @@ enum PaceDecision {
         if data.walks.isEmpty { return "Nothing recorded yet." }
         let head = "\(span(data.walks.reduce(0) { $0 + $1.s })) of walking in \(many(data.walks.count, "stretch"))\(data.dev ? " (logged here)" : "")"
         guard let usual = usualKmh(data.walks, dev: data.dev) else { return "\(head). A change needs \(needs)." }
-        return "\(head), usual pace \(String(format: "%.1f", usual)) km/h. " + fit(usual, current: current, same: ".", change: "At the next start")
+        return "\(head), usual pace \(String(format: "%.1f", usual)) km/h. " + fit(
+            usual,
+            current: current,
+            same: ".",
+            change: "At the next start"
+        )
     }
 }
 
@@ -184,7 +208,8 @@ final class WalkPace {
 
     init(defaults: UserDefaults = .standard, tools: Bool = TestingTools.areIn) {
         self.defaults = defaults
-        let kept = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(PaceData.self, from: $0) } ?? PaceData()
+        let kept = defaults.data(forKey: Self.key)
+            .flatMap { try? JSONDecoder().decode(PaceData.self, from: $0) } ?? PaceData()
         data = tools ? kept : kept.measured
     }
 
@@ -193,18 +218,23 @@ final class WalkPace {
         if let n = data.notice, n.sample != true, !on || n.to != current { closeNotice() }
     }
 
-    private static func day(_ now: Date) -> Int { Int(now.timeIntervalSince1970 / 86_400) }
+    private static func day(_ now: Date) -> Int {
+        Int(now.timeIntervalSince1970 / 86_400)
+    }
 
     /// A location fix, while "Adjust to how I walk" is on.
     func feed(_ location: CLLocation, now: Date = Date()) {
         guard location.horizontalAccuracy >= 0 else { return }
         let fix = PaceFix(coordinate: location.coordinate, accuracy: location.horizontalAccuracy,
-                          speed: location.speed >= 0 ? location.speed : nil, time: location.timestamp.timeIntervalSince1970)
+                          speed: location.speed >= 0 ? location.speed : nil,
+                          time: location.timestamp.timeIntervalSince1970)
         keep(tracker.fix(fix), now: now)
     }
 
     /// The app goes to the background: the stretch under way ends here.
-    func pause(now: Date = Date()) { keep(tracker.stop(), now: now) }
+    func pause(now: Date = Date()) {
+        keep(tracker.stop(), now: now)
+    }
 
     private func keep(_ stretches: [PaceStretch], now: Date) {
         guard !stretches.isEmpty else { return }
@@ -256,10 +286,18 @@ final class WalkPace {
     func log(metres: Double, kmh: Double, now: Date = Date()) -> Bool {
         guard metres > 0, kmh > 0 else { return false }
         let seconds = metres / (kmh / 3.6), parts = (seconds / PaceTracker.maxSeconds).rounded(.up)
-        func r1(_ x: Double) -> Double { max(0.1, (x * 10).rounded() / 10) }
+        func r1(_ x: Double) -> Double {
+            max(0.1, (x * 10).rounded() / 10)
+        }
         tracker.drop()
-        data = PaceData(walks: Array(repeating: .init(d: Self.day(now), s: r1(seconds / parts), m: r1(metres / parts)), count: Int(parts)),
-                        notice: data.notice, dev: true)
+        data = PaceData(
+            walks: Array(
+                repeating: .init(d: Self.day(now), s: r1(seconds / parts), m: r1(metres / parts)),
+                count: Int(parts)
+            ),
+            notice: data.notice,
+            dev: true
+        )
         save()
         return true
     }

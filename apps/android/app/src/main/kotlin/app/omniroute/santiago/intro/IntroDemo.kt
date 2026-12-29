@@ -84,10 +84,10 @@ import app.omniroute.santiago.ui.SantiagoMotion
 import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.santiagoColors
 import app.omniroute.santiago.ui.tr
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** A map that has not come by then is not coming: the demo goes on as a drawing. */
 private const val LOAD_MS = 12_000L
@@ -104,14 +104,16 @@ private fun isDeviceOffline(context: Context): Boolean = runCatching {
     val network = cm.activeNetwork ?: return true
     val caps = cm.getNetworkCapabilities(network) ?: return true
     !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-}.getOrDefault(false)
+}
+    .getOrDefault(false)
 
 /**
  * The demo (`docs/onboarding.md`, "The demo"): a short journey in Bern on a tilted map, in three acts, above a bar that
- * shows the act, supports tapping/scrubbing across the three acts, and offers a button ("Skip the demo", becoming "Next"
- * on arrival). With reduced motion nothing moves by itself: the button reads "Next" and each press shows the next act as
- * a still picture. Holding a finger on the picture plays it twice as fast. Where there is no OpenGL (previews, tests),
- * or the map does not come in time, the same journey is drawn instead of the map so the demo never blocks on the network.
+ * shows the act, supports tapping/scrubbing across the three acts, and offers a button ("Skip the demo", becoming
+ * "Next" on arrival). With reduced motion nothing moves by itself: the button reads "Next" and each press shows the
+ * next act as a still picture. Holding a finger on the picture plays it twice as fast. Where there is no OpenGL
+ * (previews, tests), or the map does not come in time, the same journey is drawn instead of the map so the demo never
+ * blocks on the network.
  */
 @Composable
 internal fun DemoPage(session: IntroSession, dark: Boolean, reduced: Boolean, shape: IntroShape, onDone: () -> Unit) {
@@ -145,7 +147,8 @@ internal fun DemoPage(session: IntroSession, dark: Boolean, reduced: Boolean, sh
             session.demoShown = true
         }
     }
-    // The journey plays on its own clock; holding the picture doubles pace, and scrubbing pauses auto-advance while held
+    // The journey plays on its own clock; holding the picture doubles pace, and scrubbing pauses auto-advance while
+    // held
     LaunchedEffect(run, shown, reduced, arrived, scrubbing) {
         if (!shown || reduced || arrived || scrubbing) return@LaunchedEffect
         if (session.demoMs == 0.0) delay(700) // the cover has faded
@@ -169,10 +172,11 @@ internal fun DemoPage(session: IntroSession, dark: Boolean, reduced: Boolean, sh
         }
     }
 
-    val frame = when {
-        reduced -> DemoScript.still(session.still)
-        else -> DemoScript.frame(session.demoMs)
-    }
+    val frame =
+        when {
+            reduced -> DemoScript.still(session.still)
+            else -> DemoScript.frame(session.demoMs)
+        }
     val act = if (!shown) 1 else frame.act
     val ride = rememberRideColors()
     val skip = remember { FocusRequester() }
@@ -198,11 +202,11 @@ internal fun DemoPage(session: IntroSession, dark: Boolean, reduced: Boolean, sh
             if (!sketch) {
                 Text(
                     text = "© swisstopo · © OpenStreetMap",
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(8.dp)
-                        .background(if (dark) Color(0xCC14161A) else Color(0xD9FFFFFF), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                    modifier =
+                        Modifier.align(Alignment.BottomStart)
+                            .padding(8.dp)
+                            .background(if (dark) Color(0xCC14161A) else Color(0xD9FFFFFF), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 6.dp, vertical = 1.dp),
                     color = if (dark) Color.White else Color(0xFF30333A),
                     fontSize = 10.sp,
                     lineHeight = 14.sp,
@@ -230,11 +234,12 @@ internal fun DemoPage(session: IntroSession, dark: Boolean, reduced: Boolean, sh
                     HoldButton(fast, { fast = !fast }, Modifier.align(Alignment.CenterEnd))
                 }
             }
-            val cover by animateFloatAsState(
-                targetValue = if (shown) 0f else 1f,
-                animationSpec = if (reduced) snap() else tween(700),
-                label = "cover",
-            )
+            val cover by
+                animateFloatAsState(
+                    targetValue = if (shown) 0f else 1f,
+                    animationSpec = if (reduced) snap() else tween(700),
+                    label = "cover",
+                )
             if (cover > 0f) {
                 PlanCover(reduced, shape, Modifier.graphicsLayer { alpha = cover })
             } else {
@@ -242,8 +247,7 @@ internal fun DemoPage(session: IntroSession, dark: Boolean, reduced: Boolean, sh
             }
         }
         Column(
-            Modifier
-                .fillMaxWidth()
+            Modifier.fillMaxWidth()
                 .widthIn(max = 632.dp)
                 .align(Alignment.CenterHorizontally)
                 .padding(horizontal = 16.dp)
@@ -274,20 +278,22 @@ internal fun DemoPage(session: IntroSession, dark: Boolean, reduced: Boolean, sh
                 },
             )
             Spacer(Modifier.height(8.dp))
-            val label = when {
-                arrived || reduced -> tr("Next")
-                else -> tr("Skip the demo")
-            }
+            val label =
+                when {
+                    arrived || reduced -> tr("Next")
+                    else -> tr("Skip the demo")
+                }
             val press = {
                 when {
                     arrived -> onDone()
-                    reduced -> if (shown) {
-                        if (session.still < 3) session.still++
-                        if (session.still == 3) session.demoArrived = true
-                    } else {
-                        if (!mapReady) sketch = true
-                        session.demoShown = true
-                    }
+                    reduced ->
+                        if (shown) {
+                            if (session.still < 3) session.still++
+                            if (session.still == 3) session.demoArrived = true
+                        } else {
+                            if (!mapReady) sketch = true
+                            session.demoShown = true
+                        }
                     else -> onDone()
                 }
             }
@@ -308,25 +314,30 @@ internal data class RideColors(val bg: Color, val fg: Color, val light: Color, v
 
 @Composable
 private fun rememberRideColors(): RideColors = remember {
-    fun parse(hex: String, fallback: Color) = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(fallback)
+    fun parse(hex: String, fallback: Color) = runCatching {
+        Color(android.graphics.Color.parseColor(hex))
+    }
+        .getOrDefault(fallback)
     runCatching {
-        val c = lineColors(DemoJourney.line)
-        RideColors(parse(c.bg, ArtRed), parse(c.fg, Color.White), parse(c.line, ArtRed), parse(c.dline, ArtRed))
-    }.getOrDefault(RideColors(ArtRed, Color.White, ArtRed, ArtRed))
+            val c = lineColors(DemoJourney.line)
+            RideColors(parse(c.bg, ArtRed), parse(c.fg, Color.White), parse(c.line, ArtRed), parse(c.dline, ArtRed))
+        }
+        .getOrDefault(RideColors(ArtRed, Color.White, ArtRed, ArtRed))
 }
 
 @Composable
 private fun DemoMap(frame: DemoFrame, dark: Boolean, topInset: Dp, onReady: () -> Unit, onFail: () -> Unit) {
-    val camera = remember(frame) {
-        MapCamera(
-            cameraIds.incrementAndGet(),
-            DemoRoute.coordOf(frame.you),
-            frame.zoom,
-            (frame.bearing % 360 + 360) % 360,
-            DemoScript.PITCH,
-            animate = false,
-        )
-    }
+    val camera =
+        remember(frame) {
+            MapCamera(
+                cameraIds.incrementAndGet(),
+                DemoRoute.coordOf(frame.you),
+                frame.zoom,
+                (frame.bearing % 360 + 360) % 360,
+                DemoScript.PITCH,
+                animate = false,
+            )
+        }
     SantiagoMap(
         modifier = Modifier.fillMaxSize(),
         dark = dark,
@@ -350,16 +361,21 @@ private fun DemoMap(frame: DemoFrame, dark: Boolean, topInset: Dp, onReady: () -
 private fun Puck(onTram: Boolean, reduced: Boolean, inspection: Boolean, ride: RideColors, at: (Size) -> Offset) {
     val spec = if (reduced) snap<Float>() else tween(560, easing = SantiagoMotion.BounceEasing)
     val tram by animateFloatAsState(if (onTram) 1f else 0f, spec, label = "tram")
-    val pulse = if (reduced || inspection) 0f else rememberInfiniteTransition(label = "pulse").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1800, easing = PuckPulseEasing), RepeatMode.Restart),
-        label = "pulse",
-    ).value
+    val pulse =
+        if (reduced || inspection) 0f
+        else
+            rememberInfiniteTransition(label = "pulse")
+                .animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(tween(1800, easing = PuckPulseEasing), RepeatMode.Restart),
+                    label = "pulse",
+                )
+                .value
     val density = LocalDensity.current
     val badgeFontSp = (17f / density.fontScale.coerceAtLeast(1f) * density.fontScale.coerceAtMost(1.2f)).sp
 
-    Box(Modifier.fillMaxSize().clearAndSetSemantics { }) {
+    Box(Modifier.fillMaxSize().clearAndSetSemantics {}) {
         Box(
             Modifier.layout { measurable, constraints ->
                 val placeable = measurable.measure(Constraints())
@@ -371,8 +387,7 @@ private fun Puck(onTram: Boolean, reduced: Boolean, inspection: Boolean, ride: R
             contentAlignment = Alignment.Center,
         ) {
             Box(
-                Modifier
-                    .size(48.dp)
+                Modifier.size(48.dp)
                     .graphicsLayer {
                         val dotVis = (1f - tram).coerceIn(0f, 1f)
                         alpha = dotVis * (0.4f * (1f - pulse))
@@ -382,8 +397,7 @@ private fun Puck(onTram: Boolean, reduced: Boolean, inspection: Boolean, ride: R
                     .background(You, CircleShape),
             )
             Box(
-                Modifier
-                    .size(22.dp)
+                Modifier.size(22.dp)
                     .graphicsLayer {
                         val dotVis = (1f - tram).coerceIn(0f, 1f)
                         alpha = dotVis
@@ -396,8 +410,7 @@ private fun Puck(onTram: Boolean, reduced: Boolean, inspection: Boolean, ride: R
                     .background(You, CircleShape),
             )
             Row(
-                Modifier
-                    .graphicsLayer {
+                Modifier.graphicsLayer {
                         alpha = tram.coerceIn(0f, 1f)
                         val s = (0.3f + 0.7f * tram).coerceAtLeast(0.2f)
                         scaleX = s
@@ -413,18 +426,27 @@ private fun Puck(onTram: Boolean, reduced: Boolean, inspection: Boolean, ride: R
             ) {
                 DemoGlyph(DemoGlyphKind.Tram, ride.fg, Modifier.size(20.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(DemoRoute.LINE, color = ride.fg, fontWeight = FontWeight.Bold, fontSize = badgeFontSp, lineHeight = badgeFontSp)
+                Text(
+                    DemoRoute.LINE,
+                    color = ride.fg,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = badgeFontSp,
+                    lineHeight = badgeFontSp,
+                )
             }
         }
     }
 }
 
-private fun DemoCard.kind(): String = when (this) {
-    DemoCard.Walk1, DemoCard.Walk3 -> "walk"
-    DemoCard.Waiting -> "wait"
-    DemoCard.Riding -> "tram"
-    DemoCard.There, DemoCard.Done -> "off"
-}
+private fun DemoCard.kind(): String =
+    when (this) {
+        DemoCard.Walk1,
+        DemoCard.Walk3 -> "walk"
+        DemoCard.Waiting -> "wait"
+        DemoCard.Riding -> "tram"
+        DemoCard.There,
+        DemoCard.Done -> "off"
+    }
 
 /** What the app tells you at this moment of the journey (`onboarding.css:143-164`). TalkBack hears each new one. */
 @Composable
@@ -435,12 +457,13 @@ private fun StatusCard(card: DemoCard, dark: Boolean, reduced: Boolean, ride: Ri
     val title = tr(card.title)
     val detail = tr(card.detail)
     val kind = card.kind()
-    val (glyph, tint) = when (kind) {
-        "walk" -> DemoGlyphKind.Walk to You
-        "wait" -> DemoGlyphKind.Wait to ObRail
-        "tram" -> DemoGlyphKind.Tram to ride.bg
-        else -> DemoGlyphKind.Off to You
-    }
+    val (glyph, tint) =
+        when (kind) {
+            "walk" -> DemoGlyphKind.Walk to You
+            "wait" -> DemoGlyphKind.Wait to ObRail
+            "tram" -> DemoGlyphKind.Tram to ride.bg
+            else -> DemoGlyphKind.Off to You
+        }
     val circle by animateColorAsState(tint, if (reduced) snap() else tween(450), label = "cardIconBg")
 
     Row(
@@ -464,8 +487,10 @@ private fun StatusCard(card: DemoCard, dark: Boolean, reduced: Boolean, ride: Ri
                 label = "cardGlyph",
                 transitionSpec = {
                     if (reduced) EnterTransition.None togetherWith ExitTransition.None
-                    else (fadeIn(tween(220)) + scaleIn(tween(260, easing = SantiagoMotion.SpringEasing), 0.8f)) togetherWith
-                        (fadeOut(tween(140)) + scaleOut(tween(140), 0.8f))
+                    else
+                        (fadeIn(tween(220)) +
+                            scaleIn(tween(260, easing = SantiagoMotion.SpringEasing), 0.8f)) togetherWith
+                            (fadeOut(tween(140)) + scaleOut(tween(140), 0.8f))
                 },
             ) { (g, isTram) ->
                 DemoGlyph(g, if (isTram) ride.fg else Color.White, Modifier.size(23.dp))
@@ -478,8 +503,10 @@ private fun StatusCard(card: DemoCard, dark: Boolean, reduced: Boolean, ride: Ri
             label = "cardText",
             transitionSpec = {
                 if (reduced) EnterTransition.None togetherWith ExitTransition.None
-                else (fadeIn(tween(260)) + slideInVertically(tween(320, easing = SantiagoMotion.SpringEasing)) { it / 4 }) togetherWith
-                    fadeOut(tween(140))
+                else
+                    (fadeIn(tween(260)) +
+                        slideInVertically(tween(320, easing = SantiagoMotion.SpringEasing)) { it / 4 }) togetherWith
+                        fadeOut(tween(140))
             },
         ) { shown ->
             Column {
@@ -503,22 +530,27 @@ private fun StatusCard(card: DemoCard, dark: Boolean, reduced: Boolean, ride: Ri
     }
 }
 
-/** Hold to go faster (`onboarding.css:210-226`), where the thumb rests. TalkBack switches it on and off with a double tap. */
+/**
+ * Hold to go faster (`onboarding.css:210-226`), where the thumb rests. TalkBack switches it on and off with a double
+ * tap.
+ */
 @Composable
 private fun HoldButton(fast: Boolean, toggle: () -> Unit, modifier: Modifier) {
     val label = tr("Hold to play twice as fast")
     val on = tr("On")
     val off = tr("Off")
-    val scale by animateFloatAsState(
-        targetValue = if (fast) 1.08f else 1f,
-        animationSpec = tween(200, easing = SantiagoMotion.SpringEasing),
-        label = "holdScale",
-    )
-    val fill by animateColorAsState(
-        targetValue = if (fast) You else Ink.copy(alpha = 0.62f),
-        animationSpec = tween(200, easing = SantiagoMotion.EaseEasing),
-        label = "holdFill",
-    )
+    val scale by
+        animateFloatAsState(
+            targetValue = if (fast) 1.08f else 1f,
+            animationSpec = tween(200, easing = SantiagoMotion.SpringEasing),
+            label = "holdScale",
+        )
+    val fill by
+        animateColorAsState(
+            targetValue = if (fast) You else Ink.copy(alpha = 0.62f),
+            animationSpec = tween(200, easing = SantiagoMotion.EaseEasing),
+            label = "holdFill",
+        )
     Column(
         modifier
             .padding(end = 10.dp)
@@ -557,7 +589,8 @@ private fun HoldButton(fast: Boolean, toggle: () -> Unit, modifier: Modifier) {
 }
 
 /**
- * Where the journey is: walk, tram, walk (`onboarding.css:229-233`), with interactive act tapping and horizontal demo scrubbing.
+ * Where the journey is: walk, tram, walk (`onboarding.css:229-233`), with interactive act tapping and horizontal demo
+ * scrubbing.
  */
 @Composable
 private fun ActsBar(
@@ -578,86 +611,92 @@ private fun ActsBar(
     val idleColor = colors.settingsFill
     val dimInk = colors.obDim()
 
-    val barProgress = when {
-        reduced -> when (act) {
-            1 -> 0f
-            2 -> 0.5f
-            else -> 1f
+    val barProgress =
+        when {
+            reduced ->
+                when (act) {
+                    1 -> 0f
+                    2 -> 0.5f
+                    else -> 1f
+                }
+            arrived -> 1f
+            !shown -> 0f
+            else -> DemoScript.barFractionForMs(demoMs)
         }
-        arrived -> 1f
-        !shown -> 0f
-        else -> DemoScript.barFractionForMs(demoMs)
-    }
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("demo-scrub")
-            .semantics {
-                progressBarRangeInfo = ProgressBarRangeInfo(current = barProgress, range = 0f..1f)
-                setProgress { value ->
-                    onScrub(value.coerceIn(0f, 1f))
-                    true
+        modifier =
+            Modifier.fillMaxWidth()
+                .testTag("demo-scrub")
+                .semantics {
+                    progressBarRangeInfo = ProgressBarRangeInfo(current = barProgress, range = 0f..1f)
+                    setProgress { value ->
+                        onScrub(value.coerceIn(0f, 1f))
+                        true
+                    }
                 }
-            }
-            .pointerInput(reduced) {
-                detectHorizontalDragGestures(
-                    onDragStart = { start ->
-                        onScrubStart()
-                        val w = size.width.coerceAtLeast(1)
-                        onScrub((start.x / w).coerceIn(0f, 1f))
-                    },
-                    onDragEnd = { onScrubEnd() },
-                    onDragCancel = { onScrubEnd() },
-                    onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        val w = size.width.coerceAtLeast(1)
-                        onScrub((change.position.x / w).coerceIn(0f, 1f))
-                    },
-                )
-            },
+                .pointerInput(reduced) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { start ->
+                            onScrubStart()
+                            val w = size.width.coerceAtLeast(1)
+                            onScrub((start.x / w).coerceIn(0f, 1f))
+                        },
+                        onDragEnd = { onScrubEnd() },
+                        onDragCancel = { onScrubEnd() },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            val w = size.width.coerceAtLeast(1)
+                            onScrub((change.position.x / w).coerceIn(0f, 1f))
+                        },
+                    )
+                },
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         names.forEachIndexed { i, name ->
             val actNumber = i + 1
             val isCurrent = actNumber == act
-            val fillFraction = when {
-                !shown -> if (actNumber == 1) 1f else 0f
-                reduced || arrived -> if (actNumber <= act) 1f else 0f
-                actNumber < act -> 1f
-                actNumber > act -> 0f
-                else -> DemoScript.actProgress(demoMs, actNumber)
-            }
-            val litBase by animateColorAsState(
-                targetValue = if (actNumber <= act) activeColor.copy(alpha = if (fillFraction >= 0.99f) 1f else 0.34f) else idleColor,
-                animationSpec = if (reduced) snap() else tween(260),
-                label = "actRailBase",
-            )
+            val fillFraction =
+                when {
+                    !shown -> if (actNumber == 1) 1f else 0f
+                    reduced || arrived -> if (actNumber <= act) 1f else 0f
+                    actNumber < act -> 1f
+                    actNumber > act -> 0f
+                    else -> DemoScript.actProgress(demoMs, actNumber)
+                }
+            val litBase by
+                animateColorAsState(
+                    targetValue =
+                        if (actNumber <= act) activeColor.copy(alpha = if (fillFraction >= 0.99f) 1f else 0.34f)
+                        else idleColor,
+                    animationSpec = if (reduced) snap() else tween(260),
+                    label = "actRailBase",
+                )
             Column(
-                modifier = Modifier
-                    .weight(weights[i])
-                    .heightIn(min = 44.dp)
-                    .clickable(
-                        role = Role.Tab,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { onSelectAct(actNumber) },
-                    )
-                    .semantics { selected = isCurrent }
-                    .drawBehind {
-                        val railH = 3.dp.toPx()
-                        val r = CornerRadius(railH / 2f, railH / 2f)
-                        drawRoundRect(idleColor, size = Size(size.width, railH), cornerRadius = r)
-                        drawRoundRect(litBase, size = Size(size.width, railH), cornerRadius = r)
-                        if (fillFraction > 0f) {
-                            drawRoundRect(
-                                activeColor,
-                                size = Size(size.width * fillFraction.coerceIn(0f, 1f), railH),
-                                cornerRadius = r,
-                            )
+                modifier =
+                    Modifier.weight(weights[i])
+                        .heightIn(min = 44.dp)
+                        .clickable(
+                            role = Role.Tab,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { onSelectAct(actNumber) },
+                        )
+                        .semantics { selected = isCurrent }
+                        .drawBehind {
+                            val railH = 3.dp.toPx()
+                            val r = CornerRadius(railH / 2f, railH / 2f)
+                            drawRoundRect(idleColor, size = Size(size.width, railH), cornerRadius = r)
+                            drawRoundRect(litBase, size = Size(size.width, railH), cornerRadius = r)
+                            if (fillFraction > 0f) {
+                                drawRoundRect(
+                                    activeColor,
+                                    size = Size(size.width * fillFraction.coerceIn(0f, 1f), railH),
+                                    cornerRadius = r,
+                                )
+                            }
                         }
-                    }
-                    .padding(top = 10.dp, bottom = 4.dp),
+                        .padding(top = 10.dp, bottom = 4.dp),
             ) {
                 Text(
                     text = name,
@@ -676,20 +715,27 @@ private fun ActsBar(
 private data class PlanLeg(val kind: DemoGlyphKind, val title: String, val detail: String, val tram: Boolean)
 
 /**
- * Before act 1 (`onboarding.css:182-207`): the trip at a glance, over the map while it loads behind it.
- * Comes in slowly, leg by leg, with growing vertical connector lines joining the three circles.
+ * Before act 1 (`onboarding.css:182-207`): the trip at a glance, over the map while it loads behind it. Comes in
+ * slowly, leg by leg, with growing vertical connector lines joining the three circles.
  */
 @Composable
 private fun PlanCover(reduced: Boolean, shape: IntroShape, modifier: Modifier) {
     val colors = santiagoColors
     val dimInk = colors.obDim()
     val language = languageTagOf(currentTranslationSnapshot().language)
-    val legs = listOf(
-        PlanLeg(DemoGlyphKind.Walk, tr("Walk to the tram"), tr("Across Hirschengraben to platform B, 40 m"), false),
-        PlanLeg(DemoGlyphKind.Tram, tr("Tram 9"), tr("One stop to Bern, Bahnhof"), true),
-        PlanLeg(DemoGlyphKind.Walk, tr("Walk to the station"), tr("Under the Baldachin to the main entrance, 100 m"), false),
-    )
-    // Each part rises in after its own delay (ms), and each connecting rail grows down behind it, matching onboarding.css
+    val legs =
+        listOf(
+            PlanLeg(DemoGlyphKind.Walk, tr("Walk to the tram"), tr("Across Hirschengraben to platform B, 40 m"), false),
+            PlanLeg(DemoGlyphKind.Tram, tr("Tram 9"), tr("One stop to Bern, Bahnhof"), true),
+            PlanLeg(
+                DemoGlyphKind.Walk,
+                tr("Walk to the station"),
+                tr("Under the Baldachin to the main entrance, 100 m"),
+                false,
+            ),
+        )
+    // Each part rises in after its own delay (ms), and each connecting rail grows down behind it, matching
+    // onboarding.css
     val riseDelays = listOf(0L, 150L, 700L, 1500L, 2300L)
     val growDelays = listOf(1200L, 2000L)
     val rise = remember { riseDelays.map { Animatable(if (reduced) 1f else 0f) } }
@@ -728,15 +774,11 @@ private fun PlanCover(reduced: Boolean, shape: IntroShape, modifier: Modifier) {
     val barFillColor = if (colors.isDark) colors.accentInk else colors.userBlue
 
     Box(
-        modifier
-            .fillMaxSize()
-            .background(colors.settingsBg)
-            .pointerInput(Unit) { },
+        modifier.fillMaxSize().background(colors.settingsBg).pointerInput(Unit) {},
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            Modifier
-                .widthIn(max = 600.dp)
+            Modifier.widthIn(max = 600.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = if (shape.short) 14.dp else 24.dp),
@@ -761,11 +803,10 @@ private fun PlanCover(reduced: Boolean, shape: IntroShape, modifier: Modifier) {
             Spacer(Modifier.height(if (shape.short) 14.dp else 26.dp))
             legs.forEachIndexed { i, leg ->
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Min)
-                        .risen(i + 2)
-                        .semantics(mergeDescendants = true) { },
+                    modifier =
+                        Modifier.fillMaxWidth().height(IntrinsicSize.Min).risen(i + 2).semantics(
+                            mergeDescendants = true,
+                        ) {},
                     verticalAlignment = Alignment.Top,
                 ) {
                     Column(
@@ -773,9 +814,9 @@ private fun PlanCover(reduced: Boolean, shape: IntroShape, modifier: Modifier) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(
-                            modifier = Modifier
-                                .size(46.dp)
-                                .background(if (leg.tram) ride.bg else colors.userBlue, CircleShape),
+                            modifier =
+                                Modifier.size(46.dp)
+                                    .background(if (leg.tram) ride.bg else colors.userBlue, CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
                             DemoGlyph(
@@ -786,24 +827,24 @@ private fun PlanCover(reduced: Boolean, shape: IntroShape, modifier: Modifier) {
                         }
                         if (i < legs.lastIndex) {
                             Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(vertical = 2.dp)
-                                    .width(4.dp)
-                                    .graphicsLayer {
-                                        scaleY = grow[i].value
-                                        transformOrigin = TransformOrigin(0.5f, 0f)
-                                    }
-                                    .background(colors.settingsFill, RoundedCornerShape(2.dp)),
+                                modifier =
+                                    Modifier.weight(1f)
+                                        .padding(vertical = 2.dp)
+                                        .width(4.dp)
+                                        .graphicsLayer {
+                                            scaleY = grow[i].value
+                                            transformOrigin = TransformOrigin(0.5f, 0f)
+                                        }
+                                        .background(colors.settingsFill, RoundedCornerShape(2.dp)),
                             )
                         }
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 46.dp)
-                            .padding(bottom = if (i < legs.lastIndex) legGap else 0.dp),
+                        modifier =
+                            Modifier.weight(1f)
+                                .defaultMinSize(minHeight = 46.dp)
+                                .padding(bottom = if (i < legs.lastIndex) legGap else 0.dp),
                         verticalArrangement = Arrangement.Center,
                     ) {
                         Text(
@@ -825,16 +866,14 @@ private fun PlanCover(reduced: Boolean, shape: IntroShape, modifier: Modifier) {
             }
             Spacer(Modifier.height(if (shape.short) 16.dp else 34.dp))
             Box(
-                Modifier
-                    .fillMaxWidth()
+                Modifier.fillMaxWidth()
                     .height(4.dp)
                     .clip(RoundedCornerShape(2.dp))
                     .background(colors.settingsFill)
-                    .clearAndSetSemantics { },
+                    .clearAndSetSemantics {},
             ) {
                 Box(
-                    Modifier
-                        .fillMaxHeight()
+                    Modifier.fillMaxHeight()
                         .fillMaxWidth(bar.value.coerceIn(0f, 1f))
                         .clip(RoundedCornerShape(2.dp))
                         .background(barFillColor),

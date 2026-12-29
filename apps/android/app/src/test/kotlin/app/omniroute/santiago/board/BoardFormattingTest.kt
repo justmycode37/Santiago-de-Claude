@@ -43,8 +43,7 @@ class BoardFormattingTest {
 
     @Test
     fun naturalPlatformSortOrdersNumbersBeforeLetters() {
-        val sorted = listOf("10", "B", "2", "1", "A", "12", "H")
-            .sortedWith(naturalPlatformComparator)
+        val sorted = listOf("10", "B", "2", "1", "A", "12", "H").sortedWith(naturalPlatformComparator)
         assertEquals(listOf("1", "2", "10", "12", "A", "B", "H"), sorted)
     }
 
@@ -76,19 +75,15 @@ class BoardFormattingTest {
     }
 
     @Test
-    fun delayMinutesFloorAndRoundBehaveCorrectly() {
-        // 170 s late -> floor 2 min for departure board, round 3 min for stop call
-        assertEquals(2, delayMinutesFloor(expectedSec = 1170L, aimedSec = 1000L, live = true))
-        assertEquals(3, delayMinutesRound(expectedSec = 1170L, aimedSec = 1000L, live = true))
-        // Without live flag -> 0
-        assertEquals(0, delayMinutesFloor(expectedSec = 1300L, aimedSec = 1000L, live = false))
-        assertEquals(0, delayMinutesRound(expectedSec = 1300L, aimedSec = 1000L, live = false))
-        // Early -> 0 for late delay, positive for earlyMinutesFloor
-        assertEquals(0, delayMinutesFloor(expectedSec = 940L, aimedSec = 1000L, live = true))
-        assertEquals(1, earlyMinutesFloor(expectedSec = 940L, aimedSec = 1000L, live = true))
-        assertEquals(2, earlyMinutesFloor(expectedSec = 875L, aimedSec = 1000L, live = true))
-        assertEquals(0, earlyMinutesFloor(expectedSec = 965L, aimedSec = 1000L, live = true))
-        assertEquals(0, earlyMinutesFloor(expectedSec = 880L, aimedSec = 1000L, live = false))
+    fun liveDelayCountsDisplayedMinutesOnlyWhenBothTimesAreKnown() {
+        val start = (7 * 60 + 12) * 60L // 08:12 in Zurich
+        assertEquals(2, liveDelayMinutes(start + 50, start + 130, live = true))
+        assertEquals(-2, liveDelayMinutes(start + 130, start + 50, live = true))
+        assertEquals(0, liveDelayMinutes(start, start + 59, live = true))
+        assertEquals(1, liveDelayMinutes(start + 59, start + 60, live = true))
+        assertEquals(0, liveDelayMinutes(start, start + 120, live = false))
+        assertEquals(0, liveDelayMinutes(null, start, live = true))
+        assertEquals(0, liveDelayMinutes(start, null, live = true))
     }
 
     @Test
@@ -108,33 +103,36 @@ class BoardFormattingTest {
 
     @Test
     fun advancePositionMovesBetweenStopsAndStepsPastDeparture() {
-        val calls = listOf(
-            StopCall.newBuilder().setSeq(1).setDep(1000).build(),
-            StopCall.newBuilder().setSeq(2).setArr(1200).setDep(1260).build(),
-            StopCall.newBuilder().setSeq(3).setArr(1500).build(),
-        )
-        val between = Position.newBuilder()
-            .setState(PositionState.POSITION_STATE_BETWEEN)
-            .setSeq(1)
-            .setNextSeq(2)
-            .setDep(1000)
-            .setArr(1200)
-            .setFrac(0.25f)
-            .setT(1050)
-            .setBasis(Basis.BASIS_OBSERVED_STOP)
-            .build()
+        val calls =
+            listOf(
+                StopCall.newBuilder().setSeq(1).setDep(1000).build(),
+                StopCall.newBuilder().setSeq(2).setArr(1200).setDep(1260).build(),
+                StopCall.newBuilder().setSeq(3).setArr(1500).build(),
+            )
+        val between =
+            Position.newBuilder()
+                .setState(PositionState.POSITION_STATE_BETWEEN)
+                .setSeq(1)
+                .setNextSeq(2)
+                .setDep(1000)
+                .setArr(1200)
+                .setFrac(0.25f)
+                .setT(1050)
+                .setBasis(Basis.BASIS_OBSERVED_STOP)
+                .build()
 
         val advanced = advancePosition(between, calls, nowSec = 1100L)
         assertNotNull(advanced)
         assertEquals(PositionState.POSITION_STATE_BETWEEN, advanced!!.state)
         assertEquals(0.5f, advanced.frac, 0.01f)
 
-        val atStop = Position.newBuilder()
-            .setState(PositionState.POSITION_STATE_AT)
-            .setSeq(2)
-            .setDep(1260)
-            .setBasis(Basis.BASIS_FORECAST)
-            .build()
+        val atStop =
+            Position.newBuilder()
+                .setState(PositionState.POSITION_STATE_AT)
+                .setSeq(2)
+                .setDep(1260)
+                .setBasis(Basis.BASIS_FORECAST)
+                .build()
         val stepped = advancePosition(atStop, calls, nowSec = 1380L)
         assertNotNull(stepped)
         assertEquals(PositionState.POSITION_STATE_BETWEEN, stepped!!.state)
@@ -145,44 +143,45 @@ class BoardFormattingTest {
 
     @Test
     fun buildOnboardRefUsesLiveNextStopAndSkipsSkippedStops() {
-        val trip = Trip.newBuilder()
-            .setTripId("trip-1")
-            .setServiceDate("2026-12-16")
-            .addCalls(
-                StopCall.newBuilder()
-                    .setSeq(1)
-                    .setDep(1000)
-                    .setQuay(Quay.newBuilder().setStationName("Bern"))
-                    .build(),
-            )
-            .addCalls(
-                StopCall.newBuilder()
-                    .setSeq(2)
-                    .setArr(1200)
-                    .setDep(1220)
-                    .setSkipped(true)
-                    .setQuay(Quay.newBuilder().setStationName("Olten"))
-                    .build(),
-            )
-            .addCalls(
-                StopCall.newBuilder()
-                    .setSeq(3)
-                    .setArr(1500)
-                    .setQuay(Quay.newBuilder().setStationName("Zürich HB"))
-                    .build(),
-            )
-            .setPosition(
-                Position.newBuilder()
-                    .setState(PositionState.POSITION_STATE_BETWEEN)
-                    .setSeq(1)
-                    .setNextSeq(3)
-                    .setDep(1000)
-                    .setArr(1500)
-                    .setFrac(0.4f)
-                    .setT(1200)
-                    .build(),
-            )
-            .build()
+        val trip =
+            Trip.newBuilder()
+                .setTripId("trip-1")
+                .setServiceDate("2026-12-16")
+                .addCalls(
+                    StopCall.newBuilder()
+                        .setSeq(1)
+                        .setDep(1000)
+                        .setQuay(Quay.newBuilder().setStationName("Bern"))
+                        .build(),
+                )
+                .addCalls(
+                    StopCall.newBuilder()
+                        .setSeq(2)
+                        .setArr(1200)
+                        .setDep(1220)
+                        .setSkipped(true)
+                        .setQuay(Quay.newBuilder().setStationName("Olten"))
+                        .build(),
+                )
+                .addCalls(
+                    StopCall.newBuilder()
+                        .setSeq(3)
+                        .setArr(1500)
+                        .setQuay(Quay.newBuilder().setStationName("Zürich HB"))
+                        .build(),
+                )
+                .setPosition(
+                    Position.newBuilder()
+                        .setState(PositionState.POSITION_STATE_BETWEEN)
+                        .setSeq(1)
+                        .setNextSeq(3)
+                        .setDep(1000)
+                        .setArr(1500)
+                        .setFrac(0.4f)
+                        .setT(1200)
+                        .build(),
+                )
+                .build()
 
         val pos = advancePosition(trip.position, trip.callsList, 1250L)
         val onboard = buildOnboardRef(trip, pos, 1250L)
@@ -194,43 +193,44 @@ class BoardFormattingTest {
 
     @Test
     fun tripStatusSummaryCapturesCancelledLiveAndFlags() {
-        val trip = Trip.newBuilder()
-            .setTripId("t2")
-            .setServiceDate("2026-12-16")
-            .setCancelled(false)
-            .setLive(LiveState.LIVE_STATE_OBSERVED)
-            .setLiveInfo(
-                LiveInfo.newBuilder()
-                    .setState(LiveState.LIVE_STATE_OBSERVED)
-                    .setInaccurate(true)
-                    .setCongestion(true)
-                    .build(),
-            )
-            .addCalls(
-                StopCall.newBuilder()
-                    .setSeq(1)
-                    .setDep(1000)
-                    .setQuay(Quay.newBuilder().setStationName("Bern"))
-                    .build(),
-            )
-            .addCalls(
-                StopCall.newBuilder()
-                    .setSeq(2)
-                    .setArr(1400)
-                    .setQuay(Quay.newBuilder().setStationName("Thun"))
-                    .build(),
-            )
-            .setPosition(
-                Position.newBuilder()
-                    .setState(PositionState.POSITION_STATE_BETWEEN)
-                    .setSeq(1)
-                    .setNextSeq(2)
-                    .setT(1100)
-                    .setFrac(0.25f)
-                    .setBasis(Basis.BASIS_OBSERVED_STOP)
-                    .build(),
-            )
-            .build()
+        val trip =
+            Trip.newBuilder()
+                .setTripId("t2")
+                .setServiceDate("2026-12-16")
+                .setCancelled(false)
+                .setLive(LiveState.LIVE_STATE_OBSERVED)
+                .setLiveInfo(
+                    LiveInfo.newBuilder()
+                        .setState(LiveState.LIVE_STATE_OBSERVED)
+                        .setInaccurate(true)
+                        .setCongestion(true)
+                        .build(),
+                )
+                .addCalls(
+                    StopCall.newBuilder()
+                        .setSeq(1)
+                        .setDep(1000)
+                        .setQuay(Quay.newBuilder().setStationName("Bern"))
+                        .build(),
+                )
+                .addCalls(
+                    StopCall.newBuilder()
+                        .setSeq(2)
+                        .setArr(1400)
+                        .setQuay(Quay.newBuilder().setStationName("Thun"))
+                        .build(),
+                )
+                .setPosition(
+                    Position.newBuilder()
+                        .setState(PositionState.POSITION_STATE_BETWEEN)
+                        .setSeq(1)
+                        .setNextSeq(2)
+                        .setT(1100)
+                        .setFrac(0.25f)
+                        .setBasis(Basis.BASIS_OBSERVED_STOP)
+                        .build(),
+                )
+                .build()
 
         val pos = advancePosition(trip.position, trip.callsList, 1150L)
         val summary = computeTripStatusSummary(trip, pos, 1150L)

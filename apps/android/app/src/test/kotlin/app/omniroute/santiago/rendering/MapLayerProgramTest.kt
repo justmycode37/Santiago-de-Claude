@@ -15,43 +15,63 @@ import org.robolectric.annotation.Config
 class MapLayerProgramTest {
     private var current = MAPS
     private var changes = 0
-    private val gl = object : GlProgram {
-        override fun current() = current
-        override fun use(program: Int) { current = program; changes++ }
-    }
+    private val gl =
+        object : GlProgram {
+            override fun current() = current
+
+            override fun use(program: Int) {
+                current = program
+                changes++
+            }
+        }
     private var throws = false
     private var drawnWith = -1
     private var failed = 0
-    private val bridge = MapLayerBridge(object : MapLayerRenderer {
-        override fun contextCreated() {}
-        override fun render(frame: MapLayerFrame) {
-            drawnWith = OURS
-            current = OURS
-            if (throws) throw IllegalStateException("GL")
+    private val bridge =
+        MapLayerBridge(
+            object : MapLayerRenderer {
+                override fun contextCreated() {}
+
+                override fun render(frame: MapLayerFrame) {
+                    drawnWith = OURS
+                    current = OURS
+                    if (throws) throw IllegalStateException("GL")
+                }
+
+                override fun contextLost() {}
+
+                override fun contextDestroyed() {}
+            },
+            gl,
+        ) {
+            failed++
         }
-        override fun contextLost() {}
-        override fun contextDestroyed() {}
-    }, gl) { failed++ }
 
     private fun mapFrame() {
-        MapLayerBridge::class.java.getDeclaredMethod("onRender", DoubleArray::class.java)
-            .also { it.isAccessible = true }.invoke(bridge, DoubleArray(MapLayerFrame.SIZE))
+        MapLayerBridge::class
+            .java
+            .getDeclaredMethod("onRender", DoubleArray::class.java)
+            .also { it.isAccessible = true }
+            .invoke(bridge, DoubleArray(MapLayerFrame.SIZE))
     }
 
-    @Test fun mapLibreFindsItsOwnProgramAfterALayer() {
+    @Test
+    fun mapLibreFindsItsOwnProgramAfterALayer() {
         mapFrame()
         assertEquals(OURS, drawnWith)
         assertEquals(MAPS, current)
     }
 
-    @Test fun itAlsoDoesWhenTheLayerFails() {
+    @Test
+    fun itAlsoDoesWhenTheLayerFails() {
         throws = true
         mapFrame()
         assertEquals(1, failed)
         assertEquals(MAPS, current)
     }
 
-    @Test fun aLayerThatHasNoTurnChangesNothing() {
+    @Test
+    fun aLayerThatHasNoTurnChangesNothing() {
         bridge.turn = { false }
         mapFrame()
         assertEquals(0, changes)

@@ -7,20 +7,35 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VisionTest {
-    @Test fun detectorPaddingDoesNotReusePixelsAndOrderIsBgr() {
+    @Test
+    fun detectorPaddingDoesNotReusePixelsAndOrderIsBgr() {
         val source = Pixels(2, 1, intArrayOf(0xff112233.toInt(), 0xff446688.toInt()))
         val buffer = FloatArray(12) { -77f }
         source.prepare(ViewBox.Full, 2, 1, 2, 2, Prep.DETECT_VEHICLE, buffer)
-        assertArrayEquals(floatArrayOf(
-            51f, 136f, 114f, 114f,
-            34f, 102f, 114f, 114f,
-            17f, 68f, 114f, 114f,
-        ), buffer, .001f)
+        assertArrayEquals(
+            floatArrayOf(
+                51f,
+                136f,
+                114f,
+                114f,
+                34f,
+                102f,
+                114f,
+                114f,
+                17f,
+                68f,
+                114f,
+                114f,
+            ),
+            buffer,
+            .001f,
+        )
         source.prepare(ViewBox.Full, 1, 1, 1, 1, Prep.DETECT_VEHICLE, buffer)
         assertArrayEquals(floatArrayOf(93.5f, 68f, 42.5f), buffer.take(3).toFloatArray(), .001f)
     }
 
-    @Test fun detectorConnectsDotsButDiscardsLowConfidenceNoise() {
+    @Test
+    fun detectorConnectsDotsButDiscardsLowConfidenceNoise() {
         val p = FloatArray(32 * 16)
         for (y in 3..7) {
             for (x in 2..12 step 2) p[y * 32 + x] = .9f
@@ -33,7 +48,8 @@ class VisionTest {
         assertThrows(IllegalArgumentException::class.java) { textRegions(p, 1, 1) }
     }
 
-    @Test fun latinCtcRemovesOnlyConsecutiveRepeatsWithNoBlank() {
+    @Test
+    fun latinCtcRemovesOnlyConsecutiveRepeatsWithNoBlank() {
         val symbols = "Rüüti00\u00000"
         val classes = latinChars.size
         assertEquals(838, classes)
@@ -49,7 +65,8 @@ class VisionTest {
         assertEquals("", readCtc(FloatArray(classes)).first)
     }
 
-    @Test fun yoloxRetainsOnlyStrongBusOrTrainAndSuppressesOverlappingDuplicate() {
+    @Test
+    fun yoloxRetainsOnlyStrongBusOrTrainAndSuppressesOverlappingDuplicate() {
         val raw = FloatArray(3549 * 85)
         fun detection(index: Int, cls: Int, confidence: Float, x: Float = 0f) {
             val base = index * 85

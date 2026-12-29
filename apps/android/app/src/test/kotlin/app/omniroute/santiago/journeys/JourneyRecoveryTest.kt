@@ -17,12 +17,12 @@ import app.omniroute.santiago.ui.openJourneyOptions
 import app.omniroute.santiago.ui.openJourneyTime
 import app.omniroute.santiago.ui.replanJourneyPreservingConstraints
 import com.google.protobuf.MessageLite
+import java.util.concurrent.CopyOnWriteArrayList
 import kante.v1.Journey
 import kante.v1.OnboardRef
 import kante.v1.Place
 import kante.v1.PlaceKind
 import kante.v1.PlanRequest
-import kante.v1.TimeMode
 import kante.v1.WalkKind
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -44,12 +44,10 @@ import org.robolectric.Shadows
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * Recovery from a disrupted or ended journey ("Replan" / "Update route") through the real [Planner].
- * Every journey here is placed at the fixed instant [T], which is also the `nowSec` of the recovery,
- * so no test depends on the wall clock.
+ * Recovery from a disrupted or ended journey ("Replan" / "Update route") through the real [Planner]. Every journey here
+ * is placed at the fixed instant [T], which is also the `nowSec` of the recovery, so no test depends on the wall clock.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w360dp-h800dp-mdpi")
@@ -76,31 +74,44 @@ class JourneyRecoveryTest {
     }
 
     private fun station(name: String, id: String, lat: Double, lon: Double): Place =
-        Place.newBuilder().setName(name).setId(id).setPos(coord(lat, lon))
-            .setKind(PlaceKind.PLACE_KIND_STATION).build()
+        Place.newBuilder().setName(name).setId(id).setPos(coord(lat, lon)).setKind(PlaceKind.PLACE_KIND_STATION).build()
 
     private fun planner(): Planner {
         val reply = offer(trip("fresh", ride("f1", 900, 4500))).toBuilder().setFrom(bern).setTo(zurich).build()
-        val client = KanteClient(http = OkHttpClient.Builder().addInterceptor { chain ->
-            val req = chain.request()
-            val body: MessageLite = when (req.url.pathSegments.last()) {
-                "Plan" -> {
-                    val b = Buffer()
-                    req.body!!.writeTo(b)
-                    b.skip(5)
-                    requests += PlanRequest.parseFrom(b.readByteArray())
-                    reply
-                }
-                else -> throw java.io.IOException("Unexpected RPC")
-            }
-            val frame = Buffer()
-            frame.writeByte(0).writeInt(body.toByteArray().size).write(body.toByteArray())
-            frame.writeByte(128).writeInt("grpc-status: 0\r\n".length).write("grpc-status: 0\r\n".toByteArray())
-            Response.Builder().request(req).protocol(Protocol.HTTP_2).code(200).message("OK")
-                .header("Content-Type", "application/grpc-web+proto")
-                .body(frame.readByteArray().toResponseBody())
-                .build()
-        }.build())
+        val client =
+            KanteClient(
+                http =
+                    OkHttpClient.Builder()
+                        .addInterceptor { chain ->
+                            val req = chain.request()
+                            val body: MessageLite =
+                                when (req.url.pathSegments.last()) {
+                                    "Plan" -> {
+                                        val b = Buffer()
+                                        req.body!!.writeTo(b)
+                                        b.skip(5)
+                                        requests += PlanRequest.parseFrom(b.readByteArray())
+                                        reply
+                                    }
+                                    else -> throw java.io.IOException("Unexpected RPC")
+                                }
+                            val frame = Buffer()
+                            frame.writeByte(0).writeInt(body.toByteArray().size).write(body.toByteArray())
+                            frame
+                                .writeByte(128)
+                                .writeInt("grpc-status: 0\r\n".length)
+                                .write("grpc-status: 0\r\n".toByteArray())
+                            Response.Builder()
+                                .request(req)
+                                .protocol(Protocol.HTTP_2)
+                                .code(200)
+                                .message("OK")
+                                .header("Content-Type", "application/grpc-web+proto")
+                                .body(frame.readByteArray().toResponseBody())
+                                .build()
+                        }
+                        .build(),
+            )
         return Planner(host.get().application, client).also { it.ready = true }
     }
 
@@ -125,10 +136,11 @@ class JourneyRecoveryTest {
         return before
     }
 
-    private fun awaitPlan(model: Planner, before: Int) = ui.waitUntil(12_000) {
-        Shadows.shadowOf(Looper.getMainLooper()).idle()
-        requests.size > before && !model.loading
-    }
+    private fun awaitPlan(model: Planner, before: Int) =
+        ui.waitUntil(12_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            requests.size > before && !model.loading
+        }
 
     private fun assertNoRequest() {
         repeat(10) {
@@ -171,8 +183,13 @@ class JourneyRecoveryTest {
     fun savedAndSharedStartsStayFixedEvenWithoutAFix() {
         val model = planner()
         val journey = trip("cancelled", ride("c1", 600, 1800) { setCancelled(true) })
-        val home = Place.newBuilder().setName("Home").setId("addr:home-1").setKind(PlaceKind.PLACE_KIND_ADDRESS)
-            .setPos(coord(47.5596, 7.5886)).build()
+        val home =
+            Place.newBuilder()
+                .setName("Home")
+                .setId("addr:home-1")
+                .setKind(PlaceKind.PLACE_KIND_ADDRESS)
+                .setPos(coord(47.5596, 7.5886))
+                .build()
         // A link can carry its sender's live start under this title. For you it is a fixed point.
         val shared = Place.newBuilder().setName("Your location").setPos(coord(46.0, 8.95)).build()
         for (start in listOf(home, shared)) {
@@ -274,7 +291,8 @@ class JourneyRecoveryTest {
     @Test
     fun departAtMissedTransferKeepsTheQueryAndTheSavedTimeMode() {
         val model = planner()
-        val missed = trip("missed", ride("m1", 600, 1200), walk(1200, 300), ride("m2", 1320, 2100))
+        val missed =
+            trip("missed", ride("m1", 600, 1200), walk(1200, 300), ride("m2", 1320, 2100)).changesSaid(stand = false)
         assertEquals(
             JourneyCannotStartReason.MISSED,
             journeyCannotStartReason(missed, transfers(missed.parts()), T.toLong()),
@@ -344,9 +362,21 @@ class JourneyRecoveryTest {
     @Test
     fun cancelledOnboardRideIsDroppedAndPlannedFromTheLiveFix() {
         val model = planner()
-        val boarded = trip("onboard-cancelled", ride("o1", -300, 900) { setOnboard(true); setCancelled(true) })
-        val vehicle = Place.newBuilder().setId("coord:46.950000,7.440000").setKind(PlaceKind.PLACE_KIND_COORD)
-            .setName("On board IC 1 to Zürich HB").setPos(coord(46.95, 7.44)).build()
+        val boarded =
+            trip(
+                "onboard-cancelled",
+                ride("o1", -300, 900) {
+                    setOnboard(true)
+                    setCancelled(true)
+                },
+            )
+        val vehicle =
+            Place.newBuilder()
+                .setId("coord:46.950000,7.440000")
+                .setKind(PlaceKind.PLACE_KIND_COORD)
+                .setName("On board IC 1 to Zürich HB")
+                .setPos(coord(46.95, 7.44))
+                .build()
         model.destination = zurich
         model.onboard = onboardRef
         model.onLine = "IC 1"
@@ -366,7 +396,14 @@ class JourneyRecoveryTest {
     @Test
     fun cancelledOnboardRideWithoutAFixAsksForLocationInsteadOfRidingOn() {
         val model = planner()
-        val boarded = trip("onboard-cancelled", ride("o1", -300, 900) { setOnboard(true); setCancelled(true) })
+        val boarded =
+            trip(
+                "onboard-cancelled",
+                ride("o1", -300, 900) {
+                    setOnboard(true)
+                    setCancelled(true)
+                },
+            )
         model.destination = zurich
         model.onboard = onboardRef
         showDetails(model, boarded, null, zurich)
@@ -400,12 +437,14 @@ class JourneyRecoveryTest {
     @Test
     fun onboardRideIsKeptWhenOnlyALaterChangeIsDisrupted() {
         val model = planner()
-        val later = trip(
-            "onboard-later-missed",
-            ride("o1", -600, 0) { setOnboard(true) },
-            walk(0, 300),
-            ride("o2", 120, 900),
-        )
+        val later =
+            trip(
+                    "onboard-later-missed",
+                    ride("o1", -600, 0) { setOnboard(true) },
+                    walk(0, 300),
+                    ride("o2", 120, 900),
+                )
+                .changesSaid(stand = false)
         assertEquals(
             JourneyCannotStartReason.MISSED,
             journeyCannotStartReason(later, transfers(later.parts()), T.toLong()),
@@ -643,14 +682,14 @@ class JourneyRecoveryTest {
         model.active = tripA
 
         val detached = model.shareRecord()!!
-        assertEquals(TimeMode.TIME_MODE_DEPART, detached.mode)
+        assertFalse(detached.arriveBy)
         assertEquals(tripA.dep, detached.at)
 
         // Once the journey is listed in the active plan (even via a live-refreshed copy), arriveBy belongs to it.
         val refreshed = tripA.toBuilder().setId("trip-a-refreshed").build()
         model.plan = offer(refreshed)
         val listed = model.shareRecord()!!
-        assertEquals(TimeMode.TIME_MODE_ARRIVE, listed.mode)
+        assertTrue(listed.arriveBy)
         assertEquals(tripA.arr, listed.at)
     }
 }
@@ -680,32 +719,34 @@ class JourneyDirectWalkRecoveryTest {
         val withinGrace = trip("walk-grace", walk(-45, 900, WalkKind.WALK_KIND_DIRECT))
         val leavingNow = trip("walk-now", walk(0, 720, WalkKind.WALK_KIND_DIRECT))
         val futureWalk = trip("walk-future", walk(300, 900, WalkKind.WALK_KIND_DIRECT))
-        assertEquals(withinGrace, findViableAlternative(offer(cancelled, direct = withinGrace), cancelled, now, maxWalkMin = 20f))
-        assertEquals(leavingNow, findViableAlternative(offer(cancelled, direct = leavingNow), cancelled, now, maxWalkMin = 20f))
-        assertEquals(futureWalk, findViableAlternative(offer(cancelled, direct = futureWalk), cancelled, now, maxWalkMin = 20f))
+        assertEquals(
+            withinGrace,
+            findViableAlternative(offer(cancelled, direct = withinGrace), cancelled, now, maxWalkMin = 20f),
+        )
+        assertEquals(
+            leavingNow,
+            findViableAlternative(offer(cancelled, direct = leavingNow), cancelled, now, maxWalkMin = 20f),
+        )
+        assertEquals(
+            futureWalk,
+            findViableAlternative(offer(cancelled, direct = futureWalk), cancelled, now, maxWalkMin = 20f),
+        )
     }
 
     @Test
     fun arriveByDirectWalkRespectsArrivalDeadlineConstraint() {
-        val rawWalk = trip("walk-15m", walk(0, 900, WalkKind.WALK_KIND_DIRECT))
-        // Target arrival 30 min from now with a 15 min walk: start at T + 900, arrive at T + 1800.
-        val reachableQuery = PlanRequest.newBuilder().setArriveBy(true).setTime(T + 1800).build()
-        val reachablePlan = preparePlan(offer(cancelled, direct = rawWalk), reachableQuery, lessOutside = false)
+        // Arrival by T + 1800, 30 min from now, with a 15 min walk: the engine has it start at T + 900.
+        val reachable = offer(cancelled, direct = trip("walk-15m", walk(900, 900, WalkKind.WALK_KIND_DIRECT)))
         assertEquals(
-            reachablePlan.walkOnly,
-            findViableAlternative(reachablePlan, cancelled, now, arriveBy = true, maxWalkMin = 20f),
+            reachable.walkOnly,
+            findViableAlternative(reachable, cancelled, now, arriveBy = true, maxWalkMin = 20f),
         )
         // Once 1 min past the required start time (T + 960), arriving by T + 1800 is no longer possible.
-        assertNull(
-            findViableAlternative(reachablePlan, cancelled, now + 960, arriveBy = true, maxWalkMin = 20f),
-        )
+        assertNull(findViableAlternative(reachable, cancelled, now + 960, arriveBy = true, maxWalkMin = 20f))
 
-        // Target arrival 13 min from now with a 15 min walk: required start is 2 min ago (impossible).
-        val impossibleQuery = PlanRequest.newBuilder().setArriveBy(true).setTime(T + 780).build()
-        val impossiblePlan = preparePlan(offer(cancelled, direct = rawWalk), impossibleQuery, lessOutside = false)
-        assertNull(
-            findViableAlternative(impossiblePlan, cancelled, now, arriveBy = true, maxWalkMin = 20f),
-        )
+        // By T + 780, 13 min from now: it would have started 2 min ago.
+        val impossible = offer(cancelled, direct = trip("walk-15m", walk(-120, 900, WalkKind.WALK_KIND_DIRECT)))
+        assertNull(findViableAlternative(impossible, cancelled, now, arriveBy = true, maxWalkMin = 20f))
     }
 
     @Test

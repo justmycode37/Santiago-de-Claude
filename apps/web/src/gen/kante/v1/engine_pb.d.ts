@@ -310,9 +310,16 @@ export declare const SearchResponseSchema: GenMessage<SearchResponse>;
  */
 export declare type ReverseRequest = Message<"kante.v1.ReverseRequest"> & {
   /**
+   * A point, or in its place a station "st:…".
+   *
    * @generated from field: kante.v1.Coord pos = 1;
    */
   pos?: Coord | undefined;
+
+  /**
+   * @generated from field: optional string station = 2;
+   */
+  station?: string | undefined;
 };
 
 /**
@@ -916,6 +923,8 @@ export declare const DeparturesResponseSchema: GenMessage<DeparturesResponse>;
  */
 export declare type TripRequest = Message<"kante.v1.TripRequest"> & {
   /**
+   * A trip_id and its service_date. Or one ride as Wanted.rides names it, without a date: the trip it is by the timetable of now (from_seq, to_seq).
+   *
    * @generated from field: string id = 1;
    */
   id: string;
@@ -1020,6 +1029,18 @@ export declare type Trip = Message<"kante.v1.Trip"> & {
    * @generated from field: bool extra = 16;
    */
   extra: boolean;
+
+  /**
+   * Asked for by a ride: StopCall.seq of the stops one gets on and off at.
+   *
+   * @generated from field: optional uint32 from_seq = 17;
+   */
+  fromSeq?: number | undefined;
+
+  /**
+   * @generated from field: optional uint32 to_seq = 18;
+   */
+  toSeq?: number | undefined;
 };
 
 /**
@@ -1027,6 +1048,236 @@ export declare type Trip = Message<"kante.v1.Trip"> & {
  * Use `create(TripSchema)` to create a new message.
  */
 export declare const TripSchema: GenMessage<Trip>;
+
+/**
+ * Journeys got from Plan, or put together in an app from such ones, and still open or saved, with the live times of now (feature "refresh"): every trip in them once, as GetTrip answers it, and what
+ * each journey says by them. Says nothing of the traveller: no place, no way, no walk the phone has measured.
+ *
+ * @generated from message kante.v1.RefreshRequest
+ */
+export declare type RefreshRequest = Message<"kante.v1.RefreshRequest"> & {
+  /**
+   * @generated from field: repeated kante.v1.HeldJourney journeys = 1;
+   */
+  journeys: HeldJourney[];
+
+  /**
+   * @generated from field: optional uint32 t = 2;
+   */
+  t?: number | undefined;
+};
+
+/**
+ * Describes the message kante.v1.RefreshRequest.
+ * Use `create(RefreshRequestSchema)` to create a new message.
+ */
+export declare const RefreshRequestSchema: GenMessage<RefreshRequest>;
+
+/**
+ * @generated from message kante.v1.HeldJourney
+ */
+export declare type HeldJourney = Message<"kante.v1.HeldJourney"> & {
+  /**
+   * As they came with the journey. Of a vehicle one takes in place of the one planned: its trip and stops, but dep and arr are still those planned.
+   *
+   * @generated from field: repeated kante.v1.HeldLeg legs = 1;
+   */
+  legs: HeldLeg[];
+
+  /**
+   * The last the app has, from Plan, then from each answer. The stays asked for are in it, and what is known of a ride there is no news of.
+   * Not set: a journey the app has put together itself. Nothing is said of it yet, a delay known is in its times, and how long one wants to stay anywhere is not known.
+   *
+   * @generated from field: kante.v1.JourneySaid said = 2;
+   */
+  said?: JourneySaid | undefined;
+};
+
+/**
+ * Describes the message kante.v1.HeldJourney.
+ * Use `create(HeldJourneySchema)` to create a new message.
+ */
+export declare const HeldJourneySchema: GenMessage<HeldJourney>;
+
+/**
+ * @generated from message kante.v1.HeldLeg
+ */
+export declare type HeldLeg = Message<"kante.v1.HeldLeg"> & {
+  /**
+   * @generated from oneof kante.v1.HeldLeg.kind
+   */
+  kind: {
+    /**
+     * @generated from field: kante.v1.HeldRide ride = 1;
+     */
+    value: HeldRide;
+    case: "ride";
+  } | {
+    /**
+     * @generated from field: kante.v1.HeldWalk walk = 2;
+     */
+    value: HeldWalk;
+    case: "walk";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message kante.v1.HeldLeg.
+ * Use `create(HeldLegSchema)` to create a new message.
+ */
+export declare const HeldLegSchema: GenMessage<HeldLeg>;
+
+/**
+ * @generated from message kante.v1.HeldRide
+ */
+export declare type HeldRide = Message<"kante.v1.HeldRide"> & {
+  /**
+   * @generated from field: string trip_id = 1;
+   */
+  tripId: string;
+
+  /**
+   * @generated from field: string service_date = 2;
+   */
+  serviceDate: string;
+
+  /**
+   * StopCall.seq of the stops one gets on and off at.
+   *
+   * @generated from field: uint32 from_seq = 3;
+   */
+  fromSeq: number;
+
+  /**
+   * @generated from field: uint32 to_seq = 4;
+   */
+  toSeq: number;
+
+  /**
+   * from.dep and to.arr as they came with the journey, always: the walks before and after move by how far these have moved.
+   *
+   * @generated from field: optional uint32 dep = 5;
+   */
+  dep?: number | undefined;
+
+  /**
+   * @generated from field: optional uint32 arr = 6;
+   */
+  arr?: number | undefined;
+
+  /**
+   * As they came with the journey too. onboard: it was planned from on board (PlanRequest.onboard), not that the phone has noticed it now.
+   *
+   * @generated from field: bool stay_on_board = 7;
+   */
+  stayOnBoard: boolean;
+
+  /**
+   * @generated from field: bool onboard = 8;
+   */
+  onboard: boolean;
+
+  /**
+   * Once the trip has been asked for again: from.dep and to.arr as known last, and when that was. A ride that was over then is not asked for again.
+   *
+   * @generated from field: optional uint32 last_dep = 9;
+   */
+  lastDep?: number | undefined;
+
+  /**
+   * @generated from field: optional uint32 last_arr = 10;
+   */
+  lastArr?: number | undefined;
+
+  /**
+   * @generated from field: optional uint32 last_at = 11;
+   */
+  lastAt?: number | undefined;
+
+  /**
+   * Cancelled as known last, from the plan or since: this trip itself, not the ride of several trips it is part of (SaidRide.cancelled).
+   *
+   * @generated from field: bool cancelled = 12;
+   */
+  cancelled: boolean;
+};
+
+/**
+ * Describes the message kante.v1.HeldRide.
+ * Use `create(HeldRideSchema)` to create a new message.
+ */
+export declare const HeldRideSchema: GenMessage<HeldRide>;
+
+/**
+ * @generated from message kante.v1.HeldWalk
+ */
+export declare type HeldWalk = Message<"kante.v1.HeldWalk"> & {
+  /**
+   * @generated from field: kante.v1.WalkKind kind = 1;
+   */
+  kind: WalkKind;
+
+  /**
+   * @generated from field: uint32 dep = 2;
+   */
+  dep: number;
+
+  /**
+   * @generated from field: int32 duration_s = 3;
+   */
+  durationS: number;
+
+  /**
+   * @generated from field: uint32 distance_m = 4;
+   */
+  distanceM: number;
+
+  /**
+   * It ends at a door.
+   *
+   * @generated from field: bool door = 5;
+   */
+  door: boolean;
+};
+
+/**
+ * Describes the message kante.v1.HeldWalk.
+ * Use `create(HeldWalkSchema)` to create a new message.
+ */
+export declare const HeldWalkSchema: GenMessage<HeldWalk>;
+
+/**
+ * @generated from message kante.v1.RefreshResponse
+ */
+export declare type RefreshResponse = Message<"kante.v1.RefreshResponse"> & {
+  /**
+   * Those there is news of. Not in it: a ride that is over, a trip that is unknown by now, and one with only the timetable left where a delay was known.
+   * For these what is known last stands, on the screen and in said.
+   *
+   * @generated from field: repeated kante.v1.Trip trips = 1;
+   */
+  trips: Trip[];
+
+  /**
+   * One for each journey asked for, in their order. With leave 0 and nothing in it: not a journey.
+   *
+   * @generated from field: repeated kante.v1.JourneySaid said = 2;
+   */
+  said: JourneySaid[];
+
+  /**
+   * false: there is no live data at all at the moment.
+   *
+   * @generated from field: bool realtime = 3;
+   */
+  realtime: boolean;
+};
+
+/**
+ * Describes the message kante.v1.RefreshResponse.
+ * Use `create(RefreshResponseSchema)` to create a new message.
+ */
+export declare const RefreshResponseSchema: GenMessage<RefreshResponse>;
 
 /**
  * @generated from message kante.v1.FormationRequest
@@ -1435,6 +1686,13 @@ export declare type Vehicle = Message<"kante.v1.Vehicle"> & {
    * @generated from field: kante.v1.HopWay behind = 20;
    */
   behind?: HopWay | undefined;
+
+  /**
+   * The forecast, where dep is later than that because a train leaves some time after its timetabled one.
+   *
+   * @generated from field: optional uint32 forecast_dep = 21;
+   */
+  forecastDep?: number | undefined;
 };
 
 /**
@@ -1471,6 +1729,13 @@ export declare type Onward = Message<"kante.v1.Onward"> & {
    * @generated from field: kante.v1.HopWay way = 5;
    */
   way?: HopWay | undefined;
+
+  /**
+   * As in Vehicle.
+   *
+   * @generated from field: optional uint32 forecast_dep = 6;
+   */
+  forecastDep?: number | undefined;
 };
 
 /**
@@ -2274,14 +2539,7 @@ export declare type Choose = Message<"kante.v1.Choose"> & {
   lessOutside: boolean;
 
   /**
-   * The options are those of whoever sent the journey: only what they find, no second search.
-   *
-   * @generated from field: bool as_sent = 2;
-   */
-  asSent: boolean;
-
-  /**
-   * The journey to find again. It is the best one if it is found.
+   * The journey to show again. If its rides still run it is there, whatever else would be found, and is the best one.
    *
    * @generated from field: kante.v1.Wanted wanted = 3;
    */
@@ -2295,7 +2553,7 @@ export declare type Choose = Message<"kante.v1.Choose"> & {
   shown?: Choice | undefined;
 
   /**
-   * On board: the call you are at or were at last. Journeys that get off no later than there are left out.
+   * On board: the call you are at or were at last. Only the best way on is wanted, and none that gets off no later than there.
    *
    * @generated from field: optional uint32 after_seq = 5;
    */
@@ -2313,18 +2571,12 @@ export declare const ChooseSchema: GenMessage<Choose>;
  */
 export declare type Wanted = Message<"kante.v1.Wanted"> & {
   /**
-   * "trip_id|service_date|from.seq|to.seq" of each ride, joined by spaces, or the short hash of that in a link. Empty: the walk.
+   * Of each ride "station|departure|station|line", joined by spaces: from.quay.station_id, from.aimed_dep, to.quay.station_id and line.name (or its category),
+   * without spaces, or what a link has of it ("~17"). They stay the same with a new timetable, as a trip_id does not (docs/shared-trips.md). Empty: the walk.
    *
    * @generated from field: string rides = 1;
    */
   rides: string;
-
-  /**
-   * The rides that matter, when the ones to and from them may be others.
-   *
-   * @generated from field: optional string core = 2;
-   */
-  core?: string | undefined;
 };
 
 /**
@@ -2357,6 +2609,13 @@ export declare type Choice = Message<"kante.v1.Choice"> & {
    * @generated from field: optional string wanted = 3;
    */
   wanted?: string | undefined;
+
+  /**
+   * What is no longer as it was in the wanted one, to be told in any case: rides that run at another time by now, or no more.
+   *
+   * @generated from field: repeated kante.v1.WantedChange changes = 4;
+   */
+  changes: WantedChange[];
 };
 
 /**
@@ -2364,6 +2623,43 @@ export declare type Choice = Message<"kante.v1.Choice"> & {
  * Use `create(ChoiceSchema)` to create a new message.
  */
 export declare const ChoiceSchema: GenMessage<Choice>;
+
+/**
+ * @generated from message kante.v1.WantedChange
+ */
+export declare type WantedChange = Message<"kante.v1.WantedChange"> & {
+  /**
+   * Where one gets on, and when it left there.
+   *
+   * @generated from field: string stop = 1;
+   */
+  stop: string;
+
+  /**
+   * @generated from field: uint32 dep = 2;
+   */
+  dep: number;
+
+  /**
+   * Not set: it does not run any more.
+   *
+   * @generated from field: optional uint32 dep_now = 3;
+   */
+  depNow?: number | undefined;
+
+  /**
+   * It is of another line by now, at the same minute.
+   *
+   * @generated from field: optional string line_now = 4;
+   */
+  lineNow?: string | undefined;
+};
+
+/**
+ * Describes the message kante.v1.WantedChange.
+ * Use `create(WantedChangeSchema)` to create a new message.
+ */
+export declare const WantedChangeSchema: GenMessage<WantedChange>;
 
 /**
  * A journey, as far as choosing among it and those of the next page needs it.
@@ -2561,6 +2857,13 @@ export declare type Journey = Message<"kante.v1.Journey"> & {
    * @generated from field: kante.v1.Outside outside = 10;
    */
   outside?: Outside | undefined;
+
+  /**
+   * What the journey says, by the times it was answered with (feature "said").
+   *
+   * @generated from field: kante.v1.JourneySaid said = 11;
+   */
+  said?: JourneySaid | undefined;
 };
 
 /**
@@ -2568,6 +2871,198 @@ export declare type Journey = Message<"kante.v1.Journey"> & {
  * Use `create(JourneySchema)` to create a new message.
  */
 export declare const JourneySchema: GenMessage<Journey>;
+
+/**
+ * Facts, no words, and every time as it is shown: written once here, the same in every app (docs/journeys.md, "What a journey says").
+ *
+ * @generated from message kante.v1.JourneySaid
+ */
+export declare type JourneySaid = Message<"kante.v1.JourneySaid"> & {
+  /**
+   * When to set out: Journey.dep, by the live times.
+   *
+   * @generated from field: uint32 leave = 1;
+   */
+  leave: number;
+
+  /**
+   * With a walk before the first ride that is worth a word (not some steps along the platform): when to be at its end. Whoever measures that walk anew
+   * sets out so much before.
+   *
+   * @generated from field: optional uint32 be_there = 2;
+   */
+  beThere?: number | undefined;
+
+  /**
+   * To the full minute where a walk after a ride ends the journey.
+   *
+   * @generated from field: uint32 arrive = 3;
+   */
+  arrive: number;
+
+  /**
+   * With a walk at the end after a ride: when it begins. Whoever measures that walk anew arrives so much after.
+   *
+   * @generated from field: optional uint32 free_at = 4;
+   */
+  freeAt?: number | undefined;
+
+  /**
+   * Of the first departure, where it is worth a word in a list: minutes late, less than 0 for early. Not set where a ride is cancelled, nor on board.
+   *
+   * @generated from field: optional int32 late_min = 5;
+   */
+  lateMin?: number | undefined;
+
+  /**
+   * Those you board: staying on board for the next trip is one ride.
+   *
+   * @generated from field: repeated kante.v1.SaidRide rides = 6;
+   */
+  rides: SaidRide[];
+
+  /**
+   * From each ride to the next: one less than rides.
+   *
+   * @generated from field: repeated kante.v1.SaidChange changes = 7;
+   */
+  changes: SaidChange[];
+
+  /**
+   * To the first ride, where one walks to a place to stay at before it: from being there (be_there), so its walk is the one on from the place.
+   *
+   * @generated from field: kante.v1.SaidChange first = 8;
+   */
+  first?: SaidChange | undefined;
+
+  /**
+   * How long one asked to stay where the walk at the end begins, at a place on the way.
+   *
+   * @generated from field: uint32 stay_s = 9;
+   */
+  stayS: number;
+};
+
+/**
+ * Describes the message kante.v1.JourneySaid.
+ * Use `create(JourneySaidSchema)` to create a new message.
+ */
+export declare const JourneySaidSchema: GenMessage<JourneySaid>;
+
+/**
+ * @generated from message kante.v1.SaidRide
+ */
+export declare type SaidRide = Message<"kante.v1.SaidRide"> & {
+  /**
+   * Its legs in Journey.legs, first and last.
+   *
+   * @generated from field: uint32 first_leg = 1;
+   */
+  firstLeg: number;
+
+  /**
+   * @generated from field: uint32 last_leg = 2;
+   */
+  lastLeg: number;
+
+  /**
+   * @generated from field: bool cancelled = 3;
+   */
+  cancelled: boolean;
+
+  /**
+   * @generated from field: kante.v1.SaidStop board = 4;
+   */
+  board?: SaidStop | undefined;
+
+  /**
+   * @generated from field: kante.v1.SaidStop alight = 5;
+   */
+  alight?: SaidStop | undefined;
+};
+
+/**
+ * Describes the message kante.v1.SaidRide.
+ * Use `create(SaidRideSchema)` to create a new message.
+ */
+export declare const SaidRideSchema: GenMessage<SaidRide>;
+
+/**
+ * @generated from message kante.v1.SaidStop
+ */
+export declare type SaidStop = Message<"kante.v1.SaidStop"> & {
+  /**
+   * The ride runs, but no longer stops here.
+   *
+   * @generated from field: bool left_out = 1;
+   */
+  leftOut: boolean;
+
+  /**
+   * Only with a forecast. 0: on time. Less than 0: early.
+   *
+   * @generated from field: optional int32 late_min = 2;
+   */
+  lateMin?: number | undefined;
+
+  /**
+   * It stops at another platform than planned: which it was. Another sector of the same platform is none.
+   *
+   * @generated from field: optional string moved_from = 3;
+   */
+  movedFrom?: string | undefined;
+};
+
+/**
+ * Describes the message kante.v1.SaidStop.
+ * Use `create(SaidStopSchema)` to create a new message.
+ */
+export declare const SaidStopSchema: GenMessage<SaidStop>;
+
+/**
+ * @generated from message kante.v1.SaidChange
+ */
+export declare type SaidChange = Message<"kante.v1.SaidChange"> & {
+  /**
+   * @generated from field: kante.v1.ChangeLevel level = 1;
+   */
+  level: ChangeLevel;
+
+  /**
+   * What is left after the walk and the stay. Not set, as all the times here: a time is not known.
+   *
+   * @generated from field: optional int32 spare_s = 2;
+   */
+  spareS?: number | undefined;
+
+  /**
+   * For whoever measures the walk anew, from getting off to the next platform and by way of a place both walks together: longer than so many seconds it is
+   * tight, and too long for the change.
+   * Too long is not set where the change was planned so and still stands: a longer walk of our own then makes it tight at most.
+   * It does not hold for a walk from somewhere else than where the ride before stops.
+   *
+   * @generated from field: optional int32 tight_over_s = 3;
+   */
+  tightOverS?: number | undefined;
+
+  /**
+   * @generated from field: optional int32 missed_over_s = 4;
+   */
+  missedOverS?: number | undefined;
+
+  /**
+   * How long one asked to stay on the way: no time for the change.
+   *
+   * @generated from field: uint32 stay_s = 5;
+   */
+  stayS: number;
+};
+
+/**
+ * Describes the message kante.v1.SaidChange.
+ * Use `create(SaidChangeSchema)` to create a new message.
+ */
+export declare const SaidChangeSchema: GenMessage<SaidChange>;
 
 /**
  * @generated from message kante.v1.Outside
@@ -3629,135 +4124,6 @@ export declare type Counts = Message<"kante.v1.Counts"> & {
 export declare const CountsSchema: GenMessage<Counts>;
 
 /**
- * @generated from message kante.v1.SharedJourney
- */
-export declare type SharedJourney = Message<"kante.v1.SharedJourney"> & {
-  /**
-   * @generated from field: kante.v1.ShareEnd from = 1;
-   */
-  from?: ShareEnd | undefined;
-
-  /**
-   * @generated from field: kante.v1.ShareEnd to = 2;
-   */
-  to?: ShareEnd | undefined;
-
-  /**
-   * @generated from field: kante.v1.TimeMode mode = 3;
-   */
-  mode: TimeMode;
-
-  /**
-   * @generated from field: uint32 at = 4;
-   */
-  at: number;
-
-  /**
-   * @generated from field: string rides = 5;
-   */
-  rides: string;
-
-  /**
-   * @generated from field: string description = 6;
-   */
-  description: string;
-
-  /**
-   * @generated from field: kante.v1.PlanOptions options = 7;
-   */
-  options?: PlanOptions | undefined;
-
-  /**
-   * @generated from field: optional string core = 8;
-   */
-  core?: string | undefined;
-
-  /**
-   * @generated from field: kante.v1.ShareEnd via = 9;
-   */
-  via?: ShareEnd | undefined;
-
-  /**
-   * @generated from field: uint32 via_stay_s = 10;
-   */
-  viaStayS: number;
-};
-
-/**
- * Describes the message kante.v1.SharedJourney.
- * Use `create(SharedJourneySchema)` to create a new message.
- */
-export declare const SharedJourneySchema: GenMessage<SharedJourney>;
-
-/**
- * @generated from message kante.v1.ShareEnd
- */
-export declare type ShareEnd = Message<"kante.v1.ShareEnd"> & {
-  /**
-   * @generated from field: string title = 1;
-   */
-  title: string;
-
-  /**
-   * @generated from field: optional string subtitle = 2;
-   */
-  subtitle?: string | undefined;
-
-  /**
-   * @generated from field: kante.v1.Coord pos = 3;
-   */
-  pos?: Coord | undefined;
-
-  /**
-   * @generated from field: optional string kante_id = 4;
-   */
-  kanteId?: string | undefined;
-};
-
-/**
- * Describes the message kante.v1.ShareEnd.
- * Use `create(ShareEndSchema)` to create a new message.
- */
-export declare const ShareEndSchema: GenMessage<ShareEnd>;
-
-/**
- * @generated from message kante.v1.SaveShareResponse
- */
-export declare type SaveShareResponse = Message<"kante.v1.SaveShareResponse"> & {
-  /**
-   * @generated from field: string id = 1;
-   */
-  id: string;
-
-  /**
-   * @generated from field: string app = 2;
-   */
-  app: string;
-};
-
-/**
- * Describes the message kante.v1.SaveShareResponse.
- * Use `create(SaveShareResponseSchema)` to create a new message.
- */
-export declare const SaveShareResponseSchema: GenMessage<SaveShareResponse>;
-
-/**
- * @generated from message kante.v1.GetShareRequest
- */
-export declare type GetShareRequest = Message<"kante.v1.GetShareRequest"> & {
-  /**
-   * @generated from field: string id = 1;
-   */
-  id: string;
-};
-
-/**
- * Describes the message kante.v1.GetShareRequest.
- * Use `create(GetShareRequestSchema)` to create a new message.
- */
-export declare const GetShareRequestSchema: GenMessage<GetShareRequest>;
-
-/**
  * @generated from enum kante.v1.Mode
  */
 export enum Mode {
@@ -4423,6 +4789,36 @@ export enum Hills {
 export declare const HillsSchema: GenEnum<Hills>;
 
 /**
+ * @generated from enum kante.v1.ChangeLevel
+ */
+export enum ChangeLevel {
+  /**
+   * @generated from enum value: CHANGE_LEVEL_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: CHANGE_LEVEL_OK = 1;
+   */
+  OK = 1,
+
+  /**
+   * @generated from enum value: CHANGE_LEVEL_TIGHT = 2;
+   */
+  TIGHT = 2,
+
+  /**
+   * @generated from enum value: CHANGE_LEVEL_MISSED = 3;
+   */
+  MISSED = 3,
+}
+
+/**
+ * Describes the enum kante.v1.ChangeLevel.
+ */
+export declare const ChangeLevelSchema: GenEnum<ChangeLevel>;
+
+/**
  * @generated from enum kante.v1.StopCover
  */
 export enum StopCover {
@@ -4893,31 +5289,6 @@ export enum Feed {
 export declare const FeedSchema: GenEnum<Feed>;
 
 /**
- * @generated from enum kante.v1.TimeMode
- */
-export enum TimeMode {
-  /**
-   * @generated from enum value: TIME_MODE_UNSPECIFIED = 0;
-   */
-  UNSPECIFIED = 0,
-
-  /**
-   * @generated from enum value: TIME_MODE_DEPART = 1;
-   */
-  DEPART = 1,
-
-  /**
-   * @generated from enum value: TIME_MODE_ARRIVE = 2;
-   */
-  ARRIVE = 2,
-}
-
-/**
- * Describes the enum kante.v1.TimeMode.
- */
-export declare const TimeModeSchema: GenEnum<TimeMode>;
-
-/**
  * @generated from service kante.v1.Engine
  */
 export declare const Engine: GenService<{
@@ -4986,6 +5357,14 @@ export declare const Engine: GenService<{
     output: typeof TripSchema;
   },
   /**
+   * @generated from rpc kante.v1.Engine.Refresh
+   */
+  refresh: {
+    methodKind: "unary";
+    input: typeof RefreshRequestSchema;
+    output: typeof RefreshResponseSchema;
+  },
+  /**
    * @generated from rpc kante.v1.Engine.GetFormation
    */
   getFormation: {
@@ -5032,22 +5411,6 @@ export declare const Engine: GenService<{
     methodKind: "unary";
     input: typeof MatchRequestSchema;
     output: typeof MatchResponseSchema;
-  },
-  /**
-   * @generated from rpc kante.v1.Engine.SaveShare
-   */
-  saveShare: {
-    methodKind: "unary";
-    input: typeof SharedJourneySchema;
-    output: typeof SaveShareResponseSchema;
-  },
-  /**
-   * @generated from rpc kante.v1.Engine.GetShare
-   */
-  getShare: {
-    methodKind: "unary";
-    input: typeof GetShareRequestSchema;
-    output: typeof SharedJourneySchema;
   },
 }>;
 

@@ -51,6 +51,7 @@ import com.google.protobuf.MessageLite
 import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.concurrent.CountDownLatch
 import kante.v1.Departure
 import kante.v1.DeparturesResponse
 import kante.v1.Line
@@ -92,111 +93,122 @@ class MapControlsAndAttributionLayoutTest {
 
     private val swissZone = ZoneId.of("Europe/Zurich")
     private val baseTime = (System.currentTimeMillis() / 1000L).toInt()
-    private val tramLine: Line = Line.newBuilder()
-        .setMode(Mode.MODE_TRAM)
-        .setCategory("T")
-        .setName("9")
-        .setOperator("BERNMOBIL")
-        .build()
+    private val tramLine: Line =
+        Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setName("9").setOperator("BERNMOBIL").build()
 
-    private val bern: Place = Place.newBuilder()
-        .setName("Bern")
-        .setId("st:Parentch:1:sloid:7000")
-        .setPos(coord(46.9487, 7.4392))
-        .setKind(PlaceKind.PLACE_KIND_STATION)
-        .addModes(Mode.MODE_RAIL)
-        .addModes(Mode.MODE_TRAM)
-        .build()
+    private val bern: Place =
+        Place.newBuilder()
+            .setName("Bern")
+            .setId("st:Parentch:1:sloid:7000")
+            .setPos(coord(46.9487, 7.4392))
+            .setKind(PlaceKind.PLACE_KIND_STATION)
+            .addModes(Mode.MODE_RAIL)
+            .addModes(Mode.MODE_TRAM)
+            .build()
 
-    private val wabern: Place = Place.newBuilder()
-        .setName("Wabern")
-        .setId("st:Parentch:1:sloid:7051")
-        .setPos(coord(46.9289, 7.4488))
-        .setKind(PlaceKind.PLACE_KIND_STATION)
-        .addModes(Mode.MODE_TRAM)
-        .build()
+    private val wabern: Place =
+        Place.newBuilder()
+            .setName("Wabern")
+            .setId("st:Parentch:1:sloid:7051")
+            .setPos(coord(46.9289, 7.4488))
+            .setKind(PlaceKind.PLACE_KIND_STATION)
+            .addModes(Mode.MODE_TRAM)
+            .build()
 
-    private fun boardQuay(stop: Place, label: String): Quay = Quay.newBuilder()
-        .setStationName(stop.name)
-        .setStationId(stop.id)
-        .setLabel(label)
-        .setId(stop.id.removePrefix("st:Parent") + ":0:" + label)
-        .setPos(stop.pos)
-        .setAccess(QuayAccess.QUAY_ACCESS_AUTONOMOUS)
-        .build()
+    private fun boardQuay(stop: Place, label: String): Quay =
+        Quay.newBuilder()
+            .setStationName(stop.name)
+            .setStationId(stop.id)
+            .setLabel(label)
+            .setId(stop.id.removePrefix("st:Parent") + ":0:" + label)
+            .setPos(stop.pos)
+            .setAccess(QuayAccess.QUAY_ACCESS_AUTONOMOUS)
+            .build()
 
-    private fun departuresReply(): DeparturesResponse = DeparturesResponse.newBuilder()
-        .setStation(bern)
-        .apply {
-            val quay = boardQuay(bern, "A")
-            addQuays(quay)
-            val dep = baseTime + 300
-            addDepartures(
-                Departure.newBuilder()
-                    .setTripId("tram-A")
+    private fun departuresReply(): DeparturesResponse =
+        DeparturesResponse.newBuilder()
+            .setStation(bern)
+            .apply {
+                val quay = boardQuay(bern, "A")
+                addQuays(quay)
+                val dep = baseTime + 300
+                addDepartures(
+                    Departure.newBuilder()
+                        .setTripId("tram-A")
+                        .setSeq(1)
+                        .setServiceDate(LocalDate.now(swissZone).toString())
+                        .setHeadsign("Wabern")
+                        .setQuayId(quay.id)
+                        .setDep(dep)
+                        .setAimedDep(dep - 120)
+                        .setLine(tramLine)
+                        .setLive(true),
+                )
+            }
+            .build()
+
+    private fun tramTrip(): Trip =
+        Trip.newBuilder()
+            .setTripId("tram-A")
+            .setServiceDate(LocalDate.now(swissZone).toString())
+            .setLine(tramLine)
+            .setHeadsign("Wabern")
+            .addCalls(
+                StopCall.newBuilder()
                     .setSeq(1)
-                    .setServiceDate(LocalDate.now(swissZone).toString())
-                    .setHeadsign("Wabern")
-                    .setQuayId(quay.id)
-                    .setDep(dep)
-                    .setAimedDep(dep - 120)
-                    .setLine(tramLine)
-                    .setLive(true),
+                    .setDep(baseTime + 300)
+                    .setAimedDep(baseTime + 180)
+                    .setLive(true)
+                    .setQuay(boardQuay(bern, "A")),
             )
-        }
-        .build()
+            .addCalls(
+                StopCall.newBuilder().setSeq(2).setArr(baseTime + 900).setQuay(boardQuay(wabern, "D")),
+            )
+            .build()
 
-    private fun tramTrip(): Trip = Trip.newBuilder()
-        .setTripId("tram-A")
-        .setServiceDate(LocalDate.now(swissZone).toString())
-        .setLine(tramLine)
-        .setHeadsign("Wabern")
-        .addCalls(
-            StopCall.newBuilder()
-                .setSeq(1)
-                .setDep(baseTime + 300)
-                .setAimedDep(baseTime + 180)
-                .setLive(true)
-                .setQuay(boardQuay(bern, "A")),
-        )
-        .addCalls(
-            StopCall.newBuilder()
-                .setSeq(2)
-                .setArr(baseTime + 900)
-                .setQuay(boardQuay(wabern, "D")),
-        )
-        .build()
+    private val over = CountDownLatch(1)
 
-    private fun offlineApi(): KanteClient = KanteClient(
-        http = OkHttpClient.Builder().addInterceptor { chain ->
-            val req = chain.request()
-            val body: MessageLite = when (val name = req.url.pathSegments.last()) {
-                "Departures" -> departuresReply()
-                "GetTrip" -> {
-                    val buf = Buffer()
-                    req.body!!.writeTo(buf)
-                    buf.skip(5)
-                    if (TripRequest.parseFrom(buf.readByteArray()).id == "tram-A") tramTrip()
-                    else throw IOException("Trip unavailable")
-                }
-                else -> throw IOException("Offline test has no fixture for $name")
-            }
-            val frame = Buffer()
-            fun emit(flag: Int, data: ByteArray) {
-                frame.writeByte(flag).writeInt(data.size).write(data)
-            }
-            emit(0, body.toByteArray())
-            emit(128, "grpc-status: 0\r\n".toByteArray())
-            Response.Builder()
-                .request(req)
-                .protocol(Protocol.HTTP_2)
-                .code(200)
-                .message("OK")
-                .header("Content-Type", "application/grpc-web+proto")
-                .body(frame.readByteArray().toResponseBody())
-                .build()
-        }.build(),
-    )
+    private fun offlineApi(): KanteClient =
+        KanteClient(
+            http =
+                OkHttpClient.Builder()
+                    .addInterceptor { chain ->
+                        val req = chain.request()
+                        val body: MessageLite =
+                            when (val name = req.url.pathSegments.last()) {
+                                "Departures" -> departuresReply()
+                                // The tests say themselves whether there are live vehicles.
+                                "StreamVehicles",
+                                "Vehicles" -> {
+                                    over.await()
+                                    throw IOException("The test is over")
+                                }
+                                "GetTrip" -> {
+                                    val buf = Buffer()
+                                    req.body!!.writeTo(buf)
+                                    buf.skip(5)
+                                    if (TripRequest.parseFrom(buf.readByteArray()).id == "tram-A") tramTrip()
+                                    else throw IOException("Trip unavailable")
+                                }
+                                else -> throw IOException("Offline test has no fixture for $name")
+                            }
+                        val frame = Buffer()
+                        fun emit(flag: Int, data: ByteArray) {
+                            frame.writeByte(flag).writeInt(data.size).write(data)
+                        }
+                        emit(0, body.toByteArray())
+                        emit(128, "grpc-status: 0\r\n".toByteArray())
+                        Response.Builder()
+                            .request(req)
+                            .protocol(Protocol.HTTP_2)
+                            .code(200)
+                            .message("OK")
+                            .header("Content-Type", "application/grpc-web+proto")
+                            .body(frame.readByteArray().toResponseBody())
+                            .build()
+                    }
+                    .build(),
+        )
 
     @Before
     fun setup() {
@@ -209,13 +221,14 @@ class MapControlsAndAttributionLayoutTest {
 
     @After
     fun tearDown() {
+        over.countDown()
         if (::model.isInitialized) model.home()
         if (::host.isInitialized) host.pause().stop().destroy()
     }
 
     private fun assertNoOverlap(aName: String, a: Rect, bName: String, b: Rect) {
-        val overlaps = a.left < b.right - 0.5f && a.right > b.left + 0.5f &&
-            a.top < b.bottom - 0.5f && a.bottom > b.top + 0.5f
+        val overlaps =
+            a.left < b.right - 0.5f && a.right > b.left + 0.5f && a.top < b.bottom - 0.5f && a.bottom > b.top + 0.5f
         assertFalse("$aName ($a) must not overlap $bName ($b)", overlaps)
     }
 
@@ -281,7 +294,8 @@ class MapControlsAndAttributionLayoutTest {
             ),
         )
 
-        // JourneyProgressPill (54dp) preserves 76dp; alt-settings collapsed pill (46dp) preserves 66dp and scales at 1.3x.
+        // JourneyProgressPill (54dp) preserves 76dp; alt-settings collapsed pill (46dp) preserves 66dp and scales at
+        // 1.3x.
         assertEquals(
             MapControlsPlacement(top = 76.dp, warningSharesBand = false),
             resolveMapControlsTop(
@@ -314,26 +328,27 @@ class MapControlsAndAttributionLayoutTest {
         )
 
         // Separate column, side-by-side planner, and boarding/no-bar keep 12dp top inset.
-        for (placement in listOf(
-            resolveMapControlsTop(
-                topBarVisible = true,
-                separateColumn = true,
-                sharesHorizontalSpan = true,
-                barHeight = 204.dp,
-            ),
-            resolveMapControlsTop(
-                topBarVisible = true,
-                separateColumn = false,
-                sharesHorizontalSpan = false,
-                barHeight = 148.dp,
-            ),
-            resolveMapControlsTop(
-                topBarVisible = false,
-                separateColumn = false,
-                sharesHorizontalSpan = true,
-                barHeight = 204.dp,
-            ),
-        )) {
+        for (placement in
+            listOf(
+                resolveMapControlsTop(
+                    topBarVisible = true,
+                    separateColumn = true,
+                    sharesHorizontalSpan = true,
+                    barHeight = 204.dp,
+                ),
+                resolveMapControlsTop(
+                    topBarVisible = true,
+                    separateColumn = false,
+                    sharesHorizontalSpan = false,
+                    barHeight = 148.dp,
+                ),
+                resolveMapControlsTop(
+                    topBarVisible = false,
+                    separateColumn = false,
+                    sharesHorizontalSpan = true,
+                    barHeight = 204.dp,
+                ),
+            )) {
             assertEquals(MapControlsPlacement(top = 12.dp, warningSharesBand = false), placement)
         }
 
@@ -358,7 +373,8 @@ class MapControlsAndAttributionLayoutTest {
             ),
         )
 
-        // Short portrait phone where popover reaches up into expanded planner hides rather than clipping behind popover.
+        // Short portrait phone where popover reaches up into expanded planner hides rather than clipping behind
+        // popover.
         assertEquals(
             MapAttributionPlacement.Hidden,
             resolveMapAttributionPlacement(
@@ -374,7 +390,8 @@ class MapControlsAndAttributionLayoutTest {
             ),
         )
 
-        // Sheet covering most of map (32dp visible strip above sheet) retains attribution in both closed & layers-open states.
+        // Sheet covering most of map (32dp visible strip above sheet) retains attribution in both closed & layers-open
+        // states.
         assertEquals(
             MapAttributionPlacement.BottomStart,
             resolveMapAttributionPlacement(
@@ -434,14 +451,16 @@ class MapControlsAndAttributionLayoutTest {
         ui.waitForIdle()
 
         fun assertControlsClearCard(label: String, expectWarning: Boolean) {
-            val cardBounds = ui.onNodeWithTag("vehicle-card").assertIsDisplayed()
-                .fetchSemanticsNode().boundsInRoot
-            val tripDetailsBounds = ui.onNodeWithText("Trip details").assertIsDisplayed()
-                .fetchSemanticsNode().boundsInRoot
-            val moreBounds = ui.onNodeWithContentDescription("More").assertIsDisplayed()
-                .fetchSemanticsNode().boundsInRoot
-            val locateBounds = ui.onNodeWithContentDescription("Show my location").assertIsDisplayed()
-                .fetchSemanticsNode().boundsInRoot
+            val cardBounds = ui.onNodeWithTag("vehicle-card").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val tripDetailsBounds =
+                ui.onNodeWithText("Trip details").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val moreBounds =
+                ui.onNodeWithContentDescription("More").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val locateBounds =
+                ui.onNodeWithContentDescription("Show my location")
+                    .assertIsDisplayed()
+                    .fetchSemanticsNode()
+                    .boundsInRoot
 
             assertTrue(
                 "$label: More (${moreBounds.top}) must sit below VehicleExplorerCard (${cardBounds.bottom}) + gap",
@@ -456,10 +475,11 @@ class MapControlsAndAttributionLayoutTest {
             assertNoOverlap("$label More", moreBounds, "$label Trip details", tripDetailsBounds)
             assertNoOverlap("$label Locate", locateBounds, "$label Trip details", tripDetailsBounds)
             if (expectWarning) {
-                val warningBounds = ui.onNodeWithText("Live vehicles are unavailable")
-                    .assertIsDisplayed()
-                    .fetchSemanticsNode()
-                    .boundsInRoot
+                val warningBounds =
+                    ui.onNodeWithText("Live vehicles are unavailable")
+                        .assertIsDisplayed()
+                        .fetchSemanticsNode()
+                        .boundsInRoot
                 assertTrue(
                     "$label: More (${moreBounds.top}) must clear warning (${warningBounds.bottom})",
                     moreBounds.top >= warningBounds.bottom + 4f,
@@ -519,12 +539,10 @@ class MapControlsAndAttributionLayoutTest {
         ui.waitForIdle()
 
         openTramFollowCard()
-        val cardBounds = ui.onNodeWithTag("vehicle-card").assertIsDisplayed()
-            .fetchSemanticsNode().boundsInRoot
-        val moreBounds = ui.onNodeWithContentDescription("More").assertIsDisplayed()
-            .fetchSemanticsNode().boundsInRoot
-        val locateBounds = ui.onNodeWithContentDescription("Show my location").assertIsDisplayed()
-            .fetchSemanticsNode().boundsInRoot
+        val cardBounds = ui.onNodeWithTag("vehicle-card").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val moreBounds = ui.onNodeWithContentDescription("More").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val locateBounds =
+            ui.onNodeWithContentDescription("Show my location").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
 
         assertTrue("Wide card should stay constrained to start column (<=430dp)", cardBounds.width <= 430f)
         assertTrue(
@@ -541,9 +559,10 @@ class MapControlsAndAttributionLayoutTest {
 
     @Test
     fun relocatedAttributionReusesMapAttributionAndRetainsStationCredits() {
-        val mapState = SantiagoMapState(Bundle()).apply {
-            stationCredits = listOf("© SBB CFF FFS · Bern 3D", "© Stadt Bern")
-        }
+        val mapState =
+            SantiagoMapState(Bundle()).apply {
+                stationCredits = listOf("© SBB CFF FFS · Bern 3D", "© Stadt Bern")
+            }
         model.settings.update(model.settings.prefs.copy(alternativeSettings = true))
         host.get().setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
@@ -561,10 +580,11 @@ class MapControlsAndAttributionLayoutTest {
 
         val attrNode = ui.onNodeWithTag(RELOCATED_ATTRIBUTION_TAG, useUnmergedTree = true).assertIsDisplayed()
         val attrBounds = attrNode.fetchSemanticsNode().boundsInRoot
-        val popoverBounds = ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true)
-            .assertIsDisplayed()
-            .fetchSemanticsNode()
-            .boundsInRoot
+        val popoverBounds =
+            ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true)
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
         assertTrue("Relocated attribution must preserve 40dp touch target height", attrBounds.height >= 39.5f)
         assertTrue(
             "Relocated attribution (${attrBounds.bottom}) must stay above popover (${popoverBounds.top})",
@@ -623,9 +643,10 @@ class MapControlsAndAttributionLayoutTest {
     @Test
     @Config(qualifiers = "w320dp-h568dp-mdpi")
     fun shortPhoneMapLayersKeepsRelocatedAttributionClearOfSearchAndPopover() {
-        val mapState = SantiagoMapState(Bundle()).apply {
-            stationCredits = listOf("© SBB CFF FFS · Short screen")
-        }
+        val mapState =
+            SantiagoMapState(Bundle()).apply {
+                stationCredits = listOf("© SBB CFF FFS · Short screen")
+            }
         model.settings.update(model.settings.prefs.copy(alternativeSettings = true))
         host.get().setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
@@ -638,17 +659,17 @@ class MapControlsAndAttributionLayoutTest {
         }
         ui.waitForIdle()
 
-        val searchBounds = ui.onNodeWithText("Search places").assertIsDisplayed()
-            .fetchSemanticsNode().boundsInRoot
+        val searchBounds = ui.onNodeWithText("Search places").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         ui.onNodeWithContentDescription("Maps").performClick()
         ui.waitForIdle()
 
         val attrNode = ui.onNodeWithTag(RELOCATED_ATTRIBUTION_TAG, useUnmergedTree = true).assertIsDisplayed()
         val attrBounds = attrNode.fetchSemanticsNode().boundsInRoot
-        val popoverBounds = ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true)
-            .assertIsDisplayed()
-            .fetchSemanticsNode()
-            .boundsInRoot
+        val popoverBounds =
+            ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true)
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
         assertTrue(
             "Short phone relocated attribution (${attrBounds.top}) must sit below search pill (${searchBounds.bottom})",
             attrBounds.top >= searchBounds.bottom - 1f,
@@ -673,9 +694,10 @@ class MapControlsAndAttributionLayoutTest {
     @Test
     @Config(qualifiers = "w840dp-h412dp-land-mdpi")
     fun wideLandscapeMapLayersKeepsBottomAttributionClickableAboveDismissScrim() {
-        val mapState = SantiagoMapState(Bundle()).apply {
-            stationCredits = listOf("© SBB CFF FFS · Wide 3D")
-        }
+        val mapState =
+            SantiagoMapState(Bundle()).apply {
+                stationCredits = listOf("© SBB CFF FFS · Wide 3D")
+            }
         model.settings.update(model.settings.prefs.copy(alternativeSettings = true))
         host.get().setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
@@ -695,10 +717,11 @@ class MapControlsAndAttributionLayoutTest {
         ui.onNodeWithTag(RELOCATED_ATTRIBUTION_TAG, useUnmergedTree = true).assertDoesNotExist()
         val bottomAttrNode = ui.onNodeWithTag(BOTTOM_ATTRIBUTION_TAG, useUnmergedTree = true).assertIsDisplayed()
         val bottomAttrBounds = bottomAttrNode.fetchSemanticsNode().boundsInRoot
-        val popoverBounds = ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true)
-            .assertIsDisplayed()
-            .fetchSemanticsNode()
-            .boundsInRoot
+        val popoverBounds =
+            ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true)
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
         assertNoOverlap("Wide bottom attribution", bottomAttrBounds, "Map layers popover", popoverBounds)
         assertEquals(
             "Exactly one bottom attribution label must exist for TalkBack",

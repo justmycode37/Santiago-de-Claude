@@ -10,7 +10,8 @@ import Testing
 @Suite struct DecodeSafetyTests {
     private static let cell = BuildingCell(BuildingSets.built.sets[0], 1320, 1630)
     private static func b3dmFixture() throws -> Data {
-        try Data(contentsOf: RepoFiles.root.appendingPathComponent("shared/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm"))
+        try Data(contentsOf: RepoFiles.root
+            .appendingPathComponent("shared/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm"))
     }
 
     private struct SplitMix: RandomNumberGenerator {
@@ -28,13 +29,17 @@ import Testing
     private static func extractDraco(_ b3dm: Data) throws -> [(data: Data, position: Int, batch: Int?)] {
         var out: [(Data, Int, Int?)] = []
         b3dm.withUnsafeBytes { b in
-            func word(_ at: Int) -> Int { Int(UInt32(littleEndian: b.loadUnaligned(fromByteOffset: at, as: UInt32.self))) }
+            func word(_ at: Int)
+                -> Int
+            {
+                Int(UInt32(littleEndian: b.loadUnaligned(fromByteOffset: at, as: UInt32.self)))
+            }
             guard b.count >= 28 else { return }
             let s0 = word(12), s1 = word(16), s2 = word(20), s3 = word(24)
             let glb = 28 + s0 + s1 + s2 + s3
             guard glb + 20 <= b.count else { return }
             let jLen = word(glb + 12)
-            let jData = Data(b[(glb + 20)..<(glb + 20 + jLen)])
+            let jData = Data(b[(glb + 20) ..< (glb + 20 + jLen)])
             let binAt = glb + 20 + jLen
             guard binAt + 8 <= b.count else { return }
             let binLen = word(binAt)
@@ -44,15 +49,16 @@ import Testing
                   let meshes = json["meshes"] as? [[String: Any]] else { return }
             for mesh in meshes {
                 for p in mesh["primitives"] as? [[String: Any]] ?? [] {
-                    guard let ext = (p["extensions"] as? [String: Any])?["KHR_draco_mesh_compression"] as? [String: Any],
-                          let bv = ext["bufferView"] as? Int, bv >= 0, bv < views.count,
-                          let attrs = ext["attributes"] as? [String: Int],
-                          let pos = attrs["POSITION"] else { continue }
+                    guard let ext =
+                        (p["extensions"] as? [String: Any])?["KHR_draco_mesh_compression"] as? [String: Any],
+                        let bv = ext["bufferView"] as? Int, bv >= 0, bv < views.count,
+                        let attrs = ext["attributes"] as? [String: Int],
+                        let pos = attrs["POSITION"] else { continue }
                     let v = views[bv]
                     let off = v["byteOffset"] as? Int ?? 0
                     let len = v["byteLength"] as? Int ?? 0
                     guard off >= 0, len > 0, off + len <= binLen, binStart + off + len <= b.count else { continue }
-                    let slice = Data(b[(binStart + off)..<(binStart + off + len)])
+                    let slice = Data(b[(binStart + off) ..< (binStart + off + len)])
                     out.append((slice, pos, attrs["_BATCHID"]))
                 }
             }
@@ -62,7 +68,12 @@ import Testing
     }
 
     private static func checkDraco(_ bytes: [UInt8], position: Int, batch: Int?) {
-        let decoded = bytes.withUnsafeBytes { try? DracoMesh($0, position: position, batch: batch, isolateAllocations: true) }
+        let decoded = bytes.withUnsafeBytes { try? DracoMesh(
+            $0,
+            position: position,
+            batch: batch,
+            isolateAllocations: true
+        ) }
         if let m = decoded {
             let vCount = m.positions.count / 3
             #expect(m.positions.count % 3 == 0 && vCount > 0)
@@ -93,29 +104,30 @@ import Testing
         for (raw, pos, batch) in buffers {
             let good = [UInt8](raw)
             // Sanity: real buffer decodes cleanly.
-            let ok = try good.withUnsafeBytes { try DracoMesh($0, position: pos, batch: batch, isolateAllocations: true) }
+            let ok = try good
+                .withUnsafeBytes { try DracoMesh($0, position: pos, batch: batch, isolateAllocations: true) }
             #expect(!ok.positions.isEmpty && !ok.corners.isEmpty)
 
             // 1. Cut at every header length, strided interior lengths, and every tail length.
             let headEnd = min(good.count, 256)
-            for n in 0..<headEnd { Self.checkDraco(Array(good.prefix(n)), position: pos, batch: batch) }
+            for n in 0 ..< headEnd { Self.checkDraco(Array(good.prefix(n)), position: pos, batch: batch) }
             for n in stride(from: headEnd, to: max(headEnd, good.count - 64), by: 19) {
                 Self.checkDraco(Array(good.prefix(n)), position: pos, batch: batch)
             }
-            for n in max(0, good.count - 64)..<good.count {
+            for n in max(0, good.count - 64) ..< good.count {
                 Self.checkDraco(Array(good.prefix(n)), position: pos, batch: batch)
             }
 
             // 2. Seeded single- and multi-byte flips across the Draco bitstream.
-            for _ in 0..<400 {
+            for _ in 0 ..< 400 {
                 var bad = good
-                let flips = Int.random(in: 1...8, using: &rng)
-                for _ in 0..<flips {
-                    let at = Int.random(in: 0..<bad.count, using: &rng)
-                    bad[at] ^= UInt8.random(in: 1...255, using: &rng)
+                let flips = Int.random(in: 1 ... 8, using: &rng)
+                for _ in 0 ..< flips {
+                    let at = Int.random(in: 0 ..< bad.count, using: &rng)
+                    bad[at] ^= UInt8.random(in: 1 ... 255, using: &rng)
                 }
                 if Bool.random(using: &rng) {
-                    let cut = Int.random(in: 1..<bad.count, using: &rng)
+                    let cut = Int.random(in: 1 ..< bad.count, using: &rng)
                     bad.removeLast(cut)
                 }
                 Self.checkDraco(bad, position: pos, batch: batch)
@@ -131,22 +143,22 @@ import Testing
                 [0x00],
                 [0xff],
             ]
-            for off in 11..<min(good.count, 96) {
+            for off in 11 ..< min(good.count, 96) {
                 for hv in hugeVarints where off + hv.count <= good.count {
                     var bad = good
-                    for k in 0..<hv.count { bad[off + k] = hv[k] }
+                    for k in 0 ..< hv.count { bad[off + k] = hv[k] }
                     Self.checkDraco(bad, position: pos, batch: batch)
                 }
             }
 
             // 4. Random garbage and valid-magic random payloads.
             let dracoMagic: [UInt8] = [0x44, 0x52, 0x41, 0x43, 0x4f, 2, 2, 1, 1, 0, 0]
-            for i in 0..<100 {
-                let len = Int.random(in: 0...256, using: &rng)
+            for i in 0 ..< 100 {
+                let len = Int.random(in: 0 ... 256, using: &rng)
                 var garbage = [UInt8](repeating: 0, count: len)
-                for j in 0..<len { garbage[j] = UInt8.random(in: 0...255, using: &rng) }
+                for j in 0 ..< len { garbage[j] = UInt8.random(in: 0 ... 255, using: &rng) }
                 if i % 2 == 0, len >= dracoMagic.count {
-                    for j in 0..<dracoMagic.count { garbage[j] = dracoMagic[j] }
+                    for j in 0 ..< dracoMagic.count { garbage[j] = dracoMagic[j] }
                 }
                 Self.checkDraco(garbage, position: pos, batch: batch)
             }
@@ -160,47 +172,59 @@ import Testing
 
         // 1. Truncations across b3dm header, JSON tables, GLB header, and tail.
         let headEnd = min(good.count, 160)
-        for n in 0..<headEnd { Self.checkBuilding(Data(good.prefix(n))) }
+        for n in 0 ..< headEnd { Self.checkBuilding(Data(good.prefix(n))) }
         for n in stride(from: headEnd, to: max(headEnd, good.count - 64), by: 73) {
             Self.checkBuilding(Data(good.prefix(n)))
         }
-        for n in max(0, good.count - 64)..<good.count {
+        for n in max(0, good.count - 64) ..< good.count {
             Self.checkBuilding(Data(good.prefix(n)))
         }
 
         // 2. Huge counts and offsets in b3dm header (byteLength, s0, s1, s2, s3) and GLB chunk headers.
         let hugeWords: [UInt32] = [0, 1, 0x0010_0000, 0x7fff_ffff, 0x8000_0000, 0xffff_fff0, 0xffff_ffff]
-        let s0 = Int(UInt32(littleEndian: raw.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 12, as: UInt32.self) }))
-        let s1 = Int(UInt32(littleEndian: raw.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 16, as: UInt32.self) }))
-        let s2 = Int(UInt32(littleEndian: raw.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 20, as: UInt32.self) }))
-        let s3 = Int(UInt32(littleEndian: raw.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 24, as: UInt32.self) }))
+        let s0 =
+            Int(UInt32(littleEndian: raw.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 12, as: UInt32.self) }))
+        let s1 =
+            Int(UInt32(littleEndian: raw.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 16, as: UInt32.self) }))
+        let s2 =
+            Int(UInt32(littleEndian: raw.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 20, as: UInt32.self) }))
+        let s3 =
+            Int(UInt32(littleEndian: raw.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 24, as: UInt32.self) }))
         let glbAt = 28 + s0 + s1 + s2 + s3
-        let jLen = Int(UInt32(littleEndian: raw.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: glbAt + 12, as: UInt32.self) }))
+        let jLen = Int(UInt32(littleEndian: raw.withUnsafeBytes { $0.loadUnaligned(
+            fromByteOffset: glbAt + 12,
+            as: UInt32.self
+        ) }))
         let binAt = glbAt + 20 + jLen
         let headerOffsets = [8, 12, 16, 20, 24, glbAt + 8, glbAt + 12, binAt]
         for off in headerOffsets where off + 4 <= good.count {
             for w in hugeWords {
                 var bad = good
                 withUnsafeBytes(of: w.littleEndian) { src in
-                    for k in 0..<4 { bad[off + k] = src[k] }
+                    for k in 0 ..< 4 { bad[off + k] = src[k] }
                 }
                 Self.checkBuilding(Data(bad))
             }
         }
 
         // 3. Seeded byte flips across the entire b3dm file.
-        for _ in 0..<300 {
+        for _ in 0 ..< 300 {
             var bad = good
-            let flips = Int.random(in: 1...8, using: &rng)
-            for _ in 0..<flips {
-                let at = Int.random(in: 0..<bad.count, using: &rng)
-                bad[at] ^= UInt8.random(in: 1...255, using: &rng)
+            let flips = Int.random(in: 1 ... 8, using: &rng)
+            for _ in 0 ..< flips {
+                let at = Int.random(in: 0 ..< bad.count, using: &rng)
+                bad[at] ^= UInt8.random(in: 1 ... 255, using: &rng)
             }
             Self.checkBuilding(Data(bad))
         }
 
         // 4. Hostile JSON/glTF structures (huge bufferView offsets/lengths, integer overflows, malformed escapes).
-        func wrapB3DM(ft: String = #"{"RTC_CENTER":[4300000,600000,4600000]}"#, bt: String = "{}", gltf: String, bin: [UInt8] = []) -> Data {
+        func wrapB3DM(
+            ft: String = #"{"RTC_CENTER":[4300000,600000,4600000]}"#,
+            bt: String = "{}",
+            gltf: String,
+            bin: [UInt8] = []
+        ) -> Data {
             func pad4(_ s: String) -> [UInt8] {
                 var b = [UInt8](s.utf8)
                 while b.count % 4 != 0 { b.append(0x20) }
@@ -238,7 +262,10 @@ import Testing
             #"{"unterminated":"abc\"#,
             #"{"badUnicode":"\u12"}"#,
         ]
-        for g in hostileGLTFs { Self.checkBuilding(wrapB3DM(gltf: g, bin: [0x44, 0x52, 0x41, 0x43, 0x4f, 2, 2, 1, 1, 0, 0, 0])) }
+        for g in hostileGLTFs { Self.checkBuilding(wrapB3DM(
+            gltf: g,
+            bin: [0x44, 0x52, 0x41, 0x43, 0x4f, 2, 2, 1, 1, 0, 0, 0]
+        )) }
         Self.checkBuilding(wrapB3DM(ft: #"{"RTC_CENTER":[1e300,1e300,1e300]}"#, gltf: "{}"))
         Self.checkBuilding(wrapB3DM(bt: #"{"gml:id":["\uD800\u12","#, gltf: "{}"))
     }
@@ -255,13 +282,15 @@ import Testing
         withUnsafeBytes(of: v.littleEndian) { Array($0) }
     }
 
-    private func leF32(_ v: Float) -> [UInt8] { le32(v.bitPattern) }
+    private func leF32(_ v: Float) -> [UInt8] {
+        le32(v.bitPattern)
+    }
 
     /// Packs `walk=0` plain edgebreaker step codes (C=0: 1 bit `0`; S=1, L=3, R=5, E=7: 3 bits LSB-first).
     private func packPlainSteps(_ steps: [Int]) -> [UInt8] {
         var out: [UInt8] = [], bitPos = 0
         func put(_ val: Int, _ bits: Int) {
-            for b in 0..<bits {
+            for b in 0 ..< bits {
                 let idx = bitPos >> 3
                 if idx >= out.count { out.append(0) }
                 if (val >> b) & 1 != 0 { out[idx] |= UInt8(1 << (bitPos & 7)) }
@@ -319,7 +348,7 @@ import Testing
         b += varint(stepBytes.count)
         b += stepBytes
         b += encodeDracoFlags(Array(repeating: startsZeroProb < 128, count: max(1, faces)), zero: 128)
-        for _ in 0..<seams {
+        for _ in 0 ..< seams {
             b += encodeDracoFlags(Array(repeating: seamZeroProb < 128, count: max(1, faces * 3)), zero: 128)
         }
 
@@ -350,7 +379,12 @@ import Testing
         return b
     }
 
-    private func wrapB3DM(ft: String = #"{"RTC_CENTER":[4300000,600000,4600000]}"#, bt: String = "{}", gltf: String, bin: [UInt8]) -> Data {
+    private func wrapB3DM(
+        ft: String = #"{"RTC_CENTER":[4300000,600000,4600000]}"#,
+        bt: String = "{}",
+        gltf: String,
+        bin: [UInt8]
+    ) -> Data {
         func pad4(_ s: String) -> [UInt8] {
             var b = [UInt8](s.utf8)
             while b.count % 4 != 0 { b.append(0x20) }
@@ -384,18 +418,28 @@ import Testing
             byDegree: false, prefixSkippedRansLen: 12,
             posCoding: 0, posType: 5, posPayload: tri1Raw
         )
-        let mSkip = try skippedMode1.withUnsafeBytes { try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
+        let mSkip = try skippedMode1.withUnsafeBytes { try DracoMesh(
+            $0,
+            position: 0,
+            batch: nil,
+            isolateAllocations: true
+        ) }
         #expect(mSkip.positions.count == 9 && mSkip.corners.count == 3)
 
         // 2. Valid walk=0 + seam-parted (`parted()`) + order(byDegree: false) on 2-face strip (E, R) with all seam edges split.
         // Without seam split: 4 vertices; with seam split across shared edge: 6 parted vertices (cornerCount = 6).
-        let sixPts = (0..<18).flatMap { le32(UInt32($0)) }
+        let sixPts = (0 ..< 18).flatMap { le32(UInt32($0)) }
         let partedMesh = makeWalk0Draco(
             written: 4, faces: 2, steps: [7, 5],
             seams: 1, seamZeroProb: 1, cornerParted: true, byDegree: false,
             posCoding: 0, posType: 5, posPayload: sixPts
         )
-        let mParted = try partedMesh.withUnsafeBytes { try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
+        let mParted = try partedMesh.withUnsafeBytes { try DracoMesh(
+            $0,
+            position: 0,
+            batch: nil,
+            isolateAllocations: true
+        ) }
         #expect(mParted.corners.count == 6 && mParted.positions.count >= 12)
 
         // 3. Valid lut64 (length = 10 => bits = 15 => 32768-entry UInt64 LUT) on POSITION attribute.
@@ -406,7 +450,8 @@ import Testing
             byDegree: false, posCoding: 2, posType: 9,
             posPayload: lut64Payload, posPostBytes: lut64Post
         )
-        let mLut64 = try lut64Mesh.withUnsafeBytes { try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
+        let mLut64 = try lut64Mesh
+            .withUnsafeBytes { try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
         #expect(mLut64.positions == [1, 2, 3, 1, 2, 3, 1, 2, 3])
 
         // 4. plainNumbers float type 9 including NaN and ±Inf (must never trap on Double/Float -> Int32).
@@ -420,17 +465,22 @@ import Testing
             byDegree: true, posCoding: 0, posType: 9,
             posPayload: weirdFloats.flatMap { le32($0) }
         )
-        let mPlainF = try plainFloatMesh.withUnsafeBytes { try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
+        let mPlainF = try plainFloatMesh.withUnsafeBytes { try DracoMesh(
+            $0,
+            position: 0,
+            batch: nil,
+            isolateAllocations: true
+        ) }
         #expect(mPlainF.positions.count == 9)
 
         // 5. Crafted walk=0 + seam-parted meshes exercising `Step.c`/`Step.s`/`Step.r`/`Step.l` and `parted()`
         //    paths (both wanted and unwanted decoders) under `isolateAllocations: true`.
         let craftedStepSeqs: [[Int]] = [
-            [7, 5, 3, 0],       // E, R, L, C
-            [7, 5, 5, 0],       // E, R, R, C
-            [7, 7, 1, 5, 0],    // E, E, S, R, C
+            [7, 5, 3, 0], // E, R, L, C
+            [7, 5, 5, 0], // E, R, R, C
+            [7, 7, 1, 5, 0], // E, E, S, R, C
             [7, 5, 7, 1, 0, 0], // E, R, E, S, C, C
-            [7, 3, 3, 3, 0],    // E, L, L, L, C
+            [7, 3, 3, 3, 0], // E, L, L, L, C
             [7, 5, 5, 5, 0, 5], // E, R, R, R, C, R
         ]
         for seq in craftedStepSeqs {
@@ -449,7 +499,7 @@ import Testing
                         )
                         Self.checkDraco(crafted, position: 0, batch: nil)
                         Self.checkDraco(crafted, position: 99, batch: nil)
-                        for i in 11..<min(crafted.count, 48) {
+                        for i in 11 ..< min(crafted.count, 48) {
                             var bad = crafted
                             bad[i] ^= 0xff
                             Self.checkDraco(bad, position: 0, batch: nil)
@@ -465,11 +515,11 @@ import Testing
         // 6. Cuts and seeded byte flips across all synthetic fixtures under isolateAllocations = true.
         var rng = SplitMix(state: 0xD1AC_0404_CAFE_BABE)
         for fixture in [skippedMode1, partedMesh, lut64Mesh, plainFloatMesh] {
-            for n in 0..<fixture.count { Self.checkDraco(Array(fixture.prefix(n)), position: 0, batch: nil) }
-            for _ in 0..<200 {
+            for n in 0 ..< fixture.count { Self.checkDraco(Array(fixture.prefix(n)), position: 0, batch: nil) }
+            for _ in 0 ..< 200 {
                 var bad = fixture
-                for _ in 0..<Int.random(in: 1...5, using: &rng) {
-                    bad[Int.random(in: 0..<bad.count, using: &rng)] ^= UInt8.random(in: 1...255, using: &rng)
+                for _ in 0 ..< Int.random(in: 1 ... 5, using: &rng) {
+                    bad[Int.random(in: 0 ..< bad.count, using: &rng)] ^= UInt8.random(in: 1 ... 255, using: &rng)
                 }
                 Self.checkDraco(bad, position: 0, batch: nil)
             }
@@ -512,11 +562,14 @@ import Testing
         //    previously segfaulted even WITHOUT ASan on K=400, M=100 (and overflows ASan immediately on K=1, M=1).
         func makeClosingOverflow(k: Int, m: Int) -> [UInt8] {
             var steps: [Int] = []
-            for _ in 0..<k { steps += [7, 5, 5] }
-            for _ in 0..<m { steps.append(7) }
+            for _ in 0 ..< k { steps += [7, 5, 5] }
+            for _ in 0 ..< m { steps.append(7) }
             let faces = steps.count + k
             let stepBytes = packPlainSteps(steps)
-            let startFlags = encodeDracoFlags(Array(repeating: false, count: m) + Array(repeating: true, count: k), zero: 128)
+            let startFlags = encodeDracoFlags(
+                Array(repeating: false, count: m) + Array(repeating: true, count: k),
+                zero: 128
+            )
             var b: [UInt8] = [0x44, 0x52, 0x41, 0x43, 0x4f, 2, 2, 1, 1, 0, 0, 0]
             b += varint(faces * 3) + varint(faces) + [1] + varint(steps.count) + varint(0) + varint(0)
             b += varint(stepBytes.count) + stepBytes + startFlags + [0, 1, 1]
@@ -539,7 +592,12 @@ import Testing
             posCoding: 0, posType: 5, posPayload: [UInt8](repeating: 0, count: 144)
         )
         #expect(throws: DracoMesh.Failure.self) {
-            try closingNonTriangle.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
+            try closingNonTriangle.withUnsafeBytes { _ = try DracoMesh(
+                $0,
+                position: 0,
+                batch: nil,
+                isolateAllocations: true
+            ) }
         }
 
         // B. `newPoint` guard (`m.points < most`): written=2, splits=0 => most=2, Step.e tries to allocate 3 points.
@@ -548,7 +606,12 @@ import Testing
             posCoding: 0, posType: 5, posPayload: [UInt8](repeating: 0, count: 36)
         )
         #expect(throws: DracoMesh.Failure.self) {
-            try newPointOverflow.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
+            try newPointOverflow.withUnsafeBytes { _ = try DracoMesh(
+                $0,
+                position: 0,
+                batch: nil,
+                isolateAllocations: true
+            ) }
         }
 
         // C. Closing-loop face-cap guard (`made < faces`): single triangle [7] has a valid 3-gon boundary (`p == before(a)` passes),
@@ -558,7 +621,8 @@ import Testing
             posCoding: 0, posType: 5, posPayload: [UInt8](repeating: 0, count: 36)
         )
         #expect(throws: DracoMesh.Failure.self) {
-            try closingFaceCap.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
+            try closingFaceCap
+                .withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
         }
 
         // D. `Step.s` + seam-parted (`order(byDegree: true/false)`): exercises Step.s vertex merge and parted traversal.
@@ -583,7 +647,8 @@ import Testing
             posPayload: [UInt8(bitPattern: Int8(-2)), 0, 4, 1, 2, 3, 4]
         )
         #expect(throws: DracoMesh.Failure.self) {
-            try rawZigzagShort.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
+            try rawZigzagShort
+                .withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
         }
         let rawZigzagBadSize = makeWalk0Draco(
             written: 3, faces: 1, steps: [7],
@@ -591,13 +656,19 @@ import Testing
             posPayload: [UInt8(bitPattern: Int8(-2)), 0, 5] + [UInt8](repeating: 0, count: 64)
         )
         #expect(throws: DracoMesh.Failure.self) {
-            try rawZigzagBadSize.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
+            try rawZigzagBadSize.withUnsafeBytes { _ = try DracoMesh(
+                $0,
+                position: 0,
+                batch: nil,
+                isolateAllocations: true
+            ) }
         }
 
         // F. `predict` method-4 crease guard (`uIdx + foundN <= crLen`):
         //    3 adjacent faces [7, 5, 5] (E, R, R) => 5 vertices; vertices 3 and 4 each find 1 parallelogram (`foundN=1`),
         //    so `u0` reads `cr0[0]` then `cr0[1]` past the 1-byte `cr0` allocation (`cn0=0`) -> ASan overflow without the guard.
-        var method4Payload: [UInt8] = [4, 1, 0, 1] + [UInt8](repeating: 0, count: 15) // method=4, wrap=1, compressed=0, size=1, 15 deltas
+        var method4Payload: [UInt8] = [4, 1, 0, 1] +
+            [UInt8](repeating: 0, count: 15) // method=4, wrap=1, compressed=0, size=1, 15 deltas
         method4Payload += [0, 0, 0, 0] // cn0=0, cn1=0, cn2=0, cn3=0 (too short for two foundN=1 queries!)
         method4Payload += le32(0) + le32(100) // low=0, high=100
         let method4Post = leF32(0) + leF32(0) + leF32(0) + leF32(10) + [10]
@@ -606,15 +677,24 @@ import Testing
             posCoding: 2, posType: 9, posPayload: method4Payload, posPostBytes: method4Post
         )
         #expect(throws: DracoMesh.Failure.self) {
-            try method4CreaseOverflow.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
+            try method4CreaseOverflow.withUnsafeBytes { _ = try DracoMesh(
+                $0,
+                position: 0,
+                batch: nil,
+                isolateAllocations: true
+            ) }
         }
     }
 
     /// Finding 2: every Double -> Int conversion in `BuildingRoofs` must guard NaN, ±Inf, and 1e20 (traps in `sampleGrid` without fix!).
     @Test func buildingRoofsHandlesNonFiniteAndHugeCoordinates() throws {
         func makeRoofs(_ tris: [(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)]) throws -> BuildingRoofs {
-            let xyz = tris.flatMap { [$0.0, $0.1, $0.2] }, corners = (0..<xyz.count).map(Int32.init)
-            return try xyz.withUnsafeBufferPointer { xp in try corners.withUnsafeBufferPointer { cp in try BuildingRoofs(xyz: xp, corners: cp) } }
+            let xyz = tris.flatMap { [$0.0, $0.1, $0.2] }, corners = (0 ..< xyz.count).map(Int32.init)
+            return try xyz
+                .withUnsafeBufferPointer { xp in try corners.withUnsafeBufferPointer { cp in try BuildingRoofs(
+                    xyz: xp,
+                    corners: cp
+                ) } }
         }
         let roof = try makeRoofs([
             (SIMD3(0.0, 0.0, 10.0), SIMD3(10.0, 0.0, 10.0), SIMD3(0.0, 10.0, 10.0)),
@@ -648,7 +728,9 @@ import Testing
     /// under a horizontal slab at z = 15 (centroid z ≈ 6.3 < 15 < 20): uphill corner MUST keep `foot = true` (red without fix!).
     @Test func buildingMeshSlopedWallFootUnderIntermediateSlab() throws {
         // Coordinates in tenths of a metre (node matrix scales by 0.1 at lat=0, lon=0 where glTF (up, north, -east) -> local (east, north, up)).
-        func pt(_ east: Int32, _ north: Int32, _ up: Int32) -> (Int32, Int32, Int32) { (up, north, -east) }
+        func pt(_ east: Int32, _ north: Int32, _ up: Int32) -> (Int32, Int32, Int32) {
+            (up, north, -east)
+        }
         // 7 triangles = 21 unshared vertices (7 independent Step.e faces in walk=0 plainNumbers Int32):
         // 1. Sloped floor: (0,40,20), (0,0,0), (40,0,0)  -> centroid (14, 12.6, 6.3)
         // 2. Slab at z=15 covering centroid: (0,0,15), (40,0,15), (0,40,15) (note: at z=15, below uphill corner z=20!)
@@ -660,14 +742,14 @@ import Testing
         //    wall C: (40,0,0) -> (0,40,20) -> (0,40,60) and (40,0,0) -> (0,40,60) -> (40,0,60)
         // 6. Roof at z=60: (0,0,60), (40,0,60), (0,40,60)
         let tris: [((Int32, Int32, Int32), (Int32, Int32, Int32), (Int32, Int32, Int32))] = [
-            (pt(0, 40, 20), pt(0, 0, 0), pt(40, 0, 0)),       // sloped floor
-            (pt(5, 5, 15), pt(30, 5, 15), pt(5, 30, 15)),     // intermediate slab at z = 15
-            (pt(0, 0, 0), pt(40, 0, 0), pt(40, 0, 60)),       // wall A1
-            (pt(0, 0, 0), pt(40, 0, 60), pt(0, 0, 60)),       // wall A2
-            (pt(0, 0, 0), pt(0, 40, 20), pt(0, 40, 60)),      // wall B1
-            (pt(0, 0, 0), pt(0, 40, 60), pt(0, 0, 60)),       // wall B2
-            (pt(40, 0, 0), pt(0, 40, 20), pt(0, 40, 60)),     // wall C1
-            (pt(40, 0, 0), pt(0, 40, 60), pt(40, 0, 60)),     // wall C2
+            (pt(0, 40, 20), pt(0, 0, 0), pt(40, 0, 0)), // sloped floor
+            (pt(5, 5, 15), pt(30, 5, 15), pt(5, 30, 15)), // intermediate slab at z = 15
+            (pt(0, 0, 0), pt(40, 0, 0), pt(40, 0, 60)), // wall A1
+            (pt(0, 0, 0), pt(40, 0, 60), pt(0, 0, 60)), // wall A2
+            (pt(0, 0, 0), pt(0, 40, 20), pt(0, 40, 60)), // wall B1
+            (pt(0, 0, 0), pt(0, 40, 60), pt(0, 0, 60)), // wall B2
+            (pt(40, 0, 0), pt(0, 40, 20), pt(0, 40, 60)), // wall C1
+            (pt(40, 0, 0), pt(0, 40, 60), pt(40, 0, 60)), // wall C2
         ]
         var payload: [UInt8] = []
         // Order of vertices in walk=0 all-E faces: for each face f, visit order is corner 3f+1, 3f+2, 3f+0!
@@ -703,13 +785,13 @@ import Testing
         let fanN = 4000
         var fanPts: [SIMD3<Int32>] = [SIMD3(0, 0, 100)]
         fanPts.reserveCapacity(fanN + 2)
-        for i in 0...fanN {
+        for i in 0 ... fanN {
             let a = Double(i) * (2 * .pi / Double(fanN))
             fanPts.append(SIMD3(Int32((cos(a) * 5000).rounded()), Int32((sin(a) * 5000).rounded()), 0))
         }
         var fanTris: [SIMD3<Int32>] = []
         fanTris.reserveCapacity(fanN)
-        for i in 0..<fanN {
+        for i in 0 ..< fanN {
             fanTris.append(SIMD3(0, Int32(i + 1), Int32(i + 2)))
         }
         let fan = BuildingFaces(fanPts, isFoot: Array(repeating: false, count: fanPts.count), fanTris)
@@ -781,7 +863,11 @@ import Testing
         }
         #expect(file.table.ground[0]?.bitPattern == Double("420.1111111111111")!.bitPattern)
         #expect(file.table.kind == ["Gebaeude Einzelhaus", "Offenes Gebaeude", "Nebengebaeude"])
-        #expect(file.table.name == ["ID_12345678-1234-5678-9abc-def012345678", "ID_abcdef01-2345-6789-abcd-ef0123456789", "ID_00000000-0000-0000-0000-000000000001"])
+        #expect(file.table.name == [
+            "ID_12345678-1234-5678-9abc-def012345678",
+            "ID_abcdef01-2345-6789-abcd-ef0123456789",
+            "ID_00000000-0000-0000-0000-000000000001"
+        ])
 
         // 2. Node cycle in glTF must throw `BuildingFile.Failure.damaged`, never loop forever.
         let cyclicGLTF = #"{"scenes":[{"nodes":[0]}],"nodes":[{"children":[1,1]},{"children":[0,0]}],"meshes":[],"bufferViews":[]}"#
@@ -809,7 +895,7 @@ import Testing
             var steps = [Int](repeating: 7, count: m)
             steps.append(7)
             steps.append(contentsOf: repeatElement(5, count: n - 1))
-            for _ in 0..<m { steps += [1, 0, 0] }
+            for _ in 0 ..< m { steps += [1, 0, 0] }
             let faces = steps.count
             let payload: [UInt8] = [UInt8(bitPattern: Int8(-2)), 1] + ransZeroSymbols(length: 8)
             let post: [UInt8] = leF32(0) + leF32(0) + leF32(0) + leF32(10) + [10]
@@ -886,8 +972,14 @@ import Testing
         let tri1Raw: [UInt8] = [0, 0, 0, 10, 0, 0, 0, 10, 0].flatMap { le32(UInt32($0)) }
         let draco = makeWalk0Draco(written: 3, faces: 1, steps: [7], posCoding: 0, posType: 5, posPayload: tri1Raw)
         let lists = [
-            ("scenes", #"{"nodes":[0]}"#), ("nodes", #"{"mesh":0}"#), ("bufferViews", #"{"byteOffset":0,"byteLength":\#(draco.count)}"#),
-            ("meshes", #"{"primitives":[{"mode":4,"extensions":{"KHR_draco_mesh_compression":{"bufferView":0,"attributes":{"POSITION":0}}}}]}"#),
+            ("scenes", #"{"nodes":[0]}"#), ("nodes", #"{"mesh":0}"#), (
+                "bufferViews",
+                #"{"byteOffset":0,"byteLength":\#(draco.count)}"#
+            ),
+            (
+                "meshes",
+                #"{"primitives":[{"mode":4,"extensions":{"KHR_draco_mesh_compression":{"bufferView":0,"attributes":{"POSITION":0}}}}]}"#
+            ),
         ]
         for long in lists.map(\.0) {
             func file(_ more: Int) -> Data {
@@ -950,22 +1042,22 @@ import Testing
         draco += encodeDracoFlags(Array(repeating: false, count: faces), zero: 128)
         let decoders = 200
         draco.append(UInt8(decoders))
-        for _ in 0..<decoders {
+        for _ in 0 ..< decoders {
             draco.append(UInt8(bitPattern: Int8(-1)))
             draco.append(0)
             draco.append(0)
         }
-        for _ in 0..<decoders {
+        for _ in 0 ..< decoders {
             draco += varint(16)
-            for a in 0..<16 {
+            for a in 0 ..< 16 {
                 // Unneeded skipped attribute (id = 99 + a, parts = 4)
                 draco += [1, 5, 4, 0] + varint(99 + a)
             }
-            for _ in 0..<16 { draco.append(1) } // coding = 1 (integer)
+            for _ in 0 ..< 16 { draco.append(1) } // coding = 1 (integer)
         }
         // Payload for each skipped attribute: method = -2, compressed = 1, mode-0 rANS zero-length tags
         let mode0ZeroTag: [UInt8] = [UInt8(bitPattern: Int8(-2)), 1, 0] + Array(ransZeroSymbols(length: 5).dropFirst(2))
-        for _ in 0..<(decoders * 16) { draco += mode0ZeroTag }
+        for _ in 0 ..< (decoders * 16) { draco += mode0ZeroTag }
         do {
             try draco.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
             Issue.record("expected DracoMesh.Failure.damaged on symbol work cap")
@@ -977,7 +1069,7 @@ import Testing
         var roofCorners: [Int32] = []
         roofXYZ.reserveCapacity(250 * 3)
         roofCorners.reserveCapacity(250 * 3)
-        for i in 0..<250 {
+        for i in 0 ..< 250 {
             let base = Int32(i * 3)
             let z = 10.0 + Double(i) * 0.01
             roofXYZ.append(SIMD3(0, 0, z))
@@ -996,15 +1088,17 @@ import Testing
         // 3. BuildingMesh wall-feet work cap: 1 building at lat=0, lon=0 (exact integer metres: glTF (up, north, -east) -> local (east, north, up))
         //    composed of 480 translated copies of a 16-flat + 9-wall strip (12,001 faces < 20,000 box cap;
         //    7,680 flat foot tris × 7,681 across tris = 58.99M > 50M cap) throws `.damaged`.
-        func pt(_ east: Int32, _ north: Int32, _ up: Int32) -> (Int32, Int32, Int32) { (up, north, -east) }
+        func pt(_ east: Int32, _ north: Int32, _ up: Int32) -> (Int32, Int32, Int32) {
+            (up, north, -east)
+        }
         var stripTris: [((Int32, Int32, Int32), (Int32, Int32, Int32), (Int32, Int32, Int32))] = []
         stripTris.reserveCapacity(25)
-        for k in Int32(0)..<8 {
+        for k in Int32(0) ..< 8 {
             let b0 = pt(k, 0, 3), b1 = pt(k + 1, 0, 3), t0 = pt(k, 1, 3), t1 = pt(k + 1, 1, 3)
             stripTris.append((b0, b1, t0))
             stripTris.append((b1, t1, t0))
         }
-        for k in Int32(0)..<9 {
+        for k in Int32(0) ..< 9 {
             stripTris.append((pt(k, 0, 3), pt(k, 0, 6), pt(k, 1, 6)))
         }
         var unitPos: [UInt8] = []
@@ -1037,10 +1131,10 @@ import Testing
         let copies = 480
         var nodes: [String] = []
         nodes.reserveCapacity(copies + 2)
-        let childrenList = (1...(copies + 1)).map(String.init).joined(separator: ",")
+        let childrenList = (1 ... (copies + 1)).map(String.init).joined(separator: ",")
         nodes.append(#"{"children":[\#(childrenList)]}"#)
         nodes.append(#"{"mesh":1}"#) // anchor triangle at up=0
-        for i in 0..<copies {
+        for i in 0 ..< copies {
             let east = (i % 24) * 12
             let north = (i / 24) * 3
             // glTF translation (up=0, north, -east)
@@ -1049,7 +1143,10 @@ import Testing
         let gltf = """
         {"scenes":[{"nodes":[0]}],"nodes":[\(nodes.joined(separator: ","))],"meshes":[{"primitives":[{"mode":4,"extensions":{"KHR_draco_mesh_compression":{"bufferView":0,"attributes":{"POSITION":0}}}}]},{"primitives":[{"mode":4,"extensions":{"KHR_draco_mesh_compression":{"bufferView":1,"attributes":{"POSITION":0}}}}]}],"bufferViews":[{"byteOffset":0,"byteLength":\(stripDraco.count)},{"byteOffset":\(anchorOffset),"byteLength":\(anchorDraco.count)}]}
         """
-        let wfFile = try BuildingFile(wrapB3DM(ft: #"{"RTC_CENTER":[6378137,0,0]}"#, gltf: gltf, bin: bin), isolateAllocations: true)
+        let wfFile = try BuildingFile(
+            wrapB3DM(ft: #"{"RTC_CENTER":[6378137,0,0]}"#, gltf: gltf, bin: bin),
+            isolateAllocations: true
+        )
         #expect(throws: BuildingFile.Failure.damaged) {
             _ = try BuildingMesh(wfFile, origin: CLLocationCoordinate2D(latitude: 0, longitude: 0))
         }
@@ -1113,7 +1210,7 @@ import Testing
         ]
         var triangles = [UInt32]()
         triangles.reserveCapacity(QuantizedMesh.most * 3)
-        for _ in 0..<QuantizedMesh.most {
+        for _ in 0 ..< QuantizedMesh.most {
             triangles.append(0); triangles.append(1); triangles.append(2)
         }
         let before = points[3].lean

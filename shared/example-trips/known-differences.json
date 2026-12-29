@@ -1,29 +1,4 @@
 {
-  "android-words": {
-    "what": "Android says \"Tight\" and \"Missed\" where the others say \"Tight connection\" and \"Missed connection\".",
-    "right": "Either; one word for all would be better.",
-    "always": [
-      {
-        "app": "android",
-        "at": "trips.*.flag",
-        "shows": {
-          "Tight connection": "Tight",
-          "Missed connection": "Missed"
-        }
-      }
-    ]
-  },
-  "android-boards": {
-    "what": "Android's rows do not say when the first train leaves (\"Board 08:04\") where one walks to it first.",
-    "right": "The website and the iPhone app.",
-    "always": [
-      {
-        "app": "android",
-        "at": "trips.*.boards",
-        "shows": null
-      }
-    ]
-  },
   "android-own-in-row": {
     "what": "Android's rows also say the shortest time for a change, \"+1\" for the next day, and what is to be known of a long walk or of getting in without steps.",
     "right": "Android: worth having in the others.",
@@ -51,87 +26,17 @@
       }
     ]
   },
-  "android-no-via": {
-    "what": "Android does not show the via in a trip, and one cannot be asked for there (it only comes with a shared trip).",
-    "right": "The website and the iPhone app.",
-    "always": [
-      {
-        "app": "android",
-        "at": "trips.*.chain.*",
-        "shows": {
-          "via Olten": null,
-          "via Luzern": null
-        }
-      }
-    ]
-  },
-  "android-timetable-times": {
-    "what": "In an opened trip Android writes the timetabled time beside the delay (08:34 +4), the others the time it really comes (08:38 +4).",
-    "right": "The website and the iPhone app: the top of Android's own page already has the real times."
-  },
-  "android-arrival-cut": {
-    "what": "Where one walks at the end, Android cuts the seconds off the arrival. The others round it, so that ride and walk add up (11:32 and 3 min is 11:35, not 11:34).",
-    "right": "The website and the iPhone app."
-  },
-  "android-start-not-moved": {
-    "what": "When the first train gets later while the trip is open, Android leaves the time to set out as it was, and its length with it (\"Leave by 08:10 to be there 11 min early\").",
-    "right": "The website and the iPhone app."
-  },
-  "android-seconds-short": {
-    "what": "A change some seconds too short, with everything else as planned, is \"missed\" on Android and \"tight\" in the others.",
-    "right": "The website and the iPhone app (docs/journeys.md, \"Tight or missed\")."
-  },
-  "android-why-not": {
-    "what": "At the top of a trip that cannot be made Android says only \"Missed\" or \"No longer stops at Thun\", and why in a card below it. The others say which train and where.",
-    "right": "The website and the iPhone app."
-  },
   "android-train-has-left": {
     "what": "At the top of an open trip whose train has left, Android says \"Left 6 min ago\", the website where the train is now.",
     "right": "The website: one may be on it."
-  },
-  "android-under-a-minute": {
-    "what": "A walk of less than a minute is \"< 1 min\" on Android and \"1 min\" on the website.",
-    "right": "Either."
   },
   "android-long-walk": {
     "what": "A walk longer than wanted: Android says so in words under the row, the website marks the walk itself. Only the website says how long was wanted.",
     "right": "Either."
   },
-  "android-level": {
-    "what": "Android does not say to which level a walk goes (\"down to level −3\"), and \"an escalator\" where the others say \"escalator\".",
-    "right": "The website and the iPhone app."
-  },
-  "android-climb": {
-    "what": "Of a walk uphill the website rounds the climb to 5 m and leaves out the way down (\"↑ 15 m\"); Android says \"↑ 17 m\" and \"↓ 17 m\".",
-    "right": "Either."
-  },
-  "android-stops-cancelled": {
-    "what": "Of a cancelled train Android says \"Non-stop\", as it leaves out all its stops.",
-    "right": "The website and the iPhone app."
-  },
-  "android-train-splits": {
-    "what": "A train that splits on the way: Android does not say which part to board, nor that it splits there (only \"Stay on board at Kerzers\"), and counts the minute at that stop to the ride after it.",
-    "right": "The website and the iPhone app."
-  },
   "android-step-free-words": {
     "what": "Without steps: Android says that getting in is not known to be possible, the website does not.",
     "right": "Android."
-  },
-  "android-via-stay": {
-    "what": "Where one stays at a via, Android counts the stay as time to spare (1 h 02 min instead of 2 min).",
-    "right": "The website and the iPhone app."
-  },
-  "android-one-minute-late": {
-    "what": "Android also says that a train is one minute late, in the list and at the top of a trip; the others from two minutes on.",
-    "right": "Either."
-  },
-  "ios-train-has-left": {
-    "what": "At the top of an open trip whose train has left, the iPhone app says \"Left 6 min ago\" and still the platform it left from, the website where the train is now.",
-    "right": "The website: one may be on it."
-  },
-  "ios-leaves-at": {
-    "what": "Of a change that cannot be made the iPhone app says \"IR 66 leaves at 08:53\", the website \"IR 66 leaves 08:53\".",
-    "right": "Either; one wording for all would be better."
   },
   "ios-own": {
     "what": "The iPhone app also says the sectors of a platform in the list (\"Platform 13 D–F\"), and the day above an opened trip that is not today (\"Tomorrow\").",
@@ -150,7 +55,7 @@
     ]
   },
   "android-no-new-way": {
-    "what": "A train moves to another platform, and the new way is not known (yet, or without a network). All three leave out the old stairs. Android then says only \"Platform changed. Check the station signs\"; the others still say to which platform, how long the change took by the old way and how much time there is.",
-    "right": "The website and the iPhone app: which platform and how much time matter most. Android's sentence is worth having in the others."
+    "what": "A train moves to another platform, and the new way is not known (yet, or without a network). All three leave out the old stairs. All three say to which platform, how long the change took by the old way and how much time there is. Android also says \"Platform changed. Check the station signs\", and that the time to spare is a guess; the others say neither.",
+    "right": "Android: the old way's time is no longer sure, and the station signs are what helps there. Worth having in the others."
   }
 }

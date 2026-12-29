@@ -22,7 +22,9 @@ final class HikeStore {
     /// By name, not those in view.
     var isSearch: Bool { !trimmed.isEmpty }
     /// All signed routes as lines on the map, while the list is open.
-    var showsNetwork: Bool { didSet { if showsNetwork != oldValue { defaults.set(!showsNetwork, forKey: Self.hiddenKey) } } }
+    var showsNetwork: Bool {
+        didSet { if showsNetwork != oldValue { defaults.set(!showsNetwork, forKey: Self.hiddenKey) } }
+    }
     private static let hiddenKey = "santiago.hiking.networkHidden"
     /// Yours that match what is typed.
     var yours: [Hike] {
@@ -90,8 +92,12 @@ final class HikeStore {
 
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    init(folder: URL = OutdoorFiles.folder, inbox: URL = .documentsDirectory.appending(path: "Inbox"), defaults: UserDefaults = .standard,
-         fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
+    init(
+        folder: URL = OutdoorFiles.folder,
+        inbox: URL = .documentsDirectory.appending(path: "Inbox"),
+        defaults: UserDefaults = .standard,
+        fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask
+    ) {
         self.defaults = defaults
         showsNetwork = !defaults.bool(forKey: Self.hiddenKey)
         file = folder.appendingPathComponent("hikes.json")
@@ -107,7 +113,8 @@ final class HikeStore {
         guard let data = try? Data(contentsOf: file) else { isUnread = true; return }
         let (hikes, isWhole) = Hike.list(data)
         if !isWhole {
-            let aside = file.deletingLastPathComponent().appendingPathComponent("hikes-damaged-\(UUID().uuidString.prefix(8)).json")
+            let aside = file.deletingLastPathComponent()
+                .appendingPathComponent("hikes-damaged-\(UUID().uuidString.prefix(8)).json")
             do { try FileManager.default.copyItem(at: file, to: aside) } catch { isUnread = true }
         }
         mine += hikes.filter { h in !mine.contains { $0.id == h.id } }
@@ -150,7 +157,12 @@ final class HikeStore {
             if delay > .zero { try? await Task.sleep(for: delay) }
             guard let self, !Task.isCancelled else { return }
             guard !text.isEmpty || (view?.zoom ?? 0) >= Wanderland.minZoom else {
-                (found, isLooking, isUnreachable, emptyNote) = ([], false, false, String(localized: "Zoom in to see the hiking routes here, or search for one."))
+                (found, isLooking, isUnreachable, emptyNote) = (
+                    [],
+                    false,
+                    false,
+                    String(localized: "Zoom in to see the hiking routes here, or search for one.")
+                )
                 return
             }
             (isLooking, emptyNote) = (true, nil)
@@ -159,16 +171,27 @@ final class HikeStore {
             isLooking = false
             isUnreachable = rows == nil
             found = rows ?? []
-            emptyNote = rows == nil ? String(localized: "Could not reach swisstopo. Check the connection and try again.")
-                : !found.isEmpty ? nil : text.isEmpty ? String(localized: "No signed hiking route here. Move the map, or search for one.") : String(localized: "No hiking route by that name.")
+            emptyNote = rows == nil ?
+                String(localized: "Could not reach swisstopo. Check the connection and try again.")
+                : !found.isEmpty ? nil : text
+                .isEmpty ? String(localized: "No signed hiking route here. Move the map, or search for one.") :
+                String(localized: "No hiking route by that name.")
         }
     }
 
     @concurrent
-    private static func rows(_ text: String, _ view: (box: SportBox, zoom: Double, width: Int, height: Int)?, _ fetch: ServiceCall<URLRequest>) async -> [HikeRow]? {
+    private static func rows(
+        _ text: String,
+        _ view: (box: SportBox, zoom: Double, width: Int, height: Int)?,
+        _ fetch: ServiceCall<URLRequest>
+    ) async -> [HikeRow]? {
         if !text.isEmpty { return try? await Wanderland.rowsFound(fetch(URLRequest(url: Wanderland.search(text)))) }
         guard let view else { return [] }
-        return try? await Wanderland.rowsInView(fetch(URLRequest(url: Wanderland.inView(view.box, width: view.width, height: view.height))))
+        return try? await Wanderland.rowsInView(fetch(URLRequest(url: Wanderland.inView(
+            view.box,
+            width: view.width,
+            height: view.height
+        ))))
     }
 
     // MARK: Opening one
@@ -227,7 +250,8 @@ final class HikeStore {
 
     @concurrent
     private static func heights(_ hike: Hike, _ fetch: ServiceCall<URLRequest>) async -> HikeProfile? {
-        guard let data = try? await fetch(Wanderland.heights(hike)), let h = try? Wanderland.heights(data) else { return nil }
+        guard let data = try? await fetch(Wanderland.heights(hike)),
+              let h = try? Wanderland.heights(data) else { return nil }
         return HikeProfile.measured(h, along: hike)
     }
 
@@ -235,14 +259,21 @@ final class HikeStore {
     func reverse() {
         guard let hike = shown else { return }
         let flipped = hike.reversed
-        guard !hike.isYours || change({ $0.map { $0.id == hike.id ? flipped : $0 } }, of: hike.id, failing: String(localized: "Could not save that on this device.")) else { return }
+        guard !hike.isYours || change(
+            { $0.map { $0.id == hike.id ? flipped : $0 } },
+            of: hike.id,
+            failing: String(localized: "Could not save that on this device.")
+        ) else { return }
         (shown, touched) = (flipped, nil)
         if let profile { heights = .known(profile.reversed) } else if heights == .loading { measure(flipped) }
         setOut(on: flipped)
     }
 
     private func setOut(on hike: Hike) {
-        if trek?.hike.id != hike.id || trek?.hike.points != hike.points { (trek, isAround) = (HikeLine(hike).map { (hike, $0, nil) }, false) }
+        if trek?.hike.id != hike.id || trek?.hike.points != hike.points { (trek, isAround) = (
+            HikeLine(hike).map { (hike, $0, nil) },
+            false
+        ) }
         if mayKnow { for fix in recentFixes() { step(fix) } }
         look(at: now())
     }
@@ -272,21 +303,37 @@ final class HikeStore {
     /// The time goes on, also where no fix comes: the arrival moves, or it is no longer known where you are. Says whether a fix is missing.
     @discardableResult func look(at time: Date) -> Bool {
         var next: HikeNow?
-        if shown != nil, let t = trek, let walk = t.walk { next = .of(t.line, walk, profile: profile, walkKmh: walkKmh(), now: time) }
+        if shown != nil, let t = trek, let walk = t.walk { next = .of(
+            t.line,
+            walk,
+            profile: profile,
+            walkKmh: walkKmh(),
+            now: time
+        ) }
         if next != underway { underway = next }
         return next == .waiting
     }
 
     /// "Delete “X” from this device?"
     @discardableResult func delete(_ hike: Hike) -> Bool {
-        guard change({ $0.filter { $0.id != hike.id } }, of: hike.id, failing: String(localized: "Could not delete it on this device.")) else { return false }
+        guard change(
+            { $0.filter { $0.id != hike.id } },
+            of: hike.id,
+            failing: String(localized: "Could not delete it on this device.")
+        ) else { return false }
         if shown?.id == hike.id { close() }
         return true
     }
 
     /// The start, as a place to go to.
     func start(of hike: Hike) -> AppPlace {
-        AppPlace(id: "hike:\(hike.id)", ownName: .start(hike: hike.isYours ? nil : hike.name), coordinate: hike.start.coordinate, kind: .pin, symbol: "figure.hiking")
+        AppPlace(
+            id: "hike:\(hike.id)",
+            ownName: .start(hike: hike.isYours ? nil : hike.name),
+            coordinate: hike.start.coordinate,
+            kind: .pin,
+            symbol: "figure.hiking"
+        )
     }
 
     private func change(_ new: ([Hike]) -> [Hike], of id: String, failing text: String) -> Bool {
@@ -316,7 +363,9 @@ final class HikeStore {
         await importFile(url)
     }
 
-    func forgetWaiting() { waiting = nil }
+    func forgetWaiting() {
+        waiting = nil
+    }
 
     /// Reads a GPX file, keeps the hike and opens it.
     func importFile(_ url: URL) async {
@@ -344,7 +393,8 @@ final class HikeStore {
             }
         }
         // (a copy the system made for us can go; any other file is the traveller's own, opened where it is)
-        if url.resolvingSymlinksInPath().deletingLastPathComponent().path == inbox.resolvingSymlinksInPath().path { try? FileManager.default.removeItem(at: url) }
+        if url.resolvingSymlinksInPath().deletingLastPathComponent().path == inbox.resolvingSymlinksInPath()
+            .path { try? FileManager.default.removeItem(at: url) }
         return result
     }
 
@@ -353,14 +403,16 @@ final class HikeStore {
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
         var data = Data()
-        while data.count < max, let more = try file.read(upToCount: min(max - data.count, 4_000_000)), !more.isEmpty { data += more }
+        while data.count < max, let more = try file.read(upToCount: min(max - data.count, 4_000_000)),
+              !more.isEmpty { data += more }
         return data
     }
 
     private func keep(_ hike: Hike) {
         if !save([hike] + mine) {
             unsaved.insert(hike.id)
-            message = String(localized: "Not enough room on this device to keep it: it is here until you close the app.")
+            message =
+                String(localized: "Not enough room on this device to keep it: it is here until you close the app.")
         }
         mine.insert(hike, at: 0)
         opening?.cancel()

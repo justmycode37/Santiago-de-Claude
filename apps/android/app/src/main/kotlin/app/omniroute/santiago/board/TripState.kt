@@ -73,8 +73,8 @@ internal fun tripRequestKey(request: TripRequest): String =
     "${request.id}|${request.date}|${if (request.hasT()) request.t else ""}"
 
 /**
- * Coordinates trip loads and silent refreshes for a single [requestKey], cancelling superseded or
- * disposed requests and guarding [onLoaded] callbacks against stale trip completions on switches.
+ * Coordinates trip loads and silent refreshes for a single [requestKey], cancelling superseded or disposed requests and
+ * guarding [onLoaded] callbacks against stale trip completions on switches.
  */
 internal class TripSessionController(
     private val request: TripRequest,
@@ -152,41 +152,46 @@ internal class TripSessionController(
     ): Trip? {
         if (disposed) return null
         val myGen = ++loadGen
-        uiState = if (silent) {
-            uiState.copy(isRefreshing = true)
-        } else {
-            uiState.copy(
-                isLoading = uiState.trip == null,
-                isRefreshing = uiState.trip != null,
-                error = null,
-                isOffline = false,
-            )
-        }
+        uiState =
+            if (silent) {
+                uiState.copy(isRefreshing = true)
+            } else {
+                uiState.copy(
+                    isLoading = uiState.trip == null,
+                    isRefreshing = uiState.trip != null,
+                    error = null,
+                    isOffline = false,
+                )
+            }
         try {
-            val loaded = dataSource.getTrip(request)
+            val loaded = if (uiState.trip == null) dataSource.getTrip(request) else dataSource.liveTrip(request)
             if (disposed || myGen != loadGen) return null
             val loadedAt = clockMs()
             val engineNowSec = engineFromPhoneMs(loadedAt) / 1000L
-            val pos = if (loaded.hasPosition()) {
-                advancePosition(loaded.position, loaded.callsList, engineNowSec)
-            } else {
-                null
-            }
-            val nextFormationSeq = uiState.selectedFormationSeq?.takeIf { seq ->
-                loaded.callsList.any { it.seq == seq }
-            } ?: (if (uiState.trip == null) callSeqForHint(loaded, initialPlatform) else null)
-                ?: defaultFormationStopSeq(loaded, pos, engineNowSec)
+            val pos =
+                if (loaded.hasPosition()) {
+                    advancePosition(loaded.position, loaded.callsList, engineNowSec)
+                } else {
+                    null
+                }
+            val nextFormationSeq =
+                uiState.selectedFormationSeq?.takeIf { seq ->
+                    loaded.callsList.any { it.seq == seq }
+                }
+                    ?: (if (uiState.trip == null) callSeqForHint(loaded, initialPlatform) else null)
+                    ?: defaultFormationStopSeq(loaded, pos, engineNowSec)
 
-            uiState = uiState.copy(
-                isLoading = false,
-                isRefreshing = false,
-                error = null,
-                trip = loaded,
-                lastLoadedMs = loadedAt,
-                refreshFailed = false,
-                isOffline = false,
-                selectedFormationSeq = nextFormationSeq,
-            )
+            uiState =
+                uiState.copy(
+                    isLoading = false,
+                    isRefreshing = false,
+                    error = null,
+                    trip = loaded,
+                    lastLoadedMs = loadedAt,
+                    refreshFailed = false,
+                    isOffline = false,
+                    selectedFormationSeq = nextFormationSeq,
+                )
             onLoaded?.invoke(loaded, loadedAt)
             return loaded
         } catch (ce: CancellationException) {
@@ -197,35 +202,35 @@ internal class TripSessionController(
         } catch (_: Throwable) {
             if (disposed || myGen != loadGen) return null
             val offlineNow = isOffline ?: networkOffline
-            uiState = if (uiState.trip != null) {
-                uiState.copy(
-                    isLoading = false,
-                    isRefreshing = false,
-                    refreshFailed = true,
-                    isOffline = offlineNow,
-                )
-            } else {
-                uiState.copy(
-                    isLoading = false,
-                    isRefreshing = false,
-                    isOffline = offlineNow,
-                    error = if (offlineNow) "No connection" else "Trip could not be loaded.",
-                )
-            }
+            uiState =
+                if (uiState.trip != null) {
+                    uiState.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        refreshFailed = true,
+                        isOffline = offlineNow,
+                    )
+                } else {
+                    uiState.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        isOffline = offlineNow,
+                        error = if (offlineNow) "No connection" else "Trip could not be loaded.",
+                    )
+                }
             return null
         }
     }
 }
 
 internal fun hasOccupancyData(occupancy: Occupancy?): Boolean =
-    occupancy != null && (
-        occupancy.first != OccupancyLevel.OCCUPANCY_LEVEL_UNSPECIFIED ||
-            occupancy.second != OccupancyLevel.OCCUPANCY_LEVEL_UNSPECIFIED
-        )
+    occupancy != null &&
+        (occupancy.first != OccupancyLevel.OCCUPANCY_LEVEL_UNSPECIFIED ||
+            occupancy.second != OccupancyLevel.OCCUPANCY_LEVEL_UNSPECIFIED)
 
 /**
- * Builds the vertical timeline stop items for [trip], marking passed, current, next, and
- * in-transit (between two stops) indicators from [advancedPos] or fallback stop times.
+ * Builds the vertical timeline stop items for [trip], marking passed, current, next, and in-transit (between two stops)
+ * indicators from [advancedPos] or fallback stop times.
  */
 internal fun buildStopItems(
     trip: Trip,
@@ -237,22 +242,25 @@ internal fun buildStopItems(
     if (calls.isEmpty()) return emptyList()
     val lineMode = if (trip.hasLine()) trip.line.mode else null
 
-    val currentSeq: Int? = when (advancedPos?.state) {
-        PositionState.POSITION_STATE_AT -> advancedPos.seq
-        else -> null
-    }
-    val betweenFromSeq: Int? = when (advancedPos?.state) {
-        PositionState.POSITION_STATE_BETWEEN -> advancedPos.seq
-        else -> null
-    }
-    val nextSeq: Int? = when (advancedPos?.state) {
-        PositionState.POSITION_STATE_BETWEEN -> advancedPos.nextSeq
-            ?: calls.firstOrNull { it.seq > advancedPos.seq && !it.skipped }?.seq
-        PositionState.POSITION_STATE_BEFORE_START -> calls.firstOrNull { !it.skipped }?.seq
-        PositionState.POSITION_STATE_AT -> calls.firstOrNull { it.seq > advancedPos.seq && !it.skipped }?.seq
-        PositionState.POSITION_STATE_ENDED -> null
-        else -> onboardNextCall(trip, null, nowSec)?.seq
-    }
+    val currentSeq: Int? =
+        when (advancedPos?.state) {
+            PositionState.POSITION_STATE_AT -> advancedPos.seq
+            else -> null
+        }
+    val betweenFromSeq: Int? =
+        when (advancedPos?.state) {
+            PositionState.POSITION_STATE_BETWEEN -> advancedPos.seq
+            else -> null
+        }
+    val nextSeq: Int? =
+        when (advancedPos?.state) {
+            PositionState.POSITION_STATE_BETWEEN ->
+                advancedPos.nextSeq ?: calls.firstOrNull { it.seq > advancedPos.seq && !it.skipped }?.seq
+            PositionState.POSITION_STATE_BEFORE_START -> calls.firstOrNull { !it.skipped }?.seq
+            PositionState.POSITION_STATE_AT -> calls.firstOrNull { it.seq > advancedPos.seq && !it.skipped }?.seq
+            PositionState.POSITION_STATE_ENDED -> null
+            else -> onboardNextCall(trip, null, nowSec)?.seq
+        }
 
     val ended = advancedPos?.state == PositionState.POSITION_STATE_ENDED
     val beforeStart = advancedPos?.state == PositionState.POSITION_STATE_BEFORE_START
@@ -265,30 +273,34 @@ internal fun buildStopItems(
         val aimedArrSec = if (call.hasAimedArr()) uint32ToLong(call.aimedArr) else null
         val aimedDepSec = if (call.hasAimedDep()) uint32ToLong(call.aimedDep) else null
         val platformLabel = quay?.label?.trim().orEmpty()
-        val plannedLabel = if (call.hasPlannedLabel() && call.plannedLabel.isNotBlank()) {
-            call.plannedLabel.trim()
-        } else {
-            null
-        }
-        val sectors = if (quay != null && quay.hasSectors() && quay.sectors.isNotBlank()) {
-            quay.sectors.trim()
-        } else {
-            null
-        }
+        val plannedLabel =
+            if (call.hasPlannedLabel() && call.plannedLabel.isNotBlank()) {
+                call.plannedLabel.trim()
+            } else {
+                null
+            }
+        val sectors =
+            if (quay != null && quay.hasSectors() && quay.sectors.isNotBlank()) {
+                quay.sectors.trim()
+            } else {
+                null
+            }
         val isCurrent = currentSeq != null && call.seq == currentSeq
         val isNext = nextSeq != null && call.seq == nextSeq
-        val isPassed = when {
-            ended -> true
-            beforeStart -> false
-            currentSeq != null -> call.seq < currentSeq
-            betweenFromSeq != null -> call.seq <= betweenFromSeq
-            else -> {
-                val reference = depSec ?: arrSec
-                reference != null && reference < nowSec
+        val isPassed =
+            when {
+                ended -> true
+                beforeStart -> false
+                currentSeq != null -> call.seq < currentSeq
+                betweenFromSeq != null -> call.seq <= betweenFromSeq
+                else -> {
+                    val reference = depSec ?: arrSec
+                    reference != null && reference < nowSec
+                }
             }
-        }
-        val mode = lineMode?.takeIf { it != kante.v1.Mode.MODE_UNSPECIFIED }
-            ?: quay?.modesList?.firstOrNull { it != kante.v1.Mode.MODE_UNSPECIFIED }
+        val mode =
+            lineMode?.takeIf { it != kante.v1.Mode.MODE_UNSPECIFIED }
+                ?: quay?.modesList?.firstOrNull { it != kante.v1.Mode.MODE_UNSPECIFIED }
 
         TripStopItem(
             call = call,
@@ -302,8 +314,8 @@ internal fun buildStopItems(
             depSec = depSec,
             aimedArrSec = aimedArrSec,
             aimedDepSec = aimedDepSec,
-            arrDelayMin = delayMinutesRound(arrSec, aimedArrSec, call.live),
-            depDelayMin = delayMinutesRound(depSec, aimedDepSec, call.live),
+            arrDelayMin = liveDelayMinutes(aimedArrSec, arrSec, call.live).coerceAtLeast(0),
+            depDelayMin = liveDelayMinutes(aimedDepSec, depSec, call.live).coerceAtLeast(0),
             platformLabel = platformLabel,
             plannedLabel = plannedLabel,
             platformChanged = isPlatformChanged(platformLabel, plannedLabel),
@@ -320,19 +332,20 @@ internal fun buildStopItems(
             isCurrent = isCurrent,
             isNext = isNext,
             vehicleBetweenAfter = betweenFromSeq != null && call.seq == betweenFromSeq,
-            vehicleBetweenFrac = if (betweenFromSeq != null && call.seq == betweenFromSeq) {
-                advancedPos?.frac ?: 0.5f
-            } else {
-                0f
-            },
+            vehicleBetweenFrac =
+                if (betweenFromSeq != null && call.seq == betweenFromSeq) {
+                    advancedPos?.frac ?: 0.5f
+                } else {
+                    0f
+                },
             hasFormationAtStop = uic != null && uic in formationUics,
         )
     }
 }
 
 /**
- * Chooses the default stop whose train formation and occupancy should be shown:
- * the stop the vehicle is at, or the next upcoming stop, or the first non-skipped stop.
+ * Chooses the default stop whose train formation and occupancy should be shown: the stop the vehicle is at, or the next
+ * upcoming stop, or the first non-skipped stop.
  */
 internal fun defaultFormationStopSeq(
     trip: Trip,
@@ -342,14 +355,18 @@ internal fun defaultFormationStopSeq(
     val active = trip.callsList.filterNot { it.skipped }
     if (active.isEmpty()) return null
     if (advancedPos?.state == PositionState.POSITION_STATE_AT) {
-        active.firstOrNull { it.seq == advancedPos.seq }?.let { return it.seq }
+        active
+            .firstOrNull { it.seq == advancedPos.seq }
+            ?.let {
+                return it.seq
+            }
     }
     return onboardNextCall(trip, advancedPos, nowSec)?.seq ?: active.first().seq
 }
 
 /**
- * Returns occupancy forecast at [selectedSeq], or falls back to the first stop on [trip]
- * that carries an occupancy forecast.
+ * Returns occupancy forecast at [selectedSeq], or falls back to the first stop on [trip] that carries an occupancy
+ * forecast.
  */
 internal fun occupancyForStop(trip: Trip, selectedSeq: Int?): Occupancy? {
     if (selectedSeq != null) {
@@ -358,17 +375,15 @@ internal fun occupancyForStop(trip: Trip, selectedSeq: Int?): Occupancy? {
             return chosen.occupancy
         }
     }
-    return trip.callsList
-        .firstOrNull { it.hasOccupancy() && hasOccupancyData(it.occupancy) }
-        ?.occupancy
+    return trip.callsList.firstOrNull { it.hasOccupancy() && hasOccupancyData(it.occupancy) }?.occupancy
 }
 
 internal fun isTripEnded(trip: Trip?, advancedPos: AdvancedPosition?): Boolean =
     trip != null && advancedPos?.state == PositionState.POSITION_STATE_ENDED
 
 /**
- * Exact delay until the next visible trip-sheet update: 5 s while the vehicle moves between stops,
- * minute/departure boundaries while waiting at or before a stop, and null when unloaded or ended.
+ * Exact delay until the next visible trip-sheet update: 5 s while the vehicle moves between stops, minute/departure
+ * boundaries while waiting at or before a stop, and null when unloaded or ended.
  */
 internal fun nextTripTickDelayMs(
     trip: Trip?,
@@ -384,8 +399,7 @@ internal fun nextTripTickDelayMs(
         val untilStale = lastLoadedMs + TRIP_STALE_MS - nowMs + 1L
         if (untilStale > 0L) soonestMs = minOf(soonestMs, untilStale)
     }
-    val nextDeparture = advancedPos?.depSec
-        ?: trip.callsList.firstOrNull { !it.skipped }?.let(::callExpectedDepSec)
+    val nextDeparture = advancedPos?.depSec ?: trip.callsList.firstOrNull { !it.skipped }?.let(::callExpectedDepSec)
     // advancePosition lets a vehicle leave only once the clock is past its departure second.
     if (nextDeparture != null && nextDeparture >= engineNowSec) {
         soonestMs = minOf(soonestMs, (nextDeparture - engineNowSec + 1L) * 1_000L)

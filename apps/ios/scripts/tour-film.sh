@@ -6,12 +6,19 @@
 # Needs ffmpeg with libx265, and uv.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-kept="$HOME/Library/Caches/santiago-tour-film"; masters="$kept/shots"; out="$here/Santiago/Resources/Tour"; mkdir -p "$masters"
+kept="$HOME/Library/Caches/santiago-tour-film"
+masters="$kept/shots"
+out="$here/Santiago/Resources/Tour"
+mkdir -p "$masters"
 work="${TMPDIR:-/tmp}/santiago-logic-$(echo "$here" | shasum | cut -c1-8)"
-[ "$(df -g / | awk 'NR==2 { print $4 }')" -ge 14 ] || { echo "less than 14 GB free" >&2; exit 1; }
+[ "$(df -g / | awk 'NR==2 { print $4 }')" -ge 14 ] || {
+  echo "less than 14 GB free" >&2; exit 1
+}
 # (the trains that stand close to the camera, much finer than the app has them)
 "$("$here/scripts/vehicles/setup.sh")" "$here/scripts/vehicles/film.py" "$kept/vehicles"
-"$here/scripts/test-logic.sh" --filter TourFilmTests >/dev/null || { echo "it does not build: scripts/test-logic.sh --filter TourFilmTests says why" >&2; exit 1; } # (without a plan it only builds)
+"$here/scripts/test-logic.sh" --filter TourFilmTests >/dev/null || {
+  echo "it does not build: scripts/test-logic.sh --filter TourFilmTests says why" >&2; exit 1
+} # (without a plan it only builds)
 # (one run for all that is not there yet as the plan has it now: broken off, it goes on with the first shot that is not finished)
 left=$(python3 - "$here/scripts/tour-film.json" "$masters" "$@" <<'PY'
 import json, os, sys
@@ -29,12 +36,15 @@ print(len(shots))
 PY
 )
 echo "$left shots to make"
-[ "$left" = 0 ] || (cd "$work" && TOUR_FILM_VEHICLES="$kept/vehicles" SANTIAGO_RESOURCES="$here/Santiago/Resources/Data" TOUR_FILM="$masters/plan.json" TOUR_FILM_OUT="$masters" nice -n 15 swift test --skip-build --filter TourFilmTests 2>&1 \
-  | grep --line-buffered -E "FILM|TROUBLE|NO FORM|error") || { echo "stopped: start it again and it goes on from there" >&2; exit 1; }
+[ "$left" = 0 ] || (cd "$work" && TOUR_FILM_VEHICLES="$kept/vehicles" SANTIAGO_RESOURCES="$here/Santiago/Resources/Data" TOUR_FILM="$masters/plan.json" TOUR_FILM_OUT="$masters" nice -n 15 swift test --skip-build --filter TourFilmTests 2>&1 |
+  grep --line-buffered -E "FILM|TROUBLE|NO FORM|error") || {
+    echo "stopped: start it again and it goes on from there" >&2; exit 1
+  }
 [ -z "${ONLY:-}" ] || exit 0
 # (what the pages play, `TourReel.scenes` and `TourShot`: the first page's places, joined into a round, and the trip)
 reel="$here/Santiago/Onboarding/Model/TourReel.swift"
-places=$(grep 'static let scenes' "$reel" | grep -oE 'name: "[a-z]+"' | cut -d'"' -f2); trip="walk ride arrival"
+places=$(sed -n '/static let scenes/,/]/p' "$reel" | grep -oE 'name: "[a-z]+"' | cut -d'"' -f2)
+trip="walk ride arrival"
 colours="-color_primaries bt709 -color_trc iec61966-2-1 -colorspace bt709"
 # (somebody who measures on this Mac holds this lock: it waits as long as that)
 quiet() { until lockf -s -k -t 0 "${TMPDIR:-/tmp}/santiago-ios-locks/quiet-lock" true; do sleep 10; done; }
@@ -49,19 +59,31 @@ small() { # master small: each begins with a whole picture of its own, so that t
   mv "$masters/part.mov" "$2"
 }
 for look in light dark; do
-  end=$([ $look = dark ] && echo -dark || true); round=(); newest=
-  for n in $places; do round+=("$masters/$n$end.mov"); [ "$masters/round$end.small.mov" -nt "$masters/$n$end.mov" ] || newest=1; done
+  end=$([ $look = dark ] && echo -dark || true)
+  round=()
+  newest=
+  for n in $places; do
+    round+=("$masters/$n$end.mov")
+    [ "$masters/round$end.small.mov" -nt "$masters/$n$end.mov" ] || newest=1
+  done
   if [ -n "$newest" ] || [ "$reel" -nt "$masters/round$end.small.mov" ]; then
-    quiet; nice -n 15 uv run -q --with numpy --with opencv-python-headless python "$here/scripts/tour-round.py" "$masters/part.mov" 1320 "${CRF:-23}" slow "${round[@]}"
+    quiet
+    nice -n 15 uv run -q --with numpy --with opencv-python-headless python "$here/scripts/tour-round.py" "$masters/part.mov" 1320 "${CRF:-23}" slow "${round[@]}"
     mv "$masters/part.mov" "$masters/round$end.small.mov"
   fi
-  echo "file '$masters/round$end.small.mov'" > "$masters/list"
-  for n in $trip; do quiet; small "$masters/$n$end.mov" "$masters/$n$end.small.mov"; echo "file '$masters/$n$end.small.mov'" >> "$masters/list"; done
+  echo "file '$masters/round$end.small.mov'" >"$masters/list"
+  for n in $trip; do
+    quiet
+    small "$masters/$n$end.mov" "$masters/$n$end.small.mov"
+    echo "file '$masters/$n$end.small.mov'" >>"$masters/list"
+  done
   ffmpeg -v error -y -f concat -safe 0 -i "$masters/list" -c copy -tag:v hvc1 -movflags +faststart "$out/tour-$look.mov"
   # (`TourPhoto`: the round's first, the viaduct, and the last picture of the others)
-  picture "$masters/round$end.small.mov" 0 "first-$look"; picture "$masters/landwasser$end.mov" 2.5 "round-$look"
+  picture "$masters/round$end.small.mov" 0 "first-$look"
+  picture "$masters/landwasser$end.mov" 2.5 "round-$look"
   for n in walensee stmoritz $trip; do
-    seconds=$(ffprobe -v error -select_streams v -show_entries stream=duration -of csv=p=0 "$masters/$n$end.mov"); picture "$masters/$n$end.mov" "$(echo "$seconds - 0.03" | bc)" "$n-$look"
+    seconds=$(ffprobe -v error -select_streams v -show_entries stream=duration -of csv=p=0 "$masters/$n$end.mov")
+    picture "$masters/$n$end.mov" "$(echo "$seconds - 0.03" | bc)" "$n-$look"
   done
 done
 rm -f "$masters/still.png" "$masters/list" "$masters/plan.json"

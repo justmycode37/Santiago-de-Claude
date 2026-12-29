@@ -37,7 +37,7 @@ fi
 # Match `WorldShaderPack.compileOptions()` exactly (`mathMode = .fast`, `mathFloatingPointFunctions = .fast`).
 # Fail loudly if the Metal compiler refuses these flags instead of silently switching flags.
 math_flags=(-fmetal-math-mode=fast -fmetal-math-fp32-functions=fast)
-printf '#include <metal_stdlib>\nusing namespace metal;\nkernel void _probe() {}\n' > "$work/probe.metal"
+printf '#include <metal_stdlib>\nusing namespace metal;\nkernel void _probe() {}\n' >"$work/probe.metal"
 if ! xcrun -sdk iphoneos metal -c -std="$std" "${math_flags[@]}" -mios-version-min="$ios_min" "$work/probe.metal" -o "$work/probe.air"; then
   echo "error: Metal compiler refused required flags: -std=$std ${math_flags[*]} -mios-version-min=$ios_min" >&2
   exit 1
@@ -58,7 +58,7 @@ for sdk in iphoneos iphonesimulator; do
     out="$dest/$sdk/$hash.$sdk.metallib"
     xcrun -sdk "$sdk" metal -c -std="$std" "${math_flags[@]}" "$min_flag" "$work/src/$file" -o "$air"
     xcrun -sdk "$sdk" metallib "$air" -o "$out"
-    printf '  %-16s %-10s %7d B  %s\n' "$sdk" "$name" "$(wc -c < "$out")" "$(basename "$out")"
+    printf '  %-16s %-10s %7d B  %s\n' "$sdk" "$name" "$(wc -c <"$out")" "$(basename "$out")"
   done < <(python3 -c '
 import json, sys
 for s in json.load(open(sys.argv[1]))["shaders"]:

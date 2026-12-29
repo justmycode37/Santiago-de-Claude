@@ -11,7 +11,9 @@ nonisolated struct RecentShortcut: Identifiable, Equatable, Sendable {
     private static let pattern = Rx("^#go=recent&id=([0-9a-z]{1,16})\\z")
 
     /// The entry a shortcut's link names; nil for any other link.
-    static func id(in hash: String) -> String? { pattern.exec(hash)?[1] }
+    static func id(in hash: String) -> String? {
+        pattern.exec(hash)?[1]
+    }
 
     @MainActor static func list(history: SearchHistory, saved: SavedPlaces) -> [RecentShortcut] {
         let unsaved = saved.notSaved()

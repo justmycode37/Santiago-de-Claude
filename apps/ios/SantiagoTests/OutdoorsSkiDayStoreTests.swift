@@ -8,14 +8,33 @@ import XCTest
 final class OutdoorsSkiDayStoreTests: XCTestCase {
     private static let id = "hoch-ybrig"
     private static let area: SportArea = {
-        let repo = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().appending(path: "../../..").standardized
-        return try! SportParsing.area(Data(contentsOf: repo.appending(path: "data/ski/\(id).json")), id: id, sport: .ski)
+        let repo = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent()
+            .appending(path: "../../..").standardized
+        return try! SportParsing.area(
+            Data(contentsOf: repo.appending(path: "data/ski/\(id).json")),
+            id: id,
+            sport: .ski
+        )
     }()
     /// The stations that are compared.
     private static let stations = SkiDay.valleys(area) { _ in nil }
-    private static func at(_ time: String, _ day: String = "2027-01-15") -> Date { SwissTime.moment(date: day, time: time)! }
-    private static let bern = JourneyEnd(title: "Bern", latitude: 46.949, longitude: 7.439), here = JourneyEnd(title: JourneyEnd.yourLocation, latitude: 47.05, longitude: 8.31)
-    private static let home = JourneyEnd(title: JourneyEnd.yourLocation, latitude: 47.20, longitude: 8.55), slopes = JourneyEnd(title: JourneyEnd.yourLocation, latitude: 47.03, longitude: 8.79)
+    private static func at(_ time: String, _ day: String = "2027-01-15") -> Date {
+        SwissTime.moment(
+            date: day,
+            time: time
+        )!
+    }
+    private static let bern = JourneyEnd(title: "Bern", latitude: 46.949, longitude: 7.439), here = JourneyEnd(
+        title: JourneyEnd.yourLocation,
+        latitude: 47.05,
+        longitude: 8.31
+    )
+    private static let home = JourneyEnd(title: JourneyEnd.yourLocation, latitude: 47.20, longitude: 8.55),
+                       slopes = JourneyEnd(
+                           title: JourneyEnd.yourLocation,
+                           latitude: 47.03,
+                           longitude: 8.79
+                       )
 
     /// The world around it: the time, where you are, what the planner knows, and what was asked.
     private final class World {
@@ -28,7 +47,11 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
         var areaMs = 0, homeMs = 0, homesEnded = 0
         var area: SportArea? = OutdoorsSkiDayStoreTests.area
         /// By station: when the journey leaves and is there, the changes; nil: none.
-        var ways: [(dep: String, arr: String, changes: Int)?] = [("06:10", "08:50", 1), ("06:40", "08:55", 1), ("05:30", "08:40", 2)]
+        var ways: [(dep: String, arr: String, changes: Int)?] = [
+            ("06:10", "08:50", 1),
+            ("06:40", "08:55", 1),
+            ("05:30", "08:40", 2)
+        ]
         var day = "2027-01-15"
         /// Minutes on foot, to all.
         var walkMin: Int?
@@ -47,13 +70,20 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
         suite = "ski-day-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suite)
     }
-    override func tearDown() { defaults.removePersistentDomain(forName: suite) }
+    override func tearDown() {
+        defaults.removePersistentDomain(forName: suite)
+    }
 
     private static func journey(_ id: String, _ dep: Date, _ arr: Date, changes: Int) -> Journey {
         let n = changes + 1, step = arr.timeIntervalSince(dep) / Double(n)
-        return Journey(Fx.journey(id, (0..<n).map { i in
-            Fx.ride("\(id)-\(i)", line: Fx.s3, headsign: "Weglosen", from: Fx.call(1, "Bern", dep: (dep + step * Double(i) + (i > 0 ? 300 : 0)).kanteSeconds),
-                    to: Fx.call(2, "Weglosen", arr: (dep + step * Double(i + 1)).kanteSeconds))
+        return Journey(Fx.journey(id, (0 ..< n).map { i in
+            Fx.ride(
+                "\(id)-\(i)",
+                line: Fx.s3,
+                headsign: "Weglosen",
+                from: Fx.call(1, "Bern", dep: (dep + step * Double(i) + (i > 0 ? 300 : 0)).kanteSeconds),
+                to: Fx.call(2, "Weglosen", arr: (dep + step * Double(i + 1)).kanteSeconds)
+            )
         }))
     }
 
@@ -64,9 +94,11 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
             await MainActor.run {
                 w.radar.append(url.path())
                 if url.path().hasSuffix("index.json") {
-                    return Data(#"{"resorts":[{"id":"hoch","country":"ch","location":{"lat":47.03,"lon":8.79},"linked_area":"hoch-ybrig"}]}"#.utf8)
+                    return Data(#"{"resorts":[{"id":"hoch","country":"ch","location":{"lat":47.03,"lon":8.79},"linked_area":"hoch-ybrig"}]}"#
+                        .utf8)
                 }
-                if url.path().hasSuffix("hoch.json") { return Data(#"{"details":"https://liftradar.eu/json/lifts.json"}"#.utf8) }
+                if url.path()
+                    .hasSuffix("hoch.json") { return Data(#"{"details":"https://liftradar.eu/json/lifts.json"}"#.utf8) }
                 let list = names.map { ["name": $0, "status": w.states[$0] ?? "open"] }
                 return try! JSONSerialization.data(withJSONObject: ["updated_at": w.reported, "lifts": list])
             }
@@ -86,8 +118,14 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
                 w.planned.append(query)
                 w.starts.append(from.title)
                 if let e = w.error { throw e }
-                let i = stations.firstIndex { SkiDayStore.name($0) == to.title && $0.at.coordinate.latitude == to.latitude }!
-                let list = (w.ways.indices.contains(i) ? w.ways[i] : nil).map { [Self.journey("to\(i)", Self.at($0.dep, w.day), Self.at($0.arr, w.day), changes: $0.changes)] } ?? []
+                let i = stations
+                    .firstIndex { SkiDayStore.name($0) == to.title && $0.at.coordinate.latitude == to.latitude }!
+                let list = (w.ways.indices.contains(i) ? w.ways[i] : nil).map { [Self.journey(
+                    "to\(i)",
+                    Self.at($0.dep, w.day),
+                    Self.at($0.arr, w.day),
+                    changes: $0.changes
+                )] } ?? []
                 let walk = w.walkMin.map { min in
                     let by = query.date!.kanteSeconds
                     return Journey(Fx.journey("walk", [Fx.walk(.direct, dep: by - UInt32(min * 60), arr: by)]))
@@ -100,14 +138,18 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
                 if w.homeMs > 0 { try await Task.sleep(for: .milliseconds(w.homeMs)) }
                 w.homesEnded += 1
                 let dep = try w.home.get()
-                return LastConnection(last: dep.map { Self.journey("home", Self.at($0, day), Self.at($0, day) + 5400, changes: 1) }, walk: nil)
+                return LastConnection(
+                    last: dep.map { Self.journey("home", Self.at($0, day), Self.at($0, day) + 5400, changes: 1) },
+                    walk: nil
+                )
             },
-            maxWalkMin: { 20 }, trouble: { _ in "no answer" }), now: { w.now })
+            maxWalkMin: { 20 }, trouble: { _ in "no answer" }
+        ), now: { w.now })
     }
     private var lifts: LiftStates!
 
     private func wait(_ what: String, until done: () -> Bool) async {
-        for _ in 0..<500 {
+        for _ in 0 ..< 500 {
             if done() { return }
             try? await Task.sleep(for: .milliseconds(10))
         }
@@ -119,7 +161,10 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
         await s.settled()
         return s
     }
-    private func isAsked(_ s: SkiDayStore) -> Bool { if case .asking = s.chosen?.home { return false } else { return true } }
+    private func isAsked(_ s: SkiDayStore) -> Bool {
+        if case .asking = s.chosen?.home { return false }
+        else { return true }
+    }
 
     // MARK: Comparing
 
@@ -128,7 +173,11 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
         let s = await opened()
         XCTAssertEqual(s.phase, .ready)
         XCTAssertEqual(s.at, Self.at("09:00"))
-        XCTAssertEqual(world.planned, Array(repeating: JourneyTimeQuery(arriveBy: true, date: Self.at("09:00")), count: Self.stations.count), "one request a station")
+        XCTAssertEqual(
+            world.planned,
+            Array(repeating: JourneyTimeQuery(arriveBy: true, date: Self.at("09:00")), count: Self.stations.count),
+            "one request a station"
+        )
         XCTAssertEqual(s.chosen?.valley, Self.stations[1], "left last")
         XCTAssertEqual(s.ranked.map(\.id), [1, 0, 2].map { Self.stations[$0].lift })
         XCTAssertEqual(s.chosen.map { SwissTime.clock($0.leave) }, "06:40")
@@ -261,7 +310,13 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
     func testHowOldAPositionMayBe() {
         let now = Date()
         func start(_ minutes: Double, isPrecise: Bool) -> CLLocation? {
-            let l = CLLocation(coordinate: .init(latitude: 47, longitude: 8), altitude: 0, horizontalAccuracy: isPrecise ? 10 : 3000, verticalAccuracy: -1, timestamp: now - minutes * 60)
+            let l = CLLocation(
+                coordinate: .init(latitude: 47, longitude: 8),
+                altitude: 0,
+                horizontalAccuracy: isPrecise ? 10 : 3000,
+                verticalAccuracy: -1,
+                timestamp: now - minutes * 60
+            )
             return SkiDay.start(at: l, isPrecise: isPrecise, now: now)
         }
         XCTAssertEqual([14, 16].map { start($0, isPrecise: true) != nil }, [true, false])
@@ -300,7 +355,11 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
         s.open()
         await s.settled()
         XCTAssertEqual(s.at, Self.at("09:00", "2027-01-16"))
-        XCTAssertEqual(world.planned.map(\.date), Array(repeating: Self.at("09:00", "2027-01-16"), count: Self.stations.count), "once, for that day")
+        XCTAssertEqual(
+            world.planned.map(\.date),
+            Array(repeating: Self.at("09:00", "2027-01-16"), count: Self.stations.count),
+            "once, for that day"
+        )
         XCTAssertEqual(s.phase, .ready)
     }
 
@@ -348,7 +407,10 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
         for time in ["09:30", "10:00", "10:30"] { s.be(at: Self.at(time)) }
         XCTAssertEqual(s.phase, .comparing)
         await s.settled()
-        XCTAssertEqual(world.planned.dropFirst(asked).map(\.date), Array(repeating: Self.at("10:30"), count: Self.stations.count))
+        XCTAssertEqual(
+            world.planned.dropFirst(asked).map(\.date),
+            Array(repeating: Self.at("10:30"), count: Self.stations.count)
+        )
     }
 
     /// Left open over night, it is about the next day.
@@ -380,7 +442,8 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
         let s = await opened()
         await wait("the first is asked for") { world.homes.count == 1 }
         s.pick(Self.stations[2].lift)
-        guard case .unasked = s.choices.first(where: { $0.valley == Self.stations[1] })?.home else { return XCTFail("still asked for") }
+        guard case .unasked = s.choices.first(where: { $0.valley == Self.stations[1] })?.home
+        else { return XCTFail("still asked for") }
         await wait("the way home from there") { s.chosen?.wayHome != nil }
         XCTAssertEqual([world.homes.count, world.homesEnded], [2, 1])
         s.pick(Self.stations[1].lift)
@@ -397,7 +460,8 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
         world.home = .success("08:00")
         s.returned()
         await wait("the way home") { isAsked(s) }
-        guard case .known(.some, canWalk: false) = s.chosen?.home else { return XCTFail("\(String(describing: s.chosen?.home))") }
+        guard case .known(.some, canWalk: false) = s.chosen?.home
+        else { return XCTFail("\(String(describing: s.chosen?.home))") }
         XCTAssertNil(s.chosen?.wayHome)
         XCTAssertNil(s.chosen.flatMap { s.journeyHome($0) })
     }
@@ -412,7 +476,8 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
         world.reported = "2027-01-14T16:10:00+01:00"
         s.checkLifts()
         await wait("the lifts") { s.liftsNow != .asking }
-        guard case .known(let open, let closed, isToday: false, let asOf) = s.liftsNow else { return XCTFail("\(String(describing: s.liftsNow))") }
+        guard case .known(let open, let closed, isToday: false, let asOf) = s.liftsNow
+        else { return XCTFail("\(String(describing: s.liftsNow))") }
         XCTAssertGreaterThan(open.count, 5)
         XCTAssertEqual(closed, [])
         XCTAssertEqual(asOf, .init(at: Self.at("16:10", "2027-01-14")))
@@ -438,7 +503,9 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
         XCTAssertEqual(s.liftsNow, .notYet(.init(at: Self.at("04:50"))))
         // (its lift, and those as good beside it)
         let best = Self.stations[1]
-        for l in Self.area.lifts where SportGeo.distM(l.bottom, best.at) <= SportGeo.reachM { if let n = l.name { world.states[n] = "closed" } }
+        for l in Self.area.lifts
+            where SportGeo.distM(l.bottom, best.at) <= SportGeo
+            .reachM { if let n = l.name { world.states[n] = "closed" } }
         world.now = Self.at("09:20")
         world.here = Self.slopes
         world.reported = "2027-01-15T09:10:00+01:00"

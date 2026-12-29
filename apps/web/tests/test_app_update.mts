@@ -2,13 +2,22 @@
 // page is another build than the running one, and when an app returning to the foreground asks, and what it then offers (with a fake page). Pure; offline.
 //
 //   node apps/web/tests/test_app_update.mts
-import { buildOf, isNewBuild, updateCheckDue, updateWatcher, CHECK_AFTER_HIDDEN_MS as HOUR } from '../src/app-update.ts';
+import {
+  buildOf,
+  isNewBuild,
+  updateCheckDue,
+  updateWatcher,
+  CHECK_AFTER_HIDDEN_MS as HOUR,
+} from '../src/app-update.ts';
 import { check, finish } from './test-util.mts';
 
 console.log('buildOf');
 const page = (name: string) => `<html><script type="module" src="./${name}"></script></html>`;
 check(buildOf(page('main-ABCDEF23.js')) === 'main-ABCDEF23.js', 'finds the script of a page');
-check(buildOf('./chunks/main-ABCDEF23.js') === 'main-ABCDEF23.js', 'finds it in a path (the attribute of the running script)');
+check(
+  buildOf('./chunks/main-ABCDEF23.js') === 'main-ABCDEF23.js',
+  'finds it in a path (the attribute of the running script)',
+);
 check(buildOf('<html>no script</html>') === '', 'a page without one: empty');
 check(buildOf('') === '', 'nothing: empty');
 check(buildOf('main-abcdef23.js') === '', 'not a name the build writes (lower case)');
@@ -16,7 +25,7 @@ check(buildOf('main-abcdef23.js') === '', 'not a name the build writes (lower ca
 console.log('isNewBuild');
 check(isNewBuild('main-AAAAAAAA.js', 'main-BBBBBBBB.js'), 'another script: newer');
 check(!isNewBuild('main-AAAAAAAA.js', 'main-AAAAAAAA.js'), 'the same: not newer');
-check(!isNewBuild('main-AAAAAAAA.js', ''), 'the server\'s build unknown (not a page, an error page): not newer');
+check(!isNewBuild('main-AAAAAAAA.js', ''), "the server's build unknown (not a page, an error page): not newer");
 check(!isNewBuild('', 'main-BBBBBBBB.js'), 'the running build unknown (a dev server): not newer');
 
 console.log('updateCheckDue');
@@ -28,17 +37,48 @@ check(!updateCheckDue(null, now, false), 'never seen hidden: do not ask');
 check(!updateCheckDue(now - 5 * HOUR, now, true), 'a journey is followed: do not ask');
 
 console.log('updateWatcher');
-const OLD = 'main-AAAAAAAA.js', NEW = 'main-BBBBBBBB.js';
+const OLD = 'main-AAAAAAAA.js',
+  NEW = 'main-BBBBBBBB.js';
 /** A fake page: `served` is what the server's page names; the clock, `hidden` and `following` are set by the test. */
 function fake(over: { running?: string; served?: string; fail?: boolean } = {}) {
-  const f = { clock: 0, hidden: false, following: false, served: over.served ?? NEW, fetches: 0, offers: 0, release: null as (() => void) | null, hold: false };
+  const f = {
+    clock: 0,
+    hidden: false,
+    following: false,
+    served: over.served ?? NEW,
+    fetches: 0,
+    offers: 0,
+    release: null as (() => void) | null,
+    hold: false,
+  };
   const w = updateWatcher({
-    running: over.running ?? OLD, hidden: () => f.hidden, following: () => f.following, now: () => f.clock,
-    fetchPage: () => { f.fetches++; return over.fail ? Promise.reject(new Error('offline')) : new Promise<string>((ok) => { const done = () => ok(page(f.served)); if (f.hold) f.release = done; else done(); }); },
-    offer: () => { f.offers++; },
+    running: over.running ?? OLD,
+    hidden: () => f.hidden,
+    following: () => f.following,
+    now: () => f.clock,
+    fetchPage: () => {
+      f.fetches++;
+      return over.fail
+        ? Promise.reject(new Error('offline'))
+        : new Promise<string>((ok) => {
+            const done = () => ok(page(f.served));
+            if (f.hold) f.release = done;
+            else done();
+          });
+    },
+    offer: () => {
+      f.offers++;
+    },
   });
   /** Hidden at the clock's time, back after `ms`, and the answer awaited. */
-  const away = async (ms: number) => { f.hidden = true; w.hide(); f.clock += ms; f.hidden = false; w.visible(); await new Promise((r) => setTimeout(r, 0)); };
+  const away = async (ms: number) => {
+    f.hidden = true;
+    w.hide();
+    f.clock += ms;
+    f.hidden = false;
+    w.visible();
+    await new Promise((r) => setTimeout(r, 0));
+  };
   return { f, w, away };
 }
 {
@@ -81,17 +121,32 @@ function fake(over: { running?: string; served?: string; fail?: boolean } = {}) 
 {
   const t = fake();
   t.f.hold = true;
-  t.f.hidden = true; t.w.hide(); t.f.clock += HOUR; t.f.hidden = false; t.w.visible();
-  t.f.following = true; t.f.release!(); await new Promise((r) => setTimeout(r, 0));
+  t.f.hidden = true;
+  t.w.hide();
+  t.f.clock += HOUR;
+  t.f.hidden = false;
+  t.w.visible();
+  t.f.following = true;
+  t.f.release!();
+  await new Promise((r) => setTimeout(r, 0));
   check(t.f.fetches === 1 && t.f.offers === 0, 'a journey is followed once the answer is there: not offered');
 }
 {
   const t = fake();
   t.f.hold = true;
-  t.f.hidden = true; t.w.hide(); t.f.clock += HOUR; t.f.hidden = false; t.w.visible();
+  t.f.hidden = true;
+  t.w.hide();
+  t.f.clock += HOUR;
+  t.f.hidden = false;
+  t.w.visible();
   t.w.visible(); // (a second visibilitychange while the first is being answered)
-  t.f.hidden = true; t.f.release!(); await new Promise((r) => setTimeout(r, 0));
-  check(t.f.fetches === 1 && t.f.offers === 0, 'asked once at a time; hidden again when the answer is there: not offered');
+  t.f.hidden = true;
+  t.f.release!();
+  await new Promise((r) => setTimeout(r, 0));
+  check(
+    t.f.fetches === 1 && t.f.offers === 0,
+    'asked once at a time; hidden again when the answer is there: not offered',
+  );
 }
 {
   const t = fake();
@@ -103,14 +158,20 @@ function fake(over: { running?: string; served?: string; fail?: boolean } = {}) 
 }
 {
   const t = fake();
-  t.f.following = true; t.w.workerSaysNewer(); t.f.following = false; t.f.hidden = true; t.w.workerSaysNewer();
+  t.f.following = true;
+  t.w.workerSaysNewer();
+  t.f.following = false;
+  t.f.hidden = true;
+  t.w.workerSaysNewer();
   check(t.f.offers === 0, 'the worker says so while a journey is followed, or the app is hidden: not offered');
-  t.f.hidden = false; t.w.workerSaysNewer();
+  t.f.hidden = false;
+  t.w.workerSaysNewer();
   check(t.f.offers === 1, 'and offered when it is not');
 }
 {
   const t = fake();
-  t.f.following = true; t.w.workerSaysNewer();
+  t.f.following = true;
+  t.w.workerSaysNewer();
   await t.away(1000);
   check(t.f.offers === 0, 'the worker says so while a journey is followed: not on coming back during it');
   t.f.following = false;

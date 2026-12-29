@@ -54,15 +54,18 @@ surveyed rails of the same place (`stations.bin`), else its doors on the land.
 Every level has a region (`LevelField`, a distance field of a metre a pixel). Of a level under the street it is one clean outline
 round its floors, stairs and tracks, as if somebody had cut it out of a model; of one at the street or over it, its floors themselves.
 While a level is shown, **all other parts of the world leave out what lies in the region, at every height, and whatever stands between
-the region and the eye**; `LevelPart` alone draws what is there. So one sees all of the floor from every side and from low down, there is no
-hole one looks through, and nothing to fight over a depth.
+the region and the eye**; `LevelPart` alone draws what is there. So there is nothing to fight over a depth, and a level under the street
+is a pit one looks into: its front edge hides part of the floor, as a real one does, but only nearly.
 
 - A house or a landmark the region reaches under goes whole, not in slices: which those are is worked out when the station comes near
   (`WorldOpening`), a bit for each level. The roofs over the platforms go with the first level.
 - Beside the corridors the ground goes on up to a man's height and is cut open there, as in a plan. Round the region stands an upright
-  cut up to the land; only its far side is drawn (`LevelRim`). On it lies one smooth rounded edge, a little over the land, whose steps are
-  evened out along it; it is drawn a second time where the eye has the region's outline before the land (`rimVertex`), so that the near side
-  has the same edge.
+  cut up to the land (`LevelRim`), darker with its depth. On it lies one smooth rounded edge, a little over the land, whose steps are
+  evened out along it.
+- The side of the cut before the floor is drawn last and see-through (`levelFront`), exactly where the land was left out: with the land's own picture, as the eye
+  has it there, 80 % at the edge, 66 % further down, and all of it at its foot, so that it goes over into the land without a line. The floor shines
+  through faintly. (Without it nothing hid the floor, and the station seemed to float over the land.) The journey's line and the vehicles are drawn after it and stay
+  clear, also behind it.
 - Tones, the lightest first: floors and platforms, blocks and shops, the ground between, tracks. All round it is paler. A soft shadow lies on the
   floor along walls, blocks and stairs (`Floor.near`), and what leads down gets darker on its way. Steps and arrows finer than a
   pixel are drawn as their mean.
@@ -79,15 +82,21 @@ in the world's own light and tones: a tone a face, no lines.
 
 ## The journey, the signs and the vehicles
 
-- A walk's line has the height of its level at every point, on stairs in between (`MapShape.heights`). It is strong on the
-  level shown and faint on the others (`LevelStretches`). A ride is seen on its own level only.
+- A walk's line has the height of its level at every point, on stairs in between (`MapShape.heights`). In the station it is seen on the level shown and on the stairs to it (`LevelStretches`),
+  not on the others: a platform's way over an underpass lay on the solid ground beside it. On a walk the level shown is the one they are on (`LevelGuide.go(…, isMatched:)`).
+  A ride's is strong on its level and faint on the others. It goes on into its tunnel in one piece: a straight track gets
+  points of its own in here (`LevelStretches.fine`), and behind the walls of the open level the line is drawn faintly, after them (`LinePart`).
 - What there is to read (`LevelSign`): platform numbers (an island has one sign from afar, "41/42", and one at each edge from near; a tap opens
   the departures; where the journey has its own board, none), sectors, the names of passages and shops, the ways out, and under the street where a flight
   comes out. No street has its name over the region (`NameMaker.Ask.sight`).
 - A marker with a height stands on its level. One without is hidden inside the region, as the land it would stand on is.
 - `LevelSight` keeps the vehicles of the other levels out, and stands those of this one on its tracks (`LevelRails`: the
-  nearest track, not the height alone, as two stations lie under each other at Zürich HB). Those are as clear as the level (`Coach.clear`), while all
-  round it steps back.
+  nearest track, not the height alone, as two stations lie under each other at Zürich HB). A train is on one level as a whole, the one most of its parts have a
+  track on. On this one it stays whole, as clear as the level (`Coach.clear`), while all round it steps back; past the wall it goes on in its own tunnel, coming to
+  that height over 100 m, as the journey's line does. The plan's tracks end before the pit does: each is led straight on to the wall (`LevelRails.lead`), and a train
+  under the ground that has no part on a track yet, or none any more, is on the level of the one it goes to, from 100 m before the wall on. One on another level fades
+  at the edge.
+- The traveller's dot stands on their level (`MapLevels.height`, [The traveller's dot](map-3d.md#the-travellers-dot)).
 - Islands side by side have their numbers at different places along them (`LevelSignPlaces`), so that none covers another's.
 
 ## On the flat map
@@ -108,6 +117,10 @@ is done, also when it is let go of meanwhile (`BuildingStore.floors`).
 - `StationShader`, `TreeShader` and the canopies' shadow in `BuildingShader` have the test for the region in their only program: what that costs with no level open has not been
   measured.
 - `LevelsMapLayer` itself (another station while one is loading, one that could not be had) has no test; what it decides by has (`LevelGuide`, `LevelStep`, `LevelListener`).
+- A house that stands before a pit is cut open where the eye has the region behind it, and the front side has the land's picture there, not the house's (Zürich HB −3 at
+  the Halle Sihlpost, from the south-west).
+- Looked at from low down (65° and more) the front side covers most of a narrow deep level (Zürich HB −2, the SZU's platforms, from the north): the camera could look more from above when
+  such a level is opened by hand.
 - While they wait at a platform and go to another level all the same, the sensors do not notice: the map stays on the platform's.
 
 ## Limits
@@ -117,7 +130,7 @@ is done, also when it is let go of meanwhile (`BuildingStore.floors`).
 | Triangles of a station | 12 MB at most (`LevelPart.limit`; the largest has 4.3 MB), else no level is drawn |
 | Graphics memory | 5 to 20 MB while the map is at a station, with the regions' texture; let go of on a memory warning |
 | Making a station ready | off the main thread, 50 to 600 ms on a Mac |
-| Draws | 1 to 3, and none at all without a level shown |
+| Draws | 2 to 4, and none at all without a level shown |
 | Main thread | nothing but handing over what is ready |
 
 What a model does not know is not drawn: Zürich HB has no shops and no sectors of its lower platforms in its data, Lausanne and Luzern no inner walls. Zürich

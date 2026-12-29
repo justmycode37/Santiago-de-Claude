@@ -41,12 +41,14 @@ struct Station3DControls: View {
         .ignoresSafeArea(edges: .bottom)
         .onChange(of: store.isBusy) { _, busy in if busy { set(open: false) } }
         #if DEBUG
-        .onAppear { picksFloor = StationScenes.showsFloors }
+            .onAppear { picksFloor = StationScenes.showsFloors }
         #endif
     }
 
     private var motion: Animation { still ? .easeOut(duration: 0.15) : .bouncy(duration: 0.35, extraBounce: 0.05) }
-    private func set(open: Bool) { withAnimation(motion) { picksFloor = open } }
+    private func set(open: Bool) {
+        withAnimation(motion) { picksFloor = open }
+    }
 
     private var head: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -55,7 +57,8 @@ struct Station3DControls: View {
                 Text(store.title).font(.headline).lineLimit(1)
                 if let sub { Text(line: sub).font(.caption).foregroundStyle(.secondary).monospacedDigit() }
                 if let you = StationSay.you(store.user, in: store.model?.levels ?? []) {
-                    Text(line: you.text).font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(you.sure ? .primary : .secondary).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(line: you.text).font(.caption.weight(.medium)).monospacedDigit()
+                        .foregroundStyle(you.sure ? .primary : .secondary).lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
             .multilineTextAlignment(.center)
@@ -75,20 +78,29 @@ struct Station3DControls: View {
         guard store.phase == .ready, let m = store.model else { return nil }
         if let r = store.route { return StationSay.summary(r, in: m.levels, layout: store.isLayout) }
         if let id = store.state.floor { return StationSay.level(id, in: m.levels) }
-        return store.isLayout ? String(localized: "Station layout") : String(localized: "Drag to move, turn with two fingers")
+        return store
+            .isLayout ? String(localized: "Station layout") : String(localized: "Drag to move, turn with two fingers")
     }
 
     private var tools: some View {
         VStack(spacing: 10) {
             if let r = store.route, !r.same, settings.settings.firstPerson || store.state.firstPerson {
-                RoundGlassButton(store.state.firstPerson ? "eye.fill" : "eye", label: store.state.firstPerson ? "Leave first person" : "Walk it in first person", isOn: store.state.firstPerson) {
+                RoundGlassButton(
+                    store.state.firstPerson ? "eye.fill" : "eye",
+                    label: store.state.firstPerson ? "Leave first person" : "Walk it in first person",
+                    isOn: store.state.firstPerson
+                ) {
                     Haptics.play(.toggle(!store.state.firstPerson))
                     Task { await store.toggleFirstPerson() }
                 }
                 .glassEffectID("eye", in: glass)
             }
             if store.user.visible {
-                RoundGlassButton(store.following ? "location.fill" : "location", label: "Follow my position", isOn: store.following) { Haptics.play(.toggle(!store.following)); store.follow() }
+                RoundGlassButton(
+                    store.following ? "location.fill" : "location",
+                    label: "Follow my position",
+                    isOn: store.following
+                ) { Haptics.play(.toggle(!store.following)); store.follow() }
                     .glassEffectID("follow", in: glass)
             }
             RoundGlassButton("viewfinder", label: "Recentre") { Haptics.play(.select); store.controller?.recentre() }
@@ -105,7 +117,10 @@ struct Station3DControls: View {
                 if !picksFloor, let id = store.state.floor ?? store.floors.first(where: { store.isHere($0.id) })?.id {
                     FloorTag(store: store, id: id)
                 } else {
-                    Image(systemName: picksFloor ? "chevron.up" : "square.3.layers.3d").font(.system(size: 18, weight: .medium)).contentTransition(.symbolEffect(.replace))
+                    Image(systemName: picksFloor ? "chevron.up" : "square.3.layers.3d").font(.system(
+                        size: 18,
+                        weight: .medium
+                    )).contentTransition(.symbolEffect(.replace))
                 }
             }
             .foregroundStyle(Color.primary)
@@ -113,10 +128,14 @@ struct Station3DControls: View {
             .contentShape(Circle())
         }
         .buttonStyle(.feltPlain)
+        .contrastEdge(Circle())
         .glassEffect(.regular.interactive(), in: .circle)
         .glassEffectID("floors", in: glass)
         .accessibilityLabel(picksFloor ? Text("Close") : Text("Floors"))
-        .accessibilityValue(store.state.floor.map { SignedNumber.spoken(StationSay.level($0, in: store.model?.levels ?? [])) } ?? "")
+        .accessibilityValue(store.state.floor.map { SignedNumber.spoken(StationSay.level(
+            $0,
+            in: store.model?.levels ?? []
+        )) } ?? "")
     }
 
     /// The floors the way uses (without one, all), the uppermost first, each with its name. A tap lifts away what is above; another shows
@@ -151,19 +170,23 @@ struct Station3DControls: View {
     }
 
     /// One line of the fan: its word on a small piece of glass, and its round button.
-    private func line(_ id: String, _ word: Text, action: @escaping () -> Void, @ViewBuilder button: () -> some View) -> some View {
+    private func line(_ id: String, _ word: Text, action: @escaping () -> Void,
+                      @ViewBuilder button: () -> some View) -> some View
+    {
         HStack(spacing: 10) {
             Button(action: action) {
                 word.font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
                     .lineLimit(1)
                     .padding(.horizontal, 14)
                     .frame(minHeight: 40)
+                    .contrastEdge(Capsule())
                     .glassEffect(.regular.interactive(), in: .capsule)
             }
             .buttonStyle(PressFade())
             .accessibilityHidden(true)
             .glassEffectID(id + " word", in: glass)
             button()
+                .contrastEdge(Circle())
                 .glassEffect(.regular.interactive(), in: .circle)
                 .glassEffectID(id, in: glass)
         }
@@ -184,8 +207,15 @@ private struct FloorTag: View {
             .frame(width: 40, height: 40)
             .background {
                 Circle().fill(on ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.clear))
-                if !on, p > 0.03 { Rectangle().fill(Palette.accent.opacity(0.2)).frame(height: 40 * p).frame(maxHeight: .infinity, alignment: .bottom).clipShape(Circle()) }
-                if store.isHere(id) { Circle().strokeBorder(on ? Palette.onAccent : Palette.accent, lineWidth: 1.5).padding(on ? 2 : 0) }
+                if !on, p > 0.03 { Rectangle().fill(Palette.accent.opacity(0.2)).frame(height: 40 * p).frame(
+                    maxHeight: .infinity,
+                    alignment: .bottom
+                ).clipShape(Circle()) }
+                if store
+                    .isHere(id)
+                {
+                    Circle().strokeBorder(on ? Palette.onAccent : Palette.accent, lineWidth: 1.5).padding(on ? 2 : 0)
+                }
             }
             .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
             .contentShape(Circle())
@@ -214,5 +244,7 @@ private struct LiftSign: View {
 
 extension Station3DStore {
     var floors: [Station3D.Level] { model?.floors(of: route) ?? [] }
-    func isHere(_ id: Double) -> Bool { user.visible && user.level.flatMap { model?.levels.floor(of: $0) } == id }
+    func isHere(_ id: Double) -> Bool {
+        user.visible && user.level.flatMap { model?.levels.floor(of: $0) } == id
+    }
 }

@@ -7,7 +7,8 @@ final class LevelsMapLayer: MapLayer {
     /// Where a station's levels come from. (The tests have their own.)
     struct Source {
         var scene: @Sendable (_ key: String, _ heights: WorldHeights?) async -> LevelScene? = LevelsMapLayer.make
-        var model: @Sendable (_ key: String) async throws -> Station3D.Model = { try await Station3DLoader.shared.model($0) }
+        var model: @Sendable (_ key: String) async throws -> Station3D
+            .Model = { try await Station3DLoader.shared.model($0) }
     }
 
     private let app: AppModel, tracking: TrackingStore, source: Source, listener: LevelListener
@@ -26,7 +27,13 @@ final class LevelsMapLayer: MapLayer {
     private var missed: [String: CFTimeInterval] = [:]
     private static let again = 20.0
 
-    init(app: AppModel, tracking: TrackingStore, source: Source = Source(), indoors: IndoorNavigator = .shared, access: MotionAccess = .phone) {
+    init(
+        app: AppModel,
+        tracking: TrackingStore,
+        source: Source = Source(),
+        indoors: IndoorNavigator = .shared,
+        access: MotionAccess = .phone
+    ) {
         (self.app, self.tracking, self.source) = (app, tracking, source)
         listener = LevelListener(indoors: indoors, access: access, model: source.model)
     }
@@ -40,7 +47,11 @@ final class LevelsMapLayer: MapLayer {
             self?.places = p
             self?.look()
         }
-        short = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
+        short = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
             MainActor.assumeIsolated { self?.forget() }
         }
         surface.observe { [weak self] in self?.read() }
@@ -71,24 +82,37 @@ final class LevelsMapLayer: MapLayer {
 
     // MARK: Which station
 
-    func cameraSettled(_ viewport: MapViewport) { look() }
+    func cameraSettled(_ viewport: MapViewport) {
+        look()
+    }
     /// (on a pinch into a station it is asked for before the map rests)
     func cameraMoved(_ camera: MapCameraFrame) {
         if (camera.zoom >= Self.asks) != (wanted != nil) || levels.station != nil && camera.zoom < Self.goes { look() }
         if levels.level != nil, (camera.pitch <= WorldFrame.flat) != isPlan, let surface { draw(on: surface) }
     }
     /// (how high it stands may not have been known before)
-    func heightsChanged() { if levels.scene == nil, wanted != nil { look() } }
+    func heightsChanged() {
+        if levels.scene == nil, wanted != nil { look() }
+    }
 
     private func look() {
         guard let surface, let places else { return }
         let c = surface.camera, key = c.zoom >= Self.asks ? places.key(at: c.center) : nil
         wanted = key
         if let s = levels.scene {
-            if c.zoom < Self.goes || !Self.isAt(s, c.center, Self.far) { leave() } else if key == s.key || Self.isAt(s, c.center, Self.near) { return }
+            if c.zoom < Self.goes || !Self.isAt(s, c.center, Self.far) { leave() } else if key == s.key || Self.isAt(
+                s,
+                c.center,
+                Self.near
+            ) { return }
         }
-        guard let key, coming?.key != key, missed[key].map({ CACurrentMediaTime() - $0 > Self.again }) ?? true else { return }
-        if let s = made.first(where: { $0.key == key }) { if c.zoom >= Self.comes, Self.isAt(s, c.center, Self.near) { come(s) }; return }
+        guard let key, coming?.key != key,
+              missed[key].map({ CACurrentMediaTime() - $0 > Self.again }) ?? true else { return }
+        if let s = made
+            .first(where: { $0.key == key })
+        { if c.zoom >= Self.comes,
+             Self.isAt(s, c.center, Self.near) { come(s) }; return
+        }
         // (one that was on its way is no longer looked at)
         coming?.task.cancel()
         coming = (key, Task { [weak self, make = source.scene, heights = surface.host.world?.heights] in
@@ -102,7 +126,9 @@ final class LevelsMapLayer: MapLayer {
     }
 
     /// Memory is short: only the station that is there stays.
-    private func forget() { made.removeAll { $0.key != levels.scene?.key } }
+    private func forget() {
+        made.removeAll { $0.key != levels.scene?.key }
+    }
 
     /// The model from the phone or the web app, and all that is drawn of it.
     @concurrent nonisolated static func make(_ key: String, _ heights: WorldHeights?) async -> LevelScene? {
@@ -133,7 +159,9 @@ final class LevelsMapLayer: MapLayer {
     /// Another journey, step or station.
     private func read() {
         // (all of it is asked for each time, or its news would not come)
-        let followed = tracking.trip, at = tracking.currentStep, chosen = app.journeys.timeline, part = app.journeys.focusedPart, isAboard = tracking.isAboard, scene = levels.station == nil ? nil : levels.scene
+        let followed = tracking.trip, at = tracking.currentStep, chosen = app.journeys.timeline,
+            part = app.journeys.focusedPart, isAboard = tracking.isAboard,
+            scene = levels.station == nil ? nil : levels.scene
         if let scene, let t = followed, let at {
             here = LevelStep(at, of: t, in: scene, isFollowed: true, isAboard: isAboard)
             here?.before = (tracking.follower?.walkedKm(at) ?? 0) * 1000
@@ -147,7 +175,9 @@ final class LevelsMapLayer: MapLayer {
         guard let s = levels.scene else { return }
         let play = here?.play(at: at)
         listener.listen(at: play == nil || here?.isFollowed != true ? nil : s.key, day: here?.day)
-        levels.go(play, indoor: listener.level, now: CACurrentMediaTime())
+        // (where they are on the station's own ways, if that is known, else what the sensors alone are sure of)
+        let matched = here?.isFollowed == true ? tracking.stationLevel : nil
+        levels.go(play, indoor: matched ?? listener.level, isMatched: matched != nil, now: CACurrentMediaTime())
     }
 
     private func listens() {
@@ -168,29 +198,47 @@ final class LevelsMapLayer: MapLayer {
         surface.host.levelChanged()
         draw(on: surface)
         if let s = levels.station, let f = s.floor(levels.level), !levels.isByHand, f.id != spoken {
-            UIAccessibility.post(notification: .announcement, argument: SignedNumber.spoken(String(localized: "Level \(f.tag), \(f.name)")))
+            UIAccessibility.post(
+                notification: .announcement,
+                argument: SignedNumber.spoken(String(localized: "Level \(f.tag), \(f.name)"))
+            )
         }
         spoken = levels.level
     }
     private var spoken: Double?
 
-    func themeChanged(_ theme: MapTheme) { if let surface { draw(on: surface) } }
+    func themeChanged(_ theme: MapTheme) {
+        if let surface { draw(on: surface) }
+    }
 
     private func draw(on surface: MapSurface) {
-        guard let s = levels.scene, let floor = levels.floor else { surface.setMarkers([]); surface.setShapes([]); return }
+        guard let s = levels.scene,
+              let floor = levels.floor else { surface.setMarkers([]); surface.setShapes([]); return }
         let f = s.mesh.floors[floor], up = s.sea + f.z
         // (an island has one sign from afar, and one at each edge from near)
-        let paired = Set(s.signs.lazy.filter { $0.floor == floor && $0.kind == .island }.flatMap { $0.text.split(separator: "/").map(String.init) })
+        let paired = Set(s.signs.lazy.filter { $0.floor == floor && $0.kind == .island }
+            .flatMap { $0.text.split(separator: "/").map(String.init) })
         // (a board that says "41/42" says 41 and 42)
         let said = boards.union(boards.flatMap { $0.split(separator: "/").map(String.init) })
         var out: [MapMarker] = []
-        for (n, sign) in s.signs.enumerated() where sign.floor == floor && !((sign.kind == .platform || sign.kind == .island) && said.contains(sign.text)) {
+        for (n, sign) in s.signs.enumerated()
+            where sign
+            .floor == floor && !((sign.kind == .platform || sign.kind == .island) && said.contains(sign.text))
+        {
             var m = MapMarker(id: "level\(n)", coordinate: sign.place, icon: .nothing)
             m.height = up + 0.3
             m.band = .places
-            func says(_ size: CGFloat, _ weight: UIFont.Weight, importance: Double, from zoom: Double, sides: [MapNameStyle.Side] = [.below, .above]) {
+            func says(
+                _ size: CGFloat,
+                _ weight: UIFont.Weight,
+                importance: Double,
+                from zoom: Double,
+                sides: [MapNameStyle.Side] = [.below, .above]
+            ) {
                 m.name = sign.text
-                m.nameStyle = MapNameStyle(size: size, weight: weight, maxWidth: 150, lines: 2, sides: sides) // ("Zwischengeschoss" is one word)
+                m
+                    .nameStyle = MapNameStyle(size: size, weight: weight, maxWidth: 150, lines: 2,
+                                              sides: sides) // ("Zwischengeschoss" is one word)
                 m.importance = importance
                 m.zooms = ZoomSpan(from: zoom)
             }
@@ -198,7 +246,9 @@ final class LevelsMapLayer: MapLayer {
             case .platform, .island:
                 m.icon = .edge(sign.text, radius: 10)
                 m.order = 0.9
-                m.zooms = sign.kind == .island ? ZoomSpan(from: 16.2, to: Self.edges) : ZoomSpan(from: paired.contains(sign.text) ? Self.edges : 16.2)
+                m.zooms = sign
+                    .kind == .island ? ZoomSpan(from: 16.2, to: Self.edges) :
+                    ZoomSpan(from: paired.contains(sign.text) ? Self.edges : 16.2)
                 m.rank = .stop
             case .sector: says(11, .medium, importance: 4, from: 17.8)
             case .passage: says(13, .semibold, importance: 0, from: 16.2)
@@ -212,7 +262,8 @@ final class LevelsMapLayer: MapLayer {
                 m.zooms = ZoomSpan(from: sign.kind == .tickets ? 18.6 : 17.4)
                 m.order = 0.3
             }
-            m.spoken = sign.kind == .platform || sign.kind == .island ? String(localized: "Platform \(sign.text)") : sign.text
+            m.spoken = sign.kind == .platform || sign
+                .kind == .island ? String(localized: "Platform \(sign.text)") : sign.text
             out.append(m)
         }
         surface.setMarkers(out)
@@ -229,7 +280,8 @@ final class LevelsMapLayer: MapLayer {
 
     /// A platform's sign opens its departures, as it does on the map from above.
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {
-        guard let s = levels.scene, let n = Int(id.dropFirst("level".count)), s.signs.indices.contains(n), let uic = s.signs[n].stop.flatMap(Int.init),
+        guard let s = levels.scene, let n = Int(id.dropFirst("level".count)), s.signs.indices.contains(n),
+              let uic = s.signs[n].stop.flatMap(Int.init),
               let stop = (app.stops as? StopStore)?.index?.pack.stop(uic: uic) else { return }
         let ref = s.signs[n].kind == .platform ? s.signs[n].text : nil
         if case .departures? = app.path.last { app.path.removeLast() }

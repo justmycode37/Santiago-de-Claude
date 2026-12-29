@@ -64,10 +64,11 @@ class GlassVeilSeamTest {
     }
 
     /** Phones from Android 13 on draw the edge with a shader, older ones with strokes. Both have to match the glass. */
-    private fun bothEdges(check: (name: String) -> Unit) = listOf(true, false).forEach {
-        veilEdgeShader = it
-        check(if (it) "shader" else "strokes")
-    }
+    private fun bothEdges(check: (name: String) -> Unit) =
+        listOf(true, false).forEach {
+            veilEdgeShader = it
+            check(if (it) "shader" else "strokes")
+        }
 
     private class Bar(d: Float) {
         val w = (324 * d).roundToInt()
@@ -103,7 +104,12 @@ class GlassVeilSeamTest {
         return hardware(bar.width, bar.height, d) {
             drawRect(back)
             // The painter fills its own size: the scope must be the bar's, as in the app.
-            inset(bar.l.toFloat(), bar.t.toFloat(), (bar.width - bar.l - bar.w).toFloat(), (bar.height - bar.t - bar.h).toFloat()) {
+            inset(
+                bar.l.toFloat(),
+                bar.t.toFloat(),
+                (bar.width - bar.l - bar.w).toFloat(),
+                (bar.height - bar.t - bar.h).toFloat(),
+            ) {
                 paint(this, bar.w, bar.h, d, style, dense)
             }
         }
@@ -111,12 +117,13 @@ class GlassVeilSeamTest {
 
     private fun paint(scope: DrawScope, w: Int, h: Int, d: Float, style: GlassStyle, dense: Boolean) {
         GlassVeilPainter(
-            size = Size(w.toFloat(), h.toFloat()),
-            density = d,
-            radius = 30.dp,
-            spec = LiquidGlassTokens.specFor(GlassKind.BAR, opaqueBackdrop = false, style),
-            dense = LiquidGlassTokens.specFor(GlassKind.BAR, opaqueBackdrop = true, style),
-        ).draw(scope, level = 1f, thickness = if (dense) 1f else 0f, shadow = true, press = 0f)
+                size = Size(w.toFloat(), h.toFloat()),
+                density = d,
+                radius = 30.dp,
+                spec = LiquidGlassTokens.specFor(GlassKind.BAR, opaqueBackdrop = false, style),
+                dense = LiquidGlassTokens.specFor(GlassKind.BAR, opaqueBackdrop = true, style),
+            )
+            .draw(scope, level = 1f, thickness = if (dense) 1f else 0f, shadow = true, press = 0f)
     }
 
     private fun Bitmap.luma(x: Int, y: Int): Float {
@@ -148,11 +155,16 @@ class GlassVeilSeamTest {
         val sheen = (dense.sheenHeight.value * d).coerceIn(1f, h)
         val share = y / h
         val stop = sheen / h
-        val c = if (share >= stop) {
-            androidx.compose.ui.graphics.lerp(dense.bodyAt(stop, 1f), dense.bodyAt(1f, 1f), (share - stop) / (1f - stop))
-        } else {
-            dense.bodyAt(share, share / stop)
-        }
+        val c =
+            if (share >= stop) {
+                androidx.compose.ui.graphics.lerp(
+                    dense.bodyAt(stop, 1f),
+                    dense.bodyAt(1f, 1f),
+                    (share - stop) / (1f - stop),
+                )
+            } else {
+                dense.bodyAt(share, share / stop)
+            }
         return c.compositeOver(back)
     }
 
@@ -183,14 +195,17 @@ class GlassVeilSeamTest {
                 for (i in 0..2) ch[i] = ch[i] * (1f - darken * tint[i]) * (1f - glint) + glint
                 expected[r] = 255f * (0.2126f * ch[0] + 0.7152f * ch[1] + 0.0722f * ch[2])
             }
-            out += Edge("d=$d light=$light depth=$depth s=$s ${if (top) "top" else "bottom"} over $back", rows, expected)
+            out +=
+                Edge("d=$d light=$light depth=$depth s=$s ${if (top) "top" else "bottom"} over $back", rows, expected)
         }
         return out
     }
 
     private fun FloatArray.show() = joinToString(" ") { "%.0f".format(it) }
 
-    /** Where a bright line lies across [rows] (px from the outline, to the middle of its row): the centre of its light. */
+    /**
+     * Where a bright line lies across [rows] (px from the outline, to the middle of its row): the centre of its light.
+     */
     private fun centre(rows: FloatArray): Float {
         var sum = 0f
         var weight = 0f
@@ -242,25 +257,28 @@ class GlassVeilSeamTest {
         data class Case(val kind: GlassKind, val w: Float, val h: Float, val radius: Float, val density: Float)
         var worst = 0
         var where = ""
-        for (c in listOf(
-            Case(GlassKind.BAR, 324f, 60f, 30f, 2.625f),
-            Case(GlassKind.CARD, 400f, 220f, 28f, 2.625f),
-            Case(GlassKind.BAR, 324f, 60f, 28.5f, 3.5f),
-            Case(GlassKind.CARD, 400f, 220f, 28.1f, 3.5f),
-        )) for (light in listOf(false, true)) for (dense in listOf(true, false)) {
+        for (c in
+            listOf(
+                Case(GlassKind.BAR, 324f, 60f, 30f, 2.625f),
+                Case(GlassKind.CARD, 400f, 220f, 28f, 2.625f),
+                Case(GlassKind.BAR, 324f, 60f, 28.5f, 3.5f),
+                Case(GlassKind.CARD, 400f, 220f, 28.1f, 3.5f),
+            )) for (light in listOf(false, true)) for (dense in listOf(true, false)) {
             val w = (c.w * c.density).roundToInt()
             val h = (c.h * c.density).roundToInt()
             val style = GlassStyle.adjusted(light)
-            val pixels = hardware(w, h, c.density) {
-                drawRect(if (light) LIGHT_MAP else DARK_MAP)
-                GlassVeilPainter(
-                    size = size,
-                    density = c.density,
-                    radius = c.radius.dp,
-                    spec = LiquidGlassTokens.specFor(c.kind, opaqueBackdrop = false, style),
-                    dense = LiquidGlassTokens.specFor(c.kind, opaqueBackdrop = true, style),
-                ).draw(this, level = 1f, thickness = if (dense) 1f else 0f, shadow = false, press = 0f)
-            }
+            val pixels =
+                hardware(w, h, c.density) {
+                    drawRect(if (light) LIGHT_MAP else DARK_MAP)
+                    GlassVeilPainter(
+                            size = size,
+                            density = c.density,
+                            radius = c.radius.dp,
+                            spec = LiquidGlassTokens.specFor(c.kind, opaqueBackdrop = false, style),
+                            dense = LiquidGlassTokens.specFor(c.kind, opaqueBackdrop = true, style),
+                        )
+                        .draw(this, level = 1f, thickness = if (dense) 1f else 0f, shadow = false, press = 0f)
+                }
             val corner = c.radius * c.density
 
             /** Pixels from the joint on, along an edge [span] long, against what the ones 4 and 8 further predict. */
@@ -292,9 +310,10 @@ class GlassVeilSeamTest {
     }
 
     /**
-     * The pieces split on whole pixels. The old split on the corner radius itself left 0.75 px of a column to both pieces
-     * at 30 dp and density 2.625 (and 0.5 or 0.25 at other radii); the drawn crops above cannot show that, since
-     * Robolectric clips without anti-aliasing (both splits measure 6 there), while the phone's clips blend it into a line.
+     * The pieces split on whole pixels. The old split on the corner radius itself left 0.75 px of a column to both
+     * pieces at 30 dp and density 2.625 (and 0.5 or 0.25 at other radii); the drawn crops above cannot show that, since
+     * Robolectric clips without anti-aliasing (both splits measure 6 there), while the phone's clips blend it into a
+     * line.
      */
     @Test
     fun thePiecesSplitOnWholePixels() {
@@ -311,19 +330,28 @@ class GlassVeilSeamTest {
         }
     }
 
-    /** The strokes need a gradient each, more than the platform keeps for two surfaces: it then builds them every frame. */
+    /**
+     * The strokes need a gradient each, more than the platform keeps for two surfaces: it then builds them every frame.
+     */
     @Test
     fun theShaderDrawsTheEdgeInOneStroke() {
         var strokes = 0
         hardware(972, 180, 3f) {
-            val counting = object : DrawScope by this {
-                override fun drawRoundRect(
-                    brush: Brush, topLeft: Offset, size: Size, cornerRadius: CornerRadius, alpha: Float,
-                    style: DrawStyle, colorFilter: ColorFilter?, blendMode: BlendMode,
-                ) {
-                    if (style is Stroke) strokes++
+            val counting =
+                object : DrawScope by this {
+                    override fun drawRoundRect(
+                        brush: Brush,
+                        topLeft: Offset,
+                        size: Size,
+                        cornerRadius: CornerRadius,
+                        alpha: Float,
+                        style: DrawStyle,
+                        colorFilter: ColorFilter?,
+                        blendMode: BlendMode,
+                    ) {
+                        if (style is Stroke) strokes++
+                    }
                 }
-            }
             paint(counting, 972, 180, 3f, GlassStyle.adjusted(false), dense = true)
         }
         assertEquals(1, strokes)
@@ -342,21 +370,22 @@ class GlassVeilSeamTest {
     /** The light zone restated above is the shader's; a change there must be made here too. */
     @Test
     fun theRestatedEdgeIsTheShaders() {
-        for (line in listOf(
-            "float lit = smoothstep(0.25, 1.35, sweep) * max(ndl, 0.0);",
-            "float back = smoothstep(0.25, 1.35, -sweep) * max(-ndl, 0.0);",
-            "float shade = uGlow.z * e2 * (0.45 + 0.55 * clamp(-ndl, 0.0, 1.0));",
-            "float contour = uRim2.z * (1.0 - smoothstep(0.0, 2.5 * hair, u)) * (1.0 - 0.7 * lit);",
-            "acc *= 1.0 - (shade + contour) * vec3(1.0, 0.94, 0.84);",
-            // (only one of the two is above 0: the light and its caustic lie on opposite sides)
-            "if (lit > 0.0) gl = uRim.x * pow(lit, uRim2.x);",
-            "else if (back > 0.0) gl = uRim.y * pow(back, uRim2.x);",
-            "float line = 1.0 - smoothstep(0.35 * rw, rw * (1.1 + 0.9 * max(lit, back)), u);",
-            "float glint = line * (uRim.z + gl) + 0.30 * gl * e2 * e;",
-            "acc = mix(acc, vec3(1.0), clamp(glint, 0.0, 1.0));",
-            "float sweep = dot(p / max(hs, vec2(1.0)), LIGHT);",
-            "float e = 1.0 - clamp(u / max(uGlow.y, 1e-3), 0.0, 1.0);",
-        )) assertTrue(line, GlassShaders.COMPOSITE_FRAGMENT.contains(line))
+        for (line in
+            listOf(
+                "float lit = smoothstep(0.25, 1.35, sweep) * max(ndl, 0.0);",
+                "float back = smoothstep(0.25, 1.35, -sweep) * max(-ndl, 0.0);",
+                "float shade = uGlow.z * e2 * (0.45 + 0.55 * clamp(-ndl, 0.0, 1.0));",
+                "float contour = uRim2.z * (1.0 - smoothstep(0.0, 2.5 * hair, u)) * (1.0 - 0.7 * lit);",
+                "acc *= 1.0 - (shade + contour) * vec3(1.0, 0.94, 0.84);",
+                // (only one of the two is above 0: the light and its caustic lie on opposite sides)
+                "if (lit > 0.0) gl = uRim.x * pow(lit, uRim2.x);",
+                "else if (back > 0.0) gl = uRim.y * pow(back, uRim2.x);",
+                "float line = 1.0 - smoothstep(0.35 * rw, rw * (1.1 + 0.9 * max(lit, back)), u);",
+                "float glint = line * (uRim.z + gl) + 0.30 * gl * e2 * e;",
+                "acc = mix(acc, vec3(1.0), clamp(glint, 0.0, 1.0));",
+                "float sweep = dot(p / max(hs, vec2(1.0)), LIGHT);",
+                "float e = 1.0 - clamp(u / max(uGlow.y, 1e-3), 0.0, 1.0);",
+            )) assertTrue(line, GlassShaders.COMPOSITE_FRAGMENT.contains(line))
     }
 
     /** With `-PsantiagoScreens`: every crop for the offline comparison against the shader on ANGLE. */
@@ -368,7 +397,9 @@ class GlassVeilSeamTest {
             for ((name, back) in listOf("dark" to DARK_MAP, "light" to LIGHT_MAP)) for (dense in listOf(true, false)) {
                 val tone = if (light) "d" else "n"
                 val file = File(dir, "${tone}_${d}_${depth}_${name}_${if (dense) "veil" else "open"}.png")
-                file.outputStream().use { render(d, light, depth, back, dense).compress(Bitmap.CompressFormat.PNG, 100, it) }
+                file.outputStream().use {
+                    render(d, light, depth, back, dense).compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
             }
         }
     }
@@ -378,7 +409,9 @@ class GlassVeilSeamTest {
         val DARK_MAP = Color(0xFF242830)
         val LIGHT_MAP = Color(0xFFE4E1DA)
         const val TOLERANCE = 8f
-        /** The map's own glass gives 2 at the joint, cb7aba0c4 3 to 5, these pieces 6: the rim's falloff, not a line. */
+        /**
+         * The map's own glass gives 2 at the joint, cb7aba0c4 3 to 5, these pieces 6: the rim's falloff, not a line.
+         */
         const val LINE_LIMIT = 8
     }
 }

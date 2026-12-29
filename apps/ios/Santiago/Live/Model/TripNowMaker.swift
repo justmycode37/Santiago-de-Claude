@@ -17,42 +17,67 @@ nonisolated extension Guidance {
 }
 
 nonisolated extension TripNow {
-    /// So long before its stop (s) it says to get off now: when the alarm rings too (`TripReminders`).
-    static let nowS = 120.0
-
     /// What to do now. Distances in steps that are worth an update.
     /// - Parameter stale: that the live times are old
     init(_ f: TripFollower, _ g: Guidance, stale: String? = nil, now: Double) {
-        self.init(tone: Self.tone(g, now: now), symbol: "", title: g.title, start: Date(timeIntervalSince1970: f.trip.start), end: Date(timeIntervalSince1970: f.trip.end), arrival: "")
+        self.init(
+            tone: Self.tone(g, now: now),
+            symbol: "",
+            title: g.title,
+            start: Date(timeIntervalSince1970: f.trip.start),
+            end: Date(timeIntervalSince1970: f.trip.end),
+            arrival: ""
+        )
         symbol = g.symbol(isSoonOff: tone == .getOff)
         (asOf, asOfText) = (Date(timeIntervalSince1970: now), String(localized: "As of \(Guidance.clock(now))"))
         trip(f)
         switch g.action {
         case .walk, .wait:
-            if let n = g.step.flatMap({ f.trip.steps[$0].ride ?? f.trip.steps[$0].nextRide }), let leavesAt = g.leavesAt { board(f, g, ride: n, leavesAt: leavesAt, now: now) } else { walkOn(f, g) }
+            if let n = g.step.flatMap({ f.trip.steps[$0].ride ?? f.trip.steps[$0].nextRide }),
+               let leavesAt = g.leavesAt
+            { board(
+                f,
+                g,
+                ride: n,
+                leavesAt: leavesAt,
+                now: now
+            ) } else { walkOn(f, g) }
         case .ride, .alight: ride(f, g, now: now)
         case .arrived, .ended: (verb, place) = (g.title, f.trip.destination)
         case .offRoute, .missed, .cancelled, .skipped, .noTime:
-            let off = g.action == .cancelled || g.action == .skipped ? g.step.flatMap { f.trip.steps[$0].ride }.map { f.trip.rides[$0].from } : nil
+            let off = g.action == .cancelled || g.action == .skipped ? g.step.flatMap { f.trip.steps[$0].ride }
+                .map { f.trip.rides[$0].from } : nil
             badge = g.line.map { Badge($0) }
-            detail = g.departureText ?? g.metres.map { String(localized: "\(JourneyTimeline.distance($0)) away") } ?? off.flatMap { c in Self.join([c.live(arrival: false).map(Guidance.clock), c.stopName]) }
+            detail = g.departureText ?? g.metres
+                .map { String(localized: "\(JourneyTimeline.distance($0)) away") } ?? off.flatMap { c in Self.join([
+                    c.live(arrival: false).map(Guidance.clock),
+                    c.stopName
+                ]) }
         }
         // (the sign says which platform it is now)
-        warning = g.moved.map { m in sign == nil ? g.movedText! : String(localized: "Changed, was \(m.from)") } ?? g.hurry.map { Self.afterColon($0.text) }
+        warning = g.moved.map { m in sign == nil ? g.movedText! : String(localized: "Changed, was \(m.from)") } ?? g
+            .hurry.map { Self.afterColon($0.text) }
         haste = g.hurry.map { $0.level == .late ? .late : .tight }
         warningLevel = g.moved == nil && g.hurry?.level != .late ? .tight : .late
         // (the line stays, so that they know which one to look for; where it goes does not)
-        if let stale, tone != .arrived, tone != .trouble { (detail, isThen, badge) = (stale, nil, g.line.map { Badge($0) }) }
+        if let stale, tone != .arrived, tone != .trouble { (detail, isThen, badge) = (
+            stale,
+            nil,
+            g.line.map { Badge($0) }
+        ) }
     }
 
     /// On the way to a ride, or waiting for it.
     private mutating func board(_ f: TripFollower, _ g: Guidance, ride n: Int, leavesAt: Double, now: Double) {
-        let trip = f.trip, r = trip.rides[n], q = QuayInfo(r, arrival: false), step = trip.steps[g.step!], isFar = g.place == r.from.stopName
+        let trip = f.trip, r = trip.rides[n], q = QuayInfo(r, arrival: false), step = trip.steps[g.step!],
+            isFar = g.place == r.from.stopName
         badge = Badge(r.line)
         // Before the trip what counts is when to set out, not when the train leaves.
         let isBefore = now < trip.start && trip.steps.first?.kind == .walk
-        let isWalk = g.action == .walk || isBefore, metres = g.metres ?? (isBefore ? f.layout.lens.first.map { $0 * 1000 } : nil)
-        verb = !isWalk ? String(localized: "Get on") : step.kind == .change ? String(localized: "Change here") : String(localized: "Walk")
+        let isWalk = g.action == .walk || isBefore,
+            metres = g.metres ?? (isBefore ? f.layout.lens.first.map { $0 * 1000 } : nil)
+        verb = !isWalk ? String(localized: "Get on") : step
+            .kind == .change ? String(localized: "Change here") : String(localized: "Walk")
         if isBefore { symbol = "figure.walk" }
         let distance = isWalk ? metres.flatMap { $0 >= 10 ? JourneyTimeline.distance(Self.rounded($0)) : nil } : nil
         let sectors = q.sectors.isEmpty ? nil : String(localized: "sectors \(q.sectors)")
@@ -63,7 +88,13 @@ nonisolated extension TripNow {
         }
         let toward = g.towardText ?? Self.toward(r.headsign)
         let isDue = leavesAt <= now // (it should have left: that is said in place of a clock at 0:00)
-        detail = Self.join([isBefore ? Guidance.clock(leavesAt) : nil, isDue ? g.leaves : nil, g.cue, sign == nil && !q.label.isEmpty ? Guidance.sign(q.kind, q.label) : nil, toward])
+        detail = Self.join([
+            isBefore ? Guidance.clock(leavesAt) : nil,
+            isDue ? g.leaves : nil,
+            g.cue,
+            sign == nil && !q.label.isEmpty ? Guidance.sign(q.kind, q.label) : nil,
+            toward
+        ])
         if isBefore { count(to: trip.start, .leave) } else { count(to: leavesAt, .departure, late: g.late) }
     }
 
@@ -72,7 +103,11 @@ nonisolated extension TripNow {
         let isBefore = f.trip.rides.isEmpty && g.metres == nil
         (verb, place) = (String(localized: "Walk"), g.place.flatMap { $0.isEmpty ? nil : $0 } ?? f.trip.destination)
         (how, detail) = (g.metres.map { JourneyTimeline.distance(Self.rounded($0)) }, g.cue)
-        if !isBefore, f.trip.steps.indices.contains(g.step ?? -1), f.trip.steps[g.step!].via != .to { count(to: f.trip.end, .arrival, late: f.trip.arrivesLate) }
+        if !isBefore, f.trip.steps.indices.contains(g.step ?? -1), f.trip.steps[g.step!].via != .to { count(
+            to: f.trip.end,
+            .arrival,
+            late: f.trip.arrivesLate
+        ) }
     }
 
     /// On board: where to get off, and what comes then.
@@ -80,8 +115,9 @@ nonisolated extension TripNow {
         (verb, how, place) = (String(localized: "Get off"), g.stopsText, g.place)
         if let t = g.arrivesAt {
             count(to: t, .arrival, late: g.late)
-            if tone == .getOff, t - now <= Self.nowS { (isNow, verb, verbShort, how) = (true, String(localized: "Get off now"), verb, nil) }
         }
+        // (from the moment of the buzz and the notification, `Guidance.soonS`)
+        if tone == .getOff { (isNow, verb, verbShort, how) = (true, String(localized: "Get off now"), verb, nil) }
         badge = g.line.map { Badge($0) }
         detail = g.nextStop.map { String(localized: "Next stop \($0)") } ?? g.towardText
         guard let i = g.step, f.trip.steps.indices.contains(i + 1) else { return }
@@ -89,12 +125,20 @@ nonisolated extension TripNow {
         if after.kind == .change, let n = after.nextRide {
             let r = f.trip.rides[n], q = QuayInfo(r, arrival: false)
             (badge, isThen) = (Badge(r.line), true)
-            // "Platform 11 → 41/42" once it is near, before that where to is enough
-            let from = tone == .getOff && !own.label.isEmpty && own.label != q.label && own.kind == q.kind ? "\(own.label) → " : ""
-            detail = Self.join([q.label.isEmpty ? r.headsign : Guidance.sign(q.kind, from + q.label), r.from.live(arrival: false).map(Guidance.clock), Self.level(r)])
+            // "Platform 11 → 41/42" once they get up, before that where to is enough
+            let from = tone == .getOff && !own.label.isEmpty && own.label != q.label && own.kind == q
+                .kind ? "\(own.label) → " : ""
+            detail = Self.join([
+                q.label.isEmpty ? r.headsign : Guidance.sign(q.kind, from + q.label),
+                r.from.live(arrival: false).map(Guidance.clock),
+                Self.level(r)
+            ])
         } else if let cue = g.cue { detail = cue } else if after.kind == .walk, f.layout.lens[i + 1] >= 0.05 {
             (badge, isThen) = (nil, true)
-            detail = Self.join([JourneyTimeline.distance(Self.rounded(f.layout.lens[i + 1] * 1000)), after.via == .to ? after.toName : nil])
+            detail = Self.join([
+                JourneyTimeline.distance(Self.rounded(f.layout.lens[i + 1] * 1000)),
+                after.via == .to ? after.toName : nil
+            ])
         }
     }
 
@@ -102,7 +146,15 @@ nonisolated extension TripNow {
     init?(ahead i: Int, of f: TripFollower) {
         guard f.trip.steps.indices.contains(i) else { return nil }
         let st = f.trip.steps[i], trip = f.trip
-        self.init(tone: .walk, symbol: "figure.walk", title: "", start: Date(timeIntervalSince1970: trip.start), end: Date(timeIntervalSince1970: trip.end), arrival: "", isAhead: true)
+        self.init(
+            tone: .walk,
+            symbol: "figure.walk",
+            title: "",
+            start: Date(timeIntervalSince1970: trip.start),
+            end: Date(timeIntervalSince1970: trip.end),
+            arrival: "",
+            isAhead: true
+        )
         self.trip(f)
         let n = st.ride ?? st.nextRide
         if let n {
@@ -112,7 +164,10 @@ nonisolated extension TripNow {
             // (a time, not a clock that runs: it is not what they wait for now)
             (untilText, clock) = (r.from.live(arrival: false).map(Guidance.clock), .departure)
             detail = Self.toward(TrainSplit(legs: r.legs)?.destination ?? r.headsign)
-            how = Self.join([st.isFoot ? Self.level(r) : nil, st.isFoot || q.sectors.isEmpty ? nil : String(localized: "sectors \(q.sectors)")])
+            how = Self.join([
+                st.isFoot ? Self.level(r) : nil,
+                st.isFoot || q.sectors.isEmpty ? nil : String(localized: "sectors \(q.sectors)")
+            ])
         }
         switch st.kind {
         case .ride:
@@ -120,7 +175,9 @@ nonisolated extension TripNow {
             (tone, symbol, verb) = (.ride, r.line.mode.symbol, String(localized: "Get on"))
             title = String(localized: "\(r.line.label) to \(TrainSplit(legs: r.legs)?.destination ?? r.headsign)")
         case .walk, .change:
-            let to = sign.flatMap { s in n.map { Guidance.sign(QuayInfo(trip.rides[$0], arrival: false).kind, s) } } ?? place ?? (st.toName.isEmpty ? trip.destination : st.toName)
+            let to = sign
+                .flatMap { s in n.map { Guidance.sign(QuayInfo(trip.rides[$0], arrival: false).kind, s) } } ?? place ??
+                (st.toName.isEmpty ? trip.destination : st.toName)
             title = String(localized: "Walk to \(to)")
             verb = st.kind == .change ? String(localized: "Change here") : String(localized: "Walk")
             if place == nil { (place, untilText, clock) = (to, st.isFinal ? Guidance.clock(trip.end) : nil, .arrival) }
@@ -136,7 +193,8 @@ nonisolated extension TripNow {
     private mutating func count(to t: Double, _ what: Clock, late: Int = 0) {
         let text = Guidance.clock(t)
         (until, untilText, clock) = (Date(timeIntervalSince1970: t), text, what)
-        untilLabel = what == .departure ? String(localized: "Leaves \(text)") : what == .arrival ? "\(String(localized: "Arrival")) \(text)" : nil
+        untilLabel = what == .departure ? String(localized: "Leaves \(text)") : what == .arrival ?
+            "\(String(localized: "Arrival")) \(text)" : nil
         untilLate = late > 0 ? SwissTime.shortDelay(late) : nil
     }
 
@@ -151,7 +209,12 @@ nonisolated extension TripNow {
         let width = 290.0
         return zip(line.parts, line.spans(width: width)).map { p, s in
             let c = p.line.map { LineColors.color(for: $0) }
-            return Leg(color: c?.line, dark: c?.darkLine, to: Int((s.to / width * 1000).rounded()), ends: Int((p.end - line.departure).rounded()))
+            return Leg(
+                color: c?.line,
+                dark: c?.darkLine,
+                to: Int((s.to / width * 1000).rounded()),
+                ends: Int((p.end - line.departure).rounded())
+            )
         }
     }
 
@@ -160,7 +223,9 @@ nonisolated extension TripNow {
         let q = r.from.quay
         return q.hasLevel && q.level.rounded() != 0 ? String(localized: "level \(QuayText.level(q.level))") : nil
     }
-    private static func toward(_ s: String) -> String? { s.isEmpty ? nil : String(localized: "to \(s)") }
+    private static func toward(_ s: String) -> String? {
+        s.isEmpty ? nil : String(localized: "to \(s)")
+    }
     /// "Hurry: less than 1 min to spare" without its first word, which the colour says: "Less than 1 min to spare".
     static func afterColon(_ s: String) -> String {
         guard let colon = s.firstIndex(where: { $0 == ":" || $0 == "：" }) else { return s }
@@ -181,5 +246,8 @@ nonisolated extension TripNow {
         default: return .ride
         }
     }
-    static func rounded(_ m: Double) -> Double { m >= 1000 ? (m / 100).rounded() * 100 : m >= 200 ? (m / 50).rounded() * 50 : (m / 10).rounded() * 10 }
+    static func rounded(_ m: Double) -> Double {
+        m >= 1000 ? (m / 100).rounded() * 100 : m >= 200 ? (m / 50)
+            .rounded() * 50 : (m / 10).rounded() * 10
+    }
 }

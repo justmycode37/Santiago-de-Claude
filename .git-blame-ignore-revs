@@ -1,0 +1,4 @@
+# Commits that change only the form of the code: GitHub's blame looks past them. On your computer, once:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# All code formatted for the first time
+4a9963775107ac9a9d50d20e33082b6ec0077398

@@ -7,6 +7,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed={}", file.display());
     let fds = protox::compile([&file], [&root])?;
     // requests are decoded by grpc.rs's codec, which leaves out the numbers that are no numbers
-    tonic_prost_build::configure().build_client(false).codec_path("crate::grpc::Codec").extern_path(".kante.v1", "::kante_answer::pb").compile_fds(fds)?;
+    tonic_prost_build::configure()
+        .build_client(false)
+        .codec_path("crate::grpc::Codec")
+        .extern_path(".kante.v1", "::kante_answer::pb")
+        .compile_fds(fds)?;
     Ok(())
 }

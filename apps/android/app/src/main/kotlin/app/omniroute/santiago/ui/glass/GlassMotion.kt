@@ -28,8 +28,8 @@ internal data class SpringSpecConfig(
 )
 
 /**
- * Exact spring & interaction constants from the BetterTaskbar Liquid Glass spec (`SPEC.md`).
- * Springs are sampled analytically from the last retarget timestamp and sleep completely at rest.
+ * Exact spring & interaction constants from the BetterTaskbar Liquid Glass spec (`SPEC.md`). Springs are sampled
+ * analytically from the last retarget timestamp and sleep completely at rest.
  */
 internal object GlassSprings {
     const val MAX_LIFETIME_SEC = 1.6f
@@ -69,8 +69,8 @@ internal data class GlassSpringSample(
 )
 
 /**
- * Closed-form damped harmonic oscillator matching `SPEC.md` (`anim.rs`).
- * Preserves position and velocity across arbitrary mid-flight reversals and caps lifetime at 1.6 s.
+ * Closed-form damped harmonic oscillator matching `SPEC.md` (`anim.rs`). Preserves position and velocity across
+ * arbitrary mid-flight reversals and caps lifetime at 1.6 s.
  */
 internal fun sampleAnalyticalSpring(
     initialOffset: Float,
@@ -119,8 +119,8 @@ internal fun sampleAnalyticalSpring(
 }
 
 /**
- * Zero-poll Compose state holder backed by [sampleAnalyticalSpring].
- * Launches a `withFrameNanos` coroutine only while actively moving; runs at 0 Hz at rest.
+ * Zero-poll Compose state holder backed by [sampleAnalyticalSpring]. Launches a `withFrameNanos` coroutine only while
+ * actively moving; runs at 0 Hz at rest.
  */
 @Stable
 internal class AnalyticalSpring(
@@ -129,10 +129,13 @@ internal class AnalyticalSpring(
 ) {
     var value by mutableFloatStateOf(initialValue)
         private set
+
     var velocity by mutableFloatStateOf(0f)
         private set
+
     var target by mutableFloatStateOf(initialValue)
         private set
+
     var running by mutableStateOf(false)
         private set
 
@@ -184,42 +187,44 @@ internal class AnalyticalSpring(
         running = true
         val initialOffset = startValue - newTarget
         var launched: Job? = null
-        launched = scope.launch(start = CoroutineStart.LAZY) {
-            var settled = false
-            try {
-                var startNanos = Long.MIN_VALUE
-                while (isActive) {
-                    val frameNanos = withFrameNanos { it }
-                    if (startNanos == Long.MIN_VALUE) {
-                        startNanos = frameNanos
-                        continue
+        launched =
+            scope.launch(start = CoroutineStart.LAZY) {
+                var settled = false
+                try {
+                    var startNanos = Long.MIN_VALUE
+                    while (isActive) {
+                        val frameNanos = withFrameNanos { it }
+                        if (startNanos == Long.MIN_VALUE) {
+                            startNanos = frameNanos
+                            continue
+                        }
+                        val elapsedSec = ((frameNanos - startNanos).coerceAtLeast(0L)) / 1_000_000_000f
+                        val sample =
+                            sampleAnalyticalSpring(
+                                initialOffset = initialOffset,
+                                initialVelocity = startVelocity,
+                                target = newTarget,
+                                elapsedSec = elapsedSec,
+                                spec = spec,
+                            )
+                        value = sample.value
+                        velocity = sample.velocity
+                        if (sample.settled) {
+                            settled = true
+                            break
+                        }
                     }
-                    val elapsedSec = ((frameNanos - startNanos).coerceAtLeast(0L)) / 1_000_000_000f
-                    val sample = sampleAnalyticalSpring(
-                        initialOffset = initialOffset,
-                        initialVelocity = startVelocity,
-                        target = newTarget,
-                        elapsedSec = elapsedSec,
-                        spec = spec,
-                    )
-                    value = sample.value
-                    velocity = sample.velocity
-                    if (sample.settled) {
-                        settled = true
-                        break
-                    }
-                }
-            } finally {
-                if (job === launched) {
-                    job = null
-                    running = false
-                    if (settled) {
-                        value = newTarget
-                        velocity = 0f
+                } finally {
+                    if (job === launched) {
+                        job = null
+                        running = false
+                        if (settled) {
+                            value = newTarget
+                            velocity = 0f
+                        }
                     }
                 }
             }
-        }
         job = launched
         launched.start()
     }
@@ -240,18 +245,19 @@ internal fun rubberBandPull(
 ): Float {
     if (delta == 0f || !delta.isFinite()) return 0f
     val safeSize = elementSize.coerceAtLeast(0f)
-    val limit = if (largeElement) {
-        (4f + 0.15f * safeSize).coerceAtMost(72f)
-    } else {
-        (3f + 0.04f * safeSize).coerceAtMost(10f)
-    }
+    val limit =
+        if (largeElement) {
+            (4f + 0.15f * safeSize).coerceAtMost(72f)
+        } else {
+            (3f + 0.04f * safeSize).coerceAtMost(10f)
+        }
     val travel = GlassSprings.RUBBER_BAND_COEFF * delta
     return travel * limit / (limit + abs(travel))
 }
 
 /**
- * Signed horizontal overshoot in pixels when dragging outside the first/last tab centers
- * of a 3-tab bar. Mirrors automatically in RTL so pulling past either end leans toward the thumb.
+ * Signed horizontal overshoot in pixels when dragging outside the first/last tab centers of a 3-tab bar. Mirrors
+ * automatically in RTL so pulling past either end leans toward the thumb.
  */
 internal fun barOvershootPx(pointerX: Float, barWidthPx: Float, rtl: Boolean): Float {
     if (barWidthPx <= 0f) return 0f
@@ -259,11 +265,12 @@ internal fun barOvershootPx(pointerX: Float, barWidthPx: Float, rtl: Boolean): F
     val localX = if (rtl) barWidthPx - pointerX else pointerX
     val minCenter = step * 0.5f
     val maxCenter = step * 2.5f
-    val logical = when {
-        localX < minCenter -> localX - minCenter
-        localX > maxCenter -> localX - maxCenter
-        else -> 0f
-    }
+    val logical =
+        when {
+            localX < minCenter -> localX - minCenter
+            localX > maxCenter -> localX - maxCenter
+            else -> 0f
+        }
     return if (rtl) -logical else logical
 }
 
@@ -272,8 +279,8 @@ internal fun selectionLensScaleX(openProgress: Float): Float =
     1f + GlassSprings.LENS_SWELL_W * openProgress.coerceIn(0f, 1f)
 
 /**
- * Travelling selection lens vertical swell (`+35% H` from spec, optionally capped by
- * [maxScaleY] so a pill nestled inside a 60dp capsule never gets flat-clipped).
+ * Travelling selection lens vertical swell (`+35% H` from spec, optionally capped by [maxScaleY] so a pill nestled
+ * inside a 60dp capsule never gets flat-clipped).
  */
 internal fun selectionLensScaleY(openProgress: Float, maxScaleY: Float = 1f + GlassSprings.LENS_SWELL_H): Float {
     val maxBoost = (maxScaleY - 1f).coerceAtLeast(0f)
@@ -296,8 +303,8 @@ internal fun lensIconMagnification(
 }
 
 /**
- * Uniform press scale boost matching `SPEC.md` (`+8%` press, capped at `12 dp / widthDp`
- * on wide elements so large tiles never balloon excessively).
+ * Uniform press scale boost matching `SPEC.md` (`+8%` press, capped at `12 dp / widthDp` on wide elements so large
+ * tiles never balloon excessively).
  */
 internal fun glassPressScale(
     press: Float,
@@ -312,8 +319,8 @@ internal fun glassPressScale(
 }
 
 /**
- * Critical-envelope press contact light `(1 + x) * e^(-x)` matching `SPEC.md` Section 5.
- * Rises swiftly while held, plateaus for [holdSec], then decays smoothly without polling at rest.
+ * Critical-envelope press contact light `(1 + x) * e^(-x)` matching `SPEC.md` Section 5. Rises swiftly while held,
+ * plateaus for [holdSec], then decays smoothly without polling at rest.
  */
 internal fun pressContactEnvelope(
     elapsedSec: Float,

@@ -7,15 +7,31 @@ import Testing
 /// Which level of a station the map shows: by itself on the way, and by hand (docs/world-levels.md).
 struct LevelGuideTests {
     /// From platform 11 down to the passage, along it, and down to platform 41.
-    private let down = LevelWay(start: 0, changes: [.init(from: 60, to: 80, start: 0, end: -2), .init(from: 150, to: 170, start: -2, end: -4)])
-    private func at(_ m: Double) -> LevelGuide.Play { .init(step: 3, way: down, metres: m) }
+    private let down = LevelWay(
+        start: 0,
+        changes: [.init(from: 60, to: 80, start: 0, end: -2), .init(from: 150, to: 170, start: -2, end: -4)]
+    )
+    private func at(_ m: Double) -> LevelGuide.Play {
+        .init(step: 3, way: down, metres: m)
+    }
 
     @Test func theLevelsOfAWalkAreRead() {
         // (a degree of latitude is some 111 km: each step here is 10 m)
-        func line(_ n: Int) -> [CLLocationCoordinate2D] { (0..<n).map { CLLocationCoordinate2D(latitude: 47 + Double($0) * 10 / 111_195, longitude: 8) } }
+        func line(_ n: Int) -> [CLLocationCoordinate2D] {
+            (0 ..< n).map { CLLocationCoordinate2D(
+                latitude: 47 + Double($0) * 10 / 111_195,
+                longitude: 8
+            ) }
+        }
         let way = LevelWay(line(8), levels: [0, 0, -0.5, -1, -1, -2.4, -4, -4])
         #expect(way.start == 0 && way.end == -4 && way.changes.count == 2)
-        #expect(zip(way.changes, [(10.0, 30.0, 0.0, -1.0), (40, 60, -1, -4)]).allSatisfy { abs($0.from - $1.0) < 0.1 && abs($0.to - $1.1) < 0.1 && $0.start == $1.2 && $0.end == $1.3 }, "\(way.changes)")
+        #expect(
+            zip(way.changes, [(10.0, 30.0, 0.0, -1.0), (40, 60, -1, -4)])
+                .allSatisfy {
+                    abs($0.from - $1.0) < 0.1 && abs($0.to - $1.1) < 0.1 && $0.start == $1.2 && $0.end == $1.3
+                },
+            "\(way.changes)"
+        )
         // a lift is one place
         let p = line(3), lift = LevelWay([p[0], p[1], p[1], p[2]], levels: [0, 0, -4, -4])
         #expect(lift.changes == [.init(from: lift.changes[0].from, to: lift.changes[0].from, start: 0, end: -4)])
@@ -49,19 +65,34 @@ struct LevelGuideTests {
         #expect(!g.go(at(100), indoor: nil, now: 5) && !g.go(at(102), indoor: nil, now: 20) && g.level == -4)
         #expect(g.go(at(104), indoor: nil, now: 25) && g.level == -2)
         // now one level, now the other: neither
-        for n in 0..<20 { #expect(g.go(at(100), indoor: n % 2 == 0 ? -4 : 0, now: 30 + Double(n)) == false) }
+        for n in 0 ..< 20 { #expect(g.go(at(100), indoor: n % 2 == 0 ? -4 : 0, now: 30 + Double(n)) == false) }
+    }
+
+    /// Their place on the station's own ways has waited long enough itself (`StationProgress`).
+    @Test func theirPlaceInTheStationIsTakenAtOnce() {
+        var g = LevelGuide()
+        g.go(at(100), now: 0)
+        #expect(g.go(at(100), indoor: -4, isMatched: true, now: 1) && g.level == -4)
+        #expect(!g.go(at(102), indoor: -4, isMatched: true, now: 2) && g.go(
+            at(102),
+            indoor: -2,
+            isMatched: true,
+            now: 2.3
+        ) && g.level == -2)
     }
 
     /// Between two levels the sensors are silent, and just there the walk comes to its next one: that is news, and no going back.
     @Test func theWalkGoesOnWhereTheSensorsAreSilent() {
         var g = LevelGuide(), shown: [Double?] = []
-        func go(_ m: Double, _ indoor: Double?, _ t: Double) { if g.go(at(m), indoor: indoor, now: t) { shown.append(g.level) } }
-        for n in 0..<8 { go(20 + Double(n), 0, Double(n)) }
-        for n in 0..<8 { go(56 + Double(n) * 2, nil, 8 + Double(n)) }
-        for n in 0..<8 { go(90 + Double(n), -2, 20 + Double(n)) }
+        func go(_ m: Double, _ indoor: Double?, _ t: Double) {
+            if g.go(at(m), indoor: indoor, now: t) { shown.append(g.level) }
+        }
+        for n in 0 ..< 8 { go(20 + Double(n), 0, Double(n)) }
+        for n in 0 ..< 8 { go(56 + Double(n) * 2, nil, 8 + Double(n)) }
+        for n in 0 ..< 8 { go(90 + Double(n), -2, 20 + Double(n)) }
         // (they are down already, and the place of the phone lags behind)
-        for n in 0..<8 { go(120, -4, 30 + Double(n)) }
-        for n in 0..<8 { go(125, nil, 38 + Double(n)) }
+        for n in 0 ..< 8 { go(120, -4, 30 + Double(n)) }
+        for n in 0 ..< 8 { go(125, nil, 38 + Double(n)) }
         go(160, nil, 47)
         #expect(shown == [0, -2, -4])
     }
@@ -72,7 +103,10 @@ struct LevelGuideTests {
         g.go(at(100))
         #expect(g.level == -2)
         let new = LevelWay(start: -2, changes: [.init(from: 90, to: 110, start: -2, end: -4)])
-        #expect(!g.go(.init(step: 3, way: new, metres: 5)) && g.level == -2, "it would be -4 with one change behind them")
+        #expect(
+            !g.go(.init(step: 3, way: new, metres: 5)) && g.level == -2,
+            "it would be -4 with one change behind them"
+        )
         #expect(g.go(.init(step: 3, way: new, metres: 105)) && g.level == -4)
     }
 

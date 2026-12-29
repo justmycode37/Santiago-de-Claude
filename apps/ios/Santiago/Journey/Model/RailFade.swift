@@ -33,11 +33,17 @@ nonisolated extension RailFade {
 nonisolated struct RailStrength: Equatable, Sendable {
     var own: Double, top: Double, bottom: Double
 
-    init(own: Double = 1, top: Double = 1, bottom: Double = 1) { (self.own, self.top, self.bottom) = (own, top, bottom) }
+    init(own: Double = 1, top: Double = 1, bottom: Double = 1) {
+        (self.own, self.top, self.bottom) = (own, top, bottom)
+    }
     /// - Parameters:
     ///   - isFirst: the row lies at the step's upper edge
     init(_ fade: RailFade, isFirst: Bool, isLast: Bool) {
-        self.init(own: fade.own, top: isFirst ? max(fade.own, fade.above) : fade.own, bottom: isLast ? max(fade.own, fade.below) : fade.own)
+        self.init(
+            own: fade.own,
+            top: isFirst ? max(fade.own, fade.above) : fade.own,
+            bottom: isLast ? max(fade.own, fade.below) : fade.own
+        )
     }
 
     var isFull: Bool { own >= 1 }
@@ -46,7 +52,11 @@ nonisolated struct RailStrength: Equatable, Sendable {
     ///   - over: how far it is from the row's upper edge to its ring (the whole row without one): a ring is of one strength
     ///   - under: from the ring to the lower edge
     func at(_ y: Double, height: Double, over: Double, under: Double) -> Double {
-        let all = own + (top - own) * Self.soft(y / max(1, min(RailFade.length, over))) + (bottom - own) * Self.soft((height - y) / max(1, min(RailFade.length, under)))
+        let all = own + (top - own) * Self.soft(y / max(1, min(RailFade.length, over))) + (bottom - own) * Self
+            .soft((height - y) / max(
+                1,
+                min(RailFade.length, under)
+            ))
         return min(max(own, top, bottom), all)
     }
 
@@ -54,11 +64,13 @@ nonisolated struct RailStrength: Equatable, Sendable {
     func stops(height: Double, over: Double, under: Double) -> [(y: Double, strength: Double)] {
         let parts = 6, a = min(RailFade.length, over, height), b = min(RailFade.length, under, height)
         var ys = [0, height]
-        if top != own { ys += (1...parts).map { a * Double($0) / Double(parts) } }
-        if bottom != own { ys += (1...parts).map { height - b * Double($0) / Double(parts) } }
+        if top != own { ys += (1 ... parts).map { a * Double($0) / Double(parts) } }
+        if bottom != own { ys += (1 ... parts).map { height - b * Double($0) / Double(parts) } }
         return ys.sorted().map { ($0, at($0, height: height, over: over, under: under)) }
     }
 
     /// 1 at the edge, 0 a length away, without a corner at either.
-    private static func soft(_ t: Double) -> Double { let t = min(1, max(0, t)); return 1 - t * t * (3 - 2 * t) }
+    private static func soft(_ t: Double) -> Double {
+        let t = min(1, max(0, t)); return 1 - t * t * (3 - 2 * t)
+    }
 }

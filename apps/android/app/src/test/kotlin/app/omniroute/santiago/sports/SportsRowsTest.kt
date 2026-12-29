@@ -9,9 +9,19 @@ import org.junit.Test
 class SportsRowsTest {
     private val ride = SportsTrips.Part(walk = false)
     private val walk = { s: Double -> SportsTrips.Part(walk = true, seconds = s) }
-    private fun conn(i: Int, dep: Long, arr: Long, stop: SportsRows.Stop? = null, sound: Boolean = true, end: Long = arr, parts: List<SportsTrips.Part> = listOf(ride)) =
-        SportsRows.Conn(i, dep, arr, end, sound, parts, stop)
-    private fun swiss(y: Int, m: Int) = ZonedDateTime.of(y, m, 16, 12, 0, 0, 0, ZoneId.of("Europe/Zurich")).toInstant().toEpochMilli()
+
+    private fun conn(
+        i: Int,
+        dep: Long,
+        arr: Long,
+        stop: SportsRows.Stop? = null,
+        sound: Boolean = true,
+        end: Long = arr,
+        parts: List<SportsTrips.Part> = listOf(ride),
+    ) = SportsRows.Conn(i, dep, arr, end, sound, parts, stop)
+
+    private fun swiss(y: Int, m: Int) =
+        ZonedDateTime.of(y, m, 16, 12, 0, 0, 0, ZoneId.of("Europe/Zurich")).toInstant().toEpochMilli()
 
     @Test
     fun bothAddOnsOnGiveSkiInSeasonAndBikeOutsideIt() {
@@ -24,7 +34,13 @@ class SportsRowsTest {
 
     @Test
     fun theFirstSoundJourneyLeavingInTimeArrivesFirst() {
-        val list = listOf(conn(0, 0, 500_000), conn(1, 120_000, 400_000, sound = false), conn(2, 120_000, 450_000), conn(3, 200_000, 600_000))
+        val list =
+            listOf(
+                conn(0, 0, 500_000),
+                conn(1, 120_000, 400_000, sound = false),
+                conn(2, 120_000, 450_000),
+                conn(3, 200_000, 600_000),
+            )
         assertEquals(2, SportsRows.firstIn(list, 60_000)!!.first.index)
         assertEquals(3, SportsRows.firstIn(list, 150_000)!!.first.index)
         assertNull(SportsRows.firstIn(list, 300_000))

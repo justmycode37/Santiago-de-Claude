@@ -1,23 +1,144 @@
 # Hosting the Kante engine
 
-Scripts that run the engine in `engine/` on a Linux machine, put it on the internet through a Cloudflare
-tunnel, and redeploy it when `main` changes. Everything runs as systemd user services of one user and
+Scripts that run the engine in `engine/` on a Linux machine and redeploy it when `main` changes. Everything runs as systemd user services of one user and
 lives in `~/kante-host`.
 
 | Service | What it does |
 |---|---|
 | `kante-engine.service` | The engine, on `127.0.0.1:8080` only |
-| `kante-tunnel.service` | `cloudflared`, which gives the engine a public HTTPS address without opening a port |
+| `kante-tunnel.service` | `cloudflared`, one way to give the engine a public HTTPS address; not used on our server (`--install --no-tunnel`) |
 | `kante-deploy.timer` | Every two minutes, runs `deploy.sh` |
 | `kante-due-archive.service` | Not enabled by `deploy.sh --install`: `systemctl --user enable --now kante-due-archive.service`. Keeps what the engine's `Due` says at the bus and tram stops of six city centres, every minute, in `~/kante-host/due-archive` (28 days), for `engine/tools/measure/ist_daten_hops.py compare`. Needs `python3-protobuf` (Debian's 3.21 will do): while it is enabled without it, every deploy logs an error that says so and exits 3. `deploy.sh` restarts it when its code changes |
 | `kante-data.timer` | Daily at 02:30 Swiss time, runs `deploy.sh --refresh-data`: new timetable (Mondays, Thursdays and when a timetable year starts; every night in the 30 days before one starts, until the engine has the next year joined), learned travel times (Mondays), the terrain model (once, and a release with it when the running one has no slopes; one the build cannot read is removed and fetched again after a week) |
 
-## The running instance
+## Our server
 
-The engine is at **https://kante.omniroute.app** (try `GetMeta`). It runs behind the
-Cloudflare tunnel `kante-lapdell1`, made the dashboard way: the hostname is set in Cloudflare and the host
-only holds the tunnel's token. Cloudflare turns away some non-browser clients on this address, among them
-Python's default `urllib` (HTTP 403); browsers, `curl` and Node are fine.
+All three apps ask one server, at the address in [`shared/server.json`](../shared/server.json) (try `GetMeta`). It is
+the team's own, and two machines share the work:
+
+- **The building machine**, a Windows PC, on which everything in this file runs in WSL (Ubuntu) as the user `kante`. It
+  follows `main` and builds, checks and runs each release as described below. Nothing leads to it from outside.
+- **The always-on server**, a small Linux machine, runs what the building machine has finished. It builds nothing.
+  Tailscale Funnel leads from the public address to its `127.0.0.1:8480` and nowhere else.
+
+How a release gets from the one to the other (`bash deploy/test_server.sh` checks it without either):
+
+1. `host/send.sh` looks every minute whether the release that runs on the building machine has proved itself and is not
+   on the server yet. It sends only what differs, without the live-data keys. A new occupancy forecast or new travel
+   times go over the same way, without a new release.
+2. `server/receive.sh` starts it there as a trial beside the running one (`kante@next`, port 8479, no live data).
+   Started means that it answers, with its timetable, its search and the files for the apps (`server/check.sh`).
+3. Only then the server switches to it (`kante@current`, some seconds without an answer), and goes back to the one before
+   when it does not answer. After a power cut in the middle of a switch the server starts with the one before
+   (`server/kante-back.service`).
+4. Only a successful switch counts as delivered. When space runs short or systemd reports an out-of-memory kill or
+   resource failure, the sender tries again after 10 minutes, then 30 minutes, then 2 hours. After that, or for a bad
+   release, it waits for the next release. New forecasts can still go through. A lost connection is tried next minute.
+   For a manual retry, empty `/var/lib/kante-send/release-refused` on the building machine (or `data-refused` for data).
+
+**When the building machine is off**, the server keeps what it has and goes on, live data included: no update comes, and
+nothing breaks before the timetable ends. When it is on again, it builds what is new on `main` and sends it.
+**When the server is off**, the apps answer by themselves, by the timetable and with the map they have loaded.
+
+What keeps the server's other work and the home network safe:
+
+- **Little may be used:** 4 GB of memory for all of it (`server/kante.slice`), little of the processor when others want
+  it, and it is the first to go when the machine runs out of memory. On the disk everything is in one file,
+  `/var/lib/kante.img`, which takes what is used of it and never more than 12 GB; nothing new is taken in when the machine
+  has less than 8 GB free.
+- **Little may be done** (`server/kante@.service`): the engine's user `kante` writes only its counts,
+  sees no home folder and cannot become root. The releases are another user's, `kante-in`, who takes them in. It connects only to HTTPS addresses in the internet (`server/net.nft`), not to
+  the machine's other services, the home network or the tailnet.
+- **The building machine's key** does one thing: hand over a release (`server/receive.sh`), from that machine's address
+  only. What is built from `main` cannot reach the key, nor can what copies the releases: only an agent has it
+  (`host/kante-send-agent.service`).
+- **What is on `main` runs there**, and can read the keys to the live data.
+- **Too many questions** of one asker are refused (`limits.rs`): about 180 trips at once, then four a second; 24 questions,
+  64 files and 16 streams at the same time, each until its last byte is through; 30 train formations not asked for
+  before, then ten a minute; no question over 64 kB. Who asks is the last address in `X-Forwarded-For`, which the proxy
+  in front writes. A question without it comes from this machine and is not counted: nothing else may lead to the port.
+- **More than about 300 questions in the same instant** (measured from outside, all askers together, while the server ran
+  in WSL): Tailscale answers some with 502 before they reach the engine. The apps then answer by themselves.
+- **Many new connections at once** wait at Tailscale's entrance too: of 200 from one computer, 60 at a time, a quarter did
+  not get through within 15 seconds, the same on both machines (28 Dec 2026). An app needs one or two and keeps them.
+
+Live-data keys allow 2 requests a minute (SIRI-ET) and 5 (GTFS-RT); a running engine makes one and two. So only the
+server has the keys, not the building machine.
+
+### Day to day
+
+```sh
+systemctl status kante@current           # on the server: does it run, how much memory does it take
+journalctl -u kante@current -f           # its log (with sudo)
+readlink /var/lib/kante/current          # which release it is
+journalctl -u kante-send -n 20           # on the building machine: what was sent
+journalctl -u kante-watch -u kante-probe -n 20  # on the server: checks and notification failures
+```
+
+To go back by hand, on the server as root: `ln -sfn releases/<older> /var/lib/kante/current && systemctl restart
+kante@current`. The next release that is sent replaces it.
+
+### Setting it up again
+
+The building machine, in WSL as root (`wsl -d Ubuntu -u root`):
+
+```sh
+useradd --system --create-home --home-dir /var/lib/kante --shell /bin/bash kante
+d=/etc/systemd/system/user@$(id -u kante).service.d; mkdir -p $d
+cp <checkout>/deploy/host/shut-in.conf $d/ && systemctl daemon-reload
+loginctl enable-linger kante
+```
+
+Then as that user (`systemd-run --user -M kante@ --pty bash` starts inside of what shuts it in; `su` does not) Rust and the
+engine as under "Setting up a machine", with `KANTE_PORT=8480 … --install --no-tunnel`. Its processor may know more than
+the server's: then add `RUSTFLAGS="-C target-cpu=x86-64-v3"` to `~/kante-host/config.env` and run `deploy.sh --force`,
+or the server refuses what is built. WSL stops
+when nothing on Windows uses it: a task of the Task Scheduler, "at log on", with `wsl.exe -d Ubuntu --exec sleep
+infinity`, keeps it running.
+
+What sends, as root there as well (`<server>` is its address in the tailnet, `100.…`):
+
+```sh
+useradd --system --user-group --no-create-home --shell /usr/sbin/nologin kante-send
+install -d -g kante-send -m 750 /etc/kante-send && cd /etc/kante-send
+echo <server> >server && ssh-keygen -q -t ed25519 -N '' -C kante-send -f key && ssh-keyscan -t ed25519 <server> >known_hosts
+chmod 644 server known_hosts && cat key.pub       # compare known_hosts with the server's /etc/ssh/ssh_host_ed25519_key.pub
+cd <checkout>/deploy/host && install -D -m 755 -t /usr/local/lib/kante-send send.sh
+install -m 644 kante-send.{service,timer} kante-send-agent.service /etc/systemd/system/
+mkdir -p /etc/systemd/system/kante-send.service.d
+printf '[Service]\nIPAddressAllow=%s\n' <server> >/etc/systemd/system/kante-send.service.d/server.conf
+systemctl daemon-reload && systemctl enable --now kante-send.timer
+```
+
+The server: copy `deploy/server` there and, as root, run `setup.sh '<key.pub>' <the building machine's address in the
+tailnet>`. The keys to the live data go into `/var/lib/kante/secrets/otd.json` (below; root's, group `kante`, mode 640). Then
+`tailscale funnel --bg --https=10000 http://127.0.0.1:8480` makes it public, and `tailscale funnel --https=10000 off` takes
+it off the net again. What root owns there is not updated by a release: after a change in `deploy/server` run `setup.sh`
+again, after one in `deploy/host/send.sh` or its units copy them again.
+
+### Turning on alerts
+
+The always-on server reports to a monitor **on another machine**, so even a power cut can reach someone. This needs
+one-time setup. The building machine keeps its existing network restrictions and may be off.
+
+1. In [Healthchecks](https://healthchecks.io/docs/http_api/) or a compatible installation, create four checks named
+   `answer`, `live`, `room`, and `release`. Use a two-minute period and three minutes of grace. Attach and test an
+   email or other notification channel for **each** check, including recovery.
+2. On the server as root, create `/etc/kante/watch` (mode 700). In it put each check's HTTPS ping URL in a file with
+   its name (root, mode 600, one URL per file, no query string or trailing slash). Keep these URLs private.
+3. Update the server with `setup.sh` as above, then install the new sender. If the files were added after setup, run
+   `systemctl enable --now kante-watch.timer`. Check that all four pings arrive. On an upgrade, compare the sender's
+   `/var/lib/kante-send/release` with the server's `current` link. If the old sender marked a refusal as delivered,
+   empty that sender file once to retry.
+
+Each minute `kante-probe` asks the local engine for its timetable and the combined live update time. It passes only
+the check time and a freshness flag to `kante-watch`, which alone gets the URLs. No valid answer stops the `answer`
+and `live` pings. Disabled, missing or over-five-minute-old live data stops `live`. A short restart fits in the grace
+period. This checks the engine locally, so a failure confined to the public proxy needs an outside uptime check.
+
+Below 3 GB free in the image or 8 GB on the machine, `room` reports failure directly. A failed trial or switch does
+the same for `release` until a successful switch. The monitor gets a failure even if the next switch succeeded while
+delivery was down. A missing ping also alerts if the machine or notifier stops. No logs or engine output are sent.
 
 ## Setting up a machine
 
@@ -31,10 +152,10 @@ sudo -iu kante
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
 export XDG_RUNTIME_DIR=/run/user/$(id -u)  # needed for `systemctl --user` after `sudo -iu`
 git clone https://github.com/justmycode37/Santiago-de-Claude ~/kante-host/repo
-~/kante-host/repo/deploy/deploy.sh --install
+~/kante-host/repo/deploy/deploy.sh --install    # or: --install --no-tunnel
 ```
 
-`deploy.sh --install` downloads `cloudflared` and the data (about 900 MB), builds the first release and starts the
+`deploy.sh --install` downloads `cloudflared` (not with `--no-tunnel`) and the data (about 900 MB), builds the first release and starts the
 services. `kante-data` names swisstopo's terrain model the first night and builds a release with it (the build reads the
 tiles the walks need, in ranges, and keeps their heights: some 400 MB); until then walks are timed as if flat. For live data, put the opentransportdata.swiss key in `~/kante-host/secrets/otd.json` as
 `{"siri-et": "…"}` (mode 600) before running it, or add it later and restart `kante-engine`.
@@ -48,8 +169,7 @@ git clone https://github.com/justmycode37/Santiago-de-Claude ~/kante-host/repo
 KANTE_PORT=8480 ~/kante-host/repo/deploy/deploy.sh --install --test
 ```
 
-`--test` leaves out the tunnel and both timers: nothing is public, and it stays as it is until you say otherwise. It has nothing to do
-with the running instance above. The checkout and the data take a few GB, the first build some ten minutes.
+`--test` leaves out the tunnel and both timers: nothing is public, and it stays as it is until you say otherwise. The checkout and the data take a few GB, the first build some ten minutes.
 
 ```sh
 ~/kante-host/repo/deploy/deploy.sh --force                          # the newest main
@@ -59,11 +179,8 @@ KANTE_BRANCH=my-branch ~/kante-host/repo/deploy/deploy.sh --force   # a branch, 
 
 - **Website:** add `?kante=http://127.0.0.1:8480` to the page's address, of the published site or of `npm run dev`.
 - **Another device:** `tailscale serve --bg --https=8480 http://127.0.0.1:8480` gives it an address that only your own devices reach. The
-  website takes that one from `config.js` (`apps/web/config.example.js`), an app from `defaultURL` (`KanteClient.swift`) or
-  its build ([apps/android/README.md](../apps/android/README.md), Santiago Test).
+  website takes that one from `config.js` (`apps/web/config.example.js`).
 - **Live data** needs a key of your own (above); without one there is the timetable only.
-- **The engine in the browser:** with `KANTE_CLIENT=1` in `~/kante-host/config.env` each release also gets the files with which a browser
-  answers by itself (0.8 GB; [`engine/client/README.md`](../engine/client/README.md)).
 - **WSL** stops when nothing on Windows uses it: `wsl -d Ubuntu --exec sleep infinity` keeps it running.
 
 ## What a deploy does
@@ -80,15 +197,10 @@ release's it does nothing. Otherwise it:
 5. checks that the engine answers, has a timetable and can search. If not, it goes back to the release
    before.
 
-The scripts ask the running engine with its own `kante probe` (`deploy.sh`), or, for a release from before the
-protobuf API (one gone back to), by its old JSON API.
-
 ### Features
 
-`GetMeta` lists the engine's optional parts (`features`), and the app asks an outside service for each one it does
-not list ([docs/external-services.md](../docs/external-services.md)): OSRM without `walks-abroad`, Photon without
-`search-tags`, Wikidata without `search-pictures`, swisstopo without `search-names`. A release built without one of
-its inputs (the maps of the countries around, a directory, Wikidata's pictures) would bring that service back
+`GetMeta` lists what the engine has (`features`), and the apps count on all of it. A release built without one of
+its inputs (the maps of the countries around, a directory, Wikidata's pictures) would lack a part
 without a word, so before switching `deploy.sh` loads the new release's data as the engine would (`kante features`,
 for a minute or two the memory of a second engine) and compares its features with the running engine's. One that
 lacks any is not switched to: the deploy fails (status 1: the commit is not tried again, `deploy.sh --refresh-data` tries
@@ -97,7 +209,7 @@ says `ERROR: … lacks features the running engine lists: …`, and `deploy.sh -
 (`~/kante-host/state/lost-features`). Three exceptions: losing `search-pictures` alone is only a warning (the release
 is switched to; the log and `deploy.sh --status` say so): the engine lists it only when every Wikidata item its map names is
 cached, so a Wikidata outage, or a refusal without `KANTE_WIKIDATA_UA`, while a new map's few new items are fetched
-would otherwise hold up every timetable release, and the app asks Wikidata for the pictures meanwhile; when the
+would otherwise hold up every timetable release, and all that is missing meanwhile are some pictures; when the
 running engine's timetable ends tomorrow or before, the release is switched to all the same (with the error: trips
 matter more); and a feature given up on purpose is named in `KANTE_ALLOW_LOST_FEATURES` (in `config.env`, or on the
 command line of a `deploy.sh --force`).
@@ -156,9 +268,6 @@ Run these as the service user, with `XDG_RUNTIME_DIR` set as above.
 ~/kante-host/repo/deploy/deploy.sh --force         # build and switch now
 xz -d ~/kante-host/releases/<older>/data/built/*.xz; ln -sfn ~/kante-host/releases/<older> ~/kante-host/current && systemctl --user restart kante-engine   # go back
 ```
-
-Going back to an engine from before via stops (PR #311) makes share links made through a via unreadable: the older
-engine's share reader refuses their `via` fields. Links made without a via keep working.
 
 The logs are in the system journal, so read them from an account with `sudo`:
 

@@ -25,13 +25,16 @@ nonisolated extension BridgeMesh {
                 guard abs(front.sea + floor.z - z) < 3 else { continue }
                 // (the way may come to it askew, and in a bend)
                 var s = 0.0, go = 0.0
-                for _ in 0..<3 {
+                for _ in 0 ..< 3 {
                     go = simd_dot(place(s + 0.5) - place(s - 0.5), inward)
                     guard abs(go) > 0.5 else { break }
                     s = max(-30, min(30, s + simd_dot(tip - place(s), inward) / go))
                 }
                 guard abs(go) > 0.5, simd_distance(place(s), tip) < hole.wide / 2 else { continue }
-                if s <= 0, s > last?.at ?? -25 { last = (s, go > 0) } else if s > 0, s < far, go > 0 { next = min(next ?? s, s) }
+                if s <= 0, s > last?.at ?? -25 { last = (s, go > 0) } else if s > 0, s < far, go > 0 { next = min(
+                    next ?? s,
+                    s
+                ) }
             }
         }
         return last.flatMap { $0.isIn ? $0.at : nil } ?? next
@@ -47,7 +50,8 @@ nonisolated extension BridgeMesh {
         repeat {
             // (one of the two may lie on a coarser tile beside this one)
             let a = place(at - step), b = place(at + step)
-            guard max(off(a), off(b)) < Self.telling, let low = ground(a), let high = ground(b), high - low < 1.2 * 2 * step else { return true }
+            guard max(off(a), off(b)) < Self.telling, let low = ground(a), let high = ground(b),
+                  high - low < 1.2 * 2 * step else { return true }
             at -= step
         } while at > before
         return false
@@ -63,5 +67,10 @@ nonisolated extension BridgeMesh {
 
 nonisolated extension BridgeLand {
     /// Metres the land may be off at a place of Mercator's square; nil where there is none.
-    func off(_ x: Double, _ y: Double) -> Double? { spot(CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi, longitude: x * 360 - 180))?.off }
+    func off(_ x: Double, _ y: Double) -> Double? {
+        spot(CLLocationCoordinate2D(
+            latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi,
+            longitude: x * 360 - 180
+        ))?.off
+    }
 }

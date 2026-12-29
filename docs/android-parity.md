@@ -12,7 +12,7 @@ The most useful first. "Classic" means that the website inside the Android app h
 | --- | --- | --- | --- |
 | Start page "Now": when to leave for home, work and saved trips | yes | yes | Classic |
 | Last way home, and "Last connection" when choosing a time | yes | yes | Classic |
-| Stops on the way, with time to stay | yes | yes | Classic. A shared trip keeps one |
+| Stops on the way, with time to stay | yes | yes | Classic. A shared trip keeps its stops, but "Replan" on the way goes straight to the end |
 | Join a friend's shared trip from where you are | yes | yes | Classic |
 | Explore: ideas for today, tomorrow and the weekend | yes | yes | Classic |
 | Bell that hears of delays on every page of the app, with "5 more minutes" and "Find another way" | yes | no | The bell hears of them only while its trip is on screen |
@@ -34,7 +34,7 @@ Small differences in how the same trip is shown are in [shared/example-trips/kno
 | Task | Native | Classic or different |
 | --- | --- | --- |
 | Plan a trip, time, options, alternatives | Yes. Same walking, accessibility, mode and hill options as the web settings | Classic opens the current journey when asked |
-| Search places, categories, coordinates, Swiss grid | The engine ranks the main results. German, French and Italian labels for place types are resolved locally, preserving names and addresses. If the engine fails, the app searches local stations and bundled amenities. You can then choose to send the search text to swisstopo. | Classic also uses Photon and OSM for engines missing particular capabilities ([external-services.md](external-services.md)) |
+| Search places, categories, coordinates, Swiss grid | The engine ranks the main results (without the server the [engine in the app](../apps/android/docs/engine.md) does). German, French and Italian labels for place types are resolved locally, preserving names and addresses. If the engine fails, the app searches local stations and bundled amenities. You can then choose to send the search text to swisstopo. | Classic also uses Photon and OSM for engines missing particular capabilities ([external-services.md](external-services.md)) |
 | Departures at a stop, coaches, crowding | Yes, with transport.opendata.ch as a fallback where the engine has none | "Show it in the web app" on a station opens that stop's board in Classic |
 | Follow a trip, get-off alert, lock screen notice | Yes, `FollowService` and `FollowAlarm` | Classic uses `RemindPlugin` for its own get-off alerts and trip notification |
 | Departure reminder (bell) | Yes. The bell follows changes to the first boarding call and survives a later missed transfer. | The two views share a single pending departure alarm through `DepartureBridge`. Its notification returns to the view that scheduled it. |
@@ -42,9 +42,9 @@ Small differences in how the same trip is shown are in [shared/example-trips/kno
 | 3D buildings and bridges | The tilted map shows surveyed swissBUILDINGS3D roofs nearby and vector extrusions farther out. The [3D terrain viewer](map-terrain.md#native-android-viewer) also shows the bridge decks and carries live vehicles across them. | Classic draws bridges on the main map and can combine parallel carriageways. |
 | 3D terrain | **More → Views → 3D terrain** or **Maps → 3D terrain**. Tap a station name to return to its departures. | Classic drapes the main map itself over the terrain. |
 | 3D stations, indoor walk, platform view | The 3D stations add-on includes translucent station models on the tilted map, indoor routes, sign matching, first-person walks and coach selection. | Both use measured station data. Coach shapes, windows and fittings are schematic. Sector signs guide boarding because precise door positions are unavailable. |
-| Scan stop signs, AR camera | Yes, with the AR camera add-on | Classic is available if the camera fails. In native the gallery can identify a stop but cannot establish your indoor position. |
+| Scan stop signs, AR camera | Yes, with the AR camera add-on. In 32-bit debug builds it names no stop and no departure (#756) | Classic is available if the camera fails. In native the gallery can identify a stop but cannot establish your indoor position. |
 | Saved places, saved trips, history | Yes, shared with Classic through storage sync | See settings and history below |
-| Share a trip or place, receive a share | Yes | A fragment native does not know goes to Classic |
+| Share a trip or place, receive a share | Yes. A trip is its link alone and is written without a connection ([shared-trips.md](shared-trips.md)); a phone with 32 bits sends its text without one | A fragment native does not know goes to Classic |
 | Fares and trip history | The journey shows a 2nd-class quote when available. Half Fare is in Settings. With the fare add-on, only confirmed journeys enter the fare history. | No web address, see routes |
 | Hiking, events | Hiking includes imported GPX files and an interactive height profile. Event search matches original and translated words using the on-device catalogue. | Both have a web address, see routes |
 | Places on the map, ski, MTB | Add-ons. Ski and bike routes keep the selected area and alternative across a public transport lookup in the same session. The piste viewer can zoom and reset the operator’s image on supported maps. | No dedicated web address, see routes |
@@ -60,7 +60,7 @@ Small differences in how the same trip is shown are in [shared/example-trips/kno
 | Incoming | Result |
 | --- | --- |
 | `#settings`, `#settings/addons`, `#hikes`, `#hike/<id>`, `#event/<id>` | Native panel. An add-on that is off is offered first |
-| `#s=<10 characters>`, `#r=…`, `#journey=…` | Native shared journey. A bad one says "Invalid journey link" |
+| Letters and digits (`#Jsru3aQDnx5`), older `#r=…` | Native [shared trip](shared-trips.md), after the words below. A bad one says "This shared journey could not be read." |
 | `#go=home`, `#go=work`, `#go=recent` | Native shortcut trip |
 | `#go=board&id=<UIC>`, `#go=departures` | Native stop board. Departures opens the nearest board within 1 km. It waits up to five seconds for a permitted location fix, then uses the map centre. **Search places → Departures** opens the list directly. |
 | `#go=share…`, `geo:`, shared text | Native place and trip. Outside Switzerland the pin is refused |
@@ -68,13 +68,13 @@ Small differences in how the same trip is shown are in [shared/example-trips/kno
 | Reminder with resume flag | Classic, reopening what was open |
 | Notification Follow action, departure reminder tap | Native follow panel or journey |
 
-Accepted hosts are `kante.omniroute.app/s/…` and `justmycode37.github.io/Santiago-de-Claude`, plus `text/plain` shares and `geo:`. They are not verified app links, so Android opens them here once "Open supported links" is on. Shortened Google Maps links are followed for their coordinates (`WebActivity`, `incoming/MapsRedirects.kt`).
+Accepted are `justmycode37.github.io/Santiago-de-Claude`, plus `text/plain` shares and `geo:`. They are not verified app links, so Android opens them here once "Open supported links" is on. Shortened Google Maps links are followed for their coordinates (`WebActivity`, `incoming/MapsRedirects.kt`).
 
 Native to Classic uses only addresses the web already reads. `ClassicHandoff.fragment` builds `#hikes`, `#hike/<id>`, `#event/<id>`, `#go=board&id=<UIC>`, `#go=share…`, `#settings` and `#settings/addons`, and refuses an id or coordinate that does not validate. Pins must lie in the web's Swiss bounds and labels are cut to one line. Ski, MTB, fares, AR, places and 3D stations have no address, so Classic opens with the current journey or the bare map. A hike id the web does not know opens its list. Back closes web layers one at a time and then returns to native.
 
 ## Settings, history and upgrade safety
 
-- Android 8.0 (API 26) or later is required. An update keeps the package name and launcher component. Check the certificate and version code against your earlier APK before installing ([BUILD.md](../apps/android/tools/BUILD.md)). Keep the old app installed so its data remains available.
+- Release APKs require 64-bit Android 8.0 (API 26) or later (`arm64-v8a` or `x86_64`). An update keeps the package name and launcher component. Check the certificate and version code against your earlier APK before installing ([BUILD.md](../apps/android/tools/BUILD.md)). Keep the old app installed so its data remains available.
 - Native keeps its data in its own preferences and does not read Classic on every start. `WebStorage.needsImport` reads Classic's local storage once per bridge version in an empty WebView with network blocked and no file access. That read changes nothing on the web side. On first use the app waits for [asynchronous WebView startup](https://developer.android.com/develop/ui/views/layout/webapps/optimize-webview-startup) before creating the storage view. A slow handoff to Classic shows progress and can be cancelled.
 - Shared keys are saved places, saved trips, search history, settings, language, theme, onboarding, add-on switches, last location, map view, time mode and events settings. Add-on records cover fares, hikes, ski and MTB ([storage.md](storage.md)).
 - On entering Classic, native exports only fields it changed. On return it reads again and merges. A side that did not change gives way. Items merge by id and a new Home or Work never replaces an old one. A deletion on one side stays deleted. Settings keep fields native does not know.
@@ -97,7 +97,7 @@ Native to Classic uses only addresses the web already reads. `ClassicHandoff.fra
 - Native uses the platform `LocationManager` with no Play services. The visible map prefers the fused provider on Android 12 and later and otherwise GPS and network. Approximate permission is accepted.
 - The service asks for fused, otherwise GPS when precise and network at five seconds or slower. `FixPolicy` rejects stale or out-of-order samples and the visible map drops fixes older than two minutes.
 - Classic's WebView grants location to its own origin as soon as coarse permission exists.
-- A position goes to the engine only inside a request, such as a trip start. Live vehicles are asked for by map area.
+- A position goes to the server only inside a request, such as a trip start, and as the squares of the map that the [engine in the app](../apps/android/docs/engine.md) loads. Live vehicles are asked for by map area.
 - Fare lookup sends station ids and scheduled times. A place share carries a name and a pin only. Cleartext HTTP is off.
 - Sign recognition runs on the phone. The camera loads ONNX Runtime when processing frames. Its automatic telemetry provider is removed and telemetry is disabled on the runtime environment. Up to five confirmed live sign readings are eligible for the next station view for two minutes. The indoor tracker requires a recent, accurate fix near that station to use them. It can compare a line and destination against cached departures. Neither camera frames nor sign text are uploaded by this flow.
 
@@ -105,7 +105,7 @@ Native to Classic uses only addresses the web already reads. `ClassicHandoff.fra
 
 | Source | Used by native for |
 | --- | --- |
-| Kante engine, `kante.omniroute.app` | Trips, walks, live, departures, search, formation, short journey links |
+| Kante engine, on the server in [`shared/server.json`](../shared/server.json) | Trips, walks, live, departures, search, formation |
 | swisstopo vector tiles | Streets, place names and the main map’s fallback buildings |
 | swisstopo 3D Tiles | Surveyed buildings in close tilted views on the main map and in 3D terrain, when Buildings in 3D is enabled |
 | swisstopo WMTS and Mapterhorn | The 3D terrain screen and the hiking route layer |

@@ -9,19 +9,40 @@ import XCTest
 final class StationWayTests: XCTestCase {
     /// The made-up station as Bern: its square is 34 m south of the middle, platform 1 up some stairs.
     nonisolated static func madeUp(_ key: String) throws -> Station3D.Model {
-        try StationScriptPayload.decode(Station3D.Model.self, from: Data(Station3DFixture.script.replacingOccurrences(of: "0000001", with: "8507000").utf8))
+        try StationScriptPayload.decode(
+            Station3D.Model.self,
+            from: Data(Station3DFixture.script.replacingOccurrences(of: "0000001", with: "8507000").utf8)
+        )
     }
     private let stations = StationWalks(load: { try StationWayTests.madeUp($0) })
     private let bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391)
-    private func south(_ m: Double) -> CLLocationCoordinate2D { .init(latitude: bern.latitude - m / 111_195, longitude: bern.longitude) }
+    private func south(_ m: Double) -> CLLocationCoordinate2D {
+        .init(
+            latitude: bern.latitude - m / 111_195,
+            longitude: bern.longitude
+        )
+    }
     private var options: Kante_V1_PlanOptions { .with { $0.walkSpeed = 1.3 } }
 
     /// Ten minutes on foot to Bern platform 1, from 300 m south, and a train at 12:10.
     private func timeline(platform: String = "1") -> JourneyTimeline {
         JourneyTimeline(Journey(Fx.journey("a", [
-            Fx.walk(.access, dep: Fx.at(0), arr: Fx.at(9), metres: 340, geometry: Polyline.encode([south(300), bern]), from: south(300), to: bern),
-            Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: platform, dep: Fx.at(10), pos: bern),
-                    to: Fx.call(5, "Nowhere", id: "st:Parentch:1:sloid:99999", arr: Fx.at(60), pos: south(-90_000))),
+            Fx.walk(
+                .access,
+                dep: Fx.at(0),
+                arr: Fx.at(9),
+                metres: 340,
+                geometry: Polyline.encode([south(300), bern]),
+                from: south(300),
+                to: bern
+            ),
+            Fx.ride(
+                "ic",
+                line: Fx.ic,
+                headsign: "Zürich HB",
+                from: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: platform, dep: Fx.at(10), pos: bern),
+                to: Fx.call(5, "Nowhere", id: "st:Parentch:1:sloid:99999", arr: Fx.at(60), pos: south(-90_000))
+            ),
         ])), destination: "Work")
     }
     private func ask(_ t: JourneyTimeline) throws -> StationAsk {
@@ -33,10 +54,16 @@ final class StationWayTests: XCTestCase {
             asked.append(r)
             return .with { $0.durationS = 200; $0.distanceM = 260; $0.stairsUp = 4; $0.approximate = approximate
                 $0.geometry = Polyline.encode([r.from.pos.coordinate, r.to.pos.coordinate])
-                $0.steps = [.with { $0.kind = .depart; $0.text = "Walk 260 m"; $0.to = 1 }, .with { $0.kind = .arrive; $0.from = 1; $0.to = 1 }] }
+                $0.steps = [
+                    .with { $0.kind = .depart; $0.text = "Walk 260 m"; $0.to = 1 },
+                    .with { $0.kind = .arrive; $0.from = 1; $0.to = 1 }
+                ]
+            }
         }
     }
-    private func way(_ t: JourneyTimeline, approximate: Bool = false, _ street: Street = Street()) async throws -> StationWay? {
+    private func way(_ t: JourneyTimeline, approximate: Bool = false,
+                     _ street: Street = Street()) async throws -> StationWay?
+    {
         await StationWay.find(try ask(t), stations: stations) { await street.walk($0, approximate: approximate) }
     }
 
@@ -46,19 +73,27 @@ final class StationWayTests: XCTestCase {
         XCTAssertEqual(asked.count, 1, "the platform is the model's")
         XCTAssertTrue(asked[0].to.exact)
         XCTAssertFalse(asked[0].to.hasQuay)
-        XCTAssertLessThan(OutsideModel.distanceM(asked[0].from.pos.coordinate, south(300)), 0.1)
+        XCTAssertLessThan(GuidanceMath.distance(asked[0].from.pos.coordinate, south(300)), 0.1)
         XCTAssertNil(way.after)
 
         let old = try XCTUnwrap(t.steps[0].walks.last), w = way.walk(for: old), parts = try XCTUnwrap(WalkParts(w))
         XCTAssertEqual(Int(w.durationS), 200 + way.inside.seconds)
-        XCTAssertEqual([w.arr, w.dep], [old.arr, old.arr - UInt32(w.durationS)], "there in time, so off later or earlier")
+        XCTAssertEqual(
+            [w.arr, w.dep],
+            [old.arr, old.arr - UInt32(w.durationS)],
+            "there in time, so off later or earlier"
+        )
         XCTAssertEqual(w.levels.count, parts.coordinates.count)
         XCTAssertEqual(parts.floors.map(\.to), way.inside.floors.map(\.to))
         XCTAssertFalse(parts.floors.isEmpty)
         XCTAssertEqual(parts.directions.map(\.text), ["Walk 260 m"] + way.inside.directions.map(\.text))
         for (a, b) in zip(parts.directions.dropFirst(), way.inside.directions) {
             XCTAssertEqual(a.coordinates.count, b.coordinates.count, b.text)
-            if let x = a.coordinates.first, let y = b.coordinates.first { XCTAssertLessThan(OutsideModel.distanceM(x, y), 0.1, b.text) }
+            if let x = a.coordinates.first, let y = b.coordinates.first { XCTAssertLessThan(
+                GuidanceMath.distance(x, y),
+                0.1,
+                b.text
+            ) }
         }
         XCTAssertFalse(parts.isUnchecked)
         XCTAssertFalse(w.stepFree)
@@ -66,7 +101,7 @@ final class StationWayTests: XCTestCase {
 
     func testTheJourneyTakesIt() async throws {
         var t = timeline()
-        let found = try await way(t), way = try XCTUnwrap(found), before = OutsideModel.outside(of: t.journey, shelter: .empty)
+        let found = try await way(t), way = try XCTUnwrap(found)
         t.takeStationWay(way, for: 0, speed: 1.3)
         t.applyLiveTimes(now: Double(Fx.noon))
         let seconds = Double(200 + way.inside.seconds)
@@ -74,10 +109,18 @@ final class StationWayTests: XCTestCase {
         XCTAssertEqual(t.steps[0].walkS, seconds)
         XCTAssertEqual(t.steps[0].t1, Double(Fx.at(9)))
         XCTAssertEqual(t.start, Double(Fx.at(9)) - seconds, "the list says when to leave by it")
-        XCTAssertEqual(JourneyTimeline(t.journey, destination: "Work").steps[0].walkS, seconds, "so does the trip that is followed, and one opened again")
-        XCTAssertGreaterThan(Polyline.decode(try XCTUnwrap(t.journey.parts[0].walk).geometry).count, 3, "the map draws it")
-        XCTAssertEqual(OutsideModel.outside(of: t.journey, shelter: .empty).minutes, before.minutes, "the time outside is the plan's")
-        XCTAssertNil(try XCTUnwrap(JourneyStations(t).ask(forStep: 0, options: options) { .init(day: $0) }).whole.limitS.nonZero)
+        XCTAssertEqual(
+            JourneyTimeline(t.journey, destination: "Work").steps[0].walkS,
+            seconds,
+            "so does the trip that is followed, and one opened again"
+        )
+        XCTAssertGreaterThan(
+            Polyline.decode(try XCTUnwrap(t.journey.parts[0].walk).geometry).count,
+            3,
+            "the map draws it"
+        )
+        XCTAssertNil(try XCTUnwrap(JourneyStations(t).ask(forStep: 0, options: options) { .init(day: $0) }).whole.limitS
+            .nonZero)
     }
 
     /// From the middle of Bern's tracks, as recorded on 26 December 2026 (`Fixtures/station-starts.json`: the journey, the engine's street to the point where the web app
@@ -89,15 +132,31 @@ final class StationWayTests: XCTestCase {
             struct Web: Decodable { var seconds: Int, metres: Int, stairsUp: UInt32 }
             var journey: String, street: Street, web: Web
         }
-        func decoded<M: Message>(_ s: String) throws -> M { try M(serializedBytes: try XCTUnwrap(Data(base64Encoded: s))) }
-        let model: Station3D.Model = try StationScriptPayload.decode(Station3D.Model.self, from: RepoFiles.data("data/stations3d/bern.js"))
-        let all: [String: Recorded] = try RepoFiles.json("apps/ios/SantiagoTests/Fixtures/station-starts.json"), bern = StationWalks(load: { _ in model })
+        func decoded<M: Message>(_ s: String) throws
+            -> M
+        {
+            try M(serializedBytes: try XCTUnwrap(Data(base64Encoded: s)))
+        }
+        let model: Station3D.Model = try StationScriptPayload.decode(
+            Station3D.Model.self,
+            from: RepoFiles.data("data/stations3d/bern.js")
+        )
+        let all: [String: Recorded] = try RepoFiles.json("apps/ios/SantiagoTests/Fixtures/station-starts.json"),
+            bern = StationWalks(load: { _ in model })
         for (name, r) in all {
-            let t = JourneyTimeline(Journey(try decoded(r.journey)), destination: "There"), street: Kante_V1_Walk = try decoded(r.street.walk)
-            let asks = try [false, true].map { try XCTUnwrap(JourneyStations(t, startIsChosen: $0).ask(forStep: 0, options: options) { .init(walkKmh: 4.7, day: $0) }) }
+            let t = JourneyTimeline(Journey(try decoded(r.journey)), destination: "There"),
+                street: Kante_V1_Walk = try decoded(r.street.walk)
+            let asks = try [false, true].map { try XCTUnwrap(JourneyStations(t, startIsChosen: $0).ask(
+                forStep: 0,
+                options: options
+            ) { .init(walkKmh: 4.7, day: $0) }) }
             let found = await StationWay.find(asks[0], stations: bern) { q in
                 XCTAssertTrue(q.to.exact, name)
-                XCTAssertEqual([q.to.pos.latE7, q.to.pos.lonE7], r.street.to, "\(name): where the web app enters the station")
+                XCTAssertEqual(
+                    [q.to.pos.latE7, q.to.pos.lonE7],
+                    r.street.to,
+                    "\(name): where the web app enters the station"
+                )
                 return street
             }
             let old = try XCTUnwrap(t.steps[0].walks.last), walk = try XCTUnwrap(found, name).walk(for: old)
@@ -112,15 +171,18 @@ final class StationWayTests: XCTestCase {
             }
             // a start that was chosen is where the walk's line begins, there too
             XCTAssertEqual(asks[0].from.coordinate?.latitude ?? 0, 46.949, accuracy: 1e-9)
-            XCTAssertTrue(try XCTUnwrap(asks[1].from.coordinate).isSame(as: try XCTUnwrap(t.steps[0].lines.first?.first)))
+            XCTAssertTrue(try XCTUnwrap(asks[1].from.coordinate)
+                .isSame(as: try XCTUnwrap(t.steps[0].lines.first?.first)))
         }
     }
 
     /// With no answer for the street the engine's own walk is the better one; a street without a way is a guess, the station is not.
     func testTheStreet() async throws {
-        let t = timeline(), none = await StationWay.find(try ask(t), stations: stations) { _ in throw KanteError(reason: .down) }
+        let t = timeline(),
+            none = await StationWay.find(try ask(t), stations: stations) { _ in throw KanteError(reason: .down) }
         XCTAssertNil(none)
-        let found = try await way(t, approximate: true), parts = try XCTUnwrap(WalkParts(try XCTUnwrap(found).walk(for: t.steps[0].walks[0])))
+        let found = try await way(t, approximate: true),
+            parts = try XCTUnwrap(WalkParts(try XCTUnwrap(found).walk(for: t.steps[0].walks[0])))
         XCTAssertEqual(parts.approxTo, 1)
         XCTAssertFalse(parts.approximate)
         XCTAssertFalse(parts.floors.isEmpty)
@@ -131,11 +193,14 @@ final class StationWayTests: XCTestCase {
         let one = timeline(), three = timeline(platform: "3")
         XCTAssertNotEqual(try ask(one), try ask(three))
         let a = try await way(one), b = try await way(three)
-        XCTAssertGreaterThan(OutsideModel.distanceM(try XCTUnwrap(a?.inside.coordinates.last), try XCTUnwrap(b?.inside.coordinates.last)), 10)
+        XCTAssertGreaterThan(
+            GuidanceMath.distance(try XCTUnwrap(a?.inside.coordinates.last), try XCTUnwrap(b?.inside.coordinates.last)),
+            10
+        )
         let found = try await way(timeline(platform: "9")), nine = try XCTUnwrap(found)
         XCTAssertFalse(nine.inside.endsAtPlatform)
         let end = try XCTUnwrap(Polyline.decode(nine.walk(for: one.steps[0].walks[0]).geometry).last)
-        XCTAssertLessThan(OutsideModel.distanceM(end, bern), 3)
+        XCTAssertLessThan(GuidanceMath.distance(end, bern), 3)
     }
 
     /// In another language the directions are asked for again.

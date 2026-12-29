@@ -4,7 +4,10 @@ import kotlin.math.PI
 import kotlin.math.cos
 
 /** Skiing or mountain biking: the same screens, two data sets (`public/ski/`, `public/mtb/`). */
-enum class Sport(val folder: String) { SKI("ski"), BIKE("mtb") }
+enum class Sport(val folder: String) {
+    SKI("ski"),
+    BIKE("mtb"),
+}
 
 /** One entry of `areas.json`: an area's id, name and box. */
 data class AreaInfo(
@@ -16,10 +19,17 @@ data class AreaInfo(
     val north: Double,
 ) {
     /** The name up to its first "/": "4 Vallées – Verbier" of "4 Vallées – Verbier/La Tzoumaz/…". */
-    val shortName get() = name.substringBefore('/').trim()
-    val centerLon get() = (west + east) / 2
-    val centerLat get() = (south + north) / 2
-    val sizeDeg2 get() = (east - west) * (north - south)
+    val shortName
+        get() = name.substringBefore('/').trim()
+
+    val centerLon
+        get() = (west + east) / 2
+
+    val centerLat
+        get() = (south + north) / 2
+
+    val sizeDeg2
+        get() = (east - west) * (north - south)
 
     fun contains(lon: Double, lat: Double, marginM: Double = 0.0) = inBox(lon, lat, west, south, east, north, marginM)
 
@@ -32,7 +42,10 @@ data class AreaInfo(
     }
 }
 
-/** An aerialway. `joined`: it goes on from a piece of the same lift drawn apart (ridden on, no wait); `unconfirmed`: a bike lift with no bike tag. */
+/**
+ * An aerialway. `joined`: it goes on from a piece of the same lift drawn apart (ridden on, no wait); `unconfirmed`: a
+ * bike lift with no bike tag.
+ */
 class Lift(
     val name: String,
     val kind: String,
@@ -43,8 +56,8 @@ class Lift(
 )
 
 /**
- * A run or a trail. `grade`: skiing 0 novice … 5 freeride, biking S0 … S5, -1 untagged. Ski runs are one way (drawn downhill)
- * unless `twoWay`; bike trails both ways unless `oneWay`. `kind` is the bike trail's highway kind.
+ * A run or a trail. `grade`: skiing 0 novice … 5 freeride, biking S0 … S5, -1 untagged. Ski runs are one way (drawn
+ * downhill) unless `twoWay`; bike trails both ways unless `oneWay`. `kind` is the bike trail's highway kind.
  */
 class Track(
     val name: String,
@@ -55,7 +68,8 @@ class Track(
     val twoWay: Boolean,
     val line: Line,
 ) {
-    val label get() = name.ifEmpty { ref }
+    val label
+        get() = name.ifEmpty { ref }
 }
 
 class Spot(val name: String, val kind: String, val lon: Double, val lat: Double)
@@ -72,7 +86,8 @@ class Area(
     val tracks: List<Track>,
     val spots: List<Spot>,
 ) {
-    val shortName get() = name.substringBefore('/').trim()
+    val shortName
+        get() = name.substringBefore('/').trim()
 
     /** Total length of the graded runs or trails, metres. */
     val gradedKm: Double by lazy {
@@ -125,31 +140,42 @@ internal fun parseArea(sport: Sport, text: String): Area? {
     val b = (o["b"] as? List<*>)?.mapNotNull { it as? Double } ?: return null
     if (b.size != 4) return null
     val bike = sport == Sport.BIKE
-    val lifts = (o["lifts"] as? List<*>).orEmpty().mapNotNull { e ->
-        val m = e as? Map<*, *> ?: return@mapNotNull null
-        val l = line(m["c"], false) ?: return@mapNotNull null
-        Lift(
-            m["n"] as? String ?: "", m["k"] as? String ?: "chair_lift", l,
-            ((m["s"] as? Double) ?: 0.0).toInt(), m["j"] != null, m["u"] != null,
-        )
-    }
-    val tracks = (o[if (bike) "trails" else "pistes"] as? List<*>).orEmpty().mapNotNull { e ->
-        val m = e as? Map<*, *> ?: return@mapNotNull null
-        val l = line(m["c"], bike) ?: return@mapNotNull null
-        val grade = if (bike) ((m["d"] as? Double)?.toInt() ?: -1)
-        else SKI_GRADES.indexOf(m["d"] as? String)
-        Track(
-            m["n"] as? String ?: "", m["r"] as? String ?: "", grade, m["k"] as? String ?: "",
-            m["o"] != null, m["w"] != null, l,
-        )
-    }
-    val spots = (o["places"] as? List<*>).orEmpty().mapNotNull { e ->
-        val m = e as? Map<*, *> ?: return@mapNotNull null
-        val c = m["c"] as? List<*> ?: return@mapNotNull null
-        val lon = c.getOrNull(0) as? Double ?: return@mapNotNull null
-        val lat = c.getOrNull(1) as? Double ?: return@mapNotNull null
-        Spot(m["n"] as? String ?: "", m["k"] as? String ?: "", lon, lat)
-    }
+    val lifts =
+        (o["lifts"] as? List<*>).orEmpty().mapNotNull { e ->
+            val m = e as? Map<*, *> ?: return@mapNotNull null
+            val l = line(m["c"], false) ?: return@mapNotNull null
+            Lift(
+                m["n"] as? String ?: "",
+                m["k"] as? String ?: "chair_lift",
+                l,
+                ((m["s"] as? Double) ?: 0.0).toInt(),
+                m["j"] != null,
+                m["u"] != null,
+            )
+        }
+    val tracks =
+        (o[if (bike) "trails" else "pistes"] as? List<*>).orEmpty().mapNotNull { e ->
+            val m = e as? Map<*, *> ?: return@mapNotNull null
+            val l = line(m["c"], bike) ?: return@mapNotNull null
+            val grade = if (bike) ((m["d"] as? Double)?.toInt() ?: -1) else SKI_GRADES.indexOf(m["d"] as? String)
+            Track(
+                m["n"] as? String ?: "",
+                m["r"] as? String ?: "",
+                grade,
+                m["k"] as? String ?: "",
+                m["o"] != null,
+                m["w"] != null,
+                l,
+            )
+        }
+    val spots =
+        (o["places"] as? List<*>).orEmpty().mapNotNull { e ->
+            val m = e as? Map<*, *> ?: return@mapNotNull null
+            val c = m["c"] as? List<*> ?: return@mapNotNull null
+            val lon = c.getOrNull(0) as? Double ?: return@mapNotNull null
+            val lat = c.getOrNull(1) as? Double ?: return@mapNotNull null
+            Spot(m["n"] as? String ?: "", m["k"] as? String ?: "", lon, lat)
+        }
     return Area(sport, o["n"] as? String ?: "", b[0], b[1], b[2], b[3], lifts, tracks, spots)
 }
 
@@ -160,7 +186,9 @@ internal fun parsePisteMapLinks(text: String): Map<String, List<String>> {
     for ((k, v) in o) {
         val id = k as? String ?: continue
         val entries = if (v is List<*>) v else listOf(v)
-        val urls = entries.mapNotNull { ((it as? Map<*, *>)?.get("url") as? String)?.takeIf { u -> u.startsWith("https://") } }
+        val urls = entries.mapNotNull {
+            ((it as? Map<*, *>)?.get("url") as? String)?.takeIf { u -> u.startsWith("https://") }
+        }
         if (urls.isNotEmpty()) out[id] = urls
     }
     return out
@@ -169,20 +197,24 @@ internal fun parsePisteMapLinks(text: String): Map<String, List<String>> {
 // ---- a minimal JSON reader: no boxing of the 400,000 numbers an area file holds into JSONArrays ----
 
 internal object MiniJson {
-    /** Objects as Map, arrays as List, numbers as Double, strings, true/false as Boolean, null; null for text that is not JSON. */
-    fun parse(text: String): Any? = try {
-        val p = Reader(text)
-        p.skip()
-        val v = p.value()
-        p.skip()
-        if (p.i != text.length) null else v
-    } catch (_: IllegalStateException) {
-        null
-    } catch (_: IndexOutOfBoundsException) {
-        null
-    } catch (_: NumberFormatException) {
-        null
-    }
+    /**
+     * Objects as Map, arrays as List, numbers as Double, strings, true/false as Boolean, null; null for text that is
+     * not JSON.
+     */
+    fun parse(text: String): Any? =
+        try {
+            val p = Reader(text)
+            p.skip()
+            val v = p.value()
+            p.skip()
+            if (p.i != text.length) null else v
+        } catch (_: IllegalStateException) {
+            null
+        } catch (_: IndexOutOfBoundsException) {
+            null
+        } catch (_: NumberFormatException) {
+            null
+        }
 
     private class Reader(val s: String) {
         var i = 0
@@ -213,7 +245,10 @@ internal object MiniJson {
         fun num(): Double {
             val a = i
             i++
-            while (i < s.length && (s[i] in '0'..'9' || s[i] == '.' || s[i] == 'e' || s[i] == 'E' || s[i] == '+' || s[i] == '-')) i++
+            while (
+                i < s.length &&
+                    (s[i] in '0'..'9' || s[i] == '.' || s[i] == 'e' || s[i] == 'E' || s[i] == '+' || s[i] == '-')
+            ) i++
             return s.substring(a, i).toDouble()
         }
 

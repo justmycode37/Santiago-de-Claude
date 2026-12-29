@@ -1,5 +1,6 @@
 package app.omniroute.santiago.terrain
 
+import java.util.PriorityQueue
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -11,13 +12,12 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
-import java.util.PriorityQueue
 
 /**
- * The tiles to draw for one frame and where the haze must be complete. Haze grows with the
- * horizontal distance from ([centerX], [centerY]), the point on the ground under the eye, and is
- * total at [hazeEnd]: every piece of visible ground nearer than that lies on one of [tiles], so the
- * outer edge of the drawn land always sits inside full haze and never shows as a cut.
+ * The tiles to draw for one frame and where the haze must be complete. Haze grows with the horizontal distance from
+ * ([centerX], [centerY]), the point on the ground under the eye, and is total at [hazeEnd]: every piece of visible
+ * ground nearer than that lies on one of [tiles], so the outer edge of the drawn land always sits inside full haze and
+ * never shows as a cut.
  */
 internal class Coverage(
     val tiles: List<TileXY>,
@@ -28,7 +28,13 @@ internal class Coverage(
 )
 
 /** The visible ground as a convex polygon (counter-clockwise, world x/y) seen from [eyeX], [eyeY]. */
-internal class Footprint(val xs: DoubleArray, val ys: DoubleArray, val eyeX: Double, val eyeY: Double, val capped: Boolean)
+internal class Footprint(
+    val xs: DoubleArray,
+    val ys: DoubleArray,
+    val eyeX: Double,
+    val eyeY: Double,
+    val capped: Boolean,
+)
 
 internal object ViewCoverage {
     /** How far (in camera distances) the ground is followed before the view counts as reaching the horizon. */
@@ -38,9 +44,9 @@ internal object ViewCoverage {
     const val MAX_SPAN = 40
 
     /**
-     * Vertical relief envelope around [TerrainCamera.targetZ] (world units) for [footprint]:
-     * [below] covers valleys and gorges lower than the target, and [above] covers close-up slopes
-     * rising above it toward the camera so the near (bottom) edge of a tilted screen never clips.
+     * Vertical relief envelope around [TerrainCamera.targetZ] (world units) for [footprint]: [below] covers valleys and
+     * gorges lower than the target, and [above] covers close-up slopes rising above it toward the camera so the near
+     * (bottom) edge of a tilted screen never clips.
      */
     internal fun reliefEnvelope(lift: Double): Pair<Double, Double> {
         val h = max(0.0, lift)
@@ -50,12 +56,11 @@ internal object ViewCoverage {
     }
 
     /**
-     * Where the four screen corners meet the slab of ground around the target (both below it for
-     * valleys and above it for close-up rising slopes). Using both planes avoids pulling the near
-     * edge of a tilted view inward into the viewport, which otherwise exposes sky along the bottom
-     * edge. A corner that looks above the horizon or further than [FAR] camera distances is cut
-     * there ([Footprint.capped]), and when a side edge hits [FAR] below the top corner that
-     * intersection is included too so steep tilted views stay covered out to the screen sides.
+     * Where the four screen corners meet the slab of ground around the target (both below it for valleys and above it
+     * for close-up rising slopes). Using both planes avoids pulling the near edge of a tilted view inward into the
+     * viewport, which otherwise exposes sky along the bottom edge. A corner that looks above the horizon or further
+     * than [FAR] camera distances is cut there ([Footprint.capped]), and when a side edge hits [FAR] below the top
+     * corner that intersection is included too so steep tilted views stay covered out to the screen sides.
      */
     fun footprint(cam: TerrainCamera, widthPx: Int, heightPx: Int, density: Float): Footprint {
         val hDp = max(1.0, heightPx / density.toDouble())
@@ -72,12 +77,20 @@ internal object ViewCoverage {
         val aspect = max(1, widthPx).toDouble() / max(1, heightPx)
         val ax = t * aspect
         val (below, above) = reliefEnvelope(eye[2] - cam.targetZ)
-        val planes = if (above > 0.0) doubleArrayOf(cam.targetZ - below, cam.targetZ + above) else doubleArrayOf(cam.targetZ - below)
+        val planes =
+            if (above > 0.0) doubleArrayOf(cam.targetZ - below, cam.targetZ + above)
+            else doubleArrayOf(cam.targetZ - below)
         val far = d * FAR
         var capped = false
         val px = ArrayList<Double>(12)
         val py = ArrayList<Double>(12)
-        val corners = arrayOf(doubleArrayOf(-1.0, -1.0), doubleArrayOf(1.0, -1.0), doubleArrayOf(1.0, 1.0), doubleArrayOf(-1.0, 1.0))
+        val corners =
+            arrayOf(
+                doubleArrayOf(-1.0, -1.0),
+                doubleArrayOf(1.0, -1.0),
+                doubleArrayOf(1.0, 1.0),
+                doubleArrayOf(-1.0, 1.0),
+            )
 
         fun sampleRay(nx: Double, ny: Double, plane: Double): Boolean {
             val dx = f[0] + ny * t * u[0] + nx * ax * s[0]
@@ -113,7 +126,8 @@ internal object ViewCoverage {
                 if (sampleRay(nx, ny, plane)) planeCapped = true
             }
             if (planeCapped) {
-                // Perspective side rays widen in azimuth below the top corner; include where the side edges reach [far].
+                // Perspective side rays widen in azimuth below the top corner; include where the side edges reach
+                // [far].
                 val r = (eye[2] - plane) / far
                 val qa = sinP * sinP - r * r * cosP * cosP
                 val qb = -2.0 * sinP * cosP * (1.0 + r * r)
@@ -140,12 +154,16 @@ internal object ViewCoverage {
             (a.first - o.first) * (b.second - o.second) - (a.second - o.second) * (b.first - o.first)
         val lower = ArrayList<Pair<Double, Double>>()
         for (p in pts) {
-            while (lower.size >= 2 && cross(lower[lower.size - 2], lower[lower.size - 1], p) <= 0) lower.removeAt(lower.size - 1)
+            while (lower.size >= 2 && cross(lower[lower.size - 2], lower[lower.size - 1], p) <= 0) lower.removeAt(
+                lower.size - 1,
+            )
             lower += p
         }
         val upper = ArrayList<Pair<Double, Double>>()
         for (p in pts.asReversed()) {
-            while (upper.size >= 2 && cross(upper[upper.size - 2], upper[upper.size - 1], p) <= 0) upper.removeAt(upper.size - 1)
+            while (upper.size >= 2 && cross(upper[upper.size - 2], upper[upper.size - 1], p) <= 0) upper.removeAt(
+                upper.size - 1,
+            )
             upper += p
         }
         val out = lower.dropLast(1) + upper.dropLast(1)
@@ -153,26 +171,43 @@ internal object ViewCoverage {
     }
 
     /** True when the rectangle overlaps the convex counter-clockwise polygon (separating axes). */
-    fun rectHitsPolygon(west: Double, south: Double, east: Double, north: Double, xs: DoubleArray, ys: DoubleArray): Boolean {
+    fun rectHitsPolygon(
+        west: Double,
+        south: Double,
+        east: Double,
+        north: Double,
+        xs: DoubleArray,
+        ys: DoubleArray,
+    ): Boolean {
         val n = xs.size
         if (n < 3) return false
         if (xs.max() < west || xs.min() > east || ys.max() < south || ys.min() > north) return false
         for (i in 0 until n) {
-            val ax = xs[i]; val ay = ys[i]
+            val ax = xs[i]
+            val ay = ys[i]
             val ex = xs[(i + 1) % n] - ax
             val ey = ys[(i + 1) % n] - ay
             fun outside(x: Double, y: Double) = ex * (y - ay) - ey * (x - ax) < 0
-            if (outside(west, south) && outside(east, south) && outside(east, north) && outside(west, north)) return false
+            if (outside(west, south) && outside(east, south) && outside(east, north) && outside(west, north))
+                return false
         }
         return true
     }
 
     /**
-     * The tiles at [z] that the view needs, nearest the eye first and at most [budget] of them, and
-     * the haze range that hides where they end. With room for all of them only a light distance haze
-     * remains, none when looking straight down.
+     * The tiles at [z] that the view needs, nearest the eye first and at most [budget] of them, and the haze range that
+     * hides where they end. With room for all of them only a light distance haze remains, none when looking straight
+     * down.
      */
-    fun tiles(frame: WorldFrame, cam: TerrainCamera, widthPx: Int, heightPx: Int, density: Float, z: Int, budget: Int): Coverage {
+    fun tiles(
+        frame: WorldFrame,
+        cam: TerrainCamera,
+        widthPx: Int,
+        heightPx: Int,
+        density: Float,
+        z: Int,
+        budget: Int,
+    ): Coverage {
         val fp = footprint(cam, widthPx, heightPx, density)
         val ex = fp.eyeX
         val ey = fp.eyeY
@@ -205,7 +240,8 @@ internal object ViewCoverage {
         found.sortBy { it.second }
         var reach = if (found.size > budget) found[budget].second else Double.POSITIVE_INFINITY
         // Tiles past the span limit were never looked at; beyond it nothing is known to be covered.
-        val spanLimited = x0 == eyeTx - MAX_SPAN || x1 == eyeTx + MAX_SPAN || y0 == eyeTy - MAX_SPAN || y1 == eyeTy + MAX_SPAN
+        val spanLimited =
+            x0 == eyeTx - MAX_SPAN || x1 == eyeTx + MAX_SPAN || y0 == eyeTy - MAX_SPAN || y1 == eyeTy + MAX_SPAN
         if (spanLimited) reach = min(reach, (MAX_SPAN - 1) * size)
         val farthest = fp.xs.indices.maxOf { hypot(fp.xs[it] - ex, fp.ys[it] - ey) }
         val targetDistance = hypot(cam.targetX - ex, cam.targetY - ey)
@@ -215,17 +251,29 @@ internal object ViewCoverage {
     }
 
     /**
-     * Tiles of mixed levels for the view, like MapLibre's: each as fine as its on-screen size asks, so the ground near the
-     * eye gets sharp imagery and the far ground coarse tiles, all within [budget]. Starting from a few coarse tiles over the
-     * whole visible ground, the tile that covers the most screen pixels is split into its (visible) children while it
-     * covers at least [splitPx] and is coarser than [maxZoom]. No two tiles overlap, every visible ground point lies on
-     * exactly one of them up to the haze, and (with room for the coarse start) the haze ends no nearer than with [tiles].
-     * Straight down with [TerrainTier.splitPx]'s legacy limit, the tile under the target has [TerrainScale.imageryZoom]'s level.
+     * Tiles of mixed levels for the view, like MapLibre's: each as fine as its on-screen size asks, so the ground near
+     * the eye gets sharp imagery and the far ground coarse tiles, all within [budget]. Starting from a few coarse tiles
+     * over the whole visible ground, the tile that covers the most screen pixels is split into its (visible) children
+     * while it covers at least [splitPx] and is coarser than [maxZoom]. No two tiles overlap, every visible ground
+     * point lies on exactly one of them up to the haze, and (with room for the coarse start) the haze ends no nearer
+     * than with [tiles]. Straight down with [TerrainTier.splitPx]'s legacy limit, the tile under the target has
+     * [TerrainScale.imageryZoom]'s level.
      */
-    fun lod(frame: WorldFrame, cam: TerrainCamera, widthPx: Int, heightPx: Int, density: Float, budget: Int, splitPx: Double, maxZoom: Int, minZoom: Int = 2): Coverage {
+    fun lod(
+        frame: WorldFrame,
+        cam: TerrainCamera,
+        widthPx: Int,
+        heightPx: Int,
+        density: Float,
+        budget: Int,
+        splitPx: Double,
+        maxZoom: Int,
+        minZoom: Int = 2,
+    ): Coverage {
         val legacy = TerrainScale.imageryZoom(cam.zoom, maxZoom)
         val fp = footprint(cam, widthPx, heightPx, density)
-        if (fp.xs.size < 3 || budget < 4 || !(splitPx > 0)) return tiles(frame, cam, widthPx, heightPx, density, legacy, budget)
+        if (fp.xs.size < 3 || budget < 4 || !(splitPx > 0))
+            return tiles(frame, cam, widthPx, heightPx, density, legacy, budget)
         val hDp = max(1.0, heightPx / density.toDouble())
         val eye = cam.eye(hDp)
         val lift = max(1e-6, eye[2] - cam.targetZ)
@@ -263,10 +311,11 @@ internal object ViewCoverage {
         if (roots.isNullOrEmpty()) return tiles(frame, cam, widthPx, heightPx, density, legacy, budget)
         val sortedRoots = roots.sortedBy { flat(it) }
         var reach = Double.POSITIVE_INFINITY
-        val start = if (sortedRoots.size > budget) {
-            reach = flat(sortedRoots[budget])
-            sortedRoots.take(budget)
-        } else sortedRoots
+        val start =
+            if (sortedRoots.size > budget) {
+                reach = flat(sortedRoots[budget])
+                sortedRoots.take(budget)
+            } else sortedRoots
         val queue = PriorityQueue(64, compareByDescending<Pair<TileXY, Double>> { it.second })
         for (t in start) queue += t to error(t)
         val leaves = ArrayList<TileXY>()
@@ -274,9 +323,15 @@ internal object ViewCoverage {
         val top = min(maxZoom, 22)
         while (queue.isNotEmpty()) {
             val (t, e) = queue.poll()!!
-            if (e < 1.0 || t.z >= top) { leaves += t; continue }
+            if (e < 1.0 || t.z >= top) {
+                leaves += t
+                continue
+            }
             val kids = TileFallback.children(t).filter { hits(it) }
-            if (kids.isEmpty() || count - 1 + kids.size > budget) { leaves += t; continue }
+            if (kids.isEmpty() || count - 1 + kids.size > budget) {
+                leaves += t
+                continue
+            }
             count += kids.size - 1
             for (k in kids) queue += k to error(k)
         }
@@ -288,10 +343,16 @@ internal object ViewCoverage {
     }
 
     /**
-     * Haze range for ground covered up to [reach] (infinite: all of it) whose farthest visible point is
-     * [farthest] away, [capped] when the view reaches the horizon. The target stays clear when it can.
+     * Haze range for ground covered up to [reach] (infinite: all of it) whose farthest visible point is [farthest]
+     * away, [capped] when the view reaches the horizon. The target stays clear when it can.
      */
-    fun haze(reach: Double, farthest: Double, capped: Boolean, targetDistance: Double, pitchDeg: Double): Pair<Double, Double> {
+    fun haze(
+        reach: Double,
+        farthest: Double,
+        capped: Boolean,
+        targetDistance: Double,
+        pitchDeg: Double,
+    ): Pair<Double, Double> {
         val limit = if (capped) min(reach, farthest) else reach
         if (limit.isFinite() && limit > 0) {
             val band = (limit - 1.1 * targetDistance).coerceIn(0.12 * limit, 0.45 * limit)
@@ -316,7 +377,9 @@ internal object CameraFit {
         return DoubleArray(idx.size) { xs[idx[it]] } to DoubleArray(idx.size) { ys[idx[it]] }
     }
 
-    /** The safe rectangle in px (left, top, right, bottom); the whole screen less 8 dp when the insets leave too little. */
+    /**
+     * The safe rectangle in px (left, top, right, bottom); the whole screen less 8 dp when the insets leave too little.
+     */
     fun safeRect(widthPx: Int, heightPx: Int, density: Float, insets: SafeInsets): DoubleArray {
         val l = insets.left * density
         val t = insets.top * density
@@ -330,7 +393,15 @@ internal object CameraFit {
     }
 
     /** True when every point, on the plane of the target, is drawn inside the safe rectangle. */
-    fun fits(cam: TerrainCamera, xs: DoubleArray, ys: DoubleArray, widthPx: Int, heightPx: Int, density: Float, insets: SafeInsets): Boolean {
+    fun fits(
+        cam: TerrainCamera,
+        xs: DoubleArray,
+        ys: DoubleArray,
+        widthPx: Int,
+        heightPx: Int,
+        density: Float,
+        insets: SafeInsets,
+    ): Boolean {
         val rect = safeRect(widthPx, heightPx, density, insets)
         val proj = Projector(cam.viewProjection(widthPx, heightPx, density), widthPx, heightPx)
         for (i in xs.indices) {
@@ -341,10 +412,19 @@ internal object CameraFit {
     }
 
     /**
-     * Moves and zooms [start] (keeping its tilt and heading) so all points fill the safe rectangle,
-     * then backs off until they really fit. Null without points or a viewport.
+     * Moves and zooms [start] (keeping its tilt and heading) so all points fill the safe rectangle, then backs off
+     * until they really fit. Null without points or a viewport.
      */
-    fun fit(start: TerrainCamera, xs: DoubleArray, ys: DoubleArray, widthPx: Int, heightPx: Int, density: Float, insets: SafeInsets, maxZoom: Double = 16.0): TerrainCamera? {
+    fun fit(
+        start: TerrainCamera,
+        xs: DoubleArray,
+        ys: DoubleArray,
+        widthPx: Int,
+        heightPx: Int,
+        density: Float,
+        insets: SafeInsets,
+        maxZoom: Double = 16.0,
+    ): TerrainCamera? {
         if (xs.isEmpty() || xs.size != ys.size || widthPx <= 0 || heightPx <= 0) return null
         val (px, py) = sample(xs, ys)
         val rect = safeRect(widthPx, heightPx, density, insets)
@@ -352,20 +432,37 @@ internal object CameraFit {
         val safeH = rect[3] - rect[1]
         val cx = (rect[0] + rect[2]) / 2
         val cy = (rect[1] + rect[3]) / 2
-        var cam = start.copy(
-            targetX = (px.min() + px.max()) / 2,
-            targetY = (py.min() + py.max()) / 2,
-            zoom = TerrainScale.fitZoom(px.max() - px.min(), py.max() - py.min(), safeW / density, safeH / density, start.pitchDeg, 0.0)
-                .coerceAtMost(maxZoom),
-        )
+        var cam =
+            start.copy(
+                targetX = (px.min() + px.max()) / 2,
+                targetY = (py.min() + py.max()) / 2,
+                zoom =
+                    TerrainScale.fitZoom(
+                            px.max() - px.min(),
+                            py.max() - py.min(),
+                            safeW / density,
+                            safeH / density,
+                            start.pitchDeg,
+                            0.0,
+                        )
+                        .coerceAtMost(maxZoom),
+            )
         for (round in 0 until 16) {
             val proj = Projector(cam.viewProjection(widthPx, heightPx, density), widthPx, heightPx)
-            var minX = Double.POSITIVE_INFINITY; var maxX = Double.NEGATIVE_INFINITY
-            var minY = Double.POSITIVE_INFINITY; var maxY = Double.NEGATIVE_INFINITY
+            var minX = Double.POSITIVE_INFINITY
+            var maxX = Double.NEGATIVE_INFINITY
+            var minY = Double.POSITIVE_INFINITY
+            var maxY = Double.NEGATIVE_INFINITY
             for (i in px.indices) {
                 val p = proj.project(px[i], py[i], cam.targetZ)
-                if (p == null) { minX = Double.NaN; break }
-                minX = min(minX, p[0]); maxX = max(maxX, p[0]); minY = min(minY, p[1]); maxY = max(maxY, p[1])
+                if (p == null) {
+                    minX = Double.NaN
+                    break
+                }
+                minX = min(minX, p[0])
+                maxX = max(maxX, p[0])
+                minY = min(minY, p[1])
+                maxY = max(maxY, p[1])
             }
             if (minX.isNaN()) {
                 // Some point lies behind the eye or past the far plane: step back and try again.

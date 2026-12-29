@@ -54,5 +54,7 @@ struct RefreshBoardIntent: AppIntent {
     static let isDiscoverable = false
 
     init() {}
-    func perform() async throws -> some IntentResult { .result() }
+    func perform() async throws -> some IntentResult {
+        .result()
+    }
 }

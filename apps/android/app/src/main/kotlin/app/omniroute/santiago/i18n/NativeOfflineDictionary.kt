@@ -1,31 +1,33 @@
 package app.omniroute.santiago.i18n
 
 /**
- * Bundled, deterministic offline German, French and Italian text for native screens that is not in the web
- * dictionaries (`shared/i18n/<lang>.json`). Purely static English UI keys: no network, no paid service, no user content.
+ * Bundled, deterministic offline German, French and Italian text for native screens that is not in the web dictionaries
+ * (`shared/i18n/<lang>.json`). Purely static English UI keys: no network, no paid service, no user content.
  *
  * Precedence when a dictionary is built (`TranslationAssets`): web JSON asset > [SUPPLEMENTARY_OFFLINE_WORDS] > this.
  */
 internal object NativeOfflineDictionary {
     /** All line tables, in a stable order. Later tables never override earlier ones. */
-    private val tables: List<String> = listOf(
-        NativeStringsCore.SETTINGS,
-        NativeStringsTransit.TRIPS,
-        NativeStringsTransit.RECENT,
-        NativeStringsExplore.CAMERA_AND_COMMUNITY,
-        NativeStringsExplore.OUTDOORS,
-        NativeStringsCore.INTRO,
-        NativeStringsTransit.VEHICLES,
-        NativeStringsExplore.TERRAIN,
-    )
+    private val tables: List<String> =
+        listOf(
+            NativeStringsCore.SETTINGS,
+            NativeStringsTransit.TRIPS,
+            NativeStringsTransit.RECENT,
+            NativeStringsExplore.CAMERA_AND_COMMUNITY,
+            NativeStringsExplore.OUTDOORS,
+            NativeStringsCore.INTRO,
+            NativeStringsTransit.VEHICLES,
+            NativeStringsExplore.TERRAIN,
+        )
 
     data class Row(val english: String, val de: String, val fr: String, val it: String) {
-        fun forLanguage(language: String): String? = when (language) {
-            "de" -> de
-            "fr" -> fr
-            "it" -> it
-            else -> null
-        }
+        fun forLanguage(language: String): String? =
+            when (language) {
+                "de" -> de
+                "fr" -> fr
+                "it" -> it
+                else -> null
+            }
     }
 
     /** Every parsed entry (`English || de || fr || it` lines), skipping comments, blanks and malformed lines. */
@@ -70,7 +72,8 @@ internal object NativeOfflineDictionary {
 
     /** Counts non-empty, non-comment lines that [parseLine] rejects. Must be zero; checked by unit tests. */
     internal fun malformedLines(tables: List<String> = this.tables): List<String> =
-        tables.flatMap { it.lineSequence().toList() }
+        tables
+            .flatMap { it.lineSequence().toList() }
             .map { it.trim() }
             .filter { it.isNotEmpty() && !it.startsWith("#") && parseLine(it) == null }
 }

@@ -15,6 +15,7 @@ pub mod overlay;
 pub mod places;
 pub mod plan;
 pub mod profiles;
+pub mod said;
 pub mod state;
 pub mod status;
 pub mod wire;

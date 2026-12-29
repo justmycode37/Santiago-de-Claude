@@ -26,9 +26,26 @@ nonisolated struct HistoryPlace: Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey { case given = "title", ownName, sub, kind, origin, lat, lon, kanteID }
 
     /// (`ownName`: goes before `title`)
-    init(title: String = "", ownName: OwnName? = nil, sub: String, kind: String, origin: String, lat: Double, lon: Double, kanteID: String? = nil) {
+    init(
+        title: String = "",
+        ownName: OwnName? = nil,
+        sub: String,
+        kind: String,
+        origin: String,
+        lat: Double,
+        lon: Double,
+        kanteID: String? = nil
+    ) {
         given = ownName?.english ?? title
-        (self.ownName, self.sub, self.kind, self.origin, self.lat, self.lon, self.kanteID) = (ownName, sub, kind, origin, lat, lon, kanteID)
+        (self.ownName, self.sub, self.kind, self.origin, self.lat, self.lon, self.kanteID) = (
+            ownName,
+            sub,
+            kind,
+            origin,
+            lat,
+            lon,
+            kanteID
+        )
     }
 
     var position: LatLon { LatLon(lat: lat, lon: lon) }
@@ -47,7 +64,8 @@ nonisolated struct HistoryPlace: Codable, Hashable, Sendable {
 
     /// The place if it is as a stored place must be, else nil (`origins`: where it may come from).
     func cleaned(origins allowed: [String] = HistoryPlace.origins) -> HistoryPlace? {
-        guard !given.trimmingCharacters(in: .whitespaces).isEmpty, given.count <= Self.maxText, (ownName?.english.count ?? 0) <= Self.maxText,
+        guard !given.trimmingCharacters(in: .whitespaces).isEmpty, given.count <= Self.maxText,
+              (ownName?.english.count ?? 0) <= Self.maxText,
               !kind.isEmpty, kind.count <= 20, kind.allSatisfy({ $0.isASCII && $0.isLowercase && $0.isLetter }),
               origin.count <= 20, allowed.contains(origin),
               lat.isFinite, lon.isFinite, abs(lat) <= 90, abs(lon) <= 180 else { return nil }
@@ -77,9 +95,15 @@ nonisolated enum HistoryItem: Codable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: Keys.self)
         switch try c.decode(String.self, forKey: .k) {
         case "p": self = .place(try c.decode(HistoryPlace.self, forKey: .p))
-        case "c": self = .category(HistoryCategory(key: try c.decode(String.self, forKey: .key), label: try c.decode(String.self, forKey: .label),
-                                                   query: try c.decodeIfPresent(String.self, forKey: .query)))
-        case "j": self = .trip(from: try c.decode(HistoryPlace.self, forKey: .from), to: try c.decode(HistoryPlace.self, forKey: .to))
+        case "c": self = .category(HistoryCategory(
+                key: try c.decode(String.self, forKey: .key),
+                label: try c.decode(String.self, forKey: .label),
+                query: try c.decodeIfPresent(String.self, forKey: .query)
+            ))
+        case "j": self = .trip(
+                from: try c.decode(HistoryPlace.self, forKey: .from),
+                to: try c.decode(HistoryPlace.self, forKey: .to)
+            )
         default: throw DecodingError.dataCorruptedError(forKey: .k, in: c, debugDescription: "unknown kind")
         }
     }
@@ -91,7 +115,10 @@ nonisolated enum HistoryItem: Codable, Hashable, Sendable {
         case .category(let g):
             try c.encode("c", forKey: .k); try c.encode(g.key, forKey: .key); try c.encode(g.label, forKey: .label)
             try c.encodeIfPresent(g.query, forKey: .query)
-        case .trip(let f, let t): try c.encode("j", forKey: .k); try c.encode(f, forKey: .from); try c.encode(t, forKey: .to)
+        case .trip(let f, let t): try c.encode("j", forKey: .k); try c.encode(f, forKey: .from); try c.encode(
+                t,
+                forKey: .to
+            )
         }
     }
 
@@ -114,7 +141,9 @@ nonisolated struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
 
     private enum Keys: String, CodingKey { case id, t, s }
 
-    init(item: HistoryItem, id: String, t: Double, s: Double) { self.item = item; self.id = id; self.t = t; self.s = s }
+    init(item: HistoryItem, id: String, t: Double, s: Double) {
+        self.item = item; self.id = id; self.t = t; self.s = s
+    }
 
     /// The entry if it is as a stored one must be (an id, a time and a use count that make sense), the item cleaned.
     var sanitized: HistoryEntry? {
@@ -148,7 +177,9 @@ nonisolated enum HistoryRules {
     }
 
     /// The same in every language: for what is taken out of the kept places, so that a change of language never does.
-    static func sameKept(_ a: HistoryPlace, _ b: HistoryPlace) -> Bool { same(a, b, a.keptName, b.keptName) }
+    static func sameKept(_ a: HistoryPlace, _ b: HistoryPlace) -> Bool {
+        same(a, b, a.keptName, b.keptName)
+    }
 
     private static func same(_ a: HistoryPlace, _ b: HistoryPlace, _ name: String, _ other: String) -> Bool {
         if let x = a.kanteID, let y = b.kanteID { return x == y }
@@ -166,7 +197,9 @@ nonisolated enum HistoryRules {
         }.joined(separator: " · ")
     }
 
-    static func words(_ s: String) -> [String] { Folding.anyWords(s) }
+    static func words(_ s: String) -> [String] {
+        Folding.anyWords(s)
+    }
 
     /// Every typed word starts a word of the text ("zur hb" → "Zürich HB").
     static func matches(_ typed: [String], _ text: String) -> Bool {
@@ -200,7 +233,9 @@ nonisolated struct HistoryLog: Sendable {
     static let frequentMin = 1.5
 
     /// How much an entry is used now: its uses, each counting half as much every half-life.
-    static func score(_ e: HistoryEntry, now: Double) -> Double { e.s * pow(0.5, max(0, now - e.t) / halfLife) }
+    static func score(_ e: HistoryEntry, now: Double) -> Double {
+        e.s * pow(0.5, max(0, now - e.t) / halfLife)
+    }
 
     /// Every kept entry, newest first.
     var list: [HistoryEntry] {
@@ -212,11 +247,13 @@ nonisolated struct HistoryLog: Sendable {
         switch item {
         case .place(let p): return p.rounded.cleaned().map { .place($0) }
         case .category(var c):
-            guard !c.key.isEmpty, c.key.count <= 80, !c.label.trimmingCharacters(in: .whitespaces).isEmpty, c.label.count <= HistoryPlace.maxText else { return nil }
+            guard !c.key.isEmpty, c.key.count <= 80, !c.label.trimmingCharacters(in: .whitespaces).isEmpty,
+                  c.label.count <= HistoryPlace.maxText else { return nil }
             if let q = c.query, q.isEmpty || q.count > HistoryPlace.maxText { c.query = nil }
             return .category(c)
         case .trip(let f, let t):
-            guard let a = f.rounded.cleaned(), let b = t.rounded.cleaned(), !HistoryRules.samePlace(a, b) else { return nil }
+            guard let a = f.rounded.cleaned(), let b = t.rounded.cleaned(),
+                  !HistoryRules.samePlace(a, b) else { return nil }
             return .trip(from: a, to: b)
         }
     }
@@ -225,7 +262,11 @@ nonisolated struct HistoryLog: Sendable {
         switch (a, b) {
         case (.place(let x), .place(let y)): return HistoryRules.samePlace(x, y)
         case (.category(let x), .category(let y)): return x.key == y.key
-        case (.trip(let f1, let t1), .trip(let f2, let t2)): return HistoryRules.samePlace(f1, f2) && HistoryRules.samePlace(t1, t2)
+        case (.trip(let f1, let t1), .trip(let f2, let t2)): return HistoryRules.samePlace(f1, f2) && HistoryRules
+            .samePlace(
+                t1,
+                t2
+            )
         default: return false
         }
     }
@@ -249,10 +290,18 @@ nonisolated struct HistoryLog: Sendable {
             let merged: HistoryItem
             switch (clean, old.item) {
             case (.place(let p), .place(let o)): merged = .place(Self.keepID(p, o))
-            case (.trip(let f, let t), .trip(let of, let ot)): merged = .trip(from: Self.keepID(f, of), to: Self.keepID(t, ot))
+            case (.trip(let f, let t), .trip(let of, let ot)): merged = .trip(
+                    from: Self.keepID(f, of),
+                    to: Self.keepID(t, ot)
+                )
             default: merged = clean
             }
-            entry = HistoryEntry(item: merged, id: old.id, t: max(now, old.t), s: Self.score(old, now: now) + (now - old.t < Self.repeatWindow ? 0 : 1))
+            entry = HistoryEntry(
+                item: merged,
+                id: old.id,
+                t: max(now, old.t),
+                s: Self.score(old, now: now) + (now - old.t < Self.repeatWindow ? 0 : 1)
+            )
         } else {
             entry = HistoryEntry(item: clean, id: HistoryRules.newID(now), t: now, s: 1)
         }
@@ -260,7 +309,10 @@ nonisolated struct HistoryLog: Sendable {
         // too many: the least used go, never the newest few
         while items.count > Self.maxEntries {
             var worst = -1
-            for j in Self.keepNewest..<items.count where worst < 0 || Self.score(items[j], now: now) <= Self.score(items[worst], now: now) { worst = j }
+            for j in Self.keepNewest ..< items.count where worst < 0 || Self.score(items[j], now: now) <= Self.score(
+                items[worst],
+                now: now
+            ) { worst = j }
             items.remove(at: worst)
         }
         entries = items
@@ -270,10 +322,14 @@ nonisolated struct HistoryLog: Sendable {
     typealias Filter = (HistoryEntry) -> Bool
 
     /// The `n` most recent entries.
-    func recent(_ n: Int, filter: Filter = { _ in true }) -> [HistoryEntry] { Array(list.filter(filter).prefix(n)) }
+    func recent(_ n: Int, filter: Filter = { _ in true }) -> [HistoryEntry] {
+        Array(list.filter(filter).prefix(n))
+    }
 
     /// The `n` most used entries that are used more than once lately, leaving out those already shown (`except`).
-    func frequent(_ n: Int, except: [HistoryEntry] = [], filter: Filter = { _ in true }, now: Double) -> [HistoryEntry] {
+    func frequent(_ n: Int, except: [HistoryEntry] = [], filter: Filter = { _ in
+        true
+    }, now: Double) -> [HistoryEntry] {
         let skip = Set(except.map(\.id))
         return Array(list.filter { filter($0) && !skip.contains($0.id) && Self.score($0, now: now) >= Self.frequentMin }
             .sorted { a, b in
@@ -295,12 +351,16 @@ nonisolated struct HistoryLog: Sendable {
 
     /// What was taken out, for `restore`.
     @discardableResult
-    mutating func remove(_ id: String) -> [HistoryEntry] { take { $0.id == id } }
+    mutating func remove(_ id: String) -> [HistoryEntry] {
+        take { $0.id == id }
+    }
 
     /// Every entry that names the place, the trips from and to it too. What was taken out, for `restore`.
     @discardableResult
     mutating func remove(place: HistoryPlace) -> [HistoryEntry] {
-        func isIt(_ p: HistoryPlace) -> Bool { NowTargets.isSame(p, place) }
+        func isIt(_ p: HistoryPlace) -> Bool {
+            NowTargets.isSame(p, place)
+        }
         return take { e in
             switch e.item {
             case .place(let p): isIt(p)
@@ -340,35 +400,59 @@ final class SearchHistory {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        log = HistoryLog(entries: Stored.read(HistoryEntry.self, defaults: defaults, key: Self.key).compactMap(\.sanitized))
+        log = HistoryLog(entries: Stored.read(HistoryEntry.self, defaults: defaults, key: Self.key)
+            .compactMap(\.sanitized))
     }
 
     /// The phone's clock: what is kept outlives a simulated time.
-    static func now() -> Double { Date().timeIntervalSince1970 * 1000 }
+    static func now() -> Double {
+        Date().timeIntervalSince1970 * 1000
+    }
 
     /// A place picked from the search.
-    func record(place: HistoryPlace, now: Double = SearchHistory.now()) { record(.place(place), now: now) }
+    func record(place: HistoryPlace, now: Double = SearchHistory.now()) {
+        record(.place(place), now: now)
+    }
 
     func record(_ item: HistoryItem, now: Double = SearchHistory.now()) {
         guard isOn(), log.record(item, now: now) else { return }
         save()
     }
 
-    func recent(_ n: Int, filter: @escaping HistoryLog.Filter = { _ in true }) -> [HistoryEntry] { isOn() ? log.recent(n, filter: filter) : [] }
+    func recent(_ n: Int, filter: @escaping HistoryLog.Filter = { _ in true }) -> [HistoryEntry] {
+        isOn() ? log.recent(
+            n,
+            filter: filter
+        ) : []
+    }
 
-    func frequent(_ n: Int, except: [HistoryEntry] = [], filter: @escaping HistoryLog.Filter = { _ in true }, now: Double = SearchHistory.now()) -> [HistoryEntry] {
+    func frequent(
+        _ n: Int,
+        except: [HistoryEntry] = [],
+        filter: @escaping HistoryLog.Filter = { _ in true },
+        now: Double = SearchHistory.now()
+    ) -> [HistoryEntry] {
         isOn() ? log.frequent(n, except: except, filter: filter, now: now) : []
     }
 
-    func matching(_ typed: String, _ n: Int, filter: @escaping HistoryLog.Filter = { _ in true }, now: Double = SearchHistory.now()) -> [HistoryEntry] {
+    func matching(
+        _ typed: String,
+        _ n: Int,
+        filter: @escaping HistoryLog.Filter = { _ in true },
+        now: Double = SearchHistory.now()
+    ) -> [HistoryEntry] {
         isOn() ? log.matching(typed, n, filter: filter, now: now) : []
     }
 
     /// Both say what was taken out, for `restore`.
     @discardableResult
-    func remove(_ id: String) -> [HistoryEntry] { taken(log.remove(id)) }
+    func remove(_ id: String) -> [HistoryEntry] {
+        taken(log.remove(id))
+    }
     @discardableResult
-    func remove(place: HistoryPlace) -> [HistoryEntry] { taken(log.remove(place: place)) }
+    func remove(place: HistoryPlace) -> [HistoryEntry] {
+        taken(log.remove(place: place))
+    }
 
     private func taken(_ gone: [HistoryEntry]) -> [HistoryEntry] {
         for e in gone { canComeBack[e.id] = isOn() }
@@ -398,7 +482,9 @@ final class SearchHistory {
     /// How many entries are kept (also while the switch is off: Settings offers to clear them).
     var count: Int { log.list.count }
 
-    private func save() { Stored.write(log.entries, defaults: defaults, key: Self.key) }
+    private func save() {
+        Stored.write(log.entries, defaults: defaults, key: Self.key)
+    }
 }
 
 /// A list kept in UserDefaults as `{ "v": 1, "items": [...] }`; an item that is not as it must be is left out. What cannot be read at
@@ -407,7 +493,9 @@ nonisolated enum Stored {
     private struct Box<T: Codable>: Codable { var v = 1; var items: [T] }
     private struct Lossy<T: Decodable>: Decodable {
         var value: T?
-        init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+        init(from decoder: Decoder) throws {
+            value = try? T(from: decoder)
+        }
     }
     private struct LossyBox<T: Decodable>: Decodable { var items: [Lossy<T>] }
 
@@ -428,7 +516,9 @@ nonisolated enum Stored {
         return good
     }
 
-    static func damaged(_ key: String) -> String { key + ".damaged" }
+    static func damaged(_ key: String) -> String {
+        key + ".damaged"
+    }
 
     static func write<T: Codable>(_ items: [T], defaults: UserDefaults, key: String) {
         if let data = try? JSONEncoder().encode(Box(items: items)) { defaults.set(data, forKey: key) }

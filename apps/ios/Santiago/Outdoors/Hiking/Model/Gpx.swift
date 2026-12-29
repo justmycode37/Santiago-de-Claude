@@ -12,7 +12,9 @@ nonisolated struct Gpx: Sendable {
     /// The way between one track or segment and the next, which nobody recorded (km).
     var gapKm: Double
 
-    init?(_ data: Data) { self.init(text: Self.decode(data)) }
+    init?(_ data: Data) {
+        self.init(text: Self.decode(data))
+    }
 
     init?(text: String) {
         let xml = Self.cleaned(Array(text.utf8))
@@ -27,48 +29,82 @@ nonisolated struct Gpx: Sendable {
         points = read.points
         starts = read.starts
         gapKm = read.gapKm
-        func name(_ tag: Tag, until stops: [String]) -> String { first[tag].map { Self.name(in: xml, from: $0, until: stops) } ?? "" }
+        func name(_ tag: Tag, until stops: [String]) -> String {
+            first[tag].map { Self.name(
+                in: xml,
+                from: $0,
+                until: stops
+            ) } ?? ""
+        }
         let own = isTrack ? name(.trk, until: ["<trkseg", "<trkpt", "</trk"]) : name(.rte, until: ["<rtept", "</rte"])
-        self.name = [{ own }, { name(.metadata, until: ["</metadata", "<wpt", "<rte", "<trk"]) }, { name(.gpx, until: ["<metadata", "<wpt", "<rte", "<trk"]) }]
-            .lazy.map { $0() }.first { !$0.isEmpty } ?? ""
+        self.name = [
+            { own },
+            { name(.metadata, until: ["</metadata", "<wpt", "<rte", "<trk"]) },
+            { name(.gpx, until: ["<metadata", "<wpt", "<rte", "<trk"]) }
+        ]
+        .lazy.map { $0() }.first { !$0.isEmpty } ?? ""
     }
 
     // MARK: Bytes to text
 
     static func decode(_ data: Data) -> String {
         let bom = [UInt8](data.prefix(3))
-        if bom.starts(with: [0xff, 0xfe]) { return String(decoding: utf16(data.dropFirst(2), littleEndian: true), as: UTF16.self) }
-        if bom.starts(with: [0xfe, 0xff]) { return String(decoding: utf16(data.dropFirst(2), littleEndian: false), as: UTF16.self) }
+        if bom.starts(with: [0xff, 0xfe]) { return String(
+            decoding: utf16(data.dropFirst(2), littleEndian: true),
+            as: UTF16.self
+        ) }
+        if bom.starts(with: [0xfe, 0xff]) { return String(
+            decoding: utf16(data.dropFirst(2), littleEndian: false),
+            as: UTF16.self
+        ) }
         if let s = String(data: bom == [0xef, 0xbb, 0xbf] ? data.dropFirst(3) : data, encoding: .utf8) { return s }
         let head = String(decoding: data.prefix(200).map { $0 < 128 ? $0 : 63 }, as: UTF8.self)
-        if let named = head.firstMatch(of: #/^<\?xml[^>]*\bencoding\s*=\s*["']([\w.:-]+)["']/#)?.output.1, !named.lowercased().hasPrefix("utf") {
+        if let named = head.firstMatch(of: #/^<\?xml[^>]*\bencoding\s*=\s*["']([\w.:-]+)["']/#)?.output.1,
+           !named.lowercased().hasPrefix("utf")
+        {
             let cf = CFStringConvertIANACharSetNameToEncoding(String(named) as CFString)
             // The web's rule: Latin-1 is Windows-1252.
             if cf != kCFStringEncodingInvalidId, cf != CFStringEncoding(CFStringBuiltInEncodings.isoLatin1.rawValue),
-               let s = String(data: data, encoding: String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(cf))) { return s }
+               let s = String(
+                   data: data,
+                   encoding: String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(cf))
+               ) { return s }
         }
         return String(data: data, encoding: .windowsCP1252) ?? String(data: data, encoding: .isoLatin1) ?? ""
     }
 
     private static func utf16(_ data: Data, littleEndian: Bool) -> [UInt16] {
         let b = [UInt8](data)
-        return stride(from: 0, to: b.count - 1, by: 2).map { littleEndian ? UInt16(b[$0 + 1]) << 8 | UInt16(b[$0]) : UInt16(b[$0]) << 8 | UInt16(b[$0 + 1]) }
+        return stride(from: 0, to: b.count - 1, by: 2)
+            .map { littleEndian ? UInt16(b[$0 + 1]) << 8 | UInt16(b[$0]) : UInt16(b[$0]) << 8 | UInt16(b[$0 + 1]) }
     }
 
     // MARK: One pass of cleaning
 
-    private enum Tag: String, CaseIterable { case gpx, metadata, wpt, trk, trkseg, trkpt, rte, rtept, name, ele, author, link, extensions, copyright }
-    private static let known: [[UInt8]: Tag] = Dictionary(uniqueKeysWithValues: Tag.allCases.map { (Array($0.rawValue.utf8), $0) })
+    private enum Tag: String,
+        CaseIterable
+    { case gpx, metadata, wpt, trk, trkseg, trkpt, rte, rtept, name, ele, author, link, extensions,
+           copyright
+    }
+    private static let known: [[UInt8]: Tag] = Dictionary(uniqueKeysWithValues: Tag.allCases.map { (
+        Array($0.rawValue.utf8),
+        $0
+    ) })
     private static let lt = UInt8(ascii: "<"), gt = UInt8(ascii: ">"), slash = UInt8(ascii: "/")
 
-    private static func isSpace(_ b: UInt8) -> Bool { b == 32 || (9...13).contains(b) }
+    private static func isSpace(_ b: UInt8) -> Bool {
+        b == 32 || (9 ... 13).contains(b)
+    }
     /// A letter, digit, underscore, dot or hyphen.
-    private static func isWord(_ b: UInt8) -> Bool { (97...122).contains(b) || (65...90).contains(b) || (48...57).contains(b) || b == 95 || b == 45 || b == 46 }
+    private static func isWord(_ b: UInt8) -> Bool {
+        (97 ... 122).contains(b) || (65 ... 90).contains(b) || (48 ... 57)
+            .contains(b) || b == 95 || b == 45 || b == 46
+    }
 
     private static func has(_ x: [UInt8], _ word: StaticString, at i: Int) -> Bool {
         let n = word.utf8CodeUnitCount
         guard i + n <= x.count else { return false }
-        return word.withUTF8Buffer { w in (0..<n).allSatisfy { x[i + $0] == w[$0] } }
+        return word.withUTF8Buffer { w in (0 ..< n).allSatisfy { x[i + $0] == w[$0] } }
     }
 
     private static func find(_ x: [UInt8], _ word: StaticString, from i: Int) -> Int? {
@@ -97,7 +133,7 @@ nonisolated struct Gpx: Sendable {
             }
             if has(x, "<![CDATA[", at: i) {
                 let end = find(x, "]]>", from: i + 9)
-                for b in x[(i + 9)..<(end ?? x.count)] {
+                for b in x[(i + 9) ..< (end ?? x.count)] {
                     guard b == lt || b == gt || b == UInt8(ascii: "&") else { out.append(b); continue }
                     guard escaped < maxEscaped else { out.append(32); continue }
                     let text = Array((b == lt ? "&lt;" : b == gt ? "&gt;" : "&amp;").utf8)
@@ -115,7 +151,8 @@ nonisolated struct Gpx: Sendable {
             guard colon > i, colon < x.count, x[colon] == UInt8(ascii: ":") else { continue }
             var end = colon + 1
             while end < x.count, isWord(x[end]) { end += 1 }
-            if end < x.count, isSpace(x[end]) || x[end] == slash || x[end] == gt, known[Array(x[(colon + 1)..<end])] != nil { i = colon + 1 }
+            if end < x.count, isSpace(x[end]) || x[end] == slash || x[end] == gt,
+               known[Array(x[(colon + 1) ..< end])] != nil { i = colon + 1 }
         }
         return out
     }
@@ -135,13 +172,21 @@ nonisolated struct Gpx: Sendable {
             if closing { i += 1 }
             let name = i
             while i < x.count, isWord(x[i]) { i += 1 }
-            guard i < x.count, isSpace(x[i]) || x[i] == slash || x[i] == gt, i - name <= 10, let tag = known[Array(x[name..<i])] else { continue }
+            guard i < x.count, isSpace(x[i]) || x[i] == slash || x[i] == gt, i - name <= 10,
+                  let tag = known[Array(x[name ..< i])] else { continue }
             let attributes = i
             while i < x.count, x[i] != lt, x[i] != gt { i += 1 }
             guard i < x.count, x[i] == gt else { continue }
             let empty = x[i - 1] == slash
             i += 1
-            body(Found(tag: tag, closing: closing, empty: empty, start: start, attributes: attributes..<(i - (empty ? 2 : 1)), end: i))
+            body(Found(
+                tag: tag,
+                closing: closing,
+                empty: empty,
+                start: start,
+                attributes: attributes ..< (i - (empty ? 2 : 1)),
+                end: i
+            ))
         }
     }
 
@@ -167,7 +212,10 @@ nonisolated struct Gpx: Sendable {
             case .trk where !t.closing, .trkseg where !t.closing, .rte where !t.closing:
                 if open == nil { parted = true } else { partedInside = true }
             case .ele where open != nil && height == nil:
-                if t.closing, let from = heightFrom { height = HikePoint.height(Gpx.number(x[from..<t.start], comma: true)) }
+                if t.closing, let from = heightFrom { height = HikePoint.height(Gpx.number(
+                    x[from ..< t.start],
+                    comma: true
+                )) }
                 heightFrom = t.closing || t.empty ? nil : t.end
             default: break
             }
@@ -190,7 +238,8 @@ nonisolated struct Gpx: Sendable {
         var t = s.drop(while: isSpace)
         while let last = t.last, isSpace(last) { t.removeLast() }
         if comma, let i = t.firstIndex(of: UInt8(ascii: ",")) { t[i] = UInt8(ascii: ".") }
-        guard !t.isEmpty, t.count <= 60, t.allSatisfy({ (48...57).contains($0) || [43, 45, 46, 69, 101].contains($0) }) else { return nil }
+        guard !t.isEmpty, t.count <= 60,
+              t.allSatisfy({ (48 ... 57).contains($0) || [43, 45, 46, 69, 101].contains($0) }) else { return nil }
         return Double(String(decoding: t, as: UTF8.self)).flatMap { $0.isFinite ? $0 : nil }
     }
 
@@ -206,7 +255,8 @@ nonisolated struct Gpx: Sendable {
             rest = rest.dropFirst().drop(while: isSpace)
             guard let quote = rest.first, quote == 34 || quote == 39 else { continue }
             rest = rest.dropFirst()
-            guard let end = rest.firstIndex(where: { $0 == 34 || $0 == 39 }), let n = number(rest[..<end]) else { continue }
+            guard let end = rest.firstIndex(where: { $0 == 34 || $0 == 39 }),
+                  let n = number(rest[..<end]) else { continue }
             return n
         }
         return nil
@@ -216,7 +266,7 @@ nonisolated struct Gpx: Sendable {
 
     /// The name in the element that begins at `start`, before any of `stops`; not that of its author or a link.
     private static func name(in x: [UInt8], from start: Int, until stops: [String]) -> String {
-        let part = x[start..<min(x.count, start + 20_000)]
+        let part = x[start ..< min(x.count, start + 20_000)]
         var end = part.endIndex
         for stop in stops {
             let s = Array(stop.utf8)
@@ -232,7 +282,8 @@ nonisolated struct Gpx: Sendable {
             if let gt = bracket(own, from: tag.upperBound), own[gt] == Self.gt {
                 // (an end missing here is missing further on too)
                 guard let close = closing("name", own, from: gt + 1) else { return "" }
-                return unescaped(String(decoding: own[(gt + 1)..<close.lowerBound], as: UTF8.self)).trimmingCharacters(in: .whitespacesAndNewlines)
+                return unescaped(String(decoding: own[(gt + 1) ..< close.lowerBound], as: UTF8.self))
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
             }
             i = tag.upperBound
         }
@@ -266,13 +317,15 @@ nonisolated struct Gpx: Sendable {
     private static func opening(_ name: StaticString, _ x: [UInt8], from start: Int) -> Range<Int>? {
         var i = start
         while i < x.count {
-            if x[i] == lt, opens(name, x, at: i) { return i..<(i + 1 + name.utf8CodeUnitCount) }
+            if x[i] == lt, opens(name, x, at: i) { return i ..< (i + 1 + name.utf8CodeUnitCount) }
             i += 1
         }
         return nil
     }
     /// The next "<" or ">".
-    private static func bracket(_ x: [UInt8], from i: Int) -> Int? { x[i...].firstIndex { $0 == lt || $0 == gt } }
+    private static func bracket(_ x: [UInt8], from i: Int) -> Int? {
+        x[i...].firstIndex { $0 == lt || $0 == gt }
+    }
     /// "</name >"
     private static func closing(_ name: StaticString, _ x: [UInt8], from start: Int) -> Range<Int>? {
         var i = start
@@ -280,7 +333,7 @@ nonisolated struct Gpx: Sendable {
             if x[i] == lt, x[i + 1] == slash, has(x, name, at: i + 2) {
                 var end = i + 2 + name.utf8CodeUnitCount
                 while end < x.count, isSpace(x[end]) { end += 1 }
-                if end < x.count, x[end] == gt { return i..<(end + 1) }
+                if end < x.count, x[end] == gt { return i ..< (end + 1) }
             }
             i += 1
         }
@@ -299,7 +352,8 @@ nonisolated struct Gpx: Sendable {
             default:
                 guard e.hasPrefix("#") else { return String(m.output.0) }
                 let hex = e.dropFirst().first.map { $0 == "x" || $0 == "X" } ?? false
-                return UInt32(e.dropFirst(hex ? 2 : 1), radix: hex ? 16 : 10).flatMap(Unicode.Scalar.init).map { String(Character($0)) } ?? String(m.output.0)
+                return UInt32(e.dropFirst(hex ? 2 : 1), radix: hex ? 16 : 10).flatMap(Unicode.Scalar.init)
+                    .map { String(Character($0)) } ?? String(m.output.0)
             }
         }
     }

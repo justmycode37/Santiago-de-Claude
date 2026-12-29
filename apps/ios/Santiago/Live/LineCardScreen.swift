@@ -32,8 +32,11 @@ struct LineCardScreen: View {
         let (at, _) = here, all = live.lineVehicles
         return VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(verbatim: line.title).font(.largeTitle.bold()).dynamicTypeSize(...DynamicTypeSize.accessibility2).accessibilityAddTraits(.isHeader)
-                PartsText(all.isEmpty ? String(localized: "None on the way nearby right now") : String(localized: "\(all.count) on the way nearby · tap one on the map, or here"))
+                Text(verbatim: line.title).font(.largeTitle.bold()).dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                    .accessibilityAddTraits(.isHeader)
+                PartsText(all
+                    .isEmpty ? String(localized: "None on the way nearby right now") :
+                    String(localized: "\(all.count) on the way nearby · tap one on the map, or here"))
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let at {
@@ -50,7 +53,9 @@ struct LineCardScreen: View {
     @ViewBuilder private var nearest: some View {
         let (at, isKnown) = here
         if let pick = at.flatMap({ NearVehicles.nearest(live.lineVehicles, to: $0, known: isKnown) }) {
-            FootBar(title: pick.coming ? "Follow the nearest coming your way" : isKnown ? "Follow the nearest" : "Follow the nearest to the map centre") { app.open(.vehicle(pick.vehicle.tripKey)) } others: {}
+            FootBar(title: pick
+                .coming ? "Follow the nearest coming your way" : isKnown ? "Follow the nearest" :
+                "Follow the nearest to the map centre") { app.open(.vehicle(pick.vehicle.tripKey)) } others: {}
         }
     }
 
@@ -59,7 +64,10 @@ struct LineCardScreen: View {
             LineBadge(ShownLine(line.line, to: v.headsign))
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: v.headsign).font(.body.weight(.semibold))
-                Text("Next stop: \(Text(verbatim: v.nextStop)) · \(JourneyTimeline.distance(LiveGeo.distM(p, NearVehicles.at(v))))").font(.subheadline).foregroundStyle(.secondary)
+                Text(
+                    "Next stop: \(Text(verbatim: v.nextStop)) · \(JourneyTimeline.distance(LiveGeo.distM(p, NearVehicles.at(v))))"
+                )
+                .font(.subheadline).foregroundStyle(.secondary)
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
@@ -72,7 +80,12 @@ struct LineCardScreen: View {
     /// Where the nearest are counted from: the traveller where the map shows them, else its middle.
     private var here: (CLLocationCoordinate2D?, Bool) {
         if app.location.isAuthorized, let me = app.location.location?.coordinate, let r = app.map.region,
-           abs(me.latitude - r.center.latitude) <= r.span.latitudeDelta / 2, abs(me.longitude - r.center.longitude) <= r.span.longitudeDelta / 2 { return (me, true) }
+           abs(me.latitude - r.center.latitude) <= r.span.latitudeDelta / 2,
+           abs(me.longitude - r.center.longitude) <= r.span.longitudeDelta / 2
+        { return (
+            me,
+            true
+        ) }
         return (app.map.region?.center, false)
     }
 }

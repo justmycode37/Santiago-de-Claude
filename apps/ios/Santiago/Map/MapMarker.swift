@@ -12,16 +12,24 @@ struct MapIcon: Equatable {
     var anchor = CGPoint(x: 0.5, y: 0.5)
     var draw: (CGContext, CGRect, MapTheme) -> Void
 
-    static func == (a: MapIcon, b: MapIcon) -> Bool { a.key == b.key && a.size == b.size && a.anchor == b.anchor }
+    static func == (a: MapIcon, b: MapIcon) -> Bool {
+        a.key == b.key && a.size == b.size && a.anchor == b.anchor
+    }
 
-    private static let cache: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 1200; return c }()
+    private static let cache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>(); c.countLimit = 1200; return c
+    }()
 
     func image(_ theme: MapTheme) -> UIImage {
         let id = "\(key)|\(size.width)x\(size.height)|\(theme.dark)|\(theme.satellite)|\(theme.strong)" as NSString
         if let hit = Self.cache.object(forKey: id) { return hit }
         let full = CGSize(width: size.width + 2 * bleed, height: size.height + 2 * bleed)
         let image = UIGraphicsImageRenderer(size: full).image { r in
-            theme.traits.performAsCurrent { draw(r.cgContext, CGRect(origin: CGPoint(x: bleed, y: bleed), size: size), theme) }
+            theme.traits.performAsCurrent { draw(
+                r.cgContext,
+                CGRect(origin: CGPoint(x: bleed, y: bleed), size: size),
+                theme
+            ) }
         }
         Self.cache.setObject(image, forKey: id)
         return image
@@ -51,6 +59,8 @@ struct MapMarker: Identifiable, Equatable {
     var selected = false
     /// Turned to a direction on the ground (degrees from north), with the map.
     var rotation: Double?
+    /// It lies on the ground and does not stand on it: as the map tilts it is seen from the side. `isFoot`: and only then.
+    var liesFlat = false, isFoot = false
     /// What a tap on it means next to others; nil: it cannot be tapped.
     var rank: MapTapRank?
     /// A long press takes hold of it, and it can be let go at another place (`MapLayer.moved`).
@@ -63,15 +73,26 @@ struct MapMarker: Identifiable, Equatable {
     var isStation = false
 
     static func == (a: MapMarker, b: MapMarker) -> Bool {
-        a.id == b.id && a.coordinate.latitude == b.coordinate.latitude && a.coordinate.longitude == b.coordinate.longitude && a.icon == b.icon
-            && a.name == b.name && a.nameStyle == b.nameStyle && a.importance == b.importance && a.band == b.band && a.order == b.order
-            && a.alpha == b.alpha && a.zooms == b.zooms && a.scale == b.scale && a.fade == b.fade && a.selected == b.selected && a.rotation == b.rotation && a.rank == b.rank && a.spoken == b.spoken && a.isStation == b.isStation && a.height == b.height && a.isMovable == b.isMovable
+        a.id == b.id && a.coordinate.latitude == b.coordinate.latitude && a.coordinate.longitude == b.coordinate
+            .longitude && a.icon == b.icon
+            && a.name == b.name && a.nameStyle == b.nameStyle && a.importance == b.importance && a.band == b.band && a
+            .order == b.order
+            && a.alpha == b.alpha && a.zooms == b.zooms && a.scale == b.scale && a.fade == b.fade && a.selected == b
+            .selected && a.rotation == b.rotation && a.rank == b.rank && a.spoken == b.spoken && a.isStation == b
+            .isStation && a.height == b.height && a.isMovable == b.isMovable && a.liesFlat == b.liesFlat && a
+            .isFoot == b.isFoot
     }
 }
 
 extension MapMarker {
     /// How large the picture of its name is; nil: it has none, or it is not known and was not to be measured.
-    func nameSize(_ theme: MapTheme, orMeasure may: Bool = true) -> CGSize? { name.flatMap { nameStyle.size($0, theme, orMeasure: may) } }
+    func nameSize(_ theme: MapTheme, orMeasure may: Bool = true) -> CGSize? {
+        name.flatMap { nameStyle.size(
+            $0,
+            theme,
+            orMeasure: may
+        ) }
+    }
 
     /// Where its name can go beside the icon, the best place first.
     func nameRects(icon: CGRect, size: CGSize) -> [CGRect] {
@@ -97,7 +118,9 @@ struct MapNameStyle: Hashable {
 
     static let place = MapNameStyle()
 
-    private static let cache: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 800; return c }()
+    private static let cache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>(); c.countLimit = 800; return c
+    }()
     /// How far the halo reaches beyond the letters.
     static let halo: CGFloat = 2
 
@@ -120,7 +143,8 @@ struct MapNameStyle: Hashable {
 
     func color(_ theme: MapTheme) -> UIColor {
         if theme.satellite { return .white }
-        return theme.dark ? darkInk.map { UIColor(hex: $0) } ?? .white : ink.map { UIColor(hex: $0) } ?? UIColor(hex: 0x151515)
+        return theme.dark ? darkInk.map { UIColor(hex: $0) } ?? .white : ink
+            .map { UIColor(hex: $0) } ?? UIColor(hex: 0x151515)
     }
 
     private func lay(_ text: String, _ theme: MapTheme) -> (base: [NSAttributedString.Key: Any], area: CGRect) {
@@ -129,9 +153,20 @@ struct MapNameStyle: Hashable {
         p.lineBreakMode = lines == 1 ? .byTruncatingTail : .byWordWrapping
         let font = UIFont.systemFont(ofSize: size * theme.textScale, weight: weight)
         let base: [NSAttributedString.Key: Any] = [.font: font, .paragraphStyle: p, .foregroundColor: color(theme)]
-        let limit = CGSize(width: maxWidth * theme.textScale, height: lines == 1 ? font.lineHeight * 1.2 : font.lineHeight * CGFloat(lines) + 2)
+        let limit = CGSize(
+            width: maxWidth * theme.textScale,
+            height: lines == 1 ? font.lineHeight * 1.2 : font.lineHeight * CGFloat(lines) + 2
+        )
         let box = (text as NSString).boundingRect(with: limit, options: Self.options, attributes: base, context: nil)
-        return (base, CGRect(x: Self.halo, y: Self.halo, width: ceil(min(box.width, limit.width)), height: ceil(min(box.height, limit.height))))
+        return (
+            base,
+            CGRect(
+                x: Self.halo,
+                y: Self.halo,
+                width: ceil(min(box.width, limit.width)),
+                height: ceil(min(box.height, limit.height))
+            )
+        )
     }
 
     func image(_ text: String, _ theme: MapTheme) -> UIImage {
@@ -139,12 +174,19 @@ struct MapNameStyle: Hashable {
         if let hit = Self.cache.object(forKey: id) { return hit }
         let (base, area) = lay(text, theme)
         // (on satellite pictures the edge swisstopo's names of streets and places have there)
-        let halo = theme.satellite ? UIColor(hex: 0x303030).withAlphaComponent(0.9) : theme.dark ? UIColor(hex: 0x151515).withAlphaComponent(0.85) : UIColor(white: 1, alpha: 0.9)
+        let halo = theme.satellite ? UIColor(hex: 0x303030).withAlphaComponent(0.9) : theme
+            .dark ? UIColor(hex: 0x151515).withAlphaComponent(0.85) : UIColor(
+                white: 1,
+                alpha: 0.9
+            )
         var edge = base
         edge[.foregroundColor] = nil
         edge[.strokeWidth] = 2 * Self.halo / (size * theme.textScale) * 100
         edge[.strokeColor] = halo
-        let image = UIGraphicsImageRenderer(size: CGSize(width: area.width + 2 * Self.halo, height: area.height + 2 * Self.halo)).image { r in
+        let image = UIGraphicsImageRenderer(size: CGSize(
+            width: area.width + 2 * Self.halo,
+            height: area.height + 2 * Self.halo
+        )).image { r in
             r.cgContext.setLineJoin(.round)
             (text as NSString).draw(with: area, options: Self.options, attributes: edge, context: nil)
             (text as NSString).draw(with: area, options: Self.options, attributes: base, context: nil)
@@ -187,7 +229,9 @@ final class PlacedMarker {
         isBehind = behind
         fades(at: now)
     }
-    func fades(at now: CFTimeInterval) { fadesUntil = now + 0.2 }
+    func fades(at now: CFTimeInterval) {
+        fadesUntil = now + 0.2
+    }
     /// There for names, taps and VoiceOver.
     var isThere: Bool { alpha > 0.05 }
 
@@ -205,7 +249,11 @@ final class PlacedMarker {
     func zoomed(_ zoom: Double) -> (changed: Bool, went: Bool) {
         let out = !marker.zooms.contains(zoom), s = marker.scale.value(at: zoom), f = marker.fade.value(at: zoom)
         let went = out != isOut || (f > 0.05) != (fade > 0.05)
-        guard went || abs(s - scale) >= 0.005 || abs(f - fade) >= 0.02 || (f != fade && (f == 0 || f == 1)) else { return (false, false) }
+        guard went || abs(s - scale) >= 0.005 || abs(f - fade) >= 0.02 || (f != fade && (f == 0 || f == 1))
+        else { return (
+            false,
+            false
+        ) }
         (isOut, scale, fade) = (out, s, f)
         return (true, went)
     }
@@ -231,7 +279,10 @@ final class PlacedMarker {
     func addSigns(to all: inout [WorldSign], _ theme: MapTheme) {
         let icon = iconRect(at: .zero)
         all.append(WorldSign(at: seenAt, area: icon))
-        guard let side = nameSide, side < marker.nameStyle.sides.count, let size = marker.nameSize(theme, orMeasure: false) else { return }
+        guard let side = nameSide, side < marker.nameStyle.sides.count, let size = marker.nameSize(
+            theme,
+            orMeasure: false
+        ) else { return }
         all.append(WorldSign(at: seenAt, area: Self.nameRect(marker.nameStyle.sides[side], icon: icon, size: size)))
     }
 
@@ -242,10 +293,30 @@ final class PlacedMarker {
     static func nameRect(_ side: MapNameStyle.Side, icon: CGRect, size: CGSize) -> CGRect {
         let gap = 2 - MapNameStyle.halo
         switch side {
-        case .below: return CGRect(x: icon.midX - size.width / 2, y: icon.maxY + gap, width: size.width, height: size.height)
-        case .above: return CGRect(x: icon.midX - size.width / 2, y: icon.minY - gap - size.height, width: size.width, height: size.height)
-        case .right: return CGRect(x: icon.maxX + gap + 1, y: icon.midY - size.height / 2, width: size.width, height: size.height)
-        case .left: return CGRect(x: icon.minX - gap - 1 - size.width, y: icon.midY - size.height / 2, width: size.width, height: size.height)
+        case .below: return CGRect(
+                x: icon.midX - size.width / 2,
+                y: icon.maxY + gap,
+                width: size.width,
+                height: size.height
+            )
+        case .above: return CGRect(
+                x: icon.midX - size.width / 2,
+                y: icon.minY - gap - size.height,
+                width: size.width,
+                height: size.height
+            )
+        case .right: return CGRect(
+                x: icon.maxX + gap + 1,
+                y: icon.midY - size.height / 2,
+                width: size.width,
+                height: size.height
+            )
+        case .left: return CGRect(
+                x: icon.minX - gap - 1 - size.width,
+                y: icon.midY - size.height / 2,
+                width: size.width,
+                height: size.height
+            )
         }
     }
 }
@@ -265,7 +336,9 @@ final class MarkerView: UIView {
         nameView.alpha = 0
     }
 
-    required init?(coder: NSCoder) { fatalError("not from a storyboard") }
+    required init?(coder: NSCoder) {
+        fatalError("not from a storyboard")
+    }
 
     /// Takes over for a marker, as new.
     func take(_ a: PlacedMarker) {
@@ -285,19 +358,29 @@ final class MarkerView: UIView {
         if layer.anchorPoint != anchor { layer.anchorPoint = anchor }
         iconView.image = m.icon.image(theme)
         alpha = a.alpha
-        layer.zPosition = CGFloat(a.isLifted ? MapBand.user.zPriority(order: 1) : m.selected ? m.band.zPriority(order: 1) : m.band.zPriority(order: m.order * 0.9))
+        layer
+            .zPosition = CGFloat(a.isLifted ? MapBand.user.zPriority(order: 1) : m.selected ? m.band
+                .zPriority(order: 1) : m.band.zPriority(order: m.order * 0.9))
         iconView.bounds = CGRect(origin: .zero, size: iconView.image?.size ?? size)
         // (with a bleed the anchor of the picture is not that of the icon)
         let full = iconView.bounds.size, b = m.icon.bleed
-        iconView.layer.anchorPoint = CGPoint(x: (b + anchor.x * size.width) / max(full.width, 1), y: (b + anchor.y * size.height) / max(full.height, 1))
+        iconView.layer.anchorPoint = CGPoint(
+            x: (b + anchor.x * size.width) / max(full.width, 1),
+            y: (b + anchor.y * size.height) / max(full.height, 1)
+        )
         iconView.center = CGPoint(x: anchor.x * size.width, y: anchor.y * size.height)
         if let r = m.rotation { turn = CGFloat((r - heading) * .pi / 180) } else { turn = 0 }
         let isLarge = m.selected || a.isLifted
         if isLarge != shownSelected {
             shownSelected = isLarge
             let still = !animated || UIAccessibility.isReduceMotionEnabled
-            UIView.animate(withDuration: still ? 0 : 0.45, delay: 0, usingSpringWithDamping: 0.6, initialSpringVelocity: 0.4,
-                           options: [.allowUserInteraction, .beginFromCurrentState]) { self.applyTransform() }
+            UIView.animate(
+                withDuration: still ? 0 : 0.45,
+                delay: 0,
+                usingSpringWithDamping: 0.6,
+                initialSpringVelocity: 0.4,
+                options: [.allowUserInteraction, .beginFromCurrentState]
+            ) { self.applyTransform() }
         } else {
             applyTransform()
         }
@@ -307,10 +390,14 @@ final class MarkerView: UIView {
 
     private func applyTransform() {
         let s = (marked?.scale ?? 1) * (shownSelected ? PlacedMarker.grown : 1)
-        iconView.transform = CGAffineTransform(rotationAngle: turn).scaledBy(x: s, y: s)
+        var t = CGAffineTransform(rotationAngle: turn).scaledBy(x: s, y: s)
+        let m = marked?.marker, pitch = m?.liesFlat == true || m?.isFoot == true ? marked?.surface.camera.pitch ?? 0 : 0
+        if m?.liesFlat == true { t = t.concatenating(CGAffineTransform(scaleX: 1, y: cos(pitch * .pi / 180))) }
+        iconView.transform = t
+        iconView.alpha = m?.isFoot == true ? min(1, pitch / 20) : 1
     }
 
-    /// The map turned.
+    /// The map turned, or tilted.
     func turned(heading: Double) {
         guard let r = marked?.marker.rotation else { return }
         turn = CGFloat((r - heading) * .pi / 180)
@@ -330,7 +417,10 @@ final class MarkerView: UIView {
         applyTransform()
         if went {
             speak()
-            UIView.animate(withDuration: 0.2, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) { self.alpha = a.alpha }
+            UIView
+                .animate(withDuration: 0.2, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+                    self.alpha = a.alpha
+                }
         } else {
             alpha = a.alpha
         }
@@ -346,12 +436,19 @@ final class MarkerView: UIView {
             let image = m.nameStyle.image(name, theme)
             show = true
             nameView.image = image
-            let icon = a.iconRect(at: CGPoint(x: m.icon.anchor.x * m.icon.size.width, y: m.icon.anchor.y * m.icon.size.height))
+            let icon = a.iconRect(at: CGPoint(
+                x: m.icon.anchor.x * m.icon.size.width,
+                y: m.icon.anchor.y * m.icon.size.height
+            ))
             nameView.frame = m.nameRects(icon: icon, size: image.size)[side]
         }
         let to: CGFloat = show ? 1 : 0
         guard nameView.alpha != to else { return }
-        if animated { UIView.animate(withDuration: 0.18, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) { self.nameView.alpha = to } } else { nameView.alpha = to }
+        if animated { UIView.animate(
+            withDuration: 0.18,
+            delay: 0,
+            options: [.allowUserInteraction, .beginFromCurrentState]
+        ) { self.nameView.alpha = to } } else { nameView.alpha = to }
     }
 
     override func accessibilityActivate() -> Bool {

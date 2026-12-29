@@ -14,7 +14,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private const val UI_LIST = """[{"id":"testhorn","n":"Testhorn/Nebenhorn","b":[6.99,45.99,7.02,46.02]}]"""
-private const val UI_AREA = """{"n":"Testhorn","b":[6.99,45.99,7.02,46.02],
+private const val UI_AREA =
+    """{"n":"Testhorn","b":[6.99,45.99,7.02,46.02],
  "lifts":[{"n":"Testhorn-Express","k":"gondola","c":[[7.0,46.0],[7.0,46.01]]}],
  "pistes":[{"n":"Blue 1","r":"1","d":"easy","c":[[7.0,46.01],[7.01,46.005],[7.0,46.0002]]},{"n":"Red 2","r":"2","d":"intermediate","c":[[7.0,46.01],[7.0,46.0002]]}],
  "places":[{"n":"Hütte","k":"restaurant","c":[7.0,46.0052]}]}"""
@@ -149,9 +150,42 @@ class SportsUiParityTest {
         assertEquals(SportsDotStyle.DIAMOND, dotStyleForTrack(Sport.BIKE, 4))
         assertEquals(SportsDotStyle.DIAMOND, dotStyleForTrack(Sport.BIKE, 5))
 
-        val s4Leg = Leg(LegKind.TRACK, "Steep", "4", 4, 500.0, 120.0, 0.0, 120.0, mutableListOf(LngLat(7.0, 46.01), LngLat(7.0, 46.0)))
-        val shortWalk = Leg(LegKind.WALK, "", null, -1, 35.0, 35.0, 0.0, 0.0, mutableListOf(LngLat(7.0, 46.0), LngLat(7.0002, 46.0)))
-        val liftLeg = Leg(LegKind.LIFT, "Gondola", "gondola", -1, 800.0, 200.0, 0.0, 0.0, mutableListOf(LngLat(7.0, 46.0), LngLat(7.0, 46.01)))
+        val s4Leg =
+            Leg(
+                LegKind.TRACK,
+                "Steep",
+                "4",
+                4,
+                500.0,
+                120.0,
+                0.0,
+                120.0,
+                mutableListOf(LngLat(7.0, 46.01), LngLat(7.0, 46.0)),
+            )
+        val shortWalk =
+            Leg(
+                LegKind.WALK,
+                "",
+                null,
+                -1,
+                35.0,
+                35.0,
+                0.0,
+                0.0,
+                mutableListOf(LngLat(7.0, 46.0), LngLat(7.0002, 46.0)),
+            )
+        val liftLeg =
+            Leg(
+                LegKind.LIFT,
+                "Gondola",
+                "gondola",
+                -1,
+                800.0,
+                200.0,
+                0.0,
+                0.0,
+                mutableListOf(LngLat(7.0, 46.0), LngLat(7.0, 46.01)),
+            )
 
         val s4Route = Route(155.0, 535.0, 0.0, 120.0, listOf(shortWalk, s4Leg), 4)
         assertEquals("#c99bf5" to SportsDotStyle.DIAMOND, routeDotSpec(Sport.BIKE, s4Route, dark = true))
@@ -159,7 +193,10 @@ class SportsUiParityTest {
         assertEquals(listOf(s4Leg), routeVisibleLegs(s4Route))
 
         val liftOnlyRoute = Route(200.0, 800.0, 0.0, 0.0, listOf(liftLeg), -1)
-        assertEquals(SportsColors.lift(false) to SportsDotStyle.LIFT, routeDotSpec(Sport.SKI, liftOnlyRoute, dark = false))
+        assertEquals(
+            SportsColors.lift(false) to SportsDotStyle.LIFT,
+            routeDotSpec(Sport.SKI, liftOnlyRoute, dark = false),
+        )
         assertEquals("By lift", routeKindKey(Sport.SKI, liftOnlyRoute))
 
         val walkOnlyRoute = Route(35.0, 35.0, 0.0, 0.0, listOf(shortWalk), -1)

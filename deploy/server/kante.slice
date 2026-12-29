@@ -1,0 +1,8 @@
+# What the running release and a trial may take together. The machine has 15 GB and other work to do.
+[Slice]
+MemoryHigh=3G
+MemoryMax=4G
+MemorySwapMax=0
+CPUWeight=30
+IOWeight=30
+TasksMax=512

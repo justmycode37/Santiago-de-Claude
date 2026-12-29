@@ -10,7 +10,11 @@ final class NameRoom {
         /// The name's rectangle, seen from the point on the map.
         var area: CGRect
 
-        static func == (a: Taken, b: Taken) -> Bool { a.at.latitude == b.at.latitude && a.at.longitude == b.at.longitude && a.area == b.area }
+        static func == (a: Taken,
+                        b: Taken) -> Bool
+        {
+            a.at.latitude == b.at.latitude && a.at.longitude == b.at.longitude && a.area == b.area
+        }
     }
 
     private static let id = "name-room"
@@ -18,7 +22,8 @@ final class NameRoom {
 
     /// - Parameter fresh: another style, that knows of none yet
     func take(_ now: [Taken], in style: MLNStyle?, fresh: Bool = false) {
-        guard fresh || now != taken, let source = style?.source(withIdentifier: Self.id) as? MLNShapeSource else { return }
+        guard fresh || now != taken,
+              let source = style?.source(withIdentifier: Self.id) as? MLNShapeSource else { return }
         taken = now
         source.shape = MLNShapeCollectionFeature(shapes: now.map { t in
             let f = MLNPointFeature()
@@ -28,10 +33,16 @@ final class NameRoom {
         })
     }
 
-    func again(in style: MLNStyle) { take(taken, in: style, fresh: true) }
+    func again(in style: MLNStyle) {
+        take(taken, in: style, fresh: true)
+    }
 
     /// (rounded up: a few sizes serve all names)
-    private static func picture(_ s: CGSize) -> String { "room|\(Int((s.width / 12).rounded(.up)) * 12)|\(Int((s.height / 6).rounded(.up)) * 6)" }
+    private static func picture(_ s: CGSize)
+        -> String
+    {
+        "room|\(Int((s.width / 12).rounded(.up)) * 12)|\(Int((s.height / 6).rounded(.up)) * 6)"
+    }
 
     /// MapLibre asks for a picture it does not know.
     static func image(_ name: String) -> UIImage? {

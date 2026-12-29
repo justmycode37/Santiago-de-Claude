@@ -40,6 +40,8 @@ import kante.v1.Mode
 import kante.v1.Quay
 import kante.v1.RideLeg
 import kante.v1.StopCall
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -58,8 +60,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class FaresUiTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val rules = FakeRules()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
 
@@ -67,28 +69,32 @@ class FaresUiTest {
     private val dep = 1_797_426_240
     private val arr = 1_797_429_600
 
-    private fun sampleJourney(fromStationId: String = "custom:bern"): Journey = Journey.newBuilder()
-        .setId("ic8-ui")
-        .setDep(dep)
-        .setArr(arr)
-        .addLegs(
-            Leg.newBuilder().setRide(
-                RideLeg.newBuilder()
-                    .setTripId("ic8-ui")
-                    .setLine(Line.newBuilder().setCategory("IC").setName("IC8").setMode(Mode.MODE_RAIL))
-                    .setFrom(
-                        StopCall.newBuilder()
-                            .setAimedDep(dep)
-                            .setQuay(Quay.newBuilder().setStationId(fromStationId).setStationName("Bern")),
-                    )
-                    .setTo(
-                        StopCall.newBuilder()
-                            .setAimedArr(arr)
-                            .setQuay(Quay.newBuilder().setStationId("custom:zurich").setStationName("Zürich HB")),
+    private fun sampleJourney(fromStationId: String = "custom:bern"): Journey =
+        Journey.newBuilder()
+            .setId("ic8-ui")
+            .setDep(dep)
+            .setArr(arr)
+            .addLegs(
+                Leg.newBuilder()
+                    .setRide(
+                        RideLeg.newBuilder()
+                            .setTripId("ic8-ui")
+                            .setLine(Line.newBuilder().setCategory("IC").setName("IC8").setMode(Mode.MODE_RAIL))
+                            .setFrom(
+                                StopCall.newBuilder()
+                                    .setAimedDep(dep)
+                                    .setQuay(Quay.newBuilder().setStationId(fromStationId).setStationName("Bern")),
+                            )
+                            .setTo(
+                                StopCall.newBuilder()
+                                    .setAimedArr(arr)
+                                    .setQuay(
+                                        Quay.newBuilder().setStationId("custom:zurich").setStationName("Zürich HB"),
+                                    ),
+                            ),
                     ),
-            ),
-        )
-        .build()
+            )
+            .build()
 
     private fun stateDesc(expected: String): SemanticsMatcher =
         SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, expected)
@@ -177,6 +183,26 @@ class FaresUiTest {
             )
         }
 
+        fun way(kind: String, cost: Int) = JSONObject().put("kind", kind).put("cost", cost).put("url", "https://sbb.ch")
+        rules.answers["advise"] =
+            JSONObject()
+                .put(
+                    "ranked",
+                    JSONArray()
+                        .put(way("one-month-ga", 465).put("price", 465))
+                        .put(
+                            way("buy-half-fare", 475)
+                                .put("card", 195)
+                                .put("counts", JSONArray())
+                                .put("estimated", false),
+                        ),
+                )
+                .put("tripCount", 10)
+                .put("dayCount", 10)
+                .put("missingCount", 0)
+                .put("monthlySpend", 560)
+                .put("savings", 95.5)
+
         show {
             FaresScreen(
                 journey = null,
@@ -192,6 +218,10 @@ class FaresUiTest {
 
         ui.onNodeWithText("Fare suggestions").assertIsDisplayed()
         ui.onNodeWithText("1-month GA Travelcard").assertIsDisplayed()
+        ui.onNodeWithText(
+                "Estimated savings of CHF 95.50 over 1 month compared with buying the same route tickets.",
+            )
+            .assertIsDisplayed()
 
         val list = ui.onNodeWithTag("fares-list")
         list.performScrollToNode(hasText("Compare other options"))
@@ -280,6 +310,9 @@ class FaresUiTest {
             halfFare = 28.0,
             nowEpochMillis = now,
         )
+
+        rules.answers["shown"] =
+            JSONObject().put("as", "saved").put("rate", "half-fare").put("amount", 28).put("date", "2026-12-15")
 
         var suggestionsTapped = 0
         val journey = sampleJourney(fromStationId = "custom:bern")

@@ -12,11 +12,16 @@ import kante.v1.PoiInfo
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
-/** Ids of the pins this package makes: "ev:<event id>" for a door with events, "pl:<group>:<lon µ°>:<lat µ°>" for a place. */
+/**
+ * Ids of the pins this package makes: "ev:<event id>" for a door with events, "pl:<group>:<lon µ°>:<lat µ°>" for a
+ * place.
+ */
 const val COMMUNITY_EVENT_PREFIX = "ev:"
 const val COMMUNITY_PLACE_PREFIX = "pl:"
 
-/** The pins say nothing of a place when the map is wider than this (degrees of longitude; about zoom 12.5 on a phone). */
+/**
+ * The pins say nothing of a place when the map is wider than this (degrees of longitude; about zoom 12.5 on a phone).
+ */
 internal const val MAX_PLACE_VIEW_DEG = 0.16
 internal const val EVENT_PIN_LIMIT = 80
 internal const val PLACE_PIN_LIMIT = 220
@@ -39,10 +44,13 @@ internal fun parsePlaceId(id: String): PlaceId? {
 }
 
 internal fun eventIdOf(placeId: String): String? =
-    if (placeId.startsWith(COMMUNITY_EVENT_PREFIX)) placeId.removePrefix(COMMUNITY_EVENT_PREFIX).takeIf { it.isNotEmpty() } else null
+    if (placeId.startsWith(COMMUNITY_EVENT_PREFIX))
+        placeId.removePrefix(COMMUNITY_EVENT_PREFIX).takeIf { it.isNotEmpty() }
+    else null
 
 private fun Place.Builder.metersFrom(center: GeoBox?, lat: Double, lon: Double): Place.Builder {
-    if (center != null) setDistM(metersBetween(center.centerLat, center.centerLon, lat, lon).roundToInt().coerceAtLeast(0))
+    if (center != null)
+        setDistM(metersBetween(center.centerLat, center.centerLon, lat, lon).roundToInt().coerceAtLeast(0))
     return this
 }
 
@@ -53,7 +61,8 @@ internal fun eventPlace(venue: Venue, center: GeoBox? = null, words: Map<String,
     val detail = buildString {
         append(EventRules.shortWhen(local(top.whenText)))
         if (top.venue.isNotEmpty()) append(" · ").append(top.venue)
-        if (more > 0) append(" · +").append(more).append(" ").append(local(if (more == 1) "more event" else "more events"))
+        if (more > 0)
+            append(" · +").append(more).append(" ").append(local(if (more == 1) "more event" else "more events"))
     }
     return Place.newBuilder()
         .setId(COMMUNITY_EVENT_PREFIX + top.id)
@@ -96,7 +105,14 @@ internal fun placePlace(place: LocatedPlace, center: GeoBox? = null): Place {
  * Keeps the first of the items, in the order given, that has no kept item within (dx, dy) degrees of it, up to `limit`.
  * (The web map keeps the same room between icons at every zoom: here the room is a fraction of the view.)
  */
-internal fun <T> thin(items: List<T>, dx: Double, dy: Double, limit: Int, lon: (T) -> Double, lat: (T) -> Double): List<T> {
+internal fun <T> thin(
+    items: List<T>,
+    dx: Double,
+    dy: Double,
+    limit: Int,
+    lon: (T) -> Double,
+    lat: (T) -> Double,
+): List<T> {
     if (dx <= 0.0 || dy <= 0.0) return items.take(limit)
     val kept = ArrayList<T>()
     val cells = HashMap<Long, MutableList<T>>()
@@ -109,7 +125,10 @@ internal fun <T> thin(items: List<T>, dx: Double, dy: Double, limit: Int, lon: (
         loop@ for (ox in -1L..1L) for (oy in -1L..1L) {
             val near = cells[key(cx + ox, cy + oy)] ?: continue
             for (other in near) {
-                if (Math.abs(lon(other) - lon(item)) < dx && Math.abs(lat(other) - lat(item)) < dy) { free = false; break@loop }
+                if (Math.abs(lon(other) - lon(item)) < dx && Math.abs(lat(other) - lat(item)) < dy) {
+                    free = false
+                    break@loop
+                }
             }
         }
         if (free) {
@@ -122,40 +141,66 @@ internal fun <T> thin(items: List<T>, dx: Double, dy: Double, limit: Int, lon: (
 
 internal object Pins {
     /**
-     * The doors with events a map shows: those of the events for you inside the view, the most important first with some
-     * room between them; none in view: the few nearest ones (like the web's "go to the nearest events").
+     * The doors with events a map shows: those of the events for you inside the view, the most important first with
+     * some room between them; none in view: the few nearest ones (like the web's "go to the nearest events").
      */
-    fun events(events: List<CommunityEvent>, centerLat: Double, centerLon: Double, view: GeoBox?, limit: Int = EVENT_PIN_LIMIT,
-               words: Map<String, String> = emptyMap()): List<Place> {
+    fun events(
+        events: List<CommunityEvent>,
+        centerLat: Double,
+        centerLon: Double,
+        view: GeoBox?,
+        limit: Int = EVENT_PIN_LIMIT,
+        words: Map<String, String> = emptyMap(),
+    ): List<Place> {
         if (events.isEmpty()) return emptyList()
         val around = view ?: GeoBox(centerLon, centerLat, centerLon, centerLat)
         val venues = venuesOf(events)
         val inView = if (view == null) venues else venues.filter { view.contains(it.lon, it.lat) }
         val ordered = inView.sortedWith { a, b -> EventRules.priority.compare(a.top, b.top) }
-        val chosen = if (ordered.isNotEmpty()) {
-            if (view != null) thin(ordered, view.width / 14, view.height / 18, limit, { it.lon }, { it.lat }) else ordered.take(limit)
-        } else {
-            venues.sortedBy { metersBetween(centerLat, centerLon, it.lat, it.lon) }.take(6)
-        }
+        val chosen =
+            if (ordered.isNotEmpty()) {
+                if (view != null) thin(ordered, view.width / 14, view.height / 18, limit, { it.lon }, { it.lat })
+                else ordered.take(limit)
+            } else {
+                venues.sortedBy { metersBetween(centerLat, centerLon, it.lat, it.lon) }.take(6)
+            }
         return chosen.map { eventPlace(it, around, words) }
     }
 
     /** The places of the groups switched on inside the view, higher ranks first with some room between them. */
-    fun places(store: PlaceStore, groups: Set<String>, centerLat: Double, centerLon: Double, view: GeoBox?, limit: Int = PLACE_PIN_LIMIT): List<Place> {
+    fun places(
+        store: PlaceStore,
+        groups: Set<String>,
+        centerLat: Double,
+        centerLon: Double,
+        view: GeoBox?,
+        limit: Int = PLACE_PIN_LIMIT,
+    ): List<Place> {
         if (groups.isEmpty()) return emptyList()
         val box = view ?: GeoBox.around(centerLat, centerLon, 1.0)
         if (box.width > MAX_PLACE_VIEW_DEG) return emptyList()
         val order = placeGroups.mapIndexed { i, g -> g.key to i }.toMap()
         val found = store.placesIn(box).filter { it.category.group in groups && it.category.glyph != "sign" }
         // who gets the room where icons would overlap: higher rank, then the earlier group, then named before unnamed
-        fun rank(p: LocatedPlace) = p.category.rank * 100 + (order[p.category.group] ?: 0) * 2 + (if (p.row.name != null) 0 else 1)
-        val sorted = found.sortedWith(compareBy({ rank(it) }, { metersBetween(centerLat, centerLon, it.row.lat, it.row.lon) }))
+        fun rank(p: LocatedPlace) =
+            p.category.rank * 100 + (order[p.category.group] ?: 0) * 2 + (if (p.row.name != null) 0 else 1)
+        val sorted =
+            found.sortedWith(compareBy({ rank(it) }, { metersBetween(centerLat, centerLon, it.row.lat, it.row.lon) }))
         val chosen = thin(sorted, box.width / 12, box.height / 18, limit, { it.row.lon }, { it.row.lat })
         return chosen.map { placePlace(it, box) }
     }
 
-    /** Places near a point whose label, name, group or address has every word of the query (words as the aliases say). */
-    fun searchPlaces(store: PlaceStore, query: String, centerLat: Double, centerLon: Double, limit: Int = 12, km: Double = 6.0): List<Place> {
+    /**
+     * Places near a point whose label, name, group or address has every word of the query (words as the aliases say).
+     */
+    fun searchPlaces(
+        store: PlaceStore,
+        query: String,
+        centerLat: Double,
+        centerLon: Double,
+        limit: Int = 12,
+        km: Double = 6.0,
+    ): List<Place> {
         val words = expandQuery(query)
         if (words.isEmpty()) return emptyList()
         val box = GeoBox.around(centerLat, centerLon, km)
@@ -165,7 +210,8 @@ internal object Pins {
         for (p in store.placesIn(box, maxTiles = 16)) {
             val label = EventRules.normalise(p.category.label)
             val name = EventRules.normalise(p.row.name.orEmpty())
-            val rest = EventRules.normalise(listOfNotNull(groupLabels[p.category.group], p.row.text("a")).joinToString(" "))
+            val rest =
+                EventRules.normalise(listOfNotNull(groupLabels[p.category.group], p.row.text("a")).joinToString(" "))
             val all = "$label $name $rest"
             if (!words.all { all.contains(it) }) continue
             val score = if (words.all { label.contains(it) }) 0 else if (words.all { name.contains(it) }) 1 else 2
@@ -176,7 +222,9 @@ internal object Pins {
 
     /** The query as normalised words, each alias ("wc", "apotheke") replaced by the words of the labels it means. */
     fun expandQuery(query: String): List<String> =
-        EventRules.normalise(query).split(' ').filter { it.isNotEmpty() }
+        EventRules.normalise(query)
+            .split(' ')
+            .filter { it.isNotEmpty() }
             .flatMap { word ->
                 val means = PlaceCatalog.aliases[word]
                 if (means != null) EventRules.normalise(means).split(' ') else listOf(word)

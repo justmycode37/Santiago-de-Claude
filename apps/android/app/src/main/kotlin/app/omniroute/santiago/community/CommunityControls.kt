@@ -53,28 +53,45 @@ import app.omniroute.santiago.ui.santiagoColors
 import kante.v1.Place
 
 /**
- * Stroked 24×24 SVG glyphs mirrored from `index.html`, `apps/web/src/extensions/events/index.ts`,
- * and `apps/web/src/app/place-sheet.ts`.
+ * Stroked 24×24 SVG glyphs mirrored from `index.html`, `apps/web/src/extensions/events/index.ts`, and
+ * `apps/web/src/app/place-sheet.ts`.
  */
 internal object CommunityGlyphs {
     const val BackChevron = "M15 5l-7 7 7 7"
     const val Close = "M6 6l12 12M18 6L6 18"
     const val Search = "M17 10.5a6.5 6.5 0 1 0-13 0a6.5 6.5 0 1 0 13 0M15.5 15.5l5 5"
-    const val Calendar = "M6.5 5h11a3 3 0 0 1 3 3v9.5a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3zM3.5 10h17M8 3v4M16 3v4"
-    const val Pin = "M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11zM14.3 10a2.3 2.3 0 1 0-4.6 0a2.3 2.3 0 1 0 4.6 0"
-    const val Ticket = "M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2.5a2.5 2.5 0 0 0 0 5V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2.5a2.5 2.5 0 0 0 0-5zM14 6.5v1.5M14 11.25v1.5M14 16v1.5"
+    const val Calendar =
+        "M6.5 5h11a3 3 0 0 1 3 3v9.5a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3zM3.5 10h17M8 3v4M16 3v4"
+    const val Pin =
+        "M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11zM14.3 10a2.3 2.3 0 1 0-4.6 0a2.3 2.3 0 1 0 4.6 0"
+    const val Ticket =
+        "M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2.5a2.5 2.5 0 0 0 0 5V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2.5a2.5 2.5 0 0 0 0-5zM14 6.5v1.5M14 11.25v1.5M14 16v1.5"
     const val DirectionsArrow = "M12 3l8 8-8 8M20 11H4"
     const val Phone = "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"
-    const val Web = "M21 12a9 9 0 1 0-18 0a9 9 0 1 0 18 0M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"
+    const val Web =
+        "M21 12a9 9 0 1 0-18 0a9 9 0 1 0 18 0M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"
     const val ExternalLink = "M14 4h6v6M10 14L20 4M19 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6"
-    const val LowVision = "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM15 12a3 3 0 1 0-6 0a3 3 0 1 0 6 0"
+    const val LowVision =
+        "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM15 12a3 3 0 1 0-6 0a3 3 0 1 0 6 0"
     const val Women = "M15.5 7.5a3.5 3.5 0 1 0-7 0a3.5 3.5 0 1 0 7 0M5 20.5a7 7 0 0 1 14 0"
     const val Check = "M5 12.5l4.5 4.5L19 7"
 
-    val allPaths: List<String> = listOf(
-        BackChevron, Close, Search, Calendar, Pin, Ticket, DirectionsArrow,
-        Phone, Web, ExternalLink, LowVision, Women, Check,
-    )
+    val allPaths: List<String> =
+        listOf(
+            BackChevron,
+            Close,
+            Search,
+            Calendar,
+            Pin,
+            Ticket,
+            DirectionsArrow,
+            Phone,
+            Web,
+            ExternalLink,
+            LowVision,
+            Women,
+            Check,
+        )
 }
 
 /** Dark-mode-aware palette fill matching `index.html` `--navy: #4A6AA3` lift. */
@@ -126,7 +143,8 @@ internal fun communityTransitionKind(
 ): CommunityTransitionKind {
     if (reducedMotion || from.contentKey == to.contentKey) return CommunityTransitionKind.NONE
     return when {
-        from is CommunitySheetView.EventView && to is CommunitySheetView.EventView -> CommunityTransitionKind.EVENT_SWITCH
+        from is CommunitySheetView.EventView && to is CommunitySheetView.EventView ->
+            CommunityTransitionKind.EVENT_SWITCH
         to is CommunitySheetView.EventView -> CommunityTransitionKind.EVENT_OPEN
         from is CommunitySheetView.EventView -> CommunityTransitionKind.EVENT_BACK
         to is CommunitySheetView.PlaceView -> CommunityTransitionKind.PLACE_OPEN
@@ -153,9 +171,7 @@ internal fun CommunityPlaceDot(
     val dark = santiagoColors.isDark
     val group = PlaceCatalog.groups.firstOrNull { it.key == groupKey }
     val (fill, ink) = PlaceCatalog.colors[group?.color] ?: (0xFF344D77L to 0xFFFFFFFFL)
-    val path = PlaceCatalog.glyphs[glyphKey]
-        ?: group?.let { PlaceCatalog.glyphs[it.glyph] }
-        ?: CommunityGlyphs.Pin
+    val path = PlaceCatalog.glyphs[glyphKey] ?: group?.let { PlaceCatalog.glyphs[it.glyph] } ?: CommunityGlyphs.Pin
     GlyphBadge(path, pinColor(fill, dark), ink, size, modifier)
 }
 
@@ -169,10 +185,7 @@ internal fun CommunityTileBadge(
 ) {
     val dark = santiagoColors.isDark
     Box(
-        modifier = modifier
-            .size(32.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .background(communityAccent(fill, dark)),
+        modifier = modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(communityAccent(fill, dark)),
         contentAlignment = Alignment.Center,
     ) {
         GlyphIcon(
@@ -202,36 +215,37 @@ internal fun CommunityCircleButton(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = rememberPressScale(interaction, 0.92f),
-        animationSpec = SantiagoMotion.springTween(180, reduced),
-        label = "communityCircleScale",
-    )
+    val scale by
+        animateFloatAsState(
+            targetValue = rememberPressScale(interaction, 0.92f),
+            animationSpec = SantiagoMotion.springTween(180, reduced),
+            label = "communityCircleScale",
+        )
     val restingBg = if (elevated) colors.barBg else colors.settingsFill
     val pressedBg = if (elevated) colors.pressed else colors.rowBg
-    val bg by animateColorAsState(
-        targetValue = if (pressed) pressedBg else restingBg,
-        animationSpec = SantiagoMotion.easeTween(120, reduced),
-        label = "communityCircleBg",
-    )
+    val bg by
+        animateColorAsState(
+            targetValue = if (pressed) pressedBg else restingBg,
+            animationSpec = SantiagoMotion.easeTween(120, reduced),
+            label = "communityCircleBg",
+        )
     val iconTint = if (elevated) colors.barText else colors.barSecondary
 
     Box(
-        modifier = modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .clickable(
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .semantics { contentDescription = contentDescriptionText },
+        modifier =
+            modifier
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                .clickable(
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .semantics { contentDescription = contentDescriptionText },
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            modifier = Modifier
-                .size(circleSize)
-                .scale(scale),
+            modifier = Modifier.size(circleSize).scale(scale),
             shape = CircleShape,
             color = bg,
             shadowElevation = if (elevated) 6.dp else 0.dp,
@@ -240,9 +254,7 @@ internal fun CommunityCircleButton(
                 GlyphIcon(
                     path = glyphPath,
                     tint = iconTint,
-                    modifier = Modifier
-                        .size(iconSize)
-                        .graphicsLayer { if (mirrorInRtl && rtl) scaleX = -1f },
+                    modifier = Modifier.size(iconSize).graphicsLayer { if (mirrorInRtl && rtl) scaleX = -1f },
                     stroke = stroke,
                 )
             }
@@ -266,31 +278,34 @@ internal fun CommunityPrimaryButton(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = rememberPressScale(interaction, 0.98f),
-        animationSpec = SantiagoMotion.springTween(180, reduced),
-        label = "communityPrimaryScale",
-    )
-    val bg by animateColorAsState(
-        targetValue = if (pressed) pressedPrimaryColor(colors.userBlue) else colors.userBlue,
-        animationSpec = SantiagoMotion.easeTween(120, reduced),
-        label = "communityPrimaryBg",
-    )
+    val scale by
+        animateFloatAsState(
+            targetValue = rememberPressScale(interaction, 0.98f),
+            animationSpec = SantiagoMotion.springTween(180, reduced),
+            label = "communityPrimaryScale",
+        )
+    val bg by
+        animateColorAsState(
+            targetValue = if (pressed) pressedPrimaryColor(colors.userBlue) else colors.userBlue,
+            animationSpec = SantiagoMotion.easeTween(120, reduced),
+            label = "communityPrimaryBg",
+        )
 
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .scale(scale)
-            .heightIn(min = minHeight)
-            .clip(RoundedCornerShape(cornerRadius))
-            .background(bg)
-            .clickable(
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .scale(scale)
+                .heightIn(min = minHeight)
+                .clip(RoundedCornerShape(cornerRadius))
+                .background(bg)
+                .clickable(
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -298,9 +313,7 @@ internal fun CommunityPrimaryButton(
             GlyphIcon(
                 path = leadingGlyph,
                 tint = Color.White,
-                modifier = Modifier
-                    .size(18.dp)
-                    .graphicsLayer { if (mirrorLeadingInRtl && rtl) scaleX = -1f },
+                modifier = Modifier.size(18.dp).graphicsLayer { if (mirrorLeadingInRtl && rtl) scaleX = -1f },
                 stroke = 2.2f,
             )
         }
@@ -332,29 +345,32 @@ internal fun CommunityTextLink(
     val reduced = isReducedMotion
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val alpha by animateFloatAsState(
-        targetValue = when {
-            !enabled -> 0.4f
-            pressed -> 0.55f
-            else -> 1f
-        },
-        animationSpec = SantiagoMotion.easeTween(120, reduced),
-        label = "communityLinkAlpha",
-    )
+    val alpha by
+        animateFloatAsState(
+            targetValue =
+                when {
+                    !enabled -> 0.4f
+                    pressed -> 0.55f
+                    else -> 1f
+                },
+            animationSpec = SantiagoMotion.easeTween(120, reduced),
+            label = "communityLinkAlpha",
+        )
 
     Row(
-        modifier = modifier
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(
-                enabled = enabled,
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .alpha(alpha)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+        modifier =
+            modifier
+                .heightIn(min = 44.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .alpha(alpha)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -393,40 +409,44 @@ internal fun CommunityFilterPill(
     val reduced = isReducedMotion
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (enabled) rememberPressScale(interaction, 0.96f) else 1f,
-        animationSpec = SantiagoMotion.springTween(180, reduced),
-        label = "communityPillScale",
-    )
-    val bg by animateColorAsState(
-        targetValue = when {
-            selected && pressed -> pressedPrimaryColor(colors.userBlue)
-            selected -> colors.userBlue
-            pressed -> colors.settingsFill
-            else -> colors.rowBg
-        },
-        animationSpec = SantiagoMotion.easeTween(140, reduced),
-        label = "communityPillBg",
-    )
+    val scale by
+        animateFloatAsState(
+            targetValue = if (enabled) rememberPressScale(interaction, 0.96f) else 1f,
+            animationSpec = SantiagoMotion.springTween(180, reduced),
+            label = "communityPillScale",
+        )
+    val bg by
+        animateColorAsState(
+            targetValue =
+                when {
+                    selected && pressed -> pressedPrimaryColor(colors.userBlue)
+                    selected -> colors.userBlue
+                    pressed -> colors.settingsFill
+                    else -> colors.rowBg
+                },
+            animationSpec = SantiagoMotion.easeTween(140, reduced),
+            label = "communityPillBg",
+        )
     val fg = if (selected) Color.White else colors.barText
 
     Row(
-        modifier = modifier
-            .scale(scale)
-            .alpha(if (enabled) 1f else 0.45f)
-            .heightIn(min = 40.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(bg)
-            .toggleable(
-                value = selected,
-                enabled = enabled,
-                role = Role.Checkbox,
-                interactionSource = interaction,
-                indication = null,
-                onValueChange = { onClick() },
-            )
-            .semantics { this.selected = selected }
-            .padding(start = if (leading != null) 8.dp else 14.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
+        modifier =
+            modifier
+                .scale(scale)
+                .alpha(if (enabled) 1f else 0.45f)
+                .heightIn(min = 40.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(bg)
+                .toggleable(
+                    value = selected,
+                    enabled = enabled,
+                    role = Role.Checkbox,
+                    interactionSource = interaction,
+                    indication = null,
+                    onValueChange = { onClick() },
+                )
+                .semantics { this.selected = selected }
+                .padding(start = if (leading != null) 8.dp else 14.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -459,25 +479,27 @@ internal fun CommunitySwitchRow(
     val reduced = isReducedMotion
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val bg by animateColorAsState(
-        targetValue = if (pressed) colors.settingsFill else Color.Transparent,
-        animationSpec = SantiagoMotion.easeTween(120, reduced),
-        label = "communitySwitchRowBg",
-    )
+    val bg by
+        animateColorAsState(
+            targetValue = if (pressed) colors.settingsFill else Color.Transparent,
+            animationSpec = SantiagoMotion.easeTween(120, reduced),
+            label = "communitySwitchRowBg",
+        )
 
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(bg)
-            .toggleable(
-                value = checked,
-                role = Role.Switch,
-                interactionSource = interaction,
-                indication = null,
-                onValueChange = onCheckedChange,
-            )
-            .heightIn(min = 58.dp)
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .background(bg)
+                .toggleable(
+                    value = checked,
+                    role = Role.Switch,
+                    interactionSource = interaction,
+                    indication = null,
+                    onValueChange = onCheckedChange,
+                )
+                .heightIn(min = 58.dp)
+                .padding(horizontal = 16.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -525,8 +547,6 @@ internal fun CommunitySectionHeader(
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.25.sp,
         color = santiagoColors.barSecondary,
-        modifier = modifier
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
-            .semantics { heading() },
+        modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp).semantics { heading() },
     )
 }

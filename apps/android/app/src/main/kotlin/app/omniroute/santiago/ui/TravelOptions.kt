@@ -25,44 +25,48 @@ private const val WHEELCHAIR_ICON_PATH =
     "M8.4 4.5a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0M10 8v6h5.5l2.5 5M10 10.8h4.5M7.3 12.2a5 5 0 1 0 5.9 7"
 
 @Composable
-internal fun coverageText(coverage: TimetableWindow): String = when {
-    coverage.first != null && coverage.last != null ->
-        trf("The timetable covers trips from {1} to {2}.", coverage.first, coverage.last)
-    coverage.last != null -> trf("The timetable ends on {1}.", coverage.last)
-    coverage.first != null -> trf("The timetable starts on {1}.", coverage.first)
-    else -> ""
-}
+internal fun coverageText(coverage: TimetableWindow): String =
+    when {
+        coverage.first != null && coverage.last != null ->
+            trf("The timetable covers trips from {1} to {2}.", coverage.first, coverage.last)
+        coverage.last != null -> trf("The timetable ends on {1}.", coverage.last)
+        coverage.first != null -> trf("The timetable starts on {1}.", coverage.first)
+        else -> ""
+    }
 
 @Composable
 internal fun TimeScreen(model: Planner, modifier: Modifier = Modifier) {
     TripTimeSheet(model = model, modifier = modifier)
 }
 
-private val optionSpeedPresets: List<Pair<String, Double>> = listOf(
-    "Slow" to paces[0],
-    "Relaxed" to paces[1],
-    "Normal" to paces[2],
-    "Brisk" to paces[3],
-    "Fast" to paces[4],
-)
+private val optionSpeedPresets: List<Pair<String, Double>> =
+    listOf(
+        "Slow" to paces[0],
+        "Relaxed" to paces[1],
+        "Normal" to paces[2],
+        "Brisk" to paces[3],
+        "Fast" to paces[4],
+    )
 
-private val optionModeTitles = linkedMapOf(
-    "train" to ("Train" to WebIcons.Train),
-    "tram" to ("Tram" to WebIcons.Tram),
-    "bus" to ("Bus" to WebIcons.Bus),
-    "ship" to ("Boat" to WebIcons.Boat),
-    "cableway" to ("Cableway" to WebIcons.Cableway),
-)
+private val optionModeTitles =
+    linkedMapOf(
+        "train" to ("Train" to WebIcons.Train),
+        "tram" to ("Tram" to WebIcons.Tram),
+        "bus" to ("Bus" to WebIcons.Bus),
+        "ship" to ("Boat" to WebIcons.Boat),
+        "cableway" to ("Cableway" to WebIcons.Cableway),
+    )
 
-private fun nearestOptionPaceIndex(kmh: Double): Int =
-    paces.indices.minByOrNull { abs(paces[it] - kmh) } ?: 2
+private fun nearestOptionPaceIndex(kmh: Double): Int = paces.indices.minByOrNull { abs(paces[it] - kmh) } ?: 2
 
-private fun optionModeColor(mode: String, colors: SantiagoColors): Color = when (mode) {
-    "train", "cableway" -> colors.rose
-    "tram" -> colors.tang
-    "ship" -> colors.sun
-    else -> colors.navy
-}
+private fun optionModeColor(mode: String, colors: SantiagoColors): Color =
+    when (mode) {
+        "train",
+        "cableway" -> colors.rose
+        "tram" -> colors.tang
+        "ship" -> colors.sun
+        else -> colors.navy
+    }
 
 @Composable
 internal fun OptionsScreen(model: Planner, modifier: Modifier = Modifier) {
@@ -73,20 +77,14 @@ internal fun OptionsScreen(model: Planner, modifier: Modifier = Modifier) {
     val select = nearestOptionPaceIndex(draft.walkKmh)
     val maxWalkDetail = "${draft.maxWalkMin} min"
     val extraChangeDetail = "${draft.extraChangeMin} min"
-    val hasSupersededStairOptions =
-        draft.wheelchair || (draft.stepFree && (draft.fewerStairs || draft.noEscalators))
+    val hasSupersededStairOptions = draft.wheelchair || (draft.stepFree && (draft.fewerStairs || draft.noEscalators))
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.settingsBg)
-            .navigationBarsPadding(),
+        modifier = modifier.fillMaxSize().background(colors.settingsBg).navigationBarsPadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
-            modifier = Modifier
-                .widthIn(max = 632.dp)
-                .fillMaxSize(),
+            modifier = Modifier.widthIn(max = 632.dp).fillMaxSize(),
         ) {
             SantiagoPageHeader(
                 title = tr("Travel options"),
@@ -94,35 +92,30 @@ internal fun OptionsScreen(model: Planner, modifier: Modifier = Modifier) {
             ) {
                 TextButton(
                     onClick = {
-                        draft = draft.copy(
-                            walkKmh = 4.7,
-                            wheelchair = false,
-                            stepFree = false,
-                            noEscalators = false,
-                            fewerStairs = false,
-                            autoSpeed = false,
-                            lessOutside = false,
-                            ignoreHills = false,
-                            avoidHills = false,
-                            flatterChanges = true,
-                            extraChangeMin = 0,
-                            maxWalkMin = 20,
-                            modes = transportModes.keys,
-                        )
+                        draft =
+                            draft.copy(
+                                walkKmh = 4.7,
+                                wheelchair = false,
+                                stepFree = false,
+                                noEscalators = false,
+                                fewerStairs = false,
+                                autoSpeed = false,
+                                lessOutside = false,
+                                ignoreHills = false,
+                                avoidHills = false,
+                                flatterChanges = true,
+                                extraChangeMin = 0,
+                                maxWalkMin = 20,
+                                modes = transportModes.keys,
+                            )
                     },
-                    modifier = Modifier
-                        .widthIn(min = 44.dp)
-                        .heightIn(min = 44.dp)
-                        .testTag("travel-options-reset"),
+                    modifier = Modifier.widthIn(min = 44.dp).heightIn(min = 44.dp).testTag("travel-options-reset"),
                 ) {
                     Text(tr("Reset"), color = colors.accentInk, fontWeight = FontWeight.SemiBold)
                 }
             }
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .testTag("travel-options-scroll"),
+                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).testTag("travel-options-scroll"),
             ) {
                 Section("Transport")
                 Group {
@@ -236,7 +229,9 @@ internal fun OptionsScreen(model: Planner, modifier: Modifier = Modifier) {
                                 iconColor = colors.navy,
                                 detail = "Avoid stairs and escalators.",
                                 modifier = Modifier.testTag("travel-options-step-free"),
-                            ) { draft = draft.copy(stepFree = it) }
+                            ) {
+                                draft = draft.copy(stepFree = it)
+                            }
                         }
                     }
                     SantiagoSectionVisibility(visible = !draft.needsStepFree) {
@@ -248,7 +243,9 @@ internal fun OptionsScreen(model: Planner, modifier: Modifier = Modifier) {
                                 iconPath = WebIcons.Stairs,
                                 iconColor = colors.navy,
                                 modifier = Modifier.testTag("travel-options-fewer-stairs"),
-                            ) { draft = draft.copy(fewerStairs = it) }
+                            ) {
+                                draft = draft.copy(fewerStairs = it)
+                            }
                             GroupDivider()
                             WebSettingsToggle(
                                 title = "No escalators",
@@ -256,7 +253,9 @@ internal fun OptionsScreen(model: Planner, modifier: Modifier = Modifier) {
                                 iconPath = WebIcons.Stairs,
                                 iconColor = colors.navy,
                                 modifier = Modifier.testTag("travel-options-no-escalators"),
-                            ) { draft = draft.copy(noEscalators = it) }
+                            ) {
+                                draft = draft.copy(noEscalators = it)
+                            }
                         }
                     }
                     GroupDivider()
@@ -266,7 +265,9 @@ internal fun OptionsScreen(model: Planner, modifier: Modifier = Modifier) {
                         iconPath = WebIcons.Hills,
                         iconColor = colors.tang,
                         modifier = Modifier.testTag("travel-options-avoid-hills"),
-                    ) { draft = draft.copy(avoidHills = it, ignoreHills = if (it) false else draft.ignoreHills) }
+                    ) {
+                        draft = draft.copy(avoidHills = it, ignoreHills = if (it) false else draft.ignoreHills)
+                    }
                     GroupDivider()
                     WebSettingsToggle(
                         title = "Ignore hills",
@@ -274,7 +275,9 @@ internal fun OptionsScreen(model: Planner, modifier: Modifier = Modifier) {
                         iconPath = WebIcons.Hills,
                         iconColor = colors.tang,
                         modifier = Modifier.testTag("travel-options-ignore-hills"),
-                    ) { draft = draft.copy(ignoreHills = it, avoidHills = if (it) false else draft.avoidHills) }
+                    ) {
+                        draft = draft.copy(ignoreHills = it, avoidHills = if (it) false else draft.avoidHills)
+                    }
                     SantiagoSectionVisibility(visible = !draft.avoidHills && !draft.ignoreHills) {
                         Column {
                             GroupDivider()
@@ -284,16 +287,21 @@ internal fun OptionsScreen(model: Planner, modifier: Modifier = Modifier) {
                                 iconPath = WebIcons.Hills,
                                 iconColor = colors.tang,
                                 modifier = Modifier.testTag("travel-options-flatter-changes"),
-                            ) { draft = draft.copy(flatterChanges = it) }
+                            ) {
+                                draft = draft.copy(flatterChanges = it)
+                            }
                         }
                     }
                 }
                 if (hasSupersededStairOptions) {
                     GroupFootnote(
-                        text = tr("Includes step-free paths without stairs or escalators. Your other stair choices stay saved."),
-                        modifier = Modifier
-                            .semantics { liveRegion = LiveRegionMode.Polite }
-                            .testTag("travel-options-superseded-note"),
+                        text =
+                            tr(
+                                "Includes step-free paths without stairs or escalators. Your other stair choices stay saved.",
+                            ),
+                        modifier =
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                .testTag("travel-options-superseded-note"),
                     )
                 }
                 if (draft.needsStepFree) {
@@ -310,24 +318,26 @@ internal fun OptionsScreen(model: Planner, modifier: Modifier = Modifier) {
                     Button(
                         onClick = { model.applyTravelPreferences(draft) },
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.userBlue,
-                            contentColor = Color.White,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                            .heightIn(min = 48.dp)
-                            .testTag("travel-options-apply"),
+                        colors =
+                            ButtonDefaults.buttonColors(
+                                containerColor = colors.userBlue,
+                                contentColor = Color.White,
+                            ),
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .heightIn(min = 48.dp)
+                                .testTag("travel-options-apply"),
                     ) {
                         Text(
-                            text = tr(
-                                if (model.destination != null && !model.editingGuidance && draft != original) {
-                                    "Show journey"
-                                } else {
-                                    "Done"
-                                },
-                            ),
+                            text =
+                                tr(
+                                    if (model.destination != null && !model.editingGuidance && draft != original) {
+                                        "Show journey"
+                                    } else {
+                                        "Done"
+                                    },
+                                ),
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
                         )

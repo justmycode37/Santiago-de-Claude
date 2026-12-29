@@ -1,323 +1,282 @@
 import Foundation
 import Synchronization
 
-/// The engine in the app: answers questions as the server does, with the server's live data (apps/web/src/engine-worker.ts and apps/web/src/local-engine.ts in the web app).
-/// Loads the timetable and pieces of the map from the server's `client/` as they are needed, and keeps them for the time without it.
+/// The engine in the app: answers questions as the server does, with the server's live data. What is to be done when is said by its session, the same in
+/// every app (engine/rust/crates/client/src/session.rs); here are the network, and the files that are kept for the time without it.
 actor LocalEngine {
-    /// The server's `client/release.json`.
-    struct Release: Codable, Equatable, Sendable { var format: Int, release: String, trips: String, feed: String }
     enum Answer: Equatable, Sendable {
         /// `isLive`: with the server's live data, not by the timetable alone.
         case done(Data, isLive: Bool), refused(Int, String)
-        /// Only the server can answer this, or something is missing that cannot be had now.
+        /// Something is missing that cannot be had now: a file, or live data (unless `alone`).
         case none
-        /// There is no live data: only by the timetable (`alone`).
-        case noLive
+        /// Only the server can answer this.
+        case servers
     }
-    struct Failure: Error {
-        var why: String, isBroken = false
-        init(_ why: String) { self.why = why }
-        init(_ r: EngineReply) { switch r { case .failed(let s): why = s; case .broken: (why, isBroken) = ("it broke", true); default: why = "\(r)" } }
-    }
+    /// `asleep`: nobody asked for a while; it has given its memory back, and opens with the next question.
+    enum State: Int, Sendable { case closed, open, asleep }
     /// What it is made of; the tests bring their own.
     struct Parts: Sendable {
         var server: URL
         /// Where its files are kept.
         var folder: URL
-        var format: Int
-        var open: @Sendable (Data) throws -> any EngineCore
-        var get: @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
+        /// With what was noted at another start, and the time.
+        var session: @Sendable (Data?, Int64) -> any EngineSession
+        /// Asks the server, and tells when its answer begins to come.
+        var get: @Sendable (URLRequest, @Sendable () -> Void) async throws -> (Data, HTTPURLResponse)
         var clock: @Sendable () -> Double = { AppClock.shared.steadyNow }
+        /// There is memory for it now.
+        var hasRoom: @Sendable () -> Bool = { true }
+        /// There is storage for what it unpacks. (Without, it would keep all of that in memory.)
+        var hasStorage: @Sendable () -> Bool = { true }
+        /// Why it is not open, or did not answer.
+        var log: @Sendable (String) -> Void = { _ in }
+
+        var now: Int64 { Int64(clock() * 1000) }
     }
 
-    static let liveS = 25.0, liveOldS = 60.0, noLiveS = 15.0, checkS = 30 * 60.0, againS = 60.0
-    static let atOnce = 24, rounds = 40, filesMost = 4000, filesSpare = 500
+    private static let filesMost = 4000, filesSpare = 500, dayS = 86400.0
 
     private let queue = DispatchSerialQueue(label: "kante.engine", qos: .userInitiated)
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
     private let parts: Parts
-    private let ready = Mutex(false)
+    private let said = Mutex(State.closed)
+    nonisolated var state: State { said.withLock { $0 } }
     /// Questions can be asked.
-    nonisolated var isReady: Bool { ready.withLock { $0 } }
+    nonisolated var isReady: Bool { state != .closed }
+    /// Tells what it is from now on.
+    nonisolated let states: AsyncStream<State>
+    private let tellState: AsyncStream<State>.Continuation
 
-    private var core: (any EngineCore)?, release: Release?
-    private var isWanted = false, opening: Task<Void, Never>?, checkedAt = -Double.infinity
-    private var live = (at: -Double.infinity, etag: "", isThere: false)
-    /// How many times it was opened. (What waits for the server holds this, not the engine, which would keep its memory.)
-    private var times = 0
-    /// The server has files for it, or did not say.
-    private var mayOpen = true
-    private var refreshing: Task<Bool, Never>?
-    private var preparing: Task<Void, Never>?
-    private var coming: [String: Task<Data, any Error>] = [:]
-    /// The question it is at.
-    private var working: Task<Answer, Never>?
-
-    /// Tells each time that questions can be asked from now on.
-    nonisolated let opens: AsyncStream<Void>
-    private let tellOpen: AsyncStream<Void>.Continuation
+    /// The app has yet to say whether it opens it (`isInFront`): who asks without a server waits for that.
+    private var isSoon = true, isNeeded = false
+    private var pause: Task<Void, Never>?, early: [CheckedContinuation<Void, Never>] = []
+    private var session: (any EngineSession)?
+    private var isGoing = false, waking: Task<Void, Never>?
+    private var waiting: [UInt64: CheckedContinuation<Answer, Never>] = [:], ids: UInt64 = 0
+    private var coming: [String: Task<EngineFile, Never>] = [:]
 
     init(_ parts: Parts) {
         self.parts = parts
-        (opens, tellOpen) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
+        (states, tellState) = AsyncStream.makeStream()
     }
-
-    // MARK: Open or not
 
     /// The app is in front: it is got ready. In the background it is given up, with its memory: iOS ends the apps with much of it first.
-    func isInFront(_ on: Bool) async {
-        isWanted = on
-        if on { return open() }
-        preparing?.cancel()
-        working?.cancel()
-        await inTurn { if !self.isWanted { self.close() } }
-    }
-    /// The phone has too little memory: closed until the app comes to the front again.
-    func memoryIsShort() async { await isInFront(false) }
-
-    private func close() {
-        ready.withLock { $0 = false }
-        (core, live) = (nil, (-.infinity, "", false))
-    }
-    private func open() {
-        guard opening == nil else { return }
-        opening = Task {
-            await start()
-            opening = nil
+    func isInFront(_ on: Bool) {
+        if on, session == nil {
+            session = parts.session(try? Data(contentsOf: noted), parts.now)
         }
+        tell { $0.front(on, $1) }
+        early.forEach { $0.resume() }
+        (isSoon, isNeeded, pause, early) = (false, false, nil, [])
     }
-    /// It should be open but is not, for want of a connection perhaps: tried again, once a minute; where the server has nothing for it, as rarely as a new
-    /// release is looked for.
+    /// Before `isInFront`: so long goes by, unless somebody asks who has no server.
+    func notYet(_ s: Double) async {
+        isSoon = true
+        guard !isNeeded else { return }
+        let pause = Task { _ = try? await Task.sleep(for: .seconds(s)) }
+        self.pause = pause
+        await withTaskCancellationHandler { await pause.value } onCancel: { pause.cancel() }
+    }
+    /// The phone has too little memory: it gives back what it can, and is closed until the app comes to the front again if that was not enough.
+    func memoryIsShort() {
+        tell { $0.memoryIsShort($1) }
+    }
+    /// It should be open but is not, for want of a connection perhaps. `atOnce`: the phone has one again.
     func again(atOnce: Bool = false) {
-        if isWanted, core == nil, parts.clock() - checkedAt > (atOnce ? 0 : mayOpen ? Self.againS : Self.checkS) { open() }
+        tell { $0.again(online: atOnce, $1) }
     }
-    /// It is not to be relied on any more: a new one.
-    private func broke() {
-        close()
-        if isWanted { open() }
+    /// Loads and works out ahead what a trip from or to the places of a `PlanRequest` needs. A question stops it. `wakes`: also when it is asleep.
+    func prepare(_ request: Data, wakes: Bool) {
+        tell { $0.prepare(request, wakes: wakes, $1) }
     }
-
-    private func start() async {
-        checkedAt = parts.clock()
-        mayOpen = true
-        guard let next = await newest() else { return }
-        guard next.format == parts.format, next.release.wholeMatch(of: #/[0-9a-f]{16}/#) != nil else {
-            mayOpen = false
-            return await inTurn { self.close() }
-        }
-        if next == release, core != nil { return }
-        guard let base = try? await file("base", of: next, within: 180) else { return }
-        await inTurn {
-            guard self.isWanted else { return }
-            // (never two of them in memory)
-            self.close()
-            do {
-                self.core = try self.parts.open(base)
-                (self.release, self.times) = (next, self.times + 1)
-                self.ready.withLock { $0 = true }
-            } catch { self.drop("base", of: next) }
-        }
-        guard core != nil else { return }
-        tellOpen.yield()
-        try? JSONEncoder().encode(next).write(to: parts.folder.appending(path: "release.json"), options: Self.safely)
-        tidy(next)
-    }
-    /// The newest release there is (one of format 0: the server has none), or the one of last time when it does not answer.
-    private func newest() async -> Release? {
-        if let (data, r) = try? await parts.get(request("client/release.json", 6)) {
-            // (what is no release is the page of a network that wants a sign-in)
-            if r.statusCode == 200, let now = try? JSONDecoder().decode(Release.self, from: data) { return now }
-            if r.statusCode == 404 { return Release(format: 0, release: "", trips: "", feed: "") }
-        }
-        return (try? Data(contentsOf: parts.folder.appending(path: "release.json"))).flatMap { try? JSONDecoder().decode(Release.self, from: $0) }
-    }
-
-    // MARK: Questions
 
     /// - Parameter alone: the server does not answer, so by the timetable alone where there is no live data
     func ask(_ method: String, _ request: Data, alone: Bool) async -> Answer {
-        preparing?.cancel()
-        if parts.clock() - checkedAt > Self.checkS { open() }
-        guard isReady else { return .none }
-        guard await freshLive() || alone else { return .noLive }
-        // (its turn may come when the live data has gone)
-        return await inTurn { self.live.isThere || alone ? await self.answer(method, request) : .noLive }
-    }
-    /// Loads and works out ahead what a trip from or to the places of a `PlanRequest` needs. A question stops it.
-    func prepare(_ request: Data) {
-        preparing?.cancel()
-        guard isReady else { return }
-        preparing = Task {
-            _ = await freshLive()
-            await inTurn { if !Task.isCancelled { _ = await self.answer("Prepare", request) } }
+        if alone, isSoon {
+            isNeeded = true
+            pause?.cancel()
+            await withCheckedContinuation { early.append($0) }
         }
+        ids += 1
+        let id = ids
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { answer in
+                guard session != nil, !Task.isCancelled else { return answer.resume(returning: .none) }
+                waiting[id] = answer
+                tell { $0.ask(id, method, request, alone: alone, $1) }
+            }
+        } onCancel: { Task { await self.cancel(id) } }
+    }
+    private func cancel(_ id: UInt64) {
+        guard waiting[id] != nil else { return }
+        give(id, .none)
+        tell { $0.cancel(id, $1) }
+    }
+    private func give(_ id: UInt64, _ answer: Answer) {
+        waiting.removeValue(forKey: id)?.resume(returning: answer)
     }
 
-    private func answer(_ method: String, _ request: Data) async -> Answer {
-        let work = Task { await workOut(method, request) }
-        working = work
-        defer { working = nil }
-        return await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+    /// Tells the session what happened, and does what follows from it.
+    private func tell(_ what: (any EngineSession, Int64) -> Void) {
+        guard let session else { return }
+        what(session, parts.now)
+        guard !isGoing else { return }
+        isGoing = true
+        Task { await go() }
     }
-    private func workOut(_ method: String, _ request: Data) async -> Answer {
-        guard let core, let release else { return .none }
-        for _ in 0..<Self.rounds {
-            if Task.isCancelled { break }
-            switch core.ask(method, request) {
-            case .done(let d): return .done(d, isLive: live.isThere)
-            case .refused(let code, let said): return .refused(code, said)
-            case .wants(let names) where !names.contains("server"):
-                do { try await load(names, of: release, into: core) } catch {
-                    if (error as? Failure)?.isBroken == true { broke(); return .none }
-                    core.giveUp()
-                    return .none
+    private func go() async {
+        waking?.cancel()
+        while let session {
+            switch session.next(parts.now) {
+            case .wait(let till):
+                isGoing = false
+                guard till >= 0 else { return }
+                let ms = max(0, till - parts.now)
+                waking = Task { [weak self] in
+                    guard (try? await Task.sleep(for: .milliseconds(ms))) != nil else { return }
+                    await self?.tell { _, _ in }
                 }
-            case .broken: broke(); return .none
-            default: core.giveUp(); return .none
+                return
+            // (what happened meanwhile is told first)
+            case .more: await Task.yield()
+            case .get(let id, let path, let etag, let pauseS): get(id, path, etag, pauseS)
+            case .drop(let path): place(path).map { try? FileManager.default.removeItem(at: $0) }
+            case .note(let what): Self.keep(what, at: noted)
+            case .room: session.room(memory: parts.hasRoom(), storage: parts.hasStorage())
+            case .said(let id, let answer): give(id, answer)
+            case .state(let state): now(state)
+            case .tidy(let release):
+                // (looked up now: a newer release may be on its way)
+                let folder = parts.folder,
+                    there = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+                Task.detached(priority: .utility) { Self.tidy(folder, release, there ?? []) }
+            case .log(let what): parts.log(what)
+            case .ended:
+                self.session = nil
+                now(.closed)
+                for id in waiting.keys { give(id, .none) }
             }
         }
-        core.giveUp()
-        return .none
+        isGoing = false
     }
-    private func load(_ names: [String], of release: Release, into core: any EngineCore) async throws {
-        var got: [String: Data] = [:], left = names[...]
-        try await withThrowingTaskGroup(of: (String, Data?).self) { group in
-            func next() { if let name = left.popFirst() { group.addTask { (name, try await self.piece(name, of: release)) } } }
-            for _ in 0..<Self.atOnce { next() }
-            for try await (name, data) in group { got[name] = data; next() }
-        }
-        for name in names {
-            let said = core.add(name, got[name])
-            if case .done = said { continue }
-            if !Self.isOfNow(name) { drop(name, of: release) }
-            throw Failure(said)
-        }
+    private func now(_ state: State) {
+        said.withLock { $0 = state }
+        tellState.yield(state)
     }
 
-    // One question after the other: the engine has one set of loaded pieces.
-    private var isTaken = false, line: [CheckedContinuation<Void, Never>] = []
-    private func inTurn<T>(_ body: () async -> T) async -> T {
-        if isTaken { await withCheckedContinuation { line.append($0) } } else { isTaken = true }
-        defer { if line.isEmpty { isTaken = false } else { line.removeFirst().resume() } }
-        return await body()
-    }
+    // MARK: Files
 
-    // MARK: Live data
-
-    /// The delays and all that, not older than a minute. False: they cannot be had.
-    private func freshLive() async -> Bool {
-        let age = parts.clock() - live.at
-        if age < (live.isThere ? Self.liveS : Self.noLiveS) { return live.isThere }
-        let fresh = refreshing ?? Task {
-            defer { refreshing = nil }
-            return await refresh()
+    private func get(_ id: UInt64, _ path: String, _ etag: String, _ pauseS: Double) {
+        var r = URLRequest(
+            url: parts.server.appending(path: path),
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            timeoutInterval: pauseS
+        )
+        if !etag.isEmpty { r.setValue(etag, forHTTPHeaderField: "If-None-Match") }
+        Task { [weak asks = session] in
+            let file = await fetched(path, r)
+            // (one that ended has no use for it, and a new one counts from the start)
+            guard let asks, session === asks else { return }
+            tell { $0.got(id, file, $1) }
         }
-        refreshing = fresh
-        // (not waited for while those there are hardly older)
-        return live.isThere && age < Self.liveOldS ? true : await fresh.value
     }
-    private func refresh() async -> Bool {
-        guard core != nil else { return false }
-        let was = times
-        var asked = request("live/now", 4)
-        if live.isThere { asked.setValue(live.etag, forHTTPHeaderField: "If-None-Match") }
-        let answer = try? await parts.get(asked)
-        return await inTurn {
-            guard let core = self.core, self.times == was else { return false } // (another one meanwhile)
-            if let (data, r) = answer, r.statusCode == 200 {
-                let now = r.value(forHTTPHeaderField: "Date").flatMap { try? Date($0, strategy: Self.httpDate).timeIntervalSince1970 }
-                switch core.live(data, now: now) {
-                case .done:
-                    self.live = (self.parts.clock(), r.value(forHTTPHeaderField: "ETag") ?? "", true)
-                    return true
-                case .broken:
-                    self.broke()
-                    return false
-                default: break
-                }
-            } else if answer?.1.statusCode == 304, self.live.isThere {
-                self.live.at = self.parts.clock()
-                return true
+    /// What is on its way for one is there for the next as well, and is kept also when nobody waits any more.
+    private func fetched(_ path: String, _ r: URLRequest) async -> EngineFile {
+        guard let at = place(path) else { return await Self.asked(r, parts) }
+        let load = coming[path] ?? Task {
+            defer { coming[path] = nil }
+            return await Self.kept(at, or: r, parts)
+        }
+        coming[path] = load
+        return await load.value
+    }
+    @concurrent private nonisolated static func kept(_ at: URL, or r: URLRequest, _ parts: Parts) async -> EngineFile {
+        if let data = try? Data(contentsOf: at) {
+            // (when it was used last, for `tidy`: to the day)
+            var at = at
+            if let used = try? at.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+               Date().timeIntervalSince(used) > dayS
+            {
+                var now = URLResourceValues()
+                now.contentModificationDate = Date()
+                try? at.setResourceValues(now)
             }
-            if self.live.isThere, case .broken = core.live(nil, now: nil) {
-                self.broke()
-                return false
-            }
-            self.live = (self.parts.clock(), "", false)
-            // Perhaps the server has another timetable by now.
-            if self.parts.clock() - self.checkedAt > 60 { self.open() }
-            return false
+            return EngineFile(code: 200, data: data)
+        }
+        let file = await asked(r, parts)
+        if file.code == 200 { keep(file.data, at: at) }
+        return file
+    }
+    /// (away from the engine's own thread: a long question may keep that busy, and what came is not newer for it)
+    @concurrent private nonisolated static func asked(_ r: URLRequest, _ parts: Parts) async -> EngineFile {
+        do {
+            let came = Mutex(parts.now)
+            let (data, said) = try await parts.get(r) { came.withLock { $0 = parts.now } }
+            let date = said.value(forHTTPHeaderField: "Date").flatMap { try? Date($0, strategy: httpDate) }
+            return EngineFile(
+                code: said.statusCode,
+                data: data,
+                etag: said.value(forHTTPHeaderField: "ETag") ?? "",
+                date: date.map { Int64($0.timeIntervalSince1970) } ?? 0,
+                came: came.withLock { $0 }
+            )
+        } catch {
+            // (not which file: that tells where one is)
+            parts.log("A file did not come: \((error as? URLError)?.code.rawValue ?? 0)")
+            return EngineFile(code: 0, data: Data())
         }
     }
     private static let httpDate = Date.VerbatimFormatStyle(
         format: "\(weekday: .abbreviated), \(day: .twoDigits) \(month: .abbreviated) \(year: .defaultDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits) GMT",
-        locale: Locale(identifier: "en_US_POSIX"), timeZone: .gmt, calendar: Calendar(identifier: .gregorian)).parseStrategy
+        locale: Locale(identifier: "en_US_POSIX"), timeZone: .gmt, calendar: Calendar(identifier: .gregorian)
+    )
+    .parseStrategy
 
-    // MARK: Files
+    /// Which release it had last.
+    private nonisolated var noted: URL { parts.folder.appending(path: "release.json") }
+    /// Where a file of a release is kept; nil for the others.
+    private func place(_ path: String) -> URL? {
+        guard path.hasPrefix("client/"), path.dropFirst(7).contains("/") else { return nil }
+        return parts.folder.appending(path: path.dropFirst(7))
+    }
 
-    /// (which parts of the map there are tells where one was: not to be read while the phone is locked)
+    /// (which parts of the map there are tells where one was: not to be read while the phone is locked. What the engine unpacks, `*.kept`, is the timetable
+    /// as everybody has it, and iOS may read on in that.)
     #if os(iOS)
-    private static let safely: Data.WritingOptions = [.atomic, .completeFileProtection]
+        private static let safely: Data.WritingOptions = [.atomic, .completeFileProtection]
     #else
-    private static let safely: Data.WritingOptions = .atomic
+        private static let safely: Data.WritingOptions = .atomic
     #endif
+    /// Whole or not at all. (A full disk only means that it is loaded again.)
+    private nonisolated static func keep(_ data: Data, at: URL) {
+        try? FileManager.default.createDirectory(at: at.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: at, options: safely)
+    }
 
     /// What the server said of itself last.
     nonisolated var meta: Data? { try? Data(contentsOf: parts.folder.appending(path: "meta")) }
     nonisolated func keep(meta: Data) {
-        try? FileManager.default.createDirectory(at: parts.folder, withIntermediateDirectories: true)
-        try? meta.write(to: parts.folder.appending(path: "meta"), options: Self.safely)
+        Self.keep(meta, at: parts.folder.appending(path: "meta"))
     }
 
-    private func request(_ path: String, _ timeout: Double) -> URLRequest {
-        URLRequest(url: parts.server.appending(path: path), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
-    }
-    private static func isOfNow(_ name: String) -> Bool { name.hasPrefix("live/") || name.hasPrefix("occupancy/") }
-    private func folder(_ r: Release) -> URL { parts.folder.appending(path: r.release) }
-    private func place(_ name: String, of r: Release) -> URL { folder(r).appending(path: "\(name).bin") }
-    private func drop(_ name: String, of r: Release) { try? FileManager.default.removeItem(at: place(name, of: r)) }
-
-    /// nil: there is none (of what changes with the day; a release has all of its files).
-    private func piece(_ name: String, of release: Release) async throws -> Data? {
-        guard Self.isOfNow(name) else { return try await file(name, of: release) }
-        guard live.isThere else { return nil }
-        guard let (data, r) = try? await parts.get(request(name.hasPrefix("live/") ? name : "live/\(name)", 20)) else {
-            try Task.checkCancellation()
-            live.at = -.infinity // (whether there is any live data still is found out before the next question)
-            throw Failure("\(name): not to be had")
-        }
-        if r.statusCode == 404 { return nil }
-        guard r.statusCode == 200 else { throw Failure("\(name): \(r.statusCode)") }
-        return data
-    }
-    /// What is on its way still comes when the question is called off: the next one is likely to need it.
-    private func file(_ name: String, of release: Release, within s: Double = 30) async throws -> Data {
-        let at = place(name, of: release)
-        if let kept = try? Data(contentsOf: at) { return kept }
-        let load = coming[at.path] ?? Task {
-            defer { coming[at.path] = nil }
-            let (data, r) = try await parts.get(request("client/\(release.release)/\(name).bin", 20))
-            guard r.statusCode == 200 else { throw Failure("\(name): \(r.statusCode)") }
-            // (a full disk only means that it is loaded again)
-            try? FileManager.default.createDirectory(at: at.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? data.write(to: at, options: Self.safely)
-            return data
-        }
-        coming[at.path] = load
-        guard let data = await Within.seconds(s, { await load.result }) else { throw Failure("\(name): not waited for") }
-        return try data.get()
-    }
-    /// Other releases go, and of very many pieces of the map the oldest.
-    private func tidy(_ now: Release) {
+    /// Other releases go, and of very many pieces of the map those not used for the longest time.
+    private nonisolated static func tidy(_ folder: URL, _ release: String, _ there: [URL]) {
         let files = FileManager.default
-        for f in (try? files.contentsOfDirectory(at: parts.folder, includingPropertiesForKeys: nil)) ?? [] where ![now.release, "release.json", "meta"].contains(f.lastPathComponent) { try? files.removeItem(at: f) }
+        for f in there
+            where ![release, "release.json", "meta"].contains(f.lastPathComponent) { try? files.removeItem(at: f) }
         var all: [(URL, Date)] = []
-        for kind in ["ground", "near", "search"] {
-            for f in (try? files.contentsOfDirectory(at: folder(now).appending(path: kind), includingPropertiesForKeys: [.creationDateKey])) ?? [] {
-                all.append((f, (try? f.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast))
-            }
+        let walk = files.enumerator(
+            at: folder.appending(path: release),
+            includingPropertiesForKeys: [.contentModificationDateKey]
+        )
+        while let f = walk?.nextObject() as? URL {
+            guard f.pathExtension == "bin", f.lastPathComponent != "base.bin" else { continue }
+            let used = try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            all.append((f, used ?? .distantPast))
         }
-        guard all.count > Self.filesMost else { return }
-        for (f, _) in all.sorted(by: { $0.1 < $1.1 }).prefix(all.count - Self.filesMost + Self.filesSpare) { try? files.removeItem(at: f) }
+        guard all.count > filesMost else { return }
+        for (f, _) in all.sorted(by: { $0.1 < $1.1 }).prefix(all.count - filesMost + filesSpare) {
+            try? files.removeItem(at: f)
+        }
     }
 }

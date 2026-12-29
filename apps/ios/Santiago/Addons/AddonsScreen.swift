@@ -13,8 +13,12 @@ struct AddonsScreen: View {
                 Section {
                     ForEach(addons.installed) { addon in
                         row(addon)
-                            .swipeActions { Button("Remove", role: .destructive) { removing = addon }.tint(Palette.alertGround) }
-                            .contextMenu { Button("Remove", systemImage: "trash", role: .destructive) { removing = addon } }
+                            .swipeActions {
+                                Button("Remove", role: .destructive) { removing = addon }.tint(Palette.alertGround)
+                            }
+                            .contextMenu {
+                                Button("Remove", systemImage: "trash", role: .destructive) { removing = addon }
+                            }
                     }
                 } header: { Text("On this iPhone") }
             }
@@ -22,7 +26,8 @@ struct AddonsScreen: View {
                 Section {
                     ForEach(addons.available) { row($0) }
                 } header: { Text("More") } footer: {
-                    if addons.installed.isEmpty { Text("The map, search, journeys and live departures work without any add-on.") }
+                    if addons.installed
+                        .isEmpty { Text("The map, search, journeys and live departures work without any add-on.") }
                 }
             }
         }
@@ -93,13 +98,17 @@ private struct AddonHead<Control: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
+        let layout = typeSize
+            .isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) :
+            AnyLayout(HStackLayout(spacing: 12))
         layout {
-            Image(systemName: addon.symbol).font(large ? .largeTitle : .title3).foregroundStyle(.primary).rowSymbol(width: large ? 52 : 28)
+            Image(systemName: addon.symbol).font(large ? .largeTitle : .title3).foregroundStyle(.primary)
+                .rowSymbol(width: large ? 52 : 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: addon.name).font(large ? .title2.bold() : .body)
                 // (what it is for, or why it cannot be had here; its page says both)
-                Text(large ? addon.summary : addon.problem ?? addon.summary).font(large ? .subheadline : .footnote).foregroundStyle(.secondary).wholeText()
+                Text(large ? addon.summary : addon.problem ?? addon.summary).font(large ? .subheadline : .footnote)
+                    .foregroundStyle(.secondary).wholeText()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
@@ -117,8 +126,10 @@ private struct AddonControl: View {
         if addon.problem != nil {
             EmptyView()
         } else if addons.isInstalled(addon) {
-            Toggle(isOn: Binding(get: { addons.isEnabled(addon) }, set: { addons.setEnabled(addon, $0) })) { Text(verbatim: addon.name) }
-                .labelsHidden()
+            Toggle(isOn: Binding(get: { addons.isEnabled(addon) }, set: { addons.setEnabled(addon, $0) })) {
+                Text(verbatim: addon.name)
+            }
+            .labelsHidden()
         } else {
             Button { Haptics.play(.success); addons.install(addon) } label: {
                 Image(systemName: "plus")
@@ -135,7 +146,9 @@ private struct AddonControl: View {
 
 private extension View {
     /// Asks before an add-on is removed.
-    func removeAddon(_ addon: Binding<Addon?>) -> some View { modifier(RemoveAddon(addon: addon)) }
+    func removeAddon(_ addon: Binding<Addon?>) -> some View {
+        modifier(RemoveAddon(addon: addon))
+    }
 }
 
 private struct RemoveAddon: ViewModifier {
@@ -144,7 +157,9 @@ private struct RemoveAddon: ViewModifier {
 
     func body(content: Content) -> some View {
         content.alert(addon.map { Text("Remove \($0.name)?") } ?? Text(verbatim: ""),
-                      isPresented: Binding(get: { addon != nil }, set: { if !$0 { addon = nil } }), presenting: addon) { a in
+                      isPresented: Binding(get: { addon != nil }, set: { if !$0 { addon = nil } }),
+                      presenting: addon)
+        { a in
             Button("Remove", role: .destructive) { Haptics.play(.success); withAnimation { addons.remove(a) } }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
@@ -166,8 +181,12 @@ struct AddonPreferences: View {
         switch addon {
         case .station3D:
             Section {
-                SettingToggle(title: "First-person walk-through", note: "The 3D station view offers a walk-through from your eye level.",
-                              symbol: "eye", isOn: $store.settings.firstPerson)
+                SettingToggle(
+                    title: "First-person walk-through",
+                    note: "The 3D station view offers a walk-through from your eye level.",
+                    symbol: "eye",
+                    isOn: $store.settings.firstPerson
+                )
             } header: { Text("Settings") }
         case .ar, .hiking:
             EmptyView()
@@ -187,27 +206,47 @@ struct AddonPreferences: View {
                 SettingToggle(title: "Adaptive sport", note: "Sport for disabled people.", symbol: "figure.roll",
                               isOn: $store.settings.adaptiveSport)
             } header: { Text("Events for you") } footer: {
-                Text("You see events matching any option you turn on, and language courses with “New to Switzerland”. With all off, you see every event.")
+                Text(
+                    "You see events matching any option you turn on, and language courses with “New to Switzerland”. With all off, you see every event."
+                )
             }
         case .places:
             let shown = MapGroup.placeGroups.filter(store.settings.shows).count
             Section {
                 NavigationLink(value: SettingsPlace.mapLayers) {
-                    SettingValue(title: "Map layers", value: Text("\(shown) of \(MapGroup.placeGroups.count)"), symbol: "square.3.layers.3d")
+                    SettingValue(
+                        title: "Map layers",
+                        value: Text("\(shown) of \(MapGroup.placeGroups.count)"),
+                        symbol: "square.3.layers.3d"
+                    )
                 }
             } header: { Text("Settings") }
         case .fares:
             Section {
-                SettingToggle(title: "Trip history", note: "Save rides you confirm on this device for fare suggestions.", symbol: "ticket",
-                              isOn: $store.settings.fareTracking)
+                SettingToggle(
+                    title: "Trip history",
+                    note: "Save rides you confirm on this device for fare suggestions.",
+                    symbol: "ticket",
+                    isOn: $store.settings.fareTracking
+                )
                 if store.settings.fareTracking {
                     NavigationLink(value: SettingsPlace.fares) {
-                        SettingLabel(title: "Fare suggestions", note: fares.trips.isEmpty ? "See how your saved trips compare" : "\(fares.trips.count) saved trips",
-                                     symbol: "chart.bar")
+                        SettingLabel(
+                            title: "Fare suggestions",
+                            note: fares.trips
+                                .isEmpty ? "See how your saved trips compare" : "\(fares.trips.count) saved trips",
+                            symbol: "chart.bar"
+                        )
                     }
-                } else if !fares.trips.isEmpty { // (trips stay when they are no longer kept: they can be cleared from here)
+                } else if !fares.trips
+                    .isEmpty
+                { // (trips stay when they are no longer kept: they can be cleared from here)
                     Button("Clear saved trips", role: .destructive) { clearTrips = true }
-                        .confirmationDialog(Text("Clear all confirmed trips saved on this device?"), isPresented: $clearTrips, titleVisibility: .visible) {
+                        .confirmationDialog(
+                            Text("Clear all confirmed trips saved on this device?"),
+                            isPresented: $clearTrips,
+                            titleVisibility: .visible
+                        ) {
                             Button("Clear saved trips", role: .destructive) {
                                 fares.clear()
                                 search.closeNotice() // (its "Undo" is of what is erased now)

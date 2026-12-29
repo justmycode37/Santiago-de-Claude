@@ -14,7 +14,8 @@ struct SearchContent: View {
         .scrollDismissesKeyboard(.immediately)
         .task(id: TypedSearch.announcement(search)) {
             // what came is said once the typing rests
-            guard let said = TypedSearch.announcement(search), (try? await Task.sleep(for: .milliseconds(900))) != nil else { return }
+            guard let said = TypedSearch.announcement(search),
+                  (try? await Task.sleep(for: .milliseconds(900))) != nil else { return }
             AccessibilityNotification.Announcement(said).post()
         }
     }
@@ -44,7 +45,10 @@ struct MapPickHint: View {
             } else {
                 Image(systemName: "hand.tap").font(.title3).foregroundStyle(Palette.accentInk).accessibilityHidden(true)
             }
-            Text(title).font(.headline).lineLimit(2).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: .leading)
+            Text(title).font(.headline).lineLimit(2).minimumScaleFactor(0.7).frame(
+                maxWidth: .infinity,
+                alignment: .leading
+            )
             Button("Cancel") { search.leavePicking() }.buttonStyle(.chip())
         }
         .padding(.leading, 24)
@@ -70,7 +74,8 @@ private struct EmptySearch: View {
             .sheetRow()
             HistorySections()
         } else {
-            SavedPlacesBar(offersEdit: true).listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
+            SavedPlacesBar(offersEdit: true).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             trips
             HistorySections()
             CategoryChips().sheetRow(separator: .hidden)
@@ -107,7 +112,9 @@ struct SavedTripRow: View {
     }
 
     private var remove: some View {
-        Button("Remove from saved journeys", systemImage: "bookmark.slash", role: .destructive) { search.removeTrip(trip) }
+        Button("Remove from saved journeys", systemImage: "bookmark.slash", role: .destructive) {
+            search.removeTrip(trip)
+        }
     }
 }
 
@@ -121,7 +128,12 @@ private struct HistorySections: View {
         let frequent = search.history.frequent(3, except: recent, filter: filter)
         if !recent.isEmpty {
             LargeHeading("Recent") {
-                if search.assigning == nil { Button { search.page = .history } label: { Text("Edit").wordsReach() }.buttonStyle(.borderless) }
+                if search
+                    .assigning ==
+                    nil
+                {
+                    Button { search.page = .history } label: { Text("Edit").wordsReach() }.buttonStyle(.borderless)
+                }
             }
             .sheetRow(separator: .hidden)
             ForEach(recent) { HistoryRow(entry: $0).sheetRow() }
@@ -150,7 +162,11 @@ struct HistoryRow: View {
 
     @ViewBuilder private var label: some View {
         switch entry.item {
-        case .place(let p): RowLabel(title: Text(verbatim: p.title), subtitle: p.sub, icon: fills ? Self.clock : p.searchResult.icon)
+        case .place(let p): RowLabel(
+                title: Text(verbatim: p.title),
+                subtitle: p.sub,
+                icon: fills ? Self.clock : p.searchResult.icon
+            )
         case .category(let c):
             RowLabel(title: Text(verbatim: SearchWords.string(c.label)), subtitle: "Category",
                      icon: fills ? Self.clock : SearchCategories.fromHistory(c)?.icon ?? SearchKind.other.icon)
@@ -177,7 +193,9 @@ struct HistoryRow: View {
     }
 
     private var remove: some View {
-        Button("Remove from history", systemImage: "trash", role: .destructive) { withAnimation { search.removeRecent(entry) } }
+        Button("Remove from history", systemImage: "trash", role: .destructive) {
+            withAnimation { search.removeRecent(entry) }
+        }
     }
 }
 
@@ -189,41 +207,60 @@ private struct TypedSearch: View {
     var body: some View {
         let session = search.session
         if session.isPartial {
-            Label { Text(verbatim: SearchWords.string(session.partialNote)) } icon: { Image(systemName: "wifi.exclamationmark") }
-                .font(.footnote).foregroundStyle(.secondary).sheetRow(separator: .hidden, top: 4, bottom: 8)
+            Label { Text(verbatim: SearchWords.string(session.partialNote)) } icon: {
+                Image(systemName: "wifi.exclamationmark")
+            }
+            .font(.footnote).foregroundStyle(.secondary).sheetRow(separator: .hidden, top: 4, bottom: 8)
         }
         if let c = search.typedCategory, search.assigning == nil {
             Button { search.open(c) } label: {
-                RowLabel(title: Text(verbatim: SearchWords.string(c.label)), subtitle: c.subtitle ?? "The best ones in this area", icon: c.icon, lines: 2)
+                RowLabel(
+                    title: Text(verbatim: SearchWords.string(c.label)),
+                    subtitle: c.subtitle ?? "The best ones in this area",
+                    icon: c.icon,
+                    lines: 2
+                )
             }
             .buttonStyle(.row).sheetRow()
         }
         ForEach(search.savedMatches) { SavedRow(place: $0).sheetRow() }
         ForEach(search.historyMatches) { HistoryRow(entry: $0, fills: true).sheetRow() }
         ForEach(search.lines) { l in
-            Button { search.choose(l) } label: { RowLabel(title: Text(verbatim: l.title), subtitle: l.subtitle, icon: SearchKind.station.icon) }
-                .buttonStyle(.row).sheetRow()
+            Button { search.choose(l) } label: { RowLabel(
+                title: Text(verbatim: l.title),
+                subtitle: l.subtitle,
+                icon: SearchKind.station.icon
+            ) }
+            .buttonStyle(.row).sheetRow()
         }
         if session.placeCategory != nil { showPlaces }
         ForEach(session.visible) { FoundRow(result: $0).sheetRow() }
         if session.placeCategory == nil { showPlaces }
         if session.hasMore {
-            Button("Show more…") { withAnimation { session.isExpanded = true } }.buttonStyle(.moreRow).sheetRow(separator: .hidden)
+            Button("Show more…") { withAnimation { session.isExpanded = true } }.buttonStyle(.moreRow)
+                .sheetRow(separator: .hidden)
         }
         if session.visible.contains(where: \.fromOSM) { PlaceAttribution().sheetRow(separator: .hidden) }
-        if session.results.isEmpty, search.lines.isEmpty, let message = session.message, message != .noResults || !Self.findsCategory(search) { note(message).sheetRow(separator: .hidden) }
+        if session.results.isEmpty, search.lines.isEmpty, let message = session.message,
+           message != .noResults || !Self.findsCategory(search) { note(message).sheetRow(separator: .hidden) }
     }
 
     /// (a kind of place that is found is a result: "No results" under it would not be true)
-    private static func findsCategory(_ search: SearchStore) -> Bool { search.typedCategory != nil && search.assigning == nil }
+    private static func findsCategory(_ search: SearchStore) -> Bool {
+        search.typedCategory != nil && search
+            .assigning == nil
+    }
 
     /// "5 results", or why there are none.
     static func announcement(_ search: SearchStore) -> String? {
         let session = search.session, n = session.results.count
         guard session.isDone, !search.typed.isEmpty else { return nil }
         if n == 0, session.message == .noResults, findsCategory(search) { return nil }
-        let said = n == 0 ? session.message.map { SearchWords.string($0.text) } : n == 1 ? String(localized: "1 result") : String(localized: "\(n) results")
-        return [said, session.isPartial ? SearchWords.string(session.partialNote) : nil].compactMap(\.self).joined(separator: ". ")
+        let said = n == 0 ? session.message
+            .map { SearchWords.string($0.text) } : n == 1 ? String(localized: "1 result") :
+            String(localized: "\(n) results")
+        return [said, session.isPartial ? SearchWords.string(session.partialNote) : nil].compactMap(\.self)
+            .joined(separator: ". ")
     }
 
     @ViewBuilder private var showPlaces: some View {
@@ -239,11 +276,20 @@ private struct TypedSearch: View {
     @ViewBuilder private func note(_ message: SearchSession.Message) -> some View {
         switch message {
         case .searching:
-            HStack(spacing: 12) { ProgressView().id(search.typed); Text("Searching…").foregroundStyle(.secondary) }.frame(minHeight: 56)
+            HStack(spacing: 12) { ProgressView().id(search.typed); Text("Searching…").foregroundStyle(.secondary) }
+                .frame(minHeight: 56)
         case .noResults:
-            SheetNote("No results", detail: Text("Check the spelling, or try a stop, an address or a kind of place."), symbol: "magnifyingglass")
+            SheetNote(
+                "No results",
+                detail: Text("Check the spelling, or try a stop, an address or a kind of place."),
+                symbol: "magnifyingglass"
+            )
         case .noConnection:
-            SheetNote("No connection", detail: Text("The search works again once you’re online."), symbol: "wifi.slash") { again }
+            SheetNote(
+                "No connection",
+                detail: Text("The search works again once you’re online."),
+                symbol: "wifi.slash"
+            ) { again }
         case .unavailable:
             SheetNote("Search unavailable", symbol: "exclamationmark.magnifyingglass") { again }
         }
@@ -258,7 +304,11 @@ private struct SavedRow: View {
     @Environment(SearchStore.self) private var search
 
     var body: some View {
-        Button { search.pick(saved: place) } label: { RowLabel(title: place.title, subtitle: place.detail, icon: place.searchIcon) }
+        Button { search.pick(saved: place) } label: { RowLabel(
+            title: place.title,
+            subtitle: place.detail,
+            icon: place.searchIcon
+        ) }
         .buttonStyle(.row)
         .accessibilityInputLabels([place.title])
         .accessibilityActions { SavedPlaceActions(place: place) }
@@ -266,7 +316,10 @@ private struct SavedRow: View {
             SavedPlaceActions(place: place)
             Button("Fill in the search box", systemImage: "arrow.up.left") { search.fill(place.p.searchResult) }
         }
-        .swipeActions { Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(place) }.tint(Palette.alertGround) }
+        .swipeActions {
+            Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(place) }
+                .tint(Palette.alertGround)
+        }
     }
 }
 
@@ -280,7 +333,10 @@ struct PlaceAttribution: View {
             Text("Places © OpenStreetMap contributors").foregroundStyle(.secondary).padding(.vertical, 10)
             if let photo {
                 Link(destination: photo.page) {
-                    Text("Photo: \(photo.name)").multilineTextAlignment(.leading).frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                    Text("Photo: \(photo.name)").multilineTextAlignment(.leading).frame(
+                        minHeight: 44,
+                        alignment: .leading
+                    ).contentShape(Rectangle())
                 }
                 .foregroundStyle(Palette.accentInk)
             }
@@ -291,7 +347,9 @@ struct PlaceAttribution: View {
 
 /// "Show more…" under a list.
 struct MoreRowStyle: PrimitiveButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(MoreRowLook()) }
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.felt().buttonStyle(MoreRowLook())
+    }
 }
 
 private struct MoreRowLook: ButtonStyle {
@@ -320,7 +378,9 @@ struct SearchPageScreen: View {
                 case .history: SearchHistoryScreen()
                 }
             }
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { search.page = nil } } }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { search.page = nil } }
+            }
         }
         .presentationDragIndicator(.visible)
     }

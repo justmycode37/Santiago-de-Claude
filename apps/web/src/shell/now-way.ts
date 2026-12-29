@@ -14,5 +14,7 @@ export function hideWay() {
 }
 
 export function showOnMap(p: HistoryPlace) {
-  showOnMapPlace(p, () => { if (currentSize() !== 'desktop') go('map'); });
+  showOnMapPlace(p, () => {
+    if (currentSize() !== 'desktop') go('map');
+  });
 }

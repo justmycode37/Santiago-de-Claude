@@ -1,23 +1,29 @@
 package app.omniroute.santiago.rendering.glass
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Test
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 class GlassPlanTest {
     private val w = 1080
     private val h = 2400
     private val dp = 2.75f
     /** The floating bar: 60 dp tall, 8 dp from the sides and the bottom, a full capsule. */
-    private val bar = GlassRegion(
-        left = 8 * dp, top = h - 8 * dp - 60 * dp, width = w - 16 * dp, height = 60 * dp,
-        radius = 30 * dp, density = dp, kind = GlassKind.BAR,
-    )
+    private val bar =
+        GlassRegion(
+            left = 8 * dp,
+            top = h - 8 * dp - 60 * dp,
+            width = w - 16 * dp,
+            height = 60 * dp,
+            radius = 30 * dp,
+            density = dp,
+            kind = GlassKind.BAR,
+        )
     private val card = GlassRegion(16 * dp, 300f, w - 32 * dp, 900f, 22 * dp, dp, GlassKind.CARD)
     private val pill = GlassRegion(w - 60 * dp, 200f, 44 * dp, 44 * dp, 22 * dp, dp, GlassKind.PILL)
 
@@ -79,33 +85,38 @@ class GlassPlanTest {
         return n
     }
 
-    @Test fun anEmptyListPlansNothing() {
+    @Test
+    fun anEmptyListPlansNothing() {
         val p = planned()
         assertEquals(0, p.count)
         assertEquals(0, p.areaWidth)
         assertEquals(0, p.areaHeight)
     }
 
-    @Test fun invisibleAndOffScreenRegionsAreLeftOut() {
-        val p = planned(
-            bar.copy(alpha = 0f),
-            bar.copy(width = 0f),
-            bar.copy(top = h + 10f),
-            bar.copy(left = -5000f),
-            bar.copy(left = Float.NaN),
-            pill,
-        )
+    @Test
+    fun invisibleAndOffScreenRegionsAreLeftOut() {
+        val p =
+            planned(
+                bar.copy(alpha = 0f),
+                bar.copy(width = 0f),
+                bar.copy(top = h + 10f),
+                bar.copy(left = -5000f),
+                bar.copy(left = Float.NaN),
+                pill,
+            )
         assertEquals(1, p.count)
         assertEquals(0, p.lane[0])
     }
 
-    @Test fun theBudgetIsEightRegions() {
+    @Test
+    fun theBudgetIsEightRegions() {
         val p = planned(*Array(20) { pill.copy(top = 100f + it * 10f) })
         assertEquals(GlassPlan.MAX_REGIONS, p.count)
         assertEquals(0xFFL, p.plannedMask()) // the first eight, and nothing past the budget
     }
 
-    @Test fun theMaskNamesExactlyTheRegionsThatAreDrawn() {
+    @Test
+    fun theMaskNamesExactlyTheRegionsThatAreDrawn() {
         // Index 1 is invisible and index 3 off the viewport: the frame draws 0, 2 and 4 and says so.
         val p = planned(bar, pill.copy(alpha = 0f), card, pill.copy(top = h + 10f), pill)
         assertEquals(3, p.count)
@@ -118,7 +129,8 @@ class GlassPlanTest {
         assertEquals(0L, planned().plannedMask())
     }
 
-    @Test fun theGeometryIsTheCallersOwn() {
+    @Test
+    fun theGeometryIsTheCallersOwn() {
         val p = planned(bar)
         val rect = vec(p, 0, GlassPlan.V_RECT)
         assertEquals(bar.left, rect[0], 0f)
@@ -135,12 +147,14 @@ class GlassPlanTest {
         assertEquals(1f, vec(planned(card), 0, GlassPlan.V_SHAPE)[3], 0f)
     }
 
-    @Test fun aRadiusNeverPassesHalfTheShorterSide() {
+    @Test
+    fun aRadiusNeverPassesHalfTheShorterSide() {
         val p = planned(pill.copy(radius = 999f))
         assertEquals(22 * dp, vec(p, 0, GlassPlan.V_SHAPE)[0], 1e-4f)
     }
 
-    @Test fun aTinySurfaceShrinksBevelAndRefractionTogether() {
+    @Test
+    fun aTinySurfaceShrinksBevelAndRefractionTogether() {
         val p = planned(pill.copy(width = 20f, height = 12f, radius = 6f))
         val bevel = vec(p, 0, GlassPlan.V_SHAPE)[1]
         val refraction = vec(p, 0, GlassPlan.V_LENS)[0]
@@ -148,7 +162,8 @@ class GlassPlanTest {
         assertEquals(GlassMaterial.DARK_BAR.antiBarcode, GlassMaterial.DARK_BAR.curve * refraction / bevel, 1e-3f)
     }
 
-    @Test fun barsAndPillsShareALaneAndCardsHaveTheirOwn() {
+    @Test
+    fun barsAndPillsShareALaneAndCardsHaveTheirOwn() {
         val p = planned(bar, card, pill)
         assertEquals(0, p.lane[0])
         assertEquals(1, p.lane[1])
@@ -170,7 +185,8 @@ class GlassPlanTest {
         }
     }
 
-    @Test fun theLiveStyleBlursPreDownsampledLanesAt420Dpi() {
+    @Test
+    fun theLiveStyleBlursPreDownsampledLanesAt420Dpi() {
         val d = 2.625f
         val pillBar = GlassRegion(8 * d, h - 68 * d, w - 16 * d, 60 * d, 30 * d, d, GlassKind.PILL)
         val sheet = GlassRegion(16 * d, 300f, w - 32 * d, 900f, 22 * d, d, GlassKind.CARD)
@@ -186,7 +202,11 @@ class GlassPlanTest {
             val s = p.laneStep[l]
             val k = p.laneSigma[l]
             // box + kernel + reconstruction = the spec's sigma (full-resolution px²)
-            assertEquals(sigma * sigma, (pre * pre - 1) / 12f + pre * pre * k * k + (s * s - 1) / 6f, 1e-3f * sigma * sigma)
+            assertEquals(
+                sigma * sigma,
+                (pre * pre - 1) / 12f + pre * pre * k * k + (s * s - 1) / 6f,
+                1e-3f * sigma * sigma,
+            )
             assertTrue(k >= GlassBlur.MIN_PRE_KERNEL)
             // step / pre = 2: every output sits on a texel boundary, so the taps have no centre; 1: on a texel's own
             assertEquals(s / pre == 2, p.laneHalf[l])
@@ -196,12 +216,14 @@ class GlassPlanTest {
         assertFalse(p.laneHalf[0])
         assertTrue(p.laneHalf[1])
         // At 420 dpi and every denser screen the bar stays on the 4 x 4 path, day and night.
-        for (style in listOf(GlassStyle.LIVE, GlassStyle.LIVE_LIGHT)) for (density in floatArrayOf(2.625f, 2.75f, 2.8125f, 3f, 3.5f, 4f)) {
+        for (style in listOf(GlassStyle.LIVE, GlassStyle.LIVE_LIGHT)) for (density in
+            floatArrayOf(2.625f, 2.75f, 2.8125f, 3f, 3.5f, 4f)) {
             assertEquals(4, GlassBlur.pre(GlassMaterial.of(GlassKind.BAR, style).blur * density))
         }
     }
 
-    @Test fun theBlurReadsAFractionOfWhatItUsedTo() {
+    @Test
+    fun theBlurReadsAFractionOfWhatItUsedTo() {
         val d = 2.625f
         val search = GlassRegion(12 * d, 48 * d, w - 24 * d, 56 * d, 28 * d, d, GlassKind.CARD)
         val fab = GlassRegion(w - 56 * d, 1500f, 44 * d, 44 * d, 22 * d, d, GlassKind.PILL)
@@ -217,7 +239,8 @@ class GlassPlanTest {
         assertTrue(blurReads(planned(medium, style = GlassStyle.LIVE)) * 5 <= formerMedium)
     }
 
-    @Test fun aLaneThatFrostsAgainGetsItsTapsBack() {
+    @Test
+    fun aLaneThatFrostsAgainGetsItsTapsBack() {
         val p = GlassPlan()
         p.plan(listOf(bar), 0, 0, w, h, GlassStyle.DARK, false)
         val center = p.laneCenter[0]
@@ -230,7 +253,8 @@ class GlassPlanTest {
         for (i in 0 until 2 * p.lanePairs[0]) assertEquals(taps[i], p.taps[i], 0f)
     }
 
-    @Test fun overlappingRegionsOfOneLaneBlurOnceAsTheirBoundingRectangle() {
+    @Test
+    fun overlappingRegionsOfOneLaneBlurOnceAsTheirBoundingRectangle() {
         val a = pill.copy(top = 1500f)
         val b = pill.copy(top = 1500f + 56 * dp)
         val c = pill.copy(top = 1500f + 112 * dp)
@@ -259,7 +283,9 @@ class GlassPlanTest {
             for (k in 0 until 2) {
                 val clamp = vec(p, k, GlassPlan.V_BLUR_CLAMP)
                 assertTrue(clamp[0] >= (p.frost[0] + 0.5f) * s - 1e-3f && clamp[2] <= (p.frost[2] - 0.5f) * s + 1e-3f)
-                assertTrue(clamp[1] >= h - (p.frost[3] - 0.5f) * s - 1e-3f && clamp[3] <= h - (p.frost[1] + 0.5f) * s + 1e-3f)
+                assertTrue(
+                    clamp[1] >= h - (p.frost[3] - 0.5f) * s - 1e-3f && clamp[3] <= h - (p.frost[1] + 0.5f) * s + 1e-3f,
+                )
             }
             // A chain merges as a whole.
             val chain = planned(a, b, c, style = style)
@@ -270,7 +296,8 @@ class GlassPlanTest {
         }
     }
 
-    @Test fun distantRegionsAndOtherLanesBlurApart() {
+    @Test
+    fun distantRegionsAndOtherLanesBlurApart() {
         val p = planned(pill.copy(left = 20f, top = 200f), pill.copy(top = 2000f), card)
         assertTrue(p.blurs[0] && p.blurs[1] && p.blurs[2])
         // A pill on a card overlaps it, but the two blur differently and never share.
@@ -283,7 +310,8 @@ class GlassPlanTest {
         assertFalse(clear.blurs[0] || clear.blurs[1])
     }
 
-    @Test fun thePreDownsampleAveragesExactlyItsOwnCapturedPixels() {
+    @Test
+    fun thePreDownsampleAveragesExactlyItsOwnCapturedPixels() {
         for (msaa in listOf(false, true)) {
             for (style in listOf(GlassStyle.DARK, GlassStyle.LIVE)) {
                 val edge = pill.copy(left = w - 44 * dp + 3f, top = h - 44 * dp + 5f) // past the right and bottom edges
@@ -325,7 +353,8 @@ class GlassPlanTest {
         }
     }
 
-    @Test fun theBarAtTheBottomOfTheScreenIsAtTheBottomOfTheFramebuffer() {
+    @Test
+    fun theBarAtTheBottomOfTheScreenIsAtTheBottomOfTheFramebuffer() {
         val p = planned(bar)
         // GL counts rows from the bottom: the bar's padded backdrop starts at row 0.
         assertEquals(0, p.capture[1])
@@ -336,11 +365,16 @@ class GlassPlanTest {
         assertEquals(w, p.capture[2])
     }
 
-    @Test fun eachPassReadsWhatThePreviousOneWrote() {
-        val cases = listOf(
-            card to GlassStyle.DARK, bar to GlassStyle.DARK, card to GlassStyle.LIVE, bar to GlassStyle.LIVE,
-            bar.copy(density = 1f) to GlassStyle.CLEAR_DARK, // 1.4 px: no pre-downsample
-        )
+    @Test
+    fun eachPassReadsWhatThePreviousOneWrote() {
+        val cases =
+            listOf(
+                card to GlassStyle.DARK,
+                bar to GlassStyle.DARK,
+                card to GlassStyle.LIVE,
+                bar to GlassStyle.LIVE,
+                bar.copy(density = 1f) to GlassStyle.CLEAR_DARK, // 1.4 px: no pre-downsample
+            )
         var unreduced = 0
         for ((region, style) in cases) {
             val p = planned(region, style = style)
@@ -375,7 +409,8 @@ class GlassPlanTest {
         assertEquals(1, unreduced)
     }
 
-    @Test fun aScreenPointReadsItsOwnFramebufferPixel() {
+    @Test
+    fun aScreenPointReadsItsOwnFramebufferPixel() {
         val p = planned(card, bar)
         val out = FloatArray(2)
         for (k in 0 until p.count) {
@@ -391,12 +426,18 @@ class GlassPlanTest {
         assertEquals(h - 0.5f, out[1] + p.originY, 1e-2f)
     }
 
-    @Test fun theCaptureAreaIsTheUnionOfTheCopies() {
+    @Test
+    fun theCaptureAreaIsTheUnionOfTheCopies() {
         val p = planned(bar, pill)
-        var x0 = Int.MAX_VALUE; var y0 = Int.MAX_VALUE; var x1 = 0; var y1 = 0
+        var x0 = Int.MAX_VALUE
+        var y0 = Int.MAX_VALUE
+        var x1 = 0
+        var y1 = 0
         for (k in 0 until p.count) {
-            x0 = minOf(x0, p.capture[k * 4]); y0 = minOf(y0, p.capture[k * 4 + 1])
-            x1 = maxOf(x1, p.capture[k * 4 + 2]); y1 = maxOf(y1, p.capture[k * 4 + 3])
+            x0 = minOf(x0, p.capture[k * 4])
+            y0 = minOf(y0, p.capture[k * 4 + 1])
+            x1 = maxOf(x1, p.capture[k * 4 + 2])
+            y1 = maxOf(y1, p.capture[k * 4 + 3])
         }
         assertEquals(x0, p.originX)
         assertEquals(y0, p.originY)
@@ -405,7 +446,8 @@ class GlassPlanTest {
         assertTrue(p.areaWidth <= w && p.areaHeight <= h)
     }
 
-    @Test fun aMultisampledFramebufferKeepsEveryCopyInPlace() {
+    @Test
+    fun aMultisampledFramebufferKeepsEveryCopyInPlace() {
         val p = planned(pill, msaa = true)
         // ES 3.0 resolves only between identical rectangles: capture texel = framebuffer pixel.
         assertEquals(0, p.originX)
@@ -414,7 +456,8 @@ class GlassPlanTest {
         assertEquals(p.capture[3], p.areaHeight)
     }
 
-    @Test fun theQuadCoversTheSurfaceAndEveryVisibleShadowPixel() {
+    @Test
+    fun theQuadCoversTheSurfaceAndEveryVisibleShadowPixel() {
         val n = FloatArray(2)
         val cutoff = GlassPlan.SHADOW_CUTOFF
         for (style in listOf(GlassStyle.DARK, GlassStyle.LIVE, GlassStyle.LIGHT, GlassStyle.LIVE_LIGHT)) {
@@ -464,13 +507,18 @@ class GlassPlanTest {
         }
     }
 
-    @Test fun aFabsQuadNoLongerDrawsItsInvisibleShadowTail() {
+    @Test
+    fun aFabsQuadNoLongerDrawsItsInvisibleShadowTail() {
         val p = planned(pill)
         val q = vec(p, 0, GlassPlan.V_QUAD)
         val quad = (q[2] - q[0]) / 2f * w * ((q[3] - q[1]) / 2f * h)
         // The former quad: 3 sigmas plus the offset on every side.
         val m = GlassMaterial.DARK_BAR
-        val reach = max(3f * 0.5f * m.shadowBlur * dp + m.shadowOffset * dp, 3f * 0.5f * m.contactBlur * dp + m.contactOffset * dp) + 1f
+        val reach =
+            max(
+                3f * 0.5f * m.shadowBlur * dp + m.shadowOffset * dp,
+                3f * 0.5f * m.contactBlur * dp + m.contactOffset * dp,
+            ) + 1f
         val former = (pill.width + 2f * reach) * (pill.height + 2f * reach)
         assertTrue(quad <= 0.65f * former)
         // A shadow pushed down needs less room above the surface than below it.
@@ -484,7 +532,8 @@ class GlassPlanTest {
         assertEquals(0f, GlassPlan.shadowReach(0.2f, Float.NaN), 0f)
     }
 
-    @Test fun clampBoxesStayOrderedAtTheScreensEdges() {
+    @Test
+    fun clampBoxesStayOrderedAtTheScreensEdges() {
         val corner = pill.copy(left = -30f, top = -30f, width = 40f, height = 40f, radius = 20f)
         val p = planned(corner)
         assertEquals(1, p.count)
@@ -496,7 +545,8 @@ class GlassPlanTest {
         assertTrue(p.capture[0] >= 0 && p.capture[3] <= h)
     }
 
-    @Test fun pureClearGlassReadsOnlyTheCapture() {
+    @Test
+    fun pureClearGlassReadsOnlyTheCapture() {
         val p = planned(bar, style = GlassStyle(blurScale = 0f, tintScale = 0f))
         assertTrue(!p.laneFrosted[0])
         assertEquals(0f, vec(p, 0, GlassPlan.V_MIX)[3], 0f)
@@ -507,7 +557,8 @@ class GlassPlanTest {
         assertEquals(0f, vec(p, 0, GlassPlan.V_TONE2)[3], 0f)
     }
 
-    @Test fun theStyleReachesTheShader() {
+    @Test
+    fun theStyleReachesTheShader() {
         val p = planned(bar, style = GlassStyle.LIGHT)
         assertEquals(1f, vec(p, 0, GlassPlan.V_TONE)[3], 0f)
         val dark = planned(bar.copy(alpha = 0.5f, press = 2f))
@@ -516,9 +567,22 @@ class GlassPlanTest {
         assertEquals(1f, vec(dark, 0, GlassPlan.V_LENS)[3], 0f) // press is clamped to 0..1
     }
 
-    @Test fun aPressOnTheBarRaisesOneTabAndLeavesTheNextAlone() {
+    @Test
+    fun aPressOnTheBarRaisesOneTabAndLeavesTheNextAlone() {
         val d = 2.625f
-        val tabs = GlassRegion(100f, 2000f, 304 * d, 60 * d, 30 * d, d, GlassKind.BAR, press = 1f, focusX = 1f / 6f, focusY = 0.25f)
+        val tabs =
+            GlassRegion(
+                100f,
+                2000f,
+                304 * d,
+                60 * d,
+                30 * d,
+                d,
+                GlassKind.BAR,
+                press = 1f,
+                focusX = 1f / 6f,
+                focusY = 0.25f,
+            )
         val press = vec(planned(tabs, style = GlassStyle.LIVE), 0, GlassPlan.V_PRESS)
         assertEquals(tabs.left + tabs.width / 6f, press[0], 1e-2f)
         assertEquals(tabs.top + tabs.height / 4f, press[1], 1e-2f)
@@ -530,7 +594,8 @@ class GlassPlanTest {
         assertTrue(GlassOptics.pressTouch(30f * d * press[3], 1f) in 0.2f..0.5f)
     }
 
-    @Test fun aPressOnAPillKeepsItsSizeAsThePillGrows() {
+    @Test
+    fun aPressOnAPillKeepsItsSizeAsThePillGrows() {
         val d = 2.625f
         val search = GlassRegion(40f, 200f, 330 * d, 46 * d, 23 * d, d, GlassKind.PILL, press = 1f)
         val small = vec(planned(search, style = GlassStyle.LIVE), 0, GlassPlan.V_PRESS)
@@ -546,7 +611,8 @@ class GlassPlanTest {
         }
     }
 
-    @Test fun onlyBarsAndPillsHaveAFocus() {
+    @Test
+    fun onlyBarsAndPillsHaveAFocus() {
         val p = planned(card.copy(press = 1f, focusX = 0.1f), style = GlassStyle.LIVE)
         assertEquals(0f, vec(p, 0, GlassPlan.V_PRESS)[2], 0f)
         assertEquals(0f, vec(p, 0, GlassPlan.V_PRESS)[3], 0f)
@@ -565,7 +631,8 @@ class GlassPlanTest {
         }
     }
 
-    @Test fun aPressAsksForNoMoreOfTheMapThanTheGlassAtRest() {
+    @Test
+    fun aPressAsksForNoMoreOfTheMapThanTheGlassAtRest() {
         for (region in listOf(bar, pill)) {
             val rest = planned(region, style = GlassStyle.LIVE)
             val pressed = planned(region.copy(press = 1f, focusX = 0f, focusY = 1f), style = GlassStyle.LIVE)
@@ -584,7 +651,8 @@ class GlassPlanTest {
         }
     }
 
-    @Test fun theHorizontalPassSamplesTheCentreOfItsDownsampledTexel() {
+    @Test
+    fun theHorizontalPassSamplesTheCentreOfItsDownsampledTexel() {
         val i = 30
         val j = 40
         // Pre-downsampled: tmp texel (i, r) -> small point ((i + 0.5) * step / pre, r + 0.5), whose centre is the
@@ -611,7 +679,8 @@ class GlassPlanTest {
         assertEquals(j + 0.5f - q.originY, ((j + 0.5f) * mq[1] + mq[3]) * q.areaHeight, 1e-2f)
     }
 
-    @Test fun identicalFramesSkipReplanningAndRebindingAndInvalidationIsExact() {
+    @Test
+    fun identicalFramesSkipReplanningAndRebindingAndInvalidationIsExact() {
         val p = GlassPlan()
         val list = listOf(bar, pill)
         p.plan(list, 0, 0, w, h, GlassStyle.LIVE, false)
@@ -640,9 +709,15 @@ class GlassPlanTest {
         }
         assertReplan("press") { p.plan(listOf(bar.copy(press = 0.5f), pill), 0, 0, w, h, GlassStyle.LIVE, false) }
         assertReplan("style") { p.plan(listOf(bar.copy(press = 0.5f), pill), 0, 0, w, h, GlassStyle.LIVE_LIGHT, false) }
-        assertReplan("viewport origin") { p.plan(listOf(bar.copy(press = 0.5f), pill), 4, 0, w, h, GlassStyle.LIVE_LIGHT, false) }
-        assertReplan("viewport size") { p.plan(listOf(bar.copy(press = 0.5f), pill), 4, 0, w - 10, h, GlassStyle.LIVE_LIGHT, false) }
-        assertReplan("msaa") { p.plan(listOf(bar.copy(press = 0.5f), pill), 4, 0, w - 10, h, GlassStyle.LIVE_LIGHT, true) }
+        assertReplan("viewport origin") {
+            p.plan(listOf(bar.copy(press = 0.5f), pill), 4, 0, w, h, GlassStyle.LIVE_LIGHT, false)
+        }
+        assertReplan("viewport size") {
+            p.plan(listOf(bar.copy(press = 0.5f), pill), 4, 0, w - 10, h, GlassStyle.LIVE_LIGHT, false)
+        }
+        assertReplan("msaa") {
+            p.plan(listOf(bar.copy(press = 0.5f), pill), 4, 0, w - 10, h, GlassStyle.LIVE_LIGHT, true)
+        }
         assertReplan("empty viewport") { p.plan(list, 0, 0, 0, h, GlassStyle.LIVE, false) }
         assertEquals(0, p.count)
         assertEquals(0, p.blitCount)
@@ -661,15 +736,17 @@ class GlassPlanTest {
         assertEquals(100f, outShifted[1], 1e-2f)
     }
 
-    @Test fun cachedShadowReachMatchesFreshPlanAcrossPressAlphaAndStyleChanges() {
+    @Test
+    fun cachedShadowReachMatchesFreshPlanAcrossPressAlphaAndStyleChanges() {
         val reused = GlassPlan()
-        val cases = listOf(
-            listOf(bar, pill) to GlassStyle.LIVE,
-            listOf(bar.copy(press = 1f), pill.copy(alpha = 0.4f)) to GlassStyle.LIVE,
-            listOf(bar.copy(alpha = 0.4f), pill.copy(alpha = 1f), card) to GlassStyle.LIVE,
-            listOf(bar, card) to GlassStyle.LIVE_LIGHT,
-            listOf(bar.copy(density = 3.5f), card.copy(density = 3.5f)) to GlassStyle.DARK,
-        )
+        val cases =
+            listOf(
+                listOf(bar, pill) to GlassStyle.LIVE,
+                listOf(bar.copy(press = 1f), pill.copy(alpha = 0.4f)) to GlassStyle.LIVE,
+                listOf(bar.copy(alpha = 0.4f), pill.copy(alpha = 1f), card) to GlassStyle.LIVE,
+                listOf(bar, card) to GlassStyle.LIVE_LIGHT,
+                listOf(bar.copy(density = 3.5f), card.copy(density = 3.5f)) to GlassStyle.DARK,
+            )
         for ((regs, st) in cases) {
             reused.plan(regs, 0, 0, w, h, st, false)
             val fresh = GlassPlan().also { it.plan(regs, 0, 0, w, h, st, false) }
@@ -682,7 +759,8 @@ class GlassPlanTest {
         }
     }
 
-    @Test fun overlappingCrossLaneCapturesMergeWithoutAddingPixels() {
+    @Test
+    fun overlappingCrossLaneCapturesMergeWithoutAddingPixels() {
         // BAR (lane 0) at bottom + CARD (lane 1) right above it: different blur lanes, overlapping capture pads.
         val lowCard = GlassRegion(16 * dp, h - 396 * dp, w - 32 * dp, 320 * dp, 22 * dp, dp, GlassKind.CARD)
         val p = planned(bar, lowCard, style = GlassStyle.LIVE)
@@ -697,9 +775,13 @@ class GlassPlanTest {
             var covered = false
             for (i in 0 until p.blitCount) {
                 val b = i * 4
-                if (p.blits[b] <= p.capture[c] && p.blits[b + 1] <= p.capture[c + 1] &&
-                    p.blits[b + 2] >= p.capture[c + 2] && p.blits[b + 3] >= p.capture[c + 3]
-                ) covered = true
+                if (
+                    p.blits[b] <= p.capture[c] &&
+                        p.blits[b + 1] <= p.capture[c + 1] &&
+                        p.blits[b + 2] >= p.capture[c + 2] &&
+                        p.blits[b + 3] >= p.capture[c + 3]
+                )
+                    covered = true
             }
             assertTrue("region $k covered by blits", covered)
         }
@@ -708,7 +790,8 @@ class GlassPlanTest {
         assertEquals(2, distant.blitCount)
     }
 
-    @Test fun shadowInnerHoleStaysStrictlyInsideTheOpaqueSurfaceAndOverlapIsTracked() {
+    @Test
+    fun shadowInnerHoleStaysStrictlyInsideTheOpaqueSurfaceAndOverlapIsTracked() {
         val n = FloatArray(2)
         for (region in listOf(bar, card, pill, pill.copy(width = 16f, height = 16f, radius = 8f))) {
             val p = planned(region, style = GlassStyle.LIVE)
@@ -750,7 +833,8 @@ class GlassPlanTest {
         val button = GlassRegion(40f, 1200f, 44 * dp, 44 * dp, 22 * dp, dp, GlassKind.PILL)
         val reach = shadowReach(planned(button, style = GlassStyle.LIVE), 0, button)
         assertTrue("$reach", reach > 4f)
-        fun beside(gap: Float) = planned(button, button.copy(left = button.left + button.width + gap), style = GlassStyle.LIVE)
+        fun beside(gap: Float) =
+            planned(button, button.copy(left = button.left + button.width + gap), style = GlassStyle.LIVE)
         // Far apart, and shadows that only meet each other: one run.
         assertEquals(2, beside(3 * reach).runEnd(0))
         assertEquals(2, beside(1.5f * reach).runEnd(0))

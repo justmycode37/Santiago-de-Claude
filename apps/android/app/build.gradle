@@ -11,15 +11,30 @@ def revision = providers.gradleProperty('santiagoRevision').getOrElse('local')
 def singleAbi = providers.gradleProperty('santiagoAbi').orNull
 def localSigning = providers.gradleProperty('santiagoLocalSigning').getOrElse('false').toBoolean()
 def generatedAssets = layout.buildDirectory.dir('santiagoAssets')
-// "Santiago Test" (the build type `own`) asks this engine; no other build reads it (apps/android/README.md).
-def ownEngine = providers.gradleProperty('santiagoEngine').getOrElse('').replaceAll('/+$', '')
-if (!(ownEngine ==~ /https:\/\/[a-z0-9.-]+(:\d+)?/)) ownEngine = ''
-def ownAssets = layout.buildDirectory.dir('santiagoOwnAssets')
+// The server, the same for all three apps.
+def server = new groovy.json.JsonSlurper()
+    .parseText(providers.fileContents(layout.projectDirectory.file('../../../shared/server.json')).asText.get()).engine
+// Another engine, for developers: only a debug build asks it (apps/android/README.md).
+def otherEngine = providers.gradleProperty('santiagoEngine').orNull?.replaceAll('/+$', '')
+if (otherEngine != null && !(otherEngine ==~ /https:\/\/[a-z0-9.-]+(:\d+)?/)) {
+    throw new GradleException('-PsantiagoEngine is an address such as https://host:port')
+}
+// What a build asks.
+def asks = { build, String engine -> build.buildConfigField 'String', 'ENGINE', "\"${engine}\"" }
+// tools/build-engine.sh builds both release ABIs. Keep 32-bit debug builds available for development.
+def engineLibraries = file('../engine')
+def supportedAbis = ['arm64-v8a', 'x86_64']
+def allAbis = supportedAbis + ['armeabi-v7a', 'x86']
+if (singleAbi != null && !(singleAbi in allAbis)) throw new GradleException('Unsupported ABI')
+def debugAbis = singleAbi == null ? allAbis : [singleAbi]
+def releaseAbis = singleAbi == null ? supportedAbis : [singleAbi]
+def engineAbis = supportedAbis.findAll { new File(engineLibraries, "$it/libkante_client.a").isFile() }
+def otherAssets = layout.buildDirectory.dir('santiagoOtherAssets')
 
 android {
     namespace = 'app.omniroute.santiago'
     compileSdk = 37
-    // The map's custom layer host (src/main/cpp) is the only native code built here.
+    // The map's custom layer host and the way into the engine's library (src/main/cpp).
     ndkVersion = '28.2.13676358'
     defaultConfig {
         applicationId = 'app.omniroute.santiago'
@@ -27,15 +42,12 @@ android {
         targetSdk = 34
         versionCode = buildNumber
         versionName = "0.3.${buildNumber}-${revision}"
-        buildConfigField 'String', 'ENGINE', '"https://kante.omniroute.app"'
-        manifestPlaceholders.shareHost = 'kante.omniroute.app'
+        asks(it, server)
+        testApplicationId = 'app.omniroute.santiago.androidtest'
         testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
-        if (singleAbi != null) {
-            if (!(singleAbi in ['arm64-v8a', 'x86_64', 'armeabi-v7a', 'x86'])) throw new GradleException('Unsupported ABI')
-            ndk { abiFilters += singleAbi }
-        }
         externalNativeBuild {
-            cmake { arguments '-DANDROID_STL=c++_static' }
+            // (KANTE_ABIS is only there so that CMake looks again when a library was added)
+            cmake { arguments '-DANDROID_STL=c++_static', "-DKANTE_ENGINE=${engineLibraries.absolutePath.replace('\\', '/')}", "-DKANTE_ABIS=${engineAbis.join('+')}" }
         }
     }
     buildFeatures {
@@ -61,32 +73,48 @@ android {
         resources.excludes += ['META-INF/AL2.0', 'META-INF/LGPL2.1']
     }
     buildTypes {
+        debug {
+            ndk { abiFilters += debugAbis }
+            if (otherEngine) asks(it, otherEngine)
+        }
         release {
+            ndk { abiFilters += releaseAbis }
+            externalNativeBuild.cmake.arguments '-DKANTE_REQUIRED=ON'
             if (localSigning) signingConfig = signingConfigs.debug
             minifyEnabled = true
             shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
-        own {
-            initWith release
-            matchingFallbacks = ['release']
-            applicationIdSuffix = '.test'
-            signingConfig = signingConfigs.debug
-            buildConfigField 'String', 'ENGINE', "\"${ownEngine}\""
-            manifestPlaceholders.shareHost = ownEngine ? new URI(ownEngine).host : ''
-        }
     }
-    sourceSets.own.assets.srcDir ownAssets.get().asFile
+    if (otherEngine) sourceSets.debug.assets.srcDir otherAssets.get().asFile
     testOptions.unitTests.includeAndroidResources = true
     testOptions.unitTests.all {
         maxHeapSize = '2g'
-        // (read by ExampleTripsTest: where only these change, it is to run again)
+        inputs.file(rootProject.file('../../shared/server.json')).withPropertyName('server').withPathSensitivity(PathSensitivity.RELATIVE)
+        // (read by ExampleTripsTest and ExampleFaresTest: where only these change, it is to run again)
         inputs.dir(rootProject.file('../../shared/example-trips')).withPropertyName('exampleTrips').withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.dir(rootProject.file('../../shared/example-fares')).withPropertyName('exampleFares').withPathSensitivity(PathSensitivity.RELATIVE)
+        // (the camera's tests: what was read on signs, and the rules all apps share, which answer in kante/SharedRules.kt)
+        inputs.dir(rootProject.file('../../shared/ar-cases')).withPropertyName('arCases').withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.files(['rules', 'sight', 'fares', 'text', 'share'].collect { rootProject.file("../../engine/rust/crates/$it/src") }).withPropertyName('sharedRules').withPathSensitivity(PathSensitivity.RELATIVE)
         // (GitHub's machines are refused by Maven's own server now and then: .github/workflows/android.yml names a mirror)
         systemProperty 'robolectric.dependency.repo.url', providers.gradleProperty('santiagoMaven').getOrElse('https://repo.maven.apache.org/maven2')
         maxParallelForks = providers.gradleProperty('santiagoTestForks').getOrElse('1').toInteger()
         if (providers.gradleProperty('santiagoScreens').isPresent()) {
             systemProperty 'santiago.uiDir', file('build/reports/screens').absolutePath
+        }
+    }
+}
+
+// Check only the variant being built, so a missing release library never blocks debug or project sync.
+[Debug: debugAbis, Release: releaseAbis].each { variant, abis ->
+    def missing = abis - engineAbis
+    if (!missing) return
+    tasks.matching { it.name == "pre${variant}Build" }.configureEach {
+        doFirst {
+            def message = "Missing Kante engine for ${missing.join(', ')}. apps/android/tools/build-engine.sh builds only ${supportedAbis.join(' and ')}."
+            if (variant == 'Release') throw new GradleException(message)
+            logger.warn("WARNING: $message Debug builds for these ABIs lack on-device planning, prices and camera recognition.")
         }
     }
 }
@@ -98,23 +126,20 @@ tasks.register('checkSantiagoAssets') {
         }
     }
 }
-// Classic asks the same engine: its config.js is the app's (tools/assets.mjs) with the address added.
-tasks.register('ownEngineConfig') {
-    inputs.property('engine', ownEngine)
+// Classic asks the developer's engine too: its config.js is the app's (tools/assets.mjs) with the address added.
+if (otherEngine) tasks.register('otherEngineConfig') {
+    inputs.property('engine', otherEngine)
     def appConfig = generatedAssets.get().file('public/config.js').asFile
     inputs.files(appConfig)
     dependsOn 'checkSantiagoAssets'
-    outputs.dir(ownAssets)
+    outputs.dir(otherAssets)
     doLast {
-        if (!ownEngine) {
-            throw new GradleException('Santiago Test needs the address of its engine: -PsantiagoEngine=https://host:port')
-        }
-        def config = ownAssets.get().file('public/config.js').asFile
+        def config = otherAssets.get().file('public/config.js').asFile
         config.parentFile.mkdirs()
-        config.text = appConfig.text + "window.APP_CONFIG.kanteUrl = '${ownEngine}';\n"
+        config.text = appConfig.text + "window.APP_CONFIG.kanteUrl = '${otherEngine}';\n"
     }
 }
-tasks.matching { it.name == 'preOwnBuild' }.configureEach { dependsOn 'ownEngineConfig' }
+if (otherEngine) tasks.matching { it.name == 'preDebugBuild' }.configureEach { dependsOn 'otherEngineConfig' }
 
 tasks.matching { it.name.startsWith('merge') && it.name.endsWith('Assets') }.configureEach {
     dependsOn 'checkSantiagoAssets'

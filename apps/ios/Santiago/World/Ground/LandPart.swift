@@ -44,7 +44,9 @@ final class LandPart: WorldPart, WorldGround {
     deinit { encoding?.cancel() }
 
     /// - Parameter pictures: bytes for the ground's pictures: 64 MB on phones with 6 GB or more (they say a little less), 48 on others
-    init(pictures: Int = ProcessInfo.processInfo.physicalMemory > 5_300_000_000 ? 64 << 20 : 48 << 20) { picture = GroundPicture(memory: pictures) }
+    init(pictures: Int = ProcessInfo.processInfo.physicalMemory > 5_300_000_000 ? 64 << 20 : 48 << 20) {
+        picture = GroundPicture(memory: pictures)
+    }
 
     var isThere: Bool { !tree.runs.isEmpty }
     /// Whether `build(_:)` precomputed both `land-gpu` and `ground-page` cache versions off-main (exposed for tests).
@@ -85,14 +87,20 @@ final class LandPart: WorldPart, WorldGround {
     }
     /// How far the land that is drawn may be from the finest that is there: metres for each metre from the eye.
     private(set) var slack = 0.0
-    func height(at p: CLLocationCoordinate2D) -> Double? { store.height(at: p) }
+    func height(at p: CLLocationCoordinate2D) -> Double? {
+        store.height(at: p)
+    }
     var version: Int { store.version }
     var heights: WorldHeights { WorldHeights { [slots = store.slots] in LandStore.height(at: $0, slots) } }
-    func off(at p: CLLocationCoordinate2D) -> Double? { store.off(at: p) }
+    func off(at p: CLLocationCoordinate2D) -> Double? {
+        store.off(at: p)
+    }
     func heightRange(west: Double, south: Double, east: Double, north: Double) -> (low: Double, high: Double)? {
         store.heightRange(west: west, south: south, east: east, north: north)
     }
-    func cellHeights(west: Double, south: Double, east: Double, north: Double) -> (low: Double, high: Double, isCoarse: Bool)? {
+    func cellHeights(west: Double, south: Double, east: Double,
+                     north: Double) -> (low: Double, high: Double, isCoarse: Bool)?
+    {
         store.cellHeights(west: west, south: south, east: east, north: north)
     }
 
@@ -109,7 +117,11 @@ final class LandPart: WorldPart, WorldGround {
         // (not waited for: `GroundPicture.getEncoder`)
         encoding = Task { [picture] in await picture.getEncoder(gpu) }
         let library = try await gpu.library(GroundShader.source + LandShader.source)
-        async let program = gpu.pipeline(library, "landVertex", "landFragment"), cut = gpu.pipeline(library, "landVertex", "landCut")
+        async let program = gpu.pipeline(library, "landVertex", "landFragment"), cut = gpu.pipeline(
+            library,
+            "landVertex",
+            "landCut"
+        )
         async let touched: () = picture.touch(gpu)
         (pipeline, self.cut) = try await (program, cut)
         await touched
@@ -127,7 +139,9 @@ final class LandPart: WorldPart, WorldGround {
             // (the feed keeps this: it would keep itself, and the memory of the graphics chip with it)
             source = feed.add(LandSource()) { [weak self, weak feed] key, blob in
                 guard let self else { return }
-                if let blob { store.put(key, blob, gpu, now: { ProcessInfo.processInfo.systemUptime }) { feed?.arrived() } } else { store.nothing(at: key) }
+                if let blob {
+                    store.put(key, blob, gpu, now: { ProcessInfo.processInfo.systemUptime }) { feed?.arrived() }
+                } else { store.nothing(at: key) }
             }
         }
         // Update the single first-look `isClear` terrain column under `frame.middle` so whichever target leaf covers
@@ -144,18 +158,31 @@ final class LandPart: WorldPart, WorldGround {
             feed.essentialLand = essentialLand
         }
         // (what is wanted changes slowly: asked ten times a second, or when something came or was marked absent; predict only on frames that actually ask)
-        let due = frame.time - asked > 0.1 || seen != store.version || seenEmpty != store.empty.count, isFull = frame.time - store.full < gpu.arena.pause
+        let due = frame.time - asked > 0.1 || seen != store.version || seenEmpty != store.empty.count,
+            isFull = frame.time - store.full < gpu.arena.pause
         let predicting = due && !isFull && !store.isEarlyFull
         if due, !isFull { store.joinAgain(gpu, now: { ProcessInfo.processInfo.systemUptime }) { feed.arrived() } }
         lastPredicted = predicting
         lastBlocked = isFull || store.isEarlyFull
         // (until a tunnel's front is there its opening is land: there is no hole to see the sky through while the fronts are built, on their way, or cannot be had)
         let tunnels = world.tunnels
-        tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting, essential: essentialLand,
-                    under: store.under, isOpen: { tunnels?.isOpen($0) ?? false })
+        tree.choose(
+            frame,
+            error: finest * world.quality.error / 2,
+            isLight: world.quality.isLight,
+            slots: store.slots,
+            empty: store.empty,
+            allowPredict: predicting,
+            essential: essentialLand,
+            under: store.under,
+            isOpen: { tunnels?.isOpen($0) ?? false }
+        )
         wishRects = nil
         // (only in the frames that ask: in between the list names levels that are left out for good. What was asked for in vain nobody waits for)
-        if predicting { isComing = tree.wishes.contains { w in source.map { !feed.hasFailed(TileQueue.Job(source: $0, key: w.key)) } ?? true } }
+        if predicting { isComing = tree.wishes.contains { w in source.map { !feed.hasFailed(TileQueue.Job(
+            source: $0,
+            key: w.key
+        )) } ?? true } }
         if due { around.choose(frame, slots: store.slots, empty: store.empty) }
         store.used(tree.visited, gpu.ring.frame)
         store.used(around.held.compactMap { store.slots[$0]?.place }, gpu.ring.frame)
@@ -166,7 +193,8 @@ final class LandPart: WorldPart, WorldGround {
             (asked, seen, seenEmpty) = (frame.time, store.version, store.empty.count)
             (askedEye, askedLook) = (frame.eye, frame.look)
             let list = isFull ? [] : tree.wishes.filter { !store.isComing($0.key) }, keys = Set(list.map(\.key))
-            let beside = isFull ? [] : around.wishes.filter { !keys.contains($0.key) && !store.isComing($0.key) }, besideKeys = Set(beside.map(\.key))
+            let beside = isFull ? [] : around.wishes.filter { !keys.contains($0.key) && !store.isComing($0.key) },
+                besideKeys = Set(beside.map(\.key))
             if keys != wanted || besideKeys != wantedAround || frame.time - told > 1 {
                 store.pruneEarly(keeping: Set(tree.wishes.map(\.key)).union(around.wishes.map(\.key)))
                 (wanted, wantedAround, told) = (keys, besideKeys, frame.time)
@@ -186,12 +214,16 @@ final class LandPart: WorldPart, WorldGround {
         // until real fine terrain heights settle (preventing transient coarse-height borderline network fetches on warm starts).
         feed.updateLocalLandState(storeBusy: store.isBusy, frame: gpu.ring.frame)
         // Never defer ground work on Frame 1, while page heights are still resolving (`knownLandVersion == nil`), or two consecutive frames.
-        let groundBusy = landAsked && !groundDeferred && !isFirstAsk && picture.knownLandVersion != nil && !feed.isLocalLandJustSettled
+        let groundBusy = landAsked && !groundDeferred && !isFirstAsk && picture.knownLandVersion != nil && !feed
+            .isLocalLandJustSettled
         groundDeferred = groundBusy || isFirstAsk
         let paints = picture.prepare(frame, world, store, isBusy: groundBusy)
         feed.isGroundBare = picture.isBare && world.sight.counts <= 0
         guard let room = gpu.ring.room(tree.places.count, of: LandPlace.self) else { return false }
-        tree.places.withUnsafeBufferPointer { if let from = $0.baseAddress { room.values.update(from: from, count: $0.count) } }
+        tree.places.withUnsafeBufferPointer { if let from = $0.baseAddress { room.values.update(
+            from: from,
+            count: $0.count
+        ) } }
         uniforms = room.offset
         innerSkirtRuns.removeAll(keepingCapacity: true)
         innerSkirtTriangles = 0
@@ -206,7 +238,14 @@ final class LandPart: WorldPart, WorldGround {
             for cut in tree.innerCuts {
                 guard cut.place < store.places.count, let place = store.places[cut.place],
                       let slot = store.slots[cut.key], slot.serial == cut.serial else { continue }
-                let cacheKey = InnerSkirtKey(serial: cut.serial, isVertical: cut.isVertical, cut: cut.cut, span0: cut.span0, span1: cut.span1, isClosed: cut.isClosed)
+                let cacheKey = InnerSkirtKey(
+                    serial: cut.serial,
+                    isVertical: cut.isVertical,
+                    cut: cut.cut,
+                    span0: cut.span0,
+                    span1: cut.span1,
+                    isClosed: cut.isClosed
+                )
                 let verts: [LandVertex]
                 if let cached = innerSkirtCache[cacheKey] {
                     verts = cached
@@ -214,11 +253,32 @@ final class LandPart: WorldPart, WorldGround {
                     let vertexCount = place.triangles / MemoryLayout<LandVertex>.stride
                     let indexBytes = place.corners * (place.short ? 2 : 4)
                     if vertexCount >= 3, place.corners >= 3, place.triangles + indexBytes <= place.slice.bytes {
-                        let vBuf = UnsafeBufferPointer(start: place.slice.contents.assumingMemoryBound(to: LandVertex.self), count: vertexCount)
-                        let iBuf = UnsafeRawBufferPointer(start: place.slice.contents + place.triangles, count: indexBytes)
-                        verts = LandMesh.innerSkirt(vertices: vBuf, indices: iBuf, short: place.short, indexCount: place.corners, parts: slot.parts,
-                                                    isVertical: cut.isVertical, cut: cut.cut, span0: cut.span0, span1: cut.span1, low: slot.low, range: slot.range,
-                                                    tubes: tubeIndex?.tubes(in: slot.rect, level: Int(slot.key.level)).map { $0.within(SIMD2(slot.rect.west, slot.rect.north), SIMD2(slot.rect.width, slot.rect.height)) } ?? [], isClosed: cut.isClosed)
+                        let vBuf = UnsafeBufferPointer(
+                            start: place.slice.contents.assumingMemoryBound(to: LandVertex.self),
+                            count: vertexCount
+                        )
+                        let iBuf = UnsafeRawBufferPointer(
+                            start: place.slice.contents + place.triangles,
+                            count: indexBytes
+                        )
+                        verts = LandMesh.innerSkirt(
+                            vertices: vBuf,
+                            indices: iBuf,
+                            short: place.short,
+                            indexCount: place.corners,
+                            parts: slot.parts,
+                            isVertical: cut.isVertical,
+                            cut: cut.cut,
+                            span0: cut.span0,
+                            span1: cut.span1,
+                            low: slot.low,
+                            range: slot.range,
+                            tubes: tubeIndex?.tubes(in: slot.rect, level: Int(slot.key.level)).map { $0.within(
+                                SIMD2(slot.rect.west, slot.rect.north),
+                                SIMD2(slot.rect.width, slot.rect.height)
+                            ) } ?? [],
+                            isClosed: cut.isClosed
+                        )
                     } else {
                         verts = []
                     }
@@ -246,7 +306,11 @@ final class LandPart: WorldPart, WorldGround {
                         }
                     }
                     if cursor > start {
-                        innerSkirtRuns.append(InnerSkirtRun(uniform: group.uniform, vertexOffset: start, vertexCount: cursor - start))
+                        innerSkirtRuns.append(InnerSkirtRun(
+                            uniform: group.uniform,
+                            vertexOffset: start,
+                            vertexCount: cursor - start
+                        ))
                     }
                 }
                 innerSkirtTriangles = cursor / 3
@@ -255,27 +319,52 @@ final class LandPart: WorldPart, WorldGround {
         world.triangles += tree.triangles + innerSkirtTriangles
         world.calls += tree.runs.count + innerSkirtRuns.count
         // (only for what was not asked for yet, or after moving since the last ask—including pans within the same coarse ancestor tile)
-        let movedSinceAsk = !askedEye.x.isNaN && (simd_distance(askedEye, frame.eye) > 1 || simd_dot(askedLook, frame.look) < 0.9999)
+        let movedSinceAsk = !askedEye.x.isNaN && (simd_distance(askedEye, frame.eye) > 1 || simd_dot(
+            askedLook,
+            frame.look
+        ) < 0.9999)
         if !due, !isFull {
             // (near the ground also when all that is seen is there: what is beside the picture is another now)
             if movedSinceAsk, !tree.wishes.isEmpty || frame.eye.z < LandAround.reach(frame) { world.soon(0.11) }
-            else if tree.wishes.contains(where: { !wanted.contains($0.key) && !wantedAncestors.contains($0.key) && !store.isComing($0.key) }) { world.soon(0.11) }
+            else if tree.wishes
+                .contains(where: {
+                    !wanted.contains($0.key) && !wantedAncestors.contains($0.key) && !store.isComing($0.key)
+                })
+            {
+                world.soon(0.11)
+            }
         }
         return paints || tree.moving
     }
 
-    func bind(_ encoder: any MTLRenderCommandEncoder) { if let world { picture.bind(encoder, world) } }
+    func bind(_ encoder: any MTLRenderCommandEncoder) {
+        if let world { picture.bind(encoder, world) }
+    }
     var pictures: GroundPictures { picture.isWhole ? .all : picture.isReady && !picture.isBare ? .most : .few }
 
-    func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) { picture.before(commands, frame, world) }
+    func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {
+        picture.before(
+            commands,
+            frame,
+            world
+        )
+    }
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
         guard pass == .solid, let pipeline, let cut, !tree.runs.isEmpty || !innerSkirtRuns.isEmpty else { return }
         // (first all that is whole, then the few tiles one looks into a station through)
-        for isCut in world.cut == nil ? [false] : [false, true] { runs(e, isCut ? cut : pipeline, frame, world) { isCut == ($0 && world.cut != nil) } }
+        for isCut in world
+            .cut == nil ? [false] :
+            [false, true] { runs(e, isCut ? cut : pipeline, frame, world) { isCut == ($0 && world.cut != nil) } }
     }
 
-    private func runs(_ e: any MTLRenderCommandEncoder, _ pipeline: any MTLRenderPipelineState, _ frame: WorldFrame, _ world: WorldContext, _ isOne: (Bool) -> Bool) {
+    private func runs(
+        _ e: any MTLRenderCommandEncoder,
+        _ pipeline: any MTLRenderPipelineState,
+        _ frame: WorldFrame,
+        _ world: WorldContext,
+        _ isOne: (Bool) -> Bool
+    ) {
         // (a place is told from the eye)
         func isMine(_ uniform: Int) -> Bool {
             let p = tree.places[uniform].place, west = Double(p.x) + frame.eye.x, north = Double(p.y) + frame.eye.y
@@ -292,8 +381,13 @@ final class LandPart: WorldPart, WorldGround {
                 e.setVertexBufferOffset(uniforms + r.uniform * MemoryLayout<LandPlace>.stride, index: 2)
                 e.setVertexBuffer(place.slice.buffer, offset: place.slice.offset, index: 3)
             }
-            e.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: place.short ? .uint16 : .uint32, indexBuffer: place.slice.buffer,
-                                    indexBufferOffset: place.slice.offset + place.triangles + r.first * (place.short ? 2 : 4))
+            e.drawIndexedPrimitives(
+                type: .triangle,
+                indexCount: r.count,
+                indexType: place.short ? .uint16 : .uint32,
+                indexBuffer: place.slice.buffer,
+                indexBufferOffset: place.slice.offset + place.triangles + r.first * (place.short ? 2 : 4)
+            )
         }
         if !innerSkirtRuns.isEmpty {
             e.setVertexBuffer(world.gpu.ring.buffer, offset: innerSkirtBufferOffset, index: 3)
@@ -312,9 +406,18 @@ final class LandPart: WorldPart, WorldGround {
     }
 
     var isReady: Bool { picture.isReady }
-    var isAtWork: Bool { store.isBusy || picture.isAtWork }
+    /// (also land that is there and has not come in yet: its picture may stand still until its turn, and is not the last one)
+    var isAtWork: Bool { store.isBusy || tree.moving || picture.isAtWork }
     var isBare: Bool { picture.isBare }
-    func makeRoom(_ bytes: Int) { if let gpu { store.makeRoom(bytes, gpu) } }
+    func makeRoom(_ bytes: Int) {
+        if let gpu { store.makeRoom(bytes, gpu) }
+    }
 
-    var numbers: (tiles: Int, triangles: Int, draws: Int, bytes: Int, strain: Double) { (tree.tiles, tree.triangles + innerSkirtTriangles, tree.runs.count + innerSkirtRuns.count, store.bytes, tree.strain) }
+    var numbers: (tiles: Int, triangles: Int, draws: Int, bytes: Int, strain: Double) { (
+        tree.tiles,
+        tree.triangles + innerSkirtTriangles,
+        tree.runs.count + innerSkirtRuns.count,
+        store.bytes,
+        tree.strain
+    ) }
 }

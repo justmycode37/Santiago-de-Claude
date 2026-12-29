@@ -1,14 +1,14 @@
 package app.omniroute.santiago.bridges
 
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.hypot
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.hypot
 
 /**
  * Switzerland's measured bridge decks, as the web app's `bridges/` holds them (built by tools/build_bridges.py from
@@ -18,7 +18,11 @@ import kotlin.math.hypot
 
 /** How a bridge is built (OSM `bridge:structure`), as the web draws it (src/bridge-shapes.ts). */
 enum class BridgeStructure(val key: String) {
-    BEAM("beam"), ARCH("arch"), TRUSS("truss"), SUSPENSION("suspension"), CABLE_STAYED("cable-stayed");
+    BEAM("beam"),
+    ARCH("arch"),
+    TRUSS("truss"),
+    SUSPENSION("suspension"),
+    CABLE_STAYED("cable-stayed");
 
     companion object {
         fun of(key: String?): BridgeStructure? = entries.firstOrNull { it.key == key }
@@ -27,8 +31,8 @@ enum class BridgeStructure(val key: String) {
 
 /**
  * One measured bridge: its deck line from end A to end B, [deck] the measured deck height (m over the sea, swissTLM3D,
- * not exaggerated) at each point, [along] metres along it at each point. [structure] null where OSM does not say
- * (drawn as a beam bridge on piers, as on the web).
+ * not exaggerated) at each point, [along] metres along it at each point. [structure] null where OSM does not say (drawn
+ * as a beam bridge on piers, as on the web).
  */
 class RealBridge(
     val id: Int,
@@ -40,24 +44,38 @@ class RealBridge(
     val deck: DoubleArray,
     val along: DoubleArray,
 ) {
-    val size get() = lon.size
-    val length get() = along[along.size - 1]
-    val rail get() = cls == "rail"
-    val west get() = lon.min()
-    val east get() = lon.max()
-    val south get() = lat.min()
-    val north get() = lat.max()
+    val size
+        get() = lon.size
+
+    val length
+        get() = along[along.size - 1]
+
+    val rail
+        get() = cls == "rail"
+
+    val west
+        get() = lon.min()
+
+    val east
+        get() = lon.max()
+
+    val south
+        get() = lat.min()
+
+    val north
+        get() = lat.max()
 
     /** The deck height (m) s m along it, clamped to its ends. */
     fun deckAt(s: Double): Double = interp(along, deck, s)
 }
 
 /** Deck widths (m) as the web's widthOf(): a railway's 5 m, a road's (class `road`, ROAD_HALF's default 2.5) 6 m. */
-fun deckWidth(cls: String): Double = when (cls) {
-    "rail" -> 5.0
-    "transit" -> 4.0
-    else -> 2 * 2.5 + 1
-}
+fun deckWidth(cls: String): Double =
+    when (cls) {
+        "rail" -> 5.0
+        "transit" -> 4.0
+        else -> 2 * 2.5 + 1
+    }
 
 /** Reads bridges/index.json and bridges/12-x-y.json. Malformed input never throws: it reads as null or is skipped. */
 object BridgeCodec {
@@ -99,11 +117,12 @@ object BridgeCodec {
         return out
     }
 
-    private fun parse(bytes: ByteArray) = try {
-        json.parseToJsonElement(bytes.decodeToString())
-    } catch (_: Exception) {
-        null
-    }
+    private fun parse(bytes: ByteArray) =
+        try {
+            json.parseToJsonElement(bytes.decodeToString())
+        } catch (_: Exception) {
+            null
+        }
 
     /** One bridge: `p` holds deltas of lon·1e6, lat·1e6 and height·10, from a first absolute point (decodeBridges). */
     private fun bridge(o: JsonObject): RealBridge? {
@@ -114,18 +133,27 @@ object BridgeCodec {
         val p = o["p"] as? JsonArray ?: return null
         val n = minOf(p.size / 3, MAX_POINTS)
         if (n < 2) return null
-        val lon = DoubleArray(n); val lat = DoubleArray(n); val h = DoubleArray(n)
-        var x = 0.0; var y = 0.0; var z = 0.0
+        val lon = DoubleArray(n)
+        val lat = DoubleArray(n)
+        val h = DoubleArray(n)
+        var x = 0.0
+        var y = 0.0
+        var z = 0.0
         var m = 0
         for (k in 0 until n) {
             x += num(p[3 * k]) ?: return null
             y += num(p[3 * k + 1]) ?: return null
             z += num(p[3 * k + 2]) ?: return null
-            val lo = x / 1e6; val la = y / 1e6; val hh = z / 10
+            val lo = x / 1e6
+            val la = y / 1e6
+            val hh = z / 10
             if (lo !in -180.0..180.0 || la !in -85.0..85.0 || hh !in -500.0..9000.0) return null
             // (a repeated point adds nothing)
             if (m > 0 && lo == lon[m - 1] && la == lat[m - 1]) continue
-            lon[m] = lo; lat[m] = la; h[m] = hh; m++
+            lon[m] = lo
+            lat[m] = la
+            h[m] = hh
+            m++
         }
         if (m < 2) return null
         val along = DoubleArray(m)

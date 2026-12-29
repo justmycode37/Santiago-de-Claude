@@ -1,7 +1,7 @@
 # Journeys, departures and live data
 
 Everything the app knows about public transport comes from the team's Kante engine (`engine/`, hosted at
-`https://kante.omniroute.app`; its API is protobuf, [`engine/proto/kante/v1/engine.proto`](../engine/proto/kante/v1/engine.proto),
+the address in `shared/server.json`; its API is protobuf, [`engine/proto/kante/v1/engine.proto`](../engine/proto/kante/v1/engine.proto),
 explained in [`engine/docs/LIVE-API.md`](../engine/docs/LIVE-API.md); the app's types are generated from it into `apps/web/src/gen/`). There is no second timetable behind it: when the engine is
 switched off or cannot be reached, the app says so where a journey or a departure board would be, and the map,
 search, events and places go on working.
@@ -10,7 +10,7 @@ search, events and places go on working.
 
 The one place that knows where the engine is and whether it is up.
 
-- **Address.** `APP_CONFIG.kanteUrl` in `config.js` (`''` switches the engine off), else the hosted engine.
+- **Address.** `APP_CONFIG.kanteUrl` in `config.js` (`''` switches the engine off), else our server (`shared/server.json`).
   `?engine=off` or `?kante=off` in the page address switches it off; `?kante=<url>` points the page at an engine on
   this machine (`localhost`, `127.x`, `[::1]`). Any other `?kante=<url>` is ignored (and logged): the engine learns
   where the traveller is and where they are going, so a link may not choose who receives that.
@@ -22,7 +22,8 @@ The one place that knows where the engine is and whether it is up.
   caller asks at its own pace (live trips every 30 s, vehicles every 15 s, Scan every 15 s, the meta every 30 s while
   it is not known), so every attempt is a real request.
   A time limit that fires late means that the page stood still: an answer that came meanwhile gets a second to be read (`limit()`).
-- **Features.** `GetMeta` is asked once the engine answers; `KANTE.has('stream' | 'due' | …)` reads its list.
+- **The same version.** The engine is of the same version as the app, so the app asks for whatever it needs and does not look at what the
+  engine can do. `GetMeta` says how long the timetable goes and how the live data is.
 - **Errors.** Every call returns the engine's answer (a message of `apps/web/src/gen/`) or throws a `KanteError` whose
   `reason` is `off`, `down` or `refused`, with the gRPC `code`. Only the statuses that say no to the request
   (INVALID_ARGUMENT, NOT_FOUND, FAILED_PRECONDITION and the like: no route, unknown station, no further page) are
@@ -52,7 +53,7 @@ another trip:
 | `stops`, `from`, `to` | the engine's stop calls (`StopCall`: boarding point `quay`, `arr`/`dep` expected and `aimedArr`/`aimedDep` timetabled, `plannedLabel`) at every stop it stops at; one call at the stop where the trip changes |
 | `seqIdx` | for each leg, its call's `seq` → the stop's place in `stops` |
 | `line`, `headsign` | the first leg's line as the badges read it (`ShownLine`: category and number), and where it goes |
-| `live` | for each leg, the last `GetTrip` answer and when it came in |
+| `live` | for each leg, its trip as it came last (as `GetTrip` answers it) and when that was |
 
 The journey sheet, the map, the pill, tracking, the AR camera, the SBB link and the fare all read these directly:
 `stopName()`, `stopUic()`, `liveMs()`, `lateMin()`, `hasForecast()` and `platformOf()` (`apps/web/src/app/journey-steps.ts`,
@@ -69,10 +70,6 @@ they are at on board); the answer's `choice` has the list by id, the best and th
 show. For "Earlier" and "Later" the app sends the last `choice` back as it came, and the new one is of both pages together. An app keeps
 the journeys it has by id and shows them as the choice says, without a rule of its own. The website, the
 iPhone app and the native Android app do so.
-
-An engine from before that sends no `choice`. For it `apps/web/src/choose-here.ts` makes the same one in the page (the native apps have their own older rules
-for that, in `JourneyPlanning.swift` and `JourneyPlanning.kt`); it goes once the live engine
-says `choose` in `GetMeta`'s features, and with it `outsideOf()`, `pickLessOutside()` and `data/stops/shelter.js`.
 
 ## What the engine looks for
 
@@ -122,9 +119,6 @@ past another takes that one off, and says so. `journey.via` is the first via and
 has the others behind it (`JourneyVia.next`; `viasOf()`, `chainVias()` in `apps/web/src/shared-journey.ts`), so whatever passes
 the via on passes all: the history, a saved journey, a link, a plan from on board. The stays together are 12 h at most. `placeVias()` in `apps/web/src/app/journey-steps.ts` finds each in the
 journey, in order, and marks its steps with its count from the last (the ones you have been to go from the front).
-A short link's record holds one via only, so a trip with several is always shared with its `#r=` link (five fields per
-via), which a version of the app from before them refuses rather than leaving one out.
-
 Where the trip gets on or off at the via anyway, that stop's own row says so under its name: "Via", or "Via · Stay
 30 min" (`viaHost()` in `apps/web/src/app/via-host.ts`), and there is no second row and no pin on the map beside the stop's mark.
 It is the via's stop by its id, else by its name: "Zürich HB" and the trams at "Zürich, Bahnhofquai/HB" are one station
@@ -135,10 +129,8 @@ Passed seated, it is said under the ride ("Via Olten 10:02"), or by its stop whi
 the vehicle goes on as another line there (`viaStep()` in `apps/web/src/app/journey-steps.ts`). The map shows a smaller pin for
 both. The title of a saved journey names a station once (`placeNames()`). Walking all the way is not offered
 (it goes through no station), and such journeys have no other ways or other change stops (below). Shared links, saved journeys and a reload keep the via (`SharedJourney.via`,
-`viaStayS`; a `#r=` link has five fields more; a saved journey is another one through another via or with another
-stay), and a recent trip or place, or an app-icon shortcut, goes without one. Ski and bike add-ons' rows to a lift's
-top plan through it too. A version of the app from before
-the via (a phone's cached copy) refuses a `#r=` link with them; the short `#s=` link opens there without the via.
+`stay`; a saved journey is another one through another via or with another stay), and a recent trip or place, or an app-icon shortcut, goes without one. Ski and bike add-ons' rows to a lift's
+top plan through it too.
 
 Every plan asks for all of the via's stay; the app never shortens it, nor drops the via on its own. Once GPS has you
 done with it (`viaDone()` in `apps/web/src/app/tracking.ts`, by `viaNow()` in `apps/web/src/app/journey-steps.ts`: past it, or there
@@ -154,15 +146,15 @@ vehicle skip no longer counts as going through it: the sheet says "No longer goe
 The engine decides when a via is too close: a via station that is an end's station, or a via place under 10 m of an
 end. That request is asked again without it (`ask()` in `apps/web/src/engine-journey.ts`), its journeys marked
 (`Journey.viaLeftOut`: no via in their timeline), and the app says so; the via stays, and every other request
-(Earlier, Later, the "Less outside" companion, the next plan) asks through it again. With several vias none is left out:
+(Earlier, Later, the next plan) asks through it again. With several vias none is left out:
 nothing is planned, and the app says which rule it is (`viaRefusal()`): one is too close to an end, or two places in a
 row are within walking distance of each other, which the engine wants as one via with a stay for both. Such a plan may
 take 30 s, twice as long as another, before it counts as too slow (`KANTE.plan()`).
 
-With an engine that plans through any place (GetMeta's "via_place"), the via is any place: its row searches as the
+The via is any place: its row searches as the
 destination's does (stations, stops, addresses, places), and its pin can be dragged or tapped onto the map, or "Via
 here" picked on a long press, as the ends' can (`apps/web/src/app/pins.ts`). The plan asks with `Via.place` (a station by its
-id too); without the feature it asks with `Via.station`, and a via that is no station is let go as above. The engine
+id too). The engine
 walks to the place (`WALK_KIND_TO_VIA`, from the ride before or the start) and on from it (`WALK_KIND_FROM_VIA`, to
 the next ride or the destination), the stay between them. `buildSteps()` makes each a walk step of its own (`via:
 'to' | 'from'`; no change between the rides around it): the sheet shows "Walk to" the place, its via row with the
@@ -170,13 +162,7 @@ stay, then the walk on; the map draws both walks and the via pin at the place. `
 via by those walks, not by a station: on the way it is past once the walk on from it leaves, its stay counted from
 the end of the walk to it. Late there by the live times, the walk on leaves the whole stay later (to a ride: not before
 the engine has it leave), and a ride it can then no longer catch is said as a missed change is (`viaSpareOf()`).  The list's rows and the journey's header mark where it stops at the via with a yellow
-ring (`chainVia()` in `apps/web/src/app/sheet-content.ts`). A `#r=` link keeps the place's name and position (its id field
-empty); the links and saved journeys through a station from before still open as they were.
-
-**+ Via** shows only with an engine that says it can (GetMeta's "via" feature); an older one does not know the field
-and would plan as if it were not there, so a link's or reload's via is let go there, with "Via stops aren't available
-right now". A trip with a via waits for the engine's features before it is planned (a link or reload comes before
-them); the meta not answering, it asks through the via as a place all the same.
+ring (`chainVia()` in `apps/web/src/app/sheet-content.ts`). A link keeps the place's position.
 
 **While you are on a vehicle** a via added, changed (its stay too) or removed plans on from that vehicle, not from the
 middle of its line (`replanVia()` in `apps/web/src/app/pill.ts`, through `KanteJourney.onboard()` as in "Another vehicle than
@@ -264,7 +250,7 @@ matters, as one quiet line or one tag, and nothing is said when there is nothing
 | The engine sends | Where it is said |
 | --- | --- |
 | a ride leg's `cancelled` | the row: "Cancelled" in place of the countdown, the row faded, without platform and delay; the ride: "Cancelled" at its top |
-| a stop call's `skipped`, where one gets on or off | the row: "No longer stops at Thun", and no "Leave in …": nobody is to set out on a trip that cannot be made (nor on one with a missed change); the ride: the same (on Android at the stop itself) |
+| a stop call's `skipped`, where one gets on or off | the row: "No longer stops at Thun", and no "Leave in …": nobody is to set out on a trip that cannot be made (nor on one with a missed change); the ride: the same |
 | the time between two rides, less the walk | the row: the change chip turns "Tight · 1 change · 2 min" or "Missed · 1 change" (the flag first: a narrow row keeps it and drops the rest) (the same thresholds as the sheet's spare line: under 2 min, or under the *Extra change time*; under 0, where it is worse than planned, see below) |
 | `alerts`, `severity` warning or severe | the row: the most serious one on a line of its own, truncated. Not one the row says otherwise (cancelled, tight, missed, a long walk), not one about the walk from the start or to the destination (the destination's door would be on every row), not the first ride's changed platform (the row's platform is marked) |
 | the same, not about a walk and not said in place | the sheet: a notice at the top |
@@ -288,9 +274,27 @@ therefore "Tight connection" while it still fits the engine's, and missed as soo
 3. The walk is one from where the traveller is, off its way, or they are late at a via, or by now on the way to it.
 4. The engine has no walk for it: our own counts.
 
-`isAsPlanned()` and `spareLevel()` in `apps/web/src/app/journey-notes.ts`, with the third in `spareOf()`, decide it, as in the iPhone app, for all that ask: the row, the
-step, the sheet, Now, the other journeys offered, and the trip under way with its "Not enough time to change" and "Replan" (`apps/web/tests/test_planned_change.mts`). The walk
-on from a via keeps its own rule: too late for its ride, it is missed.
+This rule is the engine's (`at_change()` in `said.rs`), which also leaves out a trip with a missed change while there is another. An app reads it: `isAsPlanned()` in
+`apps/web/src/app/journey-notes.ts` asks what is said of the change. Only the third is the app's, since only the phone knows it (`spareOf()` in `journey-steps.ts`): so much
+later than said, the engine's own walk has to fit still; the iPhone app: `JourneyTimeline.spare(at:)`. The row, the step, the sheet, Now, the other journeys offered, and the trip under way with its "Not enough time to
+change" and "Replan" all ask there (`apps/web/tests/test_planned_change.mts`). The walk on from a via keeps its own rule: too late for its ride, it is missed.
+
+**The engine says it.** With each journey it sends `said` (`JourneySaid` in the schema, worked out by `engine/rust/crates/answer/src/said.rs`; feature "said"): when to
+leave and arrive as shown, and for each ride whether it is cancelled, leaves out your stop, is late or leaves from another platform, and for each change how
+tight it is. By the rules here; `engine/rust/crates/answer/tests/example_trips.rs` compares it with what the [example trips](../shared/example-trips/README.md) must show. Facts and times only: the words are the apps'. The website (`apps/web/src/said.ts`), the iPhone app (`Journey/Model/JourneySaid.swift`) and Android (`journeys/JourneySaid.kt`) read it ([what they still work out](shared-logic.md)). Two things stay with whoever reads it:
+
+- Its times are by the engine's own walks. An app that measures a walk anew has `beThere` and `freeAt` to add it to, and for each change how long a walk may be before
+  it is tight (`tightOverS`) and too long (`missedOverS`; not set where the change stands as planned).
+- What only the phone knows comes on top: that one is on board (then a cancelled ride or a left-out stop to get on is no news), a walk from where one is (rule 3: a
+  change is missed when the walk gets there after the ride leaves), and the *Extra change time*.
+
+**A trip that is open** is brought up to date with one question, `Refresh` (feature "refresh"): the app sends the rides and walks as they came with the journey (which
+trips, from which stop to which, the times, no place and nothing the phone has measured) and its `said` (none yet for one the app has put together itself, `fill()` in `said.rs`: then no stay is known), and gets every trip once, as `GetTrip` answers it, and a new
+`said` for each journey. The walk at the start moves with its ride since the journey was planned, never later for a cancelled one; what follows a ride moves with its arrival.
+`hold()` in `said.rs` shows what is sent, and with it goes what the app knows last (`last…`, `said`): that stands for a ride that is over, a trip nobody knows any more, and one with
+only the timetable left for these stops where a delay was known. Such a trip is not in the answer, and the others get their news all the same. When an answer has nothing of a
+ride whose arrival has passed, the ride is over (`last_at` is then the time of that answer). Without a connection
+the last `said` stands, and "Leave in" runs on, as it is `leave` less the phone's clock.
 
 **Cancelled journeys** are listed, marked, rather than hidden: a traveller who knows the 08:12 is cancelled should
 see why it is not there to take. They are never the journey shown first (where every ride is cancelled, walking is, when the engine offers it),
@@ -332,8 +336,8 @@ keeps its plan, and there is nothing to be early for) nor for a walk rerouted fr
 
 ## Live data: `apps/web/src/app/live-engine.ts`
 
-Every ride knows its trips, so while a journey is on (from 30 minutes before to 30 minutes after) each trip of each
-ride still to come is asked of `GetTrip` every 30 s and when the tab comes back. A ride whose arrival has passed is still
+While a journey is on (from 30 minutes before to 30 minutes after) and a ride is still to come, the engine is asked
+for all of it with one question (`Refresh`, see "The engine says it") every 30 s, when the tab comes back and when one has taken another train. A ride whose arrival has passed is still
 to come until an answer from two minutes after it says so: with the phone locked or offline meanwhile, it may have
 become late (`livePoll()` in `apps/web/src/app/live-engine.ts`). `KanteJourney.applyTrip()`
 writes the answer into the ride's stop calls (times, delays, boarding point); `KanteJourney.requay()` then moves the
@@ -355,9 +359,8 @@ the ride's departure has moved since the engine planned it (its departure then, 
 late then was planned for), so the header, the list's row, the leave reminder and where the trip without GPS puts
 you count from the late departure, as for a trip that starts with the ride. Later only for a ride that runs (a
 cancelled one gains you no time); earlier for one that leaves early, so that the walk never gets there after it
-(`applyLiveTimes()` in `apps/web/src/app/journey-steps.ts`). A ride planned late whose live data then falls back to the
-timetable's time moves the walk earlier than the engine planned it, as the ride's row does: early, never late. A walk
-rerouted from where you are keeps its own time. The trip stays on (live times asked, GPS followed) from 30 minutes
+(`applyLiveTimes()` in `apps/web/src/app/journey-steps.ts`). A ride known to be late keeps its delay when only
+the timetable is left. A walk rerouted from where you are keeps its own time. The trip stays on (live times asked, GPS followed) from 30 minutes
 before the earlier of its start as planned and as it now stands, so a big delay does not switch the live times off
 until then (`tripLive()` in `apps/web/src/app/tracking.ts`).
 
@@ -769,14 +772,9 @@ in its place. A card that grew or shrank is fitted on the screen again, unless y
 
 ## Sharing a journey: `apps/web/src/shared-journey.ts`
 
-Share sends the journey to the engine, which keeps it whole (both ends, the time, the exact rides, the
-description) under a 10-character id (`engine/rust/crates/server/src/main.rs`). The link is the engine's
-page for it, `https://kante.omniroute.app/s/<id>` (about 40 characters). It names the journey for link previews and
-leads to the app at `#s=<id>`, which asks the engine for the journey and plans it again, picking the same connection
-by its rides. Without the engine, the link carries the journey itself (`#r=`, about 150 characters, without the
-description). Links from before (`#journey=`) still open. "Your location" and "Map centre" would mean the reader's own,
-so a link starts at the first stop instead (its name and place, not where you are; "Shared start" on foot, `namedForAll()`), and links from before open that way.
-A link that cannot be read (cut off) says so; one whose `~` a messenger turned into `%7E` opens.
+The link says the whole journey in some 11 to 22 characters, and no server keeps anything of it: [shared-trips.md](shared-trips.md) has the format, how the engine finds the very rides again
+after a new timetable, and what is said of one that has moved or is gone. "Your location" and "Map centre" would mean the reader's own,
+so a link starts at the first stop instead (not where you are; the point itself as "Shared start" on foot, or where a place one goes by comes before that stop or is it, `namedForAll()`). The address bar shows the same link while a journey is on show.
 
 ## Joining a friend's trip: `apps/web/src/join-trip.ts`, `joinTrip()` (`apps/web/src/app/journey-nav.ts`)
 
@@ -789,6 +787,9 @@ the platform (at least a minute to spare), and goes on with their rides from the
   together as it costs. Leaving up to five minutes earlier counts as the same. The rest are behind "More ways to
   meet". "+30 min" is against going alone and arriving at the same time; going alone is listed too when every way
   together costs five minutes or more.
+- **Whether it runs** is asked of the engine for all of them (`Refresh`). Without an answer, or with one by the timetable alone, what was said
+  of the two journeys a way is put together from counts still (`saidOfBoth()`, `JoinPlanner.said` on the iPhone): with a cancelled train
+  of theirs it is no way. Such ways say "Live times unavailable" and come after those that are known to run, going alone among them.
 - **What it shows:** each row draws both ways on one time scale, theirs above; the map has their way dashed; the
   journey says "Together from". Changing the start looks again; another destination, time or via ends it, and Back
   returns to their journey.

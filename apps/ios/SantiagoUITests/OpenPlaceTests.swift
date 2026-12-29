@@ -6,7 +6,9 @@ final class OpenPlaceTests: XCTestCase {
     private let app = XCUIApplication()
 
     /// (longer than it takes: the Mac may have much to do)
-    override func setUp() { executionTimeAllowance = 360 }
+    override func setUp() {
+        executionTimeAllowance = 360
+    }
 
     @MainActor private func open(_ name: String) {
         continueAfterFailure = false
@@ -19,7 +21,8 @@ final class OpenPlaceTests: XCTestCase {
         let field = app.textFields["Destination: search places, food, shops and addresses"]
         XCTAssertTrue(field.waitForExistence(timeout: 20))
         field.typeText(name)
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS 'Attraction'", name)).firstMatch
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS 'Attraction'", name))
+            .firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
     }
@@ -34,7 +37,10 @@ final class OpenPlaceTests: XCTestCase {
         rest(of: pin, share)
         XCTAssertNotNil(find(name, in: app.staticTexts, beside: share), "another card")
         let screen = app.frame, at = pin.frame, card = share.frame
-        XCTAssertTrue(at.minY > 50 && at.maxY < card.minY - 10 && at.minX >= 0 && at.maxX <= screen.maxX, "the pin is at \(at), the card's head at \(card)")
+        XCTAssertTrue(
+            at.minY > 50 && at.maxY < card.minY - 10 && at.minX >= 0 && at.maxX <= screen.maxX,
+            "the pin is at \(at), the card's head at \(card)"
+        )
         let picture = XCTAttachment(screenshot: app.screenshot())
         picture.lifetime = .keepAlways
         add(picture)

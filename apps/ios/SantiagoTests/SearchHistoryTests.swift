@@ -14,13 +14,29 @@ final class SearchHistoryTests: XCTestCase {
         return d
     }
 
-    func place(_ title: String, _ ll: (Double, Double), kind: String = "station", origin: String = "kante", kanteID: String? = nil, sub: String = "") -> HistoryPlace {
+    func place(
+        _ title: String,
+        _ ll: (Double, Double),
+        kind: String = "station",
+        origin: String = "kante",
+        kanteID: String? = nil,
+        sub: String = ""
+    ) -> HistoryPlace {
         HistoryPlace(title: title, sub: sub, kind: kind, origin: origin, lat: ll.1, lon: ll.0, kanteID: kanteID)
     }
-    func P(_ title: String, _ ll: (Double, Double), kind: String = "station", origin: String = "kante", kanteID: String? = nil, sub: String = "") -> HistoryItem {
+    func P(
+        _ title: String,
+        _ ll: (Double, Double),
+        kind: String = "station",
+        origin: String = "kante",
+        kanteID: String? = nil,
+        sub: String = ""
+    ) -> HistoryItem {
         .place(place(title, ll, kind: kind, origin: origin, kanteID: kanteID, sub: sub))
     }
-    func titles(_ es: [HistoryEntry]) -> String { es.map { $0.item.title }.joined(separator: ", ") }
+    func titles(_ es: [HistoryEntry]) -> String {
+        es.map { $0.item.title }.joined(separator: ", ")
+    }
 
     func testRecentIsDeduplicated() {
         var log = HistoryLog()
@@ -51,8 +67,22 @@ final class SearchHistoryTests: XCTestCase {
 
     func testATripKeepsTheIdsOfItsStations() {
         var log = HistoryLog()
-        log.record(.trip(from: place("Bern", (7.4391, 46.9488), kanteID: "st:8507000"), to: place("Thun", (7.6296, 46.7548), kanteID: "st:8507100")), now: t0)
-        log.record(.trip(from: place("Bern", (7.4391, 46.9488), origin: "gazetteer"), to: place("Thun", (7.6297, 46.7549), origin: "gazetteer")), now: t0 + day)
+        log.record(
+            .trip(from: place("Bern", (7.4391, 46.9488), kanteID: "st:8507000"), to: place(
+                "Thun",
+                (7.6296, 46.7548),
+                kanteID: "st:8507100"
+            )),
+            now: t0
+        )
+        log.record(
+            .trip(from: place("Bern", (7.4391, 46.9488), origin: "gazetteer"), to: place(
+                "Thun",
+                (7.6297, 46.7549),
+                origin: "gazetteer"
+            )),
+            now: t0 + day
+        )
         XCTAssertEqual(log.list.count, 1)
         guard case .trip(let f, let t) = log.list[0].item else { return XCTFail() }
         XCTAssertEqual(f.kanteID, "st:8507000")
@@ -75,9 +105,17 @@ final class SearchHistoryTests: XCTestCase {
         log.record(P("Once", (7.40, 46.90)), now: t0 + 3 * day + min)
         let now = t0 + 3 * day + 2 * min
         XCTAssertEqual(titles(log.frequent(3, now: now)), "Work, Home")
-        XCTAssertEqual(titles(log.frequent(3, except: log.recent(1), now: now)), "Work, Home", "leaves out what Recent shows")
+        XCTAssertEqual(
+            titles(log.frequent(3, except: log.recent(1), now: now)),
+            "Work, Home",
+            "leaves out what Recent shows"
+        )
         XCTAssertEqual(titles(log.frequent(3, except: log.recent(2), now: now)), "Home")
-        XCTAssertEqual(titles(log.frequent(3, now: now + 25 * day)), "Work", "25 days on, two uses have faded, three not yet")
+        XCTAssertEqual(
+            titles(log.frequent(3, now: now + 25 * day)),
+            "Work",
+            "25 days on, two uses have faded, three not yet"
+        )
         XCTAssertEqual(log.frequent(3, now: now + 90 * day).count, 0)
         let work = log.list.first { $0.item.title == "Work" }!
         XCTAssertEqual(HistoryLog.score(work, now: work.t + HistoryLog.halfLife), work.s / 2, accuracy: 1e-9)
@@ -86,10 +124,13 @@ final class SearchHistoryTests: XCTestCase {
 
     func testTheCapKeepsTheNewest() {
         var log = HistoryLog()
-        for i in 0..<HistoryLog.maxEntries { for j in 0..<3 { log.record(P("Fav \(i)", (7 + Double(i) / 100, 46)), now: t0 + Double(j) * day + Double(i) * min) } }
+        for i in 0 ..< HistoryLog.maxEntries { for j in 0 ..< 3 { log.record(
+            P("Fav \(i)", (7 + Double(i) / 100, 46)),
+            now: t0 + Double(j) * day + Double(i) * min
+        ) } }
         XCTAssertEqual(log.list.count, HistoryLog.maxEntries)
         let t1 = t0 + 4 * day
-        for i in 0..<5 { log.record(P("New \(i)", (8 + Double(i) / 100, 47)), now: t1 + Double(i) * min) }
+        for i in 0 ..< 5 { log.record(P("New \(i)", (8 + Double(i) / 100, 47)), now: t1 + Double(i) * min) }
         XCTAssertEqual(log.list.count, HistoryLog.maxEntries)
         XCTAssertEqual(titles(log.recent(5)), "New 4, New 3, New 2, New 1, New 0")
         XCTAssertFalse(log.list.contains { $0.item.title == "Fav 0" }, "the least used favourite went")
@@ -99,7 +140,10 @@ final class SearchHistoryTests: XCTestCase {
         var log = HistoryLog()
         log.record(P("Zürich HB", (8.5402, 47.3782)), now: t0)
         log.record(P("Bern Wankdorf", (7.4648, 46.9681)), now: t0 + min)
-        log.record(.trip(from: place("Bern", (7.4391, 46.9488)), to: place("Zürich HB", (8.5402, 47.3782))), now: t0 + 2 * min)
+        log.record(
+            .trip(from: place("Bern", (7.4391, 46.9488)), to: place("Zürich HB", (8.5402, 47.3782))),
+            now: t0 + 2 * min
+        )
         XCTAssertEqual(titles(log.matching("zur", 5, now: t0 + 3 * min)), "Bern → Zürich HB, Zürich HB")
         XCTAssertEqual(titles(log.matching("wank bern", 5, now: t0 + 3 * min)), "Bern Wankdorf")
         XCTAssertTrue(log.matching("xyz", 5, now: t0).isEmpty)
@@ -138,7 +182,11 @@ final class SearchHistoryTests: XCTestCase {
         XCTAssertEqual(s.count, 0)
         s.addFav(HistoryPlace(title: "Zoo", sub: "", kind: "other", origin: "kante", lat: 47, lon: 8, kanteID: nil))
         XCTAssertEqual(SavedPlaces(defaults: d).count, 1)
-        XCTAssertEqual(d.data(forKey: Stored.damaged(SavedPlaces.key)), broken, "still there after the next one was saved")
+        XCTAssertEqual(
+            d.data(forKey: Stored.damaged(SavedPlaces.key)),
+            broken,
+            "still there after the next one was saved"
+        )
         d.set(broken, forKey: SearchHistory.key)
         let h = SearchHistory(defaults: d)
         var cleared = 0
@@ -149,7 +197,15 @@ final class SearchHistoryTests: XCTestCase {
     }
 
     func testFindFollowsEveryChange() {
-        let s = SavedPlaces(defaults: defaults()), zoo = HistoryPlace(title: "Zoo", sub: "", kind: "other", origin: "pin", lat: 47, lon: 8, kanteID: nil)
+        let s = SavedPlaces(defaults: defaults()), zoo = HistoryPlace(
+            title: "Zoo",
+            sub: "",
+            kind: "other",
+            origin: "pin",
+            lat: 47,
+            lon: 8,
+            kanteID: nil
+        )
         XCTAssertNil(s.find(zoo))
         s.addFav(zoo)
         XCTAssertEqual(s.find(zoo)?.role, .fav)
@@ -166,7 +222,12 @@ final class SearchHistoryTests: XCTestCase {
 
     /// Home was picked on the map and has no name yet; so has another spot 100 m on, whose name comes.
     func testALateNameIsForItsOwnSpotOnly() {
-        let s = SavedPlaces(defaults: defaults()), home = place("Dropped pin", (7.438612, 46.951234), kind: "address", origin: "pin")
+        let s = SavedPlaces(defaults: defaults()), home = place(
+            "Dropped pin",
+            (7.438612, 46.951234),
+            kind: "address",
+            origin: "pin"
+        )
         let other = place("Dropped pin", (7.438612, 46.952134), kind: "address", origin: "pin")
         s.setRole(.home, home)
         XCTAssertFalse(s.retitle(other, "Lauben 3"))
@@ -217,11 +278,43 @@ final class SearchHistoryTests: XCTestCase {
 
     // MARK: Saved places
 
-    let kramgasse = HistoryPlace(title: "Kramgasse 12", sub: "3011 Bern", kind: "address", origin: "address", lat: 46.9478, lon: 7.4512)
-    let office = HistoryPlace(title: "Wankdorf City", sub: "", kind: "station", origin: "kante", lat: 46.9681, lon: 7.4648, kanteID: "st:8516161")
-    let cafe = HistoryPlace(title: "Café Fédéral", sub: "Café · 120 m · ★ 4.5 · Open · Bärenplatz 31", kind: "cafe", origin: "place", lat: 46.9467, lon: 7.4440)
-    let zurich = HistoryPlace(title: "Zürich HB", sub: "", kind: "station", origin: "kante", lat: 47.3782, lon: 8.5402, kanteID: "st:8503000")
-    func names(_ s: SavedLog) -> String { s.list.map { "\($0.role.rawValue):\($0.label)" }.joined(separator: ", ") }
+    let kramgasse = HistoryPlace(
+        title: "Kramgasse 12",
+        sub: "3011 Bern",
+        kind: "address",
+        origin: "address",
+        lat: 46.9478,
+        lon: 7.4512
+    )
+    let office = HistoryPlace(
+        title: "Wankdorf City",
+        sub: "",
+        kind: "station",
+        origin: "kante",
+        lat: 46.9681,
+        lon: 7.4648,
+        kanteID: "st:8516161"
+    )
+    let cafe = HistoryPlace(
+        title: "Café Fédéral",
+        sub: "Café · 120 m · ★ 4.5 · Open · Bärenplatz 31",
+        kind: "cafe",
+        origin: "place",
+        lat: 46.9467,
+        lon: 7.4440
+    )
+    let zurich = HistoryPlace(
+        title: "Zürich HB",
+        sub: "",
+        kind: "station",
+        origin: "kante",
+        lat: 47.3782,
+        lon: 8.5402,
+        kanteID: "st:8503000"
+    )
+    func names(_ s: SavedLog) -> String {
+        s.list.map { "\($0.role.rawValue):\($0.label)" }.joined(separator: ", ")
+    }
 
     func testHomeAndWork() {
         var s = SavedLog()
@@ -256,7 +349,8 @@ final class SearchHistoryTests: XCTestCase {
 
         s = SavedLog()
         XCTAssertTrue(s.addFav(zurich, now: t0))
-        var swisstopo = zurich; swisstopo.kanteID = nil; swisstopo.origin = "gazetteer"; swisstopo.lat += 0.0001; swisstopo.lon += 0.0001
+        var swisstopo = zurich; swisstopo.kanteID = nil; swisstopo.origin = "gazetteer"; swisstopo
+            .lat += 0.0001; swisstopo.lon += 0.0001
         XCTAssertFalse(s.addFav(swisstopo, now: t0))
         XCTAssertEqual(s.list.count, 1, "the same station from swisstopo is the same place")
         XCTAssertTrue(s.setRole(.home, zurich, now: t0 + min))
@@ -320,7 +414,10 @@ final class SearchHistoryTests: XCTestCase {
 
     func testStarsAreCapped() {
         var s = SavedLog()
-        for i in 0..<SavedLog.maxFavs { XCTAssertTrue(s.addFav(place("P\(i)", (7 + Double(i) / 50, 46), kind: "other", origin: "place"), now: t0 + Double(i))) }
+        for i in 0 ..< SavedLog.maxFavs { XCTAssertTrue(s.addFav(
+            place("P\(i)", (7 + Double(i) / 50, 46), kind: "other", origin: "place"),
+            now: t0 + Double(i)
+        )) }
         XCTAssertFalse(s.addFav(place("One more", (9, 46), kind: "other", origin: "place"), now: t0 + 99))
         XCTAssertEqual(s.list.count, SavedLog.maxFavs)
     }
@@ -382,7 +479,8 @@ final class SearchHistoryTests: XCTestCase {
         log.record(P("Hof", (7.4391, 46.9488), sub: String(repeating: "x", count: 161)), now: t0)
         log.record(P("Bern", (7.5, 47), sub: String(repeating: "x", count: 160)), now: t0 + min)
         XCTAssertEqual(titles(log.recent(9)), "Bern, Hof")
-        guard case .place(let bern) = log.list[0].item, case .place(let hof) = log.list[1].item else { return XCTFail() }
+        guard case .place(let bern) = log.list[0].item,
+              case .place(let hof) = log.list[1].item else { return XCTFail() }
         XCTAssertEqual([bern.sub.count, hof.sub.count], [160, 0])
         log.record(P(String(repeating: "x", count: 161), (7.6, 47)), now: t0 + 2 * min)
         XCTAssertEqual(log.list.count, 2, "a name that long is none")
@@ -390,7 +488,10 @@ final class SearchHistoryTests: XCTestCase {
 
     func testMuchUsedIsOneUseAQuarterHour() {
         var log = HistoryLog()
-        for i in stride(from: 0.0, through: 30 * 24 * 6, by: 1) { log.record(P("Busy", (7.5, 47)), now: t0 + i * 10 * min) }
+        for i in stride(from: 0.0, through: 30 * 24 * 6, by: 1) { log.record(
+            P("Busy", (7.5, 47)),
+            now: t0 + i * 10 * min
+        ) }
         XCTAssertEqual(log.list[0].s, 0.5, accuracy: 0.01)
     }
 
@@ -399,29 +500,53 @@ final class SearchHistoryTests: XCTestCase {
         log.record(P("Москва", (37.6173, 55.7558)), now: t0)
         log.record(P("القاهرة", (31.2357, 30.0444)), now: t0 + min)
         log.record(P("東京駅", (139.7671, 35.6812)), now: t0 + 2 * min)
-        func hit(_ t: String) -> String { titles(log.matching(t, 5, now: t0 + 3 * min)) }
+        func hit(_ t: String) -> String {
+            titles(log.matching(t, 5, now: t0 + 3 * min))
+        }
         XCTAssertEqual(["моск", "МОСКВА", "القا", "東京", "zzz"].map(hit), ["Москва", "Москва", "القاهرة", "東京駅", ""])
         log = HistoryLog()
         log.record(P("नमस्ते दिल्ली", (77.2, 28.6)), now: t0)
         log.record(P("กรุงเทพ", (100.5, 13.75)), now: t0 + min)
         log.record(P("ベルン", (7.44, 46.95)), now: t0 + 2 * min)
-        XCTAssertEqual(["दिल्", "ते", "กรุง", "เทพ", "ベル", "ルン"].map(hit), ["नमस्ते दिल्ली", "", "กรุงเทพ", "", "ベルン", ""], "marks stay in their word")
+        XCTAssertEqual(
+            ["दिल्", "ते", "กรุง", "เทพ", "ベル", "ルン"].map(hit),
+            ["नमस्ते दिल्ली", "", "กรุงเทพ", "", "ベルン", ""],
+            "marks stay in their word"
+        )
         var s = SavedLog()
         s.setRole(.home, kramgasse, now: t0)
         s.setRole(.work, office, now: t0)
-        for (p, name) in [(cafe, "Дом друзей"), (zurich, "بيت أمي"), (place("Tokyo Station", (139.7671, 35.6812)), "東京駅")] {
+        for (p, name) in [
+            (cafe, "Дом друзей"),
+            (zurich, "بيت أمي"),
+            (place("Tokyo Station", (139.7671, 35.6812)), "東京駅")
+        ] {
             s.addFav(p, now: t0)
             s.rename(s.find(p)!.id, name)
         }
-        func typed(_ t: String, _ names: [SavedRole: String] = [:]) -> String { s.matching(t, 5, roleNames: names).map(\.label).joined(separator: ", ") }
-        XCTAssertEqual(["дом", "ДОМ д", "بيت", "東京", "дом zzz"].map { typed($0) }, ["Дом друзей", "Дом друзей", "بيت أمي", "東京駅", ""])
-        XCTAssertEqual(["zuhause", "arb", "home"].map { typed($0, [.home: "Zuhause", .work: "Arbeit"]) }, ["Kramgasse 12", "Wankdorf City", "Kramgasse 12"])
+        func typed(_ t: String,
+                   _ names: [SavedRole: String] = [:]) -> String
+        {
+            s.matching(t, 5, roleNames: names).map(\.label)
+                .joined(separator: ", ")
+        }
+        XCTAssertEqual(
+            ["дом", "ДОМ д", "بيت", "東京", "дом zzz"].map { typed($0) },
+            ["Дом друзей", "Дом друзей", "بيت أمي", "東京駅", ""]
+        )
+        XCTAssertEqual(
+            ["zuhause", "arb", "home"].map { typed($0, [.home: "Zuhause", .work: "Arbeit"]) },
+            ["Kramgasse 12", "Wankdorf City", "Kramgasse 12"]
+        )
         XCTAssertEqual(typed("дом", [.home: "Дом"]), "Kramgasse 12, Дом друзей")
     }
 
     /// A star under Home or Work is kept with its name, and is back once the role moves or goes.
     func testAStarUnderHomeComesBack() {
-        func roles(_ s: SavedLog) -> String { s.list.map { "\($0.role.rawValue):\($0.role == .fav ? $0.label : $0.p.title)" }.joined(separator: ", ") }
+        func roles(_ s: SavedLog) -> String {
+            s.list
+                .map { "\($0.role.rawValue):\($0.role == .fav ? $0.label : $0.p.title)" }.joined(separator: ", ")
+        }
         func starred() -> SavedLog {
             var s = SavedLog()
             s.addFav(cafe, now: t0)
@@ -448,7 +573,10 @@ final class SearchHistoryTests: XCTestCase {
         s.setRole(.home, kramgasse, now: t0 + min)
         XCTAssertEqual(roles(s), "home:Kramgasse 12", "never starred: no star")
         s = SavedLog()
-        for i in 0..<SavedLog.maxFavs { s.addFav(place("Fav \(i)", (7 + Double(i) / 100, 46), kind: "address", origin: "address"), now: t0 + Double(i)) }
+        for i in 0 ..< SavedLog.maxFavs { s.addFav(
+            place("Fav \(i)", (7 + Double(i) / 100, 46), kind: "address", origin: "address"),
+            now: t0 + Double(i)
+        ) }
         s.setRole(.home, s.list[0].p, now: t0 + 99)
         XCTAssertTrue(s.addFav(cafe, now: t0 + 100), "not one of the 30 meanwhile")
         s.setRole(.home, kramgasse, now: t0 + 101)
@@ -477,8 +605,13 @@ final class SearchHistoryTests: XCTestCase {
     // MARK: The timetable's offers
 
     func testTheTimetableOffersSavedPlacesAndTheLatest() {
-        let d = defaults(), h = SearchHistory(defaults: d), s = SavedPlaces(defaults: d), now = SearchHistory.now() - 60 * min
-        let thun = place("Thun", (7.6296, 46.7548), kanteID: "st:8507100"), bern = place("Bern", (7.4391, 46.9490), kanteID: "st:8507000")
+        let d = defaults(), h = SearchHistory(defaults: d), s = SavedPlaces(defaults: d),
+            now = SearchHistory.now() - 60 * min
+        let thun = place("Thun", (7.6296, 46.7548), kanteID: "st:8507100"), bern = place(
+            "Bern",
+            (7.4391, 46.9490),
+            kanteID: "st:8507000"
+        )
         func said(_ start: HistoryPlace? = nil) -> String {
             let o = TimetableOffers(saved: s, history: h, start: start)
             return (o.saved.map(\.p.title) + ["|"] + o.recent.map(\.item.title)).joined(separator: " ")
@@ -493,16 +626,24 @@ final class SearchHistoryTests: XCTestCase {
         XCTAssertEqual(said(), "Zürich HB | Bern → Thun Thun", "a saved place is offered once")
         XCTAssertEqual(said(zurich), "| Thun", "nobody goes where the trip starts")
         XCTAssertEqual(said(bern), "Zürich HB | Bern → Thun Thun")
-        for n in 0..<9 { h.record(place: place("Stop \(n)", (8 + Double(n) / 10, 47)), now: now + Double(4 + n) * min) }
+        for n in 0 ..<
+            9 { h.record(place: place("Stop \(n)", (8 + Double(n) / 10, 47)), now: now + Double(4 + n) * min) }
         XCTAssertEqual(TimetableOffers(saved: s, history: h).recent.count, TimetableOffers.recentShown)
     }
 
     // MARK: The icon's shortcuts
 
     func testTheIconsShortcuts() {
-        let d = defaults(), h = SearchHistory(defaults: d), s = SavedPlaces(defaults: d), now = SearchHistory.now() - 60 * min
-        func labels() -> String { RecentShortcut.list(history: h, saved: s).map(\.label).joined(separator: ", ") }
-        let thun = place("Thun", (7.6296, 46.7548), kanteID: "st:8507100"), bern = place("Bern", (7.4391, 46.9490), kanteID: "st:8507000")
+        let d = defaults(), h = SearchHistory(defaults: d), s = SavedPlaces(defaults: d),
+            now = SearchHistory.now() - 60 * min
+        func labels() -> String {
+            RecentShortcut.list(history: h, saved: s).map(\.label).joined(separator: ", ")
+        }
+        let thun = place("Thun", (7.6296, 46.7548), kanteID: "st:8507100"), bern = place(
+            "Bern",
+            (7.4391, 46.9490),
+            kanteID: "st:8507000"
+        )
         XCTAssertEqual(labels(), "")
         h.record(place: thun, now: now)
         h.record(place: zurich, now: now + min)
@@ -514,13 +655,26 @@ final class SearchHistoryTests: XCTestCase {
         XCTAssertEqual(labels(), "Bern → Thun, Thun")
         let first = RecentShortcut.list(history: h, saved: s)[0]
         XCTAssertEqual(RecentShortcut.id(in: first.link), first.id)
-        for other in ["#go=recent&id=", "#go=home", "#go=recent&id=a b", "#go=recent&id=abc&x=1"] { XCTAssertNil(RecentShortcut.id(in: other), other) }
+        for other in ["#go=recent&id=", "#go=home", "#go=recent&id=a b", "#go=recent&id=abc&x=1"] { XCTAssertNil(
+            RecentShortcut.id(in: other),
+            other
+        ) }
         h.isOn = { false }
         XCTAssertEqual(labels(), "")
     }
 
     func testAPlaceIsForgottenInAllItsEntries() {
-        func p(_ name: String, _ lat: Double) -> HistoryPlace { HistoryPlace(title: name, sub: "", kind: "station", origin: "kante", lat: lat, lon: 7.4, kanteID: "st:\(name)") }
+        func p(_ name: String, _ lat: Double) -> HistoryPlace {
+            HistoryPlace(
+                title: name,
+                sub: "",
+                kind: "station",
+                origin: "kante",
+                lat: lat,
+                lon: 7.4,
+                kanteID: "st:\(name)"
+            )
+        }
         var log = HistoryLog()
         log.record(.place(p("Bern", 46.9)), now: 1e12)
         log.record(.place(p("Thun", 46.7)), now: 1e12)
@@ -535,7 +689,10 @@ final class SearchHistoryTests: XCTestCase {
         var log = HistoryLog()
         log.record(P("Thun", (7.6296, 46.7548)), now: t0)
         log.record(P("Thun", (7.6296, 46.7548)), now: t0 + day)
-        log.record(.trip(from: place("Bern", (7.4391, 46.9488)), to: place("Thun", (7.6296, 46.7548))), now: t0 + day + min)
+        log.record(
+            .trip(from: place("Bern", (7.4391, 46.9488)), to: place("Thun", (7.6296, 46.7548))),
+            now: t0 + day + min
+        )
         log.record(P("Bern", (7.4391, 46.9488)), now: t0 + 2 * day)
         let before = log.list
         let one = log.remove(before[1].id)

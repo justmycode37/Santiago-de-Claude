@@ -25,12 +25,16 @@ nonisolated struct WorldEntry: Sendable {
     }
 
     /// It has come, or is not wanted any more.
-    mutating func ends() { (began, view) = (nil, nil) }
+    mutating func ends() {
+        (began, view) = (nil, nil)
+    }
 
     /// Other pictures are needed: half a screen further, a level nearer or further away, or looking another way.
     private static func isElsewhere(_ a: MapCamera, _ b: MapCamera) -> Bool {
-        let p = LocalFrame(a.middle), q = LocalFrame(b.middle), turn = abs((a.bearing - b.bearing).remainder(dividingBy: 360))
-        return hypot(p.x - q.x, p.y - q.y) * 512 * pow(2, a.zoom) > Double(min(a.size.width, a.size.height)) / 2 || abs(a.zoom - b.zoom) > 1 || turn > 45
+        let p = LocalFrame(a.middle), q = LocalFrame(b.middle),
+            turn = abs((a.bearing - b.bearing).remainder(dividingBy: 360))
+        return hypot(p.x - q.x, p.y - q.y) * 512 * pow(2, a.zoom) > Double(min(a.size.width, a.size.height)) / 2 ||
+            abs(a.zoom - b.zoom) > 1 || turn > 45
     }
 }
 
@@ -47,7 +51,9 @@ nonisolated struct WorldTurns: Sendable {
     private var turn = Turn.flat, since: Double?
 
     /// The map is looked at from now on: what nobody saw may have waited in vain. (Nobody pays for a map that is not seen: `WorldDoor`.)
-    mutating func begin() { (turn, since) = (.flat, nil) }
+    mutating func begin() {
+        (turn, since) = (.flat, nil)
+    }
 
     /// Asked in each frame in which 3D is wanted.
     /// - Parameters:
@@ -57,14 +63,28 @@ nonisolated struct WorldTurns: Sendable {
     ///   - hasHouses: none of the houses nearby is still to be loaded
     ///   - isQuick: the network is (asked only as long as it matters)
     /// - Returns: seconds the world's own ground still waits at most; nil: it is its turn
-    mutating func groundWaits(_ now: Double, hasPicture: Bool, cameAt: Double, isShown: Bool, hasHouses: Bool, isQuick: @autoclosure () -> Bool = false) -> Double? {
+    mutating func groundWaits(
+        _ now: Double,
+        hasPicture: Bool,
+        cameAt: Double,
+        isShown: Bool,
+        hasHouses: Bool,
+        isQuick: @autoclosure () -> Bool = false
+    ) -> Double? {
         if turn != .ground, isQuick() { turn = .ground }
         let from = since ?? now, end = from + Self.most, stalls = min(end, max(from, cameAt) + Self.quiet)
         since = from
         switch turn {
-        case .flat where hasPicture: (turn, since) = (.houses, now); return groundWaits(now, hasPicture: true, cameAt: cameAt, isShown: isShown, hasHouses: hasHouses)
+        case .flat where hasPicture: (turn, since) = (.houses, now); return groundWaits(
+                now,
+                hasPicture: true,
+                cameAt: cameAt,
+                isShown: isShown,
+                hasHouses: hasHouses
+            )
         // (seen without that picture, it has nothing but its own)
-        case .flat where isShown || now >= stalls, .houses where hasHouses || !hasPicture || now >= end: turn = .ground; return nil
+        case .flat where isShown || now >= stalls,
+             .houses where hasHouses || !hasPicture || now >= end: turn = .ground; return nil
         case .flat: return stalls - now
         case .houses: return end - now
         case .ground: return nil
@@ -111,7 +131,9 @@ nonisolated struct FlatPace: Sendable {
     }
 
     /// It does not come, or is not wanted any more.
-    mutating func gone(_ tile: Tile) { since[tile] = nil }
+    mutating func gone(_ tile: Tile) {
+        since[tile] = nil
+    }
 
     /// What the middle one of the last took, seconds.
     var middle: Double? { took.count < Self.few ? nil : took.sorted()[took.count / 2] }

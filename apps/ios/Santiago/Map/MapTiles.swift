@@ -15,7 +15,11 @@ nonisolated struct MapTiles: Hashable, Sendable {
     /// A layer of the Swiss federal map service, transparent where it has nothing ("ch.astra.wanderland": the hiking routes).
     /// Its source belongs beside what shows it ("© swisstopo, SchweizMobil").
     static func swisstopo(_ layer: String, deepest: Int = 16) -> MapTiles {
-        MapTiles(template: "https://wmts.geo.admin.ch/1.0.0/\(layer)/default/current/3857/{z}/{x}/{y}.png", deepest: deepest,
-                 box: GeoBox(west: 5.7, south: 45.6, east: 10.7, north: 48.0), source: "© swisstopo")
+        MapTiles(
+            template: "https://wmts.geo.admin.ch/1.0.0/\(layer)/default/current/3857/{z}/{x}/{y}.png",
+            deepest: deepest,
+            box: GeoBox(west: 5.7, south: 45.6, east: 10.7, north: 48.0),
+            source: "© swisstopo"
+        )
     }
 }

@@ -37,7 +37,9 @@ nonisolated final class VectorTile: Sendable {
             }
             return .none
         }
-        func value(_ f: Feature, _ key: String) -> MapValue { value(f, keys[key]) }
+        func value(_ f: Feature, _ key: String) -> MapValue {
+            value(f, keys[key])
+        }
     }
 
     let layers: [String: Layer]
@@ -74,7 +76,9 @@ nonisolated final class VectorTile: Sendable {
         }
     }
 
-    private static func layer(_ bytes: Slice<UnsafeRawBufferPointer>, _ names: Set<String>?, _ points: Bool) throws -> Layer? {
+    private static func layer(_ bytes: Slice<UnsafeRawBufferPointer>, _ names: Set<String>?,
+                              _ points: Bool) throws -> Layer?
+    {
         var l = Layer(), features: [Slice<UnsafeRawBufferPointer>] = [], r = Reader(bytes), n: UInt32 = 0
         while let (field, kind) = try r.tag() {
             switch (field, kind) {
@@ -102,7 +106,8 @@ nonisolated final class VectorTile: Sendable {
             case (3, 1): out = .number(Double(bitPattern: try r.fixed(8)))
             case (4, 0): out = .number(Double(Int64(bitPattern: try r.number())))
             case (5, 0): out = .number(Double(try r.number()))
-            case (6, 0): let v = try r.number(); out = .number(Double(Int64(bitPattern: v >> 1) ^ -Int64(bitPattern: v & 1)))
+            case (6, 0): let v = try r
+                .number(); out = .number(Double(Int64(bitPattern: v >> 1) ^ -Int64(bitPattern: v & 1)))
             case (7, 0): out = .flag(try r.number() != 0)
             default: try r.skip(kind)
             }
@@ -115,21 +120,32 @@ nonisolated final class VectorTile: Sendable {
         let tags = l.tags.count, lines = l.lines.count
         while let (field, wire) = try r.tag() {
             switch (field, wire) {
-            case (2, 2): var t = Reader(try r.bytes()); while !t.isDone { l.tags.append(UInt32(truncatingIfNeeded: try t.number())) }
+            case (2, 2): var t = Reader(try r.bytes()); while !t
+                .isDone { l.tags.append(UInt32(truncatingIfNeeded: try t.number())) }
             case (3, 0): kind = try r.number()
             case (4, 2): shape = try r.bytes()
             default: try r.skip(wire)
             }
         }
-        guard let kind = Kind(rawValue: UInt8(truncatingIfNeeded: kind)), kind != .point || points, let shape else { l.tags.removeLast(l.tags.count - tags); return }
-        var g = Reader(shape), at = SIMD2<Int32>.zero, from = l.points.count, low = SIMD2<Int32>(repeating: .max), high = SIMD2<Int32>(repeating: .min)
-        func close() { if l.points.count - from >= kind.rawValue { l.lines.append(from..<l.points.count) }; from = l.points.count }
-        func delta() throws -> Int32 { let v = UInt32(truncatingIfNeeded: try g.number()); return Int32(bitPattern: v >> 1) ^ -Int32(bitPattern: v & 1) }
+        guard let kind = Kind(rawValue: UInt8(truncatingIfNeeded: kind)), kind != .point || points,
+              let shape else { l.tags.removeLast(l.tags.count - tags); return }
+        var g = Reader(shape), at = SIMD2<Int32>.zero, from = l.points.count, low = SIMD2<Int32>(repeating: .max),
+            high = SIMD2<Int32>(repeating: .min)
+        func close() {
+            if l.points.count - from >= kind.rawValue { l.lines.append(from ..< l.points.count) }; from = l.points
+                .count
+        }
+        func delta() throws
+            -> Int32
+        {
+            let v = UInt32(truncatingIfNeeded: try g.number()); return Int32(bitPattern: v >> 1) ^
+                -Int32(bitPattern: v & 1)
+        }
         while !g.isDone {
             let c = try g.number(), command = c & 7
             guard command != 7 else { continue }
             guard command == 1 || command == 2, c >> 3 <= UInt64(shape.count) else { throw Failure.damaged }
-            for _ in 0..<c >> 3 {
+            for _ in 0 ..< c >> 3 {
                 at = at &+ SIMD2(try delta(), try delta())
                 if command == 1 { close() }
                 l.points.append(at)
@@ -139,14 +155,22 @@ nonisolated final class VectorTile: Sendable {
         }
         close()
         guard l.lines.count > lines else { l.tags.removeLast(l.tags.count - tags); return }
-        l.features.append(Feature(kind: kind, tags: tags..<l.tags.count, lines: lines..<l.lines.count, low: low, high: high))
+        l.features.append(Feature(
+            kind: kind,
+            tags: tags ..< l.tags.count,
+            lines: lines ..< l.lines.count,
+            low: low,
+            high: high
+        ))
     }
 
     /// Reads Google's "protocol buffers".
     private struct Reader {
         private let b: Slice<UnsafeRawBufferPointer>
         private var at: Int
-        init(_ b: Slice<UnsafeRawBufferPointer>) { (self.b, at) = (b, b.startIndex) }
+        init(_ b: Slice<UnsafeRawBufferPointer>) {
+            (self.b, at) = (b, b.startIndex)
+        }
         var isDone: Bool { at >= b.endIndex }
 
         mutating func number() throws -> UInt64 {
@@ -169,12 +193,12 @@ nonisolated final class VectorTile: Sendable {
             let n = try number()
             guard n <= UInt64(b.endIndex - at) else { throw Failure.damaged }
             defer { at += Int(n) }
-            return b[at..<at + Int(n)]
+            return b[at ..< at + Int(n)]
         }
         mutating func fixed(_ n: Int) throws -> UInt64 {
             guard n <= b.endIndex - at else { throw Failure.damaged }
             defer { at += n }
-            return (0..<n).reduce(0) { $0 | UInt64(b[at + $1]) << UInt64($1 * 8) }
+            return (0 ..< n).reduce(0) { $0 | UInt64(b[at + $1]) << UInt64($1 * 8) }
         }
         mutating func skip(_ kind: UInt64) throws {
             switch kind {

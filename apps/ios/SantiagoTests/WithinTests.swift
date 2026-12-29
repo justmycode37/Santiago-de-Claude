@@ -7,7 +7,9 @@ import XCTest
 final class WithinTests: XCTestCase {
     private let clock = StoppedClock()
 
-    override func setUp() async throws { clock.stop(for: self) }
+    override func setUp() async throws {
+        clock.stop(for: self)
+    }
 
     func testTheAnswerInTimeAndNobodyWaitsOn() async {
         let answer = await Within.seconds(4) { "there" }

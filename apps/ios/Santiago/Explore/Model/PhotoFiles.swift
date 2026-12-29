@@ -9,21 +9,38 @@ nonisolated final class PhotoFiles: Sendable {
     /// way meanwhile does not come back.)
     private let state = OSAllocatedUnfairLock(initialState: 0)
 
-    init(folder: URL, most: Int) { (self.folder, self.most) = (folder, most) }
+    init(folder: URL, most: Int) {
+        (self.folder, self.most) = (folder, most)
+    }
 
     var era: Int { state.withLock { $0 } }
 
-    private static func name(_ file: String) -> String { String(file.drop { $0 != "-" }.dropFirst()) }
-    private func url(_ name: String, _ width: Int) -> URL { folder.appending(path: "\(width)px-\(name)") }
+    private static func name(_ file: String) -> String {
+        String(file.drop { $0 != "-" }.dropFirst())
+    }
+    private func url(_ name: String, _ width: Int) -> URL {
+        folder.appending(path: "\(width)px-\(name)")
+    }
 
     /// Which photos are here.
-    func names() -> Set<String> { Set(((try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []).map(Self.name)) }
+    func names()
+        -> Set<String>
+    {
+        Set(((try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? [])
+            .map(Self.name))
+    }
 
     /// One at least so wide; `orSmaller`: any.
     func find(_ name: String, width: Int, orSmaller: Bool = false) -> URL? {
-        let widths = ExplorePhoto.widths.filter { $0 >= width } + (orSmaller ? ExplorePhoto.widths.filter { $0 < width }.reversed() : [])
-        for file in widths.map({ url(name, $0) }) where FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) {
-            try? FileManager.default.setAttributes([.modificationDate: Date.now], ofItemAtPath: file.path(percentEncoded: false))
+        let widths = ExplorePhoto.widths
+            .filter { $0 >= width } + (orSmaller ? ExplorePhoto.widths.filter { $0 < width }.reversed() : [])
+        for file in widths.map({ url(name, $0) })
+            where FileManager.default.fileExists(atPath: file.path(percentEncoded: false))
+        {
+            try? FileManager.default.setAttributes(
+                [.modificationDate: Date.now],
+                ofItemAtPath: file.path(percentEncoded: false)
+            )
             return file
         }
         return nil
@@ -50,13 +67,21 @@ nonisolated final class PhotoFiles: Sendable {
     /// The oldest go when there are too many: which photos are not here any more.
     private func tidy() -> Set<String> {
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey]
-        let all = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))) ?? []).compactMap { url in
-            (try? url.resourceValues(forKeys: keys)).map { (url, $0.contentModificationDate ?? .distantPast, $0.fileSize ?? 0) }
-        }.sorted { $0.1 > $1.1 }
+        let all =
+            ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))) ?? [])
+                .compactMap { url in
+                    (try? url.resourceValues(forKeys: keys)).map { (
+                        url,
+                        $0.contentModificationDate ?? .distantPast,
+                        $0.fileSize ?? 0
+                    ) }
+                }.sorted { $0.1 > $1.1 }
         var sum = 0, stay = Set<String>(), gone = Set<String>()
         for (url, _, size) in all {
             sum += size
-            if sum > most, (try? FileManager.default.removeItem(at: url)) != nil { gone.insert(Self.name(url.lastPathComponent)) } else { stay.insert(Self.name(url.lastPathComponent)) }
+            if sum > most,
+               (try? FileManager.default.removeItem(at: url)) != nil { gone.insert(Self.name(url.lastPathComponent)) }
+            else { stay.insert(Self.name(url.lastPathComponent)) }
         }
         return gone.subtracting(stay)
     }

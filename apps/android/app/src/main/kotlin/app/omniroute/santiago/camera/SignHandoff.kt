@@ -1,20 +1,24 @@
 package app.omniroute.santiago.camera
 
 /**
- * Rules for handing a read sign to the caller. Only a fresh live camera frame qualifies:
- * never a gallery photo, never vehicle display text. The text stays in memory and is
- * passed once, after the user confirms it; nothing here logs, sends or saves it.
+ * Rules for handing a read sign to the caller. Only a fresh live camera frame qualifies: never a gallery photo, never
+ * vehicle display text. The text stays in memory and is passed once, after the user confirms it; nothing here logs,
+ * sends or saves it.
  */
-internal enum class SignUse { STATION, GENERAL }
+internal enum class SignUse {
+    STATION,
+    GENERAL,
+}
 
 /** A station sign moves the indoor position, so it must come from the live camera. */
 internal fun galleryAllowed(stationSign: Boolean): Boolean = !stationSign
 
-internal fun signUse(stationSign: Boolean, general: Boolean): SignUse? = when {
-    stationSign -> SignUse.STATION
-    general -> SignUse.GENERAL
-    else -> null
-}
+internal fun signUse(stationSign: Boolean, general: Boolean): SignUse? =
+    when {
+        stationSign -> SignUse.STATION
+        general -> SignUse.GENERAL
+        else -> null
+    }
 
 internal const val LIVE_SIGN_MAX_AGE_MS = 8_000L
 
@@ -45,10 +49,11 @@ internal fun confirmSign(
     onGeneral: ((String) -> Unit)?,
 ): Boolean {
     if (!liveNow) return false
-    val target = when (review.use) {
-        SignUse.STATION -> onStation
-        SignUse.GENERAL -> onGeneral
-    } ?: return false
+    val target =
+        when (review.use) {
+            SignUse.STATION -> onStation
+            SignUse.GENERAL -> onGeneral
+        } ?: return false
     target(review.text)
     return true
 }

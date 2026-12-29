@@ -12,20 +12,24 @@ struct Strip: View {
         ZStack {
             if !app.searching, tracking.isTracking {
                 // (its minutes run down without news as well)
-                Group { if isAway { trip } else { TimelineView(.periodic(from: .now, by: 10)) { _ in trip } } }.transition(.opacity)
+                Group { if isAway { trip } else { TimelineView(.periodic(from: .now, by: 10)) { _ in trip } } }
+                    .transition(.opacity)
             } else { SearchStrip().transition(.opacity) }
         }
         .frame(maxWidth: .infinity, minHeight: 54)
-        .glassEffect(.regular.tint(Palette.sheet.opacity(Self.ground)).interactive(), in: .rect(cornerRadius: 27)) // (its words stay readable over a badge)
+        .glassEffect(.regular.tint(Palette.sheet.opacity(Self.ground)).interactive(),
+                     in: .rect(cornerRadius: 27)) // (its words stay readable over a badge)
     }
 
     @ViewBuilder private var trip: some View { if case .trip(let trip) = tracking.strip { TripStrip(trip: trip) } }
 
     /// How much of the page's colour is in its glass.
     #if DEBUG
-    private static let ground = UserDefaults.standard.object(forKey: "santiago.strip-ground") == nil ? 0.4 : UserDefaults.standard.double(forKey: "santiago.strip-ground")
+        private static let ground = UserDefaults.standard
+            .object(forKey: "santiago.strip-ground") == nil ? 0.4 : UserDefaults.standard
+            .double(forKey: "santiago.strip-ground")
     #else
-    private static let ground = 0.4
+        private static let ground = 0.4
     #endif
 }
 
@@ -44,7 +48,11 @@ private struct SearchStrip: View {
             }
             if app.searching { field } else {
                 Button { app.searching = true } label: {
-                    Text("Where to?").font(.title3.weight(.medium)).lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: .infinity, minHeight: 54, alignment: .leading).contentShape(Rectangle())
+                    Text("Where to?").font(.title3.weight(.medium)).lineLimit(1).minimumScaleFactor(0.6).frame(
+                        maxWidth: .infinity,
+                        minHeight: 54,
+                        alignment: .leading
+                    ).contentShape(Rectangle())
                 }
                 .buttonStyle(.feltPlain)
                 .accessibilityHint("Opens the search")
@@ -65,9 +73,19 @@ private struct SearchStrip: View {
     }
 
     private var field: some View {
-        TextField(text: Binding(get: { search.query }, set: { search.setQuery($0) }), prompt: Text(search.assigning?.searchPrompt ?? "Stop, place or address")) { EmptyView() }
+        TextField(text: Binding(get: { search.query }, set: { search.setQuery($0) }), prompt: Text(verbatim: "")) {
+            EmptyView()
+        }
+        .writesFromItsStart()
+        .background(alignment: .leading) {
+            if search.query.isEmpty {
+                FieldPrompt(search.assigning?.searchPrompt ?? "Stop, place or address")
+                    .foregroundStyle(Color(uiColor: .placeholderText))
+            }
+        }
         // (said here: the field does not pass its label on)
-        .accessibilityLabel(search.assigning.map { Text($0.searchPrompt) } ?? Text("Destination: search places, food, shops and addresses"))
+        .accessibilityLabel(search.assigning
+            .map { Text($0.searchPrompt) } ?? Text("Destination: search places, food, shops and addresses"))
         .font(.title3)
         .tint(Palette.accent)
         .focused($isTyping)
@@ -76,13 +94,15 @@ private struct SearchStrip: View {
         .autocorrectionDisabled()
         .onSubmit { search.submitTyped() }
         .frame(minHeight: 54)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2) // (larger, half a word would fill it; the results over it grow on)
+        .dynamicTypeSize(...DynamicTypeSize
+            .accessibility2) // (larger, half a word would fill it; the results over it grow on)
         .onAppear { isTyping = true }
     }
 
     private func end(_ symbol: String, _ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 19, weight: .medium)).frame(width: 44, height: 44).contentShape(Rectangle())
+            Image(systemName: symbol).font(.system(size: 19, weight: .medium)).frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.feltPlain)
         .accessibilityLabel(label)
@@ -100,15 +120,22 @@ private struct TripStrip: View {
 
     var body: some View {
         let isLarge = typeSize.isAccessibilitySize // (then the badge stands over the words, which get a line more)
-        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 12))
+        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) :
+            AnyLayout(HStackLayout(spacing: 12))
         HStack(spacing: 0) {
             Button { app.showGuide(trip.id) } label: {
                 layout {
-                    if let line = trip.line { LineBadge(line, icon: true) } else { Image(systemName: trip.symbol).font(.title3).frame(width: 30) }
+                    if let line = trip.line { LineBadge(line, icon: true) }
+                    else { Image(systemName: trip.symbol).font(.title3).frame(width: 30) }
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: trip.title).font(.body.weight(.semibold)).foregroundStyle(trip.isAlert ? Palette.alert : .primary)
+                        Text(verbatim: trip.title).font(.body.weight(.semibold))
+                            .foregroundStyle(trip.isAlert ? Palette.alert : .primary)
                             .lineLimit(isLarge ? 3 : 2).minimumScaleFactor(0.85).contentTransition(.numericText())
-                        if !trip.detail.isEmpty { Text(line: trip.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+                        if !trip.detail
+                            .isEmpty
+                        {
+                            Text(line: trip.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -123,7 +150,10 @@ private struct TripStrip: View {
             .accessibilityLabel(Text(verbatim: trip.spoken.isEmpty ? "\(trip.title) · \(trip.detail)" : trip.spoken))
             .accessibilityHint("Opens the guide")
             Button { if trip.isOver { tracking.stop() } else { asks = true } } label: {
-                Image(systemName: "xmark").font(.body.weight(.medium)).foregroundStyle(.secondary).frame(width: 48, height: 48).contentShape(Rectangle())
+                Image(systemName: "xmark").font(.body.weight(.medium)).foregroundStyle(.secondary).frame(
+                    width: 48,
+                    height: 48
+                ).contentShape(Rectangle())
             }
             .buttonStyle(.feltPlain)
             .accessibilityLabel("End following")
@@ -131,7 +161,8 @@ private struct TripStrip: View {
         }
         .padding(.trailing, 4)
         .animation(.smooth(duration: 0.25), value: trip.title)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2) // (larger it would cover half the page; the guide, a tap away, grows on)
+        .dynamicTypeSize(...DynamicTypeSize
+            .accessibility2) // (larger it would cover half the page; the guide, a tap away, grows on)
     }
 }
 
@@ -144,7 +175,8 @@ struct SearchPageView: View {
         SearchContent()
             .safeAreaBar(edge: .top, spacing: 0) {
                 HStack {
-                    Text(search.assigning?.setTitle ?? "Where to?").font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
+                    Text(search.assigning?.setTitle ?? "Where to?").font(.largeTitle.bold()).lineLimit(1)
+                        .minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 8)
                     RoundGlassButton("xmark", label: "Close the search", action: search.leaveSearch)
                 }

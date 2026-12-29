@@ -40,8 +40,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TerrainStopsAndroidTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private var sceneToClose: TerrainScene? = null
@@ -52,9 +51,31 @@ class TerrainStopsAndroidTest {
         TerrainStopIndexCache.overrideForTest(
             TerrainStopIndex.fromSeeds(
                 listOf(
-                    TerrainStopSeed("st:Parentch:1:sloid:7000", "Bern", 46.9488, 7.4391, Mode.MODE_RAIL, quayCount = 16, hasSectors = true),
-                    TerrainStopSeed("st:Parentch:1:sloid:8100", "Gurten Kulm", 46.9195, 7.4435, Mode.MODE_CABLEWAY, quayCount = 2),
-                    TerrainStopSeed("st:Parentch:1:sloid:8200", "Bern, Zytglogge", 46.9480, 7.4478, Mode.MODE_TRAM, quayCount = 2),
+                    TerrainStopSeed(
+                        "st:Parentch:1:sloid:7000",
+                        "Bern",
+                        46.9488,
+                        7.4391,
+                        Mode.MODE_RAIL,
+                        quayCount = 16,
+                        hasSectors = true,
+                    ),
+                    TerrainStopSeed(
+                        "st:Parentch:1:sloid:8100",
+                        "Gurten Kulm",
+                        46.9195,
+                        7.4435,
+                        Mode.MODE_CABLEWAY,
+                        quayCount = 2,
+                    ),
+                    TerrainStopSeed(
+                        "st:Parentch:1:sloid:8200",
+                        "Bern, Zytglogge",
+                        46.9480,
+                        7.4478,
+                        Mode.MODE_TRAM,
+                        quayCount = 2,
+                    ),
                 ),
             ),
         )
@@ -76,14 +97,15 @@ class TerrainStopsAndroidTest {
         val frame = WorldFrame(46.9488, 7.4391)
         val scene = TerrainScene(host.get(), frame, lowMemory = false).also { sceneToClose = it }
 
-        val baseCam = TerrainCamera(
-            targetX = 0.0,
-            targetY = 0.0,
-            targetZ = frame.z(540.0, 0.0),
-            zoom = 15.8,
-            pitchDeg = 50.0,
-            bearingDeg = 0.0,
-        )
+        val baseCam =
+            TerrainCamera(
+                targetX = 0.0,
+                targetY = 0.0,
+                targetZ = frame.z(540.0, 0.0),
+                zoom = 15.8,
+                pitchDeg = 50.0,
+                bearingDeg = 0.0,
+            )
         var info by mutableStateOf(TerrainFrameInfo(camera = baseCam, widthPx = widthPx, heightPx = heightPx))
         var dark by mutableStateOf(false)
         var satellite by mutableStateOf(false)
@@ -97,31 +119,29 @@ class TerrainStopsAndroidTest {
             stopsRef = stops
             Box(Modifier.size(412.dp, 892.dp).testTag("terrain-box")) {
                 Box(
-                    Modifier
-                        .fillMaxSize()
-                        .pointerInput(density) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                val start = down.position
-                                var moved = false
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val pressed = event.changes.filter { it.pressed }
-                                    if (pressed.isEmpty()) break
-                                    val p = pressed[0]
-                                    if (!moved && (p.position - start).getDistance() > viewConfiguration.touchSlop) {
-                                        moved = true
-                                    }
-                                    if (moved) {
-                                        panAccumulated += (p.position - p.previousPosition)
-                                    }
-                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                    Modifier.fillMaxSize().pointerInput(density) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val start = down.position
+                            var moved = false
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pressed = event.changes.filter { it.pressed }
+                                if (pressed.isEmpty()) break
+                                val p = pressed[0]
+                                if (!moved && (p.position - start).getDistance() > viewConfiguration.touchSlop) {
+                                    moved = true
                                 }
-                                if (!moved) {
-                                    stops.hit(start.x, start.y)?.let(tapped::add)
+                                if (moved) {
+                                    panAccumulated += (p.position - p.previousPosition)
                                 }
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
                             }
-                        },
+                            if (!moved) {
+                                stops.hit(start.x, start.y)?.let(tapped::add)
+                            }
+                        }
+                    },
                 )
                 TerrainStopLabels(stops, scene, info, density, dark, satellite) { tapped += it }
             }
@@ -153,7 +173,10 @@ class TerrainStopsAndroidTest {
         }
         ui.waitForIdle()
         assertEquals("drag must not trigger station tap", 1, tapped.size)
-        assertTrue("underlying gesture handler must receive full pan delta", panAccumulated.x > 30f && panAccumulated.y < -20f)
+        assertTrue(
+            "underlying gesture handler must receive full pan delta",
+            panAccumulated.x > 30f && panAccumulated.y < -20f,
+        )
 
         // 3. Dark and satellite palettes recompose cleanly while keeping hit-testing active.
         dark = true

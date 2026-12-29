@@ -10,7 +10,7 @@ struct SignGroundTests {
         g.set(sea: 434, softly: true, at: 10)
         #expect(g.seen(at: 10) == 462 && g.isMoving(at: 10))
         var last = 462.0
-        for k in 1...18 {
+        for k in 1 ... 18 {
             let now = try #require(g.seen(at: 10 + Double(k) / 60))
             #expect(now <= last && last - now < 3, "no step in any frame")
             last = now
@@ -32,7 +32,7 @@ struct SignGroundTests {
         var g = SignGround(sea: 462), alone = g
         g.set(sea: 434, softly: true, at: 0)
         alone.set(sea: 434, softly: true, at: 0)
-        for k in 1...29 {
+        for k in 1 ... 29 {
             let now = Double(k) / 100
             g.set(sea: 434, softly: true, at: now)
             #expect(g.seen(at: now) == alone.seen(at: now) && g.isMoving(at: now))

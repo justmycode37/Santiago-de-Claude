@@ -45,7 +45,22 @@ nonisolated struct HapticPulse: Equatable, Sendable {
 }
 
 nonisolated extension Haptic {
-    static let all: [Haptic] = [.select, .toggle(true), .toggle(false), .open, .snap, .lift, .swap, .success, .warning, .failure, .start, .next, .getOff, .arrived]
+    static let all: [Haptic] = [
+        .select,
+        .toggle(true),
+        .toggle(false),
+        .open,
+        .snap,
+        .lift,
+        .swap,
+        .success,
+        .warning,
+        .failure,
+        .start,
+        .next,
+        .getOff,
+        .arrived
+    ]
 
     var feel: HapticFeel {
         switch self {
@@ -62,22 +77,34 @@ nonisolated extension Haptic {
         case .next: .impact(.light, 1)
         // three knocks, each with a buzz behind it
         case .getOff: .pattern([0, 0.4, 0.8].flatMap { t in
-            [HapticPulse(at: t, strength: 1, sharpness: 0.6), HapticPulse(at: t + 0.03, length: 0.24, strength: 1, sharpness: 0.35)]
-        }, instead: .warning)
+                [
+                    HapticPulse(at: t, strength: 1, sharpness: 0.6),
+                    HapticPulse(at: t + 0.03, length: 0.24, strength: 1, sharpness: 0.35)
+                ]
+            }, instead: .warning)
         // two quick steps up and a soft end
         case .arrived: .pattern([
-            HapticPulse(at: 0, strength: 0.5, sharpness: 0.4), HapticPulse(at: 0.12, strength: 0.7, sharpness: 0.5),
-            HapticPulse(at: 0.28, strength: 1, sharpness: 0.6), HapticPulse(at: 0.3, length: 0.25, strength: 0.4, sharpness: 0.2),
-        ], instead: .success)
+                HapticPulse(at: 0, strength: 0.5, sharpness: 0.4), HapticPulse(at: 0.12, strength: 0.7, sharpness: 0.5),
+                HapticPulse(at: 0.28, strength: 1, sharpness: 0.6), HapticPulse(
+                    at: 0.3,
+                    length: 0.25,
+                    strength: 0.4,
+                    sharpness: 0.2
+                ),
+            ], instead: .success)
         }
     }
 
     /// Settings › Haptic feedback silences all but the warning to get off, which has a switch of its own (`Settings.alightBuzz`).
-    func plays(isOn: Bool) -> Bool { isOn || self == .getOff }
+    func plays(isOn: Bool) -> Bool {
+        isOn || self == .getOff
+    }
 
     /// Only what a hand on the app has done is felt: nothing while a call, the control centre or another app lies over it. The warning to get
     /// off is.
-    func plays(isInFront: Bool) -> Bool { isInFront || self == .getOff }
+    func plays(isInFront: Bool) -> Bool {
+        isInFront || self == .getOff
+    }
 
     /// How long it takes, in seconds, and the pause after it. (Those of the system do not say: a notice is two or three taps, the others one.)
     var length: Double {
@@ -104,8 +131,16 @@ nonisolated extension Haptic {
     func pattern() throws -> CHHapticPattern? {
         guard case .pattern(let pulses, _) = feel else { return nil }
         return try CHHapticPattern(events: pulses.map { p in
-            let how = [CHHapticEventParameter(parameterID: .hapticIntensity, value: Float(p.strength)), CHHapticEventParameter(parameterID: .hapticSharpness, value: Float(p.sharpness))]
-            return p.length > 0 ? CHHapticEvent(eventType: .hapticContinuous, parameters: how, relativeTime: p.at, duration: p.length)
+            let how = [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: Float(p.strength)),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: Float(p.sharpness))
+            ]
+            return p.length > 0 ? CHHapticEvent(
+                eventType: .hapticContinuous,
+                parameters: how,
+                relativeTime: p.at,
+                duration: p.length
+            )
                 : CHHapticEvent(eventType: .hapticTransient, parameters: how, relativeTime: p.at)
         }, parameters: [])
     }
@@ -145,11 +180,19 @@ nonisolated struct HapticTouch {
     private var isDown = false, isAnswered = true
     private var lifted = -Double.infinity
 
-    mutating func begins() { (isDown, isAnswered) = (true, false) }
-    mutating func ends(at now: Double) { (isDown, lifted) = (false, now) }
+    mutating func begins() {
+        (isDown, isAnswered) = (true, false)
+    }
+    mutating func ends(at now: Double) {
+        (isDown, lifted) = (false, now)
+    }
     /// Something was felt.
-    mutating func answered() { isAnswered = true }
-    func waits(at now: Double) -> Bool { !isAnswered && (isDown || now - lifted < Self.after) }
+    mutating func answered() {
+        isAnswered = true
+    }
+    func waits(at now: Double) -> Bool {
+        !isAnswered && (isDown || now - lifted < Self.after)
+    }
 }
 
 /// A point that is felt once each time a finger passes it, and not again and again while it trembles there.
@@ -157,10 +200,14 @@ nonisolated struct HapticPoint {
     let at: Double, slack: Double
     private(set) var isPast: Bool
 
-    init(_ at: Double, slack: Double, isPast: Bool) { (self.at, self.slack, self.isPast) = (at, slack, isPast) }
+    init(_ at: Double, slack: Double, isPast: Bool) {
+        (self.at, self.slack, self.isPast) = (at, slack, isPast)
+    }
 
     /// The finger is at `x`: whether it has just passed.
-    mutating func passes(_ x: Double) -> Bool { settles(isPast ? x > at - slack : x > at + slack) }
+    mutating func passes(_ x: Double) -> Bool {
+        settles(isPast ? x > at - slack : x > at + slack)
+    }
 
     /// The finger was lifted and it comes to rest there: whether that has not been felt yet (a flick).
     mutating func settles(_ past: Bool) -> Bool {

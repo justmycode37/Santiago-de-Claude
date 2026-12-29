@@ -1,6 +1,5 @@
 package app.omniroute.santiago.search
 
-import app.omniroute.santiago.places.localizedPlaceTitle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
@@ -23,6 +22,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -31,8 +31,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,6 +50,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -79,9 +78,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -107,7 +103,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -131,43 +126,46 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.omniroute.santiago.Locate
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
-import app.omniroute.santiago.isStation
 import app.omniroute.santiago.community.CommunityLaunch
 import app.omniroute.santiago.community.searchCommunity
+import app.omniroute.santiago.isStation
 import app.omniroute.santiago.map.VehicleLineResults
 import app.omniroute.santiago.places.OpenState
+import app.omniroute.santiago.places.localizedPlaceTitle
 import app.omniroute.santiago.places.swissNow
 import app.omniroute.santiago.rendering.glass.GlassKind
-import app.omniroute.santiago.sharing.shareFrom
-import app.omniroute.santiago.sharing.shareTo
 import app.omniroute.santiago.storage.Recent
 import app.omniroute.santiago.storage.SavedPlace
 import app.omniroute.santiago.storage.SavedTrip
 import app.omniroute.santiago.ui.ClearHistoryDialog
 import app.omniroute.santiago.ui.HistoryUndoBar
-import app.omniroute.santiago.ui.RemoveJourneyDialog
-import app.omniroute.santiago.ui.SantiagoMotion
-import app.omniroute.santiago.ui.currentTranslationSnapshot
-import app.omniroute.santiago.ui.displayName
-import app.omniroute.santiago.ui.formatted
-import app.omniroute.santiago.ui.isReducedMotion
 import app.omniroute.santiago.ui.HistoryUndoExpiry
 import app.omniroute.santiago.ui.LocalGlassLight
 import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
+import app.omniroute.santiago.ui.RemoveJourneyDialog
 import app.omniroute.santiago.ui.SEARCH_PANE_RADIUS
+import app.omniroute.santiago.ui.SantiagoMotion
 import app.omniroute.santiago.ui.SearchShellState
 import app.omniroute.santiago.ui.coverPaneGlass
-import app.omniroute.santiago.ui.searchPaneSurface
-import app.omniroute.santiago.ui.searchShellHeader
-import app.omniroute.santiago.ui.searchShellPane
+import app.omniroute.santiago.ui.currentTranslationSnapshot
+import app.omniroute.santiago.ui.displayName
+import app.omniroute.santiago.ui.formatted
 import app.omniroute.santiago.ui.glass.LiquidGlassTokens
 import app.omniroute.santiago.ui.glass.LocalGlassExitGroup
 import app.omniroute.santiago.ui.glass.liquidGlassSurface
+import app.omniroute.santiago.ui.isReducedMotion
+import app.omniroute.santiago.ui.searchPaneSurface
+import app.omniroute.santiago.ui.searchShellHeader
+import app.omniroute.santiago.ui.searchShellPane
 import app.omniroute.santiago.ui.tr
 import java.util.Locale
 import kante.v1.Place
@@ -246,10 +244,9 @@ private const val PANE_BODY = 0.62f
 private const val STACKED_HEADER_BODY = 0.34f
 
 /**
- * Pairs the pinned `Saved` chip onto the same line as the horizontally scrolling starred favorites
- * whenever width comfortably accommodates both without squeezing 48dp touch targets. At large font
- * scales on compact widths, falls back to placing `Saved` in the primary wrapping row so both
- * `Saved` and favorites keep full width.
+ * Pairs the pinned `Saved` chip onto the same line as the horizontally scrolling starred favorites whenever width
+ * comfortably accommodates both without squeezing 48dp touch targets. At large font scales on compact widths, falls
+ * back to placing `Saved` in the primary wrapping row so both `Saved` and favorites keep full width.
  */
 internal fun shouldPairSavedWithFavorites(
     hasFavorites: Boolean,
@@ -260,15 +257,17 @@ internal fun shouldPairSavedWithFavorites(
     val scale = fontScale.coerceAtLeast(1f)
     return availableWidthDp >= 260f * scale
 }
+
 private val SHORT_DAYS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-private val NEWCOMER_KEYS = setOf(
-    "Town halls & migration offices",
-    "Language courses",
-    "Supermarkets",
-    "Pharmacies",
-    "Doctors",
-    "Post offices",
-)
+private val NEWCOMER_KEYS =
+    setOf(
+        "Town halls & migration offices",
+        "Language courses",
+        "Supermarkets",
+        "Pharmacies",
+        "Doctors",
+        "Post offices",
+    )
 
 /** Lives beside the pages, so that it also knows of a network that came back while a place covered the search. */
 @Composable
@@ -289,13 +288,20 @@ internal fun rememberCategoryPage(model: Planner): CategoryPage? {
 
 /**
  * Search over the map, or the list of a category in a sheet. [shell] moves the page in and out together with the
- * planner's bar; [plated] says that the map's workspace draws the header's surface for it. [pageAbove]: a page is
- * still on its way off Search, so the keyboard does not come up by itself yet.
+ * planner's bar; [plated] says that the map's workspace draws the header's surface for it. [pageAbove]: a page is still
+ * on its way off Search, so the keyboard does not come up by itself yet.
  */
 @Composable
-internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifier = Modifier,
-                          category: Category? = model.category, page: CategoryPage? = null,
-                          shell: SearchShellState? = null, plated: Boolean = false, pageAbove: Boolean = false) {
+internal fun SearchScreen(
+    model: Planner,
+    search: Panel.Search,
+    modifier: Modifier = Modifier,
+    category: Category? = model.category,
+    page: CategoryPage? = null,
+    shell: SearchShellState? = null,
+    plated: Boolean = false,
+    pageAbove: Boolean = false,
+) {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -306,18 +312,21 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
     val glassLight = LocalGlassLight.current
     // Sheets and dialogs are the app's own surfaces; only what floats over the map takes the tone of the glass.
     val themePalette = remember(dark) { searchPalette(dark) }
-    val palette = remember(themePalette, glass, glassLight, category == null) {
-        if (glass && category == null) liquidGlassSearchPalette(searchPalette(dark = !glassLight), light = glassLight)
-        else themePalette
-    }
+    val palette =
+        remember(themePalette, glass, glassLight, category == null) {
+            if (glass && category == null)
+                liquidGlassSearchPalette(searchPalette(dark = !glassLight), light = glassLight)
+            else themePalette
+        }
     val reducedMotion = isReducedMotion
 
-    val headerLiveBackdrop = searchHeaderLiveBackdrop(
-        glassEnabled = glass,
-        activeSearchPanel = model.panel == search && model.category == null,
-        terrainOpen = model.terrainOpen,
-        settled = shell == null || shell.settledOpen,
-    )
+    val headerLiveBackdrop =
+        searchHeaderLiveBackdrop(
+            glassEnabled = glass,
+            activeSearchPanel = model.panel == search && model.category == null,
+            terrainOpen = model.terrainOpen,
+            settled = shell == null || shell.settledOpen,
+        )
 
     val cat = category
     val query = model.query
@@ -331,9 +340,12 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
     val empty = query.isBlank() && cat == null
     // Both follow the text in the frame that shows it, which is before its request has started.
     val waiting = model.searchWaiting
-    val results = if (page == null) {
-        remember(model, model.searchReply, query, model.searchArea, model.category, waiting) { model.replyInSight() }
-    } else page.results
+    val results =
+        if (page == null) {
+            remember(model, model.searchReply, query, model.searchArea, model.category, waiting) {
+                model.replyInSight()
+            }
+        } else page.results
     val library = model.library
     val prefs = model.settings.prefs
     val addons = model.settings.addons
@@ -350,38 +362,44 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
     val visibleRecents = library.recents
 
     // Matched on the device only: a saved place's private label never leaves the device.
-    val saved = remember(library.places, query, cat) {
-        if (cat == null && query.isNotBlank()) savedMatches(library.places, query) else emptyList()
-    }
+    val saved =
+        remember(library.places, query, cat) {
+            if (cat == null && query.isNotBlank()) savedMatches(library.places, query) else emptyList()
+        }
     val shownResults = remember(results, saved) { withoutSaved(results?.items.orEmpty(), saved) }
 
-    val typedHistory = remember(visibleRecents, query, shownResults, saved, prefs.searchHistory, cat, search.role) {
-        if (!prefs.searchHistory || cat != null || search.role != null || query.isBlank()) emptyList()
-        else recentMatches(visibleRecents, query, shownResults, saved, System.currentTimeMillis())
-    }
+    val typedHistory =
+        remember(visibleRecents, query, shownResults, saved, prefs.searchHistory, cat, search.role) {
+            if (!prefs.searchHistory || cat != null || search.role != null || query.isBlank()) emptyList()
+            else recentMatches(visibleRecents, query, shownResults, saved, System.currentTimeMillis())
+        }
 
-    val matchedTypedCategory = remember(model.categories, query, cat) {
-        if (cat != null || query.length < 2) null else matchCategory(model.categories, query)
-    }
+    val matchedTypedCategory =
+        remember(model.categories, query, cat) {
+            if (cat != null || query.length < 2) null else matchCategory(model.categories, query)
+        }
 
-    val suggested = remember(model.categories, query, cat, results?.category, endpoint) {
-        if (cat != null || endpoint || results?.category != null || query.length < 3) emptyList()
-        else suggestCategories(model.categories, query)
-    }
+    val suggested =
+        remember(model.categories, query, cat, results?.category, endpoint) {
+            if (cat != null || endpoint || results?.category != null || query.length < 3) emptyList()
+            else suggestCategories(model.categories, query)
+        }
 
-    val addonTyped = remember(addons, query, cat, endpoint) {
-        if (cat != null || endpoint || query.length < 3) null else addonForText(addons, query)
-    }
+    val addonTyped =
+        remember(addons, query, cat, endpoint) {
+            if (cat != null || endpoint || query.length < 3) null else addonForText(addons, query)
+        }
 
     // Compute categories only when the empty search home is actually visible, never when opening a category sheet.
     val hour = remember(empty) { if (empty) swissHour(System.currentTimeMillis()) else 12 }
-    val forYou = remember(empty, model.categories, addons, prefs.newcomer, hour, endpoint) {
-        if (!empty) ForYou(emptyList(), emptyList())
-        else {
-            val all = categoriesForYou(model.categories, addons, prefs.newcomer, hour)
-            if (!endpoint) all else ForYou(all.first.filterIsInstance<ExploreItem.Places>(), all.rest)
+    val forYou =
+        remember(empty, model.categories, addons, prefs.newcomer, hour, endpoint) {
+            if (!empty) ForYou(emptyList(), emptyList())
+            else {
+                val all = categoriesForYou(model.categories, addons, prefs.newcomer, hour)
+                if (!endpoint) all else ForYou(all.first.filterIsInstance<ExploreItem.Places>(), all.rest)
+            }
         }
-    }
 
     // Community map places & events while typing: skipped for category/coordinate queries so we never
     // trigger a redundant 16-tile map-places + events.json scan alongside Kante's lookup.
@@ -390,100 +408,129 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
     val offlineResults = results?.offline == true
     // The notice comes in above what is there already: a list at its top stays there and shows it.
     DisposableEffect(offlineResults) {
-        if (offlineResults && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) list.requestScrollToItem(0)
+        if (offlineResults && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0)
+            list.requestScrollToItem(0)
         onDispose {}
     }
-    val skipCommunity = cat != null || results?.category != null || matchedTypedCategory != null ||
-        trimmedQuery.length < 3 || parseCoordinate(trimmedQuery) != null
+    val skipCommunity =
+        cat != null ||
+            results?.category != null ||
+            matchedTypedCategory != null ||
+            trimmedQuery.length < 3 ||
+            parseCoordinate(trimmedQuery) != null
     val wantEvents = addons["events"] == true
     val wantPlaces = addons["places"] == true && !offlineResults
-    val nearbyFound by produceState<Pair<String, List<Place>>?>(
-        null, trimmedQuery, skipCommunity, wantEvents, wantPlaces, model.searchNear, model.searchArea,
-    ) {
-        value = null
-        if (!skipCommunity && (wantEvents || wantPlaces)) {
-            delay(260)
-            val area = model.searchArea
-            val near = model.searchNear ?: model.center
-            value = trimmedQuery to withContext(Dispatchers.Default) {
-                searchCommunity(appContext, trimmedQuery, near, 8)
-                    .filter { p ->
-                        val isEvent = p.id.startsWith("ev:")
-                        (if (isEvent) wantEvents else wantPlaces) && (area == null || area.holds(p))
-                    }
-                    .also { prewarmPlaceFacts(it, swissNow()) }
+    val nearbyFound by
+        produceState<Pair<String, List<Place>>?>(
+            null,
+            trimmedQuery,
+            skipCommunity,
+            wantEvents,
+            wantPlaces,
+            model.searchNear,
+            model.searchArea,
+        ) {
+            value = null
+            if (!skipCommunity && (wantEvents || wantPlaces)) {
+                delay(260)
+                val area = model.searchArea
+                val near = model.searchNear ?: model.center
+                value =
+                    trimmedQuery to
+                        withContext(Dispatchers.Default) {
+                            searchCommunity(appContext, trimmedQuery, near, 8)
+                                .filter { p ->
+                                    val isEvent = p.id.startsWith("ev:")
+                                    (if (isEvent) wantEvents else wantPlaces) && (area == null || area.holds(p))
+                                }
+                                .also { prewarmPlaceFacts(it, swissNow()) }
+                        }
             }
         }
-    }
     // Places found for an older text go with that text, not one frame later.
     val nearby = nearbyFound?.takeIf { it.first == trimmedQuery }?.second.orEmpty()
 
     // Swisstopo fallback while the engine is out: strictly opt-in for the typed query alone.
     var swisstopoAsked by remember(query, model.searchArea, model.searchAttempt, language, cat) { mutableIntStateOf(0) }
-    val swisstopoState by produceState<SwisstopoState>(
-        SwisstopoState.Idle, swisstopoAsked, query, model.searchArea, language,
-    ) {
-        if (swisstopoAsked == 0) {
-            value = SwisstopoState.Idle
-            return@produceState
-        }
-        value = SwisstopoState.Busy
-        value = try {
-            val items = withContext(Dispatchers.IO) {
-                searchSwisstopo(query, language, model.searchArea)
+    val swisstopoState by
+        produceState<SwisstopoState>(
+            SwisstopoState.Idle,
+            swisstopoAsked,
+            query,
+            model.searchArea,
+            language,
+        ) {
+            if (swisstopoAsked == 0) {
+                value = SwisstopoState.Idle
+                return@produceState
             }
-            SwisstopoState.Done(items)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            SwisstopoState.Failed
+            value = SwisstopoState.Busy
+            value =
+                try {
+                    val items =
+                        withContext(Dispatchers.IO) {
+                            searchSwisstopo(query, language, model.searchArea)
+                        }
+                    SwisstopoState.Done(items)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    SwisstopoState.Failed
+                }
         }
-    }
     val swisstopo = if (swisstopoAsked == 0) SwisstopoState.Idle else swisstopoState
 
-    val fromSwisstopo = remember(swisstopo, shownResults, saved) {
-        val raw = (swisstopo as? SwisstopoState.Done)?.items.orEmpty()
-        if (raw.isEmpty()) emptyList()
-        else raw.filter { p ->
-            shownResults.none { sameSearchPlace(it, p) } && saved.none { sameSearchPlace(it.place, p) }
+    val fromSwisstopo =
+        remember(swisstopo, shownResults, saved) {
+            val raw = (swisstopo as? SwisstopoState.Done)?.items.orEmpty()
+            if (raw.isEmpty()) emptyList()
+            else
+                raw.filter { p ->
+                    shownResults.none { sameSearchPlace(it, p) } && saved.none { sameSearchPlace(it.place, p) }
+                }
         }
-    }
-    val dedupedNearby = remember(nearby, shownResults, saved, fromSwisstopo) {
-        if (nearby.isEmpty()) emptyList()
-        else distinctPlaces(nearby).filter { p ->
-            shownResults.none { sameSearchPlace(it, p) } &&
-                saved.none { sameSearchPlace(it.place, p) } &&
-                fromSwisstopo.none { sameSearchPlace(it, p) }
+    val dedupedNearby =
+        remember(nearby, shownResults, saved, fromSwisstopo) {
+            if (nearby.isEmpty()) emptyList()
+            else
+                distinctPlaces(nearby).filter { p ->
+                    shownResults.none { sameSearchPlace(it, p) } &&
+                        saved.none { sameSearchPlace(it.place, p) } &&
+                        fromSwisstopo.none { sameSearchPlace(it, p) }
+                }
         }
-    }
 
     // Minute-quantized ticker for opening-hours badges: only active while at least one displayed place has hours.
-    val visibleSource = remember(shownResults, cat, resultsExpanded) {
-        if (cat != null || resultsExpanded || shownResults.size <= COLLAPSED_RESULTS) shownResults
-        else shownResults.take(COLLAPSED_RESULTS)
-    }
-    val hasOpeningHours = remember(visibleSource, fromSwisstopo, dedupedNearby) {
-        visibleSource.any { it.hasInfo() && it.info.openingHours.isNotBlank() } ||
-            fromSwisstopo.any { it.hasInfo() && it.info.openingHours.isNotBlank() } ||
-            dedupedNearby.any { it.hasInfo() && it.info.openingHours.isNotBlank() }
-    }
+    val visibleSource =
+        remember(shownResults, cat, resultsExpanded) {
+            if (cat != null || resultsExpanded || shownResults.size <= COLLAPSED_RESULTS) shownResults
+            else shownResults.take(COLLAPSED_RESULTS)
+        }
+    val hasOpeningHours =
+        remember(visibleSource, fromSwisstopo, dedupedNearby) {
+            visibleSource.any { it.hasInfo() && it.info.openingHours.isNotBlank() } ||
+                fromSwisstopo.any { it.hasInfo() && it.info.openingHours.isNotBlank() } ||
+                dedupedNearby.any { it.hasInfo() && it.info.openingHours.isNotBlank() }
+        }
     val minuteTick by rememberOpeningHoursMinuteTick(active = hasOpeningHours)
 
-    // Off-main-thread preparation of visible place rows (localized titles/kinds, opening hours, distances, badges, saved state).
+    // Off-main-thread preparation of visible place rows (localized titles/kinds, opening hours, distances, badges,
+    // saved state).
     val preparedResults = rememberPreparedRows("res", visibleSource, library.places, language, palette, minuteTick)
     val preparedSwisstopo = rememberPreparedRows("sw", fromSwisstopo, library.places, language, palette, minuteTick)
     val preparedNearby = rememberPreparedRows("nb", dedupedNearby, library.places, language, palette, minuteTick)
     val placeDestCount = remember(shownResults) { shownResults.count(::isPlaceDestination) }
 
     val pane = remember { ResultsPane() }
-    val typedRows = remember(suggested, saved, typedHistory, preparedSwisstopo, preparedResults, preparedNearby) {
-        buildSet<Any> {
-            suggested.mapTo(this) { "sug:${it.id}" }
-            saved.mapTo(this) { "saved:${it.id}" }
-            typedHistory.mapTo(this) { "thist:${it.id}" }
-            for (rows in listOf(preparedSwisstopo, preparedResults, preparedNearby)) rows.mapTo(this) { it.key }
+    val typedRows =
+        remember(suggested, saved, typedHistory, preparedSwisstopo, preparedResults, preparedNearby) {
+            buildSet<Any> {
+                suggested.mapTo(this) { "sug:${it.id}" }
+                saved.mapTo(this) { "saved:${it.id}" }
+                typedHistory.mapTo(this) { "thist:${it.id}" }
+                for (rows in listOf(preparedSwisstopo, preparedResults, preparedNearby)) rows.mapTo(this) { it.key }
+            }
         }
-    }
     val rowsJoin = pane.joins(typedRows)
     // The card waits for its answer at the height it has. That ends with the answer, or when none comes for long.
     val searching = waiting && !empty
@@ -495,33 +542,34 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
         }
     }
 
-    val (recentEmpty, frequentEmpty) = remember(empty, prefs.searchHistory, visibleRecents, library.places, search.start) {
-        if (!empty || !prefs.searchHistory || visibleRecents.isEmpty()) {
-            emptyList<Recent>() to emptyList<Recent>()
-        } else {
-            val nowMs = System.currentTimeMillis()
-            val unsaved = visibleRecents.filter { rec ->
-                if (search.start && rec.origin != null) return@filter false
-                val onlyDest = rec.destination?.takeIf { rec.origin == null }
-                onlyDest == null || library.places.none { sameSearchPlace(it.place, onlyDest) }
+    val (recentEmpty, frequentEmpty) =
+        remember(empty, prefs.searchHistory, visibleRecents, library.places, search.start) {
+            if (!empty || !prefs.searchHistory || visibleRecents.isEmpty()) {
+                emptyList<Recent>() to emptyList<Recent>()
+            } else {
+                val nowMs = System.currentTimeMillis()
+                val unsaved = visibleRecents.filter { rec ->
+                    if (search.start && rec.origin != null) return@filter false
+                    val onlyDest = rec.destination?.takeIf { rec.origin == null }
+                    onlyDest == null || library.places.none { sameSearchPlace(it.place, onlyDest) }
+                }
+                val recent = unsaved.take(4)
+                val frequent =
+                    unsaved.drop(4).filter { it.score >= 1.5 }.sortedByDescending { it.weight(nowMs) }.take(3)
+                recent to frequent
             }
-            val recent = unsaved.take(4)
-            val frequent = unsaved.drop(4)
-                .filter { it.score >= 1.5 }
-                .sortedByDescending { it.weight(nowMs) }
-                .take(3)
-            recent to frequent
         }
-    }
-    val (newcomerItems, nearbyItems) = remember(forYou, allCategories, prefs.newcomer, endpoint) {
-        val shownExplore = if (allCategories) forYou.all else forYou.first
-        val newcomer = if (prefs.newcomer && !endpoint) {
-            shownExplore.filter { it.label in NEWCOMER_KEYS }
-        } else emptyList()
-        val nearbyCats = if (newcomer.isEmpty()) shownExplore
-        else shownExplore.filterNot { it.label in NEWCOMER_KEYS }
-        newcomer to nearbyCats
-    }
+    val (newcomerItems, nearbyItems) =
+        remember(forYou, allCategories, prefs.newcomer, endpoint) {
+            val shownExplore = if (allCategories) forYou.all else forYou.first
+            val newcomer =
+                if (prefs.newcomer && !endpoint) {
+                    shownExplore.filter { it.label in NEWCOMER_KEYS }
+                } else emptyList()
+            val nearbyCats =
+                if (newcomer.isEmpty()) shownExplore else shownExplore.filterNot { it.label in NEWCOMER_KEYS }
+            newcomer to nearbyCats
+        }
 
     fun openAddon(item: ExploreItem.Addon) {
         keyboard?.hide()
@@ -639,7 +687,8 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
     }
 
     LaunchedEffect(query, cat, search, model.searchArea, model.searchAttempt) {
-        if (page == null && (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0)) list.scrollToItem(0)
+        if (page == null && (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0))
+            list.scrollToItem(0)
     }
 
     DisposableEffect(Unit) { onDispose { SearchFill.clear() } }
@@ -655,7 +704,8 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
             announcement = ""
         } else {
             delay(900)
-            announcement = if (countAnnounced == 0) noResultsLabel else resultsTemplate.replace("{1}", countAnnounced.toString())
+            announcement =
+                if (countAnnounced == 0) noResultsLabel else resultsTemplate.replace("{1}", countAnnounced.toString())
         }
     }
 
@@ -681,16 +731,18 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
         return
     }
 
-    val placeholderKey = when (search.role) {
-        "home" -> "Search for your home"
-        "work" -> "Search for your work"
-        null -> when {
-            search.start -> if (model.origin != null) "Starting point" else "Your location"
-            model.origin != null || model.onboard != null -> "Where to?"
-            else -> "Search places"
+    val placeholderKey =
+        when (search.role) {
+            "home" -> "Search for your home"
+            "work" -> "Search for your work"
+            null ->
+                when {
+                    search.start -> if (model.origin != null) "Starting point" else "Your location"
+                    model.origin != null || model.onboard != null -> "Where to?"
+                    else -> "Search places"
+                }
+            else -> "Add a place"
         }
-        else -> "Add a place"
-    }
 
     Column(
         modifier = modifier.fillMaxSize(),
@@ -711,16 +763,19 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
             SearchHeaderBar(
                 text = text,
                 onTextChange = { next ->
-                    val normalized = if (next.text.length <= 200) next else {
-                        val clipped = next.text.take(200)
-                        next.copy(
-                            text = clipped,
-                            selection = TextRange(
-                                next.selection.start.coerceAtMost(clipped.length),
-                                next.selection.end.coerceAtMost(clipped.length),
-                            ),
-                        )
-                    }
+                    val normalized =
+                        if (next.text.length <= 200) next
+                        else {
+                            val clipped = next.text.take(200)
+                            next.copy(
+                                text = clipped,
+                                selection =
+                                    TextRange(
+                                        next.selection.start.coerceAtMost(clipped.length),
+                                        next.selection.end.coerceAtMost(clipped.length),
+                                    ),
+                            )
+                        }
                     val changed = normalized.text != model.query
                     text = normalized
                     if (changed) {
@@ -772,523 +827,608 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
 
             var paneCompact by remember { mutableStateOf(false) }
             val paneLive = searchPaneLiveBackdrop(headerLiveBackdrop, resting = empty, compact = paneCompact)
-            CompositionLocalProvider(LocalGlassExitGroup provides shell?.paneGlass) { Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .padding(bottom = 8.dp)
-                    .then(if (shell != null) Modifier.searchShellPane(shell) else Modifier)
-                    .onGloballyPositioned { at ->
-                        val window = at.findRootCoordinates().size
-                        paneCompact = searchPaneCompact(
-                            before = paneCompact,
-                            paneArea = at.size.width.toFloat() * at.size.height,
-                            windowArea = window.width.toFloat() * window.height,
-                        )
-                    }
-                    .then(if (shell != null) Modifier.coverPaneGlass(shell, live = paneLive) else Modifier)
-                    // Typed rows are read against the names on the map: they stand on the nearly opaque look.
-                    .searchPaneSurface(shell, live = paneLive, minBody = PANE_BODY, dense = !empty)
-                    .testTag(SEARCH_RESULTS_SURFACE_TAG),
-                shape = RoundedCornerShape(SEARCH_PANE_RADIUS),
-                color = if (glass) Color.Transparent else palette.barBg,
-                shadowElevation = if (glass) 0.dp else 5.dp,
-                tonalElevation = 0.dp,
-                border = if (glass) null else BorderStroke(0.5.dp, palette.hair),
-            ) { PaneInk(palette, glass) {
-                LazyColumn(
-                    state = list,
-                    // Inside the surface: the pane follows its rows, and its shadow is not clipped away.
-                    modifier = Modifier.fillMaxWidth().then(
-                        if (reducedMotion) Modifier else Modifier.animateContentSize(
-                            spring(dampingRatio = 1f, stiffness = 700f, visibilityThreshold = IntSize.VisibilityThreshold),
-                        ),
-                    ).keepHeight(pane, holding),
-                    contentPadding = PaddingValues(vertical = 2.dp),
+            CompositionLocalProvider(LocalGlassExitGroup provides shell?.paneGlass) {
+                Surface(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .padding(bottom = 8.dp)
+                            .then(if (shell != null) Modifier.searchShellPane(shell) else Modifier)
+                            .onGloballyPositioned { at ->
+                                val window = at.findRootCoordinates().size
+                                paneCompact =
+                                    searchPaneCompact(
+                                        before = paneCompact,
+                                        paneArea = at.size.width.toFloat() * at.size.height,
+                                        windowArea = window.width.toFloat() * window.height,
+                                    )
+                            }
+                            .then(if (shell != null) Modifier.coverPaneGlass(shell, live = paneLive) else Modifier)
+                            // Typed rows are read against the names on the map: they stand on the nearly opaque look.
+                            .searchPaneSurface(shell, live = paneLive, minBody = PANE_BODY, dense = !empty)
+                            .testTag(SEARCH_RESULTS_SURFACE_TAG),
+                    shape = RoundedCornerShape(SEARCH_PANE_RADIUS),
+                    color = if (glass) Color.Transparent else palette.barBg,
+                    shadowElevation = if (glass) 0.dp else 5.dp,
+                    tonalElevation = 0.dp,
+                    border = if (glass) null else BorderStroke(0.5.dp, palette.hair),
                 ) {
-                    if (empty) {
-                        if (search.role != null) {
-                            item(key = "role-head") {
-                                RoleSettingHeader(
-                                    role = search.role,
-                                    currentLabel = if (search.role == "fav") null
-                                        else library.places.firstOrNull { it.role == search.role }?.place?.name,
-                                    palette = palette,
-                                    onCancel = ::dismiss,
-                                )
-                            }
-                            item(key = "role-pick-map") {
-                                SearchActionRow(
-                                    badge = SearchBadgeSpec(palette.tang, 0xFFFFFFFFL, SearchGlyphs.PIN),
-                                    title = tr("Pick a spot on the map"),
-                                    subtitle = "",
-                                    palette = palette,
-                                    reducedMotion = reducedMotion,
-                                    showTopHairline = true,
-                                    onClick = {
-                                        keyboard?.hide()
-                                        model.chooseOnMap(search)
-                                    },
-                                )
-                            }
-                        } else {
-                            item(key = "saved-chips") {
-                                SavedChipsStrip(
-                                    start = search.start,
-                                    places = library.places,
-                                    palette = palette,
-                                    reducedMotion = reducedMotion,
-                                    onLocateStart = {
-                                        keyboard?.hide()
-                                        model.locate(Locate.Start)
-                                    },
-                                    onOnboard = {
-                                        keyboard?.hide()
-                                        model.back()
-                                        model.push(Panel.Onboard)
-                                    },
-                                    onRoleTap = { role, existing ->
-                                        if (existing == null) model.search(search.start, role = role)
-                                        else choose(existing.place)
-                                    },
-                                    onFavoriteTap = { fav -> choose(fav.place) },
-                                    onOpenSaved = {
-                                        keyboard?.hide()
-                                        model.push(Panel.Saved)
-                                    },
-                                    onDepartures = if (!search.start) {
-                                        {
-                                            keyboard?.hide()
-                                            model.back()
-                                            model.launchDepartures()
-                                        }
-                                    } else null,
-                                    tripsCount = library.trips.size,
-                                )
-                            }
-
-                            if (!search.start && library.trips.isNotEmpty()) {
-                                // Show one saved journey alongside recents while collapsed so both Saved journeys
-                                // and at least one Recent stay visible above the keyboard on 360dp screens.
-                                val collapsedTripLimit = if (recentEmpty.isNotEmpty()) 1 else 3
-                                val shownTrips = if (allSavedTrips) library.trips else library.trips.take(collapsedTripLimit)
-                                item(key = "trips-head") {
-                                    SearchSectionHeader(
-                                        title = tr("Saved journeys"),
-                                        palette = palette,
-                                        actionLabel = if (library.trips.size > collapsedTripLimit) {
-                                            tr(if (allSavedTrips) "Show fewer" else "Show all")
-                                        } else null,
-                                        onAction = { allSavedTrips = !allSavedTrips },
+                    PaneInk(palette, glass) {
+                        LazyColumn(
+                            state = list,
+                            // Inside the surface: the pane follows its rows, and its shadow is not clipped away.
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .then(
+                                        if (reducedMotion) Modifier
+                                        else
+                                            Modifier.animateContentSize(
+                                                spring(
+                                                    dampingRatio = 1f,
+                                                    stiffness = 700f,
+                                                    visibilityThreshold = IntSize.VisibilityThreshold,
+                                                ),
+                                            ),
                                     )
-                                }
-                                settlingItems(reducedMotion, shownTrips, key = { _, t -> "trip:${t.id}" }) { idx, trip ->
-                                    SavedTripRow(
-                                        trip = trip,
-                                        palette = palette,
-                                        reducedMotion = reducedMotion,
-                                        showTopHairline = idx > 0,
-                                        onOpen = {
-                                            keyboard?.hide()
-                                            model.openShared(trip.share)
-                                        },
-                                        onRemove = { removeTrip = trip },
-                                    )
-                                }
-                            }
-
-                            if (recentEmpty.isNotEmpty()) {
-                                item(key = "recent-head") {
-                                    RecentSectionHeader(
-                                        palette = palette,
-                                        onClearAll = { confirmClearHistory = true },
-                                    )
-                                }
-                                settlingItems(reducedMotion, recentEmpty, key = { _, r -> "rec:${r.id}" }) { idx, rec ->
-                                    HistoryRow(
-                                        rec = rec,
-                                        language = language,
-                                        palette = palette,
-                                        reducedMotion = reducedMotion,
-                                        showTopHairline = idx > 0,
-                                        onOpen = {
-                                            keyboard?.hide()
-                                            model.startFromHistory(rec)
-                                        },
-                                        onRemove = { library.forget(rec.id) },
-                                    )
-                                }
-                            }
-
-                            if (frequentEmpty.isNotEmpty()) {
-                                item(key = "frequent-head") {
-                                    SearchSectionHeader(title = tr("Frequent"), palette = palette)
-                                }
-                                settlingItems(reducedMotion, frequentEmpty, key = { _, r -> "freq:${r.id}" }) { idx, rec ->
-                                    HistoryRow(
-                                        rec = rec,
-                                        language = language,
-                                        palette = palette,
-                                        reducedMotion = reducedMotion,
-                                        showTopHairline = idx > 0,
-                                        onOpen = {
-                                            keyboard?.hide()
-                                            model.startFromHistory(rec)
-                                        },
-                                        onRemove = { library.forget(rec.id) },
-                                    )
-                                }
-                            }
-
-                            if (forYou.all.isNotEmpty()) {
-                                if (newcomerItems.isNotEmpty()) {
-                                    item(key = "newcomer-head") {
-                                        SearchSectionHeader(title = tr("New to Switzerland"), palette = palette)
+                                    .keepHeight(pane, holding),
+                            contentPadding = PaddingValues(vertical = 2.dp),
+                        ) {
+                            if (empty) {
+                                if (search.role != null) {
+                                    item(key = "role-head") {
+                                        RoleSettingHeader(
+                                            role = search.role,
+                                            currentLabel =
+                                                if (search.role == "fav") null
+                                                else library.places.firstOrNull { it.role == search.role }?.place?.name,
+                                            palette = palette,
+                                            onCancel = ::dismiss,
+                                        )
                                     }
-                                    item(key = "newcomer-chips") {
-                                        CategoryChipGrid(
-                                            items = newcomerItems,
-                                            includeDepartures = false,
+                                    item(key = "role-pick-map") {
+                                        SearchActionRow(
+                                            badge = SearchBadgeSpec(palette.tang, 0xFFFFFFFFL, SearchGlyphs.PIN),
+                                            title = tr("Pick a spot on the map"),
+                                            subtitle = "",
                                             palette = palette,
                                             reducedMotion = reducedMotion,
-                                            onDepartures = {},
-                                            onExplore = ::explore,
+                                            showTopHairline = true,
+                                            onClick = {
+                                                keyboard?.hide()
+                                                model.chooseOnMap(search)
+                                            },
                                         )
                                     }
-                                }
-
-                                if (nearbyItems.isNotEmpty()) {
-                                    item(key = "nearby-head") {
-                                        SearchSectionHeader(
-                                            title = tr("Nearby"),
-                                            palette = palette,
-                                            actionLabel = if (forYou.rest.isNotEmpty()) {
-                                                tr(if (allCategories) "Show less" else "Show all")
-                                            } else null,
-                                            onAction = { allCategories = !allCategories },
-                                        )
-                                    }
-                                    item(key = "nearby-chips") {
-                                        CategoryChipGrid(
-                                            items = nearbyItems,
-                                            includeDepartures = false,
+                                } else {
+                                    item(key = "saved-chips") {
+                                        SavedChipsStrip(
+                                            start = search.start,
+                                            places = library.places,
                                             palette = palette,
                                             reducedMotion = reducedMotion,
-                                            onDepartures = {},
-                                            onExplore = ::explore,
+                                            onLocateStart = {
+                                                keyboard?.hide()
+                                                model.locate(Locate.Start)
+                                            },
+                                            onOnboard = {
+                                                keyboard?.hide()
+                                                model.back()
+                                                model.push(Panel.Onboard)
+                                            },
+                                            onRoleTap = { role, existing ->
+                                                if (existing == null) model.search(search.start, role = role)
+                                                else choose(existing.place)
+                                            },
+                                            onFavoriteTap = { fav -> choose(fav.place) },
+                                            onOpenSaved = {
+                                                keyboard?.hide()
+                                                model.push(Panel.Saved)
+                                            },
+                                            onDepartures =
+                                                if (!search.start) {
+                                                    {
+                                                        keyboard?.hide()
+                                                        model.back()
+                                                        model.launchDepartures()
+                                                    }
+                                                } else null,
+                                            tripsCount = library.trips.size,
+                                        )
+                                    }
+
+                                    if (!search.start && library.trips.isNotEmpty()) {
+                                        // Show one saved journey alongside recents while collapsed so both Saved
+                                        // journeys
+                                        // and at least one Recent stay visible above the keyboard on 360dp screens.
+                                        val collapsedTripLimit = if (recentEmpty.isNotEmpty()) 1 else 3
+                                        val shownTrips =
+                                            if (allSavedTrips) library.trips else library.trips.take(collapsedTripLimit)
+                                        item(key = "trips-head") {
+                                            SearchSectionHeader(
+                                                title = tr("Saved journeys"),
+                                                palette = palette,
+                                                actionLabel =
+                                                    if (library.trips.size > collapsedTripLimit) {
+                                                        tr(if (allSavedTrips) "Show fewer" else "Show all")
+                                                    } else null,
+                                                onAction = { allSavedTrips = !allSavedTrips },
+                                            )
+                                        }
+                                        settlingItems(reducedMotion, shownTrips, key = { _, t -> "trip:${t.id}" }) {
+                                            idx,
+                                            trip ->
+                                            SavedTripRow(
+                                                trip = trip,
+                                                palette = palette,
+                                                reducedMotion = reducedMotion,
+                                                showTopHairline = idx > 0,
+                                                onOpen = {
+                                                    keyboard?.hide()
+                                                    model.openShared(trip.trip)
+                                                },
+                                                onRemove = { removeTrip = trip },
+                                            )
+                                        }
+                                    }
+
+                                    if (recentEmpty.isNotEmpty()) {
+                                        item(key = "recent-head") {
+                                            RecentSectionHeader(
+                                                palette = palette,
+                                                onClearAll = { confirmClearHistory = true },
+                                            )
+                                        }
+                                        settlingItems(reducedMotion, recentEmpty, key = { _, r -> "rec:${r.id}" }) {
+                                            idx,
+                                            rec ->
+                                            HistoryRow(
+                                                rec = rec,
+                                                language = language,
+                                                palette = palette,
+                                                reducedMotion = reducedMotion,
+                                                showTopHairline = idx > 0,
+                                                onOpen = {
+                                                    keyboard?.hide()
+                                                    model.startFromHistory(rec)
+                                                },
+                                                onRemove = { library.forget(rec.id) },
+                                            )
+                                        }
+                                    }
+
+                                    if (frequentEmpty.isNotEmpty()) {
+                                        item(key = "frequent-head") {
+                                            SearchSectionHeader(title = tr("Frequent"), palette = palette)
+                                        }
+                                        settlingItems(reducedMotion, frequentEmpty, key = { _, r -> "freq:${r.id}" }) {
+                                            idx,
+                                            rec ->
+                                            HistoryRow(
+                                                rec = rec,
+                                                language = language,
+                                                palette = palette,
+                                                reducedMotion = reducedMotion,
+                                                showTopHairline = idx > 0,
+                                                onOpen = {
+                                                    keyboard?.hide()
+                                                    model.startFromHistory(rec)
+                                                },
+                                                onRemove = { library.forget(rec.id) },
+                                            )
+                                        }
+                                    }
+
+                                    if (forYou.all.isNotEmpty()) {
+                                        if (newcomerItems.isNotEmpty()) {
+                                            item(key = "newcomer-head") {
+                                                SearchSectionHeader(title = tr("New to Switzerland"), palette = palette)
+                                            }
+                                            item(key = "newcomer-chips") {
+                                                CategoryChipGrid(
+                                                    items = newcomerItems,
+                                                    includeDepartures = false,
+                                                    palette = palette,
+                                                    reducedMotion = reducedMotion,
+                                                    onDepartures = {},
+                                                    onExplore = ::explore,
+                                                )
+                                            }
+                                        }
+
+                                        if (nearbyItems.isNotEmpty()) {
+                                            item(key = "nearby-head") {
+                                                SearchSectionHeader(
+                                                    title = tr("Nearby"),
+                                                    palette = palette,
+                                                    actionLabel =
+                                                        if (forYou.rest.isNotEmpty()) {
+                                                            tr(if (allCategories) "Show less" else "Show all")
+                                                        } else null,
+                                                    onAction = { allCategories = !allCategories },
+                                                )
+                                            }
+                                            item(key = "nearby-chips") {
+                                                CategoryChipGrid(
+                                                    items = nearbyItems,
+                                                    includeDepartures = false,
+                                                    palette = palette,
+                                                    reducedMotion = reducedMotion,
+                                                    onDepartures = {},
+                                                    onExplore = ::explore,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                val visibleResults = preparedResults
+                                val hiddenCount = (shownResults.size - visibleResults.size).coerceAtLeast(0)
+                                val showSeeOnMap = !endpoint && placeDestCount >= 2
+                                val seeOnMapAbove = showSeeOnMap && results?.category != null
+                                val seeOnMapBelow = showSeeOnMap && results?.category == null
+
+                                if (model.searchArea != null || results?.openNow == true) {
+                                    item(key = "active-scope") {
+                                        ActiveSearchScopeRow(
+                                            areaScoped = model.searchArea != null,
+                                            openNow = results?.openNow == true,
+                                            palette = palette,
+                                            reducedMotion = reducedMotion,
+                                            onClearArea = {
+                                                model.searchArea = null
+                                                model.searchAttempt++
+                                            },
                                         )
                                     }
                                 }
-                            }
-                        }
-                    } else {
-                        val visibleResults = preparedResults
-                        val hiddenCount = (shownResults.size - visibleResults.size).coerceAtLeast(0)
-                        val showSeeOnMap = !endpoint && placeDestCount >= 2
-                        val seeOnMapAbove = showSeeOnMap && results?.category != null
-                        val seeOnMapBelow = showSeeOnMap && results?.category == null
 
-                        if (model.searchArea != null || results?.openNow == true) {
-                            item(key = "active-scope") {
-                                ActiveSearchScopeRow(
-                                    areaScoped = model.searchArea != null,
-                                    openNow = results?.openNow == true,
-                                    palette = palette,
-                                    reducedMotion = reducedMotion,
-                                    onClearArea = {
-                                        model.searchArea = null
-                                        model.searchAttempt++
-                                    },
-                                )
-                            }
-                        }
-
-                        if (results?.offline == true) {
-                            item(key = "outage-banner") {
-                                OutageBanner(
-                                    message = tr("Search is unavailable. Showing only stops and map places saved on this device."),
-                                    palette = palette,
-                                    onRetry = { model.searchAttempt++ },
-                                )
-                            }
-                            if (results.swisstopo) {
-                                item(key = "swisstopo-offer") {
-                                    SwisstopoOffer(swisstopo, palette) { swisstopoAsked++ }
+                                if (results?.offline == true) {
+                                    item(key = "outage-banner") {
+                                        OutageBanner(
+                                            message =
+                                                tr(
+                                                    "Search is unavailable. Showing only stops and map places saved on this device.",
+                                                ),
+                                            palette = palette,
+                                            onRetry = { model.searchAttempt++ },
+                                        )
+                                    }
+                                    if (results.swisstopo) {
+                                        item(key = "swisstopo-offer") {
+                                            SwisstopoOffer(swisstopo, palette) { swisstopoAsked++ }
+                                        }
+                                    }
                                 }
-                            }
-                        }
 
-                        if (addonTyped != null) {
-                            item(key = "addon:${addonTyped.key}") {
-                                SearchActionRow(
-                                    badge = addonBadge(addonTyped.id, addonTyped.addon, palette),
-                                    title = tr(addonTyped.label),
-                                    subtitle = tr(addonTyped.subtitle),
-                                    palette = palette,
-                                    reducedMotion = reducedMotion,
-                                    showTopHairline = false,
-                                    onClick = { openAddon(addonTyped) },
-                                )
-                            }
-                        }
+                                if (addonTyped != null) {
+                                    item(key = "addon:${addonTyped.key}") {
+                                        SearchActionRow(
+                                            badge = addonBadge(addonTyped.id, addonTyped.addon, palette),
+                                            title = tr(addonTyped.label),
+                                            subtitle = tr(addonTyped.subtitle),
+                                            palette = palette,
+                                            reducedMotion = reducedMotion,
+                                            showTopHairline = false,
+                                            onClick = { openAddon(addonTyped) },
+                                        )
+                                    }
+                                }
 
-                        if (suggested.isNotEmpty()) {
-                            settlingItems(reducedMotion, suggested, key = { _, c -> "sug:${c.id}" }, fades = rowsJoin) { idx, c ->
-                                SearchActionRow(
-                                    badge = categoryBadge(c.label, palette),
-                                    title = tr(c.label),
-                                    subtitle = tr("The best ones in this area"),
-                                    palette = palette,
-                                    reducedMotion = reducedMotion,
-                                    showTopHairline = idx > 0 || addonTyped != null,
-                                    onClick = {
-                                        keyboard?.hide()
-                                        SearchFill.clear()
-                                        model.showCategory(c)
-                                    },
-                                )
-                            }
-                        }
-
-                        if (saved.isNotEmpty()) {
-                            settlingItems(reducedMotion, saved, key = { _, p -> "saved:${p.id}" }, fades = rowsJoin) { idx, p ->
-                                val placeTitle = localizedPlaceTitle(p.place, language)
-                                val detail = localizedPlaceSubtitle(p.place, placeTitle, language)
-                                val sub = buildList {
-                                    if (p.role == "home") add(tr("Home"))
-                                    else if (p.role == "work") add(tr("Work"))
-                                    if (p.label != placeTitle && placeTitle.isNotBlank()) add(placeTitle)
-                                    if (detail.isNotBlank() && detail != p.label) add(detail)
-                                }.joinToString(" · ")
-                                val stackSavedDepartures = p.place.isStation && LocalDensity.current.fontScale >= 1.5f
-                                SearchActionRow(
-                                    badge = savedRoleBadge(p.role, palette),
-                                    title = p.label,
-                                    subtitle = sub,
-                                    palette = palette,
-                                    reducedMotion = reducedMotion,
-                                    showTopHairline = idx > 0 || addonTyped != null || suggested.isNotEmpty(),
-                                    onClick = { choose(p.place) },
-                                    trailing = if (p.place.isStation && !stackSavedDepartures) {
-                                        {
-                                            InlineDeparturesChip(palette) {
+                                if (suggested.isNotEmpty()) {
+                                    settlingItems(
+                                        reducedMotion,
+                                        suggested,
+                                        key = { _, c -> "sug:${c.id}" },
+                                        fades = rowsJoin,
+                                    ) { idx, c ->
+                                        SearchActionRow(
+                                            badge = categoryBadge(c.label, palette),
+                                            title = tr(c.label),
+                                            subtitle = tr("The best ones in this area"),
+                                            palette = palette,
+                                            reducedMotion = reducedMotion,
+                                            showTopHairline = idx > 0 || addonTyped != null,
+                                            onClick = {
                                                 keyboard?.hide()
-                                                model.show(p.place)
-                                            }
+                                                SearchFill.clear()
+                                                model.showCategory(c)
+                                            },
+                                        )
+                                    }
+                                }
+
+                                if (saved.isNotEmpty()) {
+                                    settlingItems(
+                                        reducedMotion,
+                                        saved,
+                                        key = { _, p -> "saved:${p.id}" },
+                                        fades = rowsJoin,
+                                    ) { idx, p ->
+                                        val placeTitle = localizedPlaceTitle(p.place, language)
+                                        val detail = localizedPlaceSubtitle(p.place, placeTitle, language)
+                                        val sub = buildList {
+                                            if (p.role == "home") add(tr("Home"))
+                                            else if (p.role == "work") add(tr("Work"))
+                                            if (p.label != placeTitle && placeTitle.isNotBlank()) add(placeTitle)
+                                            if (detail.isNotBlank() && detail != p.label) add(detail)
                                         }
-                                    } else null,
-                                    bottomAction = if (stackSavedDepartures) {
-                                        {
-                                            InlineDeparturesChip(palette) {
+                                            .joinToString(" · ")
+                                        val stackSavedDepartures =
+                                            p.place.isStation && LocalDensity.current.fontScale >= 1.5f
+                                        SearchActionRow(
+                                            badge = savedRoleBadge(p.role, palette),
+                                            title = p.label,
+                                            subtitle = sub,
+                                            palette = palette,
+                                            reducedMotion = reducedMotion,
+                                            showTopHairline = idx > 0 || addonTyped != null || suggested.isNotEmpty(),
+                                            onClick = { choose(p.place) },
+                                            trailing =
+                                                if (p.place.isStation && !stackSavedDepartures) {
+                                                    {
+                                                        InlineDeparturesChip(palette) {
+                                                            keyboard?.hide()
+                                                            model.show(p.place)
+                                                        }
+                                                    }
+                                                } else null,
+                                            bottomAction =
+                                                if (stackSavedDepartures) {
+                                                    {
+                                                        InlineDeparturesChip(palette) {
+                                                            keyboard?.hide()
+                                                            model.show(p.place)
+                                                        }
+                                                    }
+                                                } else null,
+                                        )
+                                    }
+                                }
+
+                                if (typedHistory.isNotEmpty()) {
+                                    settlingItems(
+                                        reducedMotion,
+                                        typedHistory,
+                                        key = { _, r -> "thist:${r.id}" },
+                                        fades = rowsJoin,
+                                    ) { idx, rec ->
+                                        val to = rec.destination
+                                        TypedHistoryRow(
+                                            rec = rec,
+                                            language = language,
+                                            palette = palette,
+                                            reducedMotion = reducedMotion,
+                                            showTopHairline =
+                                                idx > 0 ||
+                                                    addonTyped != null ||
+                                                    suggested.isNotEmpty() ||
+                                                    saved.isNotEmpty(),
+                                            onOpen = {
                                                 keyboard?.hide()
-                                                model.show(p.place)
-                                            }
-                                        }
-                                    } else null,
-                                )
-                            }
-                        }
+                                                model.startFromHistory(rec)
+                                            },
+                                            onRemove = { library.forget(rec.id) },
+                                            onFill =
+                                                if (to != null) ({ fill(to, localizedPlaceTitle(to, language)) })
+                                                else null,
+                                        )
+                                    }
+                                }
 
-                        if (typedHistory.isNotEmpty()) {
-                            settlingItems(reducedMotion, typedHistory, key = { _, r -> "thist:${r.id}" }, fades = rowsJoin) { idx, rec ->
-                                val to = rec.destination
-                                TypedHistoryRow(
-                                    rec = rec,
-                                    language = language,
-                                    palette = palette,
-                                    reducedMotion = reducedMotion,
-                                    showTopHairline = idx > 0 || addonTyped != null || suggested.isNotEmpty() || saved.isNotEmpty(),
-                                    onOpen = {
-                                        keyboard?.hide()
-                                        model.startFromHistory(rec)
-                                    },
-                                    onRemove = { library.forget(rec.id) },
-                                    onFill = if (to != null) ({ fill(to, localizedPlaceTitle(to, language)) }) else null,
-                                )
-                            }
-                        }
+                                if (!endpoint && model.active == null && saved.isEmpty()) {
+                                    item(key = "live-lines") {
+                                        VehicleLineResults(
+                                            query = query,
+                                            client = model.client,
+                                            center = model.center,
+                                            bounds = model.bounds,
+                                            onExplore = { line, vehicles, box, time ->
+                                                keyboard?.hide()
+                                                model.back()
+                                                model.gesture()
+                                                model.explorer.explore(line, vehicles, box, time)
+                                            },
+                                            userLocation = model.fix?.takeIf { it.current }?.point,
+                                        )
+                                    }
+                                }
 
-                        if (!endpoint && model.active == null && saved.isEmpty()) {
-                            item(key = "live-lines") {
-                                VehicleLineResults(
-                                    query = query,
-                                    client = model.client,
-                                    center = model.center,
-                                    bounds = model.bounds,
-                                    onExplore = { line, vehicles, box, time ->
-                                        keyboard?.hide()
-                                        model.back()
-                                        model.gesture()
-                                        model.explorer.explore(line, vehicles, box, time)
-                                    },
-                                    userLocation = model.fix?.takeIf { it.current }?.point,
-                                )
-                            }
-                        }
+                                if (seeOnMapAbove) {
+                                    item(key = "see-map-top") {
+                                        SeePlacesOnMapRow(
+                                            count = placeDestCount,
+                                            verb = "See",
+                                            palette = palette,
+                                            reducedMotion = reducedMotion,
+                                            showTopHairline =
+                                                addonTyped != null ||
+                                                    suggested.isNotEmpty() ||
+                                                    saved.isNotEmpty() ||
+                                                    typedHistory.isNotEmpty(),
+                                            onClick = ::openPlacesOnMap,
+                                        )
+                                    }
+                                }
 
-                        if (seeOnMapAbove) {
-                            item(key = "see-map-top") {
-                                SeePlacesOnMapRow(
-                                    count = placeDestCount,
-                                    verb = "See",
-                                    palette = palette,
-                                    reducedMotion = reducedMotion,
-                                    showTopHairline = addonTyped != null || suggested.isNotEmpty() || saved.isNotEmpty() || typedHistory.isNotEmpty(),
-                                    onClick = ::openPlacesOnMap,
-                                )
-                            }
-                        }
+                                if (preparedSwisstopo.isNotEmpty()) {
+                                    item(key = "swisstopo-head") {
+                                        SearchSectionHeader(title = tr("From swisstopo"), palette = palette)
+                                    }
+                                    settlingItems(
+                                        reducedMotion,
+                                        preparedSwisstopo,
+                                        key = { _, r -> r.key },
+                                        contentType = { _, _ -> "place-row" },
+                                        fades = rowsJoin,
+                                    ) { idx, row ->
+                                        TypedPlaceResultRow(
+                                            row = row,
+                                            palette = palette,
+                                            reducedMotion = reducedMotion,
+                                            showStar = search.role == null,
+                                            showTopHairline = idx > 0,
+                                            onSelect = { choose(row.place) },
+                                            onDepartures = {
+                                                keyboard?.hide()
+                                                model.show(row.place)
+                                            },
+                                            onToggleStar = { model.toggleFavorite(row.place) },
+                                            onFill = { fill(row.place, row.titleText) },
+                                        )
+                                    }
+                                }
 
-                        if (preparedSwisstopo.isNotEmpty()) {
-                            item(key = "swisstopo-head") {
-                                SearchSectionHeader(title = tr("From swisstopo"), palette = palette)
-                            }
-                            settlingItems(
-                                reducedMotion,
-                                preparedSwisstopo,
-                                key = { _, r -> r.key },
-                                contentType = { _, _ -> "place-row" },
-                                fades = rowsJoin,
-                            ) { idx, row ->
-                                TypedPlaceResultRow(
-                                    row = row,
-                                    palette = palette,
-                                    reducedMotion = reducedMotion,
-                                    showStar = search.role == null,
-                                    showTopHairline = idx > 0,
-                                    onSelect = { choose(row.place) },
-                                    onDepartures = {
-                                        keyboard?.hide()
-                                        model.show(row.place)
-                                    },
-                                    onToggleStar = { model.toggleFavorite(row.place) },
-                                    onFill = { fill(row.place, row.titleText) },
-                                )
-                            }
-                        }
+                                val hasPrecedingRows =
+                                    addonTyped != null ||
+                                        suggested.isNotEmpty() ||
+                                        saved.isNotEmpty() ||
+                                        typedHistory.isNotEmpty() ||
+                                        seeOnMapAbove ||
+                                        preparedSwisstopo.isNotEmpty()
 
-                        val hasPrecedingRows = addonTyped != null || suggested.isNotEmpty() || saved.isNotEmpty() ||
-                            typedHistory.isNotEmpty() || seeOnMapAbove || preparedSwisstopo.isNotEmpty()
+                                if (
+                                    visibleResults.isNotEmpty() &&
+                                        (saved.isNotEmpty() ||
+                                            suggested.isNotEmpty() ||
+                                            typedHistory.isNotEmpty() ||
+                                            addonTyped != null)
+                                ) {
+                                    item(key = "results-head") {
+                                        SearchSectionHeader(title = tr("Results"), palette = palette)
+                                    }
+                                }
 
-                        if (visibleResults.isNotEmpty() && (saved.isNotEmpty() || suggested.isNotEmpty() || typedHistory.isNotEmpty() || addonTyped != null)) {
-                            item(key = "results-head") {
-                                SearchSectionHeader(title = tr("Results"), palette = palette)
-                            }
-                        }
-
-                        settlingItems(
-                            reducedMotion,
-                            visibleResults,
-                            key = { _, r -> r.key },
-                            contentType = { _, _ -> "place-row" },
-                            fades = rowsJoin,
-                        ) { idx, row ->
-                            TypedPlaceResultRow(
-                                row = row,
-                                palette = palette,
-                                reducedMotion = reducedMotion,
-                                showStar = search.role == null,
-                                showTopHairline = idx > 0 || (hasPrecedingRows && !(saved.isNotEmpty() || suggested.isNotEmpty() || typedHistory.isNotEmpty() || addonTyped != null)),
-                                onSelect = { selectResult(row) },
-                                onDepartures = {
-                                    keyboard?.hide()
-                                    model.show(row.place)
-                                },
-                                onToggleStar = { model.toggleFavorite(row.place) },
-                                onFill = { fill(row.place, row.titleText) },
-                            )
-                        }
-
-                        if (hiddenCount > 0) {
-                            item(key = "show-more") {
-                                ShowMoreRow(
-                                    palette = palette,
-                                    reducedMotion = reducedMotion,
-                                    hiddenCount = hiddenCount,
-                                    onClick = { resultsExpanded = true },
-                                )
-                            }
-                        }
-
-                        if (seeOnMapBelow) {
-                            item(key = "see-map-bottom") {
-                                SeePlacesOnMapRow(
-                                    count = placeDestCount,
-                                    verb = "Show",
-                                    palette = palette,
-                                    reducedMotion = reducedMotion,
-                                    showTopHairline = visibleResults.isNotEmpty() || hasPrecedingRows,
-                                    onClick = ::openPlacesOnMap,
-                                )
-                            }
-                        }
-
-                        if (preparedNearby.isNotEmpty()) {
-                            item(key = "community-head") {
-                                SearchSectionHeader(title = tr("On the map"), palette = palette)
-                            }
-                            settlingItems(
-                                reducedMotion,
-                                preparedNearby,
-                                key = { _, r -> r.key },
-                                contentType = { _, _ -> "place-row" },
-                                fades = rowsJoin,
-                            ) { idx, row ->
-                                TypedPlaceResultRow(
-                                    row = row,
-                                    palette = palette,
-                                    reducedMotion = reducedMotion,
-                                    showStar = search.role == null,
-                                    showTopHairline = idx > 0,
-                                    onSelect = {
-                                        keyboard?.hide()
-                                        if (endpoint) choose(row.place) else model.placeTapped(row.place)
-                                    },
-                                    onDepartures = {
-                                        keyboard?.hide()
-                                        model.show(row.place)
-                                    },
-                                    onToggleStar = { model.toggleFavorite(row.place) },
-                                    onFill = null,
-                                )
-                            }
-                        }
-
-                        val nothingShown = visibleResults.isEmpty() && preparedNearby.isEmpty() &&
-                            preparedSwisstopo.isEmpty() && saved.isEmpty() && typedHistory.isEmpty() &&
-                            suggested.isEmpty() && addonTyped == null
-
-                        if (waiting && nothingShown) {
-                            item(key = "searching-status") {
-                                SearchingStatusRow(palette = palette, reducedMotion = reducedMotion, room = pane.rest)
-                            }
-                        } else if (!waiting && results != null && nothingShown && !results.offline) {
-                            item(key = "no-results") {
-                                EmptySearchRow(
-                                    palette = palette,
-                                    onChooseOnMap = {
-                                        keyboard?.hide()
-                                        model.chooseOnMap(search)
-                                    },
-                                    onDepartures = if (!endpoint) {
-                                        {
+                                settlingItems(
+                                    reducedMotion,
+                                    visibleResults,
+                                    key = { _, r -> r.key },
+                                    contentType = { _, _ -> "place-row" },
+                                    fades = rowsJoin,
+                                ) { idx, row ->
+                                    TypedPlaceResultRow(
+                                        row = row,
+                                        palette = palette,
+                                        reducedMotion = reducedMotion,
+                                        showStar = search.role == null,
+                                        showTopHairline =
+                                            idx > 0 ||
+                                                (hasPrecedingRows &&
+                                                    !(saved.isNotEmpty() ||
+                                                        suggested.isNotEmpty() ||
+                                                        typedHistory.isNotEmpty() ||
+                                                        addonTyped != null)),
+                                        onSelect = { selectResult(row) },
+                                        onDepartures = {
                                             keyboard?.hide()
-                                            model.back()
-                                            model.launchDepartures()
-                                        }
-                                    } else null,
-                                )
-                            }
-                        }
+                                            model.show(row.place)
+                                        },
+                                        onToggleStar = { model.toggleFavorite(row.place) },
+                                        onFill = { fill(row.place, row.titleText) },
+                                    )
+                                }
 
-                        if (placeDestCount > 0) {
-                            item(key = "osm-credit") {
-                                OsmCreditFooter(color = palette.barSecondary)
+                                if (hiddenCount > 0) {
+                                    item(key = "show-more") {
+                                        ShowMoreRow(
+                                            palette = palette,
+                                            reducedMotion = reducedMotion,
+                                            hiddenCount = hiddenCount,
+                                            onClick = { resultsExpanded = true },
+                                        )
+                                    }
+                                }
+
+                                if (seeOnMapBelow) {
+                                    item(key = "see-map-bottom") {
+                                        SeePlacesOnMapRow(
+                                            count = placeDestCount,
+                                            verb = "Show",
+                                            palette = palette,
+                                            reducedMotion = reducedMotion,
+                                            showTopHairline = visibleResults.isNotEmpty() || hasPrecedingRows,
+                                            onClick = ::openPlacesOnMap,
+                                        )
+                                    }
+                                }
+
+                                if (preparedNearby.isNotEmpty()) {
+                                    item(key = "community-head") {
+                                        SearchSectionHeader(title = tr("On the map"), palette = palette)
+                                    }
+                                    settlingItems(
+                                        reducedMotion,
+                                        preparedNearby,
+                                        key = { _, r -> r.key },
+                                        contentType = { _, _ -> "place-row" },
+                                        fades = rowsJoin,
+                                    ) { idx, row ->
+                                        TypedPlaceResultRow(
+                                            row = row,
+                                            palette = palette,
+                                            reducedMotion = reducedMotion,
+                                            showStar = search.role == null,
+                                            showTopHairline = idx > 0,
+                                            onSelect = {
+                                                keyboard?.hide()
+                                                if (endpoint) choose(row.place) else model.placeTapped(row.place)
+                                            },
+                                            onDepartures = {
+                                                keyboard?.hide()
+                                                model.show(row.place)
+                                            },
+                                            onToggleStar = { model.toggleFavorite(row.place) },
+                                            onFill = null,
+                                        )
+                                    }
+                                }
+
+                                val nothingShown =
+                                    visibleResults.isEmpty() &&
+                                        preparedNearby.isEmpty() &&
+                                        preparedSwisstopo.isEmpty() &&
+                                        saved.isEmpty() &&
+                                        typedHistory.isEmpty() &&
+                                        suggested.isEmpty() &&
+                                        addonTyped == null
+
+                                if (waiting && nothingShown) {
+                                    item(key = "searching-status") {
+                                        SearchingStatusRow(
+                                            palette = palette,
+                                            reducedMotion = reducedMotion,
+                                            room = pane.rest,
+                                        )
+                                    }
+                                } else if (!waiting && results != null && nothingShown && !results.offline) {
+                                    item(key = "no-results") {
+                                        EmptySearchRow(
+                                            palette = palette,
+                                            onChooseOnMap = {
+                                                keyboard?.hide()
+                                                model.chooseOnMap(search)
+                                            },
+                                            onDepartures =
+                                                if (!endpoint) {
+                                                    {
+                                                        keyboard?.hide()
+                                                        model.back()
+                                                        model.launchDepartures()
+                                                    }
+                                                } else null,
+                                        )
+                                    }
+                                }
+
+                                if (placeDestCount > 0) {
+                                    item(key = "osm-credit") {
+                                        OsmCreditFooter(color = palette.barSecondary)
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            } } }
+            }
 
             HistoryUndoBar(
                 pending = library.removedRecent?.entry,
@@ -1319,7 +1459,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
 
     removeTrip?.let { trip ->
         RemoveJourneyDialog(
-            routeLabel = "${shareFrom(trip.share).displayName()} → ${shareTo(trip.share).displayName()}",
+            routeLabel = "${trip.trip.from.displayName()} → ${trip.trip.to.displayName()}",
             onConfirm = {
                 library.removeTrip(trip.id)
                 removeTrip = null
@@ -1353,18 +1493,20 @@ private class ResultsPane {
  * it shrink just before the results need it taller again.
  */
 @Composable
-private fun Modifier.keepHeight(pane: ResultsPane, holding: Boolean): Modifier = then(
-    remember(pane, holding) {
-        Modifier.layout { measurable, constraints ->
-            val least = if (holding) pane.rest else 0
-            val card = measurable.measure(
-                constraints.copy(minHeight = least.coerceIn(constraints.minHeight, constraints.maxHeight)),
-            )
-            if (!holding) pane.rest = card.height
-            layout(card.width, card.height) { card.place(0, 0) }
-        }
-    },
-)
+private fun Modifier.keepHeight(pane: ResultsPane, holding: Boolean): Modifier =
+    then(
+        remember(pane, holding) {
+            Modifier.layout { measurable, constraints ->
+                val least = if (holding) pane.rest else 0
+                val card =
+                    measurable.measure(
+                        constraints.copy(minHeight = least.coerceIn(constraints.minHeight, constraints.maxHeight)),
+                    )
+                if (!holding) pane.rest = card.height
+                layout(card.width, card.height) { card.place(0, 0) }
+            }
+        },
+    )
 
 /**
  * Rows keyed by what they show: one that stays slides to its new place and a new one fades in. One that a newer answer
@@ -1380,11 +1522,15 @@ private fun <T> LazyListScope.settlingItems(
     row: @Composable (index: Int, item: T) -> Unit,
 ) = itemsIndexed(items, key, contentType) { index, item -> Box(settling(reducedMotion, fades)) { row(index, item) } }
 
-private fun LazyItemScope.settling(reducedMotion: Boolean, fades: Boolean) = if (reducedMotion) Modifier else Modifier.animateItem(
-    fadeInSpec = if (fades) tween(120) else null,
-    placementSpec = spring(dampingRatio = 1f, stiffness = 700f, visibilityThreshold = IntOffset.VisibilityThreshold),
-    fadeOutSpec = null,
-)
+private fun LazyItemScope.settling(reducedMotion: Boolean, fades: Boolean) =
+    if (reducedMotion) Modifier
+    else
+        Modifier.animateItem(
+            fadeInSpec = if (fades) tween(120) else null,
+            placementSpec =
+                spring(dampingRatio = 1f, stiffness = 700f, visibilityThreshold = IntOffset.VisibilityThreshold),
+            fadeOutSpec = null,
+        )
 
 /** The fill of a pressed row; on dark glass it is outlined too ([NightGlassPressEdge]). */
 private fun Modifier.pressWash(pressed: Boolean, palette: SearchPalette): Modifier {
@@ -1408,21 +1554,22 @@ private fun PaneInk(palette: SearchPalette, glass: Boolean, content: @Composable
     }
     val scheme = MaterialTheme.colorScheme
     MaterialTheme(
-        colorScheme = scheme.copy(
-            surface = palette.barBg,
-            onSurface = palette.barText,
-            onSurfaceVariant = palette.barSecondary,
-            primary = palette.accentInk,
-        ),
+        colorScheme =
+            scheme.copy(
+                surface = palette.barBg,
+                onSurface = palette.barText,
+                onSurfaceVariant = palette.barSecondary,
+                primary = palette.accentInk,
+            ),
     ) {
         CompositionLocalProvider(LocalContentColor provides palette.barText, content = content)
     }
 }
 
 /**
- * Synchronous Frame-0 row binding backed by [prewarmPlaceFacts] (which runs off-main-thread on
- * [Dispatchers.Default] inside [lookup] and [searchCommunity]): results appear on the exact frame
- * `searchReply` arrives with zero opening-hours parsing overhead on the UI thread.
+ * Synchronous Frame-0 row binding backed by [prewarmPlaceFacts] (which runs off-main-thread on [Dispatchers.Default]
+ * inside [lookup] and [searchCommunity]): results appear on the exact frame `searchReply` arrives with zero
+ * opening-hours parsing overhead on the UI thread.
  */
 @Composable
 private fun rememberPreparedRows(
@@ -1432,10 +1579,10 @@ private fun rememberPreparedRows(
     language: String,
     palette: SearchPalette,
     minuteTick: Long,
-): List<PreparedPlaceRow> = remember(prefix, places, savedAll, language, palette, minuteTick) {
-    if (places.isEmpty()) emptyList()
-    else preparePlaceRows(prefix, places, savedAll, language, palette, swissNow())
-}
+): List<PreparedPlaceRow> =
+    remember(prefix, places, savedAll, language, palette, minuteTick) {
+        if (places.isEmpty()) emptyList() else preparePlaceRows(prefix, places, savedAll, language, palette, swissNow())
+    }
 
 // ============================================================================================
 // Floating Mobile Search Bar (.trip)
@@ -1470,31 +1617,35 @@ internal fun SearchHeaderBar(
     var focused by remember { mutableStateOf(false) }
     val glass = LocalLiquidGlassEnabled.current
     val glassLight = LocalGlassLight.current
-    val headerPalette = remember(palette, glass, glassLight) {
-        if (glass) liquidGlassSearchPalette(palette, light = glassLight) else palette
-    }
+    val headerPalette =
+        remember(palette, glass, glassLight) {
+            if (glass) liquidGlassSearchPalette(palette, light = glassLight) else palette
+        }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val density = LocalDensity.current
     val borderColor = if (focused) headerPalette.accentInk.copy(alpha = 0.45f) else headerPalette.hair
     val borderWidth = if (focused) 1.25.dp else 0.5.dp
     val isPlanStart = !search.start && !hasDestination
-    val tripDesc = when {
-        isPlanStart -> tr("Choose where the trip starts")
-        search.start && !(hasOrigin && hasDestination) -> tr("Where to?")
-        else -> tr("Swap start and destination")
-    }
-    val tripActionLabel = when {
-        isPlanStart -> tr("Starting point")
-        search.start && !(hasOrigin && hasDestination) -> tr("Where to?")
-        else -> tr("Swap start and destination")
-    }
+    val tripDesc =
+        when {
+            isPlanStart -> tr("Choose where the trip starts")
+            search.start && !(hasOrigin && hasDestination) -> tr("Where to?")
+            else -> tr("Swap start and destination")
+        }
+    val tripActionLabel =
+        when {
+            isPlanStart -> tr("Starting point")
+            search.start && !(hasOrigin && hasDestination) -> tr("Where to?")
+            else -> tr("Swap start and destination")
+        }
     // The word under the compact action. Swapping has none: its two arrows say it, and
     // "Tauschen" or "Inverser" would not fit.
-    val tripWord = when {
-        isPlanStart -> tr("From")
-        search.start && !(hasOrigin && hasDestination) -> tr("To")
-        else -> null
-    }
+    val tripWord =
+        when {
+            isPlanStart -> tr("From")
+            search.start && !(hasOrigin && hasDestination) -> tr("To")
+            else -> null
+        }
     // Two arrows only where a tap swaps; the other two actions go to one end of the trip.
     val tripTurns = tripWord != null
     val tripGlyph = if (tripTurns) SearchGlyphs.PLAN_TURN else SearchGlyphs.SWAP
@@ -1510,11 +1661,14 @@ internal fun SearchHeaderBar(
         val stacked = searchHeaderStacked(maxWidth.value, density.fontScale, search.role)
         if (shell != null) {
             // The field's text starts after the Back button, and after the pin or the badge if they are in its row.
-            val fieldStart = HEADER_ROW_INSET_DP + 48f + when {
-                search.role != null -> 44f
-                stacked -> 0f
-                else -> 48f
-            }
+            val fieldStart =
+                HEADER_ROW_INSET_DP +
+                    48f +
+                    when {
+                        search.role != null -> 44f
+                        stacked -> 0f
+                        else -> 48f
+                    }
             SideEffect {
                 shell.headerTall = stacked
                 shell.forStart = search.start
@@ -1527,7 +1681,8 @@ internal fun SearchHeaderBar(
             Box(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = HEADER_ROW_INSET_DP.dp),
+                        modifier =
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = HEADER_ROW_INSET_DP.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         SearchIconButton(
@@ -1576,22 +1731,23 @@ internal fun SearchHeaderBar(
                         BasicTextField(
                             value = text,
                             onValueChange = onTextChange,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .padding(end = 6.dp)
-                                .focusRequester(focusRequester)
-                                .onFocusChanged {
-                                    focused = it.isFocused
-                                    shell?.focused = it.isFocused
-                                },
+                            modifier =
+                                Modifier.weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .padding(end = 6.dp)
+                                    .focusRequester(focusRequester)
+                                    .onFocusChanged {
+                                        focused = it.isFocused
+                                        shell?.focused = it.isFocused
+                                    },
                             singleLine = true,
-                            textStyle = TextStyle(
-                                fontSize = 17.sp,
-                                lineHeight = 22.sp,
-                                color = headerPalette.barText,
-                                fontWeight = FontWeight.Normal,
-                            ),
+                            textStyle =
+                                TextStyle(
+                                    fontSize = 17.sp,
+                                    lineHeight = 22.sp,
+                                    color = headerPalette.barText,
+                                    fontWeight = FontWeight.Normal,
+                                ),
                             cursorBrush = SolidColor(headerPalette.accentInk),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { onEnter() }),
@@ -1622,12 +1778,17 @@ internal fun SearchHeaderBar(
                             },
                         )
 
-                        val clearEnter = if (reducedMotion) fadeIn(tween(0)) else {
-                            fadeIn(tween(140)) + scaleIn(tween(180, easing = SantiagoMotion.BounceEasing), initialScale = 0.65f)
-                        }
-                        val clearExit = if (reducedMotion) fadeOut(tween(0)) else {
-                            fadeOut(tween(110)) + scaleOut(tween(130), targetScale = 0.65f)
-                        }
+                        val clearEnter =
+                            if (reducedMotion) fadeIn(tween(0))
+                            else {
+                                fadeIn(tween(140)) +
+                                    scaleIn(tween(180, easing = SantiagoMotion.BounceEasing), initialScale = 0.65f)
+                            }
+                        val clearExit =
+                            if (reducedMotion) fadeOut(tween(0))
+                            else {
+                                fadeOut(tween(110)) + scaleOut(tween(130), targetScale = 0.65f)
+                            }
                         AnimatedVisibility(visible = text.text.isNotEmpty(), enter = clearEnter, exit = clearExit) {
                             SearchIconButton(
                                 contentDescription = tr("Clear"),
@@ -1660,11 +1821,12 @@ internal fun SearchHeaderBar(
                                 StrokedGlyph(
                                     path = tripGlyph,
                                     tint = if (search.start) headerPalette.accentInk else headerPalette.barText,
-                                    // Set towards where it points: the turn arrow's stem and corner weigh on the other side.
-                                    modifier = Modifier
-                                        .offset(x = if (tripTurns) 1.5.dp else 0.dp)
-                                        .size(if (tripTurns) 18.dp else 20.dp)
-                                        .graphicsLayer { if (rtl && tripTurns) scaleX = -1f },
+                                    // Set towards where it points: the turn arrow's stem and corner weigh on the other
+                                    // side.
+                                    modifier =
+                                        Modifier.offset(x = if (tripTurns) 1.5.dp else 0.dp)
+                                            .size(if (tripTurns) 18.dp else 20.dp)
+                                            .graphicsLayer { if (rtl && tripTurns) scaleX = -1f },
                                     strokeWidth = 2.1f,
                                 )
                             }
@@ -1673,8 +1835,15 @@ internal fun SearchHeaderBar(
 
                     AnimatedVisibility(
                         visible = stacked,
-                        enter = if (reducedMotion) fadeIn(tween(0)) else expandVertically(tween(200, easing = SantiagoMotion.SpringEasing)) + fadeIn(tween(160)),
-                        exit = if (reducedMotion) fadeOut(tween(0)) else shrinkVertically(tween(180, easing = SantiagoMotion.SpringEasing)) + fadeOut(tween(120)),
+                        enter =
+                            if (reducedMotion) fadeIn(tween(0))
+                            else
+                                expandVertically(tween(200, easing = SantiagoMotion.SpringEasing)) + fadeIn(tween(160)),
+                        exit =
+                            if (reducedMotion) fadeOut(tween(0))
+                            else
+                                shrinkVertically(tween(180, easing = SantiagoMotion.SpringEasing)) +
+                                    fadeOut(tween(120)),
                     ) {
                         Column(Modifier.fillMaxWidth()) {
                             HorizontalDivider(
@@ -1683,9 +1852,7 @@ internal fun SearchHeaderBar(
                                 thickness = 0.5.dp,
                             )
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 8.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -1717,7 +1884,8 @@ internal fun SearchHeaderBar(
                                     StrokedGlyph(
                                         path = tripGlyph,
                                         tint = tripTint,
-                                        modifier = Modifier.size(16.dp).graphicsLayer { if (rtl && tripTurns) scaleX = -1f },
+                                        modifier =
+                                            Modifier.size(16.dp).graphicsLayer { if (rtl && tripTurns) scaleX = -1f },
                                         strokeWidth = 2.1f,
                                     )
                                 }
@@ -1748,30 +1916,31 @@ internal fun SearchHeaderBar(
             Box(place.searchShellHeader(shell).testTag(SEARCH_HEADER_SURFACE_TAG)) { content() }
         } else {
             Surface(
-                modifier = place
-                    .then(
-                        if (glass) {
-                            Modifier.liquidGlassSurface(
-                                // One kind for every height: another one would cost the bar its glass for a few frames.
-                                kind = GlassKind.PILL,
-                                radius = headerRadius,
-                                liveBackdrop = liveBackdrop,
-                                opaqueBackdrop = opaqueBackdrop,
-                                minBody = if (stacked) STACKED_HEADER_BODY else 0f,
-                            )
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .testTag(SEARCH_HEADER_SURFACE_TAG),
+                modifier =
+                    place
+                        .then(
+                            if (glass) {
+                                Modifier.liquidGlassSurface(
+                                    // One kind for every height: another one would cost the bar its glass for a few
+                                    // frames.
+                                    kind = GlassKind.PILL,
+                                    radius = headerRadius,
+                                    liveBackdrop = liveBackdrop,
+                                    opaqueBackdrop = opaqueBackdrop,
+                                    minBody = if (stacked) STACKED_HEADER_BODY else 0f,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .testTag(SEARCH_HEADER_SURFACE_TAG),
                 shape = RoundedCornerShape(headerRadius),
                 color = if (glass) Color.Transparent else headerPalette.barBg,
                 shadowElevation = if (glass) 0.dp else if (focused) 8.dp else 6.dp,
                 tonalElevation = 0.dp,
                 border = if (glass) null else BorderStroke(borderWidth, borderColor),
             ) {
-                if (shell == null) content()
-                else Box(Modifier.searchShellHeader(shell)) { content() }
+                if (shell == null) content() else Box(Modifier.searchShellHeader(shell)) { content() }
             }
         }
     }
@@ -1791,33 +1960,35 @@ private fun SearchBarSecondaryAction(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
-        animationSpec = SantiagoMotion.springTween(160, reducedMotion),
-        label = "searchBarActionScale",
-    )
+    val scale by
+        animateFloatAsState(
+            targetValue = if (pressed) 0.97f else 1f,
+            animationSpec = SantiagoMotion.springTween(160, reducedMotion),
+            label = "searchBarActionScale",
+        )
     Box(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .widthIn(min = 48.dp)
-            .scale(scale)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .semantics { this.contentDescription = contentDescription }
-            .padding(vertical = 6.dp),
+        modifier =
+            modifier
+                .heightIn(min = 48.dp)
+                .widthIn(min = 48.dp)
+                .scale(scale)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .semantics { this.contentDescription = contentDescription }
+                .padding(vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 34.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(chipBg)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .heightIn(min = 34.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(chipBg)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         ) {
@@ -1853,29 +2024,27 @@ private fun SearchBarCompactAction(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.92f else 1f,
-        animationSpec = SantiagoMotion.springTween(170, reducedMotion),
-        label = "searchBarCompactActionScale",
-    )
+    val scale by
+        animateFloatAsState(
+            targetValue = if (pressed) 0.92f else 1f,
+            animationSpec = SantiagoMotion.springTween(170, reducedMotion),
+            label = "searchBarCompactActionScale",
+        )
     Box(
-        modifier = Modifier
-            .size(48.dp)
-            .scale(scale)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .semantics { this.contentDescription = contentDescription },
+        modifier =
+            Modifier.size(48.dp)
+                .scale(scale)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .semantics { this.contentDescription = contentDescription },
         contentAlignment = chipAlignment,
     ) {
         Column(
-            modifier = Modifier
-                .size(width = 42.dp, height = 40.dp)
-                .clip(RoundedCornerShape(17.dp))
-                .background(chipBg),
+            modifier = Modifier.size(width = 42.dp, height = 40.dp).clip(RoundedCornerShape(17.dp)).background(chipBg),
             verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -1886,7 +2055,9 @@ private fun SearchBarCompactAction(
                     targetState = word,
                     animationSpec = tween(if (reducedMotion) 0 else 140),
                     label = "searchBarCompactWord",
-                ) { SearchBarCompactWord(it, wordColor) }
+                ) {
+                    SearchBarCompactWord(it, wordColor)
+                }
             }
         }
     }
@@ -1898,21 +2069,23 @@ private fun SearchBarCompactWord(word: String, color: Color) {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val base = MaterialTheme.typography.labelSmall
-    val style = remember(word, base, density, measurer) {
-        with(density) {
-            val sized = { size: Float ->
-                base.copy(
-                    fontSize = size.dp.toSp(),
-                    lineHeight = (size * 1.2f).dp.toSp(),
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.sp,
-                )
+    val style =
+        remember(word, base, density, measurer) {
+            with(density) {
+                val sized = { size: Float ->
+                    base.copy(
+                        fontSize = size.dp.toSp(),
+                        lineHeight = (size * 1.2f).dp.toSp(),
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.sp,
+                    )
+                }
+                val wanted = COMPACT_WORD_MIN_DP.sp.toDp().value.coerceIn(COMPACT_WORD_MIN_DP, COMPACT_WORD_MAX_DP)
+                val width =
+                    measurer.measure(text = word, style = sized(wanted), softWrap = false, maxLines = 1).size.width
+                compactWordSize(wanted, width.toDp().value)?.let { sized(it) }
             }
-            val wanted = COMPACT_WORD_MIN_DP.sp.toDp().value.coerceIn(COMPACT_WORD_MIN_DP, COMPACT_WORD_MAX_DP)
-            val width = measurer.measure(text = word, style = sized(wanted), softWrap = false, maxLines = 1).size.width
-            compactWordSize(wanted, width.toDp().value)?.let { sized(it) }
-        }
-    } ?: return
+        } ?: return
     Text(
         text = word,
         modifier = Modifier.clearAndSetSemantics { testTag = SEARCH_HEADER_WORD_TAG },
@@ -1934,25 +2107,28 @@ private fun SearchBarProgressLine(
         return
     }
     val transition = rememberInfiniteTransition(label = "searchProgress")
-    val phase by transition.animateFloat(
-        initialValue = -0.35f,
-        targetValue = 1.15f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1050, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "searchProgressPhase",
-    )
+    val phase by
+        transition.animateFloat(
+            initialValue = -0.35f,
+            targetValue = 1.15f,
+            animationSpec =
+                infiniteRepeatable(
+                    animation = tween(durationMillis = 1050, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+            label = "searchProgressPhase",
+        )
     Box(
         modifier.drawWithContent {
             val segW = size.width * 0.35f
             val x = phase * size.width
             drawRect(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(Color.Transparent, color.copy(alpha = 0.85f), Color.Transparent),
-                    startX = x,
-                    endX = x + segW,
-                ),
+                brush =
+                    Brush.horizontalGradient(
+                        colors = listOf(Color.Transparent, color.copy(alpha = 0.85f), Color.Transparent),
+                        startX = x,
+                        endX = x + segW,
+                    ),
                 topLeft = Offset(x.coerceAtLeast(0f), 0f),
                 size = Size((x + segW).coerceAtMost(size.width) - x.coerceAtLeast(0f), size.height),
             )
@@ -1964,8 +2140,8 @@ private fun SearchBarProgressLine(
 internal fun msUntilNextMinute(nowMs: Long): Long = 60_000L - Math.floorMod(nowMs, 60_000L)
 
 /**
- * Minute-quantized wall-clock ticker for opening-hours badges: sleeps to the next minute boundary
- * and pauses completely while the lifecycle is below [Lifecycle.State.STARTED].
+ * Minute-quantized wall-clock ticker for opening-hours badges: sleeps to the next minute boundary and pauses completely
+ * while the lifecycle is below [Lifecycle.State.STARTED].
  */
 @Composable
 internal fun rememberOpeningHoursMinuteTick(
@@ -1999,11 +2175,12 @@ private fun RoleSettingHeader(
     palette: SearchPalette,
     onCancel: () -> Unit,
 ) {
-    val label = when (role) {
-        "home" -> tr("Set your home")
-        "work" -> tr("Set your work")
-        else -> tr("Add a place")
-    }.uppercase(Locale.forLanguageTag(currentTranslationSnapshot().language))
+    val label =
+        when (role) {
+            "home" -> tr("Set your home")
+            "work" -> tr("Set your work")
+            else -> tr("Add a place")
+        }.uppercase(Locale.forLanguageTag(currentTranslationSnapshot().language))
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -2057,11 +2234,12 @@ internal fun SavedChipsStrip(
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 2.dp),
     ) {
-        val pairSavedWithFavs = shouldPairSavedWithFavorites(
-            hasFavorites = favs.isNotEmpty(),
-            availableWidthDp = maxWidth.value,
-            fontScale = fontScale,
-        )
+        val pairSavedWithFavs =
+            shouldPairSavedWithFavorites(
+                hasFavorites = favs.isNotEmpty(),
+                availableWidthDp = maxWidth.value,
+                fontScale = fontScale,
+            )
 
         Column(Modifier.fillMaxWidth()) {
             // Everyday actions wrap cleanly at 360dp with 36dp visual capsules inside 48dp touch targets
@@ -2154,10 +2332,7 @@ internal fun SavedChipsStrip(
                             onClick = onOpenSaved,
                         )
                         Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .horizontalScroll(rememberScrollState())
-                                .padding(end = 12.dp),
+                            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(end = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -2177,10 +2352,8 @@ internal fun SavedChipsStrip(
                 } else {
                     // Large font on narrow width: give both Saved (in FlowRow above) and favourites full width.
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp),
+                        modifier =
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -2217,43 +2390,49 @@ private fun SavedCapsuleChip(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.96f else 1f,
-        animationSpec = SantiagoMotion.springTween(160, reducedMotion),
-        label = "savedChipScale",
-    )
+    val scale by
+        animateFloatAsState(
+            targetValue = if (pressed) 0.96f else 1f,
+            animationSpec = SantiagoMotion.springTween(160, reducedMotion),
+            label = "savedChipScale",
+        )
     val shape = RoundedCornerShape(18.dp)
-    val bgColor = when {
-        ghost -> Color.Transparent
-        accented -> Color(badge.fill).copy(alpha = if (palette.dark) 0.24f else 0.11f)
-        else -> null
-    }
-    val borderStroke = when {
-        ghost -> BorderStroke(1.dp, palette.hair)
-        accented -> BorderStroke(1.dp, Color(badge.fill).copy(alpha = if (palette.dark) 0.45f else 0.24f))
-        else -> null
-    }
+    val bgColor =
+        when {
+            ghost -> Color.Transparent
+            accented -> Color(badge.fill).copy(alpha = if (palette.dark) 0.24f else 0.11f)
+            else -> null
+        }
+    val borderStroke =
+        when {
+            ghost -> BorderStroke(1.dp, palette.hair)
+            accented -> BorderStroke(1.dp, Color(badge.fill).copy(alpha = if (palette.dark) 0.45f else 0.24f))
+            else -> null
+        }
     Box(
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .widthIn(min = 48.dp, max = maxWidth)
-            .scale(scale)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .padding(vertical = 5.dp),
+        modifier =
+            Modifier.heightIn(min = 48.dp)
+                .widthIn(min = 48.dp, max = maxWidth)
+                .scale(scale)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .padding(vertical = 5.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            modifier = Modifier
-                .heightIn(min = 36.dp)
-                .clip(shape)
-                .then(if (bgColor != null) Modifier.background(bgColor) else Modifier.chipWash(palette, shape, pressed))
-                .then(if (borderStroke != null) Modifier.border(borderStroke, shape) else Modifier)
-                .padding(start = if (ghost) 10.dp else 7.dp, end = 11.dp, top = 5.dp, bottom = 5.dp),
+            modifier =
+                Modifier.heightIn(min = 36.dp)
+                    .clip(shape)
+                    .then(
+                        if (bgColor != null) Modifier.background(bgColor)
+                        else Modifier.chipWash(palette, shape, pressed),
+                    )
+                    .then(if (borderStroke != null) Modifier.border(borderStroke, shape) else Modifier)
+                    .padding(start = if (ghost) 10.dp else 7.dp, end = 11.dp, top = 5.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -2285,10 +2464,10 @@ private fun SavedCapsuleChip(
             )
             if (count != null && count > 0) {
                 Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(palette.barBg.copy(alpha = if (palette.dark) 0.65f else 0.9f))
-                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                    modifier =
+                        Modifier.clip(RoundedCornerShape(999.dp))
+                            .background(palette.barBg.copy(alpha = if (palette.dark) 0.65f else 0.9f))
+                            .padding(horizontal = 6.dp, vertical = 1.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -2314,19 +2493,17 @@ private fun ActiveSearchScopeRow(
     onClearArea: () -> Unit,
 ) {
     FlowRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 2.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (areaScoped) {
             Row(
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .chipWash(palette, RoundedCornerShape(999.dp))
-                    .padding(start = 12.dp, end = 2.dp),
+                modifier =
+                    Modifier.heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .chipWash(palette, RoundedCornerShape(999.dp))
+                        .padding(start = 12.dp, end = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -2361,11 +2538,11 @@ private fun ActiveSearchScopeRow(
         }
         if (openNow) {
             Box(
-                modifier = Modifier
-                    .heightIn(min = 32.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(palette.openWash)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                modifier =
+                    Modifier.heightIn(min = 32.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(palette.openWash)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -2392,14 +2569,14 @@ private fun SearchSectionHeader(
 ) {
     val hasAction = actionLabel != null && onAction != null
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(
-                start = 14.dp,
-                end = if (hasAction) 6.dp else 14.dp,
-                top = if (hasAction) 0.dp else 10.dp,
-                bottom = if (hasAction) 0.dp else 4.dp,
-            ),
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(
+                    start = 14.dp,
+                    end = if (hasAction) 6.dp else 14.dp,
+                    top = if (hasAction) 0.dp else 10.dp,
+                    bottom = if (hasAction) 0.dp else 4.dp,
+                ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -2446,13 +2623,16 @@ private fun HeaderActionLink(
     contentDescription: String? = null,
 ) {
     Box(
-        modifier = Modifier
-            .widthIn(min = 48.dp)
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .then(if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+        modifier =
+            Modifier.widthIn(min = 48.dp)
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(role = Role.Button, onClick = onClick)
+                .then(
+                    if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription }
+                    else Modifier,
+                )
+                .padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -2514,31 +2694,32 @@ internal fun CategoryCapsuleChip(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.96f else 1f,
-        animationSpec = SantiagoMotion.springTween(170, reducedMotion),
-        label = "catChipScale",
-    )
+    val scale by
+        animateFloatAsState(
+            targetValue = if (pressed) 0.96f else 1f,
+            animationSpec = SantiagoMotion.springTween(170, reducedMotion),
+            label = "catChipScale",
+        )
     Box(
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .widthIn(min = 48.dp)
-            .scale(scale)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .padding(vertical = 5.dp),
+        modifier =
+            Modifier.heightIn(min = 48.dp)
+                .widthIn(min = 48.dp)
+                .scale(scale)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .padding(vertical = 5.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            modifier = Modifier
-                .heightIn(min = 36.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .chipWash(palette, RoundedCornerShape(18.dp), pressed)
-                .padding(start = 7.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+            modifier =
+                Modifier.heightIn(min = 36.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .chipWash(palette, RoundedCornerShape(18.dp), pressed)
+                    .padding(start = 7.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -2570,7 +2751,7 @@ private fun SavedTripRow(
     onOpen: () -> Unit,
     onRemove: () -> Unit,
 ) {
-    val title = "${shareFrom(trip.share).displayName()} → ${shareTo(trip.share).displayName()}"
+    val title = "${trip.trip.from.displayName()} → ${trip.trip.to.displayName()}"
     val sub = "${formatted(trip.dep, "EEE d MMM · HH:mm")} – ${formatted(trip.arr, "HH:mm")}"
     SearchActionRow(
         badge = SearchBadgeSpec(palette.navy, 0xFFFFFFFFL, SearchGlyphs.BOOKMARK),
@@ -2613,23 +2794,26 @@ private fun HistoryRow(
 ) {
     val to = rec.destination
     val from = rec.origin
-    val badge = when {
-        from != null -> SearchBadgeSpec(palette.navy, 0xFFFFFFFFL, SearchGlyphs.TRIP_ROUTE)
-        to != null -> placeBadge(to, palette)
-        else -> categoryBadge(rec.label, palette)
-    }
+    val badge =
+        when {
+            from != null -> SearchBadgeSpec(palette.navy, 0xFFFFFFFFL, SearchGlyphs.TRIP_ROUTE)
+            to != null -> placeBadge(to, palette)
+            else -> categoryBadge(rec.label, palette)
+        }
     val toTitle = to?.let { displayTitleFor(it, localizedPlaceTitle(it, language)) }.orEmpty()
     val fromTitle = from?.let { displayTitleFor(it, localizedPlaceTitle(it, language)) }.orEmpty()
-    val title = when {
-        from != null -> "$fromTitle → $toTitle"
-        to != null -> toTitle
-        else -> tr(rec.label)
-    }
-    val subtitle = when {
-        from != null -> tr("Trip")
-        to != null -> localizedPlaceSubtitle(to, toTitle, language)
-        else -> tr("Category")
-    }
+    val title =
+        when {
+            from != null -> "$fromTitle → $toTitle"
+            to != null -> toTitle
+            else -> tr(rec.label)
+        }
+    val subtitle =
+        when {
+            from != null -> tr("Trip")
+            to != null -> localizedPlaceSubtitle(to, toTitle, language)
+            else -> tr("Category")
+        }
     SearchActionRow(
         badge = badge,
         title = title,
@@ -2682,28 +2866,26 @@ internal fun TypedHistoryRow(
         Column(Modifier.fillMaxWidth()) {
             if (showTopHairline) RowHairline(palette.hair)
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(end = if (stackActions) 0.dp else 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(end = if (stackActions) 0.dp else 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .pressWash(pressed, palette)
-                        .clickable(
-                            interactionSource = interaction,
-                            indication = null,
-                            role = Role.Button,
-                            onClick = onOpen,
-                        )
-                        .heightIn(min = 56.dp)
-                        .padding(
-                            start = 14.dp,
-                            end = if (stackActions) 14.dp else 4.dp,
-                            top = 8.dp,
-                            bottom = if (stackActions) 2.dp else 8.dp,
-                        ),
+                    modifier =
+                        Modifier.weight(1f)
+                            .pressWash(pressed, palette)
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = onOpen,
+                            )
+                            .heightIn(min = 56.dp)
+                            .padding(
+                                start = 14.dp,
+                                end = if (stackActions) 14.dp else 4.dp,
+                                top = 8.dp,
+                                bottom = if (stackActions) 2.dp else 8.dp,
+                            ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
@@ -2772,9 +2954,7 @@ internal fun TypedHistoryRow(
             }
             if (stackActions) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 62.dp, end = 4.dp, bottom = 2.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 62.dp, end = 4.dp, bottom = 2.dp),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -2825,37 +3005,36 @@ internal fun SearchActionRow(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.99f else 1f,
-        animationSpec = SantiagoMotion.springTween(150, reducedMotion),
-        label = "actionRowScale",
-    )
+    val scale by
+        animateFloatAsState(
+            targetValue = if (pressed) 0.99f else 1f,
+            animationSpec = SantiagoMotion.springTween(150, reducedMotion),
+            label = "actionRowScale",
+        )
     Column(Modifier.fillMaxWidth()) {
         if (showTopHairline) RowHairline(palette.hair)
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(end = if (trailing != null) 4.dp else 0.dp),
+            modifier = Modifier.fillMaxWidth().padding(end = if (trailing != null) 4.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .scale(scale)
-                    .pressWash(pressed, palette)
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        role = Role.Button,
-                        onClick = onClick,
-                    )
-                    .heightIn(min = if (bottomAction != null) 48.dp else 56.dp)
-                    .padding(
-                        start = 14.dp,
-                        end = if (trailing != null) 4.dp else 14.dp,
-                        top = 8.dp,
-                        bottom = if (bottomAction != null) 2.dp else 8.dp,
-                    ),
+                modifier =
+                    Modifier.weight(1f)
+                        .scale(scale)
+                        .pressWash(pressed, palette)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onClick,
+                        )
+                        .heightIn(min = if (bottomAction != null) 48.dp else 56.dp)
+                        .padding(
+                            start = 14.dp,
+                            end = if (trailing != null) 4.dp else 14.dp,
+                            top = 8.dp,
+                            bottom = if (bottomAction != null) 2.dp else 8.dp,
+                        ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SearchDiscBadge(spec = badge, discSize = 36.dp, glyphSize = 18.dp)
@@ -2887,9 +3066,7 @@ internal fun SearchActionRow(
         }
         if (bottomAction != null) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 62.dp, end = 12.dp, bottom = 2.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 62.dp, end = 12.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 bottomAction()
@@ -2943,12 +3120,13 @@ internal fun TypedPlaceResultRow(
     @Composable
     fun TrailingActions() {
         if (showStar) {
-            val starDesc = when (row.savedRole) {
-                "home" -> tr("Home")
-                "work" -> tr("Work")
-                "fav" -> tr("Remove from saved places")
-                else -> tr("Save this place")
-            }
+            val starDesc =
+                when (row.savedRole) {
+                    "home" -> tr("Home")
+                    "work" -> tr("Work")
+                    "fav" -> tr("Remove from saved places")
+                    else -> tr("Save this place")
+                }
             SearchIconButton(
                 contentDescription = starDesc,
                 reducedMotion = reducedMotion,
@@ -2958,7 +3136,8 @@ internal fun TypedPlaceResultRow(
                     "home" -> StrokedGlyph(SearchGlyphs.HOME, palette.accentInk, Modifier.size(17.dp))
                     "work" -> StrokedGlyph(SearchGlyphs.WORK, palette.accentInk, Modifier.size(17.dp))
                     "fav" -> StrokedGlyph(SearchGlyphs.STAR, Color(palette.sun), Modifier.size(18.dp), filled = true)
-                    else -> StrokedGlyph(SearchGlyphs.STAR, palette.barSecondary, Modifier.size(17.dp), strokeWidth = 1.85f)
+                    else ->
+                        StrokedGlyph(SearchGlyphs.STAR, palette.barSecondary, Modifier.size(17.dp), strokeWidth = 1.85f)
                 }
             }
         }
@@ -2984,40 +3163,42 @@ internal fun TypedPlaceResultRow(
         // Stations already have a second row for Departures, so pairing Star/Fill there on compact or
         // large-font widths frees the station title without adding height. POIs/addresses keep icon-only
         // actions inline unless the text column would genuinely be crushed, avoiding orphan rows.
-        val moveTrailingToSecondRow = trailingCount > 0 && if (row.isStation) {
-            maxWidth < 360.dp || fontScale >= 1.25f
-        } else {
-            inlineTextWidth < 130.dp || (inlineTextWidth < 150.dp && fontScale >= 1.7f)
-        }
-        val secondRowNeeded = (if (row.isStation) (92f * fontScale).dp else 0.dp) +
-            (if (moveTrailingToSecondRow) (trailingCount * 48).dp else 0.dp) + 8.dp
+        val moveTrailingToSecondRow =
+            trailingCount > 0 &&
+                if (row.isStation) {
+                    maxWidth < 360.dp || fontScale >= 1.25f
+                } else {
+                    inlineTextWidth < 130.dp || (inlineTextWidth < 150.dp && fontScale >= 1.7f)
+                }
+        val secondRowNeeded =
+            (if (row.isStation) (92f * fontScale).dp else 0.dp) +
+                (if (moveTrailingToSecondRow) (trailingCount * 48).dp else 0.dp) +
+                8.dp
         val secondRowStart = if ((maxWidth - 62.dp - 4.dp) >= secondRowNeeded) 62.dp else 14.dp
 
         Column(Modifier.fillMaxWidth()) {
             if (showTopHairline) RowHairline(palette.hair)
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(end = if (moveTrailingToSecondRow) 0.dp else 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(end = if (moveTrailingToSecondRow) 0.dp else 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .pressWash(pressed, palette)
-                        .clickable(
-                            interactionSource = interaction,
-                            indication = null,
-                            role = Role.Button,
-                            onClick = onSelect,
-                        )
-                        .heightIn(min = if (row.isStation || moveTrailingToSecondRow) 48.dp else 58.dp)
-                        .padding(
-                            start = 14.dp,
-                            end = if (moveTrailingToSecondRow) 14.dp else 4.dp,
-                            top = 8.dp,
-                            bottom = if (row.isStation || moveTrailingToSecondRow) 2.dp else 8.dp,
-                        ),
+                    modifier =
+                        Modifier.weight(1f)
+                            .pressWash(pressed, palette)
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = onSelect,
+                            )
+                            .heightIn(min = if (row.isStation || moveTrailingToSecondRow) 48.dp else 58.dp)
+                            .padding(
+                                start = 14.dp,
+                                end = if (moveTrailingToSecondRow) 14.dp else 4.dp,
+                                top = 8.dp,
+                                bottom = if (row.isStation || moveTrailingToSecondRow) 2.dp else 8.dp,
+                            ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SearchDiscBadge(spec = row.badge, discSize = 36.dp, glyphSize = 18.dp)
@@ -3035,11 +3216,12 @@ internal fun TypedPlaceResultRow(
                         )
 
                         if (row.isStation) {
-                            val prefix = remember(row.subtitleText, row.distanceText) {
-                                listOf(row.subtitleText, row.distanceText)
-                                    .filter { it.isNotBlank() }
-                                    .joinToString(" · ")
-                            }
+                            val prefix =
+                                remember(row.subtitleText, row.distanceText) {
+                                    listOf(row.subtitleText, row.distanceText)
+                                        .filter { it.isNotBlank() }
+                                        .joinToString(" · ")
+                                }
                             if (prefix.isNotBlank()) {
                                 Text(
                                     text = prefix,
@@ -3075,14 +3257,13 @@ internal fun TypedPlaceResultRow(
 
             if (row.isStation || moveTrailingToSecondRow) {
                 FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = secondRowStart, end = 4.dp, bottom = 2.dp),
-                    horizontalArrangement = when {
-                        row.isStation && moveTrailingToSecondRow -> Arrangement.SpaceBetween
-                        !row.isStation && moveTrailingToSecondRow -> Arrangement.End
-                        else -> Arrangement.Start
-                    },
+                    modifier = Modifier.fillMaxWidth().padding(start = secondRowStart, end = 4.dp, bottom = 2.dp),
+                    horizontalArrangement =
+                        when {
+                            row.isStation && moveTrailingToSecondRow -> Arrangement.SpaceBetween
+                            !row.isStation && moveTrailingToSecondRow -> Arrangement.End
+                            else -> Arrangement.Start
+                        },
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -3107,19 +3288,19 @@ private fun InlineDeparturesChip(
 ) {
     val label = tr("Departures")
     Box(
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .widthIn(min = 48.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(top = 5.dp, end = 6.dp, bottom = 5.dp),
+        modifier =
+            Modifier.heightIn(min = 48.dp)
+                .widthIn(min = 48.dp)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(top = 5.dp, end = 6.dp, bottom = 5.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(
-            modifier = Modifier
-                .heightIn(min = 34.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .chipWash(palette, RoundedCornerShape(999.dp))
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier =
+                Modifier.heightIn(min = 34.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .chipWash(palette, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -3147,13 +3328,14 @@ private fun buildDropdownSubtitle(row: PreparedPlaceRow, palette: SearchPalette)
     val open = row.openState
     val parts = row.subtitleText
     if (open == null) return remember(parts) { AnnotatedString(parts) }
-    val openWord = tr(
-        when {
-            open.always -> "Open 24 hours"
-            open.open -> "Open"
-            else -> "Closed"
-        },
-    )
+    val openWord =
+        tr(
+            when {
+                open.always -> "Open 24 hours"
+                open.open -> "Open"
+                else -> "Closed"
+            },
+        )
     val openColor = if (open.open) palette.openGreen else palette.alert
     return remember(openWord, openColor, parts) {
         buildAnnotatedString {
@@ -3177,26 +3359,27 @@ private fun ShowMoreRow(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.99f else 1f,
-        animationSpec = SantiagoMotion.springTween(150, reducedMotion),
-        label = "showMoreScale",
-    )
+    val scale by
+        animateFloatAsState(
+            targetValue = if (pressed) 0.99f else 1f,
+            animationSpec = SantiagoMotion.springTween(150, reducedMotion),
+            label = "showMoreScale",
+        )
     Column(Modifier.fillMaxWidth()) {
         RowHairline(palette.hair)
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .scale(scale)
-                .pressWash(pressed, palette)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = onClick,
-                )
-                .heightIn(min = 48.dp)
-                .padding(start = 62.dp, end = 16.dp),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .scale(scale)
+                    .pressWash(pressed, palette)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onClick,
+                    )
+                    .heightIn(min = 48.dp)
+                    .padding(start = 62.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -3209,10 +3392,10 @@ private fun ShowMoreRow(
             )
             if (hiddenCount > 0) {
                 Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .chipWash(palette, RoundedCornerShape(999.dp))
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    modifier =
+                        Modifier.clip(RoundedCornerShape(999.dp))
+                            .chipWash(palette, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -3252,26 +3435,32 @@ internal fun CategoryPlaceSheet(
     val isSyntheticQuery = category.tags.isEmpty()
     val headingText = if (isSyntheticQuery) category.label else tr(category.label)
 
-    val subtitleText = when {
-        busy && rows.isEmpty() -> {
-            if (!isSyntheticQuery) {
-                tr("Finding the best {1} here…").replace("{1}", headingText.lowercase(Locale.forLanguageTag(currentTranslationSnapshot().language)))
-            } else {
-                tr("Searching…")
+    val subtitleText =
+        when {
+            busy && rows.isEmpty() -> {
+                if (!isSyntheticQuery) {
+                    tr("Finding the best {1} here…")
+                        .replace(
+                            "{1}",
+                            headingText.lowercase(Locale.forLanguageTag(currentTranslationSnapshot().language)),
+                        )
+                } else {
+                    tr("Searching…")
+                }
             }
+            results != null -> {
+                val count = rows.size
+                val countLabel = tr(if (count == 1) "{1} place" else "{1} places").replace("{1}", count.toString())
+                val around = results.around
+                buildList {
+                        if (around != null) add("${tr("Near")} ${around.name}")
+                        add(countLabel)
+                        if (results.openNow) add(tr("Open"))
+                    }
+                    .joinToString(" · ")
+            }
+            else -> ""
         }
-        results != null -> {
-            val count = rows.size
-            val countLabel = tr(if (count == 1) "{1} place" else "{1} places").replace("{1}", count.toString())
-            val around = results.around
-            buildList {
-                if (around != null) add("${tr("Near")} ${around.name}")
-                add(countLabel)
-                if (results.openNow) add(tr("Open"))
-            }.joinToString(" · ")
-        }
-        else -> ""
-    }
 
     Column(
         modifier = modifier.fillMaxWidth().background(palette.sheetSurface),
@@ -3287,9 +3476,7 @@ internal fun CategoryPlaceSheet(
 
         // .ps-head — keep title full-width beside Close, and place "Search this area" on its own responsive row
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 10.dp, top = 4.dp, bottom = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 4.dp, bottom = 10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -3389,7 +3576,11 @@ internal fun CategoryPlaceSheet(
                             )
                         }
                         Text(
-                            text = tr(if (results.openNow) "Nothing open found here right now." else "Nothing found here."),
+                            text =
+                                tr(
+                                    if (results.openNow) "Nothing open found here right now."
+                                    else "Nothing found here.",
+                                ),
                             fontSize = 14.5.sp,
                             color = palette.sheetInk2,
                             textAlign = TextAlign.Center,
@@ -3434,29 +3625,31 @@ private fun SearchAreaPill(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.95f else 1f,
-        animationSpec = SantiagoMotion.springTween(170, reducedMotion),
-        label = "areaPillScale",
-    )
+    val scale by
+        animateFloatAsState(
+            targetValue = if (pressed) 0.95f else 1f,
+            animationSpec = SantiagoMotion.springTween(170, reducedMotion),
+            label = "areaPillScale",
+        )
     Box(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .scale(scale)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            ),
+        modifier =
+            modifier
+                .heightIn(min = 48.dp)
+                .scale(scale)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
+                ),
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(
-            modifier = Modifier
-                .heightIn(min = 36.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(if (pressed) palette.sheetTonal2 else palette.sheetTonal)
-                .padding(horizontal = 12.dp, vertical = 7.dp),
+            modifier =
+                Modifier.heightIn(min = 36.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (pressed) palette.sheetTonal2 else palette.sheetTonal)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -3484,25 +3677,28 @@ private fun CategorySkeletonCard(
     palette: SearchPalette,
     reducedMotion: Boolean,
 ) {
-    val brush = if (reducedMotion) {
-        SolidColor(palette.sheetTonal)
-    } else {
-        val transition = rememberInfiniteTransition(label = "psSkeleton")
-        val offset by transition.animateFloat(
-            initialValue = -300f,
-            targetValue = 900f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1250, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "psSkeletonOffset",
-        )
-        Brush.linearGradient(
-            colors = listOf(palette.sheetTonal, palette.sheetTonal2, palette.sheetTonal),
-            start = Offset(offset, 0f),
-            end = Offset(offset + 280f, 0f),
-        )
-    }
+    val brush =
+        if (reducedMotion) {
+            SolidColor(palette.sheetTonal)
+        } else {
+            val transition = rememberInfiniteTransition(label = "psSkeleton")
+            val offset by
+                transition.animateFloat(
+                    initialValue = -300f,
+                    targetValue = 900f,
+                    animationSpec =
+                        infiniteRepeatable(
+                            animation = tween(durationMillis = 1250, easing = LinearEasing),
+                            repeatMode = RepeatMode.Restart,
+                        ),
+                    label = "psSkeletonOffset",
+                )
+            Brush.linearGradient(
+                colors = listOf(palette.sheetTonal, palette.sheetTonal2, palette.sheetTonal),
+                start = Offset(offset, 0f),
+                end = Offset(offset + 280f, 0f),
+            )
+        }
 
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -3540,17 +3736,17 @@ internal fun CategoryPlaceRow(
             )
         }
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(if (pressed) palette.sheetTonal.copy(alpha = 0.65f) else Color.Transparent)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = onClick,
-                )
-                .heightIn(min = 70.dp)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .background(if (pressed) palette.sheetTonal.copy(alpha = 0.65f) else Color.Transparent)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onClick,
+                    )
+                    .heightIn(min = 70.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f).padding(end = 14.dp)) {
@@ -3595,11 +3791,11 @@ internal fun CategoryPlaceRow(
                 )
                 if (!pickingRole && row.savedRole != null) {
                     Box(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(Color(palette.sun))
-                            .border(1.5.dp, palette.sheetSurface, CircleShape),
+                        modifier =
+                            Modifier.size(18.dp)
+                                .clip(CircleShape)
+                                .background(Color(palette.sun))
+                                .border(1.5.dp, palette.sheetSurface, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         StrokedGlyph(
@@ -3619,28 +3815,33 @@ internal fun CategoryPlaceRow(
 @Composable
 private fun buildCategoryMetaLine(row: PreparedPlaceRow, palette: SearchPalette): AnnotatedString {
     val open = row.openState
-    val tail = remember(row.distanceText, row.addressText) {
-        listOf(row.distanceText, row.addressText).filter { it.isNotBlank() }.joinToString(" · ")
-    }
+    val tail =
+        remember(row.distanceText, row.addressText) {
+            listOf(row.distanceText, row.addressText).filter { it.isNotBlank() }.joinToString(" · ")
+        }
     if (open == null) return remember(tail) { AnnotatedString(tail) }
 
-    val headWord = tr(
-        when {
-            open.always -> "Open 24 hours"
-            open.open -> "Open"
-            else -> "Closed"
-        },
-    )
+    val headWord =
+        tr(
+            when {
+                open.always -> "Open 24 hours"
+                open.open -> "Open"
+                else -> "Closed"
+            },
+        )
     val headColor = if (open.open) palette.openGreen else palette.alert
-    val detailText = if (open.always || open.verb == null) "" else {
-        val verbWord = tr(open.verb)
-        val dayPrefix = when (open.day) {
-            null -> ""
-            OpenState.TOMORROW -> tr("tomorrow") + " "
-            else -> SHORT_DAYS.getOrNull(open.day)?.let { tr(it) + " " }.orEmpty()
+    val detailText =
+        if (open.always || open.verb == null) ""
+        else {
+            val verbWord = tr(open.verb)
+            val dayPrefix =
+                when (open.day) {
+                    null -> ""
+                    OpenState.TOMORROW -> tr("tomorrow") + " "
+                    else -> SHORT_DAYS.getOrNull(open.day)?.let { tr(it) + " " }.orEmpty()
+                }
+            " · $verbWord $dayPrefix${open.time.orEmpty()}"
         }
-        " · $verbWord $dayPrefix${open.time.orEmpty()}"
-    }
 
     return remember(headWord, headColor, detailText, tail) {
         buildAnnotatedString {
@@ -3678,23 +3879,24 @@ private fun SearchIconButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.90f else 1f,
-        animationSpec = SantiagoMotion.springTween(160, reducedMotion),
-        label = "searchIconScale",
-    )
+    val scale by
+        animateFloatAsState(
+            targetValue = if (pressed) 0.90f else 1f,
+            animationSpec = SantiagoMotion.springTween(160, reducedMotion),
+            label = "searchIconScale",
+        )
     Box(
-        modifier = Modifier
-            .size(48.dp)
-            .scale(scale)
-            .clip(CircleShape)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .semantics { this.contentDescription = contentDescription },
+        modifier =
+            Modifier.size(48.dp)
+                .scale(scale)
+                .clip(CircleShape)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
         content()
@@ -3708,13 +3910,17 @@ private fun OutageBanner(
     onRetry: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(palette.alertWash)
-            .border(0.75.dp, palette.alert.copy(alpha = if (palette.dark) 0.42f else 0.25f), RoundedCornerShape(14.dp))
-            .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(palette.alertWash)
+                .border(
+                    0.75.dp,
+                    palette.alert.copy(alpha = if (palette.dark) 0.42f else 0.25f),
+                    RoundedCornerShape(14.dp),
+                )
+                .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -3746,29 +3952,33 @@ private fun SearchingStatusRow(palette: SearchPalette, reducedMotion: Boolean, r
     val density = LocalDensity.current
     val rows = remember { with(density) { ((room.toDp() - 4.dp) / 58.5.dp).toInt().coerceIn(3, 10) } }
     // Only read while drawing, so however many rows shimmer, a frame of it composes nothing.
-    val offset = if (reducedMotion) null else {
-        val transition = rememberInfiniteTransition(label = "searchRowSkeleton")
-        transition.animateFloat(
-            initialValue = -300f,
-            targetValue = 900f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "searchRowSkeletonOffset",
-        )
-    }
-    val fill = remember(palette, offset) {
-        val colors = listOf(palette.skeleton, palette.skeletonGlint, palette.skeleton)
-        Modifier.drawBehind {
-            if (offset == null) {
-                drawRect(palette.skeleton)
-            } else {
-                val start = offset.value
-                drawRect(Brush.linearGradient(colors, start = Offset(start, 0f), end = Offset(start + 260f, 0f)))
+    val offset =
+        if (reducedMotion) null
+        else {
+            val transition = rememberInfiniteTransition(label = "searchRowSkeleton")
+            transition.animateFloat(
+                initialValue = -300f,
+                targetValue = 900f,
+                animationSpec =
+                    infiniteRepeatable(
+                        animation = tween(durationMillis = 1200, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                label = "searchRowSkeletonOffset",
+            )
+        }
+    val fill =
+        remember(palette, offset) {
+            val colors = listOf(palette.skeleton, palette.skeletonGlint, palette.skeleton)
+            Modifier.drawBehind {
+                if (offset == null) {
+                    drawRect(palette.skeleton)
+                } else {
+                    val start = offset.value
+                    drawRect(Brush.linearGradient(colors, start = Offset(start, 0f), end = Offset(start + 260f, 0f)))
+                }
             }
         }
-    }
     val searchingLabel = tr("Searching…")
     Column(Modifier.fillMaxWidth().semantics { contentDescription = searchingLabel }) {
         repeat(rows) { idx ->
@@ -3780,8 +3990,18 @@ private fun SearchingStatusRow(palette: SearchPalette, reducedMotion: Boolean, r
                 Box(Modifier.size(36.dp).clip(CircleShape).then(fill))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.fillMaxWidth(if (idx % 3 == 1) 0.48f else 0.62f).height(14.dp).clip(RoundedCornerShape(6.dp)).then(fill))
-                    Box(Modifier.fillMaxWidth(if (idx % 3 == 2) 0.36f else 0.44f).height(11.dp).clip(RoundedCornerShape(5.dp)).then(fill))
+                    Box(
+                        Modifier.fillMaxWidth(if (idx % 3 == 1) 0.48f else 0.62f)
+                            .height(14.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .then(fill),
+                    )
+                    Box(
+                        Modifier.fillMaxWidth(if (idx % 3 == 2) 0.36f else 0.44f)
+                            .height(11.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .then(fill),
+                    )
                 }
             }
         }
@@ -3852,8 +4072,11 @@ private fun OsmCreditFooter(color: Color) {
 
 internal sealed interface SwisstopoState {
     data object Idle : SwisstopoState
+
     data object Busy : SwisstopoState
+
     data object Failed : SwisstopoState
+
     data class Done(val items: List<Place>) : SwisstopoState
 }
 
@@ -3870,27 +4093,29 @@ private fun SwisstopoOffer(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         when (state) {
-            SwisstopoState.Busy -> CircularProgressIndicator(
-                modifier = Modifier.size(20.dp),
-                strokeWidth = 2.dp,
-                color = palette.accentInk,
-            )
-            is SwisstopoState.Done -> if (state.items.isEmpty()) {
-                Text(
-                    text = tr("swisstopo found nothing for this text."),
-                    fontSize = 13.sp,
-                    color = palette.barSecondary,
-                    textAlign = TextAlign.Center,
+            SwisstopoState.Busy ->
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp,
+                    color = palette.accentInk,
                 )
-            }
+            is SwisstopoState.Done ->
+                if (state.items.isEmpty()) {
+                    Text(
+                        text = tr("swisstopo found nothing for this text."),
+                        fontSize = 13.sp,
+                        color = palette.barSecondary,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             else -> {
                 Row(
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .border(1.dp, palette.hair, RoundedCornerShape(999.dp))
-                        .clickable(role = Role.Button, onClick = ask)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier =
+                        Modifier.heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .border(1.dp, palette.hair, RoundedCornerShape(999.dp))
+                            .clickable(role = Role.Button, onClick = ask)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -3901,7 +4126,8 @@ private fun SwisstopoOffer(
                         strokeWidth = 2.2f,
                     )
                     Text(
-                        text = tr(if (state == SwisstopoState.Failed) "Try swisstopo again" else "Search with swisstopo"),
+                        text =
+                            tr(if (state == SwisstopoState.Failed) "Try swisstopo again" else "Search with swisstopo"),
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.accentInk,
@@ -3911,10 +4137,12 @@ private fun SwisstopoOffer(
         }
         if (state !is SwisstopoState.Done) {
             Text(
-                text = tr(
-                    if (state == SwisstopoState.Failed) "swisstopo did not answer."
-                    else "Only the text you typed is sent to swisstopo (geo.admin.ch). Not your location, saved places or history.",
-                ),
+                text =
+                    tr(
+                        if (state == SwisstopoState.Failed) "swisstopo did not answer."
+                        else
+                            "Only the text you typed is sent to swisstopo (geo.admin.ch). Not your location, saved places or history.",
+                    ),
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
                 color = palette.barSecondary,

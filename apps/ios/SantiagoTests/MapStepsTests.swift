@@ -28,7 +28,7 @@ import UIKit
     private final class Count { var n = 0 }
 
     private func until(_ what: () -> Bool) async -> Bool {
-        for _ in 0..<1000 { if what() { return true }; try? await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0 ..< 1000 { if what() { return true }; try? await Task.sleep(for: .milliseconds(20)) }
         return what()
     }
 
@@ -53,7 +53,8 @@ import UIKit
         let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5403)
         model.setCamera(center: zurich, zoom: 16, duration: 0)
         let (host, _) = made(false)
-        #expect(abs(host.frame.center.latitude - zurich.latitude) < 1e-4 && abs(host.frame.center.longitude - zurich.longitude) < 1e-4 && abs(host.frame.zoom - 16) < 0.05)
+        #expect(abs(host.frame.center.latitude - zurich.latitude) < 1e-4 &&
+            abs(host.frame.center.longitude - zurich.longitude) < 1e-4 && abs(host.frame.zoom - 16) < 0.05)
     }
 
     /// The app goes to the background in the middle of it, or right after the map was opened: nothing is made there, and the rest once it is back.

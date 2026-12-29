@@ -29,7 +29,6 @@ final class LastWayStore {
     @ObservationIgnored private let search: SearchStore
     @ObservationIgnored private let reminders: ReminderCenter
     @ObservationIgnored private let engine: JourneyEngine
-    @ObservationIgnored private let shelter: @Sendable () -> Shelter
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let online: () -> Bool
     @ObservationIgnored private let place: () -> Place
@@ -44,22 +43,34 @@ final class LastWayStore {
     static let everyS = 10.0
 
     #if DEBUG
-    /// The app's, for the scenes.
-    static weak var ofScenes: LastWayStore?
+        /// The app's, for the scenes.
+        static weak var ofScenes: LastWayStore?
     #endif
 
-    init(app: AppModel, search: SearchStore, live: LiveServices, engine: JourneyEngine? = nil, shelter: @autoclosure @escaping @Sendable () -> Shelter = .bundled,
-         now: @escaping () -> Date = { AppClock.now }, online: (() -> Bool)? = nil, place: (() -> Place)? = nil,
-         goal: (() -> LatLon?)? = nil, say: ((String) -> Void)? = nil) {
-        (self.app, self.search, self.shelter, self.now, reminders) = (app, search, shelter, now, live.reminders)
+    init(
+        app: AppModel,
+        search: SearchStore,
+        live: LiveServices,
+        engine: JourneyEngine? = nil,
+        now: @escaping () -> Date = { AppClock.now },
+        online: (() -> Bool)? = nil,
+        place: (() -> Place)? = nil,
+        goal: (() -> LatLon?)? = nil,
+        say: ((String) -> Void)? = nil
+    ) {
+        (self.app, self.search, self.now, reminders) = (app, search, now, live.reminders)
         self.engine = engine ?? JourneyEngine(app.kante)
         self.online = online ?? { [weak app] in app?.journeys.isOnline ?? true }
         self.place = place ?? { [weak app, tracking = live.tracking] in
             guard let app else { return Place() }
             // (a trip that is followed is where they are going, whatever else is planned)
             let to = tracking.isTracking ? tracking.own?.to.coordinate : app.isTripOpen ? app.to?.coordinate : nil
-            return Place(here: app.location.goodFix.map { LatLon($0.coordinate) }, destination: to.map(LatLon.init), isUnderWay: tracking.isTracking && !tracking.isArrived,
-                         fixes: app.location.recentFixes.compactMap(LiveFix.init))
+            return Place(
+                here: app.location.goodFix.map { LatLon($0.coordinate) },
+                destination: to.map(LatLon.init),
+                isUnderWay: tracking.isTracking && !tracking.isArrived,
+                fixes: app.location.recentFixes.compactMap(LiveFix.init)
+            )
         }
         // (where the journeys on show go)
         self.goal = goal ?? { [weak app] in app?.journeys.plannedTo.map { LatLon($0.coordinate) } }
@@ -69,7 +80,7 @@ final class LastWayStore {
         }
         live.openLastWay = { [weak self] in self?.open() }
         #if DEBUG
-        Self.ofScenes = self
+            Self.ofScenes = self
         #endif
     }
 
@@ -94,26 +105,36 @@ final class LastWayStore {
     /// Asks where it is due, shows what is known and says what is to be said.
     func look() {
         #if DEBUG
-        if isStandIn { return }
+            if isStandIn { return }
         #endif
         guard isOpen else { return }
         let t = now(), s = t.timeIntervalSince1970
         guard let home, let date = LastConnection.evening(of: t) else { return quiet() }
         let p = place(), to = home.p.at
         if let here = p.here { atHome = here.metres(to: to) < LastWay.nearM ? (here, s) : nil }
-        let isAtHome = atHome.map { $0.place.metres(to: to) < LastWay.nearM && abs(s - $0.time) < LastWayAsks.againS } == true
+        let isAtHome = atHome
+            .map { $0.place.metres(to: to) < LastWay.nearM && abs(s - $0.time) < LastWayAsks.againS } == true
         if needsPlace == isAtHome { needsPlace = !isAtHome }
         // (home already, or on the way there: nobody is to be reminded any more; and none of the way to where Home was)
-        let isGoingHome = [p.here, p.isUnderWay ? p.destination : nil].compactMap(\.self).contains { $0.metres(to: to) < LastWay.nearM }
-        if let r = reminders.lastWay, isGoingHome || r.isOver(now: s) || r.way.to.map({ $0 != to }) == true { reminders.dropLastWay() }
-        guard let from = p.here, !LastWay.isQuiet(here: from, home: to, destination: p.destination, isUnderWay: p.isUnderWay, speed: LastWay.speed(p.fixes, now: s)) else { return set(nil) }
+        let isGoingHome = [p.here, p.isUnderWay ? p.destination : nil].compactMap(\.self)
+            .contains { $0.metres(to: to) < LastWay.nearM }
+        if let r = reminders.lastWay,
+           isGoingHome || r.isOver(now: s) || r.way.to.map({ $0 != to }) == true { reminders.dropLastWay() }
+        guard let from = p.here, !LastWay.isQuiet(
+            here: from,
+            home: to,
+            destination: p.destination,
+            isUnderWay: p.isUnderWay,
+            speed: LastWay.speed(p.fixes, now: s)
+        ) else { return set(nil) }
         ask(\.asks.here, from: from, home: home, date: date, now: s) { [weak self] in self?.look() }
         let last = asks.here.last
         set(last)
         // (without its line nothing could take the reminder back; who counts on it hears that nothing goes)
         if let none = asks.here.none, reminders.lastWay != nil {
             reminders.dropLastWay()
-            if none == .nothingGoes { say(String(localized: "No way home is found any more tonight. Your reminder is off.")) }
+            if none ==
+                .nothingGoes { say(String(localized: "No way home is found any more tonight. Your reminder is off.")) }
         }
         guard let last else { return }
         let booked = reminders.lastWay.flatMap { $0.comes > s ? $0.way : nil }
@@ -125,14 +146,17 @@ final class LastWayStore {
         case nil: break
         }
     }
-    private func set(_ l: LastWay?) { if here != l { here = l } }
+    private func set(_ l: LastWay?) {
+        if here != l { here = l }
+    }
     /// No evening, or no Home: what was heard is of no use any more.
     private func quiet() {
         set(nil)
         atHome = nil
         if needsPlace { needsPlace = false }
         asks.here.forget()
-        if home == nil || reminders.lastWay?.isOver(now: now().timeIntervalSince1970) == true { reminders.dropLastWay() }
+        if home == nil || reminders.lastWay?
+            .isOver(now: now().timeIntervalSince1970) == true { reminders.dropLastWay() }
     }
 
     // MARK: From where a journey goes
@@ -150,12 +174,16 @@ final class LastWayStore {
         }
     }
     /// The way home from there, if the journey gets there in the evening.
-    func there(_ j: Journey) -> LastWay? { there.flatMap { $0.journey == j.id ? $0.way : nil } }
+    func there(_ j: Journey) -> LastWay? {
+        there.flatMap { $0.journey == j.id ? $0.way : nil }
+    }
 
     func lookThere(_ journey: String, end: Double?) {
         var way: LastWay?
-        if let home, let end, let from = goal(), let date = LastConnection.evening(of: Date(timeIntervalSince1970: end)),
-           from.metres(to: home.p.at) >= LastWay.nearM {
+        if let home, let end, let from = goal(),
+           let date = LastConnection.evening(of: Date(timeIntervalSince1970: end)),
+           from.metres(to: home.p.at) >= LastWay.nearM
+        {
             ask(\.asks.there, from: from, home: home, date: date, now: now().timeIntervalSince1970) { [weak self] in
                 if let self, watched == journey { show(asks.there.last(from: from), of: journey) }
             }
@@ -172,25 +200,43 @@ final class LastWayStore {
 
     // MARK: Asking
 
-    private func ask(_ slot: ReferenceWritableKeyPath<LastWayStore, LastWayAsks>, from: LatLon, home: SavedPlace, date: String, now s: Double, then: @escaping () -> Void) {
+    private func ask(
+        _ slot: ReferenceWritableKeyPath<LastWayStore, LastWayAsks>,
+        from: LatLon,
+        home: SavedPlace,
+        date: String,
+        now s: Double,
+        then: @escaping () -> Void
+    ) {
         let settings = app.settings.settings, to = home.p.at
-        guard let turn = self[keyPath: slot].ask(from: from, key: .init(date: date, home: to, options: settings.planOptions, lessOutside: settings.lessOutside), now: s) else { return }
+        guard let turn = self[keyPath: slot].ask(
+            from: from,
+            key: .init(date: date, home: to, options: settings.planOptions, lessOutside: settings.lessOutside),
+            now: s
+        ) else { return }
         guard online() else { self[keyPath: slot].answered(turn, .failed(isDown: true)); return }
-        let planner = engine.plan, id = home.p.kanteID, most = settings.maxWalkMin * 60
-        Task { [shelter, weak self] in
+        let planner = JourneyPlanner(plan: engine.plan), id = home.p.kanteID, most = settings.maxWalkMin * 60
+        Task { [weak self] in
             let answer: LastWayAsks.Answer
             do {
-                let found = try await Self.find(planner, { shelter() }, from: from, to: to, id: id, date: date, options: settings.planOptions, lessOutside: settings.lessOutside)
+                let found = try await planner.lastConnection(
+                    from: from.coordinate,
+                    to: to.coordinate,
+                    toKanteID: id,
+                    date: date,
+                    options: settings.planOptions,
+                    lessOutside: settings.lessOutside
+                )
                 // (near enough to walk home: no last way)
-                answer = found.walk.map { $0.durationS <= most } == true ? .walk : .found(found.last.map { LastWay($0, from: from, to: to, asked: s) })
+                answer = found.walk.map { $0.durationS <= most } == true ? .walk : .found(found.last.map { LastWay(
+                    $0,
+                    from: from,
+                    to: to,
+                    asked: s
+                ) })
             } catch { answer = .failed(isDown: (error as? KanteError)?.reason == .down) }
             if self?[keyPath: slot].answered(turn, answer) == true { then() }
         }
-    }
-    /// (beside the main thread: the shelter is read from the disk the first time)
-    @concurrent private nonisolated static func find(_ plan: @escaping @Sendable (Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse, _ shelter: @Sendable () -> Shelter,
-                                                     from: LatLon, to: LatLon, id: String?, date: String, options: Kante_V1_PlanOptions, lessOutside: Bool) async throws -> LastConnection {
-        try await JourneyPlanner(plan: plan, shelter: shelter()).lastConnection(from: from.coordinate, to: to.coordinate, toKanteID: id, date: date, options: options, lessOutside: lessOutside)
     }
 
     // MARK: Opening it
@@ -200,13 +246,18 @@ final class LastWayStore {
         guard let home else { return }
         search.attach(app) // (no page has done it yet where the notification has started the app)
         let s = now().timeIntervalSince1970, from = app.location.goodFix.map { LatLon($0.coordinate) }
-        search.planFromHere(to: home.p.searchResult.appPlace, leaving: (here ?? reminders.lastWay?.way)?.departure(from: from, now: s))
+        search.planFromHere(
+            to: home.p.searchResult.appPlace,
+            leaving: (here ?? reminders.lastWay?.way)?.departure(from: from, now: s)
+        )
     }
 
     #if DEBUG
-    /// A line that is not asked for (scenes).
-    func stand(_ l: LastWay) { (here, isStandIn) = (l, true) }
-    @ObservationIgnored private var isStandIn = false
+        /// A line that is not asked for (scenes).
+        func stand(_ l: LastWay) {
+            (here, isStandIn) = (l, true)
+        }
+        @ObservationIgnored private var isStandIn = false
     #endif
 }
 
@@ -232,9 +283,16 @@ private extension HistoryPlace {
 
 extension LastWay {
     /// The journey gets there too late for it.
-    static func tooLate(_ l: LastWay) -> StepNote { StepNote(icon: .info, text: String(localized: "You arrive after the last way home from there (\(Guidance.clock(l.leave))).")) }
+    static func tooLate(_ l: LastWay) -> StepNote {
+        StepNote(
+            icon: .info,
+            text: String(localized: "You arrive after the last way home from there (\(Guidance.clock(l.leave))).")
+        )
+    }
 }
 
 extension View {
-    func lastWay(_ store: LastWayStore, _ app: AppModel) -> some View { modifier(LastWayRoot(store: store, app: app)) }
+    func lastWay(_ store: LastWayStore, _ app: AppModel) -> some View {
+        modifier(LastWayRoot(store: store, app: app))
+    }
 }

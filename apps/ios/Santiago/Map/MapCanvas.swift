@@ -27,13 +27,13 @@ final class MapCanvasView: UIView {
 
     init() {
         #if DEBUG
-        ShaderTimes.watch()
-        // (`dev.sh shot map-satellite:… … -- -santiago.map.offline YES`: the map's requests go to a port of the phone where nobody answers)
-        if UserDefaults.standard.bool(forKey: "santiago.map.offline") {
-            let none = URLSessionConfiguration.ephemeral
-            none.connectionProxyDictionary = ["HTTPSEnable": 1, "HTTPSProxy": "127.0.0.1", "HTTPSPort": 9]
-            MLNNetworkConfiguration.sharedManager.sessionConfiguration = none
-        }
+            ShaderTimes.watch()
+            // (`dev.sh shot map-satellite:… … -- -santiago.map.offline YES`: the map's requests go to a port of the phone where nobody answers)
+            if UserDefaults.standard.bool(forKey: "santiago.map.offline") {
+                let none = URLSessionConfiguration.ephemeral
+                none.connectionProxyDictionary = ["HTTPSEnable": 1, "HTTPSProxy": "127.0.0.1", "HTTPSPort": 9]
+                MLNNetworkConfiguration.sharedManager.sessionConfiguration = none
+            }
         #endif
         // (it starts with a size, as MapLibre does not like none, and with nothing on it: the first style is to be heard of)
         map = GroundMap(frame: CGRect(x: 0, y: 0, width: 402, height: 874), styleJSON: MapStyle.empty)
@@ -44,7 +44,9 @@ final class MapCanvasView: UIView {
         for v in [map, handle, board, credit] { addSubview(v) }
     }
 
-    required init?(coder: NSCoder) { fatalError("not from a storyboard") }
+    required init?(coder: NSCoder) {
+        fatalError("not from a storyboard")
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -53,8 +55,12 @@ final class MapCanvasView: UIView {
         onLayout?()
     }
 
-    func point(for c: CLLocationCoordinate2D) -> CGPoint { map.convert(c, toPointTo: map) }
-    func coordinate(at p: CGPoint) -> CLLocationCoordinate2D { map.convert(p, toCoordinateFrom: map) }
+    func point(for c: CLLocationCoordinate2D) -> CGPoint {
+        map.convert(c, toPointTo: map)
+    }
+    func coordinate(at p: CGPoint) -> CLLocationCoordinate2D {
+        map.convert(p, toCoordinateFrom: map)
+    }
 
     // MARK: A curtain while the ground changes
 
@@ -66,7 +72,8 @@ final class MapCanvasView: UIView {
     func cover(_ color: UIColor?) {
         curtain?.removeFromSuperview()
         let c: UIView
-        if let color { c = UIView(); c.backgroundColor = color } else if let picture = map.snapshotView(afterScreenUpdates: false) { c = picture } else { return }
+        if let color { c = UIView(); c.backgroundColor = color }
+        else if let picture = map.snapshotView(afterScreenUpdates: false) { c = picture } else { return }
         hang(c, over: map, atMost: 1.5)
     }
 
@@ -91,7 +98,10 @@ final class MapCanvasView: UIView {
     func lift() {
         guard let c = curtain else { return }
         curtain = nil
-        UIView.animate(withDuration: 0.25, delay: 0, options: .allowUserInteraction) { c.alpha = 0 } completion: { _ in c.removeFromSuperview() }
+        UIView
+            .animate(withDuration: 0.25, delay: 0, options: .allowUserInteraction) { c.alpha = 0 } completion: { _ in
+                c.removeFromSuperview()
+            }
     }
 }
 
@@ -103,7 +113,7 @@ final class GroundMap: MLNMapView {
     override func updateUserLocationAnnotationView() {
         onFrame?()
         #if DEBUG
-        MapCost.drawingSince = CACurrentMediaTime()
+            MapCost.drawingSince = CACurrentMediaTime()
         #endif
     }
 }
@@ -131,10 +141,16 @@ final class MapHandle: UIView {
         set {}
     }
 
-    required init?(coder: NSCoder) { fatalError("not from a storyboard") }
+    required init?(coder: NSCoder) {
+        fatalError("not from a storyboard")
+    }
 
-    override func accessibilityIncrement() { onZoom?(1) }
-    override func accessibilityDecrement() { onZoom?(-1) }
+    override func accessibilityIncrement() {
+        onZoom?(1)
+    }
+    override func accessibilityDecrement() {
+        onZoom?(-1)
+    }
 
     /// (the map goes with the fingers)
     override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
@@ -153,7 +169,9 @@ final class MapHandle: UIView {
 }
 
 final class MarkerBoard: UIView {
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        nil
+    }
 }
 
 /// Who the map is from, small, above the sheet; a tap leads to them. Names keep out from under it while the map rests (`MapHost.layOutNames`);
@@ -163,7 +181,11 @@ final class MapCredit: UIButton {
     private var shown: MapTheme?
     /// The ground is swisstopo's, the places, slopes and ways on it are OpenStreetMap's.
     private static let words = "© swisstopo, OpenStreetMap"
-    private static let sources = [("© swisstopo", "https://www.swisstopo.admin.ch/en"), ("© OpenStreetMap contributors", "https://www.openstreetmap.org/copyright"), ("MapLibre", "https://maplibre.org")]
+    private static let sources = [
+        ("© swisstopo", "https://www.swisstopo.admin.ch/en"),
+        ("© OpenStreetMap contributors", "https://www.openstreetmap.org/copyright"),
+        ("MapLibre", "https://maplibre.org")
+    ]
 
     init() {
         super.init(frame: .zero)
@@ -175,10 +197,16 @@ final class MapCredit: UIButton {
         })
     }
 
-    required init?(coder: NSCoder) { fatalError("not from a storyboard") }
+    required init?(coder: NSCoder) {
+        fatalError("not from a storyboard")
+    }
 
     /// (a finger covers more than the words)
-    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { bounds.insetBy(dx: -8, dy: -14).contains(point) }
+    override func point(inside point: CGPoint,
+                        with event: UIEvent?) -> Bool
+    {
+        bounds.insetBy(dx: -8, dy: -14).contains(point)
+    }
 
     /// The words lie on top.
     override func layoutSubviews() {
@@ -189,7 +217,13 @@ final class MapCredit: UIButton {
     func show(_ theme: MapTheme) {
         guard theme != shown else { return }
         shown = theme
-        setImage(MapNameStyle(size: 10, weight: .regular, ink: 0x515151, darkInk: 0xBDBDBD, maxWidth: 220).image(Self.words, theme), for: .normal)
+        setImage(
+            MapNameStyle(size: 10, weight: .regular, ink: 0x515151, darkInk: 0xBDBDBD, maxWidth: 220).image(
+                Self.words,
+                theme
+            ),
+            for: .normal
+        )
         sizeToFit()
         backing.image = Self.backing(bounds.size, theme)
         backing.frame = bounds.insetBy(dx: -Self.fade, dy: -Self.fade)
@@ -203,9 +237,16 @@ final class MapCredit: UIButton {
         let size = CGSize(width: words.width + 2 * fade, height: words.height + 2 * fade)
         let color = theme.satellite ? UIColor(hex: 0x212121).withAlphaComponent(0.85) : MapStyle(theme).ground
         return UIGraphicsImageRenderer(size: size).image { r in
-            let g = r.cgContext, scale = abs(g.ctm.a), shape = CGRect(origin: .zero, size: size).insetBy(dx: fade / 2, dy: fade / 2)
+            let g = r.cgContext, scale = abs(g.ctm.a), shape = CGRect(origin: .zero, size: size).insetBy(
+                dx: fade / 2,
+                dy: fade / 2
+            )
             // (a shadow is measured in pixels, whatever the scale)
-            g.setShadow(offset: CGSize(width: size.width * 2 * scale, height: 0), blur: fade / 2 * scale, color: color.cgColor)
+            g.setShadow(
+                offset: CGSize(width: size.width * 2 * scale, height: 0),
+                blur: fade / 2 * scale,
+                color: color.cgColor
+            )
             UIColor.black.setFill()
             UIBezierPath(roundedRect: shape.offsetBy(dx: -size.width * 2, dy: 0), cornerRadius: shape.height / 2).fill()
         }

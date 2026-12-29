@@ -28,7 +28,9 @@ nonisolated enum MenuVeil {
     }
 
     /// Of that, how much of each of the `steps`.
-    static func parts(of share: CGFloat) -> [CGFloat] { [1 - (1 - share) * (1 - share), share * share] }
+    static func parts(of share: CGFloat) -> [CGFloat] {
+        [1 - (1 - share) * (1 - share), share * share]
+    }
 
     /// Of one place in `step` each way: so coarse is enough for something so soft.
     static let step: CGFloat = 6
@@ -42,13 +44,13 @@ nonisolated enum MenuVeil {
             let y: CGFloat = top + (CGFloat(i - far) + 0.5) * step
             for w in words where abs(w.midY - y) <= w.height / 2 + near { raw[i] = max(raw[i], w.maxX) }
         }
-        let weights: [CGFloat] = (-far...far).map { i in
+        let weights: [CGFloat] = (-far ... far).map { i in
             let t: CGFloat = CGFloat(i) * step / calm
             return exp(-t * t / 2)
         }
         let sum: CGFloat = weights.reduce(0, +)
         var calmed = [CGFloat](repeating: 0, count: rows)
-        for row in 0..<rows {
+        for row in 0 ..< rows {
             var all: CGFloat = 0
             for (i, weight) in weights.enumerated() { all += weight * raw[row + i] }
             calmed[row] = all / sum
@@ -62,11 +64,13 @@ nonisolated enum MenuVeil {
     }
 
     /// The masks of the `steps`, row after row.
-    static func masks(in area: CGRect, words: [CGRect], isMirrored: Bool) -> (width: Int, height: Int, bytes: [[UInt8]]) {
+    static func masks(in area: CGRect, words: [CGRect],
+                      isMirrored: Bool) -> (width: Int, height: Int, bytes: [[UInt8]])
+    {
         let w = max(1, Int((area.width / step).rounded(.up))), h = max(1, Int((area.height / step).rounded(.up)))
         var bytes = steps.map { _ in [UInt8](repeating: 0, count: w * h) }
         for (y, reach) in reaches(from: area.minY, rows: h, width: area.width, words: words).enumerated() {
-            for x in 0..<w {
+            for x in 0 ..< w {
                 for (i, part) in parts(of: share(at: (CGFloat(x) + 0.5) * step, reach: reach)).enumerated() {
                     bytes[i][y * w + (isMirrored ? w - 1 - x : x)] = UInt8((part * 255).rounded())
                 }
@@ -76,5 +80,10 @@ nonisolated enum MenuVeil {
     }
 
     /// The page is soft all over before the far end of the movement: how much is there of the soft blur, and of what is at the words.
-    static func parts(_ progress: Double) -> (soft: Double, deep: Double) { (min(1, max(0, progress / 0.45)), min(1, max(0, (progress - 0.15) / 0.85))) }
+    static func parts(_ progress: Double) -> (soft: Double, deep: Double) {
+        (
+            min(1, max(0, progress / 0.45)),
+            min(1, max(0, (progress - 0.15) / 0.85))
+        )
+    }
 }

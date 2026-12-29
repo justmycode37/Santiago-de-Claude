@@ -30,12 +30,28 @@ nonisolated final class DatedSet: Sendable {
     ///   - patience: seconds until the list is asked for again while the folder is still there
     ///   - read: the place a list names
     ///   - file: a small file that is always in the folder
-    init(_ name: String, built: Place, list: URL, patience: Double, defaults: @escaping @Sendable () -> UserDefaults = { .standard }, read: @escaping @Sendable (Data) -> Place?, file: @escaping @Sendable (Place) -> URL?) {
-        (self.list, self.read, self.file, self.patience, self.defaults, key) = (list, read, file, patience, defaults, "santiago.world.\(name)")
+    init(
+        _ name: String,
+        built: Place,
+        list: URL,
+        patience: Double,
+        defaults: @escaping @Sendable () -> UserDefaults = { .standard },
+        read: @escaping @Sendable (Data) -> Place?,
+        file: @escaping @Sendable (Place) -> URL?
+    ) {
+        (self.list, self.read, self.file, self.patience, self.defaults, key) = (
+            list,
+            read,
+            file,
+            patience,
+            defaults,
+            "santiago.world.\(name)"
+        )
         let kept = defaults().data(forKey: key).flatMap { try? JSONDecoder().decode(Kept.self, from: $0) }?.place
         // (an app that is newer than what was kept knows better; and what was kept has to be such as a list can name)
         start = kept.flatMap { p in
-            p.day >= built.day && p.day <= 99_999_999 && p.version.isEmpty == built.version.isEmpty && p.version.allSatisfy { $0.isNumber || $0 == "." } ? p : nil
+            p.day >= built.day && p.day <= 99_999_999 && p.version.isEmpty == built.version.isEmpty && p.version
+                .allSatisfy { $0.isNumber || $0 == "." } ? p : nil
         } ?? built
         state = OSAllocatedUnfairLock(initialState: State(now: start, next: .distantPast))
     }
@@ -55,15 +71,26 @@ nonisolated final class DatedSet: Sendable {
             return s.now
         }
         guard let now, let file = file(now),
-              let answer = try? await TileFeed.$fetchLimit.withValue(Self.maxBytes, operation: { try await fetch(file) }) else { return }
-        let isGone = answer.1 != 200 || answer.0.count > Self.maxBytes, asked = defaults().data(forKey: key).flatMap { try? JSONDecoder().decode(Kept.self, from: $0) }?.asked ?? .distantPast
+              let answer = try? await TileFeed.$fetchLimit
+                  .withValue(Self.maxBytes, operation: { try await fetch(file) }) else { return }
+        let isGone = answer.1 != 200 || answer.0.count > Self.maxBytes,
+            asked = defaults().data(forKey: key).flatMap { try? JSONDecoder().decode(
+                Kept.self,
+                from: $0
+            ) }?.asked ?? .distantPast
         guard isGone || abs(asked.timeIntervalSinceNow) > patience else { return }
-        guard let (data, status) = try? await TileFeed.$fetchLimit.withValue(Self.maxBytes, operation: { try await fetch(list) }),
+        guard let (data, status) = try? await TileFeed.$fetchLimit.withValue(
+                  Self.maxBytes,
+                  operation: { try await fetch(list) }
+              ),
               status == 200, data.count <= Self.maxBytes, let new = read(data) else { return }
         // (a new folder is only believed when it is there)
         if new != now {
             guard let file = self.file(new),
-                  let answer = try? await TileFeed.$fetchLimit.withValue(Self.maxBytes, operation: { try await fetch(file) }),
+                  let answer = try? await TileFeed.$fetchLimit.withValue(
+                      Self.maxBytes,
+                      operation: { try await fetch(file) }
+                  ),
                   answer.1 == 200, answer.0.count <= Self.maxBytes else { return }
         }
         if let data = try? JSONEncoder().encode(Kept(place: new, asked: Date())) { defaults().set(data, forKey: key) }
@@ -71,7 +98,9 @@ nonisolated final class DatedSet: Sendable {
     }
 
     /// The folder does not answer any more: finds out where the tiles are now.
-    func lost(_ fetch: @escaping TileFeed.Fetch) { Task.detached(priority: .utility) { await self.ask(fetch) } }
+    func lost(_ fetch: @escaping TileFeed.Fetch) {
+        Task.detached(priority: .utility) { await self.ask(fetch) }
+    }
 
     /// The day an address begins with: "20250101/…".
     static func day(_ path: Substring) -> Int? {
@@ -93,11 +122,19 @@ nonisolated final class DatedSet: Sendable {
     static let land = land()
     static func land(_ defaults: @escaping @Sendable () -> UserDefaults = { .standard }) -> DatedSet {
         let root = host + "ch.swisstopo.terrain.3d/v1/"
-        return DatedSet("land", built: Place(day: 2025_01_01, version: "1.43646.0"), list: URL(string: root + "layer.json")!, patience: 86400, defaults: defaults) { data in
+        return DatedSet(
+            "land",
+            built: Place(day: 2025_01_01, version: "1.43646.0"),
+            list: URL(string: root + "layer.json")!,
+            patience: 86400,
+            defaults: defaults
+        ) { data in
             struct List: Decodable { var tiles: [String], version: String }
-            guard let l = try? JSONDecoder().decode(List.self, from: data), let path = l.tiles.first, let day = DatedSet.day(path[...]),
+            guard let l = try? JSONDecoder().decode(List.self, from: data), let path = l.tiles.first,
+                  let day = DatedSet.day(path[...]),
                   // (another kind of address would have to be learnt first)
-                  path.hasSuffix("/{z}/{x}/{y}.terrain?v={version}"), !l.version.isEmpty, l.version.allSatisfy({ $0.isNumber || $0 == "." }) else { return nil }
+                  path.hasSuffix("/{z}/{x}/{y}.terrain?v={version}"), !l.version.isEmpty,
+                  l.version.allSatisfy({ $0.isNumber || $0 == "." }) else { return nil }
             return Place(day: day, version: l.version)
         } file: { URL(string: "\(root)\($0.day)/layer.json") }
     }
@@ -106,12 +143,21 @@ nonisolated final class DatedSet: Sendable {
     static let trees = trees()
     static func trees(_ defaults: @escaping @Sendable () -> UserDefaults = { .standard }) -> DatedSet {
         let root = host + "ch.swisstopo.vegetation.3d/v1/"
-        return DatedSet("trees", built: Place(day: 2025_07_28), list: URL(string: root + "tileset.json")!, patience: 30 * 86400, defaults: defaults) { data in
+        return DatedSet(
+            "trees",
+            built: Place(day: 2025_07_28),
+            list: URL(string: root + "tileset.json")!,
+            patience: 30 * 86400,
+            defaults: defaults
+        ) { data in
             // (the first address in it that begins with a day; all of it is a megabyte and a half of JSON)
             let mark = Data(#""uri":""#.utf8)
             var from = data.startIndex
-            while let at = data.range(of: mark, in: from..<data.endIndex) {
-                if let day = DatedSet.day(String(decoding: data[at.upperBound..<min(data.endIndex, at.upperBound + 9)], as: UTF8.self)[...]) { return Place(day: day) }
+            while let at = data.range(of: mark, in: from ..< data.endIndex) {
+                if let day = DatedSet.day(String(
+                    decoding: data[at.upperBound ..< min(data.endIndex, at.upperBound + 9)],
+                    as: UTF8.self
+                )[...]) { return Place(day: day) }
                 from = at.upperBound
             }
             return nil

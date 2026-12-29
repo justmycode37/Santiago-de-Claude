@@ -27,7 +27,9 @@ struct PageBar: View {
 /// The page's name, large; it scrolls away under the bar.
 struct PageTitle: View {
     let title: Text
-    init(_ title: Text) { self.title = title }
+    init(_ title: Text) {
+        self.title = title
+    }
 
     var body: some View {
         title.font(.largeTitle.bold())
@@ -58,9 +60,15 @@ struct TimetableStart: View {
                 LargeHeading("Recent")
                 ForEach(offers.recent) { e in
                     switch e.item {
-                    case .place(let p): row(Text(verbatim: p.title), p.sub, p.searchResult.icon) { search.fill(start: false, with: p.searchResult.appPlace) }
+                    case .place(let p): row(Text(verbatim: p.title), p.sub, p.searchResult.icon) { search.fill(
+                            start: false,
+                            with: p.searchResult.appPlace
+                        ) }
                     case .trip(let from, let to):
-                        row(Text(verbatim: e.item.title), "", SearchIcon(symbol: AppSymbol.directions)) { search.fill(from: from.searchResult.appPlace, to: to.searchResult.appPlace) }
+                        row(Text(verbatim: e.item.title), "", SearchIcon(symbol: AppSymbol.directions)) { search.fill(
+                            from: from.searchResult.appPlace,
+                            to: to.searchResult.appPlace
+                        ) }
                     case .category: EmptyView()
                     }
                 }

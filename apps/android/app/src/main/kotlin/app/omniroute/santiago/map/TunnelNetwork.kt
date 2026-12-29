@@ -14,16 +14,22 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
-internal fun Mode.onRails() = when (this) {
-    Mode.MODE_RAIL, Mode.MODE_RACK, Mode.MODE_METRO, Mode.MODE_TRAM, Mode.MODE_FUNICULAR -> true
-    else -> false
-}
+internal fun Mode.onRails() =
+    when (this) {
+        Mode.MODE_RAIL,
+        Mode.MODE_RACK,
+        Mode.MODE_METRO,
+        Mode.MODE_TRAM,
+        Mode.MODE_FUNICULAR -> true
+        else -> false
+    }
 
-internal fun RouteInput.needsRails() = trip?.let { it.line.mode.onRails() } ?: (
-    journey?.legsList?.any { it.hasRide() && it.ride.line.mode.onRails() } == true
-)
+internal fun RouteInput.needsRails() =
+    trip?.let { it.line.mode.onRails() }
+        ?: (journey?.legsList?.any { it.hasRide() && it.ride.line.mode.onRails() } == true)
 
 internal data class TransportLine(val kind: String, val tunnel: Boolean, val points: List<Coord>)
+
 internal data class RidePart(val points: List<Coord>, val underground: Boolean, val portalAtEnd: Boolean)
 
 private data class XY(val x: Double, val y: Double) {
@@ -48,7 +54,9 @@ private class Segment(val owner: Int, val a: XY, b: XY, val tunnel: Boolean, val
 /** Bucket segments once per settled viewport. A long Alpine tunnel may span hundreds of cells. */
 private class SegmentGrid {
     private val buckets = HashMap<Long, ArrayList<Segment>>()
+
     private fun cell(n: Double) = floor(n / 50.0).toInt()
+
     // A Long hashes to its two halves xor-ed, so cells along a diagonal would all collide without the odd factor.
     private fun key(x: Int, y: Int) = (x * -0x61c88647).toLong() shl 32 or (y.toLong() and 0xffffffffL)
 
@@ -84,8 +92,8 @@ private class SegmentGrid {
 }
 
 /**
- * A local, read-only index of the swisstopo transportation lines already drawn on the screen.
- * The vector layer provides horizontal tunnel geometry. It carries no evidence of depth.
+ * A local, read-only index of the swisstopo transportation lines already drawn on the screen. The vector layer provides
+ * horizontal tunnel geometry. It carries no evidence of depth.
  */
 internal class TunnelNetwork(box: BBox, zoom: Double, lines: List<TransportLine>) {
     private val lon = (box.southWest.lon + box.northEast.lon) / 2
@@ -94,19 +102,23 @@ internal class TunnelNetwork(box: BBox, zoom: Double, lines: List<TransportLine>
     private val ky = 111_195.0
     private val halfWidth = (box.northEast.lon - lon) * kx
     private val halfHeight = (box.northEast.lat - lat) * ky
+
     private fun project(p: Coord) = XY((p.lon - lon) * kx, (p.lat - lat) * ky)
+
     private fun unproject(p: XY) = coord(lat + p.y / ky, lon + p.x / kx)
+
     private val tracks = SegmentGrid()
     private val railPortals: List<XY>
     val hasRailTunnels: Boolean
     val roads: List<Coord>
     // Swiss tiles generalise track centre lines below z14. Same snap limits as journey-map.ts.
-    private val snap = when {
-        zoom >= 14 -> 4.0
-        zoom >= 13 -> 8.0
-        zoom >= 12 -> 15.0
-        else -> 30.0
-    }
+    private val snap =
+        when {
+            zoom >= 14 -> 4.0
+            zoom >= 13 -> 8.0
+            zoom >= 12 -> 15.0
+            else -> 30.0
+        }
 
     private class Road(val path: List<XY>, val minor: Boolean)
 
@@ -123,14 +135,19 @@ internal class TunnelNetwork(box: BBox, zoom: Double, lines: List<TransportLine>
             if (!seen.add(if (reverse) line.copy(points = line.points.asReversed()) else line)) continue
             val points = line.points.map(::project)
             when (line.kind) {
-                "rail", "transit" -> {
+                "rail",
+                "transit" -> {
                     val ends = if (line.tunnel) tunnelEnds else openEnds
                     ends.add(points.first())
                     ends.add(points.last())
                     tracks.add(-1, points, line.tunnel, line.kind == "rail")
                 }
-                "motorway", "trunk", "primary", "secondary", "tertiary", "minor" ->
-                    if (line.tunnel && zoom >= 14) tunnels.add(Road(points, line.kind == "minor"))
+                "motorway",
+                "trunk",
+                "primary",
+                "secondary",
+                "tertiary",
+                "minor" -> if (line.tunnel && zoom >= 14) tunnels.add(Road(points, line.kind == "minor"))
             }
         }
         hasRailTunnels = tunnelEnds.isNotEmpty()
@@ -213,8 +230,8 @@ internal class TunnelNetwork(box: BBox, zoom: Double, lines: List<TransportLine>
     }
 
     /**
-     * Preserve every original route vertex, adding only transitions. Sample at 5 m or closer
-     * within the loaded area. Unknown track outside this area stays a normal solid line.
+     * Preserve every original route vertex, adding only transitions. Sample at 5 m or closer within the loaded area.
+     * Unknown track outside this area stays a normal solid line.
      */
     fun ride(points: List<Coord>): List<RidePart> {
         if (points.size < 2 || !hasRailTunnels) return emptyList()
@@ -228,8 +245,11 @@ internal class TunnelNetwork(box: BBox, zoom: Double, lines: List<TransportLine>
             val dy = b.y - a.y
             val length = hypot(dx, dy)
             if (length < 0.001) continue
-            val nearby = min(a.x, b.x) <= halfWidth && max(a.x, b.x) >= -halfWidth &&
-                min(a.y, b.y) <= halfHeight && max(a.y, b.y) >= -halfHeight
+            val nearby =
+                min(a.x, b.x) <= halfWidth &&
+                    max(a.x, b.x) >= -halfWidth &&
+                    min(a.y, b.y) <= halfHeight &&
+                    max(a.y, b.y) >= -halfHeight
             val count = if (nearby) ceil(length / 5).toInt().coerceIn(1, 8192) else 1
             for (j in 0 until count) {
                 val t = (j + 0.5) / count

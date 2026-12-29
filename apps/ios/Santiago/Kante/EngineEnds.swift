@@ -12,6 +12,13 @@ nonisolated struct EngineEnds: Codable, Equatable {
     }
     var isTooOften: Bool { times >= Self.most }
 
-    static func read(_ d: UserDefaults) -> EngineEnds { d.data(forKey: key).flatMap { try? JSONDecoder().decode(Self.self, from: $0) } ?? .init() }
-    func write(_ d: UserDefaults) { d.set(try? JSONEncoder().encode(self), forKey: Self.key) }
+    static func read(_ d: UserDefaults) -> EngineEnds {
+        d.data(forKey: key).flatMap { try? JSONDecoder().decode(
+            Self.self,
+            from: $0
+        ) } ?? .init()
+    }
+    func write(_ d: UserDefaults) {
+        d.set(try? JSONEncoder().encode(self), forKey: Self.key)
+    }
 }

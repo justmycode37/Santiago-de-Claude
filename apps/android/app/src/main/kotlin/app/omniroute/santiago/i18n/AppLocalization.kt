@@ -2,6 +2,9 @@ package app.omniroute.santiago.i18n
 
 import android.content.Context
 import app.omniroute.santiago.tracking.Follow
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -19,9 +22,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.IOException
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
 
 /** Immutable snapshot observed by Compose (`SantiagoTheme` / `tr`) and non-Compose callers. */
 data class TranslationSnapshot(
@@ -64,13 +64,14 @@ class TranslationEngine(
     @Volatile private var cachedCatalog: Map<String, String>? = null
     @Volatile private var cachedAllowlist: Set<String>? = null
 
-    private val mutableState = MutableStateFlow(
-        TranslationSnapshot(
-            language = "en",
-            words = emptyMap(),
-            optIn = store[OPT_IN_KEY] == "true",
-        ),
-    )
+    private val mutableState =
+        MutableStateFlow(
+            TranslationSnapshot(
+                language = "en",
+                words = emptyMap(),
+                optIn = store[OPT_IN_KEY] == "true",
+            ),
+        )
     val state: StateFlow<TranslationSnapshot> = mutableState.asStateFlow()
 
     // Per-generation mutable state guarded by `lock`
@@ -100,7 +101,9 @@ class TranslationEngine(
 
     /** Returns the language catalog (`code -> English name`) from `assets/languages.json`. */
     fun languageCatalog(): Map<String, String> {
-        cachedCatalog?.let { return it }
+        cachedCatalog?.let {
+            return it
+        }
         val loaded = TranslationAssets.loadLanguages(assets)
         cachedCatalog = loaded
         return loaded
@@ -108,7 +111,9 @@ class TranslationEngine(
 
     /** Returns the static allowlist of English UI keys that may be sent when machine translation is opted in. */
     fun staticAllowlist(): Set<String> {
-        cachedAllowlist?.let { return it }
+        cachedAllowlist?.let {
+            return it
+        }
         val loaded = TranslationAssets.loadStaticAllowlist(assets)
         cachedAllowlist = loaded
         return loaded
@@ -121,10 +126,14 @@ class TranslationEngine(
         synchronized(lock) {
             val current = mutableState.value
             if (!enabled) {
-                flushJob?.cancel(); flushJob = null
-                retryJob?.cancel(); retryJob = null
-                saveJob?.cancel(); saveJob = null
-                languageJob?.cancel(); languageJob = null
+                flushJob?.cancel()
+                flushJob = null
+                retryJob?.cancel()
+                retryJob = null
+                saveJob?.cancel()
+                saveJob = null
+                languageJob?.cancel()
+                languageJob = null
                 pendingQueue.clear()
                 inFlightKeys.clear()
                 failedKeys.clear()
@@ -134,12 +143,13 @@ class TranslationEngine(
                 if (!isBundledLanguage(activeLanguage)) {
                     activeWords.clear()
                 }
-                mutableState.value = current.copy(
-                    optIn = false,
-                    words = HashMap(activeWords),
-                    loading = false,
-                    failed = false,
-                )
+                mutableState.value =
+                    current.copy(
+                        optIn = false,
+                        words = HashMap(activeWords),
+                        loading = false,
+                        failed = false,
+                    )
                 reloadLang = null
             } else {
                 mutableState.value = current.copy(optIn = true)
@@ -151,14 +161,11 @@ class TranslationEngine(
         }
     }
 
-    /**
-     * Switches the active language, cancelling any pending or in-flight requests from the previous language.
-     */
+    /** Switches the active language, cancelling any pending or in-flight requests from the previous language. */
     fun setLanguage(requested: String, force: Boolean = false) {
         val catalog = cachedCatalog ?: DEFAULT_LANGUAGES
-        val normalized = resolveLanguageCode(requested, catalog.keys)
-            ?: requested.trim().takeIf { it.length in 2..16 }
-            ?: "en"
+        val normalized =
+            resolveLanguageCode(requested, catalog.keys) ?: requested.trim().takeIf { it.length in 2..16 } ?: "en"
 
         val gen: Long
         val needsPrepare: Boolean
@@ -166,13 +173,17 @@ class TranslationEngine(
         synchronized(lock) {
             if (!force && normalized == activeLanguage && mutableState.value.language == normalized) return
 
-            flushJob?.cancel(); flushJob = null
-            retryJob?.cancel(); retryJob = null
+            flushJob?.cancel()
+            flushJob = null
+            retryJob?.cancel()
+            retryJob = null
             if (saveJob?.isActive == true && !isBundledLanguage(activeLanguage) && activeWords.isNotEmpty()) {
                 dirtyCacheToPersist = activeLanguage to HashMap(activeWords)
             }
-            saveJob?.cancel(); saveJob = null
-            languageJob?.cancel(); languageJob = null
+            saveJob?.cancel()
+            saveJob = null
+            languageJob?.cancel()
+            languageJob = null
 
             pendingQueue.clear()
             inFlightKeys.clear()
@@ -184,31 +195,34 @@ class TranslationEngine(
             activeGeneration = gen
 
             if (normalized == "en") {
-                mutableState.value = TranslationSnapshot(
-                    language = "en",
-                    words = emptyMap(),
-                    optIn = store[OPT_IN_KEY] == "true",
-                    loading = false,
-                    failed = false,
-                )
+                mutableState.value =
+                    TranslationSnapshot(
+                        language = "en",
+                        words = emptyMap(),
+                        optIn = store[OPT_IN_KEY] == "true",
+                        loading = false,
+                        failed = false,
+                    )
                 needsPrepare = false
             } else {
                 // Seed immediate offline dictionary (or memoized full dictionary) synchronously so Follow notifications
                 // and initial UI frames have translations without waiting for IO.
-                val immediate = if (normalized in OFFLINE_DICTIONARY_LANGUAGES) {
-                    offlineMemo[normalized] ?: TranslationAssets.immediateOfflineDictionary(normalized)
-                } else {
-                    emptyMap()
-                }
+                val immediate =
+                    if (normalized in OFFLINE_DICTIONARY_LANGUAGES) {
+                        offlineMemo[normalized] ?: TranslationAssets.immediateOfflineDictionary(normalized)
+                    } else {
+                        emptyMap()
+                    }
                 activeWords.putAll(immediate)
                 val alreadyComplete = normalized in OFFLINE_DICTIONARY_LANGUAGES && offlineMemo.containsKey(normalized)
-                mutableState.value = TranslationSnapshot(
-                    language = normalized,
-                    words = HashMap(activeWords),
-                    optIn = store[OPT_IN_KEY] == "true",
-                    loading = !alreadyComplete,
-                    failed = false,
-                )
+                mutableState.value =
+                    TranslationSnapshot(
+                        language = normalized,
+                        words = HashMap(activeWords),
+                        optIn = store[OPT_IN_KEY] == "true",
+                        loading = !alreadyComplete,
+                        failed = false,
+                    )
                 needsPrepare = !alreadyComplete
             }
         }
@@ -231,48 +245,53 @@ class TranslationEngine(
 
     private suspend fun prepareLanguage(gen: Long, language: String) {
         if (language in OFFLINE_DICTIONARY_LANGUAGES) {
-            val loaded = withContext(ioDispatcher) {
-                offlineMemo.getOrPut(language) {
-                    TranslationAssets.loadOfflineDictionary(assets, language)
+            val loaded =
+                withContext(ioDispatcher) {
+                    offlineMemo.getOrPut(language) {
+                        TranslationAssets.loadOfflineDictionary(assets, language)
+                    }
                 }
-            }
             synchronized(lock) {
                 if (activeGeneration != gen) return
                 activeWords.clear()
                 activeWords.putAll(loaded)
-                mutableState.value = mutableState.value.copy(
-                    language = language,
-                    words = HashMap(activeWords),
-                    loading = false,
-                    failed = false,
-                )
+                mutableState.value =
+                    mutableState.value.copy(
+                        language = language,
+                        words = HashMap(activeWords),
+                        loading = false,
+                        failed = false,
+                    )
             }
             return
         }
 
         // Non-bundled language: load catalog, static key allowlist, and on-device cache on IO.
-        val (catalog, allowlist, cached) = withContext(ioDispatcher) {
-            val cat = languageCatalog()
-            val allow = staticAllowlist()
-            val saved = if (isAllowedLanguageCode(language, cat.keys)) {
-                cache.load(language, allow)
-            } else {
-                emptyMap()
+        val (catalog, allowlist, cached) =
+            withContext(ioDispatcher) {
+                val cat = languageCatalog()
+                val allow = staticAllowlist()
+                val saved =
+                    if (isAllowedLanguageCode(language, cat.keys)) {
+                        cache.load(language, allow)
+                    } else {
+                        emptyMap()
+                    }
+                Triple(cat, allow, saved)
             }
-            Triple(cat, allow, saved)
-        }
 
         val shouldFlush: Boolean
         synchronized(lock) {
             if (activeGeneration != gen) return
             if (!isAllowedLanguageCode(language, catalog.keys)) {
                 pendingQueue.clear()
-                mutableState.value = mutableState.value.copy(
-                    language = language,
-                    words = emptyMap(),
-                    loading = false,
-                    failed = false,
-                )
+                mutableState.value =
+                    mutableState.value.copy(
+                        language = language,
+                        words = emptyMap(),
+                        loading = false,
+                        failed = false,
+                    )
                 return
             }
             for ((k, v) in cached) {
@@ -285,7 +304,12 @@ class TranslationEngine(
             if (optedIn) {
                 // Pre-warm static lock-screen notification words (`FollowText.WORDS`) when opted in.
                 for (word in FOLLOW_NOTIFICATION_KEYS) {
-                    if (word in allowlist && word !in activeWords && word !in inFlightKeys && pendingQueue.size < MAX_PENDING_QUEUE) {
+                    if (
+                        word in allowlist &&
+                            word !in activeWords &&
+                            word !in inFlightKeys &&
+                            pendingQueue.size < MAX_PENDING_QUEUE
+                    ) {
                         pendingQueue.add(word)
                     }
                 }
@@ -293,20 +317,21 @@ class TranslationEngine(
                 pendingQueue.clear()
             }
             shouldFlush = optedIn && pendingQueue.isNotEmpty()
-            mutableState.value = mutableState.value.copy(
-                language = language,
-                words = HashMap(activeWords),
-                optIn = optedIn,
-                loading = shouldFlush,
-                failed = false,
-            )
+            mutableState.value =
+                mutableState.value.copy(
+                    language = language,
+                    words = HashMap(activeWords),
+                    optIn = optedIn,
+                    loading = shouldFlush,
+                    failed = false,
+                )
         }
         if (shouldFlush) scheduleFlush(gen)
     }
 
     /**
-     * Synchronous, thread-safe lookup used by Compose `tr(english)`, `Follow.translate`, and system messages.
-     * Never blocks on IO or network; enqueues allowlisted static keys for coalesced background translation if needed.
+     * Synchronous, thread-safe lookup used by Compose `tr(english)`, `Follow.translate`, and system messages. Never
+     * blocks on IO or network; enqueues allowlisted static keys for coalesced background translation if needed.
      */
     fun translate(english: String): String {
         if (english.isEmpty()) return english
@@ -314,7 +339,9 @@ class TranslationEngine(
         val lang = snapshot.language
         if (lang == "en") return english
 
-        TranslateRules.resolveTranslation(english, snapshot.words)?.let { return it }
+        TranslateRules.resolveTranslation(english, snapshot.words)?.let {
+            return it
+        }
 
         if (!isBundledLanguage(lang) && snapshot.optIn) {
             enqueueIfAllowlisted(lang, english)
@@ -323,12 +350,11 @@ class TranslationEngine(
     }
 
     /** Translates `{1}`, `{2}`, ... static templates and substitutes [args] without sending [args] to any service. */
-    fun format(pattern: String, vararg args: Any): String =
-        TranslateRules.formatTemplate(pattern, ::translate, *args)
+    fun format(pattern: String, vararg args: Any): String = TranslateRules.formatTemplate(pattern, ::translate, *args)
 
     /**
-     * Asynchronous lookup for non-Compose messages/announcements (`apps/web/src/translate.ts` `APP_LANG.say`).
-     * Delivers synchronously when English, offline (`de`/`fr`/`it` loaded), cached, or non-allowlisted.
+     * Asynchronous lookup for non-Compose messages/announcements (`apps/web/src/translate.ts` `APP_LANG.say`). Delivers
+     * synchronously when English, offline (`de`/`fr`/`it` loaded), cached, or non-allowlisted.
      */
     suspend fun translateAsync(english: String, timeoutMs: Long = 2500L): String {
         if (english.isEmpty()) return english
@@ -383,11 +409,12 @@ class TranslationEngine(
         synchronized(lock) {
             saveJob?.cancel()
             saveJob = null
-            snapshotToSave = if (!isBundledLanguage(activeLanguage) && activeWords.isNotEmpty()) {
-                activeLanguage to HashMap(activeWords)
-            } else {
-                null
-            }
+            snapshotToSave =
+                if (!isBundledLanguage(activeLanguage) && activeWords.isNotEmpty()) {
+                    activeLanguage to HashMap(activeWords)
+                } else {
+                    null
+                }
         }
         if (snapshotToSave != null) {
             val allowlist = cachedAllowlist ?: return
@@ -416,12 +443,13 @@ class TranslationEngine(
             // `isSafeStaticKey`, and `prepareLanguage` intersects `pendingQueue` with `allowlist` before flushing.
             val (_, core, _) = TranslateRules.splitWhitespace(english)
             if (!TranslateRules.isSafeStaticKey(core) || !TranslateRules.isWorthTranslating(core)) return
-            val candidate = if (!TranslateRules.hasPlaceholders(core)) {
-                val (masked, nums) = TranslateRules.maskNumbers(core)
-                if (nums.isNotEmpty()) masked else core
-            } else {
-                core
-            }
+            val candidate =
+                if (!TranslateRules.hasPlaceholders(core)) {
+                    val (masked, nums) = TranslateRules.maskNumbers(core)
+                    if (nums.isNotEmpty()) masked else core
+                } else {
+                    core
+                }
             if (TranslateRules.isUnitsOrCodeOnly(candidate)) return
             synchronized(lock) {
                 if (activeLanguage != expectedLanguage || isBundledLanguage(activeLanguage)) return
@@ -476,24 +504,25 @@ class TranslationEngine(
                 val stillCurrent = synchronized(lock) { activeGeneration == gen && store[OPT_IN_KEY] == "true" }
                 if (!stillCurrent) break
 
-                val result = try {
-                    batchSemaphore.withPermit {
-                        withContext(ioDispatcher) {
-                            client.translateBatch(
-                                language = language,
-                                queries = batch,
-                                staticKeyAllowlist = allowlist,
-                                allowedLanguages = catalog.keys,
-                                consentGranted = true,
-                            )
+                val result =
+                    try {
+                        batchSemaphore.withPermit {
+                            withContext(ioDispatcher) {
+                                client.translateBatch(
+                                    language = language,
+                                    queries = batch,
+                                    staticKeyAllowlist = allowlist,
+                                    allowedLanguages = catalog.keys,
+                                    consentGranted = true,
+                                )
+                            }
                         }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: IOException) {
+                        anyFailed = true
+                        null
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: IOException) {
-                    anyFailed = true
-                    null
-                }
 
                 synchronized(lock) {
                     inFlightKeys.removeAll(batch.toSet())
@@ -518,11 +547,12 @@ class TranslationEngine(
                 inFlightKeys.removeAll(drained.toSet())
                 if (activeGeneration == gen) {
                     val morePending = pendingQueue.isNotEmpty()
-                    mutableState.value = mutableState.value.copy(
-                        words = if (anyAdded) HashMap(activeWords) else mutableState.value.words,
-                        loading = morePending || inFlightKeys.isNotEmpty(),
-                        failed = anyFailed,
-                    )
+                    mutableState.value =
+                        mutableState.value.copy(
+                            words = if (anyAdded) HashMap(activeWords) else mutableState.value.words,
+                            loading = morePending || inFlightKeys.isNotEmpty(),
+                            failed = anyFailed,
+                        )
                     if (anyAdded) scheduleCacheSave(gen, language, allowlist)
                     if (anyFailed) scheduleRetry(gen)
                     if (morePending) scheduleFlush(gen)
@@ -533,47 +563,74 @@ class TranslationEngine(
 
     private fun scheduleCacheSave(gen: Long, language: String, allowlist: Set<String>) {
         if (saveJob?.isActive == true) return
-        saveJob = scope.launch(ioDispatcher) {
-            if (saveCacheDelayMs > 0) delay(saveCacheDelayMs)
-            val copy = synchronized(lock) {
-                saveJob = null
-                if (activeGeneration != gen || activeLanguage != language) null else HashMap(activeWords)
-            } ?: return@launch
-            cache.save(language, copy, allowlist)
-        }
+        saveJob =
+            scope.launch(ioDispatcher) {
+                if (saveCacheDelayMs > 0) delay(saveCacheDelayMs)
+                val copy =
+                    synchronized(lock) {
+                        saveJob = null
+                        if (activeGeneration != gen || activeLanguage != language) null else HashMap(activeWords)
+                    } ?: return@launch
+                cache.save(language, copy, allowlist)
+            }
     }
 
     private fun scheduleRetry(gen: Long) {
         if (retryDelayMs <= 0L || retryJob?.isActive == true) return
         retryJob = scope.launch {
             delay(retryDelayMs)
-            val shouldFlush = synchronized(lock) {
-                retryJob = null
-                if (activeGeneration != gen || store[OPT_IN_KEY] != "true") {
-                    false
-                } else {
-                    for (key in failedKeys) {
-                        if (key !in activeWords && pendingQueue.size < MAX_PENDING_QUEUE) {
-                            pendingQueue.add(key)
+            val shouldFlush =
+                synchronized(lock) {
+                    retryJob = null
+                    if (activeGeneration != gen || store[OPT_IN_KEY] != "true") {
+                        false
+                    } else {
+                        for (key in failedKeys) {
+                            if (key !in activeWords && pendingQueue.size < MAX_PENDING_QUEUE) {
+                                pendingQueue.add(key)
+                            }
                         }
+                        failedKeys.clear()
+                        pendingQueue.isNotEmpty()
                     }
-                    failedKeys.clear()
-                    pendingQueue.isNotEmpty()
                 }
-            }
             if (shouldFlush) scheduleFlush(gen)
         }
     }
 }
 
-private val FOLLOW_NOTIFICATION_KEYS: List<String> = listOf(
-    "now", "min", "Platform", "Stand", "Pier", "Arrived", "Off the route", "Missed",
-    "Get off at the next stop", "to", "get off at", "Change at", "Walk to", "Arrival",
-    "Replan from here?", "Next", "stops", "Leaves", "A ride is cancelled",
-    "Not enough time to change", "On another vehicle?", "No connection", "Last live update",
-    "Trip you follow", "Where you are on the trip, and what comes next", "Trip alerts",
-    "Get off, changes, a ride missed, off the route", "Stop", "Following your trip",
-)
+private val FOLLOW_NOTIFICATION_KEYS: List<String> =
+    listOf(
+        "now",
+        "min",
+        "Platform",
+        "Stand",
+        "Pier",
+        "Arrived",
+        "Off the route",
+        "Missed",
+        "Get off at the next stop",
+        "to",
+        "get off at",
+        "Change at",
+        "Walk to",
+        "Arrival",
+        "Replan from here?",
+        "Next",
+        "stops",
+        "Leaves",
+        "A ride is cancelled",
+        "Not enough time to change",
+        "On another vehicle?",
+        "No connection",
+        "Last live update",
+        "Trip you follow",
+        "Where you are on the trip, and what comes next",
+        "Trip alerts",
+        "Get off, changes, a ride missed, off the route",
+        "Stop",
+        "Following your trip",
+    )
 
 /**
  * Simple non-Compose localization facade for `Follow.translate`, foreground services, and `Planner` / toast messages.
@@ -590,33 +647,45 @@ object AppLocalization {
     private const val SHARED_LANG_KEY = "app-language"
 
     private val lock = Any()
+
     private data class AppEngine(val context: Context, val engine: TranslationEngine)
+
     @Volatile private var activeApp: AppEngine? = null
-    private val engineInstance get() = activeApp?.engine
+    private val engineInstance
+        get() = activeApp?.engine
 
     /** Returns or creates the process-wide [TranslationEngine], binding [Follow.translate] automatically. */
     fun engine(context: Context): TranslationEngine {
         val app = context.applicationContext
-        activeApp?.takeIf { it.context === app }?.let { return it.engine }
-        return synchronized(lock) {
-            activeApp?.takeIf { it.context === app }?.engine ?: run {
-                val created = TranslationEngine(
-                    assets = AndroidAssetSource(app),
-                    store = SharedPrefsTranslationStore(app.getSharedPreferences(I18N_PREFS, Context.MODE_PRIVATE)),
-                )
-                val savedLang = app.getSharedPreferences(SHARED_PREFS, Context.MODE_PRIVATE)
-                    .getString(SHARED_LANG_KEY, null)
-                    ?.takeIf { it.length in 2..16 }
-                    ?: "en"
-                created.setLanguage(savedLang)
-                activeApp = AppEngine(app, created)
-                Follow.translate = ::translate
-                created
+        activeApp
+            ?.takeIf { it.context === app }
+            ?.let {
+                return it.engine
             }
+        return synchronized(lock) {
+            activeApp?.takeIf { it.context === app }?.engine
+                ?: run {
+                    val created =
+                        TranslationEngine(
+                            assets = AndroidAssetSource(app),
+                            store =
+                                SharedPrefsTranslationStore(app.getSharedPreferences(I18N_PREFS, Context.MODE_PRIVATE)),
+                        )
+                    val savedLang =
+                        app.getSharedPreferences(SHARED_PREFS, Context.MODE_PRIVATE)
+                            .getString(SHARED_LANG_KEY, null)
+                            ?.takeIf { it.length in 2..16 } ?: "en"
+                    created.setLanguage(savedLang)
+                    activeApp = AppEngine(app, created)
+                    Follow.translate = ::translate
+                    created
+                }
         }
     }
 
-    /** Initializes localization (reading saved `"app-language"` when [language] is null) and binds [Follow.translate]. */
+    /**
+     * Initializes localization (reading saved `"app-language"` when [language] is null) and binds [Follow.translate].
+     */
     fun initialize(context: Context, language: String? = null): TranslationEngine {
         val eng = engine(context)
         if (language != null) {
@@ -638,13 +707,16 @@ object AppLocalization {
         val tags = runCatching {
             val locales = android.content.res.Resources.getSystem().configuration.locales
             (0 until locales.size()).map { locales.get(it).toLanguageTag() }
-        }.getOrNull().orEmpty()
+        }
+            .getOrNull()
+            .orEmpty()
         return tags.ifEmpty { listOf(java.util.Locale.getDefault().toLanguageTag()) }
     }
 
     /**
      * Language to offer from the phone's settings, or `null`. Never changes the active language or the Google Translate
-     * consent: callers show it as a suggestion; non-[DeviceLanguageSuggestion.offline] codes still need explicit opt-in.
+     * consent: callers show it as a suggestion; non-[DeviceLanguageSuggestion.offline] codes still need explicit
+     * opt-in.
      */
     fun suggestedLanguage(context: Context, preferOffline: Boolean = false): DeviceLanguageSuggestion? =
         suggestDeviceLanguage(deviceLanguageTags(), engine(context).languageCatalog(), preferOffline)
@@ -659,8 +731,7 @@ object AppLocalization {
     }
 
     /** Whether the user has explicitly opted in to Google machine translation for non-bundled static UI labels. */
-    fun isMachineTranslationOptedIn(context: Context): Boolean =
-        engine(context).machineTranslationOptIn
+    fun isMachineTranslationOptedIn(context: Context): Boolean = engine(context).machineTranslationOptIn
 
     /** Sets Google machine translation opt-in consent for non-bundled static UI labels. */
     fun setMachineTranslationOptIn(context: Context, enabled: Boolean) {
@@ -668,17 +739,20 @@ object AppLocalization {
     }
 
     /** Non-Compose synchronous translator suitable directly for `Follow.translate` and UI messages/toasts. */
-    fun translate(english: String): String =
-        engineInstance?.translate(english) ?: english
+    fun translate(english: String): String = engineInstance?.translate(english) ?: english
 
-    /** Translates a static status/toast message (including number-masked static messages like `"Reminder set for 14:30"`). */
+    /**
+     * Translates a static status/toast message (including number-masked static messages like `"Reminder set for
+     * 14:30"`).
+     */
     fun message(english: String): String = translate(english)
 
     /** Non-Compose numbered template formatter (`"{1} min"`, `"Reminder set for {1}"`). */
-    fun format(pattern: String, vararg args: Any): String =
-        TranslateRules.formatTemplate(pattern, ::translate, *args)
+    fun format(pattern: String, vararg args: Any): String = TranslateRules.formatTemplate(pattern, ::translate, *args)
 
-    /** Suspending message translation that awaits an in-flight batch (with safe English fallback on timeout/offline). */
+    /**
+     * Suspending message translation that awaits an in-flight batch (with safe English fallback on timeout/offline).
+     */
     suspend fun messageAsync(context: Context, english: String, timeoutMs: Long = 2500L): String =
         engine(context).translateAsync(english, timeoutMs)
 

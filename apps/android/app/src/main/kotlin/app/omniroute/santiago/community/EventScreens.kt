@@ -74,38 +74,58 @@ import java.util.Locale
 /** An event in the list, with how far it is from where the map is centred. */
 internal class EventRow(val event: CommunityEvent, val meters: Double)
 
-internal data class ForYouSwitch(val title: String, val note: String?, val get: (EventFilters) -> Boolean, val set: (EventFilters, Boolean) -> EventFilters)
+internal data class ForYouSwitch(
+    val title: String,
+    val note: String?,
+    val get: (EventFilters) -> Boolean,
+    val set: (EventFilters, Boolean) -> EventFilters,
+)
 
 /** The switches of Settings › "Events for you", as chips. */
-internal val forYouSwitches = listOf(
-    ForYouSwitch("New to Switzerland", "Language courses and help for newcomers", { it.newcomer }, { f, on -> f.copy(newcomer = on) }),
-    ForYouSwitch("Blind or low vision", null, { it.lowVision }, { f, on -> f.copy(lowVision = on) }),
-    ForYouSwitch("Free food", null, { it.freeFood }, { f, on -> f.copy(freeFood = on) }),
-    ForYouSwitch("Women’s groups", null, { it.women }, { f, on -> f.copy(women = on) }),
-    ForYouSwitch("Adaptive sport", "Sport for disabled people", { it.adaptiveSport }, { f, on -> f.copy(adaptiveSport = on) }),
-)
+internal val forYouSwitches =
+    listOf(
+        ForYouSwitch(
+            "New to Switzerland",
+            "Language courses and help for newcomers",
+            { it.newcomer },
+            { f, on -> f.copy(newcomer = on) },
+        ),
+        ForYouSwitch("Blind or low vision", null, { it.lowVision }, { f, on -> f.copy(lowVision = on) }),
+        ForYouSwitch("Free food", null, { it.freeFood }, { f, on -> f.copy(freeFood = on) }),
+        ForYouSwitch("Women’s groups", null, { it.women }, { f, on -> f.copy(women = on) }),
+        ForYouSwitch(
+            "Adaptive sport",
+            "Sport for disabled people",
+            { it.adaptiveSport },
+            { f, on -> f.copy(adaptiveSport = on) },
+        ),
+    )
 
 private data class SwitchBadge(val glyph: String, val fill: Long, val ink: Long)
 
-private fun forYouBadge(title: String): SwitchBadge = when (title) {
-    "New to Switzerland" -> SwitchBadge(EventKind.LANGUAGE.glyph, 0xFF344D77L, 0xFFFFFFFFL)
-    "Blind or low vision" -> SwitchBadge(CommunityGlyphs.LowVision, 0xFFC55A82L, 0xFFFFFFFFL)
-    "Free food" -> SwitchBadge(EventKind.FOOD.glyph, 0xFFFF7241L, 0xFFFFFFFFL)
-    "Women’s groups" -> SwitchBadge(CommunityGlyphs.Women, 0xFFC55A82L, 0xFFFFFFFFL)
-    "Adaptive sport" -> SwitchBadge(EventKind.SPORT.glyph, 0xFFFFD34BL, 0xFF344D77L)
-    else -> SwitchBadge(CommunityGlyphs.Calendar, 0xFF344D77L, 0xFFFFFFFFL)
-}
+private fun forYouBadge(title: String): SwitchBadge =
+    when (title) {
+        "New to Switzerland" -> SwitchBadge(EventKind.LANGUAGE.glyph, 0xFF344D77L, 0xFFFFFFFFL)
+        "Blind or low vision" -> SwitchBadge(CommunityGlyphs.LowVision, 0xFFC55A82L, 0xFFFFFFFFL)
+        "Free food" -> SwitchBadge(EventKind.FOOD.glyph, 0xFFFF7241L, 0xFFFFFFFFL)
+        "Women’s groups" -> SwitchBadge(CommunityGlyphs.Women, 0xFFC55A82L, 0xFFFFFFFFL)
+        "Adaptive sport" -> SwitchBadge(EventKind.SPORT.glyph, 0xFFFFD34BL, 0xFF344D77L)
+        else -> SwitchBadge(CommunityGlyphs.Calendar, 0xFF344D77L, 0xFFFFFFFFL)
+    }
 
 @Composable
-internal fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
+internal fun SearchField(
+    value: String,
+    onChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
     val colors = santiagoColors
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         singleLine = true,
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("community-search-field"),
+        modifier = modifier.fillMaxWidth().testTag("community-search-field"),
         placeholder = {
             Text(
                 text = placeholder,
@@ -130,10 +150,7 @@ internal fun SearchField(value: String, onChange: (String) -> Unit, placeholder:
                     modifier = Modifier.semantics { contentDescription = clearLabel },
                 ) {
                     Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(CircleShape)
-                            .background(colors.clearBg),
+                        modifier = Modifier.size(20.dp).clip(CircleShape).background(colors.clearBg),
                         contentAlignment = Alignment.Center,
                     ) {
                         GlyphIcon(
@@ -147,15 +164,16 @@ internal fun SearchField(value: String, onChange: (String) -> Unit, placeholder:
             }
         },
         shape = RoundedCornerShape(12.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = colors.rowBg,
-            unfocusedContainerColor = colors.rowBg,
-            focusedBorderColor = colors.userBlue,
-            unfocusedBorderColor = Color.Transparent,
-            focusedTextColor = colors.barText,
-            unfocusedTextColor = colors.barText,
-            cursorColor = colors.userBlue,
-        ),
+        colors =
+            OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = colors.rowBg,
+                unfocusedContainerColor = colors.rowBg,
+                focusedBorderColor = colors.userBlue,
+                unfocusedBorderColor = Color.Transparent,
+                focusedTextColor = colors.barText,
+                unfocusedTextColor = colors.barText,
+                cursorColor = colors.userBlue,
+            ),
     )
 }
 
@@ -176,11 +194,19 @@ internal fun LazyListScope.eventsContent(
     onOpen: (CommunityEvent) -> Unit,
 ) {
     item("search") {
-        SearchField(query, onQuery, tr("Search events, towns, courses"), Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+        SearchField(
+            query,
+            onQuery,
+            tr("Search events, towns, courses"),
+            Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        )
     }
     item("foryou") {
         CommunitySectionHeader(tr("Events for you"))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+        ) {
             items(forYouSwitches, key = { it.title }) { s ->
                 val badge = forYouBadge(s.title)
                 val dark = santiagoColors.isDark
@@ -195,7 +221,10 @@ internal fun LazyListScope.eventsContent(
     }
     item("kinds") {
         CommunitySectionHeader(tr("Kind"))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+        ) {
             item("language-courses") {
                 CommunityFilterPill(
                     label = tr("Language courses"),
@@ -210,7 +239,9 @@ internal fun LazyListScope.eventsContent(
                     label = tr(kind.label),
                     selected = on,
                     enabled = !filters.languageCourses,
-                    onClick = { onFilters(filters.copy(kinds = if (on) filters.kinds - kind.key else filters.kinds + kind.key)) },
+                    onClick = {
+                        onFilters(filters.copy(kinds = if (on) filters.kinds - kind.key else filters.kinds + kind.key))
+                    },
                     leading = { CommunityKindBadge(kind, 20.dp) },
                 )
             }
@@ -218,9 +249,7 @@ internal fun LazyListScope.eventsContent(
     }
     item("layer") {
         Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             shape = RoundedCornerShape(16.dp),
             color = santiagoColors.rowBg,
         ) {
@@ -238,27 +267,32 @@ internal fun LazyListScope.eventsContent(
     if (gallery.size >= 2) {
         item("gallery") {
             CommunitySectionHeader(tr("Pictures from events nearby"))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+            ) {
                 items(gallery, key = { it.id }) { GalleryCard(it) { onOpen(it) } }
             }
         }
     }
     item("count") {
-        val text = when {
-            !loaded -> tr("Loading events…")
-            total == 0 -> tr("No events match. Change the filters or the search.")
-            total == 1 -> tr("1 event, nearest first")
-            else -> "$total ${tr("events, nearest first")}"
-        }
+        val text =
+            when {
+                !loaded -> tr("Loading events…")
+                total == 0 -> tr("No events match. Change the filters or the search.")
+                total == 1 -> tr("1 event, nearest first")
+                else -> "$total ${tr("events, nearest first")}"
+            }
         Text(
             text = text,
             style = MaterialTheme.typography.labelLarge,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             color = santiagoColors.barSecondary,
-            modifier = Modifier
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
-                .semantics { liveRegion = LiveRegionMode.Polite },
+            modifier =
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp).semantics {
+                    liveRegion = LiveRegionMode.Polite
+                },
         )
     }
     val shown = rows.take(visibleCount)
@@ -291,31 +325,33 @@ private fun ShowMoreButton(label: String, onClick: () -> Unit) {
     val reduced = isReducedMotion
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = rememberPressScale(interaction, 0.98f),
-        animationSpec = SantiagoMotion.springTween(180, reduced),
-        label = "showMoreScale",
-    )
-    val bg by animateColorAsState(
-        targetValue = if (pressed) colors.settingsFill else colors.rowBg,
-        animationSpec = SantiagoMotion.easeTween(120, reduced),
-        label = "showMoreBg",
-    )
+    val scale by
+        animateFloatAsState(
+            targetValue = rememberPressScale(interaction, 0.98f),
+            animationSpec = SantiagoMotion.springTween(180, reduced),
+            label = "showMoreScale",
+        )
+    val bg by
+        animateColorAsState(
+            targetValue = if (pressed) colors.settingsFill else colors.rowBg,
+            animationSpec = SantiagoMotion.easeTween(120, reduced),
+            label = "showMoreBg",
+        )
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .scale(scale)
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(bg)
-            .clickable(
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .scale(scale)
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(bg)
+                .clickable(
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -334,34 +370,35 @@ private fun GalleryCard(event: CommunityEvent, onClick: () -> Unit) {
     val accent = communityAccent(event.kind.fill, colors.isDark)
     val picture = rememberPicture(event.image, 360)
     val interaction = remember { MutableInteractionSource() }
-    val scale by animateFloatAsState(
-        targetValue = rememberPressScale(interaction, 0.97f),
-        animationSpec = SantiagoMotion.springTween(180, reduced),
-        label = "galleryCardScale",
-    )
+    val scale by
+        animateFloatAsState(
+            targetValue = rememberPressScale(interaction, 0.97f),
+            animationSpec = SantiagoMotion.springTween(180, reduced),
+            label = "galleryCardScale",
+        )
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = colors.barBg,
         border = BorderStroke(0.5.dp, colors.hair),
         shadowElevation = 2.dp,
-        modifier = Modifier
-            .width(156.dp)
-            .scale(scale)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .semantics(mergeDescendants = true) {},
+        modifier =
+            Modifier.width(156.dp)
+                .scale(scale)
+                .clip(RoundedCornerShape(16.dp))
+                .clickable(
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .semantics(mergeDescendants = true) {},
     ) {
         Column {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(100.dp)
-                    .background(Brush.linearGradient(listOf(accent, eventHeroEndColor(accent)))),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .height(100.dp)
+                        .background(Brush.linearGradient(listOf(accent, eventHeroEndColor(accent)))),
                 contentAlignment = Alignment.Center,
             ) {
                 if (picture != null) {
@@ -411,23 +448,24 @@ private fun EventListItem(row: EventRow, onClick: () -> Unit) {
     val reduced = isReducedMotion
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val bg by animateColorAsState(
-        targetValue = if (pressed) colors.pressed else Color.Transparent,
-        animationSpec = SantiagoMotion.easeTween(120, reduced),
-        label = "eventRowBg",
-    )
+    val bg by
+        animateColorAsState(
+            targetValue = if (pressed) colors.pressed else Color.Transparent,
+            animationSpec = SantiagoMotion.easeTween(120, reduced),
+            label = "eventRowBg",
+        )
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(bg)
-            .clickable(
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .semantics(mergeDescendants = true) {}
-            .padding(horizontal = 16.dp, vertical = 11.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .background(bg)
+                .clickable(
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .semantics(mergeDescendants = true) {}
+                .padding(horizontal = 16.dp, vertical = 11.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -467,10 +505,7 @@ private fun EventListItem(row: EventRow, onClick: () -> Unit) {
 private fun EventInfoRow(glyphPath: String, primary: String, secondary: String? = null) {
     val colors = santiagoColors
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = true) {}
-            .padding(vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -502,7 +537,10 @@ private fun EventInfoRow(glyphPath: String, primary: String, secondary: String? 
 
 internal fun hostOf(url: String): String = runCatching { URI(url).host?.removePrefix("www.") }.getOrNull() ?: url
 
-/** An event's own page (web `.ev-page`): hero with pinned Back FAB, grouped rows, who it's for, pin siblings, actions, and credits. */
+/**
+ * An event's own page (web `.ev-page`): hero with pinned Back FAB, grouped rows, who it's for, pin siblings, actions,
+ * and credits.
+ */
 @Composable
 internal fun EventDetail(
     event: CommunityEvent,
@@ -527,10 +565,10 @@ internal fun EventDetail(
         Column(Modifier.fillMaxWidth().verticalScroll(scrollState)) {
             // Web .ev-hero: diagonal gradient + decorative circles + 84dp glyph (or event photo)
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(heroHeight)
-                    .background(Brush.linearGradient(listOf(accent, eventHeroEndColor(accent)))),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .height(heroHeight)
+                        .background(Brush.linearGradient(listOf(accent, eventHeroEndColor(accent)))),
             ) {
                 if (picture != null) {
                     Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -566,9 +604,7 @@ internal fun EventDetail(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.25).sp,
                     color = colors.barText,
-                    modifier = Modifier
-                        .padding(top = 6.dp, bottom = 18.dp)
-                        .semantics { heading() },
+                    modifier = Modifier.padding(top = 6.dp, bottom = 18.dp).semantics { heading() },
                 )
 
                 // Web .ev-rows grouped rounded info card
@@ -583,7 +619,8 @@ internal fun EventDetail(
                         EventInfoRow(
                             glyphPath = CommunityGlyphs.Pin,
                             primary = event.venue,
-                            secondary = if (event.venue.lowercase().contains(event.city.lowercase())) null else event.city,
+                            secondary =
+                                if (event.venue.lowercase().contains(event.city.lowercase())) null else event.city,
                         )
                         HorizontalDivider(thickness = 0.5.dp, color = colors.hair)
                         EventInfoRow(CommunityGlyphs.Ticket, tr(event.cost), tr(event.attendance))
@@ -616,9 +653,7 @@ internal fun EventDetail(
                         lineHeight = 25.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.barText,
-                        modifier = Modifier
-                            .padding(bottom = 6.dp)
-                            .semantics { heading() },
+                        modifier = Modifier.padding(bottom = 6.dp).semantics { heading() },
                     )
                     Text(
                         text = tr(event.audience),
@@ -636,9 +671,7 @@ internal fun EventDetail(
                         lineHeight = 23.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.barText,
-                        modifier = Modifier
-                            .padding(bottom = 8.dp)
-                            .semantics { heading() },
+                        modifier = Modifier.padding(bottom = 8.dp).semantics { heading() },
                     )
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp),
@@ -671,9 +704,7 @@ internal fun EventDetail(
                         onClick = { onOpenUrl(event.url) },
                         trailingGlyph = CommunityGlyphs.ExternalLink,
                         fontSizeSp = 17f,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 10.dp),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                     )
                 }
                 CommunityPrimaryButton(
@@ -684,10 +715,12 @@ internal fun EventDetail(
                 )
 
                 Text(
-                    text = buildString {
-                        append(tr("Source")).append(": ").append(hostOf(event.url))
-                        if (event.imageSource != null) append(" · ").append(tr("Picture")).append(": ").append(hostOf(event.imageSource))
-                    },
+                    text =
+                        buildString {
+                            append(tr("Source")).append(": ").append(hostOf(event.url))
+                            if (event.imageSource != null)
+                                append(" · ").append(tr("Picture")).append(": ").append(hostOf(event.imageSource))
+                        },
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.barSecondary,
                     modifier = Modifier.padding(top = 14.dp, bottom = 8.dp),
@@ -705,10 +738,7 @@ internal fun EventDetail(
             stroke = 2.8f,
             elevated = true,
             mirrorInRtl = true,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(8.dp)
-                .testTag("community-event-back"),
+            modifier = Modifier.align(Alignment.TopStart).padding(8.dp).testTag("community-event-back"),
         )
     }
 }
@@ -723,24 +753,25 @@ private fun PinEventRow(
     val reduced = isReducedMotion
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val bg by animateColorAsState(
-        targetValue = if (pressed) colors.settingsFill else Color.Transparent,
-        animationSpec = SantiagoMotion.easeTween(120, reduced),
-        label = "pinEventRowBg",
-    )
+    val bg by
+        animateColorAsState(
+            targetValue = if (pressed) colors.settingsFill else Color.Transparent,
+            animationSpec = SantiagoMotion.easeTween(120, reduced),
+            label = "pinEventRowBg",
+        )
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(bg)
-            .clickable(
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .semantics(mergeDescendants = true) { selected = isCurrent }
-            .heightIn(min = 52.dp)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .background(bg)
+                .clickable(
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .semantics(mergeDescendants = true) { selected = isCurrent }
+                .heightIn(min = 52.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -774,8 +805,7 @@ private fun PinEventRow(
 }
 
 /**
- * An event's "when" in the reader's language: the bundled dictionary has the organisers' English
- * ("Weekdays from {1}"), numbers kept by [tr]; the year is dropped afterwards as before.
+ * An event's "when" in the reader's language: the bundled dictionary has the organisers' English ("Weekdays from {1}"),
+ * numbers kept by [tr]; the year is dropped afterwards as before.
  */
-@Composable
-internal fun eventWhen(english: String): String = EventRules.shortWhen(tr(english))
+@Composable internal fun eventWhen(english: String): String = EventRules.shortWhen(tr(english))

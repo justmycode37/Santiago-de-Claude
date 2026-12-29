@@ -94,8 +94,8 @@ class SearchScreenAccessibilityTest {
     }
 
     private fun assertNoNestedClickables() {
-        val clickableNodes = ui.onAllNodes(hasClickAction(), useUnmergedTree = false)
-            .fetchSemanticsNodes(atLeastOneRootRequired = true)
+        val clickableNodes =
+            ui.onAllNodes(hasClickAction(), useUnmergedTree = false).fetchSemanticsNodes(atLeastOneRootRequired = true)
         assertTrue("Expected at least one clickable node", clickableNodes.isNotEmpty())
         val clickableIds = clickableNodes.map { it.id }.toSet()
         for (node in clickableNodes) {
@@ -150,26 +150,28 @@ class SearchScreenAccessibilityTest {
 
     @Test
     fun unnamedFrenchToiletRowRendersLocalizedFallbackWithoutEnglishOrDuplication() {
-        val unnamedWc = Place.newBuilder()
-            .setId("poi:wc1")
-            .setName("Toilets")
-            .setCategory("Toilets")
-            .setIcon("toilets")
-            .setDetail("Toilets · Rue de la Gare 4")
-            .setKind(PlaceKind.PLACE_KIND_POI)
-            .setDistM(80)
-            .setPos(coord(46.517, 6.629))
-            .build()
-        val namedWc = Place.newBuilder()
-            .setId("poi:wc2")
-            .setName("WC Bürkliplatz")
-            .setCategory("Toilets")
-            .setIcon("toilets")
-            .setDetail("Toilets · Bürkliplatz")
-            .setKind(PlaceKind.PLACE_KIND_POI)
-            .setDistM(190)
-            .setPos(coord(47.366, 8.541))
-            .build()
+        val unnamedWc =
+            Place.newBuilder()
+                .setId("poi:wc1")
+                .setName("Toilets")
+                .setCategory("Toilets")
+                .setIcon("toilets")
+                .setDetail("Toilets · Rue de la Gare 4")
+                .setKind(PlaceKind.PLACE_KIND_POI)
+                .setDistM(80)
+                .setPos(coord(46.517, 6.629))
+                .build()
+        val namedWc =
+            Place.newBuilder()
+                .setId("poi:wc2")
+                .setName("WC Bürkliplatz")
+                .setCategory("Toilets")
+                .setIcon("toilets")
+                .setDetail("Toilets · Bürkliplatz")
+                .setKind(PlaceKind.PLACE_KIND_POI)
+                .setDistM(190)
+                .setPos(coord(47.366, 8.541))
+                .build()
         val rows = preparePlaceRows("res", listOf(unnamedWc, namedWc), emptyList(), "fr", palette, noon)
         var selected: String? = null
 
@@ -212,15 +214,16 @@ class SearchScreenAccessibilityTest {
 
     @Test
     fun resultAndHistoryRowsKeepPrimaryAndActionSemanticsFlatAndIndependentlyActivatable() {
-        val station = Place.newBuilder()
-            .setId("st:8507000")
-            .setName("Bern")
-            .setKind(PlaceKind.PLACE_KIND_STATION)
-            .addModes(Mode.MODE_RAIL)
-            .addModes(Mode.MODE_TRAM)
-            .setDistM(240)
-            .setPos(coord(46.9488, 7.4391))
-            .build()
+        val station =
+            Place.newBuilder()
+                .setId("st:8507000")
+                .setName("Bern")
+                .setKind(PlaceKind.PLACE_KIND_STATION)
+                .addModes(Mode.MODE_RAIL)
+                .addModes(Mode.MODE_TRAM)
+                .setDistM(240)
+                .setPos(coord(46.9488, 7.4391))
+                .build()
         val row = preparePlaceRows("res", listOf(station), emptyList(), "en", palette, noon).single()
         val recent = Recent("r1", station, null, null, "", 1_000L, 1.0)
 
@@ -266,10 +269,10 @@ class SearchScreenAccessibilityTest {
                 onClick = { actionOpened++ },
                 trailing = {
                     Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clickable(role = Role.Button, onClick = { actionTrailing++ })
-                            .semantics { contentDescription = "Remove from saved journeys" },
+                        modifier =
+                            Modifier.size(44.dp)
+                                .clickable(role = Role.Button, onClick = { actionTrailing++ })
+                                .semantics { contentDescription = "Remove from saved journeys" },
                     )
                 },
             )
@@ -323,13 +326,14 @@ class SearchScreenAccessibilityTest {
     @Test
     fun categorySheetAreaActionAndSavedAndQueryActionsRemainResponsiveAt411dp() {
         val longTitle = "Administrations communales et services de la migration"
-        val longFav = SavedPlace(
-            "fav1",
-            Place.newBuilder().setId("poi:f1").setName("Office").setPos(coord(46.52, 6.63)).build(),
-            "fav",
-            longTitle,
-            1_000L,
-        )
+        val longFav =
+            SavedPlace(
+                "fav1",
+                Place.newBuilder().setId("poi:f1").setName("Office").setPos(coord(46.52, 6.63)).build(),
+                "fav",
+                longTitle,
+                1_000L,
+            )
         var areaTapped = 0
         var closed = 0
         var savedTapped = 0

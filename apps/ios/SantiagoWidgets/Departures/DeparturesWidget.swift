@@ -7,10 +7,19 @@ struct DeparturesWidget: Widget {
     static let kind = OutsideKind.departures
 
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: Self.kind, intent: DeparturesSettings.self, provider: DeparturesTimeline()) { DeparturesView(entry: $0) }
-            .configurationDisplayName("Departures")
-            .description("The next departures of a stop. Without one of its own, the stop you opened last in Santiago.")
-            .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryCircular, .accessoryInline])
+        AppIntentConfiguration(kind: Self.kind, intent: DeparturesSettings.self, provider: DeparturesTimeline()) {
+            DeparturesView(entry: $0)
+        }
+        .configurationDisplayName("Departures")
+        .description("The next departures of a stop. Without one of its own, the stop you opened last in Santiago.")
+        .supportedFamilies([
+            .systemSmall,
+            .systemMedium,
+            .systemLarge,
+            .accessoryRectangular,
+            .accessoryCircular,
+            .accessoryInline
+        ])
     }
 }
 
@@ -30,7 +39,9 @@ struct DeparturesEntry: TimelineEntry {
 }
 
 struct DeparturesTimeline: AppIntentTimelineProvider {
-    func placeholder(in context: Context) -> DeparturesEntry { sample(.now) }
+    func placeholder(in context: Context) -> DeparturesEntry {
+        sample(.now)
+    }
     private func sample(_ now: Date) -> DeparturesEntry {
         let state = OutsideStore.shared.state
         var shown = BoardShown.sample(now: now, words: state.words)
@@ -48,34 +59,65 @@ struct DeparturesTimeline: AppIntentTimelineProvider {
     /// The stop's picture at a moment: the one chosen for the widget, else the one opened last, which is nobody else's business on a locked screen.
     /// - Parameters:
     ///   - at: the moment by the phone's clock, which iOS goes by, and as the timetable has it
-    private func entry(_ settings: DeparturesSettings, _ board: KeptBoard?, _ state: OutsideState, _ at: KeptBoard.Picture) -> DeparturesEntry {
-        DeparturesEntry(date: at.at, now: at.now, shown: BoardShown(stop: stop(settings), board: board, words: state.words, now: at.now, isPrivate: settings.stop == nil, isRightToLeft: state.isRightToLeft))
+    private func entry(
+        _ settings: DeparturesSettings,
+        _ board: KeptBoard?,
+        _ state: OutsideState,
+        _ at: KeptBoard.Picture
+    ) -> DeparturesEntry {
+        DeparturesEntry(
+            date: at.at,
+            now: at.now,
+            shown: BoardShown(
+                stop: stop(settings),
+                board: board,
+                words: state.words,
+                now: at.now,
+                isPrivate: settings.stop == nil,
+                isRightToLeft: state.isRightToLeft
+            )
+        )
     }
     private func moment(_ error: Double) -> KeptBoard.Picture {
         let phone = Date.now
         return .init(at: phone, now: phone.addingTimeInterval(error))
     }
-    private func stop(_ settings: DeparturesSettings) -> OutsideStop? { settings.stop?.stop ?? OutsideStore.shared.lastStop }
+    private func stop(_ settings: DeparturesSettings) -> OutsideStop? {
+        settings.stop?.stop ?? OutsideStore.shared
+            .lastStop
+    }
 
     func snapshot(for settings: DeparturesSettings, in context: Context) async -> DeparturesEntry {
         let error = OutsideStore.shared.clockError
-        if context.isPreview { return sample(.now) } // (the gallery; a widget that is placed never shows made-up trains)
+        if context
+            .isPreview { return sample(.now) } // (the gallery; a widget that is placed never shows made-up trains)
         guard OutsideStore.shared.isOpen else { return locked }
         let board: KeptBoard? = if let stop = stop(settings) { await board(of: stop, error: error) } else { nil }
         return entry(settings, board, OutsideStore.shared.state, moment(error))
     }
 
     func timeline(for settings: DeparturesSettings, in context: Context) async -> Timeline<DeparturesEntry> {
-        guard OutsideStore.shared.isOpen else { return Timeline(entries: [locked], policy: .after(.now.addingTimeInterval(OutsideStore.lockedS))) }
+        guard OutsideStore.shared.isOpen else { return Timeline(
+            entries: [locked],
+            policy: .after(.now.addingTimeInterval(OutsideStore.lockedS))
+        ) }
         let state = OutsideStore.shared.state, error = OutsideStore.shared.clockError
         // (the app draws the widgets again when a stop's board is opened there)
         guard let stop = stop(settings) else {
-            return Timeline(entries: [entry(settings, nil, state, moment(error))], policy: .after(.now.addingTimeInterval(6 * 3600)))
+            return Timeline(
+                entries: [entry(settings, nil, state, moment(error))],
+                policy: .after(.now.addingTimeInterval(6 * 3600))
+            )
         }
         let made = await board(of: stop, error: error).pictures(phone: .now, error: error)
         // (more of them only while they are few: an extension has 30 MB)
-        let turns = made.board.turns(between: made.pictures.map(\.now), oldS: BoardShown.freshS, minutesS: TripNow.countsS).prefix(max(0, KeptBoard.maxEntries - made.pictures.count))
-        let all = (made.pictures + turns.map { .init(at: $0.addingTimeInterval(-error), now: $0) }).sorted { $0.at < $1.at }
+        let turns = made.board.turns(
+            between: made.pictures.map(\.now),
+            oldS: BoardShown.freshS,
+            minutesS: TripNow.countsS
+        ).prefix(max(0, KeptBoard.maxEntries - made.pictures.count))
+        let all = (made.pictures + turns.map { .init(at: $0.addingTimeInterval(-error), now: $0) })
+            .sorted { $0.at < $1.at }
         return Timeline(entries: all.map { entry(settings, made.board, state, $0) }, policy: .after(made.ask))
     }
 
@@ -83,7 +125,10 @@ struct DeparturesTimeline: AppIntentTimelineProvider {
     private func board(of stop: OutsideStop, error: Double) async -> KeptBoard {
         let store = OutsideStore.shared, now = Date.now.addingTimeInterval(error), kept = store.board(of: stop.uic)
         if let kept, kept.fails == 0, let at = kept.at, abs(now.timeIntervalSince(at)) < 30 { return kept }
-        let board = (kept ?? KeptBoard(tried: now)).after(await OutsideBoard.load(stop, engine: store.state.engine), now: .now.addingTimeInterval(error))
+        let board = (kept ?? KeptBoard(tried: now)).after(
+            await OutsideBoard.load(stop, engine: store.state.engine),
+            now: .now.addingTimeInterval(error)
+        )
         store.keep(board, of: stop.uic)
         return board
     }
@@ -98,7 +143,8 @@ struct DeparturesView: View {
         Group {
             switch family {
             case .accessoryInline: BoardLine(shown: shown)
-            case .accessoryCircular: BoardCircle(shown: shown).background { AccessoryWidgetBackground().clipShape(Circle()) }
+            case .accessoryCircular: BoardCircle(shown: shown)
+                .background { AccessoryWidgetBackground().clipShape(Circle()) }
             case .accessoryRectangular: BoardRectangle(shown: shown)
             case .systemSmall: BoardSmall(shown: shown)
             default: BoardWide(shown: shown, most: BoardShown.mostRows)
@@ -119,7 +165,23 @@ extension View {
     }
 }
 
-#Preview("Small", as: .systemSmall) { DeparturesWidget() } timeline: { DeparturesEntry(date: .now, now: .now, shown: .sample(now: .now, words: .own)) }
-#Preview("Medium", as: .systemMedium) { DeparturesWidget() } timeline: { DeparturesEntry(date: .now, now: .now, shown: .sample(now: .now, words: .own, isOffline: true)) }
-#Preview("Large", as: .systemLarge) { DeparturesWidget() } timeline: { DeparturesEntry(date: .now, now: .now, shown: .sample(now: .now, words: .own)) }
-#Preview("Lock Screen", as: .accessoryRectangular) { DeparturesWidget() } timeline: { DeparturesEntry(date: .now, now: .now, shown: .sample(now: .now, words: .own)) }
+#Preview("Small", as: .systemSmall) { DeparturesWidget() } timeline: { DeparturesEntry(
+    date: .now,
+    now: .now,
+    shown: .sample(now: .now, words: .own)
+) }
+#Preview("Medium", as: .systemMedium) { DeparturesWidget() } timeline: { DeparturesEntry(
+    date: .now,
+    now: .now,
+    shown: .sample(now: .now, words: .own, isOffline: true)
+) }
+#Preview("Large", as: .systemLarge) { DeparturesWidget() } timeline: { DeparturesEntry(
+    date: .now,
+    now: .now,
+    shown: .sample(now: .now, words: .own)
+) }
+#Preview("Lock Screen", as: .accessoryRectangular) { DeparturesWidget() } timeline: { DeparturesEntry(
+    date: .now,
+    now: .now,
+    shown: .sample(now: .now, words: .own)
+) }

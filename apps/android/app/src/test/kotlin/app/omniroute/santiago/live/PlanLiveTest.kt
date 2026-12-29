@@ -1,6 +1,10 @@
 package app.omniroute.santiago.live
 
 import app.omniroute.santiago.journeys.*
+import app.omniroute.santiago.tracking.LiveTrip
+import app.omniroute.santiago.tracking.applyTrips
+import app.omniroute.santiago.tracking.buildModel
+import app.omniroute.santiago.tracking.key
 import app.omniroute.santiago.tracking.tripKey
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
@@ -22,37 +26,65 @@ class PlanLiveTest {
 
     private fun answer(ride: Leg, late: Int = 0, platform: String = "7", cancelled: Boolean = false): Trip {
         val r = ride.ride
-        return Trip.newBuilder().setTripId(r.tripId).setServiceDate(r.serviceDate)
-            .addCalls(r.from.toBuilder().setDep(r.from.dep + late).setLive(true)
-                .setQuay(r.from.quay.toBuilder().setLabel(platform)))
+        return Trip.newBuilder()
+            .setTripId(r.tripId)
+            .setServiceDate(r.serviceDate)
+            .addCalls(
+                r.from
+                    .toBuilder()
+                    .setDep(r.from.dep + late)
+                    .setLive(true)
+                    .setQuay(r.from.quay.toBuilder().setLabel(platform)),
+            )
             .addCalls(r.to.toBuilder().setArr(r.to.arr + late).setLive(true))
-            .setCancelled(cancelled).build()
+            .setCancelled(cancelled)
+            .build()
     }
 
-    @Test fun tripsAreDeduplicatedAndNoBackgroundOrFarFutureTraffic() {
-        assertEquals(2, tripsToRefresh(first, listOf(other), T.toLong()).size)
-        assertTrue(tripsToRefresh(first, emptyList(), T - 1800L).isEmpty())
-        assertTrue(tripsToRefresh(first, emptyList(), T + 3000L).isEmpty())
-        assertEquals(listOf("b"), tripsToRefresh(first, emptyList(), T + 800L).values.map { it.id })
-        val extras = (0..100).map { trip("e$it", ride("r$it", 70, 710)) }
-        val ids = tripsToRefresh(first, extras, T.toLong()).values.map { it.id }
-        assertEquals(16, ids.size)
-        assertEquals(listOf("a", "b"), ids.take(2))
+    /** Said of [first], or with a walk to it: to leave at [leave], and of the change what [change] says. */
+    private fun says(leave: Int, change: SaidChange.Builder.() -> Unit = {}): JourneySaid =
+        JourneySaid.newBuilder()
+            .setLeave(T + leave)
+            .setBeThere(T + leave + 60)
+            .addRides(SaidRide.getDefaultInstance())
+            .addRides(SaidRide.getDefaultInstance())
+            .addChanges(SaidChange.newBuilder().setSpareS(-20).apply(change))
+            .build()
+
+    private fun answers(trips: List<Trip>, vararg said: JourneySaid, realtime: Boolean = true): RefreshResponse =
+        RefreshResponse.newBuilder().addAllTrips(trips).addAllSaid(said.toList()).setRealtime(realtime).build()
+
+    @Test
+    fun askedOnlyOfTripsThatAreOnOrSoon() {
+        fun Journey.isOpen(at: Int, vararg heard: Pair<Leg, Int>) =
+            isOpen((T + at).toLong(), heard.associate { (leg, s) -> leg.ride.key to (T + s).toLong() })
+        assertTrue(first.isOpen(0))
+        assertFalse(first.isOpen(-1800))
+        assertFalse(first.isOpen(3000))
+        assertTrue("the bus is still to come", first.isOpen(800, train to 720))
+        assertFalse("both were there", first.isOpen(1300, train to 720, bus to 1220))
+        assertFalse(other.isOpen(800, train to 720))
+        assertTrue("offline since: it may be late by now", other.isOpen(800, train to 700))
+        assertTrue("never heard of", other.isOpen(800))
     }
 
-    @Test fun realTimeCallsUpdateBothRowsAndRecomputeWalkAndMargin() = runBlocking {
-        val hits = AtomicInteger()
+    @Test
+    fun realTimeCallsUpdateBothRowsAndRecomputeWalkAndMargin() = runBlocking {
+        val asked = mutableListOf<Int>()
         val refinements = AtomicInteger()
-        val reader = PlanLive({
-            hits.incrementAndGet()
-            if (it.id == "a") answer(train, late = 260) else answer(bus, late = 20, platform = "8")
-        }) { j, options ->
-            assertEquals(opts, options)
-            refinements.incrementAndGet()
-            j
-        }
+        val news = listOf(answer(train, late = 260), answer(bus, late = 20, platform = "8"))
+        val reader =
+            PlanLive({
+                asked += it.size
+                answers(news, says(320) { setMissedOverS(0) }, says(320))
+            }) { j, options ->
+                assertEquals(opts, options)
+                refinements.incrementAndGet()
+                j
+            }
         val result = reader.update(plan, first, opts, now, true)
         val fresh = result.selected
+        assertEquals(true, result.answered)
         assertEquals(fresh, result.plan!!.journeysList.first())
         assertEquals(T + 320, fresh.dep)
         assertEquals(T + 860, fresh.getLegs(1).walk.dep)
@@ -62,37 +94,260 @@ class PlanLiveTest {
         assertEquals(fresh.arr - fresh.dep, fresh.durationS)
         assertTrue(transfers(fresh.parts()).single().missed)
         assertEquals(T + 1060, result.plan.getJourneys(1).arr)
-        assertEquals(2, hits.get())
+        assertEquals("one question for both", listOf(2), asked)
         assertEquals(2, refinements.get())
-        // A quick return from a stop does not issue another fanout.
+        // A quick return from a stop does not ask again.
         reader.update(result.plan, fresh, opts, now + 1_000, true)
-        assertEquals(2, hits.get())
+        assertEquals(1, asked.size)
         reader.update(result.plan, fresh, opts, now + 30_000, true)
-        assertEquals(4, hits.get())
+        assertEquals(2, asked.size)
     }
 
-    @Test fun errorKeepsLastValidCallsAndCancelledRideCanBeReinstated() = runBlocking {
-        var failing = false
-        var cancelled = true
-        val reader = PlanLive({
-            if (failing && it.id == "b") throw IOException("offline")
-            if (it.id == "a") answer(train, cancelled = cancelled) else answer(bus, 87)
-        }) { j, _ -> j }
+    @Test
+    fun noMoreLegsThanAQuestionMayHaveAndNoneIsLeftOut() = runBlocking {
+        val asked = mutableListOf<List<HeldJourney>>()
+        val reader =
+            PlanLive({ some ->
+                asked += some
+                val trips = some.flatMap { it.legsList }.filter { it.ride.tripId == "r100" }
+                answers(
+                    trips.map { answer(ride("r100", 70, 710), late = 300) },
+                    *some.map { says(it.getLegs(0).ride.dep - T) }.toTypedArray(),
+                )
+            }) { j, _ ->
+                j
+            }
+        val many = offer(first, *(0..100).map { trip("e$it", ride("r$it", 70, 710)) }.toTypedArray())
+        val result = reader.update(many, first, opts, now, true).plan!!
+        assertEquals(listOf(97, 5), asked.map { it.size })
+        assertTrue(asked.all { some -> some.sumOf { it.legsCount } <= 100 })
+        assertTrue(result.journeysList.all { it.hasSaid() })
+        assertEquals("the last one too", T + 370, result.getJourneys(101).getLegs(0).ride.from.dep)
+        // The second question gets no answer: that of the first counts all the same
+        var isOffline = true
+        val held = mutableListOf<HeldJourney>()
+        val half =
+            PlanLive({ some ->
+                if (isOffline && some.none { it.getLegs(0).ride.tripId == first.getLegs(0).ride.tripId })
+                    throw IOException("offline")
+                held += some
+                answers(listOf(answer(train, late = 260)), *some.map { says(60) }.toTypedArray())
+            }) { j, _ ->
+                j
+            }
+        val partly = half.update(many, first, opts, now, true)
+        assertEquals(true, partly.answered)
+        assertEquals(T + 320, partly.selected.getLegs(0).ride.from.dep)
+        assertFalse(partly.plan!!.getJourneys(101).hasSaid())
+        // Nothing is known of those rides then, also once they should have arrived by the timetable
+        half.update(many, first, opts, now + 1_000_000, true)
+        isOffline = false
+        held.clear()
+        half.update(many, first, opts, now + 1_100_000, true)
+        assertFalse(held.flatMap { it.legsList }.single { it.ride.tripId == "r100" }.ride.hasLastAt())
+    }
+
+    /** One stays on the way, and walks on from there to the end: an hour's stay is no walk. */
+    @Test
+    fun theWalkAtTheEndBeginsWhenTheEngineSays() = runBlocking {
+        val said = says(60).toBuilder().setFreeAt(T + 2660).build()
+        val reader = PlanLive({ answers(listOf(answer(train, late = 260)), said) }) { j, _ -> j }
+        for (way in
+            listOf(
+                listOf(walk(2400, 200, WalkKind.WALK_KIND_FROM_VIA)),
+                listOf(walk(600, 60, WalkKind.WALK_KIND_TO_VIA), walk(2400, 200, WalkKind.WALK_KIND_FROM_VIA)),
+            )) {
+            val stay = trip("stay", train, *way.toTypedArray())
+            val shown = reader.update(offer(stay), stay, opts, now, false, force = true).selected
+            assertEquals(T + 2660, shown.legsList.last().walk.dep)
+            assertEquals(T + 2860, shown.arr)
+            val followed = buildModel(shown, emptyMap(), emptyMap(), 0)
+            assertEquals((T + 2860) * 1000L, followed.end)
+        }
+    }
+
+    @Test
+    fun theWalkToTheFirstTrainEndsWhenTheEngineSays() = runBlocking {
+        var said = says(0)
+        val reader = PlanLive({ answers(listOf(answer(train, late = 180)), said) }) { j, _ -> j }
+        // (measured here it takes 90 s, not 60)
+        val start = trip("one", walk(-90, 90, WalkKind.WALK_KIND_ACCESS), train, transfer, bus, end)
+        suspend fun after(leave: Int): Journey {
+            said = says(leave)
+            return reader.update(offer(start), start, opts, now, false, force = true).selected
+        }
+        val later = after(120)
+        assertEquals(listOf(T + 90, T + 180), later.getLegs(0).walk.let { listOf(it.dep, it.arr) })
+        assertEquals(T + 90, later.dep)
+        assertEquals(later.arr - later.dep, later.durationS)
+        assertEquals("it is late, but does not run", T - 90, after(-60).dep)
+    }
+
+    @Test
+    fun aChangeStandsByTheEnginesWord() {
+        fun change(said: JourneySaid?) =
+            transfers(first.toBuilder().apply { if (said != null) setSaid(said) }.build().parts()).single()
+        // 240 s between the rides
+        val stands = change(says(0) { setSpareS(30) })
+        assertFalse("too short by our own walk only", stands.isMissedWith(240, 250))
+        assertFalse("30 s later than said", stands.isMissedWith(210, 250))
+        assertTrue("later than the engine's own walk allows", stands.isMissedWith(209, 250))
+        assertFalse("but there is time enough", stands.isMissedWith(209, 200))
+        assertTrue("gone", stands.isMissedWith(-1, 0))
+        assertFalse(change(says(0)).isMissedWith(240, 250))
+        assertTrue(change(says(0) { setMissedOverS(240) }).isMissedWith(240, 250))
+        val unknown = change(null)
+        assertFalse("nothing said yet", unknown.isMissedWith(200, 250))
+        assertTrue(unknown.isMissedWith(-1, 0))
+        assertFalse("too short for the stay only", unknown.copy(stayS = 600).isMissedWith(-600, 0))
+        assertTrue("gone before one is there", unknown.copy(stayS = 600).isMissedWith(-601, 0))
+    }
+
+    /** The timetable's arrival is past, but the train may be late: it is asked for again. */
+    @Test
+    fun withoutLiveDataNoTrainIsOver() = runBlocking {
+        var realtime = false
+        val asked = mutableListOf<HeldJourney>()
+        val reader =
+            PlanLive({
+                asked += it
+                answers(listOf(answer(train)), says(60), realtime = realtime)
+            }) { j, _ ->
+                j
+            }
+        suspend fun ask(at: Int) = reader.update(offer(other), other, opts, (T + at) * 1000L, false).answered
+        assertEquals(false, ask(730))
+        realtime = true
+        assertEquals("no live data a second ago is no reason to wait", true, ask(731))
+        assertEquals(0, asked.last().getLegs(0).ride.lastAt)
+        assertNull("now it is over", ask(800))
+        assertEquals(2, asked.size)
+    }
+
+    /** Some steps along the platform: the engine says when to set out, and no more. */
+    @Test
+    fun aFewStepsToALateTrainStartLaterToo() = runBlocking {
+        val steps = trip("steps", walk(40, 20, WalkKind.WALK_KIND_ACCESS), train)
+        val said = says(300).toBuilder().clearBeThere().build()
+        val reader = PlanLive({ answers(listOf(answer(train, late = 260)), said) }) { j, _ -> j }
+        assertEquals(T + 300, reader.update(offer(steps), steps, opts, now, false).selected.dep)
+        // Measured here it is two minutes: one is there when the engine's few steps would have ended
+        val longer =
+            steps.held().toBuilder().setLegs(0, walk(-60, 120, WalkKind.WALK_KIND_ACCESS)).setDep(T - 60).build()
+        val shown = reader.update(offer(longer), longer, opts, now, false, force = true).selected
+        assertEquals(listOf(T + 200, T + 320), shown.getLegs(0).walk.let { listOf(it.dep, it.arr) })
+    }
+
+    /** One walks to a place on the way first, and is there too late for the first train. */
+    @Test
+    fun theFirstTrainIsMissedByTheEnginesWord() {
+        fun first(level: ChangeLevel) =
+            trip("via", walk(-600, 600, WalkKind.WALK_KIND_TO_VIA), train)
+                .toBuilder()
+                .setSaid(says(-600).toBuilder().setFirst(SaidChange.newBuilder().setLevel(level)))
+                .build()
+        assertTrue(first(ChangeLevel.CHANGE_LEVEL_MISSED).missed)
+        assertFalse(first(ChangeLevel.CHANGE_LEVEL_OK).missed)
+    }
+
+    @Test
+    fun oneQuestionForAllAndTheEnginesWordCounts() = runBlocking {
+        val start =
+            trip("one", walk(-60, 60, WalkKind.WALK_KIND_ACCESS), train, transfer, bus, end)
+                .toBuilder()
+                .setSaid(says(-60))
+                .build()
+        val offered = offer(start).held()
+        assertSame("held once, as it came", offered.getJourneys(0), offered.held().getJourneys(0))
+        val asked = mutableListOf<List<HeldJourney>>()
+        var answer: (List<HeldJourney>) -> RefreshResponse = { throw IOException("offline") }
+        val reader =
+            PlanLive(
+                ask = {
+                    asked += it
+                    answer(it)
+                },
+                refine = { j, _ -> j },
+            )
+        suspend fun after(shown: Journey, at: Int) =
+            reader.update(offer(shown), shown, opts, (T + at) * 1000L, true, force = true)
+
+        // No answer: what is known stands
+        var result = after(offered.getJourneys(0), 0)
+        assertEquals(offered.getJourneys(0), result.selected)
+        assertEquals(false, result.answered)
+        // (3 min off the times of its trains: so it can only be the engine's word)
+        val missed = says(440) { setMissedOverS(20) }
+        answer = { answers(listOf(answer(train, late = 260)), missed) }
+        result = after(result.selected, 10)
+        assertEquals(T + 440, result.selected.dep)
+        assertEquals("nothing new of the bus", true, result.answered)
+        val change = transfers(result.selected.parts()).single()
+        assertTrue("by the engine", change.isMissedWith(change.gap, change.gap + 10))
+        // Then it is asked with what is known last, and with the times it came with.
+        answer = { answers(emptyList(), says(440), realtime = false) }
+        result = after(result.selected, 1000)
+        assertEquals("no live data at all", false, result.answered)
+        val rides = asked.last().single().legsList.filter { it.hasRide() }.map { it.ride }
+        assertEquals(listOf(T + 60, T + 840), rides.map { it.dep })
+        assertEquals("known by the plan, if not heard of", listOf(T + 320, T + 840), rides.map { it.lastDep })
+        assertEquals(listOf(T + 10, 0), rides.map { it.lastAt })
+        assertEquals(missed, asked.last().single().said)
+        // There already: over, but only for one who has live data
+        after(result.selected, 1200)
+        assertEquals(0, asked.last().single().getLegs(3).ride.lastAt)
+        answer = { answers(emptyList(), says(440)) }
+        assertEquals(true, after(result.selected, 1201).answered)
+        after(result.selected, 1202)
+        assertEquals(T + 1201, asked.last().single().getLegs(3).ride.lastAt)
+        assertTrue("no place goes with it", asked.flatten().all { "pos" !in it.toString() })
+    }
+
+    @Test
+    fun aTripPutTogetherHereIsAskedAsItIs() = runBlocking {
+        var asked: HeldJourney? = null
+        val reader =
+            PlanLive({
+                asked = it.single()
+                answers(emptyList(), says(60))
+            }) { j, _ ->
+                j
+            }
+        assertFalse(first.hasSaid() || first.hasHeld())
+        assertEquals(says(60), reader.update(offer(first), first, opts, now, false).selected.said)
+        assertFalse(asked!!.hasSaid())
+        assertEquals(listOf("a", "", "b", ""), asked!!.legsList.map { it.ride.tripId })
+        assertEquals(60, asked!!.getLegs(1).walk.durationS)
+        assertFalse("new times, and nothing said of them", applyTrips(asWasSaid(), late()).hasSaid())
+    }
+
+    private fun asWasSaid() = first.toBuilder().setSaid(says(60)).build()
+
+    private fun late() = mapOf(tripKey("a", "20270115") to LiveTrip(answer(train, late = 260), now))
+
+    @Test
+    fun errorKeepsLastValidCallsAndCancelledRideCanBeReinstated() = runBlocking {
+        var answer: () -> RefreshResponse = {
+            answers(listOf(answer(train, cancelled = true), answer(bus, 87)), says(60))
+        }
+        val reader = PlanLive({ answer() }) { j, _ -> j }
         val result = reader.update(plan, first, opts, now, false)
         assertTrue(result.selected.cancelled)
-        cancelled = false
-        failing = true
-        val next = reader.update(result.plan, result.selected, opts, now + 32_000, false)
+        answer = { throw IOException("offline") }
+        val offline = reader.update(result.plan, result.selected, opts, now + 32_000, false)
+        assertSame(result.selected, offline.selected)
+        assertEquals(false, offline.answered)
+        answer = { answers(listOf(answer(train)), says(60)) }
+        val next = reader.update(result.plan, result.selected, opts, now + 64_000, false)
         assertFalse(next.selected.cancelled)
         assertEquals(T + 1187, next.selected.getLegs(2).ride.to.arr)
-        assertEquals(setOf(tripKey("b", "20270115")), next.failed)
     }
 
-    @Test fun wrongTripDateNeverReplacesAStop() = runBlocking {
-        val reader = PlanLive({ answer(train).toBuilder().setServiceDate("20270116").build() }) { j, _ -> j }
+    @Test
+    fun wrongTripDateNeverReplacesAStop() = runBlocking {
+        val tomorrow = answer(train, late = 260).toBuilder().setServiceDate("20270116").build()
+        val reader = PlanLive({ answers(listOf(tomorrow), says(60), says(60)) }) { j, _ -> j }
         val result = reader.update(plan, first, opts, now, true)
-        assertSame(first, result.selected)
-        assertSame(plan, result.plan)
-        assertEquals(2, result.failed.size)
+        assertEquals(listOf(train, bus), result.selected.legsList.filter { it.hasRide() })
     }
 }

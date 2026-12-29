@@ -24,9 +24,8 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.unit.dp
 
 /**
- * Keyboard focus for a bar tab, with no pointer input of its own: touch stays with the bar's handler.
- * Enter, Space and the D-pad's centre press on release, so a held key presses once.
- * The ring shows only while a keyboard is in use.
+ * Keyboard focus for a bar tab, with no pointer input of its own: touch stays with the bar's handler. Enter, Space and
+ * the D-pad's centre press on release, so a held key presses once. The ring shows only while a keyboard is in use.
  */
 @Composable
 internal fun Modifier.barTabKeyboard(ring: Color, onPress: () -> Unit): Modifier {
@@ -35,8 +34,7 @@ internal fun Modifier.barTabKeyboard(ring: Color, onPress: () -> Unit): Modifier
     var focused by remember { mutableStateOf(false) }
     // The key that went down here. A release without it, after focus arrived mid-press, presses nothing.
     val held = remember { arrayOfNulls<Key>(1) }
-    return this
-        .onFocusChanged {
+    return this.onFocusChanged {
             focused = it.isFocused
             if (!it.isFocused) held[0] = null
         }

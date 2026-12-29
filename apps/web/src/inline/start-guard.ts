@@ -20,7 +20,9 @@ import { LANGUAGE } from '../storage-names.ts';
   const modern = (() => {
     try {
       return new RegExp('(?<=a)b').test('ab') && !!new Function('class A { static {} }');
-    } catch (e) { return !(e instanceof SyntaxError); }
+    } catch (e) {
+      return !(e instanceof SyntaxError);
+    }
   })();
 
   const probe = () => {
@@ -31,7 +33,9 @@ import { LANGUAGE } from '../storage-names.ts';
       // (the browser has only a few contexts at a time: this one is given back at once, as src/station-view.ts does)
       gl?.getExtension('WEBGL_lose_context')?.loseContext();
       return !!gl;
-    } catch (e) { return false; }
+    } catch (e) {
+      return false;
+    }
   };
   // Making a context waits for the graphics process, some 80-150 ms in which nothing is painted.
   // Probe only if start-up did not finish (a browser without WebGL 2 fails to start and gets 'no-webgl').
@@ -40,7 +44,9 @@ import { LANGUAGE } from '../storage-names.ts';
   const show = (failure: Failure) => {
     shown = failure;
     let saved: string | null = null;
-    try { saved = localStorage.getItem(LANGUAGE); } catch (e) {}
+    try {
+      saved = localStorage.getItem(LANGUAGE);
+    } catch (e) {}
     const lang = messageLanguage(saved, navigator.languages?.length ? navigator.languages : navigator.language);
     const text = MESSAGES[failure][lang];
     const box = document.createElement('div');
@@ -66,18 +72,24 @@ import { LANGUAGE } from '../storage-names.ts';
     root.append(box);
     // the app behind it is hidden (CSS), also from a screen reader and the keyboard; early.ts leaves out its work then
     root.setAttribute('data-start-failure', failure);
-    try { (button ?? title).focus(); } catch (e) {}
+    try {
+      (button ?? title).focus();
+    } catch (e) {}
   };
 
   const begun = () => root.hasAttribute('data-started') || root.hasAttribute('data-starting');
   const react = (event: StartEvent) => {
     if (event !== 'load' && !begun()) webgl2 = probe();
-    const f = failureFor({ modern, webgl2, started: begun(), recovering: root.hasAttribute('data-recovering'), shown }, event);
+    const f = failureFor(
+      { modern, webgl2, started: begun(), recovering: root.hasAttribute('data-recovering'), shown },
+      event,
+    );
     if (f) show(f);
   };
 
   react('load');
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => react('ready'), { once: true });
+  if (document.readyState === 'loading')
+    document.addEventListener('DOMContentLoaded', () => react('ready'), { once: true });
   else react('ready');
   window.startGaveUp = () => react('gave-up');
 })();

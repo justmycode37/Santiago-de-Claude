@@ -864,6 +864,28 @@
         }
       }
     },
+    "%@ leaves %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ fährt um %2$@ ab"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ part à %2$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ parte alle %2$@"
+          }
+        }
+      }
+    },
     "%@ leaves %lld min early, at %@.": {
       "localizations": {
         "de": {
@@ -882,28 +904,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ parte %2$lld min prima, alle %3$@."
-          }
-        }
-      }
-    },
-    "%@ leaves at %@": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ fährt um %2$@ ab"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ part à %2$@"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ parte alle %2$@"
           }
         }
       }
@@ -1638,6 +1638,29 @@
         }
       }
     },
+    "%@, annual payment": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, Jahreszahlung"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, paiement annuel"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, pagamento annuale"
+          }
+        }
+      }
+    },
     "%@, bay %@": {
       "localizations": {
         "de": {
@@ -1678,6 +1701,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@, modificato da %2$@"
+          }
+        }
+      }
+    },
+    "%@, monthly payment": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, monatliche Zahlung"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, paiement mensuel"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, pagamento mensile"
           }
         }
       }
@@ -4439,6 +4485,28 @@
         }
       }
     },
+    "A journey from your location starts in the link at the stop where you get on. On foot all the way, or with a via stop before the first ride, it starts where you stand.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Verbindung ab Ihrem Standort beginnt im Link an der Haltestelle, an der Sie einsteigen. Ganz zu Fuss oder mit einem Zwischenhalt vor der ersten Fahrt beginnt sie dort, wo Sie stehen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un trajet depuis votre position commence, dans le lien, à l’arrêt où vous montez. Entièrement à pied, ou avec un arrêt intermédiaire avant la première course, il commence là où vous vous trouvez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un viaggio dalla tua posizione inizia, nel link, alla fermata in cui sali. Tutto a piedi, o con una fermata intermedia prima della prima corsa, inizia dove ti trovi."
+          }
+        }
+      }
+    },
     "A light tap when you choose or change something. The vibration before your stop has its own switch.": {
       "localizations": {
         "de": {
@@ -4568,6 +4636,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Un punto che tocchi per mettere un segnaposto o impostare Casa o Lavoro, per trovarne l’indirizzo."
+          }
+        }
+      }
+    },
+    "A recording holds the exact way you travelled, and when. It stays on this iPhone, in no backup, unless you share it. After 7 days it is deleted the next time you open the app.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Aufnahme enthält den genauen Weg, den Sie gefahren sind, und wann. Sie bleibt auf diesem iPhone, in keinem Backup, ausser Sie teilen sie. Nach 7 Tagen wird sie gelöscht, sobald Sie die App das nächste Mal öffnen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un enregistrement contient le trajet exact que vous avez parcouru, et quand. Il reste sur cet iPhone, dans aucune sauvegarde, sauf si vous le partagez. Après 7 jours, il est supprimé à la prochaine ouverture de l’app."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una registrazione contiene il percorso esatto che hai fatto, e quando. Resta su questo iPhone, in nessun backup, a meno che tu non la condivida. Dopo 7 giorni viene eliminata alla prossima apertura dell’app."
+          }
+        }
+      }
+    },
+    "A shared journey is its link and nothing else: our server keeps nothing of it. The link says where the journey starts and ends, the stops you added on the way, and its rides with their times. Anyone who has the link can see it. Whoever opens it asks our server for these trains and for the names of the places.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine geteilte Verbindung ist ihr Link und sonst nichts: Unser Server bewahrt nichts davon auf. Der Link sagt, wo die Verbindung beginnt und endet, welche Zwischenhalte Sie hinzugefügt haben und welche Fahrten es zu welchen Zeiten sind. Wer den Link hat, kann sie sehen. Wer ihn öffnet, fragt unseren Server nach diesen Zügen und nach den Namen der Orte."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un trajet partagé n’est rien d’autre que son lien : notre serveur n’en conserve rien. Le lien indique où le trajet commence et finit, les arrêts que vous avez ajoutés en route, et ses courses avec leurs horaires. Toute personne qui a le lien peut le voir. Qui l’ouvre demande à notre serveur ces trains et les noms des lieux."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un viaggio condiviso è il suo link e nient’altro: il nostro server non ne conserva nulla. Il link dice dove il viaggio inizia e finisce, le fermate che hai aggiunto lungo il percorso e le sue corse con gli orari. Chiunque abbia il link può vederlo. Chi lo apre chiede al nostro server questi treni e i nomi dei luoghi."
           }
         }
       }
@@ -12344,28 +12456,6 @@
         }
       }
     },
-    "Couldn't share the journey": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Verbindung konnte nicht geteilt werden"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossible de partager le trajet"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossibile condividere il viaggio"
-          }
-        }
-      }
-    },
     "Couldn’t replan. Your journey stays as it was.": {
       "localizations": {
         "de": {
@@ -13281,6 +13371,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Elimina"
+          }
+        }
+      }
+    },
+    "Delete all recordings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Aufnahmen löschen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer tous les enregistrements"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elimina tutte le registrazioni"
           }
         }
       }
@@ -17731,6 +17843,28 @@
         }
       }
     },
+    "For testing how the app finds the vehicle you are in. It notes where you are, which vehicles are near and what the app made of it, while the app is open or you follow a journey. It turns itself off 10 minutes after the ride, or after 4 hours.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Testen, wie die App das Fahrzeug findet, in dem Sie sitzen. Sie hält fest, wo Sie sind, welche Fahrzeuge in der Nähe sind und was die App daraus schliesst, solange die App offen ist oder Sie eine Reise mitverfolgen. Sie schaltet sich 10 Minuten nach der Fahrt oder nach 4 Stunden selbst aus."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour tester comment l’app trouve le véhicule dans lequel vous êtes. Elle note où vous êtes, quels véhicules sont à proximité et ce que l’app en a conclu, tant que l’app est ouverte ou que vous suivez un trajet. L’enregistrement s’arrête de lui-même 10 minutes après le trajet, ou après 4 heures."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per provare come l’app trova il veicolo in cui ti trovi. Annota dove sei, quali veicoli sono vicini e che cosa ne ha dedotto l’app, finché l’app è aperta o segui un viaggio. Si disattiva da sola 10 minuti dopo la corsa, o dopo 4 ore."
+          }
+        }
+      }
+    },
     "For the weekend": {
       "localizations": {
         "de": {
@@ -18592,6 +18726,28 @@
       }
     },
     "GA": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GA"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AG"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AG"
+          }
+        }
+      }
+    },
+    "GA Travelcard": {
       "localizations": {
         "de": {
           "stringUnit": {
@@ -21411,28 +21567,6 @@
         }
       }
     },
-    "If you shared from your location, the start is where you stood. Tapping Share saves it, also when you then cancel.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Beim Teilen ab Ihrem Standort ist der Start dort, wo Sie waren. Gespeichert wird beim Tippen auf «Teilen», auch wenn Sie danach abbrechen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Si vous avez partagé depuis votre position, le départ est l’endroit où vous étiez. Toucher « Partager » l’enregistre, même si vous annulez ensuite."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se hai condiviso dalla tua posizione, la partenza è dove ti trovavi. Toccando «Condividi» viene salvata, anche se poi annulli."
-          }
-        }
-      }
-    },
     "If you switch on speed tracking in the Ski areas or Mountain biking add-on, your position is also read with the screen locked while you are in or near such an area (up to about 2 km). That begins with the app open, or while you follow a journey, but not between 23:00 and 6:00 unless you tap “Measure again”. It ends when you leave the area, when you stop it on the area’s card or here, and otherwise at the latest 3 hours after the last run or trail that was measured, or 60 minutes after you last opened the app if that is later. Before the first one, the 60 minutes start again when you move more than 1 km in the area or climb.": {
       "localizations": {
         "de": {
@@ -21715,6 +21849,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Davanti alla fotocamera"
+          }
+        }
+      }
+    },
+    "In test versions of the app, a ride you record yourself under “Ride recording”: the exact way you travelled. After 7 days it is deleted the next time you open the app. It leaves this iPhone only if you share it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Testversionen der App eine Fahrt, die Sie unter «Fahrt aufnehmen» selbst aufnehmen: der genaue Weg, den Sie gefahren sind. Nach 7 Tagen wird sie gelöscht, sobald Sie die App das nächste Mal öffnen. Sie verlässt dieses iPhone nur, wenn Sie sie teilen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dans les versions de test de l’app, un trajet que vous enregistrez vous-même sous « Enregistrer un trajet » : le parcours exact que vous avez suivi. Après 7 jours, il est supprimé à la prochaine ouverture de l’app. Il ne quitte cet iPhone que si vous le partagez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nelle versioni di prova dell’app, una corsa che registri tu stesso in «Registra una corsa»: il percorso esatto che hai fatto. Dopo 7 giorni viene eliminata alla prossima apertura dell’app. Lascia questo iPhone solo se la condividi."
           }
         }
       }
@@ -22501,24 +22657,24 @@
         }
       }
     },
-    "Journeys, walks, search and live vehicles come from our own server, %@. It is reached through Cloudflare, which carries the requests. The server gets:": {
+    "Journeys, walks, search and live vehicles come from our own server, %@. It is reached through Tailscale, which passes the requests on and cannot read them. The server gets:": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verbindungen, Fusswege, Suche und Echtzeit-Fahrzeuge kommen von unserem eigenen Server, %@. Er ist über Cloudflare erreichbar, das die Anfragen weiterleitet. Der Server erhält:"
+            "value": "Verbindungen, Fusswege, Suche und Echtzeit-Fahrzeuge kommen von unserem eigenen Server, %@. Er ist über Tailscale erreichbar, das die Anfragen weiterleitet und nicht lesen kann. Der Server erhält:"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les trajets, les parcours à pied, la recherche et les véhicules en temps réel proviennent de notre propre serveur, %@. On y accède par Cloudflare, qui transmet les demandes. Le serveur reçoit :"
+            "value": "Les trajets, les parcours à pied, la recherche et les véhicules en temps réel proviennent de notre propre serveur, %@. On y accède par Tailscale, qui transmet les demandes sans pouvoir les lire. Le serveur reçoit :"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Viaggi, percorsi a piedi, ricerca e veicoli in tempo reale provengono dal nostro server, %@. Lo si raggiunge tramite Cloudflare, che trasmette le richieste. Il server riceve:"
+            "value": "Viaggi, percorsi a piedi, ricerca e veicoli in tempo reale provengono dal nostro server, %@. Lo si raggiunge tramite Tailscale, che trasmette le richieste senza poterle leggere. Il server riceve:"
           }
         }
       }
@@ -29692,6 +29848,28 @@
         }
       }
     },
+    "No recordings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Aufnahmen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun enregistrement"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna registrazione"
+          }
+        }
+      }
+    },
     "No reference photos yet": {
       "localizations": {
         "de": {
@@ -31629,6 +31807,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Adesso"
+          }
+        }
+      }
+    },
+    "Now leaves %@ at %@ instead of %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fährt in %@ jetzt um %@ statt um %@ ab"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Part maintenant de %@ à %@ au lieu de %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ora parte da %@ alle %@ invece che alle %@"
           }
         }
       }
@@ -34859,24 +35059,24 @@
         }
       }
     },
-    "Places, walking routes with their stairs and entrances, railway tunnels, how bridges are built, cableways in 3D (how many people they carry, which ones no longer run, two new lines, and the halls of new stations), stations in 3D, shelter at stops, and part of the stop positions and line colours.": {
+    "Places, walking routes with their stairs and entrances, railway tunnels, speed limits and platform numbers of tracks, how bridges are built, cableways in 3D (how many people they carry, which ones no longer run, two new lines, and the halls of new stations), stations in 3D, shelter at stops, and part of the stop positions and line colours.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Orte, Fusswege mit Treppen und Eingängen, Bahntunnel, Bauweise der Brücken, Seilbahnen in 3D (wie viele Personen sie fassen, welche nicht mehr fahren, zwei neue Linien und die Hallen neuer Stationen), Bahnhöfe in 3D, Unterstände an Haltestellen und ein Teil der Haltestellenpositionen und Linienfarben."
+            "value": "Orte, Fusswege mit Treppen und Eingängen, Bahntunnel, Höchstgeschwindigkeiten und Gleisnummern, Bauweise der Brücken, Seilbahnen in 3D (wie viele Personen sie fassen, welche nicht mehr fahren, zwei neue Linien und die Hallen neuer Stationen), Bahnhöfe in 3D, Unterstände an Haltestellen und ein Teil der Haltestellenpositionen und Linienfarben."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lieux, itinéraires à pied avec escaliers et entrées, tunnels ferroviaires, construction des ponts, remontées mécaniques en 3D (combien de personnes elles transportent, lesquelles ne circulent plus, deux nouvelles lignes et les halles des nouvelles stations), gares en 3D, abris aux arrêts, et une partie des positions d’arrêts et des couleurs de lignes."
+            "value": "Lieux, itinéraires à pied avec escaliers et entrées, tunnels ferroviaires, vitesses maximales et numéros des voies, construction des ponts, remontées mécaniques en 3D (combien de personnes elles transportent, lesquelles ne circulent plus, deux nouvelles lignes et les halles des nouvelles stations), gares en 3D, abris aux arrêts, et une partie des positions d’arrêts et des couleurs de lignes."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Luoghi, percorsi a piedi con scale e ingressi, gallerie ferroviarie, struttura dei ponti, impianti a fune in 3D (quante persone trasportano, quali non sono più in servizio, due nuove linee e i padiglioni delle nuove stazioni), stazioni in 3D, ripari alle fermate e una parte delle posizioni delle fermate e dei colori delle linee."
+            "value": "Luoghi, percorsi a piedi con scale e ingressi, gallerie ferroviarie, velocità massime e numeri dei binari, struttura dei ponti, impianti a fune in 3D (quante persone trasportano, quali non sono più in servizio, due nuove linee e i padiglioni delle nuove stazioni), stazioni in 3D, ripari alle fermate e una parte delle posizioni delle fermate e dei colori delle linee."
           }
         }
       }
@@ -36940,6 +37140,28 @@
         }
       }
     },
+    "Record my next ride": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meine nächste Fahrt aufnehmen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer mon prochain trajet"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registra la mia prossima corsa"
+          }
+        }
+      }
+    },
     "Recorded so far": {
       "localizations": {
         "de": {
@@ -36981,6 +37203,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tragitti registrati cancellati."
+          }
+        }
+      }
+    },
+    "Recording": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nimmt auf"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En cours"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In corso"
+          }
+        }
+      }
+    },
+    "Recording ride": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fahrt wird aufgenommen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trajet en cours d’enregistrement"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registrazione della corsa"
+          }
+        }
+      }
+    },
+    "Recordings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufnahmen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrements"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registrazioni"
           }
         }
       }
@@ -37956,6 +38244,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "In bici fin qui"
+          }
+        }
+      }
+    },
+    "Ride recording": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fahrt aufnehmen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer un trajet"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registra una corsa"
           }
         }
       }
@@ -40271,28 +40581,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seleziona l’idoneità"
-          }
-        }
-      }
-    },
-    "Send us the link and we delete the journey.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Senden Sie uns den Link, und wir löschen die Verbindung."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Envoyez-nous le lien et nous supprimons le trajet."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mandaci il link e cancelliamo il viaggio."
           }
         }
       }
@@ -46754,6 +47042,50 @@
         }
       }
     },
+    "The %@ from %@ is now line %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Abfahrt um %@ ab %@ ist jetzt Linie %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le départ de %@ à %@ est maintenant la ligne %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La partenza delle %@ da %@ è ora la linea %@"
+          }
+        }
+      }
+    },
+    "The %@ from %@ no longer runs.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Abfahrt um %@ ab %@ gibt es nicht mehr."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le départ de %@ à %@ n’existe plus."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La partenza delle %@ da %@ non c’è più."
+          }
+        }
+      }
+    },
     "The 3D station view offers a walk-through from your eye level.": {
       "localizations": {
         "de": {
@@ -47257,28 +47589,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Le idee vicino a te sono più in basso."
-          }
-        }
-      }
-    },
-    "The journey planner is switched off, so the shared journey cannot be opened.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Verbindungsplaner ist ausgeschaltet, deshalb kann die geteilte Verbindung nicht geöffnet werden."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le planificateur de trajets est désactivé, le trajet partagé ne peut donc pas être ouvert."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Il pianificatore di viaggi è disattivato: impossibile aprire il viaggio condiviso."
           }
         }
       }
@@ -47877,24 +48187,24 @@
         }
       }
     },
-    "The server stores none of these requests. Cloudflare may keep its own records.": {
+    "The server stores none of these requests. Tailscale may keep its own records of the connections.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Der Server speichert keine dieser Anfragen. Cloudflare führt möglicherweise eigene Protokolle."
+            "value": "Der Server speichert keine dieser Anfragen. Tailscale führt möglicherweise eigene Protokolle über die Verbindungen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le serveur n’enregistre aucune de ces demandes. Cloudflare peut tenir ses propres journaux."
+            "value": "Le serveur n’enregistre aucune de ces demandes. Tailscale peut tenir ses propres journaux des connexions."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Il server non salva nessuna di queste richieste. Cloudflare può conservare registri propri."
+            "value": "Il server non salva nessuna di queste richieste. Tailscale può conservare registri propri delle connessioni."
           }
         }
       }
@@ -47917,28 +48227,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Il collegamento condiviso non è più offerto."
-          }
-        }
-      }
-    },
-    "The shared journey could not be loaded. Check your internet connection and open the link again.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die geteilte Verbindung konnte nicht geladen werden. Internetverbindung prüfen und den Link erneut öffnen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le trajet partagé n’a pas pu être chargé. Vérifiez votre connexion Internet et rouvrez le lien."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossibile caricare il viaggio condiviso. Verifica la connessione a Internet e apri di nuovo il link."
           }
         }
       }
@@ -48870,28 +49158,6 @@
         }
       }
     },
-    "There is no link to the journey right now. Try again in a moment.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Im Moment gibt es keinen Link zur Verbindung. Bitte gleich nochmals versuchen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Il n’y a pas de lien vers le trajet pour le moment. Réessayez dans un instant."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Al momento non c’è un link al viaggio. Riprova tra poco."
-          }
-        }
-      }
-    },
     "There is no timetable for that day yet.": {
       "localizations": {
         "de": {
@@ -49223,6 +49489,28 @@
         }
       }
     },
+    "This older link doesn’t say which trains. These leave around its time.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser ältere Link sagt nicht, welche Züge gemeint sind. Diese fahren etwa zu seiner Zeit."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet ancien lien ne dit pas quels trains. Voici ceux qui partent vers son heure."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo vecchio link non dice quali treni. Ecco quelli che partono intorno alla sua ora."
+          }
+        }
+      }
+    },
     "This place is not in Switzerland.": {
       "localizations": {
         "de": {
@@ -49285,28 +49573,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Impossibile leggere questo viaggio condiviso."
-          }
-        }
-      }
-    },
-    "This shared journey is not kept any more.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diese geteilte Verbindung wird nicht mehr aufbewahrt."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ce trajet partagé n’est plus conservé."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Questo viaggio condiviso non è più conservato."
           }
         }
       }
@@ -49782,28 +50048,6 @@
         }
       }
     },
-    "Timed with the sender's settings: your walks and changes may take longer.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mit den Einstellungen des Absenders berechnet: Ihre Fusswege und Umstiege können länger dauern."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Calculé avec les réglages de l’expéditeur : vos trajets à pied et correspondances peuvent être plus longs."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Calcolato con le impostazioni del mittente: i percorsi a piedi e i cambi potrebbero richiedere più tempo."
-          }
-        }
-      }
-    },
     "Times may vary": {
       "localizations": {
         "de": {
@@ -49954,28 +50198,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Per sapere quale fermata e quali veicoli sono vicini."
-          }
-        }
-      }
-    },
-    "To limit misuse, the server remembers for an hour, in memory only, which IP addresses shared a journey.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Um Missbrauch zu begrenzen, merkt sich der Server eine Stunde lang, nur im Arbeitsspeicher, welche IP-Adressen eine Verbindung geteilt haben."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pour limiter les abus, le serveur retient pendant une heure, uniquement en mémoire vive, les adresses IP qui ont partagé un trajet."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Per limitare gli abusi, il server ricorda per un’ora, solo in memoria, quali indirizzi IP hanno condiviso un viaggio."
           }
         }
       }
@@ -52667,28 +52889,6 @@
         }
       }
     },
-    "Via station": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Via (Haltestelle)"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Via (arrêt)"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Via (fermata)"
-          }
-        }
-      }
-    },
     "Via stop": {
       "localizations": {
         "de": {
@@ -52729,28 +52929,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fermate via"
-          }
-        }
-      }
-    },
-    "Via stops aren't available right now": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Via-Halte sind gerade nicht verfügbar"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les arrêts via ne sont pas disponibles pour le moment"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le fermate via non sono disponibili al momento"
           }
         }
       }
@@ -54584,28 +54762,6 @@
         }
       }
     },
-    "When you share a journey, our server keeps it for 400 days so that the link works: its start and end with their names and exact positions, the stops you added on the way, its times and rides, and of your settings the walking speed, longest walk, extra change time and transport types. Your accessibility settings are not part of it. Anyone who has the link can see it.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wenn Sie eine Verbindung teilen, bewahrt unser Server sie 400 Tage auf, damit der Link funktioniert: Start und Ziel mit Namen und genauer Position, die Zwischenhalte, die Sie hinzugefügt haben, Zeiten und Fahrten sowie von Ihren Einstellungen das Gehtempo, den längsten Fussweg, die zusätzliche Umsteigezeit und die Verkehrsmittel. Ihre Einstellungen zur Hindernisfreiheit gehören nicht dazu. Wer den Link hat, kann sie sehen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quand vous partagez un trajet, notre serveur le conserve 400 jours pour que le lien fonctionne : le départ et l’arrivée avec leur nom et leur position exacte, les arrêts que vous avez ajoutés en route, les heures et les courses, et parmi vos réglages la vitesse de marche, la marche maximale, le temps de correspondance supplémentaire et les moyens de transport. Vos réglages d’accessibilité n’en font pas partie. Toute personne ayant le lien peut le voir."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quando condividi un viaggio, il nostro server lo conserva per 400 giorni perché il link funzioni: partenza e arrivo con nome e posizione esatta, le tappe intermedie che hai aggiunto, orari e corse, e delle tue impostazioni la velocità a piedi, il percorso a piedi più lungo, il tempo di cambio supplementare e i mezzi di trasporto. Le tue impostazioni sull’accessibilità non ne fanno parte. Chiunque abbia il link può vederlo."
-          }
-        }
-      }
-    },
     "Where are you often?": {
       "localizations": {
         "de": {
@@ -55266,28 +55422,6 @@
         }
       }
     },
-    "While the app is open, also which parts of the timetable and the map it loads to work out journeys on this iPhone: those around you, in squares 1 to 8 km wide, those around the first place you find in a search, and those along your journeys. They stay on this iPhone until iOS needs the space or the app is deleted.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Solange die App offen ist, auch welche Teile des Fahrplans und der Karte sie lädt, um Verbindungen auf diesem iPhone zu berechnen: die um Sie herum, in Quadraten von 1 bis 8 km Breite, die um den ersten Ort, den Sie in einer Suche finden, und die entlang Ihrer Reisen. Sie bleiben auf diesem iPhone, bis iOS den Platz braucht oder die App gelöscht wird."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tant que l’app est ouverte, aussi les parties de l’horaire et de la carte qu’elle charge pour calculer des trajets sur cet iPhone : celles autour de vous, par carrés de 1 à 8 km de large, celles autour du premier lieu que vous trouvez dans une recherche, et celles le long de vos trajets. Elles restent sur cet iPhone jusqu’à ce qu’iOS ait besoin de place ou que l’app soit supprimée."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Finché l’app è aperta, anche quali parti dell’orario e della mappa carica per calcolare i viaggi su questo iPhone: quelle intorno alla posizione, in quadrati larghi da 1 a 8 km, quelle intorno al primo luogo trovato in una ricerca e quelle lungo i viaggi. Restano su questo iPhone finché iOS non ha bisogno di spazio o l’app non viene eliminata."
-          }
-        }
-      }
-    },
     "While the Now page is open: your exact position together with where you go, which is Home, Work, the places you pinned there and those you search for most: four at most, or as many as you pinned. It asks for each about every minute and a half, up to four times a minute while you are moving, and stops when you leave the page. That is how it can say when to leave.": {
       "localizations": {
         "de": {
@@ -55306,6 +55440,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Finché la pagina «Adesso» è aperta: la tua posizione esatta insieme alle tue destinazioni, cioè casa, lavoro, i luoghi che hai fissato lì e quelli che cerchi di più: al massimo quattro, o quanti ne hai fissati. La richiesta parte per ognuno circa ogni minuto e mezzo, fino a quattro volte al minuto mentre ti sposti, e si ferma quando lasci la pagina. Così può dire quando partire."
+          }
+        }
+      }
+    },
+    "While the app is open, also which parts of the timetable and the map it loads to work out journeys on this iPhone: those around you, in squares 1 to 8 km wide, those around the first place you find in a search, and those along your journeys. They stay on this iPhone until iOS needs the space or the app is deleted.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solange die App offen ist, auch welche Teile des Fahrplans und der Karte sie lädt, um Verbindungen auf diesem iPhone zu berechnen: die um Sie herum, in Quadraten von 1 bis 8 km Breite, die um den ersten Ort, den Sie in einer Suche finden, und die entlang Ihrer Reisen. Sie bleiben auf diesem iPhone, bis iOS den Platz braucht oder die App gelöscht wird."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tant que l’app est ouverte, aussi les parties de l’horaire et de la carte qu’elle charge pour calculer des trajets sur cet iPhone : celles autour de vous, par carrés de 1 à 8 km de large, celles autour du premier lieu que vous trouvez dans une recherche, et celles le long de vos trajets. Elles restent sur cet iPhone jusqu’à ce qu’iOS ait besoin de place ou que l’app soit supprimée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finché l’app è aperta, anche quali parti dell’orario e della mappa carica per calcolare i viaggi su questo iPhone: quelle intorno alla posizione, in quadrati larghi da 1 a 8 km, quelle intorno al primo luogo trovato in una ricerca e quelle lungo i viaggi. Restano su questo iPhone finché iOS non ha bisogno di spazio o l’app non viene eliminata."
           }
         }
       }

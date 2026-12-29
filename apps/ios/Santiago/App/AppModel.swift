@@ -100,6 +100,8 @@ final class AppModel {
     var sheetFoot: CGFloat = 0
     /// How high the screen is.
     var screenHeight: CGFloat = 0
+    /// How wide it is.
+    var screenWidth: CGFloat = 0
     /// How much of the screen the system keeps at its foot; none on an iPhone with a home button.
     var footInset: CGFloat = 34
     /// The keyboard is up over a page.
@@ -154,7 +156,12 @@ final class AppModel {
     var from: AppPlace?
     var to: AppPlace?
 
-    init(settings: SettingsStore = SettingsStore(), location: LocationService = LocationService(), kante: KanteClient = .shared, stations: StationWalks = .shared) {
+    init(
+        settings: SettingsStore = SettingsStore(),
+        location: LocationService = LocationService(),
+        kante: KanteClient = .shared,
+        stations: StationWalks = .shared
+    ) {
         self.settings = settings
         self.stations = stations
         self.location = location
@@ -164,7 +171,13 @@ final class AppModel {
         // (until there is a `MapPage` to say so)
         map.away = page == .map ? .no : .page
         map.isCovered = page != .map
-        if !location.isAuthorized { map.forgetPlace(); NowKept.forget(); NearbyKept.forget() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
+        map.goesOnUnseen = { [weak location] in location?.goesOnUnseen == true }
+        if !location
+            .isAuthorized
+        {
+            map.forgetPlace(); NowKept.forget(); NearbyKept
+                .forget()
+        } // ("Allow Once" ran out, or it was taken away, while the app was closed)
     }
 
     /// Where searches and plans count as "here": the traveller's position, else the map's centre.
@@ -229,7 +242,9 @@ final class AppModel {
     }
 
     /// Something else takes the map: a tap on it is no longer Home or Work, and with `ofList` the search's list goes from under it.
-    func freeMap(ofList: Bool) { whenMapIsTaken?(ofList) }
+    func freeMap(ofList: Bool) {
+        whenMapIsTaken?(ofList)
+    }
     /// (the search's: SearchStore.attach)
     @ObservationIgnored var whenMapIsTaken: ((_ ofList: Bool) -> Void)?
 
@@ -255,7 +270,9 @@ final class AppModel {
     var tripHasMap: Bool { page == .map && showsTrip }
 
     /// (a trip that was open there is over with it, unless it is being followed: `journeyLinks`)
-    func popToRoot() { path.removeAll() }
+    func popToRoot() {
+        path.removeAll()
+    }
 
     /// What had made way for a tap on the map lies over it again, under what was opened since; its trip still goes back to its page.
     func putBack(_ routes: [SheetRoute], tripFrom page: AppPage?) {
@@ -274,7 +291,8 @@ final class AppModel {
     @discardableResult
     func uncover() -> Bool {
         let hadPage = closeSearchPage()
-        let isCovered = hadPage || showSettings || showAR || showOnboarding || showMapLayers || station3D != nil || pisteMap != nil || tripSheet != nil
+        let isCovered = hadPage || showSettings || showAR || showOnboarding || showMapLayers || station3D != nil ||
+            pisteMap != nil || tripSheet != nil
         (showSettings, showAR, showMapLayers, station3D, pisteMap, tripSheet) = (false, false, false, nil, nil, nil)
         menu.close()
         if showOnboarding { endTour() }
@@ -282,7 +300,9 @@ final class AppModel {
     }
 
     /// The same, and waits until it has gone: iOS presents the next screen, an alert or the keyboard only then.
-    func uncovered() async { if uncover() { try? await Task.sleep(for: .milliseconds(600)) } }
+    func uncovered() async {
+        if uncover() { try? await Task.sleep(for: .milliseconds(600)) }
+    }
 
     /// The tour comes over the page that is there. A sheet over the map has to go first: it would present the tour, and go with it. (Asked twice where one was up.)
     func makeRoomForTour() {
@@ -332,8 +352,12 @@ final class AppModel {
         isUp = true
         if location.isAuthorized {
             location.start()
-        } else if !Self.isTest, TourPlan.comesByItself(isUsed: UserDefaults.standard.bool(forKey: "santiago.onboarded") || UserDefaults.standard.bool(forKey: Self.tourKey),
-                                                       asksLocation: location.authorization == .notDetermined, isOpenedFor: something) {
+        } else if !Self.isTest, TourPlan.comesByItself(
+            isUsed: UserDefaults.standard.bool(forKey: "santiago.onboarded") || UserDefaults.standard
+                .bool(forKey: Self.tourKey),
+            asksLocation: location.authorization == .notDetermined,
+            isOpenedFor: something
+        ) {
             UserDefaults.standard.set(true, forKey: Self.tourKey)
             wantsOnboarding = true
         } else if location.authorization == .notDetermined, !UserDefaults.standard.bool(forKey: "santiago.onboarded") {
@@ -344,9 +368,9 @@ final class AppModel {
     /// A scene for a picture, or the tests' own app: the tour comes only if they ask for it.
     private static var isTest: Bool {
         #if DEBUG
-        DebugScene.requested != nil || NSClassFromString("XCTestCase") != nil
+            DebugScene.requested != nil || NSClassFromString("XCTestCase") != nil
         #else
-        false
+            false
         #endif
     }
 
@@ -381,7 +405,10 @@ extension AppModel {
 
     /// The guide of the trip that is under way.
     func showGuide(_ id: String) {
-        if let i = mapPath.lastIndex(of: .tracking(id)) { Haptics.answer(.open); paths[.map].removeSubrange((i + 1)...); page = .map } else { open(.tracking(id)) }
+        if let i = mapPath
+            .lastIndex(of: .tracking(id))
+        { Haptics.answer(.open); paths[.map].removeSubrange((i + 1)...); page = .map
+        } else { open(.tracking(id)) }
     }
 
     /// A trip from the start: both ends to choose.

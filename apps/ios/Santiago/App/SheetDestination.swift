@@ -9,9 +9,11 @@ struct SheetDestination: View {
 
     @ViewBuilder private var screen: some View {
         switch route {
-        case .place(let place): PlaceSheet(place: place).id(place.id) // (another place is another card, with nothing of the last one)
+        case .place(let place): PlaceSheet(place: place)
+            .id(place.id) // (another place is another card, with nothing of the last one)
         case .journeys: if page == .map { JourneysScreen() } else { TimetablePage() }
-        case .journeyDetail(let id): JourneyDetailScreen(journeyID: id).id(id) // (the next one instead of one that is cancelled: from its top)
+        case .journeyDetail(let id): JourneyDetailScreen(journeyID: id)
+            .id(id) // (the next one instead of one that is cancelled: from its top)
         case .tracking(let id): TrackingScreen(journeyID: id)
         case .departures(let stop): DeparturesScreen(stop: stop)
         case .events: EventsScreen()

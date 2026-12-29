@@ -165,22 +165,6 @@
       ]
     }
   },
-  "differs": [
-    {
-      "app": "android",
-      "at": "opened.steps.4.stops",
-      "shows": "Non-stop · 35 min",
-      "known": "android-stops-cancelled"
-    },
-    {
-      "app": "android",
-      "at": "opened.alerts",
-      "shows": [
-        "A ride on this journey is cancelled."
-      ],
-      "known": "android-why-not"
-    }
-  ],
   "own": {
     "android": {
       "trips.0.gap": "10 min",

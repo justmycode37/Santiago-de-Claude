@@ -2,7 +2,7 @@
 
 Labelled Bern bus and tram passes, with each frame's vehicle boxes and OCR text, for measuring which vehicle the
 camera thinks it sees from its destination display. `apps/web/tests/test_ar.mts` (part of `npm test`) replays both sets
-through `apps/web/src/arcore.ts` and checks the numbers.
+through `apps/web/src/artrack.ts` and checks the numbers.
 
 | Path | Content |
 | --- | --- |

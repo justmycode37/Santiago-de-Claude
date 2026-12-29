@@ -17,21 +17,39 @@ final class SportPlaceActions: PlaceAddon {
         let at = SportPoint(place.coordinate), sport = store.sport, app = app, store = store
         guard store.isOn, !store.areas(at: at).isEmpty else { return [] }
         let name = place.name == SearchStore.pinName ? String(localized: "Dropped pin") : place.name
-        func go(_ area: String?) { app.openWay(store, to: .init(title: name, point: at, area: area)) }
-        if place.kind == .pin, let spot = store.press(at, tripStart: app.from.map { SportPoint($0.coordinate) }), !spot.outside {
+        func go(_ area: String?) {
+            app.openWay(store, to: .init(title: name, point: at, area: area))
+        }
+        if place.kind == .pin, let spot = store.press(at, tripStart: app.from.map { SportPoint($0.coordinate) }),
+           !spot.outside
+        {
             return [
-                PlaceAction(id: "\(sport.rawValue)-here", title: sport == .ski ? "Ski here" : "Ride here", symbol: sport.symbol) { go(spot.area) },
-                PlaceAction(id: "\(sport.rawValue)-from", title: sport == .ski ? "Ski from here" : "Ride from here", symbol: "flag") { app.startWay(store, at: name, at) },
+                PlaceAction(
+                    id: "\(sport.rawValue)-here",
+                    title: sport == .ski ? "Ski here" : "Ride here",
+                    symbol: sport.symbol
+                ) { go(spot.area) },
+                PlaceAction(
+                    id: "\(sport.rawValue)-from",
+                    title: sport == .ski ? "Ski from here" : "Ride from here",
+                    symbol: "flag"
+                ) { app.startWay(store, at: name, at) },
             ]
         }
-        return [PlaceAction(id: "\(sport.rawValue)-route", title: sport == .ski ? "Ski route" : "Bike route", symbol: sport.symbol) { go(nil) }]
+        return [PlaceAction(
+            id: "\(sport.rawValue)-route",
+            title: sport == .ski ? "Ski route" : "Bike route",
+            symbol: sport.symbol
+        ) { go(nil) }]
     }
 }
 
 extension View {
     /// What the outdoor add-ons say and open over the sheet: a hike that could not be kept, "Zermatt: runs and lifts are on the
     /// map.", the piste map.
-    func outdoorNotices() -> some View { modifier(OutdoorNotices()) }
+    func outdoorNotices() -> some View {
+        modifier(OutdoorNotices())
+    }
 }
 
 private struct OutdoorNotices: ViewModifier {
@@ -43,10 +61,13 @@ private struct OutdoorNotices: ViewModifier {
     func body(content: Content) -> some View {
         let hikes = outdoors.hikes
         content
-            #if DEBUG
+        #if DEBUG
             .onAppear { (OutdoorScenes.outdoors, OutdoorScenes.addons) = (outdoors, addons) }
-            #endif
-            .alert(Text(verbatim: hikes.message ?? ""), isPresented: Binding { hikes.message != nil } set: { if !$0 { hikes.message = nil } }) { Button("OK") {} }
+        #endif
+            .alert(
+                Text(verbatim: hikes.message ?? ""),
+                isPresented: Binding { hikes.message != nil } set: { if !$0 { hikes.message = nil } }
+            ) { Button("OK") {} }
             .haptic(.warning, trigger: hikes.message, always: true) { $1 != nil }
             .onChange(of: addons.isEnabled(.hiking), initial: true) { _, on in search.offersHikes = on }
             .onChange(of: addons.isEnabled(.ski), initial: true) { _, on in search.offersSkiDay = on }
@@ -62,5 +83,11 @@ private struct OutdoorNotices: ViewModifier {
         search.flash(text, .hint)
     }
 
-    private func picked(_ store: SportStore, _ start: SportStart?) { if let start { search.flash(store.sport.startPicked(start.title), .done) } }
+    private func picked(_ store: SportStore, _ start: SportStart?) {
+        if let start
+        { search.flash(
+            store.sport.startPicked(start.title),
+            .done
+        ) }
+    }
 }

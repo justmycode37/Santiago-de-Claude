@@ -11,7 +11,12 @@ import { LAYERS } from '../layers.ts';
 import { flagKey } from '../store.ts';
 
 export interface AppActions {
-  showDestinationJourney(r: JourneyDest, quiet?: boolean, shared?: SharedJourney, again?: { query: JourneyQuery; origin?: JourneyOrigin; restore?: boolean }): boolean;
+  showDestinationJourney(
+    r: JourneyDest,
+    quiet?: boolean,
+    shared?: SharedJourney,
+    again?: { query: JourneyQuery; origin?: JourneyOrigin; restore?: boolean },
+  ): boolean;
   startHere(): boolean;
   setRole(role: 'home' | 'work'): void;
   openSaved(j: SharedJourney): void;
@@ -43,8 +48,11 @@ export const visit = { asked: false };
 let appLoader: (() => Promise<void>) | null = null;
 let appActions: AppActions | null = null;
 
-export const setAppLoader = (fn: () => Promise<void>) => { appLoader = fn; };
-export const ensureApp = (): Promise<void> => (appActions ? Promise.resolve() : appLoader ? appLoader() : Promise.resolve());
+export const setAppLoader = (fn: () => Promise<void>) => {
+  appLoader = fn;
+};
+export const ensureApp = (): Promise<void> =>
+  appActions ? Promise.resolve() : appLoader ? appLoader() : Promise.resolve();
 export const isAppReady = () => !!appActions;
 
 export function registerMap(m: maplibregl.Map) {
@@ -66,7 +74,9 @@ export const whenApp = (fn: (a: AppActions) => void) => (appActions ? fn(appActi
 
 /** Whether the page is still the one of now, with nothing else opened on it: what was tapped before the app had come is dropped otherwise. */
 export function stillHere(): () => boolean {
-  const { dataset } = document.documentElement, page = dataset.page, top = LAYERS.top();
+  const { dataset } = document.documentElement,
+    page = dataset.page,
+    top = LAYERS.top();
   return () => dataset.page === page && [null, 'page', top].includes(LAYERS.top());
 }
 
@@ -74,12 +84,18 @@ export function stillHere(): () => boolean {
 export function runApp(fn: (a: AppActions) => void) {
   if (appActions) return fn(appActions);
   const here = stillHere();
-  void ensureApp().then(() => { if (appActions && here()) fn(appActions); });
+  void ensureApp().then(() => {
+    if (appActions && here()) fn(appActions);
+  });
 }
 
 export function getMapView(): MapView {
   if (appActions) return appActions.getMapView();
-  try { return localStorage.getItem('mapView') === 'satellite' ? 'satellite' : 'map'; } catch { return 'map'; }
+  try {
+    return localStorage.getItem('mapView') === 'satellite' ? 'satellite' : 'map';
+  } catch {
+    return 'map';
+  }
 }
 
 export function setMapView(v: MapView): Promise<void> {
@@ -92,7 +108,10 @@ export function in3D(): boolean {
 
 export function set3D(on: boolean): void {
   if (appActions) appActions.set3D(on);
-  else { FLAT_KEY.set(!on); void ensureApp().then(() => appActions?.set3D(on)); }
+  else {
+    FLAT_KEY.set(!on);
+    void ensureApp().then(() => appActions?.set3D(on));
+  }
 }
 
 export const on3D = (fn: () => void): void => whenApp((a) => a.on3D(fn));
@@ -100,5 +119,14 @@ export const on3D = (fn: () => void): void => whenApp((a) => a.on3D(fn));
 export function showOnMapPlace(p: HistoryPlace, onPhone: () => void) {
   if (appActions) appActions.hideWay();
   onPhone();
-  runApp((a) => a.openPlaceResult({ title: p.title, subtitle: p.sub, kind: p.kind, origin: p.origin, lngLat: p.ll, ...(p.kanteId && { kanteId: p.kanteId }) } as SearchResult));
+  runApp((a) =>
+    a.openPlaceResult({
+      title: p.title,
+      subtitle: p.sub,
+      kind: p.kind,
+      origin: p.origin,
+      lngLat: p.ll,
+      ...(p.kanteId && { kanteId: p.kanteId }),
+    } as SearchResult),
+  );
 }

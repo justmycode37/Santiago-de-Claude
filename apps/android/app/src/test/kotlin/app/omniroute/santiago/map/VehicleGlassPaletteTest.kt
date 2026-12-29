@@ -59,8 +59,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w360dp-h780dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class VehicleGlassPaletteTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
 
@@ -76,11 +75,12 @@ class VehicleGlassPaletteTest {
     }
 
     private fun glassSheetSurface(mapHex: Int, light: Boolean): Color {
-        val linear = floatArrayOf(
-            GlassOptics.toLinear(((mapHex shr 16) and 0xFF) / 255f),
-            GlassOptics.toLinear(((mapHex shr 8) and 0xFF) / 255f),
-            GlassOptics.toLinear((mapHex and 0xFF) / 255f),
-        )
+        val linear =
+            floatArrayOf(
+                GlassOptics.toLinear(((mapHex shr 16) and 0xFF) / 255f),
+                GlassOptics.toLinear(((mapHex shr 8) and 0xFF) / 255f),
+                GlassOptics.toLinear((mapHex and 0xFF) / 255f),
+            )
         val out = FloatArray(3)
         GlassOptics.interiorSrgb(linear, GlassMaterial.of(GlassKind.CARD, GlassStyle.LIVE.copy(light = light)), out)
         return Color(out[0].coerceIn(0f, 1f), out[1].coerceIn(0f, 1f), out[2].coerceIn(0f, 1f), 1f)
@@ -100,10 +100,19 @@ class VehicleGlassPaletteTest {
         assertTrue(VEHICLE_LIGHT_GLASS_SURFACE.luminance() > 0.45f)
         assertTrue(LiquidGlassTokens.CardSolid.luminance() < 0.45f)
 
-        val mapTiles = intArrayOf(
-            0x000000, 0x141820, 0x0B3B17, 0x0B2D5C, 0x4A0D12,
-            0x7F7F7F, 0xFFE9A6, 0xD8EDC9, 0xF2EFE9, 0xFFFFFF,
-        )
+        val mapTiles =
+            intArrayOf(
+                0x000000,
+                0x141820,
+                0x0B3B17,
+                0x0B2D5C,
+                0x4A0D12,
+                0x7F7F7F,
+                0xFFE9A6,
+                0xD8EDC9,
+                0xF2EFE9,
+                0xFFFFFF,
+            )
         for (tile in mapTiles) {
             val lBg = glassSheetSurface(tile, light = true)
             val lCard = light.card.compositeOver(lBg)
@@ -154,14 +163,25 @@ class VehicleGlassPaletteTest {
         SystemSettings.Global.putFloat(activity.contentResolver, SystemSettings.Global.ANIMATOR_DURATION_SCALE, 1f)
         val settings = Settings(WebStorage(activity)).apply { load() }
 
-        val line = Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setOperator("BERNMOBIL")
-            .setName("9").build()
+        val line =
+            Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setOperator("BERNMOBIL").setName("9").build()
         val bern = coord(46.948, 7.44)
         val park = coord(46.955, 7.446)
         val now = EngineClock.nowS()
-        val vehicle = Vehicle.newBuilder().setTripId("V1").setServiceDate("2026-12-22").setLine(line)
-            .setHeadsign("Wabern").setFrom(park).setTo(bern).setNextSeq(8).setNextStop("Bern, Bahnhof")
-            .setDep(now - 120).setArr(now + 180).setBasis(Basis.BASIS_FORECAST).build()
+        val vehicle =
+            Vehicle.newBuilder()
+                .setTripId("V1")
+                .setServiceDate("2026-12-22")
+                .setLine(line)
+                .setHeadsign("Wabern")
+                .setFrom(park)
+                .setTo(bern)
+                .setNextSeq(8)
+                .setNextStop("Bern, Bahnhof")
+                .setDep(now - 120)
+                .setArr(now + 180)
+                .setBasis(Basis.BASIS_FORECAST)
+                .build()
         val live = VehiclesResponse.newBuilder().setT(now).addVehicles(vehicle).build()
         val state = VehicleExplorer().apply { inspect(vehicle, now) }
         val client = KanteClient()
@@ -197,7 +217,8 @@ class VehicleGlassPaletteTest {
         assertTrue(registry.registered.isEmpty())
         ui.onNodeWithTag("vehicle-card").assertIsDisplayed()
 
-        // Enable opt-in Liquid Glass -> registers single CARD region and tracks Auto/Light/Dark overrides without GL churn.
+        // Enable opt-in Liquid Glass -> registers single CARD region and tracks Auto/Light/Dark overrides without GL
+        // churn.
         ui.runOnIdle {
             settings.setLiquidGlass(true)
             settings.setGlassAppearance(GlassAppearance(tone = GlassTone.Auto))
@@ -207,7 +228,16 @@ class VehicleGlassPaletteTest {
         assertTrue(observedLight)
         val cardEntry = registry.registered.single()
         assertEquals(GlassKind.CARD, cardEntry.kind)
-        for (tag in listOf("vehicle-card", "vehicle-headsign", "vehicle-follow", "vehicle-close", "vehicle-board", "vehicle-line", "vehicle-trip")) {
+        for (tag in
+            listOf(
+                "vehicle-card",
+                "vehicle-headsign",
+                "vehicle-follow",
+                "vehicle-close",
+                "vehicle-board",
+                "vehicle-line",
+                "vehicle-trip",
+            )) {
             ui.onNodeWithTag(tag).assertIsDisplayed()
         }
 

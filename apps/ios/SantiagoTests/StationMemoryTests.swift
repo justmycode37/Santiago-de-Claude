@@ -5,10 +5,16 @@ import XCTest
 final class StationMemoryTests: XCTestCase {
     private final class Released { var all: [String?] = [] }
     private let released = Released()
-    private func memory(away: Duration) -> StationMemory { StationMemory(away: away) { [released] in released.all.append($0) } }
-    private func post(_ name: Notification.Name) { NotificationCenter.default.post(name: name, object: nil) }
+    private func memory(away: Duration) -> StationMemory {
+        StationMemory(away: away) { [released] in
+            released.all.append($0)
+        }
+    }
+    private func post(_ name: Notification.Name) {
+        NotificationCenter.default.post(name: name, object: nil)
+    }
     private func wait(for n: Int) async throws {
-        for _ in 0..<400 where released.all.count < n { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0 ..< 400 where released.all.count < n { try await Task.sleep(for: .milliseconds(5)) }
     }
 
     func testAWarningLetsGoAtOnceButForTheStationOnScreen() async throws {

@@ -207,14 +207,6 @@
       ]
     }
   },
-  "differs": [
-    {
-      "app": "android",
-      "at": "opened.steps.7.lasts",
-      "shows": "< 1 min",
-      "known": "android-under-a-minute"
-    }
-  ],
   "own": {
     "android": {
       "trips.0.gap": "≥ 4 min",

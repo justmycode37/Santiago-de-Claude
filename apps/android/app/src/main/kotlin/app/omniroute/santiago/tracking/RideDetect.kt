@@ -4,27 +4,46 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Which vehicle you are on, from the last two minutes of fixes: the pure part of apps/web/src/app/ride-detect.ts. Moving like a
- * vehicle (motion()), along a trip's way, forward, and where its vehicle is by its live times (match()), one answer
- * only (decide()) and confirmed twice (confirm()). The Android port checks the journey's own rides; a ride it does not
- * plan shows as `none` (moving like a vehicle on none of them), which the sheet offers to replan from.
+ * Which vehicle you are on, from the last two minutes of fixes: the pure part of apps/web/src/app/ride-detect.ts.
+ * Moving like a vehicle (motion()), along a trip's way, forward, and where its vehicle is by its live times (match()),
+ * one answer only (decide()) and confirmed twice (confirm()). The Android port checks the journey's own rides; a ride
+ * it does not plan shows as `none` (moving like a vehicle on none of them), which the sheet offers to replan from.
  */
 internal object RideDetect {
     data class Stop(val seq: Int, val km: Double, val arr: Long?, val dep: Long?) // times: unix s
+
     data class Candidate(
-        val key: String, val planned: Boolean, val live: Boolean, val path: List<LL>, val stops: List<Stop>,
+        val key: String,
+        val planned: Boolean,
+        val live: Boolean,
+        val path: List<LL>,
+        val stops: List<Stop>,
         val continues: Boolean = false,
     ) {
         val cum: DoubleArray by lazy { Geo.cumKm(path) }
     }
-    data class Match(val key: String, val score: Double, val boardSeq: Int, val lastSeq: Int, val nextSeq: Int?, val km: Double)
+
+    data class Match(
+        val key: String,
+        val score: Double,
+        val boardSeq: Int,
+        val lastSeq: Int,
+        val nextSeq: Int?,
+        val km: Double,
+    )
+
     sealed class Decision {
         object Still : Decision()
+
         data class Planned(val key: String, val score: Double) : Decision()
+
         object None : Decision()
+
         object Unsure : Decision()
+
         data class Ride(val cand: Candidate, val match: Match) : Decision()
     }
+
     data class Seen(val key: String, val at: Long, val n: Int)
 
     const val WINDOW_MS = 120_000L
@@ -49,8 +68,10 @@ internal object RideDetect {
     const val CONFIRM_MS = 15_000L
     const val CONFIRM_GAP_MS = 90_000L
 
-    /** The fixes worth looking at, oldest first: the last two minutes, accurate enough, since the last gap of over
-     *  30 s and since you last stood still for 45 s. */
+    /**
+     * The fixes worth looking at, oldest first: the last two minutes, accurate enough, since the last gap of over 30 s
+     * and since you last stood still for 45 s.
+     */
     fun recentFixes(fixes: List<Fix>, now: Long): List<Fix> {
         var win = fixes.filter { it.t > now - WINDOW_MS && it.t <= now + 5000 && it.acc <= MAX_ACC }.sortedBy { it.t }
         var k = win.size - 1
@@ -92,7 +113,10 @@ internal object RideDetect {
         if (s.size < 2 || km < s.first().km - 0.03 || km > s.last().km + 0.03) return null
         fun arr(x: Stop) = (x.arr ?: x.dep!!).toDouble()
         fun dep(x: Stop) = (x.dep ?: x.arr!!).toDouble()
-        s.firstOrNull { kotlin.math.abs(km - it.km) <= 0.03 }?.let { return arr(it) to dep(it) }
+        s.firstOrNull { kotlin.math.abs(km - it.km) <= 0.03 }
+            ?.let {
+                return arr(it) to dep(it)
+            }
         for (i in s.indices) {
             val n = s.getOrNull(i + 1) ?: break
             if (km < n.km) {
@@ -104,8 +128,10 @@ internal object RideDetect {
         return null
     }
 
-    /** Where a trip's vehicle is at t (unix s) by its live times: km along its way; null without times or once it
-     *  is over (two minutes after its last stop). */
+    /**
+     * Where a trip's vehicle is at t (unix s) by its live times: km along its way; null without times or once it is
+     * over (two minutes after its last stop).
+     */
     fun vehicleKmAt(stops: List<Stop>, t: Double): Double? {
         val s = stops.filter { it.arr != null || it.dep != null }
         if (s.size < 2) return null
@@ -128,7 +154,10 @@ internal object RideDetect {
             val q = Geo.projectOnSeg(p, cs[j], cs[j + 1])
             if (q.d <= tol) {
                 if (cur == null || q.d < cur.d) cur = LineFoot(q.d, cum[j] + q.t * (cum[j + 1] - cum[j]))
-            } else if (cur != null) { out += cur; cur = null }
+            } else if (cur != null) {
+                out += cur
+                cur = null
+            }
         }
         cur?.let { out += it }
         return out
@@ -169,11 +198,15 @@ internal object RideDetect {
             if (near < NEAR_SHARE * win.size || pr.last().d > tol(win.last())) return false
             if (pr.last().km - pr.first().km < FORWARD_SHARE * dispKm) return false
             var top = Double.NEGATIVE_INFINITY
-            for (q in pr) { if (q.km < top - MAX_BACK_KM) return false; top = max(top, q.km) }
+            for (q in pr) {
+                if (q.km < top - MAX_BACK_KM) return false
+                top = max(top, q.km)
+            }
             return true
         }
         return passes(c.path, cum, win.first().ll, tol(win.first()))
-            .mapNotNull { chain(it) }.filter { fits(it) }
+            .mapNotNull { chain(it) }
+            .filter { fits(it) }
             .mapNotNull { withVehicle(win, c, it) }
             .minByOrNull { it.score }
     }
@@ -210,7 +243,8 @@ internal object RideDetect {
         fits = fits.sortedBy { it.second.score }
         val best = fits.first()
         if (best.first.planned) return Decision.Planned(best.first.key, best.second.score)
-        if (fits.any { it !== best && it.first.key != best.first.key && it.second.score - best.second.score < RIVAL_S }) return Decision.Unsure
+        if (fits.any { it !== best && it.first.key != best.first.key && it.second.score - best.second.score < RIVAL_S })
+            return Decision.Unsure
         return Decision.Ride(best.first, best.second)
     }
 
@@ -225,11 +259,16 @@ internal object RideDetect {
     }
 
     /** The journey's rides as candidates. */
-    fun candidates(m: TripModel): List<Candidate> = m.rides.map { r ->
-        Candidate(
-            key = r.leg.key, planned = true, live = r.live != null || r.stops.any { it.live }, path = r.line,
-            continues = m.journey.exitIndex(r.index) != r.index,
-            stops = r.stops.mapIndexed { k, c -> Stop(c.seq, r.stopKm[k], c.arrMs()?.div(1000), c.depMs()?.div(1000)) },
-        )
-    }
+    fun candidates(m: TripModel): List<Candidate> =
+        m.rides.map { r ->
+            Candidate(
+                key = r.leg.key,
+                planned = true,
+                live = r.live != null || r.stops.any { it.live },
+                path = r.line,
+                continues = m.journey.exitIndex(r.index) != r.index,
+                stops =
+                    r.stops.mapIndexed { k, c -> Stop(c.seq, r.stopKm[k], c.arrMs()?.div(1000), c.depMs()?.div(1000)) },
+            )
+        }
 }

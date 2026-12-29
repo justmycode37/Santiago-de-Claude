@@ -30,13 +30,13 @@ import kante.v1.Journey
 import kotlinx.coroutines.delay
 
 /**
- * What a screen reader is told of the live data of the journey open or followed (src/app/live-say.ts, apps/web/src/announce.ts):
- * a ride now 2 min or more later or earlier than last said, a platform that has changed, a ride cancelled. Said once,
- * politely, in the app's language.
+ * What a screen reader is told of the live data of the journey open or followed (src/app/live-say.ts,
+ * apps/web/src/announce.ts): a ride now 2 min or more later or earlier than last said, a platform that has changed, a
+ * ride cancelled. Said once, politely, in the app's language.
  *
  * Call it with the journey shown while it is shown (the one opened or followed, refreshed as the live data comes), and
- * with `null` where there is none (the list of results: nothing is said of the rows under it). A journey that is not the
- * one before (another ride list) is only taken as the state to measure from.
+ * with `null` where there is none (the list of results: nothing is said of the rows under it). A journey that is not
+ * the one before (another ride list) is only taken as the state to measure from.
  *
  * It draws nothing and takes no input: one 1 dp polite live region, empty but for the seconds a message is in it, so a
  * screen reader reads what is put there after what it is reading and TalkBack's focus stays where it is. It never
@@ -83,7 +83,8 @@ private data class Utterance(val serial: Int, val text: String)
 internal fun LiveAnnouncementsHost(journey: Journey?, modifier: Modifier, env: LiveAnnouncementEnv) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val currentEnv by rememberUpdatedState(env)
-    // tr: the words as the app has them now (a language switched or finished loading gives new ones). Read here, used in
+    // tr: the words as the app has them now (a language switched or finished loading gives new ones). Read here, used
+    // in
     // the effect below by the then current value.
     val words = LiveAnnouncementText.WORDS.associateWith { tr(it) }
     val currentWords by rememberUpdatedState(words)
@@ -93,7 +94,8 @@ internal fun LiveAnnouncementsHost(journey: Journey?, modifier: Modifier, env: L
     val serial = remember { intArrayOf(0) }
     val previous = remember { arrayOfNulls<Journey>(1) }
 
-    // Out of sight (another app, the screen off): what is said waits for nothing, and what happens meanwhile is not said
+    // Out of sight (another app, the screen off): what is said waits for nothing, and what happens meanwhile is not
+    // said
     // when you come back (the sheet shows it; the next change is measured from there).
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -112,7 +114,9 @@ internal fun LiveAnnouncementsHost(journey: Journey?, modifier: Modifier, env: L
         // region, is not about what is on screen now.
         if (journey == null || !journey.sameAs(previous[0])) utterance = null
         previous[0] = journey
-        if (news.isEmpty() || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || !currentEnv.screenReaderOn()) {
+        if (
+            news.isEmpty() || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || !currentEnv.screenReaderOn()
+        ) {
             return@LaunchedEffect
         }
         val table = currentWords
@@ -133,11 +137,9 @@ internal fun LiveAnnouncementsHost(journey: Journey?, modifier: Modifier, env: L
     }
 
     Box(
-        modifier
-            .size(1.dp)
-            .semantics {
-                liveRegion = LiveRegionMode.Polite
-                if (spoken.isNotEmpty()) contentDescription = spoken
-            },
+        modifier.size(1.dp).semantics {
+            liveRegion = LiveRegionMode.Polite
+            if (spoken.isNotEmpty()) contentDescription = spoken
+        },
     )
 }

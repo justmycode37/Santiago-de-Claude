@@ -12,9 +12,11 @@ nonisolated struct NowKept: Codable, Sendable {
 
         /// Its times are some that a card can say. A walk starts whenever it is looked at: there it is how long it takes that counts.
         var isSound: Bool {
-            let times = 0...Double(UInt32.max), counts = 0...Int(Int32.max), month = 30 * 86_400.0
+            let times = 0 ... Double(UInt32.max), counts = 0 ... Int(Int32.max), month = 30 * 86_400.0
             return times.contains(asked) && options.allSatisfy { o in
-                times.contains(o.leave) && times.contains(o.arrive) && (!o.isWalk || abs(o.arrive - o.leave) <= month) && counts.contains(o.late) && counts.contains(o.changes)
+                times.contains(o.leave) && times
+                    .contains(o.arrive) && (!o.isWalk || abs(o.arrive - o.leave) <= month) && counts
+                    .contains(o.late) && counts.contains(o.changes)
             }
         }
     }
@@ -25,12 +27,16 @@ nonisolated struct NowKept: Codable, Sendable {
         var at: LatLon
         var kanteID: String?
 
-        init(_ p: HistoryPlace) { (at, kanteID) = (p.position, p.kanteID) }
+        init(_ p: HistoryPlace) {
+            (at, kanteID) = (p.position, p.kanteID)
+        }
 
         /// Two spots nearer than this are one, in metres.
         static let sameM = 25.0
         /// A way to the one is a way to the other.
-        func isSame(_ e: End) -> Bool { kanteID == e.kanteID && at.metres(to: e.at) < Self.sameM }
+        func isSame(_ e: End) -> Bool {
+            kanteID == e.kanteID && at.metres(to: e.at) < Self.sameM
+        }
     }
 
     static let key = "santiago.now.v1"
@@ -45,13 +51,16 @@ nonisolated struct NowKept: Codable, Sendable {
 
     /// (where you were to about 10 m, as the map keeps it: "Leave in" is asked for anew 200 m further on)
     mutating func write(_ defaults: UserDefaults, now: Double) {
-        func rounded(_ v: Double) -> Double { (v * 1e4).rounded() / 1e4 }
+        func rounded(_ v: Double) -> Double {
+            (v * 1e4).rounded() / 1e4
+        }
         answers = answers.mapValues { a in
             var a = a
             a.from = LatLon(lat: rounded(a.from.lat), lon: rounded(a.from.lon))
             return a
         }
-        answers = answers.filter { abs(now - $0.value.asked) < Self.maxS && NowOption.next($0.value.options, now: now) != nil }
+        answers = answers
+            .filter { abs(now - $0.value.asked) < Self.maxS && NowOption.next($0.value.options, now: now) != nil }
         if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.key) }
     }
 
@@ -60,7 +69,10 @@ nonisolated struct NowKept: Codable, Sendable {
     static func dropGone(_ defaults: UserDefaults, now: Double) {
         var kept = read(defaults)
         let all = kept.answers.count
-        kept.answers = kept.answers.filter { abs(now - $0.value.asked) < maxS && NowOption.next($0.value.options, now: now) != nil }
+        kept.answers = kept.answers.filter { abs(now - $0.value.asked) < maxS && NowOption.next(
+            $0.value.options,
+            now: now
+        ) != nil }
         if kept.answers.count < all, let data = try? JSONEncoder().encode(kept) { defaults.set(data, forKey: key) }
     }
 

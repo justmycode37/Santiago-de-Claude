@@ -47,15 +47,27 @@ data class StationViewportInsets(
         val s = sanitized()
         val q = step.coerceAtLeast(0.005)
         fun snap(v: Double) = (v / q).roundToInt() * q
-        return StationViewportInsets(snap(s.topShare), snap(s.bottomShare), snap(s.leftShare), snap(s.rightShare)).sanitized()
+        return StationViewportInsets(snap(s.topShare), snap(s.bottomShare), snap(s.leftShare), snap(s.rightShare))
+            .sanitized()
     }
 
-    val ndcLeft: Double get() = -1.0 + 2.0 * sanitized().leftShare
-    val ndcRight: Double get() = 1.0 - 2.0 * sanitized().rightShare
-    val ndcBottom: Double get() = -1.0 + 2.0 * sanitized().bottomShare
-    val ndcTop: Double get() = 1.0 - 2.0 * sanitized().topShare
-    val centerNdcX: Double get() = (ndcLeft + ndcRight) * 0.5
-    val centerNdcY: Double get() = (ndcBottom + ndcTop) * 0.5
+    val ndcLeft: Double
+        get() = -1.0 + 2.0 * sanitized().leftShare
+
+    val ndcRight: Double
+        get() = 1.0 - 2.0 * sanitized().rightShare
+
+    val ndcBottom: Double
+        get() = -1.0 + 2.0 * sanitized().bottomShare
+
+    val ndcTop: Double
+        get() = 1.0 - 2.0 * sanitized().topShare
+
+    val centerNdcX: Double
+        get() = (ndcLeft + ndcRight) * 0.5
+
+    val centerNdcY: Double
+        get() = (ndcBottom + ndcTop) * 0.5
 
     companion object {
         val NONE = StationViewportInsets()
@@ -63,8 +75,8 @@ data class StationViewportInsets(
 }
 
 /**
- * An orbit camera round a target, in world coordinates: x = east, y = up (metres × the view's stretch), z = south
- * (so a model point (x, y, height) is at (x, height × stretch, −y)). [yaw] turns round the vertical (0 = looking north),
+ * An orbit camera round a target, in world coordinates: x = east, y = up (metres × the view's stretch), z = south (so a
+ * model point (x, y, height) is at (x, height × stretch, −y)). [yaw] turns round the vertical (0 = looking north),
  * [pitch] is the angle above the horizon. Matrices are column-major, as OpenGL takes them; the same ones place the
  * labels over the view, so they stay on what they name.
  */
@@ -81,7 +93,11 @@ data class StationCamera(
 ) {
     fun eye(): DoubleArray {
         val cp = cos(pitch)
-        return doubleArrayOf(targetX + distance * cp * sin(yaw), targetY + distance * sin(pitch), targetZ + distance * cp * cos(yaw))
+        return doubleArrayOf(
+            targetX + distance * cp * sin(yaw),
+            targetY + distance * sin(pitch),
+            targetZ + distance * cp * cos(yaw),
+        )
     }
 
     fun viewProjection(width: Float, height: Float): FloatArray {
@@ -96,7 +112,8 @@ data class StationCamera(
     /** Clamped to what reads: pitch 8°…89°, distance 15 m…4.5 km. */
     fun clamped(): StationCamera =
         if (firstPerson) copy(pitch = pitch.coerceIn(-POV_PITCH, POV_PITCH))
-        else copy(pitch = pitch.coerceIn(MIN_PITCH, MAX_PITCH), distance = distance.coerceIn(MIN_DISTANCE, MAX_DISTANCE))
+        else
+            copy(pitch = pitch.coerceIn(MIN_PITCH, MAX_PITCH), distance = distance.coerceIn(MIN_DISTANCE, MAX_DISTANCE))
 
     /** First person: turns the view round the eye (the eye stays where it is). */
     fun lookedAround(dYaw: Double, dPitch: Double): StationCamera {
@@ -104,13 +121,20 @@ data class StationCamera(
         val y = yaw + dYaw
         val p = (pitch + dPitch).coerceIn(-POV_PITCH, POV_PITCH)
         val cp = cos(p)
-        return copy(targetX = e[0] - distance * cp * sin(y), targetY = e[1] - distance * sin(p), targetZ = e[2] - distance * cp * cos(y), yaw = y, pitch = p)
+        return copy(
+            targetX = e[0] - distance * cp * sin(y),
+            targetY = e[1] - distance * sin(p),
+            targetZ = e[2] - distance * cp * cos(y),
+            yaw = y,
+            pitch = p,
+        )
     }
 
     /** Moves the target in the ground plane by screen-ish metres (dx right, dy forward). */
     fun panned(dxMetres: Double, dyMetres: Double): StationCamera {
         // right = (cos yaw, 0, −sin yaw); forward (into the screen, on the ground) = (−sin yaw, 0, −cos yaw)
-        val c = cos(yaw); val s = sin(yaw)
+        val c = cos(yaw)
+        val s = sin(yaw)
         return copy(targetX = targetX + dxMetres * c - dyMetres * s, targetZ = targetZ - dxMetres * s - dyMetres * c)
     }
 
@@ -121,9 +145,15 @@ data class StationCamera(
         val half = tan(Math.toRadians(fovDeg) / 2.0)
         val offX = ndcX * distance * half * a
         val offY = ndcY * distance * half
-        val sy = sin(yaw); val cy = cos(yaw); val sp = sin(pitch); val cp = cos(pitch)
-        val sx = cy; val sz = -sy
-        val ux = -sp * sy; val uy = cp; val uz = -sp * cy
+        val sy = sin(yaw)
+        val cy = cos(yaw)
+        val sp = sin(pitch)
+        val cp = cos(pitch)
+        val sx = cy
+        val sz = -sy
+        val ux = -sp * sy
+        val uy = cp
+        val uz = -sp * cy
         return doubleArrayOf(
             targetX + offX * sx + offY * ux,
             targetY + offY * uy,
@@ -131,7 +161,9 @@ data class StationCamera(
         )
     }
 
-    /** Orbits around the 3D focus point at ([pivotNdcX], [pivotNdcY]) so framed content stays in the usable viewport. */
+    /**
+     * Orbits around the 3D focus point at ([pivotNdcX], [pivotNdcY]) so framed content stays in the usable viewport.
+     */
     @JvmOverloads
     fun orbited(
         dYaw: Double,
@@ -148,16 +180,23 @@ data class StationCamera(
         val half = tan(Math.toRadians(fovDeg) / 2.0)
         val offX = pivotNdcX * distance * half * a
         val offY = pivotNdcY * distance * half
-        val sy = sin(ny); val cy = cos(ny); val sp = sin(np); val cp = cos(np)
-        val sx = cy; val sz = -sy
-        val ux = -sp * sy; val uy = cp; val uz = -sp * cy
+        val sy = sin(ny)
+        val cy = cos(ny)
+        val sp = sin(np)
+        val cp = cos(np)
+        val sx = cy
+        val sz = -sy
+        val ux = -sp * sy
+        val uy = cp
+        val uz = -sp * cy
         return copy(
-            targetX = p[0] - offX * sx - offY * ux,
-            targetY = p[1] - offY * uy,
-            targetZ = p[2] - offX * sz - offY * uz,
-            yaw = ny,
-            pitch = np,
-        ).clamped()
+                targetX = p[0] - offX * sx - offY * ux,
+                targetY = p[1] - offY * uy,
+                targetZ = p[2] - offX * sz - offY * uz,
+                yaw = ny,
+                pitch = np,
+            )
+            .clamped()
     }
 
     /** Scales distance by [factor] while keeping the focus point at ([pivotNdcX], [pivotNdcY]) stationary on screen. */
@@ -175,15 +214,22 @@ data class StationCamera(
         val half = tan(Math.toRadians(fovDeg) / 2.0)
         val offX = pivotNdcX * nd * half * a
         val offY = pivotNdcY * nd * half
-        val sy = sin(yaw); val cy = cos(yaw); val sp = sin(pitch); val cp = cos(pitch)
-        val sx = cy; val sz = -sy
-        val ux = -sp * sy; val uy = cp; val uz = -sp * cy
+        val sy = sin(yaw)
+        val cy = cos(yaw)
+        val sp = sin(pitch)
+        val cp = cos(pitch)
+        val sx = cy
+        val sz = -sy
+        val ux = -sp * sy
+        val uy = cp
+        val uz = -sp * cy
         return copy(
-            targetX = p[0] - offX * sx - offY * ux,
-            targetY = p[1] - offY * uy,
-            targetZ = p[2] - offX * sz - offY * uz,
-            distance = nd,
-        ).clamped()
+                targetX = p[0] - offX * sx - offY * ux,
+                targetY = p[1] - offY * uy,
+                targetZ = p[2] - offX * sz - offY * uz,
+                distance = nd,
+            )
+            .clamped()
     }
 
     /** Unit horizontal look vector in model plan (x = east, y = north; inverse of `atan2(-look.x, look.y)`). */
@@ -209,19 +255,39 @@ data class StationCamera(
         }
 
         fun lookAt(ex: Double, ey: Double, ez: Double, cx: Double, cy: Double, cz: Double): FloatArray {
-            var fx = cx - ex; var fy = cy - ey; var fz = cz - ez
+            var fx = cx - ex
+            var fy = cy - ey
+            var fz = cz - ez
             val fl = sqrt(fx * fx + fy * fy + fz * fz).takeIf { it > 1e-9 } ?: 1.0
-            fx /= fl; fy /= fl; fz /= fl
+            fx /= fl
+            fy /= fl
+            fz /= fl
             // up = +y; s = f × up
-            var sx = -fz; var sy = 0.0; var sz = fx
+            var sx = -fz
+            var sy = 0.0
+            var sz = fx
             val sl = sqrt(sx * sx + sz * sz)
-            if (sl < 1e-9) { sx = 1.0; sz = 0.0 } else { sx /= sl; sz /= sl }
+            if (sl < 1e-9) {
+                sx = 1.0
+                sz = 0.0
+            } else {
+                sx /= sl
+                sz /= sl
+            }
             // u = s × f
-            val ux = sy * fz - sz * fy; val uy = sz * fx - sx * fz; val uz = sx * fy - sy * fx
+            val ux = sy * fz - sz * fy
+            val uy = sz * fx - sx * fz
+            val uz = sx * fy - sy * fx
             val m = FloatArray(16)
-            m[0] = sx.toFloat(); m[4] = sy.toFloat(); m[8] = sz.toFloat()
-            m[1] = ux.toFloat(); m[5] = uy.toFloat(); m[9] = uz.toFloat()
-            m[2] = (-fx).toFloat(); m[6] = (-fy).toFloat(); m[10] = (-fz).toFloat()
+            m[0] = sx.toFloat()
+            m[4] = sy.toFloat()
+            m[8] = sz.toFloat()
+            m[1] = ux.toFloat()
+            m[5] = uy.toFloat()
+            m[9] = uz.toFloat()
+            m[2] = (-fx).toFloat()
+            m[6] = (-fy).toFloat()
+            m[10] = (-fz).toFloat()
             m[12] = (-(sx * ex + sy * ey + sz * ez)).toFloat()
             m[13] = (-(ux * ex + uy * ey + uz * ez)).toFloat()
             m[14] = (fx * ex + fy * ey + fz * ez).toFloat()
@@ -241,7 +307,12 @@ data class StationCamera(
 
         /** Screen pixels (x right, y down) and depth (0…1) of a world point; null behind the camera. */
         fun project(
-            m: FloatArray, x: Float, y: Float, z: Float, width: Float, height: Float,
+            m: FloatArray,
+            x: Float,
+            y: Float,
+            z: Float,
+            width: Float,
+            height: Float,
             out: FloatArray? = null,
         ): FloatArray? {
             val cx = m[0] * x + m[4] * y + m[8] * z + m[12]
@@ -249,7 +320,9 @@ data class StationCamera(
             val cz = m[2] * x + m[6] * y + m[10] * z + m[14]
             val cw = m[3] * x + m[7] * y + m[11] * z + m[15]
             if (cw <= 1e-4f) return null
-            val nx = cx / cw; val ny = cy / cw; val nz = cz / cw
+            val nx = cx / cw
+            val ny = cy / cw
+            val nz = cz / cw
             val result = out ?: FloatArray(3)
             result[0] = (nx + 1) / 2 * width
             result[1] = (1 - ny) / 2 * height
@@ -292,12 +365,13 @@ data class StationCamera(
                 pitch = pitch,
                 fovDeg = fovDeg,
                 margin = margin,
-                insets = StationViewportInsets(
-                    topShare = topShare,
-                    bottomShare = bottomShare,
-                    leftShare = leftShare,
-                    rightShare = rightShare,
-                ),
+                insets =
+                    StationViewportInsets(
+                        topShare = topShare,
+                        bottomShare = bottomShare,
+                        leftShare = leftShare,
+                        rightShare = rightShare,
+                    ),
             )
         }
 
@@ -341,18 +415,29 @@ data class StationCamera(
             val w = 1000f
             val h = (1000.0 / safeAspect).toFloat()
             val half = tan(Math.toRadians(fovDeg) / 2.0)
-            val sy = sin(yaw); val cy = cos(yaw)
-            val sp = sin(safePitch); val cp = cos(safePitch)
-            val sx = cy; val sz = -sy
-            val ux = -sp * sy; val uy = cp; val uz = -sp * cy
+            val sy = sin(yaw)
+            val cy = cos(yaw)
+            val sp = sin(safePitch)
+            val cp = cos(safePitch)
+            val sx = cy
+            val sz = -sy
+            val ux = -sp * sy
+            val uy = cp
+            val uz = -sp * cy
 
-            var minX = Double.POSITIVE_INFINITY; var maxX = Double.NEGATIVE_INFINITY
-            var minY = Double.POSITIVE_INFINITY; var maxY = Double.NEGATIVE_INFINITY
-            var minZ = Double.POSITIVE_INFINITY; var maxZ = Double.NEGATIVE_INFINITY
+            var minX = Double.POSITIVE_INFINITY
+            var maxX = Double.NEGATIVE_INFINITY
+            var minY = Double.POSITIVE_INFINITY
+            var maxY = Double.NEGATIVE_INFINITY
+            var minZ = Double.POSITIVE_INFINITY
+            var maxZ = Double.NEGATIVE_INFINITY
             for (p in hull) {
-                minX = min(minX, p[0]); maxX = max(maxX, p[0])
-                minY = min(minY, p[1]); maxY = max(maxY, p[1])
-                minZ = min(minZ, p[2]); maxZ = max(maxZ, p[2])
+                minX = min(minX, p[0])
+                maxX = max(maxX, p[0])
+                minY = min(minY, p[1])
+                maxY = max(maxY, p[1])
+                minZ = min(minZ, p[2])
+                maxZ = max(maxZ, p[2])
             }
             var px = (minX + maxX) * 0.5
             var py = (minY + maxY) * 0.5
@@ -374,13 +459,18 @@ data class StationCamera(
 
             fun extents(c: StationCamera): DoubleArray? {
                 val m = c.viewProjection(w, h)
-                var x0 = 1e9; var x1 = -1e9; var y0 = 1e9; var y1 = -1e9
+                var x0 = 1e9
+                var x1 = -1e9
+                var y0 = 1e9
+                var y1 = -1e9
                 for (pt in hull) {
                     val p = project(m, pt[0].toFloat(), pt[1].toFloat(), pt[2].toFloat(), w, h) ?: return null
                     val nx = (p[0] / w * 2f - 1f).toDouble()
                     val ny = (1f - p[1] / h * 2f).toDouble()
-                    x0 = min(x0, nx); x1 = max(x1, nx)
-                    y0 = min(y0, ny); y1 = max(y1, ny)
+                    x0 = min(x0, nx)
+                    x1 = max(x1, nx)
+                    y0 = min(y0, ny)
+                    y1 = max(y1, ny)
                 }
                 return doubleArrayOf(x0, x1, y0, y1)
             }
@@ -459,10 +549,22 @@ data class StationCamera(
             return out
         }
 
-        /** A camera that shows a box of world points (minX, minY, minZ, maxX, maxY, maxZ) whole, keeping yaw and pitch. */
-        fun framing(box: DoubleArray, aspect: Double, yaw: Double, pitch: Double, fovDeg: Double = 45.0): StationCamera {
-            val cx = (box[0] + box[3]) / 2; val cy = (box[1] + box[4]) / 2; val cz = (box[2] + box[5]) / 2
-            val dx = box[3] - box[0]; val dy = box[4] - box[1]; val dz = box[5] - box[2]
+        /**
+         * A camera that shows a box of world points (minX, minY, minZ, maxX, maxY, maxZ) whole, keeping yaw and pitch.
+         */
+        fun framing(
+            box: DoubleArray,
+            aspect: Double,
+            yaw: Double,
+            pitch: Double,
+            fovDeg: Double = 45.0,
+        ): StationCamera {
+            val cx = (box[0] + box[3]) / 2
+            val cy = (box[1] + box[4]) / 2
+            val cz = (box[2] + box[5]) / 2
+            val dx = box[3] - box[0]
+            val dy = box[4] - box[1]
+            val dz = box[5] - box[2]
             val r = max(12.0, sqrt(dx * dx + dy * dy + dz * dz) / 2)
             val half = Math.toRadians(fovDeg) / 2
             val fit = min(half, kotlin.math.atan(tan(half) * min(1.0, aspect)))

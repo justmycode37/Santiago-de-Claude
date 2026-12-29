@@ -36,14 +36,15 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** A hardware keyboard on [AppearanceTuningSlider]: one key gesture saves once, and an interrupted one saves nothing. */
+/**
+ * A hardware keyboard on [AppearanceTuningSlider]: one key gesture saves once, and an interrupted one saves nothing.
+ */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AppearanceTuningSliderKeyTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var settings: Settings
@@ -55,8 +56,11 @@ class AppearanceTuningSliderKeyTest {
     private var showOne by mutableStateOf(true)
     private var open by mutableStateOf(true)
 
-    private val raw get() = host.get().getSharedPreferences("santiago.shared", Context.MODE_PRIVATE)
-    private val saved get() = GlassAppearance.decode(raw.getString(NATIVE_GLASS_APPEARANCE_KEY, null))
+    private val raw
+        get() = host.get().getSharedPreferences("santiago.shared", Context.MODE_PRIVATE)
+
+    private val saved
+        get() = GlassAppearance.decode(raw.getString(NATIVE_GLASS_APPEARANCE_KEY, null))
 
     @Before
     fun setup() {
@@ -75,20 +79,33 @@ class AppearanceTuningSliderKeyTest {
         host.get().setContent {
             SantiagoTheme("en", false) {
                 Column {
-                    if (showOne) AppearanceTuningSlider(
-                        label = "One",
-                        line = TuningLine.Frost,
-                        value = one,
-                        onPreview = { calls += "preview one ${tuningPercent(it)}"; one = it },
-                        onCommit = { calls += "commit one ${tuningPercent(it)}"; one = it },
-                        onCancel = { calls += "cancel one" },
-                    )
+                    if (showOne)
+                        AppearanceTuningSlider(
+                            label = "One",
+                            line = TuningLine.Frost,
+                            value = one,
+                            onPreview = {
+                                calls += "preview one ${tuningPercent(it)}"
+                                one = it
+                            },
+                            onCommit = {
+                                calls += "commit one ${tuningPercent(it)}"
+                                one = it
+                            },
+                            onCancel = { calls += "cancel one" },
+                        )
                     AppearanceTuningSlider(
                         label = "Two",
                         line = TuningLine.Tint,
                         value = two,
-                        onPreview = { calls += "preview two ${tuningPercent(it)}"; two = it },
-                        onCommit = { calls += "commit two ${tuningPercent(it)}"; two = it },
+                        onPreview = {
+                            calls += "preview two ${tuningPercent(it)}"
+                            two = it
+                        },
+                        onCommit = {
+                            calls += "commit two ${tuningPercent(it)}"
+                            two = it
+                        },
                         onCancel = { calls += "cancel two" },
                     )
                 }
@@ -103,7 +120,9 @@ class AppearanceTuningSliderKeyTest {
     }
 
     private fun slider(name: String) =
-        ui.onNode(hasContentDescription(name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+        ui.onNode(
+            hasContentDescription(name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
+        )
 
     private fun keys(block: KeyInjectionScope.() -> Unit) {
         ui.onRoot().performKeyInput(block)
@@ -115,7 +134,8 @@ class AppearanceTuningSliderKeyTest {
         ui.waitForIdle()
     }
 
-    private val ends get() = calls.filterNot { it.startsWith("preview") }
+    private val ends
+        get() = calls.filterNot { it.startsWith("preview") }
 
     @Test
     fun aHeldKeyPreviewsEveryRepeatAndSavesOnceOnRelease() {
@@ -128,14 +148,21 @@ class AppearanceTuningSliderKeyTest {
 
         keys { keyUp(Key.DirectionRight) }
         assertEquals(listOf("commit one ${tuningPercent(one)}"), ends)
-        assertEquals("What was shown last is what gets saved", calls[calls.lastIndex - 1].substringAfterLast(' '), calls.last().substringAfterLast(' '))
+        assertEquals(
+            "What was shown last is what gets saved",
+            calls[calls.lastIndex - 1].substringAfterLast(' '),
+            calls.last().substringAfterLast(' '),
+        )
     }
 
     @Test
     fun aPressReleasedBeforeTheNextFrameStillSavesWhatItShowed() {
         showPair()
         focus("One")
-        keys { keyDown(Key.DirectionRight); keyUp(Key.DirectionRight) }
+        keys {
+            keyDown(Key.DirectionRight)
+            keyUp(Key.DirectionRight)
+        }
         assertEquals(listOf("preview one 51", "commit one 51"), calls)
         assertEquals(0.51f, one, 0.0001f)
     }
@@ -157,7 +184,10 @@ class AppearanceTuningSliderKeyTest {
         showPair()
         focus("One")
         keys { keyDown(Key.DirectionRight) }
-        keys { keyDown(Key.Tab); keyUp(Key.Tab) }
+        keys {
+            keyDown(Key.Tab)
+            keyUp(Key.Tab)
+        }
         slider("Two").assertIsFocused()
         assertEquals(listOf("cancel one"), ends)
 
@@ -226,10 +256,14 @@ class AppearanceTuningSliderKeyTest {
             SantiagoTheme("en", false) {
                 ProvideLiquidGlassPreference(settings, LiquidGlassPolicy(highContrastActive = false)) {
                     val overlay = rememberAppearanceOverlay(open, reducedMotion = false)
-                    AppearanceEditorHost(overlay, settings, onClose = {
-                        settings.previewGlassAppearance(null)
-                        open = false
-                    })
+                    AppearanceEditorHost(
+                        overlay,
+                        settings,
+                        onClose = {
+                            settings.previewGlassAppearance(null)
+                            open = false
+                        },
+                    )
                 }
             }
         }

@@ -2,7 +2,9 @@ import SwiftUI
 
 extension View {
     /// Tells the journeys when the app comes back and goes away, and ends the trip once its page is left. (Links to shared ones: `AppRouter`.)
-    func journeyLinks() -> some View { modifier(JourneyLinks()) }
+    func journeyLinks() -> some View {
+        modifier(JourneyLinks())
+    }
 }
 
 private struct JourneyLinks: ViewModifier {
@@ -13,7 +15,8 @@ private struct JourneyLinks: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: scene) { _, phase in
-                if phase == .active { Task { await store.returned() } } else if phase == .background { store.keepCopy() }
+                if phase == .active { Task { await store.returned() } }
+                else if phase == .background { store.keepCopy() }
             }
             .onChange(of: app.paths) { old, now in if old.isLeft(in: now, \.isTrip) { left() } }
     }
@@ -31,7 +34,10 @@ private struct JourneyLinks: ViewModifier {
 /// It stands on the sheet, which is glass itself: filled, not glass. A tap puts it away.
 struct JourneyNoticeBar: View {
     let text: String
+    /// As wide as there is room, beside another one that is.
+    var isWide = false
     let onTap: () -> Void
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         Button(action: onTap) {
@@ -40,8 +46,9 @@ struct JourneyNoticeBar: View {
                 .multilineTextAlignment(.leading)
                 .wholeText()
                 .foregroundStyle(Palette.onAccent)
-                .padding(.horizontal, 18)
+                .padding(.horizontal, isWide || size.isAccessibilitySize ? 16 : 18)
                 .padding(.vertical, 13)
+                .frame(maxWidth: isWide || size.isAccessibilitySize ? .infinity : nil, alignment: .leading)
                 .background(Palette.accent, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(PressFade())

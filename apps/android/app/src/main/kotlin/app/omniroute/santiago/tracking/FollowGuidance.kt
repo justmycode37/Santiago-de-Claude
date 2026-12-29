@@ -2,10 +2,13 @@ package app.omniroute.santiago.tracking
 
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.board.isPlatformChanged
 import app.omniroute.santiago.i18n.instructionTranslation
-import app.omniroute.santiago.journeys.delay
 import app.omniroute.santiago.journeys.formatArriveStepText
 import app.omniroute.santiago.journeys.formatQuaySide
+import app.omniroute.santiago.journeys.minutesFromSchedule
+import app.omniroute.santiago.journeys.shownArr
+import app.omniroute.santiago.journeys.shownMinutes
 import app.omniroute.santiago.transfers.PLATFORM_CHANGED
 import app.omniroute.santiago.transfers.directionsUnavailable
 import kante.v1.RideLeg
@@ -17,7 +20,11 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** Resting height band of [FollowSheet] inside `MapSheet` (low peek, mid half/third, full/tablet). */
-internal enum class FollowDetentMode { PEEK, MID, FULL }
+internal enum class FollowDetentMode {
+    PEEK,
+    MID,
+    FULL,
+}
 
 internal data class FollowLayoutPolicy(
     val detent: FollowDetentMode,
@@ -28,9 +35,9 @@ internal data class FollowLayoutPolicy(
     /** Readable max column width on wide/tablet surfaces (`null` fills 100%, e.g. 425dp side sheet). */
     val maxContentWidth: Dp?,
     /**
-     * Scroll the top guidance block together with the body above the pinned footer on compact heights
-     * (mid detent, short landscape, or tall fonts) so next-step context and onward route are never
-     * trapped in a tiny clipped viewport.
+     * Scroll the top guidance block together with the body above the pinned footer on compact heights (mid detent,
+     * short landscape, or tall fonts) so next-step context and onward route are never trapped in a tiny clipped
+     * viewport.
      */
     val scrollHeaderWithBody: Boolean = false,
 )
@@ -43,23 +50,22 @@ internal fun computeFollowLayoutPolicy(
     boundedHeight: Boolean = maxHeightDp.isFinite(),
 ): FollowLayoutPolicy {
     val scale = fontScale.coerceAtLeast(1f)
-    val detent = when {
-        !boundedHeight -> FollowDetentMode.FULL
-        maxHeightDp < 156f -> FollowDetentMode.PEEK
-        maxHeightDp <= 340f -> FollowDetentMode.MID
-        else -> FollowDetentMode.FULL
-    }
-    val pinFooter = when {
-        !boundedHeight -> false
-        detent == FollowDetentMode.PEEK -> false
-        detent == FollowDetentMode.MID -> maxHeightDp >= 205f && scale < 1.3f
-        else -> !(scale >= 1.3f && maxHeightDp < 460f)
-    }
-    val scrollHeaderWithBody = pinFooter && (
-        detent == FollowDetentMode.MID ||
-            maxHeightDp < 460f ||
-            (scale >= 1.3f && maxHeightDp < 620f)
-        )
+    val detent =
+        when {
+            !boundedHeight -> FollowDetentMode.FULL
+            maxHeightDp < 156f -> FollowDetentMode.PEEK
+            maxHeightDp <= 340f -> FollowDetentMode.MID
+            else -> FollowDetentMode.FULL
+        }
+    val pinFooter =
+        when {
+            !boundedHeight -> false
+            detent == FollowDetentMode.PEEK -> false
+            detent == FollowDetentMode.MID -> maxHeightDp >= 205f && scale < 1.3f
+            else -> !(scale >= 1.3f && maxHeightDp < 460f)
+        }
+    val scrollHeaderWithBody =
+        pinFooter && (detent == FollowDetentMode.MID || maxHeightDp < 460f || (scale >= 1.3f && maxHeightDp < 620f))
     val showPeekAction = detent == FollowDetentMode.PEEK && (hasUrgentHeaderAction || scale < 1.35f)
     val maxContentWidth = if (maxWidthDp.isFinite() && maxWidthDp >= 640f) 560.dp else null
     return FollowLayoutPolicy(
@@ -71,14 +77,28 @@ internal fun computeFollowLayoutPolicy(
     )
 }
 
-/** Run-or-wait spare indicator matching `apps/web/src/live.ts` `runOrWait()` & `apps/web/src/app/live-line.ts` `hurry()`. */
-internal enum class HurryLevel { OK, TIGHT, LATE }
+/**
+ * Run-or-wait spare indicator matching `apps/web/src/live.ts` `runOrWait()` & `apps/web/src/app/live-line.ts`
+ * `hurry()`.
+ */
+internal enum class HurryLevel {
+    OK,
+    TIGHT,
+    LATE,
+}
 
 internal data class HurryCue(val text: String, val level: HurryLevel)
 
 /**
- * Offline-safe word & template resolver for web dictionary keys (`shared/i18n/{de,fr,it}.json`)
- * that may also be queried before asset bundles mount in cold-start or JVM tests.
+ * The name of a start or destination as it is read: one the app gave itself stays English where it is kept
+ * (Place.displayName).
+ */
+internal fun shownName(name: String, tr: (String) -> String): String =
+    if (name in setOf("Your location", "Dropped pin", "Map centre", "Start of hike", "End of hike")) tr(name) else name
+
+/**
+ * Offline-safe word & template resolver for web dictionary keys (`shared/i18n/{de,fr,it}.json`) that may also be
+ * queried before asset bundles mount in cold-start or JVM tests.
  */
 internal fun followWord(english: String, language: String, tr: (String) -> String): String {
     val resolved = tr(english)
@@ -86,66 +106,197 @@ internal fun followWord(english: String, language: String, tr: (String) -> Strin
     val code = language.lowercase().substringBefore('-').substringBefore('_')
     if (code !in setOf("de", "fr", "it")) return english
     return when (english) {
-        "Replan" -> when (code) { "de" -> "Neu planen"; "fr" -> "Replanifier"; else -> "Ripianifica" }
-        "Get off at" -> when (code) { "de" -> "Aussteigen in"; "fr" -> "Descendre à"; else -> "Scendere a" }
-        "Stay on board" -> when (code) { "de" -> "Im Fahrzeug bleiben"; "fr" -> "Rester à bord"; else -> "Restare a bordo" }
-        "Live times" -> when (code) { "de" -> "Echtzeit"; "fr" -> "Horaires en temps réel"; else -> "Orari in tempo reale" }
-        "Timetable" -> when (code) { "de" -> "Fahrplan"; "fr" -> "Horaire"; else -> "Orario" }
-        "AR" -> when (code) { "fr" -> "RA"; else -> "AR" }
-        "AR camera" -> when (code) { "de" -> "AR-Kamera"; "fr" -> "Caméra RA"; else -> "Fotocamera AR" }
-        "Sector" -> when (code) { "de" -> "Sektor"; "fr" -> "Secteur"; else -> "Settore" }
-        "Sectors" -> when (code) { "de" -> "Sektoren"; "fr" -> "Secteurs"; else -> "Settori" }
-        "stop" -> when (code) { "de" -> "Halt"; "fr" -> "arrêt"; else -> "fermata" }
-        "stops" -> when (code) { "de" -> "Halte"; "fr" -> "arrêts"; else -> "fermate" }
-        "Destination" -> when (code) { "de" -> "Ziel"; "fr" -> "Destination"; else -> "Destinazione" }
-        "Stop guidance" -> when (code) { "de" -> "Navigation beenden"; "fr" -> "Arrêter le guidage"; else -> "Termina la navigazione" }
-        "Recenter" -> when (code) { "de" -> "Zentrieren"; "fr" -> "Recentrer"; else -> "Centra" }
-        "Reroute" -> when (code) { "de" -> "Neu routen"; "fr" -> "Recalculer"; else -> "Ricalcola" }
-        "Details" -> when (code) { "de" -> "Details"; "fr" -> "Détails"; else -> "Dettagli" }
-        "Then" -> when (code) { "de" -> "Dann"; "fr" -> "Ensuite"; else -> "Poi" }
-        "Starts" -> when (code) { "de" -> "Beginnt"; "fr" -> "Commence"; else -> "Inizia" }
-        "Live" -> when (code) { "de" -> "Live"; "fr" -> "En direct"; else -> "In tempo reale" }
-        "Estimated position" -> when (code) { "de" -> "Geschätzte Position"; "fr" -> "Position estimée"; else -> "Posizione stimata" }
-        "Following by GPS" -> when (code) { "de" -> "Begleitung per GPS"; "fr" -> "Suivi par GPS"; else -> "Seguito tramite GPS" }
-        "Using planned times" -> when (code) { "de" -> "Nach Fahrplan"; "fr" -> "D’après les horaires prévus"; else -> "In base all’orario previsto" }
-        "Cancelled" -> when (code) { "de" -> "Fällt aus"; "fr" -> "Supprimé"; else -> "Soppresso" }
-        "Step-free" -> when (code) { "de" -> "Stufenlos"; "fr" -> "Sans marches"; else -> "Senza gradini" }
-        "Hide directions" -> when (code) { "de" -> "Anweisungen ausblenden"; "fr" -> "Masquer l’itinéraire"; else -> "Nascondi indicazioni" }
-        "Walking directions ({1})" -> when (code) {
-            "de" -> "Wegbeschreibung ({1})"
-            "fr" -> "Itinéraire à pied ({1})"
-            else -> "Indicazioni a piedi ({1})"
-        }
-        "Hurry: about {1} min short" -> when (code) {
-            "de" -> "Beeilung: rund {1} min zu knapp"
-            "fr" -> "Se dépêcher : il manque environ {1} min"
-            else -> "Fretta: mancano circa {1} min"
-        }
-        "Hurry: {1} to spare" -> when (code) {
-            "de" -> "Beeilung: {1} Reserve"
-            "fr" -> "Se dépêcher : {1} de marge"
-            else -> "Fretta: {1} di margine"
-        }
-        "less than {1} min" -> when (code) {
-            "de" -> "weniger als {1} min"
-            "fr" -> "moins de {1} min"
-            else -> "meno di {1} min"
-        }
-        "{1} min to spare" -> when (code) {
-            "de" -> "{1} min Reserve"
-            "fr" -> "{1} min de marge"
-            else -> "{1} min di margine"
-        }
-        "({1} min later)" -> when (code) {
-            "de" -> "({1} min später)"
-            "fr" -> "({1} min plus tard)"
-            else -> "({1} min più tardi)"
-        }
-        "({1} min earlier)" -> when (code) {
-            "de" -> "({1} min früher)"
-            "fr" -> "({1} min plus tôt)"
-            else -> "({1} min prima)"
-        }
+        "Replan" ->
+            when (code) {
+                "de" -> "Neu planen"
+                "fr" -> "Replanifier"
+                else -> "Ripianifica"
+            }
+        "Get off at" ->
+            when (code) {
+                "de" -> "Aussteigen in"
+                "fr" -> "Descendre à"
+                else -> "Scendere a"
+            }
+        "Stay on board" ->
+            when (code) {
+                "de" -> "Im Fahrzeug bleiben"
+                "fr" -> "Rester à bord"
+                else -> "Restare a bordo"
+            }
+        "Live times" ->
+            when (code) {
+                "de" -> "Echtzeit"
+                "fr" -> "Horaires en temps réel"
+                else -> "Orari in tempo reale"
+            }
+        "Timetable" ->
+            when (code) {
+                "de" -> "Fahrplan"
+                "fr" -> "Horaire"
+                else -> "Orario"
+            }
+        "AR" ->
+            when (code) {
+                "fr" -> "RA"
+                else -> "AR"
+            }
+        "AR camera" ->
+            when (code) {
+                "de" -> "AR-Kamera"
+                "fr" -> "Caméra RA"
+                else -> "Fotocamera AR"
+            }
+        "Sector" ->
+            when (code) {
+                "de" -> "Sektor"
+                "fr" -> "Secteur"
+                else -> "Settore"
+            }
+        "Sectors" ->
+            when (code) {
+                "de" -> "Sektoren"
+                "fr" -> "Secteurs"
+                else -> "Settori"
+            }
+        "stop" ->
+            when (code) {
+                "de" -> "Halt"
+                "fr" -> "arrêt"
+                else -> "fermata"
+            }
+        "stops" ->
+            when (code) {
+                "de" -> "Halte"
+                "fr" -> "arrêts"
+                else -> "fermate"
+            }
+        "Destination" ->
+            when (code) {
+                "de" -> "Ziel"
+                "fr" -> "Destination"
+                else -> "Destinazione"
+            }
+        "Stop guidance" ->
+            when (code) {
+                "de" -> "Navigation beenden"
+                "fr" -> "Arrêter le guidage"
+                else -> "Termina la navigazione"
+            }
+        "Recenter" ->
+            when (code) {
+                "de" -> "Zentrieren"
+                "fr" -> "Recentrer"
+                else -> "Centra"
+            }
+        "Reroute" ->
+            when (code) {
+                "de" -> "Neu routen"
+                "fr" -> "Recalculer"
+                else -> "Ricalcola"
+            }
+        "Details" ->
+            when (code) {
+                "de" -> "Details"
+                "fr" -> "Détails"
+                else -> "Dettagli"
+            }
+        "Then" ->
+            when (code) {
+                "de" -> "Dann"
+                "fr" -> "Ensuite"
+                else -> "Poi"
+            }
+        "Starts" ->
+            when (code) {
+                "de" -> "Beginnt"
+                "fr" -> "Commence"
+                else -> "Inizia"
+            }
+        "Live" ->
+            when (code) {
+                "de" -> "Live"
+                "fr" -> "En direct"
+                else -> "In tempo reale"
+            }
+        "Estimated position" ->
+            when (code) {
+                "de" -> "Geschätzte Position"
+                "fr" -> "Position estimée"
+                else -> "Posizione stimata"
+            }
+        "Following by GPS" ->
+            when (code) {
+                "de" -> "Begleitung per GPS"
+                "fr" -> "Suivi par GPS"
+                else -> "Seguito tramite GPS"
+            }
+        "Using planned times" ->
+            when (code) {
+                "de" -> "Nach Fahrplan"
+                "fr" -> "D’après les horaires prévus"
+                else -> "In base all’orario previsto"
+            }
+        "Cancelled" ->
+            when (code) {
+                "de" -> "Fällt aus"
+                "fr" -> "Supprimé"
+                else -> "Soppresso"
+            }
+        "Step-free" ->
+            when (code) {
+                "de" -> "Stufenlos"
+                "fr" -> "Sans marches"
+                else -> "Senza gradini"
+            }
+        "Hide directions" ->
+            when (code) {
+                "de" -> "Anweisungen ausblenden"
+                "fr" -> "Masquer l’itinéraire"
+                else -> "Nascondi indicazioni"
+            }
+        "Walking directions ({1})" ->
+            when (code) {
+                "de" -> "Wegbeschreibung ({1})"
+                "fr" -> "Itinéraire à pied ({1})"
+                else -> "Indicazioni a piedi ({1})"
+            }
+        "Hurry: about {1} min short" ->
+            when (code) {
+                "de" -> "Beeilung: rund {1} min zu knapp"
+                "fr" -> "Se dépêcher : il manque environ {1} min"
+                else -> "Fretta: mancano circa {1} min"
+            }
+        "Hurry: {1} to spare" ->
+            when (code) {
+                "de" -> "Beeilung: {1} Reserve"
+                "fr" -> "Se dépêcher : {1} de marge"
+                else -> "Fretta: {1} di margine"
+            }
+        "less than {1} min" ->
+            when (code) {
+                "de" -> "weniger als {1} min"
+                "fr" -> "moins de {1} min"
+                else -> "meno di {1} min"
+            }
+        "{1} min to spare" ->
+            when (code) {
+                "de" -> "{1} min Reserve"
+                "fr" -> "{1} min de marge"
+                else -> "{1} min di margine"
+            }
+        "({1} min later)" ->
+            when (code) {
+                "de" -> "({1} min später)"
+                "fr" -> "({1} min plus tard)"
+                else -> "({1} min più tardi)"
+            }
+        "({1} min earlier)" ->
+            when (code) {
+                "de" -> "({1} min früher)"
+                "fr" -> "({1} min plus tôt)"
+                else -> "({1} min prima)"
+            }
         else -> english
     }
 }
@@ -162,8 +313,8 @@ internal fun followPhrase(
 }
 
 /**
- * Short visual label for the Stop guidance pill button, avoiding the web dictionary's
- * transit-stop noun `"Stop"` ("Haltestelle" / "Arrêt" / "Fermata"), matching `vehicle-follow.ts`.
+ * Short visual label for the Stop guidance pill button, avoiding the web dictionary's transit-stop noun `"Stop"`
+ * ("Haltestelle" / "Arrêt" / "Fermata"), matching `vehicle-follow.ts`.
  */
 internal fun followStopLabel(language: String, tr: (String) -> String): String =
     when (language.lowercase().substringBefore('-').substringBefore('_')) {
@@ -183,7 +334,9 @@ internal fun localizeWalkInstruction(
     tr: (String) -> String,
 ): String {
     if (raw.isBlank()) return ""
-    instructionTranslation(raw, language)?.let { return it }
+    instructionTranslation(raw, language)?.let {
+        return it
+    }
     val arrive = formatArriveStepText(raw, language, tr)
     if (arrive != raw) return arrive
     return tr(raw)
@@ -191,10 +344,13 @@ internal fun localizeWalkInstruction(
 
 internal fun FollowState.needsRerouteAction(): Boolean {
     if (arrived) return false
-    val currentUnavailable = journey.legsList.getOrNull(legIndex)?.let {
-        it.hasRide() && !journey.availableRide(legIndex)
-    } == true
-    return offRoute || missedLeg != null || currentUnavailable ||
+    val currentUnavailable =
+        journey.legsList.getOrNull(legIndex)?.let {
+            it.hasRide() && !journey.availableRide(legIndex)
+        } == true
+    return offRoute ||
+        missedLeg != null ||
+        currentUnavailable ||
         FollowNotice.CANCELLED in notices ||
         FollowNotice.STOP_SKIPPED in notices ||
         FollowNotice.CHANGE_TOO_TIGHT in notices ||
@@ -217,8 +373,7 @@ internal fun computeHurryCue(
     if (leftM < 30) return null
     val leftS = (nextDepMs - nowMs) / 1000.0
     if (leftS <= -30.0 || leftS > 20 * 60.0) return null
-    val walkS = state.legEndMs?.takeIf { it > nowMs }?.let { (it - nowMs) / 1000.0 }
-        ?: (leftM / (4.7 / 3.6))
+    val walkS = state.legEndMs?.takeIf { it > nowMs }?.let { (it - nowMs) / 1000.0 } ?: (leftM / (4.7 / 3.6))
     val spareS = leftS - walkS
     return when {
         spareS < 0.0 -> {
@@ -230,11 +385,12 @@ internal fun computeHurryCue(
         }
         spareS < 180.0 -> {
             val m = floor(spareS / 60.0).toInt()
-            val amount = if (m < 1) {
-                followPhrase("less than {1} min", language, tr, 1)
-            } else {
-                "$m ${tr("min")}"
-            }
+            val amount =
+                if (m < 1) {
+                    followPhrase("less than {1} min", language, tr, 1)
+                } else {
+                    "$m ${tr("min")}"
+                }
             HurryCue(
                 text = followPhrase("Hurry: {1} to spare", language, tr, amount),
                 level = HurryLevel.TIGHT,
@@ -325,12 +481,8 @@ internal sealed interface GuidanceHeadline {
     }
 }
 
-private fun callDelayMin(call: StopCall, boarding: Boolean): Int {
-    call.delay(boarding)?.let { return it }
-    val live = if (boarding) call.depMs() else call.arrMs()
-    val aimed = if (boarding) call.aimedDepMs() else call.aimedArrMs()
-    return if (live != null && aimed != null) ((live - aimed) / 60_000.0).roundToInt() else 0
-}
+internal val FollowState.arrivalDelayMin: Int
+    get() = if (arrivalMs != null && journey.arr > 0) shownMinutes(journey.shownArr, (arrivalMs / 1000).toInt()) else 0
 
 internal fun buildGuidanceHeadline(
     state: FollowState,
@@ -342,12 +494,9 @@ internal fun buildGuidanceHeadline(
     val leg = legs.getOrNull(state.legIndex)
 
     if (state.arrived) {
-        val dest = state.to.ifBlank { followWord("Destination", language, tr) }
+        val dest = shownName(state.to, tr).ifBlank { followWord("Destination", language, tr) }
         val arrClock = state.arrivalMs?.let(FollowText::clock)
-        val arrDelay = if (state.arrivalMs != null && state.journey.arr > 0) {
-            ((state.arrivalMs - secs(state.journey.arr)) / 60_000.0).roundToInt()
-        } else 0
-        return GuidanceHeadline.Arrived(dest, arrClock, arrDelay)
+        return GuidanceHeadline.Arrived(dest, arrClock, state.arrivalDelayMin)
     }
 
     // Disruption / replan-needed cue (when no RideOffer has superseded OTHER_VEHICLE).
@@ -370,8 +519,8 @@ internal fun buildGuidanceHeadline(
         )
     }
     if (FollowNotice.CANCELLED in state.notices) {
-        val cancelledRide = legs.drop(state.legIndex.coerceAtLeast(0))
-            .firstOrNull { it.hasRide() && it.ride.cancelled }?.ride
+        val cancelledRide =
+            legs.drop(state.legIndex.coerceAtLeast(0)).firstOrNull { it.hasRide() && it.ride.cancelled }?.ride
         return GuidanceHeadline.Disruption(
             title = tr("A ride on this journey is cancelled."),
             detail = cancelledRide?.headsign?.takeIf { it.isNotBlank() },
@@ -381,8 +530,9 @@ internal fun buildGuidanceHeadline(
     }
     val currentRideUnavailable = leg != null && leg.hasRide() && !state.journey.availableRide(state.legIndex)
     if (currentRideUnavailable || FollowNotice.STOP_SKIPPED in state.notices) {
-        val skippedRide = leg?.takeIf { it.hasRide() }?.ride
-            ?: legs.drop(state.legIndex.coerceAtLeast(0)).firstOrNull { it.hasRide() }?.ride
+        val skippedRide =
+            leg?.takeIf { it.hasRide() }?.ride
+                ?: legs.drop(state.legIndex.coerceAtLeast(0)).firstOrNull { it.hasRide() }?.ride
         return GuidanceHeadline.Disruption(
             title = tr("This stop or journey is no longer available."),
             detail = null,
@@ -414,11 +564,12 @@ internal fun buildGuidanceHeadline(
         if (state.onBoard) {
             val exitIdx = state.journey.exitIndex(state.legIndex)
             val exitRide = state.journey.getLegs(exitIdx).ride
-            val exitArrMs = if (exitIdx == state.legIndex) {
-                state.legEndMs ?: exitRide.to.arrMs()
-            } else {
-                exitRide.to.arrMs()
-            }
+            val exitArrMs =
+                if (exitIdx == state.legIndex) {
+                    state.legEndMs ?: exitRide.to.arrMs()
+                } else {
+                    exitRide.to.arrMs()
+                }
             return GuidanceHeadline.OnBoardRide(
                 legIndex = state.legIndex,
                 ride = r,
@@ -426,7 +577,7 @@ internal fun buildGuidanceHeadline(
                 getOffNext = state.getOffNext,
                 exitStation = exitRide.to.quay.stationName,
                 exitClock = exitArrMs?.let(FollowText::clock),
-                exitDelayMin = callDelayMin(exitRide.to, boarding = false),
+                exitDelayMin = exitRide.to.minutesFromSchedule(boarding = false) ?: 0,
                 stopsToGo = state.stopsToGo,
                 nextStop = state.nextStop,
                 nextStopClock = state.nextStopAtMs?.let(FollowText::clock),
@@ -435,26 +586,30 @@ internal fun buildGuidanceHeadline(
         } else {
             val depMs = state.nextDepMs ?: r.from.depMs()
             val quay = r.from.quay
-            val changedFrom = r.from.plannedLabel.takeIf {
-                r.from.hasPlannedLabel() && it.isNotBlank() && it != quay.label
-            }
-            val sectors = quay.sectors.trim().takeIf { it.isNotEmpty() }?.let { raw ->
-                val single = raw.count { it.isLetterOrDigit() } == 1
-                "${followWord(if (single) "Sector" else "Sectors", language, tr)} $raw"
-            }
-            val side = if (quay.hasSide()) {
-                formatQuaySide(quay.side, language, tr).takeIf { it.isNotBlank() }
-            } else null
+            val changedFrom = r.from.plannedLabel.takeIf { isPlatformChanged(quay.label, it) }
+            val sectors =
+                quay.sectors
+                    .trim()
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { raw ->
+                        val single = raw.count { it.isLetterOrDigit() } == 1
+                        "${followWord(if (single) "Sector" else "Sectors", language, tr)} $raw"
+                    }
+            val side =
+                if (quay.hasSide()) {
+                    formatQuaySide(quay.side, language, tr).takeIf { it.isNotBlank() }
+                } else null
             val firstStopSkipped = (r.intermediateList.firstOrNull() ?: r.to).skipped
-            val thenStop = r.towards.takeIf { !firstStopSkipped && it.isNotBlank() }
-                ?: r.intermediateList.firstOrNull { !it.skipped }?.quay?.stationName
+            val thenStop =
+                r.towards.takeIf { !firstStopSkipped && it.isNotBlank() }
+                    ?: r.intermediateList.firstOrNull { !it.skipped }?.quay?.stationName
             return GuidanceHeadline.WaitingForRide(
                 legIndex = state.legIndex,
                 ride = r,
                 stationName = quay.stationName,
                 depClock = depMs?.let(FollowText::clock),
                 inMinutes = depMs?.let { FollowText.inMinutes(it, nowMs, tr) },
-                delayMin = callDelayMin(r.from, boarding = true),
+                delayMin = r.from.minutesFromSchedule(boarding = true) ?: 0,
                 platformChangedFrom = changedFrom,
                 sectorsLabel = sectors,
                 sideText = side,
@@ -466,33 +621,42 @@ internal fun buildGuidanceHeadline(
     // Walking / changing on foot (or empty leg list fallback)
     val walk = leg?.takeIf { it.hasWalk() }?.walk
     val unavail = walk?.directionsUnavailable == true
-    val platAlert = unavail && state.journey.alertsList.any {
-        it.hasLeg() && it.leg == state.legIndex && it.text == PLATFORM_CHANGED
-    }
+    val platAlert =
+        unavail &&
+            state.journey.alertsList.any {
+                it.hasLeg() && it.leg == state.legIndex && it.text == PLATFORM_CHANGED
+            }
     val nextRide = legs.drop(state.legIndex + 1).firstOrNull { it.hasRide() }?.ride
     val isChange = nextRide != null && state.legIndex > 0 && legs[state.legIndex - 1].hasRide()
-    val targetName = when {
-        nextRide != null -> nextRide.from.quay.stationName
-        else -> state.to.ifBlank { walk?.to?.name.orEmpty() }.ifBlank { followWord("Destination", language, tr) }
-    }
-    val walkTitle = when {
-        unavail -> tr("Walking directions unavailable")
-        isChange -> "${tr("Change at")} $targetName"
-        else -> "${tr("Walk to")} $targetName"
-    }
+    val targetName =
+        when {
+            nextRide != null -> nextRide.from.quay.stationName
+            else ->
+                shownName(state.to, tr)
+                    .ifBlank { walk?.to?.name.orEmpty() }
+                    .ifBlank { followWord("Destination", language, tr) }
+        }
+    val walkTitle =
+        when {
+            unavail -> tr("Walking directions unavailable")
+            isChange -> "${tr("Change at")} $targetName"
+            else -> "${tr("Walk to")} $targetName"
+        }
     val g = state.walk?.takeUnless { unavail }
     val stepDist = g?.takeIf { it.distanceM in 1 until it.leftM }?.let { FollowText.distance(it.distanceM) }
-    val instruction = when {
-        unavail -> if (platAlert) tr(PLATFORM_CHANGED) else tr("Walking directions unavailable")
-        g != null -> localizeWalkInstruction(g.text, language, tr)
-        else -> walkTitle
-    }
+    val instruction =
+        when {
+            unavail -> if (platAlert) tr(PLATFORM_CHANGED) else tr("Walking directions unavailable")
+            g != null -> localizeWalkInstruction(g.text, language, tr)
+            else -> walkTitle
+        }
     val thenText = g?.then?.takeIf { it.isNotBlank() }?.let { localizeWalkInstruction(it, language, tr) }
-    val leftDist = when {
-        g != null && g.leftM > 0 -> FollowText.distance(g.leftM)
-        !unavail && walk != null && walk.distanceM > 0 -> FollowText.distance(walk.distanceM)
-        else -> null
-    }
+    val leftDist =
+        when {
+            g != null && g.leftM > 0 -> FollowText.distance(g.leftM)
+            !unavail && walk != null && walk.distanceM > 0 -> FollowText.distance(walk.distanceM)
+            else -> null
+        }
     val nextDepMs = state.nextDepMs ?: nextRide?.from?.depMs()
     return GuidanceHeadline.Walking(
         legIndex = state.legIndex,
@@ -508,7 +672,7 @@ internal fun buildGuidanceHeadline(
         nextCall = nextRide?.from,
         nextDepClock = nextDepMs?.let(FollowText::clock),
         nextInMinutes = nextDepMs?.let { FollowText.inMinutes(it, nowMs, tr) },
-        nextDelayMin = nextRide?.from?.let { callDelayMin(it, boarding = true) } ?: 0,
+        nextDelayMin = nextRide?.from?.minutesFromSchedule(boarding = true) ?: 0,
         hurry = computeHurryCue(state, nowMs, language, tr),
         directionsUnavailable = unavail,
         platformChangedAlert = platAlert,
@@ -530,17 +694,20 @@ internal fun buildStatusSummary(
 ): StatusSummary {
     val fresh = state.hasFreshTimes()
     val parts = ArrayList<String>(5)
-    parts += when {
-        state.gps -> followWord("Following by GPS", language, tr)
-        fresh -> followWord("Estimated position", language, tr)
-        else -> followWord("Using planned times", language, tr)
-    }
+    parts +=
+        when {
+            state.gps -> followWord("Following by GPS", language, tr)
+            fresh -> followWord("Estimated position", language, tr)
+            else -> followWord("Using planned times", language, tr)
+        }
     if (state.gps) state.accuracyM?.let { parts += "± ${it.toInt()} m" }
     if (state.rerouting) parts += tr("Rerouting…")
     when {
         state.offline -> parts += tr("No connection")
-        state.liveStale && state.liveAtMs != null -> parts += "${tr("Last live update")} ${FollowText.clock(state.liveAtMs)}"
-        fresh && state.liveAtMs != null -> parts += "${followWord("Live times", language, tr)} ${FollowText.clock(state.liveAtMs)}"
+        state.liveStale && state.liveAtMs != null ->
+            parts += "${tr("Last live update")} ${FollowText.clock(state.liveAtMs)}"
+        fresh && state.liveAtMs != null ->
+            parts += "${followWord("Live times", language, tr)} ${FollowText.clock(state.liveAtMs)}"
     }
     if (state.upcoming) {
         state.journey.legsList.firstOrNull()?.let { first ->
@@ -564,49 +731,60 @@ internal fun formatOfferArrivalText(
     tr: (String) -> String,
 ): String? {
     if (offer.journey.arr == 0) return null
-    val offerArrMs = secs(offer.journey.arr)
+    val offerArrMs = secs(offer.journey.shownArr)
     val base = "${tr("Arrival")} ${FollowText.clock(offerArrMs)}"
     val dtMin = currentArrivalMs?.let { ((offerArrMs - it) / 60_000.0).roundToInt() } ?: 0
-    val delta = when {
-        dtMin >= 1 -> " " + followPhrase("({1} min later)", language, tr, dtMin)
-        dtMin <= -1 -> " " + followPhrase("({1} min earlier)", language, tr, abs(dtMin))
-        else -> ""
-    }
+    val delta =
+        when {
+            dtMin >= 1 -> " " + followPhrase("({1} min later)", language, tr, dtMin)
+            dtMin <= -1 -> " " + followPhrase("({1} min earlier)", language, tr, abs(dtMin))
+            else -> ""
+        }
     return base + delta
 }
 
 /**
- * Key for discrete TalkBack polite announcements on guidance transitions.
- * Never changes on clock ticks or continuous metre updates so TalkBack is never spammed.
+ * Key for discrete TalkBack polite announcements on guidance transitions. Never changes on clock ticks or continuous
+ * metre updates so TalkBack is never spammed.
  */
-internal fun discreteAnnouncementKey(state: FollowState): String = when {
-    state.arrived -> "arrived"
-    state.offRoute -> "off_route"
-    state.missedLeg != null -> "missed:${state.missedLeg}"
-    state.getOffNext -> "alight_next:${state.legIndex}"
-    state.walk != null && state.journey.legsList.getOrNull(state.legIndex)?.hasWalk() == true ->
-        "walk:${state.legIndex}:${state.walk.stepIndex}"
-    state.onBoard -> "onboard:${state.legIndex}"
-    else -> "leg:${state.legIndex}"
-}
+internal fun discreteAnnouncementKey(state: FollowState): String =
+    when {
+        state.arrived -> "arrived"
+        state.offRoute -> "off_route"
+        state.missedLeg != null -> "missed:${state.missedLeg}"
+        state.getOffNext -> "alight_next:${state.legIndex}"
+        state.walk != null && state.journey.legsList.getOrNull(state.legIndex)?.hasWalk() == true ->
+            "walk:${state.legIndex}:${state.walk.stepIndex}"
+        state.onBoard -> "onboard:${state.legIndex}"
+        else -> "leg:${state.legIndex}"
+    }
 
 internal fun discreteAnnouncementText(
     state: FollowState,
     language: String,
     tr: (String) -> String,
-): String? = when {
-    state.arrived -> listOf(tr("Arrived"), state.to).filter { it.isNotBlank() }.joinToString(" · ")
-    state.offRoute -> tr("You are off the route.")
-    state.missedLeg != null -> tr("Your ride has left without you.")
-    state.getOffNext -> {
-        val exitIdx = state.journey.exitIndex(state.legIndex.coerceIn(0, max(0, state.journey.legsCount - 1)))
-        val exitStation = state.journey.legsList.getOrNull(exitIdx)?.takeIf { it.hasRide() }?.ride?.to?.quay?.stationName.orEmpty()
-        listOf(tr("Get off at the next stop"), exitStation).filter { it.isNotBlank() }.joinToString(" · ")
+): String? =
+    when {
+        state.arrived -> listOf(tr("Arrived"), shownName(state.to, tr)).filter { it.isNotBlank() }.joinToString(" · ")
+        state.offRoute -> tr("You are off the route.")
+        state.missedLeg != null -> tr("Your ride has left without you.")
+        state.getOffNext -> {
+            val exitIdx = state.journey.exitIndex(state.legIndex.coerceIn(0, max(0, state.journey.legsCount - 1)))
+            val exitStation =
+                state.journey.legsList
+                    .getOrNull(exitIdx)
+                    ?.takeIf { it.hasRide() }
+                    ?.ride
+                    ?.to
+                    ?.quay
+                    ?.stationName
+                    .orEmpty()
+            listOf(tr("Get off at the next stop"), exitStation).filter { it.isNotBlank() }.joinToString(" · ")
+        }
+        state.walk != null && state.journey.legsList.getOrNull(state.legIndex)?.hasWalk() == true -> {
+            val g = state.walk
+            val dir = localizeWalkInstruction(g.text, language, tr)
+            if (g.distanceM in 1 until g.leftM) "${FollowText.distance(g.distanceM)}: $dir" else dir
+        }
+        else -> null
     }
-    state.walk != null && state.journey.legsList.getOrNull(state.legIndex)?.hasWalk() == true -> {
-        val g = state.walk
-        val dir = localizeWalkInstruction(g.text, language, tr)
-        if (g.distanceM in 1 until g.leftM) "${FollowText.distance(g.distanceM)}: $dir" else dir
-    }
-    else -> null
-}

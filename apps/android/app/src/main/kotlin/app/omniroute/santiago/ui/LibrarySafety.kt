@@ -53,8 +53,8 @@ internal fun historyUndoRemainingMs(removed: RemovedRecent, now: Long): Long =
     (removed.removedAt + HISTORY_UNDO_TIMEOUT_MS - now).coerceIn(0L, HISTORY_UNDO_TIMEOUT_MS)
 
 /**
- * The removal is already saved; this only ends the Undo offer. The token lives in [Library] (ViewModel scope),
- * so screen changes, rotation and resizing keep the same Undo with the time it has left.
+ * The removal is already saved; this only ends the Undo offer. The token lives in [Library] (ViewModel scope), so
+ * screen changes, rotation and resizing keep the same Undo with the time it has left.
  */
 @Composable
 internal fun HistoryUndoExpiry(library: Library, now: () -> Long = System::currentTimeMillis) {
@@ -139,12 +139,16 @@ internal fun HistoryUndoBar(
     borderColor: Color = santiagoColors.hair,
     reducedMotion: Boolean = isReducedMotion,
 ) {
-    val enter = if (reducedMotion) fadeIn(tween(0)) else {
-        fadeIn(tween(150)) + slideInVertically(tween(220, easing = SantiagoMotion.SpringEasing)) { it / 2 }
-    }
-    val exit = if (reducedMotion) fadeOut(tween(0)) else {
-        fadeOut(tween(120)) + slideOutVertically(tween(160)) { it / 2 }
-    }
+    val enter =
+        if (reducedMotion) fadeIn(tween(0))
+        else {
+            fadeIn(tween(150)) + slideInVertically(tween(220, easing = SantiagoMotion.SpringEasing)) { it / 2 }
+        }
+    val exit =
+        if (reducedMotion) fadeOut(tween(0))
+        else {
+            fadeOut(tween(120)) + slideOutVertically(tween(160)) { it / 2 }
+        }
     AnimatedVisibility(
         visible = pending != null,
         enter = enter,
@@ -153,19 +157,17 @@ internal fun HistoryUndoBar(
     ) {
         val message = tr("Removed from history")
         Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { liveRegion = LiveRegionMode.Polite },
+            modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
             shape = RoundedCornerShape(16.dp),
             color = containerColor,
             shadowElevation = 8.dp,
             border = BorderStroke(0.75.dp, borderColor),
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -180,12 +182,12 @@ internal fun HistoryUndoBar(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Box(
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .widthIn(min = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(role = Role.Button, onClick = onUndo)
-                        .padding(horizontal = 12.dp),
+                    modifier =
+                        Modifier.heightIn(min = 48.dp)
+                            .widthIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(role = Role.Button, onClick = onUndo)
+                            .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -198,11 +200,11 @@ internal fun HistoryUndoBar(
                 }
                 val closeLabel = tr("Close")
                 Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable(role = Role.Button, onClick = onDismiss)
-                        .semantics { contentDescription = closeLabel },
+                    modifier =
+                        Modifier.size(48.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClick = onDismiss)
+                            .semantics { contentDescription = closeLabel },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(

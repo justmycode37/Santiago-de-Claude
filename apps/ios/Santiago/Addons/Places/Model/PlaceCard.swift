@@ -10,14 +10,25 @@ nonisolated enum PlaceCard {
         if x.f == "yes", !(ownWords(x).map(namesAPrice) ?? false) { tags.append(x.pr.map { "Fee \($0)" } ?? "Fee") }
         if x.f == "mixed" { tags.append("Partly free") } // a free and a paying toilet, by cabin or by time of day
         // w: getting to the place, tw: the toilet itself. Station toilets only say the second.
-        let wheelchair = ["yes": "Wheelchair accessible", "limited": "Partly wheelchair accessible", "no": "Not wheelchair accessible"]
+        let wheelchair = [
+            "yes": "Wheelchair accessible",
+            "limited": "Partly wheelchair accessible",
+            "no": "Not wheelchair accessible"
+        ]
         if let key = x.w ?? (x.tw != "yes" ? x.tw : nil), let text = wheelchair[key] { tags.append(text) }
         if x.tw == "yes" { tags.append("Wheelchair toilet") }
         if x.tw == "no", let w = x.w, w != "no" { tags.append("No wheelchair toilet") }
         if x.e != nil { tags.append("Eurokey") }
         if x.c != nil { tags.append("Baby changing") }
-        let access = ["customers": "Customers only", "private": "Private", "permit": "Permit needed", "key": "Key needed",
-                      "permissive": "Open to the public", "wheelchair": "Wheelchair users only", "unsure": "May be closed or locked"]
+        let access = [
+            "customers": "Customers only",
+            "private": "Private",
+            "permit": "Permit needed",
+            "key": "Key needed",
+            "permissive": "Open to the public",
+            "wheelchair": "Wheelchair users only",
+            "unsure": "May be closed or locked"
+        ]
         if let k = x.k, let text = access[k] { tags.append(text) }
         return tags
     }
@@ -25,17 +36,24 @@ nonisolated enum PlaceCard {
     /// What the fee is for, or where only some of it costs, how much. The card names a price once: at the top (`tags`), or here in the
     /// words of who runs the place, when these say more than the price at the top or another one.
     static func fee(_ x: MapPlaceDetails) -> String? {
-        ownWords(x) ?? (x.f == "mixed" && x.ft == nil ? x.pr.map { String(localized: "\($0) for some of the toilets") } : nil)
+        ownWords(x) ??
+            (x.f == "mixed" && x.ft == nil ? x.pr.map { String(localized: "\($0) for some of the toilets") } : nil)
     }
 
     /// The words of the city or the railway about the fee, from which the price was read (tools/build-toilets.mts); nil where they say
     /// no more than the short facts do: "Gebühr Fr. 1.-- oder Eurokey" beside "Fee CHF 1.00" and "Eurokey".
     private static func ownWords(_ x: MapPlaceDetails) -> String? {
-        guard let words = x.ft, x.f == "yes", let price = x.pr, price.hasPrefix("CHF "), let amount = Double(price.dropFirst(4)) else { return x.ft }
+        guard let words = x.ft, x.f == "yes", let price = x.pr, price.hasPrefix("CHF "),
+              let amount = Double(price.dropFirst(4)) else { return x.ft }
         let amounts = words.matches(of: #/\d+(?:[.,]\d+)?/#).map { Double($0.output.replacing(",", with: ".")) }
         guard amounts == [amount] else { return words }
         let rest = Set(words.lowercased().split { !$0.isLetter }.map(String.init))
-        let known = ["gebühr", "fr", "sfr", "chf", "franken", "oder"] + (x.e != nil ? ["mit", "eurokey", "gratis", "kostenlos"] : [])
+        let known = ["gebühr", "fr", "sfr", "chf", "franken", "oder"] + (x.e != nil ? [
+            "mit",
+            "eurokey",
+            "gratis",
+            "kostenlos"
+        ] : [])
         return rest.isSubset(of: known) ? nil : words
     }
 
@@ -68,8 +86,16 @@ extension MapPlace {
             if !tags.isEmpty { info[PlaceInfo.facts] = tags.joined(separator: "\n") }
         }
         if let s = PlaceCard.source(row.details, sources: sources) { info[PlaceInfo.source] = s }
-        return AppPlace(id: "place:\(id)", name: title, ownName: ownName, subtitle: row.name == nil ? row.details?.a : category.label,
-                        coordinate: coordinate, kind: .poi, symbol: PlaceGlyph.symbol(category.glyph),
-                        category: category.label, info: info.isEmpty ? nil : info)
+        return AppPlace(
+            id: "place:\(id)",
+            name: title,
+            ownName: ownName,
+            subtitle: row.name == nil ? row.details?.a : category.label,
+            coordinate: coordinate,
+            kind: .poi,
+            symbol: PlaceGlyph.symbol(category.glyph),
+            category: category.label,
+            info: info.isEmpty ? nil : info
+        )
     }
 }

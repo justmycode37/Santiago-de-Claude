@@ -7,22 +7,25 @@ import app.omniroute.santiago.storage.metres
 import kante.v1.Coord
 import kante.v1.Line
 import kante.v1.Mode
+import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
-import kotlin.math.roundToInt
 
 internal data class SectorSign(val name: String, val x: Int, val y: Int)
+
 internal data class PlatformSigns(val uic: String, val ref: String, val signs: List<SectorSign>)
+
 internal data class PlatformApproach(
     val point: Coord,
     val sectors: PlatformSigns,
 ) {
     private val eastScale = 111_195.0 * kotlin.math.cos(Math.toRadians(point.lat))
     val labels = sectors.signs
-    val coordinates = DoubleArray(labels.size * 2) { i ->
-        val sign = labels[i / 2]
-        (if (i % 2 == 0) sign.y else sign.x) / 100_000.0
-    }
+    val coordinates =
+        DoubleArray(labels.size * 2) { i ->
+            val sign = labels[i / 2]
+            (if (i % 2 == 0) sign.y else sign.x) / 100_000.0
+        }
     val pixels = DoubleArray(coordinates.size)
 
     fun nearby(latitude: Double, longitude: Double): Boolean {
@@ -33,7 +36,8 @@ internal data class PlatformApproach(
 }
 
 /** The two sparse PLF2 tables use exact E5 quay coordinates, never a nearest-neighbour match. */
-internal class PlatformDetails private constructor(
+internal class PlatformDetails
+private constructor(
     private val sectors: Map<Long, PlatformSigns>,
     private val tramMarks: Map<Long, Map<String, Coord>>,
 ) {
@@ -85,7 +89,9 @@ internal class PlatformDetails private constructor(
         }
 
         private fun JSONArray.x(index: Int) = optInt(index, Int.MIN_VALUE).takeIf { it in 400000..1300000 }
+
         private fun JSONArray.y(index: Int) = optInt(index, Int.MIN_VALUE).takeIf { it in 4400000..4900000 }
+
         private fun parseE5(value: String): Long? {
             val x = value.substringBefore(',').toIntOrNull() ?: return null
             val y = value.substringAfter(',', "").toIntOrNull() ?: return null
@@ -95,6 +101,9 @@ internal class PlatformDetails private constructor(
 }
 
 internal fun Coord.xE5() = (lon * 100_000).roundToInt()
+
 internal fun Coord.yE5() = (lat * 100_000).roundToInt()
+
 private fun Coord.keyE5() = keyE5(xE5(), yE5())
+
 private fun keyE5(x: Int, y: Int) = (x.toLong() shl 32) or (y.toLong() and 0xffffffffL)

@@ -61,13 +61,15 @@ nonisolated struct CommunityEvent: Codable, Identifiable, Hashable, Sendable {
     var areaOnly: Bool?
 
     private enum CodingKeys: String, CodingKey {
-        case id, cat, title, lat, lon, city, venue, when, through, cost, attendance, about, audience, tags, url, image, areaOnly
+        case id, cat, title, lat, lon, city, venue, when, through, cost, attendance, about, audience, tags, url, image,
+             areaOnly
     }
 
     /// The place as the app's shared type, to travel there.
     @MainActor var place: AppPlace {
         AppPlace(id: "event:\(id)", name: areaOnly == true ? "\(title) (\(city) area)" : title, subtitle: venue,
-                 coordinate: .init(latitude: lat, longitude: lon), kind: .event, symbol: cat.symbol, category: cat.label)
+                 coordinate: .init(latitude: lat, longitude: lon), kind: .event, symbol: cat.symbol,
+                 category: cat.label)
     }
 
     var pinKey: String { "\(lon),\(lat)" }
@@ -82,10 +84,14 @@ nonisolated struct CommunityEvent: Codable, Identifiable, Hashable, Sendable {
     /// Whether it is on one date only: those of the same name and place are a series.
     var isOneDate: Bool { start != nil || EventDates.span(when).map { $0.start == $0.end } == true }
 
-    func isOver(at now: Date) -> Bool { end.map { $0 < now } ?? false }
+    func isOver(at now: Date) -> Bool {
+        end.map { $0 < now } ?? false
+    }
 
     /// "21 Nov 2026 · 13:00" → "21 Nov · 13:00" in the current year; a range across years keeps both.
-    func shortWhen(now: Date = AppClock.now) -> String { EventDates.short(when, now: now) }
+    func shortWhen(now: Date = AppClock.now) -> String {
+        EventDates.short(when, now: now)
+    }
 
     /// Where the picture is: the site's own copy, or an address.
     var imageURL: URL? {
@@ -98,19 +104,61 @@ nonisolated struct CommunityEvent: Codable, Identifiable, Hashable, Sendable {
 nonisolated extension CommunityEvent {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        func text(_ k: CodingKeys) throws -> String { try c.decode(String.self, forKey: k) }
+        func text(_ k: CodingKeys) throws -> String {
+            try c.decode(String.self, forKey: k)
+        }
         self.init(id: try text(.id), cat: try c.decode(EventKind.self, forKey: .cat), title: try text(.title),
-                  lat: try c.decode(Double.self, forKey: .lat), lon: try c.decode(Double.self, forKey: .lon), city: try text(.city),
-                  venue: try text(.venue), when: try text(.when), through: try c.decodeIfPresent(String.self, forKey: .through),
-                  cost: try text(.cost), attendance: try text(.attendance), about: try text(.about), audience: try text(.audience),
+                  lat: try c.decode(Double.self, forKey: .lat), lon: try c.decode(Double.self, forKey: .lon),
+                  city: try text(.city),
+                  venue: try text(.venue), when: try text(.when), through: try c.decodeIfPresent(
+                      String.self,
+                      forKey: .through
+                  ),
+                  cost: try text(.cost), attendance: try text(.attendance), about: try text(.about),
+                  audience: try text(.audience),
                   tags: try c.decode([String].self, forKey: .tags), url: try text(.url),
-                  image: try c.decodeIfPresent(String.self, forKey: .image), areaOnly: try c.decodeIfPresent(Bool.self, forKey: .areaOnly))
+                  image: try c.decodeIfPresent(String.self, forKey: .image), areaOnly: try c.decodeIfPresent(
+                      Bool.self,
+                      forKey: .areaOnly
+                  ))
     }
 
-    init(id: String, cat: EventKind, title: String, lat: Double, lon: Double, city: String, venue: String, when: String, through: String? = nil,
-         cost: String, attendance: String, about: String, audience: String, tags: [String], url: String, image: String? = nil, areaOnly: Bool? = nil) {
-        (self.id, self.cat, self.title, self.lat, self.lon, self.city, self.venue) = (id, cat, title, lat, lon, city, venue)
-        (self.when, self.through, self.cost, self.attendance, self.about, self.audience) = (when, through, cost, attendance, about, audience)
+    init(
+        id: String,
+        cat: EventKind,
+        title: String,
+        lat: Double,
+        lon: Double,
+        city: String,
+        venue: String,
+        when: String,
+        through: String? = nil,
+        cost: String,
+        attendance: String,
+        about: String,
+        audience: String,
+        tags: [String],
+        url: String,
+        image: String? = nil,
+        areaOnly: Bool? = nil
+    ) {
+        (self.id, self.cat, self.title, self.lat, self.lon, self.city, self.venue) = (
+            id,
+            cat,
+            title,
+            lat,
+            lon,
+            city,
+            venue
+        )
+        (self.when, self.through, self.cost, self.attendance, self.about, self.audience) = (
+            when,
+            through,
+            cost,
+            attendance,
+            about,
+            audience
+        )
         (self.tags, self.url, self.image, self.areaOnly) = (tags, url, image, areaOnly)
         start = EventDates.start(when)
         end = through.flatMap(EventDates.iso) ?? EventDates.over(when)
@@ -118,7 +166,8 @@ nonisolated extension CommunityEvent {
 
     /// The page of the web app that opens this event (what "Share" sends).
     var link: URL? {
-        id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed).flatMap { URL(string: "\(EventSource.site.absoluteString)#event/\($0)") }
+        id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)
+            .flatMap { URL(string: "\(EventSource.site.absoluteString)#event/\($0)") }
     }
 }
 
@@ -138,9 +187,12 @@ nonisolated enum EventFilter {
 
     /// What the map and the list show: events matching any tag of "Events for you"; with none chosen every event, but language
     /// courses and the others for newcomers only for those who said they are new to Switzerland.
-    static func visible(_ events: [CommunityEvent], tags: [String], newcomer: Bool, now: Date = AppClock.now) -> [CommunityEvent] {
+    static func visible(_ events: [CommunityEvent], tags: [String], newcomer: Bool,
+                        now: Date = AppClock.now) -> [CommunityEvent]
+    {
         events.filter { e in
-            matches(e, tags: tags, now: now) && (!tags.isEmpty || newcomer || !e.tags.contains { newcomerTags.contains($0) })
+            matches(e, tags: tags, now: now) &&
+                (!tags.isEmpty || newcomer || !e.tags.contains { newcomerTags.contains($0) })
         }
     }
 }
@@ -148,7 +200,9 @@ nonisolated enum EventFilter {
 /// A subject the events are shown for instead of "Events for you": the search's "Language courses".
 nonisolated enum EventTopic: Hashable, Sendable {
     case language
-    func includes(_ event: CommunityEvent) -> Bool { event.tags.contains("language") }
+    func includes(_ event: CommunityEvent) -> Bool {
+        event.tags.contains("language")
+    }
 }
 
 /// The date filter of the Events screen.

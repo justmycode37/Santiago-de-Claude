@@ -17,7 +17,9 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sqrt
 
-/** xorshift32 as `INDOORLOC.rng` (apps/web/src/indoorloc.ts): the same seed gives the same walk, for tests and replays. */
+/**
+ * xorshift32 as `INDOORLOC.rng` (apps/web/src/indoorloc.ts): the same seed gives the same walk, for tests and replays.
+ */
 class IndoorRandom(seed: Int) {
     private var s: Int = if (seed == 0) 0x9e3779b9.toInt() else seed
 
@@ -43,52 +45,80 @@ internal fun angDiff(a: Double, b: Double): Double = ((a - b + 540.0) % 360.0 + 
 /**
  * The indoor particle filter, a port of `INDOORLOC.Filter` (apps/web/src/indoorloc.ts; behaviour and numbers in
  * docs/indoor-positioning.md). Particles live ON the walking network; a particle changes floor only along a stair,
- * escalator, ramp or lift edge, so a pressure jump, a heading glitch or a GPS jump cannot move you to another floor
- * by itself. Steps alone never place you: a GPS fix near the station, a sign, the journey or your own word does.
+ * escalator, ramp or lift edge, so a pressure jump, a heading glitch or a GPS jump cannot move you to another floor by
+ * itself. Steps alone never place you: a GPS fix near the station, a sign, the journey or your own word does.
  *
  * Every evidence method returns the new estimate. Times are seconds on any monotonic clock.
  */
-class IndoorFilter(val model: IndoorModel, val opts: Options = Options(), seed: Int = (System.nanoTime() and 0x7fffffff).toInt()) {
+class IndoorFilter(
+    val model: IndoorModel,
+    val opts: Options = Options(),
+    seed: Int = (System.nanoTime() and 0x7fffffff).toInt(),
+) {
     /** Defaults as indoorloc.ts DEFAULTS. */
     data class Options(
         val particles: Int = 1500,
-        val stepLength: Double = 0.7, val stepSigma: Double = 0.12,
+        val stepLength: Double = 0.7,
+        val stepSigma: Double = 0.12,
         val headingSigma: Double = 30.0,
         val escalatorSpeed: Double = 0.5,
         val liftSpeed: Double = 1.0,
         val liftRate: Double = 0.08,
-        val baroSigma: Double = 1.2, val baroOutlier: Double = 0.05, val baroJump: Double = 2.5,
-        val gpsMinSigma: Double = 12.0, val gpsOutlier: Double = 0.15,
+        val baroSigma: Double = 1.2,
+        val baroOutlier: Double = 0.05,
+        val baroJump: Double = 2.5,
+        val gpsMinSigma: Double = 12.0,
+        val gpsOutlier: Double = 0.15,
         val resampleEss: Double = 0.5,
     )
 
     /** A place something seen can be. li null: any floor. */
-    data class Candidate(val x: Double, val y: Double, val li: Int?, val sigma: Double = 10.0, val w: Double = 1.0, val label: String = "")
+    data class Candidate(
+        val x: Double,
+        val y: Double,
+        val li: Int?,
+        val sigma: Double = 10.0,
+        val w: Double = 1.0,
+        val label: String = "",
+    )
 
     /** What the last evidence did, for a read-out. */
     data class Evidence(
-        val baro: String? = null, val signCandidates: Int? = null, val signStrength: Double? = null,
-        val recovered: Int? = null, val relocalised: String? = null, val reset: String? = null,
+        val baro: String? = null,
+        val signCandidates: Int? = null,
+        val signStrength: Double? = null,
+        val recovered: Int? = null,
+        val relocalised: String? = null,
+        val reset: String? = null,
     )
 
     sealed interface Estimate {
         val confident: Boolean
     }
 
-    data object Unknown : Estimate { override val confident = false }
+    data object Unknown : Estimate {
+        override val confident = false
+    }
 
     data class Tracking(
         /** On the most likely floor, snapped to the walking network (model metres). */
-        val x: Double, val y: Double, val lat: Double, val lng: Double,
+        val x: Double,
+        val y: Double,
+        val lat: Double,
+        val lng: Double,
         /** Index into the model's levels, its OSM id, and how likely. */
-        val li: Int, val level: Double, val levelProb: Double,
+        val li: Int,
+        val level: Double,
+        val levelProb: Double,
         /** Level id → probability (floors under 0.5 % left out). */
         val levelProbs: Map<Double, Double>,
         /** Spread of the particles on that floor (m). */
         val sigma: Double,
         /** One floor clearly wins (> 0.8) and the spread is small (< 15 m). */
         override val confident: Boolean,
-        val z: Double, val t: Double?, val evidence: Evidence,
+        val z: Double,
+        val t: Double?,
+        val evidence: Evidence,
     ) : Estimate
 
     private val M = model
@@ -104,8 +134,10 @@ class IndoorFilter(val model: IndoorModel, val opts: Options = Options(), seed: 
     val w = DoubleArray(n) { 1.0 / n }
     var t: Double? = null
         private set
+
     var initialised = false
         private set
+
     var ess: Double = n.toDouble()
         private set
 
@@ -124,8 +156,16 @@ class IndoorFilter(val model: IndoorModel, val opts: Options = Options(), seed: 
     private var last: Tracking? = null
     private val listeners = ArrayList<(Estimate) -> Unit>()
 
-    fun on(fn: (Estimate) -> Unit): IndoorFilter { listeners.add(fn); return this }
-    private fun emit(): Estimate { val est = estimate(); for (f in listeners) f(est); return est }
+    fun on(fn: (Estimate) -> Unit): IndoorFilter {
+        listeners.add(fn)
+        return this
+    }
+
+    private fun emit(): Estimate {
+        val est = estimate()
+        for (f in listeners) f(est)
+        return est
+    }
 
     private fun bearing(edge: Int, dir: Int) = if (dir > 0) M.ebear[edge] else (M.ebear[edge] + 180) % 360
 
@@ -137,15 +177,29 @@ class IndoorFilter(val model: IndoorModel, val opts: Options = Options(), seed: 
             edge = c.e
             pos = min(M.elen[edge], max(0.0, c.s + (rand.next() - 0.5) * 4))
         } else {
-            val cm = cum ?: DoubleArray(M.ne).also { a -> var acc = 0.0; for (j in 0 until M.ne) { acc += M.elen[j]; a[j] = acc } }.also { cum = it }
+            val cm =
+                cum
+                    ?: DoubleArray(M.ne)
+                        .also { a ->
+                            var acc = 0.0
+                            for (j in 0 until M.ne) {
+                                acc += M.elen[j]
+                                a[j] = acc
+                            }
+                        }
+                        .also { cum = it }
             val r = rand.next() * cm[M.ne - 1]
             var lo = 0
             var hi = M.ne - 1
-            while (lo < hi) { val mid = (lo + hi) ushr 1; if (cm[mid] < r) lo = mid + 1 else hi = mid }
+            while (lo < hi) {
+                val mid = (lo + hi) ushr 1
+                if (cm[mid] < r) lo = mid + 1 else hi = mid
+            }
             edge = lo
             pos = rand.next() * M.elen[edge]
         }
-        e[i] = edge; s[i] = pos
+        e[i] = edge
+        s[i] = pos
         d[i] = if (rand.next() < 0.5) 1 else -1
         if (M.ef[edge] and F_ONEWAY != 0) d[i] = 1
         k[i] = 1 + 0.12 * rand.gauss()
@@ -167,10 +221,21 @@ class IndoorFilter(val model: IndoorModel, val opts: Options = Options(), seed: 
             val set = levels.toSet()
             cand = mutableListOf()
             for (edge in 0 until M.ne) if (M.li[M.ea[edge]] in set)
-                repeat(max(1, kotlin.math.ceil(M.elen[edge] / 5).toInt())) { cand.add(IndoorModel.Hit(edge, M.elen[edge] * rand.next(), 0.0)) }
+                repeat(max(1, kotlin.math.ceil(M.elen[edge] / 5).toInt())) {
+                    cand.add(IndoorModel.Hit(edge, M.elen[edge] * rand.next(), 0.0))
+                }
         }
-        baroSet = false; lastBaroZ = null; lastBaroT = null; baroHoldUntil = null; baroHist.clear()
-        lastGpsT = null; gpsMiss = 0; wSlow = null; wFast = null; evidence = Evidence(); still = 0.0
+        baroSet = false
+        lastBaroZ = null
+        lastBaroT = null
+        baroHoldUntil = null
+        baroHist.clear()
+        lastGpsT = null
+        gpsMiss = 0
+        wSlow = null
+        wFast = null
+        evidence = Evidence()
+        still = 0.0
         for (i in 0 until n) spawn(i, cand)
         w.fill(1.0 / n)
         bo.fill(0.0)
@@ -195,12 +260,21 @@ class IndoorFilter(val model: IndoorModel, val opts: Options = Options(), seed: 
         while (dist > 1e-6 && guard++ < 50) {
             val len = M.elen[edge]
             val left = if (dir > 0) len - pos else pos
-            if (dist <= left) { pos += dir * dist; dist = 0.0; break }
+            if (dist <= left) {
+                pos += dir * dist
+                dist = 0.0
+                break
+            }
             dist -= left
             val node = if (dir > 0) M.eb[edge] else M.ea[edge]
             val cur = edge
             val opts = M.out[node].filter { (f, _) -> f != cur && (allowVertical || M.li[M.ea[f]] == M.li[M.eb[f]]) }
-            if (opts.isEmpty()) { dir = -dir; pos = if (dir > 0) 0.0 else len; fit *= 0.1; continue }
+            if (opts.isEmpty()) {
+                dir = -dir
+                pos = if (dir > 0) 0.0 else len
+                fit *= 0.1
+                continue
+            }
             val curBear = bearing(edge, dir)
             var tot = 0.0
             val ws = DoubleArray(opts.size)
@@ -211,16 +285,24 @@ class IndoorFilter(val model: IndoorModel, val opts: Options = Options(), seed: 
                 val sg = if (heading != null) sigma else 50.0
                 val dd = if (M.ek[f] == ELEVATOR) 0.0 else angDiff(ref, b)
                 val wj = (if (M.ek[f] == ELEVATOR) 0.02 else 1.0) * exp(-dd * dd / (2 * sg * sg)) + 1e-4
-                ws[j] = wj; tot += wj
+                ws[j] = wj
+                tot += wj
             }
             var r = rand.next() * tot
             var j = 0
-            while (r > ws[j] && j < ws.size - 1) { r -= ws[j]; j++ }
+            while (r > ws[j] && j < ws.size - 1) {
+                r -= ws[j]
+                j++
+            }
             if (heading != null) fit *= min(1.0, ws[j] * 1.2)
             val (f, fd) = opts[j]
-            edge = f; dir = fd; pos = if (fd > 0) 0.0 else M.elen[f]
+            edge = f
+            dir = fd
+            pos = if (fd > 0) 0.0 else M.elen[f]
         }
-        e[i] = edge; s[i] = pos; d[i] = dir
+        e[i] = edge
+        s[i] = pos
+        d[i] = dir
         return fit
     }
 
@@ -236,7 +318,10 @@ class IndoorFilter(val model: IndoorModel, val opts: Options = Options(), seed: 
                 move(i, opts.escalatorSpeed * dt, null, 50.0)
             } else if (kind == ELEVATOR) {
                 if (ride[i] <= 0) {
-                    if (still > 4 && rand.next() < opts.liftRate * dt) { ride[i] = 1.0; d[i] = if (rand.next() < 0.5) 1 else -1 }
+                    if (still > 4 && rand.next() < opts.liftRate * dt) {
+                        ride[i] = 1.0
+                        d[i] = if (rand.next() < 0.5) 1 else -1
+                    }
                     continue
                 }
                 val dz = abs(M.z[M.ea[edge]] - M.z[M.eb[edge]]).takeIf { it > 0 } ?: 4.0
@@ -246,8 +331,13 @@ class IndoorFilter(val model: IndoorModel, val opts: Options = Options(), seed: 
                     val next = M.out[node].filter { (f, _) -> M.ek[f] == ELEVATOR && f != edge }
                     if (next.isNotEmpty() && rand.next() < 0.5) {
                         val (f, fd) = next[floor(rand.next() * next.size).toInt().coerceAtMost(next.size - 1)]
-                        e[i] = f; d[i] = fd; s[i] = if (fd > 0) 0.0 else M.elen[f]
-                    } else { s[i] = min(M.elen[edge], max(0.0, s[i])); ride[i] = 0.0 }
+                        e[i] = f
+                        d[i] = fd
+                        s[i] = if (fd > 0) 0.0 else M.elen[f]
+                    } else {
+                        s[i] = min(M.elen[edge], max(0.0, s[i]))
+                        ride[i] = 0.0
+                    }
                 }
             } else if (still > 4) {
                 val node = if (s[i] < 3) M.ea[edge] else if (M.elen[edge] - s[i] < 3) M.eb[edge] else -1
@@ -255,7 +345,10 @@ class IndoorFilter(val model: IndoorModel, val opts: Options = Options(), seed: 
                     val lifts = M.out[node].filter { (f, _) -> M.ek[f] == ELEVATOR }
                     if (lifts.isNotEmpty()) {
                         val (f, fd) = lifts[floor(rand.next() * lifts.size).toInt().coerceAtMost(lifts.size - 1)]
-                        e[i] = f; d[i] = fd; s[i] = if (fd > 0) 0.0 else M.elen[f]; ride[i] = 1.0
+                        e[i] = f
+                        d[i] = fd
+                        s[i] = if (fd > 0) 0.0 else M.elen[f]
+                        ride[i] = 1.0
                     }
                 }
             }
@@ -270,8 +363,17 @@ class IndoorFilter(val model: IndoorModel, val opts: Options = Options(), seed: 
         if (t0 == null || at > t0) t = at
     }
 
-    /** A step: [length] metres (default 0.7), [heading] the walking direction (deg, true north) or null, [stairs] if known. */
-    fun step(at: Double, length: Double? = null, heading: Double? = null, headingSigma: Double? = null, stairs: Boolean? = null): Estimate {
+    /**
+     * A step: [length] metres (default 0.7), [heading] the walking direction (deg, true north) or null, [stairs] if
+     * known.
+     */
+    fun step(
+        at: Double,
+        length: Double? = null,
+        heading: Double? = null,
+        headingSigma: Double? = null,
+        stairs: Boolean? = null,
+    ): Estimate {
         if (!initialised) return estimate()
         advance(at)
         still = 0.0
@@ -303,11 +405,13 @@ class IndoorFilter(val model: IndoorModel, val opts: Options = Options(), seed: 
         return emit()
     }
 
-    // Augmented MCL: particles explain the steps much worse lately than they used to: some start again near the estimate
+    // Augmented MCL: particles explain the steps much worse lately than they used to: some start again near the
+    // estimate
     private fun recover(lik: Double) {
         val ws = wSlow?.let { it + 0.02 * (lik - it) } ?: lik
         val wf = wFast?.let { it + 0.25 * (lik - it) } ?: lik
-        wSlow = ws; wFast = wf
+        wSlow = ws
+        wFast = wf
         val p = max(0.0, 1 - wf / (ws * 0.9))
         val est = last
         if (p > 0.05 && est != null) {
@@ -327,7 +431,10 @@ class IndoorFilter(val model: IndoorModel, val opts: Options = Options(), seed: 
 
     /** Nothing but time (every second or so: escalators and lifts move you while you stand). */
     fun tick(at: Double): Estimate {
-        if (!initialised) { t = at; return estimate() }
+        if (!initialised) {
+            t = at
+            return estimate()
+        }
         advance(at)
         return emit()
     }
@@ -389,7 +496,9 @@ class IndoorFilter(val model: IndoorModel, val opts: Options = Options(), seed: 
         }
     }
 
-    /** A GPS fix (WGS 84) with its accuracy in metres (default 30). Weak indoors, heavy-tailed, tempered when frequent. */
+    /**
+     * A GPS fix (WGS 84) with its accuracy in metres (default 30). Weak indoors, heavy-tailed, tempered when frequent.
+     */
     fun gps(at: Double, lat: Double, lng: Double, accuracy: Double? = null): Estimate {
         val xy = M.fromLatLng(lat, lng)
         val acc = accuracy?.takeIf { it > 0 } ?: 30.0
@@ -420,11 +529,12 @@ class IndoorFilter(val model: IndoorModel, val opts: Options = Options(), seed: 
         if (gpsMiss >= 3) {
             val mass = w.sum()
             val near = M.nearEdges(xy.x, xy.y, null, min(60.0, sg * 2))
-            if (near.isNotEmpty()) repeat((n * 0.3).toInt()) {
-                val i = floor(rand.next() * n).toInt().coerceAtMost(n - 1)
-                spawn(i, near)
-                w[i] = mass / n * gpsFloor(e[i], M.at(e[i], s[i]), acc)
-            }
+            if (near.isNotEmpty())
+                repeat((n * 0.3).toInt()) {
+                    val i = floor(rand.next() * n).toInt().coerceAtMost(n - 1)
+                    spawn(i, near)
+                    w[i] = mass / n * gpsFloor(e[i], M.at(e[i], s[i]), acc)
+                }
             evidence = evidence.copy(relocalised = "gps")
             gpsMiss = 0
         }
@@ -438,14 +548,23 @@ class IndoorFilter(val model: IndoorModel, val opts: Options = Options(), seed: 
         advance(at)
         for (i in 0 until n) {
             val edge = e[i]
-            if (M.ek[edge] == ELEVATOR) { ride[i] = 1.0; continue }
+            if (M.ek[edge] == ELEVATOR) {
+                ride[i] = 1.0
+                continue
+            }
             val node = if (s[i] < 4) M.ea[edge] else if (M.elen[edge] - s[i] < 4) M.eb[edge] else -1
-            val lifts = if (node >= 0) M.out[node].filter { (f, fd) ->
-                M.ek[f] == ELEVATOR && (up == null || up == (M.z[if (fd > 0) M.eb[f] else M.ea[f]] > M.z[node]))
-            } else emptyList()
+            val lifts =
+                if (node >= 0)
+                    M.out[node].filter { (f, fd) ->
+                        M.ek[f] == ELEVATOR && (up == null || up == (M.z[if (fd > 0) M.eb[f] else M.ea[f]] > M.z[node]))
+                    }
+                else emptyList()
             if (lifts.isNotEmpty()) {
                 val (f, fd) = lifts[floor(rand.next() * lifts.size).toInt().coerceAtMost(lifts.size - 1)]
-                e[i] = f; d[i] = fd; s[i] = if (fd > 0) 0.0 else M.elen[f]; ride[i] = 1.0
+                e[i] = f
+                d[i] = fd
+                s[i] = if (fd > 0) 0.0 else M.elen[f]
+                ride[i] = 1.0
             } else w[i] *= 0.05
         }
         normalise("motion")
@@ -480,7 +599,9 @@ class IndoorFilter(val model: IndoorModel, val opts: Options = Options(), seed: 
         return emit()
     }
 
-    /** You (or the journey) say: on this floor (index), maybe near this spot (model metres). Restarts the filter there. */
+    /**
+     * You (or the journey) say: on this floor (index), maybe near this spot (model metres). Restarts the filter there.
+     */
     fun prior(li: Int? = null, x: Double? = null, y: Double? = null, r: Double = 40.0): Estimate =
         init(x, y, r, li?.let { listOf(it) })
 
@@ -505,7 +626,10 @@ class IndoorFilter(val model: IndoorModel, val opts: Options = Options(), seed: 
 
     private fun normalise(why: String) {
         var sum = 0.0
-        for (i in 0 until n) { if (!(w[i] >= 0)) w[i] = 0.0; sum += w[i] }
+        for (i in 0 until n) {
+            if (!(w[i] >= 0)) w[i] = 0.0
+            sum += w[i]
+        }
         if (!(sum > 1e-300)) {
             val est = last
             if (est != null) init(est.x, est.y, 60.0) else init()
@@ -513,7 +637,10 @@ class IndoorFilter(val model: IndoorModel, val opts: Options = Options(), seed: 
             return
         }
         var q = 0.0
-        for (i in 0 until n) { w[i] /= sum; q += w[i] * w[i] }
+        for (i in 0 until n) {
+            w[i] /= sum
+            q += w[i] * w[i]
+        }
         ess = 1 / q
         if (ess < n * opts.resampleEss) resample()
     }
@@ -525,12 +652,27 @@ class IndoorFilter(val model: IndoorModel, val opts: Options = Options(), seed: 
         val u0 = rand.next() / n
         for (i in 0 until n) {
             val u = u0 + i.toDouble() / n
-            while (u > c && j < n - 1) { j++; c += w[j] }
+            while (u > c && j < n - 1) {
+                j++
+                c += w[j]
+            }
             idx[i] = j
         }
-        fun cp(a: IntArray) { val b = a.copyOf(); for (i in 0 until n) a[i] = b[idx[i]] }
-        fun cp(a: DoubleArray) { val b = a.copyOf(); for (i in 0 until n) a[i] = b[idx[i]] }
-        cp(e); cp(s); cp(d); cp(k); cp(hb); cp(bo); cp(ride)
+        fun cp(a: IntArray) {
+            val b = a.copyOf()
+            for (i in 0 until n) a[i] = b[idx[i]]
+        }
+        fun cp(a: DoubleArray) {
+            val b = a.copyOf()
+            for (i in 0 until n) a[i] = b[idx[i]]
+        }
+        cp(e)
+        cp(s)
+        cp(d)
+        cp(k)
+        cp(hb)
+        cp(bo)
+        cp(ride)
         w.fill(1.0 / n)
         for (i in 0 until n) s[i] = min(M.elen[e[i]], max(0.0, s[i] + (rand.next() - 0.5) * 0.6))
     }
@@ -543,8 +685,14 @@ class IndoorFilter(val model: IndoorModel, val opts: Options = Options(), seed: 
         for (i in 0 until n) pl[pts[i].li] += w[i]
         var li = 0
         for (j in 1 until pl.size) if (pl[j] > pl[li]) li = j
-        var sx = 0.0; var sy = 0.0; var sw = 0.0
-        for (i in 0 until n) if (pts[i].li == li) { sx += pts[i].x * w[i]; sy += pts[i].y * w[i]; sw += w[i] }
+        var sx = 0.0
+        var sy = 0.0
+        var sw = 0.0
+        for (i in 0 until n) if (pts[i].li == li) {
+            sx += pts[i].x * w[i]
+            sy += pts[i].y * w[i]
+            sw += w[i]
+        }
         if (!(sw > 0)) return Unknown
         val x = sx / sw
         val y = sy / sw
@@ -558,8 +706,22 @@ class IndoorFilter(val model: IndoorModel, val opts: Options = Options(), seed: 
         val probs = LinkedHashMap<Double, Double>()
         M.levels.forEachIndexed { j, l -> if (pl[j] > 0.005) probs[l.id] = Math.round(pl[j] * 1000) / 1000.0 }
         val (lat, lng) = M.toLatLng(px, py)
-        val est = Tracking(px, py, lat, lng, li, M.levels[li].id, pl[li], probs, sigma, pl[li] > 0.8 && sigma < 15,
-            M.levels[li].h, t, evidence)
+        val est =
+            Tracking(
+                px,
+                py,
+                lat,
+                lng,
+                li,
+                M.levels[li].id,
+                pl[li],
+                probs,
+                sigma,
+                pl[li] > 0.8 && sigma < 15,
+                M.levels[li].h,
+                t,
+                evidence,
+            )
         last = est
         return est
     }

@@ -39,8 +39,12 @@ final class Addons {
         return on.filter { known.contains($0.key) }
     }
 
-    func isInstalled(_ addon: Addon) -> Bool { on[addon.rawValue] != nil }
-    func isEnabled(_ addon: Addon) -> Bool { on[addon.rawValue] == true }
+    func isInstalled(_ addon: Addon) -> Bool {
+        on[addon.rawValue] != nil
+    }
+    func isEnabled(_ addon: Addon) -> Bool {
+        on[addon.rawValue] == true
+    }
 
     var installed: [Addon] { Addon.allCases.filter(isInstalled) }
     var available: [Addon] { Addon.allCases.filter { !isInstalled($0) } }
@@ -48,7 +52,9 @@ final class Addons {
     var enabledCount: Int { Addon.allCases.count { isEnabled($0) && $0.problem == nil } }
 
     /// "Add": install and switch on.
-    func install(_ addon: Addon) { on[addon.rawValue] = true; save() }
+    func install(_ addon: Addon) {
+        on[addon.rawValue] = true; save()
+    }
 
     func setEnabled(_ addon: Addon, _ enabled: Bool) {
         guard isInstalled(addon) else { return }
@@ -57,11 +63,16 @@ final class Addons {
     }
 
     /// "Remove": its saved data stays on the device.
-    func remove(_ addon: Addon) { on[addon.rawValue] = nil; save() }
+    func remove(_ addon: Addon) {
+        on[addon.rawValue] = nil; save()
+    }
 
     private func save() {
         // (one that could not be read)
-        if let old = defaults.data(forKey: Self.key), Self.parse(old) == nil { defaults.set(old, forKey: Stored.damaged(Self.key)) }
+        if let old = defaults.data(forKey: Self.key), Self.parse(old) == nil { defaults.set(
+            old,
+            forKey: Stored.damaged(Self.key)
+        ) }
         if let data = Self.data(on) { defaults.set(data, forKey: Self.key) }
     }
     private static func data(_ on: [String: Bool]) -> Data? {

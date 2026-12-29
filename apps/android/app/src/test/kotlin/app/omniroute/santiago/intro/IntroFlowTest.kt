@@ -227,5 +227,6 @@ class IntroFlowTest {
         assertFalse(s.demoArrived)
     }
 
-    private val Float.dp get() = androidx.compose.ui.unit.Dp(this)
+    private val Float.dp
+        get() = androidx.compose.ui.unit.Dp(this)
 }

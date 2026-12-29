@@ -1,18 +1,23 @@
 package app.omniroute.santiago.rendering.glass
 
-/** What a glass surface is. It picks the optics: BAR and PILL bend at the edge like the bar, CARD bends like a sheet. */
-internal enum class GlassKind { BAR, CARD, PILL }
+/**
+ * What a glass surface is. It picks the optics: BAR and PILL bend at the edge like the bar, CARD bends like a sheet.
+ */
+internal enum class GlassKind {
+    BAR,
+    CARD,
+    PILL,
+}
 
 /**
  * One glass surface for one frame, as an immutable snapshot handed to [GlassRenderer] on the render thread.
  *
  * [left] and [top] are physical pixels from the MapView viewport's top-left corner (y grows down), [width], [height]
  * and [radius] are physical pixels too, [density] is physical pixels per dp (the material's dp sizes are multiplied by
- * it). [alpha] fades the whole surface with its shadow, [press] (0..1) is how far the surface is pressed: a card lights up
- * as a whole, a bar or pill bulges and lights up around the contact at [focusX], [focusY], shares (0..1) of its width
- * from the left and of its height from the top.
- * The renderer draws exactly this rectangle: the geometry is the caller's, only the corner radius is limited to half
- * the shorter side.
+ * it). [alpha] fades the whole surface with its shadow, [press] (0..1) is how far the surface is pressed: a card lights
+ * up as a whole, a bar or pill bulges and lights up around the contact at [focusX], [focusY], shares (0..1) of its
+ * width from the left and of its height from the top. The renderer draws exactly this rectangle: the geometry is the
+ * caller's, only the corner radius is limited to half the shorter side.
  */
 internal data class GlassRegion(
     val left: Float,
@@ -32,9 +37,9 @@ internal data class GlassRegion(
 internal fun unitOrHalf(v: Float) = if (v.isFinite()) v.coerceIn(0f, 1f) else 0.5f
 
 /**
- * The three sliders of the live glass, each 0..1 with 0.5 as the designed look (see [GlassMaterial.liquid]).
- * [frost]: how soft the map behind the glass is, from nearly clear to a deep blur. [tint]: how much of its own colour
- * the glass has. [depth]: how thick it is, which sets the lens, the shading and the light on its edge together.
+ * The three sliders of the live glass, each 0..1 with 0.5 as the designed look (see [GlassMaterial.liquid]). [frost]:
+ * how soft the map behind the glass is, from nearly clear to a deep blur. [tint]: how much of its own colour the glass
+ * has. [depth]: how thick it is, which sets the lens, the shading and the light on its edge together.
  */
 internal data class GlassTuning(val frost: Float = 0.5f, val tint: Float = 0.5f, val depth: Float = 0.5f)
 

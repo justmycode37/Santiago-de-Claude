@@ -22,8 +22,8 @@ private const val MAX_SUPPORTED_YEAR = 2038
 /**
  * Editable trip departure/arrival state in Swiss wall-clock time (`Europe/Zurich`).
  *
- * [preferLaterOverlap] disambiguates the repeated autumn DST hour (02:00–02:59 CET vs CEST) so
- * reopening an existing second-occurrence timestamp or stepping across the fold stays monotonic.
+ * [preferLaterOverlap] disambiguates the repeated autumn DST hour (02:00–02:59 CET vs CEST) so reopening an existing
+ * second-occurrence timestamp or stepping across the fold stays monotonic.
  */
 internal data class TripTimeDraft(
     val date: LocalDate,
@@ -37,16 +37,19 @@ internal data class TripTimeDraft(
  *
  * Mirrors `apps/web/src/swiss-time.ts` `fromSwiss()`:
  * - Spring-forward gap times (e.g. 02:30 on last Sunday of March) move forward by 1 hour to summer time.
- * - Autumn-overlap times (02:00–02:59 on last Sunday of October) default to the earlier offset (+02:00)
- *   unless [TripTimeDraft.preferLaterOverlap] preserves the second occurrence (+01:00).
+ * - Autumn-overlap times (02:00–02:59 on last Sunday of October) default to the earlier offset (+02:00) unless
+ *   [TripTimeDraft.preferLaterOverlap] preserves the second occurrence (+01:00).
  */
 internal data class SwissTimeResolution(
     val zoned: ZonedDateTime,
     val springGapAdjusted: Boolean,
     val isAutumnOverlap: Boolean,
 ) {
-    val epochSeconds: Long get() = zoned.toEpochSecond()
-    val isWithinEpochIntRange: Boolean get() = epochSeconds in 1L..Int.MAX_VALUE.toLong()
+    val epochSeconds: Long
+        get() = zoned.toEpochSecond()
+
+    val isWithinEpochIntRange: Boolean
+        get() = epochSeconds in 1L..Int.MAX_VALUE.toLong()
 }
 
 internal fun isLaterSwissOverlap(zdt: ZonedDateTime): Boolean {
@@ -64,29 +67,32 @@ internal fun resolveSwissDateTime(
     val offsets = swissZone.rules.getValidOffsets(local)
     val base = ZonedDateTime.of(local, swissZone)
     return when {
-        offsets.isEmpty() -> SwissTimeResolution(
-            zoned = base,
-            springGapAdjusted = true,
-            isAutumnOverlap = false,
-        )
-        offsets.size == 2 -> SwissTimeResolution(
-            zoned = if (preferLaterOverlap) base.withLaterOffsetAtOverlap() else base.withEarlierOffsetAtOverlap(),
-            springGapAdjusted = false,
-            isAutumnOverlap = true,
-        )
-        else -> SwissTimeResolution(
-            zoned = base,
-            springGapAdjusted = false,
-            isAutumnOverlap = false,
-        )
+        offsets.isEmpty() ->
+            SwissTimeResolution(
+                zoned = base,
+                springGapAdjusted = true,
+                isAutumnOverlap = false,
+            )
+        offsets.size == 2 ->
+            SwissTimeResolution(
+                zoned = if (preferLaterOverlap) base.withLaterOffsetAtOverlap() else base.withEarlierOffsetAtOverlap(),
+                springGapAdjusted = false,
+                isAutumnOverlap = true,
+            )
+        else ->
+            SwissTimeResolution(
+                zoned = base,
+                springGapAdjusted = false,
+                isAutumnOverlap = false,
+            )
     }
 }
 
 /**
  * Seeds the time picker from existing planner state, matching `src/app/time-picker.ts` `openTimeSheet()`:
  * - When an explicit query [requestedTimeSeconds] is set, open on its mode and exact Swiss instant.
- * - Otherwise open on the device's remembered mode [lastArriveBy], seeded from the active journey's
- *   departure/arrival time when available, or else the current engine clock in Swiss time.
+ * - Otherwise open on the device's remembered mode [lastArriveBy], seeded from the active journey's departure/arrival
+ *   time when available, or else the current engine clock in Swiss time.
  */
 internal fun initialTripTimeDraft(
     requestedTimeSeconds: Int?,
@@ -97,12 +103,15 @@ internal fun initialTripTimeDraft(
     nowMs: Long,
 ): TripTimeDraft {
     val arriveBy = if (requestedTimeSeconds != null) requestedArriveBy else lastArriveBy
-    val seedInstant = when {
-        requestedTimeSeconds != null -> Instant.ofEpochSecond(requestedTimeSeconds.toLong())
-        arriveBy && activeArrSeconds != null && activeArrSeconds > 0 -> Instant.ofEpochSecond(activeArrSeconds.toLong())
-        !arriveBy && activeDepSeconds != null && activeDepSeconds > 0 -> Instant.ofEpochSecond(activeDepSeconds.toLong())
-        else -> Instant.ofEpochMilli(nowMs)
-    }
+    val seedInstant =
+        when {
+            requestedTimeSeconds != null -> Instant.ofEpochSecond(requestedTimeSeconds.toLong())
+            arriveBy && activeArrSeconds != null && activeArrSeconds > 0 ->
+                Instant.ofEpochSecond(activeArrSeconds.toLong())
+            !arriveBy && activeDepSeconds != null && activeDepSeconds > 0 ->
+                Instant.ofEpochSecond(activeDepSeconds.toLong())
+            else -> Instant.ofEpochMilli(nowMs)
+        }
     val zoned = seedInstant.atZone(swissZone)
     return TripTimeDraft(
         date = zoned.toLocalDate(),
@@ -112,12 +121,9 @@ internal fun initialTripTimeDraft(
     )
 }
 
-internal fun swissToday(nowMs: Long): LocalDate =
-    Instant.ofEpochMilli(nowMs).atZone(swissZone).toLocalDate()
+internal fun swissToday(nowMs: Long): LocalDate = Instant.ofEpochMilli(nowMs).atZone(swissZone).toLocalDate()
 
-/**
- * Steps by real Swiss elapsed minutes (handling midnight rollover, spring DST gap, and autumn DST fold).
- */
+/** Steps by real Swiss elapsed minutes (handling midnight rollover, spring DST gap, and autumn DST fold). */
 internal fun stepSwissMinutes(
     draft: TripTimeDraft,
     deltaMinutes: Long,
@@ -173,9 +179,7 @@ internal fun formatUtcOffset(offset: ZoneOffset): String {
     return "UTC$sign$hours"
 }
 
-/**
- * Builds Monday-first calendar rows (each row has 7 entries, `null` for leading/trailing padding).
- */
+/** Builds Monday-first calendar rows (each row has 7 entries, `null` for leading/trailing padding). */
 internal fun buildCalendarMonthGrid(
     month: YearMonth,
     firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY,
@@ -210,8 +214,8 @@ internal fun calendarWeekdayLabels(
 }
 
 /**
- * Stepping backward is allowed whenever the previous month does not lie entirely before [TimetableWindow.first],
- * so a user starting past [TimetableWindow.last] can always navigate back into coverage.
+ * Stepping backward is allowed whenever the previous month does not lie entirely before [TimetableWindow.first], so a
+ * user starting past [TimetableWindow.last] can always navigate back into coverage.
  */
 internal fun canStepPrevMonth(displayedMonth: YearMonth, coverage: TimetableWindow): Boolean {
     val prev = displayedMonth.minusMonths(1)
@@ -221,8 +225,8 @@ internal fun canStepPrevMonth(displayedMonth: YearMonth, coverage: TimetableWind
 }
 
 /**
- * Stepping forward is allowed whenever the next month does not lie entirely after [TimetableWindow.last],
- * so a user starting before [TimetableWindow.first] can always navigate forward into coverage.
+ * Stepping forward is allowed whenever the next month does not lie entirely after [TimetableWindow.last], so a user
+ * starting before [TimetableWindow.first] can always navigate forward into coverage.
  */
 internal fun canStepNextMonth(displayedMonth: YearMonth, coverage: TimetableWindow): Boolean {
     val next = displayedMonth.plusMonths(1)
@@ -248,12 +252,13 @@ internal fun formatTripDateChip(
     val locale = Locale.forLanguageTag(languageTagOf(language))
     val pattern = if (date.year == today.year) "EEE d MMM" else "EEE d MMM yyyy"
     val formatted = date.format(DateTimeFormatter.ofPattern(pattern, locale))
-    val relative = when (date) {
-        today -> todayLabel
-        today.plusDays(1) -> tomorrowLabel
-        today.minusDays(1) -> yesterdayLabel
-        else -> null
-    }
+    val relative =
+        when (date) {
+            today -> todayLabel
+            today.plusDays(1) -> tomorrowLabel
+            today.minusDays(1) -> yesterdayLabel
+            else -> null
+        }
     return if (relative != null) "$relative · $formatted" else formatted
 }
 
@@ -271,11 +276,12 @@ internal fun buildCalendarDayDescription(
     yesterdayLabel: String,
 ): String {
     val full = formatTripDateFull(date, language)
-    val relative = when (date) {
-        today -> todayLabel
-        today.plusDays(1) -> tomorrowLabel
-        today.minusDays(1) -> yesterdayLabel
-        else -> null
-    }
+    val relative =
+        when (date) {
+            today -> todayLabel
+            today.plusDays(1) -> tomorrowLabel
+            today.minusDays(1) -> yesterdayLabel
+            else -> null
+        }
     return if (relative != null) "$relative, $full" else full
 }

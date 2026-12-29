@@ -18,14 +18,27 @@ nonisolated enum WalkRerouteTuning {
     static let underAcc = 15.0
     /// Further off the walk's way than this (m) counts as off it; within `clearTol` you are back on it; between the two, neither (a
     /// fix wavering about one line does not start and stop it). Below the off-route tolerance (45 m and up).
-    static func enterTol(_ acc: Double) -> Double { max(20, acc) + 12 }
-    static func clearTol(_ acc: Double) -> Double { max(15, acc) }
+    static func enterTol(_ acc: Double) -> Double {
+        max(20, acc) + 12
+    }
+    static func clearTol(_ acc: Double) -> Double {
+        max(15, acc)
+    }
     /// Fixes off the way in a row that are believed: two at least 2 s apart beyond the off-route tolerance, else three over at least
     /// 3 s that have moved 10 m; a gap of more than 10 s between two of them starts the count again.
     static let normal = Confirm(farN: 2, farMs: 2000, n: 3, ms: 3000, movedM: 10, movedAcc: 0, gapMs: 10_000, backM: 0)
     /// …on coarse GPS: three beyond the off-route tolerance over 5 s, else five over 8 s that have moved 25 m (or 60 % of the accuracy,
     /// if more) and kept as far from the way as the first of them; a gap of more than 15 s starts again.
-    static let coarse = Confirm(farN: 3, farMs: 5000, n: 5, ms: 8000, movedM: 25, movedAcc: 0.6, gapMs: 15_000, backM: 5)
+    static let coarse = Confirm(
+        farN: 3,
+        farMs: 5000,
+        n: 5,
+        ms: 8000,
+        movedM: 25,
+        movedAcc: 0.6,
+        gapMs: 15_000,
+        backM: 5
+    )
     /// "Off the route" is held back while a reroute is being made sure of (at most this long from the first fix off the way), or while
     /// one is being asked for (at most `flightMs`).
     static let holdMs = 15_000.0, flightMs = 10_000.0
@@ -72,7 +85,9 @@ nonisolated struct WalkReroute: Sendable {
 
     init() {}
 
-    mutating func reset() { self = WalkReroute() }
+    mutating func reset() {
+        self = WalkReroute()
+    }
 
     /// What one fix on a foot step is made of.
     struct Input {
@@ -103,7 +118,12 @@ nonisolated struct WalkReroute: Sendable {
 
     /// A fix followed on a foot step. Watches for you leaving a walk's way and says when to ask for the walk from where you are.
     mutating func noteFix(_ x: Input) -> Outcome {
-        if x.eligible == .coarse { return Outcome(hold: holding(x)) } // (one fix too coarse to tell: what was being made sure of stays)
+        if x
+            .eligible ==
+            .coarse
+        {
+            return Outcome(hold: holding(x))
+        } // (one fix too coarse to tell: what was being made sure of stays)
         if x.eligible == .no { cand = nil; offSince = 0; return Outcome(hold: holding(x)) }
         let coarse = x.acc > T.coarseAcc, C = coarse ? T.coarse : T.normal
         if x.nearD <= T.clearTol(x.acc) {
@@ -120,8 +140,21 @@ nonisolated struct WalkReroute: Sendable {
         if c == nil || c!.step != x.step || c!.version != x.version || x.fixAt - c!.lastAt > C.gapMs {
             // where you left the way: the last fix on it (a minute ago at most, not ahead of here), else across from here
             let on = lastOn
-            let fromKm = on.flatMap { $0.step == x.step && $0.version == x.version && x.fixAt - $0.at < 60_000 && $0.km <= x.nearKm ? $0.km : nil } ?? x.nearKm
-            c = Candidate(step: x.step, version: x.version, firstAt: x.fixAt, firstLL: x.p, firstD: x.nearD, lastAt: x.fixAt, farAt: x.fixAt, fromKm: fromKm)
+            let fromKm = on
+                .flatMap {
+                    $0.step == x.step && $0.version == x.version && x.fixAt - $0.at < 60_000 && $0.km <= x.nearKm ? $0
+                        .km : nil
+                } ?? x.nearKm
+            c = Candidate(
+                step: x.step,
+                version: x.version,
+                firstAt: x.fixAt,
+                firstLL: x.p,
+                firstD: x.nearD,
+                lastAt: x.fixAt,
+                farAt: x.fixAt,
+                fromKm: fromKm
+            )
         }
         c!.n += 1
         c!.lastAt = x.fixAt
@@ -130,7 +163,9 @@ nonisolated struct WalkReroute: Sendable {
         let movedM = coarse ? max(C.movedM, C.movedAcc * x.acc) : C.movedM
         let cc = c!
         let sure = (cc.farN >= C.farN && x.fixAt - cc.farAt >= C.farMs)
-            || (cc.n >= C.n && x.fixAt - cc.firstAt >= C.ms && LiveGeo.distM(cc.firstLL, x.p) >= movedM && (!coarse || x.nearD >= cc.firstD - C.backM))
+            ||
+            (cc.n >= C.n && x.fixAt - cc.firstAt >= C.ms && LiveGeo
+                .distM(cc.firstLL, x.p) >= movedM && (!coarse || x.nearD >= cc.firstD - C.backM))
         var out = Outcome()
         if sure, mayAsk(x) {
             flight = (x.step, x.nowMs, x.p, cc.fromKm, x.version)
@@ -152,10 +187,13 @@ nonisolated struct WalkReroute: Sendable {
     }
 
     private func movedOn(_ x: Input) -> Bool {
-        waitFor == .refused && refusedAt.map { x.nowMs - $0.at >= T.movedMs && LiveGeo.distM($0.ll, x.p) >= T.movedM } == true
+        waitFor == .refused && refusedAt
+            .map { x.nowMs - $0.at >= T.movedMs && LiveGeo.distM($0.ll, x.p) >= T.movedM } == true
     }
 
-    private func mayAsk(_ x: Input) -> Bool { flight == nil && (x.nowMs >= waitUntil || movedOn(x)) }
+    private func mayAsk(_ x: Input) -> Bool {
+        flight == nil && (x.nowMs >= waitUntil || movedOn(x))
+    }
 
     // MARK: Answers
 
@@ -185,7 +223,9 @@ nonisolated struct WalkReroute: Sendable {
     }
 
     /// The answer came when it was no longer wanted (you moved on, GPS got worse): nothing is taken, nothing waits.
-    mutating func dropped() { flight = nil }
+    mutating func dropped() {
+        flight = nil
+    }
 }
 
 /// The walk to ask the engine for, from where the traveller is.
@@ -201,7 +241,9 @@ nonisolated struct WalkAsk: Sendable {
 nonisolated extension TripFollower {
     private typealias R = WalkRerouteTuning
 
-    func walkedKm(_ i: Int) -> Double { (walked[i] ?? []).reduce(0) { $0 + $1.lengthKm } }
+    func walkedKm(_ i: Int) -> Double {
+        (walked[i] ?? []).reduce(0) { $0 + $1.lengthKm }
+    }
     private var rawAccuracy: Double { max(taken?.accuracy ?? accuracy, accuracy) }
 
     /// A fix on or near a walk: keeps its time of arrival, and watches for the traveller leaving its way. Whether "Off the route" waits.
@@ -214,21 +256,43 @@ nonisolated extension TripFollower {
             noteThere(s.i, leftM: leftM, at: fixAt / 1000)
             if st.reroute != nil { trip.applyLiveTimes(at: s.place, now: now) }
         }
-        let line = st.lines.flatMap { $0 }, done = walkedKm(s.i), near = LiveGeo.project(p, onto: line, LiveGeo.cumKm(line)) ?? (0, .infinity, 0)
+        if isStationMatched(s.i, now: now) { return true }
+        let line = st.lines.flatMap { $0 }, done = walkedKm(s.i), near = LiveGeo.project(
+            p,
+            onto: line,
+            LiveGeo.cumKm(line)
+        ) ?? (0, .infinity, 0)
         var eligible = WalkReroute.Eligible.no
-        if !s.guess, track?.arrived != true, track?.missed == nil, !arrivedForGood, fixAge(now: now) <= 20_000, let end = line.last, st.routed, st.parts?.approximate == false,
-           leftM > R.endM, LiveGeo.distKm(p, end) * 1000 > R.endM {
-            eligible = rawAccuracy > 0 && rawAccuracy <= (Self.isUnder(st, at: near.km) ? R.underAcc : R.maxAcc) ? .yes : .coarse
+        if !s.guess, track?.arrived != true, track?.missed == nil, !arrivedForGood, fixAge(now: now) <= 20_000,
+           let end = line.last, st.routed, st.parts?.approximate == false,
+           leftM > R.endM, LiveGeo.distKm(p, end) * 1000 > R.endM
+        {
+            eligible = rawAccuracy > 0 && rawAccuracy <= (Self.isUnder(st, at: near.km) ? R.underAcc : R.maxAcc) ?
+                .yes :
+                .coarse
         }
-        let out = reroute.noteFix(.init(step: s.i, version: version, p: p, acc: rawAccuracy, fixAt: fixAt, fresh: fresh, nowMs: nowMs, nearD: near.d,
-                                        nearKm: done + near.km, tol: tol, eligible: eligible, offAlready: track?.off ?? false))
+        let out = reroute.noteFix(.init(
+            step: s.i,
+            version: version,
+            p: p,
+            acc: rawAccuracy,
+            fixAt: fixAt,
+            fresh: fresh,
+            nowMs: nowMs,
+            nearD: near.d,
+            nearKm: done + near.km,
+            tol: tol,
+            eligible: eligible,
+            offAlready: track?.off ?? false
+        ))
         if let c = out.ask { ask = walkAsk(c, from: p, now: now) }
         return out.hold
     }
 
     /// Whether walk `st` is below ground so far along its line.
     private static func isUnder(_ st: JourneyStep, at km: Double) -> Bool {
-        guard let p = st.parts, st.lines.count == 1, p.levels.count == p.coordinates.count, p.levels.count > 1 else { return false }
+        guard let p = st.parts, st.lines.count == 1, p.levels.count == p.coordinates.count,
+              p.levels.count > 1 else { return false }
         let n = LiveGeo.segAt(LiveGeo.cumKm(p.coordinates), km)
         return min(p.levels[n - 1] ?? 0, p.levels[n] ?? 0) < 0
     }
@@ -255,24 +319,49 @@ nonisolated extension TripFollower {
     @discardableResult
     mutating func answered(_ ask: WalkAsk, walk w: Kante_V1_Walk?, refused: Bool = false, now: Double) -> Bool {
         let nowMs = now * 1000, i = ask.step
-        guard let f = reroute.flight, f.step == i, f.version == ask.version, f.from.isSame(as: ask.from) else { return false }
+        guard let f = reroute.flight, f.step == i, f.version == ask.version,
+              f.from.isSame(as: ask.from) else { return false }
         guard var w else {
             if refused { reroute.refused(at: ask.from, nowMs: nowMs) } else { reroute.failed(nowMs: nowMs) }
             return false
         }
-        guard version == ask.version, let t = track, t.i == i, !t.arrived, t.missed == nil, !arrivedForGood, fixAge(now: now) < 20_000, let here = position,
+        guard version == ask.version, let t = track, t.i == i, !t.arrived, t.missed == nil, !arrivedForGood,
+              fixAge(now: now) < 20_000, let here = position,
+              // (the station has found them on its ways meanwhile)
+              !isStationMatched(i, now: now),
               rawAccuracy > 0, rawAccuracy <= R.maxAcc else { reroute.dropped(); return false }
         // (a walk that begins with a guess: the engine does not have them on a way)
-        guard !w.approximate, let parts = WalkParts(w), !parts.approximate, (parts.approxTo ?? 0) == 0 else { reroute.refused(at: ask.from, nowMs: nowMs); return false }
+        guard !w.approximate, let parts = WalkParts(w), !parts.approximate,
+              (parts.approxTo ?? 0) == 0
+        else { reroute.refused(
+            at: ask.from,
+            nowMs: nowMs
+        ); return false }
         let line = parts.coordinates, near = LiveGeo.project(here, onto: line, LiveGeo.cumKm(line))!
         guard near.d <= R.enterTol(rawAccuracy) else { reroute.dropped(); return false }
 
         let st = trip.steps[i]
         var behind = walkedPieces(i, upTo: ask.fromKm)
-        if let left = behind.last?.coordinates.last ?? st.lines.first?.first, LiveGeo.distKm(left, line[0]) > 0.001 { behind.append(WalkedPiece(coordinates: [left, line[0]], guess: true)) }
+        if let left = behind.last?.coordinates.last ?? st.lines.first?.first,
+           LiveGeo.distKm(left, line[0]) > 0.001
+        { behind.append(WalkedPiece(
+            coordinates: [left, line[0]],
+            guess: true
+        )) }
         walked[i] = behind
         if !w.to.hasQuay, let old = st.walks.last?.to, old.hasQuay { w.to = old }
-        (trip.steps[i].lines, trip.steps[i].walks, trip.steps[i].parts, trip.steps[i].routed) = ([line], [w], parts, true)
+        (trip.steps[i].lines, trip.steps[i].walks, trip.steps[i].parts, trip.steps[i].routed) = (
+            [line],
+            [w],
+            parts,
+            true
+        )
+        (trip.steps[i].isStations, trip.steps[i].notice, trip.steps[i].stationExit, trip.steps[i].stationFromKm) = (
+            false,
+            nil,
+            nil,
+            0
+        )
         relaid()
         let kmIn = walkedKm(i) + near.km
         track!.snap = TripSnap(cost: t.snap.cost, d: near.d, i: i, kmIn: kmIn, km: layout.km0[i] + kmIn)
@@ -283,7 +372,7 @@ nonisolated extension TripFollower {
     }
 
     /// The walk's line up to `km`: what is behind the traveller.
-    private func walkedPieces(_ i: Int, upTo km: Double) -> [WalkedPiece] {
+    func walkedPieces(_ i: Int, upTo km: Double) -> [WalkedPiece] {
         var out = walked[i] ?? [], left = km - walkedKm(i)
         for p in TripLayout.pieces(trip.steps[i]) where left > 0 {
             let len = p.lengthKm
@@ -298,23 +387,34 @@ nonisolated extension TripFollower {
 
     /// The times of a walk that goes on from where the traveller left its way: they get there at the walk's own pace from where they are.
     mutating func rerouteTimes(_ i: Int, onKm: Double? = nil, now: Double) {
-        let st = trip.steps[i], line = st.lines.flatMap { $0 }, cum = LiveGeo.cumKm(line), km = cum.last ?? 0, pace = max(0.1, options.paceMps)
-        let metres = st.parts?.metres.map(Double.init) ?? km * 1000, s = st.routed ? st.parts?.walkS ?? km * 1000 / pace : km * 1000 * 1.35 / pace
+        let st = trip.steps[i], line = st.lines.flatMap { $0 }, cum = LiveGeo.cumKm(line), km = cum.last ?? 0,
+            pace = max(
+                0.1,
+                options.paceMps
+            )
+        let metres = st.parts?.metres.map(Double.init) ?? km * 1000,
+            s = st.routed ? st.parts?.walkS ?? km * 1000 / pace : km * 1000 * 1.35 / pace
         let t = track, onIt = t?.i == i && position != nil
         let on = onKm ?? (onIt ? LiveGeo.project(position!, onto: line, cum)?.km ?? 0 : 0)
-        let sPerM = s / max(1, km * 1000), at = fixAge(now: now) < 20_000 ? fixAt / 1000 : now, past = t.map { $0.i > i } == true && st.reroute != nil
+        let sPerM = s / max(1, km * 1000), at = fixAge(now: now) < 20_000 ? fixAt / 1000 : now,
+            past = t.map { $0.i > i } == true && st.reroute != nil
         let leftM = max(0, km - on) * 1000, doneM = walkedKm(i) * 1000
         trip.steps[i].reroute = .init(eta: past ? st.reroute!.eta : at + leftM * sPerM, sPerM: sPerM)
         if !past { noteThere(i, leftM: onIt ? leftM : .infinity, at: at) }
         let walkS = (doneM / pace + s).rounded(), shown = doneM + metres >= 10 ? max(30, walkS) : walkS
-        (trip.steps[i].walkS, trip.steps[i].minutes, trip.steps[i].estimated) = (walkS, Int((shown / 60).rounded()), !st.routed)
+        (trip.steps[i].walkS, trip.steps[i].minutes, trip.steps[i].estimated) = (
+            walkS,
+            Int((shown / 60).rounded()),
+            !st.routed
+        )
         trip.applyLiveTimes(at: t?.snap.place, now: now)
     }
 
     /// They are at the walk's end: since when.
     private mutating func noteThere(_ i: Int, leftM: Double, at: Double) {
         let st = trip.steps[i]
-        guard let end = st.footEnd, trip.gotAt(st) == nil, let p = position, LiveGeo.distKm(p, end) * 1000 < 30, leftM < 90 else { return }
+        guard let end = st.footEnd, trip.gotAt(st) == nil, let p = position, LiveGeo.distKm(p, end) * 1000 < 30,
+              leftM < 90 else { return }
         trip.steps[i].got = .init(at: min(at, max(st.t1 ?? at, st.seen ?? -.infinity)), coordinate: end)
     }
 
@@ -324,16 +424,28 @@ nonisolated extension TripFollower {
         for a in answers { watch.answered(a.step, a.walk, in: &trip, speed: options.paceMps) }
         relaid()
         for a in answers where trip.steps[a.step].reroute != nil { rerouteTimes(a.step, now: now) }
-        if answers.contains(where: { $0.walk != nil }) || hasRideAhead(now: now) { trip.applyLiveTimes(at: track?.snap.place, now: now) }
+        if answers.contains(where: { $0.walk != nil }) || hasRideAhead(now: now) { trip.applyLiveTimes(
+            at: track?.snap.place,
+            now: now
+        ) }
     }
     /// What the 3D station's model is asked for walk `i`, as it is now; nil: none is, or the walk is one from where they are.
     func stationAsk(_ i: Int, prefs: (_ day: String?) -> StationRouter.Prefs) -> StationAsk? {
-        JourneyStations(trip, startIsChosen: startsElsewhere, destination: destination).ask(forStep: i, options: options.plan, prefs: prefs)
+        JourneyStations(trip, startIsChosen: startsElsewhere, destination: destination).ask(
+            forStep: i,
+            options: options.plan,
+            prefs: prefs
+        )
     }
     /// The stations' own ways for walks of the trip (`refineStep` of apps/web/src/app/routing.ts): found only after the start, or anew for a platform
     /// that has moved. A walk that is another one since it was asked for keeps what it has. Returns those that took theirs.
     @discardableResult
-    mutating func took(_ ways: [(step: Int, ask: StationAsk, way: StationWay)], prefs: (_ day: String?) -> StationRouter.Prefs, watch: inout WalkWatch, now: Double) -> Set<Int> {
+    mutating func took(
+        _ ways: [(step: Int, ask: StationAsk, way: StationWay)],
+        prefs: (_ day: String?) -> StationRouter.Prefs,
+        watch: inout WalkWatch,
+        now: Double
+    ) -> Set<Int> {
         let still = ways.filter { stationAsk($0.step, prefs: prefs) == $0.ask }
         guard !still.isEmpty else { return [] }
         for w in still { trip.takeStationWay(w.way, for: w.step, speed: options.paceMps) }

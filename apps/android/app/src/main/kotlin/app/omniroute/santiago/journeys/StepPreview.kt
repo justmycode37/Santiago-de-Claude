@@ -29,13 +29,13 @@ internal fun previewLegs(parts: List<Part>): List<Int> = buildList {
     }
 }
 
-/** A delay can keep the current direction selected. A new path or a withdrawn
- * transfer must not reuse an index into the old set of directions. */
-internal fun previewPaths(parts: List<Part>): List<Pair<Int, String?>> =
-    parts.mapNotNull { part ->
-        if (part is Part.Foot) part.index to part.walk.geometry.takeUnless { part.walk.directionsUnavailable }
-        else null
-    }
+/**
+ * A delay can keep the current direction selected. A new path or a withdrawn transfer must not reuse an index into the
+ * old set of directions.
+ */
+internal fun previewPaths(parts: List<Part>): List<Pair<Int, String?>> = parts.mapNotNull { part ->
+    if (part is Part.Foot) part.index to part.walk.geometry.takeUnless { part.walk.directionsUnavailable } else null
+}
 
 /** Matches `.kj .stepnav` (`stepNav()` in apps/web/src/app/sheet-content.ts). */
 @Composable
@@ -56,15 +56,11 @@ internal fun StepPreview(
     val count = if (step != null) leg.walk.stepsCount else indices.size
     fun select(next: Int) {
         if (next !in 0 until count) return
-        if (step != null) actions.onStep?.invoke(legIndex, next)
-        else actions.onLeg?.invoke(indices[next])
+        if (step != null) actions.onStep?.invoke(legIndex, next) else actions.onLeg?.invoke(indices[next])
     }
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -75,22 +71,24 @@ internal fun StepPreview(
             enabled = index > 0,
         )
         val summary = phrase("{1} of {2}", index + 1, count)
-        val extra = when {
-            step != null -> if (step.distM > 0) distance(step.distM) else ""
-            leg.hasWalk() -> duration(leg.walk.durationS)
-            else -> swissTime(leg.ride.from.departure)
-        }
-        val text = when {
-            step != null -> stepLabel(step)
-            leg.hasWalk() -> leg.walk.to.name.takeIf { it.isNotBlank() }?.let { phrase("Walk to {1}", it) }
-                ?: tr("Walking directions")
-            else -> leg.ride.from.quay.stationName + " → " + leg.ride.to.quay.stationName
-        }
+        val extra =
+            when {
+                step != null -> if (step.distM > 0) distance(step.distM) else ""
+                leg.hasWalk() -> duration(leg.walk.durationS)
+                else -> swissTime(leg.ride.from.departure)
+            }
+        val text =
+            when {
+                step != null -> stepLabel(step)
+                leg.hasWalk() ->
+                    leg.walk.to.name.takeIf { it.isNotBlank() }?.let { phrase("Walk to {1}", it) }
+                        ?: tr("Walking directions")
+                else -> leg.ride.from.quay.stationName + " → " + leg.ride.to.quay.stationName
+            }
         Column(
-            Modifier
-                .weight(1f)
-                .expandOnTap(true, onExpand)
-                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            Modifier.weight(1f).expandOnTap(true, onExpand).semantics(mergeDescendants = true) {
+                liveRegion = LiveRegionMode.Polite
+            },
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Row(
@@ -154,11 +152,12 @@ internal fun formatArriveStepText(
     }
     if (english == "Arrive at the entrance" || english.startsWith("Arrive at the entrance, ")) {
         val addr = english.removePrefix("Arrive at the entrance").removePrefix(", ")
-        val head = when (code) {
-            "de" -> "Ankunft beim Eingang"
-            "fr" -> "Arrivée à l’entrée"
-            else -> "Arrivo all’ingresso"
-        }
+        val head =
+            when (code) {
+                "de" -> "Ankunft beim Eingang"
+                "fr" -> "Arrivée à l’entrée"
+                else -> "Arrivo all’ingresso"
+            }
         return if (addr.isBlank()) head else "$head, $addr"
     }
     var rest = english.removePrefix("Arrive at ")
@@ -179,52 +178,72 @@ internal fun formatArriveStepText(
         sector = it.groupValues[2]
     }
     val baseMatch = arriveBaseRe.matchEntire(rest) ?: return english
-    val base = if (baseMatch.groupValues[1].isNotBlank()) {
-        val stopName = baseMatch.groupValues[1]
-        when (code) {
-            "de" -> "Ankunft an der Haltestelle $stopName"
-            "fr" -> "Arrivée à l’arrêt $stopName"
-            else -> "Arrivo alla fermata $stopName"
+    val base =
+        if (baseMatch.groupValues[1].isNotBlank()) {
+            val stopName = baseMatch.groupValues[1]
+            when (code) {
+                "de" -> "Ankunft an der Haltestelle $stopName"
+                "fr" -> "Arrivée à l’arrêt $stopName"
+                else -> "Arrivo alla fermata $stopName"
+            }
+        } else {
+            val noun =
+                when (baseMatch.groupValues[2].lowercase()) {
+                    "pier" -> translate("Pier")
+                    "bay" -> translate("Bay")
+                    else -> translate("Platform")
+                }
+            val label = baseMatch.groupValues[3]
+            val pattern =
+                translate("Arrive at {1}").let {
+                    if (it == "Arrive at {1}")
+                        when (code) {
+                            "de" -> "Ankunft in {1}"
+                            "fr" -> "Arrivée à {1}"
+                            else -> "Arrivo a {1}"
+                        }
+                    else it
+                }
+            pattern.replace("{1}", "$noun $label")
         }
-    } else {
-        val noun = when (baseMatch.groupValues[2].lowercase()) {
-            "pier" -> translate("Pier")
-            "bay" -> translate("Bay")
-            else -> translate("Platform")
-        }
-        val label = baseMatch.groupValues[3]
-        val pattern = translate("Arrive at {1}").let {
-            if (it == "Arrive at {1}") when (code) {
-                "de" -> "Ankunft in {1}"
-                "fr" -> "Arrivée à {1}"
-                else -> "Arrivo a {1}"
-            } else it
-        }
-        pattern.replace("{1}", "$noun $label")
-    }
-    val secSuffix = sector?.let {
-        val word = translate("sector").let { w ->
-            if (w == "sector") when (code) {
-                "de" -> "Sektor"
-                "fr" -> "secteur"
-                else -> "settore"
-            } else w
-        }
-        ", $word $it"
-    }.orEmpty()
-    val sideSuffix = sidePart?.let {
-        " — " + formatQuaySide(QuaySide.newBuilder().setText(it).build(), language, translate)
-    }.orEmpty()
-    val lvlSuffix = level?.let {
-        val lvlPattern = translate("Level {1}").let { p ->
-            if (p == "Level {1}") when (code) {
-                "de" -> "Ebene {1}"
-                "fr" -> "Niveau {1}"
-                else -> "Livello {1}"
-            } else p
-        }
-        " (" + lvlPattern.replace("{1}", it).lowercase() + ")"
-    }.orEmpty()
+    val secSuffix =
+        sector
+            ?.let {
+                val word =
+                    translate("sector").let { w ->
+                        if (w == "sector")
+                            when (code) {
+                                "de" -> "Sektor"
+                                "fr" -> "secteur"
+                                else -> "settore"
+                            }
+                        else w
+                    }
+                ", $word $it"
+            }
+            .orEmpty()
+    val sideSuffix =
+        sidePart
+            ?.let {
+                " — " + formatQuaySide(QuaySide.newBuilder().setText(it).build(), language, translate)
+            }
+            .orEmpty()
+    val lvlSuffix =
+        level
+            ?.let {
+                val lvlPattern =
+                    translate("Level {1}").let { p ->
+                        if (p == "Level {1}")
+                            when (code) {
+                                "de" -> "Ebene {1}"
+                                "fr" -> "Niveau {1}"
+                                else -> "Livello {1}"
+                            }
+                        else p
+                    }
+                " (" + lvlPattern.replace("{1}", it).lowercase() + ")"
+            }
+            .orEmpty()
     return base + secSuffix + sideSuffix + lvlSuffix
 }
 

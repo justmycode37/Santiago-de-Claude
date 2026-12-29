@@ -9,9 +9,9 @@ import android.os.SystemClock
 import android.os.Trace
 import android.util.Log
 import app.omniroute.santiago.rendering.glass.GlassBackdropTouch
-import org.maplibre.android.style.layers.CustomLayer
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import org.maplibre.android.style.layers.CustomLayer
 
 private const val TAG = "MapReplay"
 
@@ -19,30 +19,40 @@ private const val TAG = "MapReplay"
 internal interface StillPicture {
     /** Copies the framebuffer MapLibre draws into, as it is now. False: it cannot be kept on this device. */
     fun take(): Boolean
+
     /** Has MapLibre draw what follows onto an empty, transparent sheet instead of its framebuffer. False: it cannot. */
     fun lift(sheet: Int): Boolean
+
     /** MapLibre draws into its framebuffer again. False: it had left the sheet by itself, so the sheet is not whole. */
     fun ground(): Boolean
+
     /** Lays a sheet over what is drawn. */
     fun lay(sheet: Int)
+
     /** This sheet is not needed for now. */
     fun drop(sheet: Int)
+
     /** Starts a frame of our own and fills it with the picture. False: the surface is not the one it was taken from. */
     fun begin(): Boolean
+
     /** Puts MapLibre's GL state back and shows the frame. False: the surface or context is gone. */
     fun show(): Boolean
+
     /** MapLibre drew a frame: whatever was read of its GL state no longer holds. */
     fun mapDrew()
+
     fun contextCreated()
+
     fun contextLost()
+
     fun release()
 }
 
 /** Hears on the render thread, right before the glass is replayed, what is under it. */
 internal fun interface GlassGround {
     /**
-     * [copy] stands for the picture of the map and its pins. [moved]: the markers over it are not the ones the glass was
-     * last drawn over. [touched]: whether one of them reaches into a part of the screen.
+     * [copy] stands for the picture of the map and its pins. [moved]: the markers over it are not the ones the glass
+     * was last drawn over. [touched]: whether one of them reaches into a part of the screen.
      */
     fun tell(copy: Int, moved: Boolean, touched: GlassBackdropTouch)
 
@@ -60,8 +70,9 @@ internal fun interface GlassGround {
  * its own frames ([queue], MapView.queueEvent, whose events run with the context current and never during a frame).
  *
  * The copy counts only until MapLibre draws again, whatever the reason: a camera move, a tile, a fading label, a new
- * style. So nothing here has to know what the map shows. Every frame MapLibre draws while the camera is still takes a new
- * one, if markers or glass asked for a frame within [WANTED_MS]; a moving map, or one nothing moves on, pays nothing.
+ * style. So nothing here has to know what the map shows. Every frame MapLibre draws while the camera is still takes a
+ * new one, if markers or glass asked for a frame within [WANTED_MS]; a moving map, or one nothing moves on, pays
+ * nothing.
  *
  * It has to be every such frame, not just one once the map has come to rest. A frame drawn less than 300 ms after
  * MapLibre last placed its labels makes it ask for further frames until those 300 ms are over (its PlacementController,
@@ -88,11 +99,13 @@ internal class MapReplay(
     /** What the style shows above the marker layers: [LOWER], [UPPER] and [SOLID], or 0. */
     var pins: () -> Int = { 0 }
     /** The marker layers in drawing order, and the glass above them. */
-    @Volatile var markers: List<MapLayerBridge> = emptyList()
+    @Volatile
+    var markers: List<MapLayerBridge> = emptyList()
         set(value) {
             field = value
             for (layer in value) layer.turn = { turn(layer) }
         }
+
     @Volatile var glass: MapLayerBridge? = null
     /** Told what the glass is about to be drawn over: it need not blur again what is as it was. */
     @Volatile var ground: GlassGround? = null
@@ -175,8 +188,16 @@ internal class MapReplay(
         }
     }
 
-    private val floor = MapLayerBridge(Mark(::mapDraws)) { refused = true; held = NONE }
-    private val ceiling = MapLayerBridge(Mark { mapDrawn() }) { refused = true; held = NONE }
+    private val floor =
+        MapLayerBridge(Mark(::mapDraws)) {
+            refused = true
+            held = NONE
+        }
+    private val ceiling =
+        MapLayerBridge(Mark { mapDrawn() }) {
+            refused = true
+            held = NONE
+        }
 
     /**
      * The style layers that mark the places right under the first marker layer and right over everything but the glass.
@@ -200,19 +221,24 @@ internal class MapReplay(
         wish = 0L
     }
 
-    private fun drop() = synchronized(epoch) {
-        epoch.incrementAndGet()
-        held = NONE
-    }
+    private fun drop() =
+        synchronized(epoch) {
+            epoch.incrementAndGet()
+            held = NONE
+        }
 
-    /** Memory is short, or nobody sees the map: the copy goes, and comes back with the next request that can use one. */
+    /**
+     * Memory is short, or nobody sees the map: the copy goes, and comes back with the next request that can use one.
+     */
     fun trim() {
         forget()
-        queue?.invoke(Runnable {
-            // (a frame since then may have taken a new one)
-            drop()
-            if (EGL14.eglGetCurrentContext() != EGL14.EGL_NO_CONTEXT) picture.release()
-        })
+        queue?.invoke(
+            Runnable {
+                // (a frame since then may have taken a new one)
+                drop()
+                if (EGL14.eglGetCurrentContext() != EGL14.EGL_NO_CONTEXT) picture.release()
+            },
+        )
     }
 
     /** The copy that serves a request; null: only a whole frame does. */
@@ -399,15 +425,21 @@ internal class GlStillPicture : StillPicture {
     private var program = 0
     private var vertexArray = 0
 
-    private fun int(name: Int): Int { GLES20.glGetIntegerv(name, ids, 0); return ids[0] }
+    private fun int(name: Int): Int {
+        GLES20.glGetIntegerv(name, ids, 0)
+        return ids[0]
+    }
 
     /** The size of the surface in pixels into [size]; false without one. */
     private fun surface(): Boolean {
         val display = EGL14.eglGetCurrentDisplay()
         val surface = EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW)
-        return display != EGL14.EGL_NO_DISPLAY && surface != EGL14.EGL_NO_SURFACE &&
+        return display != EGL14.EGL_NO_DISPLAY &&
+            surface != EGL14.EGL_NO_SURFACE &&
             EGL14.eglQuerySurface(display, surface, EGL14.EGL_WIDTH, size, 0) &&
-            EGL14.eglQuerySurface(display, surface, EGL14.EGL_HEIGHT, size, 1) && size[0] > 0 && size[1] > 0
+            EGL14.eglQuerySurface(display, surface, EGL14.EGL_HEIGHT, size, 1) &&
+            size[0] > 0 &&
+            size[1] > 0
     }
 
     override fun take(): Boolean {
@@ -429,7 +461,18 @@ internal class GlStillPicture : StillPicture {
             GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, mapFramebuffer)
             GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, framebuffer)
             GLES30.glInvalidateFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, 1, COLOR, 0)
-            GLES30.glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GLES20.GL_COLOR_BUFFER_BIT, GLES20.GL_NEAREST)
+            GLES30.glBlitFramebuffer(
+                0,
+                0,
+                width,
+                height,
+                0,
+                0,
+                width,
+                height,
+                GLES20.GL_COLOR_BUFFER_BIT,
+                GLES20.GL_NEAREST,
+            )
         }
         GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, mapFramebuffer)
         GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, readFramebuffer)
@@ -477,7 +520,11 @@ internal class GlStillPicture : StillPicture {
         val name = ids[0]
         GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, name)
         GLES20.glFramebufferTexture2D(
-            GLES30.GL_DRAW_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, texture, 0,
+            GLES30.GL_DRAW_FRAMEBUFFER,
+            GLES20.GL_COLOR_ATTACHMENT0,
+            GLES20.GL_TEXTURE_2D,
+            texture,
+            0,
         )
         if (GLES20.glCheckFramebufferStatus(GLES30.GL_DRAW_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE) return name
         ids[0] = name
@@ -577,31 +624,49 @@ internal class GlStillPicture : StillPicture {
     }
 
     override fun contextCreated() = forget()
+
     override fun contextLost() = forget()
 
     private fun forget() {
-        texture = 0; framebuffer = 0; program = 0; vertexArray = 0
-        sheetTexture.fill(0); sheetFramebuffer.fill(0)
+        texture = 0
+        framebuffer = 0
+        program = 0
+        vertexArray = 0
+        sheetTexture.fill(0)
+        sheetFramebuffer.fill(0)
         lifted = 0
-        width = 0; height = 0
+        width = 0
+        height = 0
         stateKnown = false
     }
 
     private fun delete(texture: Int, framebuffer: Int) {
-        if (texture != 0) { ids[0] = texture; GLES20.glDeleteTextures(1, ids, 0) }
-        if (framebuffer != 0) { ids[0] = framebuffer; GLES20.glDeleteFramebuffers(1, ids, 0) }
+        if (texture != 0) {
+            ids[0] = texture
+            GLES20.glDeleteTextures(1, ids, 0)
+        }
+        if (framebuffer != 0) {
+            ids[0] = framebuffer
+            GLES20.glDeleteFramebuffers(1, ids, 0)
+        }
     }
 
     private fun deleteTargets() {
         for (sheet in 0 until SHEETS) drop(sheet)
         delete(texture, framebuffer)
-        texture = 0; framebuffer = 0; width = 0; height = 0
+        texture = 0
+        framebuffer = 0
+        width = 0
+        height = 0
     }
 
     override fun release() {
         deleteTargets()
         if (program != 0) GLES20.glDeleteProgram(program)
-        if (vertexArray != 0) { ids[0] = vertexArray; GLES30.glDeleteVertexArrays(1, ids, 0) }
+        if (vertexArray != 0) {
+            ids[0] = vertexArray
+            GLES30.glDeleteVertexArrays(1, ids, 0)
+        }
         forget()
     }
 
@@ -610,13 +675,15 @@ internal class GlStillPicture : StillPicture {
         val COLOR = intArrayOf(GLES20.GL_COLOR_ATTACHMENT0)
         val SURFACE = intArrayOf(GLES30.GL_COLOR, GLES30.GL_DEPTH, GLES30.GL_STENCIL)
         val SURFACE_DEPTH = intArrayOf(GLES30.GL_DEPTH, GLES30.GL_STENCIL)
-        const val VERTEX = """#version 300 es
+        const val VERTEX =
+            """#version 300 es
 void main() {
     gl_Position = vec4(float((gl_VertexID << 1) & 2) * 2.0 - 1.0, float(gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0);
 }
 """
         // Texel for pixel: what MapLibre drew comes back bit for bit.
-        const val FRAGMENT = """#version 300 es
+        const val FRAGMENT =
+            """#version 300 es
 precision highp float;
 precision highp int;
 uniform highp sampler2D uMap;

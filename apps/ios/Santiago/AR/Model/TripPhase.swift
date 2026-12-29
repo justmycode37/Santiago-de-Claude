@@ -18,7 +18,9 @@ nonisolated struct TrackedPlan {
     /// When it is over, by the live times.
     var end: Double
 
-    func nextRide(after i: Int) -> Step? { steps.dropFirst(i + 1).first(where: \.isRide) }
+    func nextRide(after i: Int) -> Step? {
+        steps.dropFirst(i + 1).first(where: \.isRide)
+    }
 }
 
 extension TrackedPlan {
@@ -43,12 +45,23 @@ nonisolated struct TrackedTrip {
 
     /// nil: the tracking follows another journey than `c` (or none), or has nothing to say about it; the camera goes by the position and
     /// the times itself. `now`: seconds. `waiting`: see `ARPhase.of`.
-    init?(_ c: ARGuidanceContext, following journeyID: String?, plan: TrackedPlan, track: TrackState?, place: StepPlace?, now: Double, waiting: Int? = nil) {
+    init?(
+        _ c: ARGuidanceContext,
+        following journeyID: String?,
+        plan: TrackedPlan,
+        track: TrackState?,
+        place: StepPlace?,
+        now: Double,
+        waiting: Int? = nil
+    ) {
         guard let journeyID, journeyID == c.journeyID else { return nil }
         if track?.arrived == true { phase = .arrived; return }
         if let waiting, track == nil { phase = .board(waiting); return }
         func ride(_ s: TrackedPlan.Step) -> Int? {
-            c.rides.firstIndex { r in r.tripID.map { id in s.trips.contains { $0 == "\(id)|\(r.serviceDate ?? "")" } } ?? false }
+            c.rides
+                .firstIndex { r in r.tripID.map { id in
+                    s.trips.contains { $0 == "\(id)|\(r.serviceDate ?? "")" }
+                } ?? false }
         }
         let last: ARPhase = c.destinationCoordinate == nil ? .arrived : .walk
         // by the times alone the trip is over: the last walk is still to be walked

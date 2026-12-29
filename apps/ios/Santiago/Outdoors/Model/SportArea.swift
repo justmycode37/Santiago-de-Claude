@@ -16,7 +16,8 @@ nonisolated struct SportAreaInfo: Identifiable, Hashable, Sendable {
     /// "4 Vallées – Verbier/La Tzoumaz/…" → "4 Vallées – Verbier".
     var shortName: String { Self.short(name) }
     static func short(_ name: String) -> String {
-        String(name.prefix { $0 != "/" }).trimmingCharacters(in: .whitespaces).replacing(" - ", with: " – ") // (OpenStreetMap writes "Zermatt - Breuil-Cervinia")
+        String(name.prefix { $0 != "/" }).trimmingCharacters(in: .whitespaces)
+            .replacing(" - ", with: " – ") // (OpenStreetMap writes "Zermatt - Breuil-Cervinia")
     }
 }
 
@@ -40,7 +41,17 @@ nonisolated struct SportLift: Hashable, Sendable {
     var ridesDown: Bool { Self.ridesDown.contains(kind) }
     /// Its name on the map says that it does not run any more: "Téléski du Lac (hors service)".
     var isOutOfService: Bool { name.map { n in Self.gone.contains(where: n.lowercased().contains) } == true }
-    private static let gone = ["hors service", "hors-service", "ausser betrieb", "außer betrieb", "stillgelegt", "ehemalig", "fuori servizio", "dismesso", "dismessa"]
+    private static let gone = [
+        "hors service",
+        "hors-service",
+        "ausser betrieb",
+        "außer betrieb",
+        "stillgelegt",
+        "ehemalig",
+        "fuori servizio",
+        "dismesso",
+        "dismessa"
+    ]
 
     /// Metres a second by the kind of lift.
     private static let speed: [String: Double] = [
@@ -140,7 +151,9 @@ nonisolated enum SportParsing {
 
     private struct Index: Decodable { var id: String; var n: String; var b: [Double] }
     private struct File: Decodable {
-        struct Lift: Decodable { var n: String?; var k: String; var c: [[Double]]; var s: Double?; var j: Int?; var u: Int? }
+        struct Lift: Decodable {
+            var n: String?; var k: String; var c: [[Double]]; var s: Double?; var j: Int?; var u: Int?
+        }
         struct Way: Decodable {
             var n: String?, r: String?, d: Grade?, k: String?, w: Int?, o: Int?, c: [[Double]]
         }
@@ -150,7 +163,8 @@ nonisolated enum SportParsing {
             case word(String), number(Int)
             init(from decoder: Decoder) throws {
                 let c = try decoder.singleValueContainer()
-                if let n = try? c.decode(Int.self) { self = .number(n) } else { self = .word(try c.decode(String.self)) }
+                if let n = try? c.decode(Int.self) { self = .number(n) }
+                else { self = .word(try c.decode(String.self)) }
             }
         }
         var n: String
@@ -163,7 +177,8 @@ nonisolated enum SportParsing {
 
     /// An area's id is a file name on the site: small letters, digits and hyphens.
     static func isID(_ s: String) -> Bool {
-        !s.isEmpty && s.utf8.count <= 200 && s.utf8.allSatisfy { ($0 >= 97 && $0 <= 122) || ($0 >= 48 && $0 <= 57) || $0 == 45 }
+        !s.isEmpty && s.utf8.count <= 200 && s.utf8
+            .allSatisfy { ($0 >= 97 && $0 <= 122) || ($0 >= 48 && $0 <= 57) || $0 == 45 }
     }
 
     static func areas(_ data: Data) throws -> [SportAreaInfo] {
@@ -180,12 +195,25 @@ nonisolated enum SportParsing {
         guard let box = box(f.b) else { throw Bad() }
         let lifts = f.lifts.compactMap { l -> SportLift? in
             guard let path = path(l.c) else { return nil }
-            return SportLift(name: l.n.nonEmpty, kind: l.k, path: path, seconds: l.s, goesOn: l.j == 1, unconfirmed: l.u == 1)
+            return SportLift(
+                name: l.n.nonEmpty,
+                kind: l.k,
+                path: path,
+                seconds: l.s,
+                goesOn: l.j == 1,
+                unconfirmed: l.u == 1
+            )
         }
         let ways = ((sport == .ski ? f.pistes : f.trails) ?? []).compactMap { w -> SportWay? in
             guard let path = path(w.c) else { return nil }
-            var way = SportWay(name: w.n.nonEmpty, ref: w.r.nonEmpty, grade: grade(w.d, sport), twoWay: sport == .ski ? w.w == 1 : w.o != 1,
-                               kind: w.k ?? "", path: path)
+            var way = SportWay(
+                name: w.n.nonEmpty,
+                ref: w.r.nonEmpty,
+                grade: grade(w.d, sport),
+                twoWay: sport == .ski ? w.w == 1 : w.o != 1,
+                kind: w.k ?? "",
+                path: path
+            )
             if sport == .mtb {
                 way.heights = w.c.map { $0.count > 2 && SportGeo.heights.contains($0[2]) ? $0[2] : .nan }
                 if way.heights.contains(where: \.isNaN) { return nil }
@@ -200,13 +228,14 @@ nonisolated enum SportParsing {
         switch (g, sport) {
         // (a word not known here is no reason to call a run red: it counts as the hardest)
         case (.word(let w), .ski): return w.isEmpty ? nil : (SkiGrade(word: w) ?? .freeride).rawValue
-        case (.number(let n), .mtb): return (0...5).contains(n) ? n : nil
+        case (.number(let n), .mtb): return (0 ... 5).contains(n) ? n : nil
         default: return nil
         }
     }
 
     private static func box(_ b: [Double]) -> SportBox? {
-        guard b.count == 4, SportPoint(b[0], b[1]).isValid, SportPoint(b[2], b[3]).isValid, b[0] <= b[2], b[1] <= b[3] else { return nil }
+        guard b.count == 4, SportPoint(b[0], b[1]).isValid, SportPoint(b[2], b[3]).isValid, b[0] <= b[2],
+              b[1] <= b[3] else { return nil }
         return SportBox(b[0], b[1], b[2], b[3])
     }
 

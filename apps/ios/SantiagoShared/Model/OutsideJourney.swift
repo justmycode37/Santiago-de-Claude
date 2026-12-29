@@ -6,8 +6,6 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
     struct Ride: Codable, Hashable, Sendable {
         /// What live data has taken from it: it does not run, or leaves out the stop where they get on or off.
         enum Trouble: String, Codable, Sendable { case cancelled, from, to }
-        /// What to ask the engine for: a trip on its day, and at which of its stops they get on and off.
-        struct Ask: Codable, Hashable, Sendable { var trip: String; var date: String; var from: UInt32; var to: UInt32 }
 
         /// "IC 8", as it was saved.
         var label: String
@@ -24,8 +22,8 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
         var planned: String?
         var kind = OutsideDeparture.Kind.platform
         var trouble: Trouble?
-        /// nil: it cannot be asked for.
-        var ask: Ask?
+        /// What to ask the engine for: how the ride is named (docs/shared-trips.md). nil: it cannot be asked for.
+        var ask: String?
     }
 
     /// The saved journey's, or `followed`.
@@ -44,7 +42,9 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
     /// When to set out; without a walk when the first ride leaves.
     var leave: Double { (rides.first?.dep ?? 0) - before }
     var arrive: Double { (rides.last?.arr ?? 0) + after }
-    func isOver(_ now: Double) -> Bool { rides.isEmpty || arrive <= now }
+    func isOver(_ now: Double) -> Bool {
+        rides.isEmpty || arrive <= now
+    }
 
     // MARK: Which one
 
@@ -52,7 +52,8 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
     static let soonS = 1800.0
     /// The one to show: the one that is followed, else the next to set out for, or under way.
     static func next(of all: [OutsideJourney], now: Double) -> OutsideJourney? {
-        let there = all.filter { !$0.isOver(now) }.sorted { ($0.leave, $0.arrive, $0.id) < ($1.leave, $1.arrive, $1.id) }
+        let there = all.filter { !$0.isOver(now) }
+            .sorted { ($0.leave, $0.arrive, $0.id) < ($1.leave, $1.arrive, $1.id) }
         if let own = there.first(where: \.isFollowed) { return own }
         return there.first { $0.leave > now && $0.leave - now < soonS } ?? there.first
     }
@@ -64,19 +65,33 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
     enum Off: Hashable, Sendable { case ride(Ride.Trouble, Int), missed(Int) }
     /// (a ride that has left took them along, whatever is heard of it now; where they get off matters until then)
     func off(_ now: Double) -> Off? {
-        if let i = rides.firstIndex(where: { r in r.trouble.map { ($0 == .to ? r.arr : r.dep + Self.grace) > now } ?? false }), let why = rides[i].trouble { return .ride(why, i) }
-        return rides.indices.dropFirst().first { rides[$0].dep > now && rides[$0].dep < rides[$0 - 1].arr }.map { .missed($0) }
+        if let i = rides
+            .firstIndex(where: { r in r.trouble.map { ($0 == .to ? r.arr : r.dep + Self.grace) > now } ?? false }),
+           let why = rides[i].trouble
+        { return .ride(
+            why,
+            i
+        ) }
+        return rides.indices.dropFirst().first { rides[$0].dep > now && rides[$0].dep < rides[$0 - 1].arr }
+            .map { .missed($0) }
     }
 
     // MARK: When
 
     /// Its live times are of a while ago, and matter by now: that is said.
-    func isOld(_ now: Double) -> Bool { !rides.allSatisfy { $0.ask == nil } && leave - now < 3600 && asOf.map { now - $0 > 1800 } ?? true }
+    func isOld(_ now: Double) -> Bool {
+        !rides.allSatisfy { $0.ask == nil } && leave - now < 3600 && asOf
+            .map { now - $0 > 1800 } ?? true
+    }
 
     /// When it says something else by itself: what to do, how the time left is shown, and what day it is.
     var turns: [Double] {
         var out = [leave, arrive, SwissMidnight.before(leave), SwissMidnight.before(leave - 86_400)]
-        for t in [leave] + rides.flatMap({ [$0.dep, $0.arr] }) + [arrive] { out += [t, t - TripNow.countsS + 1, t - TripNow.secondsS + 1] }
+        for t in [leave] + rides.flatMap({ [$0.dep, $0.arr] }) + [arrive] { out += [
+            t,
+            t - TripNow.countsS + 1,
+            t - TripNow.secondsS + 1
+        ] }
         if let asOf { out.append(asOf + 1801) }
         return out
     }
@@ -96,11 +111,15 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
         }
         if let after = left.min(by: { $0.leave < $1.leave }) {
             // (until it leaves only its day changes)
-            turns = turns.union([SwissMidnight.before(after.leave), SwissMidnight.before(after.leave - 86_400)]).filter { $0 < after.leave }.union([after.leave])
+            turns = turns.union([SwissMidnight.before(after.leave), SwissMidnight.before(after.leave - 86_400)])
+                .filter { $0 < after.leave }.union([after.leave])
             strides = strides.filter { $0 < after.leave }
         }
         func spaced(_ all: Set<Double>) -> [Double] {
-            all.sorted().reduce(into: [now]) { out, d in if d > out[out.count - 1] { out.append(max(d, out[out.count - 1] + apartS)) } }
+            all.sorted().reduce(into: [now]) { out, d in if d > out[out.count - 1] { out.append(max(
+                d,
+                out[out.count - 1] + apartS
+            )) } }
         }
         let every = spaced(turns.union(strides))
         return every.count <= maxEntries ? every : Array(spaced(turns).prefix(maxEntries))
@@ -135,7 +154,11 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
     /// When iOS is to have the widget made again: with the next ask, or once the first one is over. nil: never, the app says when there is another one.
     static func nextAsk(of all: [OutsideJourney], heard: [String: OutsideHeard], now: Double) -> Double? {
         let there = ahead(all, now)
-        return (there.compactMap { $0.nextAsk(now, fails: heard[$0.id]?.fails ?? 0) } + there.prefix(1).map(\.arrive)).min().map { max($0, now + 300) }
+        return (there.compactMap { $0.nextAsk(now, fails: heard[$0.id]?.fails ?? 0) } + there.prefix(1).map(\.arrive))
+            .min().map { max(
+                $0,
+                now + 300
+            ) }
     }
 }
 
@@ -146,9 +169,14 @@ nonisolated enum SwissMidnight {
         c.timeZone = TimeZone(identifier: "Europe/Zurich") ?? .gmt
         return c
     }()
-    static func before(_ t: Double) -> Double { calendar.startOfDay(for: Date(timeIntervalSince1970: t)).timeIntervalSince1970 }
+    static func before(_ t: Double) -> Double {
+        calendar.startOfDay(for: Date(timeIntervalSince1970: t))
+            .timeIntervalSince1970
+    }
     /// How many days from the one to the other: 0 is today.
-    static func days(_ t: Double, from now: Double) -> Int { Int(((before(t) - before(now)) / 86_400).rounded()) }
+    static func days(_ t: Double, from now: Double) -> Int {
+        Int(((before(t) - before(now)) / 86_400).rounded())
+    }
 }
 
 // MARK: - What it says
@@ -156,13 +184,33 @@ nonisolated enum SwissMidnight {
 nonisolated extension OutsideJourney {
     /// The same as the Live Activity says, at the same places (`TripNow`), but by the times alone: where they are nobody knows here.
     func said(_ w: OutsideWords, isRightToLeft: Bool = false, now: Double) -> TripNow {
-        var n = TripNow(tone: .ride, symbol: "tram", title: "", start: Self.date(leave), end: Self.date(arrive), arrival: Self.hm(arrive))
+        var n = TripNow(
+            tone: .ride,
+            symbol: "tram",
+            title: "",
+            start: Self.date(leave),
+            end: Self.date(arrive),
+            arrival: Self.hm(arrive)
+        )
         n.legs = legs
-        if let last = rides.last, last.lateArr > 0 { n.late = SignedNumber.text(last.lateArr, isRightToLeft: isRightToLeft) }
+        if let last = rides.last, last.lateArr > 0 { n.late = SignedNumber.text(
+            last.lateArr,
+            isRightToLeft: isRightToLeft
+        ) }
         if let asOf { n.asOf = Self.date(asOf) }
         n.asOfText = asOf.map { OutsideWords.fill(w.asOf, Self.hm($0)) } ?? w.offline
-        if let off = off(now) { trouble(&n, off, w) } else if now < rides[0].dep { ahead(&n, w, isRightToLeft, now: now) } else { underWay(&n, w, isRightToLeft, now: now) }
-        if n.title.isEmpty { n.title = [n.verb, n.place.map { p in n.sign.map { "\(p) \($0)" } ?? p }].compactMap(\.self).joined(separator: ", ") }
+        if let off = off(now) { trouble(&n, off, w) }
+        else if now < rides[0].dep { ahead(&n, w, isRightToLeft, now: now) } else { underWay(
+            &n,
+            w,
+            isRightToLeft,
+            now: now
+        ) }
+        if n.title
+            .isEmpty
+        { n.title = [n.verb, n.place.map { p in
+            n.sign.map { "\(p) \($0)" } ?? p
+        }].compactMap(\.self).joined(separator: ", ") }
         return n
     }
 
@@ -185,7 +233,14 @@ nonisolated extension OutsideJourney {
         n.place = r.from
         n.badge = r.badge(w)
         if isWalk {
-            (n.tone, n.symbol, n.verb, n.clock, n.until, n.untilText) = (.walk, "figure.walk", w.walk, .leave, Self.date(leave), Self.hm(leave))
+            (n.tone, n.symbol, n.verb, n.clock, n.until, n.untilText) = (
+                .walk,
+                "figure.walk",
+                w.walk,
+                .leave,
+                Self.date(leave),
+                Self.hm(leave)
+            )
             n.detail = [Self.hm(r.dep), r.sign(w)].compactMap(\.self).joined(separator: " · ")
         } else {
             (n.symbol, n.verb) = (r.line.mode.symbol, w.getOn)
@@ -206,19 +261,30 @@ nonisolated extension OutsideJourney {
             // Between two rides: from where the next one leaves.
             (n.symbol, n.verb, n.badge) = ("figure.walk", w.change, r.badge(w))
             (n.place, n.sign) = r.platform.map { (w.noun(r.kind), $0) } ?? (r.from, nil)
-            n.detail = [r.platform == nil ? nil : r.from, r.toward.isEmpty ? nil : OutsideWords.fill(w.to, r.toward)].compactMap(\.self).joined(separator: " · ")
+            n.detail = [r.platform == nil ? nil : r.from, r.toward.isEmpty ? nil : OutsideWords.fill(w.to, r.toward)]
+                .compactMap(\.self).joined(separator: " · ")
             count(&n, to: r.dep, .departure, late: r.late, w, isRightToLeft)
             return moved(&n, r, w)
         }
         (n.symbol, n.verb, n.place, n.badge) = (r.line.mode.symbol, w.getOff, r.to, r.badge(w))
         count(&n, to: r.arr, .arrival, late: r.lateArr, w, isRightToLeft)
-        guard rides.indices.contains(i + 1) else { return n.detail = r.toward.isEmpty ? nil : OutsideWords.fill(w.to, r.toward) }
+        guard rides.indices.contains(i + 1) else { return n.detail = r.toward.isEmpty ? nil : OutsideWords.fill(
+            w.to,
+            r.toward
+        ) }
         let next = rides[i + 1]
         (n.isThen, n.badge) = (true, next.badge(w))
         n.detail = [next.sign(w), Self.hm(next.dep)].compactMap(\.self).joined(separator: " · ")
     }
 
-    private func count(_ n: inout TripNow, to t: Double, _ what: TripNow.Clock, late: Int, _ w: OutsideWords, _ isRightToLeft: Bool) {
+    private func count(
+        _ n: inout TripNow,
+        to t: Double,
+        _ what: TripNow.Clock,
+        late: Int,
+        _ w: OutsideWords,
+        _ isRightToLeft: Bool
+    ) {
         let text = Self.hm(t)
         (n.until, n.untilText, n.clock) = (Self.date(t), text, what)
         n.untilLabel = what == .departure ? OutsideWords.fill(w.leaves, text) : "\(w.arrival) \(text)"
@@ -233,7 +299,9 @@ nonisolated extension OutsideJourney {
     /// The trip's line: the walks and the changes short, the rides as long as they take beside each other.
     private var legs: [TripNow.Leg] {
         var parts: [(color: LineColor?, length: Double, ends: Double)] = []
-        func foot(_ s: Double, _ ends: Double) { parts.append((nil, min(max(s, 180), 900), ends)) }
+        func foot(_ s: Double, _ ends: Double) {
+            parts.append((nil, min(max(s, 180), 900), ends))
+        }
         if before > 0 { foot(before, rides[0].dep) }
         for (i, r) in rides.enumerated() {
             if i > 0 { foot(r.dep - rides[i - 1].arr, r.dep) }
@@ -244,7 +312,12 @@ nonisolated extension OutsideJourney {
         var at = 0.0
         return parts.map { p in
             at += p.length
-            return TripNow.Leg(color: p.color?.line, dark: p.color?.darkLine, to: Int((at / whole * 1000).rounded()), ends: Int((p.ends - leave).rounded()))
+            return TripNow.Leg(
+                color: p.color?.line,
+                dark: p.color?.darkLine,
+                to: Int((at / whole * 1000).rounded()),
+                ends: Int((p.ends - leave).rounded())
+            )
         }
     }
 
@@ -256,8 +329,12 @@ nonisolated extension OutsideJourney {
         default: day
         }
     }
-    private static func date(_ t: Double) -> Date { Date(timeIntervalSince1970: t) }
-    private static func hm(_ t: Double) -> String { OutsideClock.hm(date(t)) }
+    private static func date(_ t: Double) -> Date {
+        Date(timeIntervalSince1970: t)
+    }
+    private static func hm(_ t: Double) -> String {
+        OutsideClock.hm(date(t))
+    }
 }
 
 nonisolated extension OutsideJourney {
@@ -266,7 +343,12 @@ nonisolated extension OutsideJourney {
     func stop(now: Double) -> Stop {
         guard let i = rides.firstIndex(where: { $0.arr > now }) else { return Stop(name: destination) }
         let r = now < rides[i].dep ? rides[i] : i + 1 < rides.count ? rides[i + 1] : nil, isThen = now >= rides[i].dep
-        return Stop(name: isThen ? rides[i].to : rides[i].from, sign: r?.platform, isChanged: r?.planned != nil && r?.platform != nil, isThen: isThen)
+        return Stop(
+            name: isThen ? rides[i].to : rides[i].from,
+            sign: r?.platform,
+            isChanged: r?.planned != nil && r?.platform != nil,
+            isThen: isThen
+        )
     }
 }
 
@@ -274,12 +356,17 @@ nonisolated extension OutsideJourney.Ride {
     /// For its colour: what the timetable calls it, else what its label tells.
     var line: ShownLine {
         if !category.isEmpty { return ShownLine(category: category, number: number, operator: `operator`, to: toward) }
-        guard let m = label.wholeMatch(of: #/([A-Za-z]+) ?(\d.*)?/#) else { return ShownLine(category: "", number: label) }
+        guard let m = label.wholeMatch(of: #/([A-Za-z]+) ?(\d.*)?/#)
+        else { return ShownLine(category: "", number: label) }
         return ShownLine(category: String(m.1), number: m.2.map(String.init) ?? "")
     }
-    func badge(_ w: OutsideWords) -> TripNow.Badge { TripNow.Badge(line, label: label, word: w.mode(line.mode)) }
+    func badge(_ w: OutsideWords) -> TripNow.Badge {
+        TripNow.Badge(line, label: label, word: w.mode(line.mode))
+    }
     /// "Platform 7".
-    func sign(_ w: OutsideWords) -> String? { platform.map { "\(w.noun(kind)) \($0)" } }
+    func sign(_ w: OutsideWords) -> String? {
+        platform.map { "\(w.noun(kind)) \($0)" }
+    }
 }
 
 // MARK: - Kept

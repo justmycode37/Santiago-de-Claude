@@ -26,31 +26,49 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Full-app acceptance coverage for Settings -> [GlassAppearanceEditor] wiring over the live map pill.
- * Add `-PsantiagoScreens` to emit PNGs under `apps/android/app/build/reports/screens/appearance_*.png`.
+ * Full-app acceptance coverage for Settings -> [GlassAppearanceEditor] wiring over the live map pill. Add
+ * `-PsantiagoScreens` to emit PNGs under `apps/android/app/build/reports/screens/appearance_*.png`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AppearanceFlowTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
-    private val raw get() = host.get().getSharedPreferences("santiago.shared", Context.MODE_PRIVATE)
+    private val raw
+        get() = host.get().getSharedPreferences("santiago.shared", Context.MODE_PRIVATE)
+
     private fun label(english: String): String = AppLocalization.engine(host.get()).translate(english)
-    private val editorSlider = hasAnyAncestor(hasTestTag(GLASS_EDITOR_SHEET_TAG)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
-    private fun presetChoice(name: String) = hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
+
+    private val editorSlider =
+        hasAnyAncestor(hasTestTag(GLASS_EDITOR_SHEET_TAG)) and
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+
+    private fun presetChoice(name: String) =
+        hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
+
     private fun assertCardStatus(status: String) {
-        ui.onNode(hasText(status) and hasAnyAncestor(hasTestTag(SETTINGS_APPEARANCE_CARD_TAG)), useUnmergedTree = true).assertIsDisplayed()
+        ui.onNode(hasText(status) and hasAnyAncestor(hasTestTag(SETTINGS_APPEARANCE_CARD_TAG)), useUnmergedTree = true)
+            .assertIsDisplayed()
     }
-    private fun openEditor() { ui.onNodeWithTag(SETTINGS_APPEARANCE_CARD_TAG).performClick(); ui.waitForIdle() }
-    private fun pressBack() { host.get().onBackPressedDispatcher.onBackPressed(); ui.waitForIdle() }
+
+    private fun openEditor() {
+        ui.onNodeWithTag(SETTINGS_APPEARANCE_CARD_TAG).performClick()
+        ui.waitForIdle()
+    }
+
+    private fun pressBack() {
+        host.get().onBackPressedDispatcher.onBackPressed()
+        ui.waitForIdle()
+    }
+
     private fun openSettings(alternativeBar: Boolean) {
         if (alternativeBar) ui.onNodeWithContentDescription(label("Settings")).performClick()
         else {
-            ui.onNodeWithContentDescription(label("More")).performClick(); ui.waitForIdle()
+            ui.onNodeWithContentDescription(label("More")).performClick()
+            ui.waitForIdle()
             val entry = ui.onNodeWithText(label("Settings"))
             runCatching { entry.performScrollTo() }
             entry.performClick()
@@ -67,10 +85,11 @@ class AppearanceFlowTest {
         }
         SystemSettings.Secure.putInt(activity.contentResolver, "high_text_contrast_enabled", 0)
         AppLocalization.setLanguage(activity, "en")
-        model = Planner(activity.application, PhoneExperienceFixtures.offlineClient()).apply {
-            ready = true
-            settings.completeIntro()
-        }
+        model =
+            Planner(activity.application, PhoneExperienceFixtures.offlineClient()).apply {
+                ready = true
+                settings.completeIntro()
+            }
     }
 
     @After
@@ -100,11 +119,14 @@ class AppearanceFlowTest {
         assertEquals(Panel.Settings, model.panel)
         val stackBefore = model.stack.toList()
 
-        val cardBounds = ui.onNodeWithTag(SETTINGS_APPEARANCE_CARD_TAG).assertReachableWithinRoot(ui, "EN Appearance card")
+        val cardBounds =
+            ui.onNodeWithTag(SETTINGS_APPEARANCE_CARD_TAG).assertReachableWithinRoot(ui, "EN Appearance card")
         val langBounds = ui.onNodeWithText(label("Language")).assertReachableWithinRoot(ui, "EN Language row")
         assertTrue("Appearance card must sit above Language", cardBounds.bottom <= langBounds.top)
         assertCardStatus("Liquid Glass · Off")
-        val themeBounds = ui.onNodeWithText(label("App theme"), useUnmergedTree = true).assertReachableWithinRoot(ui, "EN App theme control")
+        val themeBounds =
+            ui.onNodeWithText(label("App theme"), useUnmergedTree = true)
+                .assertReachableWithinRoot(ui, "EN App theme control")
         assertTrue("App theme must sit below the Appearance card", cardBounds.bottom <= themeBounds.top)
         assertTrue("App theme must sit above Language", themeBounds.bottom <= langBounds.top)
         val settingsCloseBounds = ui.onNodeWithContentDescription(label("Close")).fetchSemanticsNode().boundsInRoot
@@ -126,43 +148,59 @@ class AppearanceFlowTest {
         saveExperienceScreenshot(ui, "appearance_en_editor_off")
 
         // Picking a look is the opt-in; the switch is not needed.
-        ui.onNode(presetChoice("Soft")).performClick(); ui.waitForIdle()
+        ui.onNode(presetChoice("Soft")).performClick()
+        ui.waitForIdle()
         ui.onNodeWithTag(GLASS_EDITOR_SWITCH_TAG).assertIsOn()
         ui.onNode(presetChoice("Soft")).assertIsSelected()
         ui.onAllNodes(editorSlider).assertCountEquals(0)
-        assertEquals("Turning it on must not move the sheet", offSheet, ui.onNodeWithTag(GLASS_EDITOR_SHEET_TAG).fetchSemanticsNode().boundsInRoot)
+        assertEquals(
+            "Turning it on must not move the sheet",
+            offSheet,
+            ui.onNodeWithTag(GLASS_EDITOR_SHEET_TAG).fetchSemanticsNode().boundsInRoot,
+        )
         saveExperienceScreenshot(ui, "appearance_en_editor_compact")
 
         // The other controls are one tap away.
         ui.onNodeWithTag(GLASS_EDITOR_ADJUST_TAG).performClick()
-        ui.mainClock.advanceTimeBy(400); ui.waitForIdle() // Reduced motion opens at once; a second tap this soon is a double tap.
+        ui.mainClock.advanceTimeBy(400)
+        ui.waitForIdle() // Reduced motion opens at once; a second tap this soon is a double tap.
         ui.onAllNodes(editorSlider).assertCountEquals(3)
         saveExperienceScreenshot(ui, "appearance_en_editor")
 
         val firstSlider = ui.onAllNodes(editorSlider).onFirst()
         firstSlider.requestFocus().assertIsFocused()
-        firstSlider.performKeyInput { keyDown(Key.Tab); keyUp(Key.Tab) }; ui.waitForIdle()
+        firstSlider.performKeyInput {
+            keyDown(Key.Tab)
+            keyUp(Key.Tab)
+        }
+        ui.waitForIdle()
         val focused = ui.onAllNodes(isFocused()).fetchSemanticsNodes()
         assertTrue("Focus must remain trapped in editor", focused.isNotEmpty() && focused.all { it.inEditorSheet() })
 
-        ui.onNodeWithTag(GLASS_EDITOR_CALM_TAG).performScrollTo().performClick(); ui.waitForIdle()
+        ui.onNodeWithTag(GLASS_EDITOR_CALM_TAG).performScrollTo().performClick()
+        ui.waitForIdle()
 
         val expectedLook = GlassPreset.Soft.applyTo(GlassAppearance(calm = true))
         assertEquals("1", raw.getString(NATIVE_LIQUID_GLASS_KEY, null))
         assertEquals(expectedLook, GlassAppearance.decode(raw.getString(NATIVE_GLASS_APPEARANCE_KEY, null)))
-        assertFalse(raw.contains("changed:$NATIVE_LIQUID_GLASS_KEY") || raw.contains("changed:$NATIVE_GLASS_APPEARANCE_KEY"))
+        assertFalse(
+            raw.contains("changed:$NATIVE_LIQUID_GLASS_KEY") || raw.contains("changed:$NATIVE_GLASS_APPEARANCE_KEY"),
+        )
         assertEquals(classicBefore, raw.all.filterKeys { it in standardKeys || it.startsWith("changed:") })
         assertEquals(prefsBefore, model.settings.prefs)
         assertFalse(model.satellite)
 
         // Done returns only to Settings, and native tuning persists across leaving + reloading.
-        ui.onNodeWithTag(GLASS_EDITOR_DONE_TAG).performClick(); ui.waitForIdle()
+        ui.onNodeWithTag(GLASS_EDITOR_DONE_TAG).performClick()
+        ui.waitForIdle()
         assertReturnedOnlyToSettings(stackBefore)
         assertCardStatus("Liquid Glass · Soft")
 
-        pressBack(); assertNull(model.panel)
+        pressBack()
+        assertNull(model.panel)
         val reloaded = Settings(WebStorage(host.get())).apply { load() }
-        assertTrue(reloaded.liquidGlass); assertEquals(expectedLook, reloaded.glassAppearance)
+        assertTrue(reloaded.liquidGlass)
+        assertEquals(expectedLook, reloaded.glassAppearance)
         ui.runOnIdle { model.settings.load() }
 
         openSettings(alternativeBar = true)
@@ -175,50 +213,97 @@ class AppearanceFlowTest {
         ui.onNodeWithTag(GLASS_EDITOR_CALM_TAG).performScrollTo().assertIsOn()
 
         // Panning the preview pill, tapping underlay bar/Settings buttons, pill tap, and Back never mutate underlay.
-        ui.onRoot().performTouchInput { down(pillBounds.center); moveBy(Offset(0f, 60f)); up() }; ui.waitForIdle()
-        assertEquals(Panel.Settings, model.panel); assertNull(model.pinTarget)
+        ui.onRoot().performTouchInput {
+            down(pillBounds.center)
+            moveBy(Offset(0f, 60f))
+            up()
+        }
+        ui.waitForIdle()
+        assertEquals(Panel.Settings, model.panel)
+        assertNull(model.pinTarget)
         ui.onNodeWithTag(GLASS_EDITOR_SHEET_TAG).assertIsDisplayed()
 
-        ui.onRoot().performTouchInput { click(satelliteBounds.center) }; ui.waitForIdle()
+        ui.onRoot().performTouchInput { click(satelliteBounds.center) }
+        ui.waitForIdle()
         assertFalse("Underlying Satellite bar action must not fire", model.satellite)
         assertEquals(Panel.Settings, model.panel)
 
-        pressBack(); assertReturnedOnlyToSettings(stackBefore)
+        pressBack()
+        assertReturnedOnlyToSettings(stackBefore)
         for (outsidePoint in listOf(settingsCloseBounds.center, pillBounds.center)) {
             openEditor()
-            ui.onRoot().performTouchInput { click(outsidePoint) }; ui.waitForIdle()
-            assertNull(model.pinTarget); assertReturnedOnlyToSettings(stackBefore)
+            ui.onRoot().performTouchInput { click(outsidePoint) }
+            ui.waitForIdle()
+            assertNull(model.pinTarget)
+            assertReturnedOnlyToSettings(stackBefore)
         }
     }
 
     @Test
     @Config(qualifiers = "w360dp-h780dp-mdpi")
-    fun compactGermanLargeFontStandardBarModeFlow() = runRepresentativeFlow(
-        "DE compact", "appearance_compact_de", "de", dark = false, fontScale = 1.4f, alternativeBar = false, closeWithBack = true,
-    )
+    fun compactGermanLargeFontStandardBarModeFlow() =
+        runRepresentativeFlow(
+            "DE compact",
+            "appearance_compact_de",
+            "de",
+            dark = false,
+            fontScale = 1.4f,
+            alternativeBar = false,
+            closeWithBack = true,
+        )
 
     @Test
     @Config(qualifiers = "w840dp-h640dp-land-mdpi")
-    fun wideLandscapeDarkFlowLeavesTopMapPillVisible() = runRepresentativeFlow(
-        "Wide landscape", "appearance_wide_land", "en", dark = true, fontScale = 1f, alternativeBar = true, enableGlass = true, closeWithBack = false,
-    )
+    fun wideLandscapeDarkFlowLeavesTopMapPillVisible() =
+        runRepresentativeFlow(
+            "Wide landscape",
+            "appearance_wide_land",
+            "en",
+            dark = true,
+            fontScale = 1f,
+            alternativeBar = true,
+            enableGlass = true,
+            closeWithBack = false,
+        )
 
     @Test
     @Config(qualifiers = "w360dp-h780dp-mdpi")
-    fun rtlFlowHidesUnderlyingChromeAndReturnsToSettings() = runRepresentativeFlow(
-        "RTL", "appearance_rtl", "ar", dark = false, fontScale = 1.2f, alternativeBar = true, enableGlass = true, expectRtl = true, closeWithBack = true,
-    )
+    fun rtlFlowHidesUnderlyingChromeAndReturnsToSettings() =
+        runRepresentativeFlow(
+            "RTL",
+            "appearance_rtl",
+            "ar",
+            dark = false,
+            fontScale = 1.2f,
+            alternativeBar = true,
+            enableGlass = true,
+            expectRtl = true,
+            closeWithBack = true,
+        )
 
     private fun runRepresentativeFlow(
-        tag: String, screenPrefix: String, language: String, dark: Boolean, fontScale: Float,
-        alternativeBar: Boolean, enableGlass: Boolean = false, expectRtl: Boolean = false, closeWithBack: Boolean,
+        tag: String,
+        screenPrefix: String,
+        language: String,
+        dark: Boolean,
+        fontScale: Float,
+        alternativeBar: Boolean,
+        enableGlass: Boolean = false,
+        expectRtl: Boolean = false,
+        closeWithBack: Boolean,
     ) {
         model.settings.chooseLanguage(language)
         model.settings.chooseTheme(if (dark) "dark" else "light")
         model.settings.setLiquidGlass(enableGlass)
         model.settings.update(model.settings.prefs.copy(alternativeSettings = alternativeBar))
         var observedDir: LayoutDirection? = null
-        mountPhoneExperience(host.get(), ui, model, fontScale = fontScale, onEnvironment = { dir, _ -> observedDir = dir })
+        mountPhoneExperience(
+            host.get(),
+            ui,
+            model,
+            fontScale = fontScale,
+            onEnvironment = { dir, _ -> observedDir = dir },
+        )
         if (language != "en") awaitExperienceDictionary(ui, host.get(), language)
         if (expectRtl) assertEquals(LayoutDirection.Rtl, observedDir)
 
@@ -232,7 +317,11 @@ class AppearanceFlowTest {
         ui.onAllNodes(editorSlider).assertCountEquals(if (enableGlass) 3 else 0)
         saveExperienceScreenshot(ui, "${screenPrefix}_editor")
 
-        if (closeWithBack) pressBack() else { ui.onNodeWithTag(GLASS_EDITOR_DONE_TAG).performClick(); ui.waitForIdle() }
+        if (closeWithBack) pressBack()
+        else {
+            ui.onNodeWithTag(GLASS_EDITOR_DONE_TAG).performClick()
+            ui.waitForIdle()
+        }
         assertReturnedOnlyToSettings(stackBefore)
         assertEquals("$tag: looking must not switch anything", enableGlass, model.settings.liquidGlass)
     }
@@ -250,17 +339,26 @@ class AppearanceFlowTest {
         val pillBounds = pillNode.assertReachableWithinRoot(ui, "$tag preview map pill")
         assertRectsDoNotOverlap("$tag preview map pill", pillBounds, "$tag editor sheet", sheetBounds)
         ui.onAllNodesWithText(pillText).assertCountEquals(0)
-        assertTrue("$tag preview map pill must be hidden from accessibility", pillNode.fetchSemanticsNode().hasAncestor { SemanticsProperties.HideFromAccessibility in it.config })
+        assertTrue(
+            "$tag preview map pill must be hidden from accessibility",
+            pillNode.fetchSemanticsNode().hasAncestor { SemanticsProperties.HideFromAccessibility in it.config },
+        )
 
         ui.onAllNodesWithTag(SETTINGS_APPEARANCE_CARD_TAG).assertCountEquals(0)
         ui.onAllNodesWithTag("settings-list").assertCountEquals(0)
         ui.onAllNodesWithContentDescription(label("Close")).assertCountEquals(0)
-        val hiddenBarLabels = if (alternativeBar) listOf("Satellite", "Maps", "Settings") else listOf("More", "Show my location")
+        val hiddenBarLabels =
+            if (alternativeBar) listOf("Satellite", "Maps", "Settings") else listOf("More", "Show my location")
         hiddenBarLabels.forEach { ui.onAllNodesWithContentDescription(label(it)).assertCountEquals(0) }
 
-        val actionable = ui.onAllNodes(hasClickAction() or SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).fetchSemanticsNodes()
+        val actionable =
+            ui.onAllNodes(hasClickAction() or SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+                .fetchSemanticsNodes()
         assertTrue("$tag editor must expose actionable controls", actionable.isNotEmpty())
-        assertTrue("$tag every actionable node must live inside $GLASS_EDITOR_SHEET_TAG", actionable.all { it.inEditorSheet() })
+        assertTrue(
+            "$tag every actionable node must live inside $GLASS_EDITOR_SHEET_TAG",
+            actionable.all { it.inEditorSheet() },
+        )
         return pillBounds
     }
 
@@ -272,6 +370,10 @@ class AppearanceFlowTest {
         ui.onNodeWithTag(SETTINGS_APPEARANCE_CARD_TAG).assertIsDisplayed()
     }
 
-    private fun SemanticsNode.inEditorSheet(): Boolean = hasAncestor { it.config.getOrNull(SemanticsProperties.TestTag) == GLASS_EDITOR_SHEET_TAG }
-    private fun SemanticsNode.hasAncestor(match: (SemanticsNode) -> Boolean): Boolean = generateSequence(this) { it.parent }.any(match)
+    private fun SemanticsNode.inEditorSheet(): Boolean = hasAncestor {
+        it.config.getOrNull(SemanticsProperties.TestTag) == GLASS_EDITOR_SHEET_TAG
+    }
+
+    private fun SemanticsNode.hasAncestor(match: (SemanticsNode) -> Boolean): Boolean =
+        generateSequence(this) { it.parent }.any(match)
 }

@@ -13,7 +13,10 @@ import UIKit
         let state = Mutex(State())
         var files: TrafficModels.Files {
             { [self] name in
-                let isThere = state.withLock { s in s.read.append(name); s.open += 1; s.most = max(s.most, s.open); return s.isThere }
+                let isThere = state.withLock { s in s.read.append(name); s.open += 1; s.most = max(
+                    s.most,
+                    s.open
+                ); return s.isThere }
                 Thread.sleep(forTimeInterval: 0.05)
                 defer { state.withLock { $0.open -= 1 } }
                 return isThere ? VehicleRosterTests.file(name) : nil
@@ -27,12 +30,21 @@ import UIKit
     init() throws {
         let all = try #require(VehicleRoster.shared)
         // one car each of five files
-        cars = try ["bus-post", "sbb-ic2000", "bvb-flexity", "sbb-rabe501", "vbz-cobra"].map { f in try #require(all.cars.firstIndex { $0.file == f }, "\(f)") }
+        cars = try ["bus-post", "sbb-ic2000", "bvb-flexity", "sbb-rabe501", "vbz-cobra"].map { f in try #require(
+            all.cars.firstIndex { $0.file == f },
+            "\(f)"
+        ) }
         fleet = all
     }
-    private func tops(_ limit: Int = 12 << 20) -> VehicleTops { VehicleTops(limit: limit, files: files.files, clock: { [clock] in clock.now }) }
+    private func tops(_ limit: Int = 12 << 20) -> VehicleTops {
+        VehicleTops(
+            limit: limit,
+            files: files.files,
+            clock: { [clock] in clock.now }
+        )
+    }
     private func until(_ isDone: () -> Bool) async -> Bool {
-        for _ in 0..<2000 { if isDone() { return true }; try? await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0 ..< 2000 { if isDone() { return true }; try? await Task.sleep(for: .milliseconds(5)) }
         return false
     }
 
@@ -43,7 +55,10 @@ import UIKit
         #expect(files.state.withLock { $0.most } <= 2 && files.read.count == cars.count)
         for c in cars {
             let p = try #require(t.picture(c)), car = fleet.cars[c]
-            #expect(abs(Double(p.width) / Double(p.height) / (car.length / car.width) - 1) < 0.25, "\(car.id): \(p.width) × \(p.height)")
+            #expect(
+                abs(Double(p.width) / Double(p.height) / (car.length / car.width) - 1) < 0.25,
+                "\(car.id): \(p.width) × \(p.height)"
+            )
         }
         #expect(t.bytes > 0 && cars.allSatisfy { !t.isComing($0) })
     }
@@ -85,7 +100,7 @@ import UIKit
         files.state.withLock { $0.isThere = false }
         #expect(!t.has(cars[0]))
         #expect(await until { !t.isComing(cars[0]) })
-        for _ in 0..<5 { #expect(!t.has(cars[0])) }
+        for _ in 0 ..< 5 { #expect(!t.has(cars[0])) }
         #expect(files.read.count == 1 && t.picture(cars[0]) == nil)
         files.state.withLock { $0.isThere = true }
         clock.now += 31

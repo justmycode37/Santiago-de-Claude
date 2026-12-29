@@ -52,11 +52,15 @@ nonisolated struct SportTracker: Sendable {
     private var window: [(time: Double, along: Double)] = []
     private var jump: (time: Double, point: SportPoint)?
 
-    init(_ sport: Sport) { self.sport = sport }
+    init(_ sport: Sport) {
+        self.sport = sport
+    }
 
     /// The next fix, on this area's runs or trails: the stretch that ends at it, if one does.
     /// `sight`: what of the area is there, where that is known already.
-    mutating func step(_ area: SportArea, _ fix: LiveFix, sight: SportSight? = nil, simulated: Bool = false) -> SportStretch? {
+    mutating func step(_ area: SportArea, _ fix: LiveFix, sight: SportSight? = nil,
+                       simulated: Bool = false) -> SportStretch?
+    {
         guard !simulated, fix.accuracy <= Self.maxAccuracy else { return nil }
         let p = SportPoint(fix.coordinate)
         let before = self.area === area ? last : nil
@@ -70,13 +74,26 @@ nonisolated struct SportTracker: Sendable {
         case .ok: anew = false
         }
         let at = place(area, sight ?? area.sight(p, sport)), from = base ?? before
-        let spot = Spot(time: fix.time, point: p, accuracy: fix.accuracy, way: anew ? nil : at.way, along: at.along, height: at.height, gone: (last?.gone ?? 0) + moved)
+        let spot = Spot(
+            time: fix.time,
+            point: p,
+            accuracy: fix.accuracy,
+            way: anew ? nil : at.way,
+            along: at.along,
+            height: at.height,
+            gone: (last?.gone ?? 0) + moved
+        )
         self.area = area
         last = spot
         base = nil
         var counted = Counted.none
         if !anew, before != nil, dt <= Self.maxGapS, let from, let way = spot.way, from.way == way {
-            counted = sport == .ski ? countSki(area.ways[way], from, spot) : countBike(area.ways[way], from, spot, speed: fix.speed)
+            counted = sport == .ski ? countSki(area.ways[way], from, spot) : countBike(
+                area.ways[way],
+                from,
+                spot,
+                speed: fix.speed
+            )
         }
         switch counted {
         case .hold:
@@ -123,7 +140,8 @@ nonisolated struct SportTracker: Sendable {
     private func countSki(_ run: SportWay, _ from: Spot, _ to: Spot) -> Counted {
         let s = (to.time - from.time) / 1000, m = to.along - from.along, kmh = m / s * 3.6
         if kmh < Self.minKmh, m > -sport.snapM, s < Self.holdS { return .hold }
-        guard let grade = run.grade, kmh >= Self.minKmh, kmh <= sport.maxKmh, m <= SportGeo.distM(from.point, to.point) * 1.3 + 5 else { return .none }
+        guard let grade = run.grade, kmh >= Self.minKmh, kmh <= sport.maxKmh,
+              m <= SportGeo.distM(from.point, to.point) * 1.3 + 5 else { return .none }
         return .stretch(SportStretch(grade: grade, seconds: s, metres: m))
     }
 
@@ -132,7 +150,8 @@ nonisolated struct SportTracker: Sendable {
         let s = (to.time - from.time) / 1000, forward = to.along - from.along, m = abs(forward), kmh = m / s * 3.6
         let inError = m <= from.accuracy + to.accuracy, slow = inError || kmh < Self.minKmh
         if slow, s < (inError ? Self.holdErrorS : Self.holdS), trail.twoWay || forward > -sport.snapM { return .hold }
-        if slow || kmh > sport.maxKmh || (!trail.twoWay && forward < 0) || m > (to.gone - from.gone) * 1.3 + 5 { return .none }
+        if slow || kmh > sport
+            .maxKmh || (!trail.twoWay && forward < 0) || m > (to.gone - from.gone) * 1.3 + 5 { return .none }
         let rise = to.height - from.height, slope = rise / m, d = BikeRouter.grade(trail)
         if slope > 0, slope > BikeRouter.steepest[d] || rise / s * 3600 > Self.maxClimb { return .none }
         let direction: SportStretch.Direction = slope < -Self.flatSlope ? .down : slope > Self.flatSlope ? .up : .flat
@@ -147,7 +166,10 @@ nonisolated struct SportTracker: Sendable {
         if let from = window.dropLast().lastIndex(where: { fix.time - $0.time >= Self.topWindowS * 1000 }) {
             window.removeFirst(from)
         }
-        if let phone = fix.speed.map({ $0 * 3.6 }), phone.isFinite, phone > 0, phone <= min(sport.maxKmh, max(1.5 * average, average + 15)) { return phone }
+        if let phone = fix.speed.map({ $0 * 3.6 }), phone.isFinite, phone > 0, phone <= min(
+            sport.maxKmh,
+            max(1.5 * average, average + 15)
+        ) { return phone }
         guard let w = window.first, fix.time - w.time >= Self.topWindowS * 1000 else { return 0 }
         let m = along - w.along
         return (sport == .mtb ? abs(m) : m) / (fix.time - w.time) * 3600

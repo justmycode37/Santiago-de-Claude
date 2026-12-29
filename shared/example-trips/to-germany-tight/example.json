@@ -158,16 +158,6 @@
       ]
     }
   },
-  "differs": [
-    {
-      "app": "android",
-      "at": "opened.steps.3.way",
-      "shows": [
-        "32 steps up"
-      ],
-      "known": "android-level"
-    }
-  ],
   "own": {
     "android": {
       "trips.0.gap": "3 min",

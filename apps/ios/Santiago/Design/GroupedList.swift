@@ -7,7 +7,9 @@ struct GroupedList<Content: View>: View {
     @Environment(\.colorScheme) private var scheme
 
     /// - Parameter top: the room above the first card (more where buttons lie over the list).
-    init(top: CGFloat = 8, @ViewBuilder content: () -> Content) { (self.top, self.content) = (top, content()) }
+    init(top: CGFloat = 8, @ViewBuilder content: () -> Content) {
+        (self.top, self.content) = (top, content())
+    }
 
     var body: some View {
         List {

@@ -13,16 +13,26 @@ nonisolated enum SavedIcon {
     static let star = "star.fill"
     /// Each with what VoiceOver calls it.
     private static let names: KeyValuePairs<String, String.LocalizationValue> = [
-        star: "Star", "heart.fill": "Heart", "person.fill": "Person", "figure.2.and.child.holdinghands": "Family", "graduationcap.fill": "School",
-        "book.fill": "Book", "cross.fill": "Health", "dumbbell.fill": "Gym", "figure.pool.swim": "Swimming", "fork.knife": "Food",
-        "cup.and.saucer.fill": "Café", "cart.fill": "Groceries", "bag.fill": "Shopping", "music.note": "Music", "leaf.fill": "Nature",
-        "mountain.2.fill": "Mountains", "tram.fill": "Tram", "bus.fill": "Bus", "airplane": "Airport", "bed.double.fill": "Bed", "pawprint.fill": "Animals",
+        star: "Star", "heart.fill": "Heart", "person.fill": "Person", "figure.2.and.child.holdinghands": "Family",
+        "graduationcap.fill": "School",
+        "book.fill": "Book", "cross.fill": "Health", "dumbbell.fill": "Gym", "figure.pool.swim": "Swimming",
+        "fork.knife": "Food",
+        "cup.and.saucer.fill": "Café", "cart.fill": "Groceries", "bag.fill": "Shopping", "music.note": "Music",
+        "leaf.fill": "Nature",
+        "mountain.2.fill": "Mountains", "tram.fill": "Tram", "bus.fill": "Bus", "airplane": "Airport",
+        "bed.double.fill": "Bed", "pawprint.fill": "Animals",
         "flag.fill": "Flag",
     ]
     static let all = names.map(\.key)
     /// How a stored symbol is drawn: thin, as every symbol of the app.
-    static func outline(_ symbol: String) -> String { symbol.replacingOccurrences(of: ".fill", with: "") }
-    static func name(_ symbol: String) -> String { String(localized: names.first { $0.key == symbol }?.value ?? "Symbol") }
+    static func outline(_ symbol: String) -> String {
+        symbol.replacingOccurrences(of: ".fill", with: "")
+    }
+    static func name(_ symbol: String)
+        -> String
+    {
+        String(localized: names.first { $0.key == symbol }?.value ?? "Symbol")
+    }
 }
 
 /// A kept place: what it is (as the search history keeps a place), your name for it if you gave one, when it was saved.
@@ -41,7 +51,8 @@ nonisolated struct SavedPlace: Codable, Hashable, Identifiable, Sendable {
 
     /// The entry if it is as a stored one must be: a name that is too long is left out, and a star no Home or Work has.
     var sanitized: SavedPlace? {
-        guard !id.isEmpty, id.count <= 40, t.isFinite, t > 0, let place = p.cleaned(origins: SavedLog.origins) else { return nil }
+        guard !id.isEmpty, id.count <= 40, t.isFinite, t > 0,
+              let place = p.cleaned(origins: SavedLog.origins) else { return nil }
         var e = self
         e.p = place
         if let n = name, n.trimmingCharacters(in: .whitespaces).isEmpty || n.count > SavedLog.maxName { e.name = nil }
@@ -85,15 +96,18 @@ nonisolated struct SavedLog: Sendable {
         var out: [SavedPlace] = []
         for e in items {
             if ids.contains(e.id) || (e.role != .fav && roles.contains(e.role)) { continue } // one Home, one Work
-            if out.contains(where: { HistoryRules.sameKept($0.p, e.p) }) { continue }       // one place, one entry
+            if out.contains(where: { HistoryRules.sameKept($0.p, e.p) }) { continue } // one place, one entry
             ids.insert(e.id)
             roles.insert(e.role)
             out.append(e)
         }
-        func rank(_ e: SavedPlace) -> Int { SavedRole.allCases.firstIndex(of: e.role)! }
+        func rank(_ e: SavedPlace) -> Int {
+            SavedRole.allCases.firstIndex(of: e.role)!
+        }
         var favs = 0
         return out.sorted { a, b in
-            rank(a) != rank(b) ? rank(a) < rank(b) : a.role == .fav ? (a.pos ?? .max, a.t) < (b.pos ?? .max, b.t) : a.t < b.t
+            rank(a) != rank(b) ? rank(a) < rank(b) : a.role == .fav ? (a.pos ?? .max, a.t) < (b.pos ?? .max, b.t) : a
+                .t < b.t
         }.filter { e in
             if e.role != .fav { return true }
             favs += 1
@@ -101,14 +115,25 @@ nonisolated struct SavedLog: Sendable {
         }
     }
 
-    func get(_ role: SavedRole) -> SavedPlace? { list.first { $0.role == role } }
+    func get(_ role: SavedRole) -> SavedPlace? {
+        list.first { $0.role == role }
+    }
 
     private func isOf(_ e: SavedPlace, _ p: HistoryPlace) -> Bool {
-        HistoryRules.samePlace(e.p, p) || (e.name != nil && { var q = e.p; q.title = e.name!; return HistoryRules.samePlace(q, p) }())
+        HistoryRules
+            .samePlace(e.p, p) || (e.name != nil && { var q = e.p; q.title = e.name!; return HistoryRules.samePlace(
+                q,
+                p
+            ) }())
     }
 
     /// The saved entry of a place (the same place as the search history means it), or nil when it is not saved.
-    func find(_ p: HistoryPlace) -> SavedPlace? { list.first { HistoryRules.sameKept($0.p, p) } ?? list.first { isOf($0, p) } }
+    func find(_ p: HistoryPlace) -> SavedPlace? {
+        list.first { HistoryRules.sameKept($0.p, p) } ?? list.first { isOf(
+            $0,
+            p
+        ) }
+    }
 
     /// Saved places whose name, own name or role ("home", "work", and what the app calls them in its language: `roleNames`)
     /// has every typed word at the start of one of its words.
@@ -116,7 +141,11 @@ nonisolated struct SavedLog: Sendable {
         let words = HistoryRules.words(typed)
         if words.isEmpty { return [] }
         return Array(list.filter { e in
-            HistoryRules.matches(words, [e.role == .fav ? "" : "\(e.role.rawValue) \(roleNames[e.role] ?? "")", e.name ?? "", e.p.title].joined(separator: " "))
+            HistoryRules.matches(
+                words,
+                [e.role == .fav ? "" : "\(e.role.rawValue) \(roleNames[e.role] ?? "")", e.name ?? "", e.p.title]
+                    .joined(separator: " ")
+            )
         }.prefix(n))
     }
 
@@ -134,11 +163,23 @@ nonisolated struct SavedLog: Sendable {
     @discardableResult
     mutating func setRole(_ role: SavedRole, _ p: HistoryPlace, now: Double) -> Bool {
         guard role != .fav, let clean = p.rounded.cleaned(origins: Self.origins) else { return false }
-        let all = list, was = all.first { HistoryRules.sameKept($0.p, clean) } ?? all.first { HistoryRules.samePlace($0.p, clean) }
+        let all = list, was = all.first { HistoryRules.sameKept($0.p, clean) } ?? all.first { HistoryRules.samePlace(
+            $0.p,
+            clean
+        ) }
         let star = was.flatMap { $0.role == .fav ? $0.t : $0.star }
-        var kept = all.filter { $0.id != was?.id && !HistoryRules.sameKept($0.p, clean) }.flatMap { $0.role == role ? $0.starOnly : [$0] }
-        kept.append(SavedPlace(id: HistoryRules.newID(now), role: role, p: clean, name: star == nil ? nil : was?.name, t: now, star: star,
-                               icon: star == nil ? nil : was?.icon, pos: star == nil ? nil : was?.pos))
+        var kept = all.filter { $0.id != was?.id && !HistoryRules.sameKept($0.p, clean) }
+            .flatMap { $0.role == role ? $0.starOnly : [$0] }
+        kept.append(SavedPlace(
+            id: HistoryRules.newID(now),
+            role: role,
+            p: clean,
+            name: star == nil ? nil : was?.name,
+            t: now,
+            star: star,
+            icon: star == nil ? nil : was?.icon,
+            pos: star == nil ? nil : was?.pos
+        ))
         items = kept
         return true
     }
@@ -148,7 +189,8 @@ nonisolated struct SavedLog: Sendable {
     mutating func addFav(_ p: HistoryPlace, now: Double) -> Bool {
         guard let clean = p.rounded.cleaned(origins: Self.origins) else { return false }
         let current = list
-        if current.contains(where: { HistoryRules.samePlace($0.p, clean) }) || current.filter({ $0.role == .fav }).count >= Self.maxFavs { return false }
+        if current.contains(where: { HistoryRules.samePlace($0.p, clean) }) || current.filter({ $0.role == .fav })
+            .count >= Self.maxFavs { return false }
         items = current + [SavedPlace(id: HistoryRules.newID(now), role: .fav, p: clean, name: nil, t: now)]
         return true
     }
@@ -170,7 +212,11 @@ nonisolated struct SavedLog: Sendable {
     mutating func retitle(_ p: HistoryPlace, _ title: String) -> Bool {
         var all = list
         let here = all.indices.filter { all[$0].p.position.metres(to: p.position) < 2 } // (kept to about a metre)
-        guard let i = here.first(where: { HistoryRules.sameKept(all[$0].p, p) }) ?? here.first(where: { HistoryRules.samePlace(all[$0].p, p) }) else { return false }
+        guard let i = here.first(where: { HistoryRules.sameKept(all[$0].p, p) }) ?? here
+            .first(where: { HistoryRules.samePlace(
+                all[$0].p,
+                p
+            ) }) else { return false }
         all[i].p.title = title
         guard all[i].sanitized != nil else { return false }
         items = all
@@ -202,14 +248,20 @@ nonisolated struct SavedLog: Sendable {
     @discardableResult
     mutating func restore(_ e: SavedPlace) -> Bool {
         let rest = list.filter { $0.id != e.id } // (the star that stood in for a Home that went)
-        if rest.contains(where: { HistoryRules.sameKept($0.p, e.p) || (e.role != .fav && $0.role == e.role) }) { return false }
+        if rest
+            .contains(where: { HistoryRules.sameKept($0.p, e.p) || (e.role != .fav && $0.role == e.role) })
+        {
+            return false
+        }
         if e.role == .fav, rest.count(where: { $0.role == .fav }) >= Self.maxFavs { return false }
         items = rest + [e]
         return true
     }
 
     /// Forgets one saved place (Home and Work then offer to be set again); a Home or Work that was starred is starred again.
-    mutating func remove(_ id: String) { items = list.flatMap { $0.id == id ? $0.starOnly : [$0] } }
+    mutating func remove(_ id: String) {
+        items = list.flatMap { $0.id == id ? $0.starOnly : [$0] }
+    }
 }
 
 /// The saved places as the app observes them, kept on the device.
@@ -231,7 +283,9 @@ final class SavedPlaces {
 
     var list: [SavedPlace] { log.list }
     var favs: [SavedPlace] { log.list.filter { $0.role == .fav } }
-    func get(_ role: SavedRole) -> SavedPlace? { log.get(role) }
+    func get(_ role: SavedRole) -> SavedPlace? {
+        log.get(role)
+    }
     func find(_ p: HistoryPlace) -> SavedPlace? {
         let log = log // (read also when the answer is known: whoever asks is told of a change)
         if let known = found[p] { return known }
@@ -240,24 +294,48 @@ final class SavedPlaces {
         found[p] = .some(answer)
         return answer
     }
-    func matching(_ typed: String, _ n: Int) -> [SavedPlace] { log.matching(typed, n, roleNames: roleNames()) }
-    func notSaved() -> (HistoryEntry) -> Bool { log.notSaved() }
+    func matching(_ typed: String, _ n: Int) -> [SavedPlace] {
+        log.matching(typed, n, roleNames: roleNames())
+    }
+    func notSaved() -> (HistoryEntry) -> Bool {
+        log.notSaved()
+    }
     var count: Int { log.list.count }
 
     @discardableResult
-    func setRole(_ role: SavedRole, _ p: HistoryPlace, now: Double = SearchHistory.now()) -> Bool { change { $0.setRole(role, p, now: now) } }
+    func setRole(_ role: SavedRole, _ p: HistoryPlace, now: Double = SearchHistory.now()) -> Bool {
+        change { $0.setRole(
+            role,
+            p,
+            now: now
+        ) }
+    }
     @discardableResult
-    func addFav(_ p: HistoryPlace, now: Double = SearchHistory.now()) -> Bool { change { $0.addFav(p, now: now) } }
+    func addFav(_ p: HistoryPlace, now: Double = SearchHistory.now()) -> Bool {
+        change { $0.addFav(p, now: now) }
+    }
     @discardableResult
-    func rename(_ id: String, _ name: String) -> Bool { change { $0.rename(id, name) } }
+    func rename(_ id: String, _ name: String) -> Bool {
+        change { $0.rename(id, name) }
+    }
     @discardableResult
-    func retitle(_ p: HistoryPlace, _ title: String) -> Bool { change { $0.retitle(p, title) } }
+    func retitle(_ p: HistoryPlace, _ title: String) -> Bool {
+        change { $0.retitle(p, title) }
+    }
     @discardableResult
-    func setIcon(_ id: String, _ icon: String) -> Bool { change { $0.setIcon(id, icon) } }
-    func order(_ ids: [String]) { _ = change { $0.order(ids); return true } }
-    func remove(_ id: String) { _ = change { $0.remove(id); return true } }
+    func setIcon(_ id: String, _ icon: String) -> Bool {
+        change { $0.setIcon(id, icon) }
+    }
+    func order(_ ids: [String]) {
+        _ = change { $0.order(ids); return true }
+    }
+    func remove(_ id: String) {
+        _ = change { $0.remove(id); return true }
+    }
     @discardableResult
-    func restore(_ e: SavedPlace) -> Bool { change { $0.restore(e) } }
+    func restore(_ e: SavedPlace) -> Bool {
+        change { $0.restore(e) }
+    }
 
     private func change(_ body: (inout SavedLog) -> Bool) -> Bool {
         var copy = log

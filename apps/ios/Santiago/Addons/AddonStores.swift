@@ -29,13 +29,28 @@ struct AddonStores: ViewModifier {
     /// The whole screen, also under the sheet; of a tilted map, which shows as far as the horizon, what lies round the middle.
     private var view: MKCoordinateRegion? {
         guard let r = app.map.region, let seen = app.map.visibleBounds else { return nil }
-        let near = GeoBox(center: r.center, latitudeDelta: r.span.latitudeDelta, longitudeDelta: r.span.longitudeDelta, margin: 1)
-        let box = GeoBox(west: max(seen.west, near.west), south: max(seen.south, near.south), east: min(seen.east, near.east), north: min(seen.north, near.north))
-        return MKCoordinateRegion(center: box.center, span: MKCoordinateSpan(latitudeDelta: box.north - box.south, longitudeDelta: box.east - box.west))
+        let near = GeoBox(
+            center: r.center,
+            latitudeDelta: r.span.latitudeDelta,
+            longitudeDelta: r.span.longitudeDelta,
+            margin: 1
+        )
+        let box = GeoBox(
+            west: max(seen.west, near.west),
+            south: max(seen.south, near.south),
+            east: min(seen.east, near.east),
+            north: min(seen.north, near.north)
+        )
+        return MKCoordinateRegion(
+            center: box.center,
+            span: MKCoordinateSpan(latitudeDelta: box.north - box.south, longitudeDelta: box.east - box.west)
+        )
     }
 
     /// The search's "Language courses" are open: the map shows those.
-    private var topic: EventTopic? { app.mapPath.contains(.languageCourses) && !app.mapPath.contains(.journeys) ? .language : nil }
+    private var topic: EventTopic? {
+        app.mapPath.contains(.languageCourses) && !app.mapPath.contains(.journeys) ? .language : nil
+    }
 
     /// Shown while the layers button has them on, and not over a trip; the courses the search asked for always.
     private var overlays: Bool { app.overlaysOn && !app.showsJourney }
@@ -44,16 +59,25 @@ struct AddonStores: ViewModifier {
 
     private var mapState: MapState {
         let s = app.settings.settings
-        return MapState(region: view.map { RegionKey($0) }, hidden: s.mapHidden, tags: s.eventTags, newcomer: s.newcomer,
-                        placesOn: placesOn, eventsOn: eventsOn,
-                        topic: topic, events: events.all.count, clock: app.clockEra)
+        return MapState(
+            region: view.map { RegionKey($0) },
+            hidden: s.mapHidden,
+            tags: s.eventTags,
+            newcomer: s.newcomer,
+            placesOn: placesOn,
+            eventsOn: eventsOn,
+            topic: topic,
+            events: events.all.count,
+            clock: app.clockEra
+        )
     }
 
     /// Something that is open shows them: their file is large, and Now has none. (Explore and the events' own page also ask for it themselves.)
     private var needsEvents: Bool {
-        addons.isEnabled(.events) && (eventsOn || app.page == .explore || app.searching || app.paths.everywhere.contains {
-            switch $0 { case .events, .languageCourses, .event: true; default: false }
-        })
+        addons
+            .isEnabled(.events) && (eventsOn || app.page == .explore || app.searching || app.paths.everywhere.contains {
+                switch $0 { case .events, .languageCourses, .event: true; default: false }
+            })
     }
 
     func body(content: Content) -> some View {
@@ -67,7 +91,9 @@ struct AddonStores: ViewModifier {
             // (places that could not be loaded without a network)
             .onChange(of: app.journeys.isOnline) { _, isOnline in if isOnline { refreshMap() } }
             // "Adjust to how I walk": the location fixes measure the pace while the app is open
-            .onChange(of: app.settings.settings.autoSpeed && scenePhase == .active, initial: true) { _, on in measurePace(on) }
+            .onChange(of: app.settings.settings.autoSpeed && scenePhase == .active, initial: true) { _, on in
+                measurePace(on)
+            }
             .onChange(of: app.settings.settings) { old, new in pace.settingsChanged(from: old, to: new) }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { pace.pause() }
@@ -75,7 +101,7 @@ struct AddonStores: ViewModifier {
             .task(id: needsEvents) { if needsEvents { await events.load() } }
             .task {
                 #if DEBUG
-                DebugScene.stores = (fares, pace)
+                    DebugScene.stores = (fares, pace)
                 #endif
                 fares.keeping = { [addons, app] in addons.isEnabled(.fares) && app.settings.settings.fareTracking }
                 refreshMap()
@@ -105,7 +131,9 @@ struct AddonStores: ViewModifier {
 
 extension View {
     /// The add-on stores, and the map layers' loading (see `AddonStores`).
-    func addonStores(_ app: AppModel) -> some View { modifier(AddonStores(app: app)) }
+    func addonStores(_ app: AppModel) -> some View {
+        modifier(AddonStores(app: app))
+    }
 }
 
 /// A map region as a value to compare (MKCoordinateRegion is not Equatable); rounded so a hairline move does not count.
@@ -113,7 +141,10 @@ nonisolated struct RegionKey: Equatable {
     var lat: Int, lon: Int, dLat: Int, dLon: Int
 
     init(_ r: MKCoordinateRegion) {
-        func q(_ v: Double) -> Int { Int((v * 100_000).rounded()) }
-        lat = q(r.center.latitude); lon = q(r.center.longitude); dLat = q(r.span.latitudeDelta); dLon = q(r.span.longitudeDelta)
+        func q(_ v: Double) -> Int {
+            Int((v * 100_000).rounded())
+        }
+        lat = q(r.center.latitude); lon = q(r.center.longitude); dLat = q(r.span.latitudeDelta); dLon = q(r.span
+            .longitudeDelta)
     }
 }

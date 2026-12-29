@@ -23,12 +23,18 @@ nonisolated struct DepartureList: Sendable {
         var key: String
         var points: [Int]
 
-        init(key: String, points: [Int]) { (self.key, self.points) = (key, points) }
+        init(key: String, points: [Int]) {
+            (self.key, self.points) = (key, points)
+        }
 
         /// Two points can have one name (a bus stop's "A" on either side): the one nearest `near`, or both.
         init(_ ref: String, of all: [PlatformEdge], near: CLLocationCoordinate2D? = nil) {
             let key = QuayText.key(ref), same = all.indices.filter { all[$0].key == key }
-            let one = near.flatMap { c in same.min { OutsideModel.distanceM(all[$0].coordinate, c) < OutsideModel.distanceM(all[$1].coordinate, c) } }
+            let one = near
+                .flatMap { c in same.min { GuidanceMath.distance(all[$0].coordinate, c) < GuidanceMath.distance(
+                    all[$1].coordinate,
+                    c
+                ) } }
             self.init(key: key, points: one.map { [$0] } ?? same)
         }
     }
@@ -45,17 +51,25 @@ nonisolated struct DepartureList: Sendable {
         }
         // (a stop the map does not know has no edges: its platforms go by their name)
         func isHere(_ d: BoardDeparture, _ e: Edge) -> Bool {
-            d.edges.contains(where: e.points.contains) || movedAway(d) || (d.edges.isEmpty && !e.key.isEmpty && QuayText.key(d.platform ?? "") == e.key)
+            d.edges
+                .contains(where: e.points.contains) || movedAway(d) ||
+                (d.edges.isEmpty && !e.key.isEmpty && QuayText.key(d.platform ?? "") == e.key)
         }
         let here = edge.map { e in all.filter { isHere($0, e) } } ?? all
         let pool = here.isEmpty ? all : here
         var seen: [String: Int] = [:]
         rows = pool.prefix(limit).map { d in
-            let label = d.platform ?? "", other = edge == nil || here.isEmpty || QuayText.key(label) != edge!.key || d.changedPlatform
+            let label = d.platform ?? "",
+                other = edge == nil || here.isEmpty || QuayText.key(label) != edge!.key || d.changedPlatform
             let n = seen[d.id, default: 0]
             seen[d.id] = n + 1
-            return Row(id: n == 0 ? d.id : "\(d.id)+\(n)", departure: d, platform: other && !label.isEmpty ? label : nil, insteadOf: label.isEmpty ? nil : d.plannedPlatform,
-                       vehicle: d.api.tripID.isEmpty ? nil : "\(d.api.tripID)|\(d.api.serviceDate)")
+            return Row(
+                id: n == 0 ? d.id : "\(d.id)+\(n)",
+                departure: d,
+                platform: other && !label.isEmpty ? label : nil,
+                insteadOf: label.isEmpty ? nil : d.plannedPlatform,
+                vehicle: d.api.tripID.isEmpty ? nil : "\(d.api.tripID)|\(d.api.serviceDate)"
+            )
         }
         note = all.isEmpty ? Self.nothing : here.isEmpty ? Self.others : nil
         hasMore = pool.count > limit

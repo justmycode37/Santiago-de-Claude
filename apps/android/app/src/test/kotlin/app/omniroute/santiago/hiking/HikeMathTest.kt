@@ -4,16 +4,16 @@ import androidx.compose.ui.graphics.vector.PathParser
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
+import java.io.ByteArrayInputStream
 import kante.v1.BBox
 import kante.v1.PlaceKind
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.ByteArrayInputStream
-import kotlin.math.abs
 
 class HikeMathTest {
 
@@ -21,11 +21,12 @@ class HikeMathTest {
 
     @Test
     fun parseGpxMultiSegmentTrackWithEntitiesAndOptionalHeights() {
-        val g = parseGpx(
-            """<?xml version="1.0"?><gpx><metadata><name>File</name></metadata><trk><name>Gurten &amp; back</name>
+        val g =
+            parseGpx(
+                """<?xml version="1.0"?><gpx><metadata><name>File</name></metadata><trk><name>Gurten &amp; back</name>
             <trkseg><trkpt lat="46.919" lon="7.439"><ele>560.5</ele></trkpt><trkpt lon='7.440' lat='46.920'/></trkseg>
             <trkseg><trkpt lat="46.921" lon="7.441"><ele>600</ele><time>x</time></trkpt></trkseg></trk></gpx>""",
-        )
+            )
         assertNotNull(g)
         assertEquals("Gurten & back", g!!.name)
         assertEquals(3, g.points.size)
@@ -44,9 +45,10 @@ class HikeMathTest {
 
     @Test
     fun parseGpxFallsBackToRouteAndRejectsInvalidInputs() {
-        val g = parseGpx(
-            """<gpx><metadata><name><![CDATA[Rundweg]]></name></metadata><rte><rtept lat="47" lon="8"/><rtept lat="47.01" lon="8.01"/></rte></gpx>""",
-        )
+        val g =
+            parseGpx(
+                """<gpx><metadata><name><![CDATA[Rundweg]]></name></metadata><rte><rtept lat="47" lon="8"/><rtept lat="47.01" lon="8.01"/></rte></gpx>""",
+            )
         assertNotNull(g)
         assertEquals(2, g!!.points.size)
         assertEquals("Rundweg", g.name)
@@ -60,61 +62,82 @@ class HikeMathTest {
     fun parseGpxHandlesRealAppQuirksAuthorExtensionsGpx10AndComments() {
         assertEquals(
             "Plan",
-            parseGpx("""<gpx><trk><name>Rec</name><trkseg/></trk><rte><name>Plan</name><rtept lat="47" lon="8"/><rtept lat="47.1" lon="8.1"/></rte></gpx>""")!!.name,
+            parseGpx(
+                    """<gpx><trk><name>Rec</name><trkseg/></trk><rte><name>Plan</name><rtept lat="47" lon="8"/><rtept lat="47.1" lon="8.1"/></rte></gpx>""",
+                )!!
+                .name,
         )
         assertEquals(
             "",
-            parseGpx("""<gpx><metadata><author><name>Max</name></author></metadata><trk><trkseg>$p2</trkseg></trk></gpx>""")!!.name,
+            parseGpx(
+                    """<gpx><metadata><author><name>Max</name></author></metadata><trk><trkseg>$p2</trkseg></trk></gpx>""",
+                )!!
+                .name,
         )
         assertEquals(
             "Garmin",
-            parseGpx("""<gpx><trk><extensions><x:c>M</x:c></extensions><name>Garmin</name><trkseg>$p2</trkseg></trk></gpx>""")!!.name,
+            parseGpx(
+                    """<gpx><trk><extensions><x:c>M</x:c></extensions><name>Garmin</name><trkseg>$p2</trkseg></trk></gpx>""",
+                )!!
+                .name,
         )
         assertEquals(
             "Napf",
             parseGpx("""<gpx version="1.0"><name>Napf</name><trk><trkseg>$p2</trkseg></trk></gpx>""")!!.name,
         )
-        val c = parseGpx("""<gpx><!-- <name>Old</name> <trkpt lat="10" lon="10"/> --><trk><name>Real</name><trkseg>$p2</trkseg></trk></gpx>""")!!
+        val c =
+            parseGpx(
+                """<gpx><!-- <name>Old</name> <trkpt lat="10" lon="10"/> --><trk><name>Real</name><trkseg>$p2</trkseg></trk></gpx>""",
+            )!!
         assertEquals("Real", c.name)
         assertEquals(2, c.points.size)
     }
 
     @Test
     fun parseGpxHandlesNamespacesSpacedTagsDecimalCommaZeroFixAndCdata() {
-        val g = parseGpx(
-            """<gpx:gpx xmlns:gpx="x"><gpx:trk><gpx:name><![CDATA[A &amp; B]]></gpx:name><gpx:trkseg>
+        val g =
+            parseGpx(
+                """<gpx:gpx xmlns:gpx="x"><gpx:trk><gpx:name><![CDATA[A &amp; B]]></gpx:name><gpx:trkseg>
             <gpx:trkpt lat="47" lon="8"><gpx:ele >1000,5</gpx:ele ></gpx:trkpt ><gpx:trkpt lat="0" lon="0"/><gpx:trkpt lat="47.1" lon="8.1"/></gpx:trkseg></gpx:trk></gpx:gpx>""",
-        )!!
+            )!!
         assertEquals(2, g.points.size)
         assertEquals(1000.5, g.points[0].ele!!, 1e-9)
         assertEquals("A &amp; B", g.name)
 
-        val a = parseGpx("""<g:gpx><g:metadata><g:author><g:name>Max</g:name></g:author></g:metadata><g:trk><g:trkseg>$p2</g:trkseg></g:trk></g:gpx>""")!!
+        val a =
+            parseGpx(
+                """<g:gpx><g:metadata><g:author><g:name>Max</g:name></g:author></g:metadata><g:trk><g:trkseg>$p2</g:trkseg></g:trk></g:gpx>""",
+            )!!
         assertEquals("", a.name)
     }
 
     @Test
     fun parseGpxHandlesCdataHtmlAndSplitElevationWithoutLeakingPoints() {
-        val g = parseGpx(
-            """<gpx><metadata><desc><![CDATA[<trkpt lat="10" lon="10"/>]]></desc></metadata><trk><name><![CDATA[Real]]></name>
+        val g =
+            parseGpx(
+                """<gpx><metadata><desc><![CDATA[<trkpt lat="10" lon="10"/>]]></desc></metadata><trk><name><![CDATA[Real]]></name>
             <trkseg><trkpt lat="47" lon="8"><desc><![CDATA[<p>see <trkpt lat="40" lon="2"></trkpt></p>]]></desc></trkpt><trkpt lat="47.01" lon="8.01"/></trkseg></trk>
             <extensions><![CDATA[<trkpt lat="45" lon="5"/><trkpt lat="45.1" lon="5.1"/>""",
-        )!!
+            )!!
         assertEquals("Real", g.name)
         assertEquals(2, g.points.size)
         assertEquals(47.0, g.points[0].lat, 1e-9)
         assertEquals(47.01, g.points[1].lat, 1e-9)
 
-        val splitEle = parseGpx(
-            """<gpx><metadata><desc><![CDATA[<trk><name>Old hike</name>]]></desc></metadata><trk><name>Real</name>
+        val splitEle =
+            parseGpx(
+                """<gpx><metadata><desc><![CDATA[<trk><name>Old hike</name>]]></desc></metadata><trk><name>Real</name>
             <trkseg><trkpt lat="47" lon="8"><ele>5<![CDATA[00]]></ele></trkpt><trkpt lat="47.01" lon="8.01"/></trkseg></trk></gpx>""",
-        )!!
+            )!!
         assertEquals("Real", splitEle.name)
         assertEquals(500.0, splitEle.points[0].ele!!, 1e-9)
 
         assertEquals(
             "",
-            parseGpx("""<gpx><metadata><desc><![CDATA[<trk><name>Old hike</name>]]></desc></metadata><trk><trkseg>$p2</trkseg></trk></gpx>""")!!.name,
+            parseGpx(
+                    """<gpx><metadata><desc><![CDATA[<trk><name>Old hike</name>]]></desc></metadata><trk><trkseg>$p2</trkseg></trk></gpx>""",
+                )!!
+                .name,
         )
     }
 
@@ -122,17 +145,27 @@ class HikeMathTest {
     fun parseGpxMetadataNameEdgeCasesAndBadEntities() {
         fun nameOf(body: String): String? = parseGpx("<gpx>$body<trk><trkseg>$p2</trkseg></trk></gpx>")?.name
 
-        assertEquals("Gurten", nameOf("""<metadata><link href="a"/><name>Gurten</name><link href="b"><text>B</text></link></metadata>"""))
+        assertEquals(
+            "Gurten",
+            nameOf("""<metadata><link href="a"/><name>Gurten</name><link href="b"><text>B</text></link></metadata>"""),
+        )
         assertEquals("", nameOf("""<metadata/><wpt lat="47" lon="8"><name>Parking</name></wpt>"""))
-        assertEquals("", nameOf("""<metadata><time>t</time></metadata ><wpt lat="47" lon="8"><name>Parking</name></wpt>"""))
-        assertEquals("Rigi", nameOf("""<metadata><desc><![CDATA[Note <!-- unfinished]]></desc><name>Rigi</name></metadata>"""))
+        assertEquals(
+            "",
+            nameOf("""<metadata><time>t</time></metadata ><wpt lat="47" lon="8"><name>Parking</name></wpt>"""),
+        )
+        assertEquals(
+            "Rigi",
+            nameOf("""<metadata><desc><![CDATA[Note <!-- unfinished]]></desc><name>Rigi</name></metadata>"""),
+        )
         assertEquals("Tour: A & B & C", nameOf("""<metadata><name>Tour: <![CDATA[A & B]]> &amp; C</name></metadata>"""))
         assertEquals("Right", nameOf("""<metadata><x:name-en>Wrong</x:name-en><name>Right</name></metadata>"""))
 
-        val bad = parseGpx(
-            """<gpx><trk><trkseg><trkpt lat="47" lon="8"><name>Bench</name><ele>500f</ele></trkpt><trkpt lat="" lon=""/><trkpt lat="47.01" lon="8.01"/></trkseg></trk>
+        val bad =
+            parseGpx(
+                """<gpx><trk><trkseg><trkpt lat="47" lon="8"><name>Bench</name><ele>500f</ele></trkpt><trkpt lat="" lon=""/><trkpt lat="47.01" lon="8.01"/></trkseg></trk>
             <metadata><name>A &#9999999; &toString; b</name></metadata></gpx>""",
-        )!!
+            )!!
         assertEquals(2, bad.points.size)
         assertNull(bad.points[0].ele)
         assertEquals("A &#9999999; &toString; b", bad.name)
@@ -142,12 +175,22 @@ class HikeMathTest {
     fun parseGpxHandlesAdversarialUnclosedTagsAndManyCommentsLinearly() {
         val t0 = System.nanoTime()
         parseGpx("<gpx><trk><trkseg>" + "<trkpt ".repeat(100_000) + "</trkseg></trk></gpx>")
-        parseGpx("""<gpx><trk><trkseg><trkpt lat="47" lon="8.1">""" + "<ele ".repeat(100_000) + "</trkpt>" + p2 + "</trkseg></trk></gpx>")
+        parseGpx(
+            """<gpx><trk><trkseg><trkpt lat="47" lon="8.1">""" +
+                "<ele ".repeat(100_000) +
+                "</trkpt>" +
+                p2 +
+                "</trkseg></trk></gpx>",
+        )
         parseGpx("<gpx>" + """<trkpt lat="47" lon="8">""".repeat(40_000) + "</gpx>")
 
         val pts = buildString {
             for (i in 0 until 2000) {
-                append("<!-- c ").append(i).append(" --><trkpt lat=\"47.").append(i).append("\" lon=\"8\"><desc><![CDATA[d]]></desc></trkpt>")
+                append("<!-- c ")
+                    .append(i)
+                    .append(" --><trkpt lat=\"47.")
+                    .append(i)
+                    .append("\" lon=\"8\"><desc><![CDATA[d]]></desc></trkpt>")
             }
         }
         val big = parseGpx("<gpx><trk><trkseg>" + pts + "<!-- x -->".repeat(30_000) + "</trkseg></trk></gpx>")
@@ -159,7 +202,8 @@ class HikeMathTest {
 
     @Test
     fun parseGpxKeepsPointsBeforeTruncation() {
-        val truncated = """<gpx><trk><name>Cut</name><trkseg>
+        val truncated =
+            """<gpx><trk><name>Cut</name><trkseg>
             <trkpt lat="46.95" lon="7.44"><ele>540</ele></trkpt>
             <trkpt lat="46.96" lon="7.45"><ele>560</ele></trkpt>
             <trkpt lat="46.97" lon="7.4"""
@@ -220,16 +264,18 @@ class HikeMathTest {
 
     @Test
     fun serializeGpxRoundTripsNameStretchAndPoints() {
-        val original = Hike(
-            id = "g:abc",
-            name = "Gurten & Ulmizberg",
-            stretch = "Wabern – Köniz",
-            points = listOf(
-                HikePoint(lon = 7.441234, lat = 46.918765, ele = 560.5),
-                HikePoint(lon = 7.445000, lat = 46.921000, ele = null),
-                HikePoint(lon = 7.450123, lat = 46.925432, ele = 858.2),
-            ),
-        )
+        val original =
+            Hike(
+                id = "g:abc",
+                name = "Gurten & Ulmizberg",
+                stretch = "Wabern – Köniz",
+                points =
+                    listOf(
+                        HikePoint(lon = 7.441234, lat = 46.918765, ele = 560.5),
+                        HikePoint(lon = 7.445000, lat = 46.921000, ele = null),
+                        HikePoint(lon = 7.450123, lat = 46.925432, ele = 858.2),
+                    ),
+            )
         val xml = serializeGpx(original)
         val parsed = parseGpx(xml)
         assertNotNull(parsed)
@@ -279,10 +325,11 @@ class HikeMathTest {
         assertEquals(0, thinHike(flat, 0).size)
 
         // Every 6th point missing elevation: thinHike should borrow nearest within half a step
-        val pts = List(8995) { i ->
-            if (i % 6 != 0) HikePoint(8.0, 47.0 + i / 1e5, 500.0 + i / 10.0)
-            else HikePoint(8.0, 47.0 + i / 1e5, null)
-        }
+        val pts =
+            List(8995) { i ->
+                if (i % 6 != 0) HikePoint(8.0, 47.0 + i / 1e5, 500.0 + i / 10.0)
+                else HikePoint(8.0, 47.0 + i / 1e5, null)
+            }
         val kept = thinHike(pts, 1500)
         assertEquals(1500, kept.size)
         assertEquals(pts.first().lat, kept.first().lat, 1e-12)
@@ -295,10 +342,10 @@ class HikeMathTest {
 
     @Test
     fun ownHeightsFiltersBeforeThinning() {
-        val pts = List(1496) { i ->
-            if (i > 0 && i % 5 == 0) HikePoint(8.0, 47.0, null)
-            else HikePoint(8.0, 47.0, 500.0 + i)
-        }
+        val pts =
+            List(1496) { i ->
+                if (i > 0 && i % 5 == 0) HikePoint(8.0, 47.0, null) else HikePoint(8.0, 47.0, 500.0 + i)
+            }
         val hs = ownHeights(pts)
         assertEquals(300, hs.size)
         assertTrue(hs.all { it.isFinite() })
@@ -306,22 +353,24 @@ class HikeMathTest {
 
     @Test
     fun joinPartsOrdersAndReversesMultiLineSegments() {
-        val line = joinParts(
-            listOf(
-                listOf(HikePoint(0.0, 0.0), HikePoint(1.0, 0.0)),
-                listOf(HikePoint(2.0, 0.0), HikePoint(1.0, 0.0)),
-                listOf(HikePoint(-1.0, 0.0), HikePoint(0.0, 0.0)),
-            ),
-        )
+        val line =
+            joinParts(
+                listOf(
+                    listOf(HikePoint(0.0, 0.0), HikePoint(1.0, 0.0)),
+                    listOf(HikePoint(2.0, 0.0), HikePoint(1.0, 0.0)),
+                    listOf(HikePoint(-1.0, 0.0), HikePoint(0.0, 0.0)),
+                ),
+            )
         assertEquals(listOf(-1.0, 0.0, 0.0, 1.0, 1.0, 2.0), line.map { it.lon })
 
-        val outOfOrder = joinParts(
-            listOf(
-                listOf(HikePoint(0.0, 0.0), HikePoint(1.0, 0.0)),
-                listOf(HikePoint(2.0, 0.0), HikePoint(3.0, 0.0)),
-                listOf(HikePoint(1.0, 0.0), HikePoint(2.0, 0.0)),
-            ),
-        )
+        val outOfOrder =
+            joinParts(
+                listOf(
+                    listOf(HikePoint(0.0, 0.0), HikePoint(1.0, 0.0)),
+                    listOf(HikePoint(2.0, 0.0), HikePoint(3.0, 0.0)),
+                    listOf(HikePoint(1.0, 0.0), HikePoint(2.0, 0.0)),
+                ),
+            )
         assertEquals(listOf(0.0, 1.0, 1.0, 2.0, 2.0, 3.0), outOfOrder.map { it.lon })
         assertTrue(joinParts(emptyList()).isEmpty())
     }
@@ -347,12 +396,13 @@ class HikeMathTest {
 
     @Test
     fun reverseTrailMapTrailsAndEndpointPrivacy() {
-        val gpxHike = Hike(
-            id = "g:secret1",
-            name = "My Private Farm Trail",
-            stretch = "Home – Cabin",
-            points = listOf(HikePoint(7.44, 46.95, 540.0), HikePoint(7.46, 46.96, 720.0)),
-        )
+        val gpxHike =
+            Hike(
+                id = "g:secret1",
+                name = "My Private Farm Trail",
+                stretch = "Home – Cabin",
+                points = listOf(HikePoint(7.44, 46.95, 540.0), HikePoint(7.46, 46.96, 720.0)),
+            )
         val start = endpointPlace(gpxHike, atEnd = false)
         assertEquals(PlaceKind.PLACE_KIND_COORD, start.kind)
         assertEquals("Start of hike", start.name)
@@ -386,10 +436,7 @@ class HikeMathTest {
 
     @Test
     fun boundsHelpersDetectZoomedOutViewportAndFallback() {
-        val wide = BBox.newBuilder()
-            .setSouthWest(coord(45.5, 5.5))
-            .setNorthEast(coord(48.0, 10.5))
-            .build()
+        val wide = BBox.newBuilder().setSouthWest(coord(45.5, 5.5)).setNorthEast(coord(48.0, 10.5)).build()
         assertTrue(isTooZoomedOut(wide))
 
         val local = fallbackBoundsFor(coord(46.9480, 7.4474))
@@ -400,21 +447,23 @@ class HikeMathTest {
 
     @Test
     fun trailDistanceIndexMatchesDistanceHandlesDuplicateSegmentsAndScrubsLongGpxFast() {
-        val dup = listOf(
-            HikePoint(7.000, 46.0, 500.0),
-            HikePoint(7.005, 46.0, 550.0),
-            HikePoint(7.005, 46.0, 550.0),
-            HikePoint(7.010, 46.0, null),
-        )
+        val dup =
+            listOf(
+                HikePoint(7.000, 46.0, 500.0),
+                HikePoint(7.005, 46.0, 550.0),
+                HikePoint(7.005, 46.0, 550.0),
+                HikePoint(7.010, 46.0, null),
+            )
         val dupIdx = TrailDistanceIndex(dup)
         assertEquals(hikeKm(dup), dupIdx.totalKm, 1e-12)
         val mid = dupIdx.pointAtFraction(0.5)!!
         assertEquals(7.005, mid.lon, 1e-6)
         assertEquals(550.0, mid.ele!!, 1e-6)
 
-        val longTrail = List(10_000) { i ->
-            HikePoint(lon = 7.0 + i * 0.00005, lat = 46.9 + (i % 7) * 0.00001, ele = 500.0 + i * 0.1)
-        }
+        val longTrail =
+            List(10_000) { i ->
+                HikePoint(lon = 7.0 + i * 0.00005, lat = 46.9 + (i % 7) * 0.00001, ele = 500.0 + i * 0.1)
+            }
         val t0 = System.nanoTime()
         val index = TrailDistanceIndex(longTrail)
         var prevLon = -1.0

@@ -9,8 +9,8 @@ import javax.microedition.khronos.egl.EGLContext
 import javax.microedition.khronos.egl.EGLDisplay
 
 /**
- * Creates an OpenGL ES 3.0 context when supported (still running GLSL ES 1.00 shaders),
- * falling back cleanly to OpenGL ES 2.0 when ES 3.0 is unavailable.
+ * Creates an OpenGL ES 3.0 context when supported (still running GLSL ES 1.00 shaders), falling back cleanly to OpenGL
+ * ES 2.0 when ES 3.0 is unavailable.
  */
 internal object Es3FallbackContextFactory : GLSurfaceView.EGLContextFactory {
     const val EGL_CONTEXT_CLIENT_VERSION = 0x3098
@@ -85,27 +85,31 @@ internal data class GlSurfaceCapabilities(
     val depthBits: Int = 0,
     val stencilBits: Int = 0,
 ) {
-    val isEs3: Boolean get() = esMajorVersion >= 3
+    val isEs3: Boolean
+        get() = esMajorVersion >= 3
 }
 
 /**
- * Pure, deterministic policy deciding whether and how to allocate an optional ES 3.0 multisampled
- * renderbuffer fallback when the window surface itself is non-multisampled (`0×`).
+ * Pure, deterministic policy deciding whether and how to allocate an optional ES 3.0 multisampled renderbuffer fallback
+ * when the window surface itself is non-multisampled (`0×`).
  */
 internal object MsaaFallbackPolicy {
     /**
-     * Skip per-frame FBO resolve copies on ultra-high-pixel surfaces (e.g. QHD+ > 4 MP or 4K),
-     * where sub-pixel density is already high and full-screen blits burn memory bandwidth.
+     * Skip per-frame FBO resolve copies on ultra-high-pixel surfaces (e.g. QHD+ > 4 MP or 4K), where sub-pixel density
+     * is already high and full-screen blits burn memory bandwidth.
      */
     const val MAX_FALLBACK_PIXELS = 4_000_000L
 
     /**
-     * Hard upper bound on estimated MSAA color + depth(/stencil) renderbuffer storage (96 MiB).
-     * Covers 1080×2400 @ 4× (~79 MiB) and steps wider surfaces down to 2× automatically.
+     * Hard upper bound on estimated MSAA color + depth(/stencil) renderbuffer storage (96 MiB). Covers 1080×2400 @ 4×
+     * (~79 MiB) and steps wider surfaces down to 2× automatically.
      */
     const val MAX_FALLBACK_BYTES = 96L shl 20
 
-    /** Parses the OpenGL ES major version from `GL_VERSION` (e.g. `"OpenGL ES 3.2 ..."` -> `3`, `"OpenGL ES 2.0"` -> `2`). */
+    /**
+     * Parses the OpenGL ES major version from `GL_VERSION` (e.g. `"OpenGL ES 3.2 ..."` -> `3`, `"OpenGL ES 2.0"` ->
+     * `2`).
+     */
     fun parseEsMajorVersion(version: String?): Int {
         if (version.isNullOrEmpty()) return 0
         val marker = "OpenGL ES "
@@ -127,7 +131,9 @@ internal object MsaaFallbackPolicy {
         return if (digits > 0) major else 0
     }
 
-    /** Capability-only check: activates only when the window is 0×/1× MSAA and the context supports ES 3.0 MSAA FBOs. */
+    /**
+     * Capability-only check: activates only when the window is 0×/1× MSAA and the context supports ES 3.0 MSAA FBOs.
+     */
     fun chooseSamplesForCapabilities(
         windowSamples: Int,
         isEs3: Boolean,
@@ -141,23 +147,26 @@ internal object MsaaFallbackPolicy {
     /**
      * Blit-compatible sized internal color formats to try in priority order for the default framebuffer's bit depths.
      *
-     * In OpenGL ES 3.0, multisample `glBlitFramebuffer` requires matching read/draw color formats.
-     * For opaque `8/8/8/0` surfaces, `GL_RGB8` is tried first and `GL_RGBA8` second (for drivers backed by RGBX8888);
-     * a 1×1 probe blit verifies driver acceptance during allocation.
+     * In OpenGL ES 3.0, multisample `glBlitFramebuffer` requires matching read/draw color formats. For opaque `8/8/8/0`
+     * surfaces, `GL_RGB8` is tried first and `GL_RGBA8` second (for drivers backed by RGBX8888); a 1×1 probe blit
+     * verifies driver acceptance during allocation.
      */
-    fun colorFormatCandidates(redBits: Int, greenBits: Int, blueBits: Int, alphaBits: Int): List<Int> = when {
-        redBits == 8 && greenBits == 8 && blueBits == 8 && alphaBits == 8 -> listOf(MsaaGlConst.GL_RGBA8)
-        redBits == 8 && greenBits == 8 && blueBits == 8 && alphaBits == 0 -> listOf(MsaaGlConst.GL_RGB8, MsaaGlConst.GL_RGBA8)
-        redBits == 5 && greenBits == 6 && blueBits == 5 && alphaBits == 0 -> listOf(MsaaGlConst.GL_RGB565)
-        else -> emptyList()
-    }
+    fun colorFormatCandidates(redBits: Int, greenBits: Int, blueBits: Int, alphaBits: Int): List<Int> =
+        when {
+            redBits == 8 && greenBits == 8 && blueBits == 8 && alphaBits == 8 -> listOf(MsaaGlConst.GL_RGBA8)
+            redBits == 8 && greenBits == 8 && blueBits == 8 && alphaBits == 0 ->
+                listOf(MsaaGlConst.GL_RGB8, MsaaGlConst.GL_RGBA8)
+            redBits == 5 && greenBits == 6 && blueBits == 5 && alphaBits == 0 -> listOf(MsaaGlConst.GL_RGB565)
+            else -> emptyList()
+        }
 
     /** Sized depth(/stencil) renderbuffer formats to try in priority order. */
-    fun depthFormatCandidates(needStencil: Boolean, windowDepthBits: Int): List<Int> = when {
-        needStencil -> listOf(MsaaGlConst.GL_DEPTH24_STENCIL8)
-        windowDepthBits >= 24 -> listOf(MsaaGlConst.GL_DEPTH_COMPONENT24, MsaaGlConst.GL_DEPTH_COMPONENT16)
-        else -> listOf(MsaaGlConst.GL_DEPTH_COMPONENT16)
-    }
+    fun depthFormatCandidates(needStencil: Boolean, windowDepthBits: Int): List<Int> =
+        when {
+            needStencil -> listOf(MsaaGlConst.GL_DEPTH24_STENCIL8)
+            windowDepthBits >= 24 -> listOf(MsaaGlConst.GL_DEPTH_COMPONENT24, MsaaGlConst.GL_DEPTH_COMPONENT16)
+            else -> listOf(MsaaGlConst.GL_DEPTH_COMPONENT16)
+        }
 
     /** Conservative hardware storage estimate per pixel sample across color and depth(/stencil) renderbuffers. */
     fun bytesPerSample(colorFormat: Int, depthFormat: Int): Int {
@@ -167,16 +176,17 @@ internal object MsaaFallbackPolicy {
     }
 
     /** Descending sample ladder tried during allocation (e.g. 4× -> 2×). */
-    fun sampleLadder(maxSamples: Int): List<Int> = when {
-        maxSamples > 4 -> listOf(maxSamples, 4, 2)
-        maxSamples >= 4 -> listOf(4, 2)
-        maxSamples >= 2 -> listOf(maxSamples)
-        else -> emptyList()
-    }
+    fun sampleLadder(maxSamples: Int): List<Int> =
+        when {
+            maxSamples > 4 -> listOf(maxSamples, 4, 2)
+            maxSamples >= 4 -> listOf(4, 2)
+            maxSamples >= 2 -> listOf(maxSamples)
+            else -> emptyList()
+        }
 
     /**
-     * Chooses the highest safe MSAA sample count within hardware, pixel-count, and VRAM bounds,
-     * or `0` to render directly into the default window framebuffer.
+     * Chooses the highest safe MSAA sample count within hardware, pixel-count, and VRAM bounds, or `0` to render
+     * directly into the default window framebuffer.
      */
     fun chooseSamples(
         caps: GlSurfaceCapabilities,
@@ -192,7 +202,8 @@ internal object MsaaFallbackPolicy {
         val capSamples = chooseSamplesForCapabilities(caps.windowSamples, caps.isEs3, targetSamples, caps.maxFboSamples)
         if (capSamples < 2) return 0
         if (width <= 1 || height <= 1) return 0
-        if (caps.maxRenderbufferSize > 0 && (width > caps.maxRenderbufferSize || height > caps.maxRenderbufferSize)) return 0
+        if (caps.maxRenderbufferSize > 0 && (width > caps.maxRenderbufferSize || height > caps.maxRenderbufferSize))
+            return 0
         val pixels = width.toLong() * height.toLong()
         if (pixels > maxPixels) return 0
         val colorCandidates = colorFormatCandidates(caps.redBits, caps.greenBits, caps.blueBits, caps.alphaBits)
@@ -212,20 +223,35 @@ internal object MsaaFallbackPolicy {
 /** Minimal GLES 2.0/3.0 surface for [MsaaFramebuffer], allowing deterministic JVM unit testing without a GPU. */
 internal interface MsaaGlApi {
     fun getString(name: Int): String?
+
     fun getInteger(name: Int): Int
+
     fun getError(): Int
+
     fun genFramebuffer(): Int
+
     fun genRenderbuffer(): Int
+
     fun deleteFramebuffer(id: Int)
+
     fun deleteRenderbuffer(id: Int)
+
     fun bindFramebuffer(target: Int, id: Int)
+
     fun bindRenderbuffer(id: Int)
+
     fun renderbufferStorageMultisample(samples: Int, internalFormat: Int, width: Int, height: Int)
+
     fun framebufferRenderbuffer(attachment: Int, renderbuffer: Int)
+
     fun checkFramebufferStatus(): Int
+
     fun disableScissorTest()
+
     fun colorMaskAll()
+
     fun blitColorFramebuffer(width: Int, height: Int)
+
     fun invalidateReadFramebuffer(attachments: IntArray)
 }
 
@@ -288,7 +314,18 @@ internal object AndroidMsaaGlApi : MsaaGlApi {
     }
 
     override fun blitColorFramebuffer(width: Int, height: Int) {
-        GLES30.glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GLES20.GL_COLOR_BUFFER_BIT, GLES20.GL_NEAREST)
+        GLES30.glBlitFramebuffer(
+            0,
+            0,
+            width,
+            height,
+            0,
+            0,
+            width,
+            height,
+            GLES20.GL_COLOR_BUFFER_BIT,
+            GLES20.GL_NEAREST,
+        )
     }
 
     override fun invalidateReadFramebuffer(attachments: IntArray) {
@@ -303,8 +340,8 @@ internal object AndroidMsaaGlApi : MsaaGlApi {
  *   surfaces exceeding [maxPixels] / [maxBytes].
  * - Verifies actual driver format compatibility via a 1×1 probe blit at allocation time and latches failure per
  *   `(width, height, target)` so broken drivers never cause per-frame reallocation stutter.
- * - Supports motion bypass (`bypass = true`) without destroying the cached FBO, eliminating reallocation stutter
- *   when camera movement settles.
+ * - Supports motion bypass (`bypass = true`) without destroying the cached FBO, eliminating reallocation stutter when
+ *   camera movement settles.
  * - Must be called exclusively on the GL thread.
  */
 internal class MsaaFramebuffer(
@@ -320,8 +357,11 @@ internal class MsaaFramebuffer(
     var activeSamples: Int = 0
         private set
 
-    val isAllocated: Boolean get() = fbo != 0
-    val isBound: Boolean get() = bound
+    val isAllocated: Boolean
+        get() = fbo != 0
+
+    val isBound: Boolean
+        get() = bound
 
     private var fbo = 0
     private var colorRbo = 0
@@ -337,13 +377,21 @@ internal class MsaaFramebuffer(
     private var failedHeight = 0
     private var failedTargetSamples = 0
 
-    private val invalidateAttachments: IntArray = if (needStencil) {
-        intArrayOf(MsaaGlConst.GL_COLOR_ATTACHMENT0, MsaaGlConst.GL_DEPTH_ATTACHMENT, MsaaGlConst.GL_STENCIL_ATTACHMENT)
-    } else {
-        intArrayOf(MsaaGlConst.GL_COLOR_ATTACHMENT0, MsaaGlConst.GL_DEPTH_ATTACHMENT)
-    }
+    private val invalidateAttachments: IntArray =
+        if (needStencil) {
+            intArrayOf(
+                MsaaGlConst.GL_COLOR_ATTACHMENT0,
+                MsaaGlConst.GL_DEPTH_ATTACHMENT,
+                MsaaGlConst.GL_STENCIL_ATTACHMENT,
+            )
+        } else {
+            intArrayOf(MsaaGlConst.GL_COLOR_ATTACHMENT0, MsaaGlConst.GL_DEPTH_ATTACHMENT)
+        }
 
-    /** Resets handles for a fresh GL context (never deletes stale handles from a lost context) and queries surface traits. */
+    /**
+     * Resets handles for a fresh GL context (never deletes stale handles from a lost context) and queries surface
+     * traits.
+     */
     fun onSurfaceCreated() {
         fbo = 0
         colorRbo = 0
@@ -370,24 +418,25 @@ internal class MsaaFramebuffer(
         val stencilBits = gl.getInteger(MsaaGlConst.GL_STENCIL_BITS).coerceAtLeast(0)
         val maxFboSamples = if (esMajor >= 3) gl.getInteger(MsaaGlConst.GL_MAX_SAMPLES).coerceAtLeast(0) else 0
 
-        capabilities = GlSurfaceCapabilities(
-            esMajorVersion = esMajor,
-            windowSamples = windowSamples,
-            maxFboSamples = maxFboSamples,
-            maxRenderbufferSize = maxRenderbufferSize,
-            redBits = redBits,
-            greenBits = greenBits,
-            blueBits = blueBits,
-            alphaBits = alphaBits,
-            depthBits = depthBits,
-            stencilBits = stencilBits,
-        )
+        capabilities =
+            GlSurfaceCapabilities(
+                esMajorVersion = esMajor,
+                windowSamples = windowSamples,
+                maxFboSamples = maxFboSamples,
+                maxRenderbufferSize = maxRenderbufferSize,
+                redBits = redBits,
+                greenBits = greenBits,
+                blueBits = blueBits,
+                alphaBits = alphaBits,
+                depthBits = depthBits,
+                stencilBits = stencilBits,
+            )
         activeSamples = windowSamples
     }
 
     /**
-     * Drops any stale-sized FBO immediately and defers reallocation until a frame actually draws with MSAA,
-     * keeping transient resizes and backgrounded surfaces frugal.
+     * Drops any stale-sized FBO immediately and defers reallocation until a frame actually draws with MSAA, keeping
+     * transient resizes and backgrounded surfaces frugal.
      */
     fun onSurfaceChanged(width: Int, height: Int) {
         if (fbo != 0 && (allocatedWidth != width || allocatedHeight != height)) {
@@ -401,16 +450,17 @@ internal class MsaaFramebuffer(
 
     /** True when a non-bypassed frame at `(width, height)` would use the MSAA FBO fallback. */
     fun wouldUseFallback(width: Int, height: Int, targetSamples: Int, lowMemory: Boolean): Boolean {
-        val want = MsaaFallbackPolicy.chooseSamples(
-            caps = capabilities,
-            width = width,
-            height = height,
-            targetSamples = targetSamples,
-            needStencil = needStencil,
-            lowMemory = lowMemory,
-            maxPixels = maxPixels,
-            maxBytes = maxBytes,
-        )
+        val want =
+            MsaaFallbackPolicy.chooseSamples(
+                caps = capabilities,
+                width = width,
+                height = height,
+                targetSamples = targetSamples,
+                needStencil = needStencil,
+                lowMemory = lowMemory,
+                maxPixels = maxPixels,
+                maxBytes = maxBytes,
+            )
         if (want < 2) return false
         return !(allocationFailed && failedWidth == width && failedHeight == height && failedTargetSamples == want)
     }
@@ -429,16 +479,17 @@ internal class MsaaFramebuffer(
         bypass: Boolean = false,
     ): Boolean {
         bound = false
-        val want = MsaaFallbackPolicy.chooseSamples(
-            caps = capabilities,
-            width = width,
-            height = height,
-            targetSamples = targetSamples,
-            needStencil = needStencil,
-            lowMemory = lowMemory,
-            maxPixels = maxPixels,
-            maxBytes = maxBytes,
-        )
+        val want =
+            MsaaFallbackPolicy.chooseSamples(
+                caps = capabilities,
+                width = width,
+                height = height,
+                targetSamples = targetSamples,
+                needStencil = needStencil,
+                lowMemory = lowMemory,
+                maxPixels = maxPixels,
+                maxBytes = maxBytes,
+            )
         if (want < 2) {
             if (fbo != 0) destroy()
             gl.bindFramebuffer(MsaaGlConst.GL_FRAMEBUFFER, 0)
@@ -465,7 +516,10 @@ internal class MsaaFramebuffer(
         return allocateAndBind(width, height, want)
     }
 
-    /** Resolves the bound multisampled FBO into default framebuffer `0`, invalidates transient tile buffers, and unbinds. */
+    /**
+     * Resolves the bound multisampled FBO into default framebuffer `0`, invalidates transient tile buffers, and
+     * unbinds.
+     */
     fun resolveAndUnbind() {
         if (!bound || fbo == 0) {
             bound = false
@@ -500,14 +554,16 @@ internal class MsaaFramebuffer(
 
     private fun allocateAndBind(width: Int, height: Int, want: Int): Boolean {
         destroy()
-        val colorCandidates = MsaaFallbackPolicy.colorFormatCandidates(
-            capabilities.redBits,
-            capabilities.greenBits,
-            capabilities.blueBits,
-            capabilities.alphaBits,
-        )
+        val colorCandidates =
+            MsaaFallbackPolicy.colorFormatCandidates(
+                capabilities.redBits,
+                capabilities.greenBits,
+                capabilities.blueBits,
+                capabilities.alphaBits,
+            )
         val depthCandidates = MsaaFallbackPolicy.depthFormatCandidates(needStencil, capabilities.depthBits)
-        val depthAttachment = if (needStencil) MsaaGlConst.GL_DEPTH_STENCIL_ATTACHMENT else MsaaGlConst.GL_DEPTH_ATTACHMENT
+        val depthAttachment =
+            if (needStencil) MsaaGlConst.GL_DEPTH_STENCIL_ATTACHMENT else MsaaGlConst.GL_DEPTH_ATTACHMENT
         val pixels = width.toLong() * height.toLong()
 
         for (samples in MsaaFallbackPolicy.sampleLadder(want)) {

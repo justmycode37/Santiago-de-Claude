@@ -56,6 +56,8 @@ import app.omniroute.santiago.storage.GlassTone
 import kante.v1.Mode
 import kante.v1.Place
 import kante.v1.PlaceKind
+import kotlin.math.max
+import kotlin.math.min
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -69,14 +71,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import kotlin.math.max
-import kotlin.math.min
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class SettingsAppearanceCardTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -109,13 +108,14 @@ class SettingsAppearanceCardTest {
         return l1 / l2
     }
 
-    private fun place(index: Int): Place = Place.newBuilder()
-        .setName("Station $index")
-        .setId("st:appearance:$index")
-        .setPos(coord(46.94 + index * 0.001, 7.43 + index * 0.001))
-        .setKind(PlaceKind.PLACE_KIND_STATION)
-        .addModes(Mode.MODE_RAIL)
-        .build()
+    private fun place(index: Int): Place =
+        Place.newBuilder()
+            .setName("Station $index")
+            .setId("st:appearance:$index")
+            .setPos(coord(46.94 + index * 0.001, 7.43 + index * 0.001))
+            .setKind(PlaceKind.PLACE_KIND_STATION)
+            .addModes(Mode.MODE_RAIL)
+            .build()
 
     /** The card says one title, one label and one action, and leaves the details to the spoken state. */
     private fun assertCard(look: String, spoken: String? = null) {
@@ -204,7 +204,8 @@ class SettingsAppearanceCardTest {
             // The shared secondary ink falls short on the light fill, hence the separate one.
             if (!palette.isDark) assertTrue(contrastRatio(palette.barSecondary, choiceFill) < 4.5)
 
-            val accents = listOf(palette.navy, palette.rose, palette.tang, palette.sun, palette.you, palette.barSecondary)
+            val accents =
+                listOf(palette.navy, palette.rose, palette.tang, palette.sun, palette.you, palette.barSecondary)
             for (accent in accents) {
                 val tone = settingsGlyphColorFor(accent, palette)
                 val effectiveBg = tone.bg.compositeOver(palette.settingsCard)
@@ -337,13 +338,14 @@ class SettingsAppearanceCardTest {
                         SettingsAppearanceCard(
                             liquidGlassEnabled = true,
                             highContrastActive = false,
-                            appearance = GlassAppearance(
-                                frost = 0.85f,
-                                tint = 0.65f,
-                                depth = 0.4f,
-                                tone = GlassTone.Light,
-                                calm = true,
-                            ),
+                            appearance =
+                                GlassAppearance(
+                                    frost = 0.85f,
+                                    tint = 0.65f,
+                                    depth = 0.4f,
+                                    tone = GlassTone.Light,
+                                    calm = true,
+                                ),
                             onClick = {},
                         )
                     }
@@ -384,11 +386,22 @@ class SettingsAppearanceCardTest {
             }
         }
         // These words ship in the app and are there as soon as the language is set, before any dictionary file loads.
-        val translations = mapOf(
-            "de" to listOf("Angepasst", "Darstellung", "Anpassen", "App-Design", "System", "Hell", "Dunkel"),
-            "fr" to listOf("Personnalisé", "Apparence", "Personnaliser", "Thème de l’app", "Système", "Clair", "Sombre"),
-            "it" to listOf("Personalizzato", "Aspetto", "Personalizza", "Tema dell’app", "Sistema", "Chiaro", "Scuro"),
-        )
+        val translations =
+            mapOf(
+                "de" to listOf("Angepasst", "Darstellung", "Anpassen", "App-Design", "System", "Hell", "Dunkel"),
+                "fr" to
+                    listOf(
+                        "Personnalisé",
+                        "Apparence",
+                        "Personnaliser",
+                        "Thème de l’app",
+                        "Système",
+                        "Clair",
+                        "Sombre",
+                    ),
+                "it" to
+                    listOf("Personalizzato", "Aspetto", "Personalizza", "Tema dell’app", "Sistema", "Chiaro", "Scuro"),
+            )
         for ((next, words) in translations) {
             ui.runOnIdle { language = next }
             ui.waitForIdle()
@@ -478,10 +491,11 @@ class SettingsAppearanceCardTest {
             }
         }
         val decor = host.get().window.decorView
-        val insets = WindowInsetsCompat.Builder()
-            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 24, 0, 0))
-            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
-            .build()
+        val insets =
+            WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 24, 0, 0))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
+                .build()
         ViewCompat.dispatchApplyWindowInsets(decor, insets)
         ui.runOnIdle { model.push(Panel.Settings) }
         ui.waitForIdle()
@@ -530,11 +544,12 @@ class SettingsAppearanceCardTest {
             }
         }
         val previews = mutableListOf<List<Int>>()
-        for ((dark, glassTone, enabled) in listOf(
-            Triple(true, GlassTone.Light, true),
-            Triple(false, GlassTone.Dark, true),
-            Triple(false, GlassTone.Auto, false),
-        )) {
+        for ((dark, glassTone, enabled) in
+            listOf(
+                Triple(true, GlassTone.Light, true),
+                Triple(false, GlassTone.Dark, true),
+                Triple(false, GlassTone.Auto, false),
+            )) {
             ui.runOnIdle {
                 darkTheme = dark
                 tone = glassTone
@@ -547,9 +562,10 @@ class SettingsAppearanceCardTest {
             assertTrue("Expected wide stacked card height >= 48f, got ${cardBounds.height}", cardBounds.height >= 48f)
             // The stacked preview fills the card's width, 14dp in and 88dp high; sample inside its rounded frame.
             val bitmap = card.captureToImage().asAndroidBitmap()
-            val preview = (20 until 96 step 4).flatMap { y ->
-                (30 until bitmap.width - 30 step 4).map { x -> bitmap.getPixel(x, y) }
-            }
+            val preview =
+                (20 until 96 step 4).flatMap { y ->
+                    (30 until bitmap.width - 30 step 4).map { x -> bitmap.getPixel(x, y) }
+                }
             assertTrue(
                 "Expected map artwork for dark=$dark tone=$glassTone glass=$enabled, got ${preview.toSet().size} colors",
                 preview.toSet().size >= 8,

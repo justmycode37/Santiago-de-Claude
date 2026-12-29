@@ -4,11 +4,12 @@ package app.omniroute.santiago.tracking
 internal object FixPolicy {
     /** Prefer the phone's monotonic timestamp. A cached fix with no usable timestamp is never "now". */
     fun timestamp(now: Long, elapsedNanos: Long, fixElapsedNanos: Long, wallMs: Long): Long? {
-        val age = when {
-            fixElapsedNanos > 0 && elapsedNanos > 0 -> (elapsedNanos - fixElapsedNanos) / 1_000_000L
-            wallMs > 0 -> now - wallMs
-            else -> return null
-        }
+        val age =
+            when {
+                fixElapsedNanos > 0 && elapsedNanos > 0 -> (elapsedNanos - fixElapsedNanos) / 1_000_000L
+                wallMs > 0 -> now - wallMs
+                else -> return null
+            }
         return if (age in -5_000L until FIX_STALE_MS) now - maxOf(0L, age) else null
     }
 
@@ -27,7 +28,10 @@ internal object FixPolicy {
             it in 0f..120f && (speedError == null || speedError in 0f..maxOf(2f, it * 0.5f))
         }
         val course = bearing?.takeIf {
-            measured != null && measured >= 0.5f && it >= 0f && it < 360f &&
+            measured != null &&
+                measured >= 0.5f &&
+                it >= 0f &&
+                it < 360f &&
                 (bearingError == null || bearingError in 0f..60f)
         }
         return Fix(ll, maxOf(1.0, accuracy.toDouble()), time, course, measured)
@@ -54,7 +58,9 @@ internal object FixPolicy {
             state.onBoard && !visible && rideLeft > 10 * 60_000 -> 8_000
             state.onBoard && !visible && rideLeft > TimetableAlerts.STOP_LEAD_MS -> 5_000
             state.onBoard && !state.getOffNext -> 3_000
-            !visible && !state.onBoard && state.journey.legsList.getOrNull(state.legIndex)?.hasRide() == true &&
+            !visible &&
+                !state.onBoard &&
+                state.journey.legsList.getOrNull(state.legIndex)?.hasRide() == true &&
                 (state.nextDepMs ?: now) - now > 3 * 60_000 -> 10_000
             else -> 1_000
         }

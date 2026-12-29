@@ -18,17 +18,30 @@ nonisolated enum Wanderland {
     static func inView(_ box: SportBox, width: Int, height: Int) -> URL {
         let b = [box.west, box.south, box.east, box.north].map { String(format: "%.5f", $0) }.joined(separator: ",")
         return api.appending(path: "api/MapServer/identify").appending(queryItems: items([
-            ("geometry", b), ("geometryType", "esriGeometryEnvelope"), ("layers", "all:\(layer)"), ("mapExtent", b), ("imageDisplay", "\(width),\(height),96"),
+            ("geometry", b), ("geometryType", "esriGeometryEnvelope"), ("layers", "all:\(layer)"), ("mapExtent", b), (
+                "imageDisplay",
+                "\(width),\(height),96"
+            ),
             ("tolerance", "0"), ("sr", "4326"), ("returnGeometry", "false"), ("limit", "50"), ("lang", "en"),
         ]))
     }
 
     static func search(_ text: String) -> URL {
-        api.appending(path: "api/SearchServer").appending(queryItems: items([("type", "featuresearch"), ("features", layer), ("searchText", text), ("sr", "4326"), ("limit", "30")]))
+        api.appending(path: "api/SearchServer").appending(queryItems: items([
+            ("type", "featuresearch"),
+            ("features", layer),
+            ("searchText", text),
+            ("sr", "4326"),
+            ("limit", "30")
+        ]))
     }
 
     static func route(_ featureID: String) -> URL {
-        api.appending(path: "api/MapServer/\(layer)").appending(component: featureID).appending(queryItems: items([("geometryFormat", "geojson"), ("sr", "4326"), ("lang", "en")]))
+        api.appending(path: "api/MapServer/\(layer)").appending(component: featureID).appending(queryItems: items([
+            ("geometryFormat", "geojson"),
+            ("sr", "4326"),
+            ("lang", "en")
+        ]))
     }
 
     /// The heights along a hike's outline.
@@ -38,17 +51,23 @@ nonisolated enum Wanderland {
         r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         let line = hike.outline.map { lv95(hike.points[$0].at) }.map { "[\($0.e),\($0.n)]" }.joined(separator: ",")
         let geometry = "{\"type\":\"LineString\",\"coordinates\":[\(line)]}"
-        r.httpBody = Data("geom=\(geometry.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")&sr=2056&nb_points=\(HikeProfile.maxSamples)".utf8)
+        r
+            .httpBody = Data("geom=\(geometry.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")&sr=2056&nb_points=\(HikeProfile.maxSamples)"
+                .utf8)
         return r
     }
 
-    private static func items(_ q: [(String, String)]) -> [URLQueryItem] { q.map { URLQueryItem(name: $0.0, value: $0.1) } }
+    private static func items(_ q: [(String, String)]) -> [URLQueryItem] {
+        q
+            .map { URLQueryItem(name: $0.0, value: $0.1) }
+    }
 
     /// Swiss coordinates (swisstopo's approximation, within a metre).
     static func lv95(_ p: SportPoint) -> (e: Double, n: Double) {
         let f = (p.lat * 3600 - 169028.66) / 10000, l = (p.lon * 3600 - 26782.5) / 10000
         let e0 = 2600072.37 + 211455.93 * l - 10938.51 * l * f, e = e0 - 0.36 * l * f * f - 44.54 * l * l * l
-        let n0 = 1200147.07 + 308807.95 * f + 3745.25 * l * l, n = n0 + 76.63 * f * f - 194.56 * l * l * f + 119.79 * f * f * f
+        let n0 = 1200147.07 + 308807.95 * f + 3745.25 * l * l,
+            n = n0 + 76.63 * f * f - 194.56 * l * l * f + 119.79 * f * f * f
         return ((e * 10).rounded() / 10, (n * 10).rounded() / 10)
     }
 
@@ -71,7 +90,9 @@ nonisolated enum Wanderland {
         var text: String
         init(from decoder: Decoder) throws {
             let c = try decoder.singleValueContainer()
-            if let s = try? c.decode(String.self) { text = s } else if let i = try? c.decode(Int.self) { text = String(i) } else { text = String(try c.decode(Double.self)) }
+            if let s = try? c.decode(String.self) { text = s }
+            else if let i = try? c.decode(Int.self) { text = String(i) }
+            else { text = String(try c.decode(Double.self)) }
         }
     }
 
@@ -81,7 +102,10 @@ nonisolated enum Wanderland {
             struct A: Decodable { var label: String }
             var results: [R]
         }
-        return once(try JSONDecoder().decode(Answer.self, from: data).results.map { row($0.featureId.text, $0.attributes.label) })
+        return once(try JSONDecoder().decode(Answer.self, from: data).results.map { row(
+            $0.featureId.text,
+            $0.attributes.label
+        ) })
     }
 
     static func rowsFound(_ data: Data) throws -> [HikeRow] {
@@ -90,7 +114,10 @@ nonisolated enum Wanderland {
             struct A: Decodable { var featureId: FeatureID, label: String }
             var results: [R]
         }
-        return once(try JSONDecoder().decode(Answer.self, from: data).results.map { row($0.attrs.featureId.text, $0.attrs.label) })
+        return once(try JSONDecoder().decode(Answer.self, from: data).results.map { row(
+            $0.attrs.featureId.text,
+            $0.attrs.label
+        ) })
     }
 
     static func hike(_ data: Data, featureID: String) throws -> Hike {
@@ -102,13 +129,20 @@ nonisolated enum Wanderland {
                 private enum Key: CodingKey { case type, coordinates }
                 init(from decoder: Decoder) throws {
                     let c = try decoder.container(keyedBy: Key.self)
-                    lines = try c.decode(String.self, forKey: .type) == "LineString" ? [c.decode([[Double]].self, forKey: .coordinates)] : c.decode([[[Double]]].self, forKey: .coordinates)
+                    lines = try c.decode(String.self, forKey: .type) == "LineString" ? [c.decode(
+                        [[Double]].self,
+                        forKey: .coordinates
+                    )] : c.decode([[[Double]]].self, forKey: .coordinates)
                 }
             }
             var feature: F
         }
         let f = try JSONDecoder().decode(Answer.self, from: data).feature
-        let line = Hike.join(f.geometry.lines.map { $0.compactMap { $0.count >= 2 && SportPoint($0[0], $0[1]).isValid ? SportPoint($0[0], $0[1]) : nil } })
+        let line = Hike
+            .join(f.geometry.lines.map { $0.compactMap { $0.count >= 2 && SportPoint($0[0], $0[1]).isValid ? SportPoint(
+                $0[0],
+                $0[1]
+            ) : nil } })
         guard line.count > 1 else { throw SportParsing.Bad() }
         let r = row(featureID, f.properties.label)
         return Hike(id: r.id, name: r.name, stretch: r.stretch, points: line.map { HikePoint($0.lon, $0.lat) })

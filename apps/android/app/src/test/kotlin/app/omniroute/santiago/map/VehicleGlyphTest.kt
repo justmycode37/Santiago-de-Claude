@@ -17,12 +17,14 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class VehicleGlyphTest {
-    @Before fun clearCache() {
+    @Before
+    fun clearCache() {
         VehicleGlyphCache.configure(lowMemory = false)
         VehicleGlyphCache.trim()
     }
 
-    @Test fun modeToGlyphMappingMatchesWebSprites() {
+    @Test
+    fun modeToGlyphMappingMatchesWebSprites() {
         assertEquals(VehicleGlyph.RAIL, vehicleGlyph(Mode.MODE_RAIL))
         assertEquals(VehicleGlyph.RAIL, vehicleGlyph(Mode.MODE_RACK))
         assertEquals(VehicleGlyph.TRAM, vehicleGlyph(Mode.MODE_TRAM))
@@ -37,7 +39,8 @@ class VehicleGlyphTest {
         assertEquals(VehicleGlyph.BUS, vehicleGlyph(Mode.MODE_UNSPECIFIED))
     }
 
-    @Test fun wcagContrastAndRimFallbackMatchWebRules() {
+    @Test
+    fun wcagContrastAndRimFallbackMatchWebRules() {
         val white = 0xffffffff.toInt()
         val ink = 0xff14161a.toInt()
         val red = 0xffeb0000.toInt()
@@ -47,20 +50,31 @@ class VehicleGlyphTest {
         assertEquals(1.0, VehicleGlyphMetrics.contrast(red, red), 1e-6)
 
         // Normal line uses white rim on light map and #0B0D10 rim on dark map.
-        assertEquals(VehicleGlyphMetrics.LIGHT_PLAIN_RIM, VehicleGlyphMetrics.rimColor(red, white, extra = false, dark = false))
-        assertEquals(VehicleGlyphMetrics.DARK_PLAIN_RIM, VehicleGlyphMetrics.rimColor(red, white, extra = false, dark = true))
+        assertEquals(
+            VehicleGlyphMetrics.LIGHT_PLAIN_RIM,
+            VehicleGlyphMetrics.rimColor(red, white, extra = false, dark = false),
+        )
+        assertEquals(
+            VehicleGlyphMetrics.DARK_PLAIN_RIM,
+            VehicleGlyphMetrics.rimColor(red, white, extra = false, dark = true),
+        )
 
-        // White Zürich bus on light map falls back to foreground ink rim; near-black on dark falls back to white fg rim.
+        // White Zürich bus on light map falls back to foreground ink rim; near-black on dark falls back to white fg
+        // rim.
         assertEquals(ink, VehicleGlyphMetrics.rimColor(white, ink, extra = false, dark = false))
         assertEquals(white, VehicleGlyphMetrics.rimColor(nearBlack, white, extra = false, dark = true))
 
         // Extra journey always uses WALK yellow rim and wider 2.2 dp border.
-        assertEquals(VehicleGlyphMetrics.EXTRA_RIM_COLOR, VehicleGlyphMetrics.rimColor(red, white, extra = true, dark = true))
+        assertEquals(
+            VehicleGlyphMetrics.EXTRA_RIM_COLOR,
+            VehicleGlyphMetrics.rimColor(red, white, extra = true, dark = true),
+        )
         assertEquals(2.2f, VehicleGlyphMetrics.rimWidthDp(extra = true), 0f)
         assertEquals(1.5f, VehicleGlyphMetrics.rimWidthDp(extra = false), 0f)
     }
 
-    @Test fun zoomScaleCurvesAndMinWidthsMatchWeb() {
+    @Test
+    fun zoomScaleCurvesAndMinWidthsMatchWeb() {
         assertEquals(0.5f, VehicleGlyphMetrics.iconScaleBelowBody(8.0), 1e-4f)
         assertEquals(0.62f, VehicleGlyphMetrics.iconScaleBelowBody(14.0), 1e-4f)
         assertTrue(VehicleGlyphMetrics.iconScaleBelowBody(14.9) > 0.68f)
@@ -74,7 +88,8 @@ class VehicleGlyphTest {
         assertEquals(8.0f, VehicleGlyphMetrics.minBodyWidthDp(19.0), 1e-4f)
     }
 
-    @Test fun allSixModeGlyphsRenderDistinctlyWithTransparentCorners() {
+    @Test
+    fun allSixModeGlyphsRenderDistinctlyWithTransparentCorners() {
         val bg = 0xffeb0000.toInt()
         val fg = 0xffffffff.toInt()
         val signatures = HashMap<VehicleGlyph, Int>()
@@ -91,20 +106,35 @@ class VehicleGlyphTest {
             bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
             // Contains both badge background red and crisp white glyph pixels.
             val redPx = pixels.count { Color.alpha(it) > 200 && Color.red(it) > 200 && Color.green(it) < 60 }
-            val whitePx = pixels.count { Color.alpha(it) > 200 && Color.red(it) > 220 && Color.green(it) > 220 && Color.blue(it) > 220 }
+            val whitePx = pixels.count {
+                Color.alpha(it) > 200 && Color.red(it) > 220 && Color.green(it) > 220 && Color.blue(it) > 220
+            }
             assertTrue("$glyph should have red disc pixels", redPx > 400)
             assertTrue("$glyph should have white glyph strokes", whitePx > 80)
             signatures[glyph] = pixels.contentHashCode()
         }
-        assertEquals("all 6 mode glyphs must render distinct pictograms", VehicleGlyph.entries.size, signatures.values.toSet().size)
+        assertEquals(
+            "all 6 mode glyphs must render distinct pictograms",
+            VehicleGlyph.entries.size,
+            signatures.values.toSet().size,
+        )
     }
 
-    @Test fun pillBadgeIsWiderThanIconReusesCacheAndRespectsTrim() {
+    @Test
+    fun pillBadgeIsWiderThanIconReusesCacheAndRespectsTrim() {
         val bg = 0xffffcc00.toInt()
         val fg = 0xff14161a.toInt()
         val iconKey = VehicleBadgeKey(VehicleGlyph.TRAM, bg, fg, "", extra = false, dark = true)
         val pillKey = VehicleBadgeKey(VehicleGlyph.TRAM, bg, fg, "9", extra = false, dark = true)
-        val longPillKey = VehicleBadgeKey(VehicleGlyph.RAIL, 0xffeb0000.toInt(), 0xffffffff.toInt(), "IC 61", extra = false, dark = true)
+        val longPillKey =
+            VehicleBadgeKey(
+                VehicleGlyph.RAIL,
+                0xffeb0000.toInt(),
+                0xffffffff.toInt(),
+                "IC 61",
+                extra = false,
+                dark = true,
+            )
 
         assertNull(VehicleGlyphCache.peekBadge(pillKey, 2f))
         assertNull(VehicleGlyphCache.badge(pillKey, 2f, allowCreate = false))
@@ -123,7 +153,8 @@ class VehicleGlyphTest {
         assertNull(VehicleGlyphCache.peekBadge(pillKey, 2f))
     }
 
-    @Test fun headsignSpriteRendersReadableHaloInLightAndDarkThemes() {
+    @Test
+    fun headsignSpriteRendersReadableHaloInLightAndDarkThemes() {
         for (dark in listOf(false, true)) {
             val key = VehicleHeadsignKey("→ Bern Bahnhof", dark)
             val sprite = checkNotNull(VehicleGlyphCache.headsign(key, 2f))

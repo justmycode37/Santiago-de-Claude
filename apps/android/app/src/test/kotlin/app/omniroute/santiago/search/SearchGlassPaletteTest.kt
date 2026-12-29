@@ -22,11 +22,12 @@ class SearchGlassPaletteTest {
     }
 
     private fun glassSurface(mapHex: Int, kind: GlassKind, light: Boolean): Color {
-        val linear = floatArrayOf(
-            GlassOptics.toLinear(((mapHex shr 16) and 0xFF) / 255f),
-            GlassOptics.toLinear(((mapHex shr 8) and 0xFF) / 255f),
-            GlassOptics.toLinear((mapHex and 0xFF) / 255f),
-        )
+        val linear =
+            floatArrayOf(
+                GlassOptics.toLinear(((mapHex shr 16) and 0xFF) / 255f),
+                GlassOptics.toLinear(((mapHex shr 8) and 0xFF) / 255f),
+                GlassOptics.toLinear((mapHex and 0xFF) / 255f),
+            )
         val out = FloatArray(3)
         GlassOptics.interiorSrgb(linear, GlassMaterial.of(kind, GlassStyle.LIVE.copy(light = light)), out)
         return Color(out[0].coerceIn(0f, 1f), out[1].coerceIn(0f, 1f), out[2].coerceIn(0f, 1f), 1f)
@@ -69,15 +70,31 @@ class SearchGlassPaletteTest {
     fun dayAndNightGlassSearchPalettesClearContrastAcrossDarkBusyAndBrightMaps() {
         val lightGlass = liquidGlassSearchPalette(searchPalette(dark = true), light = true)
         val darkGlass = liquidGlassSearchPalette(searchPalette(dark = false), light = false)
-        val mapTiles = intArrayOf(
-            0x000000, 0x141820, 0x0B3B17, 0x0B2D5C, 0x4A0D12,
-            0x7F7F7F, 0xFFE9A6, 0xD8EDC9, 0xF2EFE9, 0xFFFFFF,
-        )
+        val mapTiles =
+            intArrayOf(
+                0x000000,
+                0x141820,
+                0x0B3B17,
+                0x0B2D5C,
+                0x4A0D12,
+                0x7F7F7F,
+                0xFFE9A6,
+                0xD8EDC9,
+                0xF2EFE9,
+                0xFFFFFF,
+            )
 
         for (kind in listOf(GlassKind.PILL, GlassKind.CARD)) {
             for (tile in mapTiles) {
                 val lBg = glassSurface(tile, kind, light = true)
-                for (ink in listOf(lightGlass.barText, lightGlass.barSecondary, lightGlass.accentInk, lightGlass.alert, lightGlass.openGreen)) {
+                for (ink in
+                    listOf(
+                        lightGlass.barText,
+                        lightGlass.barSecondary,
+                        lightGlass.accentInk,
+                        lightGlass.alert,
+                        lightGlass.openGreen,
+                    )) {
                     assertTrue(
                         "light $kind tile=#%06X ink=$ink cr=${contrast(ink, lBg)}".format(tile),
                         contrast(ink, lBg) >= 4.5f,
@@ -109,7 +126,14 @@ class SearchGlassPaletteTest {
 
         // Zero-tint light glass edge backdrop and worst-case dark glass backdrop.
         val zeroTintLight = Color(0xFFC3C3C3)
-        for (ink in listOf(lightGlass.barText, lightGlass.barSecondary, lightGlass.accentInk, lightGlass.alert, lightGlass.openGreen)) {
+        for (ink in
+            listOf(
+                lightGlass.barText,
+                lightGlass.barSecondary,
+                lightGlass.accentInk,
+                lightGlass.alert,
+                lightGlass.openGreen,
+            )) {
             assertTrue(contrast(ink, zeroTintLight) >= 4.5f)
         }
         assertTrue(contrast(lightGlass.clearBg, zeroTintLight) >= 3.0f)

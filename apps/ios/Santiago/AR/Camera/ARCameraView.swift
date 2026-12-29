@@ -28,7 +28,9 @@ struct ARCameraView: UIViewRepresentable {
 
     static var isSupported: Bool { ARWorldTrackingConfiguration.isSupported }
 
-    func makeCoordinator() -> Coordinator { Coordinator(events) }
+    func makeCoordinator() -> Coordinator {
+        Coordinator(events)
+    }
 
     func makeUIView(context: Context) -> ARSCNView {
         let view = ARSCNView(frame: .zero)
@@ -50,7 +52,8 @@ struct ARCameraView: UIViewRepresentable {
         context.coordinator.events = events
         context.coordinator.arrowBearing = arrowBearing
         context.coordinator.set(runs: runs)
-        if context.coordinator.northAgain != northAgain { context.coordinator.northAgain = northAgain; context.coordinator.run() }
+        if context.coordinator
+            .northAgain != northAgain { context.coordinator.northAgain = northAgain; context.coordinator.run() }
         context.coordinator.setTorch(torch)
     }
 
@@ -72,7 +75,9 @@ struct ARCameraView: UIViewRepresentable {
 
         private var runs = false
 
-        init(_ events: CameraEvents) { self.events = events }
+        init(_ events: CameraEvents) {
+            self.events = events
+        }
 
         func set(runs on: Bool) {
             guard on != runs else { return }
@@ -93,17 +98,30 @@ struct ARCameraView: UIViewRepresentable {
             config.worldAlignment = .gravityAndHeading
             config.isLightEstimationEnabled = false
             // the sharpest picture at 30 a second up to 1920 wide, as the web asks its camera for: a display's letters far away need the pixels
-            let formats = ARWorldTrackingConfiguration.supportedVideoFormats.filter { max($0.imageResolution.width, $0.imageResolution.height) <= 1920 }
-            func area(_ f: ARConfiguration.VideoFormat) -> CGFloat { f.imageResolution.width * f.imageResolution.height }
-            if let best = formats.max(by: { (area($0), -abs($0.framesPerSecond - 30)) < (area($1), -abs($1.framesPerSecond - 30)) }) { config.videoFormat = best }
+            let formats = ARWorldTrackingConfiguration.supportedVideoFormats.filter { max(
+                $0.imageResolution.width,
+                $0.imageResolution.height
+            ) <= 1920 }
+            func area(_ f: ARConfiguration.VideoFormat) -> CGFloat {
+                f.imageResolution.width * f.imageResolution.height
+            }
+            if let best = formats.max(by: { (area($0), -abs($0.framesPerSecond - 30)) < (
+                area($1),
+                -abs($1.framesPerSecond - 30)
+            ) }) { config.videoFormat = best }
             view?.session.run(config, options: [.resetTracking, .removeExistingAnchors])
         }
 
         /// (Brought about at the next picture.)
-        func setTorch(_ on: Bool) { torch.wanted = on }
+        func setTorch(_ on: Bool) {
+            torch.wanted = on
+        }
 
         func keepTorch() {
-            if torch.keep(ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera, now: ProcessInfo.processInfo.systemUptime) { events.onTorchOff() }
+            if torch.keep(
+                ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera,
+                now: ProcessInfo.processInfo.systemUptime
+            ) { events.onTorchOff() }
         }
 
         private func report(_ s: CameraState) {
@@ -114,21 +132,37 @@ struct ARCameraView: UIViewRepresentable {
 
         // (ARKit calls its delegate on the main queue)
         nonisolated func session(_ session: ARSession, didUpdate frame: ARFrame) {
-            let camera = frame.camera, buffer = frame.capturedImage, transform = camera.transform, intrinsics = camera.intrinsics
+            let camera = frame.camera, buffer = frame.capturedImage, transform = camera.transform,
+                intrinsics = camera.intrinsics
             let resolution = camera.imageResolution, timestamp = frame.timestamp
             let now: CameraState
             switch camera.trackingState {
             case .notAvailable, .limited(.initializing): now = .starting
             case .limited(.excessiveMotion): now = .limited(String(localized: "Move the phone more slowly"))
-            case .limited(.insufficientFeatures): now = .limited(String(localized: "Point at the street, not at a blank wall"))
+            case .limited(.insufficientFeatures): now =
+                .limited(String(localized: "Point at the street, not at a blank wall"))
             default: now = .live
             }
             MainActor.assumeIsolated {
-                handle(buffer, transform: transform, intrinsics: intrinsics, resolution: resolution, timestamp: timestamp, state: now)
+                handle(
+                    buffer,
+                    transform: transform,
+                    intrinsics: intrinsics,
+                    resolution: resolution,
+                    timestamp: timestamp,
+                    state: now
+                )
             }
         }
 
-        private func handle(_ buffer: CVPixelBuffer, transform: simd_float4x4, intrinsics: simd_float3x3, resolution: CGSize, timestamp: TimeInterval, state now: CameraState) {
+        private func handle(
+            _ buffer: CVPixelBuffer,
+            transform: simd_float4x4,
+            intrinsics: simd_float3x3,
+            resolution: CGSize,
+            timestamp: TimeInterval,
+            state now: CameraState
+        ) {
             guard runs else { return } // (the last one, after the camera was stopped)
             // (a picture has come: the camera itself runs, whatever the tracking still does)
             report(now == .starting ? .live : now)
@@ -139,25 +173,38 @@ struct ARCameraView: UIViewRepresentable {
             let down = 2 * atan(Double(resolution.height) / (2 * Double(intrinsics[1][1]))) * 180 / .pi
             // the camera looks along −z of its transform; its heading is right once ARKit has settled on north
             let f = -transform.columns.2
-            let heading = now == .starting ? nil : GuidanceMath.cameraHeading(forwardX: Double(f.x), y: Double(f.y), z: Double(f.z))
+            let heading = now == .starting ? nil : GuidanceMath.cameraHeading(
+                forwardX: Double(f.x),
+                y: Double(f.y),
+                z: Double(f.z)
+            )
             let pitch = asin(max(-1, min(1, Double(f.y)))) * 180 / .pi
             events.onFrame(CameraFrame(picture: CIImage(cvPixelBuffer: buffer).oriented(held.up.orientation),
                                        at: AppClock.shared.seconds - (ProcessInfo.processInfo.systemUptime - timestamp),
-                                       pose: CameraPose(heading: heading, pitch: pitch, compass: compass.direction?.heading), field: held.up.isSideways ? (across, down) : (down, across), up: held.up))
+                                       pose: CameraPose(
+                                           heading: heading,
+                                           pitch: pitch,
+                                           compass: compass.direction?.heading
+                                       ), field: held.up.isSideways ? (across, down) : (down, across), up: held.up))
             arrow.point(arrowBearing, from: transform)
             keepTorch()
         }
 
-        nonisolated func sessionWasInterrupted(_ session: ARSession) { MainActor.assumeIsolated { report(.busy) } }
+        nonisolated func sessionWasInterrupted(_ session: ARSession) {
+            MainActor.assumeIsolated { report(.busy) }
+        }
 
-        nonisolated func sessionInterruptionEnded(_ session: ARSession) { MainActor.assumeIsolated { run() } }
+        nonisolated func sessionInterruptionEnded(_ session: ARSession) {
+            MainActor.assumeIsolated { run() }
+        }
 
         nonisolated func session(_ session: ARSession, didFailWithError error: Error) {
             let code = (error as? ARError)?.code
             MainActor.assumeIsolated {
                 switch code {
                 case .cameraUnauthorized: report(.failed)
-                case .sensorUnavailable, .sensorFailed, .unsupportedConfiguration, .invalidConfiguration: events.onNoTracking()
+                case .sensorUnavailable, .sensorFailed, .unsupportedConfiguration,
+                     .invalidConfiguration: events.onNoTracking()
                 case .worldTrackingFailed: run()
                 default: report(.failed)
                 }
@@ -172,10 +219,14 @@ struct TorchLight {
     private var lit = false
     private var since = 0.0
 
-    static var exists: Bool { AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)?.hasTorch ?? false }
+    static var exists: Bool {
+        AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)?.hasTorch ?? false
+    }
 
     /// The session started again: what was lit is out.
-    mutating func lost() { lit = false }
+    mutating func lost() {
+        lit = false
+    }
 
     /// Brings the light to what is wanted. True: it went out and cannot be had, the button has to say so.
     mutating func keep(_ device: AVCaptureDevice?, now: Double) -> Bool {
@@ -207,7 +258,9 @@ final class CameraCompass {
             : frames.contains(.xMagneticNorthZVertical) ? .xMagneticNorthZVertical : .xArbitraryZVertical)
     }
 
-    func stop() { motion.stopDeviceMotionUpdates() }
+    func stop() {
+        motion.stopDeviceMotionUpdates()
+    }
 
     /// How far up the screen's right and top edge point (`HeldPhone`).
     var edges: (right: Double, top: Double)? { motion.deviceMotion.map { (-$0.gravity.x, -$0.gravity.y) } }
@@ -217,8 +270,14 @@ final class CameraCompass {
         guard let m = motion.deviceMotion else { return nil }
         // the camera looks along the phone's −z; the reference has x to the north, y to the west, z up
         let r = m.attitude.rotationMatrix, north = -r.m31, west = -r.m32, up = -r.m33
-        return (motion.attitudeReferenceFrame == .xArbitraryZVertical ? nil : GuidanceMath.cameraHeading(forwardX: -west, y: up, z: -north),
-                asin(max(-1, min(1, up))) * 180 / .pi)
+        return (
+            motion.attitudeReferenceFrame == .xArbitraryZVertical ? nil : GuidanceMath.cameraHeading(
+                forwardX: -west,
+                y: up,
+                z: -north
+            ),
+            asin(max(-1, min(1, up))) * 180 / .pi
+        )
     }
 }
 
@@ -245,8 +304,14 @@ final class WayArrow: SCNNode {
         }
         let shape = SCNShape(path: path, extrusionDepth: 0.05)
         shape.chamferRadius = 0.02
-        shape.materials = [material(UIColor(Palette.accentInk).resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark)))] + Array(repeating: material(.white), count: 4)
-        for i in 0..<3 {
+        shape
+            .materials =
+            [material(UIColor(Palette.accentInk).resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark)))] +
+            Array(
+                repeating: material(.white),
+                count: 4
+            )
+        for i in 0 ..< 3 {
             let node = SCNNode(geometry: shape)
             node.eulerAngles.x = -.pi / 2
             node.position.z = -Float(i) * Self.apart
@@ -254,13 +319,20 @@ final class WayArrow: SCNNode {
             addChildNode(node)
             guard !UIAccessibility.isReduceMotionEnabled else { continue }
             // a light runs along them, the way to go
-            let glow = SCNAction.sequence([.wait(duration: Double(i) * 0.25), .fadeOpacity(to: 1, duration: 0.25), .fadeOpacity(to: 0.45, duration: 0.55), .wait(duration: 0.9 - Double(i) * 0.25)])
+            let glow = SCNAction.sequence([
+                .wait(duration: Double(i) * 0.25),
+                .fadeOpacity(to: 1, duration: 0.25),
+                .fadeOpacity(to: 0.45, duration: 0.55),
+                .wait(duration: 0.9 - Double(i) * 0.25)
+            ])
             node.runAction(.repeatForever(glow))
         }
         isHidden = true
     }
 
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not used")
+    }
 
     /// Lies ahead of the camera on the way to go, about where the ground is.
     func point(_ bearing: Double?, from camera: simd_float4x4) {
@@ -269,7 +341,11 @@ final class WayArrow: SCNNode {
         let at = SIMD3(p.x + Self.ahead * sin(θ), p.y - Self.down, p.z - Self.ahead * cos(θ))
         // (eased, so that a fix a few metres off does not make it jump)
         simdPosition = isHidden ? at : simdPosition + (at - simdPosition) * 0.2
-        simdOrientation = isHidden ? simd_quatf(angle: -θ, axis: SIMD3(0, 1, 0)) : simd_slerp(simdOrientation, simd_quatf(angle: -θ, axis: SIMD3(0, 1, 0)), 0.2)
+        simdOrientation = isHidden ? simd_quatf(angle: -θ, axis: SIMD3(0, 1, 0)) : simd_slerp(
+            simdOrientation,
+            simd_quatf(angle: -θ, axis: SIMD3(0, 1, 0)),
+            0.2
+        )
         isHidden = false
     }
 }

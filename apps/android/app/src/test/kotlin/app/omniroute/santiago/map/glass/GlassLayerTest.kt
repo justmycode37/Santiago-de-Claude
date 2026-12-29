@@ -8,6 +8,7 @@ import app.omniroute.santiago.rendering.glass.GlassRenderer
 import app.omniroute.santiago.ui.glass.GlassEntry
 import app.omniroute.santiago.ui.glass.GlassExitGroup
 import app.omniroute.santiago.ui.glass.GlassRegistry
+import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,7 +22,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowChoreographer
-import java.time.Duration
 
 /**
  * The layer as MapSurface drives it. The test is MapLibre's GL thread: [frame], [swap] and [lose] call the renderer's
@@ -55,8 +55,7 @@ class GlassLayerTest {
         main()
     }
 
-    @After
-    fun tearDown() = layer.release()
+    @After fun tearDown() = layer.release()
 
     // --- A live surface changes under its glass ---------------------------------------------------------------------
 
@@ -516,7 +515,8 @@ class GlassLayerTest {
         assertFalse(group.pending)
     }
 
-    // --- Their glass stays until something stands in for it -----------------------------------------------------------
+    // --- Their glass stays until something stands in for it
+    // -----------------------------------------------------------
 
     @Test
     fun aFastMapDrawsKeptGlassOnUntilItIsLetGo() {
@@ -597,22 +597,26 @@ class GlassLayerTest {
 
     @Test
     fun aMapThatStoppedShowingKeptGlassDoesNotBringItBack() {
-        val ways = mapOf<String, () -> Unit>(
-            "paused" to {
-                layer.pause()
-                layer.resume()
-            },
-            "another style" to {
-                layer.styleLoaded(null)
-                layer.write("inStyle", true)
-            },
-            "switched off and on" to {
-                layer.bind(null)
-                layer.bind(link)
-                layer.write("inStyle", true)
-                renderer = layer.read("installed")!!.read("renderer") as GlassRenderer
-            },
-        )
+        val ways =
+            mapOf<String, () -> Unit>(
+                "paused" to
+                    {
+                        layer.pause()
+                        layer.resume()
+                    },
+                "another style" to
+                    {
+                        layer.styleLoaded(null)
+                        layer.write("inStyle", true)
+                    },
+                "switched off and on" to
+                    {
+                        layer.bind(null)
+                        layer.bind(link)
+                        layer.write("inStyle", true)
+                        renderer = layer.read("installed")!!.read("renderer") as GlassRenderer
+                    },
+            )
         for ((what, stop) in ways) {
             val group = GlassExitGroup()
             val letGo = keptAndGone(group)
@@ -710,12 +714,13 @@ class GlassLayerTest {
     }
 
     /** A 300 x 100 pill that the layout just placed. */
-    private fun surface(top: Float = 100f, group: GlassExitGroup? = null) = GlassEntry(root).also {
-        it.exitGroup = group
-        it.style(GlassKind.PILL, 20f, 2f, 0f)
-        it.place(20f, top, 320f, top + 100f)
-        registry.register(it)
-    }
+    private fun surface(top: Float = 100f, group: GlassExitGroup? = null) =
+        GlassEntry(root).also {
+            it.exitGroup = group
+            it.style(GlassKind.PILL, 20f, 2f, 0f)
+            it.place(20f, top, 320f, top + 100f)
+            registry.register(it)
+        }
 
     private fun goLive(vararg surfaces: GlassEntry) {
         main()
@@ -750,19 +755,21 @@ class GlassLayerTest {
     }
 
     /** Frames at about 19 fps under the finger. */
-    private fun slowFrames(count: Int) = repeat(count) {
-        frame()
-        layer.inputMoved()
-        nanos += 52_000_000L
-    }
+    private fun slowFrames(count: Int) =
+        repeat(count) {
+            frame()
+            layer.inputMoved()
+            nanos += 52_000_000L
+        }
 
     /** The main thread runs only the next task that waits for it. */
     private fun step() = Shadows.shadowOf(Looper.getMainLooper()).runOneTask()
 
     /** The main thread runs what waits for it, and [frames] UI frames. */
-    private fun main(frames: Int = 4) = repeat(frames) {
-        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
-    }
+    private fun main(frames: Int = 4) =
+        repeat(frames) {
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+        }
 
     /** GL thread: one frame that draws every region it reads, or those of [mask]. What it read. */
     @Suppress("UNCHECKED_CAST")
@@ -781,8 +788,7 @@ class GlassLayerTest {
     }
 
     /** GL thread: the renderer gave up. */
-    @Suppress("UNCHECKED_CAST")
-    private fun fail() = (renderer.read("onFailure") as () -> Unit)()
+    @Suppress("UNCHECKED_CAST") private fun fail() = (renderer.read("onFailure") as () -> Unit)()
 
     /** GL thread: MapLibre lost its context and has a new one. */
     private fun lose() {
@@ -790,8 +796,7 @@ class GlassLayerTest {
         renderer.contextCreated()
     }
 
-    private fun Any.read(name: String): Any? =
-        javaClass.getDeclaredField(name).apply { isAccessible = true }.get(this)
+    private fun Any.read(name: String): Any? = javaClass.getDeclaredField(name).apply { isAccessible = true }.get(this)
 
     private fun Any.write(name: String, value: Any) =
         javaClass.getDeclaredField(name).apply { isAccessible = true }.set(this, value)

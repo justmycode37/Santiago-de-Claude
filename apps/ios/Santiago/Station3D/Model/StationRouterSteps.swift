@@ -11,7 +11,12 @@ nonisolated extension StationRouter {
     private static let genericTail = #"^[A-ZÄÖÜ][\w-]*\s+(deck|terrace|hall|underpass|overpass|passage|concourse|gallery|footbridge|mezzanine)$"#
 
     private static func matches(_ s: String, _ pattern: String, caseInsensitive: Bool = false) -> Bool {
-        s.range(of: pattern, options: caseInsensitive ? [.regularExpression, .caseInsensitive] : .regularExpression) != nil
+        s
+            .range(
+                of: pattern,
+                options: caseInsensitive ? [.regularExpression, .caseInsensitive] : .regularExpression
+            ) !=
+            nil
     }
 
     private static func articledOne(_ name: String, first: Bool) -> String {
@@ -31,23 +36,32 @@ nonisolated extension StationRouter {
 
     /// A name as it reads after "to" / .through: "Underpass" → "the underpass", "Level -3" → "level −3".
     static func articled(_ name: String) -> String {
-        let parts = name.trimmingCharacters(in: .whitespaces).components(separatedBy: " and ").map { $0.trimmingCharacters(in: .whitespaces) }
+        let parts = name.trimmingCharacters(in: .whitespaces).components(separatedBy: " and ")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
         if parts.count == 1 { return articledOne(parts[0], first: true) }
         let firstGeneric = matches(parts[0].lowercased(), generic)
         return parts.enumerated().map { i, p in
             if i == 0 { return articledOne(p, first: true) }
-            return matches(p.lowercased(), generic) ? articledOne(p, first: !firstGeneric) : articledOne(p, first: false)
+            return matches(p.lowercased(), generic) ? articledOne(p, first: !firstGeneric) : articledOne(
+                p,
+                first: false
+            )
         }.joined(separator: " and ")
     }
 
-    static func cap(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
+    static func cap(_ s: String) -> String {
+        s.prefix(1).uppercased() + s.dropFirst()
+    }
 
     static func normName(_ s: String) -> String {
-        s.lowercased().replacingOccurrences(of: #"[^0-9a-zà-ÿ]+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        s.lowercased().replacingOccurrences(of: #"[^0-9a-zà-ÿ]+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
     }
 
     static func fmtDist(_ m: Double) -> String {
-        jsRound(m / 10) >= 100 ? String(format: "%.1f km", jsRound(m / 100) / 10) : "\(max(10, Int(jsRound(m / 10)) * 10)) m"
+        jsRound(m / 10) >= 100 ? String(format: "%.1f km", jsRound(
+            m / 100
+        ) / 10) : "\(max(10, Int(jsRound(m / 10)) * 10)) m"
     }
 
     private static func isStationName(_ P: Prepared, _ name: String) -> Bool {
@@ -73,7 +87,13 @@ nonisolated extension StationRouter {
     private static func usefulName(_ P: Prepared, _ n: String) -> Bool {
         !n.trimmingCharacters(in: .whitespaces).isEmpty && !isStationName(P, n)
     }
-    private static func isSquare(_ s: String) -> Bool { matches(s, #"(platz|place|square|plaza|piazza|hof)$"#, caseInsensitive: true) }
+    private static func isSquare(_ s: String) -> Bool {
+        matches(
+            s,
+            #"(platz|place|square|plaza|piazza|hof)$"#,
+            caseInsensitive: true
+        )
+    }
 
     private static func platformPlace(_ A: Station3D.Area, _ keys: [String]) -> Place? {
         let refs = platformRefs(A)
@@ -99,8 +119,16 @@ nonisolated extension StationRouter {
         if lr == 0 || abs(lv - lr) > 0.15 { return nil }
         guard let l = model.levelInfo(lr), !l.name.isEmpty else { return nil }
         let n = l.name.trimmingCharacters(in: .whitespaces)
-        if matches(n, #"^level\s*-?\d+$"#, caseInsensitive: true) || matches(n, #"^(street|ground|track|platform) level$"#, caseInsensitive: true) { return nil }
-        return placeObj("level", articled(l.name), matches(l.name, #"(deck|terrace|square|platz|plaza)$"#, caseInsensitive: true) ? .across : .through)
+        if matches(n, #"^level\s*-?\d+$"#, caseInsensitive: true) || matches(
+            n,
+            #"^(street|ground|track|platform) level$"#,
+            caseInsensitive: true
+        ) { return nil }
+        return placeObj(
+            "level",
+            articled(l.name),
+            matches(l.name, #"(deck|terrace|square|platz|plaza)$"#, caseInsensitive: true) ? .across : .through
+        )
     }
 
     /// Where a walk piece is: a platform; indoors the named area, then the edge's name; outdoors the street first.
@@ -181,7 +209,10 @@ nonisolated extension StationRouter {
                 if r.kind != "walk" || r.len >= minFrag || runs.count == 1 { continue }
                 let p: Run? = i > 0 ? runs[i - 1] : nil, n: Run? = i + 1 < runs.count ? runs[i + 1] : nil
                 if let p, let n, p.kind == n.kind, p.dir == n.dir {
-                    runs.replaceSubrange((i - 1)...(i + 1), with: [Run(kind: p.kind, dir: p.dir, a: p.a, b: n.b, len: p.len + r.len + n.len)])
+                    runs.replaceSubrange(
+                        (i - 1) ... (i + 1),
+                        with: [Run(kind: p.kind, dir: p.dir, a: p.a, b: n.b, len: p.len + r.len + n.len)]
+                    )
                 } else if var p {
                     p.b = r.b; p.len += r.len; runs[i - 1] = p; runs.remove(at: i)
                 } else if var n {
@@ -222,9 +253,10 @@ nonisolated extension StationRouter {
         for r in runs {
             if r.kind != "walk" { out.append(r); continue }
             var parts: [(key: String, a: Int, b: Int, len: Double)] = []
-            for i in r.a..<r.b {
+            for i in r.a ..< r.b {
                 let k = place[i]?.key ?? ""
-                if let last = parts.last, last.key == k { parts[parts.count - 1].b = i + 1; parts[parts.count - 1].len += segs[i].len }
+                if let last = parts.last,
+                   last.key == k { parts[parts.count - 1].b = i + 1; parts[parts.count - 1].len += segs[i].len }
                 else { parts.append((k, i, i + 1, segs[i].len)) }
             }
             while parts.count > 1 {
@@ -233,17 +265,21 @@ nonisolated extension StationRouter {
                 if mi < 0 { break }
                 let p = parts[mi]
                 let into: Int
-                if mi == 0 { into = 1 } else if mi == parts.count - 1 { into = mi - 1 } else { into = parts[mi - 1].len >= parts[mi + 1].len ? mi - 1 : mi + 1 }
-                parts[into].a = min(parts[into].a, p.a); parts[into].b = max(parts[into].b, p.b); parts[into].len += p.len
+                if mi == 0 { into = 1 } else if mi == parts.count - 1 { into = mi - 1 }
+                else { into = parts[mi - 1].len >= parts[mi + 1].len ? mi - 1 : mi + 1 }
+                parts[into].a = min(parts[into].a, p.a); parts[into].b = max(parts[into].b, p.b); parts[into].len += p
+                    .len
                 parts.remove(at: mi)
                 var i = 1
                 while i < parts.count {
-                    if parts[i].key == parts[i - 1].key { parts[i - 1].b = parts[i].b; parts[i - 1].len += parts[i].len; parts.remove(at: i) } else { i += 1 }
+                    if parts[i].key == parts[i - 1]
+                        .key { parts[i - 1].b = parts[i].b; parts[i - 1].len += parts[i].len; parts.remove(at: i) }
+                    else { i += 1 }
                 }
             }
             for p in parts {
                 var start = p.a, along = 0.0
-                let total = (p.a..<p.b).reduce(0.0) { $0 + segs[$1].len }
+                let total = (p.a ..< p.b).reduce(0.0) { $0 + segs[$1].len }
                 var acc = 0.0
                 var cut: [Int] = []
                 var i = p.a + 1
@@ -265,13 +301,13 @@ nonisolated extension StationRouter {
                         j += 1
                     }
                     var accAtBi = acc
-                    for jj in i..<bi { accAtBi += segs[jj].len }
+                    for jj in i ..< bi { accAtBi += segs[jj].len }
                     cut.append(bi)
                     along = accAtBi; acc = accAtBi; i = bi + 1
                 }
                 cut.append(p.b)
                 for c in cut {
-                    let len = (start..<c).reduce(0.0) { $0 + segs[$1].len }
+                    let len = (start ..< c).reduce(0.0) { $0 + segs[$1].len }
                     out.append(Run(kind: "walk", dir: nil, a: start, b: c, len: len))
                     start = c
                 }
@@ -284,13 +320,18 @@ nonisolated extension StationRouter {
 
         // 4. text
         var steps: [Step] = []
-        func sumT(_ r: Run) -> Double { (r.a..<r.b).reduce(0.0) { $0 + segs[$1].time } }
+        func sumT(_ r: Run) -> Double {
+            (r.a ..< r.b).reduce(0.0) { $0 + segs[$1].time }
+        }
         func bestPlace(_ r: Run) -> Place? {
             // the longest; of equals the one that comes first
             var m: [(place: Place, len: Double)] = []
-            for i in r.a..<r.b {
+            for i in r.a ..< r.b {
                 guard let p = place[i] else { continue }
-                if let k = m.firstIndex(where: { $0.place.key == p.key }) { m[k].len += segs[i].len } else { m.append((p, segs[i].len)) }
+                if let k = m.firstIndex(where: { $0.place.key == p.key }) { m[k].len += segs[i].len } else { m.append((
+                    p,
+                    segs[i].len
+                )) }
             }
             var best: (place: Place, len: Double)?
             for x in m where best == nil || x.len > best!.len { best = x }
@@ -302,8 +343,10 @@ nonisolated extension StationRouter {
             var ws = WalkStart()
             var i = r.a
             while i < segs.count && segs[i].kind == "walk" && d < 60 {
-                if d < 10, ws.firstPlatform == nil, let p = place[i], p.kind == "platform", !p.text.isEmpty { ws.firstPlatform = p }
-                if i == r.a, let p = place[i], p.kind == "floor" || p.kind == "plaza", !p.text.isEmpty { ws.firstArea = p }
+                if d < 10, ws.firstPlatform == nil, let p = place[i], p.kind == "platform",
+                   !p.text.isEmpty { ws.firstPlatform = p }
+                if i == r.a, let p = place[i], p.kind == "floor" || p.kind == "plaza",
+                   !p.text.isEmpty { ws.firstArea = p }
                 if ws.edgeName == nil { ws.edgeName = edgePlace(P, segs[i].edge) }
                 d += segs[i].len
                 i += 1
@@ -311,7 +354,8 @@ nonisolated extension StationRouter {
             return ws
         }
         let lastWalk: Int = {
-            for i in stride(from: runs.count - 1, through: 0, by: -1) where runs[i].kind == "walk" { return i == runs.count - 1 ? i : -1 }
+            for i in stride(from: runs.count - 1, through: 0, by: -1)
+                where runs[i].kind == "walk" { return i == runs.count - 1 ? i : -1 }
             return -1
         }()
         let endPt = pts[pts.count - 1]
@@ -320,14 +364,28 @@ nonisolated extension StationRouter {
         for (ri, r) in runs.enumerated() {
             let from = r.a, to = r.b
             let level = pts[from].level, toLevel = pts[to].level
-            var st = Step(kind: StepKind(rawValue: r.kind) ?? .walk, from: from, to: to, level: level, toLevel: toLevel, dir: r.dir,
-                          len: Int(jsRound(r.len)), seconds: Int(jsRound(sumT(r))), text: "")
-            if segs[r.a..<r.b].contains(where: \.warn) { st.warn = true }
+            var st = Step(
+                kind: StepKind(rawValue: r.kind) ?? .walk,
+                from: from,
+                to: to,
+                level: level,
+                toLevel: toLevel,
+                dir: r.dir,
+                len: Int(jsRound(r.len)),
+                seconds: Int(jsRound(sumT(r))),
+                text: ""
+            )
+            if segs[r.a ..< r.b].contains(where: \.warn) { st.warn = true }
             var turn: Turn?
             if ri > 0 && r.kind != "elevator" && runs[ri - 1].kind != "elevator" {
                 let pr = runs[ri - 1]
                 let h1 = heading(from, back: true, (pr.a, pr.b))
-                let h2 = heading(from, back: false, r.kind == "walk" ? (r.a, r.b) : (r.a, r.a + 1), win: r.kind == "walk" ? 10 : 0.3)
+                let h2 = heading(
+                    from,
+                    back: false,
+                    r.kind == "walk" ? (r.a, r.b) : (r.a, r.a + 1),
+                    win: r.kind == "walk" ? 10 : 0.3
+                )
                 if !h1.isNaN && !h2.isNaN { turn = turnOf(angleDiff(h1, h2) * 180 / .pi) }
             }
             st.turn = turn
@@ -344,7 +402,12 @@ nonisolated extension StationRouter {
                     let s0 = pts[from]
                     if hypot(endPt.x - s0.x, endPt.y - s0.y) > 12 { sectors = arriveSector }
                 }
-                st.text = walkText(turn, onward: ri > 0 && runs[ri - 1].kind == "walk", fmtDist(r.len), whereText(at, sectors: sectors))
+                st.text = walkText(
+                    turn,
+                    onward: ri > 0 && runs[ri - 1].kind == "walk",
+                    fmtDist(r.len),
+                    whereText(at, sectors: sectors)
+                )
                 lastPlaceText = pl.flatMap { $0.text.isEmpty ? nil : $0.text }
             } else {
                 var dest: String?
@@ -353,7 +416,13 @@ nonisolated extension StationRouter {
                     dest = ap.text
                     st.place = ap.text
                 }
-                st.text = changeText(turn, r.kind, few: jsRound(level) == jsRound(toLevel) && r.len < 6, dir: r.dir, to: dest)
+                st.text = changeText(
+                    turn,
+                    r.kind,
+                    few: jsRound(level) == jsRound(toLevel) && r.len < 6,
+                    dir: r.dir,
+                    to: dest
+                )
                 lastPlaceText = nil
             }
             steps.append(st)
@@ -362,7 +431,17 @@ nonisolated extension StationRouter {
         let last = pts.count - 1
         var label = ctx.label
         if let arriveSector { label = String(localized: "\(label), \(sectorText(arriveSector))") }
-        var arrive = Step(kind: .arrive, from: last, to: last, level: pts[last].level, toLevel: pts[last].level, dir: nil, len: 0, seconds: 0, text: label)
+        var arrive = Step(
+            kind: .arrive,
+            from: last,
+            to: last,
+            level: pts[last].level,
+            toLevel: pts[last].level,
+            dir: nil,
+            len: 0,
+            seconds: 0,
+            text: label
+        )
         if let arriveSector { arrive.sector = sectorShort(arriveSector) }
         steps.append(arrive)
         return steps

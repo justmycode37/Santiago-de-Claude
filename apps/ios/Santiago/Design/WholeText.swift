@@ -13,5 +13,7 @@ private struct AsMeasured: TextRenderer {
 
 extension View {
     /// For a text of more than one line that has to be there whole.
-    func wholeText() -> some View { textRenderer(AsMeasured()).fixedSize(horizontal: false, vertical: true) }
+    func wholeText() -> some View {
+        textRenderer(AsMeasured()).fixedSize(horizontal: false, vertical: true)
+    }
 }

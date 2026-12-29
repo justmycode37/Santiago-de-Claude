@@ -2,21 +2,7 @@ package app.omniroute.santiago.map
 
 import android.content.Context
 import app.omniroute.santiago.BuildConfig
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
-import okhttp3.Cache
-import okhttp3.CacheControl
-import okhttp3.Call
-import okhttp3.Callback
 import app.omniroute.santiago.network.SharedHttp
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Response
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -27,21 +13,39 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.Cache
+import okhttp3.CacheControl
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** swisstopo supplies a single light style. The night palette follows apps/web/src/map-style.ts. */
 internal enum class BaseMap(val styleName: String) {
-    DAY("lightbasemap"), NIGHT("lightbasemap"), AERIAL("imagerybasemap");
+    DAY("lightbasemap"),
+    NIGHT("lightbasemap"),
+    AERIAL("imagerybasemap");
 
-    val url get() = "https://vectortiles.geo.admin.ch/styles/ch.swisstopo.$styleName.vt/style.json"
+    val url
+        get() = "https://vectortiles.geo.admin.ch/styles/ch.swisstopo.$styleName.vt/style.json"
 }
 
 /**
- * One prepared style. Satellite carries the day or night map beneath its imagery, so it also
- * depends on the dark mode. [dark] is implied by the theme for the plain maps.
+ * One prepared style. Satellite carries the day or night map beneath its imagery, so it also depends on the dark mode.
+ * [dark] is implied by the theme for the plain maps.
  */
 internal data class StyleKey(val theme: BaseMap, val dark: Boolean) {
     /** The map drawn beneath the imagery, and the plain map's own style. */
-    val map get() = if (dark) BaseMap.NIGHT else BaseMap.DAY
+    val map
+        get() = if (dark) BaseMap.NIGHT else BaseMap.DAY
 
     companion object {
         fun of(theme: BaseMap, dark: Boolean) =
@@ -74,7 +78,8 @@ internal const val RELIEF_CREDITS_URL = "https://mapterhorn.com/attribution/"
 internal class StyleRecovery {
     private var ready = false
     private var attempts = 0
-    val retrying get() = attempts > 0
+    val retrying
+        get() = attempts > 0
 
     fun failed(): Long {
         val backoff = 2_000L shl attempts
@@ -102,16 +107,20 @@ internal object MapStyles {
 
     @Synchronized private fun lockFor(key: StyleKey): Mutex = loadLocks.getOrPut(key) { Mutex() }
 
-    @Synchronized private fun client(context: Context) = http ?: SharedHttp.newBuilder()
-        .cache(Cache(File(context.cacheDir, RAW_CACHE_DIR), 4L * 1024 * 1024))
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .callTimeout(10, TimeUnit.SECONDS)
-        .build().also { http = it }
+    @Synchronized
+    private fun client(context: Context) =
+        http
+            ?: SharedHttp.newBuilder()
+                .cache(Cache(File(context.cacheDir, RAW_CACHE_DIR), 4L * 1024 * 1024))
+                .connectTimeout(5, TimeUnit.SECONDS)
+                .callTimeout(10, TimeUnit.SECONDS)
+                .build()
+                .also { http = it }
 
     /**
-     * Pre-warms a cached style off the main thread when the HTTP style cache already exists,
-     * so style loading overlaps with Compose and GL initialization without starting extra
-     * network traffic on fresh installs or offline unit tests.
+     * Pre-warms a cached style off the main thread when the HTTP style cache already exists, so style loading overlaps
+     * with Compose and GL initialization without starting extra network traffic on fresh installs or offline unit
+     * tests.
      */
     suspend fun prewarm(context: Context, key: StyleKey) {
         val app = context.applicationContext
@@ -129,20 +138,31 @@ internal object MapStyles {
 
     suspend fun load(context: Context, key: StyleKey, fresh: Boolean): String {
         if (!fresh) {
-            synchronized(prepared) { prepared[key]?.let { return it } }
+            synchronized(prepared) {
+                prepared[key]?.let {
+                    return it
+                }
+            }
         }
         return lockFor(key).withLock {
             synchronized(prepared) {
-                if (fresh) prepared.remove(key) else prepared[key]?.let { return@withLock it }
+                if (fresh) prepared.remove(key)
+                else
+                    prepared[key]?.let {
+                        return@withLock it
+                    }
             }
             val factory = withContext(Dispatchers.IO) { client(context) }
             val raw = fetch(factory, key.theme, fresh)
             // Without the map beneath, satellite still opens: it then switches like a separate style.
-            val beneath = if (key.theme != BaseMap.AERIAL) null else try {
-                fetch(factory, key.map, fresh)
-            } catch (e: IOException) {
-                null
-            }
+            val beneath =
+                if (key.theme != BaseMap.AERIAL) null
+                else
+                    try {
+                        fetch(factory, key.map, fresh)
+                    } catch (e: IOException) {
+                        null
+                    }
             val cacheDir = File(context.cacheDir, PREPARED_DIR)
             prepareCached(cacheDir, key, raw, beneath, fresh).also {
                 if (key.theme != BaseMap.AERIAL || beneath != null) synchronized(prepared) { prepared[key] = it }
@@ -166,10 +186,11 @@ internal object MapStyles {
             val cached = withContext(Dispatchers.IO) { readDiskCache(file, digest) }
             if (cached != null) return cached
         }
-        val built = withContext(Dispatchers.Default) {
-            onPrepare()
-            prepare(raw, key.theme, beneath, key.dark)
-        }
+        val built =
+            withContext(Dispatchers.Default) {
+                onPrepare()
+                prepare(raw, key.theme, beneath, key.dark)
+            }
         if (file != null && digest != null) {
             withContext(Dispatchers.IO) { writeDiskCache(file, digest, built) }
         }
@@ -203,24 +224,25 @@ internal object MapStyles {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun readDiskCache(file: File, expectedDigest: String): String? = try {
-        if (!file.isFile || file.length() !in 132L..MAX_CACHED_BYTES) return null
-        val bytes = file.readBytes()
-        val nl = bytes.indexOf('\n'.code.toByte())
-        if (nl <= 0 || nl >= bytes.size - 1) return null
-        // Header format: "<inputSha256> <bodyByteLength> <bodySha256>"
-        val parts = String(bytes, 0, nl, Charsets.UTF_8).split(' ')
-        if (parts.size != 3 || parts[0] != expectedDigest) return null
-        val expectedLen = parts[1].toIntOrNull() ?: return null
-        val bodyOffset = nl + 1
-        val bodyLen = bytes.size - bodyOffset
-        if (bodyLen != expectedLen || bodyLen < 2) return null
-        if (bytes[bodyOffset] != '{'.code.toByte() || bytes[bytes.size - 1] != '}'.code.toByte()) return null
-        if (sha256Hex(bytes, bodyOffset, bodyLen) != parts[2]) return null
-        String(bytes, bodyOffset, bodyLen, Charsets.UTF_8)
-    } catch (_: IOException) {
-        null
-    }
+    private fun readDiskCache(file: File, expectedDigest: String): String? =
+        try {
+            if (!file.isFile || file.length() !in 132L..MAX_CACHED_BYTES) return null
+            val bytes = file.readBytes()
+            val nl = bytes.indexOf('\n'.code.toByte())
+            if (nl <= 0 || nl >= bytes.size - 1) return null
+            // Header format: "<inputSha256> <bodyByteLength> <bodySha256>"
+            val parts = String(bytes, 0, nl, Charsets.UTF_8).split(' ')
+            if (parts.size != 3 || parts[0] != expectedDigest) return null
+            val expectedLen = parts[1].toIntOrNull() ?: return null
+            val bodyOffset = nl + 1
+            val bodyLen = bytes.size - bodyOffset
+            if (bodyLen != expectedLen || bodyLen < 2) return null
+            if (bytes[bodyOffset] != '{'.code.toByte() || bytes[bytes.size - 1] != '}'.code.toByte()) return null
+            if (sha256Hex(bytes, bodyOffset, bodyLen) != parts[2]) return null
+            String(bytes, bodyOffset, bodyLen, Charsets.UTF_8)
+        } catch (_: IOException) {
+            null
+        }
 
     private fun writeDiskCache(file: File, digest: String, json: String) {
         try {
@@ -247,50 +269,56 @@ internal object MapStyles {
             val request = Request.Builder().url(theme.url).cacheControl(policy).build()
             val call = factory.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
-                override fun onResponse(call: Call, response: Response) {
-                    try {
-                        val json = response.use {
-                            if (!it.isSuccessful) throw IOException("Map style HTTP ${it.code}")
-                            val body = it.body ?: throw IOException("Empty map style")
-                            // Enforce this limit on the decoded stream, including gzip responses.
-                            if (body.source().request(2L * 1024 * 1024)) throw IOException("Invalid map style")
-                            body.string()
+            call.enqueue(
+                object : Callback {
+                    override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
+
+                    override fun onResponse(call: Call, response: Response) {
+                        try {
+                            val json = response.use {
+                                if (!it.isSuccessful) throw IOException("Map style HTTP ${it.code}")
+                                val body = it.body ?: throw IOException("Empty map style")
+                                // Enforce this limit on the decoded stream, including gzip responses.
+                                if (body.source().request(2L * 1024 * 1024)) throw IOException("Invalid map style")
+                                body.string()
+                            }
+                            continuation.resume(json)
+                        } catch (e: IOException) {
+                            continuation.resumeWithException(e)
                         }
-                        continuation.resume(json)
-                    } catch (e: IOException) {
-                        continuation.resumeWithException(e)
                     }
-                }
-            })
+                },
+            )
         }
         return try {
             // A failed native style parse may involve a malformed cached response.
             read(if (fresh) CacheControl.FORCE_NETWORK else CacheControl.Builder().maxStale(12, TimeUnit.HOURS).build())
         } catch (e: IOException) {
             // Even after a long offline period the previously visited area should open.
-            try { read(CacheControl.FORCE_CACHE) } catch (_: IOException) { throw e }
+            try {
+                read(CacheControl.FORCE_CACHE)
+            } catch (_: IOException) {
+                throw e
+            }
         }
     }
 
     /**
-     * Put all overlays in the style before handing it to MapLibre. Replacing the style recreates
-     * every source as a unit, with the vehicle and location canvas independent of the swap.
+     * Put all overlays in the style before handing it to MapLibre. Replacing the style recreates every source as a
+     * unit, with the vehicle and location canvas independent of the swap.
      *
-     * For satellite, [beneath] is the light base style. Its layers go under the imagery unchanged
-     * (in the night palette if [darkBeneath]), with only its labels hidden. MapLibre keeps the
-     * shared vector tiles across a style swap and draws them with the layers they were last parsed
-     * for until they are parsed again. With the same layers in both styles, the map stays in place
-     * until imagery covers it, and on the way back its buildings and water are already there.
+     * For satellite, [beneath] is the light base style. Its layers go under the imagery unchanged (in the night palette
+     * if [darkBeneath]), with only its labels hidden. MapLibre keeps the shared vector tiles across a style swap and
+     * draws them with the layers they were last parsed for until they are parsed again. With the same layers in both
+     * styles, the map stays in place until imagery covers it, and on the way back its buildings and water are already
+     * there.
      */
     fun prepare(raw: String, theme: BaseMap, beneath: String? = null, darkBeneath: Boolean = false): String {
         val style = JSONObject(raw)
         require(style.getInt("version") == 8)
         listOf("center", "zoom", "bearing", "pitch").forEach { style.remove(it) }
         val sources = style.getJSONObject("sources")
-        val under = beneath?.takeIf { theme == BaseMap.AERIAL }?.let(::JSONObject)
-            ?.takeIf { it.getInt("version") == 8 }
+        val under = beneath?.takeIf { theme == BaseMap.AERIAL }?.let(::JSONObject)?.takeIf { it.getInt("version") == 8 }
         under?.getJSONObject("sources")?.let { extra ->
             for (id in extra.keys()) if (!sources.has(id)) sources.put(id, extra.get(id))
         }
@@ -302,31 +330,53 @@ internal object MapStyles {
             if (src.optString("url") != base + "tiles.json") continue
             src.remove("url")
             src.put("tiles", JSONArray().put(base + "{z}/{x}/{y}.pbf"))
-                .put("minzoom", 0).put("maxzoom", 14)
-                .put("bounds", JSONArray("[3.57,44.18,13.66,48.88]")).put("attribution", "© swisstopo")
+                .put("minzoom", 0)
+                .put("maxzoom", 14)
+                .put("bounds", JSONArray("[3.57,44.18,13.66,48.88]"))
+                .put("attribution", "© swisstopo")
         }
-        for (name in listOf(
-            ROUTE, TRAILS, PLACES, PLATFORMS, BOARD_PLATFORM, ROAD_PORTALS,
-            COMMUNITY_PINS, PIN_FEEDBACK, TRIP_PINS, SEARCH_PINS,
-        )) {
+        for (name in
+            listOf(
+                ROUTE,
+                TRAILS,
+                PLACES,
+                PLATFORMS,
+                BOARD_PLATFORM,
+                ROAD_PORTALS,
+                COMMUNITY_PINS,
+                PIN_FEEDBACK,
+                TRIP_PINS,
+                SEARCH_PINS,
+            )) {
             sources.put(name, JSONObject("""{"type":"geojson","data":{"type":"FeatureCollection","features":[]}}"""))
         }
         // ch.astra.wanderland, WMTS matrix set 3857_18. Inline XYZ tiles avoid any
         // metadata request while this optional layer is hidden. The service uses 256 px PNGs.
-        sources.put(HIKING, JSONObject("""
+        sources.put(
+            HIKING,
+            JSONObject(
+                """
             {"type":"raster","scheme":"xyz","tileSize":256,"minzoom":0,"maxzoom":18,
              "bounds":[5.140242,45.398181,11.47757,48.230651],"attribution":"$HIKING_CREDIT",
              "tiles":["https://wmts.geo.admin.ch/1.0.0/ch.astra.wanderland/default/current/3857/{z}/{x}/{y}.png"]}
-        """))
+        """,
+            ),
+        )
         val dark = theme == BaseMap.NIGHT
         // Android supports GPU hillshading of Terrarium DEMs, but has no style terrain mesh.
         // Do not request additional tiles for an aerial map, which has its own shadows.
         var addRelief = theme != BaseMap.AERIAL
-        if (addRelief) sources.put(RELIEF, JSONObject("""
+        if (addRelief)
+            sources.put(
+                RELIEF,
+                JSONObject(
+                    """
             {"type":"raster-dem","tiles":["https://tiles.mapterhorn.com/{z}/{x}/{y}.webp"],
              "encoding":"terrarium","tileSize":512,"maxzoom":13,
              "bounds":[4.5,44.9,12.2,48.6],"attribution":"$RELIEF_CREDIT"}
-        """))
+        """,
+                ),
+            )
         val baseLayers = style.getJSONArray("layers")
         val merged = JSONArray()
         if (under != null) {
@@ -377,27 +427,34 @@ internal object MapStyles {
         for (i in 0 until layers.length()) put(layers.getJSONObject(i))
     }
 
-    private fun reliefLayer(dark: Boolean) = JSONObject("""
+    private fun reliefLayer(dark: Boolean) =
+        JSONObject(
+            """
         {"id":"$RELIEF","type":"hillshade","source":"$RELIEF","layout":{"visibility":"none"},
          "paint":{"hillshade-illumination-anchor":"map","hillshade-exaggeration":0.38,
                   "hillshade-shadow-color":"${if (dark) "#000006" else "#554e49"}",
                   "hillshade-highlight-color":"${if (dark) "#55627e" else "#ffffff"}",
                   "hillshade-accent-color":"${if (dark) "#0b0f18" else "#625c52"}"}}
-    """)
+    """,
+        )
 
     // The swisstopo vector tiles carry individual render heights. Only extrude where supplied.
     // This layer is switched on for pitched cameras. The footprint map stays at ground level. Its colours are the
     // detailed buildings' far tone (CityLook), so the measured city and the blocks round it read as one.
-    private fun buildingsLayer(dark: Boolean) = JSONObject("""
+    private fun buildingsLayer(dark: Boolean) =
+        JSONObject(
+            """
         {"id":"$BUILDINGS","source":"base_v1.0.0","source-layer":"building","type":"fill-extrusion",
          "minzoom":14.3,"filter":["has","render_height"],"layout":{"visibility":"none"},
          "paint":{"fill-extrusion-color":"${if (dark) CityLook.BLOCK_NIGHT else CityLook.BLOCK_DAY}",
                   "fill-extrusion-height":["get","render_height"],
                   "fill-extrusion-base":["coalesce",["get","render_min_height"],0],
                   "fill-extrusion-opacity":${CityLook.BLOCK_OPACITY}}}
-    """)
+    """,
+        )
 
     private const val round = """"layout":{"line-cap":"round","line-join":"round"}"""
+
     private fun routeLines(dark: Boolean): String {
         val casing = if (dark) "#0b0d10" else "#ffffff"
         return """
@@ -581,10 +638,10 @@ private val hideAtNight = Regex("^(hillshade|scree|hachure|pattern_landcover|con
 
 /**
  * Provably zero-visual-diff layer cleanups for upstream vector styles:
- * 1) Tighten [minzoom]/[maxzoom] on fill and line layers whose opacity expression is identically 0 outside
- *    that range (MapLibre's RenderFillLayer and data-driven RenderLineLayer still emit alpha=0 drawables).
- * 2) Fold provably redundant match / zoom-clamped interpolate / step expressions so MapLibre avoids extra
- *    per-vertex data-driven VBOs and per-frame zoom re-evaluations.
+ * 1) Tighten [minzoom]/[maxzoom] on fill and line layers whose opacity expression is identically 0 outside that range
+ *    (MapLibre's RenderFillLayer and data-driven RenderLineLayer still emit alpha=0 drawables).
+ * 2) Fold provably redundant match / zoom-clamped interpolate / step expressions so MapLibre avoids extra per-vertex
+ *    data-driven VBOs and per-frame zoom re-evaluations.
  */
 private fun optimizeLayer(layer: JSONObject) {
     val layout = layer.optJSONObject("layout")
@@ -635,60 +692,70 @@ private fun tightenZoomFromOpacity(layer: JSONObject, opacity: Any?) {
     }
 }
 
-private fun extractZoomStops(v: Any?): List<Pair<Double, Any>>? = when (v) {
-    is JSONObject -> {
-        val raw = v.optJSONArray("stops") ?: return null
-        val out = ArrayList<Pair<Double, Any>>(raw.length())
-        for (i in 0 until raw.length()) {
-            val pair = raw.optJSONArray(i) ?: return null
-            if (pair.length() != 2) return null
-            val z = (pair.opt(0) as? Number)?.toDouble() ?: return null
-            out.add(z to pair.get(1))
+private fun extractZoomStops(v: Any?): List<Pair<Double, Any>>? =
+    when (v) {
+        is JSONObject -> {
+            val raw = v.optJSONArray("stops") ?: return null
+            val out = ArrayList<Pair<Double, Any>>(raw.length())
+            for (i in 0 until raw.length()) {
+                val pair = raw.optJSONArray(i) ?: return null
+                if (pair.length() != 2) return null
+                val z = (pair.opt(0) as? Number)?.toDouble() ?: return null
+                out.add(z to pair.get(1))
+            }
+            out
         }
-        out
-    }
-    is JSONArray -> {
-        if (v.length() < 7 || v.length() % 2 == 0 || v.optString(0) != "interpolate" || !isZoomCall(v.opt(2))) return null
-        val out = ArrayList<Pair<Double, Any>>((v.length() - 3) / 2)
-        var i = 3
-        while (i < v.length()) {
-            val z = (v.opt(i) as? Number)?.toDouble() ?: return null
-            out.add(z to v.get(i + 1))
-            i += 2
+        is JSONArray -> {
+            if (v.length() < 7 || v.length() % 2 == 0 || v.optString(0) != "interpolate" || !isZoomCall(v.opt(2)))
+                return null
+            val out = ArrayList<Pair<Double, Any>>((v.length() - 3) / 2)
+            var i = 3
+            while (i < v.length()) {
+                val z = (v.opt(i) as? Number)?.toDouble() ?: return null
+                out.add(z to v.get(i + 1))
+                i += 2
+            }
+            out
         }
-        out
+        else -> null
     }
-    else -> null
-}
 
 private fun isZoomCall(v: Any?): Boolean = v is JSONArray && v.length() == 1 && v.optString(0) == "zoom"
 
 private fun isGetClassCall(v: Any?): Boolean =
     v is JSONArray && v.length() == 2 && v.optString(0) == "get" && v.optString(1) == "class"
 
-private fun isAlwaysZero(v: Any?): Boolean = when (v) {
-    is Number -> v.toDouble() == 0.0
-    is JSONArray -> when (v.optString(0)) {
-        "match" -> v.length() >= 5 && v.length() % 2 == 1 && run {
-            var i = 3
-            while (i < v.length()) {
-                if (!isAlwaysZero(v.get(i))) return@run false
-                i += 2
+private fun isAlwaysZero(v: Any?): Boolean =
+    when (v) {
+        is Number -> v.toDouble() == 0.0
+        is JSONArray ->
+            when (v.optString(0)) {
+                "match" ->
+                    v.length() >= 5 &&
+                        v.length() % 2 == 1 &&
+                        run {
+                            var i = 3
+                            while (i < v.length()) {
+                                if (!isAlwaysZero(v.get(i))) return@run false
+                                i += 2
+                            }
+                            isAlwaysZero(v.get(v.length() - 1))
+                        }
+                "case" ->
+                    v.length() >= 4 &&
+                        v.length() % 2 == 0 &&
+                        run {
+                            var i = 2
+                            while (i < v.length() - 1) {
+                                if (!isAlwaysZero(v.get(i))) return@run false
+                                i += 2
+                            }
+                            isAlwaysZero(v.get(v.length() - 1))
+                        }
+                else -> false
             }
-            isAlwaysZero(v.get(v.length() - 1))
-        }
-        "case" -> v.length() >= 4 && v.length() % 2 == 0 && run {
-            var i = 2
-            while (i < v.length() - 1) {
-                if (!isAlwaysZero(v.get(i))) return@run false
-                i += 2
-            }
-            isAlwaysZero(v.get(v.length() - 1))
-        }
         else -> false
     }
-    else -> false
-}
 
 private fun extractAllowedClasses(filter: JSONArray?): Set<String>? {
     if (filter == null || filter.length() < 2) return null
@@ -709,7 +776,9 @@ private fun extractAllowedClasses(filter: JSONArray?): Set<String>? {
         }
         "all" -> {
             for (i in 1 until filter.length()) {
-                extractAllowedClasses(filter.optJSONArray(i))?.let { return it }
+                extractAllowedClasses(filter.optJSONArray(i))?.let {
+                    return it
+                }
             }
             null
         }
@@ -720,101 +789,115 @@ private fun extractAllowedClasses(filter: JSONArray?): Set<String>? {
 private fun simplifyExpression(v: Any, minZoom: Double?, maxZoom: Double?, allowedClasses: Set<String>?): Any {
     if (v !is JSONArray || v.length() == 0) return v
     when (v.optString(0)) {
-        "match" -> if (v.length() >= 5 && v.length() % 2 == 1) {
-            val input = v.get(1)
-            val fallback = simplifyExpression(v.get(v.length() - 1), minZoom, maxZoom, allowedClasses)
-            var allEqual = true
-            var changed = fallback !== v.get(v.length() - 1)
-            val outs = arrayOfNulls<Any>((v.length() - 3) / 2)
-            var idx = 0
-            var i = 2
-            while (i < v.length() - 1) {
-                val orig = v.get(i + 1)
-                val simp = simplifyExpression(orig, minZoom, maxZoom, allowedClasses)
-                if (simp !== orig) changed = true
-                if (!jsonEquals(simp, fallback)) allEqual = false
-                outs[idx++] = simp
-                i += 2
-            }
-            if (allEqual) return fallback
-            if (allowedClasses != null && isGetClassCall(input)) {
-                idx = 0
-                i = 2
+        "match" ->
+            if (v.length() >= 5 && v.length() % 2 == 1) {
+                val input = v.get(1)
+                val fallback = simplifyExpression(v.get(v.length() - 1), minZoom, maxZoom, allowedClasses)
+                var allEqual = true
+                var changed = fallback !== v.get(v.length() - 1)
+                val outs = arrayOfNulls<Any>((v.length() - 3) / 2)
+                var idx = 0
+                var i = 2
                 while (i < v.length() - 1) {
-                    val lbl = v.get(i)
-                    if (labelCoversAll(lbl, allowedClasses)) return outs[idx]!!
-                    if (labelIntersects(lbl, allowedClasses)) break
-                    idx++
+                    val orig = v.get(i + 1)
+                    val simp = simplifyExpression(orig, minZoom, maxZoom, allowedClasses)
+                    if (simp !== orig) changed = true
+                    if (!jsonEquals(simp, fallback)) allEqual = false
+                    outs[idx++] = simp
                     i += 2
                 }
-            }
-            if (!changed) return v
-            return JSONArray().apply {
-                put("match"); put(input)
-                var k = 0
-                var j = 2
-                while (j < v.length() - 1) {
-                    put(v.get(j)); put(outs[k++])
-                    j += 2
+                if (allEqual) return fallback
+                if (allowedClasses != null && isGetClassCall(input)) {
+                    idx = 0
+                    i = 2
+                    while (i < v.length() - 1) {
+                        val lbl = v.get(i)
+                        if (labelCoversAll(lbl, allowedClasses)) return outs[idx]!!
+                        if (labelIntersects(lbl, allowedClasses)) break
+                        idx++
+                        i += 2
+                    }
                 }
-                put(fallback)
+                if (!changed) return v
+                return JSONArray().apply {
+                    put("match")
+                    put(input)
+                    var k = 0
+                    var j = 2
+                    while (j < v.length() - 1) {
+                        put(v.get(j))
+                        put(outs[k++])
+                        j += 2
+                    }
+                    put(fallback)
+                }
             }
-        }
-        "interpolate" -> if (v.length() >= 5 && v.length() % 2 == 1 && isZoomCall(v.opt(2))) {
-            val count = (v.length() - 3) / 2
-            val zs = DoubleArray(count)
-            val outs = arrayOfNulls<Any>(count)
-            var changed = false
-            for (k in 0 until count) {
-                val z = (v.opt(3 + 2 * k) as? Number)?.toDouble() ?: return v
-                zs[k] = z
-                val orig = v.get(4 + 2 * k)
-                val simp = simplifyExpression(orig, minZoom, maxZoom, allowedClasses)
-                if (simp !== orig) changed = true
-                outs[k] = simp
-            }
-            if (count == 1) return outs[0]!!
-            var allEqual = true
-            for (k in 1 until count) if (!jsonEquals(outs[k], outs[0])) { allEqual = false; break }
-            if (allEqual) return outs[0]!!
-            if (minZoom != null && minZoom >= zs[count - 1]) return outs[count - 1]!!
-            if (maxZoom != null && maxZoom <= zs[0]) return outs[0]!!
-            if (!changed) return v
-            return JSONArray().apply {
-                put("interpolate"); put(v.get(1)); put(v.get(2))
+        "interpolate" ->
+            if (v.length() >= 5 && v.length() % 2 == 1 && isZoomCall(v.opt(2))) {
+                val count = (v.length() - 3) / 2
+                val zs = DoubleArray(count)
+                val outs = arrayOfNulls<Any>(count)
+                var changed = false
                 for (k in 0 until count) {
-                    put(v.get(3 + 2 * k)); put(outs[k])
+                    val z = (v.opt(3 + 2 * k) as? Number)?.toDouble() ?: return v
+                    zs[k] = z
+                    val orig = v.get(4 + 2 * k)
+                    val simp = simplifyExpression(orig, minZoom, maxZoom, allowedClasses)
+                    if (simp !== orig) changed = true
+                    outs[k] = simp
+                }
+                if (count == 1) return outs[0]!!
+                var allEqual = true
+                for (k in 1 until count) if (!jsonEquals(outs[k], outs[0])) {
+                    allEqual = false
+                    break
+                }
+                if (allEqual) return outs[0]!!
+                if (minZoom != null && minZoom >= zs[count - 1]) return outs[count - 1]!!
+                if (maxZoom != null && maxZoom <= zs[0]) return outs[0]!!
+                if (!changed) return v
+                return JSONArray().apply {
+                    put("interpolate")
+                    put(v.get(1))
+                    put(v.get(2))
+                    for (k in 0 until count) {
+                        put(v.get(3 + 2 * k))
+                        put(outs[k])
+                    }
                 }
             }
-        }
-        "step" -> if (v.length() >= 5 && v.length() % 2 == 1 && isZoomCall(v.opt(1))) {
-            val baseOrig = v.get(2)
-            val base = simplifyExpression(baseOrig, minZoom, maxZoom, allowedClasses)
-            val count = (v.length() - 3) / 2
-            val zs = DoubleArray(count)
-            val outs = arrayOfNulls<Any>(count)
-            var changed = base !== baseOrig
-            var allEqual = true
-            for (k in 0 until count) {
-                val z = (v.opt(3 + 2 * k) as? Number)?.toDouble() ?: return v
-                zs[k] = z
-                val orig = v.get(4 + 2 * k)
-                val simp = simplifyExpression(orig, minZoom, maxZoom, allowedClasses)
-                if (simp !== orig) changed = true
-                if (!jsonEquals(simp, base)) allEqual = false
-                outs[k] = simp
-            }
-            if (allEqual) return base
-            if (minZoom != null && minZoom >= zs[count - 1]) return outs[count - 1]!!
-            if (maxZoom != null && maxZoom <= zs[0]) return base
-            if (!changed) return v
-            return JSONArray().apply {
-                put("step"); put(v.get(1)); put(base)
+        "step" ->
+            if (v.length() >= 5 && v.length() % 2 == 1 && isZoomCall(v.opt(1))) {
+                val baseOrig = v.get(2)
+                val base = simplifyExpression(baseOrig, minZoom, maxZoom, allowedClasses)
+                val count = (v.length() - 3) / 2
+                val zs = DoubleArray(count)
+                val outs = arrayOfNulls<Any>(count)
+                var changed = base !== baseOrig
+                var allEqual = true
                 for (k in 0 until count) {
-                    put(v.get(3 + 2 * k)); put(outs[k])
+                    val z = (v.opt(3 + 2 * k) as? Number)?.toDouble() ?: return v
+                    zs[k] = z
+                    val orig = v.get(4 + 2 * k)
+                    val simp = simplifyExpression(orig, minZoom, maxZoom, allowedClasses)
+                    if (simp !== orig) changed = true
+                    if (!jsonEquals(simp, base)) allEqual = false
+                    outs[k] = simp
+                }
+                if (allEqual) return base
+                if (minZoom != null && minZoom >= zs[count - 1]) return outs[count - 1]!!
+                if (maxZoom != null && maxZoom <= zs[0]) return base
+                if (!changed) return v
+                return JSONArray().apply {
+                    put("step")
+                    put(v.get(1))
+                    put(base)
+                    for (k in 0 until count) {
+                        put(v.get(3 + 2 * k))
+                        put(outs[k])
+                    }
                 }
             }
-        }
     }
     var changed = false
     val copy = arrayOfNulls<Any>(v.length())
@@ -828,32 +911,45 @@ private fun simplifyExpression(v: Any, minZoom: Double?, maxZoom: Double?, allow
     return JSONArray().apply { for (item in copy) put(item) }
 }
 
-private fun labelCoversAll(label: Any?, allowed: Set<String>): Boolean = when (label) {
-    is String -> allowed.size == 1 && label in allowed
-    is JSONArray -> {
-        val covered = HashSet<String>(label.length())
-        for (i in 0 until label.length()) (label.opt(i) as? String)?.let(covered::add)
-        allowed.all { it in covered }
+private fun labelCoversAll(label: Any?, allowed: Set<String>): Boolean =
+    when (label) {
+        is String -> allowed.size == 1 && label in allowed
+        is JSONArray -> {
+            val covered = HashSet<String>(label.length())
+            for (i in 0 until label.length()) (label.opt(i) as? String)?.let(covered::add)
+            allowed.all { it in covered }
+        }
+        else -> false
     }
-    else -> false
-}
 
-private fun labelIntersects(label: Any?, allowed: Set<String>): Boolean = when (label) {
-    is String -> label in allowed
-    is JSONArray -> (0 until label.length()).any { (label.opt(it) as? String)?.let { s -> s in allowed } == true }
-    else -> false
-}
+private fun labelIntersects(label: Any?, allowed: Set<String>): Boolean =
+    when (label) {
+        is String -> label in allowed
+        is JSONArray -> (0 until label.length()).any { (label.opt(it) as? String)?.let { s -> s in allowed } == true }
+        else -> false
+    }
 
-private fun jsonEquals(a: Any?, b: Any?): Boolean = when {
-    a === b -> true
-    a is Number && b is Number -> a.toDouble() == b.toDouble()
-    a is JSONArray && b is JSONArray -> a.length() == b.length() && (0 until a.length()).all { jsonEquals(a.get(it), b.get(it)) }
-    a is JSONObject && b is JSONObject -> a.length() == b.length() && a.keys().asSequence().all { b.has(it) && jsonEquals(a.get(it), b.get(it)) }
-    else -> a == b
-}
+private fun jsonEquals(a: Any?, b: Any?): Boolean =
+    when {
+        a === b -> true
+        a is Number && b is Number -> a.toDouble() == b.toDouble()
+        a is JSONArray && b is JSONArray ->
+            a.length() == b.length() && (0 until a.length()).all { jsonEquals(a.get(it), b.get(it)) }
+        a is JSONObject && b is JSONObject ->
+            a.length() == b.length() && a.keys().asSequence().all { b.has(it) && jsonEquals(a.get(it), b.get(it)) }
+        else -> a == b
+    }
+
 private val roadFill = Regex("(^|_)fill$")
 private val roadCasing = Regex("road_casing|tunnel_road|pedestrian|footway|parking")
-private enum class Hue { GROUND, FILL, CASING, TEXT, HALO }
+
+private enum class Hue {
+    GROUND,
+    FILL,
+    CASING,
+    TEXT,
+    HALO,
+}
 
 private fun nightLayer(layer: JSONObject) {
     val id = layer.getString("id")
@@ -862,32 +958,38 @@ private fun nightLayer(layer: JSONObject) {
         return
     }
     val paint = layer.optJSONObject("paint") ?: return
-    val tone = when {
-        roadFill.containsMatchIn(id) && layer.optString("type") == "line" -> Hue.FILL
-        roadCasing.containsMatchIn(id) -> Hue.CASING
-        else -> Hue.GROUND
-    }
+    val tone =
+        when {
+            roadFill.containsMatchIn(id) && layer.optString("type") == "line" -> Hue.FILL
+            roadCasing.containsMatchIn(id) -> Hue.CASING
+            else -> Hue.GROUND
+        }
     for (key in paint.keys().asSequence().toList()) {
         if (!key.endsWith("-color")) continue
-        val role = when (key) {
-            "text-halo-color", "icon-halo-color" -> Hue.HALO
-            "text-color", "icon-color" -> Hue.TEXT
-            else -> tone
-        }
+        val role =
+            when (key) {
+                "text-halo-color",
+                "icon-halo-color" -> Hue.HALO
+                "text-color",
+                "icon-color" -> Hue.TEXT
+                else -> tone
+            }
         paint.put(key, remap(paint.get(key), role))
     }
     // The atlas uses white shields, so keep dark lettering on them.
     if (id == "road_number") paint.put("text-color", "#14161A").put("text-halo-width", 0)
 }
 
-private fun remap(v: Any, role: Hue): Any = when (v) {
-    is JSONArray -> v.apply { for (i in 0 until length()) put(i, remap(get(i), role)) }
-    is JSONObject -> v.apply { for (key in keys().asSequence().toList()) put(key, remap(get(key), role)) }
-    is String -> darkColor(v, role) ?: v
-    else -> v
-}
+private fun remap(v: Any, role: Hue): Any =
+    when (v) {
+        is JSONArray -> v.apply { for (i in 0 until length()) put(i, remap(get(i), role)) }
+        is JSONObject -> v.apply { for (key in keys().asSequence().toList()) put(key, remap(get(key), role)) }
+        is String -> darkColor(v, role) ?: v
+        else -> v
+    }
 
 private val cssArgs = Regex("[\\s,/]+")
+
 private fun darkColor(color: String, role: Hue): String? {
     val value = color.trim().lowercase()
     val h: Double
@@ -901,44 +1003,49 @@ private fun darkColor(color: String, role: Hue): String? {
         l = (parts.getOrNull(2)?.removeSuffix("%")?.toDoubleOrNull() ?: return null) / 100
         alpha = parts.getOrNull(3)?.toDoubleOrNull() ?: 1.0
     } else {
-        val rgb = when {
-            value.startsWith("#") -> {
-                val hex = value.drop(1).let { if (it.length in 3..4) it.map { ch -> "$ch$ch" }.joinToString("") else it }
-                if (hex.length != 6 && hex.length != 8) return null
-                val bytes = hex.chunked(2).map { (it.toIntOrNull(16) ?: return null) / 255.0 }
-                alpha = bytes.getOrNull(3) ?: 1.0
-                bytes
+        val rgb =
+            when {
+                value.startsWith("#") -> {
+                    val hex =
+                        value.drop(1).let { if (it.length in 3..4) it.map { ch -> "$ch$ch" }.joinToString("") else it }
+                    if (hex.length != 6 && hex.length != 8) return null
+                    val bytes = hex.chunked(2).map { (it.toIntOrNull(16) ?: return null) / 255.0 }
+                    alpha = bytes.getOrNull(3) ?: 1.0
+                    bytes
+                }
+                value.startsWith("rgb") -> {
+                    val parts = value.substringAfter('(').substringBefore(')').split(cssArgs)
+                    if (parts.size < 3) return null
+                    alpha = parts.getOrNull(3)?.toDoubleOrNull() ?: 1.0
+                    parts.take(3).map { (it.toDoubleOrNull() ?: return null) / 255 }
+                }
+                else -> return null
             }
-            value.startsWith("rgb") -> {
-                val parts = value.substringAfter('(').substringBefore(')').split(cssArgs)
-                if (parts.size < 3) return null
-                alpha = parts.getOrNull(3)?.toDoubleOrNull() ?: 1.0
-                parts.take(3).map { (it.toDoubleOrNull() ?: return null) / 255 }
-            }
-            else -> return null
-        }
         val (r, g, b) = rgb
         val hi = maxOf(r, g, b)
         val lo = minOf(r, g, b)
         val d = hi - lo
         l = (lo + hi) / 2
         s = if (d == 0.0) 0.0 else d / (1 - abs(2 * l - 1))
-        h = 60 * when {
-            d == 0.0 -> 0.0
-            hi == r -> (g - b) / d + if (g < b) 6 else 0
-            hi == g -> (b - r) / d + 2
-            else -> (r - g) / d + 4
-        }
+        h =
+            60 *
+                when {
+                    d == 0.0 -> 0.0
+                    hi == r -> (g - b) / d + if (g < b) 6 else 0
+                    hi == g -> (b - r) / d + 2
+                    else -> (r - g) / d + 4
+                }
     }
     val grey = s < 0.1
     val hue = if (grey || role == Hue.HALO) 222.0 else h
-    val (sat, light) = when (role) {
-        Hue.GROUND -> if (grey) 0.2 to 0.075 + (1 - l) * 0.5 else 0.55 * s to 0.08 + (1 - l) * 0.62
-        Hue.FILL -> (if (grey) 0.16 else s * 0.5) to 0.2 + l * 0.12
-        Hue.CASING -> (if (grey) 0.18 else s * 0.5) to 0.1 + (1 - l) * 0.12
-        Hue.TEXT -> (if (grey) 0.12 else s * 0.7) to min(0.86, 0.5 + (1 - l) * 0.4)
-        Hue.HALO -> 0.25 to 0.08
-    }
+    val (sat, light) =
+        when (role) {
+            Hue.GROUND -> if (grey) 0.2 to 0.075 + (1 - l) * 0.5 else 0.55 * s to 0.08 + (1 - l) * 0.62
+            Hue.FILL -> (if (grey) 0.16 else s * 0.5) to 0.2 + l * 0.12
+            Hue.CASING -> (if (grey) 0.18 else s * 0.5) to 0.1 + (1 - l) * 0.12
+            Hue.TEXT -> (if (grey) 0.12 else s * 0.7) to min(0.86, 0.5 + (1 - l) * 0.4)
+            Hue.HALO -> 0.25 to 0.08
+        }
     fun channel(n: Int): Int {
         val k = (n + hue / 30 + 12) % 12
         val adjusted = light - sat * min(light, 1 - light) * max(-1.0, minOf(k - 3, 9 - k, 1.0))

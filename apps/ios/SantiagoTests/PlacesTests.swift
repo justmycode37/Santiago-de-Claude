@@ -33,7 +33,12 @@ final class PlacesTests: XCTestCase {
     }
 
     func testBoxWithMargin() {
-        let b = GeoBox(center: .init(latitude: 46.9, longitude: 7.4), latitudeDelta: 0.04, longitudeDelta: 0.08, margin: 0.25)
+        let b = GeoBox(
+            center: .init(latitude: 46.9, longitude: 7.4),
+            latitudeDelta: 0.04,
+            longitudeDelta: 0.08,
+            margin: 0.25
+        )
         XCTAssertEqual(b.west, 7.4 - 0.06, accuracy: 1e-9)
         XCTAssertEqual(b.east, 7.4 + 0.06, accuracy: 1e-9)
         XCTAssertEqual(b.south, 46.9 - 0.03, accuracy: 1e-9)
@@ -66,18 +71,43 @@ final class PlacesTests: XCTestCase {
 
     /// Every damage of apps/web/tests/test_infra.mts: nothing of a file whose columns do not fit is used, and none stops the app.
     func testATileWhoseColumnsDoNotFitIsRefused() throws {
-        func rows(_ json: String) -> [PlaceRow]? { (try? JSONDecoder().decode(PlaceTileFile.self, from: Data(json.utf8)))?.rows() }
-        func file(x: String = "[7440000,10,10]", y: String = "[46950000,10,10]", c: String = "[3,2,0,1]", n: String = #"["A",0,0]"#,
-                  d: String = #"{"a":[[0,2],["Weg 1","Weg 2"]]}"#) -> String { #"{"v":"v1","x":\#(x),"y":\#(y),"c":\#(c),"n":\#(n),"d":\#(d)}"# }
+        func rows(_ json: String) -> [PlaceRow]? {
+            (try? JSONDecoder().decode(
+                PlaceTileFile.self,
+                from: Data(json.utf8)
+            ))?.rows()
+        }
+        func file(x: String = "[7440000,10,10]", y: String = "[46950000,10,10]", c: String = "[3,2,0,1]",
+                  n: String = #"["A",0,0]"#,
+                  d: String = #"{"a":[[0,2],["Weg 1","Weg 2"]]}"#)
+            -> String
+        {
+            #"{"v":"v1","x":\#(x),"y":\#(y),"c":\#(c),"n":\#(n),"d":\#(d)}"#
+        }
         let good = try XCTUnwrap(rows(file()))
         XCTAssertEqual(good.map(\.cat), [3, 3, 0])
         XCTAssertEqual(good.map { $0.details?.a }, ["Weg 1", nil, "Weg 2"])
         XCTAssertEqual(rows(file(x: "[]", y: "[]", c: "[]", n: "[]", d: "{}"))?.count, 0)
-        for bad in [file(x: "[7440000,10]"), file(y: "[46950000]"), file(n: "[0]"), file(c: "[3,2,0]"), file(c: "[3,2]"), file(c: "[3,4]"),
-                    file(c: "[3,2,0,0,1,1]"), file(c: "[3,-1,0,4]"), file(c: "[3,9223372036854775807]"), file(d: #"{"a":[[0,99],["x","y"]]}"#),
-                    file(d: #"{"a":[[0,0],["x","y"]]}"#), file(d: #"{"a":[[0,2],["x"]]}"#), file(d: #"{"a":[[-1],["x"]]}"#),
-                    file(d: #"{"a":[[1,9223372036854775807],["x","y"]]}"#), file(d: #"{"a":[[0]]}"#), file(d: "7"),
-                    file(x: "[9223372036854775807,9223372036854775807,1]"), #"{"v":"v1","rows":[[7.44,46.95,0,0]]}"#] {
+        for bad in [
+            file(x: "[7440000,10]"),
+            file(y: "[46950000]"),
+            file(n: "[0]"),
+            file(c: "[3,2,0]"),
+            file(c: "[3,2]"),
+            file(c: "[3,4]"),
+            file(c: "[3,2,0,0,1,1]"),
+            file(c: "[3,-1,0,4]"),
+            file(c: "[3,9223372036854775807]"),
+            file(d: #"{"a":[[0,99],["x","y"]]}"#),
+            file(d: #"{"a":[[0,0],["x","y"]]}"#),
+            file(d: #"{"a":[[0,2],["x"]]}"#),
+            file(d: #"{"a":[[-1],["x"]]}"#),
+            file(d: #"{"a":[[1,9223372036854775807],["x","y"]]}"#),
+            file(d: #"{"a":[[0]]}"#),
+            file(d: "7"),
+            file(x: "[9223372036854775807,9223372036854775807,1]"),
+            #"{"v":"v1","rows":[[7.44,46.95,0,0]]}"#
+        ] {
             XCTAssertNil(rows(bad), bad)
         }
     }
@@ -97,9 +127,19 @@ final class PlacesTests: XCTestCase {
 
     func testRankingPutsMajorPlacesAndNamedPlacesFirst() throws {
         let index = try PlaceParsing.index(Data(indexJSON.utf8))
-        let named = MapPlace(tile: "t", index: 0, row: PlaceRow(lon: 7, lat: 46, cat: 0, name: "A"), category: index.cats[0])
+        let named = MapPlace(
+            tile: "t",
+            index: 0,
+            row: PlaceRow(lon: 7, lat: 46, cat: 0, name: "A"),
+            category: index.cats[0]
+        )
         let unnamed = MapPlace(tile: "t", index: 1, row: PlaceRow(lon: 7, lat: 46, cat: 0), category: index.cats[0])
-        let bench = MapPlace(tile: "t", index: 2, row: PlaceRow(lon: 7, lat: 46, cat: 2, name: "B"), category: index.cats[2])
+        let bench = MapPlace(
+            tile: "t",
+            index: 2,
+            row: PlaceRow(lon: 7, lat: 46, cat: 2, name: "B"),
+            category: index.cats[2]
+        )
         XCTAssertLessThan(named.order, unnamed.order)
         XCTAssertLessThan(unnamed.order, bench.order)
     }
@@ -137,7 +177,11 @@ final class PlacesTests: XCTestCase {
         let wc = MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
         let sign = MapPlaceCategory(group: "transit", glyph: "sign", rank: 5, label: "Platform sector sign")
         let box = GeoBox(west: 7.40, south: 46.94, east: 7.42, north: 46.96)
-        let places = [place(0, lon: 7.41, lat: 46.95, cat: wc), place(1, lon: 7.30, lat: 46.95, cat: wc), place(2, lon: 7.411, lat: 46.9505, cat: sign)]
+        let places = [
+            place(0, lon: 7.41, lat: 46.95, cat: wc),
+            place(1, lon: 7.30, lat: 46.95, cat: wc),
+            place(2, lon: 7.411, lat: 46.9505, cat: sign)
+        ]
         XCTAssertEqual(PlaceLayout.select(places, in: box, groups: [.toilets, .transit], zoom: 18).map(\.id), ["t:0"])
         XCTAssertEqual(PlaceLayout.select(places, in: box, groups: [.water], zoom: 18), [])
     }
@@ -145,7 +189,12 @@ final class PlacesTests: XCTestCase {
     func testTheNumberOfIconsIsCapped() {
         let wc = MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
         let box = GeoBox(west: 7.0, south: 46.0, east: 7.1, north: 46.1)
-        let many = (0..<400).map { place($0, lon: 7.0 + Double($0 % 20) * 0.005, lat: 46.0 + Double($0 / 20) * 0.005, cat: wc) }
+        let many = (0 ..< 400).map { place(
+            $0,
+            lon: 7.0 + Double($0 % 20) * 0.005,
+            lat: 46.0 + Double($0 / 20) * 0.005,
+            cat: wc
+        ) }
         XCTAssertLessThanOrEqual(PlaceLayout.select(many, in: box, groups: [.toilets], zoom: 19, limit: 50).count, 50)
     }
 
@@ -154,7 +203,10 @@ final class PlacesTests: XCTestCase {
     func testToiletTags() {
         var x = MapPlaceDetails()
         x.f = "yes"; x.pr = "CHF 1.00"; x.tw = "yes"; x.e = 1; x.c = 1; x.k = "key"
-        XCTAssertEqual(PlaceCard.tags(x), ["Fee CHF 1.00", "Wheelchair toilet", "Eurokey", "Baby changing", "Key needed"])
+        XCTAssertEqual(
+            PlaceCard.tags(x),
+            ["Fee CHF 1.00", "Wheelchair toilet", "Eurokey", "Baby changing", "Key needed"]
+        )
         var free = MapPlaceDetails()
         free.f = "no"; free.w = "limited"
         XCTAssertEqual(PlaceCard.tags(free), ["Free", "Partly wheelchair accessible"])
@@ -165,18 +217,45 @@ final class PlacesTests: XCTestCase {
 
     private func card(_ x: MapPlaceDetails) -> AppPlace {
         MapPlace(tile: "t", index: 0, row: PlaceRow(lon: 7.44, lat: 46.95, cat: 0, name: "Bahnhof WC", details: x),
-                 category: MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")).appPlace(sources: ["OpenStreetMap", "Stadt Bern"])
+                 category: MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet"))
+            .appPlace(sources: [
+                "OpenStreetMap",
+                "Stadt Bern"
+            ])
     }
 
     func testTheCardSaysAllThatIsKnownOfAPlaceOnTheMap() {
         var x = MapPlaceDetails()
-        (x.a, x.h, x.p, x.u) = ("Neuengasse 15, 3011 Bern", "Mo-Fr 08:00-17:00", "+41 31 000 00 00;+41 79 1", "https://www.example.ch/page")
-        (x.f, x.pr, x.ft, x.w, x.tw, x.e, x.c, x.k) = ("yes", "CHF 1.00", "Free for customers.", "yes", "yes", 1, 1, "customers")
+        (x.a, x.h, x.p, x.u) = (
+            "Neuengasse 15, 3011 Bern",
+            "Mo-Fr 08:00-17:00",
+            "+41 31 000 00 00;+41 79 1",
+            "https://www.example.ch/page"
+        )
+        (x.f, x.pr, x.ft, x.w, x.tw, x.e, x.c, x.k) = (
+            "yes",
+            "CHF 1.00",
+            "Free for customers.",
+            "yes",
+            "yes",
+            1,
+            1,
+            "customers"
+        )
         (x.l, x.d, x.o, x.s) = ("-1", "Beside the lift", "Stadt Bern", 1)
         let info = card(x).info ?? [:], d = PlaceDetails.from(info: info)
-        XCTAssertEqual(d.facts, ["Fee CHF 1.00", "Wheelchair accessible", "Wheelchair toilet", "Eurokey", "Baby changing", "Customers only"])
-        XCTAssertEqual([d.fee, d.floor, d.about, d.runBy, d.source], ["Free for customers.", "−1", "Beside the lift", "Stadt Bern", "Stadt Bern"])
-        XCTAssertEqual([d.phone, d.website, d.weekLines.first], ["+41 31 000 00 00", "https://www.example.ch/page", "Monday: 08:00–17:00"])
+        XCTAssertEqual(
+            d.facts,
+            ["Fee CHF 1.00", "Wheelchair accessible", "Wheelchair toilet", "Eurokey", "Baby changing", "Customers only"]
+        )
+        XCTAssertEqual(
+            [d.fee, d.floor, d.about, d.runBy, d.source],
+            ["Free for customers.", "−1", "Beside the lift", "Stadt Bern", "Stadt Bern"]
+        )
+        XCTAssertEqual(
+            [d.phone, d.website, d.weekLines.first],
+            ["+41 31 000 00 00", "https://www.example.ch/page", "Monday: 08:00–17:00"]
+        )
         // every key it is given says something on the card; the address is the card's own (`PlaceCardInfo.address`)
         for key in info.keys where key != PlaceInfo.address {
             XCTAssertNotEqual(PlaceDetails.from(info: info.filter { $0.key != key }), d, "\(key) is not shown")
@@ -193,14 +272,30 @@ final class PlacesTests: XCTestCase {
             return d.facts.filter { $0 != "Eurokey" } + [d.fee]
         }
         // no more than the price and the key, which stand at the top
-        for words in ["Fr. 1.-- oder Eurokey", "Gebühr Fr. 1.-- oder Eurokey", "Gebühr Fr. 1.--.", "Fr. 1.-, mit Eurokey gratis", "Fr. 1.-, Eurokey Gratis", "Eurokey oder Fr. 1.--"] {
+        for words in [
+            "Fr. 1.-- oder Eurokey",
+            "Gebühr Fr. 1.-- oder Eurokey",
+            "Gebühr Fr. 1.--.",
+            "Fr. 1.-, mit Eurokey gratis",
+            "Fr. 1.-, Eurokey Gratis",
+            "Eurokey oder Fr. 1.--"
+        ] {
             XCTAssertEqual(said("yes", "CHF 1.00", words), ["Fee CHF 1.00", ""], words)
         }
         // more than that, or another price: the words of who runs it, and no price at the top
-        for words in ["Gebühr Fr. 1.--. Behinderten-WC nur mit Eurokey", "Gebühr Fr. 1.--. Pissoir gratis.", "Fr. 2.-- oder Eurokey", "Fr. 1.50 oder Eurokey"] {
+        for words in [
+            "Gebühr Fr. 1.--. Behinderten-WC nur mit Eurokey",
+            "Gebühr Fr. 1.--. Pissoir gratis.",
+            "Fr. 2.-- oder Eurokey",
+            "Fr. 1.50 oder Eurokey"
+        ] {
             XCTAssertEqual(said("yes", "CHF 1.00", words), [words], words)
         }
-        XCTAssertEqual(said("yes", "CHF 1.00", "Fr. 1.-- oder Eurokey", eurokey: false), ["Fr. 1.-- oder Eurokey"], "the key is said nowhere else")
+        XCTAssertEqual(
+            said("yes", "CHF 1.00", "Fr. 1.-- oder Eurokey", eurokey: false),
+            ["Fr. 1.-- oder Eurokey"],
+            "the key is said nowhere else"
+        )
         // no price in them: they add to the one at the top
         for words in ["Free for customers.", "Geöffnet 24h. Behinderten-WC ohne Eurokey von 06.00-22.00 Uhr."] {
             XCTAssertEqual(said("yes", "CHF 1.00", words), ["Fee CHF 1.00", words])
@@ -217,17 +312,28 @@ final class PlacesTests: XCTestCase {
             return PlaceDetails.from(info: card(x).info ?? [:]).about
         }
         let week = "Mo-Fr 08:00-17:00"
-        for words in ["Mo. - Fr. 08:00 - 17:00 Uhr", "Montag - Freitag, 08.00 Uhr - 12.00 Uhr, 13.00 Uhr - 17.00 Uhr", "Öffnungszeiten 05:00 – 21:30 Uhr"] {
+        for words in [
+            "Mo. - Fr. 08:00 - 17:00 Uhr",
+            "Montag - Freitag, 08.00 Uhr - 12.00 Uhr, 13.00 Uhr - 17.00 Uhr",
+            "Öffnungszeiten 05:00 – 21:30 Uhr"
+        ] {
             XCTAssertEqual(about(week, words), "", words)
             XCTAssertEqual(about(nil, words), words, "said nowhere else")
             XCTAssertEqual(about("Zeitweise öffentlich", words), words, "hours that cannot be read say something else")
             XCTAssertEqual(about(week, "Beim Empfang · \(words)"), "Beim Empfang")
         }
-        for words in ["Selbstbedienung. Ab 18.00 Uhr Zutritt nach Anruf.", "17.09.2005", "Mo-Fr"] { XCTAssertEqual(about(week, words), words) }
+        for words in ["Selbstbedienung. Ab 18.00 Uhr Zutritt nach Anruf.", "17.09.2005", "Mo-Fr"] { XCTAssertEqual(
+            about(week, words),
+            words
+        ) }
     }
 
     func testTheSignOfAFloor() {
-        XCTAssertEqual(["-1", "0", "-1;0;1", "-0.5", "0; -1", "", "0;-1;-2;-3;…"].map { PlaceNotes.floors($0, isRightToLeft: false) }, ["−1", "0", "−1, 0, 1", "−0.5", "0, −1", "", "0, −1, −2, −3, …"])
+        XCTAssertEqual(
+            ["-1", "0", "-1;0;1", "-0.5", "0; -1", "", "0;-1;-2;-3;…"]
+                .map { PlaceNotes.floors($0, isRightToLeft: false) },
+            ["−1", "0", "−1, 0, 1", "−0.5", "0, −1", "", "0, −1, −2, −3, …"]
+        )
         XCTAssertEqual(PlaceNotes.floors("-1", isRightToLeft: true), SignedNumber.kept("−1", isRightToLeft: true))
     }
 
@@ -242,7 +348,12 @@ final class PlacesTests: XCTestCase {
         let index = try PlaceParsing.index(Data(indexJSON.utf8))
         var d = MapPlaceDetails()
         d.h = "Mo-Fr 08:00-17:00"; d.p = "+41 31 000 00 00"; d.f = "no"
-        let p = MapPlace(tile: "3-49-371", index: 4, row: PlaceRow(lon: 7.44, lat: 46.95, cat: 0, name: "Bahnhof WC", details: d), category: index.cats[0])
+        let p = MapPlace(
+            tile: "3-49-371",
+            index: 4,
+            row: PlaceRow(lon: 7.44, lat: 46.95, cat: 0, name: "Bahnhof WC", details: d),
+            category: index.cats[0]
+        )
         let app = p.appPlace(sources: index.sources)
         XCTAssertEqual(app.name, "Bahnhof WC")
         XCTAssertEqual(app.subtitle, "Public toilet")
@@ -256,11 +367,22 @@ final class PlacesTests: XCTestCase {
 
     func testAnIndexWhoseNamesWouldLeaveTheCacheFolderIsRefused() throws {
         for name in ["163a0ab5d6", "3-47-369", "v1.2_b"] { XCTAssertTrue(PlaceParsing.isFileName(name), name) }
-        for name in ["", "..", ".hidden", "../../Documents", "a/b", "a\\b", "a b", "é", String(repeating: "a", count: 65)] {
+        for name in [
+            "",
+            "..",
+            ".hidden",
+            "../../Documents",
+            "a/b",
+            "a\\b",
+            "a b",
+            "é",
+            String(repeating: "a", count: 65)
+        ] {
             XCTAssertFalse(PlaceParsing.isFileName(name), name)
         }
         func index(version: String, tile: String) -> Data {
-            Data(#"{"generated":"g","version":"\#(version)","sources":[],"cats":[],"tiles":[["\#(tile)",7,46,8,47,1]]}"#.utf8)
+            Data(#"{"generated":"g","version":"\#(version)","sources":[],"cats":[],"tiles":[["\#(tile)",7,46,8,47,1]]}"#
+                .utf8)
         }
         XCTAssertNoThrow(try PlaceParsing.index(index(version: "abc", tile: "3-1-2")))
         XCTAssertThrowsError(try PlaceParsing.index(index(version: "../..", tile: "3-1-2")))
@@ -270,22 +392,33 @@ final class PlacesTests: XCTestCase {
 
     func testAnIndexWithARankThatIsNoneIsRefused() throws {
         func index(rank: String) -> Data {
-            Data(#"{"generated":"g","version":"v1","sources":[],"cats":[["rest","bench",\#(rank),"Bench"]],"tiles":[]}"#.utf8)
+            Data(#"{"generated":"g","version":"v1","sources":[],"cats":[["rest","bench",\#(rank),"Bench"]],"tiles":[]}"#
+                .utf8)
         }
         for rank in ["1", "5", "0", "1000"] { XCTAssertNoThrow(try PlaceParsing.index(index(rank: rank)), rank) }
-        for rank in ["\(Int.max)", "\(Int.min)", "-1", "1001"] { XCTAssertThrowsError(try PlaceParsing.index(index(rank: rank)), rank) }
+        for rank in ["\(Int.max)", "\(Int.min)", "-1", "1001"] { XCTAssertThrowsError(
+            try PlaceParsing.index(index(rank: rank)),
+            rank
+        ) }
     }
 
     /// A star saves a place: as the sign of a sight it was taken for that button.
     func testNoKindOfPlaceIsAStar() {
-        let signs = MapGroup.allCases.map { PlaceGlyph.symbol($0.glyph) } + [PlaceGlyph.symbol("star")] + KanteSearch.engineIcons.values.map(\.symbol) + SearchKind.allCases.map(\.icon.symbol)
+        let signs = MapGroup.allCases.map { PlaceGlyph.symbol($0.glyph) } + [PlaceGlyph.symbol("star")] + KanteSearch
+            .engineIcons.values.map(\.symbol) + SearchKind.allCases.map(\.icon.symbol)
         XCTAssertEqual(signs.filter { $0.hasPrefix("star") }, [])
         XCTAssertEqual(KanteSearch.engineIcon("sight").icon?.symbol, "binoculars")
     }
 
     /// "Events and places" is on and none is there: why, one reason at a time.
     func testWhyTheMapShowsNone() {
-        func hint(trip: Bool = false, hidden: [String] = MapGroup.defaultHidden, events: Bool = true, places: Bool = true, zoom: Double = 14) -> OverlayHint? {
+        func hint(
+            trip: Bool = false,
+            hidden: [String] = MapGroup.defaultHidden,
+            events: Bool = true,
+            places: Bool = true,
+            zoom: Double = 14
+        ) -> OverlayHint? {
             OverlayHint(showsTrip: trip, hidden: hidden, events: events, places: places, zoom: zoom)
         }
         let all = MapGroup.allCases.map(\.rawValue)

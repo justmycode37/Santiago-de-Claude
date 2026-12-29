@@ -5,8 +5,12 @@ nonisolated extension JourneyTimeline {
     /// It leads up or down inside a station that has a model: there the phone's sensors know the level better than GPS. (A change whose way is not known yet does, too: the platforms' own way is on its way.)
     var changesLevel: Bool {
         steps.contains { st in
-            guard st.isFoot, [st.prevRide.map { rides[$0].to.uic }, st.nextRide.map { rides[$0].from.uic }].contains(where: { $0.flatMap { Station3DCatalog.modelKey(for: $0) } != nil }) else { return false }
-            guard let l = st.parts?.levels.compactMap({ $0 }), let low = l.min(), let high = l.max() else { return st.kind == .change }
+            guard st.isFoot,
+                  [st.prevRide.map { rides[$0].to.uic }, st.nextRide.map { rides[$0].from.uic }]
+                      .contains(where: { $0.flatMap { Station3DCatalog.modelKey(for: $0) } != nil })
+            else { return false }
+            guard let l = st.parts?.levels.compactMap({ $0 }), let low = l.min(),
+                  let high = l.max() else { return st.kind == .change }
             return high - low > 0.5
         }
     }
@@ -49,12 +53,24 @@ nonisolated struct LevelStep: Sendable {
         if st.isFoot {
             guard let p = st.parts, let span = Self.span(of: p.coordinates, in: s) else { return nil }
             (line, self.span) = (p.coordinates, span)
-            way = LevelWay(line, levels: line.indices.map { n in (p.levels.indices.contains(n) ? p.levels[n] : nil).map { s.level(numbered: $0, at: p.coordinates[n]) } })
+            way = LevelWay(
+                line,
+                levels: line.indices.map { n in (p.levels.indices.contains(n) ? p.levels[n] : nil).map { s.level(
+                    numbered: $0,
+                    at: p.coordinates[n]
+                ) } }
+            )
             return
         }
         // (on the platform, before it comes; on the train there is nothing to look at but the way)
-        guard st.kind == .ride, !isAboard, let n = st.ride, case let r = t.rides[n], case let at = r.from.quay.pos.coordinate, StationLevels.key(uic: r.from.uic) == s.key || s.holds(at),
-              let l = s.level(of: r.line.mode, platform: r.from.quay.label, at: at, walk: Self.end(ofWalk: i - 1, t, in: s)) else { return nil }
+        guard st.kind == .ride, !isAboard, let n = st.ride, case let r = t.rides[n],
+              case let at = r.from.quay.pos.coordinate, StationLevels.key(uic: r.from.uic) == s.key || s.holds(at),
+              let l = s.level(
+                  of: r.line.mode,
+                  platform: r.from.quay.label,
+                  at: at,
+                  walk: Self.end(ofWalk: i - 1, t, in: s)
+              ) else { return nil }
         (level, place) = (l, at.isZeroCoordinate ? nil : at)
     }
 
@@ -62,27 +78,34 @@ nonisolated struct LevelStep: Sendable {
     private static func span(of line: [CLLocationCoordinate2D], in s: LevelScene) -> ClosedRange<Double>? {
         var m = 0.0, span: ClosedRange<Double>?
         for i in line.indices {
-            if i > 0 { m += OutsideModel.distanceM(line[i - 1], line[i]) }
-            if s.holds(line[i]) { span = (span?.lowerBound ?? m)...m }
+            if i > 0 { m += GuidanceMath.distance(line[i - 1], line[i]) }
+            if s.holds(line[i]) { span = (span?.lowerBound ?? m) ... m }
         }
         return span
     }
     /// The level a walk ends on, if that is at this station.
     private static func end(ofWalk i: Int, _ t: JourneyTimeline, in s: LevelScene) -> Double? {
-        guard t.steps.indices.contains(i), t.steps[i].isFoot, let p = t.steps[i].parts, let at = p.coordinates.last, s.holds(at), let l = p.levels.last ?? nil else { return nil }
+        guard t.steps.indices.contains(i), t.steps[i].isFoot, let p = t.steps[i].parts, let at = p.coordinates.last,
+              s.holds(at), let l = p.levels.last ?? nil else { return nil }
         return s.level(numbered: l, at: at)
     }
 
     /// How far along its walk they are.
     /// - Parameter at: where they are on the journey
-    private func metres(_ at: StepPlace?) -> Double { max(0, (at.flatMap { $0.i == step ? $0.kmIn * 1000 : nil } ?? 0) - before) }
+    private func metres(_ at: StepPlace?) -> Double {
+        max(
+            0,
+            (at.flatMap { $0.i == step ? $0.kmIn * 1000 : nil } ?? 0) - before
+        )
+    }
 
     /// For the level that is shown. nil: they are not at the station yet, or have left it.
     func play(at: StepPlace?) -> LevelGuide.Play? {
         guard isFollowed else { return .init(step: -1 - step, way: way) }
         guard let way, let span else { return .init(step: step, level: level) }
         let m = metres(at)
-        guard m > span.lowerBound - Self.ahead, m < span.upperBound + Self.after || span.upperBound - span.lowerBound < 1 else { return nil }
+        guard m > span.lowerBound - Self.ahead,
+              m < span.upperBound + Self.after || span.upperBound - span.lowerBound < 1 else { return nil }
         return .init(step: step, way: way, metres: m)
     }
 
@@ -91,7 +114,11 @@ nonisolated struct LevelStep: Sendable {
         guard isFollowed else { return nil }
         if let way, line.count > 1 {
             let m = metres(at)
-            return .init(key: "walk \(step)", level: way.level(at: m), place: LiveGeo.pointAt(line, LiveGeo.cumKm(line), km: m / 1000))
+            return .init(
+                key: "walk \(step)",
+                level: way.level(at: m),
+                place: LiveGeo.pointAt(line, LiveGeo.cumKm(line), km: m / 1000)
+            )
         }
         guard let level, let place else { return nil }
         return .init(key: "wait \(step)", level: level, place: place, isWaiting: true)

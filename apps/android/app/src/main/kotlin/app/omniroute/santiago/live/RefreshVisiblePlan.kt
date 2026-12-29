@@ -23,9 +23,9 @@ internal const val PLAN_REFRESH_INTERVAL_MS = 30_000L
 internal const val PLAN_REFRESH_MAX_BACKOFF_MS = 120_000L
 
 /**
- * Polls live timetable updates only while a route is available. Going offline cancels any
- * in-flight fan-out immediately; reconnecting forces a fresh read; repeated online failures
- * back off exponentially with jitter instead of hammering up to 16 RPCs every 30 s.
+ * Polls live timetable updates only while a route is available. Going offline cancels any in-flight fan-out
+ * immediately; reconnecting forces a fresh read; repeated online failures back off exponentially with jitter instead of
+ * hammering up to 16 RPCs every 30 s.
  */
 internal suspend fun runVisiblePlanRefresh(
     online: Flow<Boolean>,
@@ -46,14 +46,15 @@ internal suspend fun runVisiblePlanRefresh(
         while (currentCoroutineContext().isActive) {
             val ok = refresh(force)
             force = false
-            val waitMs = if (ok) {
-                failures = 0
-                intervalMs
-            } else {
-                val ms = backoffWithJitterMs(failures, intervalMs, maxBackoffMs, randomUnit = randomUnit)
-                failures = (failures + 1).coerceAtMost(4)
-                ms
-            }
+            val waitMs =
+                if (ok) {
+                    failures = 0
+                    intervalMs
+                } else {
+                    val ms = backoffWithJitterMs(failures, intervalMs, maxBackoffMs, randomUnit = randomUnit)
+                    failures = (failures + 1).coerceAtMost(4)
+                    ms
+                }
             delay(waitMs)
         }
     }

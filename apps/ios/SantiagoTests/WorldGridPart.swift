@@ -14,14 +14,22 @@ final class GridPart: WorldPart, WorldGround {
     var pictures = GroundPictures.all, isAtWork = false
     var hasPost = true
 
-    init(_ middle: CLLocationCoordinate2D, height: Double = 0, heights: (@Sendable (CLLocationCoordinate2D) -> Double?)? = nil) {
+    init(
+        _ middle: CLLocationCoordinate2D,
+        height: Double = 0,
+        heights: (@Sendable (CLLocationCoordinate2D) -> Double?)? = nil
+    ) {
         (self.middle, level, self.heights) = (LocalFrame(middle), height, WorldHeights(heights ?? { _ in height }))
     }
 
-    func height(at p: CLLocationCoordinate2D) -> Double? { level }
+    func height(at p: CLLocationCoordinate2D) -> Double? {
+        level
+    }
     /// How far off it may be at a place; nil: nowhere.
     var isOff: ((CLLocationCoordinate2D) -> Double)?
-    func off(at p: CLLocationCoordinate2D) -> Double? { isOff?(p) ?? 0 }
+    func off(at p: CLLocationCoordinate2D) -> Double? {
+        isOff?(p) ?? 0
+    }
     var version: Int { 0 }
     func bind(_ encoder: any MTLRenderCommandEncoder) {}
 
@@ -31,7 +39,9 @@ final class GridPart: WorldPart, WorldGround {
         post = try await gpu.pipeline(l, "postVertex", "postFragment")
     }
 
-    func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool { false }
+    func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
+        false
+    }
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
         guard pass == .solid, let plane, let post else { return }

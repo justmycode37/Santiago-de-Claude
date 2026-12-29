@@ -10,32 +10,65 @@ class StationSceneTest {
     private val bern = StationFrame(7.4391, 46.9488)
 
     // A 10 m floor at ground level with a wall going down to -5 m on its south side.
-    private val vertices = floatArrayOf(
-        0f, 0f, 0f, 10f, 0f, 0f, 10f, 10f, 0f, 0f, 10f, 0f,
-        0f, 0f, -5f, 10f, 0f, -5f,
-    )
+    private val vertices =
+        floatArrayOf(
+            0f,
+            0f,
+            0f,
+            10f,
+            0f,
+            0f,
+            10f,
+            10f,
+            0f,
+            0f,
+            10f,
+            0f,
+            0f,
+            0f,
+            -5f,
+            10f,
+            0f,
+            -5f,
+        )
 
-    private fun mesh() = StationMesh(
-        key = "test", frame = bern, vertices = vertices,
-        // (the underground face comes first, as StationMeshBuilder leaves them)
-        triangles = intArrayOf(4, 5, 1, 0, 1, 2, 0, 2, 3),
-        shades = intArrayOf(7, 3, 5),
-        outlines = intArrayOf(0, 1, 1, 2, 2, 3),
-        creases = IntArray(0),
-        plates = listOf(FloorPlate(-5.0, listOf(intArrayOf(4, 5, 1, 0))), FloorPlate(0.0, listOf(intArrayOf(0, 1, 2, 3)))),
-        links = IntArray(0), walls = IntArray(0), roofSamples = emptyList(), credits = emptyList(), profile = null,
-        underTriangles = 3,
-        columns = intArrayOf(4, 0, 1, 2), underColumns = 2,
-        veil = listOf(listOf(intArrayOf(0, 1, 2, 3))),
-    )
+    private fun mesh() =
+        StationMesh(
+            key = "test",
+            frame = bern,
+            vertices = vertices,
+            // (the underground face comes first, as StationMeshBuilder leaves them)
+            triangles = intArrayOf(4, 5, 1, 0, 1, 2, 0, 2, 3),
+            shades = intArrayOf(7, 3, 5),
+            outlines = intArrayOf(0, 1, 1, 2, 2, 3),
+            creases = IntArray(0),
+            plates =
+                listOf(
+                    FloorPlate(-5.0, listOf(intArrayOf(4, 5, 1, 0))),
+                    FloorPlate(0.0, listOf(intArrayOf(0, 1, 2, 3))),
+                ),
+            links = IntArray(0),
+            walls = IntArray(0),
+            roofSamples = emptyList(),
+            credits = emptyList(),
+            profile = null,
+            underTriangles = 3,
+            columns = intArrayOf(4, 0, 1, 2),
+            underColumns = 2,
+            veil = listOf(listOf(intArrayOf(0, 1, 2, 3))),
+        )
 
     private fun point(i: Int) = floatArrayOf(vertices[3 * i], vertices[3 * i + 1], vertices[3 * i + 2])
+
     private fun segment(strokes: FloatArray, index: Int) =
         strokes.copyOfRange(index * StationBuffers.STROKE_STRIDE, (index + 1) * StationBuffers.STROKE_STRIDE)
-    private fun range(layout: StationLayout, pass: Int, kind: Int) =
-        layout.strokes[(pass * StationBuffers.KINDS + kind) * 2] to layout.strokes[(pass * StationBuffers.KINDS + kind) * 2 + 1]
 
-    @Test fun glassIsUnweldedWithItsShadeAndDrawnBackToFrontWithinAPass() {
+    private fun range(layout: StationLayout, pass: Int, kind: Int) =
+        layout.strokes[(pass * StationBuffers.KINDS + kind) * 2] to
+            layout.strokes[(pass * StationBuffers.KINDS + kind) * 2 + 1]
+
+    @Test
+    fun glassIsUnweldedWithItsShadeAndDrawnBackToFrontWithinAPass() {
         val b = StationBuffers.of(mesh())
         assertEquals(9, b.layout.glassCorners)
         assertEquals(3, b.layout.underGlass)
@@ -51,7 +84,8 @@ class StationSceneTest {
         assertArrayEquals(point(2) + 3f, corner(8), 0f)
     }
 
-    @Test fun aSegmentKnowsThePointsBeforeAndAfterItAlongItsChain() {
+    @Test
+    fun aSegmentKnowsThePointsBeforeAndAfterItAlongItsChain() {
         val b = StationBuffers.of(mesh())
         val (noneUnder, countUnder) = range(b.layout, 0, StationBuffers.SHELL)
         assertEquals(0, countUnder)
@@ -64,7 +98,8 @@ class StationSceneTest {
         assertArrayEquals(point(1) + point(2) + point(3) + point(3), segment(b.strokes, first + 2), 0f)
     }
 
-    @Test fun linesAreSplitIntoUndergroundAndAboveByKind() {
+    @Test
+    fun linesAreSplitIntoUndergroundAndAboveByKind() {
         val b = StationBuffers.of(mesh())
         val (underFirst, underCount) = range(b.layout, 0, StationBuffers.COLUMN)
         val (aboveFirst, aboveCount) = range(b.layout, 1, StationBuffers.COLUMN)
@@ -85,29 +120,50 @@ class StationSceneTest {
         assertEquals(b.strokes.size / StationBuffers.STROKE_STRIDE, 1 + 4 + 1 + 4 + 3)
     }
 
-    @Test fun floorsAndTheVeilAreFansForAnEvenOddFill() {
+    @Test
+    fun floorsAndTheVeilAreFansForAnEvenOddFill() {
         val b = StationBuffers.of(mesh())
         // Two plates and one veil band, a quad each: two triangles, six corners.
         assertArrayEquals(intArrayOf(0, 6, 1, 6, 6, 0), b.layout.plates)
         assertArrayEquals(intArrayOf(12, 6), b.layout.veil)
         assertEquals(18 * 3, b.fills.size)
         // The first plate's fan turns round its first corner.
-        assertArrayEquals(point(4) + point(5) + point(1) + point(4) + point(1) + point(0), b.fills.copyOfRange(0, 18), 0f)
+        assertArrayEquals(
+            point(4) + point(5) + point(1) + point(4) + point(1) + point(0),
+            b.fills.copyOfRange(0, 18),
+            0f,
+        )
     }
 
-    @Test fun theBoxHoldsEveryVertex() {
+    @Test
+    fun theBoxHoldsEveryVertex() {
         val b = StationBuffers.of(mesh())
         assertArrayEquals(floatArrayOf(0f, 0f, -5f, 10f, 10f, 0f), b.layout.box, 0f)
-        val empty = StationBuffers.of(
-            StationMesh("empty", bern, FloatArray(0), IntArray(0), IntArray(0), IntArray(0), IntArray(0), emptyList(),
-                IntArray(0), IntArray(0), emptyList(), emptyList(), null),
-        )
+        val empty =
+            StationBuffers.of(
+                StationMesh(
+                    "empty",
+                    bern,
+                    FloatArray(0),
+                    IntArray(0),
+                    IntArray(0),
+                    IntArray(0),
+                    IntArray(0),
+                    emptyList(),
+                    IntArray(0),
+                    IntArray(0),
+                    emptyList(),
+                    emptyList(),
+                    null,
+                ),
+            )
         assertEquals(0, empty.layout.glassCorners)
         assertArrayEquals(FloatArray(6), empty.layout.box, 0f)
         assertEquals(0, empty.strokes.size)
     }
 
-    @Test fun aPolylinesJointsSeeBothNeighbours() {
+    @Test
+    fun aPolylinesJointsSeeBothNeighbours() {
         val path = StrokePath()
         path.moveTo(0f, 0f)
         path.lineTo(10f, 0f)
@@ -120,18 +176,27 @@ class StationSceneTest {
         assertArrayEquals(floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 10f, 0f, 0f, 10f, 10f, 0f), f.copyOfRange(0, 12), 0f)
         assertArrayEquals(floatArrayOf(0f, 0f, 0f, 10f, 0f, 0f, 10f, 10f, 0f, 10f, 10f, 0f), f.copyOfRange(12, 24), 0f)
         // A new polyline starts without a neighbour.
-        assertArrayEquals(floatArrayOf(50f, 50f, 0f, 50f, 50f, 0f, 60f, 50f, 0f, 60f, 50f, 0f), f.copyOfRange(24, 36), 0f)
+        assertArrayEquals(
+            floatArrayOf(50f, 50f, 0f, 50f, 50f, 0f, 60f, 50f, 0f, 60f, 50f, 0f),
+            f.copyOfRange(24, 36),
+            0f,
+        )
         path.clear()
         assertEquals(0, path.segments)
     }
 
-    @Test fun theRaisedWalkIsSplitAtTheGroundAndSkipsWhatIsBehindTheEye() {
+    @Test
+    fun theRaisedWalkIsSplitAtTheGroundAndSkipsWhatIsBehindTheEye() {
         // Along a platform, down a stair into the underpass, and on below ground.
-        val walk = StationWalk(
-            bern, 0, 4,
-            floatArrayOf(0f, 0f, 0f, 20f, 0f, 0f, 40f, 0f, -4f, 60f, 0f, -4f, 80f, 0f, -4f),
-            booleanArrayOf(false, true, false, false), 1.0,
-        )
+        val walk =
+            StationWalk(
+                bern,
+                0,
+                4,
+                floatArrayOf(0f, 0f, 0f, 20f, 0f, 0f, 40f, 0f, -4f, 60f, 0f, -4f, 80f, 0f, -4f),
+                booleanArrayOf(false, true, false, false),
+                1.0,
+            )
         val xy = floatArrayOf(100f, 500f, 200f, 500f, 300f, 500f, 400f, 500f, 500f, 500f)
         val strokes = WalkStrokes()
         strokes.build(walk, xy, IntArray(5), dp = 2f, zoom = 18.0)
@@ -158,7 +223,8 @@ class StationSceneTest {
         assertEquals(0, strokes.arrows.segments)
     }
 
-    @Test fun visibilityCheckSkipsOffscreenAndZeroArrivalStationsWhilePreservingFadeRepaints() {
+    @Test
+    fun visibilityCheckSkipsOffscreenAndZeroArrivalStationsWhilePreservingFadeRepaints() {
         val entry = StationEntry(mesh())
         val fades = StationFades()
         val range = DoubleArray(2)
@@ -170,12 +236,25 @@ class StationSceneTest {
             val cy = (0.5 - cityMercY(lat) / (2 * Math.PI * 6_378_137.0)) * size
             val s = 1.0 / 500.0
             // Column-major: clip.x = (x - cx)*s, clip.y = -(y - cy)*s, clip.w = 1000.0
-            val proj = doubleArrayOf(
-                s * 1000.0, 0.0, 0.0, 0.0,
-                0.0, -s * 1000.0, 0.0, 0.0,
-                0.0, 0.0, 0.0, 0.0,
-                -cx * s * 1000.0, cy * s * 1000.0, 0.0, 1000.0,
-            )
+            val proj =
+                doubleArrayOf(
+                    s * 1000.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    -s * 1000.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    -cx * s * 1000.0,
+                    cy * s * 1000.0,
+                    0.0,
+                    1000.0,
+                )
             return CityView().apply { set(proj, 0, lon, lat, zoom, tilt, 1000.0, 0.6435) }
         }
         val onBern = viewAt(bern.longitude, bern.latitude)
@@ -193,7 +272,8 @@ class StationSceneTest {
         assertEquals(0, checkStationVisibility(arriving, onZurich, 1000L, false, true, fades, range))
     }
 
-    @Test fun thinStrokesSkipFullyDiscardedCorePasses() {
+    @Test
+    fun thinStrokesSkipFullyDiscardedCorePasses() {
         // Sub-pixel stroke cannot reach core 0.999 (max cover <= widthPx), only 0.5 and 0.004.
         assertTrue(!strokeCoreNeeded(0.8f, 0.999f))
         assertTrue(strokeCoreNeeded(0.8f, 0.5f))

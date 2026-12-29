@@ -57,7 +57,9 @@ nonisolated extension StationRouter {
         return (time, extra)
     }
 
-    static func changesLevel(_ P: Prepared, _ e: Int) -> Bool { abs(P.dz[e]) > 0.5 || P.kind[e] == LIFT }
+    static func changesLevel(_ P: Prepared, _ e: Int) -> Bool {
+        abs(P.dz[e]) > 0.5 || P.kind[e] == LIFT
+    }
 
     /// One search.
     final class Query {
@@ -69,7 +71,8 @@ nonisolated extension StationRouter {
         let B: Int
         let SN: Int
         let TN: Int
-        var vF: [Int] = [], vT: [Int] = [], vE: [Int] = [], vS0: [Double] = [], vS1: [Double] = [], vCs: [Int] = [], vCd: [Int] = []
+        var vF: [Int] = [], vT: [Int] = [], vE: [Int] = [], vS0: [Double] = [], vS1: [Double] = [], vCs: [Int] = [],
+            vCd: [Int] = []
         var extraOut: [Int: [Int]] = [:], extraIn: [Int: [Int]] = [:]
         var sOut: [Int] = [], tIn: [Int] = []
         var nA = 0
@@ -82,7 +85,7 @@ nonisolated extension StationRouter {
             self.P = P; self.S = S; self.closed = closed; self.src = src; self.dst = dst
             B = 2 * P.E; SN = P.N; TN = P.N + 1
             bCost = .init(repeating: 0, count: B); bTime = .init(repeating: 0, count: B)
-            for e in 0..<P.E where P.ok[e] {
+            for e in 0 ..< P.E where P.ok[e] {
                 let f = StationRouter.edgeCost(P, e, true, S), r = StationRouter.edgeCost(P, e, false, S)
                 bTime[2 * e] = f.0; bCost[2 * e] = f.0 + f.1
                 bTime[2 * e + 1] = r.0; bCost[2 * e + 1] = r.0 + r.1
@@ -115,13 +118,27 @@ nonisolated extension StationRouter {
             if to == TN { tIn.append(id) } else { extraIn[to, default: []].append(id) }
         }
 
-        func edge(_ id: Int) -> Int { id < B ? id >> 1 : vE[id - B] }
-        func fwd(_ id: Int) -> Bool { id < B ? (id & 1) == 0 : vS1[id - B] >= vS0[id - B] }
-        func frac(_ id: Int) -> Double { id < B ? 1 : abs(vS1[id - B] - vS0[id - B]) }
-        func to(_ id: Int) -> Int { id < B ? ((id & 1) != 0 ? P.EA[id >> 1] : P.EB[id >> 1]) : vT[id - B] }
-        func from(_ id: Int) -> Int { id < B ? ((id & 1) != 0 ? P.EB[id >> 1] : P.EA[id >> 1]) : vF[id - B] }
-        func kind(_ id: Int) -> UInt8 { let e = edge(id); return e < 0 ? NONE : P.kind[e] }
-        func usable(_ id: Int) -> Bool { let e = edge(id); return !(e >= 0 && (closed?[e] ?? false)) }
+        func edge(_ id: Int) -> Int {
+            id < B ? id >> 1 : vE[id - B]
+        }
+        func fwd(_ id: Int) -> Bool {
+            id < B ? (id & 1) == 0 : vS1[id - B] >= vS0[id - B]
+        }
+        func frac(_ id: Int) -> Double {
+            id < B ? 1 : abs(vS1[id - B] - vS0[id - B])
+        }
+        func to(_ id: Int) -> Int {
+            id < B ? ((id & 1) != 0 ? P.EA[id >> 1] : P.EB[id >> 1]) : vT[id - B]
+        }
+        func from(_ id: Int) -> Int {
+            id < B ? ((id & 1) != 0 ? P.EB[id >> 1] : P.EA[id >> 1]) : vF[id - B]
+        }
+        func kind(_ id: Int) -> UInt8 {
+            let e = edge(id); return e < 0 ? NONE : P.kind[e]
+        }
+        func usable(_ id: Int) -> Bool {
+            let e = edge(id); return !(e >= 0 && (closed?[e] ?? false))
+        }
         func cost(_ id: Int) -> Double {
             if id < B { return bCost[id] }
             let e = vE[id - B]
@@ -137,8 +154,12 @@ nonisolated extension StationRouter {
             if e < 0 || P.L[e] * frac(id) < 0.3 { return .nan }
             return fwd(id) ? P.hd[e] : P.hd[e] + .pi
         }
-        func mask(_ id: Int) -> UInt8 { let e = edge(id); return e < 0 ? 0 : P.vmask[e] }
-        private func tmask(_ id: Int) -> UInt8 { let e = edge(id); return e < 0 ? 0 : P.tmask[e] }
+        func mask(_ id: Int) -> UInt8 {
+            let e = edge(id); return e < 0 ? 0 : P.vmask[e]
+        }
+        private func tmask(_ id: Int) -> UInt8 {
+            let e = edge(id); return e < 0 ? 0 : P.tmask[e]
+        }
         private func runKind(_ id: Int) -> UInt8 {
             let k = kind(id)
             return k == WALK && (tmask(id) & V_STAIRS) != 0 ? STAIRS : k
@@ -182,8 +203,12 @@ nonisolated extension StationRouter {
             return eb >= 0 && eb == ea && fwd(b) != fwd(a)
         }
 
-        func outsOf(_ v: Int) -> [Int] { (v < P.N ? P.outs[v] : []) + (extraOut[v] ?? []) }
-        func insOf(_ v: Int) -> [Int] { (v < P.N ? P.ins[v] : []) + (extraIn[v] ?? []) }
+        func outsOf(_ v: Int) -> [Int] {
+            (v < P.N ? P.outs[v] : []) + (extraOut[v] ?? [])
+        }
+        func insOf(_ v: Int) -> [Int] {
+            (v < P.N ? P.ins[v] : []) + (extraIn[v] ?? [])
+        }
     }
 
     /// A min-heap of ids by cost.
@@ -324,7 +349,11 @@ nonisolated extension StationRouter {
             if Q.vE[j] >= 0 { return pointOn(Q.vE[j], Q.vS1[j]) }
             return Q.vT[j] == Q.TN ? Q.dst[Q.vCd[j]].point : P.nodes[Q.vT[j]]
         }
-        func same(_ p: XYL, _ q: XYL) -> Bool { abs(p.x - q.x) < 1e-6 && abs(p.y - q.y) < 1e-6 && abs(p.level - q.level) < 1e-6 }
+        func same(_ p: XYL,
+                  _ q: XYL) -> Bool
+        {
+            abs(p.x - q.x) < 1e-6 && abs(p.y - q.y) < 1e-6 && abs(p.level - q.level) < 1e-6
+        }
         var pts: [XYL] = [], segs: [Seg] = [], nodesOut: [Int] = []
         var used: UInt8 = 0
         var pending = 0.0
@@ -342,8 +371,18 @@ nonisolated extension StationRouter {
             let dzs = P.zf(p1.level) - P.zf(p0.level)
             let flat = e >= 0 ? P.L[e] * Q.frac(a) : hl
             let len = k == LIFT ? 0 : (k == WALK && abs(dzs) < 0.05) ? flat : hypot(flat, dzs)
-            segs.append(Seg(kind: kindNames[Int(k == NONE ? WALK : k)], edge: e, len: len, hlen: hl, time: t + pending, dz: dzs,
-                            l0: p0.level, l1: p1.level, outdoor: e >= 0 ? P.outdoor[e] : false, warn: (Q.mask(a) & Q.S.active) != 0))
+            segs.append(Seg(
+                kind: kindNames[Int(k == NONE ? WALK : k)],
+                edge: e,
+                len: len,
+                hlen: hl,
+                time: t + pending,
+                dz: dzs,
+                l0: p0.level,
+                l1: p1.level,
+                outdoor: e >= 0 ? P.outdoor[e] : false,
+                warn: (Q.mask(a) & Q.S.active) != 0
+            ))
             pending = 0
             pts.append(p1)
         }

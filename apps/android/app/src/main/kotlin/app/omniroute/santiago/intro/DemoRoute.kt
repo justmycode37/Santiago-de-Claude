@@ -11,15 +11,27 @@ import kotlin.math.sin
 /** A point in the frame of Bern's station model (stations3d/SCHEMA.md): metres, x east, y north. */
 internal data class P(val x: Double, val y: Double) {
     operator fun plus(o: P) = P(x + o.x, y + o.y)
+
     operator fun minus(o: P) = P(x - o.x, y - o.y)
+
     operator fun times(k: Double) = P(x * k, y * k)
 }
 
 internal fun lerp(a: P, b: P, t: Double) = P(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
+
 internal fun lerp(a: Double, b: Double, t: Double) = a + (b - a) * t
+
 internal fun clamp01(t: Double) = t.coerceIn(0.0, 1.0)
-internal fun smoothStep(t: Double): Double { val u = clamp01(t); return u * u * u * (u * (u * 6 - 15) + 10) }
-internal fun gentleStep(t: Double): Double { val u = clamp01(t); return u * u * (3 - 2 * u) }
+
+internal fun smoothStep(t: Double): Double {
+    val u = clamp01(t)
+    return u * u * u * (u * (u * 6 - 15) + 10)
+}
+
+internal fun gentleStep(t: Double): Double {
+    val u = clamp01(t)
+    return u * u * (3 - 2 * u)
+}
 
 /** Compass bearing (degrees, 0 = north, clockwise) from [a] to [b]. */
 internal fun bearingOf(a: P, b: P): Double = atan2(b.x - a.x, b.y - a.y) * 180 / PI
@@ -32,10 +44,13 @@ internal fun lerpAngle(a: Double, b: Double, t: Double): Double {
 
 /** A line measured along its length. */
 internal class Path(val points: List<P>) {
-    private val cum: DoubleArray = DoubleArray(points.size).also { c ->
-        for (i in 1 until points.size) c[i] = c[i - 1] + hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
-    }
-    val total: Double get() = cum.lastOrNull() ?: 0.0
+    private val cum: DoubleArray =
+        DoubleArray(points.size).also { c ->
+            for (i in 1 until points.size) c[i] =
+                c[i - 1] + hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
+        }
+    val total: Double
+        get() = cum.lastOrNull() ?: 0.0
 
     fun at(s: Double): P {
         if (points.size < 2) return points.firstOrNull() ?: P(0.0, 0.0)
@@ -49,8 +64,10 @@ internal class Path(val points: List<P>) {
     /** The way the line goes at [s] (over a few metres either side). */
     fun bearing(s: Double): Double = bearingOf(at(s - 4), at(s + 4)).let { if (it.isFinite()) it else 0.0 }
 
-    /** The way to look from [s]: the average of where the line goes over the next [ahead] metres, so that a short
-     * zigzag of a footpath does not swing the map. */
+    /**
+     * The way to look from [s]: the average of where the line goes over the next [ahead] metres, so that a short zigzag
+     * of a footpath does not swing the map.
+     */
     fun look(s: Double, ahead: Double): Double {
         var x = 0.0
         var y = 0.0
@@ -59,7 +76,10 @@ internal class Path(val points: List<P>) {
             val a = at(s + d)
             val b = at(s + d + 1)
             val len = hypot(b.x - a.x, b.y - a.y)
-            if (len > 1e-6) { x += (b.x - a.x) / len; y += (b.y - a.y) / len }
+            if (len > 1e-6) {
+                x += (b.x - a.x) / len
+                y += (b.y - a.y) / len
+            }
             d += 1.0
         }
         return if (hypot(x, y) < 1e-6) bearing(total) else atan2(x, y) * 180 / PI
@@ -78,17 +98,20 @@ internal class Path(val points: List<P>) {
             val t = if (len2 <= 0) 0.0 else clamp01(((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)
             val q = P(a.x + dx * t, a.y + dy * t)
             val dist = hypot(p.x - q.x, p.y - q.y)
-            if (dist < best) { best = dist; at = cum[i - 1] + t * (cum[i] - cum[i - 1]) }
+            if (dist < best) {
+                best = dist
+                at = cum[i - 1] + t * (cum[i] - cum[i - 1])
+            }
         }
         return at
     }
 }
 
 /**
- * The demo's journey in Bern, as the web has it (apps/web/src/onboarding.ts): the two walks as the station router finds them in
- * stations3d/bern.js (Hirschengraben stop C → stop B; Bern, Bahnhof stop B → in front of the main entrance), and
- * tram 9's track from the south end of Hirschengraben past platform B to the stop at the station and on.
- * Fixed: no timetable request, the same at any time of day.
+ * The demo's journey in Bern, as the web has it (apps/web/src/onboarding.ts): the two walks as the station router finds
+ * them in stations3d/bern.js (Hirschengraben stop C → stop B; Bern, Bahnhof stop B → in front of the main entrance),
+ * and tram 9's track from the south end of Hirschengraben past platform B to the stop at the station and on. Fixed: no
+ * timetable request, the same at any time of day.
  */
 internal object DemoRoute {
     private const val LON0 = 7.4391
@@ -96,15 +119,60 @@ internal object DemoRoute {
     private val kx = 111_320.0 * cos(LAT0 * PI / 180)
     private const val KY = 110_540.0
 
-    val WALK_1 = Path(listOf(P(-68.8, -200.8), P(-78.4, -198.5), P(-85.7, -204.2), P(-93.0, -202.3), P(-94.1, -202.8),
-        P(-98.6, -207.9), P(-99.9, -210.4)))
-    val WALK_3 = Path(listOf(P(120.3, -126.7), P(118.7, -120.3), P(117.6, -116.1), P(116.8, -113.1), P(116.6, -112.4),
-        P(116.4, -108.7), P(103.6, -104.1), P(100.0, -93.2), P(94.9, -84.9), P(94.9, -83.1), P(94.3, -81.3),
-        P(93.3, -80.1), P(86.0, -66.0), P(79.4, -53.1), P(75.8, -38.9)))
-    val TRACK = Path(listOf(P(-124.94, -292.28), P(-101.92, -209.02), P(-98.92, -201.22), P(-96.81, -197.73),
-        P(-93.51, -193.85), P(-88.1, -189.5), P(-81.77, -185.81), P(-68.47, -179.57), P(-60.85, -176.88),
-        P(-51.79, -174.12), P(-32.43, -169.1), P(6.48, -159.55), P(45.36, -150.04), P(61.27, -145.76),
-        P(75.1, -141.14), P(141.57, -117.85), P(181.2, -104.6)))
+    val WALK_1 =
+        Path(
+            listOf(
+                P(-68.8, -200.8),
+                P(-78.4, -198.5),
+                P(-85.7, -204.2),
+                P(-93.0, -202.3),
+                P(-94.1, -202.8),
+                P(-98.6, -207.9),
+                P(-99.9, -210.4),
+            ),
+        )
+    val WALK_3 =
+        Path(
+            listOf(
+                P(120.3, -126.7),
+                P(118.7, -120.3),
+                P(117.6, -116.1),
+                P(116.8, -113.1),
+                P(116.6, -112.4),
+                P(116.4, -108.7),
+                P(103.6, -104.1),
+                P(100.0, -93.2),
+                P(94.9, -84.9),
+                P(94.9, -83.1),
+                P(94.3, -81.3),
+                P(93.3, -80.1),
+                P(86.0, -66.0),
+                P(79.4, -53.1),
+                P(75.8, -38.9),
+            ),
+        )
+    val TRACK =
+        Path(
+            listOf(
+                P(-124.94, -292.28),
+                P(-101.92, -209.02),
+                P(-98.92, -201.22),
+                P(-96.81, -197.73),
+                P(-93.51, -193.85),
+                P(-88.1, -189.5),
+                P(-81.77, -185.81),
+                P(-68.47, -179.57),
+                P(-60.85, -176.88),
+                P(-51.79, -174.12),
+                P(-32.43, -169.1),
+                P(6.48, -159.55),
+                P(45.36, -150.04),
+                P(61.27, -145.76),
+                P(75.1, -141.14),
+                P(141.57, -117.85),
+                P(181.2, -104.6),
+            ),
+        )
 
     /** Where the tram's front stops at Hirschengraben B (just past the end of the walk) and at Bern, Bahnhof B. */
     val S_HG = TRACK.nearest(P(-102.4, -207.2))
@@ -120,14 +188,19 @@ internal object DemoRoute {
     const val PLATFORM = "B"
 
     fun lon(p: P) = LON0 + p.x / kx
+
     fun lat(p: P) = LAT0 + p.y / KY
+
     fun coordOf(p: P): Coord = coord(lat(p), lon(p))
 
     /** The ride from the first door at Hirschengraben to the one at Bern, Bahnhof, every 2 m. */
     fun ridePoints(): List<P> {
         val out = ArrayList<P>()
         var s = S0
-        while (s < S1) { out += TRACK.at(s); s += 2.0 }
+        while (s < S1) {
+            out += TRACK.at(s)
+            s += 2.0
+        }
         out += TRACK.at(S1)
         return out
     }
@@ -178,13 +251,13 @@ internal data class DemoFrame(
 
 /**
  * The demo as a function of its own clock (milliseconds of the journey as it was made; see [DemoClock] for the pace).
- * Act 1 walks across Hirschengraben, act 2 waits for tram 9, notices you got on and rides to Bern, Bahnhof, act 3
- * walks under the Baldachin to the main entrance. Pure, so the same at every frame rate.
+ * Act 1 walks across Hirschengraben, act 2 waits for tram 9, notices you got on and rides to Bern, Bahnhof, act 3 walks
+ * under the Baldachin to the main entrance. Pure, so the same at every frame rate.
  */
 internal object DemoScript {
-    const val WALK_MS = 1.3                 // a normal walking pace, metres a second…
+    const val WALK_MS = 1.3 // a normal walking pace, metres a second…
     const val SPEED_1 = 1.5
-    const val SPEED_3 = 1.9                 // …and how much faster each walk plays it
+    const val SPEED_3 = 1.9 // …and how much faster each walk plays it
     const val Z_WALK = 18.6
     const val Z_RIDE = 17.7
     const val PITCH = 54.0
@@ -216,26 +289,31 @@ internal object DemoScript {
     private const val BAR_ACT_3 = (1.16 + 0.68) / WEIGHT_SUM
 
     private fun walk1Look(s: Double) = w1.look(s, 11.0)
+
     private fun rideLook(s: Double) = track.look(s, 22.0)
+
     private fun walk3Look(s: Double) = w3.look(s, 14.0)
 
-    fun actAt(t: Double): Int = when {
-        t < act2At -> 1
-        t < act3At -> 2
-        else -> 3
-    }
+    fun actAt(t: Double): Int =
+        when {
+            t < act2At -> 1
+            t < act3At -> 2
+            else -> 3
+        }
 
-    fun actStartMs(act: Int): Double = when (act.coerceIn(1, 3)) {
-        1 -> 0.0
-        2 -> act2At
-        else -> act3At
-    }
+    fun actStartMs(act: Int): Double =
+        when (act.coerceIn(1, 3)) {
+            1 -> 0.0
+            2 -> act2At
+            else -> act3At
+        }
 
-    fun actEndMs(act: Int): Double = when (act.coerceIn(1, 3)) {
-        1 -> act2At
-        2 -> act3At
-        else -> endAt
-    }
+    fun actEndMs(act: Int): Double =
+        when (act.coerceIn(1, 3)) {
+            1 -> act2At
+            2 -> act3At
+            else -> endAt
+        }
 
     /** 0..1 progress within [act] at script clock [t]. */
     fun actProgress(t: Double, act: Int): Float {
@@ -263,11 +341,12 @@ internal object DemoScript {
     /** Inverse of [msForBarFraction]: 0..1 horizontal position across the three-act bar for script [t]. */
     fun barFractionForMs(t: Double): Float {
         val clamped = t.coerceIn(0.0, endAt)
-        val f = when {
-            clamped < act2At -> (clamped / act2At) * BAR_ACT_2
-            clamped < act3At -> BAR_ACT_2 + ((clamped - act2At) / (act3At - act2At)) * (BAR_ACT_3 - BAR_ACT_2)
-            else -> BAR_ACT_3 + ((clamped - act3At) / (endAt - act3At)) * (1.0 - BAR_ACT_3)
-        }
+        val f =
+            when {
+                clamped < act2At -> (clamped / act2At) * BAR_ACT_2
+                clamped < act3At -> BAR_ACT_2 + ((clamped - act2At) / (act3At - act2At)) * (BAR_ACT_3 - BAR_ACT_2)
+                else -> BAR_ACT_3 + ((clamped - act3At) / (endAt - act3At)) * (1.0 - BAR_ACT_3)
+            }
         return f.toFloat().coerceIn(0f, 1f)
     }
 
@@ -281,8 +360,15 @@ internal object DemoScript {
             val door = track.at(s0)
             if (u < HOP) {
                 val v = smoothStep(u / HOP)
-                return DemoFrame(2, DemoCard.Waiting, lerp(w1.at(w1.total), door, v),
-                    lerpAngle(walk1Look(w1.total), rideLook(s0), v), lerp(Z_WALK, Z_RIDE, v), false, false)
+                return DemoFrame(
+                    2,
+                    DemoCard.Waiting,
+                    lerp(w1.at(w1.total), door, v),
+                    lerpAngle(walk1Look(w1.total), rideLook(s0), v),
+                    lerp(Z_WALK, Z_RIDE, v),
+                    false,
+                    false,
+                )
             }
             u -= HOP
             if (u < WAIT) return DemoFrame(2, DemoCard.Waiting, door, rideLook(s0), Z_RIDE, false, false)
@@ -299,8 +385,15 @@ internal object DemoScript {
         val u = t - act3At
         if (u < HOP) {
             val v = smoothStep(u / HOP)
-            return DemoFrame(3, DemoCard.Walk3, lerp(track.at(s1), w3.at(0.0), v),
-                lerpAngle(rideLook(s1), walk3Look(0.0), v), Z_RIDE, false, false)
+            return DemoFrame(
+                3,
+                DemoCard.Walk3,
+                lerp(track.at(s1), w3.at(0.0), v),
+                lerpAngle(rideLook(s1), walk3Look(0.0), v),
+                Z_RIDE,
+                false,
+                false,
+            )
         }
         val k = (u - HOP) / walk3Ms
         val s = w3.total * gentleStep(k)
@@ -310,21 +403,23 @@ internal object DemoScript {
     }
 
     /** Reduced motion: the end of each act as a still picture. */
-    fun still(act: Int): DemoFrame = when (act) {
-        1 -> DemoFrame(1, DemoCard.Waiting, w1.at(w1.total), w1.bearing(w1.total - 6), Z_WALK, false, false)
-        2 -> DemoFrame(2, DemoCard.There, track.at(s1), track.bearing(s1 - 20), Z_RIDE, true, false)
-        else -> DemoFrame(3, DemoCard.Done, w3.at(w3.total), w3.bearing(w3.total - 10), Z_WALK - .3, false, true)
-    }
+    fun still(act: Int): DemoFrame =
+        when (act) {
+            1 -> DemoFrame(1, DemoCard.Waiting, w1.at(w1.total), w1.bearing(w1.total - 6), Z_WALK, false, false)
+            2 -> DemoFrame(2, DemoCard.There, track.at(s1), track.bearing(s1 - 20), Z_RIDE, true, false)
+            else -> DemoFrame(3, DemoCard.Done, w3.at(w3.total), w3.bearing(w3.total - 10), Z_WALK - .3, false, true)
+        }
 }
 
 /**
- * The demo's own clock. The journey plays at [PACE] times the pace it was made at, and [FAST] times that again while
- * a finger holds the picture. A long gap between two frames (the app in the background) does not skip ahead.
+ * The demo's own clock. The journey plays at [PACE] times the pace it was made at, and [FAST] times that again while a
+ * finger holds the picture. A long gap between two frames (the app in the background) does not skip ahead.
  */
 internal class DemoClock(var ms: Double = 0.0) {
     var fast = false
 
-    val rate: Double get() = if (fast) PACE * FAST else PACE
+    val rate: Double
+        get() = if (fast) PACE * FAST else PACE
 
     fun advance(realMs: Double): Double {
         if (realMs > 0 && realMs.isFinite()) ms += realMs.coerceAtMost(100.0) * rate

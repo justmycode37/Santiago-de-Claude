@@ -5,7 +5,9 @@
 #   apps/ios/scripts/shaders/extract.sh <out-dir>
 #   apps/ios/scripts/shaders/extract.sh --check <shaders-dir> <project-yml>
 set -euo pipefail
-[ $# -ge 1 ] || { echo "usage: extract.sh <out-dir> | extract.sh --check <shaders-dir> <project-yml>" >&2; exit 2; }
+[ $# -ge 1 ] || {
+  echo "usage: extract.sh <out-dir> | extract.sh --check <shaders-dir> <project-yml>" >&2; exit 2
+}
 here="$(cd "$(dirname "$0")" && pwd)"
 ios="$(cd "$here/../.." && pwd)"
 S="$ios/Santiago"
@@ -48,7 +50,6 @@ files=(
   "$S/World/Landmarks/LandmarkShader.swift"
   "$S/World/Landmarks/LandmarkPart.swift"
   "$S/World/Lines/LineShader.swift"
-  "$S/World/Lines/LinePart.swift"
   "$S/World/Names/NameShader.swift"
   "$S/World/Names/NamePart.swift"
   "$S/World/Names/NameCost.swift"
@@ -63,7 +64,7 @@ files=(
 )
 for f in "$S"/World/Model/*.swift "$S"/World/Model/Stations/*.swift; do
   case "$(basename "$f")" in
-    TunnelHeights.swift|CablewayRide.swift|Traffic.swift|NearStreets.swift) ;;
+    TunnelHeights.swift | CablewayRide.swift | Traffic.swift | NearStreets.swift | LineRide.swift | WorldLines.swift) ;;
     *) files+=("$f") ;;
   esac
 done

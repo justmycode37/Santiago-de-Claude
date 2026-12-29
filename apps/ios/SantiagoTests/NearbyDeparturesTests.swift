@@ -8,29 +8,43 @@ import XCTest
     private final class Stops: StopDirectory {
         var names = ["a"], metres: [String: Double] = [:]
         func nearestStops(to c: CLLocationCoordinate2D, count: Int, within: Double) async -> [NearbyStop] {
-            names.map { NearbyStop(id: $0, name: $0, coordinate: c, distance: metres[$0] ?? 10) }.filter { $0.distance <= within }
+            names.map { NearbyStop(id: $0, name: $0, coordinate: c, distance: metres[$0] ?? 10) }
+                .filter { $0.distance <= within }
         }
     }
     /// Answers when it is told to.
     private actor Boards {
         private var waiting: [CheckedContinuation<[BoardDeparture], any Error>] = []
         var isHeld = false, fails = false
-        func hold(_ on: Bool) { isHeld = on }
-        func fail(_ on: Bool) { fails = on }
+        func hold(_ on: Bool) {
+            isHeld = on
+        }
+        func fail(_ on: Bool) {
+            fails = on
+        }
         var count: Int { waiting.count }
         func ask() async throws -> [BoardDeparture] {
             if fails { throw URLError(.timedOut) }
             if isHeld { return try await withCheckedThrowingContinuation { waiting.append($0) } }
             return NearbyDeparturesTests.departures
         }
-        func answer() { waiting.forEach { $0.resume(returning: NearbyDeparturesTests.departures) }; waiting = [] }
+        func answer() {
+            waiting.forEach { $0.resume(returning: NearbyDeparturesTests.departures) }; waiting = []
+        }
     }
     /// The same with the engine's own answers, which are kept for the next start; the stops in `silent` have none, and those in `unknown` it does not know.
     private actor Answers {
-        private var waiting: [CheckedContinuation<Void, Never>] = [], isHeld = false, silent: Set<String> = [], unknown: Set<String> = []
-        func hold(_ on: Bool) { isHeld = on }
-        func silence(_ ids: Set<String>) { silent = ids }
-        func forget(_ ids: Set<String>) { unknown = ids }
+        private var waiting: [CheckedContinuation<Void, Never>] = [], isHeld = false, silent: Set<String> = [],
+                    unknown: Set<String> = []
+        func hold(_ on: Bool) {
+            isHeld = on
+        }
+        func silence(_ ids: Set<String>) {
+            silent = ids
+        }
+        func forget(_ ids: Set<String>) {
+            unknown = ids
+        }
         var count: Int { waiting.count }
         func ask(_ id: String) async throws -> Kante_V1_DeparturesResponse {
             if silent.contains(id) { throw URLError(.timedOut) }
@@ -38,7 +52,9 @@ import XCTest
             if isHeld { await withCheckedContinuation { waiting.append($0) } }
             return NearbyDeparturesTests.response
         }
-        func answer() { waiting.forEach { $0.resume() }; waiting = [] }
+        func answer() {
+            waiting.forEach { $0.resume() }; waiting = []
+        }
     }
     private nonisolated static let response: Kante_V1_DeparturesResponse = {
         var d = Kante_V1_Departure(), res = Kante_V1_DeparturesResponse()
@@ -51,7 +67,10 @@ import XCTest
 
     private var time = Date(kante: Fx.noon)
     private let stops = Stops(), boards = Boards()
-    private let bern = CLLocationCoordinate2D(latitude: 46.949, longitude: 7.439), away = CLLocationCoordinate2D(latitude: 46.959, longitude: 7.439)
+    private let bern = CLLocationCoordinate2D(latitude: 46.949, longitude: 7.439), away = CLLocationCoordinate2D(
+        latitude: 46.959,
+        longitude: 7.439
+    )
 
     /// "live", or "old": what the first stop's rows are shown as.
     private func shown(_ m: NearbyDepartures) -> String? {
@@ -85,10 +104,11 @@ import XCTest
 
     /// Lifts and small stops: there is nothing to try again.
     func testAStopTheEngineDoesNotKnowHasNoDepartures() async {
-        let unknown = DepartureBoardLoader { _ in throw KanteError(reason: .refused, code: 5) }, down = DepartureBoardLoader { _ in throw KanteError(reason: .down) }
+        let unknown = DepartureBoardLoader { _ in throw KanteError(reason: .refused, code: 5) },
+            down = DepartureBoardLoader { _ in throw KanteError(reason: .down) }
         for (boards, says) in [(unknown, "none"), (down, "unavailable")] {
             let m = NearbyDepartures(now: { [unowned self] in time }, boards: boards)
-            for _ in 0..<2 { await m.refresh(near: bern, directory: stops, force: true) }
+            for _ in 0 ..< 2 { await m.refresh(near: bern, directory: stops, force: true) }
             XCTAssertEqual(shown(m), says)
             XCTAssertEqual(m.stops.first?.failed, says == "unavailable")
         }
@@ -114,7 +134,8 @@ import XCTest
         var secs = 0.0
         stops.names = ["a", "b"]
         let m = NearbyDepartures(now: { [unowned self] in time }, secs: { secs }, ask: { s in
-            try await MainActor.run { asked.ids.append(s.id); if s.id == "a", asked.isDown { throw URLError(.timedOut) } }
+            try await MainActor
+                .run { asked.ids.append(s.id); if s.id == "a", asked.isDown { throw URLError(.timedOut) } }
             return Self.departures
         })
         await m.refresh(near: bern, directory: stops)
@@ -140,11 +161,18 @@ import XCTest
 
     /// While the page is on show it rests only until then.
     func testThePageLooksAgainAfterTwoSeconds() async {
-        let m = NearbyDepartures(now: { [unowned self] in time }, secs: { 0 }, ask: { [boards] _ in try await boards.ask() }), l = location(), finder = HereFinder()
+        let m = NearbyDepartures(
+            now: { [unowned self] in time },
+            secs: { 0 },
+            ask: { [boards] _ in try await boards.ask() }
+        ), l = location(), finder = HereFinder()
         fix(l, accuracy: 10)
         await boards.fail(true)
         var rests: [Double] = []
-        let page = Task { await m.run(finder, l, directory: { self.stops }) { rests.append($0); withUnsafeCurrentTask { $0?.cancel() } } }
+        let page = Task {
+            await m
+                .run(finder, l, directory: { self.stops }) { rests.append($0); withUnsafeCurrentTask { $0?.cancel() } }
+        }
         await page.value
         XCTAssertEqual(rests, [2])
     }
@@ -177,21 +205,44 @@ import XCTest
 
     private func location(isPrecise: Bool = true) -> LocationService {
         let l = LocationService()
-        l.pretend(CLLocation(coordinate: bern, altitude: 0, horizontalAccuracy: -1, verticalAccuracy: -1, timestamp: .now)) // (the simulator's own is left aside)
+        l.pretend(CLLocation(
+            coordinate: bern,
+            altitude: 0,
+            horizontalAccuracy: -1,
+            verticalAccuracy: -1,
+            timestamp: .now
+        )) // (the simulator's own is left aside)
         l.changed(.authorizedWhenInUse, isPrecise: isPrecise)
         return l
     }
-    private func fix(_ l: LocationService, accuracy: Double, at: Double = Date().timeIntervalSince1970, in place: CLLocationCoordinate2D? = nil) {
-        l.pretend(CLLocation(coordinate: place ?? bern, altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: -1, timestamp: Date(timeIntervalSince1970: at)))
+    private func fix(
+        _ l: LocationService,
+        accuracy: Double,
+        at: Double = Date().timeIntervalSince1970,
+        in place: CLLocationCoordinate2D? = nil
+    ) {
+        l.pretend(CLLocation(
+            coordinate: place ?? bern,
+            altitude: 0,
+            horizontalAccuracy: accuracy,
+            verticalAccuracy: -1,
+            timestamp: Date(timeIntervalSince1970: at)
+        ))
     }
 
     /// "Precise Location" is off: the stops of the circle are there at once, and it is said that it is no more than that.
     func testARoughPlaceShowsTheStopsInItsCircle() async {
-        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() }), l = location(isPrecise: false), finder = HereFinder()
+        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() }),
+            l = location(isPrecise: false), finder = HereFinder()
         (stops.names, stops.metres) = (["a", "b", "c"], ["a": 900, "b": 3500, "c": 4500])
         fix(l, accuracy: 4000)
         var rests: [Double] = []
-        let page = Task { await m.run(finder, l, directory: { self.stops }) { rests.append($0); if rests.count == 5 { withUnsafeCurrentTask { $0?.cancel() } } } }
+        let page = Task {
+            await m
+                .run(finder, l, directory: { self.stops }) {
+                    rests.append($0); if rests.count == 5 { withUnsafeCurrentTask { $0?.cancel() } }
+                }
+        }
         await page.value
         XCTAssertEqual(m.stops.map(\.id), ["a", "b"], "c lies outside of it")
         XCTAssertEqual(shown(m), "live")
@@ -215,7 +266,8 @@ import XCTest
     /// Opened again inside a building in another town, where only a rough place comes: the stops are that town's, not those of before.
     func testTheStopsOfAnotherTownGo() async {
         var clock = Date().timeIntervalSince1970
-        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() }), l = location(), finder = HereFinder(now: { clock })
+        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() }),
+            l = location(), finder = HereFinder(now: { clock })
         fix(l, accuracy: 10)
         await m.refresh(finder, l, directory: stops)
         XCTAssertEqual(m.stops.map(\.id), ["a"])
@@ -232,9 +284,13 @@ import XCTest
     func testLeftWhileStopsAreLookedUpNothingStaysGrey() async {
         let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() })
         await boards.fail(true)
-        for _ in 0..<2 { await m.refresh(near: bern, directory: stops, force: true) }
+        for _ in 0 ..< 2 { await m.refresh(near: bern, directory: stops, force: true) }
         XCTAssertEqual(shown(m), "unavailable")
-        let left = Task { withUnsafeCurrentTask { $0?.cancel() }; await m.refresh(near: away, within: 800, directory: stops) }
+        let left = Task { withUnsafeCurrentTask { $0?.cancel() }; await m.refresh(
+            near: away,
+            within: 800,
+            directory: stops
+        ) }
         await left.value
         XCTAssertTrue(m.isStarted)
         XCTAssertEqual(shown(m), "unavailable")
@@ -248,13 +304,15 @@ import XCTest
 
     /// A good place that comes just before the next question ends the rest: the next one is only as long as what was left, so no board gets twice as old.
     func testTheRestIsWhatIsLeftSinceTheLastAnswers() async {
-        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() }), l = location(), finder = HereFinder()
+        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() }),
+            l = location(), finder = HereFinder()
         fix(l, accuracy: 10)
         var rests: [Double] = []
         let page = Task {
             await m.run(finder, l, directory: { self.stops }) {
                 rests.append($0)
-                if rests.count == 1 { try? await Task.sleep(for: .seconds(2)) } else { withUnsafeCurrentTask { $0?.cancel() } }
+                if rests.count == 1 { try? await Task.sleep(for: .seconds(2)) }
+                else { withUnsafeCurrentTask { $0?.cancel() } }
             }
         }
         await page.value
@@ -267,7 +325,8 @@ import XCTest
     func testWithoutAnyPlaceItSaysSoAfterHalfAMinute() async {
         let start = Date().timeIntervalSince1970
         var clock = start, rests: [Double] = [], said: Double?
-        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() }), l = location(), finder = HereFinder(now: { clock })
+        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() }),
+            l = location(), finder = HereFinder(now: { clock })
         let page = Task {
             await m.run(finder, l, directory: { self.stops }) {
                 rests.append($0)
@@ -297,25 +356,41 @@ import XCTest
         VoiceOverTree.read(true)
         defer { VoiceOverTree.read(false) }
         let app = AppModel(kante: KanteClient(baseURL: nil)), m = NearbyDepartures(ask: { _ in [] })
-        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
-        app.location.pretend(CLLocation(coordinate: bern, altitude: 0, horizontalAccuracy: 3000, verticalAccuracy: -1, timestamp: .now))
+        let window =
+            UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                    .first))
+        app.location.pretend(CLLocation(
+            coordinate: bern,
+            altitude: 0,
+            horizontalAccuracy: 3000,
+            verticalAccuracy: -1,
+            timestamp: .now
+        ))
         app.location.changed(.authorizedWhenInUse, isPrecise: false)
-        window.rootViewController = UIHostingController(rootView: ScrollView { NearbyDeparturesView(model: m, finder: HereFinder(), isOnShow: true) }
-            .environment(app).environment(app.journeys).environment(SearchStore()))
+        window.rootViewController = UIHostingController(rootView: ScrollView { NearbyDeparturesView(
+            model: m,
+            finder: HereFinder(),
+            isOnShow: true
+        ) }
+        .environment(app).environment(app.journeys).environment(SearchStore()))
         window.isHidden = false
         defer { window.isHidden = true }
         let rough = "Your location is only approximate"
         for size in [UIContentSizeCategory.large, .accessibilityExtraExtraExtraLarge] {
             window.traitOverrides.preferredContentSizeCategory = size
             var said: [String] = [], stop: String?
-            for _ in 0..<50 where stop == nil || said.count < 3 {
+            for _ in 0 ..< 50 where stop == nil || said.count < 3 {
                 try await Task.sleep(for: .milliseconds(100))
                 said = VoiceOverTree.labels(in: window)
                 stop = m.stops.first.flatMap { s in said.first { $0.hasPrefix(s.stop.name) } }
             }
             let first = try XCTUnwrap(stop, "\(size.rawValue): \(said)")
             XCTAssertEqual(Array(said.prefix(3)), ["From here", rough, first], size.rawValue)
-            let line = try XCTUnwrap(VoiceOverTree.frame(of: [rough], in: window)), below = try XCTUnwrap(VoiceOverTree.frame(of: [first], in: window))
+            let line = try XCTUnwrap(VoiceOverTree.frame(of: [rough], in: window)),
+                below = try XCTUnwrap(VoiceOverTree.frame(
+                    of: [first],
+                    in: window
+                ))
             XCTAssertGreaterThan(line.height, 43.9, "large enough to tap")
             XCTAssertLessThanOrEqual(line.maxY, below.minY + 1)
             XCTAssertLessThanOrEqual(line.maxX, window.bounds.maxX + 1)
@@ -323,7 +398,7 @@ import XCTest
         // (allowed since: nothing left to say or to tap)
         app.location.changed(.authorizedWhenInUse, isPrecise: true)
         fix(app.location, accuracy: 10)
-        for _ in 0..<50 where m.isRough { try await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0 ..< 50 where m.isRough { try await Task.sleep(for: .milliseconds(100)) }
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertFalse(VoiceOverTree.labels(in: window).contains { $0.hasPrefix("Your location is only") })
     }
@@ -367,7 +442,10 @@ import XCTest
     private func isDrawnAgain(_ m: NearbyDepartures, _ body: () async -> Void) async -> Bool {
         nonisolated final class Flag: @unchecked Sendable { var on = false }
         let flag = Flag()
-        withObservationTracking { _ = (m.phase, m.stops.map { (m.board($0)?.departures.count, $0.failed) }) } onChange: { flag.on = true }
+        withObservationTracking { _ = (m.phase, m.stops.map { (m.board($0)?.departures.count, $0.failed) })
+        } onChange: {
+            flag.on = true
+        }
         await body()
         return flag.on
     }
@@ -380,9 +458,17 @@ import XCTest
         XCTAssertFalse(same)
         time += 50
         XCTAssertEqual(shown(m), "live", "it is as young as the last answer all the same")
-        let failed = await isDrawnAgain(m) { await boards.fail(true); for _ in 0..<2 { await m.refresh(near: bern, directory: stops, force: true) } }
+        let failed = await isDrawnAgain(m) { await boards.fail(true); for _ in 0 ..< 2 { await m.refresh(
+            near: bern,
+            directory: stops,
+            force: true
+        ) } }
         XCTAssertTrue(failed)
-        let back = await isDrawnAgain(m) { await boards.fail(false); await m.refresh(near: bern, directory: stops, force: true) }
+        let back = await isDrawnAgain(m) { await boards.fail(false); await m.refresh(
+            near: bern,
+            directory: stops,
+            force: true
+        ) }
         XCTAssertTrue(back)
         time += 300
         let old = await isDrawnAgain(m) { await m.refresh(near: bern, directory: stops, force: true) }
@@ -390,7 +476,11 @@ import XCTest
     }
 
     private func keeping(_ d: UserDefaults, _ answers: Answers) -> NearbyDepartures {
-        let m = NearbyDepartures(now: { [unowned self] in time }, defaults: d, boards: DepartureBoardLoader { [answers] in try await answers.ask($0.station) })
+        let m = NearbyDepartures(
+            now: { [unowned self] in time },
+            defaults: d,
+            boards: DepartureBoardLoader { [answers] in try await answers.ask($0.station) }
+        )
         m.mayKeep = { true }
         return m
     }
@@ -402,16 +492,23 @@ import XCTest
 
     /// The history is cleared while an answer is on its way, and the page takes note of it at once: what the answer says of where you are is not kept all the same.
     func testWhatIsDeletedDuringARefreshStaysDeleted() async throws {
-        let d = try emptyDefaults(), answers = Answers(), before = keeping(d, answers), app = AppModel(kante: KanteClient(baseURL: nil))
+        let d = try emptyDefaults(), answers = Answers(), before = keeping(d, answers),
+            app = AppModel(kante: KanteClient(baseURL: nil))
         await before.refresh(near: bern, directory: stops)
         await before.saving?.value
         XCTAssertEqual(NearbyKept.read(d)?.entries.map(\.id), ["a"])
         // the next start: those of the last time are there while the new ones are asked for
         let m = keeping(d, answers)
         m.showKept()
-        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
-        window.rootViewController = UIHostingController(rootView: ScrollView { NearbyDeparturesView(model: m, finder: HereFinder(), isOnShow: false) }
-            .environment(app).environment(app.journeys).environment(SearchStore()))
+        let window =
+            UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                    .first))
+        window.rootViewController = UIHostingController(rootView: ScrollView { NearbyDeparturesView(
+            model: m,
+            finder: HereFinder(),
+            isOnShow: false
+        ) }
+        .environment(app).environment(app.journeys).environment(SearchStore()))
         window.isHidden = false
         defer { window.isHidden = true }
         window.layoutIfNeeded()
@@ -420,7 +517,7 @@ import XCTest
         while await answers.count == 0 { await Task.yield() }
         XCTAssertNotNil(m.board(m.stops[0]))
         NearbyKept.forget(d)
-        for _ in 0..<250 where m.board(m.stops[0]) != nil { try await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0 ..< 250 where m.board(m.stops[0]) != nil { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertNil(m.board(m.stops[0]), "the page has let go of it")
         await answers.answer()
         await refresh.value
@@ -479,7 +576,8 @@ import XCTest
 
     /// Not at every answer, twice a minute: the first, and the last as the page is left.
     func testItIsKeptAsThePageIsLeft() async throws {
-        let d = try emptyDefaults(), answers = Answers(), m = keeping(d, answers), first = time.timeIntervalSince1970, l = location()
+        let d = try emptyDefaults(), answers = Answers(), m = keeping(d, answers), first = time.timeIntervalSince1970,
+            l = location()
         await m.refresh(near: bern, directory: stops)
         await m.saving?.value
         XCTAssertEqual(NearbyKept.read(d)?.at, first)

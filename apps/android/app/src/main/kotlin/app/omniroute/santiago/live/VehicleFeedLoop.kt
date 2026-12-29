@@ -20,8 +20,8 @@ internal const val POOL_FALLBACK_POLLS = 4
 internal const val POOL_FALLBACK_INTERVAL_MS = 15_000L
 
 /**
- * Exponential backoff with symmetric jitter, capped at [maxMs].
- * [randomUnit] returns a value in [0.0, 1.0) so unit tests can use a deterministic clock.
+ * Exponential backoff with symmetric jitter, capped at [maxMs]. [randomUnit] returns a value in [0.0, 1.0) so unit
+ * tests can use a deterministic clock.
  */
 internal fun backoffWithJitterMs(
     attempt: Int,
@@ -38,12 +38,11 @@ internal fun backoffWithJitterMs(
 }
 
 /**
- * Keeps the live vehicle feed fresh while online without spinning when the network is absent or
- * the backend is down:
+ * Keeps the live vehicle feed fresh while online without spinning when the network is absent or the backend is down:
  * - Offline: 0 requests, reconnects immediately when connectivity returns.
- * - Stream-hostile networks (stream fails without delivering, or breaks before [STREAM_HEALTHY_MS]):
- *   exponentially backs off stream reconnects while falling back to one-shot [poll] reads so data on
- *   screen stays within ~15 s whenever the server answers.
+ * - Stream-hostile networks (stream fails without delivering, or breaks before [STREAM_HEALTHY_MS]): exponentially
+ *   backs off stream reconnects while falling back to one-shot [poll] reads so data on screen stays within ~15 s
+ *   whenever the server answers.
  * - Server down (one-shot reads fail too): tries again within 15 s, so vehicles are back soon after it is.
  * - Full stream pool (`refused`): falls back to 4 one-shot 15 s polls before retrying the stream.
  */
@@ -68,17 +67,18 @@ internal suspend fun runVehicleFeedLoop(
         }
     }
 
-    suspend fun tryPollOnce(): Boolean = try {
-        publish(poll())
-        true
-    } catch (_: IOException) {
-        onError(true)
-        false
-    }
+    suspend fun tryPollOnce(): Boolean =
+        try {
+            publish(poll())
+            true
+        } catch (_: IOException) {
+            onError(true)
+            false
+        }
 
     suspend fun tryPollIfDue(): Boolean {
-        val freshEnough = lastDeliveredAt != Long.MIN_VALUE &&
-            (clockMs() - lastDeliveredAt) in 0L until POOL_FALLBACK_INTERVAL_MS
+        val freshEnough =
+            lastDeliveredAt != Long.MIN_VALUE && (clockMs() - lastDeliveredAt) in 0L until POOL_FALLBACK_INTERVAL_MS
         return if (freshEnough) true else tryPollOnce()
     }
 
@@ -92,11 +92,12 @@ internal suspend fun runVehicleFeedLoop(
                 delay(minOf(remaining, POOL_FALLBACK_INTERVAL_MS))
                 return
             }
-            val sinceDelivery = if (lastDeliveredAt == Long.MIN_VALUE) {
-                POOL_FALLBACK_INTERVAL_MS
-            } else {
-                (clockMs() - lastDeliveredAt).coerceAtLeast(0L)
-            }
+            val sinceDelivery =
+                if (lastDeliveredAt == Long.MIN_VALUE) {
+                    POOL_FALLBACK_INTERVAL_MS
+                } else {
+                    (clockMs() - lastDeliveredAt).coerceAtLeast(0L)
+                }
             val untilNextPoll = (POOL_FALLBACK_INTERVAL_MS - sinceDelivery).coerceAtLeast(0L)
             if (untilNextPoll >= remaining) {
                 delay(remaining)
@@ -129,7 +130,13 @@ internal suspend fun runVehicleFeedLoop(
                     failures = 0
                     delay(STREAM_RECONNECT_MS)
                 } else {
-                    val waitMs = backoffWithJitterMs(failures, STREAM_BACKOFF_BASE_MS, STREAM_BACKOFF_MAX_MS, randomUnit = randomUnit)
+                    val waitMs =
+                        backoffWithJitterMs(
+                            failures,
+                            STREAM_BACKOFF_BASE_MS,
+                            STREAM_BACKOFF_MAX_MS,
+                            randomUnit = randomUnit,
+                        )
                     failures = (failures + 1).coerceAtMost(10)
                     val pollHealthy = if (!deliveredInStream) tryPollIfDue() else true
                     waitWithFallbackPolls(waitMs, pollHealthy)
@@ -147,7 +154,13 @@ internal suspend fun runVehicleFeedLoop(
                         failures = 0
                         delay(STREAM_RECONNECT_MS)
                     } else {
-                        val waitMs = backoffWithJitterMs(failures, STREAM_BACKOFF_BASE_MS, STREAM_BACKOFF_MAX_MS, randomUnit = randomUnit)
+                        val waitMs =
+                            backoffWithJitterMs(
+                                failures,
+                                STREAM_BACKOFF_BASE_MS,
+                                STREAM_BACKOFF_MAX_MS,
+                                randomUnit = randomUnit,
+                            )
                         failures = (failures + 1).coerceAtMost(10)
                         val pollHealthy = if (!deliveredInStream) tryPollIfDue() else true
                         waitWithFallbackPolls(waitMs, pollHealthy)

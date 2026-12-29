@@ -20,7 +20,9 @@ nonisolated struct CourseTracker: Sendable {
 
     init() {}
 
-    mutating func reset() { self = CourseTracker() }
+    mutating func reset() {
+        self = CourseTracker()
+    }
 
     /// Every GPS fix: where you are, and which way you go.
     mutating func note(_ fix: LiveFix) {
@@ -29,11 +31,15 @@ nonisolated struct CourseTracker: Sendable {
         if let v = fix.speed, v.isFinite, v < 0.5 { course = nil; anchor = good; return } // standing
         let k = Course.of(anchor.map { [$0, fix] } ?? [fix], need: Self.need)
         if let k { course = k; anchor = good }
-        else if let good, anchor == nil || good.time - anchor!.time > Self.need.withinMs || good.time <= anchor!.time { anchor = good }
+        else if let good,
+                anchor == nil || good.time - anchor!.time > Self.need.withinMs || good.time <= anchor!
+                    .time { anchor = good }
     }
 
     /// The direction you go, if a fix said it lately.
-    func fresh(now: Double) -> LiveCourse? { course.flatMap { now - $0.at < Self.freshMs ? $0 : nil } }
+    func fresh(now: Double) -> LiveCourse? {
+        course.flatMap { now - $0.at < Self.freshMs ? $0 : nil }
+    }
 
     /// Which way you are going (deg), as the GPS fixes say it, for a walk asked again from the fix taken at `fixAt`: only a direction
     /// measured from fixes, at most 10 s before it and sure to 45° (none while you stand still: it is forgotten).
@@ -56,6 +62,12 @@ nonisolated enum FollowCam {
         var bend: Double?
         /// Nothing newer has come for a while: good enough to stay at, not to go to.
         var isOld = false
+        /// When the fix it is from was taken (ms), and how fast it says they go (m/s).
+        var fixAt: Double?, speed: Double?
+        /// How sure it is (m).
+        var accuracy: Double?
+        /// What they ride in: it goes on rails and bridges, and not over each embankment.
+        var mode: Kante_V1_Mode?
     }
 
     /// Where the phone faces (deg, true north) and half the angle it may be off.
@@ -67,12 +79,14 @@ nonisolated enum FollowCam {
     static let levelZoom = 18.2, levelPitch = 40.0
     /// How far down the free part of the map they are shown: most of it is what lies ahead.
     static let dotAt = 0.7
-    /// How often it looks again whether to move, and how long a move takes; the first one is quicker.
-    static let everyS = 0.25, easeS = 0.9, firstS = 0.7
+    /// How often it looks again which way and how near; the camera itself goes with them in every frame (`FollowGlide`).
+    static let everyS = 0.25
 
     /// Whether the compass is sure enough to turn the map on foot, where the way itself says a direction too. (Not to and fro where it is
     /// just about sure enough.)
-    static func trusts(spread: Double, before: Bool) -> Bool { spread <= (before ? 50 : 40) }
+    static func trusts(spread: Double, before: Bool) -> Bool {
+        spread <= (before ? 50 : 40)
+    }
 
     /// Which way to turn the map while following a trip. On a ride, the way the GPS fixes go (the phone's compass says where it points,
     /// not where the vehicle goes). On foot, the compass, drawn towards the direction you walk as much as each is sure; when the two
@@ -88,29 +102,35 @@ nonisolated enum FollowCam {
         return Heading(deg: LiveGeo.norm(c.deg + d * wk / (wc + wk)), spread: min(c.spread, course.spread))
     }
 
-    /// The bearing to turn to and how far the direction must have changed before the map turns: on a ride the way the line goes where
+    /// The bearing to turn to and how far the direction must have changed before the map begins to turn: on a ride the way the line goes where
     /// you are (steadier than the fixes); on foot the compass, calmer the less sure it is; else the way the line goes.
     static func target(onRide: Bool, lineBearing: Double?, heading h: Heading?) -> (deg: Double, deadband: Double)? {
-        if onRide, let b = lineBearing { return (b, 5) }
+        if onRide, let b = lineBearing { return (b, 3) }
         if let h { return (h.deg, max(6, h.spread / 3)) }
         if let b = lineBearing { return (b, 5) }
         return nil
     }
 
-    /// The map turns only once the direction has clearly changed.
-    static func shouldTurn(current: Double, target: Double, deadband: Double) -> Bool { LiveGeo.turn(target, current) >= deadband }
-
     /// Which way the trip's line goes at km along it (deg; looking 25 m on, so a bend of the path or track does not swing it), nil
     /// where the line is too short to say.
-    static func lineBearing(_ line: LiveLine, atKm km: Double) -> Double? {
-        guard let a = line.point(atKm: km), let b = line.point(atKm: km + 0.025), LiveGeo.distKm(a, b) > 0.008 else { return nil }
+    static func lineBearing(_ line: LiveLine, atKm km: Double, ahead: Double = 25) -> Double? {
+        guard let a = line.point(atKm: km), let b = line.point(atKm: km + ahead / 1000),
+              LiveGeo.distKm(a, b) > 0.008 else { return nil }
         return LiveGeo.bearing(a, b)
+    }
+    /// So far on it looks on a ride (m): four seconds. The corners of a line drawn from point to point are none for the eye, and into a curve the map begins to turn as the vehicle does.
+    static func ahead(speed: Double?) -> Double {
+        min(200, max(40, 4 * (speed ?? 15)))
     }
 
     /// How far along the line from km it is to its first bend (m), nil: it goes straight on for as far as one could see.
     static func bend(_ line: LiveLine, fromKm km: Double, within: Double = 400) -> Double? {
         guard let there = lineBearing(line, atKm: km) else { return nil }
-        return stride(from: 10, through: within, by: 10).first { m in lineBearing(line, atKm: km + m / 1000).map { LiveGeo.turn($0, there) >= 35 } == true }
+        return stride(from: 10, through: within, by: 10)
+            .first { m in lineBearing(line, atKm: km + m / 1000).map { LiveGeo.turn(
+                $0,
+                there
+            ) >= 35 } == true }
             .map { $0 + 25 } // (`lineBearing` looks so far on)
     }
 
@@ -124,9 +144,16 @@ nonisolated enum FollowCam {
     }
 
     /// How much ground there is from a point `below` points under the middle of a map `height` points high to one `above` points over it (m).
-    static func ahead(below: Double, above: Double, height: Double, zoom: Double, latitude: Double, pitch: Double) -> Double {
-        let away = height / MapZoom.viewPerDistance, tilt = pitch * LiveGeo.rad, m = MapZoom.metresPerPoint(zoom: zoom, latitude: latitude)
-        func ground(_ y: Double) -> Double { m * y * away / max(1, away * cos(tilt) - y * sin(tilt)) } // (up is ahead)
+    static func ahead(below: Double, above: Double, height: Double, zoom: Double, latitude: Double,
+                      pitch: Double) -> Double
+    {
+        let away = height / MapZoom.viewPerDistance, tilt = pitch * LiveGeo.rad, m = MapZoom.metresPerPoint(
+            zoom: zoom,
+            latitude: latitude
+        )
+        func ground(_ y: Double) -> Double {
+            m * y * away / max(1, away * cos(tilt) - y * sin(tilt))
+        } // (up is ahead)
         return ground(above) - ground(-below)
     }
 
@@ -135,26 +162,5 @@ nonisolated enum FollowCam {
         guard onRide else { return walkZoom }
         guard let span = spanM, stops <= 4, span >= 50, span <= 1600 else { return rideZoom }
         return rideZoom + min(1, max(-0.55, log2(min(800, width * 2) / span)))
-    }
-
-    /// Where the camera is and looks.
-    struct Aim: Sendable, Equatable {
-        var center: CLLocationCoordinate2D, zoom: Double, bearing: Double, pitch: Double
-        static func == (a: Aim, b: Aim) -> Bool { a.center.isSame(as: b.center) && a.zoom == b.zoom && a.bearing == b.bearing && a.pitch == b.pitch }
-    }
-
-    /// Whether it has anything to do: 4 points off, or turned, nearer or tilted otherwise. A fix that only jitters moves nothing.
-    static func shouldMove(from a: Aim?, to b: Aim) -> Bool {
-        guard let a else { return true }
-        return a.bearing != b.bearing || abs(a.zoom - b.zoom) > 0.05 || abs(a.pitch - b.pitch) > 0.5
-            || LiveGeo.distM(a.center, b.center) > 4 * MapZoom.metresPerPoint(zoom: b.zoom, latitude: b.center.latitude)
-    }
-
-    /// What the camera looks at, for `p` to be `below` points under the middle of a map `height` points high.
-    static func center(for p: CLLocationCoordinate2D, below: Double, height: Double, zoom: Double, bearing: Double, pitch: Double) -> CLLocationCoordinate2D {
-        // (tilted, a point of the screen stands for more ground the further up it is)
-        let away = height / MapZoom.viewPerDistance, tilt = pitch * LiveGeo.rad, m = MapZoom.metresPerPoint(zoom: zoom, latitude: p.latitude)
-        let ahead = m * below * away / max(1, away * cos(tilt) + below * sin(tilt))
-        return LiveGeo.offset(p, east: ahead * sin(bearing * LiveGeo.rad), north: ahead * cos(bearing * LiveGeo.rad))
     }
 }

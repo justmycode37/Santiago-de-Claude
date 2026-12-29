@@ -64,7 +64,11 @@ final class SearchParsingTests: XCTestCase {
     }
 
     func testGazetteerKinds() {
-        func kind(_ t: String, _ oc: String = "") -> SearchKind { SwisstopoSearch.gazetteerKind(type: t, objectclass: oc).kind }
+        func kind(_ t: String,
+                  _ oc: String = "") -> SearchKind
+        {
+            SwisstopoSearch.gazetteerKind(type: t, objectclass: oc).kind
+        }
         XCTAssertEqual(kind("Local name"), .nature)
         XCTAssertEqual(kind("", "TLM_SIEDLUNGSNAME"), .city)
         XCTAssertEqual(kind("River"), .water)
@@ -109,7 +113,11 @@ final class SearchParsingTests: XCTestCase {
     func testPhotonDropsPlacesNowhereOnEarth() throws {
         func found(_ at: String) throws -> [String] {
             let json = #"{"features":[{"geometry":{"coordinates":\#(at)},"properties":{"osm_key":"shop","osm_value":"bakery","name":"Bread","countrycode":"CH"}}]}"#
-            return (try JSONDecoder().decode(PhotonSearch.Answer.self, from: Data(json.utf8)).features ?? []).compactMap { PhotonSearch.place($0, origin: nil)?.title }
+            return (try JSONDecoder().decode(PhotonSearch.Answer.self, from: Data(json.utf8)).features ?? [])
+                .compactMap { PhotonSearch.place(
+                    $0,
+                    origin: nil
+                )?.title }
         }
         for at in ["[999,999]", "[7.4,1e300]", "[180.1,47]", "[7.4]"] { XCTAssertEqual(try found(at), [], at) }
         XCTAssertEqual(try found("[7.4,46.9]"), ["Bread"])
@@ -135,7 +143,14 @@ final class SearchParsingTests: XCTestCase {
 
     func testPhotonRankingPrefersNearerNames() {
         let from = LatLon(lat: 46.9488, lon: 7.4391)
-        func r(_ t: String, _ lat: Double, _ lon: Double) -> SearchResult { SearchResult(title: t, kind: .shop, origin: .place, position: LatLon(lat: lat, lon: lon)) }
+        func r(_ t: String, _ lat: Double, _ lon: Double) -> SearchResult {
+            SearchResult(
+                title: t,
+                kind: .shop,
+                origin: .place,
+                position: LatLon(lat: lat, lon: lon)
+            )
+        }
         // the first of Photon's list is 20 km away, the second one 300 m: 300 m ≈ one place
         let ranked = PhotonSearch.rank([r("Far", 47.1, 7.6), r("Near", 46.951, 7.4391)], from: from)
         XCTAssertEqual(ranked.map(\.title), ["Near", "Far"])
@@ -173,7 +188,8 @@ final class SearchParsingTests: XCTestCase {
 
     func testPhotonURLs() {
         let cat = PlaceCategory.match("hotel")!
-        let url = PhotonSearch.nearbyURL(cat, center: LatLon(lat: 46.9480, lon: 7.4474), radiusKm: 1.5, language: "en").absoluteString
+        let url = PhotonSearch.nearbyURL(cat, center: LatLon(lat: 46.9480, lon: 7.4474), radiusKm: 1.5, language: "en")
+            .absoluteString
         XCTAssertTrue(url.contains("photon.komoot.io/reverse"))
         XCTAssertTrue(url.contains("osm_tag=tourism:hotel") || url.contains("osm_tag=tourism%3Ahotel"))
         XCTAssertTrue(url.contains("lat=46.948"))
@@ -233,10 +249,19 @@ final class SearchParsingTests: XCTestCase {
     // MARK: Wikidata and OpenStreetMap
 
     func testOSMTagsMakeAPlaceRicher() {
-        var r = SearchResult(title: "Trattoria", kind: .food, origin: .place, position: LatLon(lat: 46.9, lon: 7.4), osmID: "osm:N1")
+        var r = SearchResult(
+            title: "Trattoria",
+            kind: .food,
+            origin: .place,
+            position: LatLon(lat: 46.9, lon: 7.4),
+            osmID: "osm:N1"
+        )
         r.category = "Restaurant"
-        let e = PlaceEnrichment.apply(["opening_hours": "24/7", "website": "example.org", "phone": "+41 31 000 00 00", "cuisine": "italian;pizza",
-                                       "wikimedia_commons": "File:Trattoria.jpg", "wikidata": "Q42"], to: r)
+        let e = PlaceEnrichment.apply(
+            ["opening_hours": "24/7", "website": "example.org", "phone": "+41 31 000 00 00", "cuisine": "italian;pizza",
+             "wikimedia_commons": "File:Trattoria.jpg", "wikidata": "Q42"],
+            to: r
+        )
         XCTAssertEqual(e.info[PlaceInfo.website], "https://example.org")
         XCTAssertEqual(e.info[PlaceInfo.openingHours], "24/7")
         XCTAssertEqual(e.openNow, true)
@@ -250,11 +275,11 @@ final class SearchParsingTests: XCTestCase {
 
     func testWikidataClaimsDecode() throws {
         let json = """
-        {"entities":{"Q42":{"claims":{"P18":[{"mainsnak":{"datavalue":{"value":"Douglas Adams.jpg"}}}],"P154":[{"mainsnak":{"datavalue":{"value":{"id":"x"}}}}]}}}}
+        {"entities":{"Q42":{"claims":{"P18":[{"mainsnak":{"datavalue":{"value":"Douglas Adams.jpg"}}}]}},"Q43":{"claims":{"P18":[{"mainsnak":{"datavalue":{"value":{"id":"x"}}}}]}}}}
         """
         let c = try JSONDecoder().decode(PlaceEnrichment.Claims.self, from: Data(json.utf8))
         XCTAssertEqual(c.entities?["Q42"]?.claims?.P18?.first?.mainsnak?.datavalue?.value, "Douglas Adams.jpg")
-        XCTAssertNil(c.entities?["Q42"]?.claims?.P154?.first?.mainsnak?.datavalue?.value)
+        XCTAssertNil(c.entities?["Q43"]?.claims?.P18?.first?.mainsnak?.datavalue?.value)
         XCTAssertTrue(PlaceEnrichment.commonsFile("File:Douglas Adams.jpg").hasSuffix("Douglas%20Adams.jpg?width=400"))
     }
 }

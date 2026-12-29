@@ -4,7 +4,9 @@ import XCTest
 /// (`HeldBlur`). The scene switches by itself: over a photo the app never counts as at rest, and every tap from here would wait for that.
 final class PhotoTests: XCTestCase {
     /// Waits with the run loop going: XCTest hears there whether the app still runs, and with `sleep` it would never learn that it has ended.
-    @MainActor private func rest(_ s: TimeInterval) { RunLoop.current.run(until: Date(timeIntervalSinceNow: s)) }
+    @MainActor private func rest(_ s: TimeInterval) {
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: s))
+    }
 
     @MainActor func testSatelliteAndBackKeepsTheAppRunning() {
         continueAfterFailure = false
@@ -16,7 +18,7 @@ final class PhotoTests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground)
         XCUIDevice.shared.press(.home)
         let away: [XCUIApplication.State] = [.runningBackground, .runningBackgroundSuspended]
-        for _ in 0..<15 where app.state == .runningForeground { rest(1) }
+        for _ in 0 ..< 15 where app.state == .runningForeground { rest(1) }
         rest(3)
         XCTAssertTrue(away.contains(app.state), "state \(app.state.rawValue)")
         app.activate()

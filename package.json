@@ -15,6 +15,8 @@
     "shared": "node tools/shared.mts",
     "search-eval": "node --experimental-test-module-mocks tools/search-eval/eval.mts",
     "test": "node tools/parallel.mts test",
+    "format": "node tools/format.mts",
+    "format:check": "node tools/format.mts --check",
     "examples": "node --experimental-test-module-mocks --no-warnings tools/example-trips/make.mts"
   },
   "devDependencies": {

@@ -121,31 +121,5 @@
         }
       ]
     }
-  },
-  "differs": [
-    {
-      "app": "android",
-      "at": "opened.steps.2.board.time",
-      "shows": "08:04",
-      "known": "android-timetable-times"
-    },
-    {
-      "app": "android",
-      "at": "opened.steps.2.leave.time",
-      "shows": "08:23",
-      "known": "android-timetable-times"
-    },
-    {
-      "app": "android",
-      "at": "trips.0.late",
-      "shows": 1,
-      "known": "android-one-minute-late"
-    },
-    {
-      "app": "android",
-      "at": "opened.says",
-      "shows": "Leave in 3 min +1 min",
-      "known": "android-one-minute-late"
-    }
-  ]
+  }
 }

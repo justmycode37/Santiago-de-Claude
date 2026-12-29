@@ -1,321 +1,1332 @@
 /* A journey and following it in the new look (src/shell/trip.ts, docs/look-13.md). Loaded by trip.ts; every rule starts with :root[data-look]. The sizes are
    the iPhone app's (JourneyStepsView, TimelineRail, JourneyHeader, NowHead, JourneyPill), colours, type and corners shell.css's. */
-:root[data-look] { --trip-side: 20px; --trip-in: 8px; --trip-gap: 8px; --trip-under: 0px; --trip-walk: color-mix(in srgb, var(--l-ink) 80%, var(--l-page)); --trip-off: color-mix(in srgb, var(--l-ink) 50%, var(--l-page)); --trip-white: #FFFFFF; }
-:root[data-look][data-theme="dark"] { --trip-walk: var(--l-ink); }
-:root[data-look][data-trip="follow"] { --trip-side: 24px; }
-:root[data-look][data-trip] #journey, :root[data-look] #jFoot, :root[data-look] .trip-menu { font: 400 var(--type-17); letter-spacing: 0; }
-:root[data-look][data-trip] #journey :is(.icon, .look-icon), :root[data-look] #jFoot .icon, :root[data-look] .trip-menu .icon { stroke-width: 1.7; }
-:root[data-look] :is(#journey, #jFoot, .trip-menu) :is(b, strong) { font-weight: 600; }
+:root[data-look] {
+  --trip-side: 20px;
+  --trip-in: 8px;
+  --trip-gap: 8px;
+  --trip-under: 0px;
+  --trip-walk: color-mix(in srgb, var(--l-ink) 80%, var(--l-page));
+  --trip-off: color-mix(in srgb, var(--l-ink) 50%, var(--l-page));
+  --trip-white: #ffffff;
+}
+:root[data-look][data-theme="dark"] {
+  --trip-walk: var(--l-ink);
+}
+:root[data-look][data-trip="follow"] {
+  --trip-side: 24px;
+}
+:root[data-look][data-trip] #journey,
+:root[data-look] #jFoot,
+:root[data-look] .trip-menu {
+  font: 400 var(--type-17);
+  letter-spacing: 0;
+}
+:root[data-look][data-trip] #journey :is(.icon, .look-icon),
+:root[data-look] #jFoot .icon,
+:root[data-look] .trip-menu .icon {
+  stroke-width: 1.7;
+}
+:root[data-look] :is(#journey, #jFoot, .trip-menu) :is(b, strong) {
+  font-weight: 600;
+}
 
 /* The sheet over the map: a card of its own, clear of the screen's edges until it is pulled up */
-:root[data-look] #journey { border-radius: var(--corner-30) var(--corner-30) 0 0; corner-shape: var(--corner); }
-:root[data-look] #journey .sheet-handle span { top: 5px; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: var(--l-faint); }
-:root[data-look] #journey .sheet-handle { height: 20px; }
-:root[data-look][data-trip] #journey[data-detent="full"] .sheet-handle { border-radius: var(--corner-30) var(--corner-30) 0 0; corner-shape: var(--corner); }
-:root[data-look]:is([data-trip="open"], [data-trip="follow"]):not([data-size="desktop"]) #journey:not([data-detent="full"]) { background: none; box-shadow: none; padding-inline: var(--trip-in); }
+:root[data-look] #journey {
+  border-radius: var(--corner-30) var(--corner-30) 0 0;
+  corner-shape: var(--corner);
+}
+:root[data-look] #journey .sheet-handle span {
+  top: 5px;
+  width: 36px;
+  height: 5px;
+  margin-left: -18px;
+  border-radius: 3px;
+  background: var(--l-faint);
+}
+:root[data-look] #journey .sheet-handle {
+  height: 20px;
+}
+:root[data-look][data-trip] #journey[data-detent="full"] .sheet-handle {
+  border-radius: var(--corner-30) var(--corner-30) 0 0;
+  corner-shape: var(--corner);
+}
+:root[data-look]:is([data-trip="open"], [data-trip="follow"]):not([data-size="desktop"])
+  #journey:not([data-detent="full"]) {
+  background: none;
+  box-shadow: none;
+  padding-inline: var(--trip-in);
+}
 :root[data-look]:is([data-trip="open"], [data-trip="follow"]):not([data-size="desktop"]) #journey::before {
-  content: ""; position: absolute; z-index: -1; inset: 0 var(--trip-in) calc(var(--trip-under) + var(--trip-gap)); background: var(--l-page);
-  border-radius: 38px 38px 46px 46px; box-shadow: var(--l-glass-shadow); transition: bottom .32s cubic-bezier(.22,.8,.22,1);
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 var(--trip-in) calc(var(--trip-under) + var(--trip-gap));
+  background: var(--l-page);
+  border-radius: 38px 38px 46px 46px;
+  box-shadow: var(--l-glass-shadow);
+  transition: bottom 0.32s cubic-bezier(0.22, 0.8, 0.22, 1);
 }
-@supports (corner-shape: superellipse(1.39)) { :root[data-look]:is([data-trip="open"], [data-trip="follow"]):not([data-size="desktop"]) #journey::before { border-radius: 47px 47px 57px 57px; corner-shape: var(--corner); } }
-:root[data-look]:is([data-trip="open"], [data-trip="follow"]) #journey[data-detent="full"]::before { display: none; }
+@supports (corner-shape: superellipse(1.39)) {
+  :root[data-look]:is([data-trip="open"], [data-trip="follow"]):not([data-size="desktop"]) #journey::before {
+    border-radius: 47px 47px 57px 57px;
+    corner-shape: var(--corner);
+  }
+}
+:root[data-look]:is([data-trip="open"], [data-trip="follow"]) #journey[data-detent="full"]::before {
+  display: none;
+}
 /* (while a finger pulls it, it goes on past the foot of the screen) */
-:root[data-look][data-trip] #journey[data-held]::before { bottom: -40px; }
-:root[data-look][data-trip] #journey[data-held]:not([data-detent="full"]) .sheet-body { margin-bottom: 0; -webkit-mask-image: linear-gradient(transparent, #000 10px); mask-image: linear-gradient(transparent, #000 10px); }
-:root[data-look][data-trip] #journey .sheet-head { padding: 0 var(--trip-side) 6px; }
-:root[data-look][data-trip] #journey .sheet-body { padding: 0; }
-:root[data-look]:is([data-trip="open"], [data-trip="follow"]) #journey:not([data-detent="full"]) .sheet-body {
-  margin-bottom: calc(var(--trip-under) + var(--trip-gap)); --cut: calc(100% - var(--foot-h, 0px));
-  -webkit-mask-image: linear-gradient(transparent, #000 10px, #000 calc(var(--cut) - 10px), rgba(0,0,0,.28) calc(var(--cut) + 10px), transparent calc(var(--cut) + 26px));
-  mask-image: linear-gradient(transparent, #000 10px, #000 calc(var(--cut) - 10px), rgba(0,0,0,.28) calc(var(--cut) + 10px), transparent calc(var(--cut) + 26px));
+:root[data-look][data-trip] #journey[data-held]::before {
+  bottom: -40px;
 }
-:root[data-look][data-trip] #journey .sheet-end { height: calc(var(--foot-h, 0px) + 28px); }
+:root[data-look][data-trip] #journey[data-held]:not([data-detent="full"]) .sheet-body {
+  margin-bottom: 0;
+  -webkit-mask-image: linear-gradient(transparent, #000 10px);
+  mask-image: linear-gradient(transparent, #000 10px);
+}
+:root[data-look][data-trip] #journey .sheet-head {
+  padding: 0 var(--trip-side) 6px;
+}
+:root[data-look][data-trip] #journey .sheet-body {
+  padding: 0;
+}
+:root[data-look]:is([data-trip="open"], [data-trip="follow"]) #journey:not([data-detent="full"]) .sheet-body {
+  margin-bottom: calc(var(--trip-under) + var(--trip-gap));
+  --cut: calc(100% - var(--foot-h, 0px));
+  -webkit-mask-image: linear-gradient(
+    transparent,
+    #000 10px,
+    #000 calc(var(--cut) - 10px),
+    rgba(0, 0, 0, 0.28) calc(var(--cut) + 10px),
+    transparent calc(var(--cut) + 26px)
+  );
+  mask-image: linear-gradient(
+    transparent,
+    #000 10px,
+    #000 calc(var(--cut) - 10px),
+    rgba(0, 0, 0, 0.28) calc(var(--cut) + 10px),
+    transparent calc(var(--cut) + 26px)
+  );
+}
+:root[data-look][data-trip] #journey .sheet-end {
+  height: calc(var(--foot-h, 0px) + 28px);
+}
 
 /* The head: where to, when, the lines, what to do first */
-:root[data-look][data-trip] #journey .sheet-title { min-height: 34px; gap: 12px; align-items: flex-start; }
-:root[data-look][data-trip] #journey .sheet-title h2 { font: 700 var(--type-22); padding-block: 3px; }
-:root[data-look][data-trip] #journey .round-btn { width: 34px; height: 34px; background: var(--l-quiet); color: var(--l-small); }
-:root[data-look][data-trip] #journey .round-btn::after { inset: -5px; }
-:root[data-look][data-trip] #journey .round-btn .look-icon { stroke-width: 2.2; }
-:root[data-look][data-trip] #journey .jhead-times { gap: 0 12px; margin-top: 10px; flex-wrap: wrap; }
-:root[data-look][data-trip] #journey .jhead-times b { font: 700 var(--type-28); font-variant-numeric: tabular-nums; }
-:root[data-look][data-trip] #journey .jhead-times span { font: 400 var(--type-15); color: var(--l-small); }
-:root[data-look] .trip-lines { margin-top: 10px; padding-bottom: 2px; }
-:root[data-look] .trip-lines .chain { flex-wrap: wrap; overflow: visible; gap: 5px 4px; }
-:root[data-look] .trip-lines .chain-walk { min-height: 24px; padding: 0; background: none; font: 400 var(--type-15); color: var(--l-small); }
-:root[data-look] .trip-lines .chain-walk.over { color: var(--l-warn); font-weight: 600; }
-:root[data-look] .trip-lines .chain-sep { color: var(--l-faint); }
-:root[data-look][data-trip="open"] #journey .jhead-act, :root[data-look][data-trip="page"] #journey .jhead-act { margin-top: 8px; min-height: 24px; align-items: center; flex-wrap: nowrap; }
-:root[data-look][data-trip] #journey .jrow-act { font-weight: 600; color: var(--l-ink); }
-:root[data-look][data-trip] #journey .jrow-act.late:has(.badge), :root[data-look][data-trip] #journey .jhead-act > .late:first-child:last-child { color: var(--l-alert); }
-:root[data-look][data-trip] #journey .jrow-act.gone { color: var(--l-small); font-weight: 400; }
-:root[data-look][data-trip] #journey .jhead-end { flex: none; }
-:root[data-look][data-trip] #journey .plat { font-weight: 400; color: var(--l-ink); }
-:root[data-look][data-trip] #journey .plat b { font-weight: 700; }
-:root[data-look][data-trip] #journey .plat.changed { padding: 0; margin: 0; background: none; color: var(--l-alert); }
-:root[data-look][data-trip] #journey .delay { font-weight: 600; color: var(--l-small); }
-:root[data-look][data-trip] #journey .delay.late { color: var(--l-alert); }
+:root[data-look][data-trip] #journey .sheet-title {
+  min-height: 34px;
+  gap: 12px;
+  align-items: flex-start;
+}
+:root[data-look][data-trip] #journey .sheet-title h2 {
+  font: 700 var(--type-22);
+  padding-block: 3px;
+}
+:root[data-look][data-trip] #journey .round-btn {
+  width: 34px;
+  height: 34px;
+  background: var(--l-quiet);
+  color: var(--l-small);
+}
+:root[data-look][data-trip] #journey .round-btn::after {
+  inset: -5px;
+}
+:root[data-look][data-trip] #journey .round-btn .look-icon {
+  stroke-width: 2.2;
+}
+:root[data-look][data-trip] #journey .jhead-times {
+  gap: 0 12px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+:root[data-look][data-trip] #journey .jhead-times b {
+  font: 700 var(--type-28);
+  font-variant-numeric: tabular-nums;
+}
+:root[data-look][data-trip] #journey .jhead-times span {
+  font: 400 var(--type-15);
+  color: var(--l-small);
+}
+:root[data-look] .trip-lines {
+  margin-top: 10px;
+  padding-bottom: 2px;
+}
+:root[data-look] .trip-lines .chain {
+  flex-wrap: wrap;
+  overflow: visible;
+  gap: 5px 4px;
+}
+:root[data-look] .trip-lines .chain-walk {
+  min-height: 24px;
+  padding: 0;
+  background: none;
+  font: 400 var(--type-15);
+  color: var(--l-small);
+}
+:root[data-look] .trip-lines .chain-walk.over {
+  color: var(--l-warn);
+  font-weight: 600;
+}
+:root[data-look] .trip-lines .chain-sep {
+  color: var(--l-faint);
+}
+:root[data-look][data-trip="open"] #journey .jhead-act,
+:root[data-look][data-trip="page"] #journey .jhead-act {
+  margin-top: 8px;
+  min-height: 24px;
+  align-items: center;
+  flex-wrap: nowrap;
+}
+:root[data-look][data-trip] #journey .jrow-act {
+  font-weight: 600;
+  color: var(--l-ink);
+}
+:root[data-look][data-trip] #journey .jrow-act.late:has(.badge),
+:root[data-look][data-trip] #journey .jhead-act > .late:first-child:last-child {
+  color: var(--l-alert);
+}
+:root[data-look][data-trip] #journey .jrow-act.gone {
+  color: var(--l-small);
+  font-weight: 400;
+}
+:root[data-look][data-trip] #journey .jhead-end {
+  flex: none;
+}
+:root[data-look][data-trip] #journey .plat {
+  font-weight: 400;
+  color: var(--l-ink);
+}
+:root[data-look][data-trip] #journey .plat b {
+  font-weight: 700;
+}
+:root[data-look][data-trip] #journey .plat.changed {
+  padding: 0;
+  margin: 0;
+  background: none;
+  color: var(--l-alert);
+}
+:root[data-look][data-trip] #journey .delay {
+  font-weight: 600;
+  color: var(--l-small);
+}
+:root[data-look][data-trip] #journey .delay.late {
+  color: var(--l-alert);
+}
 
 /* A line's sign */
-:root[data-look][data-trip] #journey .badge { min-width: 0; min-height: 24px; padding: 2px 8px; border-radius: var(--corner-6); corner-shape: var(--corner); font: 600 var(--type-15); }
-:root[data-look][data-trip] #journey .ride-line .badge { min-height: 31px; padding: 5px 8px; border-radius: var(--corner-8); font-size: 1rem; line-height: 1.3125rem; }
-:root[data-look][data-trip] #journey .expander .badge { min-height: 18px; padding: 1px 6px; font: 600 var(--type-12); }
+:root[data-look][data-trip] #journey .badge {
+  min-width: 0;
+  min-height: 24px;
+  padding: 2px 8px;
+  border-radius: var(--corner-6);
+  corner-shape: var(--corner);
+  font: 600 var(--type-15);
+}
+:root[data-look][data-trip] #journey .ride-line .badge {
+  min-height: 31px;
+  padding: 5px 8px;
+  border-radius: var(--corner-8);
+  font-size: 1rem;
+  line-height: 1.3125rem;
+}
+:root[data-look][data-trip] #journey .expander .badge {
+  min-height: 18px;
+  padding: 1px 6px;
+  font: 600 var(--type-12);
+}
 
 /* The steps: 54 for the time, 40 for the strip with its middle at 14, then the words */
-:root[data-look][data-trip] #journey .tl { padding: 0 var(--trip-side); }
-:root[data-look][data-trip] #journey .tl-row { --p: 9px; grid-template-columns: calc(54px * var(--tz, 1)) 40px minmax(0, 1fr) auto; min-height: 0; }
-:root[data-look][data-trip] #journey .tl-row > * { padding-block: var(--p); }
-:root[data-look][data-trip] #journey .tl-ride > .tl-row { --p: 4px; }
-:root[data-look][data-trip] #journey .tl-ride > :is(.board, .turn) { --p: 9px; }
-:root[data-look][data-trip] #journey .tl-ride > .mid { --p: 3px; }
-:root[data-look][data-trip] #journey .tl-time { padding-inline: 0; align-items: center; font: 400 0.9375rem/1.375rem var(--font); font-variant-numeric: tabular-nums; color: var(--l-small); }
-:root[data-look][data-trip] #journey .tl-time b { font-weight: 600; color: var(--l-ink); }
-:root[data-look][data-trip] #journey .tl-time small { font-size: 0.8125rem; line-height: 1.375rem; }
-:root[data-look][data-trip] #journey .tl-time .delay { font: 600 var(--type-12); margin-top: -2px; }
-:root[data-look][data-trip] #journey .tl-name { padding-left: 6px; font: 400 var(--type-17); }
-:root[data-look][data-trip] #journey :is(.tl-name, .walk-sum) strong { font-weight: 600; }
-:root[data-look][data-trip] #journey .tl-main { padding-left: 6px; display: flex; flex-direction: column; align-items: stretch; gap: 5px; }
-:root[data-look][data-trip] #journey .tl-row > .plat { padding-left: 8px; }
-:root[data-look][data-trip] #journey .tl-rail.ride::before { left: 9px; right: auto; width: 10px; }
-:root[data-look][data-trip] #journey .tl-rail.ride.first::before { top: 20px; border-radius: 0; }
-:root[data-look][data-trip] #journey .tl-rail.ride.last::before, :root[data-look][data-trip] #journey .tl-row.alight .tl-rail.ride.last::before { height: calc(17px + 20px * var(--tz, 1)); border-radius: 0; }
-:root[data-look][data-trip] #journey :is(.tl-node, .tl-stay) { left: 0; top: 6px; width: 28px; height: 28px; background: var(--trip-white); color: #000; box-shadow: inset 0 0 0 3px var(--Lbar); }
-:root[data-look][data-trip] #journey .tl-stay { box-shadow: inset 0 0 0 3px var(--Lnext); }
-:root[data-look][data-trip] #journey :is(.tl-node, .tl-stay) .icon { width: 15px; height: 15px; stroke-width: 2; }
-:root[data-look][data-trip] #journey .tl-stopdot { left: 11px; top: 11px; background: var(--trip-white); }
-:root[data-look][data-trip] #journey .tl-row.mid .tl-stopdot { top: 11px; }
-:root[data-look][data-trip] #journey .tl-row.mid.via .tl-stopdot { left: 9.5px; top: 9.5px; width: 9px; height: 9px; }
-:root[data-look][data-trip] #journey .tl-row.mid { min-height: 0; color: var(--l-ink); }
-:root[data-look][data-trip] #journey .tl-row.mid .tl-name { font: 400 0.9375rem/1.375rem var(--font); }
-:root[data-look][data-trip] #journey .tl-row.mid.via .tl-name { font-weight: 600; }
-:root[data-look][data-trip] #journey .tl-note { font: 400 0.9375rem/1.375rem var(--font); color: var(--l-small); }
-:root[data-look][data-trip] #journey .tl-cue { font: 400 0.9375rem/calc(1.25rem * var(--tz, 1)) var(--font); color: var(--l-small); }
-:root[data-look][data-trip] #journey .tl-via { font: 400 0.9375rem/1.375rem var(--font); color: var(--l-small); }
-:root[data-look][data-trip] #journey .tl-row.alight > .tl-name { padding: 8px 0 7px 6px; }
-:root[data-look][data-trip] #journey .tl-row.alight > .tl-time, :root[data-look][data-trip] #journey .tl-row.alight > .plat { padding-top: calc(8px + 20px * var(--tz, 1)); padding-bottom: 0; }
-:root[data-look][data-trip] #journey .tl-row.alight .tl-enddot { left: 5px; top: calc(10px + 20px * var(--tz, 1)); width: 18px; height: 18px; background: var(--trip-white); box-shadow: inset 0 0 0 3px var(--Lbar); }
-:root[data-look][data-trip] #journey .tl-place .tl-rail { display: block; padding: 0 !important; }
-:root[data-look][data-trip] #journey .tl-place .od-ring { position: absolute; left: 6px; top: 12px; width: 16px; height: 16px; border: 4px solid var(--l-ink); background: none; }
-:root[data-look][data-trip] #journey .tl-place.via .od-ring { left: 7px; top: 13px; width: 14px; height: 14px; border: 3px solid var(--l-small); }
-:root[data-look][data-trip] #journey .od-pin { position: absolute; left: 5.5px; top: 8.5px; width: 17px; height: 23px; transform: none; border-radius: 0; box-shadow: none; background: var(--l-ink); -webkit-mask: var(--trip-pin) center / contain no-repeat; mask: var(--trip-pin) center / contain no-repeat;
-  --trip-pin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='4.8 2 14.4 20'%3E%3Cpath fill-rule='evenodd' d='M12 22C10 17 4.8 14.6 4.8 9.2A7.2 7.2 0 0 1 19.2 9.2C19.2 14.6 14 17 12 22ZM12 6.6A2.7 2.7 0 1 0 12 12 2.7 2.7 0 1 0 12 6.6Z'/%3E%3C/svg%3E"); }
-:root[data-look][data-trip] #journey .tl-name small { color: var(--l-small); }
-:root[data-look][data-trip] #journey .tl > .off { --Lbar: var(--trip-off); }
+:root[data-look][data-trip] #journey .tl {
+  padding: 0 var(--trip-side);
+}
+:root[data-look][data-trip] #journey .tl-row {
+  --p: 9px;
+  grid-template-columns: calc(54px * var(--tz, 1)) 40px minmax(0, 1fr) auto;
+  min-height: 0;
+}
+:root[data-look][data-trip] #journey .tl-row > * {
+  padding-block: var(--p);
+}
+:root[data-look][data-trip] #journey .tl-ride > .tl-row {
+  --p: 4px;
+}
+:root[data-look][data-trip] #journey .tl-ride > :is(.board, .turn) {
+  --p: 9px;
+}
+:root[data-look][data-trip] #journey .tl-ride > .mid {
+  --p: 3px;
+}
+:root[data-look][data-trip] #journey .tl-time {
+  padding-inline: 0;
+  align-items: center;
+  font: 400 0.9375rem / 1.375rem var(--font);
+  font-variant-numeric: tabular-nums;
+  color: var(--l-small);
+}
+:root[data-look][data-trip] #journey .tl-time b {
+  font-weight: 600;
+  color: var(--l-ink);
+}
+:root[data-look][data-trip] #journey .tl-time small {
+  font-size: 0.8125rem;
+  line-height: 1.375rem;
+}
+:root[data-look][data-trip] #journey .tl-time .delay {
+  font: 600 var(--type-12);
+  margin-top: -2px;
+}
+:root[data-look][data-trip] #journey .tl-name {
+  padding-left: 6px;
+  font: 400 var(--type-17);
+}
+:root[data-look][data-trip] #journey :is(.tl-name, .walk-sum) strong {
+  font-weight: 600;
+}
+:root[data-look][data-trip] #journey .tl-main {
+  padding-left: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+}
+:root[data-look][data-trip] #journey .tl-row > .plat {
+  padding-left: 8px;
+}
+:root[data-look][data-trip] #journey .tl-rail.ride::before {
+  left: 9px;
+  right: auto;
+  width: 10px;
+}
+:root[data-look][data-trip] #journey .tl-rail.ride.first::before {
+  top: 20px;
+  border-radius: 0;
+}
+:root[data-look][data-trip] #journey .tl-rail.ride.last::before,
+:root[data-look][data-trip] #journey .tl-row.alight .tl-rail.ride.last::before {
+  height: calc(17px + 20px * var(--tz, 1));
+  border-radius: 0;
+}
+:root[data-look][data-trip] #journey :is(.tl-node, .tl-stay) {
+  left: 0;
+  top: 6px;
+  width: 28px;
+  height: 28px;
+  background: var(--trip-white);
+  color: #000;
+  box-shadow: inset 0 0 0 3px var(--Lbar);
+}
+:root[data-look][data-trip] #journey .tl-stay {
+  box-shadow: inset 0 0 0 3px var(--Lnext);
+}
+:root[data-look][data-trip] #journey :is(.tl-node, .tl-stay) .icon {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2;
+}
+:root[data-look][data-trip] #journey .tl-stopdot {
+  left: 11px;
+  top: 11px;
+  background: var(--trip-white);
+}
+:root[data-look][data-trip] #journey .tl-row.mid .tl-stopdot {
+  top: 11px;
+}
+:root[data-look][data-trip] #journey .tl-row.mid.via .tl-stopdot {
+  left: 9.5px;
+  top: 9.5px;
+  width: 9px;
+  height: 9px;
+}
+:root[data-look][data-trip] #journey .tl-row.mid {
+  min-height: 0;
+  color: var(--l-ink);
+}
+:root[data-look][data-trip] #journey .tl-row.mid .tl-name {
+  font: 400 0.9375rem / 1.375rem var(--font);
+}
+:root[data-look][data-trip] #journey .tl-row.mid.via .tl-name {
+  font-weight: 600;
+}
+:root[data-look][data-trip] #journey .tl-note {
+  font: 400 0.9375rem / 1.375rem var(--font);
+  color: var(--l-small);
+}
+:root[data-look][data-trip] #journey .tl-cue {
+  font: 400 0.9375rem / calc(1.25rem * var(--tz, 1)) var(--font);
+  color: var(--l-small);
+}
+:root[data-look][data-trip] #journey .tl-via {
+  font: 400 0.9375rem / 1.375rem var(--font);
+  color: var(--l-small);
+}
+:root[data-look][data-trip] #journey .tl-row.alight > .tl-name {
+  padding: 8px 0 7px 6px;
+}
+:root[data-look][data-trip] #journey .tl-row.alight > .tl-time,
+:root[data-look][data-trip] #journey .tl-row.alight > .plat {
+  padding-top: calc(8px + 20px * var(--tz, 1));
+  padding-bottom: 0;
+}
+:root[data-look][data-trip] #journey .tl-row.alight .tl-enddot {
+  left: 5px;
+  top: calc(10px + 20px * var(--tz, 1));
+  width: 18px;
+  height: 18px;
+  background: var(--trip-white);
+  box-shadow: inset 0 0 0 3px var(--Lbar);
+}
+:root[data-look][data-trip] #journey .tl-place .tl-rail {
+  display: block;
+  padding: 0 !important;
+}
+:root[data-look][data-trip] #journey .tl-place .od-ring {
+  position: absolute;
+  left: 6px;
+  top: 12px;
+  width: 16px;
+  height: 16px;
+  border: 4px solid var(--l-ink);
+  background: none;
+}
+:root[data-look][data-trip] #journey .tl-place.via .od-ring {
+  left: 7px;
+  top: 13px;
+  width: 14px;
+  height: 14px;
+  border: 3px solid var(--l-small);
+}
+:root[data-look][data-trip] #journey .od-pin {
+  position: absolute;
+  left: 5.5px;
+  top: 8.5px;
+  width: 17px;
+  height: 23px;
+  transform: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--l-ink);
+  -webkit-mask: var(--trip-pin) center / contain no-repeat;
+  mask: var(--trip-pin) center / contain no-repeat;
+  --trip-pin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='4.8 2 14.4 20'%3E%3Cpath fill-rule='evenodd' d='M12 22C10 17 4.8 14.6 4.8 9.2A7.2 7.2 0 0 1 19.2 9.2C19.2 14.6 14 17 12 22ZM12 6.6A2.7 2.7 0 1 0 12 12 2.7 2.7 0 1 0 12 6.6Z'/%3E%3C/svg%3E");
+}
+:root[data-look][data-trip] #journey .tl-name small {
+  color: var(--l-small);
+}
+:root[data-look][data-trip] #journey .tl > .off {
+  --Lbar: var(--trip-off);
+}
 /* A walk */
-:root[data-look][data-trip] #journey .tl-rail.walk::before { left: 11.5px; top: 39px; bottom: 5px; width: 5px; background: radial-gradient(circle, color-mix(in srgb, var(--trip-walk) 45%, transparent) 2.4px, transparent 2.6px) 0 0 / 5px 12px repeat-y; -webkit-mask: none; mask: none; }
-:root[data-look][data-trip] #journey .tl-rail.walk .icon { left: 3px; top: 9px; width: 22px; height: 22px; padding: 0; background: none; border-radius: 0; stroke-width: 2; }
-:root[data-look][data-trip] #journey .walk-sum { position: relative; min-height: 22px; gap: 2px; }
-:root[data-look][data-trip] #journey .walk-sum::after { content: ""; position: absolute; inset: -9px 0 -4px; }
-:root[data-look][data-trip] #journey .walk-meta { font: 400 var(--type-15); color: var(--l-small); }
-:root[data-look][data-trip] #journey :is(.tl-walk.active .walk-sum strong, .tl-ladder.active .lad-head) { text-decoration: none; }
-:root[data-look][data-trip] #journey .tl-walk.same .tl-main { font: 400 var(--type-17); color: var(--l-ink); }
-:root[data-look][data-trip] #journey :is(.quiet-line, .spare, .tag, .live-tag, .stand-note) { font: 400 var(--type-15); }
-:root[data-look][data-trip] #journey .quiet-line { color: var(--l-small); }
-:root[data-look][data-trip] #journey .quiet-line.warn { color: var(--l-warn); }
-:root[data-look][data-trip] #journey .tag { min-height: 0; padding: 0; background: none; font-weight: 500; color: var(--l-small); }
-:root[data-look][data-trip] #journey .tag.ok { color: var(--l-accent); }
-:root[data-look][data-trip] #journey .tag.warn { color: var(--l-warn); }
-:root[data-look][data-trip] #journey .step-views { margin: 0; }
-:root[data-look][data-trip] #journey .view3d { position: relative; align-self: flex-start; min-height: 36px; margin: 3px 0; padding: 0 14px; border-radius: 18px; background: var(--l-quiet); color: var(--l-ink); font: 500 var(--type-15); }
-:root[data-look][data-trip] #journey .view3d::after { content: ""; position: absolute; inset: -4px; }
-:root[data-look][data-trip] #journey .view3d .icon { width: 15px; height: 15px; }
-:root[data-look][data-trip] #journey .spare { gap: 6px; margin: 0; padding: 0; background: none; color: var(--l-small); }
-:root[data-look][data-trip] #journey .spare :is(b, strong) { font-weight: 600; }
-:root[data-look][data-trip] #journey .spare small { font-size: inherit; }
-:root[data-look][data-trip] #journey .spare.tight { color: var(--l-warn); }
-:root[data-look][data-trip] #journey .spare.missed { color: var(--l-alert); }
+:root[data-look][data-trip] #journey .tl-rail.walk::before {
+  left: 11.5px;
+  top: 39px;
+  bottom: 5px;
+  width: 5px;
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--trip-walk) 45%, transparent) 2.4px, transparent 2.6px) 0 0 / 5px
+    12px repeat-y;
+  -webkit-mask: none;
+  mask: none;
+}
+:root[data-look][data-trip] #journey .tl-rail.walk .icon {
+  left: 3px;
+  top: 9px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  background: none;
+  border-radius: 0;
+  stroke-width: 2;
+}
+:root[data-look][data-trip] #journey .walk-sum {
+  position: relative;
+  min-height: 22px;
+  gap: 2px;
+}
+:root[data-look][data-trip] #journey .walk-sum::after {
+  content: "";
+  position: absolute;
+  inset: -9px 0 -4px;
+}
+:root[data-look][data-trip] #journey .walk-meta {
+  font: 400 var(--type-15);
+  color: var(--l-small);
+}
+:root[data-look][data-trip] #journey :is(.tl-walk.active .walk-sum strong, .tl-ladder.active .lad-head) {
+  text-decoration: none;
+}
+:root[data-look][data-trip] #journey .tl-walk.same .tl-main {
+  font: 400 var(--type-17);
+  color: var(--l-ink);
+}
+:root[data-look][data-trip] #journey :is(.quiet-line, .spare, .tag, .live-tag, .stand-note) {
+  font: 400 var(--type-15);
+}
+:root[data-look][data-trip] #journey .quiet-line {
+  color: var(--l-small);
+}
+:root[data-look][data-trip] #journey .quiet-line.warn {
+  color: var(--l-warn);
+}
+:root[data-look][data-trip] #journey .tag {
+  min-height: 0;
+  padding: 0;
+  background: none;
+  font-weight: 500;
+  color: var(--l-small);
+}
+:root[data-look][data-trip] #journey .tag.ok {
+  color: var(--l-accent);
+}
+:root[data-look][data-trip] #journey .tag.warn {
+  color: var(--l-warn);
+}
+:root[data-look][data-trip] #journey .step-views {
+  margin: 0;
+}
+:root[data-look][data-trip] #journey .view3d {
+  position: relative;
+  align-self: flex-start;
+  min-height: 36px;
+  margin: 3px 0;
+  padding: 0 14px;
+  border-radius: 18px;
+  background: var(--l-quiet);
+  color: var(--l-ink);
+  font: 500 var(--type-15);
+}
+:root[data-look][data-trip] #journey .view3d::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+:root[data-look][data-trip] #journey .view3d .icon {
+  width: 15px;
+  height: 15px;
+}
+:root[data-look][data-trip] #journey .spare {
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  background: none;
+  color: var(--l-small);
+}
+:root[data-look][data-trip] #journey .spare :is(b, strong) {
+  font-weight: 600;
+}
+:root[data-look][data-trip] #journey .spare small {
+  font-size: inherit;
+}
+:root[data-look][data-trip] #journey .spare.tight {
+  color: var(--l-warn);
+}
+:root[data-look][data-trip] #journey .spare.missed {
+  color: var(--l-alert);
+}
 /* A ride's card */
-:root[data-look][data-trip] #journey .ride-line.follow { flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 0; margin: 0; padding: 12px; border-radius: var(--corner-14); corner-shape: var(--corner); background: var(--l-fill-soft); }
-:root[data-look][data-trip] #journey .ride-line.follow.on { box-shadow: inset 0 0 0 1.5px var(--l-accent); }
-:root[data-look][data-trip] #journey .ride-line > .icon { color: var(--l-small); }
-:root[data-look][data-trip] #journey .ride-target { display: contents; }
-:root[data-look][data-trip] #journey .ride-head { flex: 1; min-width: 40%; font: 500 var(--type-17); text-align: start; }
-:root[data-look][data-trip] #journey .follow-cue { flex: 0 0 100%; font: 600 var(--type-15); color: var(--l-accent); text-align: start; text-decoration: none; }
-:root[data-look][data-trip] #journey .expander { position: relative; flex-direction: row-reverse; align-self: flex-start; justify-content: flex-end; gap: 5px; min-height: 36px; margin: 0; padding: 0; font: 400 var(--type-15); color: var(--l-accent); text-align: start; text-decoration: none; }
-:root[data-look][data-trip] #journey .expander::after { content: ""; position: absolute; inset: -4px; }
-:root[data-look][data-trip] #journey .expander > .icon { width: 14px; height: 14px; stroke-width: 2.4; }
-:root[data-look][data-trip] #journey .expander.leeway { flex-direction: row; }
-:root[data-look][data-trip] #journey .expander.leeway > .icon:first-child { order: 9; }
-:root[data-look][data-trip] #journey .ride-sum { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 2px 10px; min-height: 0; margin: 0; }
-:root[data-look][data-trip] #journey .live-tag { font-weight: 500; color: var(--l-small); }
-:root[data-look][data-trip] #journey .live-tag .icon { width: 14px; height: 14px; }
-:root[data-look][data-trip] #journey .boarding-details { display: grid; gap: 5px; justify-items: stretch; }
-:root[data-look][data-trip] #journey .stand { width: 100%; margin: 0; padding: 12px; border-radius: var(--corner-14); corner-shape: var(--corner); background: var(--l-fill-soft); font: 400 var(--type-15); }
-:root[data-look][data-trip] #journey .stand-go { color: var(--l-accent); }
-:root[data-look][data-trip] #journey .steps .step { border-radius: var(--corner-10); corner-shape: var(--corner); font: 400 var(--type-15); }
-:root[data-look][data-trip] #journey .steps .step.active { background: color-mix(in srgb, var(--l-accent) 12%, transparent); font-weight: 600; }
-:root[data-look][data-trip] #journey .stay-head { font: 600 var(--type-17); }
-:root[data-look][data-trip] #journey .stay-at { font: 400 var(--type-15); color: var(--l-small); }
+:root[data-look][data-trip] #journey .ride-line.follow {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-height: 0;
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--corner-14);
+  corner-shape: var(--corner);
+  background: var(--l-fill-soft);
+}
+:root[data-look][data-trip] #journey .ride-line.follow.on {
+  box-shadow: inset 0 0 0 1.5px var(--l-accent);
+}
+:root[data-look][data-trip] #journey .ride-line > .icon {
+  color: var(--l-small);
+}
+:root[data-look][data-trip] #journey .ride-target {
+  display: contents;
+}
+:root[data-look][data-trip] #journey .ride-head {
+  flex: 1;
+  min-width: 40%;
+  font: 500 var(--type-17);
+  text-align: start;
+}
+:root[data-look][data-trip] #journey .follow-cue {
+  flex: 0 0 100%;
+  font: 600 var(--type-15);
+  color: var(--l-accent);
+  text-align: start;
+  text-decoration: none;
+}
+:root[data-look][data-trip] #journey .expander {
+  position: relative;
+  flex-direction: row-reverse;
+  align-self: flex-start;
+  justify-content: flex-end;
+  gap: 5px;
+  min-height: 36px;
+  margin: 0;
+  padding: 0;
+  font: 400 var(--type-15);
+  color: var(--l-accent);
+  text-align: start;
+  text-decoration: none;
+}
+:root[data-look][data-trip] #journey .expander::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+:root[data-look][data-trip] #journey .expander > .icon {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.4;
+}
+:root[data-look][data-trip] #journey .expander.leeway {
+  flex-direction: row;
+}
+:root[data-look][data-trip] #journey .expander.leeway > .icon:first-child {
+  order: 9;
+}
+:root[data-look][data-trip] #journey .ride-sum {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 2px 10px;
+  min-height: 0;
+  margin: 0;
+}
+:root[data-look][data-trip] #journey .live-tag {
+  font-weight: 500;
+  color: var(--l-small);
+}
+:root[data-look][data-trip] #journey .live-tag .icon {
+  width: 14px;
+  height: 14px;
+}
+:root[data-look][data-trip] #journey .boarding-details {
+  display: grid;
+  gap: 5px;
+  justify-items: stretch;
+}
+:root[data-look][data-trip] #journey .stand {
+  width: 100%;
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--corner-14);
+  corner-shape: var(--corner);
+  background: var(--l-fill-soft);
+  font: 400 var(--type-15);
+}
+:root[data-look][data-trip] #journey .stand-go {
+  color: var(--l-accent);
+}
+:root[data-look][data-trip] #journey .steps .step {
+  border-radius: var(--corner-10);
+  corner-shape: var(--corner);
+  font: 400 var(--type-15);
+}
+:root[data-look][data-trip] #journey .steps .step.active {
+  background: color-mix(in srgb, var(--l-accent) 12%, transparent);
+  font-weight: 600;
+}
+:root[data-look][data-trip] #journey .stay-head {
+  font: 600 var(--type-17);
+}
+:root[data-look][data-trip] #journey .stay-at {
+  font: 400 var(--type-15);
+  color: var(--l-small);
+}
 /* A change that works at several stops: two strips beside each other, their middles at 14 and 29 */
-:root[data-look][data-trip] #journey .lad-row { grid-template-columns: calc(54px * var(--tz, 1)) 40px minmax(0, 1fr); min-height: 0; }
-:root[data-look][data-trip] #journey .lad-row > .tl-time { padding: 6px 0; }
-:root[data-look][data-trip] #journey .lad-main { padding: 6px 0 6px 6px; }
-:root[data-look][data-trip] #journey .lad-lane { width: 10px; left: 9px; }
-:root[data-look][data-trip] #journey .lad-lane.l1 { left: 24px; }
-:root[data-look][data-trip] #journey .lad-lane:is(.in, .out, .end) { background: var(--Lbar); }
-:root[data-look][data-trip] #journey .lad-lane.in { top: 14px; border-radius: 5px 5px 0 0; }
-:root[data-look][data-trip] #journey .lad-lane:is(.out, .end) { border-radius: 0 0 5px 5px; }
-:root[data-look][data-trip] #journey .lad-lane .tl-stopdot { left: 2px; background: var(--trip-white); }
-:root[data-look][data-trip] #journey .lad-swap { left: 5px; top: 9px; width: 32px; height: 16px; border: 2px solid var(--l-small); background: var(--l-page); }
-:root[data-look][data-trip] #journey .lad-swap.plan { border: 3px solid var(--l-accent); }
-:root[data-look][data-trip] #journey .lad-swap.walk { border-style: dashed; }
-:root[data-look][data-trip] #journey .lad-name { font: 400 var(--type-15); }
-:root[data-look][data-trip] #journey .lad-name.plan { font: 600 var(--type-17); }
-:root[data-look][data-trip] #journey .lad-meta { font: 400 var(--type-15); color: var(--l-small); }
-:root[data-look][data-trip] #journey :is(.lad-row.mid, .lad-row.tail) :is(.lad-meta, .lad-only, .tl-time) { font-size: 0.8125rem; line-height: 1.125rem; }
-:root[data-look][data-trip] #journey .lad-row.fold .expander { padding: 0; }
-:root[data-look][data-trip] #journey .lad-jog { padding-left: calc(54px * var(--tz, 1)); }
-:root[data-look][data-trip] #journey .lad-jog path { stroke-width: 10px !important; }
+:root[data-look][data-trip] #journey .lad-row {
+  grid-template-columns: calc(54px * var(--tz, 1)) 40px minmax(0, 1fr);
+  min-height: 0;
+}
+:root[data-look][data-trip] #journey .lad-row > .tl-time {
+  padding: 6px 0;
+}
+:root[data-look][data-trip] #journey .lad-main {
+  padding: 6px 0 6px 6px;
+}
+:root[data-look][data-trip] #journey .lad-lane {
+  width: 10px;
+  left: 9px;
+}
+:root[data-look][data-trip] #journey .lad-lane.l1 {
+  left: 24px;
+}
+:root[data-look][data-trip] #journey .lad-lane:is(.in, .out, .end) {
+  background: var(--Lbar);
+}
+:root[data-look][data-trip] #journey .lad-lane.in {
+  top: 14px;
+  border-radius: 5px 5px 0 0;
+}
+:root[data-look][data-trip] #journey .lad-lane:is(.out, .end) {
+  border-radius: 0 0 5px 5px;
+}
+:root[data-look][data-trip] #journey .lad-lane .tl-stopdot {
+  left: 2px;
+  background: var(--trip-white);
+}
+:root[data-look][data-trip] #journey .lad-swap {
+  left: 5px;
+  top: 9px;
+  width: 32px;
+  height: 16px;
+  border: 2px solid var(--l-small);
+  background: var(--l-page);
+}
+:root[data-look][data-trip] #journey .lad-swap.plan {
+  border: 3px solid var(--l-accent);
+}
+:root[data-look][data-trip] #journey .lad-swap.walk {
+  border-style: dashed;
+}
+:root[data-look][data-trip] #journey .lad-name {
+  font: 400 var(--type-15);
+}
+:root[data-look][data-trip] #journey .lad-name.plan {
+  font: 600 var(--type-17);
+}
+:root[data-look][data-trip] #journey .lad-meta {
+  font: 400 var(--type-15);
+  color: var(--l-small);
+}
+:root[data-look][data-trip] #journey :is(.lad-row.mid, .lad-row.tail) :is(.lad-meta, .lad-only, .tl-time) {
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+:root[data-look][data-trip] #journey .lad-row.fold .expander {
+  padding: 0;
+}
+:root[data-look][data-trip] #journey .lad-jog {
+  padding-left: calc(54px * var(--tz, 1));
+}
+:root[data-look][data-trip] #journey .lad-jog path {
+  stroke-width: 10px !important;
+}
 /* Beside the steps */
-:root[data-look][data-trip] #journey .notice { margin: 0 var(--trip-side) 8px; padding: 12px; border-radius: var(--corner-16); corner-shape: var(--corner); font: 400 var(--type-15); }
-:root[data-look][data-trip] #journey .obcard { margin: 0 var(--trip-side); border-radius: 0; background: none; }
-:root[data-look][data-trip] #journey .ob-ask { min-height: 52px; padding: 6px 0; }
-:root[data-look][data-trip] #journey .ob-ask .ob-ic { display: none; }
-:root[data-look][data-trip] #journey .ob-go { color: var(--l-faint); }
-:root[data-look][data-trip] #journey :is(.ob-pick, .ob-q) { padding-inline: 0; }
-:root[data-look][data-trip] #journey .shared-summary { margin: 0 var(--trip-side); padding: 0 0 8px; font: 400 var(--type-15); color: var(--l-small); }
-:root[data-look][data-trip] #journey .shared-summary strong { color: var(--l-accent); }
-:root[data-look][data-trip] #journey :is(.overview-btn, .shared-summary .join-btn) { display: none; }
-:root[data-look][data-trip] #journey .tl > li { transition: opacity .25s ease; }
-:root[data-look][data-trip] #journey .tl > .behind { opacity: .5; }
+:root[data-look][data-trip] #journey .notice {
+  margin: 0 var(--trip-side) 8px;
+  padding: 12px;
+  border-radius: var(--corner-16);
+  corner-shape: var(--corner);
+  font: 400 var(--type-15);
+}
+:root[data-look][data-trip] #journey .obcard {
+  margin: 0 var(--trip-side);
+  border-radius: 0;
+  background: none;
+}
+:root[data-look][data-trip] #journey .ob-ask {
+  min-height: 52px;
+  padding: 6px 0;
+}
+:root[data-look][data-trip] #journey .ob-ask .ob-ic {
+  display: none;
+}
+:root[data-look][data-trip] #journey .ob-go {
+  color: var(--l-faint);
+}
+:root[data-look][data-trip] #journey :is(.ob-pick, .ob-q) {
+  padding-inline: 0;
+}
+:root[data-look][data-trip] #journey .shared-summary {
+  margin: 0 var(--trip-side);
+  padding: 0 0 8px;
+  font: 400 var(--type-15);
+  color: var(--l-small);
+}
+:root[data-look][data-trip] #journey .shared-summary strong {
+  color: var(--l-accent);
+}
+:root[data-look][data-trip] #journey :is(.overview-btn, .shared-summary .join-btn) {
+  display: none;
+}
+:root[data-look][data-trip] #journey .tl > li {
+  transition: opacity 0.25s ease;
+}
+:root[data-look][data-trip] #journey .tl > .behind {
+  opacity: 0.5;
+}
 
 /* The foot: the buttons float, what scrolls ends softly under them */
-:root[data-look] #jFoot { background: none; border: 0; padding: 14px calc(20px + var(--trip-in)) calc(8px + var(--trip-gap) + env(safe-area-inset-bottom, 0px)); pointer-events: none; }
-:root[data-look]:has(#journey[data-detent="full"]) #jFoot { padding-inline: 20px; }
-:root[data-look]:is([data-trip="page"], :has(#journey[data-detent="full"])) #jFoot::before {
-  content: ""; position: absolute; inset: -22px 0 0; z-index: -1;
-  background: linear-gradient(var(--l-page-0), color-mix(in srgb, var(--l-page) 80%, transparent) 18px, var(--l-page) 36px);
+:root[data-look] #jFoot {
+  background: none;
+  border: 0;
+  padding: 14px calc(20px + var(--trip-in)) calc(8px + var(--trip-gap) + env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
 }
-:root[data-look] #jFoot > * { pointer-events: auto; }
-:root[data-look] .trip-foot { display: flex; align-items: center; gap: 10px; }
-:root[data-look] .trip-go { flex: 1; min-width: 0; min-height: 50px; padding: 4px 20px; border-radius: 25px; display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--l-accent); color: var(--l-on-accent); font: 600 var(--type-17); text-align: center; }
-:root[data-look] :is(.trip-round, .trip-soft, .trip-whole) { flex: none; min-height: 48px; border-radius: 24px; background: color-mix(in srgb, var(--l-chosen) 86%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); color: var(--l-ink); }
-:root[data-look][data-trip="page"] :is(.trip-round, .trip-soft, .trip-whole) { background: var(--l-glass); box-shadow: inset 0 0 0 .5px var(--l-glass-line), var(--l-glass-shadow); }
-:root[data-look] .trip-round { width: 48px; display: grid; place-items: center; }
-:root[data-look] .trip-soft { padding: 0 25px; display: flex; align-items: center; gap: 8px; font: 500 var(--type-17); }
-:root[data-look] :is(.trip-go, .trip-round, .trip-soft, .trip-whole):active { opacity: .6; }
-:root[data-look] .trip-foot > .trip-dots { margin-inline-start: auto; }
-:root[data-look] body.following-position .trip-back { display: none; }
-:root[data-look] .trip-round.save.on { color: var(--l-accent); }
-:root[data-look] .trip-round.save.on svg { fill: currentColor; }
-:root[data-look] .trip-whole { display: block; min-height: 40px; margin: 0 auto 8px; padding: 0 18px; font: 600 var(--type-15); }
-:root[data-look] .trip-fare { padding: 0 4px 6px; }
-:root[data-look] .trip-fare:not(:has(.ticket-fare-price, .ticket-fare-toggle)) { display: none; }
-:root[data-look] .trip-fare .ticket-fare-row.aside { justify-content: flex-start; padding: 0; min-height: 0; margin: 0; }
-:root[data-look] .trip-fare .ticket-fare-row.aside .ticket-fare-summary { display: flex; align-items: baseline; gap: 7px; font: 400 var(--type-15); color: var(--l-small); }
-:root[data-look] .trip-fare .ticket-fare-row.aside .ticket-fare-price { font: 600 var(--type-17); color: var(--l-ink); }
-:root[data-look] .trip-menu { position: fixed; z-index: 40; min-width: 250px; max-width: calc(100vw - 32px); padding: 8px; border-radius: var(--corner-30); corner-shape: var(--corner); }
-:root[data-look] .trip-menu-row { width: 100%; min-height: 44px; padding: 0 14px; display: flex; align-items: center; gap: 13px; border-radius: 22px; }
-:root[data-look] .trip-menu-row:is(:hover, :active) { background: var(--l-fill); }
+:root[data-look]:has(#journey[data-detent="full"]) #jFoot {
+  padding-inline: 20px;
+}
+:root[data-look]:is([data-trip="page"], :has(#journey[data-detent="full"])) #jFoot::before {
+  content: "";
+  position: absolute;
+  inset: -22px 0 0;
+  z-index: -1;
+  background: linear-gradient(
+    var(--l-page-0),
+    color-mix(in srgb, var(--l-page) 80%, transparent) 18px,
+    var(--l-page) 36px
+  );
+}
+:root[data-look] #jFoot > * {
+  pointer-events: auto;
+}
+:root[data-look] .trip-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+:root[data-look] .trip-go {
+  flex: 1;
+  min-width: 0;
+  min-height: 50px;
+  padding: 4px 20px;
+  border-radius: 25px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--l-accent);
+  color: var(--l-on-accent);
+  font: 600 var(--type-17);
+  text-align: center;
+}
+:root[data-look] :is(.trip-round, .trip-soft, .trip-whole) {
+  flex: none;
+  min-height: 48px;
+  border-radius: 24px;
+  background: color-mix(in srgb, var(--l-chosen) 86%, transparent);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  color: var(--l-ink);
+}
+:root[data-look][data-trip="page"] :is(.trip-round, .trip-soft, .trip-whole) {
+  background: var(--l-glass);
+  box-shadow:
+    inset 0 0 0 0.5px var(--l-glass-line),
+    var(--l-glass-shadow);
+}
+:root[data-look] .trip-round {
+  width: 48px;
+  display: grid;
+  place-items: center;
+}
+:root[data-look] .trip-soft {
+  padding: 0 25px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 500 var(--type-17);
+}
+:root[data-look] :is(.trip-go, .trip-round, .trip-soft, .trip-whole):active {
+  opacity: 0.6;
+}
+:root[data-look] .trip-foot > .trip-dots {
+  margin-inline-start: auto;
+}
+:root[data-look] body.following-position .trip-back {
+  display: none;
+}
+:root[data-look] .trip-round.save.on {
+  color: var(--l-accent);
+}
+:root[data-look] .trip-round.save.on svg {
+  fill: currentColor;
+}
+:root[data-look] .trip-whole {
+  display: block;
+  min-height: 40px;
+  margin: 0 auto 8px;
+  padding: 0 18px;
+  font: 600 var(--type-15);
+}
+:root[data-look] .trip-fare {
+  padding: 0 4px 6px;
+}
+:root[data-look] .trip-fare:not(:has(.ticket-fare-price, .ticket-fare-toggle)) {
+  display: none;
+}
+:root[data-look] .trip-fare .ticket-fare-row.aside {
+  justify-content: flex-start;
+  padding: 0;
+  min-height: 0;
+  margin: 0;
+}
+:root[data-look] .trip-fare .ticket-fare-row.aside .ticket-fare-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  font: 400 var(--type-15);
+  color: var(--l-small);
+}
+:root[data-look] .trip-fare .ticket-fare-row.aside .ticket-fare-price {
+  font: 600 var(--type-17);
+  color: var(--l-ink);
+}
+:root[data-look] .trip-menu {
+  position: fixed;
+  z-index: 40;
+  min-width: 250px;
+  max-width: calc(100vw - 32px);
+  padding: 8px;
+  border-radius: var(--corner-30);
+  corner-shape: var(--corner);
+}
+:root[data-look] .trip-menu-row {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  border-radius: 22px;
+}
+:root[data-look] .trip-menu-row:is(:hover, :active) {
+  background: var(--l-fill);
+}
 
 /* A page of its own, opened from Now or the timetable: Back and the way to the map stay at the top, the name scrolls away under them */
-:root[data-look] .trip-bar { display: none; }
-:root[data-look][data-trip="page"] :is(.search-wrap, .locate-btn, .north-btn, .look-layers-btn, .map-foot, .j-pill) { visibility: hidden !important; pointer-events: none; }
-:root[data-look][data-trip="page"] .kj#journey { --trip-side: max(20px, calc((100vw - 720px) / 2)); left: 0; right: 0; width: auto; border-radius: 0; box-shadow: none; transition: none; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; background: var(--l-page); }
-:root[data-look][data-trip="page"] .trip-bar { display: flex; flex: none; justify-content: space-between; position: sticky; top: 0; z-index: 3; padding: var(--s-top) var(--l-side) 14px; pointer-events: none; }
-:root[data-look][data-trip="page"] .trip-bar::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(var(--l-page) 20%, color-mix(in srgb, var(--l-page) 72%, transparent) 60%, var(--l-page-0)); }
-:root[data-look] .trip-bar button { pointer-events: auto; border: 0; color: var(--l-ink); }
-:root[data-look][data-trip="page"] #journey .sheet-top { display: contents; }
-:root[data-look][data-trip="page"] #journey .sheet-handle { display: none; }
-:root[data-look][data-trip="page"] #journey .sheet-head { flex: none; }
-:root[data-look][data-trip="page"] #journey .sheet-body { flex: none; overflow: visible; }
-:root[data-look][data-trip="page"] #journey .sheet-title h2 { font: 700 var(--type-34); padding: 0; white-space: normal; }
-:root[data-look][data-trip="page"] .kj#jFoot { left: 0; right: 0; width: auto; padding-inline: max(20px, calc((100vw - 720px) / 2)); }
+:root[data-look] .trip-bar {
+  display: none;
+}
+:root[data-look][data-trip="page"] :is(.search-wrap, .locate-btn, .north-btn, .look-layers-btn, .map-foot, .j-pill) {
+  visibility: hidden !important;
+  pointer-events: none;
+}
+:root[data-look][data-trip="page"] .kj#journey {
+  --trip-side: max(20px, calc((100vw - 720px) / 2));
+  left: 0;
+  right: 0;
+  width: auto;
+  border-radius: 0;
+  box-shadow: none;
+  transition: none;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  background: var(--l-page);
+}
+:root[data-look][data-trip="page"] .trip-bar {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: var(--s-top) var(--l-side) 14px;
+  pointer-events: none;
+}
+:root[data-look][data-trip="page"] .trip-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    var(--l-page) 20%,
+    color-mix(in srgb, var(--l-page) 72%, transparent) 60%,
+    var(--l-page-0)
+  );
+}
+:root[data-look] .trip-bar button {
+  pointer-events: auto;
+  border: 0;
+  color: var(--l-ink);
+}
+:root[data-look][data-trip="page"] #journey .sheet-top {
+  display: contents;
+}
+:root[data-look][data-trip="page"] #journey .sheet-handle {
+  display: none;
+}
+:root[data-look][data-trip="page"] #journey .sheet-head {
+  flex: none;
+}
+:root[data-look][data-trip="page"] #journey .sheet-body {
+  flex: none;
+  overflow: visible;
+}
+:root[data-look][data-trip="page"] #journey .sheet-title h2 {
+  font: 700 var(--type-34);
+  padding: 0;
+  white-space: normal;
+}
+:root[data-look][data-trip="page"] .kj#jFoot {
+  left: 0;
+  right: 0;
+  width: auto;
+  padding-inline: max(20px, calc((100vw - 720px) / 2));
+}
 
 /* Following: what to do now, very large, over the whole journey */
-:root[data-look][data-trip="follow"] #journey .sheet-head { padding: 6px var(--trip-side) 10px; }
-:root[data-look][data-trip="follow"] #journey .guidance { display: flex; flex-direction: column; }
-:root[data-look][data-trip="follow"] #journey .jhead-act { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; margin: 0; padding: 0; }
-:root[data-look][data-trip="follow"] #journey .jhead-act > :not(:first-child) { margin-left: 0; }
-:root[data-look][data-trip="follow"] #journey .jrow-act { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; margin: 0; padding: 0; background: none; font-weight: 400; }
-:root[data-look][data-trip="follow"] #journey .jrow-act .badge { align-self: auto; }
-:root[data-look][data-trip="follow"] #journey .guide-title { font: 700 var(--type-34); overflow-wrap: anywhere; }
-:root[data-look] #journey .trip-way { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font: 400 var(--type-20); }
-:root[data-look] #journey .trip-sign { white-space: nowrap; }
+:root[data-look][data-trip="follow"] #journey .sheet-head {
+  padding: 6px var(--trip-side) 10px;
+}
+:root[data-look][data-trip="follow"] #journey .guidance {
+  display: flex;
+  flex-direction: column;
+}
+:root[data-look][data-trip="follow"] #journey .jhead-act {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  margin: 0;
+  padding: 0;
+}
+:root[data-look][data-trip="follow"] #journey .jhead-act > :not(:first-child) {
+  margin-left: 0;
+}
+:root[data-look][data-trip="follow"] #journey .jrow-act {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  background: none;
+  font-weight: 400;
+}
+:root[data-look][data-trip="follow"] #journey .jrow-act .badge {
+  align-self: auto;
+}
+:root[data-look][data-trip="follow"] #journey .guide-title {
+  font: 700 var(--type-34);
+  overflow-wrap: anywhere;
+}
+:root[data-look] #journey .trip-way {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font: 400 var(--type-20);
+}
+:root[data-look] #journey .trip-sign {
+  white-space: nowrap;
+}
 /* Letters of the browser's settings much larger than usual: the button to start gets a line of its own */
-:root[data-look][data-big-text] .trip-foot { flex-wrap: wrap; }
-:root[data-look][data-big-text] .trip-foot > .trip-go { flex: 1 0 100%; }
-:root[data-look].big-text #journey .expander { max-width: 100%; overflow-wrap: anywhere; }
+:root[data-look][data-big-text] .trip-foot {
+  flex-wrap: wrap;
+}
+:root[data-look][data-big-text] .trip-foot > .trip-go {
+  flex: 1 0 100%;
+}
+:root[data-look].big-text #journey .expander {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
 /* A time, a line and a duration stay in one piece (large letters may break) */
-:root[data-look]:not([data-big-text]) :is(#journey .jhead-times b, #journey .badge, .jt-times > span, .jt-dur, .jt .badge) { white-space: nowrap; }
-:root[data-look] #journey .trip-way b { font-variant-numeric: tabular-nums; }
-:root[data-look] #journey .trip-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; font: 400 var(--type-17); color: var(--l-small); font-variant-numeric: tabular-nums; }
-:root[data-look] #journey .trip-meta b { display: inline-block; color: var(--l-ink); }
-:root[data-look] #journey .trip-meta b::first-letter { text-transform: uppercase; }
-:root[data-look] #journey .trip-below { font: 400 var(--type-17); color: var(--l-small); }
-:root[data-look] #journey .trip-below .plat-move { color: var(--l-alert); }
-:root[data-look] #journey .trip-below .guide-next { display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; }
-:root[data-look] #journey .trip-below .guide-next::before { display: none; }
-:root[data-look] #journey .trip-below .stop-name { font: inherit; color: inherit; }
-:root[data-look][data-trip="follow"] #journey .trouble .jrow-act.late { display: block; font: 700 var(--type-28); color: var(--l-alert); }
-:root[data-look][data-trip="follow"] #journey .trouble .jrow-act .badge { font-size: 1.1875rem; padding: 3px 9px; vertical-align: 3px; }
-:root[data-look][data-trip="follow"] #journey .jhead-rest { text-align: start; }
-:root[data-look][data-trip="follow"] #journey .jhead-stale { order: 3; margin-top: 8px; font: 400 var(--type-15); }
-:root[data-look][data-trip="follow"] #journey:not([data-detent="full"]) .sheet-body { overflow-y: auto; scrollbar-width: none; }
-:root[data-look] .trip-left { display: flex; flex-direction: column; gap: 2px; margin: 12px var(--trip-side) 14px; color: var(--l-small); }
-:root[data-look]:is([data-size="desktop"], :has(#journey:not([data-detent="full"]))) .trip-left.there b { display: none; }
-:root[data-look] .trip-left b { color: var(--l-ink); font: 700 var(--type-22); }
+:root[data-look]:not([data-big-text])
+  :is(#journey .jhead-times b, #journey .badge, .jt-times > span, .jt-dur, .jt .badge) {
+  white-space: nowrap;
+}
+:root[data-look] #journey .trip-way b {
+  font-variant-numeric: tabular-nums;
+}
+:root[data-look] #journey .trip-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  font: 400 var(--type-17);
+  color: var(--l-small);
+  font-variant-numeric: tabular-nums;
+}
+:root[data-look] #journey .trip-meta b {
+  display: inline-block;
+  color: var(--l-ink);
+}
+:root[data-look] #journey .trip-meta b::first-letter {
+  text-transform: uppercase;
+}
+:root[data-look] #journey .trip-below {
+  font: 400 var(--type-17);
+  color: var(--l-small);
+}
+:root[data-look] #journey .trip-below .plat-move {
+  color: var(--l-alert);
+}
+:root[data-look] #journey .trip-below .guide-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 5px;
+}
+:root[data-look] #journey .trip-below .guide-next::before {
+  display: none;
+}
+:root[data-look] #journey .trip-below .stop-name {
+  font: inherit;
+  color: inherit;
+}
+:root[data-look][data-trip="follow"] #journey .trouble .jrow-act.late {
+  display: block;
+  font: 700 var(--type-28);
+  color: var(--l-alert);
+}
+:root[data-look][data-trip="follow"] #journey .trouble .jrow-act .badge {
+  font-size: 1.1875rem;
+  padding: 3px 9px;
+  vertical-align: 3px;
+}
+:root[data-look][data-trip="follow"] #journey .jhead-rest {
+  text-align: start;
+}
+:root[data-look][data-trip="follow"] #journey .jhead-stale {
+  order: 3;
+  margin-top: 8px;
+  font: 400 var(--type-15);
+}
+:root[data-look][data-trip="follow"] #journey:not([data-detent="full"]) .sheet-body {
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+:root[data-look] .trip-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 12px var(--trip-side) 14px;
+  color: var(--l-small);
+}
+:root[data-look]:is([data-size="desktop"], :has(#journey:not([data-detent="full"]))) .trip-left.there b {
+  display: none;
+}
+:root[data-look] .trip-left b {
+  color: var(--l-ink);
+  font: 700 var(--type-22);
+}
 /* (pulled up: the journey alone) */
-:root[data-look][data-trip="follow"]:not([data-size="desktop"]) #journey[data-detent="full"] .guidance:not(.trouble) { display: none; }
-:root[data-look][data-trip="follow"]:not([data-size="desktop"]) #journey[data-detent="full"] .sheet-head:has(.guidance:not(.trouble)) { padding: 0; }
-:root[data-look][data-trip="follow"]:not([data-size="desktop"]) #journey[data-detent="full"] .trip-left { margin-top: 6px; }
+:root[data-look][data-trip="follow"]:not([data-size="desktop"]) #journey[data-detent="full"] .guidance:not(.trouble) {
+  display: none;
+}
+:root[data-look][data-trip="follow"]:not([data-size="desktop"])
+  #journey[data-detent="full"]
+  .sheet-head:has(.guidance:not(.trouble)) {
+  padding: 0;
+}
+:root[data-look][data-trip="follow"]:not([data-size="desktop"]) #journey[data-detent="full"] .trip-left {
+  margin-top: 6px;
+}
 
 /* The trip on one line: back, from, the lines and where you are, to */
-:root[data-look][data-trip="follow"] .j-pill, :root[data-look][data-trip="follow"] body:has(#journey[data-detent="full"]) .j-pill {
-  display: flex; left: 16px; right: 74px; top: calc(env(safe-area-inset-top, 0px) + 9px); height: 54px; gap: 2px; padding: 0 18px 0 5px; border-radius: 27px;
-  background: var(--l-glass); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); box-shadow: inset 0 0 0 .5px var(--l-glass-line), var(--l-glass-shadow);
+:root[data-look][data-trip="follow"] .j-pill,
+:root[data-look][data-trip="follow"] body:has(#journey[data-detent="full"]) .j-pill {
+  display: flex;
+  left: 16px;
+  right: 74px;
+  top: calc(env(safe-area-inset-top, 0px) + 9px);
+  height: 54px;
+  gap: 2px;
+  padding: 0 18px 0 5px;
+  border-radius: 27px;
+  background: var(--l-glass);
+  -webkit-backdrop-filter: blur(22px);
+  backdrop-filter: blur(22px);
+  box-shadow:
+    inset 0 0 0 0.5px var(--l-glass-line),
+    var(--l-glass-shadow);
 }
-:root[data-look] .j-pill .j-edit { margin: 0; }
-:root[data-look] .j-pill .j-edit svg { stroke-width: 2; }
-:root[data-look] .j-pill .j-time { padding: 0; min-width: 0; }
-:root[data-look] .j-pill .j-time::after { content: ""; position: absolute; inset: 0 -5px; }
-:root[data-look] .j-pill .j-time b { font: 700 1rem/1.3125rem var(--font); letter-spacing: 0; font-variant-numeric: tabular-nums; }
-:root[data-look] .j-pill .j-bar { margin-inline: 10px; }
-:root[data-look] .j-pill .j-bar text { font: 600 0.6875rem/0.8125rem var(--font); letter-spacing: 0; }
-:root[data-look] .j-pill .j-bar-way { fill: var(--l-small); }
-:root[data-look] .j-pill :is(.j-bar-now, .j-bar-halo) { fill: var(--l-accent); }
-:root[data-look] .j-pill .j-bar-now { stroke: var(--trip-white); }
-:root[data-look][data-trip="follow"] .locate-btn { display: grid; }
-:root[data-look][data-trip="follow"] .north-btn { top: calc(env(safe-area-inset-top, 0px) + 128px); }
-:root[data-look][data-busy][data-trip="follow"] .look-layers-btn { opacity: 1; visibility: visible; pointer-events: auto; display: grid; }
-:root[data-look][data-trip]:not([data-size="desktop"]):has(#journey[data-detent="full"]) :is(.look-layers-btn, .north-btn) { display: none; }
+:root[data-look] .j-pill .j-edit {
+  margin: 0;
+}
+:root[data-look] .j-pill .j-edit svg {
+  stroke-width: 2;
+}
+:root[data-look] .j-pill .j-time {
+  padding: 0;
+  min-width: 0;
+}
+:root[data-look] .j-pill .j-time::after {
+  content: "";
+  position: absolute;
+  inset: 0 -5px;
+}
+:root[data-look] .j-pill .j-time b {
+  font: 700 1rem / 1.3125rem var(--font);
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+:root[data-look] .j-pill .j-bar {
+  margin-inline: 10px;
+}
+:root[data-look] .j-pill .j-bar text {
+  font: 600 0.6875rem / 0.8125rem var(--font);
+  letter-spacing: 0;
+}
+:root[data-look] .j-pill .j-bar-way {
+  fill: var(--l-small);
+}
+:root[data-look] .j-pill :is(.j-bar-now, .j-bar-halo) {
+  fill: var(--l-accent);
+}
+:root[data-look] .j-pill .j-bar-now {
+  stroke: var(--trip-white);
+}
+:root[data-look][data-trip="follow"] .locate-btn {
+  display: grid;
+}
+:root[data-look][data-trip="follow"] .north-btn {
+  top: calc(env(safe-area-inset-top, 0px) + 128px);
+}
+:root[data-look][data-busy][data-trip="follow"] .look-layers-btn {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  display: grid;
+}
+:root[data-look][data-trip]:not([data-size="desktop"]):has(#journey[data-detent="full"])
+  :is(.look-layers-btn, .north-btn) {
+  display: none;
+}
 
 /* A vehicle that is followed */
-:root[data-look] .follow-card .fc-back { width: 44px; height: 44px; margin: -6px -4px -6px -8px; flex: none; display: grid; place-items: center; border-radius: 22px; color: var(--l-ink); }
-:root[data-look] .follow-card { border-radius: var(--corner-26); corner-shape: var(--corner); background: var(--l-glass); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); box-shadow: inset 0 0 0 .5px var(--l-glass-line), var(--l-glass-shadow); }
+:root[data-look] .follow-card .fc-back {
+  width: 44px;
+  height: 44px;
+  margin: -6px -4px -6px -8px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 22px;
+  color: var(--l-ink);
+}
+:root[data-look] .follow-card {
+  border-radius: var(--corner-26);
+  corner-shape: var(--corner);
+  background: var(--l-glass);
+  -webkit-backdrop-filter: blur(22px);
+  backdrop-filter: blur(22px);
+  box-shadow:
+    inset 0 0 0 0.5px var(--l-glass-line),
+    var(--l-glass-shadow);
+}
 
 @media (min-width: 700px) {
-  :root[data-look][data-size="between"]:not([data-trip="page"]) { --trip-in: 0px; --trip-gap: 12px; }
-  :root[data-look][data-size="between"]:not([data-trip="page"]) :is(#journey, #jFoot) { left: 16px; width: 420px; }
-  :root[data-look][data-size="between"]:is([data-trip="open"], [data-trip="follow"]) body > .map-foot { left: 448px; }
-  :root[data-look][data-size="between"][data-trip="follow"] .j-pill.j-pill.j-pill { right: auto; width: 420px; }
+  :root[data-look][data-size="between"]:not([data-trip="page"]) {
+    --trip-in: 0px;
+    --trip-gap: 12px;
+  }
+  :root[data-look][data-size="between"]:not([data-trip="page"]) :is(#journey, #jFoot) {
+    left: 16px;
+    width: 420px;
+  }
+  :root[data-look][data-size="between"]:is([data-trip="open"], [data-trip="follow"]) body > .map-foot {
+    left: 448px;
+  }
+  :root[data-look][data-size="between"][data-trip="follow"] .j-pill.j-pill.j-pill {
+    right: auto;
+    width: 420px;
+  }
 }
 /* On a desktop the journey is a column of its own over the map: nothing to pull, the map beside it goes along */
 @media (min-width: 1000px) {
-  :root[data-look] { --trip-w: var(--l-column); --trip-in: 0px; --trip-gap: 12px; }
-  :root[data-look][data-trip] :is(.search-wrap, .look-column, .look-edge.top) { display: none; }
-  :root[data-look][data-trip] .kj#journey { left: var(--content-left); top: var(--s-y); width: var(--trip-w); overflow: hidden; border-radius: var(--corner-28); corner-shape: var(--corner); background: var(--l-page); box-shadow: inset 0 0 0 .5px var(--l-glass-line), var(--l-glass-shadow); transition: none; }
-  :root[data-look][data-trip="follow"] .kj#journey { top: calc(var(--s-y) + 64px); }
-  :root[data-look][data-trip] .kj#jFoot { left: var(--content-left); width: var(--trip-w); bottom: var(--s-y); padding: 14px 20px; }
-  :root[data-look][data-trip] #journey .sheet-handle { display: none; }
-  :root[data-look][data-trip] #journey .sheet-head { padding-top: 20px; }
-  :root[data-look][data-trip="open"] #journey .sheet-head .trip-list { translate: 3px 1px; } /* its middle where the timetable's Back has it */
-  :root[data-look][data-trip] #journey .sheet-body, :root[data-look][data-trip] #journey:not([data-detent="full"]) .sheet-body { margin-bottom: 0; overflow-y: auto; scrollbar-width: none; }
-  :root[data-look][data-trip="follow"] .j-pill.j-pill.j-pill, :root[data-look][data-trip="follow"] body:has(#journey[data-detent="full"]) .j-pill.j-pill { left: var(--content-left); right: auto; top: var(--s-y); width: var(--trip-w); }
+  :root[data-look] {
+    --trip-w: var(--l-column);
+    --trip-in: 0px;
+    --trip-gap: 12px;
+  }
+  :root[data-look][data-trip] :is(.search-wrap, .look-column, .look-edge.top) {
+    display: none;
+  }
+  :root[data-look][data-trip] .kj#journey {
+    left: var(--content-left);
+    top: var(--s-y);
+    width: var(--trip-w);
+    overflow: hidden;
+    border-radius: var(--corner-28);
+    corner-shape: var(--corner);
+    background: var(--l-page);
+    box-shadow:
+      inset 0 0 0 0.5px var(--l-glass-line),
+      var(--l-glass-shadow);
+    transition: none;
+  }
+  :root[data-look][data-trip="follow"] .kj#journey {
+    top: calc(var(--s-y) + 64px);
+  }
+  :root[data-look][data-trip] .kj#jFoot {
+    left: var(--content-left);
+    width: var(--trip-w);
+    bottom: var(--s-y);
+    padding: 14px 20px;
+  }
+  :root[data-look][data-trip] #journey .sheet-handle {
+    display: none;
+  }
+  :root[data-look][data-trip] #journey .sheet-head {
+    padding-top: 20px;
+  }
+  :root[data-look][data-trip="open"] #journey .sheet-head .trip-list {
+    translate: 3px 1px;
+  } /* its middle where the timetable's Back has it */
+  :root[data-look][data-trip] #journey .sheet-body,
+  :root[data-look][data-trip] #journey:not([data-detent="full"]) .sheet-body {
+    margin-bottom: 0;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  :root[data-look][data-trip="follow"] .j-pill.j-pill.j-pill,
+  :root[data-look][data-trip="follow"] body:has(#journey[data-detent="full"]) .j-pill.j-pill {
+    left: var(--content-left);
+    right: auto;
+    top: var(--s-y);
+    width: var(--trip-w);
+  }
 }
-@media (hover: hover) { :root[data-look] :is(.trip-round, .trip-soft, .trip-whole):hover { background: var(--l-chosen); } }
-@media (prefers-reduced-motion: reduce) { :root[data-look][data-trip] #journey .tl > li, :root[data-look][data-trip] #journey::before { transition: none; } }
+@media (hover: hover) {
+  :root[data-look] :is(.trip-round, .trip-soft, .trip-whole):hover {
+    background: var(--l-chosen);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-look][data-trip] #journey .tl > li,
+  :root[data-look][data-trip] #journey::before {
+    transition: none;
+  }
+}
 
 /* Followed while another page is on show: the journey is out of sight, the strip says how it goes */
-:root[data-look] body.trip-away :is(#journey, #jFoot, .j-pill).kj, :root[data-look] body.trip-away #jFoot.sheet-foot:not(:empty), :root[data-look] body.trip-away .j-pill.j-pill { display: none; }
-:root[data-look] body.trip-away .kj.psheet:is(.open, .sheet-leaving) { display: flex; }
-:root[data-look] body.trip-away .locate-btn { display: grid; }
-:root[data-look][data-page="explore"]:not([data-busy]) body.trip-away .locate-btn { display: none; }
-:root[data-look] body.trip-away:not(.places-open) > .map-foot { display: flex; }
-:root[data-look] .look-strip[hidden] { display: none; }
-:root[data-look] .trip-strip .look-strip-go > span { display: grid; min-width: 0; }
-:root[data-look] .trip-strip :is(b, small) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: start; }
-:root[data-look] .trip-strip b { font: 600 var(--type-17); }
-:root[data-look] .trip-strip b.alert { color: var(--l-alert); }
-:root[data-look] .trip-strip small { font: 400 var(--type-15); color: var(--l-small); }
-:root[data-look] .trip-strip .look-strip-from { color: var(--l-small); }
+:root[data-look] body.trip-away :is(#journey, #jFoot, .j-pill).kj,
+:root[data-look] body.trip-away #jFoot.sheet-foot:not(:empty),
+:root[data-look] body.trip-away .j-pill.j-pill {
+  display: none;
+}
+:root[data-look] body.trip-away .kj.psheet:is(.open, .sheet-leaving) {
+  display: flex;
+}
+:root[data-look] body.trip-away .locate-btn {
+  display: grid;
+}
+:root[data-look][data-page="explore"]:not([data-busy]) body.trip-away .locate-btn {
+  display: none;
+}
+:root[data-look] body.trip-away:not(.places-open) > .map-foot {
+  display: flex;
+}
+:root[data-look] .look-strip[hidden] {
+  display: none;
+}
+:root[data-look] .trip-strip .look-strip-go > span {
+  display: grid;
+  min-width: 0;
+}
+:root[data-look] .trip-strip :is(b, small) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: start;
+}
+:root[data-look] .trip-strip b {
+  font: 600 var(--type-17);
+}
+:root[data-look] .trip-strip b.alert {
+  color: var(--l-alert);
+}
+:root[data-look] .trip-strip small {
+  font: 400 var(--type-15);
+  color: var(--l-small);
+}
+:root[data-look] .trip-strip .look-strip-from {
+  color: var(--l-small);
+}

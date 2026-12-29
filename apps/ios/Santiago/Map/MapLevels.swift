@@ -10,7 +10,9 @@ final class MapLevels {
         var key: String, name: String
         /// The uppermost first, as they lie.
         var floors: [Floor]
-        func floor(_ id: Double?) -> Floor? { id.flatMap { id in floors.first { $0.id == id } } }
+        func floor(_ id: Double?) -> Floor? {
+            id.flatMap { id in floors.first { $0.id == id } }
+        }
     }
 
     /// nil: the map is at no station that has several.
@@ -35,7 +37,15 @@ final class MapLevels {
         guard s.key != scene?.key else { return }
         guide.leave()
         scene = s
-        station = Station(key: s.key, name: s.name, floors: s.levels.indices.reversed().map { Floor(id: s.levels[$0].id, tag: s.levels.tag(s.levels[$0].id), name: s.names[$0]) })
+        station = Station(
+            key: s.key,
+            name: s.name,
+            floors: s.levels.indices.reversed().map { Floor(
+                id: s.levels[$0].id,
+                tag: s.levels.tag(s.levels[$0].id),
+                name: s.names[$0]
+            ) }
+        )
         tell(always: true)
     }
 
@@ -47,9 +57,9 @@ final class MapLevels {
     }
 
     /// What the traveller does here, and what the phone's sensors are sure of.
-    func go(_ play: LevelGuide.Play?, indoor: Double? = nil, now: Double = 0) {
+    func go(_ play: LevelGuide.Play?, indoor: Double? = nil, isMatched: Bool = false, now: Double = 0) {
         guard scene != nil else { return }
-        guide.go(play.map(snapped), indoor: indoor.flatMap(own), now: now)
+        guide.go(play.map(snapped), indoor: indoor.flatMap(own), isMatched: isMatched, now: now)
         // (only looked at, nobody is there)
         let at = play.flatMap { $0.way == nil || $0.metres != nil ? guide.own : nil }
         if here != at { here = at }
@@ -66,7 +76,9 @@ final class MapLevels {
     var floor: Int? { level.flatMap { l in scene?.levels.firstIndex { $0.id == l } } }
 
     /// How strongly something on a level of the model is seen: on the one shown fully, on the stairs from it too.
-    func isOn(_ l: Double) -> Bool { level.map { abs($0 - l) < 0.999 } ?? true }
+    func isOn(_ l: Double) -> Bool {
+        level.map { abs($0 - l) < 0.999 } ?? true
+    }
 
     /// What stands on the land there is not to be seen: one looks at a level under or over it.
     func covers(_ c: CLLocationCoordinate2D) -> Bool {
@@ -74,11 +86,21 @@ final class MapLevels {
         return scene.mesh.floors[floor].field.contains(scene.frame.metres(c))
     }
     /// The same for what stands beside it, but before it as the eye has it.
-    func hides(_ c: CLLocationCoordinate2D, land: Double?, eye: (place: CLLocationCoordinate2D, height: Double)?) -> Bool {
+    func hides(_ c: CLLocationCoordinate2D, land: Double?,
+               eye: (place: CLLocationCoordinate2D, height: Double)?) -> Bool
+    {
         land.map { sight(from: eye)?.hides(c, land: $0) ?? false } ?? covers(c)
     }
     /// What of the vehicles is seen; nil: all of them.
-    func sight(from eye: (place: CLLocationCoordinate2D, height: Double)?) -> LevelSight? { scene.flatMap { s in floor.map { LevelSight(scene: s, floor: $0, eye: eye) } } }
+    func sight(from eye: (place: CLLocationCoordinate2D, height: Double)?) -> LevelSight? {
+        scene.flatMap { s in
+            floor.map { LevelSight(
+                scene: s,
+                floor: $0,
+                eye: eye
+            ) }
+        }
+    }
     /// How high the traveller stands in the station, metres above the sea; nil: on the land.
     func height(at c: CLLocationCoordinate2D) -> Double? {
         guard let scene, let here, level != nil, covers(c) else { return nil }
@@ -86,12 +108,22 @@ final class MapLevels {
     }
 
     /// (a journey's levels may be others than those one can choose: a gallery between two of them)
-    private func own(_ l: Double) -> Double? { scene.map { $0.levels[$0.floor(of: l)].id } }
+    private func own(_ l: Double) -> Double? {
+        scene.map { $0.levels[$0.floor(of: l)].id }
+    }
     private func snapped(_ p: LevelGuide.Play) -> LevelGuide.Play {
         var p = p
         p.level = p.level.flatMap(own)
         if let w = p.way {
-            p.way = LevelWay(start: own(w.start) ?? w.start, changes: w.changes.map { .init(from: $0.from, to: $0.to, start: own($0.start) ?? $0.start, end: own($0.end) ?? $0.end) })
+            p.way = LevelWay(
+                start: own(w.start) ?? w.start,
+                changes: w.changes.map { .init(
+                    from: $0.from,
+                    to: $0.to,
+                    start: own($0.start) ?? $0.start,
+                    end: own($0.end) ?? $0.end
+                ) }
+            )
         }
         return p
     }

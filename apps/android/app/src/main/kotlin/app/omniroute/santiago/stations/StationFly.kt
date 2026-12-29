@@ -25,7 +25,8 @@ object StationFly {
         val durationMs: Int,
         val arcHop: Double = 0.0,
     ) {
-        val isInstant: Boolean get() = durationMs <= 0
+        val isInstant: Boolean
+            get() = durationMs <= 0
 
         /** Camera pose at normalized time [fraction] in 0..1. */
         fun at(fraction: Double): StationCamera {
@@ -56,18 +57,19 @@ object StationFly {
     }
 
     /**
-     * Plans a short smooth framing transition from [from] to [to].
-     * When [reduceMotion] is true, returns an instant 0 ms transition that snaps directly to [to].
+     * Plans a short smooth framing transition from [from] to [to]. When [reduceMotion] is true, returns an instant 0 ms
+     * transition that snaps directly to [to].
      */
     @JvmOverloads
     fun plan(from: StationCamera, to: StationCamera, reduceMotion: Boolean = false): Transition {
         val target = to.clamped()
         if (reduceMotion || target.firstPerson) return Transition(target, target, durationMs = 0)
-        val start = if (from.firstPerson) {
-            from.copy(firstPerson = false, distance = 40.0, pitch = 0.9).clamped()
-        } else {
-            from.clamped()
-        }
+        val start =
+            if (from.firstPerson) {
+                from.copy(firstPerson = false, distance = 40.0, pitch = 0.9).clamped()
+            } else {
+                from.clamped()
+            }
         val dx = target.targetX - start.targetX
         val dy = target.targetY - start.targetY
         val dz = target.targetZ - start.targetZ
@@ -86,8 +88,10 @@ object StationFly {
         // Subtle distance arc only when panning laterally at similar zoom (e.g. coach to coach along a platform).
         val arcHop = if (zoomDelta < 0.6) (relPan * 0.14).coerceIn(0.0, 0.18) else 0.0
         val effort = (relPan * 0.55 + zoomDelta * 0.45 + turn * 0.35).coerceIn(0.0, 1.5) / 1.5
-        val duration = (MIN_DURATION_MS + (MAX_DURATION_MS - MIN_DURATION_MS) * effort).roundToInt()
-            .coerceIn(MIN_DURATION_MS, MAX_DURATION_MS)
+        val duration =
+            (MIN_DURATION_MS + (MAX_DURATION_MS - MIN_DURATION_MS) * effort)
+                .roundToInt()
+                .coerceIn(MIN_DURATION_MS, MAX_DURATION_MS)
         return Transition(start, target, duration, arcHop)
     }
 

@@ -6,7 +6,8 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 // OpenStreetMap's opening_hours, the common part of it: whether a place is open now, and until when. A port of
-// apps/web/src/opening-hours.ts (the same rules, the same answers): '24/7'; rules separated by ';' (a later rule replaces an
+// apps/web/src/opening-hours.ts (the same rules, the same answers): '24/7'; rules separated by ';' (a later rule
+// replaces an
 // earlier one for its days) or by ',' before a day (it adds); days, PH, 'PH -1 day'; times past midnight; off/closed.
 // Anything else (school holidays, months, sunrise, open ends) is not read: null, and the sheet shows the hours as
 // mapped without saying open or closed. Public holidays are those of every canton; on a day that is one in some
@@ -21,18 +22,26 @@ internal data class OpenState(
     val time: String? = null,
 ) {
     /** As the web writes it: "Open · Closes 18:30", "Closed · Opens tomorrow 08:00", "Open 24 hours". */
-    val text: String get() = format { it }
+    val text: String
+        get() = format { it }
 
     /** The line with each word passed through [word] (the app's translation), the times and the · as they are. */
-    fun format(word: (String) -> String): String = when {
-        always -> word("Open 24 hours")
-        verb == null -> word(if (open) "Open" else "Closed")
-        else -> word(if (open) "Open" else "Closed") + " · " + word(verb) + " " + when (day) {
-            null -> ""
-            TOMORROW -> word("tomorrow") + " "
-            else -> word(SHORT[day]) + " "
-        } + time
-    }
+    fun format(word: (String) -> String): String =
+        when {
+            always -> word("Open 24 hours")
+            verb == null -> word(if (open) "Open" else "Closed")
+            else ->
+                word(if (open) "Open" else "Closed") +
+                    " · " +
+                    word(verb) +
+                    " " +
+                    when (day) {
+                        null -> ""
+                        TOMORROW -> word("tomorrow") + " "
+                        else -> word(SHORT[day]) + " "
+                    } +
+                    time
+        }
 
     companion object {
         const val TOMORROW = -1
@@ -43,10 +52,15 @@ internal data class OpenState(
 
 /** A line of the week for the sheet: "Monday" with "08:00–12:00, 13:30–18:00", "Closed" or "Open 24 hours". */
 internal data class WeekLine(val label: String, val hours: String) {
-    val text get() = "$label: $hours"
+    val text
+        get() = "$label: $hours"
 }
 
-internal enum class Holiday { NONE, SOME, ALL }
+internal enum class Holiday {
+    NONE,
+    SOME,
+    ALL,
+}
 
 private val DAYS = listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
 private val DAY_NAMES = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -75,9 +89,10 @@ private val WHITESPACE = Regex("\\s+")
 private val ALWAYS_247 = Hours(MutableList(7) { listOf(Span(0, DAY)) })
 private val UNREAD_SENTINEL = Hours(mutableListOf())
 private const val PARSED_CACHE_LIMIT = 64
-private val PARSED_CACHE = object : LinkedHashMap<String, Hours>(PARSED_CACHE_LIMIT + 1, 0.75f, true) {
-    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Hours>?) = size > PARSED_CACHE_LIMIT
-}
+private val PARSED_CACHE =
+    object : LinkedHashMap<String, Hours>(PARSED_CACHE_LIMIT + 1, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Hours>?) = size > PARSED_CACHE_LIMIT
+    }
 
 private class Unread : Exception()
 
@@ -89,14 +104,24 @@ private fun parseDays(s: String): Days {
     var eve = false
     var morrow = false
     for (part in s.split(',')) {
-        if (part == "PH") { holiday = true; continue }
-        if (part.startsWith("PH ")) { if (part[3] == '-') eve = true else morrow = true; continue }
+        if (part == "PH") {
+            holiday = true
+            continue
+        }
+        if (part.startsWith("PH ")) {
+            if (part[3] == '-') eve = true else morrow = true
+            continue
+        }
         val ends = part.split('-')
         val a = DAYS.indexOf(ends[0])
         val b = DAYS.indexOf(ends.getOrElse(1) { ends[0] })
         if (a < 0 || b < 0) throw Unread()
         var d = a
-        while (true) { out += d; if (d == b) break; d = (d + 1) % 7 }
+        while (true) {
+            out += d
+            if (d == b) break
+            d = (d + 1) % 7
+        }
     }
     return Days(out.toList(), holiday, eve, morrow)
 }
@@ -131,7 +156,8 @@ private fun splitRules(part: String): List<String> {
     for (piece in part.split(',').map(String::trim)) {
         if (piece.isEmpty()) throw Unread()
         if (cur.isNotEmpty() && STARTS_WITH_DAY.containsMatchIn(piece) && HAS_TIMES.containsMatchIn(cur)) {
-            rules += cur; cur = piece
+            rules += cur
+            cur = piece
         } else cur = if (cur.isNotEmpty()) "$cur,$piece" else piece
     }
     if (cur.isNotEmpty()) rules += cur
@@ -142,9 +168,10 @@ private fun parse(value: String?): Hours? {
     val trimmed = value?.trim().orEmpty()
     if (trimmed.isEmpty()) return null
     if (trimmed == "24/7") return ALWAYS_247
-    val v = if (trimmed.any { it == '\n' || it == '\r' || it == '\t' } || trimmed.contains("  ")) {
-        WHITESPACE.replace(trimmed, " ")
-    } else trimmed
+    val v =
+        if (trimmed.any { it == '\n' || it == '\r' || it == '\t' } || trimmed.contains("  ")) {
+            WHITESPACE.replace(trimmed, " ")
+        } else trimmed
     val hours = Hours(MutableList(7) { ArrayList() })
     var any = false
     for (part in v.split(';')) {
@@ -177,11 +204,22 @@ private fun parsed(value: String?): Hours? {
     val key = value?.trim().orEmpty()
     if (key.isEmpty()) return null
     if (key == "24/7") return ALWAYS_247
-    synchronized(PARSED_CACHE) { PARSED_CACHE[key] }?.let { return if (it === UNREAD_SENTINEL) null else it }
-    val result = try { parse(key) } catch (_: Unread) { null }
+    synchronized(PARSED_CACHE) { PARSED_CACHE[key] }
+        ?.let {
+            return if (it === UNREAD_SENTINEL) null else it
+        }
+    val result =
+        try {
+            parse(key)
+        } catch (_: Unread) {
+            null
+        }
     synchronized(PARSED_CACHE) { PARSED_CACHE[key] = result ?: UNREAD_SENTINEL }
     return result
 }
+
+/** What is remembered of [value]: the same object each time it is asked for. */
+internal fun parsedHoursForTest(value: String?): Any? = parsed(value)
 
 /** True when [value] is simply "24/7" (no clock subscription needed to know open state). */
 internal fun isAlwaysOpen247(value: String?): Boolean = value?.trim() == "24/7"
@@ -205,11 +243,12 @@ private val EVERYWHERE = setOf(101, 801, 1225)
 private val SOMEWHERE = setOf(102, 106, 301, 319, 501, 623, 629, 815, 922, 925, 1101, 1208, 1226, 1231)
 private val BY_EASTER = setOf(-2L, 0L, 1L, 49L, 50L, 60L)
 private val SEPTEMBER_FAST_OFFSETS = setOf(4, 14, 15)
-private val HOLIDAY_LINE_OFFSETS = listOf(
-    "Public holidays" to 0L,
-    "Day before a public holiday" to 1L,
-    "Day after a public holiday" to -1L,
-)
+private val HOLIDAY_LINE_OFFSETS =
+    listOf(
+        "Public holidays" to 0L,
+        "Day before a public holiday" to 1L,
+        "Day after a public holiday" to -1L,
+    )
 
 /** Whether a day is a public holiday in every canton, in at least one, or in none. */
 internal fun publicHoliday(date: LocalDate): Holiday {
@@ -282,7 +321,8 @@ internal fun openState(value: String?, now: LocalDateTime = swissNow()): OpenSta
     val fromYesterday = late(yesterday).find(covers)
     if (fromToday != null || fromYesterday != null) {
         val unsure = OpenState(true)
-        if (fromYesterday != null && holidays(yesterday) != holidays(today)) return if (fromToday != null) unsure else null
+        if (fromYesterday != null && holidays(yesterday) != holidays(today))
+            return if (fromToday != null) unsure else null
         var end = maxOf(fromToday?.b ?: 0, fromYesterday?.b ?: 0)
         var before = today
         var day = 0
@@ -301,7 +341,12 @@ internal fun openState(value: String?, now: LocalDateTime = swissNow()): OpenSta
     for (day in 0..7) {
         val spans = on(day) ?: break
         val next = spans.map { it.a }.firstOrNull { day > 0 || it > t } ?: continue
-        val onDay = when (day) { 0 -> null; 1 -> OpenState.TOMORROW; else -> (weekday + day) % 7 }
+        val onDay =
+            when (day) {
+                0 -> null
+                1 -> OpenState.TOMORROW
+                else -> (weekday + day) % 7
+            }
         return OpenState(false, verb = "Opens", day = onDay, time = hhmm(next))
     }
     return OpenState(false)
@@ -310,12 +355,21 @@ internal fun openState(value: String?, now: LocalDateTime = swissNow()): OpenSta
 /** The week written out, then the public holidays and the days around them where named; [] when not understood. */
 internal fun weekLines(value: String?): List<WeekLine> {
     val hours = parsed(value) ?: return emptyList()
-    fun line(name: String, spans: List<Span>) = WeekLine(name, if (spans.isEmpty()) "Closed" else
-        spans.joinToString(", ") { if (it.a == 0 && it.b >= DAY) "Open 24 hours" else "${hhmm(it.a)}–${hhmm(it.b)}" })
+    fun line(name: String, spans: List<Span>) =
+        WeekLine(
+            name,
+            if (spans.isEmpty()) "Closed"
+            else
+                spans.joinToString(", ") {
+                    if (it.a == 0 && it.b >= DAY) "Open 24 hours" else "${hhmm(it.a)}–${hhmm(it.b)}"
+                },
+        )
     return hours.week.mapIndexed { d, spans -> line(DAY_NAMES[d], spans) } +
-        listOfNotNull(hours.holiday?.let { line("Public holidays", it) },
+        listOfNotNull(
+            hours.holiday?.let { line("Public holidays", it) },
             hours.eve?.let { line("Day before a public holiday", it) },
-            hours.morrow?.let { line("Day after a public holiday", it) })
+            hours.morrow?.let { line("Day after a public holiday", it) },
+        )
 }
 
 /** Which of [weekLines]' lines is today's (0 = Monday), a holiday line where it applies, -1 when not known. */

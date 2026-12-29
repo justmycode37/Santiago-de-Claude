@@ -45,39 +45,79 @@ nonisolated enum SkiDay {
         now < leaves ? isFromHere && !isAtStart : isAtStart && SwissTime.date(leaves) == SwissTime.date(now)
     }
 
-    private static let surface: Set = ["rope_tow", "magic_carpet"], drag: Set = ["drag_lift", "t-bar", "j-bar", "platter"]
+    private static let surface: Set = ["rope_tow", "magic_carpet"], drag: Set = [
+        "drag_lift",
+        "t-bar",
+        "j-bar",
+        "platter"
+    ]
     /// Gondolas before chairs before drag lifts.
-    private static func rank(_ kind: String) -> Int { SportLift.ridesDown.contains(kind) ? 0 : drag.contains(kind) ? 2 : 1 }
+    private static func rank(_ kind: String) -> Int {
+        SportLift.ridesDown.contains(kind) ? 0 : drag
+            .contains(kind) ? 2 : 1
+    }
 
     /// The stations to plan to: a lift's foot with a stop near it (none has one, as in Braunwald, up a funicular: all) that reaches at least a
     /// quarter of the runs the best one does (a small part on its own is left out), and from which no run leads on down (unless none is left).
     /// Gondolas come first, then those by a railway station, then the longest; the last gives way to the first one on foot from `start` when none is.
     /// - Parameter stop: the one nearest to a place; nil: not known
-    static func valleys(_ area: SportArea, max count: Int = maxPlans, start: SportPoint? = nil, stop: (SportPoint) -> Stop?) -> [Valley] {
+    static func valleys(
+        _ area: SportArea,
+        max count: Int = maxPlans,
+        start: SportPoint? = nil,
+        stop: (SportPoint) -> Stop?
+    ) -> [Valley] {
         struct Foot { var i: Int, lift: SportLift, stop: Stop?, length: Double }
-        let all = area.lifts.enumerated().filter { !$0.element.goesOn && !$0.element.isOutOfService && !surface.contains($0.element.kind) }
-            .map { Foot(i: $0.offset, lift: $0.element, stop: stop($0.element.bottom), length: SportGeo.lengthM($0.element.path)) }
+        let all = area.lifts.enumerated()
+            .filter { !$0.element.goesOn && !$0.element.isOutOfService && !surface.contains($0.element.kind) }
+            .map { Foot(
+                i: $0.offset,
+                lift: $0.element,
+                stop: stop($0.element.bottom),
+                length: SportGeo.lengthM($0.element.path)
+            ) }
         let near = all.filter { $0.stop.map { $0.metres <= stopM } ?? true }, feet = near.isEmpty ? all : near
         let reach = SkiRouter.reach(area, from: feet.map(\.lift.bottom)), most = reach.map(\.km).max() ?? 0
-        let main = zip(feet, reach).filter { $0.1.km > 0 && $0.1.km >= most / 4 }, low = main.filter { $0.1.downKm <= downKm }
-        func order(_ f: Foot) -> (Int, Int, Double, Int) { (rank(f.lift.kind), f.stop?.hasTrain == true ? 0 : 1, -f.length, f.i) }
+        let main = zip(feet, reach).filter { $0.1.km > 0 && $0.1.km >= most / 4 },
+            low = main.filter { $0.1.downKm <= downKm }
+        func order(_ f: Foot) -> (Int, Int, Double, Int) {
+            (
+                rank(f.lift.kind),
+                f.stop?.hasTrain == true ? 0 : 1,
+                -f.length,
+                f.i
+            )
+        }
         var out: [Valley] = []
         for (f, r) in (low.isEmpty ? main : low).sorted(by: { order($0.0) < order($1.0) }) {
             guard !out.contains(where: { SportGeo.distM($0.at, f.lift.bottom) < SportGeo.reachM }) else { continue }
             out.append(Valley(lift: f.i, name: f.lift.name, kind: f.lift.kind, at: f.lift.bottom, km: r.km))
         }
-        if let start, let near = out.firstIndex(where: { SportGeo.distM(start, $0.at) <= nearM }), near >= count, count > 0 { out.insert(out[near], at: count - 1) }
+        if let start, let near = out.firstIndex(where: { SportGeo.distM(start, $0.at) <= nearM }), near >= count,
+           count > 0
+        { out.insert(
+            out[near],
+            at: count - 1
+        ) }
         return Array(out.prefix(count))
     }
 
     /// Best first: leaving latest (`soonest`: there first); of those within ten minutes of it the one that reaches clearly more, then the one
     /// with fewer changes.
     static func ranked<T>(_ list: [T], soonest: Bool = false, _ of: (T) -> (valley: Valley, trip: Trip)) -> [T] {
-        func late(_ t: Trip) -> Double { soonest ? t.arr : -t.dep }
-        let all = list.enumerated().map { (i: $0.offset, item: $0.element, valley: of($0.element).valley, trip: of($0.element).trip) }
-            .sorted { (late($0.trip), $0.trip.arr, $0.i) < (late($1.trip), $1.trip.arr, $1.i) }
+        func late(_ t: Trip) -> Double {
+            soonest ? t.arr : -t.dep
+        }
+        let all = list.enumerated().map { (
+            i: $0.offset,
+            item: $0.element,
+            valley: of($0.element).valley,
+            trip: of($0.element).trip
+        ) }
+        .sorted { (late($0.trip), $0.trip.arr, $0.i) < (late($1.trip), $1.trip.arr, $1.i) }
         guard let first = all.first else { return [] }
-        let close = all.enumerated().filter { late($0.element.trip) - late(first.trip) <= closeS }, most = close.map(\.element.valley.km).max() ?? 0
+        let close = all.enumerated().filter { late($0.element.trip) - late(first.trip) <= closeS },
+            most = close.map(\.element.valley.km).max() ?? 0
         func order(_ x: (offset: Int, element: (i: Int, item: T, valley: Valley, trip: Trip))) -> (Int, Int, Int) {
             (x.element.valley.km < most * 0.9 ? 1 : 0, x.element.trip.changes, x.offset)
         }
@@ -87,18 +127,28 @@ nonisolated enum SkiDay {
 
     /// No lift known to go up from there: its own is closed, and none as big within reach (Le Châble has two gondolas) is open.
     static func isShut(_ area: SportArea, _ v: Valley, open: [Bool?]) -> Bool {
-        func state(_ i: Int) -> Bool? { open.indices.contains(i) ? open[i] : nil }
+        func state(_ i: Int) -> Bool? {
+            open.indices.contains(i) ? open[i] : nil
+        }
         return state(v.lift) == false && !area.lifts.enumerated().contains { i, l in
-            state(i) == true && !l.goesOn && rank(l.kind) <= rank(v.kind) && SportGeo.distM(l.bottom, v.at) <= SportGeo.reachM
+            state(i) == true && !l.goesOn && rank(l.kind) <= rank(v.kind) && SportGeo.distM(l.bottom, v.at) <= SportGeo
+                .reachM
         }
     }
 
     /// The one to take: leaving last to be there by `by`, but not before `from` (the morning, or now). `soonest`: there first (`by`: the day's
     /// end). `index` is nil for walking all the way.
-    static func pick(_ list: [Trip], walkS: Double?, from: Double, by: Double, soonest: Bool = false) -> (index: Int?, trip: Trip)? {
+    static func pick(_ list: [Trip], walkS: Double?, from: Double, by: Double,
+                     soonest: Bool = false) -> (index: Int?, trip: Trip)?
+    {
         var all = list.enumerated().map { (index: Int?.some($0.offset), trip: $0.element) }
-        if let walkS { all.append((nil, soonest ? Trip(dep: from, arr: from + walkS, changes: 0) : Trip(dep: by - walkS, arr: by, changes: 0))) }
-        func order(_ t: Trip) -> (Double, Double) { soonest ? (t.arr, -t.dep) : (-t.dep, t.arr) }
+        if let walkS { all.append((
+            nil,
+            soonest ? Trip(dep: from, arr: from + walkS, changes: 0) : Trip(dep: by - walkS, arr: by, changes: 0)
+        )) }
+        func order(_ t: Trip) -> (Double, Double) {
+            soonest ? (t.arr, -t.dep) : (-t.dep, t.arr)
+        }
         return all.filter { $0.trip.dep >= from && $0.trip.arr <= by }.min { order($0.trip) < order($1.trip) }
     }
 
@@ -110,6 +160,9 @@ nonisolated enum SkiDay {
 
     /// What each lift's report says of today: only one from while lifts run counts (before that all are closed).
     static func openToday(_ s: LiftRadar.Status, now: Date) -> [Bool?] {
-        zip(s.open, s.at).map { open, at in at.flatMap { SportTrip.areLiftHours($0) && SwissTime.date($0) == SwissTime.date(now) ? open : nil } }
+        zip(s.open, s.at)
+            .map { open, at in
+                at.flatMap { SportTrip.areLiftHours($0) && SwissTime.date($0) == SwissTime.date(now) ? open : nil }
+            }
     }
 }

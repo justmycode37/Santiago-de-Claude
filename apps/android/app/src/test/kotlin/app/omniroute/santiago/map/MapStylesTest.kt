@@ -1,5 +1,6 @@
 package app.omniroute.santiago.map
 
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
@@ -10,12 +11,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
 
 class MapStylesTest {
     @get:Rule val temp = TemporaryFolder()
 
-    @Test fun fitLeavesRoomForTheEndControlsInBothDirections() {
+    @Test
+    fun fitLeavesRoomForTheEndControlsInBothDirections() {
         val ltr = cameraInsets(1080, 2400, 3f, 50f, 420f, controlsAtEnd = true)
         val rtl = cameraInsets(1080, 2400, 3f, 50f, 420f, controlsAtEnd = true, rtl = true)
         assertEquals(84 * 3, ltr[2])
@@ -25,7 +26,8 @@ class MapStylesTest {
         assertTrue(narrow[0] + narrow[2] <= 250)
     }
 
-    private val sample = """
+    private val sample =
+        """
         {
           "version":8, "zoom":9, "pitch":12, "bearing":190, "center":[8,47],
           "sources":{
@@ -40,16 +42,20 @@ class MapStylesTest {
             {"id":"road_number","type":"symbol","paint":{"text-color":"#222"}}
           ]
         }
-    """.trimIndent()
+        """
+            .trimIndent()
 
     private fun JSONObject.layers(): Map<String, JSONObject> {
         val all = getJSONArray("layers")
-        return List(all.length()) { all.getJSONObject(it) }.associateBy { it.getString("id") }.also {
-            assertEquals("duplicate style layer", all.length(), it.size)
-        }
+        return List(all.length()) { all.getJSONObject(it) }
+            .associateBy { it.getString("id") }
+            .also {
+                assertEquals("duplicate style layer", all.length(), it.size)
+            }
     }
 
-    @Test fun allThemesRetainCameraAndWireSourcesInDrawingOrder() {
+    @Test
+    fun allThemesRetainCameraAndWireSourcesInDrawingOrder() {
         for (theme in BaseMap.entries) {
             val style = JSONObject(MapStyles.prepare(sample, theme))
             assertFalse(listOf("zoom", "center", "pitch", "bearing").any { style.has(it) })
@@ -59,10 +65,19 @@ class MapStylesTest {
             assertTrue(base.getJSONArray("tiles").getString(0).endsWith("/{z}/{x}/{y}.pbf"))
             assertEquals(14, base.getInt("maxzoom"))
             assertEquals("https://example.org/tiles.json", sources.getJSONObject("relief_v1.0.0").getString("url"))
-            for (id in listOf(
-                ROUTE, PLACES, PLATFORMS, BOARD_PLATFORM, TRAILS, ROAD_PORTALS,
-                COMMUNITY_PINS, PIN_FEEDBACK, TRIP_PINS, SEARCH_PINS,
-            )) {
+            for (id in
+                listOf(
+                    ROUTE,
+                    PLACES,
+                    PLATFORMS,
+                    BOARD_PLATFORM,
+                    TRAILS,
+                    ROAD_PORTALS,
+                    COMMUNITY_PINS,
+                    PIN_FEEDBACK,
+                    TRIP_PINS,
+                    SEARCH_PINS,
+                )) {
                 val source = sources.getJSONObject(id)
                 assertEquals("geojson", source.getString("type"))
                 assertEquals(0, source.getJSONObject("data").getJSONArray("features").length())
@@ -77,24 +92,37 @@ class MapStylesTest {
             // Keep the raw name as an identity key for taps. Both normal and
             // selected labels must display the localized feature text.
             for (name in listOf("place-name", "selected-name")) {
-                assertEquals("label", layers.getValue(name).getJSONObject("layout")
-                    .getJSONArray("text-field").getString(1))
+                assertEquals(
+                    "label",
+                    layers.getValue(name).getJSONObject("layout").getJSONArray("text-field").getString(1),
+                )
             }
             val icons = layers.getValue("community-pin").getJSONObject("layout")
             assertFalse(icons.optBoolean("icon-allow-overlap"))
             assertEquals(18, icons.getJSONArray("text-field").getInt(3))
             assertTrue(icons.getBoolean("text-optional"))
-            assertEquals("icon", layers.getValue("community-pin").getJSONObject("layout")
-                .getJSONArray("icon-image").getString(1))
+            assertEquals(
+                "icon",
+                layers.getValue("community-pin").getJSONObject("layout").getJSONArray("icon-image").getString(1),
+            )
             val order = layers.keys.toList()
             assertTrue(order.indexOf("board-platform") > order.indexOf("platform-ref"))
             assertTrue(order.indexOf("road_fill") < order.indexOf("ride-line"))
             assertTrue(order.indexOf("ride-line") < order.indexOf("name"))
             assertTrue(order.indexOf("name") < order.indexOf("route-platform"))
             // Community pins use MapLibre collision ordering while selected/search stay always visible.
-            assertFalse(layers.getValue("community-direct-pin").getJSONObject("layout").optBoolean("icon-allow-overlap"))
-            assertTrue(layers.getValue("community-direct-pin-selected").getJSONObject("layout").getBoolean("icon-allow-overlap"))
-            assertTrue(layers.getValue("community-pin-selected").getJSONObject("layout").getBoolean("icon-allow-overlap"))
+            assertFalse(
+                layers.getValue("community-direct-pin").getJSONObject("layout").optBoolean("icon-allow-overlap"),
+            )
+            assertTrue(
+                layers
+                    .getValue("community-direct-pin-selected")
+                    .getJSONObject("layout")
+                    .getBoolean("icon-allow-overlap"),
+            )
+            assertTrue(
+                layers.getValue("community-pin-selected").getJSONObject("layout").getBoolean("icon-allow-overlap"),
+            )
             assertTrue(layers.getValue("search-pin").getJSONObject("layout").getBoolean("icon-allow-overlap"))
             // Vehicles and Follow markers move at animation rate: marker layers draw them, added under these two
             // layers, and the style keeps neither a layer nor a source for them.
@@ -109,13 +137,16 @@ class MapStylesTest {
             assertEquals("render_height", buildings.getJSONArray("filter").getString(1))
             // The blocks share the detailed buildings' far tone, so the measured city does not end in pale slabs.
             val paint = buildings.getJSONObject("paint")
-            assertEquals(if (theme == BaseMap.NIGHT) CityLook.BLOCK_NIGHT else CityLook.BLOCK_DAY,
-                paint.getString("fill-extrusion-color"))
+            assertEquals(
+                if (theme == BaseMap.NIGHT) CityLook.BLOCK_NIGHT else CityLook.BLOCK_DAY,
+                paint.getString("fill-extrusion-color"),
+            )
             assertEquals(CityLook.BLOCK_OPACITY, paint.getDouble("fill-extrusion-opacity"), 1e-9)
         }
     }
 
-    @Test fun nightMapAdjustsNestedColorsWithoutInvertingRoadSigns() {
+    @Test
+    fun nightMapAdjustsNestedColorsWithoutInvertingRoadSigns() {
         val night = JSONObject(MapStyles.prepare(sample, BaseMap.NIGHT)).layers()
         assertEquals("none", night.getValue("hillshade_18").getJSONObject("layout").getString("visibility"))
         val color = night.getValue("road_fill").getJSONObject("paint").getJSONArray("line-color")
@@ -124,11 +155,18 @@ class MapStylesTest {
         assertTrue(color.getString(6).startsWith("rgba("))
         assertTrue(night.getValue("name").getJSONObject("paint").getString("text-halo-color").endsWith(",0.5)"))
         assertEquals("#14161A", night.getValue("road_number").getJSONObject("paint").getString("text-color"))
-        assertEquals("#fff", JSONObject(MapStyles.prepare(sample, BaseMap.DAY)).layers()
-            .getValue("ground").getJSONObject("paint").getString("background-color"))
+        assertEquals(
+            "#fff",
+            JSONObject(MapStyles.prepare(sample, BaseMap.DAY))
+                .layers()
+                .getValue("ground")
+                .getJSONObject("paint")
+                .getString("background-color"),
+        )
     }
 
-    @Test fun wanderlandUsesSwissWebMercatorTilesAndKeepsRoutesVisibleAboveIt() {
+    @Test
+    fun wanderlandUsesSwissWebMercatorTilesAndKeepsRoutesVisibleAboveIt() {
         val style = JSONObject(MapStyles.prepare(sample, BaseMap.AERIAL))
         val hiking = style.getJSONObject("sources").getJSONObject(HIKING)
         assertEquals("raster", hiking.getString("type"))
@@ -136,8 +174,10 @@ class MapStylesTest {
         assertEquals(256, hiking.getInt("tileSize"))
         assertEquals(18, hiking.getInt("maxzoom"))
         assertEquals(HIKING_CREDIT, hiking.getString("attribution"))
-        assertEquals("https://wmts.geo.admin.ch/1.0.0/ch.astra.wanderland/default/current/3857/{z}/{x}/{y}.png",
-            hiking.getJSONArray("tiles").getString(0))
+        assertEquals(
+            "https://wmts.geo.admin.ch/1.0.0/ch.astra.wanderland/default/current/3857/{z}/{x}/{y}.png",
+            hiking.getJSONArray("tiles").getString(0),
+        )
         val layers = style.layers()
         assertEquals("none", layers.getValue(HIKING).getJSONObject("layout").getString("visibility"))
         assertTrue(layers.keys.indexOf(HIKING) < layers.keys.indexOf("trail-line"))
@@ -145,7 +185,8 @@ class MapStylesTest {
 
     // Upstream imagerybasemap shape: a grey background, the swissimage raster, then lines and
     // labels on the same vector source, several with the light map's layer ids.
-    private val imagery = """
+    private val imagery =
+        """
         {"version":8,"zoom":9,"center":[8,47],
          "sprite":"https://vectortiles.geo.admin.ch/styles/ch.swisstopo.imagerybasemap.vt/v1.26.0/sprite/sprite",
          "sources":{
@@ -158,9 +199,11 @@ class MapStylesTest {
            {"id":"road_fill","type":"line","source":"base_v1.0.0","source-layer":"transportation","paint":{"line-color":"#fff"}},
            {"id":"name","type":"symbol","source":"base_v1.0.0","source-layer":"place","paint":{"text-color":"#fff"}}
          ]}
-    """.trimIndent()
+        """
+            .trimIndent()
 
-    @Test fun satelliteKeepsTheMapItReplacesBeneathItsImagery() {
+    @Test
+    fun satelliteKeepsTheMapItReplacesBeneathItsImagery() {
         for (dark in listOf(false, true)) {
             val map = JSONObject(MapStyles.prepare(sample, if (dark) BaseMap.NIGHT else BaseMap.DAY)).layers()
             val style = JSONObject(MapStyles.prepare(imagery, BaseMap.AERIAL, sample, dark))
@@ -177,8 +220,10 @@ class MapStylesTest {
             }
             for (id in listOf("name", "road_number")) {
                 assertEquals("none", layers.getValue(id).getJSONObject("layout").getString("visibility"))
-                assertEquals(map.getValue(id).getJSONObject("paint").toString(),
-                    layers.getValue(id).getJSONObject("paint").toString())
+                assertEquals(
+                    map.getValue(id).getJSONObject("paint").toString(),
+                    layers.getValue(id).getJSONObject("paint").toString(),
+                )
             }
             // The grey imagery background would flash over the dark map while the imagery loads.
             assertFalse(layers.containsKey("background"))
@@ -200,7 +245,8 @@ class MapStylesTest {
         }
     }
 
-    @Test fun onlySatelliteStylesDependOnTheDarkMode() {
+    @Test
+    fun onlySatelliteStylesDependOnTheDarkMode() {
         assertEquals(StyleKey(BaseMap.DAY, false), StyleKey.of(BaseMap.DAY, true))
         assertEquals(StyleKey(BaseMap.NIGHT, true), StyleKey.of(BaseMap.NIGHT, false))
         assertEquals(BaseMap.NIGHT, StyleKey.of(BaseMap.AERIAL, true).map)
@@ -208,7 +254,8 @@ class MapStylesTest {
         assertFalse(StyleKey.of(BaseMap.AERIAL, true) == StyleKey.of(BaseMap.AERIAL, false))
     }
 
-    @Test fun terrariumElevationIsOptInAtTiltAndSkippedForImagery() {
+    @Test
+    fun terrariumElevationIsOptInAtTiltAndSkippedForImagery() {
         val style = JSONObject(MapStyles.prepare(sample, BaseMap.NIGHT))
         val source = style.getJSONObject("sources").getJSONObject(RELIEF)
         assertEquals("raster-dem", source.getString("type"))
@@ -225,7 +272,8 @@ class MapStylesTest {
 
     // Upstream lightbasemap v1.26.0 labels: point text from "name:latin", sized by expressions,
     // drawn from the swisstopo fontstacks. prepare() must hand these to MapLibre untouched.
-    private val labelled = """
+    private val labelled =
+        """
         {"version":8,"glyphs":"https://vectortiles.geo.admin.ch/fonts/{fontstack}/{range}.pbf",
          "sprite":"https://vectortiles.geo.admin.ch/styles/ch.swisstopo.lightbasemap.vt/v1.26.0/sprite/sprite",
          "sources":{"base_v1.0.0":{"type":"vector","url":"https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/tiles.json"}},
@@ -241,9 +289,11 @@ class MapStylesTest {
             "layout":{"text-font":["Frutiger Neue Condensed Regular"],"text-field":"{name:latin}"},
             "paint":{"text-color":"rgba(145, 70, 145, 0.9)"}}
          ]}
-    """.trimIndent()
+        """
+            .trimIndent()
 
-    @Test fun swisstopoLabelsKeepTheirGlyphsFontsAndFields() {
+    @Test
+    fun swisstopoLabelsKeepTheirGlyphsFontsAndFields() {
         val upstream = JSONObject(labelled).layers()
         for (theme in BaseMap.entries) {
             val style = JSONObject(MapStyles.prepare(labelled, theme))
@@ -257,19 +307,27 @@ class MapStylesTest {
                 assertEquals(before.optJSONArray("filter")?.toString(), after.optJSONArray("filter")?.toString())
                 assertEquals(before.optDouble("minzoom"), after.optDouble("minzoom"), 0.0)
                 val (was, now) = before.getJSONObject("layout") to after.getJSONObject("layout")
-                for (key in listOf("text-font", "text-field")) assertEquals(was.get(key).toString(), now.get(key).toString())
+                for (key in listOf("text-font", "text-field")) assertEquals(
+                    was.get(key).toString(),
+                    now.get(key).toString(),
+                )
                 assertEquals(was.optString("visibility", "visible"), now.optString("visibility", "visible"))
                 assertTrue(after.getJSONObject("paint").has("text-color"))
             }
             // App overlay labels request a fontstack the swisstopo glyph server serves.
-            val fonts = layers.values.filter { it.getString("type") == "symbol" }
-                .mapNotNull { it.optJSONObject("layout")?.optJSONArray("text-font") }
-                .filter { it.length() == 1 }.map { it.getString(0) }.toSet()
+            val fonts =
+                layers.values
+                    .filter { it.getString("type") == "symbol" }
+                    .mapNotNull { it.optJSONObject("layout")?.optJSONArray("text-font") }
+                    .filter { it.length() == 1 }
+                    .map { it.getString(0) }
+                    .toSet()
             assertTrue(fonts.all { it.startsWith("Frutiger Neue ") })
         }
     }
 
-    @Test fun routeFitKeepsEndpointsClearOfPanelsAndCredit() {
+    @Test
+    fun routeFitKeepsEndpointsClearOfPanelsAndCredit() {
         // Pixel-like portrait phone, planner header and a tall result sheet (Bern-Zurich screenshot).
         val density = 2.625f
         val (top, bottom) = 170f to 480f
@@ -288,7 +346,8 @@ class MapStylesTest {
         }
     }
 
-    @Test fun restoredPaddingKeepsTheTargetAlignedAndFitsTheNewWindow() {
+    @Test
+    fun restoredPaddingKeepsTheTargetAlignedAndFitsTheNewWindow() {
         val portrait = doubleArrayOf(64.0, 250.0, 64.0, 720.0)
         assertArrayEquals(portrait, restoredInsets(portrait, 1080, 1920), 0.0001)
         val landscape = restoredInsets(portrait, 1920, 800)!!
@@ -299,7 +358,8 @@ class MapStylesTest {
         assertNull(restoredInsets(null, 1080, 1920))
     }
 
-    @Test fun landscapeAndTallSheetsAlwaysLeaveRoomForTheCamera() {
+    @Test
+    fun landscapeAndTallSheetsAlwaysLeaveRoomForTheCamera() {
         assertArrayEquals(intArrayOf(64, 280, 64, 456), cameraInsets(720, 1600, 2f, 100f, 180f))
         val cramped = cameraInsets(360, 320, 3f, 200f, 500f)
         assertTrue(cramped[1] + cramped[3] <= 250)
@@ -307,7 +367,8 @@ class MapStylesTest {
         assertTrue(cramped.all { it >= 0 })
     }
 
-    @Test fun preparedDiskCacheHitsAndInvalidatesOnRawThemeVersionFreshOrCorruption() = runBlocking {
+    @Test
+    fun preparedDiskCacheHitsAndInvalidatesOnRawThemeVersionFreshOrCorruption() = runBlocking {
         val dir = temp.newFolder("prepared-styles")
         val night = StyleKey.of(BaseMap.NIGHT, dark = true)
         var prepares = 0
@@ -321,22 +382,26 @@ class MapStylesTest {
         assertEquals(first, second)
 
         // App version change invalidates the cache and overwrites the single per-key file (no pileup).
-        val afterUpgrade = MapStyles.prepareCached(dir, night, sample, null, fresh = false, versionKey = "2:b") { prepares++ }
+        val afterUpgrade =
+            MapStyles.prepareCached(dir, night, sample, null, fresh = false, versionKey = "2:b") { prepares++ }
         assertEquals(2, prepares)
         assertEquals(first, afterUpgrade)
         assertEquals(1, dir.listFiles()?.size)
 
         // Raw style change invalidates the cache.
         val updatedRaw = sample.replace("#fff", "#eee")
-        val updated = MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = false, versionKey = "2:b") { prepares++ }
+        val updated =
+            MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = false, versionKey = "2:b") { prepares++ }
         assertEquals(3, prepares)
         assertFalse(updated == first)
 
         // fresh=true bypasses disk read and refreshes the cache.
-        val forced = MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = true, versionKey = "2:b") { prepares++ }
+        val forced =
+            MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = true, versionKey = "2:b") { prepares++ }
         assertEquals(4, prepares)
         assertEquals(updated, forced)
-        val afterForced = MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = false, versionKey = "2:b") { prepares++ }
+        val afterForced =
+            MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = false, versionKey = "2:b") { prepares++ }
         assertEquals(4, prepares)
         assertEquals(updated, afterForced)
 
@@ -349,7 +414,8 @@ class MapStylesTest {
         assertTrue(innerBrace in 1 until bodyStr.lastIndex)
         val truncated = originalBytes.copyOfRange(0, nl + 1 + innerBrace + 1)
         cacheFile.writeBytes(truncated)
-        val rebuiltAfterCut = MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = false, versionKey = "2:b") { prepares++ }
+        val rebuiltAfterCut =
+            MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = false, versionKey = "2:b") { prepares++ }
         assertEquals(5, prepares)
         assertEquals(updated, rebuiltAfterCut)
 
@@ -358,7 +424,8 @@ class MapStylesTest {
         val flipAt = nl + 1 + 2
         damaged[flipAt] = if (damaged[flipAt] == 'a'.code.toByte()) 'b'.code.toByte() else 'a'.code.toByte()
         cacheFile.writeBytes(damaged)
-        val rebuiltAfterFlip = MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = false, versionKey = "2:b") { prepares++ }
+        val rebuiltAfterFlip =
+            MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = false, versionKey = "2:b") { prepares++ }
         assertEquals(6, prepares)
         assertEquals(updated, rebuiltAfterFlip)
 
@@ -367,13 +434,19 @@ class MapStylesTest {
         MapStyles.prepareCached(dir, aerial, imagery, beneath = null, fresh = false, versionKey = "2:b") { prepares++ }
         MapStyles.prepareCached(dir, aerial, imagery, beneath = null, fresh = false, versionKey = "2:b") { prepares++ }
         assertEquals(8, prepares)
-        MapStyles.prepareCached(dir, aerial, imagery, beneath = sample, fresh = false, versionKey = "2:b") { prepares++ }
-        MapStyles.prepareCached(dir, aerial, imagery, beneath = sample, fresh = false, versionKey = "2:b") { prepares++ }
+        MapStyles.prepareCached(dir, aerial, imagery, beneath = sample, fresh = false, versionKey = "2:b") {
+            prepares++
+        }
+        MapStyles.prepareCached(dir, aerial, imagery, beneath = sample, fresh = false, versionKey = "2:b") {
+            prepares++
+        }
         assertEquals(9, prepares)
     }
 
-    @Test fun styleOptimizationTightensZeroOpacityRangesAndFoldsRedundantExpressions() {
-        val raw = """
+    @Test
+    fun styleOptimizationTightensZeroOpacityRangesAndFoldsRedundantExpressions() {
+        val raw =
+            """
             {
               "version":8,
               "sources":{"base_v1.0.0":{"type":"vector","tiles":["https://example.org/{z}/{x}/{y}.pbf"]}},
@@ -399,7 +472,8 @@ class MapStylesTest {
                  "paint":{"text-color":"#222","text-opacity":["interpolate",["linear"],["zoom"],14,0,14.5,1]}}
               ]
             }
-        """.trimIndent()
+            """
+                .trimIndent()
         val layers = JSONObject(MapStyles.prepare(raw, BaseMap.DAY)).layers()
         // Zero-opacity ranges tightened on fill and line layers, never on symbol layers (collision index).
         assertEquals(14.0, layers.getValue("landuse_parking").getDouble("minzoom"), 0.0)

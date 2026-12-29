@@ -25,25 +25,38 @@ fs.mkdirSync(assets, { recursive: true });
 
 fs.cpSync(dist, output, {
   recursive: true,
-  filter: source => {
+  filter: (source) => {
     const name = path.relative(dist, source).replaceAll('\\', '/');
-    return !name.endsWith('.map') && !/^(demo|profile-website|demo\.html|scan-bench\.html)$/.test(name)
-      && !/^pages\/scan-bench-/.test(name) && !/^stations3d\/layouts\/\d{5}\.json$/.test(name)
-      && !['stations3d/_fixture.js', 'stations3d/SCHEMA.md', 'config.js'].includes(name);
+    return (
+      !name.endsWith('.map') &&
+      !/^(demo|profile-website|demo\.html|scan-bench\.html)$/.test(name) &&
+      !/^pages\/scan-bench-/.test(name) &&
+      !/^stations3d\/layouts\/\d{5}\.json$/.test(name) &&
+      !['stations3d/_fixture.js', 'stations3d/SCHEMA.md', 'config.js'].includes(name)
+    );
   },
 });
 fs.copyFileSync(path.join(android, 'web-extra/android-bridge.js'), path.join(output, 'android-bridge.js'));
-fs.writeFileSync(path.join(output, 'index.html'), html.replace('<head>', '<head><script src="android-bridge.js"></script>'));
+fs.writeFileSync(
+  path.join(output, 'index.html'),
+  html.replace('<head>', '<head><script src="android-bridge.js"></script>'),
+);
 // (the engine in the browser is for the website)
-fs.writeFileSync(path.join(output, 'config.js'),
-  "window.APP_CONFIG = { appUrl: 'https://justmycode37.github.io/Santiago-de-Claude/', kanteInBrowser: false };\n");
-fs.writeFileSync(path.join(output, 'version.js'), 'window.BUILD = ' +
-  JSON.stringify({ commit, committed, repo: 'justmycode37/Santiago-de-Claude' }) + ';\n');
+fs.writeFileSync(
+  path.join(output, 'config.js'),
+  "window.APP_CONFIG = { appUrl: 'https://justmycode37.github.io/Santiago-de-Claude/', kanteInBrowser: false };\n",
+);
+fs.writeFileSync(
+  path.join(output, 'version.js'),
+  'window.BUILD = ' + JSON.stringify({ commit, committed, repo: 'justmycode37/Santiago-de-Claude' }) + ';\n',
+);
 fs.writeFileSync(path.join(assets, 'line-colors.json'), JSON.stringify(LINE_COLOR_DATA));
 const categories = webValue(root, 'apps/web/src/places.ts', 'CATEGORIES');
 const languages = webValue(root, 'apps/web/src/translate.ts', 'LANGS');
-fs.writeFileSync(path.join(assets, 'categories.json'),
-  JSON.stringify(categories.map(({ label, words, tags, names }) => ({ label, words, tags, names: names?.source }))));
+fs.writeFileSync(
+  path.join(assets, 'categories.json'),
+  JSON.stringify(categories.map(({ label, words, tags, names }) => ({ label, words, tags, names: names?.source }))),
+);
 fs.writeFileSync(path.join(assets, 'languages.json'), JSON.stringify(languages));
 bundleCommunity(root, assets);
 bundleStations(root, output);

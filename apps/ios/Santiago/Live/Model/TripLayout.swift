@@ -7,6 +7,8 @@ import Foundation
 /// A part of a walk that is behind the traveller, from before it was asked again from where they were.
 nonisolated struct WalkedPiece: Sendable {
     var coordinates: [CLLocationCoordinate2D]
+    /// The level at each point, where it is known.
+    var levels: [Double] = []
     /// No way is mapped there: a straight line.
     var guess = false
     var lengthKm: Double { LiveGeo.lengthKm(coordinates) }
@@ -69,7 +71,8 @@ nonisolated struct TripLayout: Sendable {
             at += l.count
             guard l.count > 1 else { continue }
             let cum = out.line.cum
-            guard st.routed, let p = st.parts, !p.approximate else { out.guesses.append((cum[base], cum[last])); continue }
+            guard st.routed, let p = st.parts,
+                  !p.approximate else { out.guesses.append((cum[base], cum[last])); continue }
             let (a, b) = routedSpan(p, count: l.count)
             if a > 0 { out.guesses.append((cum[base], cum[base + a])) }
             if b < l.count - 1 { out.guesses.append((cum[base + b], cum[last])) }
@@ -89,7 +92,10 @@ nonisolated struct TripLayout: Sendable {
             guard l.count > 1 else { return [] }
             guard st.routed, let p = st.parts, !p.approximate else { return [WalkedPiece(coordinates: l, guess: true)] }
             let (a, b) = routedSpan(p, count: l.count)
-            return [(0, a, true), (a, b, false), (b, l.count - 1, true)].filter { $0.1 > $0.0 }.map { WalkedPiece(coordinates: Array(l[$0.0...$0.1]), guess: $0.2) }
+            return [(0, a, true), (a, b, false), (b, l.count - 1, true)].filter { $0.1 > $0.0 }.map { WalkedPiece(
+                coordinates: Array(l[$0.0 ... $0.1]),
+                guess: $0.2
+            ) }
         }
     }
 
@@ -102,32 +108,65 @@ nonisolated struct TripLayout: Sendable {
 
     /// Puts a position on the trip. `best`: within reach, not going back nor boarding early where it can be helped; `free`: where the
     /// position is nearest the line, wherever that is. `weight`: how much the metres off the line count (less on coarse GPS).
-    func snap(_ p: CLLocationCoordinate2D, ref: Double, now: Double, times: [JourneyStep], reach: Reach? = nil, weight: Double = 1) -> (best: TripSnap?, free: TripSnap?) {
+    func snap(
+        _ p: CLLocationCoordinate2D,
+        ref: Double,
+        now: Double,
+        times: [JourneyStep],
+        reach: Reach? = nil,
+        weight: Double = 1
+    ) -> (best: TripSnap?, free: TripSnap?) {
         var best: TripSnap?, free: TripSnap?
         for (i, s) in steps.enumerated() where !s.line.isEmpty {
             let cs = s.line.points, cum = s.line.cum, st = times[i], start = km0[i]
             let early = st.kind == .ride && st.t0.map { now < $0 - 60 } == true ? 150.0 : 0
             func consider(_ d: Double, _ kmIn: Double, walked: Double? = nil, reachOnly: Bool = false) {
                 let km = start + kmIn, out = reach.map { max(0, $0.lo - km, km - $0.hi) } ?? 0
-                let c = d * weight + early + (km < ref ? (ref - km) * 500 : (km - ref) * 20) + (out > 0 ? 1000 + out * 2000 : 0)
-                if best == nil || c < best!.cost { best = TripSnap(cost: c, d: d, i: i, kmIn: kmIn, km: km, walkedKmIn: walked) }
+                let c = d * weight + early + (km < ref ? (ref - km) * 500 : (km - ref) * 20) +
+                    (out > 0 ? 1000 + out * 2000 : 0)
+                if best == nil || c < best!.cost { best = TripSnap(
+                    cost: c,
+                    d: d,
+                    i: i,
+                    kmIn: kmIn,
+                    km: km,
+                    walkedKmIn: walked
+                ) }
                 let near = d + early + abs(km - ref) * 2
-                if !reachOnly, free == nil || near < free!.cost { free = TripSnap(cost: near, d: d, i: i, kmIn: kmIn, km: km, walkedKmIn: walked) }
+                if !reachOnly, free == nil || near < free!.cost { free = TripSnap(
+                    cost: near,
+                    d: d,
+                    i: i,
+                    kmIn: kmIn,
+                    km: km,
+                    walkedKmIn: walked
+                ) }
             }
             if cs.count == 1 { consider(LiveGeo.distKm(p, cs[0]) * 1000, 0); continue }
-            let first = min(s.walkedPoints, cs.count - 1), k0 = cum[first], nearEnd = LiveGeo.distKm(p, cs[cs.count - 1]) < 0.025
+            let first = min(s.walkedPoints, cs.count - 1), k0 = cum[first], nearEnd = LiveGeo.distKm(
+                p,
+                cs[cs.count - 1]
+            ) < 0.025
             func walked(_ k: Double) -> Double? {
-                s.guesses.first { k >= $0.from && k <= $0.to && (k > $0.from || $0.from == k0) }.map { nearEnd ? k : $0.from }
+                s.guesses.first { k >= $0.from && k <= $0.to && (k > $0.from || $0.from == k0) }
+                    .map { nearEnd ? k : $0.from }
             }
-            for j in first..<(cs.count - 1) {
+            for j in first ..< (cs.count - 1) {
                 let q = LiveGeo.project(p, onSegment: cs[j], cs[j + 1]), k = cum[j] + q.t * (cum[j + 1] - cum[j])
                 consider(q.d, k, walked: walked(k))
                 // (the nearest place of a long stretch may be out of reach, and some of the stretch not)
                 guard let reach else { continue }
-                let s0 = start + cum[j], s1 = start + cum[j + 1], kk = start + k, lo = max(s0, reach.lo), hi = min(s1, reach.hi)
+                let s0 = start + cum[j], s1 = start + cum[j + 1], kk = start + k, lo = max(s0, reach.lo), hi = min(
+                    s1,
+                    reach.hi
+                )
                 if lo > hi || (kk >= lo && kk <= hi) || s1 <= s0 { continue }
-                let kc = min(hi, max(lo, kk)), t = (kc - s0) / (s1 - s0), kin = kc == s0 ? cum[j] : kc - start, a = cs[j], b = cs[j + 1]
-                let at = CLLocationCoordinate2D(latitude: a.latitude + (b.latitude - a.latitude) * t, longitude: a.longitude + (b.longitude - a.longitude) * t)
+                let kc = min(hi, max(lo, kk)), t = (kc - s0) / (s1 - s0), kin = kc == s0 ? cum[j] : kc - start,
+                    a = cs[j], b = cs[j + 1]
+                let at = CLLocationCoordinate2D(
+                    latitude: a.latitude + (b.latitude - a.latitude) * t,
+                    longitude: a.longitude + (b.longitude - a.longitude) * t
+                )
                 consider(LiveGeo.distKm(p, at) * 1000, kin, walked: walked(kin), reachOnly: true)
             }
         }

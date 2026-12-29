@@ -60,21 +60,21 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.search.CategoryPage
 import app.omniroute.santiago.ui.glass.LiquidGlassTokens
 import app.omniroute.santiago.ui.glass.analyticalShadowLayerAlphas
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /**
- * The time and weather chips can wrap onto a second line. At the middle stop, leave
- * space for both pin heads, the credits and the route between them. Shorter displays
- * still need room for a scrollable timeline and the Start row. All lengths are dp.
+ * The time and weather chips can wrap onto a second line. At the middle stop, leave space for both pin heads, the
+ * credits and the route between them. Shorter displays still need room for a scrollable timeline and the Start row. All
+ * lengths are dp.
  */
 internal fun journeyMiddleFraction(available: Float, peek: Float, plannerBottom: Float): Float {
     if (available <= 0f) return .5f
@@ -92,30 +92,31 @@ internal class SheetPositions(available: Float, peek: Float, middle: Float, inse
     private val maxVisualHeight = min(available.coerceAtLeast(full), full + MAX_ELASTIC_OVER_FULL_DP)
     private val stops = listOfNotNull(low, mid, full).distinct()
 
-    val hasMultipleStops: Boolean get() = full - low > 0.5f
+    val hasMultipleStops: Boolean
+        get() = full - low > 0.5f
 
-    fun height(fraction: Float): Float = when {
-        fraction <= .18f -> low
-        fraction >= .80f -> full
-        else -> mid ?: full
-    }
+    fun height(fraction: Float): Float =
+        when {
+            fraction <= .18f -> low
+            fraction >= .80f -> full
+            else -> mid ?: full
+        }
 
     fun isAtLow(fraction: Float): Boolean = height(fraction) <= low + 0.5f
 
     fun isAtFull(fraction: Float): Boolean = height(fraction) >= full - 0.5f
 
-    fun tapTargetFraction(fraction: Float): Float =
-        if (isAtLow(fraction)) (if (mid != null) .5f else .97f) else .12f
+    fun tapTargetFraction(fraction: Float): Float = if (isAtLow(fraction)) (if (mid != null) .5f else .97f) else .12f
 
-    fun expandTargetFraction(fraction: Float): Float? =
-        if (!hasMultipleStops || isAtFull(fraction)) null else .97f
+    fun expandTargetFraction(fraction: Float): Float? = if (!hasMultipleStops || isAtFull(fraction)) null else .97f
 
     /** From [full] on a three-stop display, steps through [mid] so TalkBack reaches all detents. */
-    fun collapseTargetFraction(fraction: Float): Float? = when {
-        !hasMultipleStops || isAtLow(fraction) -> null
-        isAtFull(fraction) && mid != null -> .5f
-        else -> .12f
-    }
+    fun collapseTargetFraction(fraction: Float): Float? =
+        when {
+            !hasMultipleStops || isAtLow(fraction) -> null
+            isAtFull(fraction) && mid != null -> .5f
+            else -> .12f
+        }
 
     fun settle(origin: Float, height: Float, velocityY: Float): Float {
         val current = this.height(origin)
@@ -133,38 +134,39 @@ internal class SheetPositions(available: Float, peek: Float, middle: Float, inse
         }
     }
 
-    fun elastic(height: Float): Float = when {
-        height > full -> full + 2f * sqrt(height - full)
-        height < low -> (low + ELASTIC_LOW_SLOPE * (height - low)).coerceAtLeast(ELASTIC_MIN_HEIGHT_DP)
-        else -> height
-    }
+    fun elastic(height: Float): Float =
+        when {
+            height > full -> full + 2f * sqrt(height - full)
+            height < low -> (low + ELASTIC_LOW_SLOPE * (height - low)).coerceAtLeast(ELASTIC_MIN_HEIGHT_DP)
+            else -> height
+        }
 
     /** Exact inverse of [elastic] so re-grabbing during rebound never double-applies elasticity. */
-    fun inverseElastic(visualHeight: Float): Float = when {
-        visualHeight > full -> {
-            val over = (visualHeight - full) * 0.5f
-            full + over * over
+    fun inverseElastic(visualHeight: Float): Float =
+        when {
+            visualHeight > full -> {
+                val over = (visualHeight - full) * 0.5f
+                full + over * over
+            }
+            visualHeight < low ->
+                if (low <= ELASTIC_MIN_HEIGHT_DP) low
+                else low + (visualHeight.coerceAtLeast(ELASTIC_MIN_HEIGHT_DP) - low) / ELASTIC_LOW_SLOPE
+            else -> visualHeight
         }
-        visualHeight < low -> if (low <= ELASTIC_MIN_HEIGHT_DP) low
-        else low + (visualHeight.coerceAtLeast(ELASTIC_MIN_HEIGHT_DP) - low) / ELASTIC_LOW_SLOPE
-        else -> visualHeight
-    }
 
     /** Clamps raw drag to both elastic limits so reversing direction responds on the first pixel. */
     fun clampRawDrag(rawHeight: Float): Float {
-        val minRaw = if (low <= ELASTIC_MIN_HEIGHT_DP) low
-        else low - (low - ELASTIC_MIN_HEIGHT_DP) / ELASTIC_LOW_SLOPE
+        val minRaw = if (low <= ELASTIC_MIN_HEIGHT_DP) low else low - (low - ELASTIC_MIN_HEIGHT_DP) / ELASTIC_LOW_SLOPE
         return rawHeight.coerceIn(minRaw, inverseElastic(maxVisualHeight))
     }
 
     override fun equals(other: Any?): Boolean =
-        this === other || (
-            other is SheetPositions &&
+        this === other ||
+            (other is SheetPositions &&
                 full == other.full &&
                 low == other.low &&
                 mid == other.mid &&
-                maxVisualHeight == other.maxVisualHeight
-            )
+                maxVisualHeight == other.maxVisualHeight)
 
     override fun hashCode(): Int {
         var r = full.hashCode()
@@ -181,8 +183,8 @@ internal class SheetPositions(available: Float, peek: Float, middle: Float, inse
 }
 
 /**
- * Only the layout of the sheet reads the transient height. The map receives the final inset once.
- * Kept stable across [SheetPositions] updates so mid-flight settles retarget smoothly.
+ * Only the layout of the sheet reads the transient height. The map receives the final inset once. Kept stable across
+ * [SheetPositions] updates so mid-flight settles retarget smoothly.
  */
 @Stable
 internal class SheetDrag(
@@ -197,10 +199,13 @@ internal class SheetDrag(
 ) : NestedScrollConnection {
     var stops: SheetPositions = stops
         private set
+
     var density: Float = density.coerceAtLeast(0.01f)
         private set
+
     var reduced: Boolean = reduced
         private set
+
     var wide: Boolean = wide
         private set
 
@@ -210,6 +215,7 @@ internal class SheetDrag(
 
     var height by mutableFloatStateOf(stops.height(origin))
         private set
+
     private var targetHeight = height
     private var velocityDpPerSec = 0f
     private var raw: Float? = null
@@ -219,8 +225,11 @@ internal class SheetDrag(
     var activelyDragging by mutableStateOf(false)
         private set
 
-    val isSettling: Boolean get() = animation?.isActive == true
-    val pixels: Int get() = (height * this.density).roundToInt()
+    val isSettling: Boolean
+        get() = animation?.isActive == true
+
+    val pixels: Int
+        get() = (height * this.density).roundToInt()
 
     private fun cancelAnimation() {
         val old = animation
@@ -242,8 +251,8 @@ internal class SheetDrag(
     }
 
     /**
-     * Critically damped (`zeta = 1`, `omega = sqrt(k)`) approach is strictly monotone with zero
-     * overshoot iff `v0` points toward `destination` and `|v0| <= omega * |destination - height|`.
+     * Critically damped (`zeta = 1`, `omega = sqrt(k)`) approach is strictly monotone with zero overshoot iff `v0`
+     * points toward `destination` and `|v0| <= omega * |destination - height|`.
      */
     private fun monotoneSpringVelocity(destination: Float, initialVelocityDp: Float): Float {
         if (!initialVelocityDp.isFinite()) return 0f
@@ -266,28 +275,30 @@ internal class SheetDrag(
         val lo = min(startHeight, destination)
         val hi = max(startHeight, destination)
         val useSpring = fromRelease || abs(safeVel) >= 4f
-        val spec = if (useSpring) {
-            spring(Spring.DampingRatioNoBouncy, SPRING_STIFFNESS, snapEps)
-        } else {
-            tween<Float>(durationMillis = 250, easing = SantiagoMotion.EaseEasing)
-        }
+        val spec =
+            if (useSpring) {
+                spring(Spring.DampingRatioNoBouncy, SPRING_STIFFNESS, snapEps)
+            } else {
+                tween<Float>(durationMillis = 250, easing = SantiagoMotion.EaseEasing)
+            }
         var launched: Job? = null
-        launched = scope.launch(start = CoroutineStart.LAZY) {
-            var completed = false
-            try {
-                animate(startHeight, destination, if (useSpring) safeVel else 0f, spec) { h, v ->
-                    height = h.coerceIn(lo, hi)
-                    velocityDpPerSec = v
-                }
-                completed = true
-            } finally {
-                if (animation === launched) {
-                    animation = null
-                    velocityDpPerSec = 0f
-                    if (completed) height = destination
+        launched =
+            scope.launch(start = CoroutineStart.LAZY) {
+                var completed = false
+                try {
+                    animate(startHeight, destination, if (useSpring) safeVel else 0f, spec) { h, v ->
+                        height = h.coerceIn(lo, hi)
+                        velocityDpPerSec = v
+                    }
+                    completed = true
+                } finally {
+                    if (animation === launched) {
+                        animation = null
+                        velocityDpPerSec = 0f
+                        if (completed) height = destination
+                    }
                 }
             }
-        }
         animation = launched
         launched.start()
     }
@@ -326,8 +337,9 @@ internal class SheetDrag(
         val activeRaw = raw
         if (activeRaw != null) {
             if (stopsChanged) {
-                val clamped = if (rawIsElastic) newStops.clampRawDrag(activeRaw)
-                else activeRaw.coerceIn(newStops.low, newStops.full)
+                val clamped =
+                    if (rawIsElastic) newStops.clampRawDrag(activeRaw)
+                    else activeRaw.coerceIn(newStops.low, newStops.full)
                 raw = clamped
                 height = if (rawIsElastic) newStops.elastic(clamped) else clamped
                 targetHeight = height
@@ -367,8 +379,10 @@ internal class SheetDrag(
 
     private fun change(dy: Float, elastic: Boolean): Float {
         if (wide || !dy.isFinite() || dy == 0f) return 0f
-        val old = raw ?: if (elastic) stops.clampRawDrag(stops.inverseElastic(height))
-        else height.coerceIn(stops.low, stops.full)
+        val old =
+            raw
+                ?: if (elastic) stops.clampRawDrag(stops.inverseElastic(height))
+                else height.coerceIn(stops.low, stops.full)
         val next = old - dy / density
         val limited = if (elastic) stops.clampRawDrag(next) else next.coerceIn(stops.low, stops.full)
         if (limited == old && raw != null) return 0f
@@ -465,8 +479,8 @@ internal val SHEET_SWAP_SHIFT = 14.dp
 private val SheetSwapSpring = spring<Float>(Spring.DampingRatioNoBouncy, 700f, 0.001f)
 
 /**
- * Sends the sheet surface's bounds to the caller only when they change. [token] names the surface
- * that last reported, so one which leaves late cannot clear the bounds of the one that replaced it.
+ * Sends the sheet surface's bounds to the caller only when they change. [token] names the surface that last reported,
+ * so one which leaves late cannot clear the bounds of the one that replaced it.
  */
 internal class SheetBoundsPublisher(private var sink: ((Rect?) -> Unit)? = null) {
     private var owner: Any? = null
@@ -503,8 +517,8 @@ internal fun sheetHandleHeightDp(stops: SheetPositions): Float =
     else STANDARD_HANDLE_HEIGHT_DP
 
 /**
- * Theme-aware Liquid Glass frosted sheet palette (`darkDefault.sheet` / `lightDefault.sheet`).
- * Preserves dark and light child ink legibility without registering fullscreen regions in GL.
+ * Theme-aware Liquid Glass frosted sheet palette (`darkDefault.sheet` / `lightDefault.sheet`). Preserves dark and light
+ * child ink legibility without registering fullscreen regions in GL.
  */
 @Immutable
 internal data class SheetGlassPalette(
@@ -532,31 +546,57 @@ internal data class SheetGlassPalette(
     val handleHaloColor: Color,
 )
 
-private val DarkSheetGlassPalette = SheetGlassPalette(
-    isDark = true,
-    baseColor = Color(0xFF202226), restBaseAlpha = 0.965f, activeBaseAlpha = 0.965f,
-    tintColor = Color(0xFF30333A), tintTopAlpha = 0.28f, tintBottomAlpha = 0.16f,
-    hostSurfaceMatch = Color(0xFF23262C),
-    sheenAlpha = 0.07f, innerGlowAlpha = 0.055f,
-    innerShadowColor = Color.Black, innerShadowAlpha = 0.12f,
-    dispersionCool = Color(0xFF84E0FF), dispersionWarm = Color(0xFFFFB28A), dispersionAlpha = 0.11f,
-    rimScale = 0.68f, outerHairlineAlpha = 0.24f,
-    shadowAlpha = 0.26f, contactAlpha = 0.14f,
-    handleRestColor = Color(0x8CFFFFFF), handleActiveColor = Color(0xCCFFFFFF), handleHaloColor = Color(0x1FFFFFFF),
-)
+private val DarkSheetGlassPalette =
+    SheetGlassPalette(
+        isDark = true,
+        baseColor = Color(0xFF202226),
+        restBaseAlpha = 0.965f,
+        activeBaseAlpha = 0.965f,
+        tintColor = Color(0xFF30333A),
+        tintTopAlpha = 0.28f,
+        tintBottomAlpha = 0.16f,
+        hostSurfaceMatch = Color(0xFF23262C),
+        sheenAlpha = 0.07f,
+        innerGlowAlpha = 0.055f,
+        innerShadowColor = Color.Black,
+        innerShadowAlpha = 0.12f,
+        dispersionCool = Color(0xFF84E0FF),
+        dispersionWarm = Color(0xFFFFB28A),
+        dispersionAlpha = 0.11f,
+        rimScale = 0.68f,
+        outerHairlineAlpha = 0.24f,
+        shadowAlpha = 0.26f,
+        contactAlpha = 0.14f,
+        handleRestColor = Color(0x8CFFFFFF),
+        handleActiveColor = Color(0xCCFFFFFF),
+        handleHaloColor = Color(0x1FFFFFFF),
+    )
 
-private val LightSheetGlassPalette = SheetGlassPalette(
-    isDark = false,
-    baseColor = Color(0xFFF6F8FB), restBaseAlpha = 0.965f, activeBaseAlpha = 0.965f,
-    tintColor = Color(0xFFF8FAFC), tintTopAlpha = 0.36f, tintBottomAlpha = 0.20f,
-    hostSurfaceMatch = Color(0xFFF5F7FA),
-    sheenAlpha = 0.30f, innerGlowAlpha = 0.18f,
-    innerShadowColor = Color(0xFF1C2430), innerShadowAlpha = 0.055f,
-    dispersionCool = Color(0xFF5BC8F5), dispersionWarm = Color(0xFFF59E6C), dispersionAlpha = 0.085f,
-    rimScale = 0.88f, outerHairlineAlpha = 0.15f,
-    shadowAlpha = 0.19f, contactAlpha = 0.08f,
-    handleRestColor = Color(0x611C2028), handleActiveColor = Color(0x941C2028), handleHaloColor = Color(0x121C2028),
-)
+private val LightSheetGlassPalette =
+    SheetGlassPalette(
+        isDark = false,
+        baseColor = Color(0xFFF6F8FB),
+        restBaseAlpha = 0.965f,
+        activeBaseAlpha = 0.965f,
+        tintColor = Color(0xFFF8FAFC),
+        tintTopAlpha = 0.36f,
+        tintBottomAlpha = 0.20f,
+        hostSurfaceMatch = Color(0xFFF5F7FA),
+        sheenAlpha = 0.30f,
+        innerGlowAlpha = 0.18f,
+        innerShadowColor = Color(0xFF1C2430),
+        innerShadowAlpha = 0.055f,
+        dispersionCool = Color(0xFF5BC8F5),
+        dispersionWarm = Color(0xFFF59E6C),
+        dispersionAlpha = 0.085f,
+        rimScale = 0.88f,
+        outerHairlineAlpha = 0.15f,
+        shadowAlpha = 0.19f,
+        contactAlpha = 0.08f,
+        handleRestColor = Color(0x611C2028),
+        handleActiveColor = Color(0x941C2028),
+        handleHaloColor = Color(0x121C2028),
+    )
 
 internal fun sheetGlassPaletteFor(isDark: Boolean): SheetGlassPalette =
     if (isDark) DarkSheetGlassPalette else LightSheetGlassPalette
@@ -567,10 +607,14 @@ private const val DISPERSION_ACTIVE_BOOST = 1.35f
 private const val TOP_LEGIBILITY_OPAQUE_DP = 120f
 private const val TOP_LEGIBILITY_FADE_END_DP = 156f
 
-private val DarkDropShadowAlphas = analyticalShadowLayerAlphas(DarkSheetGlassPalette.shadowAlpha, SHEET_DROP_SHADOW_LAYERS)
-private val DarkContactShadowAlphas = analyticalShadowLayerAlphas(DarkSheetGlassPalette.contactAlpha, SHEET_CONTACT_SHADOW_LAYERS)
-private val LightDropShadowAlphas = analyticalShadowLayerAlphas(LightSheetGlassPalette.shadowAlpha, SHEET_DROP_SHADOW_LAYERS)
-private val LightContactShadowAlphas = analyticalShadowLayerAlphas(LightSheetGlassPalette.contactAlpha, SHEET_CONTACT_SHADOW_LAYERS)
+private val DarkDropShadowAlphas =
+    analyticalShadowLayerAlphas(DarkSheetGlassPalette.shadowAlpha, SHEET_DROP_SHADOW_LAYERS)
+private val DarkContactShadowAlphas =
+    analyticalShadowLayerAlphas(DarkSheetGlassPalette.contactAlpha, SHEET_CONTACT_SHADOW_LAYERS)
+private val LightDropShadowAlphas =
+    analyticalShadowLayerAlphas(LightSheetGlassPalette.shadowAlpha, SHEET_DROP_SHADOW_LAYERS)
+private val LightContactShadowAlphas =
+    analyticalShadowLayerAlphas(LightSheetGlassPalette.contactAlpha, SHEET_CONTACT_SHADOW_LAYERS)
 
 internal class SheetGlassEntry(
     val palette: SheetGlassPalette,
@@ -602,73 +646,96 @@ internal class SheetGlassEntry(
     val dropAlphas = if (palette.isDark) DarkDropShadowAlphas else LightDropShadowAlphas
     val contactAlphas = if (palette.isDark) DarkContactShadowAlphas else LightContactShadowAlphas
 
-    val shadowClipPath = Path().apply {
-        val corner = CornerRadius(rPx, rPx)
-        val zero = CornerRadius.Zero
-        addRoundRect(
-            RoundRect(
-                left = 0f, top = 0f, right = width, bottom = if (wide) clipHeight else (rPx + 2f),
-                topLeftCornerRadius = if (rPx > 0f && (!wide || isRtl)) corner else zero,
-                topRightCornerRadius = if (rPx > 0f && (!wide || !isRtl)) corner else zero,
-                bottomRightCornerRadius = if (rPx > 0f && wide && !isRtl && !dockBottom) corner else zero,
-                bottomLeftCornerRadius = if (rPx > 0f && wide && isRtl && !dockBottom) corner else zero,
-            ),
-        )
-    }
+    val shadowClipPath =
+        Path().apply {
+            val corner = CornerRadius(rPx, rPx)
+            val zero = CornerRadius.Zero
+            addRoundRect(
+                RoundRect(
+                    left = 0f,
+                    top = 0f,
+                    right = width,
+                    bottom = if (wide) clipHeight else (rPx + 2f),
+                    topLeftCornerRadius = if (rPx > 0f && (!wide || isRtl)) corner else zero,
+                    topRightCornerRadius = if (rPx > 0f && (!wide || !isRtl)) corner else zero,
+                    bottomRightCornerRadius = if (rPx > 0f && wide && !isRtl && !dockBottom) corner else zero,
+                    bottomLeftCornerRadius = if (rPx > 0f && wide && isRtl && !dockBottom) corner else zero,
+                ),
+            )
+        }
 
     // Theme-matching opaque base across the top header band (handle + title/controls) so
     // unblurred PlannerBar controls and map labels never bleed through while dragging or settled,
     // feathering smoothly into the frosted sheet body below without changing hue or edge optics.
     val topLegibilityOpaquePx = TOP_LEGIBILITY_OPAQUE_DP * density
     val topLegibilityFadeEndPx = TOP_LEGIBILITY_FADE_END_DP * density
-    val topLegibilityBaseBrush = Brush.verticalGradient(
-        listOf(palette.baseColor, palette.baseColor.copy(alpha = 0f)),
-        startY = topLegibilityOpaquePx,
-        endY = max(topLegibilityFadeEndPx, topLegibilityOpaquePx + 1f),
-    )
+    val topLegibilityBaseBrush =
+        Brush.verticalGradient(
+            listOf(palette.baseColor, palette.baseColor.copy(alpha = 0f)),
+            startY = topLegibilityOpaquePx,
+            endY = max(topLegibilityFadeEndPx, topLegibilityOpaquePx + 1f),
+        )
 
     val tintTopBandPx = 360f * density
     val sheenHeightPx = 48f * density
     val glintHeightPx = sheenHeightPx * 1.4f
-    val tintDeltaBrush = Brush.verticalGradient(
-        listOf(palette.tintColor.copy(alpha = (palette.tintTopAlpha - palette.tintBottomAlpha).coerceAtLeast(0f)), Color.Transparent),
-        startY = 0f, endY = tintTopBandPx.coerceAtLeast(1f),
-    )
-    val sheenBrush = Brush.verticalGradient(
-        listOf(Color.White.copy(alpha = palette.sheenAlpha), Color.Transparent),
-        startY = 0f, endY = sheenHeightPx.coerceAtLeast(1f),
-    )
-    val activeGlintBrush = Brush.verticalGradient(
-        listOf(Color.White.copy(alpha = if (palette.isDark) 0.045f else 0.08f), Color.Transparent),
-        startY = 0f, endY = glintHeightPx.coerceAtLeast(1f),
-    )
-    private val diagEnd = Offset(width.coerceAtLeast(1f), (if (wide) clipHeight else min(width, 360f * density)).coerceAtLeast(1f))
-    val innerBevelBrush = Brush.linearGradient(
-        0f to Color.White.copy(alpha = palette.innerGlowAlpha),
-        0.48f to Color.Transparent,
-        1f to palette.innerShadowColor.copy(alpha = palette.innerShadowAlpha),
-        start = Offset.Zero, end = diagEnd,
-    )
+    val tintDeltaBrush =
+        Brush.verticalGradient(
+            listOf(
+                palette.tintColor.copy(alpha = (palette.tintTopAlpha - palette.tintBottomAlpha).coerceAtLeast(0f)),
+                Color.Transparent,
+            ),
+            startY = 0f,
+            endY = tintTopBandPx.coerceAtLeast(1f),
+        )
+    val sheenBrush =
+        Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = palette.sheenAlpha), Color.Transparent),
+            startY = 0f,
+            endY = sheenHeightPx.coerceAtLeast(1f),
+        )
+    val activeGlintBrush =
+        Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = if (palette.isDark) 0.045f else 0.08f), Color.Transparent),
+            startY = 0f,
+            endY = glintHeightPx.coerceAtLeast(1f),
+        )
+    private val diagEnd =
+        Offset(width.coerceAtLeast(1f), (if (wide) clipHeight else min(width, 360f * density)).coerceAtLeast(1f))
+    val innerBevelBrush =
+        Brush.linearGradient(
+            0f to Color.White.copy(alpha = palette.innerGlowAlpha),
+            0.48f to Color.Transparent,
+            1f to palette.innerShadowColor.copy(alpha = palette.innerShadowAlpha),
+            start = Offset.Zero,
+            end = diagEnd,
+        )
     private val peakDisp = (palette.dispersionAlpha * DISPERSION_ACTIVE_BOOST).coerceAtMost(1f)
-    val dispersionBrush = Brush.linearGradient(
-        0f to palette.dispersionCool.copy(alpha = peakDisp),
-        0.48f to Color.Transparent,
-        1f to palette.dispersionWarm.copy(alpha = peakDisp),
-        start = Offset.Zero, end = diagEnd,
-    )
-    val rimBrush = Brush.linearGradient(
-        colorStops = Array(LiquidGlassTokens.RimStops.size) { i ->
-            LiquidGlassTokens.RimStops[i] to Color.White.copy(alpha = (LiquidGlassTokens.RimAlphas[i] * palette.rimScale).coerceIn(0f, 1f))
-        },
-        start = Offset.Zero, end = diagEnd,
-    )
+    val dispersionBrush =
+        Brush.linearGradient(
+            0f to palette.dispersionCool.copy(alpha = peakDisp),
+            0.48f to Color.Transparent,
+            1f to palette.dispersionWarm.copy(alpha = peakDisp),
+            start = Offset.Zero,
+            end = diagEnd,
+        )
+    val rimBrush =
+        Brush.linearGradient(
+            colorStops =
+                Array(LiquidGlassTokens.RimStops.size) { i ->
+                    LiquidGlassTokens.RimStops[i] to
+                        Color.White.copy(alpha = (LiquidGlassTokens.RimAlphas[i] * palette.rimScale).coerceIn(0f, 1f))
+                },
+            start = Offset.Zero,
+            end = diagEnd,
+        )
     val outerHairline = Color.Black.copy(alpha = palette.outerHairlineAlpha)
 }
 
 /**
- * Width-keyed cache for frosted sheet geometry & brushes. On portrait sheets, dragging changes
- * only height so the top shadow clip path, brushes, and strokes stay cached with zero per-pixel
- * allocations and shadow rasterization stays confined to the narrow top arch strip.
+ * Width-keyed cache for frosted sheet geometry & brushes. On portrait sheets, dragging changes only height so the top
+ * shadow clip path, brushes, and strokes stay cached with zero per-pixel allocations and shadow rasterization stays
+ * confined to the narrow top arch strip.
  */
 internal class SheetGlassCache {
     private var entry: SheetGlassEntry? = null
@@ -688,15 +755,16 @@ internal class SheetGlassCache {
         val clampedR = min(topCornerPx, min(w, h) * 0.5f).coerceAtLeast(0f)
         val clipHeight = if (wide) h else clampedR
         val current = entry
-        if (current != null &&
-            current.palette === palette &&
-            current.wide == wide &&
-            current.isRtl == isRtl &&
-            current.dockBottom == dockBottom &&
-            current.rPx == clampedR &&
-            current.density == density &&
-            current.width == w &&
-            current.clipHeight == clipHeight
+        if (
+            current != null &&
+                current.palette === palette &&
+                current.wide == wide &&
+                current.isRtl == isRtl &&
+                current.dockBottom == dockBottom &&
+                current.rPx == clampedR &&
+                current.density == density &&
+                current.width == w &&
+                current.clipHeight == clipHeight
         ) {
             return current
         }
@@ -751,11 +819,12 @@ private fun DrawScope.drawSheetGlass(g: SheetGlassEntry, activity: Float) {
     val shadowLeft = if (!wide || dockLeft) 0f else -g.shadowSpreadPx + g.shadowOffsetX - 2f
     val shadowRight = if (!wide || dockRight) w else w + g.shadowSpreadPx + g.shadowOffsetX + 2f
     val shadowTop = -g.shadowSpreadPx + min(g.shadowOffsetY, 0f) - 2f
-    val shadowBottom = when {
-        !wide -> min(r, h)
-        dockBot -> h
-        else -> h + g.shadowSpreadPx + max(g.shadowOffsetY, 0f) + 2f
-    }
+    val shadowBottom =
+        when {
+            !wide -> min(r, h)
+            dockBot -> h
+            else -> h + g.shadowSpreadPx + max(g.shadowOffsetY, 0f) + 2f
+        }
     clipRect(shadowLeft, shadowTop, shadowRight, shadowBottom) {
         clipPath(g.shadowClipPath, clipOp = ClipOp.Difference) {
             drawShadowShells(g.dropAlphas, g.shadowSpreadPx, g.shadowOffsetX, g.shadowOffsetY)
@@ -773,7 +842,13 @@ private fun DrawScope.drawSheetGlass(g: SheetGlassEntry, activity: Float) {
     val palette = g.palette
     val baseAlpha = palette.restBaseAlpha + (palette.activeBaseAlpha - palette.restBaseAlpha) * activity
 
-    fun drawStroke(inset: Float, stroke: Stroke, brush: Brush? = null, color: Color = Color.Unspecified, alpha: Float = 1f) {
+    fun drawStroke(
+        inset: Float,
+        stroke: Stroke,
+        brush: Brush? = null,
+        color: Color = Color.Unspecified,
+        alpha: Float = 1f,
+    ) {
         val left = if (dockLeft) -g.dockBleedPx else inset
         val right = if (dockRight) w + g.dockBleedPx else w - inset
         val bottom = if (dockBot) h + g.dockBleedPx else h - inset
@@ -797,17 +872,37 @@ private fun DrawScope.drawSheetGlass(g: SheetGlassEntry, activity: Float) {
         )
         drawRoundRect(palette.baseColor.copy(alpha = baseAlpha), bodyTopLeft, bodySize, bodyCorner)
         drawRoundRect(palette.tintColor.copy(alpha = palette.tintBottomAlpha), bodyTopLeft, bodySize, bodyCorner)
-        drawRoundRect(g.tintDeltaBrush, bodyTopLeft, Size(bodySize.width, min(bodySize.height, g.tintTopBandPx + r)), bodyCorner)
-        drawRoundRect(g.sheenBrush, bodyTopLeft, Size(bodySize.width, min(bodySize.height, g.sheenHeightPx + r)), bodyCorner)
+        drawRoundRect(
+            g.tintDeltaBrush,
+            bodyTopLeft,
+            Size(bodySize.width, min(bodySize.height, g.tintTopBandPx + r)),
+            bodyCorner,
+        )
+        drawRoundRect(
+            g.sheenBrush,
+            bodyTopLeft,
+            Size(bodySize.width, min(bodySize.height, g.sheenHeightPx + r)),
+            bodyCorner,
+        )
         if (activity > 0.001f) {
-            drawRoundRect(g.activeGlintBrush, bodyTopLeft, Size(bodySize.width, min(bodySize.height, g.glintHeightPx + r)), bodyCorner, alpha = activity)
+            drawRoundRect(
+                g.activeGlintBrush,
+                bodyTopLeft,
+                Size(bodySize.width, min(bodySize.height, g.glintHeightPx + r)),
+                bodyCorner,
+                alpha = activity,
+            )
         }
         drawStroke(g.innerHalf, g.innerStroke, brush = g.innerBevelBrush)
         val dispAlpha = ((1f + (DISPERSION_ACTIVE_BOOST - 1f) * activity) / DISPERSION_ACTIVE_BOOST).coerceIn(0f, 1f)
         drawStroke(g.dispInset, g.dispStroke, brush = g.dispersionBrush, alpha = dispAlpha)
         drawStroke(g.rimHalf, g.rimStroke, brush = g.rimBrush)
         if (activity > 0.001f) {
-            drawStroke(g.rimHalf, g.rimStroke, color = Color.White.copy(alpha = activity * if (palette.isDark) 0.14f else 0.22f))
+            drawStroke(
+                g.rimHalf,
+                g.rimStroke,
+                color = Color.White.copy(alpha = activity * if (palette.isDark) 0.14f else 0.22f),
+            )
         }
         drawStroke(g.hairHalf, g.hairStroke, color = g.outerHairline)
     }
@@ -883,20 +978,22 @@ internal fun BoxScope.MapSheet(
         contentKey = { it != null },
         contentAlignment = Alignment.BottomStart,
         transitionSpec = {
-            val enter = when {
-                reduced || targetState == null -> EnterTransition.None
-                side -> slideInHorizontally(tween(260, easing = SantiagoMotion.SpringEasing)) { -it }
-                targetState?.panel is Panel.Search || targetState?.panel is Panel.Info ->
-                    slideInVertically(tween(280, easing = SantiagoMotion.EaseEasing)) { (it * .4f).roundToInt() } +
-                        fadeIn(tween(200, easing = SantiagoMotion.EaseEasing))
-                else -> slideInVertically(tween(260, easing = SantiagoMotion.EaseEasing)) { it }
-            }
-            val exit = when {
-                reduced || initialState == null -> ExitTransition.None
-                (initialState?.side ?: 0.dp) > 0.dp ->
-                    slideOutHorizontally(tween(190, easing = SantiagoMotion.EaseEasing)) { -it }
-                else -> slideOutVertically(tween(200, easing = SantiagoMotion.EaseEasing)) { it }
-            }
+            val enter =
+                when {
+                    reduced || targetState == null -> EnterTransition.None
+                    side -> slideInHorizontally(tween(260, easing = SantiagoMotion.SpringEasing)) { -it }
+                    targetState?.panel is Panel.Search || targetState?.panel is Panel.Info ->
+                        slideInVertically(tween(280, easing = SantiagoMotion.EaseEasing)) { (it * .4f).roundToInt() } +
+                            fadeIn(tween(200, easing = SantiagoMotion.EaseEasing))
+                    else -> slideInVertically(tween(260, easing = SantiagoMotion.EaseEasing)) { it }
+                }
+            val exit =
+                when {
+                    reduced || initialState == null -> ExitTransition.None
+                    (initialState?.side ?: 0.dp) > 0.dp ->
+                        slideOutHorizontally(tween(190, easing = SantiagoMotion.EaseEasing)) { -it }
+                    else -> slideOutVertically(tween(200, easing = SantiagoMotion.EaseEasing)) { it }
+                }
             (enter togetherWith exit).using(null)
         },
     ) { t ->
@@ -913,9 +1010,19 @@ internal fun BoxScope.MapSheet(
         val bottomReserve = t.bottom.coerceAtLeast(0.dp)
         val handleHeight = sheetHandleHeightDp(t.stops).dp
 
-        val drag = remember(scope) {
-            SheetDrag(t.stops, density, scope, reduced, t.fraction, { if (activeTarget != null) adjustment(it) }, wide, t.panel)
-        }
+        val drag =
+            remember(scope) {
+                SheetDrag(
+                    t.stops,
+                    density,
+                    scope,
+                    reduced,
+                    t.fraction,
+                    { if (activeTarget != null) adjustment(it) },
+                    wide,
+                    t.panel,
+                )
+            }
         SideEffect {
             drag.updateConfig(t.stops, density, reduced, t.fraction, wide, t.panel)
         }
@@ -928,72 +1035,77 @@ internal fun BoxScope.MapSheet(
 
         // Extend the sheet surface behind the floating bottom bar and bottom safe-area inset
         // so the map never peeks through below the action bar while keeping content above it.
-        val frame = if (wide) {
-            Modifier.width(t.side).fillMaxHeight()
-        } else {
-            Modifier
-                .fillMaxWidth()
-                .layout { measurable, constraints ->
-                    val reservePx = bottomReserve.roundToPx()
-                    val h = constraints.constrainHeight((drag.pixels + reservePx).coerceAtLeast(0))
-                    val child = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
-                    layout(child.width, h) { child.place(0, 0) }
-                }
-                .nestedScroll(drag)
-                .draggable(
-                    state = draggableState,
-                    orientation = Orientation.Vertical,
-                    enabled = !exiting,
-                    onDragStarted = { drag.beginTouchDrag() },
-                    onDragStopped = { drag.finish(it) },
-                )
-        }
+        val frame =
+            if (wide) {
+                Modifier.width(t.side).fillMaxHeight()
+            } else {
+                Modifier.fillMaxWidth()
+                    .layout { measurable, constraints ->
+                        val reservePx = bottomReserve.roundToPx()
+                        val h = constraints.constrainHeight((drag.pixels + reservePx).coerceAtLeast(0))
+                        val child = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
+                        layout(child.width, h) { child.place(0, 0) }
+                    }
+                    .nestedScroll(drag)
+                    .draggable(
+                        state = draggableState,
+                        orientation = Orientation.Vertical,
+                        enabled = !exiting,
+                        onDragStarted = { drag.beginTouchDrag() },
+                        onDragStopped = { drag.finish(it) },
+                    )
+            }
 
         val colors = santiagoColors
         val glassPalette = remember(colors.isDark) { sheetGlassPaletteFor(colors.isDark) }
         val glassCache = remember { SheetGlassCache() }
-        val sheetShape = when {
-            wide && bottomReserve > 0.dp -> RoundedCornerShape(topEnd = 24.dp)
-            wide -> RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
-            else -> RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-        }
-        val touchGate = if (exiting) {
-            Modifier.pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+        val sheetShape =
+            when {
+                wide && bottomReserve > 0.dp -> RoundedCornerShape(topEnd = 24.dp)
+                wide -> RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
+                else -> RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            }
+        val touchGate =
+            if (exiting) {
+                Modifier.pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                        }
                     }
                 }
+            } else {
+                Modifier
             }
-        } else {
-            Modifier
-        }
-        val surfaceModifier = touchGate
-            .then(frame)
-            .mapSheetGlassSurface(
-                enabled = glassEnabled,
-                cache = glassCache,
-                palette = glassPalette,
-                wide = wide,
-                isRtl = isRtl,
-                dockBottom = !wide || bottomReserve > 0.dp,
-                topCornerRadius = if (wide) 24.dp else 28.dp,
-                activityProvider = activityProvider,
-            )
-            .testTag(SHEET_SURFACE_TAG)
-            .then(if (exiting) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
-            .onGloballyPositioned { coords ->
-                if (activeTarget != null) pinDrag?.updateSheetBounds(coords.boundsInRoot())
-                surfaceBounds.publish(boundsToken, Rect(coords.positionInRoot(), coords.size.toSize()))
-            }
+        val surfaceModifier =
+            touchGate
+                .then(frame)
+                .mapSheetGlassSurface(
+                    enabled = glassEnabled,
+                    cache = glassCache,
+                    palette = glassPalette,
+                    wide = wide,
+                    isRtl = isRtl,
+                    dockBottom = !wide || bottomReserve > 0.dp,
+                    topCornerRadius = if (wide) 24.dp else 28.dp,
+                    activityProvider = activityProvider,
+                )
+                .testTag(SHEET_SURFACE_TAG)
+                .then(if (exiting) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
+                .onGloballyPositioned { coords ->
+                    if (activeTarget != null) pinDrag?.updateSheetBounds(coords.boundsInRoot())
+                    surfaceBounds.publish(boundsToken, Rect(coords.positionInRoot(), coords.size.toSize()))
+                }
 
-        val innerColors = remember(colors, glassEnabled) {
-            if (glassEnabled) colors.copy(sheetBg = Color.Transparent) else colors
-        }
+        val innerColors =
+            remember(colors, glassEnabled) {
+                if (glassEnabled) colors.copy(sheetBg = Color.Transparent) else colors
+            }
         val outerScheme = MaterialTheme.colorScheme
-        val innerScheme = remember(outerScheme, glassEnabled, glassPalette.hostSurfaceMatch) {
-            if (glassEnabled) outerScheme.copy(surface = glassPalette.hostSurfaceMatch) else outerScheme
-        }
+        val innerScheme =
+            remember(outerScheme, glassEnabled, glassPalette.hostSurfaceMatch) {
+                if (glassEnabled) outerScheme.copy(surface = glassPalette.hostSurfaceMatch) else outerScheme
+            }
 
         Surface(
             modifier = surfaceModifier,
@@ -1041,8 +1153,7 @@ internal fun BoxScope.MapSheet(
                                 else if (progress.value != 1f) progress.animateTo(1f, SheetSwapSpring)
                             }
                             // Opening a category goes forward; leaving it for plain search goes back.
-                            val back = t.panel == Panel.Results ||
-                                (t.panel is Panel.Search && t.categoryPage == null)
+                            val back = t.panel == Panel.Results || (t.panel is Panel.Search && t.categoryPage == null)
                             content(
                                 t,
                                 Modifier.weight(1f).fillMaxWidth().graphicsLayer {
@@ -1091,61 +1202,72 @@ private fun MapSheetHandle(
     val collapseTarget = stops.collapseTargetFraction(fraction)
 
     val pillSpec = tween<Dp>(durationMillis = if (reducedMotion) 0 else 150, easing = SantiagoMotion.EaseEasing)
-    val pillWidthState = animateDpAsState(if (engaged && !reducedMotion) 46.dp else 40.dp, pillSpec, label = "sheetHandleWidth")
-    val pillHeightState = animateDpAsState(if (engaged && !reducedMotion) 4.5.dp else 4.dp, pillSpec, label = "sheetHandleHeight")
-    val pillColor = when {
-        glassEnabled && engaged -> glassPalette.handleActiveColor
-        glassEnabled -> glassPalette.handleRestColor
-        colors.isDark && engaged -> Color(0xFF8E96A3)
-        colors.isDark -> Color(0xFF666D78)
-        engaged -> Color(0xFF5F6672)
-        else -> Color(0xFF8B919C)
-    }
+    val pillWidthState =
+        animateDpAsState(if (engaged && !reducedMotion) 46.dp else 40.dp, pillSpec, label = "sheetHandleWidth")
+    val pillHeightState =
+        animateDpAsState(if (engaged && !reducedMotion) 4.5.dp else 4.dp, pillSpec, label = "sheetHandleHeight")
+    val pillColor =
+        when {
+            glassEnabled && engaged -> glassPalette.handleActiveColor
+            glassEnabled -> glassPalette.handleRestColor
+            colors.isDark && engaged -> Color(0xFF8E96A3)
+            colors.isDark -> Color(0xFF666D78)
+            engaged -> Color(0xFF5F6672)
+            else -> Color(0xFF8B919C)
+        }
     val showHalo = actionable && (engaged || focused)
-    val haloColor = when {
-        glassEnabled -> glassPalette.handleHaloColor
-        colors.isDark -> Color(0x1AFFFFFF)
-        else -> Color(0x121C1C1E)
-    }
+    val haloColor =
+        when {
+            glassEnabled -> glassPalette.handleHaloColor
+            colors.isDark -> Color(0x1AFFFFFF)
+            else -> Color(0x121C1C1E)
+        }
 
-    val handleModifier = Modifier
-        .fillMaxWidth()
-        .height(height)
-        .testTag(SHEET_HANDLE_TAG)
-        .then(
-            if (actionable) {
-                Modifier
-                    .semantics {
-                        contentDescription = label
-                        if (low) stateDescription = collapsedState else if (full) stateDescription = expandedState
-                        expandTarget?.let { target -> expand { onAdjust(target); true } }
-                        collapseTarget?.let { target -> collapse { onAdjust(target); true } }
-                    }
-                    .clickable(interactionSource = interactionSource, indication = null, role = Role.Button) {
-                        onAdjust(stops.tapTargetFraction(fraction))
-                    }
-            } else {
-                Modifier
-            },
-        )
+    val handleModifier =
+        Modifier.fillMaxWidth()
+            .height(height)
+            .testTag(SHEET_HANDLE_TAG)
+            .then(
+                if (actionable) {
+                    Modifier.semantics {
+                            contentDescription = label
+                            if (low) stateDescription = collapsedState else if (full) stateDescription = expandedState
+                            expandTarget?.let { target ->
+                                expand {
+                                    onAdjust(target)
+                                    true
+                                }
+                            }
+                            collapseTarget?.let { target ->
+                                collapse {
+                                    onAdjust(target)
+                                    true
+                                }
+                            }
+                        }
+                        .clickable(interactionSource = interactionSource, indication = null, role = Role.Button) {
+                            onAdjust(stops.tapTargetFraction(fraction))
+                        }
+                } else {
+                    Modifier
+                },
+            )
 
     Box(modifier = handleModifier, contentAlignment = Alignment.Center) {
         if (showHalo) {
             Box(Modifier.size(64.dp, (height - 6.dp).coerceAtLeast(12.dp)).background(haloColor, CircleShape))
         }
         Spacer(
-            Modifier
-                .size(46.dp, 5.dp)
-                .drawBehind {
-                    val w = pillWidthState.value.toPx()
-                    val h = pillHeightState.value.toPx()
-                    drawRoundRect(
-                        color = pillColor,
-                        topLeft = Offset((size.width - w) * 0.5f, (size.height - h) * 0.5f),
-                        size = Size(w, h),
-                        cornerRadius = CornerRadius(h * 0.5f, h * 0.5f),
-                    )
-                },
+            Modifier.size(46.dp, 5.dp).drawBehind {
+                val w = pillWidthState.value.toPx()
+                val h = pillHeightState.value.toPx()
+                drawRoundRect(
+                    color = pillColor,
+                    topLeft = Offset((size.width - w) * 0.5f, (size.height - h) * 0.5f),
+                    size = Size(w, h),
+                    cornerRadius = CornerRadius(h * 0.5f, h * 0.5f),
+                )
+            },
         )
     }
 }

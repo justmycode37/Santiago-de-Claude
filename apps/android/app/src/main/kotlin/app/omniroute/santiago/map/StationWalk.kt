@@ -57,9 +57,9 @@ internal class StationWalk(
 )
 
 /**
- * Keep the route geometry Kante chose. Only lift contiguous runs with an unambiguous station,
- * explicit floor numbers, a matching model, and a complete height table at that location.
- * A missing height keeps the entire run in the ordinary map layer.
+ * Keep the route geometry Kante chose. Only lift contiguous runs with an unambiguous station, explicit floor numbers, a
+ * matching model, and a complete height table at that location. A missing height keeps the entire run in the ordinary
+ * map layer.
  */
 internal fun stationWalks(
     walk: Walk,
@@ -106,8 +106,11 @@ internal fun stationWalks(
             }
             val stairs = BooleanArray(to - from)
             for (step in walk.stepsList) {
-                if (step.kind != WalkStepKind.WALK_STEP_KIND_STAIRS_UP &&
-                    step.kind != WalkStepKind.WALK_STEP_KIND_STAIRS_DOWN) continue
+                if (
+                    step.kind != WalkStepKind.WALK_STEP_KIND_STAIRS_UP &&
+                        step.kind != WalkStepKind.WALK_STEP_KIND_STAIRS_DOWN
+                )
+                    continue
                 for (j in maxOf(step.from, from) until minOf(step.to, to)) stairs[j - from] = true
             }
             return StationWalk(frame, from, to, vertices, stairs, opacity)

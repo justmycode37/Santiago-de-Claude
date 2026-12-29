@@ -21,9 +21,9 @@ import kotlin.math.tan
 /**
  * Pure geometry for the terrain viewer, free of Android types so it runs in plain JVM tests.
  *
- * World units are Web Mercator metres relative to a fixed origin: x grows east, y grows north,
- * z is height. Mercator stretches lengths by sec(latitude), so a real height h metres is drawn
- * as h · sec(lat) world units to keep slopes true. Heights are never exaggerated.
+ * World units are Web Mercator metres relative to a fixed origin: x grows east, y grows north, z is height. Mercator
+ * stretches lengths by sec(latitude), so a real height h metres is drawn as h · sec(lat) world units to keep slopes
+ * true. Heights are never exaggerated.
  */
 internal const val EARTH_CIRCUMFERENCE = 40_075_016.685_578_5
 internal const val MAX_LATITUDE = 85.051_128_78
@@ -31,19 +31,21 @@ internal const val MAX_LATITUDE = 85.051_128_78
 /** German abbreviates Ost with O. French and Italian use O for ouest and ovest. */
 internal fun terrainDirection(degrees: Int, language: String): String {
     val index = ((Math.floorMod(degrees, 360) + 22) / 45) % 8
-    val label = when (index) {
-        0 -> "N"
-        1 -> "NE"
-        2 -> "E"
-        3 -> "SE"
-        4 -> "S"
-        5 -> "SW"
-        6 -> "W"
-        else -> "NW"
-    }
+    val label =
+        when (index) {
+            0 -> "N"
+            1 -> "NE"
+            2 -> "E"
+            3 -> "SE"
+            4 -> "S"
+            5 -> "SW"
+            6 -> "W"
+            else -> "NW"
+        }
     return when (language.substringBefore('-')) {
         "de" -> label.replace('E', 'O')
-        "fr", "it" -> label.replace('W', 'O')
+        "fr",
+        "it" -> label.replace('W', 'O')
         else -> label
     }
 }
@@ -65,6 +67,7 @@ internal object Mercator {
     }
 
     fun lon(x01: Double) = x01 * 360.0 - 180.0
+
     fun lat(y01: Double) = atan(sinh(PI * (1.0 - 2.0 * y01))) * 180.0 / PI
 
     /** World units per real metre at this latitude. */
@@ -77,20 +80,27 @@ internal class WorldFrame(val originLat: Double, val originLon: Double) {
     val oy = Mercator.y01(originLat)
 
     fun x(lon: Double) = (Mercator.x01(lon) - ox) * EARTH_CIRCUMFERENCE
+
     fun y(lat: Double) = (oy - Mercator.y01(lat)) * EARTH_CIRCUMFERENCE
+
     fun x01(worldX: Double) = ox + worldX / EARTH_CIRCUMFERENCE
+
     fun y01(worldY: Double) = oy - worldY / EARTH_CIRCUMFERENCE
+
     fun lon(worldX: Double) = Mercator.lon(x01(worldX))
+
     fun lat(worldY: Double) = Mercator.lat(y01(worldY))
 
     /** World z of a real height at this world y. */
     fun z(heightMetres: Double, worldY: Double) = heightMetres * Mercator.stretch(lat(worldY))
+
     fun height(worldZ: Double, worldY: Double) = worldZ / Mercator.stretch(lat(worldY))
 }
 
 /** A slippy-map tile address; x and y are wrapped or clamped by [TileMath.tile]. */
 internal data class TileXY(val z: Int, val x: Int, val y: Int) {
-    val valid get() = z in 0..22 && x in 0 until (1 shl z) && y in 0 until (1 shl z)
+    val valid
+        get() = z in 0..22 && x in 0 until (1 shl z) && y in 0 until (1 shl z)
 
     /** The tile at [zoom] (≤ z) that contains this one. */
     fun parent(zoom: Int): TileXY {
@@ -121,10 +131,18 @@ internal object TileMath {
     fun size(z: Int) = EARTH_CIRCUMFERENCE / (1 shl z)
 
     /**
-     * A square of (2·radius+1)² tiles (the fallback when the view has no ground footprint) at [z] around the camera target,
-     * pushed forward when tilted so fewer tiles lie behind the camera. Nearest first.
+     * A square of (2·radius+1)² tiles (the fallback when the view has no ground footprint) at [z] around the camera
+     * target, pushed forward when tilted so fewer tiles lie behind the camera. Nearest first.
      */
-    fun around(frame: WorldFrame, centerX: Double, centerY: Double, z: Int, radius: Int, bearingDeg: Double, pitchDeg: Double): List<TileXY> {
+    fun around(
+        frame: WorldFrame,
+        centerX: Double,
+        centerY: Double,
+        z: Int,
+        radius: Int,
+        bearingDeg: Double,
+        pitchDeg: Double,
+    ): List<TileXY> {
         val forward = radius * 0.55 * sin(pitchDeg.coerceIn(0.0, 90.0) * PI / 180.0) * size(z)
         val b = bearingDeg * PI / 180.0
         val cx = centerX + sin(b) * forward
@@ -141,7 +159,6 @@ internal object TileMath {
         val ty = frame.y01(centerY) * n
         return out.sortedBy { (it.x + 0.5 - tx).let { d -> d * d } + (it.y + 0.5 - ty).let { d -> d * d } }
     }
-
 }
 
 /** Decoded elevation: [size]² real heights in metres, pixel-centre sampled, row 0 at the north edge. */
@@ -150,7 +167,8 @@ internal class DemTile(val tile: TileXY, val size: Int, val heights: FloatArray)
         require(size >= 2 && heights.size == size * size)
     }
 
-    val bytes get() = heights.size * 4L
+    val bytes
+        get() = heights.size * 4L
 
     /** Bilinear height at tile-local [u] (west→east) and [v] (north→south), both in 0..1. */
     fun sample(u: Double, v: Double): Double {
@@ -180,9 +198,9 @@ internal object Terrarium {
     }
 
     /**
-     * Decodes [width]×[height] ARGB pixels into a [DemTile] with at most [maxSize]² samples, box
-     * averaging when it shrinks. A tile with any transparent pixel or impossible height is refused
-     * rather than patched, so the viewer never draws a height that is not in the data.
+     * Decodes [width]×[height] ARGB pixels into a [DemTile] with at most [maxSize]² samples, box averaging when it
+     * shrinks. A tile with any transparent pixel or impossible height is refused rather than patched, so the viewer
+     * never draws a height that is not in the data.
      */
     fun decode(tile: TileXY, pixels: IntArray, width: Int, height: Int, maxSize: Int): DemTile {
         require(width == height && width >= 2 && pixels.size >= width * height) { "Elevation tile is not square" }
@@ -240,7 +258,9 @@ internal class HeightField(val frame: WorldFrame, private val lookup: (TileXY) -
         metres(worldX, worldY, maxZoom)?.let { frame.z(it, worldY) }
 }
 
-/** The orbit camera: looks at a ground [target] from [pitchDeg] off vertical, heading [bearingDeg] clockwise from north. */
+/**
+ * The orbit camera: looks at a ground [target] from [pitchDeg] off vertical, heading [bearingDeg] clockwise from north.
+ */
 internal data class TerrainCamera(
     val targetX: Double,
     val targetY: Double,
@@ -250,7 +270,8 @@ internal data class TerrainCamera(
     val bearingDeg: Double,
 ) {
     /** World units per dp at the target. */
-    val unitsPerDp get() = EARTH_CIRCUMFERENCE / (WORLD_TILE_DP * 2.0.pow(zoom))
+    val unitsPerDp
+        get() = EARTH_CIRCUMFERENCE / (WORLD_TILE_DP * 2.0.pow(zoom))
 
     fun distance(heightDp: Double) = heightDp * unitsPerDp / 2.0 / tan(FIELD_OF_VIEW_DEG * PI / 360.0)
 
@@ -277,8 +298,11 @@ internal data class TerrainCamera(
     }
 
     fun withTarget(x: Double, y: Double) = copy(targetX = x, targetY = y)
+
     fun zoomBy(delta: Double) = copy(zoom = (zoom + delta).coerceIn(MIN_ZOOM, MAX_ZOOM))
+
     fun tiltBy(delta: Double) = copy(pitchDeg = (pitchDeg + delta).coerceIn(MIN_PITCH, MAX_PITCH))
+
     fun rotateBy(delta: Double) = copy(bearingDeg = normalizeBearing(bearingDeg + delta))
 
     /** Moves the target so the ground follows a finger drag of [dxDp], [dyDp]. */
@@ -292,7 +316,9 @@ internal data class TerrainCamera(
         return withTarget(targetX + right * cos(b) + ahead * sin(b), targetY - right * sin(b) + ahead * cos(b))
     }
 
-    /** Lowers the tilt until the eye clears the ground below it by a margin, so the camera never sits inside a mountain. */
+    /**
+     * Lowers the tilt until the eye clears the ground below it by a margin, so the camera never sits inside a mountain.
+     */
     fun clearOfGround(heightDp: Double, ground: (Double, Double) -> Double?): TerrainCamera {
         var cam = this
         repeat(40) {
@@ -314,7 +340,13 @@ internal data class TerrainCamera(
 }
 
 internal object Mat4 {
-    fun identity() = DoubleArray(16).also { it[0] = 1.0; it[5] = 1.0; it[10] = 1.0; it[15] = 1.0 }
+    fun identity() =
+        DoubleArray(16).also {
+            it[0] = 1.0
+            it[5] = 1.0
+            it[10] = 1.0
+            it[15] = 1.0
+        }
 
     fun multiply(a: DoubleArray, b: DoubleArray): DoubleArray {
         val out = DoubleArray(16)
@@ -342,9 +374,15 @@ internal object Mat4 {
         val s = normalize(cross(f, up))
         val u = cross(s, f)
         val out = identity()
-        out[0] = s[0]; out[4] = s[1]; out[8] = s[2]
-        out[1] = u[0]; out[5] = u[1]; out[9] = u[2]
-        out[2] = -f[0]; out[6] = -f[1]; out[10] = -f[2]
+        out[0] = s[0]
+        out[4] = s[1]
+        out[8] = s[2]
+        out[1] = u[0]
+        out[5] = u[1]
+        out[9] = u[2]
+        out[2] = -f[0]
+        out[6] = -f[1]
+        out[10] = -f[2]
         out[12] = -(s[0] * eye[0] + s[1] * eye[1] + s[2] * eye[2])
         out[13] = -(u[0] * eye[0] + u[1] * eye[1] + u[2] * eye[2])
         out[14] = f[0] * eye[0] + f[1] * eye[1] + f[2] * eye[2]
@@ -353,22 +391,67 @@ internal object Mat4 {
 
     fun invert(m: DoubleArray): DoubleArray? {
         val inv = DoubleArray(16)
-        inv[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15] + m[9] * m[7] * m[14] + m[13] * m[6] * m[11] - m[13] * m[7] * m[10]
-        inv[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15] - m[8] * m[7] * m[14] - m[12] * m[6] * m[11] + m[12] * m[7] * m[10]
-        inv[8] = m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15] + m[8] * m[7] * m[13] + m[12] * m[5] * m[11] - m[12] * m[7] * m[9]
-        inv[12] = -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14] - m[8] * m[6] * m[13] - m[12] * m[5] * m[10] + m[12] * m[6] * m[9]
-        inv[1] = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15] - m[9] * m[3] * m[14] - m[13] * m[2] * m[11] + m[13] * m[3] * m[10]
-        inv[5] = m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15] + m[8] * m[3] * m[14] + m[12] * m[2] * m[11] - m[12] * m[3] * m[10]
-        inv[9] = -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15] - m[8] * m[3] * m[13] - m[12] * m[1] * m[11] + m[12] * m[3] * m[9]
-        inv[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14] + m[8] * m[2] * m[13] + m[12] * m[1] * m[10] - m[12] * m[2] * m[9]
-        inv[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15] + m[5] * m[3] * m[14] + m[13] * m[2] * m[7] - m[13] * m[3] * m[6]
-        inv[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15] - m[4] * m[3] * m[14] - m[12] * m[2] * m[7] + m[12] * m[3] * m[6]
-        inv[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15] + m[4] * m[3] * m[13] + m[12] * m[1] * m[7] - m[12] * m[3] * m[5]
-        inv[14] = -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14] - m[4] * m[2] * m[13] - m[12] * m[1] * m[6] + m[12] * m[2] * m[5]
-        inv[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11] - m[5] * m[3] * m[10] - m[9] * m[2] * m[7] + m[9] * m[3] * m[6]
-        inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11] + m[4] * m[3] * m[10] + m[8] * m[2] * m[7] - m[8] * m[3] * m[6]
-        inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11] - m[4] * m[3] * m[9] - m[8] * m[1] * m[7] + m[8] * m[3] * m[5]
-        inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10] + m[4] * m[2] * m[9] + m[8] * m[1] * m[6] - m[8] * m[2] * m[5]
+        inv[0] =
+            m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15] +
+                m[9] * m[7] * m[14] +
+                m[13] * m[6] * m[11] - m[13] * m[7] * m[10]
+        inv[4] =
+            -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15] -
+                m[8] * m[7] * m[14] -
+                m[12] * m[6] * m[11] + m[12] * m[7] * m[10]
+        inv[8] =
+            m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15] +
+                m[8] * m[7] * m[13] +
+                m[12] * m[5] * m[11] - m[12] * m[7] * m[9]
+        inv[12] =
+            -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14] -
+                m[8] * m[6] * m[13] -
+                m[12] * m[5] * m[10] + m[12] * m[6] * m[9]
+        inv[1] =
+            -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15] -
+                m[9] * m[3] * m[14] -
+                m[13] * m[2] * m[11] + m[13] * m[3] * m[10]
+        inv[5] =
+            m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15] +
+                m[8] * m[3] * m[14] +
+                m[12] * m[2] * m[11] - m[12] * m[3] * m[10]
+        inv[9] =
+            -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15] -
+                m[8] * m[3] * m[13] -
+                m[12] * m[1] * m[11] + m[12] * m[3] * m[9]
+        inv[13] =
+            m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14] +
+                m[8] * m[2] * m[13] +
+                m[12] * m[1] * m[10] - m[12] * m[2] * m[9]
+        inv[2] =
+            m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15] +
+                m[5] * m[3] * m[14] +
+                m[13] * m[2] * m[7] - m[13] * m[3] * m[6]
+        inv[6] =
+            -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15] -
+                m[4] * m[3] * m[14] -
+                m[12] * m[2] * m[7] + m[12] * m[3] * m[6]
+        inv[10] =
+            m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15] +
+                m[4] * m[3] * m[13] +
+                m[12] * m[1] * m[7] - m[12] * m[3] * m[5]
+        inv[14] =
+            -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14] -
+                m[4] * m[2] * m[13] -
+                m[12] * m[1] * m[6] + m[12] * m[2] * m[5]
+        inv[3] =
+            -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11] -
+                m[5] * m[3] * m[10] -
+                m[9] * m[2] * m[7] + m[9] * m[3] * m[6]
+        inv[7] =
+            m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11] + m[4] * m[3] * m[10] + m[8] * m[2] * m[7] -
+                m[8] * m[3] * m[6]
+        inv[11] =
+            -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11] - m[4] * m[3] * m[9] - m[8] * m[1] * m[7] +
+                m[8] * m[3] * m[5]
+        inv[15] =
+            m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10] + m[4] * m[2] * m[9] + m[8] * m[1] * m[6] -
+                m[8] * m[2] * m[5]
         val det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12]
         if (abs(det) < 1e-300 || !det.isFinite()) return null
         for (i in 0..15) inv[i] /= det
@@ -440,16 +523,19 @@ internal object TerrainScale {
         return ScaleBar(metres, metres / metresPerDp, distanceLabel(metres))
     }
 
-    fun distanceLabel(metres: Double): String = when {
-        metres >= 10_000 -> "${(metres / 1000).roundToInt()} km"
-        metres >= 1000 -> {
-            val km = metres / 1000
-            if (abs(km - km.toLong()) < 1e-9) "${km.toLong()} km" else String.format(java.util.Locale.ROOT, "%.1f km", km)
+    fun distanceLabel(metres: Double): String =
+        when {
+            metres >= 10_000 -> "${(metres / 1000).roundToInt()} km"
+            metres >= 1000 -> {
+                val km = metres / 1000
+                if (abs(km - km.toLong()) < 1e-9) "${km.toLong()} km"
+                else String.format(java.util.Locale.ROOT, "%.1f km", km)
+            }
+            else -> "${metres.roundToInt()} m"
         }
-        else -> "${metres.roundToInt()} m"
-    }
 
-    fun metresPerDp(camera: TerrainCamera, frame: WorldFrame) = camera.unitsPerDp / Mercator.stretch(frame.lat(camera.targetY))
+    fun metresPerDp(camera: TerrainCamera, frame: WorldFrame) =
+        camera.unitsPerDp / Mercator.stretch(frame.lat(camera.targetY))
 
     /** The 256 px imagery level that draws about one tile pixel per screen dp at [zoom]. */
     fun imageryZoom(zoom: Double, maxZoom: Int) = (floor(zoom + 1.0 + 0.35).toInt()).coerceIn(2, maxZoom)
@@ -458,10 +544,17 @@ internal object TerrainScale {
     fun demZoom(imageryZoom: Int) = (imageryZoom - 2).coerceIn(0, 13)
 
     /**
-     * The zoom that fits world extents [width]×[height] (units) in a viewport of [viewWidthDp]×[viewHeightDp]
-     * with [padding] (fraction) to spare; a tilted view shows more ground, so it backs off a little.
+     * The zoom that fits world extents [width]×[height] (units) in a viewport of [viewWidthDp]×[viewHeightDp] with
+     * [padding] (fraction) to spare; a tilted view shows more ground, so it backs off a little.
      */
-    fun fitZoom(width: Double, height: Double, viewWidthDp: Double, viewHeightDp: Double, pitchDeg: Double, padding: Double = 0.18): Double {
+    fun fitZoom(
+        width: Double,
+        height: Double,
+        viewWidthDp: Double,
+        viewHeightDp: Double,
+        pitchDeg: Double,
+        padding: Double = 0.18,
+    ): Double {
         val usable = 1.0 - 2 * padding
         val perDp = max(width / max(1.0, viewWidthDp * usable), height / max(1.0, viewHeightDp * usable))
         if (perDp <= 0 || !perDp.isFinite()) return 15.0

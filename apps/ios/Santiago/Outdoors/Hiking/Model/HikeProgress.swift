@@ -26,8 +26,10 @@ nonisolated struct HikeLine: Sendable {
         let lon = points.map(\.longitude), lat = points.map(\.latitude)
         box = SportBox(lon.min() ?? 0, lat.min() ?? 0, lon.max() ?? 0, lat.max() ?? 0)
         isLoop = LiveGeo.distM(points[0], points[points.count - 1]) < HikeWalk.loopM
-        func at(_ share: Double) -> CLLocationCoordinate2D { LiveGeo.pointAt(points, cum, km: share * (cum.last ?? 0)) }
-        isThereAndBack = (0..<50).allSatisfy { LiveGeo.distM(at(Double($0) / 100), at(1 - Double($0) / 100)) < 40 }
+        func at(_ share: Double) -> CLLocationCoordinate2D {
+            LiveGeo.pointAt(points, cum, km: share * (cum.last ?? 0))
+        }
+        isThereAndBack = (0 ..< 50).allSatisfy { LiveGeo.distM(at(Double($0) / 100), at(1 - Double($0) / 100)) < 40 }
     }
 
     /// nil for one kept before the app wrote down where its gaps are, when they make up much of it: what is left is not known then.
@@ -41,11 +43,19 @@ nonisolated struct HikeLine: Sendable {
     private static let maxGap = 0.05
 
     /// On the trail or on the way to it: worth asking for the exact position.
-    func isAround(_ p: CLLocationCoordinate2D) -> Bool { box.contains(SportPoint(p.longitude, p.latitude), margin: 1000 / SportGeo.mPerDeg) }
+    func isAround(_ p: CLLocationCoordinate2D) -> Bool {
+        box.contains(
+            SportPoint(p.longitude, p.latitude),
+            margin: 1000 / SportGeo.mPerDeg
+        )
+    }
 
     /// How far a place is from where the trail is at `km`: at a gap, from the nearer of its two sides.
     func metres(_ p: CLLocationCoordinate2D, from km: Double) -> Double {
-        starts.filter { cum[$0] == km }.map { LiveGeo.distM(p, points[$0]) }.reduce(LiveGeo.distM(p, LiveGeo.pointAt(points, cum, km: km)), min)
+        starts.filter { cum[$0] == km }.map { LiveGeo.distM(p, points[$0]) }.reduce(
+            LiveGeo.distM(p, LiveGeo.pointAt(points, cum, km: km)),
+            min
+        )
     }
 
     /// The places within `within` metres where the trail comes nearest: one for each time it passes, also between the legs of a zigzag.
@@ -55,10 +65,11 @@ nonisolated struct HikeLine: Sendable {
         let west = p.longitude - we, east = p.longitude + we, south = p.latitude - ns, north = p.latitude + ns
         guard box.west <= east, box.east >= west, box.south <= north, box.north >= south else { return [] }
         var out: [(km: Double, d: Double)] = [], isOpen = false, peak = 0.0
-        for j in 0..<(points.count - 1) {
+        for j in 0 ..< (points.count - 1) {
             let a = points[j], b = points[j + 1]
             if (a.latitude < south && b.latitude < south) || (a.latitude > north && b.latitude > north)
-                || (a.longitude < west && b.longitude < west) || (a.longitude > east && b.longitude > east) { isOpen = false; continue }
+                || (a.longitude < west && b.longitude < west) ||
+                (a.longitude > east && b.longitude > east) { isOpen = false; continue }
             if isOpen { peak = max(peak, LiveGeo.distM(p, a)) }
             if starts.contains(j + 1) { continue } // (nobody walked there)
             let (d, t) = LiveGeo.project(p, onSegment: a, b)
@@ -101,11 +112,18 @@ nonisolated struct HikeWalk: Sendable {
     private static let unseenMs = 90_000.0, wobbleM = 30.0
     // What a place costs: started afresh, at the start but going the other way, the same elsewhere, not at the start, turning round; what it
     // takes to be sure; from where on a place is left out.
-    private static let afresh = 8.0, fromStart = 4.0, otherWay = 2.0, notStart = 5.0, turn = 6.0, sure = 3.0, prune = 16.0
+    private static let afresh = 8.0, fromStart = 4.0, otherWay = 2.0, notStart = 5.0, turn = 6.0, sure = 3.0,
+                       prune = 16.0
     private static let backKm = 0.02, fastKm = 0.05, walkKmS = 0.0025, endKm = 0.05, sameKm = 0.15
 
-    private static func left(_ line: HikeLine, _ p: Place) -> Double { p.way > 0 ? line.km - p.km : p.km }
-    private static func cheapest(_ places: [Place], _ way: Way? = nil) -> Place? { places.filter { way == nil || $0.way == way }.min { $0.cost < $1.cost } }
+    private static func left(_ line: HikeLine, _ p: Place) -> Double {
+        p.way > 0 ? line.km - p.km : p.km
+    }
+    private static func cheapest(_ places: [Place],
+                                 _ way: Way? = nil) -> Place?
+    {
+        places.filter { way == nil || $0.way == way }.min { $0.cost < $1.cost }
+    }
 
     /// As far from where each is going; halfway along, not for the two ways from one place, which differ in all else.
     private static func isSameLeft(_ line: HikeLine, _ a: Place, _ b: Place) -> Bool {
@@ -140,36 +158,58 @@ nonisolated struct HikeWalk: Sendable {
             default: break
             }
         }
-        let passed = walk.map { (fix.time - $0.at.time) / 1000 }, atStart = found.contains { $0.km < endKm }, setsOffAgain = atStart && !line.isThereAndBack
+        let passed = walk.map { (fix.time - $0.at.time) / 1000 }, atStart = found.contains { $0.km < endKm },
+            setsOffAgain = atStart && !line.isThereAndBack
         // As far as you may have come: on foot while unseen, and off the trail (seen) not much farther than straight across.
-        let reach = 0.03 + acc / 1000 + (walk.map { walkKmS * ($0.unseen + gap) / 1000 + ($0.off == nil ? 0 : LiveGeo.distM($0.at.place, p) / 500) } ?? 0)
+        let reach = 0.03 + acc / 1000 +
+            (walk.map { walkKmS * ($0.unseen + gap) / 1000 + ($0.off == nil ? 0 : LiveGeo.distM(
+                $0.at.place,
+                p
+            ) / 500) } ?? 0)
         let places = found.flatMap { f in
             [1, -1].map { way in
                 // Afresh: at the start rather than at the end of a loop (unless about to walk it the other way), and rather towards the end,
                 // unless you are standing at it.
                 let isBack = way < 0 && line.km - f.km < 2 * endKm
-                var cost = (walk == nil ? 0 : afresh) + (way > 0 || (isBack && !atStart) ? 0 : f.km < endKm ? fromStart : otherWay)
+                var cost = (walk == nil ? 0 : afresh) +
+                    (way > 0 || (isBack && !atStart) ? 0 : f.km < endKm ? fromStart : otherWay)
                     + (atStart && f.km >= endKm && !(isBack && setsOffAgain) ? notStart : 0)
                 for was in walk?.places ?? [] {
                     let moved = f.km - was.km, tooFast = max(0, abs(moved) - reach) / fastKm
                     let turned = was.way == way || left(line, was) < endKm ? 0 : turn
-                    cost = min(cost, was.cost + turned + max(0, -moved * Double(way)) / max(backKm, acc / 1000) + tooFast)
+                    cost = min(
+                        cost,
+                        was.cost + turned + max(0, -moved * Double(way)) / max(backKm, acc / 1000) + tooFast
+                    )
                 }
                 // (fixes a second apart are off by the same: they count together as one; no single one is enough to be sure)
                 let beside = f.d / max(10, acc)
-                return Place(km: f.km, way: way, cost: cost + (passed.map { min(1, $0 / 10) } ?? 1) * min(2, beside * beside / 2))
+                return Place(
+                    km: f.km,
+                    way: way,
+                    cost: cost + (passed.map { min(1, $0 / 10) } ?? 1) * min(2, beside * beside / 2)
+                )
             }
         }
         let least = cheapest(places)?.cost ?? 0
         let kept = places.map { Place(km: $0.km, way: $0.way, cost: $0.cost - least) }.filter { $0.cost < prune }
-        return HikeWalk(places: kept, way: way(line, kept, after: walk), time: fix.time, at: (p, fix.time), seen: fix.time)
+        return HikeWalk(
+            places: kept,
+            way: way(line, kept, after: walk),
+            time: fix.time,
+            at: (p, fix.time),
+            seen: fix.time
+        )
     }
 
     /// The way you go: once clear, and then until the other way is clearer still; not carried over to another part of the trail, nor back
     /// from its end.
     private static func way(_ line: HikeLine, _ kept: [Place], after walk: HikeWalk?) -> Way {
         let lead = (cheapest(kept, -1)?.cost ?? prune) - (cheapest(kept, 1)?.cost ?? prune)
-        let was = walk.flatMap { $0.way == 0 ? nil : cheapest($0.places, $0.way) }, now = was.flatMap { cheapest(kept, $0.way) }
+        let was = walk.flatMap { $0.way == 0 ? nil : cheapest($0.places, $0.way) }, now = was.flatMap { cheapest(
+            kept,
+            $0.way
+        ) }
         var hasTurned = false, goesOn = false // (back from the end; the same way on, a little farther)
         if let was, let now {
             hasTurned = left(line, was) < 2 * endKm && left(line, now) >= 2 * endKm
@@ -185,7 +225,11 @@ nonisolated struct HikeWalk: Sendable {
     /// How far you are; nil while the fixes fit places with different ways left.
     func progress(on line: HikeLine) -> HikeProgress? {
         guard way != 0, let best = Self.cheapest(places, way) else { return nil }
-        guard places.allSatisfy({ $0.cost >= Self.sure || abs($0.km - best.km) < Self.sameKm || Self.isSameLeft(line, $0, best) }) else { return nil }
+        guard places.allSatisfy({ $0.cost >= Self.sure || abs($0.km - best.km) < Self.sameKm || Self.isSameLeft(
+            line,
+            $0,
+            best
+        ) }) else { return nil }
         let left = Self.left(line, best)
         return HikeProgress(km: best.km, left: left, isToEnd: best.way > 0, hasArrived: left < Self.endKm)
     }
@@ -212,18 +256,31 @@ nonisolated extension HikeProfile {
         var here = isToEnd ? b : a // (in a gap: where you go on)
         if !starts.contains(i) {
             let t = b.km > a.km ? min(1, max(0, (km - a.km) / (b.km - a.km))) : 0
-            here = Sample(km: km, height: a.height + (b.height - a.height) * t, at: SportPoint(a.at.lon + (b.at.lon - a.at.lon) * t, a.at.lat + (b.at.lat - a.at.lat) * t))
+            here = Sample(
+                km: km,
+                height: a.height + (b.height - a.height) * t,
+                at: SportPoint(a.at.lon + (b.at.lon - a.at.lon) * t, a.at.lat + (b.at.lat - a.at.lat) * t)
+            )
         }
         if isToEnd {
             let next = samples.firstIndex { $0.km > km } ?? samples.count
-            return HikeProfile(samples: [here] + samples[next...], starts: starts.filter { $0 > next }.map { $0 - next + 1 })
+            return HikeProfile(
+                samples: [here] + samples[next...],
+                starts: starts.filter { $0 > next }.map { $0 - next + 1 }
+            )
         }
         let next = samples.lastIndex { $0.km < km } ?? -1
-        return HikeProfile(samples: [here] + samples[..<(next + 1)].reversed(), starts: starts.filter { $0 <= next }.map { next - $0 + 2 }.reversed())
+        return HikeProfile(
+            samples: [here] + samples[..<(next + 1)].reversed(),
+            starts: starts.filter { $0 <= next }.map { next - $0 + 2 }.reversed()
+        )
     }
 
     /// The profile at a distance along the way: you, on the curve.
-    func sample(at km: Double) -> Sample? { samples.count > 1 ? ahead(km: km, isToEnd: true).samples.first : samples.first }
+    func sample(at km: Double) -> Sample? {
+        samples.count > 1 ? ahead(km: km, isToEnd: true).samples.first : samples
+            .first
+    }
 }
 
 /// What a hike's page says while you walk it.
@@ -278,8 +335,18 @@ nonisolated enum HikeNow: Hashable, Sendable {
         if p.hasArrived { return .arrived(atEnd: p.isToEnd, km: p.km) }
         let km = p.left * line.scale, climb = profile?.ahead(km: p.km, isToEnd: p.isToEnd).climb
         let minutes = climb.map { Double(Hike.minutes(km: km, up: $0.up, down: $0.down)) * normalKmh / walkKmh }
-        let there = minutes.map { Date(timeIntervalSince1970: ((now.timeIntervalSince1970 + $0 * 60) / step).rounded(.up) * step) }
-        return .underway(Ahead(at: p.km, isToEnd: p.isToEnd, isOff: isOff, km: km, gone: (line.km - p.left) * line.scale, up: climb?.up, down: climb?.down,
-                               minutes: minutes.map { Int($0.rounded()) }, arrival: there.flatMap { SwissTime.date($0) == SwissTime.date(now) ? $0 : nil }))
+        let there = minutes
+            .map { Date(timeIntervalSince1970: ((now.timeIntervalSince1970 + $0 * 60) / step).rounded(.up) * step) }
+        return .underway(Ahead(
+            at: p.km,
+            isToEnd: p.isToEnd,
+            isOff: isOff,
+            km: km,
+            gone: (line.km - p.left) * line.scale,
+            up: climb?.up,
+            down: climb?.down,
+            minutes: minutes.map { Int($0.rounded()) },
+            arrival: there.flatMap { SwissTime.date($0) == SwissTime.date(now) ? $0 : nil }
+        ))
     }
 }

@@ -3,8 +3,12 @@ import Foundation
 /// One tile of one of the world's sources.
 nonisolated struct TileKey: Hashable, Sendable {
     var level: Int32, x: Int32, y: Int32
-    init(_ level: Int, _ x: Int, _ y: Int) { (self.level, self.x, self.y) = (Int32(level), Int32(x), Int32(y)) }
-    init(level: Int32, x: Int32, y: Int32) { (self.level, self.x, self.y) = (level, x, y) }
+    init(_ level: Int, _ x: Int, _ y: Int) {
+        (self.level, self.x, self.y) = (Int32(level), Int32(x), Int32(y))
+    }
+    init(level: Int32, x: Int32, y: Int32) {
+        (self.level, self.x, self.y) = (level, x, y)
+    }
 }
 
 /// What to load next, of all sources together: the logic of `TileFeed`, without a clock, a network or a disk.
@@ -64,15 +68,20 @@ nonisolated struct TileQueue: Sendable {
         for w in list { wishes[Job(source: source, key: w.key)] = w.rank }
         if urgentGroundSources.contains(source) {
             urgentGroundWishes = urgentGroundWishes.filter { $0.key.source != source }
-            for w in list where w.rank < Self.urgentGroundRank { urgentGroundWishes[Job(source: source, key: w.key)] = w.rank }
+            for w in list
+                where w.rank < Self.urgentGroundRank { urgentGroundWishes[Job(source: source, key: w.key)] = w.rank }
         }
     }
 
     /// Nothing is wanted any more, by nobody.
-    mutating func rest() { wishes = [:]; urgentGroundWishes = [:] }
+    mutating func rest() {
+        wishes = [:]; urgentGroundWishes = [:]
+    }
 
     /// Current priority rank of a wanted job, if still queued.
-    func rank(of job: Job) -> Float? { wishes[job] }
+    func rank(of job: Job) -> Float? {
+        wishes[job]
+    }
 
     /// True when at least one queued (not yet running) wish satisfies `keep`.
     func hasWaiting(matching keep: (Job, Float) -> Bool) -> Bool {
@@ -96,7 +105,10 @@ nonisolated struct TileQueue: Sendable {
     func runnableUrgentGroundCount(now: Double, matching keep: (Job) -> Bool) -> Int {
         guard !urgentGroundWishes.isEmpty else { return 0 }
         var n = 0
-        for job in urgentGroundWishes.keys where !running.contains(job) && (failed[job]?.until ?? 0) <= now && (pauses[job.source] ?? 0) <= now && keep(job) {
+        for job in urgentGroundWishes.keys
+            where !running
+            .contains(job) && (failed[job]?.until ?? 0) <= now && (pauses[job.source] ?? 0) <= now && keep(job)
+        {
             n += 1
         }
         return n
@@ -114,7 +126,8 @@ nonisolated struct TileQueue: Sendable {
         for job in running where wishes[job].map({ $0 < Self.offscreenRank }) ?? false { return true }
         for (job, rank) in wishes where rank < Self.offscreenRank {
             if !running.contains(job), (failed[job]?.until ?? 0) <= now,
-               (pauses[job.source] ?? 0) <= now || (ignorePause && keep(job)) {
+               (pauses[job.source] ?? 0) <= now || (ignorePause && keep(job))
+            {
                 return true
             }
         }
@@ -125,11 +138,28 @@ nonisolated struct TileQueue: Sendable {
     /// so fast sources (land, ground) and reserved slow sources (near buildings) never starve each other during cap transitions.
     /// Speculative off-screen jobs (`rank >= offscreenRank`) wait until all visible work (`rank < offscreenRank`) is done or backing off.
     /// Optional `maxRankBySource` holds queued jobs of a source with `rank >= cap` without reading `queue` re-entrantly inside `keep`.
-    mutating func start(now: Double, upTo room: Int, maxFast fastRoom: Int? = nil, maxSlow slowRoom: Int, minSlow: Int = 0, ignorePause: Bool = false, maxRankBySource: [Int: Float] = [:], matching keep: (Job) -> Bool) -> [Job] {
+    mutating func start(
+        now: Double,
+        upTo room: Int,
+        maxFast fastRoom: Int? = nil,
+        maxSlow slowRoom: Int,
+        minSlow: Int = 0,
+        ignorePause: Bool = false,
+        maxRankBySource: [Int: Float] = [:],
+        matching keep: (Job) -> Bool
+    ) -> [Job] {
         pauses = pauses.filter { $0.value > now }
         guard room > 0 else { return [] }
         let allowOffscreen = !hasVisibleWork(now: now, ignorePause: ignorePause, matching: keep)
-        func isBefore(_ a: (job: Job, rank: Float), _ b: (job: Job, rank: Float)) -> Bool { (a.rank, a.job.key.level, a.job.key.x, a.job.key.y, a.job.source) < (b.rank, b.job.key.level, b.job.key.x, b.job.key.y, b.job.source) }
+        func isBefore(_ a: (job: Job, rank: Float), _ b: (job: Job, rank: Float)) -> Bool {
+            (
+                a.rank,
+                a.job.key.level,
+                a.job.key.x,
+                a.job.key.y,
+                a.job.source
+            ) < (b.rank, b.job.key.level, b.job.key.x, b.job.key.y, b.job.source)
+        }
         // (a few of a thousand, after every tile that comes: they are picked, not all of them sorted)
         func pick(_ limit: Int, isSlow: Bool) -> [(job: Job, rank: Float)] {
             var next: [(job: Job, rank: Float)] = []
@@ -139,7 +169,8 @@ nonisolated struct TileQueue: Sendable {
                 if let cap = maxRankBySource[job.source], rank >= cap { continue }
                 let w = (job: job, rank: rank)
                 if next.count == limit, !isBefore(w, next[limit - 1]) { continue }
-                guard !running.contains(job), (failed[job]?.until ?? 0) <= now, (ignorePause || pauses[job.source] == nil), keep(job) else { continue }
+                guard !running.contains(job), (failed[job]?.until ?? 0) <= now,
+                      (ignorePause || pauses[job.source] == nil), keep(job) else { continue }
                 if next.count == limit { next.removeLast() }
                 next.insert(w, at: next.firstIndex { isBefore(w, $0) } ?? next.count)
             }
@@ -161,7 +192,9 @@ nonisolated struct TileQueue: Sendable {
 
     /// - Parameter fromNetwork: true only when the answer came from the network (local/disk hits must not clear a host's bare-503 streak)
     /// - Returns: whether it is still wanted
-    @discardableResult mutating func finish(_ job: Job, _ outcome: Outcome, now: Double, fromNetwork: Bool = true) -> Bool {
+    @discardableResult mutating func finish(_ job: Job, _ outcome: Outcome, now: Double,
+                                            fromNetwork: Bool = true) -> Bool
+    {
         running.remove(job)
         let started = startedAt.removeValue(forKey: job) ?? now
         switch outcome {
@@ -209,23 +242,37 @@ nonisolated struct TileQueue: Sendable {
     /// When something that failed is to be asked for again.
     var nextTry: Double? {
         let some = Set(wishes.keys.lazy.map(\.source))
-        return (failed.filter { wishes[$0.key] != nil && !running.contains($0.key) }.map { max($0.value.until, pauses[$0.key.source] ?? 0) } + pauses.filter { some.contains($0.key) }.map(\.value)).min()
+        return (failed.filter { wishes[$0.key] != nil && !running.contains($0.key) }.map { max(
+            $0.value.until,
+            pauses[$0.key.source] ?? 0
+        ) } + pauses.filter { some.contains($0.key) }.map(\.value)).min()
     }
 
     /// It was asked for in vain, and has not come since.
-    func hasFailed(_ job: Job) -> Bool { failed[job] != nil }
+    func hasFailed(_ job: Job) -> Bool {
+        failed[job] != nil
+    }
     /// Its service is asked nothing for now, and it was not on its way before.
-    func isPaused(_ job: Job) -> Bool { pauses[job.source] != nil && !running.contains(job) }
+    func isPaused(_ job: Job) -> Bool {
+        pauses[job.source] != nil && !running.contains(job)
+    }
     /// Some have failed, or have to wait for their service.
     var hasFailures: Bool { !failed.isEmpty || !pauses.isEmpty }
 
     /// The network is back: what failed is asked for at once.
-    mutating func again() { failed = [:] }
+    mutating func again() {
+        failed = [:]
+    }
 
     /// How soon a tile is needed: nearness, a little less for the edges of the screen, more in the direction the camera goes.
     /// - Parameters:
     ///   - away: metres from the eye
     ///   - side: 0 in the middle of the screen … 1 at its edge or beyond
     ///   - ahead: -1 … 1, how much the camera moves towards it
-    static func rank(away: Double, side: Double = 0, ahead: Double = 0) -> Float { Float(away * (1 + 0.5 * min(1, side)) * (1 - 0.3 * ahead)) }
+    static func rank(away: Double, side: Double = 0, ahead: Double = 0) -> Float {
+        Float(away * (1 + 0.5 * min(
+            1,
+            side
+        )) * (1 - 0.3 * ahead))
+    }
 }

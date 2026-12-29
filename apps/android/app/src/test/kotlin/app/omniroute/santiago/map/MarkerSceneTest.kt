@@ -25,26 +25,58 @@ class MarkerSceneTest {
     private val longitude = 8.5403
     private val latitude = 47.3779
     private val atlas = MarkerAtlas(512)
-    private fun place(key: String, widthDp: Float = 20f, heightDp: Float = 10f) = atlas.slot(key) {
-        Triple(Bitmap.createBitmap((widthDp * 2).toInt(), (heightDp * 2).toInt(), Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }, widthDp, heightDp)
-    }
 
-    /** One tram of two coaches (the first underground when [under]), a bus without a body, a selected vehicle's ring and a sector letter. */
-    private fun vehicles(under: Boolean = false, aside: Boolean = false) = MarkerScene().apply {
-        begin(longitude, latitude, dark = false, atlasGeneration = atlas.generation)
-        val x = x(longitude)
-        val y = y(latitude)
-        for (car in 0 until 2) {
-            car(4, height = 3.4f, alpha = if (under && car == 0) 0.5f else 1f, alphaRaised = 0.96f, fill = 0xff0055aa.toInt(), edge = 0xff002244.toInt(), under = under && car == 0)
-            val west = x - 20 + car * 21
-            corner(0, west, y + 1.2); corner(1, west + 20, y + 1.2); corner(2, west + 20, y - 1.2); corner(3, west, y - 1.2)
+    private fun place(key: String, widthDp: Float = 20f, heightDp: Float = 10f) =
+        atlas.slot(key) {
+            Triple(
+                Bitmap.createBitmap((widthDp * 2).toInt(), (heightDp * 2).toInt(), Bitmap.Config.ARGB_8888).apply {
+                    eraseColor(Color.RED)
+                },
+                widthDp,
+                heightDp,
+            )
         }
-        bellows(x, y, x + 1, y, 1f)
-        disc(x + 60, y, 1f, 0xffcc0000.toInt(), 0xff660000.toInt())
-        focus(x, y, 0xff0055aa.toInt())
-        sector(x, y + 30, place("sector"))
-        badge(x, y, 1f, 1f, icon = place("icon"), pill = if (aside) -1 else place("pill", 40f, 17f), headsign = if (aside) -1 else place("headsign", 60f, 16f), aside = aside)
-    }
+
+    /**
+     * One tram of two coaches (the first underground when [under]), a bus without a body, a selected vehicle's ring and
+     * a sector letter.
+     */
+    private fun vehicles(under: Boolean = false, aside: Boolean = false) =
+        MarkerScene().apply {
+            begin(longitude, latitude, dark = false, atlasGeneration = atlas.generation)
+            val x = x(longitude)
+            val y = y(latitude)
+            for (car in 0 until 2) {
+                car(
+                    4,
+                    height = 3.4f,
+                    alpha = if (under && car == 0) 0.5f else 1f,
+                    alphaRaised = 0.96f,
+                    fill = 0xff0055aa.toInt(),
+                    edge = 0xff002244.toInt(),
+                    under = under && car == 0,
+                )
+                val west = x - 20 + car * 21
+                corner(0, west, y + 1.2)
+                corner(1, west + 20, y + 1.2)
+                corner(2, west + 20, y - 1.2)
+                corner(3, west, y - 1.2)
+            }
+            bellows(x, y, x + 1, y, 1f)
+            disc(x + 60, y, 1f, 0xffcc0000.toInt(), 0xff660000.toInt())
+            focus(x, y, 0xff0055aa.toInt())
+            sector(x, y + 30, place("sector"))
+            badge(
+                x,
+                y,
+                1f,
+                1f,
+                icon = place("icon"),
+                pill = if (aside) -1 else place("pill", 40f, 17f),
+                headsign = if (aside) -1 else place("headsign", 60f, 16f),
+                aside = aside,
+            )
+        }
 
     private fun paint(scene: MarkerScene, zoom: Double, pitch: Double = 0.0, sprites: Boolean = true): MarkerPen {
         val camera = MarkerCamera()
@@ -55,10 +87,13 @@ class MarkerSceneTest {
     }
 
     private fun MarkerPen.count(mode: Float) = (0 until batch.count).count { batch.mode(it) == mode }
+
     private fun MarkerPen.px(vertex: Int) = (batch.x(vertex) / batch.w(vertex) * camera.width / 2).toFloat()
+
     private fun MarkerPen.py(vertex: Int) = (-batch.y(vertex) / batch.w(vertex) * camera.height / 2).toFloat()
 
-    @Test fun belowZoom15OnlyThePictogramAndTheSelectionRingShow() {
+    @Test
+    fun belowZoom15OnlyThePictogramAndTheSelectionRingShow() {
         val pen = paint(vehicles(), zoom = 14.5)
         // The ring, then the pictogram at its middle.
         assertEquals(6, pen.count(MarkerBatch.CIRCLE))
@@ -71,7 +106,8 @@ class MarkerSceneTest {
         assertEquals(-5f * scale, pen.py(first), 1e-2f)
     }
 
-    @Test fun fromZoom15BodiesShowAndTheBadgeFloatsAboveItsVehicle() {
+    @Test
+    fun fromZoom15BodiesShowAndTheBadgeFloatsAboveItsVehicle() {
         val pen = paint(vehicles(), zoom = 15.5)
         // One bellows (four triangles), two coaches of four corners each.
         assertEquals(12 + 2 * 12, pen.count(MarkerBatch.SOLID))
@@ -100,7 +136,8 @@ class MarkerSceneTest {
         assertEquals(-3.3f * 11f + 1f, close.py(close.batch.count - 4), 1e-2f)
     }
 
-    @Test fun aVehicleSetAsideKeepsItsBodyButShowsNoBadge() {
+    @Test
+    fun aVehicleSetAsideKeepsItsBodyButShowsNoBadge() {
         val pen = paint(vehicles(aside = true), zoom = 17.2)
         assertEquals(12 + 2 * 12, pen.count(MarkerBatch.SOLID))
         // Only the sector letter is left of the sprites.
@@ -109,7 +146,8 @@ class MarkerSceneTest {
         assertEquals(6, paint(vehicles(aside = true), zoom = 14.0).count(MarkerBatch.SPRITE))
     }
 
-    @Test fun tiltedCoachesStandUpAndTheBadgeRisesAboveThem() {
+    @Test
+    fun tiltedCoachesStandUpAndTheBadgeRisesAboveThem() {
         val flat = paint(vehicles(), zoom = 17.2, pitch = 2.9)
         val raised = paint(vehicles(), zoom = 17.2, pitch = 3.0)
         // Flat: two fans of four triangles. Standing: a wall and a roof each (the camera looks north).
@@ -120,7 +158,8 @@ class MarkerSceneTest {
         assertEquals(-3.5f * 11f + 1f, raised.py(raised.batch.count - 4), 1e-2f)
     }
 
-    @Test fun aCoachUndergroundKeepsADashedOutlineOnTheGround() {
+    @Test
+    fun aCoachUndergroundKeepsADashedOutlineOnTheGround() {
         val flat = paint(vehicles(under = true), zoom = 16.0)
         // The first coach: dashed (a period is set), its line at full strength over a fill at half.
         val coach = 12
@@ -134,19 +173,30 @@ class MarkerSceneTest {
         assertEquals(12 + 12 + 2 * (6 + 12), raised.count(MarkerBatch.SOLID))
     }
 
-    @Test fun withoutItsSpritesALayerStillDrawsTheShapes() {
+    @Test
+    fun withoutItsSpritesALayerStillDrawsTheShapes() {
         val pen = paint(vehicles(), zoom = 17.2, sprites = false)
         assertEquals(0, pen.count(MarkerBatch.SPRITE))
         assertEquals(12 + 2 * 12, pen.count(MarkerBatch.SOLID))
         assertEquals(12, pen.count(MarkerBatch.CIRCLE))
     }
 
-    private fun follow(heading: Float = 42f, accuracy: Float = 30f) = MarkerScene().apply {
-        begin(longitude, latitude, dark = true, atlasGeneration = atlas.generation)
-        gps(x(longitude), y(latitude), 1f, accuracy, heading, dot = place("dot", 32f, 32f), cone = place("cone", 114f, 114f))
-    }
+    private fun follow(heading: Float = 42f, accuracy: Float = 30f) =
+        MarkerScene().apply {
+            begin(longitude, latitude, dark = true, atlasGeneration = atlas.generation)
+            gps(
+                x(longitude),
+                y(latitude),
+                1f,
+                accuracy,
+                heading,
+                dot = place("dot", 32f, 32f),
+                cone = place("cone", 114f, 114f),
+            )
+        }
 
-    @Test fun theGpsDotIsDrawnOverItsAccuracyRingHaloAndHeadingCone() {
+    @Test
+    fun theGpsDotIsDrawnOverItsAccuracyRingHaloAndHeadingCone() {
         val pen = paint(follow(), zoom = 16.0)
         // The ring on the map, the halo, the cone on the map, the dot: in that order.
         assertEquals(24, pen.batch.count)
@@ -161,7 +211,8 @@ class MarkerSceneTest {
         assertEquals(12, paint(follow(heading = Float.NaN, accuracy = 0f), zoom = 16.0).batch.count)
     }
 
-    @Test fun onlyASceneThatDrawsDifferentlyHasAnotherFingerprint() {
+    @Test
+    fun onlyASceneThatDrawsDifferentlyHasAnotherFingerprint() {
         val print = vehicles().fingerprint()
         assertEquals(print, vehicles().fingerprint())
         assertNotEquals(print, vehicles(under = true).fingerprint())
@@ -179,7 +230,8 @@ class MarkerSceneTest {
         assertTrue(a.empty)
     }
 
-    @Test fun withoutTheMapLayerTheSameSceneIsDrawnOnACanvas() {
+    @Test
+    fun withoutTheMapLayerTheSameSceneIsDrawnOnACanvas() {
         val dp = 2f
         val image = Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888)
         // Every point lands on the middle of the picture; the coaches and the bus collapse there.

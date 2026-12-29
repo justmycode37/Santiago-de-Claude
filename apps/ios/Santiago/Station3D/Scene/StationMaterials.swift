@@ -62,7 +62,9 @@ nonisolated enum StationMaterials {
     _output.color = float4(col * alpha, alpha);
     """
 
-    enum Kind { case body, glass, line, plain, unlit, pattern(CGImage, glow: CGImage?, strength: Float), hologram(CGImage), flat }
+    enum Kind { case body, glass, line, plain, unlit, pattern(CGImage, glow: CGImage?, strength: Float),
+                     hologram(CGImage), flat
+    }
 
     static func make(_ kind: Kind, look: StationLook, eyeHeight: Bool, cutaway: Bool = true) -> SCNMaterial {
         let m = SCNMaterial()
@@ -81,7 +83,9 @@ nonisolated enum StationMaterials {
             if case .glass = kind { transparent = true }
         case .unlit, .line:
             head += "float4 fog;\nfloat2 fogRange;\n"
-            body += "float3 toEye = scn_frame.inverseViewTransform[3].xyz - in.wp;\nfloat alpha = in.vc.w;\nfloat3 col = in.vc.xyz;\n" + finish
+            body +=
+                "float3 toEye = scn_frame.inverseViewTransform[3].xyz - in.wp;\nfloat alpha = in.vc.w;\nfloat3 col = in.vc.xyz;\n" +
+                finish
             if case .line = kind { geometry = lineVertex; transparent = true }
         case .flat:
             head = "float alphaScale;\n"
@@ -136,12 +140,14 @@ nonisolated enum StationMaterials {
         p.mipFilter = .linear
         return p
     }
-    static func vector(_ v: SIMD4<Float>) -> NSValue { NSValue(scnVector4: SCNVector4(v)) }
+    static func vector(_ v: SIMD4<Float>) -> NSValue {
+        NSValue(scnVector4: SCNVector4(v))
+    }
     static func pair(_ x: Float, _ y: Float) -> NSValue {
         #if canImport(UIKit)
-        NSValue(cgPoint: CGPoint(x: CGFloat(x), y: CGFloat(y)))
+            NSValue(cgPoint: CGPoint(x: CGFloat(x), y: CGFloat(y)))
         #else
-        NSValue(point: CGPoint(x: CGFloat(x), y: CGFloat(y)))
+            NSValue(point: CGPoint(x: CGFloat(x), y: CGFloat(y)))
         #endif
     }
 
@@ -167,26 +173,57 @@ nonisolated enum StationMaterials {
     static func geometry(_ d: MeshData, _ material: SCNMaterial, lines: Bool = false) -> SCNGeometry? {
         guard !d.isEmpty else { return nil }
         func source<T>(_ a: [T], _ s: SCNGeometrySource.Semantic, _ n: Int) -> SCNGeometrySource {
-            SCNGeometrySource(data: a.withUnsafeBytes { Data($0) }, semantic: s, vectorCount: a.count, usesFloatComponents: true, componentsPerVector: n,
-                              bytesPerComponent: 4, dataOffset: 0, dataStride: MemoryLayout<T>.stride)
+            SCNGeometrySource(
+                data: a.withUnsafeBytes { Data($0) },
+                semantic: s,
+                vectorCount: a.count,
+                usesFloatComponents: true,
+                componentsPerVector: n,
+                bytesPerComponent: 4,
+                dataOffset: 0,
+                dataStride: MemoryLayout<T>.stride
+            )
         }
         // SceneKit blends only what has a colour that is not opaque
-        let colours = material.writesToDepthBuffer ? d.colours : d.colours.map { SIMD4($0.x, $0.y, $0.z, min($0.w, 0.99)) }
-        let e = SCNGeometryElement(data: d.indices.withUnsafeBytes { Data($0) }, primitiveType: lines ? .line : .triangles,
-                                   primitiveCount: d.indices.count / (lines ? 2 : 3), bytesPerIndex: 4)
-        let g = SCNGeometry(sources: [source(d.positions, .vertex, 3), source(d.normals, .normal, 3), source(colours, .color, 4), source(d.uv, .texcoord, 2), source(d.extra, .texcoord, 2)], elements: [e])
+        let colours = material.writesToDepthBuffer ? d.colours : d.colours
+            .map { SIMD4($0.x, $0.y, $0.z, min($0.w, 0.99)) }
+        let e = SCNGeometryElement(
+            data: d.indices.withUnsafeBytes { Data($0) },
+            primitiveType: lines ? .line : .triangles,
+            primitiveCount: d.indices.count / (lines ? 2 : 3),
+            bytesPerIndex: 4
+        )
+        let g = SCNGeometry(
+            sources: [source(d.positions, .vertex, 3), source(d.normals, .normal, 3), source(colours, .color, 4),
+                      source(
+                          d.uv,
+                          .texcoord,
+                          2
+                      ), source(d.extra, .texcoord, 2)],
+            elements: [e]
+        )
         g.materials = [material]
         return g
     }
 
     /// The cutaway's map as a texture of half floats.
     static func texture(_ map: StationCutaway.Map, device: any MTLDevice) -> (any MTLTexture)? {
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: map.width, height: map.height, mipmapped: false)
+        let d = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rg16Float,
+            width: map.width,
+            height: map.height,
+            mipmapped: false
+        )
         d.usage = .shaderRead
         d.storageMode = .shared
         guard let t = device.makeTexture(descriptor: d) else { return nil }
         let half = map.texels.map { SIMD2<Float16>(Float16($0.x), Float16($0.y)) }
-        half.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, map.width, map.height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: map.width * 4) }
+        half.withUnsafeBytes { t.replace(
+            region: MTLRegionMake2D(0, 0, map.width, map.height),
+            mipmapLevel: 0,
+            withBytes: $0.baseAddress!,
+            bytesPerRow: map.width * 4
+        ) }
         return t
     }
 }

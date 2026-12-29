@@ -31,7 +31,16 @@ protocol MapWorld: AnyObject {
     ///   - under: it is known to be in a tunnel
     func height(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> Double
     /// The same in two steps, as `land`: metres above the sea, and how much nearer to the eye than it is it counts as being (`WorldContext.before`); nil: not known.
-    func stand(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> (sea: Double, before: Float)?
+    func stand(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode,
+               under: Bool) -> (sea: Double, before: Float)?
+    /// All there is to stand on at a place, for the traveller's dot (`Footing`).
+    func footings(at c: CLLocationCoordinate2D, toward: SIMD2<Double>) -> [Footing.Place]
+    /// How high the line of a ride is drawn there, metres above the sea; nil: it is not drawn, or lies on the land like any line.
+    /// - Parameters:
+    ///   - metres: how far along its way
+    ///   - at: where that is
+    func height(along way: [CLLocationCoordinate2D], _ mode: Kante_V1_Mode, metres: Double,
+                at c: CLLocationCoordinate2D) -> Double?
     /// How much of the vehicles' bodies the world draws, 0…1: the map draws the rest. Both do while the world comes and goes; of a change it says `MapHost.drivesChanged`.
     var drives: Double { get }
     /// It can draw them, and may come at any moment: it is told of them on a tilted map, so that its first picture has them.
@@ -84,20 +93,57 @@ protocol MapWorld: AnyObject {
     func look(into scene: LevelScene?, floor: Int?)
     /// The map's shapes have changed (`MapHost.shapes`): the world draws them itself.
     func shapesChanged()
+    /// The traveller has gone on along one of them: it asks how far as it draws.
+    func linesMoved()
 }
 
 extension MapWorld {
     func behind(_ now: Bool) {}
-    func hill(of way: WalkParts) -> Task<WalkCues.Hill?, Never>? { nil }
+    func hill(of way: WalkParts) -> Task<WalkCues.Hill?, Never>? {
+        nil
+    }
     var isWhole: Bool { true }
     var isBare: Bool { false }
-    func ground() -> MLNStyleLayer? { nil }
+    func ground() -> MLNStyleLayer? {
+        nil
+    }
     func drawn(whole: Bool) {}
     func laidOut(_ signs: [WorldSign], reserved: [CGRect]) {}
-    func height(at c: CLLocationCoordinate2D) -> Double { land(at: c).map(up) ?? 0 }
-    func height(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> Double { stand(at: c, toward: toward, mode, under: under).map { up($0.sea) } ?? 0 }
-    func stand(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> (sea: Double, before: Float)? { land(at: c).map { ($0, 1) } }
+    func height(at c: CLLocationCoordinate2D) -> Double {
+        land(at: c).map(up) ?? 0
+    }
+    func height(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode,
+                under: Bool) -> Double
+    {
+        stand(
+            at: c,
+            toward: toward,
+            mode,
+            under: under
+        ).map { up($0.sea) } ?? 0
+    }
+    func stand(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode,
+               under: Bool) -> (sea: Double, before: Float)?
+    {
+        land(at: c).map { (
+            $0,
+            1
+        ) }
+    }
     var standVersion: Int { landVersion }
+    func footings(at c: CLLocationCoordinate2D, toward: SIMD2<Double>) -> [Footing.Place] {
+        land(at: c).map { [.init(
+            on: .land,
+            sea: $0,
+            at: c
+        )] } ?? []
+    }
+    func height(along way: [CLLocationCoordinate2D], _ mode: Kante_V1_Mode, metres: Double,
+                at c: CLLocationCoordinate2D) -> Double?
+    {
+        nil
+    }
+    func linesMoved() {}
     var drives: Double { 0 }
     var takes: Bool { false }
     func goAlong(with lead: WorldLead) {}
@@ -105,7 +151,11 @@ extension MapWorld {
     func look(into scene: LevelScene?, floor: Int?) {}
     var heights: WorldHeights? { nil }
     var eye: (place: CLLocationCoordinate2D, height: Double)? { nil }
-    func away(from shot: MapShot, pace: SIMD2<Double>) -> Double { 0 }
+    func away(from shot: MapShot, pace: SIMD2<Double>) -> Double {
+        0
+    }
     func drive(_ t: Traffic, now: Bool) {}
-    func heights(of ride: RideWay, near metres: Double) -> RideHeights? { nil }
+    func heights(of ride: RideWay, near metres: Double) -> RideHeights? {
+        nil
+    }
 }

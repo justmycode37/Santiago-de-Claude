@@ -3,7 +3,9 @@ import Foundation
 /// Following a route: where a position is along it (station-route.ts `snap`), and why there is none.
 nonisolated extension StationRouter {
     /// JavaScript's `Math.round` (halves go up, also below zero), so that numbers read as on the web.
-    static func jsRound(_ v: Double) -> Double { (v + 0.5).rounded(.down) }
+    static func jsRound(_ v: Double) -> Double {
+        (v + 0.5).rounded(.down)
+    }
 
     /// A position projected on a route.
     struct Snap: Hashable, Sendable {
@@ -25,29 +27,42 @@ nonisolated extension StationRouter {
     struct SnapHint: Sendable {
         var last: Snap?
         var level: Double?
-        init(last: Snap? = nil, level: Double? = nil) { self.last = last; self.level = level }
+        init(last: Snap? = nil, level: Double? = nil) {
+            self.last = last; self.level = level
+        }
     }
 
     static func snap(_ route: Route, _ xy: XY, hint: SnapHint = SnapHint()) -> Snap? {
         let pts = route.points, D = route.dists
         guard let p0 = pts.first, D.count == pts.count else { return nil }
         if pts.count == 1 {
-            return Snap(index: 0, t: 0, point: p0, dist: hypot(xy.x - p0.x, xy.y - p0.y), along: 0, remaining: 0, step: route.step(atPiece: 0), progress: 0)
+            return Snap(
+                index: 0,
+                t: 0,
+                point: p0,
+                dist: hypot(xy.x - p0.x, xy.y - p0.y),
+                along: 0,
+                remaining: 0,
+                step: route.step(atPiece: 0),
+                progress: 0
+            )
         }
         let total = D[D.count - 1]
         // metres of climb at each point, lifts left out, and the pieces that are lifts
         var climb = [0.0], lifts: [Int] = []
-        for i in 1..<pts.count {
+        for i in 1 ..< pts.count {
             let p = pts[i - 1], q = pts[i], flat = hypot(q.x - p.x, q.y - p.y), dl = abs(q.level - p.level)
             climb.append(climb[i - 1] + (flat < 0.05 ? 0 : dl))
             if flat < 0.05 && dl > 0.3 { lifts.append(i - 1) }
         }
-        func climbAt(_ i: Int, _ t: Double) -> Double { climb[i] + t * (climb[i + 1] - climb[i]) }
+        func climbAt(_ i: Int, _ t: Double) -> Double {
+            climb[i] + t * (climb[i + 1] - climb[i])
+        }
         let prev = hint.last
         let prevIndex = prev.map { min($0.index, pts.count - 2) } ?? 0
         let prevClimb = prev.map { climbAt(prevIndex, $0.t) } ?? 0
         var best: (score: Double, index: Int, t: Double, point: XYL, dist: Double, along: Double)?
-        for i in 0..<(pts.count - 1) {
+        for i in 0 ..< (pts.count - 1) {
             let p = pts[i], q = pts[i + 1]
             let dx = q.x - p.x, dy = q.y - p.y, l2 = dx * dx + dy * dy
             let raw: Double
@@ -59,7 +74,8 @@ nonisolated extension StationRouter {
             let d = hypot(xy.x - point.x, xy.y - point.y), along = D[i] + t * (D[i + 1] - D[i])
             var score = d + (hint.level.map { 10 * max(0, abs(point.level - $0) - 0.3) } ?? 0)
             if let prev {
-                let jump = along - prev.along, back = max(-jump, prev.progress - along), dc = abs(climbAt(i, t) - prevClimb)
+                let jump = along - prev.along, back = max(-jump, prev.progress - along),
+                    dc = abs(climbAt(i, t) - prevClimb)
                 score += back > 3 ? 0.5 * (back - 3) : jump > 30 ? 0.2 * (jump - 30) : 0
                 if dc > 0.3 { score += 15 * (dc - 0.3) }
                 for li in lifts {
@@ -70,13 +86,22 @@ nonisolated extension StationRouter {
             if best == nil || score < best!.score - 1e-9 { best = (score, i, t, point, d, along) }
         }
         guard let b = best else { return nil }
-        return Snap(index: b.index, t: b.t, point: b.point, dist: b.dist, along: b.along, remaining: max(0, total - b.along),
-                    step: route.step(atPiece: b.index), progress: max(b.along, prev?.progress ?? 0))
+        return Snap(
+            index: b.index,
+            t: b.t,
+            point: b.point,
+            dist: b.dist,
+            along: b.along,
+            remaining: max(0, total - b.along),
+            step: route.step(atPiece: b.index),
+            progress: max(b.along, prev?.progress ?? 0)
+        )
     }
 
     /// Why there is no route, or only one that ends early or leads through something closed.
     enum Why: String, Sendable {
-        case unknownStop = "unknown-stop", unknownEntrance = "unknown-entrance", unknownNode = "unknown-node", unknownPosition = "unknown-position"
+        case unknownStop = "unknown-stop", unknownEntrance = "unknown-entrance", unknownNode = "unknown-node",
+             unknownPosition = "unknown-position"
         case notConnected = "not-connected", closed
     }
 
@@ -88,7 +113,7 @@ nonisolated extension StationRouter {
             case .stop: return .unknownStop
             case .entrance: return .unknownEntrance
             case .node: return .unknownNode
-            case .position: return .unknownPosition
+            case .position, .matched: return .unknownPosition
             }
         }
         guard let pl = plan(model, from, to, prefs) else { return .notConnected }
@@ -96,5 +121,7 @@ nonisolated extension StationRouter {
     }
 
     /// Prepares a model ahead of its first route.
-    static func warm(_ model: Station3D.Model) { _ = prepare(model).closed(on: today()) }
+    static func warm(_ model: Station3D.Model) {
+        _ = prepare(model).closed(on: today())
+    }
 }

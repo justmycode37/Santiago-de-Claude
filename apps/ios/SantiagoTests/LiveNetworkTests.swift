@@ -4,7 +4,9 @@ import Testing
 
 struct LiveNetworkTests {
     private let t0 = ContinuousClock.now
-    private func at(_ s: Double) -> ContinuousClock.Instant { t0 + .seconds(s) }
+    private func at(_ s: Double) -> ContinuousClock.Instant {
+        t0 + .seconds(s)
+    }
 
     @Test func aShortGapIsNotSaid() {
         var n = NetworkWatch()
@@ -22,7 +24,7 @@ struct LiveNetworkTests {
         n.look(isOnline: true, at: at(0))
         #expect(!n.isDue(at: at(0)), "it was there all along")
         // gone and back every second, for twenty seconds
-        for s in 1...20 {
+        for s in 1 ... 20 {
             n.look(isOnline: s % 2 == 0, at: at(Double(s)))
             if n.isDue(at: at(Double(s))) { asked += 1; n.asked(at: at(Double(s))) }
         }

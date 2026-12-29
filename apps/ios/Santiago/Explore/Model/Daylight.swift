@@ -21,7 +21,9 @@ nonisolated struct Daylight: Hashable, Sendable {
         let hour = (sin(-0.833 * rad) - sin(p.lat * rad) * sin(tilt)) / (cos(p.lat * rad) * cos(tilt))
         guard abs(hour) <= 1 else { return nil }
         let half = acos(hour) / (2 * .pi)
-        func moment(_ day: Double) -> Date { Date(timeIntervalSince1970: 946_728_000 + day * 86400) }
+        func moment(_ day: Double) -> Date {
+            Date(timeIntervalSince1970: 946_728_000 + day * 86400)
+        }
         (rise, set) = (moment(transit - half), moment(transit + half))
     }
 }

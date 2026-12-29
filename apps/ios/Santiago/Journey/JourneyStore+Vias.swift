@@ -14,5 +14,7 @@ extension JourneyStore {
         return { try await self.lastDeparture(on: $0) }
     }
     /// The trip can have one more (the engine takes three; onto a friend's trains none).
-    var takesAnotherVia: Bool { app.to != nil && features.contains("via") && join == nil && vias.count < JourneyVia.most }
+    var takesAnotherVia: Bool {
+        app.to != nil && join == nil && vias.count < JourneyVia.most
+    }
 }

@@ -5,6 +5,13 @@ import app.omniroute.santiago.stations.StationRouter.Prefs
 import app.omniroute.santiago.stations.StationRouter.Step
 import app.omniroute.santiago.stations.StationRouter.StepKind
 import app.omniroute.santiago.stations.StationRouter.StopRef
+import java.io.File
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.sqrt
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,13 +21,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-import java.io.File
-import java.util.concurrent.Callable
-import java.util.concurrent.Executors
-import kotlin.math.abs
-import kotlin.math.floor
-import kotlin.math.hypot
-import kotlin.math.sqrt
 
 /**
  * Unit tests for [Station3D], [StationSolid], [StationArch], [StationFirstPersonDress], [StationProps],
@@ -32,7 +32,8 @@ class StationArchitectureTest {
 
     @Test
     fun modelParsesShellMeshPropsInferredAndRejectsBadIndices() {
-        val script = """
+        val script =
+            """
             window.STATION3D = {"test": {
               "key": "test",
               "name": "Test HB",
@@ -57,7 +58,8 @@ class StationArchitectureTest {
                 {"kind": "roof", "name": "NullInPos", "positions": [0, 0, 6, 10, null, 6, 5, 10, 7], "indices": [0, 1, 2]}
               ]
             }};
-        """.trimIndent()
+            """
+                .trimIndent()
         val parsed = StationScript.parse(script).obj()!!["test"]
         val model = Station3D.parseModel(parsed)
         assertEquals("schematic", model.layoutNote)
@@ -86,7 +88,8 @@ class StationArchitectureTest {
 
     @Test
     fun solidParsesAvTrackBedDepthsShellHolesAndLayoutBounds() {
-        val script = """
+        val script =
+            """
             window.STATION3D_SOLID = {"lay": {
               "key": "lay",
               "name": "Layout",
@@ -111,7 +114,8 @@ class StationArchitectureTest {
                 "canopies": [{"level": 0, "ring": [[-5, -5], [5, -5], [5, 5], [-5, 5]], "top": 5.4}]
               }
             }};
-        """.trimIndent()
+            """
+                .trimIndent()
         val solid = StationSolid.parse(StationScript.parse(script).obj()!!["lay"])
         assertEquals(0.7, solid.trackBedDepths[-4.0]!!, 1e-9)
         assertEquals(0.9, solid.trackBedDepths[0.0]!!, 1e-9)
@@ -144,11 +148,18 @@ class StationArchitectureTest {
         sectorSpans: List<Station3D.SectorSpan> = emptyList(),
         shellMesh: List<Station3D.ShellMesh> = emptyList(),
         layoutNote: String? = null,
-    ) = Station3D.Model(
-        key = "t", name = "T", levels = levels,
-        sectors = sectors, sectorSpans = sectorSpans,
-        graph = Station3D.Graph(nodes, edges), props = props, shellMesh = shellMesh, layoutNote = layoutNote,
-    )
+    ) =
+        Station3D.Model(
+            key = "t",
+            name = "T",
+            levels = levels,
+            sectors = sectors,
+            sectorSpans = sectorSpans,
+            graph = Station3D.Graph(nodes, edges),
+            props = props,
+            shellMesh = shellMesh,
+            layoutNote = layoutNote,
+        )
 
     private fun emptySolid(
         levels: List<Station3D.Level>,
@@ -161,35 +172,58 @@ class StationArchitectureTest {
         shell: List<StationSolid.Shell> = emptyList(),
         trackBedDepths: Map<Double, Double> = emptyMap(),
         av: StationSolid.Av? = null,
-    ) = StationSolid(
-        key = "t", name = "T", levels = levels, slabs = slabs, walls = walls, rooms = rooms, pins = pins,
-        connectors = connectors, tracks = tracks, labels = emptyList(), shell = shell, attribution = emptyList(),
-        trackBedDepths = trackBedDepths, av = av,
-    )
+    ) =
+        StationSolid(
+            key = "t",
+            name = "T",
+            levels = levels,
+            slabs = slabs,
+            walls = walls,
+            rooms = rooms,
+            pins = pins,
+            connectors = connectors,
+            tracks = tracks,
+            labels = emptyList(),
+            shell = shell,
+            attribution = emptyList(),
+            trackBedDepths = trackBedDepths,
+            av = av,
+        )
 
     @Test
     fun archLevelOverMezzanineRoomHeightAndTrackBedLevels() {
-        val levels = listOf(
-            Station3D.Level(-5.0, -16.0, "Deep North"),
-            Station3D.Level(-4.0, -14.2, "Deep South"),
-            Station3D.Level(-2.0, -8.0, "ShopVille"),
-            Station3D.Level(-0.5, -2.6, "Mezzanine"),
-            Station3D.Level(0.0, 0.0, "Ground"),
-        )
-        val slabs = listOf(
-            // -5 at y in [0..40], -4 completely disjoint at y in [100..140]
-            StationSolid.Slab(-5.0, -16.0, listOf(rect(0.0, 0.0, 40.0, 40.0))),
-            StationSolid.Slab(-4.0, -14.2, listOf(rect(0.0, 100.0, 40.0, 140.0))),
-            // -2 covers both; 0 covers mezzanine at [200..230]
-            StationSolid.Slab(-2.0, -8.0, listOf(rect(-10.0, -10.0, 50.0, 150.0))),
-            StationSolid.Slab(-0.5, -2.6, listOf(rect(200.0, 0.0, 230.0, 30.0))),
-            StationSolid.Slab(0.0, 0.0, listOf(rect(195.0, -5.0, 235.0, 35.0))),
-        )
-        val tracks = listOf(
-            StationSolid.Track(-14.9, listOf(XY(0.0, 110.0), XY(40.0, 110.0)), null),     // custom 0.7 m below -4 (-14.2)
-            StationSolid.Track(-17.1, listOf(XY(0.0, 10.0), XY(40.0, 10.0)), null),       // default 1.1 m below -5 (-16.0)
-            StationSolid.Track(0.0, listOf(XY(200.0, 10.0), XY(230.0, 10.0)), "tram"),    // tram runs on floor 0
-        )
+        val levels =
+            listOf(
+                Station3D.Level(-5.0, -16.0, "Deep North"),
+                Station3D.Level(-4.0, -14.2, "Deep South"),
+                Station3D.Level(-2.0, -8.0, "ShopVille"),
+                Station3D.Level(-0.5, -2.6, "Mezzanine"),
+                Station3D.Level(0.0, 0.0, "Ground"),
+            )
+        val slabs =
+            listOf(
+                // -5 at y in [0..40], -4 completely disjoint at y in [100..140]
+                StationSolid.Slab(-5.0, -16.0, listOf(rect(0.0, 0.0, 40.0, 40.0))),
+                StationSolid.Slab(-4.0, -14.2, listOf(rect(0.0, 100.0, 40.0, 140.0))),
+                // -2 covers both; 0 covers mezzanine at [200..230]
+                StationSolid.Slab(-2.0, -8.0, listOf(rect(-10.0, -10.0, 50.0, 150.0))),
+                StationSolid.Slab(-0.5, -2.6, listOf(rect(200.0, 0.0, 230.0, 30.0))),
+                StationSolid.Slab(0.0, 0.0, listOf(rect(195.0, -5.0, 235.0, 35.0))),
+            )
+        val tracks =
+            listOf(
+                StationSolid.Track(
+                    -14.9,
+                    listOf(XY(0.0, 110.0), XY(40.0, 110.0)),
+                    null,
+                ), // custom 0.7 m below -4 (-14.2)
+                StationSolid.Track(
+                    -17.1,
+                    listOf(XY(0.0, 10.0), XY(40.0, 10.0)),
+                    null,
+                ), // default 1.1 m below -5 (-16.0)
+                StationSolid.Track(0.0, listOf(XY(200.0, 10.0), XY(230.0, 10.0)), "tram"), // tram runs on floor 0
+            )
         val solid = emptySolid(levels, slabs = slabs, tracks = tracks, trackBedDepths = mapOf(-4.0 to 0.7))
         val arch = StationArch(solid, emptyModel(levels))
 
@@ -213,15 +247,20 @@ class StationArchitectureTest {
         val levels = listOf(Station3D.Level(0.0, 0.0, "Ground"))
         val wall = listOf(XY(0.0, 0.0), XY(20.0, 0.0))
         val room = StationSolid.Room(0.0, 0.0, rect(12.0, -2.0, 16.0, 2.0), "Kiosk", "shop", 3.0)
-        val nodes = listOf(
-            XYL(5.0, -3.0, 0.0), XYL(5.0, 3.0, 0.0),     // inferred link at x = 5
-            XYL(10.0, -3.0, 0.0), XYL(10.0, 3.0, 0.0),   // measured walk at x = 10
-            XYL(14.0, -3.0, 0.0), XYL(14.0, 3.0, 0.0),   // route path through room at x = 14
-        )
-        val edges = listOf(
-            Station3D.Edge(a = 0, b = 1, kind = "walk", inferred = true),
-            Station3D.Edge(a = 2, b = 3, kind = "walk", inferred = false),
-        )
+        val nodes =
+            listOf(
+                XYL(5.0, -3.0, 0.0),
+                XYL(5.0, 3.0, 0.0), // inferred link at x = 5
+                XYL(10.0, -3.0, 0.0),
+                XYL(10.0, 3.0, 0.0), // measured walk at x = 10
+                XYL(14.0, -3.0, 0.0),
+                XYL(14.0, 3.0, 0.0), // route path through room at x = 14
+            )
+        val edges =
+            listOf(
+                Station3D.Edge(a = 0, b = 1, kind = "walk", inferred = true),
+                Station3D.Edge(a = 2, b = 3, kind = "walk", inferred = false),
+            )
         val model = emptyModel(levels, nodes = nodes, edges = edges)
         val solid = emptySolid(levels, walls = listOf(StationSolid.Wall(0.0, 0.0, wall, "wall")), rooms = listOf(room))
 
@@ -235,13 +274,25 @@ class StationArchitectureTest {
         assertEquals(20.0, piecesNoRoute[1][1].x, 1e-6)
         assertFalse(archNoRoute.routeThrough(room))
 
-        // Active route crossing at x = 5 and through room at x = 14 opens the route's path and suppresses the blocking room
+        // Active route crossing at x = 5 and through room at x = 14 opens the route's path and suppresses the blocking
+        // room
         val routePts = listOf(XYL(5.0, -3.0, 0.0), XYL(5.0, 3.0, 0.0), XYL(14.0, 3.0, 0.0), XYL(14.0, -3.0, 0.0))
-        val activeRoute = StationRouter.Route(
-            points = routePts, nodes = listOf(0, 1, 5, 4), length = 21, seconds = 16,
-            steps = listOf(Step(StepKind.WALK, 0, 3, 0.0, 0.0, null, 21, 16, "Walk"), Step(StepKind.ARRIVE, 3, 3, 0.0, 0.0, null, 0, 0, "Arrive")),
-            dists = listOf(0.0, 6.0, 15.0, 21.0), edges = listOf(-1, -1, -1), fromDist = 0.0, toDist = 0.0,
-        )
+        val activeRoute =
+            StationRouter.Route(
+                points = routePts,
+                nodes = listOf(0, 1, 5, 4),
+                length = 21,
+                seconds = 16,
+                steps =
+                    listOf(
+                        Step(StepKind.WALK, 0, 3, 0.0, 0.0, null, 21, 16, "Walk"),
+                        Step(StepKind.ARRIVE, 3, 3, 0.0, 0.0, null, 0, 0, "Arrive"),
+                    ),
+                dists = listOf(0.0, 6.0, 15.0, 21.0),
+                edges = listOf(-1, -1, -1),
+                fromDist = 0.0,
+                toDist = 0.0,
+            )
         val archWithRoute = StationArch(solid, model, activeRoute)
         val piecesWithRoute = archWithRoute.withDoors(listOf(wall), archWithRoute.crossings(0.0))
         // Now doorways at x = 5 (3.9..6.1), x = 10 (9.1..10.9), and x = 14 (12.9..15.1)
@@ -253,38 +304,70 @@ class StationArchitectureTest {
 
     @Test
     fun pillarTopUsesOnlyMeasuredOverheadSurfacesAndRefusesGuesses() {
-        val levels = listOf(
-            Station3D.Level(-1.0, -4.5, "Underpass"),
-            Station3D.Level(0.0, 0.0, "Platforms"),
-            Station3D.Level(1.0, 6.0, "Bridge"),
-        )
-        val shellMesh = listOf(
-            Station3D.ShellMesh(
-                kind = "roof", name = "SlopedCanopy",
-                positions = doubleArrayOf(0.0, 0.0, 7.0, 10.0, 0.0, 9.0, 0.0, 10.0, 7.0),
-                indices = intArrayOf(0, 1, 2),
-            ),
-        )
-        val slabs = listOf(
-            StationSolid.Slab(0.0, 0.0, listOf(rect(-10.0, -10.0, 80.0, 80.0))),
-            StationSolid.Slab(1.0, 6.0, listOf(rect(20.0, 0.0, 30.0, 10.0))),
-        )
-        val shell = listOf(
-            StationSolid.Shell(
-                kind = "roof", ring = rect(40.0, 0.0, 60.0, 20.0), base = 5.2, top = 5.7, name = "Deck",
-                holes = listOf(rect(46.0, 6.0, 54.0, 14.0)),
-            ),
-        )
-        val pillars = listOf(
-            StationSolid.AvRing(-1.0, rect(1.0, 1.0, 2.0, 2.0), top = null),      // underground -> ceiling
-            StationSolid.AvRing(0.0, rect(12.0, 1.0, 13.0, 2.0), top = 6.4),      // explicit AV top
-            StationSolid.AvRing(0.0, rect(2.0, 2.0, 3.0, 3.0), top = null),       // under SlopedCanopy at cx=2.5 -> z = 7.0 + 0.25*2 = 7.5
-            StationSolid.AvRing(0.0, rect(24.0, 4.0, 25.0, 5.0), top = null),     // under level-1 slab -> 6.0 - 0.4 = 5.6
-            StationSolid.AvRing(0.0, rect(42.0, 2.0, 43.0, 3.0), top = null),     // under solid.shell Deck -> 5.2
-            StationSolid.AvRing(0.0, rect(49.0, 9.0, 50.0, 10.0), top = null),    // inside Deck's courtyard hole -> null!
-            StationSolid.AvRing(0.0, rect(70.0, 70.0, 71.0, 71.0), top = null),   // open sky -> null (never guessed 4.6 m)!
-        )
-        val solid = emptySolid(levels, slabs = slabs, shell = shell, av = StationSolid.Av(emptyList(), emptyList(), pillars, emptyList()))
+        val levels =
+            listOf(
+                Station3D.Level(-1.0, -4.5, "Underpass"),
+                Station3D.Level(0.0, 0.0, "Platforms"),
+                Station3D.Level(1.0, 6.0, "Bridge"),
+            )
+        val shellMesh =
+            listOf(
+                Station3D.ShellMesh(
+                    kind = "roof",
+                    name = "SlopedCanopy",
+                    positions = doubleArrayOf(0.0, 0.0, 7.0, 10.0, 0.0, 9.0, 0.0, 10.0, 7.0),
+                    indices = intArrayOf(0, 1, 2),
+                ),
+            )
+        val slabs =
+            listOf(
+                StationSolid.Slab(0.0, 0.0, listOf(rect(-10.0, -10.0, 80.0, 80.0))),
+                StationSolid.Slab(1.0, 6.0, listOf(rect(20.0, 0.0, 30.0, 10.0))),
+            )
+        val shell =
+            listOf(
+                StationSolid.Shell(
+                    kind = "roof",
+                    ring = rect(40.0, 0.0, 60.0, 20.0),
+                    base = 5.2,
+                    top = 5.7,
+                    name = "Deck",
+                    holes = listOf(rect(46.0, 6.0, 54.0, 14.0)),
+                ),
+            )
+        val pillars =
+            listOf(
+                StationSolid.AvRing(-1.0, rect(1.0, 1.0, 2.0, 2.0), top = null), // underground -> ceiling
+                StationSolid.AvRing(0.0, rect(12.0, 1.0, 13.0, 2.0), top = 6.4), // explicit AV top
+                StationSolid.AvRing(
+                    0.0,
+                    rect(2.0, 2.0, 3.0, 3.0),
+                    top = null,
+                ), // under SlopedCanopy at cx=2.5 -> z = 7.0 + 0.25*2 = 7.5
+                StationSolid.AvRing(
+                    0.0,
+                    rect(24.0, 4.0, 25.0, 5.0),
+                    top = null,
+                ), // under level-1 slab -> 6.0 - 0.4 = 5.6
+                StationSolid.AvRing(0.0, rect(42.0, 2.0, 43.0, 3.0), top = null), // under solid.shell Deck -> 5.2
+                StationSolid.AvRing(
+                    0.0,
+                    rect(49.0, 9.0, 50.0, 10.0),
+                    top = null,
+                ), // inside Deck's courtyard hole -> null!
+                StationSolid.AvRing(
+                    0.0,
+                    rect(70.0, 70.0, 71.0, 71.0),
+                    top = null,
+                ), // open sky -> null (never guessed 4.6 m)!
+            )
+        val solid =
+            emptySolid(
+                levels,
+                slabs = slabs,
+                shell = shell,
+                av = StationSolid.Av(emptyList(), emptyList(), pillars, emptyList()),
+            )
         val model = emptyModel(levels, shellMesh = shellMesh)
         val arch = StationArch(solid, model)
 
@@ -306,12 +389,27 @@ class StationArchitectureTest {
     fun withoutCapsulesOpensSlabFasciasForDescendingStairs() {
         val levels = listOf(Station3D.Level(-1.0, -4.5, "Under"), Station3D.Level(0.0, 0.0, "Ground"))
         val slabRing = rect(0.0, 0.0, 20.0, 10.0)
-        val stair = StationSolid.Connector(
-            kind = "stairs",
-            pts = listOf(StationSolid.P3(10.0, -3.0, -4.5), StationSolid.P3(10.0, 3.0, 0.0)),
-            width = 2.0, dir = null, levels = listOf(-1.0, 0.0), steep = false, steps = 26, xy = null, zs = emptyList(),
-        )
-        val arch = StationArch(emptySolid(levels, slabs = listOf(StationSolid.Slab(0.0, 0.0, listOf(slabRing))), connectors = listOf(stair)), emptyModel(levels))
+        val stair =
+            StationSolid.Connector(
+                kind = "stairs",
+                pts = listOf(StationSolid.P3(10.0, -3.0, -4.5), StationSolid.P3(10.0, 3.0, 0.0)),
+                width = 2.0,
+                dir = null,
+                levels = listOf(-1.0, 0.0),
+                steep = false,
+                steps = 26,
+                xy = null,
+                zs = emptyList(),
+            )
+        val arch =
+            StationArch(
+                emptySolid(
+                    levels,
+                    slabs = listOf(StationSolid.Slab(0.0, 0.0, listOf(slabRing))),
+                    connectors = listOf(stair),
+                ),
+                emptyModel(levels),
+            )
         val holes = arch.connectorHoles(0.0 - arch.slabT(0.0) - 2.3, -0.05, lifts = false, trimTop = true)
         assertEquals(1, holes.size)
         val pieces = arch.withoutCapsules(slabRing, holes, closed = true)
@@ -324,21 +422,35 @@ class StationArchitectureTest {
 
     @Test
     fun firstPersonPointShopsDoNotCollideAcrossLevelsOrMountOnPillars() {
-        val levels = listOf(Station3D.Level(-2.0, -9.0, "L-2"), Station3D.Level(-1.0, -4.5, "L-1"), Station3D.Level(0.0, 0.0, "L0"))
+        val levels =
+            listOf(
+                Station3D.Level(-2.0, -9.0, "L-2"),
+                Station3D.Level(-1.0, -4.5, "L-1"),
+                Station3D.Level(0.0, 0.0, "L0"),
+            )
         // Identical wall geometry on -2 and -1 (both become segment #0 in their respective level SegGrid)
-        val walls = listOf(
-            StationSolid.Wall(-2.0, -9.0, listOf(XY(0.0, 0.0), XY(12.0, 0.0)), "wall"),
-            StationSolid.Wall(-1.0, -4.5, listOf(XY(0.0, 0.0), XY(12.0, 0.0)), "wall"),
-        )
+        val walls =
+            listOf(
+                StationSolid.Wall(-2.0, -9.0, listOf(XY(0.0, 0.0), XY(12.0, 0.0)), "wall"),
+                StationSolid.Wall(-1.0, -4.5, listOf(XY(0.0, 0.0), XY(12.0, 0.0)), "wall"),
+            )
         // A pillar at x = 30..32 on level 0 (under a roof so pillar renders, but point-shop must NOT mount on pillar!)
         val pillar = StationSolid.AvRing(0.0, rect(30.0, 0.0, 32.5, 2.5), top = 5.0)
-        val pins = listOf(
-            StationSolid.Pin(-2.0, -9.0, 6.0, 1.2, "Bakery -2", "food"),
-            StationSolid.Pin(-1.0, -4.5, 6.0, 1.2, "Bakery -1", "food"),
-            StationSolid.Pin(0.0, 0.0, 31.2, 3.2, "Pillar Kiosk", "shop"),
-        )
+        val pins =
+            listOf(
+                StationSolid.Pin(-2.0, -9.0, 6.0, 1.2, "Bakery -2", "food"),
+                StationSolid.Pin(-1.0, -4.5, 6.0, 1.2, "Bakery -1", "food"),
+                StationSolid.Pin(0.0, 0.0, 31.2, 3.2, "Pillar Kiosk", "shop"),
+            )
         val room = StationSolid.Room(-1.0, -4.5, rect(20.0, 2.0, 25.0, 6.0), "Pharmacy", "service", 3.0)
-        val solid = emptySolid(levels, walls = walls, rooms = listOf(room), pins = pins, av = StationSolid.Av(emptyList(), emptyList(), listOf(pillar), emptyList()))
+        val solid =
+            emptySolid(
+                levels,
+                walls = walls,
+                rooms = listOf(room),
+                pins = pins,
+                av = StationSolid.Av(emptyList(), emptyList(), listOf(pillar), emptyList()),
+            )
         val arch = StationArch(solid, emptyModel(levels))
         val pov = MeshBuilder()
         val fb = FillBuilder()
@@ -363,8 +475,12 @@ class StationArchitectureTest {
                 if (abs(lvLo - 0.0) < 1e-3 && x > 28.0) shopOnPillar++
             }
             // The two ceiling triangles have vertices at the four corners only.
-            if (x in 20.0..25.0 && -mesh.data[o + 2].toDouble() in 2.0..6.0 &&
-                mesh.data[o + 4] < -0.99f && abs(lvLo + 1.0) < 1e-3) {
+            if (
+                x in 20.0..25.0 &&
+                    -mesh.data[o + 2].toDouble() in 2.0..6.0 &&
+                    mesh.data[o + 4] < -0.99f &&
+                    abs(lvLo + 1.0) < 1e-3
+            ) {
                 maxRoomCapY = maxOf(maxRoomCapY, y)
             }
         }
@@ -374,22 +490,30 @@ class StationArchitectureTest {
         // Room ceiling cap sits 2 cm below level ceiling (-4.5 + 3.4 = -1.1) so it never Z-fights with StationMat.CEIL
         assertEquals(-4.5 + arch.roomHeight(-1.0) - 0.02, maxRoomCapY, 1e-3)
 
-        // When a station has floor slabs, point-pins on an unfloored upper deck do not dangle in mid-air in first person,
+        // When a station has floor slabs, point-pins on an unfloored upper deck do not dangle in mid-air in first
+        // person,
         // while pins standing on an actual floor slab still render
         val slabs = listOf(StationSolid.Slab(0.0, 0.0, listOf(rect(0.0, 0.0, 20.0, 20.0))))
         val levelsWithRoofDeck = levels + Station3D.Level(2.0, 8.2, "Roof deck")
-        val deckPins = listOf(
-            StationSolid.Pin(0.0, 0.0, 10.0, 10.0, "Platform Kiosk", "shop"),
-            StationSolid.Pin(2.0, 8.2, 10.0, 10.0, "Floating Take Away", "food"),
-        )
-        val sceneWithDeckPin = StationGeometry.build(
-            emptySolid(levelsWithRoofDeck, slabs = slabs, pins = deckPins),
-            emptyModel(levelsWithRoofDeck),
-            StationPalette.LIGHT,
-            buildings = false,
-        )
+        val deckPins =
+            listOf(
+                StationSolid.Pin(0.0, 0.0, 10.0, 10.0, "Platform Kiosk", "shop"),
+                StationSolid.Pin(2.0, 8.2, 10.0, 10.0, "Floating Take Away", "food"),
+            )
+        val sceneWithDeckPin =
+            StationGeometry.build(
+                emptySolid(levelsWithRoofDeck, slabs = slabs, pins = deckPins),
+                emptyModel(levelsWithRoofDeck),
+                StationPalette.LIGHT,
+                buildings = false,
+            )
         assertTrue("Floored level-0 pin should render in POV", maxYOnLevel(sceneWithDeckPin.pov, 0.0) > 1.5)
-        assertEquals("Unfloored level-2 pin must not float in POV", Double.NEGATIVE_INFINITY, maxYOnLevel(sceneWithDeckPin.pov, 2.0), 1e-6)
+        assertEquals(
+            "Unfloored level-2 pin must not float in POV",
+            Double.NEGATIVE_INFINITY,
+            maxYOnLevel(sceneWithDeckPin.pov, 2.0),
+            1e-6,
+        )
         assertTrue("Overhead view still retains all point pins", maxYOnLevel(sceneWithDeckPin.over, 2.0) > 8.2)
     }
 
@@ -398,25 +522,50 @@ class StationArchitectureTest {
     @Test
     fun propsSquashOverheadFitUndergroundCeilingsAndSplitMeasuredSectorFaces() {
         val levels = listOf(Station3D.Level(-1.0, -5.0, "Under"), Station3D.Level(0.0, 0.0, "Platforms"))
-        // Low ceiling above -1: level 0 slab over it gives roomHeight = 0.0 - (-5.0) - 0.4 - 0.05 = 4.55 -> capped to 3.4;
+        // Low ceiling above -1: level 0 slab over it gives roomHeight = 0.0 - (-5.0) - 0.4 - 0.05 = 4.55 -> capped to
+        // 3.4;
         // add a mezzanine at -2.0 so roomHeight(-1) = -2.0 - (-5.0) - 0.4 - 0.05 = 2.55 m!
-        val tightLevels = listOf(Station3D.Level(-1.0, -5.0, "Under"), Station3D.Level(-0.5, -2.0, "Mezz"), Station3D.Level(0.0, 0.0, "Platforms"))
-        val slabs = listOf(
-            StationSolid.Slab(-1.0, -5.0, listOf(rect(-20.0, -20.0, 20.0, 20.0))),
-            StationSolid.Slab(-0.5, -2.0, listOf(rect(-20.0, -20.0, 20.0, 20.0))),
-        )
-        val spans = listOf(
-            Station3D.SectorSpan("1", "A", XY(0.0, 10.0), XY(0.0, 50.0)),
-            Station3D.SectorSpan("1", "B", XY(0.0, -50.0), XY(0.0, -10.0)),
-        )
-        val props = listOf(
-            Station3D.Prop("sector-sign", XY(0.0, 0.0), 0.0, ref = "1", name = "A|B", mount = "hang", heading = 0.0),
-            Station3D.Prop("sector-sign", XY(10.0, 0.0), 0.0, ref = "99", name = "A|B", mount = "hang", heading = 0.0),
-            Station3D.Prop("clock", XY(0.0, 5.0), -1.0, heading = 0.0),
-            Station3D.Prop("sector-sign", XY(4.0, 5.0), -1.0, ref = "1", name = "A", mount = "hang", heading = 0.0),
-            Station3D.Prop("ticket-machine", XY(-4.0, 0.0), 0.0, heading = 90.0),
-            Station3D.Prop("meeting-point", XY(-8.0, 0.0), 0.0),
-        )
+        val tightLevels =
+            listOf(
+                Station3D.Level(-1.0, -5.0, "Under"),
+                Station3D.Level(-0.5, -2.0, "Mezz"),
+                Station3D.Level(0.0, 0.0, "Platforms"),
+            )
+        val slabs =
+            listOf(
+                StationSolid.Slab(-1.0, -5.0, listOf(rect(-20.0, -20.0, 20.0, 20.0))),
+                StationSolid.Slab(-0.5, -2.0, listOf(rect(-20.0, -20.0, 20.0, 20.0))),
+            )
+        val spans =
+            listOf(
+                Station3D.SectorSpan("1", "A", XY(0.0, 10.0), XY(0.0, 50.0)),
+                Station3D.SectorSpan("1", "B", XY(0.0, -50.0), XY(0.0, -10.0)),
+            )
+        val props =
+            listOf(
+                Station3D.Prop(
+                    "sector-sign",
+                    XY(0.0, 0.0),
+                    0.0,
+                    ref = "1",
+                    name = "A|B",
+                    mount = "hang",
+                    heading = 0.0,
+                ),
+                Station3D.Prop(
+                    "sector-sign",
+                    XY(10.0, 0.0),
+                    0.0,
+                    ref = "99",
+                    name = "A|B",
+                    mount = "hang",
+                    heading = 0.0,
+                ),
+                Station3D.Prop("clock", XY(0.0, 5.0), -1.0, heading = 0.0),
+                Station3D.Prop("sector-sign", XY(4.0, 5.0), -1.0, ref = "1", name = "A", mount = "hang", heading = 0.0),
+                Station3D.Prop("ticket-machine", XY(-4.0, 0.0), 0.0, heading = 90.0),
+                Station3D.Prop("meeting-point", XY(-8.0, 0.0), 0.0),
+            )
         val model = emptyModel(tightLevels, props = props, sectorSpans = spans)
         val solid = emptySolid(tightLevels, slabs = slabs)
         val arch = StationArch(solid, model)
@@ -435,19 +584,27 @@ class StationArchitectureTest {
         val maxPovL0 = maxYOnLevel(povMesh, 0.0)
         assertEquals(maxPovL0 / 2.2, maxOverL0, 1e-3)
 
-        // Underground (-1 at z = -5.0, roomHeight = 2.55 -> ceiling at -2.45): hanging sign & clock never poke above ceiling
+        // Underground (-1 at z = -5.0, roomHeight = 2.55 -> ceiling at -2.45): hanging sign & clock never poke above
+        // ceiling
         val ceilY = -5.0 + arch.roomHeight(-1.0)
         val maxUnderY = maxYOnLevel(povMesh, -1.0)
         assertTrue("Expected underground props <= $ceilY, got $maxUnderY", maxUnderY <= ceilY + 1e-3)
 
-        // Disambiguated "A|B" on platform 1 (single letter per face) emits fewer UNLIT letter vertices than unmeasured "A|B" on platform 99
-        val mKnown = MeshBuilder().also { StationProps.build(arch, listOf(props[0]), StationPalette.LIGHT, it, 1.0) }.build()
-        val mUnknown = MeshBuilder().also { StationProps.build(arch, listOf(props[1]), StationPalette.LIGHT, it, 1.0) }.build()
+        // Disambiguated "A|B" on platform 1 (single letter per face) emits fewer UNLIT letter vertices than unmeasured
+        // "A|B" on platform 99
+        val mKnown =
+            MeshBuilder().also { StationProps.build(arch, listOf(props[0]), StationPalette.LIGHT, it, 1.0) }.build()
+        val mUnknown =
+            MeshBuilder().also { StationProps.build(arch, listOf(props[1]), StationPalette.LIGHT, it, 1.0) }.build()
         assertTrue(countMat(mKnown, StationMat.UNLIT) in 12 until countMat(mUnknown, StationMat.UNLIT))
-        // North face (+y -> world z < 0) gets 'A' (12 dot runs = 72 verts), south face (-y -> world z > 0) gets 'B' (11 dot runs = 66 verts)
-        val mSingleA = MeshBuilder().also {
-            StationProps.build(arch, listOf(props[0].copy(name = "A")), StationPalette.LIGHT, it, 1.0)
-        }.build()
+        // North face (+y -> world z < 0) gets 'A' (12 dot runs = 72 verts), south face (-y -> world z > 0) gets 'B' (11
+        // dot runs = 66 verts)
+        val mSingleA =
+            MeshBuilder()
+                .also {
+                    StationProps.build(arch, listOf(props[0].copy(name = "A")), StationPalette.LIGHT, it, 1.0)
+                }
+                .build()
         val northKnown = countUnlitWithWorldZSign(mKnown, negativeZ = true)
         val northSingleA = countUnlitWithWorldZSign(mSingleA, negativeZ = true)
         assertEquals(northSingleA, northKnown)
@@ -456,12 +613,16 @@ class StationArchitectureTest {
         // Thread-safety under concurrent builds with different squash factors
         val pool = Executors.newFixedThreadPool(4)
         try {
-            val tasks = (0 until 16).map { idx ->
-                Callable {
-                    val sq = if (idx % 2 == 0) 2.2 else 1.0
-                    MeshBuilder().also { StationProps.build(arch, props, StationPalette.LIGHT, it, sq) }.build().data
+            val tasks =
+                (0 until 16).map { idx ->
+                    Callable {
+                        val sq = if (idx % 2 == 0) 2.2 else 1.0
+                        MeshBuilder()
+                            .also { StationProps.build(arch, props, StationPalette.LIGHT, it, sq) }
+                            .build()
+                            .data
+                    }
                 }
-            }
             val results = pool.invokeAll(tasks).map { it.get() }
             for (i in results.indices) {
                 val expected = if (i % 2 == 0) overMesh.data else povMesh.data
@@ -477,16 +638,28 @@ class StationArchitectureTest {
     @Test
     fun triangulateHandlesDuplicatesCollinearEdgesAndCourtyardHoles() {
         // Concave U-shape with consecutive duplicate vertices and a collinear midpoint
-        val uRing = listOf(
-            XY(0.0, 0.0), XY(5.0, 0.0), XY(10.0, 0.0), XY(10.0, 0.0),
-            XY(10.0, 10.0), XY(7.0, 10.0), XY(7.0, 3.0), XY(3.0, 3.0),
-            XY(3.0, 10.0), XY(3.0, 10.0), XY(0.0, 10.0), XY(0.0, 0.0),
-        )
+        val uRing =
+            listOf(
+                XY(0.0, 0.0),
+                XY(5.0, 0.0),
+                XY(10.0, 0.0),
+                XY(10.0, 0.0),
+                XY(10.0, 10.0),
+                XY(7.0, 10.0),
+                XY(7.0, 3.0),
+                XY(3.0, 3.0),
+                XY(3.0, 10.0),
+                XY(3.0, 10.0),
+                XY(0.0, 10.0),
+                XY(0.0, 0.0),
+            )
         val tris = StationGeometry.triangulate(uRing)
         assertTrue(tris.isNotEmpty() && tris.size % 3 == 0)
         var uArea = 0.0
         for (i in tris.indices step 3) {
-            val a = uRing[tris[i]]; val b = uRing[tris[i + 1]]; val c = uRing[tris[i + 2]]
+            val a = uRing[tris[i]]
+            val b = uRing[tris[i + 1]]
+            val c = uRing[tris[i + 2]]
             uArea += abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) * 0.5
         }
         // 10×10 minus 4×7 notch = 100 - 28 = 72
@@ -501,11 +674,16 @@ class StationArchitectureTest {
         var topArea = 0.0
         var i = 0
         while (i + 2 < mesh.vertexCount) {
-            val o0 = i * MeshData.STRIDE; val o1 = (i + 1) * MeshData.STRIDE; val o2 = (i + 2) * MeshData.STRIDE
+            val o0 = i * MeshData.STRIDE
+            val o1 = (i + 1) * MeshData.STRIDE
+            val o2 = (i + 2) * MeshData.STRIDE
             if (mesh.data[o0 + 4] > 0.9f) {
-                val ax = mesh.data[o0].toDouble(); val az = mesh.data[o0 + 2].toDouble()
-                val bx = mesh.data[o1].toDouble(); val bz = mesh.data[o1 + 2].toDouble()
-                val cx = mesh.data[o2].toDouble(); val cz = mesh.data[o2 + 2].toDouble()
+                val ax = mesh.data[o0].toDouble()
+                val az = mesh.data[o0 + 2].toDouble()
+                val bx = mesh.data[o1].toDouble()
+                val bz = mesh.data[o1 + 2].toDouble()
+                val cx = mesh.data[o2].toDouble()
+                val cz = mesh.data[o2 + 2].toDouble()
                 topArea += abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) * 0.5
             }
             i += 3
@@ -515,37 +693,59 @@ class StationArchitectureTest {
 
     @Test
     fun escalatorChevronsSegmentedLiftsAndRouteMeshes() {
-        val levels = listOf(
-            Station3D.Level(-2.0, -9.0, "L-2"),
-            Station3D.Level(-1.0, -4.5, "L-1"),
-            Station3D.Level(0.0, 0.0, "L0"),
-        )
-        val connectors = listOf(
-            StationSolid.Connector(
-                kind = "escalator",
-                pts = listOf(StationSolid.P3(0.0, 0.0, -4.5), StationSolid.P3(8.0, 0.0, 0.0)),
-                width = 1.0, dir = "up", levels = listOf(-1.0, 0.0), steep = false, steps = null, xy = null, zs = emptyList(),
-            ),
-            StationSolid.Connector(
-                kind = "elevator", pts = emptyList(), width = 2.0, dir = null,
-                levels = listOf(-2.0, -1.0, 0.0), steep = false, steps = null, xy = XY(20.0, 10.0), zs = listOf(-9.0, -4.5, 0.0),
-            ),
-        )
-        val solid = emptySolid(levels, slabs = listOf(StationSolid.Slab(0.0, 0.0, listOf(rect(-5.0, -5.0, 30.0, 20.0)))), connectors = connectors)
+        val levels =
+            listOf(
+                Station3D.Level(-2.0, -9.0, "L-2"),
+                Station3D.Level(-1.0, -4.5, "L-1"),
+                Station3D.Level(0.0, 0.0, "L0"),
+            )
+        val connectors =
+            listOf(
+                StationSolid.Connector(
+                    kind = "escalator",
+                    pts = listOf(StationSolid.P3(0.0, 0.0, -4.5), StationSolid.P3(8.0, 0.0, 0.0)),
+                    width = 1.0,
+                    dir = "up",
+                    levels = listOf(-1.0, 0.0),
+                    steep = false,
+                    steps = null,
+                    xy = null,
+                    zs = emptyList(),
+                ),
+                StationSolid.Connector(
+                    kind = "elevator",
+                    pts = emptyList(),
+                    width = 2.0,
+                    dir = null,
+                    levels = listOf(-2.0, -1.0, 0.0),
+                    steep = false,
+                    steps = null,
+                    xy = XY(20.0, 10.0),
+                    zs = listOf(-9.0, -4.5, 0.0),
+                ),
+            )
+        val solid =
+            emptySolid(
+                levels,
+                slabs = listOf(StationSolid.Slab(0.0, 0.0, listOf(rect(-5.0, -5.0, 30.0, 20.0)))),
+                connectors = connectors,
+            )
         val model = emptyModel(levels)
         val scene = StationGeometry.build(solid, model, StationPalette.LIGHT, buildings = false)
         assertMeshInvariants(scene.main, "main")
         assertMeshInvariants(scene.over, "over")
         assertMeshInvariants(scene.pov, "pov")
 
-        // Multi-floor lift shaft has lower storey tagged (-2..-1) and upper storey tagged (-1..0), so focusing -1 lifts the upper storey
+        // Multi-floor lift shaft has lower storey tagged (-2..-1) and upper storey tagged (-1..0), so focusing -1 lifts
+        // the upper storey
         var hasLowerSeg = false
         var hasUpperSeg = false
         for (v in 0 until scene.over.vertexCount) {
             val o = v * MeshData.STRIDE
             val x = scene.over.data[o]
             if (x in 18.9f..21.1f) {
-                val lo = scene.over.data[o + 10]; val hi = scene.over.data[o + 11]
+                val lo = scene.over.data[o + 10]
+                val hi = scene.over.data[o + 11]
                 if (abs(lo - (-2f)) < 1e-3f && abs(hi - (-1f)) < 1e-3f) hasLowerSeg = true
                 if (abs(lo - (-1f)) < 1e-3f && abs(hi - 0f) < 1e-3f) hasUpperSeg = true
             }
@@ -554,13 +754,15 @@ class StationArchitectureTest {
 
         // Route mesh (tube + floorLine)
         val fModel = StationRouterTest.F
-        val r = StationRouter.route(
-            fModel,
-            Endpoint.Entrance("Station square"),
-            Endpoint.Stop(StopRef("0000001", "1")),
-            Prefs(day = StationRouterTest.DAY),
-        )!!
-        val tube = StationGeometry.routeMesh(fModel, r, StationPalette.LIGHT, step = 0, doneUpTo = 4.0, floorLine = false)
+        val r =
+            StationRouter.route(
+                fModel,
+                Endpoint.Entrance("Station square"),
+                Endpoint.Stop(StopRef("0000001", "1")),
+                Prefs(day = StationRouterTest.DAY),
+            )!!
+        val tube =
+            StationGeometry.routeMesh(fModel, r, StationPalette.LIGHT, step = 0, doneUpTo = 4.0, floorLine = false)
         // The default route and its destination share a colour. Use a unique one to isolate
         // the destination's vertices from the nearby stair and its arrowheads.
         val palette = StationPalette.LIGHT.copy(end = 0xFF31C8F9.toInt())
@@ -570,7 +772,8 @@ class StationArchitectureTest {
         assertTrue(countMat(tube, StationMat.CASE) > 0)
         assertTrue(countMat(tube, StationMat.GLOW) > 0)
 
-        // First-person arrival stays a flat floor disc (never a tall post blocking the eye), while overhead keeps its tall arrival pin
+        // First-person arrival stays a flat floor disc (never a tall post blocking the eye), while overhead keeps its
+        // tall arrival pin
         val endPt = r.points.last()
         val endZ = fModel.z(endPt.level)
         val endColor = palette.end
@@ -578,9 +781,10 @@ class StationArchitectureTest {
         for (v in 0 until tape.vertexCount) {
             val o = v * MeshData.STRIDE
             // A stair terminates at this stop. Its raised ribbon is not part of the arrival disc.
-            val isArrival = (0..2).all { c ->
-                abs(tape.data[o + 6 + c] * 255 - ((endColor ushr (16 - 8 * c)) and 255)) < 0.5f
-            }
+            val isArrival =
+                (0..2).all { c ->
+                    abs(tape.data[o + 6 + c] * 255 - ((endColor ushr (16 - 8 * c)) and 255)) < 0.5f
+                }
             if (isArrival && hypot(tape.data[o].toDouble() - endPt.x, tape.data[o + 2].toDouble() + endPt.y) < 0.7) {
                 assertTrue(tape.data[o + 1].toDouble() in (endZ + 0.01)..(endZ + 0.15))
                 maxPovEndY = maxOf(maxPovEndY, tape.data[o + 1].toDouble())
@@ -593,31 +797,44 @@ class StationArchitectureTest {
                 maxOverEndY = maxOf(maxOverEndY, tube.data[o + 1].toDouble())
             }
         }
-        assertTrue("POV arrival disc must remain flat near floor ($endZ), got $maxPovEndY", maxPovEndY in (endZ + 0.01)..(endZ + 0.15))
+        assertTrue(
+            "POV arrival disc must remain flat near floor ($endZ), got $maxPovEndY",
+            maxPovEndY in (endZ + 0.01)..(endZ + 0.15),
+        )
         assertTrue("Overhead route must keep tall arrival pin (>4 m), got $maxOverEndY", maxOverEndY > endZ + 4.0)
     }
 
     @Test
     fun bentUndergroundRampBuildsGroundedChuteSoffitsHandrailsAndTightFloorHole() {
-        val levels = listOf(
-            Station3D.Level(-1.0, -5.0, "Passage"),
-            Station3D.Level(0.0, 0.0, "Platforms"),
-        )
-        val slabs = listOf(
-            StationSolid.Slab(-1.0, -5.0, listOf(rect(-10.0, -10.0, 10.0, 10.0))),
-            StationSolid.Slab(0.0, 0.0, listOf(rect(-10.0, -10.0, 50.0, 20.0))),
-        )
+        val levels =
+            listOf(
+                Station3D.Level(-1.0, -5.0, "Passage"),
+                Station3D.Level(0.0, 0.0, "Platforms"),
+            )
+        val slabs =
+            listOf(
+                StationSolid.Slab(-1.0, -5.0, listOf(rect(-10.0, -10.0, 10.0, 10.0))),
+                StationSolid.Slab(0.0, 0.0, listOf(rect(-10.0, -10.0, 50.0, 20.0))),
+            )
         // Multi-segment bent underground-to-surface ramp matching Bern's dogleg geometry
-        val ramp = StationSolid.Connector(
-            kind = "ramp",
-            pts = listOf(
-                StationSolid.P3(0.0, 0.0, -5.0),
-                StationSolid.P3(10.0, 0.0, -3.6),
-                StationSolid.P3(18.0, 3.0, -2.5),
-                StationSolid.P3(36.0, 9.0, 0.0),
-            ),
-            width = 3.0, dir = null, levels = listOf(-1.0, 0.0), steep = false, steps = null, xy = null, zs = emptyList(),
-        )
+        val ramp =
+            StationSolid.Connector(
+                kind = "ramp",
+                pts =
+                    listOf(
+                        StationSolid.P3(0.0, 0.0, -5.0),
+                        StationSolid.P3(10.0, 0.0, -3.6),
+                        StationSolid.P3(18.0, 3.0, -2.5),
+                        StationSolid.P3(36.0, 9.0, 0.0),
+                    ),
+                width = 3.0,
+                dir = null,
+                levels = listOf(-1.0, 0.0),
+                steep = false,
+                steps = null,
+                xy = null,
+                zs = emptyList(),
+            )
         val solid = emptySolid(levels, slabs = slabs, connectors = listOf(ramp))
         val model = emptyModel(levels)
         val arch = StationArch(solid, model)
@@ -645,7 +862,8 @@ class StationArchitectureTest {
         assertTrue("Ramp must emit a solid underside soffit in main mesh", hasUnderside)
         assertTrue("Ramp must emit structural side fascias/kerbs in main mesh", hasSideFascia)
 
-        // POV chute retaining walls are cast concrete staying flush below the upper landing (<= -0.01 m) with handrails above
+        // POV chute retaining walls are cast concrete staying flush below the upper landing (<= -0.01 m) with handrails
+        // above
         var concreteVerts = 0
         var maxConcreteY = Double.NEGATIVE_INFINITY
         var maxHandrailY = Double.NEGATIVE_INFINITY
@@ -665,10 +883,17 @@ class StationArchitectureTest {
             }
         }
         assertTrue("Expected cast-concrete retaining cheek walls on underground ramp chute", concreteVerts >= 24)
-        assertTrue("Chute retaining walls must finish flush under upper slab (<= -0.01), got $maxConcreteY", maxConcreteY <= -0.01)
-        assertTrue("Ramp handrail should rise cleanly to ~0.96 m at upper landing, got $maxHandrailY", maxHandrailY in 0.85..1.05)
+        assertTrue(
+            "Chute retaining walls must finish flush under upper slab (<= -0.01), got $maxConcreteY",
+            maxConcreteY <= -0.01,
+        )
+        assertTrue(
+            "Ramp handrail should rise cleanly to ~0.96 m at upper landing, got $maxHandrailY",
+            maxHandrailY in 0.85..1.05,
+        )
 
-        // Upper slab (level 0) emits an underside concrete soffit at s.z - t; lowest basement slab (-1) omits unreachable soffit
+        // Upper slab (level 0) emits an underside concrete soffit at s.z - t; lowest basement slab (-1) omits
+        // unreachable soffit
         val soffits = scene.fills.filter { it.underside }
         assertEquals(1, soffits.size)
         assertEquals(StationMat.CONCRETE, soffits[0].mat)
@@ -701,9 +926,19 @@ class StationArchitectureTest {
         assertBalancedDelimiters(vs, "VERTEX")
         assertBalancedDelimiters(fs, "FRAGMENT")
 
-        // Strict GLSL ES 1.00 check: neither shader uses int variables or loops, so every standalone numeric literal must be a float
-        val codeOnly = (vs + "\n" + fs).lines().map { it.substringBefore("//") }.filter { !it.trimStart().startsWith("#") }.joinToString("\n")
-        val numbers = Regex("""(?<![A-Za-z_.\d])\d+(?:\.\d*)?(?:[eE][+-]?\d+)?(?![A-Za-z_.\d])""").findAll(codeOnly).map { it.value }.toList()
+        // Strict GLSL ES 1.00 check: neither shader uses int variables or loops, so every standalone numeric literal
+        // must be a float
+        val codeOnly =
+            (vs + "\n" + fs)
+                .lines()
+                .map { it.substringBefore("//") }
+                .filter { !it.trimStart().startsWith("#") }
+                .joinToString("\n")
+        val numbers =
+            Regex("""(?<![A-Za-z_.\d])\d+(?:\.\d*)?(?:[eE][+-]?\d+)?(?![A-Za-z_.\d])""")
+                .findAll(codeOnly)
+                .map { it.value }
+                .toList()
         assertTrue(numbers.isNotEmpty())
         for (lit in numbers) {
             assertTrue("Bare integer literal '$lit' in GLSL ES 1.00 shader", '.' in lit || 'e' in lit || 'E' in lit)
@@ -711,17 +946,28 @@ class StationArchitectureTest {
 
         // StationFrame equality & hashCode across all fields
         val cam = StationCamera(1.0, 2.0, 3.0, 40.0, 0.5, 0.7, 45.0)
-        val f1 = StationFrame(
-            camera = cam, stretch = 2.2f, focusLo = -1f, focusHi = 0f, buildings = true,
-            walker = doubleArrayOf(1.0, 2.0, 0.0), background = 0xFF112233.toInt(),
-            fogNear = 16f, fogFar = 90f, xray = floatArrayOf(1f, 2f, 3f), xrayRadius = 9f,
-            here = doubleArrayOf(4.0, 5.0, 0.0), walkerHeading = 1.2f,
-        )
-        val f2 = f1.copy(
-            walker = doubleArrayOf(1.0, 2.0, 0.0),
-            xray = floatArrayOf(1f, 2f, 3f),
-            here = doubleArrayOf(4.0, 5.0, 0.0),
-        )
+        val f1 =
+            StationFrame(
+                camera = cam,
+                stretch = 2.2f,
+                focusLo = -1f,
+                focusHi = 0f,
+                buildings = true,
+                walker = doubleArrayOf(1.0, 2.0, 0.0),
+                background = 0xFF112233.toInt(),
+                fogNear = 16f,
+                fogFar = 90f,
+                xray = floatArrayOf(1f, 2f, 3f),
+                xrayRadius = 9f,
+                here = doubleArrayOf(4.0, 5.0, 0.0),
+                walkerHeading = 1.2f,
+            )
+        val f2 =
+            f1.copy(
+                walker = doubleArrayOf(1.0, 2.0, 0.0),
+                xray = floatArrayOf(1f, 2f, 3f),
+                here = doubleArrayOf(4.0, 5.0, 0.0),
+            )
         assertEquals(f1, f2)
         assertEquals(f1.hashCode(), f2.hashCode())
         assertNotEquals(f1, f1.copy(xrayRadius = 0f))
@@ -779,34 +1025,52 @@ class StationArchitectureTest {
                 assertTrue(fl.fanFirst >= 0 && fl.fanCount >= 3 && fl.fanFirst + fl.fanCount <= fillVerts)
                 assertTrue(fl.holeFirst >= 0 && fl.holeCount >= 0 && fl.holeFirst + fl.holeCount <= fillVerts)
                 assertTrue(fl.coverFirst >= 0 && fl.coverFirst + 6 <= fillVerts)
-                    assertTrue(fl.y.isFinite())
+                assertTrue(fl.y.isFinite())
                 assertTrue(fl.mat in 0..9)
             }
 
             if (key == "bern") {
-                // Exact probe12 step-free route (platform 1/2 -> ramp down -> right turn into main underpass -> ramp up to platform 8)
-                val probeRoute = requireNotNull(
-                    StationRouter.route(
-                        model,
-                        Endpoint.Position(XY(-5.0, 18.0), 0.0),
-                        Endpoint.Stop(StopRef("8507000", "8")),
-                        Prefs(stepFree = true, day = "2026-12-17"),
-                    ),
-                )
-                val underStepIdx = probeRoute.steps.indexOfFirst {
-                    it.kind == StepKind.WALK && abs(it.level - (-1.0)) < 0.2 && it.turn == StationRouter.Turn.RIGHT
-                }
+                // Exact probe12 step-free route (platform 1/2 -> ramp down -> right turn into main underpass -> ramp up
+                // to platform 8)
+                val probeRoute =
+                    requireNotNull(
+                        StationRouter.route(
+                            model,
+                            Endpoint.Position(XY(-5.0, 18.0), 0.0),
+                            Endpoint.Stop(StopRef("8507000", "8")),
+                            Prefs(stepFree = true, day = "2026-12-17"),
+                        ),
+                    )
+                val underStepIdx =
+                    probeRoute.steps.indexOfFirst {
+                        it.kind == StepKind.WALK && abs(it.level - (-1.0)) < 0.2 && it.turn == StationRouter.Turn.RIGHT
+                    }
                 assertTrue("Expected Bern level -1 right-turn walk step", underStepIdx > 0)
                 val arch = StationArch(solid, model, probeRoute)
                 val way = requireNotNull(StationFirstPersonWay.build(arch, probeRoute))
                 val d0 = probeRoute.dists[probeRoute.steps[underStepIdx].from]
                 val jump = StationFirstPerson.jumpAlong(probeRoute, underStepIdx, way)
-                assertTrue("Bern underpass jump ($jump) should step out of ramp pocket ($d0)", jump > d0 + 1.0 && jump <= d0 + 3.41)
+                assertTrue(
+                    "Bern underpass jump ($jump) should step out of ramp pocket ($d0)",
+                    jump > d0 + 1.0 && jump <= d0 + 3.41,
+                )
                 val eyePt = way.pointAt(jump)
                 val turnTarget = way.pointAt(jump + 12.0)
                 assertTrue(arch.walkable(-1.0, eyePt.x, eyePt.y))
-                assertFalse("Bern right turn into main underpass must be unobstructed after jump", arch.wallBetween(eyePt.x, eyePt.y, turnTarget.x, turnTarget.y, -1.0))
-                val povTape = StationGeometry.routeMesh(model, probeRoute, StationPalette.LIGHT, underStepIdx, jump, floorLine = true, way = way)
+                assertFalse(
+                    "Bern right turn into main underpass must be unobstructed after jump",
+                    arch.wallBetween(eyePt.x, eyePt.y, turnTarget.x, turnTarget.y, -1.0),
+                )
+                val povTape =
+                    StationGeometry.routeMesh(
+                        model,
+                        probeRoute,
+                        StationPalette.LIGHT,
+                        underStepIdx,
+                        jump,
+                        floorLine = true,
+                        way = way,
+                    )
                 assertMeshInvariants(povTape, "bern.probe12.floorLine")
             }
         }
@@ -823,7 +1087,9 @@ class StationArchitectureTest {
             for (k in 0 until MeshData.STRIDE) {
                 assertTrue("$label vertex $i float $k not finite", d[o + k].isFinite())
             }
-            val nx = d[o + 3].toDouble(); val ny = d[o + 4].toDouble(); val nz = d[o + 5].toDouble()
+            val nx = d[o + 3].toDouble()
+            val ny = d[o + 4].toDouble()
+            val nz = d[o + 5].toDouble()
             val nl = sqrt(nx * nx + ny * ny + nz * nz)
             assertEquals("$label vertex $i normal unit length", 1.0, nl, 1e-2)
             for (c in 6..9) assertTrue("$label vertex $i rgba[$c] out of [0,1]", d[o + c] in -1e-4f..1.0001f)
@@ -839,9 +1105,15 @@ class StationArchitectureTest {
         for (ch in src) {
             when (ch) {
                 '{' -> braces++
-                '}' -> { braces--; assertTrue("$name extra '}'", braces >= 0) }
+                '}' -> {
+                    braces--
+                    assertTrue("$name extra '}'", braces >= 0)
+                }
                 '(' -> parens++
-                ')' -> { parens--; assertTrue("$name extra ')'", parens >= 0) }
+                ')' -> {
+                    parens--
+                    assertTrue("$name extra ')'", parens >= 0)
+                }
             }
         }
         assertEquals("$name unbalanced '{}'", 0, braces)

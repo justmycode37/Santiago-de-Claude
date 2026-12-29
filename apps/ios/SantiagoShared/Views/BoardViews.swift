@@ -23,7 +23,14 @@ nonisolated struct BoardShown: Hashable, Sendable {
     /// From this age on (s) the times say as of when they are.
     static let freshS = 900.0
 
-    init(stop: OutsideStop?, board: KeptBoard?, words: OutsideWords, now: Date, isPrivate: Bool = false, isRightToLeft: Bool = false) {
+    init(
+        stop: OutsideStop?,
+        board: KeptBoard?,
+        words: OutsideWords,
+        now: Date,
+        isPrivate: Bool = false,
+        isRightToLeft: Bool = false
+    ) {
         self.words = words
         self.isPrivate = isPrivate && stop != nil
         self.isRightToLeft = isRightToLeft
@@ -46,8 +53,10 @@ nonisolated struct BoardShown: Hashable, Sendable {
     }
 }
 
-private extension OutsideDeparture {
-    func badge(_ w: OutsideWords) -> TripNow.Badge { TripNow.Badge(line, word: w.mode(line.mode)) }
+extension OutsideDeparture {
+    func badge(_ w: OutsideWords) -> TripNow.Badge {
+        TripNow.Badge(line, word: w.mode(line.mode))
+    }
 }
 
 /// "+3", "Cancelled": in red where there is colour, and always in words.
@@ -58,7 +67,10 @@ private struct BoardNews: View {
     @Environment(\.layoutDirection) private var direction
     var body: some View {
         if departure.cancelled { Text(verbatim: words.cancelled).foregroundStyle(ink.alert).lineLimit(1).fixedSize() }
-        else if departure.late > 0 { Text(verbatim: SignedNumber.text(departure.late, isRightToLeft: direction == .rightToLeft)).monospacedDigit().foregroundStyle(ink.alert).fixedSize() }
+        else if departure.late > 0 { Text(verbatim: SignedNumber.text(
+            departure.late,
+            isRightToLeft: direction == .rightToLeft
+        )).monospacedDigit().foregroundStyle(ink.alert).fixedSize() }
     }
 }
 
@@ -76,13 +88,25 @@ struct BoardRow: View {
     var body: some View {
         let d = departure
         HStack(spacing: 8) {
-            TripBadge(badge: d.badge(words), isCompact: !isFirst).opacity(d.cancelled ? 0.5 : 1).frame(minWidth: badge, alignment: .leading)
-            FittedLine(text: d.to, size: isFirst ? 16 : 15, weight: isFirst ? .semibold : .regular).foregroundStyle(isFirst ? ink.ink : ink.quiet).frame(maxWidth: .infinity, alignment: .leading)
+            TripBadge(badge: d.badge(words), isCompact: !isFirst).opacity(d.cancelled ? 0.5 : 1).frame(
+                minWidth: badge,
+                alignment: .leading
+            )
+            FittedLine(text: d.to, size: isFirst ? 16 : 15, weight: isFirst ? .semibold : .regular)
+                .foregroundStyle(isFirst ? ink.ink : ink.quiet).frame(
+                    maxWidth: .infinity,
+                    alignment: .leading
+                )
             BoardNews(departure: d, words: words).fontWeight(.semibold)
-            Text(verbatim: d.time).monospacedDigit().strikethrough(d.cancelled).foregroundStyle(isFirst ? ink.ink : ink.quiet).fixedSize()
+            Text(verbatim: d.time).monospacedDigit().strikethrough(d.cancelled)
+                .foregroundStyle(isFirst ? ink.ink : ink.quiet).fixedSize()
             if let p = d.platform {
                 Group {
-                    if isFirst || d.planned != nil { TripSign(sign: p, size: p.count > 2 ? sign * 0.8 : sign, isChanged: d.planned != nil) } else { Text(verbatim: p).monospacedDigit().foregroundStyle(ink.quiet).fixedSize() }
+                    if isFirst || d.planned != nil { TripSign(
+                        sign: p,
+                        size: p.count > 2 ? sign * 0.8 : sign,
+                        isChanged: d.planned != nil
+                    ) } else { Text(verbatim: p).monospacedDigit().foregroundStyle(ink.quiet).fixedSize() }
                 }
                 .frame(minWidth: platform)
             }
@@ -100,30 +124,30 @@ struct BoardSmall: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            FittedName(name: shown.name, size: WidgetSize.place).foregroundStyle(ink.ink).widgetAccentable().privacySensitive(shown.isPrivate)
+            FittedName(name: shown.name, size: WidgetSize.place).foregroundStyle(ink.ink).widgetAccentable()
+                .privacySensitive(shown.isPrivate)
             Spacer(minLength: 4)
             if let d = shown.first {
                 VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
+                    ClockAndSign(sign: d.platform, isChanged: d.planned != nil) {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            WidgetClock(until: d.date, words: shown.words, size: WidgetSize.clock).foregroundStyle(ink.ink)
+                            WidgetClock(until: d.date, words: shown.words, size: WidgetSize.clock)
+                                .foregroundStyle(ink.ink)
                             BoardNews(departure: d, words: shown.words).font(.subheadline.weight(.semibold))
                         }
-                        Spacer(minLength: 0)
-                        if let p = d.platform { TripSign(sign: p, size: p.count > 2 ? 18 : 24, isChanged: d.planned != nil) }
                     }
                     .frame(height: WidgetSize.clock * 1.12)
-                    HStack(spacing: 7) {
-                        TripBadge(badge: d.badge(shown.words))
-                        FittedLine(text: d.to, size: 16, isTall: true).foregroundStyle(ink.ink)
-                    }
+                    BoardGoes(badge: d.badge(shown.words), to: d.to)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(verbatim: d.spoken(shown.words)))
                 foot.font(.footnote).foregroundStyle(ink.quiet).padding(.top, 6)
             } else if let empty = shown.empty { WidgetSays(text: empty) } else if let d = shown.rows.first {
                 // (none of those that are known runs)
-                HStack(spacing: 7) { TripBadge(badge: d.badge(shown.words)); Text(verbatim: d.time).monospacedDigit().strikethrough().foregroundStyle(ink.quiet) }.font(.callout)
+                HStack(spacing: 7) {
+                    TripBadge(badge: d.badge(shown.words)); Text(verbatim: d.time).monospacedDigit().strikethrough()
+                        .foregroundStyle(ink.quiet)
+                }.font(.callout)
                 BoardNews(departure: d, words: shown.words).font(.callout.weight(.semibold)).padding(.top, 5)
             }
         }
@@ -131,11 +155,27 @@ struct BoardSmall: View {
     }
 
     @ViewBuilder private var foot: some View {
-        if shown.isOld { ViewThatFits(in: .horizontal) { Text(verbatim: shown.status).fixedSize(); Text(verbatim: shown.asOf).minimumScaleFactor(0.8) }.lineLimit(1) } else {
+        if shown
+            .isOld
+        {
+            ViewThatFits(in: .horizontal) {
+                Text(verbatim: shown.status).fixedSize(); Text(verbatim: shown.asOf).minimumScaleFactor(0.8)
+            }.lineLimit(1)
+        } else {
             let next = Array(shown.others.prefix(2))
             ViewThatFits(in: .horizontal) {
                 if next.count > 1 { HStack(spacing: 9) { short(next[0]); short(next[1]) } }
-                if let one = next.first { HStack(spacing: 5) { short(one); if one.cancelled { Text(verbatim: shown.words.cancelled).foregroundStyle(ink.alert).lineLimit(1).fixedSize() } } }
+                if let one = next
+                    .first
+                {
+                    HStack(spacing: 5) {
+                        short(one); if one
+                            .cancelled
+                        {
+                            Text(verbatim: shown.words.cancelled).foregroundStyle(ink.alert).lineLimit(1).fixedSize()
+                        }
+                    }
+                }
                 if let one = next.first { short(one) }
             }
         }
@@ -147,6 +187,36 @@ struct BoardSmall: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: d.spoken(shown.words)))
+    }
+}
+
+/// "S15 Rapperswil" in the small one. With large letters, where the name would have to be much smaller than its line, the line gives way first.
+struct BoardGoes: View {
+    let badge: TripNow.Badge, to: String
+    @Environment(\.tripInk) private var ink
+    @Environment(\.dynamicTypeSize) private var letters
+    @ScaledMetric(relativeTo: .subheadline) private var scale = 1.0
+
+    var body: some View {
+        if letters <= .xLarge { row(isCompact: false) } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 7) {
+                    TripBadge(badge: badge)
+                    Text(verbatim: to).font(.system(size: 16 * 0.86 * scale)).lineLimit(1).fixedSize().hidden()
+                }
+                // (that it fits is asked with the name as small as it may be; it is drawn as large as the room allows)
+                .hidden().frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .leading) { row(isCompact: false) }
+                row(isCompact: true)
+            }
+        }
+    }
+
+    private func row(isCompact: Bool) -> some View {
+        HStack(spacing: isCompact ? 5 : 7) {
+            TripBadge(badge: badge, isCompact: isCompact)
+            FittedLine(text: to, size: 16, isTall: true).foregroundStyle(ink.ink)
+        }
     }
 }
 
@@ -164,8 +234,17 @@ struct BoardWide: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                FittedName(name: shown.name, size: WidgetSize.wide).foregroundStyle(ink.ink).widgetAccentable().privacySensitive(shown.isPrivate).frame(maxWidth: .infinity, alignment: .leading)
-                if let d = shown.first { WidgetClock(until: d.date, words: shown.words, size: WidgetSize.wide).foregroundStyle(ink.ink).layoutPriority(1) }
+                FittedName(name: shown.name, size: WidgetSize.wide).foregroundStyle(ink.ink).widgetAccentable()
+                    .privacySensitive(shown.isPrivate).frame(
+                        maxWidth: .infinity,
+                        alignment: .leading
+                    )
+                if let d = shown
+                    .first
+                {
+                    WidgetClock(until: d.date, words: shown.words, size: WidgetSize.wide).foregroundStyle(ink.ink)
+                        .layoutPriority(1)
+                }
             }
             .frame(minHeight: WidgetSize.wide * 1.25)
             if let empty = shown.empty { WidgetSays(text: empty).padding(.top, 6); Spacer(minLength: 0) } else {
@@ -173,9 +252,16 @@ struct BoardWide: View {
                 GeometryReader { g in
                     // (Counted, not tried out with `ViewThatFits`: iOS has all pictures of a widget drawn within a minute, and drawing every number of rows for each took that long,
                     // which left it empty. A departure cut in half is left out.)
-                    let others = shown.others, foot = shown.isOld ? foot + gap : 0, n = min(most, others.count, max(0, Int((g.size.height - 2 - foot) / (row + gap)))), left = g.size.height - Double(n) * (row + gap) - foot
+                    let others = shown.others, foot = shown.isOld ? foot + gap : 0, n = min(
+                        most,
+                        others.count,
+                        max(0, Int((g.size.height - 2 - foot) / (row + gap)))
+                    ), left = g.size.height - Double(n) * (row + gap) - foot
                     VStack(spacing: 0) {
-                        ForEach(Array(others.prefix(n).enumerated()), id: \.offset) { _, d in BoardRow(departure: d, words: shown.words).frame(height: row).padding(.top, gap) }
+                        ForEach(Array(others.prefix(n).enumerated()), id: \.offset) { _, d in BoardRow(
+                            departure: d,
+                            words: shown.words
+                        ).frame(height: row).padding(.top, gap) }
                         if shown.isOld { age.frame(height: self.foot).padding(.top, gap) }
                     }
                     .padding(.top, min(12, max(0, left)))
@@ -193,10 +279,15 @@ struct BoardWide: View {
             Spacer(minLength: 0)
             if shown.link != nil {
                 // (44 pt to tap, without the row growing for it)
-                Button(intent: RefreshBoardIntent()) { Image(systemName: "arrow.clockwise").fontWeight(.medium).foregroundStyle(ink.accent).frame(width: 44, height: 44).contentShape(Rectangle()) }
-                    .buttonStyle(.plain)
-                    .padding(-14)
-                    .accessibilityLabel(Text(verbatim: shown.words.refresh))
+                Button(intent: RefreshBoardIntent()) {
+                    Image(systemName: "arrow.clockwise").fontWeight(.medium).foregroundStyle(ink.accent).frame(
+                        width: 44,
+                        height: 44
+                    ).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(-14)
+                .accessibilityLabel(Text(verbatim: shown.words.refresh))
             }
         }
         .font(.footnote)
@@ -211,7 +302,8 @@ struct BoardCircle: View {
         if let d = shown.first {
             LockCircle(until: d.date, label: d.line.label, words: shown.words)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: shown.isPrivate && hidden.contains(.privacy) ? d.spoken(shown.words) : "\(shown.name), \(d.spoken(shown.words))"))
+                .accessibilityLabel(Text(verbatim: shown.isPrivate && hidden.contains(.privacy) ? d
+                        .spoken(shown.words) : "\(shown.name), \(d.spoken(shown.words))"))
         } else {
             Image(systemName: "tram").font(.title3).accessibilityLabel(Text(verbatim: shown.empty ?? shown.name))
         }
@@ -229,7 +321,8 @@ struct LockCircle: View {
         let isFar = until.timeIntervalSince(shownAt ?? .now) >= TripNow.countsS
         VStack(spacing: isFar ? 1 : -1) {
             WidgetClock(until: until, words: words, size: isFar ? 17 : 21).fixedSize()
-            Text(verbatim: label).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6).widgetAccentable()
+            Text(verbatim: label).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
+                .widgetAccentable()
         }
         .padding(.horizontal, 5)
     }
@@ -241,12 +334,22 @@ struct BoardRectangle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                FittedName(name: shown.name, size: 17, isOneLine: true).widgetAccentable().privacySensitive(shown.isPrivate).frame(maxWidth: .infinity, alignment: .leading)
+                FittedName(name: shown.name, size: 17, isOneLine: true).widgetAccentable()
+                    .privacySensitive(shown.isPrivate).frame(
+                        maxWidth: .infinity,
+                        alignment: .leading
+                    )
                 if let d = shown.first { WidgetClock(until: d.date, words: shown.words, size: 17) }
             }
-            if let empty = shown.empty { Text(verbatim: empty).font(.footnote).foregroundStyle(ink.quiet).lineLimit(3).minimumScaleFactor(0.75) } else {
+            if let empty = shown
+                .empty
+            {
+                Text(verbatim: empty).font(.footnote).foregroundStyle(ink.quiet).lineLimit(3).minimumScaleFactor(0.75)
+            } else {
                 let rows = [shown.first].compactMap(\.self) + shown.others
-                ForEach(Array(rows.prefix(2).enumerated()), id: \.offset) { i, d in row(d).foregroundStyle(i == 0 ? ink.ink : ink.quiet) }
+                ForEach(Array(rows.prefix(2).enumerated()), id: \.offset) { i, d in
+                    row(d).foregroundStyle(i == 0 ? ink.ink : ink.quiet)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -256,7 +359,8 @@ struct BoardRectangle: View {
         HStack(spacing: 5) {
             Text(verbatim: d.line.label).fontWeight(.bold).fixedSize()
             Text(verbatim: d.time).monospacedDigit().strikethrough(d.cancelled).fixedSize()
-            if d.cancelled { Text(verbatim: shown.words.cancelled).lineLimit(1) } else { FittedLine(text: d.to, size: 13) }
+            if d.cancelled { Text(verbatim: shown.words.cancelled).lineLimit(1) }
+            else { FittedLine(text: d.to, size: 13, grows: false) }
             Spacer(minLength: 0)
             BoardNews(departure: d, words: shown.words).opacity(d.cancelled ? 0 : 1).frame(width: d.cancelled ? 0 : nil)
             if let p = d.platform, !d.cancelled { TripSign(sign: p, size: 11, isChanged: d.planned != nil) }
@@ -271,8 +375,11 @@ struct BoardRectangle: View {
 struct BoardLine: View {
     let shown: BoardShown
     var body: some View {
-        if let d = shown.first { Label { Text(verbatim: "\(d.line.label) \(d.time) \(d.to)") } icon: { Image(systemName: "tram") } }
-        else { Label { Text(verbatim: shown.name).privacySensitive(shown.isPrivate) } icon: { Image(systemName: "tram") } }
+        if let d = shown
+            .first { Label { Text(verbatim: "\(d.line.label) \(d.time) \(d.to)") } icon: { Image(systemName: "tram") } }
+        else {
+            Label { Text(verbatim: shown.name).privacySensitive(shown.isPrivate) } icon: { Image(systemName: "tram") }
+        }
     }
 }
 
@@ -288,7 +395,10 @@ struct BoardSnippet: View {
             }
             if let empty = shown.empty { Text(verbatim: empty).foregroundStyle(Palette.small) }
             if let d = shown.first { BoardRow(departure: d, words: shown.words, isFirst: true) }
-            ForEach(Array(shown.others.prefix(4).enumerated()), id: \.offset) { _, d in BoardRow(departure: d, words: shown.words) }
+            ForEach(Array(shown.others.prefix(4).enumerated()), id: \.offset) { _, d in BoardRow(
+                departure: d,
+                words: shown.words
+            ) }
             Text(verbatim: shown.status).font(.footnote).foregroundStyle(Palette.small)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -300,16 +410,58 @@ struct BoardSnippet: View {
 nonisolated extension BoardShown {
     /// A board for the widget gallery and the pictures: Uster, from now on.
     static func sample(now: Date, words: OutsideWords, isOffline: Bool = false) -> BoardShown {
-        func d(_ min: Double, _ cat: String, _ n: String, _ to: String, _ p: String?, late: Double = 0, planned: String? = nil, off: Bool = false) -> OutsideDeparture {
+        func d(
+            _ min: Double,
+            _ cat: String,
+            _ n: String,
+            _ to: String,
+            _ p: String?,
+            late: Double = 0,
+            planned: String? = nil,
+            off: Bool = false
+        ) -> OutsideDeparture {
             let t = now.timeIntervalSince1970 + min * 60 + 20
-            return OutsideDeparture(dep: UInt32(t + late * 60), aimed: UInt32(t), live: true, cancelled: off, category: cat, number: n, operator: "SBB", to: to, platform: p, planned: planned, kind: .platform)
+            return OutsideDeparture(
+                dep: UInt32(t + late * 60),
+                aimed: UInt32(t),
+                live: true,
+                cancelled: off,
+                category: cat,
+                number: n,
+                operator: "SBB",
+                to: to,
+                platform: p,
+                planned: planned,
+                kind: .platform
+            )
         }
         let all = [
-            d(4, "S", "15", "Rapperswil", "2"), d(7, "S", "5", "Zug", "3", late: 3), d(12, "S", "9", "Schaffhausen", "4", planned: "2"), d(17, "S", "14", "Hinwil", "1", off: true),
-            d(19, "S", "15", "Niederweningen", "3"), d(26, "S", "5", "Pfäffikon SZ", "2"), d(31, "S", "9", "Uster", "4"), d(34, "S", "15", "Rapperswil", "2"), d(39, "S", "14", "Affoltern am Albis", "3"),
+            d(4, "S", "15", "Rapperswil", "2"), d(7, "S", "5", "Zug", "3", late: 3), d(
+                12,
+                "S",
+                "9",
+                "Schaffhausen",
+                "4",
+                planned: "2"
+            ), d(17, "S", "14", "Hinwil", "1", off: true),
+            d(19, "S", "15", "Niederweningen", "3"), d(26, "S", "5", "Pfäffikon SZ", "2"),
+            d(31, "S", "9", "Uster", "4"),
+            d(
+                34,
+                "S",
+                "15",
+                "Rapperswil",
+                "2"
+            ), d(39, "S", "14", "Affoltern am Albis", "3"),
             d(46, "S", "5", "Zug", "3"), d(49, "S", "15", "Niederweningen", "3"), d(56, "S", "9", "Schaffhausen", "2"),
         ]
-        let board = KeptBoard(departures: all, at: now.addingTimeInterval(isOffline ? -1500 : 0), tried: now, fails: isOffline ? 2 : 0, isOffline: isOffline)
+        let board = KeptBoard(
+            departures: all,
+            at: now.addingTimeInterval(isOffline ? -1500 : 0),
+            tried: now,
+            fails: isOffline ? 2 : 0,
+            isOffline: isOffline
+        )
         return BoardShown(stop: OutsideStop(uic: "8503125", name: "Uster"), board: board, words: words, now: now)
     }
 }

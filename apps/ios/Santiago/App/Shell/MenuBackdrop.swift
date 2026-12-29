@@ -4,7 +4,9 @@ import SwiftUI
 /// the side it comes from, as far as the words reach. (Not a blur of the page itself: glass in what SwiftUI blurs falls into hard boxes.)
 struct MenuBackdrop: View {
     let menu: MenuState
-    var body: some View { MenuVeilView(progress: menu.progress, words: menu.words, top: menu.wordsTop).ignoresSafeArea() }
+    var body: some View {
+        MenuVeilView(progress: menu.progress, words: menu.words, top: menu.wordsTop).ignoresSafeArea()
+    }
 }
 
 /// (animatable: the blur is UIKit's and has to be told every step of the way)
@@ -16,7 +18,13 @@ private struct MenuVeilView: View, Animatable {
     @Environment(\.layoutDirection) private var direction
     var animatableData: CGFloat { get { progress } set { progress = newValue } }
 
-    var body: some View { Blur(parts: MenuVeil.parts(progress), words: words, top: top, isDark: scheme == .dark, isMirrored: direction == .rightToLeft) }
+    var body: some View { Blur(
+        parts: MenuVeil.parts(progress),
+        words: words,
+        top: top,
+        isDark: scheme == .dark,
+        isMirrored: direction == .rightToLeft
+    ) }
 
     private struct Blur: UIViewRepresentable {
         let parts: (soft: Double, deep: Double)
@@ -24,13 +32,19 @@ private struct MenuVeilView: View, Animatable {
         let top: CGFloat
         let isDark: Bool, isMirrored: Bool
 
-        func makeUIView(context: Context) -> MenuBlurView { MenuBlurView() }
+        func makeUIView(context: Context) -> MenuBlurView {
+            MenuBlurView()
+        }
         func updateUIView(_ view: MenuBlurView, context: Context) {
             view.overrideUserInterfaceStyle = isDark ? .dark : .light
             view.show(soft: parts.soft, deep: parts.deep)
             (view.words, view.top, view.isMirrored) = (words, top, isMirrored)
         }
-        func sizeThatFits(_ proposal: ProposedViewSize, uiView: MenuBlurView, context: Context) -> CGSize? { proposal.replacingUnspecifiedDimensions() }
+        func sizeThatFits(_ proposal: ProposedViewSize, uiView: MenuBlurView,
+                          context: Context) -> CGSize?
+        {
+            proposal.replacingUnspecifiedDimensions()
+        }
     }
 }
 
@@ -59,9 +73,13 @@ final class MenuBlurView: UIView {
         }
     }
 
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required init?(coder: NSCoder) {
+        fatalError()
+    }
 
-    private func reshape() { (isShaped, _) = (false, setNeedsLayout()) }
+    private func reshape() {
+        (isShaped, _) = (false, setNeedsLayout())
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -77,19 +95,39 @@ final class MenuBlurView: UIView {
     private func makeShape() {
         guard !words.isEmpty, bounds.width > 0 else { return }
         isShaped = true
-        let lines = words.values.map { r in isMirrored ? CGRect(x: bounds.width - r.maxX, y: r.minY, width: r.width, height: r.height) : r }
+        let lines = words.values.map { r in isMirrored ? CGRect(
+            x: bounds.width - r.maxX,
+            y: r.minY,
+            width: r.width,
+            height: r.height
+        ) : r }
         // (a screen more above and below: it goes with the words when the list is scrolled)
         let all = lines.reduce(CGRect.null) { $0.union($1) }
         area = CGRect(x: 0, y: all.minY - bounds.height, width: bounds.width, height: all.height + 2 * bounds.height)
         let masks = MenuVeil.masks(in: area, words: lines, isMirrored: isMirrored)
-        for (shape, bytes) in zip(shapes, masks.bytes) { shape.layer.contents = Self.image(bytes, masks.width, masks.height) }
+        for (shape, bytes) in zip(shapes, masks.bytes) { shape.layer.contents = Self.image(
+            bytes,
+            masks.width,
+            masks.height
+        ) }
     }
 
     private static func image(_ bytes: [UInt8], _ width: Int, _ height: Int) -> CGImage? {
         let pixels = Data(bytes.flatMap { [$0, $0, $0, $0] }) // (white, times how much of it there is)
         return CGDataProvider(data: pixels as CFData).flatMap {
-            CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
-                    bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: $0, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+            CGImage(
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bitsPerPixel: 32,
+                bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                provider: $0,
+                decode: nil,
+                shouldInterpolate: true,
+                intent: .defaultIntent
+            )
         }
     }
 }

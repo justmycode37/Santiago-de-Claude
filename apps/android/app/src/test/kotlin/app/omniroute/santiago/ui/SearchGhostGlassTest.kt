@@ -71,16 +71,15 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * What is left of Search's results over a map that really drew their glass. The real Search stands over a map of black
  * and white lines. This map draws glass for the surfaces that registered, tells the registry so, and stops the moment
- * one leaves, as GL does on an idle phone; [late], as under load, it goes on showing them. A map that only is not
- * there (LocalInspectionMode) never makes a surface live, and then the card has its whole veil all along. Picking a
- * home keeps the card small enough for glass. One pixel is one dp.
+ * one leaves, as GL does on an idle phone; [late], as under load, it goes on showing them. A map that only is not there
+ * (LocalInspectionMode) never makes a surface live, and then the card has its whole veil all along. Picking a home
+ * keeps the card small enough for glass. One pixel is one dp.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SearchGhostGlassTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -184,12 +183,13 @@ class SearchGhostGlassTest {
         for (slab in slabs.values) inset(slab.left, slab.top, size.width - slab.right, size.height - slab.bottom) {
             drawRoundRect(Color(0xFF808080), cornerRadius = CornerRadius(18f))
             GlassVeilPainter(
-                size = slab.size,
-                density = density,
-                radius = 18.dp,
-                spec = LiquidGlassTokens.specFor(GlassKind.CARD, opaqueBackdrop = false, style),
-                dense = LiquidGlassTokens.specFor(GlassKind.CARD, opaqueBackdrop = true, style),
-            ).draw(this, level = 1f, thickness = 0f, shadow = true, press = 0f)
+                    size = slab.size,
+                    density = density,
+                    radius = 18.dp,
+                    spec = LiquidGlassTokens.specFor(GlassKind.CARD, opaqueBackdrop = false, style),
+                    dense = LiquidGlassTokens.specFor(GlassKind.CARD, opaqueBackdrop = true, style),
+                )
+                .draw(this, level = 1f, thickness = 0f, shadow = true, press = 0f)
         }
     }
 
@@ -198,10 +198,11 @@ class SearchGhostGlassTest {
         ui.runOnUiThread {
             slabs = glass.registered.associate { it.id to Rect(it.left, it.top, it.right, it.bottom) }
             glass.showLive(slabs.keys)
-            if (late) for (entry in glass.registered) {
-                entry.hold()
-                lingering += entry
-            }
+            if (late)
+                for (entry in glass.registered) {
+                    entry.hold()
+                    lingering += entry
+                }
         }
         ui.waitForIdle()
         val card = glass.registered.single()
@@ -239,7 +240,8 @@ class SearchGhostGlassTest {
     }
 
     /** Where the card rests. Its place is still known when it is gone. */
-    private val card get() = requireNotNull(shell.pane)
+    private val card
+        get() = requireNotNull(shell.pane)
 
     private fun Bitmap.card() = part(card.left, card.top, card.right, card.bottom)
 
@@ -272,7 +274,11 @@ class SearchGhostGlassTest {
 
     private fun assertPictureKept(what: String) {
         assertTrue("$what: the results were recorded", shell.panePicture.filled)
-        assertEquals("$what: in their own size", IntSize(card.width.roundToInt(), card.height.roundToInt()), shell.panePicture.layer.size)
+        assertEquals(
+            "$what: in their own size",
+            IntSize(card.width.roundToInt(), card.height.roundToInt()),
+            shell.panePicture.layer.size,
+        )
         assertTrue("$what: the header was recorded", shell.headerPicture.filled)
     }
 
@@ -283,11 +289,12 @@ class SearchGhostGlassTest {
     /** Share of the pixels that are not the same to the eye. */
     private fun differing(a: IntArray, b: IntArray): Float {
         assertEquals(a.size, b.size)
-        val off = a.indices.count { i ->
-            val p = levels(a[i])
-            val q = levels(b[i])
-            p.indices.any { abs(p[it] - q[it]) > 6 }
-        }
+        val off =
+            a.indices.count { i ->
+                val p = levels(a[i])
+                val q = levels(b[i])
+                p.indices.any { abs(p[it] - q[it]) > 6 }
+            }
         return off.toFloat() / a.size
     }
 
@@ -354,18 +361,19 @@ class SearchGhostGlassTest {
         assertPictureKept("${look.name}, resting")
         ui.mainClock.autoAdvance = false
         ui.runOnIdle { model.back() }
-        val film = List(10) { i ->
-            frame()
-            shot().also {
-                val what = "${look.name}, frame $i"
-                val ink = paneInk(shell.paneProgress)
-                if (ink > 0.9f) assertCardShown(what, it) else assertMapUntouchedBeyond(what, it)
-                if (ink > 0.25f) {
-                    val inside = differing(bareMap(it).card(), it.card())
-                    assertTrue("$what: only ${inside * 100} % of the card show at $ink", inside > 0.4f)
+        val film =
+            List(10) { i ->
+                frame()
+                shot().also {
+                    val what = "${look.name}, frame $i"
+                    val ink = paneInk(shell.paneProgress)
+                    if (ink > 0.9f) assertCardShown(what, it) else assertMapUntouchedBeyond(what, it)
+                    if (ink > 0.25f) {
+                        val inside = differing(bareMap(it).card(), it.card())
+                        assertTrue("$what: only ${inside * 100} % of the card show at $ink", inside > 0.4f)
+                    }
                 }
             }
-        }
         assertTrue("${look.name}: the card was seen on its way (${shell.progress})", shell.progress in 0.05f..0.6f)
         return film
     }
@@ -387,7 +395,12 @@ class SearchGhostGlassTest {
                 assertEquals("${look.name}: nor the memory of the $part", IntSize(1, 1), picture.layer.size)
             }
             val rest = shot()
-            assertEquals("${look.name}: only the map is left", 0f, differing(bareMap(rest).part(0f, 0f, 1e4f, 1e4f), rest.part(0f, 0f, 1e4f, 1e4f)), 0f)
+            assertEquals(
+                "${look.name}: only the map is left",
+                0f,
+                differing(bareMap(rest).part(0f, 0f, 1e4f, 1e4f), rest.part(0f, 0f, 1e4f, 1e4f)),
+                0f,
+            )
         }
     }
 
@@ -488,7 +501,12 @@ class SearchGhostGlassTest {
             assertFalse("${look.name}: and then the card goes", shell.visible)
             assertFalse(shell.panePicture.filled)
             val rest = shot()
-            assertEquals("${look.name}: only the map is left", 0f, differing(bareMap(rest).part(0f, 0f, 1e4f, 1e4f), rest.part(0f, 0f, 1e4f, 1e4f)), 0f)
+            assertEquals(
+                "${look.name}: only the map is left",
+                0f,
+                differing(bareMap(rest).part(0f, 0f, 1e4f, 1e4f), rest.part(0f, 0f, 1e4f, 1e4f)),
+                0f,
+            )
         }
     }
 

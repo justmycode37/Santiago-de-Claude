@@ -10,13 +10,14 @@ final class LastWayStoreTests: XCTestCase {
         private let lock = NSLock()
         private var _asked: [Kante_V1_PlanRequest] = [], _answer: Result<[Kante_V1_Journey], KanteError> = .success([])
         var asked: [Kante_V1_PlanRequest] { lock.withLock { _asked } }
-        var answer: Result<[Kante_V1_Journey], KanteError> { get { lock.withLock { _answer } } set { lock.withLock { _answer = newValue } } }
+        var answer: Result<[Kante_V1_Journey], KanteError> {
+            get { lock.withLock { _answer } } set { lock.withLock { _answer = newValue } }
+        }
         var engine: JourneyEngine {
             JourneyEngine(known: { nil }, ready: { nil }, plan: { r in
                 let found = try self.lock.withLock { self._asked.append(r); return self._answer }.get()
-                return .with { $0.journeys = found }
-            }, walk: { _ in throw KanteError(reason: .down) }, trip: { _ in throw KanteError(reason: .down) },
-            saveShare: { _ in throw KanteError(reason: .down) }, share: { _ in throw KanteError(reason: .down) })
+                return Fx.chosen(.with { $0.journeys = found }, for: r)
+            }, walk: { _ in throw KanteError(reason: .down) }, trip: { _ in throw KanteError(reason: .down) })
         }
     }
     private final class Notices: NoticeCenter {
@@ -24,16 +25,33 @@ final class LastWayStoreTests: XCTestCase {
         var may = true
         func attach(_ d: UNUserNotificationCenterDelegate, categories: Set<UNNotificationCategory>) {}
         func name(_ categories: Set<UNNotificationCategory>) {}
-        func isDenied() async -> Bool { !may }
-        func authorize() async -> Bool { may }
-        func add(_ r: UNNotificationRequest) { pending[r.identifier] = r }
-        func book(_ r: UNNotificationRequest) async { add(r) }
-        func remove(_ ids: [String]) { for id in ids { pending[id] = nil } }
-        func pendingIDs() async -> [String] { Array(pending.keys) }
+        func isDenied() async -> Bool {
+            !may
+        }
+        func authorize() async -> Bool {
+            may
+        }
+        func add(_ r: UNNotificationRequest) {
+            pending[r.identifier] = r
+        }
+        func book(_ r: UNNotificationRequest) async {
+            add(r)
+        }
+        func remove(_ ids: [String]) {
+            for id in ids { pending[id] = nil }
+        }
+        func pendingIDs() async -> [String] {
+            Array(pending.keys)
+        }
         var body: String? { pending[LastWayReminder.id]?.content.body }
     }
 
-    private var app: AppModel!, search: SearchStore!, live: LiveServices!, store: LastWayStore!, defaults: UserDefaults!, run: Task<Void, Never>?
+    private var app: AppModel!, search: SearchStore!, live: LiveServices!, store: LastWayStore!,
+                defaults: UserDefaults!,
+                run: Task<
+                    Void,
+                    Never
+                >?
     private let engine = Engine(), notices = Notices(), suite = "last-way-store-tests"
     private var now = Date.now, isOnline = true, place = LastWayStore.Place(), goal: LatLon?, said: [String] = []
     private let here = LatLon(lat: 46.95, lon: 7.44), home = LatLon(lat: 46.75, lon: 7.63)
@@ -43,15 +61,40 @@ final class LastWayStoreTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
         search = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults))
-        search.saved.setRole(.home, HistoryPlace(title: "Home street", sub: "", kind: "address", origin: "address", lat: home.lat, lon: home.lon))
+        search.saved.setRole(
+            .home,
+            HistoryPlace(
+                title: "Home street",
+                sub: "",
+                kind: "address",
+                origin: "address",
+                lat: home.lat,
+                lon: home.lon
+            )
+        )
         live = LiveServices(app: app, notices: notices, defaults: defaults)
         now = at("22:00")
         place.here = here
         // (the simulator's own position is none of these tests')
-        app.location.pretend(CLLocation(coordinate: here.coordinate, altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now))
+        app.location.pretend(CLLocation(
+            coordinate: here.coordinate,
+            altitude: 0,
+            horizontalAccuracy: 5,
+            verticalAccuracy: 5,
+            timestamp: AppClock.now
+        ))
         engine.answer = .success([way("23:47"), way("00:11")])
-        store = LastWayStore(app: app, search: search, live: live, engine: engine.engine, shelter: .empty, now: { [unowned self] in now }, online: { [unowned self] in isOnline },
-                             place: { [unowned self] in place }, goal: { [unowned self] in goal }, say: { [unowned self] in said.append($0) })
+        store = LastWayStore(
+            app: app,
+            search: search,
+            live: live,
+            engine: engine.engine,
+            now: { [unowned self] in now },
+            online: { [unowned self] in isOnline },
+            place: { [unowned self] in place },
+            goal: { [unowned self] in goal },
+            say: { [unowned self] in said.append($0) }
+        )
     }
     override func tearDown() async throws {
         run?.cancel()
@@ -68,10 +111,26 @@ final class LastWayStoreTests: XCTestCase {
     /// A 10 min walk to its stop.
     private func way(_ ride: String) -> Kante_V1_Journey {
         let t = at(ride).kanteSeconds
-        return Fx.journey(ride, [Fx.walk(.access, dep: t - 600, arr: t), Fx.ride("trip-\(ride)", line: Fx.s3, headsign: "Thun", from: Fx.call(1, "Bern", dep: t), to: Fx.call(9, "Thun", arr: t + 1800))])
+        return Fx.journey(
+            ride,
+            [
+                Fx.walk(.access, dep: t - 600, arr: t),
+                Fx.ride(
+                    "trip-\(ride)",
+                    line: Fx.s3,
+                    headsign: "Thun",
+                    from: Fx.call(1, "Bern", dep: t),
+                    to: Fx.call(9, "Thun", arr: t + 1800)
+                )
+            ]
+        )
     }
-    private func open() async { run = Task { await store.run() }; await until("it looks") { store.needsPlace } }
-    private func look() { store.look() }
+    private func open() async {
+        run = Task { await store.run() }; await until("it looks") { store.needsPlace }
+    }
+    private func look() {
+        store.look()
+    }
 
     func testAskedOnceShownAndSaidWhenItIsNear() async {
         await open()
@@ -127,7 +186,10 @@ final class LastWayStoreTests: XCTestCase {
         let way = try XCTUnwrap(store.here), isSet = await live.reminders.remind(of: way)
         XCTAssertTrue(isSet)
         XCTAssertEqual(notices.body, "Leave by 00:01 for the S3 at 00:11 from Bern. As of 22:00.")
-        XCTAssertNotNil(ReminderCenter(center: notices, defaults: defaults, now: { Date.now.timeIntervalSince1970 }).lastWay, "known after a restart")
+        XCTAssertNotNil(
+            ReminderCenter(center: notices, defaults: defaults, now: { Date.now.timeIntervalSince1970 }).lastWay,
+            "known after a restart"
+        )
         // (the last one is cancelled)
         engine.answer = .success([self.way("23:47")])
         now = at("22:11")
@@ -156,7 +218,11 @@ final class LastWayStoreTests: XCTestCase {
         await until("it is taken back") { notices.body == nil }
         XCTAssertNil(live.reminders.lastWay)
         look()
-        XCTAssertEqual(said, ["No way home is found any more tonight. Your reminder is off."], "who counts on it hears of it, once")
+        XCTAssertEqual(
+            said,
+            ["No way home is found any more tonight. Your reminder is off."],
+            "who counts on it hears of it, once"
+        )
     }
 
     func testWhereItsTrainIsCancelledAndTheOneBeforeHasLeftItIsSaid() async throws {
@@ -180,7 +246,17 @@ final class LastWayStoreTests: XCTestCase {
         XCTAssertNotNil(notices.body)
         // (no answer for the new one)
         engine.answer = .failure(KanteError(reason: .down))
-        search.saved.setRole(.home, HistoryPlace(title: "New street", sub: "", kind: "address", origin: "address", lat: home.lat, lon: home.lon + 0.1))
+        search.saved.setRole(
+            .home,
+            HistoryPlace(
+                title: "New street",
+                sub: "",
+                kind: "address",
+                origin: "address",
+                lat: home.lat,
+                lon: home.lon + 0.1
+            )
+        )
         look()
         XCTAssertNil(notices.body)
         XCTAssertNil(live.reminders.lastWay)
@@ -209,7 +285,12 @@ final class LastWayStoreTests: XCTestCase {
 
     func testNoReminderWhereNotificationsAreOff() async throws {
         notices.may = false
-        let isSet = await live.reminders.remind(of: LastWay(leave: now.timeIntervalSince1970 + 7200, ride: now.timeIntervalSince1970 + 7800, from: here, asked: now.timeIntervalSince1970))
+        let isSet = await live.reminders.remind(of: LastWay(
+            leave: now.timeIntervalSince1970 + 7200,
+            ride: now.timeIntervalSince1970 + 7800,
+            from: here,
+            asked: now.timeIntervalSince1970
+        ))
         XCTAssertFalse(isSet)
         XCTAssertNil(live.reminders.lastWay)
     }
@@ -249,7 +330,7 @@ final class LastWayStoreTests: XCTestCase {
     }
 
     private func until(_ what: String, _ isSo: () -> Bool, line: UInt = #line) async {
-        for _ in 0..<400 where !isSo() { try? await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0 ..< 400 where !isSo() { try? await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(isSo(), what, line: line)
     }
 }

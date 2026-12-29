@@ -20,7 +20,8 @@ struct FirstActionRow<Bell: View>: View {
                     beside { text(.callout); under }
                     if action.late != 0 { beside { text(.callout); delay; sign } }
                 } else {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) { text(); delay; Spacer(minLength: 4); sign }.accessibilityElement(children: .combine)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) { text(); delay; Spacer(minLength: 4); sign }
+                        .accessibilityElement(children: .combine)
                     VStack(alignment: .leading, spacing: 2) { text(); under }.accessibilityElement(children: .combine)
                 }
                 whole
@@ -37,7 +38,8 @@ struct FirstActionRow<Bell: View>: View {
     }
     private var whole: some View {
         VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) { text().fixedSize(horizontal: false, vertical: true); delay; sign }.accessibilityElement(children: .combine)
+            VStack(alignment: .leading, spacing: 4) { text().fixedSize(horizontal: false, vertical: true); delay; sign }
+                .accessibilityElement(children: .combine)
             bell
         }
     }
@@ -46,7 +48,9 @@ struct FirstActionRow<Bell: View>: View {
         if !action.text.isEmpty {
             Text("\(action.text)\(action.stop.map { " \($0)" } ?? "")")
                 .font(font.weight(.semibold))
-                .foregroundStyle(action.state == .cancelled || action.state == .lost ? AnyShapeStyle(Palette.alert) : action.state == .gone ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                .foregroundStyle(action.state == .cancelled || action
+                    .state == .lost ? AnyShapeStyle(Palette.alert) : action
+                    .state == .gone ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
         }
     }
     private var delay: some View { DelayText(minutes: action.late) }

@@ -39,7 +39,12 @@ final class WorldRides {
         var under: RideUnder?, version = SIMD3(repeating: -1)
         /// When it was last asked for, and when it was last looked at.
         var asked = 0.0, looked = -Double.infinity, isBusy = false
-        func isDue(_ now: Double, _ version: SIMD3<Int>) -> Bool { !isBusy && now - looked > WorldRides.again && (heights == nil || self.version != version) }
+        func isDue(_ now: Double,
+                   _ version: SIMD3<Int>) -> Bool
+        {
+            !isBusy && now - looked > WorldRides
+                .again && (heights == nil || self.version != version)
+        }
     }
 
     private var ways: [Name: Way] = [:], busy = 0, files: Files?, isReading = false
@@ -65,7 +70,15 @@ final class WorldRides {
     private let read: @Sendable () async -> Files
 
     /// - Parameter read: gets the files, when the first ride is asked for
-    init(idle: Double = 20, fresh: Double = 5, _ read: @escaping @Sendable () async -> Files = { Files(tracks: await RailTracks.load(), tunnels: await RailTunnels.load(), deep: await RailTunnels.loadHeights()) }) {
+    init(
+        idle: Double = 20,
+        fresh: Double = 5,
+        _ read: @escaping @Sendable () async -> Files = { Files(
+            tracks: await RailTracks.load(),
+            tunnels: await RailTunnels.load(),
+            deep: await RailTunnels.loadHeights()
+        ) }
+    ) {
         (self.idle, self.fresh, self.read) = (idle, fresh, read)
     }
 
@@ -76,14 +89,29 @@ final class WorldRides {
     var isAtWork: Bool { isReading || isStarting || isTelling || busy > 0 }
 
     func heights(of ride: RideWay, near metres: Double, _ world: any RideWorld) -> RideHeights? {
-        guard RideProfile.isOnGround(ride.mode), metres.isFinite, ride.length.isFinite, ride.back.isFinite else { return nil }
+        guard RideProfile.isOnGround(ride.mode), metres.isFinite, ride.length.isFinite,
+              ride.back.isFinite else { return nil }
         let now = CACurrentMediaTime()
         self.world = world
         if files == nil, !isReading { open() }
         let on = part(ride.now, ride.mode, metres, of: ride.length, now, world)
         // (what lies beyond an end is made as soon as the vehicle may reach it)
-        let behind = ride.behind.flatMap { metres < 500 ? part($0, ride.mode, ride.back + metres, of: ride.back, now, world) : nil }
-        let next = ride.next.flatMap { metres > ride.length - 500 ? part($0, ride.mode, metres - ride.length, of: .infinity, now, world) : nil }
+        let behind = ride.behind.flatMap { metres < 500 ? part(
+            $0,
+            ride.mode,
+            ride.back + metres,
+            of: ride.back,
+            now,
+            world
+        ) : nil }
+        let next = ride.next.flatMap { metres > ride.length - 500 ? part(
+            $0,
+            ride.mode,
+            metres - ride.length,
+            of: .infinity,
+            now,
+            world
+        ) : nil }
         return on.map { RideHeights(ride, now: $0, behind: behind, next: next) }
     }
 
@@ -97,18 +125,31 @@ final class WorldRides {
         }
     }
 
-    private static func middle(_ part: Int) -> Double { (Double(part) + 0.5) * size }
+    private static func middle(_ part: Int) -> Double {
+        (Double(part) + 0.5) * size
+    }
 
-    private func part(_ path: EncodedPath, _ mode: Kante_V1_Mode, _ metres: Double, of length: Double, _ now: Double, _ world: any RideWorld) -> WayHeights? {
+    private func part(
+        _ path: EncodedPath,
+        _ mode: Kante_V1_Mode,
+        _ metres: Double,
+        of length: Double,
+        _ now: Double,
+        _ world: any RideWorld
+    ) -> WayHeights? {
         let name = Name(path: path, mode: mode), w = ways[name] ?? { let w = Way(); ways[name] = w; return w }()
         guard !w.isBroken else { return nil }
         // (what is left at the end, less than a kilometre, belongs to the last one)
-        let metres = max(0, min(metres, length, 1e6)), i = min(Int(metres / Self.size), max(0, Int(min(length, 1e6) / Self.size) - 1)), p = w.parts[i] ?? { let p = Part(); w.parts[i] = p; return p }()
+        let metres = max(0, min(metres, length, 1e6)), i = min(
+            Int(metres / Self.size),
+            max(0, Int(min(length, 1e6) / Self.size) - 1)
+        ), p = w.parts[i] ?? { let p = Part(); w.parts[i] = p; return p }()
         p.asked = now
         if !isStarting, busy < Self.atOnce, p.isDue(now, world.ridesVersion) { startSoon() }
         if sweeper == nil { sweep() }
         // (until it is made, the one it comes from, which goes on beyond its end)
-        return p.heights ?? [i - 1, i + 1].lazy.compactMap { abs(metres - Self.middle($0)) < Self.good ? w.parts[$0]?.heights : nil }.first
+        return p.heights ?? [i - 1, i + 1].lazy
+            .compactMap { abs(metres - Self.middle($0)) < Self.good ? w.parts[$0]?.heights : nil }.first
     }
 
     /// Once all of this frame have asked: those without heights go first, not those that are drawn first.
@@ -127,13 +168,27 @@ final class WorldRides {
         guard let files, let world, busy < Self.atOnce else { return }
         let now = CACurrentMediaTime(), version = world.ridesVersion
         var due: [(name: Name, way: Way, i: Int, part: Part)] = []
-        for (name, w) in ways where !w.isBroken { for (i, p) in w.parts where now - p.asked < fresh && p.isDue(now, version) { due.append((name, w, i, p)) } }
-        due.sort { a, b in (a.part.heights == nil) != (b.part.heights == nil) ? a.part.heights == nil : a.part.looked < b.part.looked }
+        for (name, w) in ways where !w.isBroken { for (i, p) in w.parts where now - p.asked < fresh && p.isDue(
+            now,
+            version
+        ) { due.append((name, w, i, p)) } }
+        due
+            .sort { a, b in
+                (a.part.heights == nil) != (b.part.heights == nil) ? a.part.heights == nil : a.part.looked < b.part
+                    .looked
+            }
         var same = 0
         for d in due {
             guard busy < Self.atOnce else { return }
             guard same < Self.looks else { if !isStarting { startSoon(after: 0.016) }; return }
-            if d.part.heights != nil, !isOther(d.part, world) { same += 1 } else if !d.way.isBusy { make(d.name, d.way, d.i, d.part, files, world) }
+            if d.part.heights != nil, !isOther(d.part, world) { same += 1 } else if !d.way.isBusy { make(
+                d.name,
+                d.way,
+                d.i,
+                d.part,
+                files,
+                world
+            ) }
         }
     }
 
@@ -158,15 +213,25 @@ final class WorldRides {
             guard era == self.era else { return }
             guard let track = found else { (w.isBroken, w.parts) = (true, [:]); return }
             w.track = track
-            let n = Int(Self.reach / WayHeights.step), at = Int(Self.middle(i) / WayHeights.step), part = (at - n..<at + n + 1).clamped(to: 0..<track.it.places.count)
+            let n = Int(Self.reach / WayHeights.step), at = Int(Self.middle(i) / WayHeights.step),
+                part = (at - n ..< at + n + 1).clamped(to: 0 ..< track.it.places.count)
             guard let world, !part.isEmpty else { return }
             let square = p.square ?? Self.square(track.it.places[part])
             p.square = square
             guard let under = world.under(square) else { return }
             let isFirst = p.heights == nil, on = world.ridesVersion
-            guard let h = await Self.heights(track, under.make, part, files, isFirst: isFirst), era == self.era else { return }
+            guard let h = await Self.heights(track, under.make, part, files, isFirst: isFirst),
+                  era == self.era else { return }
             let now = CACurrentMediaTime()
-            if let old = p.heights { p.heights = WayHeights(h.heights, under: h.under, aside: h.aside, first: part.lowerBound, version: version, after: old, now: now) } else {
+            if let old = p.heights { p.heights = WayHeights(
+                h.heights,
+                under: h.under,
+                aside: h.aside,
+                first: part.lowerBound,
+                version: version,
+                after: old,
+                now: now
+            ) } else {
                 // (whoever comes from the part beside it stood on that one's until now)
                 var before = h.before, aside: [Int8]?
                 for j in [i - 1, i + 1] {
@@ -178,7 +243,16 @@ final class WorldRides {
                         aside![k - part.lowerBound] = WayHeights.small(beside.aside(metres, now))
                     }
                 }
-                p.heights = WayHeights(h.heights, under: h.under, aside: h.aside, first: part.lowerBound, version: version, from: before, aside: aside, now: now)
+                p.heights = WayHeights(
+                    h.heights,
+                    under: h.under,
+                    aside: h.aside,
+                    first: part.lowerBound,
+                    version: version,
+                    from: before,
+                    aside: aside,
+                    now: now
+                )
             }
             (p.under, p.version) = (under.what, on)
             tell()
@@ -196,14 +270,34 @@ final class WorldRides {
     }
 
     /// nil also for a train without the survey: it keeps the heights it has by itself, straight through its tunnels, instead of going over the mountains.
-    @concurrent private nonisolated static func track(_ path: EncodedPath, _ mode: Kante_V1_Mode, _ files: Files) async -> Track? {
-        guard files.tracks != nil || !RideTrack.runsOnRails(mode), let t = RideTrack(path, mode, files.tracks, files.tunnels) else { return nil }
-        return Track(it: t, inside: RideTrack.runsOnRails(mode) ? [:] : TunnelIndex.app?.floors.through(t.places, t.toward, step: WayHeights.step) ?? [:])
+    @concurrent private nonisolated static func track(_ path: EncodedPath, _ mode: Kante_V1_Mode,
+                                                      _ files: Files) async -> Track?
+    {
+        guard files.tracks != nil || !RideTrack.runsOnRails(mode), let t = RideTrack(
+            path,
+            mode,
+            files.tracks,
+            files.tunnels
+        ) else { return nil }
+        return Track(
+            it: t,
+            inside: RideTrack.runsOnRails(mode) ? [:] : TunnelIndex.app?.floors.through(
+                t.places,
+                t.toward,
+                step: WayHeights.step
+            ) ?? [:]
+        )
     }
 
     /// Those of the part alone.
     /// - Parameter isFirst: it was drawn by the places of its parts until now: those heights as well, to go on from
-    @concurrent private nonisolated static func heights(_ track: Track, _ make: @Sendable () -> RideGround, _ part: Range<Int>, _ files: Files, isFirst: Bool) async -> (heights: [Float], under: [Bool], aside: [Int8], before: [Float])? {
+    @concurrent private nonisolated static func heights(
+        _ track: Track,
+        _ make: @Sendable () -> RideGround,
+        _ part: Range<Int>,
+        _ files: Files,
+        isFirst: Bool
+    ) async -> (heights: [Float], under: [Bool], aside: [Int8], before: [Float])? {
         var g = make()
         let t = track.it, inside = track.inside, decks = g.decks
         // (whoever goes through a long tunnel is on its floor, not on the hill)
@@ -217,25 +311,44 @@ final class WorldRides {
         var before: [Float] = []
         if isFirst {
             before = Array(h.heights[part])
-            for (k, sea) in RideProfile.apart(t, g, in: part, files.tunnels, files.deep).enumerated() { if let sea { before[k] = Float(sea) } }
+            for (k, sea) in RideProfile.apart(t, g, in: part, files.tunnels, files.deep)
+                .enumerated() { if let sea { before[k] = Float(sea) } }
         }
         return (Array(h.heights[part]), Array(h.under[part]), h.aside.isEmpty ? [] : Array(h.aside[part]), before)
     }
 
     /// What is drawn, for `RideProfile`.
-    nonisolated static func ground(_ sheets: [LandSheet], _ stations: [StationRails], _ bridges: BridgeIndex?, floors: TunnelFloors? = TunnelIndex.app?.floors) -> RideGround {
+    nonisolated static func ground(
+        _ sheets: [LandSheet],
+        _ stations: [StationRails],
+        _ bridges: BridgeIndex?,
+        floors: TunnelFloors? = TunnelIndex.app?.floors
+    ) -> RideGround {
         let land = BridgeLand(sheets), there = land.isEmpty ? nil : land
-        return RideGround(land: { p in there?.spot(p) }, rails: { p in stations.lazy.compactMap { $0.height(at: p) }.first }, decks: { p, toward, mode, add in
-            // (the floor of a short tunnel or an underpass is as good as a deck)
-            if !RideTrack.runsOnRails(mode) { floors?.each(at: p, toward: toward, on: .road, add) }
-            if let bridges { decks(bridges, p, toward, mode, land: { there?.spot($0)?.sea }, add) }
-        }, road: { p, toward, sea in bridges?.road(at: p, toward: toward, height: sea) })
+        return RideGround(
+            land: { p in there?.spot(p) },
+            rails: { p in stations.lazy.compactMap { $0.height(at: p) }.first },
+            decks: { p, toward, mode, add in
+                // (the floor of a short tunnel or an underpass is as good as a deck)
+                if !RideTrack.runsOnRails(mode) { floors?.each(at: p, toward: toward, on: .road, add) }
+                if let bridges { decks(bridges, p, toward, mode, land: { there?.spot($0)?.sea }, add) }
+            },
+            road: { p, toward, sea in bridges?.road(at: p, toward: toward, height: sea) }
+        )
     }
     /// The decks one of this kind may be on. A funicular keeps to the height they were measured at, also where a deck's end is drawn down to the land: it lies on its own bed, and its bridge may be a landmark (Zürich's Polybahn), whose ends stay where they are.
-    nonisolated static func decks(_ bridges: BridgeIndex, _ p: CLLocationCoordinate2D, _ toward: SIMD2<Double>, _ mode: Kante_V1_Mode, land: (CLLocationCoordinate2D) -> Double?, _ add: (Double, Double) -> Void) {
+    nonisolated static func decks(
+        _ bridges: BridgeIndex,
+        _ p: CLLocationCoordinate2D,
+        _ toward: SIMD2<Double>,
+        _ mode: Kante_V1_Mode,
+        land: (CLLocationCoordinate2D) -> Double?,
+        _ add: (Double, Double) -> Void
+    ) {
         let onRails = RideTrack.runsOnRails(mode)
         bridges.each(at: p, toward: toward, room: onRails ? 4 : 2.5) { s in
-            guard s.along > 0.85, (onRails ? BridgeFile.Ways.rails : .roads).has(bridges.file.pieces[s.piece].way) else { return }
+            guard s.along > 0.85,
+                  (onRails ? BridgeFile.Ways.rails : .roads).has(bridges.file.pieces[s.piece].way) else { return }
             guard mode == .funicular else { return add(bridges.height(s, at: p, land), s.beside) }
             // (some metres beyond its end the deck is still near, but as steep as a funicular is no longer as high)
             if s.toLand > 0 { add(s.height, s.beside) }
@@ -244,7 +357,12 @@ final class WorldRides {
 
     private static func square(_ p: ArraySlice<CLLocationCoordinate2D>) -> MercatorRect {
         var r = MercatorRect(west: 1, north: 1, east: 0, south: 0)
-        for q in p { let x = LocalFrame.x(q.longitude), y = LocalFrame.y(q.latitude); r = MercatorRect(west: min(r.west, x), north: min(r.north, y), east: max(r.east, x), south: max(r.south, y)) }
+        for q in p { let x = LocalFrame.x(q.longitude), y = LocalFrame.y(q.latitude); r = MercatorRect(
+            west: min(r.west, x),
+            north: min(r.north, y),
+            east: max(r.east, x),
+            south: max(r.south, y)
+        ) }
         // (some metres round it: a bridge's end lies beside the way)
         return MercatorRect(west: r.west - 1e-6, north: r.north - 1e-6, east: r.east + 1e-6, south: r.south + 1e-6)
     }
@@ -273,11 +391,25 @@ final class WorldRides {
 }
 
 extension WorldContext: RideWorld {
-    var ridesVersion: SIMD3<Int> { SIMD3((ground as? LandPart)?.store.version ?? 0, rails?.railsVersion ?? 0, (decks as? BridgePart)?.version ?? 0) }
+    /// Another number whenever other bridges and short tunnels are known.
+    var carriers: Int { (decks == nil ? 0 : 1 + ridesVersion.z) * 2 + (tunnels?.index == nil ? 0 : 1) }
+    var ridesVersion: SIMD3<Int> { SIMD3(
+        (ground as? LandPart)?.store.version ?? 0,
+        rails?.railsVersion ?? 0,
+        (decks as? BridgePart)?.version ?? 0
+    ) }
     func under(_ square: MercatorRect) -> (what: RideUnder, make: @Sendable () -> RideGround)? {
         guard let store = (ground as? LandPart)?.store else { return nil }
-        let sheets = store.sheets(in: square), stations = ((rails as? StationPart)?.drawn ?? []).filter { $0.square.meets(square) }, part = decks as? BridgePart, bridges = part?.index
-        return (RideUnder(land: sheets.map(\.key), rails: stations.map { SIMD3($0.frame.x, $0.frame.y, $0.level) }.sorted { ($0.x, $0.y) < ($1.x, $1.y) }, bridges: part?.version ?? 0),
-                { WorldRides.ground(sheets, stations, bridges) })
+        let sheets = store.sheets(in: square),
+            stations = ((rails as? StationPart)?.drawn ?? []).filter { $0.square.meets(square) },
+            part = decks as? BridgePart, bridges = part?.index
+        return (
+            RideUnder(
+                land: sheets.map(\.key),
+                rails: stations.map { SIMD3($0.frame.x, $0.frame.y, $0.level) }.sorted { ($0.x, $0.y) < ($1.x, $1.y) },
+                bridges: part?.version ?? 0
+            ),
+            { WorldRides.ground(sheets, stations, bridges) }
+        )
     }
 }

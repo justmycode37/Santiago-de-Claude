@@ -5,7 +5,7 @@ files it imports, and what is used only now and then (the 3D station view, Scan,
 of its own that are fetched the first time they are needed. Source maps come with every file.
 
 ```bash
-npm install     # once; needs Node.js 22.18 or newer
+npm install     # once; needs Node.js 22.18 or newer, and Rust with `rustup target add wasm32-unknown-unknown` (the rules shared with the phones)
 npm run dev     # builds apps/web/dist/, serves http://localhost:8000, rebuilds when you save a file
 npm run check   # check the types, that the copies of the shared data are up to date and that every file is where it belongs
 npm test        # the tests, several at a time (npm test -- walk: only those with "walk" in their name)
@@ -16,7 +16,7 @@ npm run build   # apps/web/dist/ once, without the dev server
 `npm run dev -- 8000 0.0.0.0` makes the dev server reachable from other devices. For a phone,
 `python3 tools/serve.py` serves the same `apps/web/dist/` gzipped and cached. It needs HTTPS in front (e.g. `tailscale serve`) for GPS, camera and compass.
 
-Copy `apps/web/config.example.js` to `apps/web/config.js` (gitignored) to point `kanteUrl` at a local Kante engine instead of `https://kante.omniroute.app` (or pass `?kante=http://127.0.0.1:8080` / `?kante=off` in the URL).
+Copy `apps/web/config.example.js` to `apps/web/config.js` (gitignored) to point `kanteUrl` at a local Kante engine instead of the server in `shared/server.json` (or pass `?kante=http://127.0.0.1:8080` / `?kante=off` in the URL).
 
 `?dev` in the address shows the "Developer options" switch at the bottom of Settings (tools to test
 "Adjust to how I walk", and dummy trips for the fare suggestions). Once switched on, it stays visible without the
@@ -46,7 +46,6 @@ The whole repository: [repository.md](repository.md). What the website's build m
 | `apps/web/*.html` | copied, with each line `<!-- build: src/… -->` replaced by that script |
 | `apps/web/styles/*.css`, the lists in `data/events/`, `apps/web/config.js` | copied to the top of the site; `config.js` only by a local build (a release publishes none; with `--no-config`, as for GitHub Pages, it also leaves its `<script>` out of the pages) |
 | `data/stops/platforms.js` | `platforms-<hash>.bin`: the same data packed and zipped, named by its content (`apps/web/src/platform-pack.ts`, [stop-positions.md](stop-positions.md)) |
-| `data/stops/shelter.js` (written by `npm run shared`) | `shelter-<hash>.js`: copied under a name by its content (see "Files and deploys") |
 | `data/stations3d/index.js`, `data/stations3d/layouts/index.js` (the stations' two index scripts) | `station-index-<hash>.js`, `station-layout-index-<hash>.js` as well: `index.html` names them so (the files under their own names stay, for a page of the deploy before), and the service worker keeps them with the app's code (it knows them by `STATION_INDEX`, `apps/web/src/sw/names.ts`, which the build checks the names against) |
 | `data/map/station-buildings.json` | `station-buildings-<hash>.bin`: the keys of the stations' buildings, sorted, for the buildings in 3D ([map-terrain.md](map-terrain.md)) |
 | `shared/i18n/<lang>.json` (the app's own German, French and Italian) | `i18n-<hash>/<lang>.json`: a file a language, in a folder named by their content (`apps/web/src/translate.ts`) |
@@ -70,7 +69,7 @@ fails (a syntax error while `npm run dev` runs) leaves `apps/web/dist/` as it wa
 GitHub Pages serves every file for ten minutes from the browser's cache (`max-age=600`), and each deploy replaces
 the whole site. So the files of the bundle and the plain scripts are named by their content (`main-<hash>.js`,
 `chunks/station-view-<hash>.js`, `translate-<hash>.js`), and so is the data the build makes (`platforms-<hash>.bin`,
-`shelter-<hash>.js`, `station-buildings-<hash>.bin`, `station-index-<hash>.js`), and data a page loads a file at a time is in a folder named by the content of all of its files
+`station-buildings-<hash>.bin`, `station-index-<hash>.js`), and data a page loads a file at a time is in a folder named by the content of all of its files
 (`stations3d/layouts-<hash>/<uic>.json`, `i18n-<hash>/<lang>.json`): the modules know these names through esbuild's
 `define` (`NAMED_DATA` and `NAMED_DIRS` in `apps/web/scripts/build.mts`); only the pages and the other data keep their names (the two station index scripts, which `index.html` loads before
 its module runs, are written into the page by their hashed names: `page` in `NAMED_DATA`; a request for a name that
@@ -422,7 +421,7 @@ Storage: tiles are answered from there without the network (refreshed in the bac
 rest is refreshed on every use; each cache has a limit on its number of files. On a first visit the worker starts
 after the map, so that visit's tiles are only in the browser's own HTTP cache; later visits use the worker. It also
 keeps the app's own files named by their content (`main-<hash>.js`, `chunks/…`, the workers, MapLibre's
-`maplibre-<hash>/` with its stylesheet: "Files and deploys" above), and in caches of their own the data named so (`platforms-<hash>.bin`, `shelter-<hash>.js` and `station-buildings-<hash>.bin` in a small
+`maplibre-<hash>/` with its stylesheet: "Files and deploys" above), and in caches of their own the data named so (`platforms-<hash>.bin` and `station-buildings-<hash>.bin` in a small
 one, the stations' layouts and the app's languages in their `…-<hash>/` folders in a larger one), and
 answers them from there without the network, not even the check the browser's cache makes once its ten minutes are
 up: a name is only ever that content, and a page names the files of its own build, so builds never mix. A file
@@ -508,8 +507,9 @@ checked in, never edited by hand, and `npm run check` fails when one is not what
 
 | Data | The one copy |
 |---|---|
+| the address of the server | `shared/server.json` |
 | line colours | `apps/web/src/line-color-data.ts` |
-| what is over each boarding point | `engine/rust/crates/answer/src/shelter.json` (built into the engine; `data/stops/shelter.js` is a copy) |
+| what is over each boarding point | `engine/rust/crates/answer/src/shelter.json` (built into the engine) |
 | stops and platforms | `data/stops/platforms.js` |
 | events | `data/events/bern-events.js`, `data/events/community-programmes.js`, `data/events/swiss-workshops.js`, the list in `apps/web/src/extensions/events/index.ts` |
 | which stations have a 3D model or a layout | `data/stations3d/` |
@@ -549,6 +549,10 @@ Which journeys are shown and in what order is for the engine to say, alike for e
   90), `--throttle` (CPU 4× slower), `--prof` (where the time went), `--json <file>`. It needs playwright-core and its Chromium: `PLAYWRIGHT_DIR` (where its
   `node_modules` is, `~/perf-bench`), `CHROME` (the browser); `REPLAY_DIR` is where the recordings go, `QUERIES`
   (`Bern,Zürich HB`) replaces the texts typed, `DEBUG=1` shows the page's console.
+- `npm run format` gives all code its form, in every language (`npm run format -- swift` only one): Biome for TypeScript, JavaScript and
+  CSS, rustfmt, SwiftFormat, ktfmt, google-java-format, Ruff and shfmt, each at one version for all (`tools/format.mts`). GitHub says when
+  something is not in that form. The settings change only where lines break, never what the code says. Left as they are: Gradle, PowerShell,
+  Metal and the one C++ file, too few for a formatter of their own.
 - `npm run check` checks all of it: the types of the app, the other pages, their build, the tests and `tools/`, the copies of the shared data, and that every file is in a place
   [repository.md](repository.md) names.
 

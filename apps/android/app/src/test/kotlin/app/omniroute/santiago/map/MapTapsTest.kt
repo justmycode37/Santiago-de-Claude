@@ -7,9 +7,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MapTapsTest {
-    @Test fun samePinStaysOpenAndAnchoredUntilDismissed() {
-        val wc = Place.newBuilder().setId("pl:wc").setName("Public toilet")
-            .setPos(coord(46.948, 7.439)).build()
+    @Test
+    fun samePinStaysOpenAndAnchoredUntilDismissed() {
+        val wc = Place.newBuilder().setId("pl:wc").setName("Public toilet").setPos(coord(46.948, 7.439)).build()
         val other = wc.toBuilder().setId("pl:water").build()
         val popup = MapPopup()
         popup.show(wc)
@@ -24,7 +24,8 @@ class MapTapsTest {
         assertNull(popup.point)
     }
 
-    @Test fun aConfirmedTapOnlyReusesItsOwnFreshMissOnce() {
+    @Test
+    fun aConfirmedTapOnlyReusesItsOwnFreshMissOnce() {
         val miss = MapTapMiss()
         fun press(x: Float = 42f, time: Long = 1_300) = miss.consume(x, 24f, time, 8, 300)
         assertFalse(press())
@@ -40,7 +41,8 @@ class MapTapsTest {
         assertFalse(press())
     }
 
-    @Test fun nearTiesZoomButTileDuplicatesOrClearlyDifferentDistancesDoNot() {
+    @Test
+    fun nearTiesZoomButTileDuplicatesOrClearlyDifferentDistancesDoNot() {
         fun candidate(x: Float) = MapTapTarget("platform", x, 0f, 0f, 0f)
         val a = candidate(-14f)
         assertTrue(a.ambiguousWith(candidate(24f), 2f))
@@ -49,7 +51,8 @@ class MapTapsTest {
         assertFalse(a.ambiguousWith(a, 2f))
     }
 
-    @Test fun stationNumbersFromVectorTilesMustBePositiveWholeNumbers() {
+    @Test
+    fun stationNumbersFromVectorTilesMustBePositiveWholeNumbers() {
         for (id in listOf("8507000", "8507000.0", "8.507e6")) {
             assertEquals("8507000", mapStationNumber(id))
         }

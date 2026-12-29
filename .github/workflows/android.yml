@@ -7,8 +7,11 @@ on:
     paths:
       - "apps/android/**"
       - "engine/proto/**"
+      - "engine/rust/**"
+      - "apps/ios/KanteEngine/include/**"
       - "apps/web/scripts/build.mts"
       - "apps/web/scripts/models.mts"
+      - "apps/web/scripts/rules.mts"
       - "shared/i18n/**"
       - "apps/web/src/app-boot.ts"
       - "apps/web/src/app/platforms.ts"
@@ -34,7 +37,6 @@ on:
       - "data/mtb/**"
       - "data/stops/platforms.js"
       - "shared/**"
-      - "data/stops/shelter.js"
       - "data/ski/**"
       - "data/stations3d/**"
       - "data/stop-images/**"
@@ -59,9 +61,9 @@ jobs:
       matrix:
         include:
           - name: Android tests
-            tasks: :app:testDebugUnitTest -PsantiagoTestForks=3 -PsantiagoMaven=https://maven-central.storage-download.googleapis.com/maven2
+            tasks: :app:externalNativeBuildDebug :app:testDebugUnitTest -PsantiagoTestForks=3 -PsantiagoMaven=https://maven-central.storage-download.googleapis.com/maven2
           - name: Android APK
-            tasks: :app:assembleRelease :app:processOwnResources :app:mergeOwnAssets -PsantiagoEngine=https://engine.example
+            tasks: :app:assembleRelease :app:otherEngineConfig -PsantiagoEngine=https://engine.example
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -74,17 +76,33 @@ jobs:
           java-version: 21
           cache: gradle
       - run: npm ci && npm ci --prefix apps/android
+      - run: rustup target add wasm32-unknown-unknown # (the website's rules, engine/rust/crates/rules)
       - name: The website's files for the app
         run: npm run assets --prefix apps/android
+      # (the tests' app goes without: that it builds without the engine is checked there)
+      - name: The engine for the phone
+        if: matrix.name == 'Android APK'
+        run: apps/android/tools/build-engine.sh
       - name: Texts and links
         if: matrix.name == 'Android tests'
         run: |
           node apps/android/tools/audit-native-i18n.mjs --strict
           node apps/android/tools/translation-keys.mjs --self-test
           node apps/android/tools/test-classic-handoff.mjs
+      # (kante/SharedRules.kt asks it in the tests, and would build it itself)
+      - name: The rules all apps share
+        if: matrix.name == 'Android tests'
+        working-directory: engine/rust
+        run: cargo build --locked -p kante-rules --example door
       - name: ${{ matrix.name }}
         working-directory: apps/android
         run: bash gradlew --no-daemon --continue ${{ matrix.tasks }}
+      - name: The engine is in the app
+        if: matrix.name == 'Android APK'
+        run: |
+          unzip -l apps/android/app/build/outputs/apk/release/*.apk > "$RUNNER_TEMP/files"
+          grep lib/arm64-v8a/libkanteengine.so "$RUNNER_TEMP/files"
+          grep lib/x86_64/libkanteengine.so "$RUNNER_TEMP/files"
       - name: What Classic asks
         if: matrix.name == 'Android APK'
         run: node apps/android/tools/test-classic-config.mjs https://engine.example

@@ -17,7 +17,7 @@ nonisolated struct BuildingRoofs {
         let xyzCount = xyz.count
         var lowX = Double.infinity, lowY = Double.infinity, highX = -Double.infinity, highY = -Double.infinity
         if let xp = xyz.baseAddress, let cp = corners.baseAddress {
-            for i in 0..<cornerCount {
+            for i in 0 ..< cornerCount {
                 let idx = Int(cp[i])
                 guard idx >= 0 && idx < xyzCount else { continue }
                 let p = xp[idx]
@@ -50,7 +50,18 @@ nonisolated struct BuildingRoofs {
             while i + 2 < cornerCount {
                 let i0 = Int(cp[i]), i1 = Int(cp[i + 1]), i2 = Int(cp[i + 2])
                 if i0 >= 0 && i0 < xyzCount && i1 >= 0 && i1 < xyzCount && i2 >= 0 && i2 < xyzCount {
-                    try Self.rasterize(xp[i0], xp[i1], xp[i2], fromX: fx, fromY: fy, invStep: inv, wide: w, deep: dH, into: ptr, work: &rasterWork)
+                    try Self.rasterize(
+                        xp[i0],
+                        xp[i1],
+                        xp[i2],
+                        fromX: fx,
+                        fromY: fy,
+                        invStep: inv,
+                        wide: w,
+                        deep: dH,
+                        into: ptr,
+                        work: &rasterWork
+                    )
                 }
                 i += 3
             }
@@ -72,7 +83,8 @@ nonisolated struct BuildingRoofs {
         let ax = (p0.x - fromX) * invStep, ay = (p0.y - fromY) * invStep, az = p0.z
         let bx = (p1.x - fromX) * invStep, by = (p1.y - fromY) * invStep, bz = p1.z
         let cx = (p2.x - fromX) * invStep, cy = (p2.y - fromY) * invStep, cz = p2.z
-        guard ax.isFinite && ay.isFinite && az.isFinite && bx.isFinite && by.isFinite && bz.isFinite && cx.isFinite && cy.isFinite && cz.isFinite else { return }
+        guard ax.isFinite && ay.isFinite && az.isFinite && bx.isFinite && by.isFinite && bz.isFinite && cx
+            .isFinite && cy.isFinite && cz.isFinite else { return }
 
         let bax = bx - ax, bay = by - ay
         let cax = cx - ax, cay = cy - ay
@@ -103,11 +115,11 @@ nonisolated struct BuildingRoofs {
 
         let span = x1 - x0
         if span <= 4 {
-            for y in y0...y1 {
+            for y in y0 ... y1 {
                 let rowPtr = ptr + y * wide
                 var u = uRow
                 var v = vRow
-                for x in x0...x1 {
+                for x in x0 ... x1 {
                     if u >= 0 && v >= 0 && u + v <= 1 {
                         let z = Float(az + u * dzB + v * dzC)
                         if z > rowPtr[x] { rowPtr[x] = z }
@@ -127,7 +139,7 @@ nonisolated struct BuildingRoofs {
         let invDwDx = dwDx != 0 ? 1.0 / dwDx : 0
         let dzDx = duDx * dzB + dvDx * dzC
 
-        for y in y0...y1 {
+        for y in y0 ... y1 {
             let wRow = 1.0 - uRow - vRow
             var k0 = 0
             var k1 = span
@@ -221,7 +233,9 @@ nonisolated struct BuildingRoofs {
     }
 
     @inline(__always)
-    private static func sampleGrid(_ gx: Double, _ gy: Double, _ wide: Int, _ deep: Int, _ ptr: UnsafePointer<Float>) -> Double {
+    private static func sampleGrid(_ gx: Double, _ gy: Double, _ wide: Int, _ deep: Int,
+                                   _ ptr: UnsafePointer<Float>) -> Double
+    {
         guard gx >= 0, gy >= 0, gx < Double(wide), gy < Double(deep) else { return -.infinity }
         return Double(ptr[Int(gy) &* wide &+ Int(gx)])
     }
@@ -271,8 +285,11 @@ nonisolated struct BuildingRoofs {
     }
 
     @inline(__always)
-    func sightUnchecked(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>, _ ptr: UnsafePointer<Float>) -> Sight {
-        guard a.x.isFinite && a.y.isFinite && a.z.isFinite && b.x.isFinite && b.y.isFinite && b.z.isFinite && c.x.isFinite && c.y.isFinite && c.z.isFinite else { return .open }
+    func sightUnchecked(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>,
+                        _ ptr: UnsafePointer<Float>) -> Sight
+    {
+        guard a.x.isFinite && a.y.isFinite && a.z.isFinite && b.x.isFinite && b.y.isFinite && b.z.isFinite && c.x
+            .isFinite && c.y.isFinite && c.z.isFinite else { return .open }
         let n = simd_cross(b - a, c - a)
         let l2 = n.x * n.x + n.y * n.y
         guard l2 > 1e-18 && l2.isFinite else { return .open }
@@ -307,15 +324,63 @@ nonisolated struct BuildingRoofs {
             o35x = -o35x; o35y = -o35y
             anyOut = true
         } else {
-            var inside = Self.coveredAtGrid(midGx, midGy, midZ, o07x, o07y, o20x, o20y, o35x, o35y, w, dH, margin35, maxGx35, maxGy35, ptr)
+            var inside = Self.coveredAtGrid(
+                midGx,
+                midGy,
+                midZ,
+                o07x,
+                o07y,
+                o20x,
+                o20y,
+                o35x,
+                o35y,
+                w,
+                dH,
+                margin35,
+                maxGx35,
+                maxGy35,
+                ptr
+            )
             if inside {
                 let ax = -oy, ay = ox
                 let r0 = a.x * ax + a.y * ay, r1 = b.x * ax + b.y * ay, r2 = c.x * ax + c.y * ay
                 if (max(r0, max(r1, r2)) - min(r0, min(r1, r2))) < 3.0 {
                     narrowState = 1
                     a2x = ax * (2.0 * inv); a2y = ay * (2.0 * inv)
-                    inside = Self.coveredAtGrid(midGx - a2x, midGy - a2y, midZ, o07x, o07y, o20x, o20y, o35x, o35y, w, dH, margin35, maxGx35, maxGy35, ptr)
-                        && Self.coveredAtGrid(midGx + a2x, midGy + a2y, midZ, o07x, o07y, o20x, o20y, o35x, o35y, w, dH, margin35, maxGx35, maxGy35, ptr)
+                    inside = Self.coveredAtGrid(
+                        midGx - a2x,
+                        midGy - a2y,
+                        midZ,
+                        o07x,
+                        o07y,
+                        o20x,
+                        o20y,
+                        o35x,
+                        o35y,
+                        w,
+                        dH,
+                        margin35,
+                        maxGx35,
+                        maxGy35,
+                        ptr
+                    )
+                        && Self.coveredAtGrid(
+                            midGx + a2x,
+                            midGy + a2y,
+                            midZ,
+                            o07x,
+                            o07y,
+                            o20x,
+                            o20y,
+                            o35x,
+                            o35y,
+                            w,
+                            dH,
+                            margin35,
+                            maxGx35,
+                            maxGy35,
+                            ptr
+                        )
                 } else {
                     narrowState = 0
                 }
@@ -323,11 +388,27 @@ nonisolated struct BuildingRoofs {
             if inside { anyIn = true } else { anyOut = true }
         }
 
-        for k in 0..<3 {
+        for k in 0 ..< 3 {
             let corner = k == 0 ? a : (k == 1 ? b : c)
             let p = corner + (mid - corner) * 0.15
             let gx = (p.x - fx) * inv, gy = (p.y - fy) * inv, zNeed = p.z + 0.05
-            var inside = Self.coveredAtGrid(gx, gy, zNeed, o07x, o07y, o20x, o20y, o35x, o35y, w, dH, margin35, maxGx35, maxGy35, ptr)
+            var inside = Self.coveredAtGrid(
+                gx,
+                gy,
+                zNeed,
+                o07x,
+                o07y,
+                o20x,
+                o20y,
+                o35x,
+                o35y,
+                w,
+                dH,
+                margin35,
+                maxGx35,
+                maxGy35,
+                ptr
+            )
             if inside {
                 if narrowState < 0 {
                     let ax = -oy, ay = ox
@@ -340,8 +421,40 @@ nonisolated struct BuildingRoofs {
                     }
                 }
                 if narrowState == 1 {
-                    inside = Self.coveredAtGrid(gx - a2x, gy - a2y, zNeed, o07x, o07y, o20x, o20y, o35x, o35y, w, dH, margin35, maxGx35, maxGy35, ptr)
-                        && Self.coveredAtGrid(gx + a2x, gy + a2y, zNeed, o07x, o07y, o20x, o20y, o35x, o35y, w, dH, margin35, maxGx35, maxGy35, ptr)
+                    inside = Self.coveredAtGrid(
+                        gx - a2x,
+                        gy - a2y,
+                        zNeed,
+                        o07x,
+                        o07y,
+                        o20x,
+                        o20y,
+                        o35x,
+                        o35y,
+                        w,
+                        dH,
+                        margin35,
+                        maxGx35,
+                        maxGy35,
+                        ptr
+                    )
+                        && Self.coveredAtGrid(
+                            gx + a2x,
+                            gy + a2y,
+                            zNeed,
+                            o07x,
+                            o07y,
+                            o20x,
+                            o20y,
+                            o35x,
+                            o35y,
+                            w,
+                            dH,
+                            margin35,
+                            maxGx35,
+                            maxGy35,
+                            ptr
+                        )
                 }
             }
             if inside { anyIn = true } else { anyOut = true }

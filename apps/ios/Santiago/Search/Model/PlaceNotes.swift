@@ -37,7 +37,8 @@ nonisolated enum PlaceNotes {
     static func shown(_ s: String) -> String {
         guard s.contains(where: { $0.isLetter || $0.isNumber }) else { return "" }
         return s.components(separatedBy: " · ").reduce("") { said, part in
-            said + (said.isEmpty ? "" : said.last.map(".!?…".contains) == true ? "\n" : " · ") + (all.contains(part) ? AppText.string(part) : part)
+            said + (said.isEmpty ? "" : said.last.map(".!?…".contains) == true ? "\n" : " · ") +
+                (all.contains(part) ? AppText.string(part) : part)
         }
     }
 
@@ -45,7 +46,10 @@ nonisolated enum PlaceNotes {
     static func floors(_ s: String, isRightToLeft: Bool = AppText.language.isRightToLeft) -> String {
         s.split(separator: ";").map { part in
             let floor = part.trimmingCharacters(in: .whitespaces)
-            return SignedNumber.kept(floor.hasPrefix("-") ? "−\(floor.dropFirst())" : floor, isRightToLeft: isRightToLeft)
+            return SignedNumber.kept(
+                floor.hasPrefix("-") ? "−\(floor.dropFirst())" : floor,
+                isRightToLeft: isRightToLeft
+            )
         }.joined(separator: ", ")
     }
 
@@ -57,25 +61,30 @@ nonisolated enum PlaceNotes {
     private static let hourWords: Set<String> = [
         "öffnungszeiten", "geöffnet", "offen", "täglich", "uhr", "mo", "di", "mi", "do", "fr", "sa", "so",
         "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag",
-        "horaire", "horaires", "ouvert", "lu", "ma", "me", "je", "ve", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
+        "horaire", "horaires", "ouvert", "lu", "ma", "me", "je", "ve", "lundi", "mardi", "mercredi", "jeudi",
+        "vendredi",
+        "samedi", "dimanche",
         "orari", "orario", "aperto", "gi", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica",
     ]
     private static let between: Set<String> = ["von", "bis", "und", "de", "à", "au", "et", "dalle", "alle", "e", "h"]
 
     private static func isOnlyHours(_ s: String) -> Bool {
         let words = Set(s.lowercased().split { !$0.isLetter }.map(String.init))
-        return s.contains(#/\d{1,2}[.:]\d{2}/#) && !words.isDisjoint(with: hourWords) && words.isSubset(of: hourWords.union(between))
+        return s.contains(#/\d{1,2}[.:]\d{2}/#) && !words.isDisjoint(with: hourWords) && words
+            .isSubset(of: hourWords.union(between))
     }
 
     /// The others, where they are surely in another language than the app: these can be translated. A few words ("Marktplatz") say too little
     /// to be sure. (Off the main actor: the first time iOS loads what it knows of the languages.)
     @concurrent
     static func foreign(_ notes: [String], language: String = AppText.language.tag) async -> String? {
-        let own = notes.flatMap { $0.components(separatedBy: " · ") }.filter { !all.contains($0) && $0.contains(where: \.isLetter) }.joined(separator: "\n")
+        let own = notes.flatMap { $0.components(separatedBy: " · ") }
+            .filter { !all.contains($0) && $0.contains(where: \.isLetter) }.joined(separator: "\n")
         guard !own.isEmpty else { return nil }
         let r = NLLanguageRecognizer()
         r.processString(own)
         guard let (found, sure) = r.languageHypotheses(withMaximum: 1).first, sure >= 0.8 else { return nil }
-        return Locale.Language(identifier: found.rawValue).languageCode == Locale.Language(identifier: language).languageCode ? nil : own
+        return Locale.Language(identifier: found.rawValue).languageCode == Locale.Language(identifier: language)
+            .languageCode ? nil : own
     }
 }

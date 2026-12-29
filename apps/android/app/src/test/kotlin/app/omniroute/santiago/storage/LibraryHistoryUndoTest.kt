@@ -18,11 +18,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class LibraryHistoryUndoTest {
-    private val app: Context get() = ApplicationProvider.getApplicationContext()
+    private val app: Context
+        get() = ApplicationProvider.getApplicationContext()
 
-    private fun station(name: String, id: String, lat: Double) = Place.newBuilder()
-        .setId(id).setKind(PlaceKind.PLACE_KIND_STATION).setIcon("station").setName(name)
-        .setPos(coord(lat, 7.4391)).build()
+    private fun station(name: String, id: String, lat: Double) =
+        Place.newBuilder()
+            .setId(id)
+            .setKind(PlaceKind.PLACE_KIND_STATION)
+            .setIcon("station")
+            .setName(name)
+            .setPos(coord(lat, 7.4391))
+            .build()
 
     private fun seeded(): Library {
         val library = Library(WebStorage(app)).apply { load() }
@@ -34,7 +40,8 @@ class LibraryHistoryUndoTest {
         return library
     }
 
-    @Test fun forgetDeletesAtOnceAndUndoRestoresTheExactRecordAndPosition() {
+    @Test
+    fun forgetDeletesAtOnceAndUndoRestoresTheExactRecordAndPosition() {
         val library = seeded()
         val before = library.recents
         val middle = before[1]
@@ -51,7 +58,8 @@ class LibraryHistoryUndoTest {
         assertEquals(middle.score, reloaded[1].score, 0.0)
     }
 
-    @Test fun reRecordingTheRemovedPlaceIsNeverLostAndUndoCannotOverwriteIt() {
+    @Test
+    fun reRecordingTheRemovedPlaceIsNeverLostAndUndoCannotOverwriteIt() {
         val library = seeded()
         val bern = library.recents.first { it.destination?.id == "st:1" }
         library.forget(bern.id)
@@ -67,7 +75,8 @@ class LibraryHistoryUndoTest {
         assertTrue(Library(WebStorage(app)).apply { load() }.recents.any { it.id == fresh.id })
     }
 
-    @Test fun clearOrReloadMakesAnEarlierUndoInert() {
+    @Test
+    fun clearOrReloadMakesAnEarlierUndoInert() {
         val library = seeded()
         val first = library.recents.first()
         library.forget(first.id)
@@ -84,7 +93,8 @@ class LibraryHistoryUndoTest {
         assertFalse(again.undoForget(stale))
     }
 
-    @Test fun aSecondRemovalReplacesTheOfferAndStaleTokensAreIgnored() {
+    @Test
+    fun aSecondRemovalReplacesTheOfferAndStaleTokensAreIgnored() {
         val library = seeded()
         val (a, b) = library.recents
         library.forget(a.id)

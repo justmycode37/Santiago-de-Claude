@@ -28,7 +28,11 @@ nonisolated enum NearStreets {
         for f in l.features where f.kind == .line {
             let kind = l.value(f, "class")
             if kind == .text("rail") || kind == .text("transit") { continue }
-            let isSeparated = isSaid(l.value(f, "brunnel")) || l.value(f, "subclass") == .text("steps") || isSaid(l.value(f, "layer"))
+            let isSeparated = isSaid(l.value(f, "brunnel")) || l
+                .value(f, "subclass") == .text("steps") || isSaid(l.value(
+                    f,
+                    "layer"
+                ))
             for line in f.lines {
                 let points = l.points[l.lines[line]].map(place)
                 out += zip(points, points.dropFirst()).map { .init(a: $0, b: $1, isSeparated: isSeparated) }

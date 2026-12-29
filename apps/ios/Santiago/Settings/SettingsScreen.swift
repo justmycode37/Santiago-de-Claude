@@ -43,7 +43,9 @@ enum HillChoice: String, CaseIterable, Identifiable {
         }
     }
 
-    init(_ s: Settings) { self = s.avoidHills ? .avoid : s.ignoreHills ? .ignore : s.flatterChanges ? .changes : .balanced }
+    init(_ s: Settings) {
+        self = s.avoidHills ? .avoid : s.ignoreHills ? .ignore : s.flatterChanges ? .changes : .balanced
+    }
 
     func apply(to s: inout Settings) {
         s.avoidHills = self == .avoid
@@ -55,9 +57,10 @@ enum HillChoice: String, CaseIterable, Identifiable {
 /// Where Settings can be opened at (`AppModel.openSettings`): one of its sections, or a page of its own.
 enum SettingsPlace: Hashable {
     case access, speed, display, about
-    case language, addons, addon(Addon), savedPlaces, transport, privacy, credits, acknowledgement(String), fares, tripHistory, travelProfile, events, mapLayers
+    case language, addons, addon(Addon), savedPlaces, transport, privacy, credits, acknowledgement(String), fares,
+         tripHistory, travelProfile, events, mapLayers, rideRecording
     #if DEBUG
-    case developer
+        case developer
     #endif
 
     var isSection: Bool {
@@ -88,8 +91,9 @@ struct SettingsDestination: View {
         case .travelProfile: FareProfileScreen()
         case .events: EventsScreen()
         case .mapLayers: MapLayersScreen()
+        case .rideRecording: RideRecordingScreen()
         #if DEBUG
-        case .developer: DeveloperScreen()
+            case .developer: DeveloperScreen()
         #endif
         }
     }
@@ -111,6 +115,7 @@ struct SettingsScreen: View {
     @State private var confirmClearHistory = false
     @State private var historyCleared = false
     @State private var path = NavigationPath()
+    @State private var recordsRides = false
 
     var body: some View {
         @Bindable var store = store
@@ -135,7 +140,7 @@ struct SettingsScreen: View {
                     aboutSection
                     resetSection
                     #if DEBUG
-                    developerSection($store.settings)
+                        developerSection($store.settings)
                     #endif
                 }
                 .task {
@@ -148,6 +153,7 @@ struct SettingsScreen: View {
             }
             .navigationTitle(Text("Settings"))
             .navigationBarTitleDisplayMode(.inline)
+            .task { recordsRides = await RideRecorder.isOffered() }
             .navigationDestination(for: SettingsPlace.self) { SettingsDestination(place: $0) }
             // screens of the sheet reached from here (an event of the Events add-on, …)
             .navigationDestination(for: SheetRoute.self) { SheetDestination(route: $0) }
@@ -163,28 +169,49 @@ struct SettingsScreen: View {
     private var topSection: some View {
         Section {
             NavigationLink(value: SettingsPlace.language) {
-                SettingValue(title: "Language", value: Text(verbatim: AppText.language.ownName ?? AppText.language.englishName), symbol: "globe")
+                SettingValue(
+                    title: "Language",
+                    value: Text(verbatim: AppText.language.ownName ?? AppText.language.englishName),
+                    symbol: "globe"
+                )
             }
             NavigationLink(value: SettingsPlace.addons) {
-                SettingValue(title: "Add-ons", value: addons.enabledCount > 0 ? Text("\(addons.enabledCount) on") : Text("None"),
-                             symbol: "puzzlepiece.extension")
+                SettingValue(
+                    title: "Add-ons",
+                    value: addons.enabledCount > 0 ? Text("\(addons.enabledCount) on") : Text("None"),
+                    symbol: "puzzlepiece.extension"
+                )
             }
         }
     }
 
     private func personalSection(_ s: Binding<Settings>) -> some View {
         Section {
-            TravelcardPicker(card: Binding(get: { fares.profile.travelcard }, set: { Haptics.play(.select); fares.setTravelcard($0) }), symbol: "creditcard")
-            SettingToggle(title: "New to Switzerland", note: "Migration offices first in the search, and language courses with the Events add-on.",
-                          symbol: "suitcase", isOn: s.newcomer)
+            TravelcardPicker(
+                card: Binding(get: { fares.profile.travelcard },
+                              set: { Haptics.play(.select); fares.setTravelcard($0) }),
+                symbol: "creditcard"
+            )
+            SettingToggle(
+                title: "New to Switzerland",
+                note: "Migration offices first in the search, and language courses with the Events add-on.",
+                symbol: "suitcase",
+                isOn: s.newcomer
+            )
             NavigationLink(value: SettingsPlace.savedPlaces) {
                 SettingLabel(title: "Saved places", symbol: "star")
             }
             SettingToggle(title: "Remember searches", symbol: "clock.arrow.circlepath", isOn: s.searchHistory)
             if search.history.count > 0 {
-                Button("Clear search history", role: .destructive) { confirmClearHistory = true }.foregroundStyle(Palette.alert)
-                    .confirmationDialog(Text("Clear your recent and frequent searches on this device? Your saved places and journeys stay."),
-                                        isPresented: $confirmClearHistory, titleVisibility: .visible) {
+                Button("Clear search history", role: .destructive) { confirmClearHistory = true }
+                    .foregroundStyle(Palette.alert)
+                    .confirmationDialog(
+                        Text(
+                            "Clear your recent and frequent searches on this device? Your saved places and journeys stay."
+                        ),
+                        isPresented: $confirmClearHistory,
+                        titleVisibility: .visible
+                    ) {
                         Button("Clear search history", role: .destructive) {
                             withAnimation { search.history.clear(); historyCleared = true }
                             Haptics.play(.success)
@@ -201,21 +228,45 @@ struct SettingsScreen: View {
 
     private func accessSection(_ s: Binding<Settings>) -> some View {
         Section {
-            Picker(selection: Binding(get: { AccessChoice(s.wrappedValue) }, set: { Haptics.play(.select); $0.apply(to: &s.wrappedValue) })) {
+            Picker(selection: Binding(
+                get: { AccessChoice(s.wrappedValue) },
+                set: { Haptics.play(.select); $0.apply(to: &s.wrappedValue) }
+            )) {
                 ForEach(AccessChoice.allCases) { Text($0.label).tag($0) }
             } label: { SettingLabel(title: "Stairs and access", symbol: "figure.roll") }
                 .pickerStyle(.navigationLink)
-            SettingToggle(title: "Less time outside", note: "Prefer journeys with less walking and waiting outdoors.", symbol: "cloud.rain",
-                          isOn: s.lessOutside)
-            Picker(selection: Binding(get: { HillChoice(s.wrappedValue) }, set: { Haptics.play(.select); $0.apply(to: &s.wrappedValue) })) {
+            SettingToggle(
+                title: "Less time outside",
+                note: "Prefer journeys with less walking and waiting outdoors.",
+                symbol: "cloud.rain",
+                isOn: s.lessOutside
+            )
+            Picker(selection: Binding(
+                get: { HillChoice(s.wrappedValue) },
+                set: { Haptics.play(.select); $0.apply(to: &s.wrappedValue) }
+            )) {
                 ForEach(HillChoice.allCases) { Text($0.label).tag($0) }
             } label: { SettingLabel(title: "Hills", symbol: "mountain.2") }
                 .pickerStyle(.navigationLink)
-            SettingStepper(title: "Extra change time", symbol: "arrow.left.arrow.right", value: s.extraChangeMin, range: Settings.extraChangeRange)
-            SettingStepper(title: "Maximum walk", symbol: "figure.walk", value: s.maxWalkMin, range: Settings.maxWalkRange,
-                           step: Settings.maxWalkStep)
-            SettingToggle(title: "Vibrate before your stop", note: "With the app closed a notification tells you when to get off.",
-                          symbol: "iphone.radiowaves.left.and.right", isOn: s.alightBuzz)
+            SettingStepper(
+                title: "Extra change time",
+                symbol: "arrow.left.arrow.right",
+                value: s.extraChangeMin,
+                range: Settings.extraChangeRange
+            )
+            SettingStepper(
+                title: "Maximum walk",
+                symbol: "figure.walk",
+                value: s.maxWalkMin,
+                range: Settings.maxWalkRange,
+                step: Settings.maxWalkStep
+            )
+            SettingToggle(
+                title: "Vibrate before your stop",
+                note: "With the app closed a notification tells you when to get off.",
+                symbol: "iphone.radiowaves.left.and.right",
+                isOn: s.alightBuzz
+            )
             SettingToggle(title: "Trip on the lock screen",
                           note: "While you follow a trip, the Lock Screen shows its next step, and notifications tell you when to get off, if you miss a ride, and if a platform changes or a ride is cancelled.",
                           symbol: "platter.filled.bottom.iphone", isOn: s.tripNotice)
@@ -223,9 +274,12 @@ struct SettingsScreen: View {
             Text("Walking and accessibility").id(SettingsPlace.access)
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                if s.wrappedValue.effective.stepFree { Text("Step-free boarding and paths can’t be guaranteed. Check with the operator.") }
+                if s.wrappedValue.effective
+                    .stepFree { Text("Step-free boarding and paths can’t be guaranteed. Check with the operator.") }
                 if s.wrappedValue.devOptions {
-                    Text("Step-free transfers allow at least 7 minutes, wheelchair transfers 10. Walking times use swisstopo terrain data.")
+                    Text(
+                        "Step-free transfers allow at least 7 minutes, wheelchair transfers 10. Walking times use swisstopo terrain data."
+                    )
                 }
             }
         }
@@ -239,15 +293,21 @@ struct SettingsScreen: View {
         } header: {
             Text("Walking speed").id(SettingsPlace.speed)
         } footer: {
-            Label { Text("Pace stays on this device and is deleted when switched off.") } icon: { Image(systemName: "lock").imageScale(.small) }
+            Label { Text("Pace stays on this device and is deleted when switched off.") } icon: {
+                Image(systemName: "lock").imageScale(.small)
+            }
         }
     }
 
     private func travelSection(_ s: Binding<Settings>) -> some View {
         Section {
             NavigationLink(value: SettingsPlace.transport) {
-                SettingValue(title: "Transport types", value: s.wrappedValue.modes.map { Text("\($0.count) of \(TransportMode.allCases.count)") } ?? Text("All"),
-                             symbol: "tram")
+                SettingValue(
+                    title: "Transport types",
+                    value: s.wrappedValue.modes
+                        .map { Text("\($0.count) of \(TransportMode.allCases.count)") } ?? Text("All"),
+                    symbol: "tram"
+                )
             }
         }
     }
@@ -255,19 +315,32 @@ struct SettingsScreen: View {
     private func displaySection(_ s: Binding<Settings>) -> some View {
         Section {
             let look = s.wrappedValue.appearance
-            ChoicePicker(selection: Binding(get: { look }, set: { Haptics.play(.select); s.wrappedValue.appearance = $0 }), chosen: Text(look == "light" ? "Off" : look == "dark" ? "On" : "Like your device")) {
+            ChoicePicker(
+                selection: Binding(get: { look }, set: { Haptics.play(.select); s.wrappedValue.appearance = $0 }),
+                chosen: Text(look == "light" ? "Off" : look == "dark" ? "On" : "Like your device")
+            ) {
                 Text("Like your device").tag("system")
                 Text("Off").tag("light")
                 Text("On").tag("dark")
             } title: { SettingLabel(title: "Dark mode", symbol: "circle.lefthalf.filled") }
             SettingToggle(title: "Live vehicles",
-                          note: s.wrappedValue.devOptions ? "Show nearby vehicles when zoomed in. Positions use stop times, not GPS." : nil,
+                          note: s.wrappedValue
+                              .devOptions ? "Show nearby vehicles when zoomed in. Positions use stop times, not GPS." :
+                              nil,
                           symbol: "bus", isOn: s.liveVehicles)
             if MapModel.has3D { SettingToggle(title: "Map in 3D", note: note3D, symbol: "view.3d", isOn: s.map3d) }
-            SettingToggle(title: "Turn the map with two fingers", note: "Twist two fingers to turn the map; pinching only zooms. Off: two fingers never turn it.",
-                          symbol: "arrow.trianglehead.clockwise.rotate.90", isOn: s.twoFingerTurn)
-            SettingToggle(title: "Haptic feedback", note: "A light tap when you choose or change something. The vibration before your stop has its own switch.",
-                          symbol: "hand.tap", isOn: s.haptics)
+            SettingToggle(
+                title: "Turn the map with two fingers",
+                note: "Twist two fingers to turn the map; pinching only zooms. Off: two fingers never turn it.",
+                symbol: "arrow.trianglehead.clockwise.rotate.90",
+                isOn: s.twoFingerTurn
+            )
+            SettingToggle(
+                title: "Haptic feedback",
+                note: "A light tap when you choose or change something. The vibration before your stop has its own switch.",
+                symbol: "hand.tap",
+                isOn: s.haptics
+            )
         } header: {
             Text("Map and display").id(SettingsPlace.display)
         }
@@ -284,24 +357,37 @@ struct SettingsScreen: View {
 
     private var aboutSection: some View {
         Section {
-            Button { app.wantsOnboarding = true } label: { SettingLabel(title: "Take a tour", symbol: "play") }.tint(.primary).id(SettingsPlace.about)
+            Button { app.wantsOnboarding = true } label: { SettingLabel(title: "Take a tour", symbol: "play") }
+                .tint(.primary).id(SettingsPlace.about)
             NavigationLink(value: SettingsPlace.privacy) { SettingLabel(title: "Privacy", symbol: "hand.raised") }
             NavigationLink(value: SettingsPlace.credits) { SettingLabel(title: "Acknowledgements", symbol: "heart") }
             if AppContact.ours.isReachable, let mail = AppContact.ours.mail {
-                Link(destination: mail) { SettingValue(title: "Contact", value: Text(verbatim: AppContact.ours.email), symbol: "envelope") }.tint(.primary)
+                Link(destination: mail) { SettingValue(
+                    title: "Contact",
+                    value: Text(verbatim: AppContact.ours.email),
+                    symbol: "envelope"
+                ) }.tint(.primary)
             }
             SettingValue(title: "Version", value: Text(verbatim: WorldDiary.app), symbol: "info.circle")
             let diary = MapModel.has3D ? WorldDiary.last()?.line : nil
             if let diary { DiaryRow(line: diary) }
             if CrashShelf.own.hasReport { CrashRow(map: diary) }
+            if recordsRides {
+                NavigationLink(value: SettingsPlace.rideRecording) {
+                    SettingLabel(title: "Ride recording", symbol: "record.circle")
+                }
+            }
         }
     }
 
     private var resetSection: some View {
         Section {
             Button("Reset all settings", role: .destructive) { confirmReset = true }.foregroundStyle(Palette.alert)
-                .confirmationDialog(Text("Reset all settings? Your saved places, journeys and search history stay."), isPresented: $confirmReset,
-                                    titleVisibility: .visible) {
+                .confirmationDialog(
+                    Text("Reset all settings? Your saved places, journeys and search history stay."),
+                    isPresented: $confirmReset,
+                    titleVisibility: .visible
+                ) {
                     Button("Reset all settings", role: .destructive, action: reset)
                 }
         }
@@ -313,26 +399,34 @@ struct SettingsScreen: View {
         fresh.language = store.settings.language // (a choice of its own)
         withAnimation { store.settings = fresh }
         fares.setTravelcard(nil)
-        if fares.hasDummy { fares.setDummy(false) } // developer mode goes off, and its dummy trips with it (settings.ts)
+        if fares
+            .hasDummy { fares.setDummy(false) } // developer mode goes off, and its dummy trips with it (settings.ts)
         pace.forget()
         UserDefaults.standard.removeObject(forKey: JourneyTimeSheet.arriveByKey) // (the web's trip-ends.ts, `resets`)
         AppClock.shared.stop()
     }
 
     #if DEBUG
-    private func developerSection(_ s: Binding<Settings>) -> some View {
-        Section {
-            SettingToggle(title: "Developer mode", symbol: "hammer", isOn: Binding(get: { s.wrappedValue.devOptions }, set: { on in
-                withAnimation { s.wrappedValue.devOptions = on }
-                guard !on else { return }
-                if fares.hasDummy { fares.setDummy(false) }
-                AppClock.shared.stop()
-            }))
-            if s.wrappedValue.devOptions {
-                NavigationLink(value: SettingsPlace.developer) { SettingLabel(title: "Testing tools", symbol: "testtube.2") }
+        private func developerSection(_ s: Binding<Settings>) -> some View {
+            Section {
+                SettingToggle(
+                    title: "Developer mode",
+                    symbol: "hammer",
+                    isOn: Binding(get: { s.wrappedValue.devOptions }, set: { on in
+                        withAnimation { s.wrappedValue.devOptions = on }
+                        guard !on else { return }
+                        if fares.hasDummy { fares.setDummy(false) }
+                        AppClock.shared.stop()
+                    })
+                )
+                if s.wrappedValue.devOptions {
+                    NavigationLink(value: SettingsPlace.developer) { SettingLabel(
+                        title: "Testing tools",
+                        symbol: "testtube.2"
+                    ) }
+                }
             }
         }
-    }
     #endif
 }
 
@@ -350,7 +444,7 @@ struct TransportTypesScreen: View {
                                       let next = want ? on.union([mode]) : on.subtracting([mode])
                                       if !next.isEmpty { store.settings.modes = Settings.types(next) }
                                   }))
-                        .disabled(on == [mode])
+                                  .disabled(on == [mode])
                 }
             } footer: {
                 Text("Journeys use the types that are on. One of them always stays on.")

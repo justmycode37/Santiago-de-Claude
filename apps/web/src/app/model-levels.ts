@@ -9,7 +9,9 @@ export class Reach {
   /** Over so much of its size the finer shape takes the place of the simpler one. */
   static readonly BLEND = 0.15;
   /** How much of the finer shape there is, 0…1. */
-  share(size: number, from: number): number { return Math.min(1, Math.max(0, (size / (from * this.by) - 1) / Reach.BLEND)); }
+  share(size: number, from: number): number {
+    return Math.min(1, Math.max(0, (size / (from * this.by) - 1) / Reach.BLEND));
+  }
   /** `used`: how much of what there may be would be drawn. Whether it is still on its way. */
   next(used: number): boolean {
     const was = this.by;
@@ -19,7 +21,8 @@ export class Reach {
     } else if (used >= 0.7) this.tried = 'no';
     else if (was > 1) {
       if (this.tried === 'too many') this.without ??= used;
-      if (this.without === null || Math.abs(used - this.without) > 0.1) [this.by, this.without, this.tried] = [Math.max(1, was / 1.01), null, 'coming'];
+      if (this.without === null || Math.abs(used - this.without) > 0.1)
+        [this.by, this.without, this.tried] = [Math.max(1, was / 1.01), null, 'coming'];
     }
     return this.by !== was;
   }

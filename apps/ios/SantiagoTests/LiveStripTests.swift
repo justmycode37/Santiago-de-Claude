@@ -5,7 +5,9 @@ import XCTest
 /// The step under way in the two short lines of the strip over the tabs.
 final class LiveStripTests: XCTestCase {
     private let now = Town.noon
-    private func words(_ kind: Guidance.Kind, _ action: Guidance.Action, _ change: (inout Guidance) -> Void) -> [String] {
+    private func words(_ kind: Guidance.Kind, _ action: Guidance.Action,
+                       _ change: (inout Guidance) -> Void) -> [String]
+    {
         var g = Guidance(kind: kind, action: action, key: "k")
         change(&g)
         let w = g.strip(now: now, destination: "Home")
@@ -23,13 +25,31 @@ final class LiveStripTests: XCTestCase {
     }
 
     func testOnFootTheDistanceAndTheDeparture() {
-        XCTAssertEqual(words(.gps, .walk) { ($0.place, $0.metres, $0.leaves, $0.toward) = ("Platform 7", 120, "in 4 min", "St. Gallen") }, ["Walk to Platform 7", "120 m · in 4 min"])
-        XCTAssertEqual(words(.gps, .wait) { ($0.place, $0.leaves, $0.moved) = ("Platform 5", "in 2 min", .init(kind: .platform, from: "7", to: "5")) },
-                       ["Platform 5", "Platform 7 → 5 · in 2 min"], "what has changed comes first")
+        XCTAssertEqual(
+            words(.gps, .walk) { ($0.place, $0.metres, $0.leaves, $0.toward) = (
+                "Platform 7",
+                120,
+                "in 4 min",
+                "St. Gallen"
+            ) },
+            ["Walk to Platform 7", "120 m · in 4 min"]
+        )
+        XCTAssertEqual(
+            words(.gps, .wait) { ($0.place, $0.leaves, $0.moved) = (
+                "Platform 5",
+                "in 2 min",
+                .init(kind: .platform, from: "7", to: "5")
+            ) },
+            ["Platform 5", "Platform 7 → 5 · in 2 min"],
+            "what has changed comes first"
+        )
     }
 
     func testWhatIsWrongAndTheEnd() {
-        XCTAssertEqual(words(.trouble, .noTime) { ($0.place, $0.departure) = ("Thun", .left(now)) }, ["Not enough time to change at Thun", "It left at \(Guidance.clock(now))"])
+        XCTAssertEqual(
+            words(.trouble, .noTime) { ($0.place, $0.departure) = ("Thun", .left(now)) },
+            ["Not enough time to change at Thun", "It left at \(Guidance.clock(now))"]
+        )
         XCTAssertEqual(words(.gps, .arrived) { _ in }, ["You have arrived", ""])
     }
 }

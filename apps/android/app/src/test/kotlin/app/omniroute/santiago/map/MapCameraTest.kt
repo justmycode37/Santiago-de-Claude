@@ -7,21 +7,22 @@ import kante.v1.Coord
 import kante.v1.Journey
 import kante.v1.Place
 import kante.v1.Trip
+import kotlin.math.abs
+import kotlin.math.ln
+import kotlin.math.min
+import kotlin.math.tan
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.abs
-import kotlin.math.ln
-import kotlin.math.min
-import kotlin.math.tan
 
 class MapCameraTest {
     private fun mercatorY(lat: Double): Double =
         (180.0 - Math.toDegrees(ln(tan(Math.PI / 4.0 + Math.toRadians(lat) / 2.0)))) / 360.0
 
-    @Test fun narrowResultsViewportClearsPlannerPinHeadAndAttributionChip() {
+    @Test
+    fun narrowResultsViewportClearsPlannerPinHeadAndAttributionChip() {
         // 1080x1920 @ 3x (360x640 dp): 24dp status + 142dp expanded planner + 18dp = 184dp top,
         // 296dp half sheet + 24dp nav = 320dp bottom (504dp = 78.75% of viewport height).
         val width = 1080
@@ -50,14 +51,16 @@ class MapCameraTest {
         assertTrue("Bern -> Zurich fit zoom ($fitZoom) should stay above MIN_CAMERA_ZOOM", fitZoom > MIN_CAMERA_ZOOM)
     }
 
-    @Test fun accessibilitySizeCreditsStayBelowTheBernPinOnANarrowPhone() {
+    @Test
+    fun accessibilitySizeCreditsStayBelowTheBernPinOnANarrowPhone() {
         val insets = cameraInsets(1080, 1920, 3f, 228f, 264f, controlsAtEnd = true, creditHeightPx = 98)
         assertTrue(insets[1] >= (228 + 36) * 3)
         assertTrue(insets[3] >= 264 * 3 + 98 + 18)
         assertTrue(1920 - insets[1] - insets[3] >= 68 * 3)
     }
 
-    @Test fun compactHeightWithThreeButtonNavOrDisplayCutoutStillProtectsEndpoints() {
+    @Test
+    fun compactHeightWithThreeButtonNavOrDisplayCutoutStillProtectsEndpoints() {
         val density = 3f
         // 3-button nav (48dp) pushes bottomInset to 332dp; display cutout pushes topInset to 196dp.
         for ((top, bottom) in listOf(184f to 332f, 196f to 320f)) {
@@ -73,7 +76,8 @@ class MapCameraTest {
         }
     }
 
-    @Test fun insetsTransitionContinuouslyWithoutCliffAcrossSeventyEightPercentBoundary() {
+    @Test
+    fun insetsTransitionContinuouslyWithoutCliffAcrossSeventyEightPercentBoundary() {
         val density = 3f
         val height = 1920
         val top = 184f
@@ -100,7 +104,8 @@ class MapCameraTest {
         }
     }
 
-    @Test fun spaciousAndFollowViewportsKeepFullMarginsAndTinyWindowsStayBounded() {
+    @Test
+    fun spaciousAndFollowViewportsKeepFullMarginsAndTinyWindowsStayBounded() {
         // Spacious phone retains exact full 40dp / 48dp margins.
         assertArrayEquals(intArrayOf(64, 280, 64, 456), cameraInsets(720, 1600, 2f, 100f, 180f))
         assertArrayEquals(
@@ -142,52 +147,54 @@ class MapCameraTest {
         communityPins: List<Place> = emptyList(),
         onBaseStop: ((String, Coord) -> Unit)? = { _, _ -> },
         searchPins: Boolean = false,
-    ) = MapFrame(
-        dark = false,
-        satellite = false,
-        origin = origin,
-        destination = destination,
-        route = RouteInput(journey, trip, false, null, SignText()),
-        userLocation = userLocation,
-        heading = null,
-        vehicles = emptyList(),
-        places = places,
-        selectedPlace = selectedPlace,
-        platform = platform,
-        camera = MapCamera(1L, fit = true),
-        topInset = topInset,
-        bottomInset = bottomInset,
-        trails = trails,
-        vehicleTime = null,
-        rotateGestures = true,
-        buildings = true,
-        hiking = hiking,
-        stations3d = true,
-        relief = true,
-        accuracy = null,
-        error = "",
-        onTap = {},
-        onPlace = {},
-        onVehicle = {},
-        onViewport = { _, _ -> },
-        onGesture = {},
-        onFailure = {},
-        onLongPress = {},
-        onMapReady = {},
-        onCameraChanged = { _, _, _, _ -> },
-        onPlatform = { _, _ -> },
-        onPinMove = onPinMove,
-        onStationCredits = {},
-        explorer = null,
-        overlay = null,
-        hikePins = hikePins,
-        foreground = foreground,
-        communityPins = communityPins,
-        onBaseStop = onBaseStop,
-        searchPins = searchPins,
-    )
+    ) =
+        MapFrame(
+            dark = false,
+            satellite = false,
+            origin = origin,
+            destination = destination,
+            route = RouteInput(journey, trip, false, null, SignText()),
+            userLocation = userLocation,
+            heading = null,
+            vehicles = emptyList(),
+            places = places,
+            selectedPlace = selectedPlace,
+            platform = platform,
+            camera = MapCamera(1L, fit = true),
+            topInset = topInset,
+            bottomInset = bottomInset,
+            trails = trails,
+            vehicleTime = null,
+            rotateGestures = true,
+            buildings = true,
+            hiking = hiking,
+            stations3d = true,
+            relief = true,
+            accuracy = null,
+            error = "",
+            onTap = {},
+            onPlace = {},
+            onVehicle = {},
+            onViewport = { _, _ -> },
+            onGesture = {},
+            onFailure = {},
+            onLongPress = {},
+            onMapReady = {},
+            onCameraChanged = { _, _, _, _ -> },
+            onPlatform = { _, _ -> },
+            onPinMove = onPinMove,
+            onStationCredits = {},
+            explorer = null,
+            overlay = null,
+            hikePins = hikePins,
+            foreground = foreground,
+            communityPins = communityPins,
+            onBaseStop = onBaseStop,
+            searchPins = searchPins,
+        )
 
-    @Test fun emptyMainMapAllowsHomeOverlaysAndExcludesActiveFeatures() {
+    @Test
+    fun emptyMainMapAllowsHomeOverlaysAndExcludesActiveFeatures() {
         val bern = Place.newBuilder().setId("bern").setPos(coord(46.9488, 7.4391)).build()
         val zurich = Place.newBuilder().setId("zh").setPos(coord(47.3769, 8.5417)).build()
         assertTrue(isEmptyMainMap(testFrame()))
@@ -208,7 +215,8 @@ class MapCameraTest {
         assertFalse(isEmptyMainMap(testFrame(onBaseStop = null)))
     }
 
-    @Test fun routeFitBoundsClearOnlyForUnrelatedForegroundFeaturesWithoutRoute() {
+    @Test
+    fun routeFitBoundsClearOnlyForUnrelatedForegroundFeaturesWithoutRoute() {
         val bern = Place.newBuilder().setId("bern").setPos(coord(46.9488, 7.4391)).build()
         val home = testFrame()
         assertFalse(shouldClearRouteFitBounds(home, isEmptyMainMap(home)))
@@ -218,20 +226,22 @@ class MapCameraTest {
         assertFalse(shouldClearRouteFitBounds(withEndpoints, isEmptyMainMap(withEndpoints)))
         val covered = testFrame(foreground = false, hiking = true)
         assertFalse(shouldClearRouteFitBounds(covered, isEmptyMainMap(covered)))
-        for (other in listOf(
-            testFrame(hiking = true),
-            testFrame(onPinMove = null),
-            testFrame(searchPins = true),
-            testFrame(places = listOf(bern)),
-            testFrame(selectedPlace = bern),
-            testFrame(platform = PlatformSelection("8507000", "3")),
-            testFrame(trails = listOf(MapTrail(listOf(coord(46.95, 7.44)), "#ff0000"))),
-        )) {
+        for (other in
+            listOf(
+                testFrame(hiking = true),
+                testFrame(onPinMove = null),
+                testFrame(searchPins = true),
+                testFrame(places = listOf(bern)),
+                testFrame(selectedPlace = bern),
+                testFrame(platform = PlatformSelection("8507000", "3")),
+                testFrame(trails = listOf(MapTrail(listOf(coord(46.95, 7.44)), "#ff0000"))),
+            )) {
             assertTrue(shouldClearRouteFitBounds(other, isEmptyMainMap(other)))
         }
     }
 
-    @Test fun shouldReleaseRouteFitRunsOnlyForStillAutoFitRouteOnEmptyMainMap() {
+    @Test
+    fun shouldReleaseRouteFitRunsOnlyForStillAutoFitRouteOnEmptyMainMap() {
         val fit = MapCamera(10L, fit = true)
         assertTrue(shouldReleaseRouteFit(fit, true, true, true, false, false))
         assertFalse(shouldReleaseRouteFit(fit, false, true, true, false, false))
@@ -247,7 +257,8 @@ class MapCameraTest {
         assertFalse(shouldReleaseRouteFit(targetFit, true, true, true, false, false))
     }
 
-    @Test fun resolveHomeTopInsetPrefersObservedCollapsedBarForSameViewport() {
+    @Test
+    fun resolveHomeTopInsetPrefersObservedCollapsedBarForSameViewport() {
         assertEquals(88f, resolveHomeTopInset(184f, 88f, sameViewport = true), 0f)
         assertEquals(80f, resolveHomeTopInset(80f, 88f, sameViewport = true), 0f)
         assertEquals(184f, resolveHomeTopInset(184f, 88f, sameViewport = false), 0f)
@@ -257,7 +268,8 @@ class MapCameraTest {
         assertEquals(0f, resolveHomeTopInset(-10f, 88f, sameViewport = true), 0f)
     }
 
-    @Test fun narrowHomeExitInsetsRecoverUsefulCenterAndZoomForBernZurich() {
+    @Test
+    fun narrowHomeExitInsetsRecoverUsefulCenterAndZoomForBernZurich() {
         val fullDetails = cameraInsets(1080, 1920, 3f, 88f, 604f, controlsAtEnd = true)
         val homeExit = cameraInsets(1080, 1920, 3f, 88f, 24f, controlsAtEnd = true)
         assertArrayEquals(intArrayOf(96, 218, 252, 1498), fullDetails)
@@ -271,7 +283,8 @@ class MapCameraTest {
         assertTrue(homeCenterY > detailsCenterY * 2.5f)
     }
 
-    @Test fun routeReturnUsesObservedHomeTopInsetOnlyForPendingRestoreFromRouteFit() {
+    @Test
+    fun routeReturnUsesObservedHomeTopInsetOnlyForPendingRestoreFromRouteFit() {
         val restore = MapCamera(20L, target = coord(46.9488, 7.4391), zoom = 15.5, bearing = 127.0, tilt = 42.0)
         assertTrue(
             shouldUseHomeTopInsetOnRouteReturn(
@@ -282,15 +295,56 @@ class MapCameraTest {
                 vehicleActive = false,
             ),
         )
-        // Non-pending commands, post-gesture exits (no route auto-fit), non-empty map, or active vehicle never alter inset.
-        assertFalse(shouldUseHomeTopInsetOnRouteReturn(restore, pending = false, fromRouteFit = true, emptyMainMap = true, vehicleActive = false))
-        assertFalse(shouldUseHomeTopInsetOnRouteReturn(restore, pending = true, fromRouteFit = false, emptyMainMap = true, vehicleActive = false))
-        assertFalse(shouldUseHomeTopInsetOnRouteReturn(restore, pending = true, fromRouteFit = true, emptyMainMap = false, vehicleActive = false))
-        assertFalse(shouldUseHomeTopInsetOnRouteReturn(restore, pending = true, fromRouteFit = true, emptyMainMap = true, vehicleActive = true))
+        // Non-pending commands, post-gesture exits (no route auto-fit), non-empty map, or active vehicle never alter
+        // inset.
+        assertFalse(
+            shouldUseHomeTopInsetOnRouteReturn(
+                restore,
+                pending = false,
+                fromRouteFit = true,
+                emptyMainMap = true,
+                vehicleActive = false,
+            ),
+        )
+        assertFalse(
+            shouldUseHomeTopInsetOnRouteReturn(
+                restore,
+                pending = true,
+                fromRouteFit = false,
+                emptyMainMap = true,
+                vehicleActive = false,
+            ),
+        )
+        assertFalse(
+            shouldUseHomeTopInsetOnRouteReturn(
+                restore,
+                pending = true,
+                fromRouteFit = true,
+                emptyMainMap = false,
+                vehicleActive = false,
+            ),
+        )
+        assertFalse(
+            shouldUseHomeTopInsetOnRouteReturn(
+                restore,
+                pending = true,
+                fromRouteFit = true,
+                emptyMainMap = true,
+                vehicleActive = true,
+            ),
+        )
         assertFalse(shouldUseHomeTopInsetOnRouteReturn(MapCamera(21L, fit = true), true, true, true, false))
         assertFalse(shouldUseHomeTopInsetOnRouteReturn(MapCamera(22L, zoom = 15.0), true, true, true, false))
         assertFalse(shouldUseHomeTopInsetOnRouteReturn(restore.copy(revealOnly = true), true, true, true, false))
-        assertFalse(shouldUseHomeTopInsetOnRouteReturn(restore.copy(searchPoints = listOf(coord(46.95, 7.44))), true, true, true, false))
+        assertFalse(
+            shouldUseHomeTopInsetOnRouteReturn(
+                restore.copy(searchPoints = listOf(coord(46.95, 7.44))),
+                true,
+                true,
+                true,
+                false,
+            ),
+        )
 
         // On close, the collapsing planner bar still reports ~184dp on frame 1; resolving against
         // observed home top (88dp) matches the pre-route home center instead of shifting ~48dp down.

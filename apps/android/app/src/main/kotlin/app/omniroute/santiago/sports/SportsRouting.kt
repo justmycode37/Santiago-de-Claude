@@ -1,11 +1,16 @@
 package app.omniroute.santiago.sports
 
 /** What a stretch of a route is. */
-enum class LegKind { TRACK, LIFT, WALK }
+enum class LegKind {
+    TRACK,
+    LIFT,
+    WALK,
+}
 
 /**
  * One stretch of a route: a run or trail, a lift, or a walk (sidestepping, or pushing the bike). `what`: the run's
- * difficulty name or the trail's grade ("0".."5"), or the lift's kind (chair_lift …). `grade`: the same as a number, -1 for none.
+ * difficulty name or the trail's grade ("0".."5"), or the lift's kind (chair_lift …). `grade`: the same as a number, -1
+ * for none.
  */
 class Leg(
     val kind: LegKind,
@@ -28,8 +33,11 @@ class Route(
     val legs: List<Leg>,
     val hardest: Int,
 ) {
-    val liftCount get() = legs.count { it.kind == LegKind.LIFT }
-    val points: List<LngLat> get() = legs.flatMap { it.points }
+    val liftCount
+        get() = legs.count { it.kind == LegKind.LIFT }
+
+    val points: List<LngLat>
+        get() = legs.flatMap { it.points }
 }
 
 /**
@@ -54,8 +62,7 @@ internal class Edge(
 ) {
     fun points(): MutableList<LngLat> =
         if (lift != null) lift.points(rev).toMutableList()
-        else if (x0 == x1 && y0 == y1) mutableListOf(LngLat(x0, y0))
-        else mutableListOf(LngLat(x0, y0), LngLat(x1, y1))
+        else if (x0 == x1 && y0 == y1) mutableListOf(LngLat(x0, y0)) else mutableListOf(LngLat(x0, y0), LngLat(x1, y1))
 }
 
 internal class Search(val best: DoubleArray, val via: Array<Edge?>, val from: IntArray)
@@ -75,12 +82,17 @@ internal fun dijkstra(out: List<List<Edge>>, src: Int, stop: Int = -1, allow: (E
             vals = vals.copyOf(size * 2)
         }
         var i = size++
-        keys[i] = k; vals[i] = v
+        keys[i] = k
+        vals[i] = v
         while (i > 0) {
             val p = (i - 1) shr 1
             if (keys[p] <= keys[i]) break
-            val tk = keys[p]; keys[p] = keys[i]; keys[i] = tk
-            val tv = vals[p]; vals[p] = vals[i]; vals[i] = tv
+            val tk = keys[p]
+            keys[p] = keys[i]
+            keys[i] = tk
+            val tv = vals[p]
+            vals[p] = vals[i]
+            vals[i] = tv
             i = p
         }
     }
@@ -91,7 +103,8 @@ internal fun dijkstra(out: List<List<Edge>>, src: Int, stop: Int = -1, allow: (E
         val v = vals[0]
         size--
         if (size > 0) {
-            keys[0] = keys[size]; vals[0] = vals[size]
+            keys[0] = keys[size]
+            vals[0] = vals[size]
             var i = 0
             while (true) {
                 val l = 2 * i + 1
@@ -100,8 +113,12 @@ internal fun dijkstra(out: List<List<Edge>>, src: Int, stop: Int = -1, allow: (E
                 if (l < size && keys[l] < keys[m]) m = l
                 if (r < size && keys[r] < keys[m]) m = r
                 if (m == i) break
-                val tk = keys[m]; keys[m] = keys[i]; keys[i] = tk
-                val tv = vals[m]; vals[m] = vals[i]; vals[i] = tv
+                val tk = keys[m]
+                keys[m] = keys[i]
+                keys[i] = tk
+                val tv = vals[m]
+                vals[m] = vals[i]
+                vals[i] = tv
                 i = m
             }
         }
@@ -111,7 +128,9 @@ internal fun dijkstra(out: List<List<Edge>>, src: Int, stop: Int = -1, allow: (E
             if (!allow(e)) continue
             val t = s + e.s
             if (t < best[e.to]) {
-                best[e.to] = t; via[e.to] = e; from[e.to] = v
+                best[e.to] = t
+                via[e.to] = e
+                from[e.to] = v
                 push(t, e.to)
             }
         }
@@ -137,10 +156,18 @@ internal fun mergeLegs(legs: List<Leg>): List<Leg> {
     for (l in legs) {
         val prev = merged.lastOrNull()
         // (unnamed runs and trails of one grade in a row are one too: a step a person can follow)
-        if (prev != null && l.kind != LegKind.WALK && l.kind == prev.kind && l.name == prev.name && l.what == prev.what &&
-            (l.name.isNotEmpty() || l.kind == LegKind.TRACK)
+        if (
+            prev != null &&
+                l.kind != LegKind.WALK &&
+                l.kind == prev.kind &&
+                l.name == prev.name &&
+                l.what == prev.what &&
+                (l.name.isNotEmpty() || l.kind == LegKind.TRACK)
         ) {
-            prev.m += l.m; prev.s += l.s; prev.up += l.up; prev.down += l.down
+            prev.m += l.m
+            prev.s += l.s
+            prev.up += l.up
+            prev.down += l.down
             prev.points.addAll(l.points.drop(1))
         } else merged.add(l)
     }
@@ -153,7 +180,8 @@ internal class Vertices {
     val xs = DoubleList()
     val ys = DoubleList()
     private val ids = HashMap<Long, Int>()
-    val size get() = xs.size
+    val size
+        get() = xs.size
 
     private fun key(lon: Double, lat: Double): Long =
         (Math.round(lon * 1e7) shl 32) xor (Math.round(lat * 1e7) and 0xffffffffL)
@@ -161,10 +189,13 @@ internal class Vertices {
     /** The vertex at a point, and whether it is new. */
     fun at(lon: Double, lat: Double): Int {
         val k = key(lon, lat)
-        ids[k]?.let { return it }
+        ids[k]?.let {
+            return it
+        }
         val i = xs.size
         ids[k] = i
-        xs.add(lon); ys.add(lat)
+        xs.add(lon)
+        ys.add(lat)
         return i
     }
 }

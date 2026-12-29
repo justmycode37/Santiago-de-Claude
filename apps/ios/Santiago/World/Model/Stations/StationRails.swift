@@ -15,21 +15,34 @@ nonisolated struct StationRails: Sendable {
     static let beside: Float = 1.8
 
     init(_ tracks: [WorldStationPlan.Track], frame: LocalFrame, level: Double) {
-        (self.frame, self.level, square) = (frame, level, MercatorRect(west: frame.x, north: frame.y, east: frame.x, south: frame.y))
+        (self.frame, self.level, square) = (
+            frame,
+            level,
+            MercatorRect(west: frame.x, north: frame.y, east: frame.x, south: frame.y)
+        )
         var reach: Float = 0
         for t in tracks {
             for (a, b) in zip(t.line, t.line.dropFirst()) where a != b {
-                let n = Int32(pieces.count), low = simd_min(a, b) - Self.beside, high = simd_max(a, b) + Self.beside, from = Self.key(low), to = Self.key(high)
+                let n = Int32(pieces.count), low = simd_min(a, b) - Self.beside, high = simd_max(a, b) + Self.beside,
+                    from = Self.key(low), to = Self.key(high)
                 pieces.append(Piece(a: a, b: b))
-                reach = max(reach, simd_reduce_max(simd_max(simd_abs(SIMD2(low.x, low.y)), simd_abs(SIMD2(high.x, high.y)))))
-                for x in from.x...to.x { for y in from.y...to.y { cells[SIMD2(x, y), default: []].append(n) } }
+                reach = max(
+                    reach,
+                    simd_reduce_max(simd_max(simd_abs(SIMD2(low.x, low.y)), simd_abs(SIMD2(high.x, high.y))))
+                )
+                for x in from.x ... to.x { for y in from.y ... to.y { cells[SIMD2(x, y), default: []].append(n) } }
             }
         }
         let far = Double(reach) * frame.metre
         square = MercatorRect(west: frame.x - far, north: frame.y - far, east: frame.x + far, south: frame.y + far)
     }
 
-    private static func key(_ p: SIMD3<Float>) -> SIMD2<Int32> { SIMD2(Int32((p.x / cell).rounded(.down)), Int32((p.y / cell).rounded(.down))) }
+    private static func key(_ p: SIMD3<Float>) -> SIMD2<Int32> {
+        SIMD2(
+            Int32((p.x / cell).rounded(.down)),
+            Int32((p.y / cell).rounded(.down))
+        )
+    }
 
     /// Metres above the sea of the nearest rail; nil beside the tracks.
     func height(at place: CLLocationCoordinate2D) -> Double? {

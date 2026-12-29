@@ -7,9 +7,9 @@ import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
- * Steps from the accelerometer, as `Sensors._motion` / `_detectStep` in apps/web/src/indoorloc.ts: gravity by a low-pass
- * (time constant 1 s), vertical acceleration as the projection onto it, a 5-sample mean, and a step at each peak
- * above 1.2 m/s² followed by a fall below 0, at least 0.3 s after the last. Length from the swing (Weinberg),
+ * Steps from the accelerometer, as `Sensors._motion` / `_detectStep` in apps/web/src/indoorloc.ts: gravity by a
+ * low-pass (time constant 1 s), vertical acceleration as the projection onto it, a 5-sample mean, and a step at each
+ * peak above 1.2 m/s² followed by a fall below 0, at least 0.3 s after the last. Length from the swing (Weinberg),
  * 0.45–0.95 m. The first step after a pause of more than 2.5 s has no length yet and is not reported.
  */
 class StepDetector {
@@ -29,7 +29,10 @@ class StepDetector {
     fun sample(ax: Double, ay: Double, az: Double, t: Double): Step? {
         val dt = lastT?.let { (t - it).coerceIn(0.001, 0.2) } ?: 0.016
         lastT = t
-        if (!gravInit) { grav = doubleArrayOf(ax, ay, az); gravInit = true }
+        if (!gravInit) {
+            grav = doubleArrayOf(ax, ay, az)
+            gravInit = true
+        }
         val a = dt / (1 + dt)
         grav = doubleArrayOf(grav[0] + a * (ax - grav[0]), grav[1] + a * (ay - grav[1]), grav[2] + a * (az - grav[2]))
         val gn = sqrt(grav[0] * grav[0] + grav[1] * grav[1] + grav[2] * grav[2]).takeIf { it > 0 } ?: 9.81
@@ -42,14 +45,17 @@ class StepDetector {
         buf.addLast(av)
         if (buf.size > 5) buf.removeFirst()
         val sm = buf.sum() / buf.size
-        hi = max(hi, sm); lo = min(lo, sm)
+        hi = max(hi, sm)
+        lo = min(lo, sm)
         if (sm > 1.2 && !rising) rising = true
         if (rising && sm < 0 && t - lastStep > 0.3) {
             val swing = hi - lo
             val length = min(0.95, max(0.45, 0.48 * max(swing, 0.5).pow(0.25)))
             val gap = t - lastStep
             lastStep = t
-            rising = false; hi = -1e9; lo = 1e9
+            rising = false
+            hi = -1e9
+            lo = 1e9
             if (gap > 2.5) return null
             return Step(t, length)
         }
@@ -65,8 +71,10 @@ class StepDetector {
 class HeadingFusion {
     var heading: Double? = null
         private set
+
     var sigma: Double = 90.0
         private set
+
     private var lastCompassT: Double? = null
 
     /** The gyro turned the phone by [deg] about the vertical (positive: clockwise seen from above, like a compass). */
@@ -93,7 +101,11 @@ class HeadingFusion {
         if (accuracyDeg != null && accuracyDeg > sigma) sigma = min(60.0, accuracyDeg)
     }
 
-    fun reset() { heading = null; sigma = 90.0; lastCompassT = null }
+    fun reset() {
+        heading = null
+        sigma = 90.0
+        lastCompassT = null
+    }
 }
 
 /** A short median (5 readings) against single-sample pressure spikes, fed on at most once a second. */
@@ -101,7 +113,10 @@ class PressureSmoother {
     private val buf = ArrayDeque<Double>()
     private var lastOut: Double? = null
 
-    /** A reading (hPa) at [t] seconds; the median to feed, or null (implausible reading, or under a second since the last). */
+    /**
+     * A reading (hPa) at [t] seconds; the median to feed, or null (implausible reading, or under a second since the
+     * last).
+     */
     fun sample(hPa: Double, t: Double): Double? {
         if (!(hPa > 500 && hPa < 1100)) return null
         buf.addLast(hPa)

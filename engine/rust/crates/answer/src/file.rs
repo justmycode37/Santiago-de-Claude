@@ -11,8 +11,12 @@ const LIMIT: u64 = 512 << 20;
 pub type Out<'a> = BufWriter<GzEncoder<&'a mut Vec<u8>>>;
 pub type In<'a> = BufReader<GzDecoder<&'a [u8]>>;
 
-pub fn put(w: &mut impl Write, v: &(impl Serialize + ?Sized)) -> Result<()> { Ok(bincode::DefaultOptions::new().serialize_into(w, v)?) }
-pub fn get<T: DeserializeOwned>(r: &mut impl Read) -> Result<T> { Ok(bincode::DefaultOptions::new().with_limit(LIMIT).deserialize_from(r)?) }
+pub fn put(w: &mut impl Write, v: &(impl Serialize + ?Sized)) -> Result<()> {
+    Ok(bincode::DefaultOptions::new().serialize_into(w, v)?)
+}
+pub fn get<T: DeserializeOwned>(r: &mut impl Read) -> Result<T> {
+    Ok(bincode::DefaultOptions::new().with_limit(LIMIT).deserialize_from(r)?)
+}
 
 /// A column of numbers, as the steps from one to the next: they are small, and small numbers take one byte.
 pub fn put_steps(w: &mut impl Write, v: impl ExactSizeIterator<Item = i32>) -> Result<()> {
@@ -72,7 +76,9 @@ pub fn read<T>(data: &[u8], release: u64, body: impl FnOnce(&mut In) -> Result<T
     ensure!(r.read(&mut [0])? == 0, "more in the file than expected");
     Ok((own, v))
 }
-pub fn write_one(release: u64, v: &(impl Serialize + ?Sized)) -> Result<Vec<u8>> { write(release, |w| put(w, v)) }
+pub fn write_one(release: u64, v: &(impl Serialize + ?Sized)) -> Result<Vec<u8>> {
+    write(release, |w| put(w, v))
+}
 /// (All of it unpacked at once, for the small ones: quicker than bit by bit.)
 pub fn read_one<T: DeserializeOwned>(data: &[u8], release: u64) -> Result<T> {
     let mut all = Vec::with_capacity(data.len().min(1 << 20) * 4);

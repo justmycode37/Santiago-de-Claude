@@ -8,11 +8,20 @@ nonisolated enum QuayText {
     enum Kind: String, Codable, Sendable {
         case platform, bay, pier
 
-        init(_ mode: LineMode) { self = mode == .train || mode == .cable ? .platform : mode == .boat ? .pier : .bay }
-        init(_ line: ShownLine) { self.init(line.mode) }
+        init(_ mode: LineMode) {
+            self = mode == .train || mode == .cable ? .platform : mode == .boat ? .pier : .bay
+        }
+        init(_ line: ShownLine) {
+            self.init(line.mode)
+        }
         /// The boarding points of a stop, whatever leaves there: bays where nothing but buses and trams stop and piers where nothing but
         /// boats do, as the timetable calls them; platforms at every other stop, and where a mode is not known (nil).
-        init(stopOf modes: Set<LineMode?>) { self = modes == [.boat] ? .pier : !modes.isEmpty && modes.isSubset(of: [.bus, .tram]) ? .bay : .platform }
+        init(stopOf modes: Set<LineMode?>) {
+            self = modes == [.boat] ? .pier : !modes.isEmpty && modes.isSubset(of: [
+                .bus,
+                .tram
+            ]) ? .bay : .platform
+        }
 
         var word: String {
             switch self {
@@ -38,7 +47,9 @@ nonisolated enum QuayText {
             }
         }
     }
-    static func noun(for line: ShownLine) -> String { Kind(line).word }
+    static func noun(for line: ShownLine) -> String {
+        Kind(line).word
+    }
 
     /// The platform a ride stops at today ("7", "7AB", "H"); nil at a stop without one.
     static func label(_ stop: Kante_V1_StopCall) -> String? {
@@ -76,19 +87,16 @@ nonisolated enum QuayText {
     /// The rest of what is known of the point: its floor (when not street level) and the side of the street.
     static func detail(_ stop: Kante_V1_StopCall) -> String? {
         var parts: [String] = []
-        if stop.quay.hasLevel, stop.quay.level != 0 { parts.append(String(localized: "floor \(level(stop.quay.level))")) }
+        if stop.quay.hasLevel,
+           stop.quay.level != 0 { parts.append(String(localized: "floor \(level(stop.quay.level))")) }
         if !stop.quay.side.text.isEmpty, stop.quay.noun != .track { parts.append(stop.quay.side.text) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    /// Set where the platform has changed since the timetable ("7"); another sector of the same platform is no change.
-    static func changedFrom(_ stop: Kante_V1_StopCall) -> String? {
-        stop.hasPlannedLabel && !stop.plannedLabel.isEmpty && key(stop.plannedLabel) != key(stop.quay.label) ? stop.plannedLabel : nil
-    }
-
     /// What makes two platform names the same one: "Gleis 7", "7" and "7A" → "7"; "Kante H" → "H" (`platformKey`).
     static func key(_ label: String) -> String {
-        let bare = label.uppercased().replacing(#/^(?:GLEIS|GL\.|KANTE|QUAI|VOIE|BINARIO|STEG|PERRON)\s*/#, with: "").trimmingCharacters(in: .whitespaces)
+        let bare = label.uppercased().replacing(#/^(?:GLEIS|GL\.|KANTE|QUAI|VOIE|BINARIO|STEG|PERRON)\s*/#, with: "")
+            .trimmingCharacters(in: .whitespaces)
         let digits = bare.prefix { $0.isASCII && $0.isNumber }
         return digits.isEmpty ? bare.filter { $0.isASCII && ($0.isLetter || $0.isNumber) } : String(digits)
     }
@@ -100,8 +108,9 @@ nonisolated enum StationModels {
     /// UIC number → the model's key ("8507000" → "bern").
     static let bundled: [String: String] = {
         guard let url = Bundle.main.url(forResource: "journey-station3d", withExtension: "json")
-                ?? Bundle.main.url(forResource: "journey-station3d", withExtension: "json", subdirectory: "Data/Journey"),
-              let data = try? Data(contentsOf: url), let map = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
+            ?? Bundle.main.url(forResource: "journey-station3d", withExtension: "json", subdirectory: "Data/Journey"),
+            let data = try? Data(contentsOf: url),
+            let map = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
         return map
     }()
 
@@ -122,8 +131,9 @@ nonisolated extension JourneyNotes {
         while before >= 0, j.parts[before].ride == nil { before -= 1 }
         var after = index
         while after < j.parts.count, j.parts[after].ride == nil { after += 1 }
-        guard before >= 0, after < j.parts.count, let a = j.parts[before].ride?.to.expectedArr, let d = j.parts[after].ride?.from.expectedDep else { return nil }
-        let walk = j.parts[(before + 1)..<after].compactMap(\.walk).reduce(0) { $0 + Int($1.durationS) }
+        guard before >= 0, after < j.parts.count, let a = j.parts[before].ride?.to.expectedArr,
+              let d = j.parts[after].ride?.from.expectedDep else { return nil }
+        let walk = j.parts[(before + 1) ..< after].compactMap(\.walk).reduce(0) { $0 + Int($1.durationS) }
         return Int(d) - Int(a) - walk
     }
 }
@@ -154,8 +164,8 @@ nonisolated struct QuayInfo: Hashable, Sendable {
         kind = QuayText.Kind(ride.line)
         edge = at.edge
         travel = at.travel
-        let plan = stop.hasPlannedLabel ? QuayText.split(stop.plannedLabel).num : ""
-        planned = !plan.isEmpty && plan != num ? plan : nil
+        let said = arrival ? ride.said?.alight : ride.said?.board
+        planned = said?.hasMovedFrom == true ? QuayText.split(said!.movedFrom).num : nil
         station = stop.stopName
     }
 

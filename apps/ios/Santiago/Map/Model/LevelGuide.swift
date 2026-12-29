@@ -7,27 +7,44 @@ nonisolated struct LevelWay: Sendable, Equatable {
     struct Change: Sendable, Equatable { var from: Double, to: Double, down: Double, up: Double
         /// Where one comes from and where one gets to.
         var start: Double, end: Double
-        init(from: Double, to: Double, start: Double, end: Double) { (self.from, self.to, self.start, self.end, down, up) = (from, to, start, end, min(start, end), max(start, end)) }
+        init(from: Double, to: Double, start: Double, end: Double) {
+            (
+                self.from,
+                self.to,
+                self.start,
+                self.end,
+                down,
+                up
+            ) = (from, to, start, end, min(start, end), max(start, end))
+        }
     }
     var start: Double
     var changes: [Change]
     var end: Double { changes.last?.end ?? start }
 
-    init(start: Double, changes: [Change]) { (self.start, self.changes) = (start, changes) }
+    init(start: Double, changes: [Change]) {
+        (self.start, self.changes) = (start, changes)
+    }
 
     /// - Parameter levels: of each point, those between two levels in shares; nil: as before it, at first the street
     init(_ line: [CLLocationCoordinate2D], levels: [Double?]) {
         var last = levels.lazy.compactMap { $0 }.first ?? 0, m = 0.0, open: Change?, all: [Change] = []
         start = last
         for i in line.indices.dropFirst() {
-            let d = OutsideModel.distanceM(line[i - 1], line[i]), l = (levels.indices.contains(i) ? levels[i] : nil) ?? last
+            let d = GuidanceMath.distance(line[i - 1], line[i]),
+                l = (levels.indices.contains(i) ? levels[i] : nil) ?? last
             if l != last {
                 if var c = open, (c.end > c.start) == (l > last) { (c.to, c.end) = (m + d, l); open = c } else {
                     if let open { all.append(open) }
                     open = Change(from: m, to: m + d, start: last, end: l)
                 }
                 // (one flight after another: a level that is one, and not a place on the stairs)
-                if let c = open, l == l.rounded() { all.append(Change(from: c.from, to: c.to, start: c.start, end: c.end)); open = nil }
+                if let c = open, l == l.rounded() { all.append(Change(
+                    from: c.from,
+                    to: c.to,
+                    start: c.start,
+                    end: c.end
+                )); open = nil }
             } else if let c = open { all.append(c); open = nil }
             (last, m) = (l, m + d)
         }
@@ -36,9 +53,13 @@ nonisolated struct LevelWay: Sendable, Equatable {
     }
 
     /// The level so many metres along it; on stairs that of their nearer end.
-    func level(at m: Double) -> Double { level(after: changes.count { m >= ($0.from + $0.to) / 2 }) }
+    func level(at m: Double) -> Double {
+        level(after: changes.count { m >= ($0.from + $0.to) / 2 })
+    }
     /// The level one is on after so many of its changes.
-    func level(after n: Int) -> Double { n <= 0 ? start : changes[min(n, changes.count) - 1].end }
+    func level(after n: Int) -> Double {
+        n <= 0 ? start : changes[min(n, changes.count) - 1].end
+    }
 }
 
 /// Chooses the level of a station that the map shows: by itself, where the traveller is or is about to be, or by hand. It has no clock and no sensors of its own, and says the same for the same news.
@@ -75,8 +96,11 @@ nonisolated struct LevelGuide: Sendable, Equatable {
     /// - Parameters:
     ///   - play: nil: nothing of the journey is at this station now
     ///   - indoor: the level the phone's sensors are sure of
+    ///   - isMatched: it is that of their place on the station's own ways (`StationProgress`), which has waited long enough itself
     /// - Returns: whether another level is to be shown
-    @discardableResult mutating func go(_ play: Play?, indoor: Double? = nil, now: Double = 0) -> Bool {
+    @discardableResult mutating func go(_ play: Play?, indoor: Double? = nil, isMatched: Bool = false,
+                                        now: Double = 0) -> Bool
+    {
         let was = level
         // (what was chosen by hand holds: nothing new has begun)
         guard let play else {
@@ -91,21 +115,24 @@ nonisolated struct LevelGuide: Sendable, Equatable {
             if let m = play.metres { follow(way, m); own = way.level(after: done) } else { own = play.level ?? way.end }
         } else { own = play.level }
         if isNew { known?.done = done }
-        listen(play, indoor, now)
+        listen(play, indoor, isMatched, now)
         return level != was
     }
 
     private mutating func follow(_ way: LevelWay, _ m: Double) {
         let c = way.changes
         done = min(done, c.count)
-        while done < c.count, m >= c[done].from + (c[done].to - c[done].from) * Self.share - (c[done].to > c[done].from ? 0 : 1) { done += 1 }
+        while done < c.count,
+              m >= c[done].from + (c[done].to - c[done].from) * Self
+                  .share - (c[done].to > c[done].from ? 0 : 1) { done += 1 }
         while done > 0, m < c[done - 1].from - Self.back { done -= 1 }
     }
 
     /// The sensors know better, once they have said it for a while. On stairs and between two levels they are sure of nothing for some seconds: then what they were sure of last holds, until the walk itself comes to
     /// another level.
-    private mutating func listen(_ play: Play, _ indoor: Double?, _ now: Double) {
+    private mutating func listen(_ play: Play, _ indoor: Double?, _ isMatched: Bool, _ now: Double) {
         guard play.way == nil || play.metres != nil else { (heard, known) = (nil, nil); return }
+        if isMatched, let indoor { (heard, since, known, own) = (indoor, now, (indoor, now, done), indoor); return }
         if heard != indoor { (heard, since) = (indoor, now) }
         if let indoor, indoor == own || now - since >= Self.sure { known = (indoor, now, done) }
         if let k = known, k.done != done || now - k.at > Self.keeps { known = nil }
@@ -113,11 +140,16 @@ nonisolated struct LevelGuide: Sendable, Equatable {
     }
 
     /// The traveller has chosen a level. The one the map would show anyway: it goes by itself again.
-    mutating func choose(_ l: Double?) { (isByHand, hand) = l == own ? (false, nil) : (true, l) }
+    mutating func choose(_ l: Double?) {
+        (isByHand, hand) = l == own ? (false, nil) : (true, l)
+    }
     /// The map has left the station.
-    mutating func leave() { self = LevelGuide() }
+    mutating func leave() {
+        self = LevelGuide()
+    }
 
     static func == (a: Self, b: Self) -> Bool {
-        a.isByHand == b.isByHand && a.hand == b.hand && a.own == b.own && a.step == b.step && a.way == b.way && a.done == b.done && a.heard == b.heard && a.known?.level == b.known?.level
+        a.isByHand == b.isByHand && a.hand == b.hand && a.own == b.own && a.step == b.step && a.way == b.way && a
+            .done == b.done && a.heard == b.heard && a.known?.level == b.known?.level
     }
 }

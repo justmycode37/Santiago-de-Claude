@@ -11,9 +11,13 @@ nonisolated extension Station3D {
         /// "wall": an indoor wall; "edge": the kerb at the edge of a floor; "rail": the railing round a well.
         struct Wall: Sendable { var level: Double; var z: Double; var line: [XY]; var kind: String }
 
-        struct Room: Sendable { var level: Double; var z: Double; var ring: [XY]; var name: String; var kind: String; var height: Double }
+        struct Room: Sendable {
+            var level: Double; var z: Double; var ring: [XY]; var name: String; var kind: String; var height: Double
+        }
 
-        struct Pin: Sendable { var level: Double; var z: Double; var x: Double; var y: Double; var name: String; var kind: String }
+        struct Pin: Sendable {
+            var level: Double; var z: Double; var x: Double; var y: Double; var name: String; var kind: String
+        }
 
         /// Stairs, escalators and ramps (`pts`: x, y and height in metres), lifts (`xy`, `zs`: the floors' heights).
         struct Connector: Sendable {
@@ -32,10 +36,15 @@ nonisolated extension Station3D {
         struct Track: Sendable { var z: Double; var line: [XY]; var kind: String? }
 
         /// "platform", "place", "sector", "entrance", "room".
-        struct Label: Sendable { var kind: String; var text: String; var x: Double; var y: Double; var z: Double; var ref: String? }
+        struct Label: Sendable {
+            var kind: String; var text: String; var x: Double; var y: Double; var z: Double; var ref: String?
+        }
 
         /// Massing for context; base / top in metres.
-        struct Shell: Sendable { var kind: String; var ring: [XY]; var holes: [[XY]] = []; var base: Double; var top: Double; var name: String }
+        struct Shell: Sendable {
+            var kind: String; var ring: [XY]; var holes: [[XY]] =
+                []; var base: Double; var top: Double; var name: String
+        }
 
         /// What the walk-through needs besides: the walls of the halls and passages, the ground between them that is
         /// solid, pillars and the roofs over the platforms.
@@ -85,9 +94,12 @@ nonisolated extension Station3D.Solid {
             guard B.isLevel(r.level), B.isHeight(r.z), B.isHeight(r.height), B.areNear(r.ring) else { return false }
             cells += B.cells(of: r.ring, closed: true)
         }
-        for p in pins { guard B.isLevel(p.level), B.isHeight(p.z), B.isNear(Station3D.XY(p.x, p.y)) else { return false } }
+        for p in pins { guard B.isLevel(p.level), B.isHeight(p.z),
+                              B.isNear(Station3D.XY(p.x, p.y)) else { return false }
+        }
         for c in connectors {
-            guard B.isWidth(c.width), B.isNear(c.xy ?? .zero), (0...B.steps).contains(c.steps ?? 0) else { return false }
+            guard B.isWidth(c.width), B.isNear(c.xy ?? .zero),
+                  (0 ... B.steps).contains(c.steps ?? 0) else { return false }
             guard c.pts.allSatisfy({ B.isNear(Station3D.XY($0.x, $0.y)) && B.isHeight($0.z) }) else { return false }
             guard c.levels.allSatisfy({ B.isLevel($0) }), c.zs.allSatisfy({ B.isHeight($0) }) else { return false }
             cells += B.cells(of: c.pts.map { Station3D.XY($0.x, $0.y) })
@@ -98,7 +110,8 @@ nonisolated extension Station3D.Solid {
         }
         for l in labels { guard B.isHeight(l.z), B.isNear(Station3D.XY(l.x, l.y)) else { return false } }
         for s in shell {
-            guard B.isHeight(s.base), B.isHeight(s.top), B.areNear(s.ring), s.holes.allSatisfy({ B.areNear($0) }) else { return false }
+            guard B.isHeight(s.base), B.isHeight(s.top), B.areNear(s.ring),
+                  s.holes.allSatisfy({ B.areNear($0) }) else { return false }
             cells += B.cells(of: s.ring, closed: true) + s.holes.reduce(0) { $0 + B.cells(of: $1, closed: true) }
         }
         guard let inside else { return cells <= B.cells }
@@ -117,17 +130,29 @@ nonisolated extension Station3D.Solid {
 // MARK: - Decoding
 
 private nonisolated extension KeyedDecodingContainer {
-    func number(_ key: Key, _ other: Double = 0) -> Double { (try? decodeIfPresent(Double.self, forKey: key)) ?? other }
-    func text(_ key: Key, _ other: String = "") -> String { (try? decodeIfPresent(LooseString.self, forKey: key))?.value ?? other }
-    func list<T: Decodable>(_ key: Key, _ type: T.Type = T.self) -> [T] { (try? decodeIfPresent([T].self, forKey: key)) ?? [] }
+    func number(_ key: Key, _ other: Double = 0) -> Double {
+        (try? decodeIfPresent(Double.self, forKey: key)) ?? other
+    }
+    func text(_ key: Key,
+              _ other: String = "") -> String
+    {
+        (try? decodeIfPresent(LooseString.self, forKey: key))?.value ?? other
+    }
+    func list<T: Decodable>(_ key: Key,
+                            _ type: T.Type = T.self) -> [T]
+    {
+        (try? decodeIfPresent([T].self, forKey: key)) ?? []
+    }
     func rings(_ key: Key) -> [[Station3D.XY]] {
         (try? decodeIfPresent([[[Double]]].self, forKey: key))?.map { $0.compactMap(Station3D.XY.from) } ?? []
     }
 }
 
 private nonisolated enum Keys: String, CodingKey {
-    case key, name, levels, slabs, walls, rooms, pins, connectors, tracks, trackBedDepths, labels, shell, av, attribution
-    case level, z, rings, line, kind, ring, height, x, y, pts, width, dir, steep, steps, xy, zs, text, ref, holes, base, top
+    case key, name, levels, slabs, walls, rooms, pins, connectors, tracks, trackBedDepths, labels, shell, av,
+         attribution
+    case level, z, rings, line, kind, ring, height, x, y, pts, width, dir, steep, steps, xy, zs, text, ref, holes, base,
+         top
     case fills, pillars, canopies
 }
 
@@ -141,22 +166,40 @@ nonisolated extension Station3D.Solid.Slab: Decodable {
 nonisolated extension Station3D.Solid.Wall: Decodable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
-        self.init(level: c.number(.level), z: c.number(.z), line: try c.decodeXYs(.line) ?? [], kind: c.text(.kind, "wall"))
+        self.init(
+            level: c.number(.level),
+            z: c.number(.z),
+            line: try c.decodeXYs(.line) ?? [],
+            kind: c.text(.kind, "wall")
+        )
     }
 }
 
 nonisolated extension Station3D.Solid.Room: Decodable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
-        self.init(level: c.number(.level), z: c.number(.z), ring: try c.decodeXYs(.ring) ?? [], name: c.text(.name), kind: c.text(.kind, "room"),
-                  height: c.number(.height, 2.6))
+        self.init(
+            level: c.number(.level),
+            z: c.number(.z),
+            ring: try c.decodeXYs(.ring) ?? [],
+            name: c.text(.name),
+            kind: c.text(.kind, "room"),
+            height: c.number(.height, 2.6)
+        )
     }
 }
 
 nonisolated extension Station3D.Solid.Pin: Decodable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
-        self.init(level: c.number(.level), z: c.number(.z), x: c.number(.x), y: c.number(.y), name: c.text(.name), kind: c.text(.kind, "shop"))
+        self.init(
+            level: c.number(.level),
+            z: c.number(.z),
+            x: c.number(.x),
+            y: c.number(.y),
+            name: c.text(.name),
+            kind: c.text(.kind, "shop")
+        )
     }
 }
 
@@ -178,7 +221,11 @@ nonisolated extension Station3D.Solid.Connector: Decodable {
 nonisolated extension Station3D.Solid.Track: Decodable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
-        self.init(z: c.number(.z), line: try c.decodeXYs(.line) ?? [], kind: try? c.decodeIfPresent(String.self, forKey: .kind))
+        self.init(
+            z: c.number(.z),
+            line: try c.decodeXYs(.line) ?? [],
+            kind: try? c.decodeIfPresent(String.self, forKey: .kind)
+        )
     }
 }
 
@@ -193,8 +240,14 @@ nonisolated extension Station3D.Solid.Label: Decodable {
 nonisolated extension Station3D.Solid.Shell: Decodable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
-        self.init(kind: c.text(.kind, "building"), ring: try c.decodeXYs(.ring) ?? [], holes: c.rings(.holes), base: c.number(.base),
-                  top: c.number(.top, 10), name: c.text(.name))
+        self.init(
+            kind: c.text(.kind, "building"),
+            ring: try c.decodeXYs(.ring) ?? [],
+            holes: c.rings(.holes),
+            base: c.number(.base),
+            top: c.number(.top, 10),
+            name: c.text(.name)
+        )
     }
 }
 
@@ -208,7 +261,11 @@ nonisolated extension Station3D.Solid.Inside.Wall: Decodable {
 nonisolated extension Station3D.Solid.Inside.Block: Decodable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
-        self.init(level: c.number(.level), ring: try c.decodeXYs(.ring) ?? [], top: try? c.decodeIfPresent(Double.self, forKey: .top))
+        self.init(
+            level: c.number(.level),
+            ring: try c.decodeXYs(.ring) ?? [],
+            top: try? c.decodeIfPresent(Double.self, forKey: .top)
+        )
     }
 }
 
@@ -223,7 +280,11 @@ nonisolated extension Station3D.Solid: Decodable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         let key = try c.decode(String.self, forKey: .key)
-        self.init(key: key, name: c.text(.name, key), levels: LevelNumbers.numbered(c.list(.levels, Station3D.Level.self).sorted { $0.id < $1.id }, at: key))
+        self.init(
+            key: key,
+            name: c.text(.name, key),
+            levels: LevelNumbers.numbered(c.list(.levels, Station3D.Level.self).sorted { $0.id < $1.id }, at: key)
+        )
         slabs = c.list(.slabs); walls = c.list(.walls); rooms = c.list(.rooms); pins = c.list(.pins)
         connectors = c.list(.connectors); tracks = c.list(.tracks); labels = c.list(.labels); shell = c.list(.shell)
         inside = try? c.decodeIfPresent(Inside.self, forKey: .av)

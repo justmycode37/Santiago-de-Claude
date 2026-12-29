@@ -5,8 +5,21 @@ import Testing
 
 struct SpokenOrderTests {
     private static let hb = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
-    private static func view(east: Double = 0, zoom: Double = 16, heading: Double = 0, pitch: Double = 0, follows: String? = nil) -> SpokenOrder.View {
-        SpokenOrder.View(center: LiveGeo.offset(hb, east: east, north: 0), zoom: zoom, heading: heading, pitch: pitch, metresPerPoint: 0.8, follows: follows)
+    private static func view(
+        east: Double = 0,
+        zoom: Double = 16,
+        heading: Double = 0,
+        pitch: Double = 0,
+        follows: String? = nil
+    ) -> SpokenOrder.View {
+        SpokenOrder.View(
+            center: LiveGeo.offset(hb, east: east, north: 0),
+            zoom: zoom,
+            heading: heading,
+            pitch: pitch,
+            metresPerPoint: 0.8,
+            follows: follows
+        )
     }
 
     /// Sorted for the map in the middle: a, b, c.
@@ -61,7 +74,12 @@ struct SpokenOrderTests {
     @Test func glidingAlongWithSomethingIsNoMove() {
         var o = Self.sorted(Self.view(follows: "a"))
         let now = ["a": 70.0, "b": 40, "c": 5]
-        for s in 1...20 { o.rests(at: Self.view(east: Double(s) * 30, zoom: 16.2, heading: Double(s) * 4, follows: "a")) }
+        for s in 1 ... 20 { o.rests(at: Self.view(
+            east: Double(s) * 30,
+            zoom: 16.2,
+            heading: Double(s) * 4,
+            follows: "a"
+        )) }
         #expect(o.take(now) == ["a", "b", "c"])
         // nearer by hand, on to another one, or let go of
         for v in [Self.view(zoom: 17, follows: "a"), Self.view(follows: "b"), Self.view()] {

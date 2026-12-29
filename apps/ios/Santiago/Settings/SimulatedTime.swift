@@ -10,8 +10,9 @@ struct SimulatedTime: View {
                 TimelineView(.periodic(from: .now, by: 5)) { _ in
                     let text = Self.text(AppClock.now)
                     Button { AppClock.shared.stop() } label: {
-                        Label { Text(verbatim: text).monospacedDigit() } icon: { Image(systemName: "clock.badge.xmark") }
-                            .font(.subheadline.weight(.semibold))
+                        Label { Text(verbatim: text).monospacedDigit() } icon: { Image(systemName: "clock.badge.xmark")
+                        }
+                        .font(.subheadline.weight(.semibold))
                     }
                     .buttonStyle(.glass)
                     .accessibilityLabel("Simulated time: \(text). Tap to go back to the real time")
@@ -19,20 +20,24 @@ struct SimulatedTime: View {
                 .padding(.top, 4)
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in withAnimation { on = AppClock.shared.isSimulated } }
+        .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in
+            withAnimation { on = AppClock.shared.isSimulated }
+        }
     }
 
     /// A picture of a screen on another day (App/DebugScene.swift) shows the screen, not the chip.
     private var isPicture: Bool {
         #if DEBUG
-        DebugScene.requested.map { $0.name != "test-clock" } ?? false
+            DebugScene.requested.map { $0.name != "test-clock" } ?? false
         #else
-        false
+            false
         #endif
     }
 
     /// "Mon 23 Nov 08:05", Swiss time.
-    static func text(_ date: Date) -> String { format.string(from: date) }
+    static func text(_ date: Date) -> String {
+        format.string(from: date)
+    }
 
     private static let format: DateFormatter = {
         let f = DateFormatter()

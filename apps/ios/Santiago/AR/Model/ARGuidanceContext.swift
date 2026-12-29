@@ -50,8 +50,14 @@ nonisolated struct ARGuidanceContext: Hashable, Sendable {
             var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latitude, longitude: longitude) }
         }
 
-        var boardingCoordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: boardingLatitude, longitude: boardingLongitude) }
-        var alightCoordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: alightLatitude, longitude: alightLongitude) }
+        var boardingCoordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(
+            latitude: boardingLatitude,
+            longitude: boardingLongitude
+        ) }
+        var alightCoordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(
+            latitude: alightLatitude,
+            longitude: alightLongitude
+        ) }
 
         /// "Bay B", "Platform 7", or the stop's name.
         var boardingPointName: String {
@@ -106,7 +112,10 @@ nonisolated struct ARGuidanceContext: Hashable, Sendable {
                 for (i, (a, b)) in zip(way, way.dropFirst()).enumerated() {
                     let q = LiveGeo.project(here, onSegment: a, b)
                     // (at a stop, within 50 m of it, is past it)
-                    if q.d < best.off { best = (q.d, calls.count - i - ((1 - q.t) * GuidanceMath.distance(a, b) <= 50 ? 1 : 0)) }
+                    if q.d < best.off { best = (
+                        q.d,
+                        calls.count - i - ((1 - q.t) * GuidanceMath.distance(a, b) <= 50 ? 1 : 0)
+                    ) }
                 }
                 return best.left
             }
@@ -116,8 +125,18 @@ nonisolated struct ARGuidanceContext: Hashable, Sendable {
 
         /// What the vehicle labels compare with.
         var rideToBoard: RideToBoard {
-            RideToBoard(line: line, destination: destination, vias: vias, mode: mode, tripID: tripID, serviceDate: serviceDate,
-                        quayID: quayID, quayLabel: quayLabel, stopsBefore: stopsBetween, dep: departure?.timeIntervalSince1970)
+            RideToBoard(
+                line: line,
+                destination: destination,
+                vias: vias,
+                mode: mode,
+                tripID: tripID,
+                serviceDate: serviceDate,
+                quayID: quayID,
+                quayLabel: quayLabel,
+                stopsBefore: stopsBetween,
+                dep: departure?.timeIntervalSince1970
+            )
         }
     }
 
@@ -186,7 +205,9 @@ nonisolated enum ARPhase: Equatable, Sendable {
 
     /// Where the traveller is now. `location`: the latest fix, nil without one. `waiting`: the ride whose own run the live board has
     /// coming or standing at the stop right now: nobody can be on it, however late it is.
-    static func of(_ c: ARGuidanceContext, now: Date, location: CLLocation?, waiting: Int? = nil, offset: Double = 0) -> ARPhase {
+    static func of(_ c: ARGuidanceContext, now: Date, location: CLLocation?, waiting: Int? = nil,
+                   offset: Double = 0) -> ARPhase
+    {
         let fix = usable(location, now: now, offset: offset)
         if let fix, let dest = c.destinationCoordinate, GuidanceMath.distance(fix, dest) <= arrivedM { return .arrived }
         for (i, r) in c.rides.enumerated() {

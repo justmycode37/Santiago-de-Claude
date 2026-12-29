@@ -14,6 +14,7 @@ kante-link.workspace = true
 kante-search.workspace = true
 kante-shapes.workspace = true
 kante-answer.workspace = true
+kante-rules.workspace = true
 anyhow.workspace = true
 bincode.workspace = true
 flate2.workspace = true
@@ -30,3 +31,7 @@ rayon.workspace = true
 
 [features]
 mem = []
+
+[[example]]
+name = "memory"
+required-features = ["mem"]

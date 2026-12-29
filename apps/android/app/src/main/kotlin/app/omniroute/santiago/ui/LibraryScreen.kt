@@ -65,8 +65,6 @@ import app.omniroute.santiago.community.GlyphIcon
 import app.omniroute.santiago.i18n.languageTagOf
 import app.omniroute.santiago.places.localizedPlaceDetail
 import app.omniroute.santiago.search.localizedPlaceSubtitle
-import app.omniroute.santiago.sharing.shareFrom
-import app.omniroute.santiago.sharing.shareTo
 import app.omniroute.santiago.storage.SavedPlace
 import app.omniroute.santiago.storage.SavedTrip
 import java.time.Instant
@@ -78,14 +76,17 @@ internal val swissZone: ZoneId = ZoneId.of("Europe/Zurich")
 private const val COLLAPSED_SAVED_HISTORY = 6
 
 internal fun formatSwissDate(time: Int, pattern: String, language: String): String =
-    Instant.ofEpochSecond(time.toLong()).atZone(swissZone)
+    Instant.ofEpochSecond(time.toLong())
+        .atZone(swissZone)
         .format(DateTimeFormatter.ofPattern(pattern, Locale.forLanguageTag(languageTagOf(language))))
 
 @Composable
 internal fun formatted(time: Int, pattern: String): String =
     formatSwissDate(time, pattern, currentTranslationSnapshot().language)
 
-/** Flat saved row matching Settings' `.set-row` styling while keeping trailing actions outside the primary click target. */
+/**
+ * Flat saved row matching Settings' `.set-row` styling while keeping trailing actions outside the primary click target.
+ */
 @Composable
 internal fun SavedFlatRow(
     title: String,
@@ -100,40 +101,39 @@ internal fun SavedFlatRow(
     val colors = santiagoColors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val bg by animateColorAsState(
-        targetValue = if (pressed && onClick != null) colors.settingsFill else Color.Transparent,
-        animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
-        label = "savedRowBg",
-    )
+    val bg by
+        animateColorAsState(
+            targetValue = if (pressed && onClick != null) colors.settingsFill else Color.Transparent,
+            animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
+            label = "savedRowBg",
+        )
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(end = if (end != null) 4.dp else 0.dp),
+        modifier = Modifier.fillMaxWidth().padding(end = if (end != null) 4.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            modifier = Modifier
-                .weight(1f)
-                .background(bg)
-                .then(
-                    if (onClick != null) {
-                        Modifier.clickable(
-                            role = Role.Button,
-                            interactionSource = interaction,
-                            indication = null,
-                            onClick = onClick,
-                        )
-                    } else {
-                        Modifier
-                    },
-                )
-                .heightIn(min = 60.dp)
-                .padding(
-                    start = 16.dp,
-                    end = if (end != null) 4.dp else 16.dp,
-                    top = 10.dp,
-                    bottom = 10.dp,
-                ),
+            modifier =
+                Modifier.weight(1f)
+                    .background(bg)
+                    .then(
+                        if (onClick != null) {
+                            Modifier.clickable(
+                                role = Role.Button,
+                                interactionSource = interaction,
+                                indication = null,
+                                onClick = onClick,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .heightIn(min = 60.dp)
+                    .padding(
+                        start = 16.dp,
+                        end = if (end != null) 4.dp else 16.dp,
+                        top = 10.dp,
+                        bottom = 10.dp,
+                    ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -178,18 +178,19 @@ internal fun SavedFlatRow(
 
 @Composable
 internal fun TripEntry(trip: SavedTrip, open: () -> Unit, remove: (() -> Unit)? = null) {
-    val label = shareFrom(trip.share).displayName() + " → " + shareTo(trip.share).displayName()
+    val label = trip.trip.from.displayName() + " → " + trip.trip.to.displayName()
     SavedFlatRow(
         title = label,
         iconPath = WebIcons.Bookmark,
         iconColor = santiagoColors.navy,
         detail = formatted(trip.dep, "EEE d MMM · HH:mm") + " – " + formatted(trip.arr, "HH:mm"),
         onClick = open,
-        end = if (remove != null) {
-            { ActionIcon(Icons.Rounded.DeleteOutline, "Remove from saved journeys", action = remove) }
-        } else {
-            null
-        },
+        end =
+            if (remove != null) {
+                { ActionIcon(Icons.Rounded.DeleteOutline, "Remove from saved journeys", action = remove) }
+            } else {
+                null
+            },
     )
 }
 
@@ -218,12 +219,12 @@ private fun SavedDialogActionRow(
     onClick: () -> Unit,
 ) {
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 10.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(
@@ -252,32 +253,29 @@ internal fun SavedScreen(model: Planner, modifier: Modifier = Modifier) {
 
     HistoryUndoExpiry(library)
     val visibleRecents = library.recents
-    val shownRecents = remember(visibleRecents, allHistory) {
-        if (allHistory || visibleRecents.size <= COLLAPSED_SAVED_HISTORY) visibleRecents
-        else visibleRecents.take(COLLAPSED_SAVED_HISTORY)
-    }
+    val shownRecents =
+        remember(visibleRecents, allHistory) {
+            if (allHistory || visibleRecents.size <= COLLAPSED_SAVED_HISTORY) visibleRecents
+            else visibleRecents.take(COLLAPSED_SAVED_HISTORY)
+        }
 
     val origin = model.stack.filterIsInstance<Panel.Search>().lastOrNull()?.start == true
     val favs = remember(library.places) { library.places.filter { it.role == "fav" } }
-    val bottomPad by animateDpAsState(
-        targetValue = if (library.removedRecent != null) 92.dp else 28.dp,
-        animationSpec = SantiagoMotion.springTween(220, reduced),
-        label = "savedBottomPad",
-    )
+    val bottomPad by
+        animateDpAsState(
+            targetValue = if (library.removedRecent != null) 92.dp else 28.dp,
+            animationSpec = SantiagoMotion.springTween(220, reduced),
+            label = "savedBottomPad",
+        )
 
     LaunchedEffect(Unit) { library.refreshTrips() }
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.settingsBg)
-            .navigationBarsPadding(),
+        modifier = modifier.fillMaxSize().background(colors.settingsBg).navigationBarsPadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
-            modifier = Modifier
-                .widthIn(max = 632.dp)
-                .fillMaxSize(),
+            modifier = Modifier.widthIn(max = 632.dp).fillMaxSize(),
         ) {
             SantiagoPageHeader(
                 title = tr("Saved"),
@@ -290,17 +288,12 @@ internal fun SavedScreen(model: Planner, modifier: Modifier = Modifier) {
                 if (origin) {
                     item(key = "origin-context") {
                         Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = hPad)
-                                .padding(bottom = 6.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = hPad).padding(bottom = 6.dp),
                             shape = RoundedCornerShape(14.dp),
                             color = colors.settingsCard,
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
@@ -330,12 +323,13 @@ internal fun SavedScreen(model: Planner, modifier: Modifier = Modifier) {
                             if (index > 0) GroupDivider()
                             val place = library.places.firstOrNull { it.role == role }
                             val home = role == "home"
-                            val detail = when {
-                                place == null -> tr("Not set")
-                                place.name.isNotBlank() && place.name != place.place.name ->
-                                    "${place.label} · ${place.place.name}"
-                                else -> place.label
-                            }
+                            val detail =
+                                when {
+                                    place == null -> tr("Not set")
+                                    place.name.isNotBlank() && place.name != place.place.name ->
+                                        "${place.label} · ${place.place.name}"
+                                    else -> place.label
+                                }
                             SavedFlatRow(
                                 title = tr(if (home) "Home" else "Work"),
                                 iconPath = if (home) WebIcons.Home else WebIcons.Work,
@@ -345,18 +339,20 @@ internal fun SavedScreen(model: Planner, modifier: Modifier = Modifier) {
                                     if (place == null) model.search(false, role = role)
                                     else model.choose(place.place, origin)
                                 },
-                                end = if (place != null) {
-                                    { ActionIcon(Icons.Rounded.Edit, "Edit") { edit = place } }
-                                } else {
-                                    null
-                                },
+                                end =
+                                    if (place != null) {
+                                        { ActionIcon(Icons.Rounded.Edit, "Edit") { edit = place } }
+                                    } else {
+                                        null
+                                    },
                                 hint = if (place == null && !compactOrLargeText) tr("Set") else null,
                             )
                         }
                         for (record in favs) {
                             GroupDivider()
-                            val detail = record.place.name.takeIf { record.name.isNotBlank() && it != record.label }
-                                ?: localizedPlaceDetail(record.place.detail, language)
+                            val detail =
+                                record.place.name.takeIf { record.name.isNotBlank() && it != record.label }
+                                    ?: localizedPlaceDetail(record.place.detail, language)
                             SavedFlatRow(
                                 title = record.label,
                                 iconPath = WebIcons.Star,
@@ -377,7 +373,9 @@ internal fun SavedScreen(model: Planner, modifier: Modifier = Modifier) {
                         )
                     }
                     GroupFootnote(
-                        tr("Home, Work and the places you star. Kept on this device; clearing the search history keeps them."),
+                        tr(
+                            "Home, Work and the places you star. Kept on this device; clearing the search history keeps them.",
+                        ),
                     )
                 }
 
@@ -388,16 +386,13 @@ internal fun SavedScreen(model: Planner, modifier: Modifier = Modifier) {
                     item(key = "trips-empty") {
                         Group {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
                                 Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .background(colors.settingsFill, RoundedCornerShape(9.dp)),
+                                    modifier =
+                                        Modifier.size(32.dp).background(colors.settingsFill, RoundedCornerShape(9.dp)),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     GlyphIcon(
@@ -423,7 +418,7 @@ internal fun SavedScreen(model: Planner, modifier: Modifier = Modifier) {
                                 if (index > 0) GroupDivider()
                                 TripEntry(
                                     trip = trip,
-                                    open = { model.openShared(trip.share) },
+                                    open = { model.openShared(trip.trip) },
                                     remove = { removeTrip = trip },
                                 )
                             }
@@ -440,16 +435,18 @@ internal fun SavedScreen(model: Planner, modifier: Modifier = Modifier) {
                                     if (index > 0) GroupDivider()
                                     val from = entry.origin
                                     val to = entry.destination
-                                    val title = when {
-                                        from != null && to != null -> "${from.displayName()} → ${to.displayName()}"
-                                        to != null -> to.displayName()
-                                        else -> tr(entry.label)
-                                    }
-                                    val detail = when {
-                                        from != null -> tr("Trip")
-                                        to != null -> localizedPlaceSubtitle(to, to.displayName(), language)
-                                        else -> tr("Category")
-                                    }
+                                    val title =
+                                        when {
+                                            from != null && to != null -> "${from.displayName()} → ${to.displayName()}"
+                                            to != null -> to.displayName()
+                                            else -> tr(entry.label)
+                                        }
+                                    val detail =
+                                        when {
+                                            from != null -> tr("Trip")
+                                            to != null -> localizedPlaceSubtitle(to, to.displayName(), language)
+                                            else -> tr("Category")
+                                        }
                                     SavedFlatRow(
                                         title = title.ifBlank { tr(entry.label) },
                                         iconPath = WebIcons.History,
@@ -491,10 +488,10 @@ internal fun SavedScreen(model: Planner, modifier: Modifier = Modifier) {
             pending = library.removedRecent?.entry,
             onUndo = { library.undoForget() },
             onDismiss = { library.dismissForget() },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .widthIn(max = 632.dp)
-                .padding(horizontal = hPad, vertical = 12.dp),
+            modifier =
+                Modifier.align(Alignment.BottomCenter)
+                    .widthIn(max = 632.dp)
+                    .padding(horizontal = hPad, vertical = 12.dp),
             containerColor = colors.settingsCard,
             textColor = colors.barText,
             secondaryColor = colors.barSecondary,
@@ -580,10 +577,12 @@ internal fun SavedScreen(model: Planner, modifier: Modifier = Modifier) {
             title = { Text(record.label) },
             text = { Text(tr("Remove this saved place?")) },
             confirmButton = {
-                TextButton(onClick = {
-                    library.removePlace(record.id)
-                    removePlace = null
-                }) {
+                TextButton(
+                    onClick = {
+                        library.removePlace(record.id)
+                        removePlace = null
+                    },
+                ) {
                     Text(tr("Remove"), color = colors.alert, fontWeight = FontWeight.SemiBold)
                 }
             },
@@ -597,7 +596,7 @@ internal fun SavedScreen(model: Planner, modifier: Modifier = Modifier) {
 
     removeTrip?.let { trip ->
         RemoveJourneyDialog(
-            routeLabel = shareFrom(trip.share).displayName() + " → " + shareTo(trip.share).displayName(),
+            routeLabel = trip.trip.from.displayName() + " → " + trip.trip.to.displayName(),
             onConfirm = {
                 library.removeTrip(trip.id)
                 removeTrip = null

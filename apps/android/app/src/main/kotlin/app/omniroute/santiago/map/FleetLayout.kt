@@ -37,13 +37,15 @@ private const val HOLD_BRAKE = 1.2
 private const val HOLD_ACCEL = 1.2
 
 /**
- * Active feed scope. Switching scope (for example from the general map fleet to a single line,
- * between two lines, or turning the live layer off) invalidates missed-answer grace from the old
- * scope immediately while preserving motion state for vehicles actually present in the new scope.
+ * Active feed scope. Switching scope (for example from the general map fleet to a single line, between two lines, or
+ * turning the live layer off) invalidates missed-answer grace from the old scope immediately while preserving motion
+ * state for vehicles actually present in the new scope.
  */
 internal sealed interface FleetScope {
     data object Off : FleetScope
+
     data object Map : FleetScope
+
     data class Line(val explorerKey: String) : FleetScope
 }
 
@@ -58,39 +60,42 @@ internal data class FleetMember(
 
 /**
  * Identity for layout continuity and queue ordering:
- * - [Stable] uses [VehicleKey] (`tripId` + `serviceDate`) whenever `tripId` is non-blank, carrying
- *   glided position, velocity, and queue order across answer swaps.
- * - [Transient] scopes an anonymous (`tripId.isBlank()`) vehicle to its single snapshot index so
- *   unidentified vehicles never collide with one another or falsely link across answers.
+ * - [Stable] uses [VehicleKey] (`tripId` + `serviceDate`) whenever `tripId` is non-blank, carrying glided position,
+ *   velocity, and queue order across answer swaps.
+ * - [Transient] scopes an anonymous (`tripId.isBlank()`) vehicle to its single snapshot index so unidentified vehicles
+ *   never collide with one another or falsely link across answers.
  */
 internal sealed interface FleetSlotKey : Comparable<FleetSlotKey> {
     data class Stable(val key: VehicleKey) : FleetSlotKey {
-        override fun compareTo(other: FleetSlotKey): Int = when (other) {
-            is Stable -> {
-                val byTrip = key.tripId.compareTo(other.key.tripId)
-                if (byTrip != 0) byTrip else key.serviceDate.compareTo(other.key.serviceDate)
+        override fun compareTo(other: FleetSlotKey): Int =
+            when (other) {
+                is Stable -> {
+                    val byTrip = key.tripId.compareTo(other.key.tripId)
+                    if (byTrip != 0) byTrip else key.serviceDate.compareTo(other.key.serviceDate)
+                }
+                is Transient -> -1
             }
-            is Transient -> -1
-        }
     }
 
     data class Transient(val snapshotId: Long, val index: Int) : FleetSlotKey {
-        override fun compareTo(other: FleetSlotKey): Int = when (other) {
-            is Stable -> 1
-            is Transient -> {
-                val bySnap = snapshotId.compareTo(other.snapshotId)
-                if (bySnap != 0) bySnap else index.compareTo(other.index)
+        override fun compareTo(other: FleetSlotKey): Int =
+            when (other) {
+                is Stable -> 1
+                is Transient -> {
+                    val bySnap = snapshotId.compareTo(other.snapshotId)
+                    if (bySnap != 0) bySnap else index.compareTo(other.index)
+                }
             }
-        }
     }
 }
 
 internal fun slotKeyFor(vehicle: Vehicle, snapshotId: Long, index: Int): FleetSlotKey =
-    if (vehicle.tripId.isNotBlank()) FleetSlotKey.Stable(vehicle.key)
-    else FleetSlotKey.Transient(snapshotId, index)
+    if (vehicle.tripId.isNotBlank()) FleetSlotKey.Stable(vehicle.key) else FleetSlotKey.Transient(snapshotId, index)
 
-/** Age a substituted position by its server timestamp even if the trip was just re-opened.
- * Monotonic receipt time also bounds its lifetime if the engine clock changes or is absent. */
+/**
+ * Age a substituted position by its server timestamp even if the trip was just re-opened. Monotonic receipt time also
+ * bounds its lifetime if the engine clock changes or is absent.
+ */
 internal fun isTripSubstituteExpired(
     trip: Trip,
     receivedAt: Long,
@@ -99,19 +104,21 @@ internal fun isTripSubstituteExpired(
 ): Boolean {
     if (nowMs - receivedAt >= VEHICLE_EXPIRE_MS) return true
     val timestamp = trip.position.t
-    return timestamp != 0 && engineNowS.isFinite() &&
+    return timestamp != 0 &&
+        engineNowS.isFinite() &&
         engineNowS - timestamp.toUInt().toDouble() >= VEHICLE_EXPIRE_MS / 1000.0
 }
 
 /**
- * Immutable UI-thread snapshot of currently tracked stable keys and their shown coordinates,
- * packed into a single `Map<VehicleKey, Long>` (`latE7`/`lonE7`) with zero `Coord` allocations
- * for off-main fleet resolution.
+ * Immutable UI-thread snapshot of currently tracked stable keys and their shown coordinates, packed into a single
+ * `Map<VehicleKey, Long>` (`latE7`/`lonE7`) with zero `Coord` allocations for off-main fleet resolution.
  */
-internal class KnownFleetPositions private constructor(
+internal class KnownFleetPositions
+private constructor(
     private val packedByKey: Map<VehicleKey, Long>,
 ) {
-    val isEmpty: Boolean get() = packedByKey.isEmpty()
+    val isEmpty: Boolean
+        get() = packedByKey.isEmpty()
 
     operator fun contains(key: VehicleKey): Boolean = packedByKey.containsKey(key)
 
@@ -145,8 +152,7 @@ internal class KnownFleetPositions private constructor(
     }
 }
 
-internal fun Vehicle.usableOnMap(): Boolean =
-    (hasPoint() && point.usable()) || (from.usable() && to.usable())
+internal fun Vehicle.usableOnMap(): Boolean = (hasPoint() && point.usable()) || (from.usable() && to.usable())
 
 /** Approximate current coordinates for nearest-first selection without decoding polylines. */
 internal fun Vehicle.approxLatLon(
@@ -183,8 +189,8 @@ internal fun Vehicle.approxLatLon(
 }
 
 /**
- * Deduplicate usable incoming vehicles and cap to [maxVehicles] nearest `(centerLat, centerLon)`,
- * guaranteeing [selectedKey] (and prioritizing [journeyKeys]) with deterministic tie-breaking.
+ * Deduplicate usable incoming vehicles and cap to [maxVehicles] nearest `(centerLat, centerLon)`, guaranteeing
+ * [selectedKey] (and prioritizing [journeyKeys]) with deterministic tie-breaking.
  */
 internal fun selectFleetVehicles(
     vehicles: List<Vehicle>,
@@ -230,19 +236,19 @@ internal fun selectFleetVehicles(
         val v = usable[i]
         val hasId = v.tripId.isNotBlank()
         val k = if (hasId) v.key else null
-        val tier = when {
-            k != null && selectedKey != null && k == selectedKey -> 0
-            k != null && k in journeyKeys -> 1
-            else -> 2
-        }
+        val tier =
+            when {
+                k != null && selectedKey != null && k == selectedKey -> 0
+                k != null && k in journeyKeys -> 1
+                else -> 2
+            }
         v.approxLatLon(knownPositions, scratch, knownSnapshot)
         val dx = (scratch[1] - safeLon) * kx
         val dy = (scratch[0] - safeLat) * METRES_PER_DEG
         val dist2 = dx * dx + dy * dy
-        val isRetained = k != null && (
-            (!knownSnapshot.isEmpty && k in knownSnapshot) ||
-                (alreadyShown.isNotEmpty() && k in alreadyShown)
-            )
+        val isRetained =
+            k != null &&
+                ((!knownSnapshot.isEmpty && k in knownSnapshot) || (alreadyShown.isNotEmpty() && k in alreadyShown))
         val retainedRank = if (isRetained) 0 else 1
         ranked.add(Ranked(v, tier, if (dist2.isFinite()) dist2 else Double.MAX_VALUE, retainedRank, i))
     }
@@ -272,10 +278,9 @@ internal fun selectFleetVehicles(
 }
 
 /**
- * Merge a newer fleet answer with the previous fleet (`src/live-layout.ts` `mergeAnswer`),
- * keeping vehicles missing for up to [maxMisses] answers only when they have a stable [VehicleKey],
- * are real fleet vehicles (not trip-only substitutes), and have not exceeded [expireMs] from their
- * original receipt timestamp.
+ * Merge a newer fleet answer with the previous fleet (`src/live-layout.ts` `mergeAnswer`), keeping vehicles missing for
+ * up to [maxMisses] answers only when they have a stable [VehicleKey], are real fleet vehicles (not trip-only
+ * substitutes), and have not exceeded [expireMs] from their original receipt timestamp.
  */
 internal fun mergeFleetAnswer(
     previous: List<FleetMember>,
@@ -301,7 +306,7 @@ internal fun mergeFleetAnswer(
                 missed = 0,
                 selected = isSelected,
                 sourceTrip = null,
-            )
+            ),
         )
     }
     if (maxMisses <= 0 || previous.isEmpty()) return merged
@@ -317,15 +322,15 @@ internal fun mergeFleetAnswer(
             old.copy(
                 missed = old.missed + 1,
                 selected = selectedKey != null && k == selectedKey,
-            )
+            ),
         )
     }
     return merged
 }
 
 /**
- * Immutable fleet continuity snapshot used off the main thread so cancelled background builds
- * never lose `newAnswer` transitions or corrupt active missed-answer grace state.
+ * Immutable fleet continuity snapshot used off the main thread so cancelled background builds never lose `newAnswer`
+ * transitions or corrupt active missed-answer grace state.
  */
 internal data class FleetContinuitySnapshot(
     val scope: FleetScope = FleetScope.Off,
@@ -373,37 +378,54 @@ internal data class FleetContinuitySnapshot(
             curFleetMembers = emptyList()
         }
 
-        val externalFocus = overlayFocus?.takeIf { focus ->
-            focus.vehicle.usableOnMap() && (
-                if (focus.trip != null) !isTripSubstituteExpired(focus.trip, focus.received, nowMs)
-                else nowMs - focus.received < VEHICLE_EXPIRE_MS
-                )
-        }?.let {
-            FleetMember(
-                vehicle = it.vehicle,
-                engineTime = it.time,
-                receivedAt = it.received,
-                missed = 0,
-                selected = true,
-                sourceTrip = it.trip,
-            )
-        }
+        val externalFocus =
+            overlayFocus
+                ?.takeIf { focus ->
+                    focus.vehicle.usableOnMap() &&
+                        (if (focus.trip != null) !isTripSubstituteExpired(focus.trip, focus.received, nowMs)
+                        else nowMs - focus.received < VEHICLE_EXPIRE_MS)
+                }
+                ?.let {
+                    FleetMember(
+                        vehicle = it.vehicle,
+                        engineTime = it.time,
+                        receivedAt = it.received,
+                        missed = 0,
+                        selected = true,
+                        sourceTrip = it.trip,
+                    )
+                }
 
         val activeTrip = if (overlayKey == null && externalFocus == null) routeTrip else null
         val selectedTripKey = activeTrip?.key?.takeIf { it.tripId.isNotBlank() }
 
         if (nextScope == FleetScope.Off) {
             if (externalFocus != null) return OFF to listOf(externalFocus)
-            val fallback = activeTrip?.takeIf { !isTripSubstituteExpired(it, tripReceivedAt, nowMs) }
-                ?.mapVehicle()?.takeIf { it.usableOnMap() }
-                ?.let { FleetMember(it, activeTrip.position.t, tripReceivedAt, 0, selected = true, sourceTrip = activeTrip) }
+            val fallback =
+                activeTrip
+                    ?.takeIf { !isTripSubstituteExpired(it, tripReceivedAt, nowMs) }
+                    ?.mapVehicle()
+                    ?.takeIf { it.usableOnMap() }
+                    ?.let {
+                        FleetMember(
+                            it,
+                            activeTrip.position.t,
+                            tripReceivedAt,
+                            0,
+                            selected = true,
+                            sourceTrip = activeTrip,
+                        )
+                    }
             return OFF to listOfNotNull(fallback)
         }
 
-        val outOfOrder = newAnswer &&
-            curLastEngineTime != null && curLastEngineTime != 0 &&
-            vehicleTime != null && vehicleTime != 0 &&
-            vehicleTime.toUInt() < curLastEngineTime.toUInt()
+        val outOfOrder =
+            newAnswer &&
+                curLastEngineTime != null &&
+                curLastEngineTime != 0 &&
+                vehicleTime != null &&
+                vehicleTime != 0 &&
+                vehicleTime.toUInt() < curLastEngineTime.toUInt()
 
         val acceptAnswer = !outOfOrder && (newAnswer || (curLastAnswerVehicles.isEmpty() && vehicles.isNotEmpty()))
         if (acceptAnswer) {
@@ -433,39 +455,41 @@ internal data class FleetContinuitySnapshot(
         // A jump between two dense areas can replace the entire answer. Rank
         // grace-period vehicles together with current ones so the renderer
         // never draws two or three full feeds. Keep their original timestamps.
-        val missed = if (curRetainedMissed.isEmpty()) emptyMap() else curRetainedMissed
-            .filter { nowMs - it.receivedAt < VEHICLE_EXPIRE_MS }
-            .associateBy { it.vehicle.key }
-        val candidates = if (missed.isEmpty()) sourceVehicles else
-            sourceVehicles + missed.values.map { it.vehicle }
+        val missed =
+            if (curRetainedMissed.isEmpty()) emptyMap()
+            else curRetainedMissed.filter { nowMs - it.receivedAt < VEHICLE_EXPIRE_MS }.associateBy { it.vehicle.key }
+        val candidates = if (missed.isEmpty()) sourceVehicles else sourceVehicles + missed.values.map { it.vehicle }
         val priorityKey = selectedTripKey ?: overlayKey
-        val priorityInSource = priorityKey != null &&
-            candidates.any { it.tripId.isNotBlank() && it.key == priorityKey && it.usableOnMap() }
+        val priorityInSource =
+            priorityKey != null &&
+                candidates.any { it.tripId.isNotBlank() && it.key == priorityKey && it.usableOnMap() }
         val reserveExternal = !priorityInSource && (externalFocus != null || activeTrip != null)
         val fleetCap = if (reserveExternal) (maxVehicles - 1).coerceAtLeast(0) else maxVehicles
 
-        val capped = selectFleetVehicles(
-            vehicles = candidates,
-            centerLat = centerLat,
-            centerLon = centerLon,
-            maxVehicles = fleetCap,
-            selectedKey = priorityKey,
-            excludeKey = null,
-            journeyKeys = journeyKeys,
-            alreadyShown = alreadyShown,
-            knownPositions = knownPositions,
-            knownSnapshot = knownSnapshot,
-        )
+        val capped =
+            selectFleetVehicles(
+                vehicles = candidates,
+                centerLat = centerLat,
+                centerLon = centerLon,
+                maxVehicles = fleetCap,
+                selectedKey = priorityKey,
+                excludeKey = null,
+                journeyKeys = journeyKeys,
+                alreadyShown = alreadyShown,
+                knownPositions = knownPositions,
+                knownSnapshot = knownSnapshot,
+            )
 
         val rebuilt = ArrayList<FleetMember>(capped.size)
         for (v in capped) {
             val wasMissing = if (missed.isEmpty()) null else missed[v.key]
             val selected = selectedTripKey != null && v.tripId.isNotBlank() && v.key == selectedTripKey
-            rebuilt += when {
-                wasMissing == null -> FleetMember(v, curLastAnswerTime, curLastAnswerReceivedAt, 0, selected)
-                selected == wasMissing.selected -> wasMissing
-                else -> wasMissing.copy(selected = selected)
-            }
+            rebuilt +=
+                when {
+                    wasMissing == null -> FleetMember(v, curLastAnswerTime, curLastAnswerReceivedAt, 0, selected)
+                    selected == wasMissing.selected -> wasMissing
+                    else -> wasMissing.copy(selected = selected)
+                }
         }
         curFleetMembers = rebuilt
 
@@ -478,29 +502,33 @@ internal data class FleetContinuitySnapshot(
             result.add(externalFocus)
         } else if (activeTrip != null && result.none { it.selected }) {
             if (!isTripSubstituteExpired(activeTrip, tripReceivedAt, nowMs)) {
-                activeTrip.mapVehicle()?.takeIf { it.usableOnMap() }?.let { mapped ->
-                    result.add(
-                        FleetMember(
-                            vehicle = mapped,
-                            engineTime = activeTrip.position.t,
-                            receivedAt = tripReceivedAt,
-                            missed = 0,
-                            selected = true,
-                            sourceTrip = activeTrip,
+                activeTrip
+                    .mapVehicle()
+                    ?.takeIf { it.usableOnMap() }
+                    ?.let { mapped ->
+                        result.add(
+                            FleetMember(
+                                vehicle = mapped,
+                                engineTime = activeTrip.position.t,
+                                receivedAt = tripReceivedAt,
+                                missed = 0,
+                                selected = true,
+                                sourceTrip = activeTrip,
+                            ),
                         )
-                    )
-                }
+                    }
             }
         }
-        val nextState = FleetContinuitySnapshot(
-            scope = curScope,
-            lastEngineTime = curLastEngineTime,
-            lastAnswerVehicles = curLastAnswerVehicles,
-            lastAnswerTime = curLastAnswerTime,
-            lastAnswerReceivedAt = curLastAnswerReceivedAt,
-            retainedMissed = curRetainedMissed,
-            fleetMembers = curFleetMembers,
-        )
+        val nextState =
+            FleetContinuitySnapshot(
+                scope = curScope,
+                lastEngineTime = curLastEngineTime,
+                lastAnswerVehicles = curLastAnswerVehicles,
+                lastAnswerTime = curLastAnswerTime,
+                lastAnswerReceivedAt = curLastAnswerReceivedAt,
+                retainedMissed = curRetainedMissed,
+                fleetMembers = curFleetMembers,
+            )
         return nextState to result
     }
 
@@ -510,8 +538,8 @@ internal data class FleetContinuitySnapshot(
 }
 
 /**
- * Stateful fleet answer coordinator. Tracks scope invalidation, out-of-order timestamps,
- * nearest-first capping, and 2-missed-answer continuity with original age preservation.
+ * Stateful fleet answer coordinator. Tracks scope invalidation, out-of-order timestamps, nearest-first capping, and
+ * 2-missed-answer continuity with original age preservation.
  */
 internal class FleetContinuity {
     var snapshot: FleetContinuitySnapshot = FleetContinuitySnapshot.OFF
@@ -539,24 +567,25 @@ internal class FleetContinuity {
         knownPositions: Map<VehicleKey, Coord>? = null,
         maxVehicles: Int = FLEET_MAX_VEHICLES,
     ): List<FleetMember> {
-        val (next, members) = snapshot.resolve(
-            nextScope = nextScope,
-            vehicles = vehicles,
-            vehicleTime = vehicleTime,
-            receivedAt = receivedAt,
-            newAnswer = newAnswer,
-            nowMs = nowMs,
-            centerLat = centerLat,
-            centerLon = centerLon,
-            overlayKey = overlayKey,
-            overlayFocus = overlayFocus,
-            routeTrip = routeTrip,
-            tripReceivedAt = tripReceivedAt,
-            journeyKeys = journeyKeys,
-            alreadyShown = alreadyShown,
-            knownPositions = knownPositions,
-            maxVehicles = maxVehicles,
-        )
+        val (next, members) =
+            snapshot.resolve(
+                nextScope = nextScope,
+                vehicles = vehicles,
+                vehicleTime = vehicleTime,
+                receivedAt = receivedAt,
+                newAnswer = newAnswer,
+                nowMs = nowMs,
+                centerLat = centerLat,
+                centerLon = centerLon,
+                overlayKey = overlayKey,
+                overlayFocus = overlayFocus,
+                routeTrip = routeTrip,
+                tripReceivedAt = tripReceivedAt,
+                journeyKeys = journeyKeys,
+                alreadyShown = alreadyShown,
+                knownPositions = knownPositions,
+                maxVehicles = maxVehicles,
+            )
         snapshot = next
         return members
     }
@@ -583,8 +612,7 @@ private class HeldState(
 )
 
 private class OrderPairKey(var first: FleetSlotKey, var second: FleetSlotKey) {
-    override fun equals(other: Any?): Boolean =
-        other is OrderPairKey && first == other.first && second == other.second
+    override fun equals(other: Any?): Boolean = other is OrderPairKey && first == other.first && second == other.second
 
     override fun hashCode(): Int = 31 * first.hashCode() + second.hashCode()
 }
@@ -598,19 +626,21 @@ private fun packStopKey(c: Coord): Long {
     return (c.latE7.toLong() shl 32) or (c.lonE7.toLong() and 0xffffffffL)
 }
 
-private fun wayKindMask(mode: Mode): Int = when (mode) {
-    Mode.MODE_TRAM -> WAY_MASK_STREET or WAY_MASK_RAIL
-    Mode.MODE_BUS, Mode.MODE_ON_DEMAND -> WAY_MASK_STREET
-    else -> if (mode.onRails()) WAY_MASK_RAIL else 0
-}
+private fun wayKindMask(mode: Mode): Int =
+    when (mode) {
+        Mode.MODE_TRAM -> WAY_MASK_STREET or WAY_MASK_RAIL
+        Mode.MODE_BUS,
+        Mode.MODE_ON_DEMAND -> WAY_MASK_STREET
+        else -> if (mode.onRails()) WAY_MASK_RAIL else 0
+    }
 
 /**
- * Frame-to-frame vehicle continuity and queue spacing (`apps/web/src/live.ts` `showVehicle` and
- * `src/live-layout.ts` `VehicleLayout`). Retained across [VehicleDrawing] swaps so vehicles
- * never snap on stream updates and never stack on top of one another at the same platform.
+ * Frame-to-frame vehicle continuity and queue spacing (`apps/web/src/live.ts` `showVehicle` and `src/live-layout.ts`
+ * `VehicleLayout`). Retained across [VehicleDrawing] swaps so vehicles never snap on stream updates and never stack on
+ * top of one another at the same platform.
  *
- * Frame loop uses pre-allocated primitive arrays and a flat open-addressed spatial grid to avoid
- * per-frame heap allocations and O(n²) pairwise checks.
+ * Frame loop uses pre-allocated primitive arrays and a flat open-addressed spatial grid to avoid per-frame heap
+ * allocations and O(n²) pairwise checks.
  */
 internal class FleetLayout {
     private val shown = HashMap<FleetSlotKey, ShownState>()
@@ -729,11 +759,12 @@ internal class FleetLayout {
 
     fun heldBackMetres(key: FleetSlotKey): Double = if (held.isEmpty()) 0.0 else (held[key]?.back ?: 0.0)
 
-    val hasHeldStates: Boolean get() = held.isNotEmpty()
+    val hasHeldStates: Boolean
+        get() = held.isNotEmpty()
 
     /**
-     * Single-lookup combined check + step for [VehicleDrawing.step]: avoids querying `shown[key]`
-     * twice per vehicle per frame.
+     * Single-lookup combined check + step for [VehicleDrawing.step]: avoids querying `shown[key]` twice per vehicle per
+     * frame.
      */
     fun stepOrReuse(
         index: Int,
@@ -746,20 +777,21 @@ internal class FleetLayout {
         reducedMotion: Boolean,
     ): ShownState {
         val existing = shown[key]
-        val shouldStep = if (existing == null) {
-            true
-        } else if (!reducedMotion) {
-            selected || wasNear || ((index + frameCounter) and 7) == 0
-        } else {
-            existing.glided ||
-                (existing.rec.owner !== motion && (
-                    existing.rec.owner.receivedAt != motion.receivedAt ||
-                        existing.rec.owner.answerTime != motion.answerTime ||
-                        existing.rec.owner.vehicle != motion.vehicle
-                    )) ||
-                existing.atMs == Long.MIN_VALUE || nowMs < existing.atMs ||
-                nowMs - existing.atMs >= REDUCED_MOTION_STEP_MS
-        }
+        val shouldStep =
+            if (existing == null) {
+                true
+            } else if (!reducedMotion) {
+                selected || wasNear || ((index + frameCounter) and 7) == 0
+            } else {
+                existing.glided ||
+                    (existing.rec.owner !== motion &&
+                        (existing.rec.owner.receivedAt != motion.receivedAt ||
+                            existing.rec.owner.answerTime != motion.answerTime ||
+                            existing.rec.owner.vehicle != motion.vehicle)) ||
+                    existing.atMs == Long.MIN_VALUE ||
+                    nowMs < existing.atMs ||
+                    nowMs - existing.atMs >= REDUCED_MOTION_STEP_MS
+            }
         return if (shouldStep) stepVehicleWithState(key, existing, motion, tNow, nowMs, reducedMotion) else existing!!
     }
 
@@ -781,11 +813,11 @@ internal class FleetLayout {
         if (!reducedMotion) return shouldStepThisFrame(index, key, wasNear, selected)
         val s = shown[key] ?: return true
         if (s.glided) return true
-        if (s.rec.owner !== motion && (
-                s.rec.owner.receivedAt != motion.receivedAt ||
+        if (
+            s.rec.owner !== motion &&
+                (s.rec.owner.receivedAt != motion.receivedAt ||
                     s.rec.owner.answerTime != motion.answerTime ||
-                    s.rec.owner.vehicle != motion.vehicle
-                )
+                    s.rec.owner.vehicle != motion.vehicle)
         ) {
             return true
         }
@@ -798,10 +830,9 @@ internal class FleetLayout {
     }
 
     /**
-     * Advance one vehicle's glided position to `(tNow, nowMs)` (`apps/web/src/live.ts` `showVehicle`).
-     * Never moves backwards along a trip's path and closes moderate answer gaps over ~3 seconds,
-     * unless [reducedMotion] is enabled—in which case it snaps directly to the honest route-following
-     * position without easing.
+     * Advance one vehicle's glided position to `(tNow, nowMs)` (`apps/web/src/live.ts` `showVehicle`). Never moves
+     * backwards along a trip's path and closes moderate answer gaps over ~3 seconds, unless [reducedMotion] is
+     * enabled—in which case it snaps directly to the honest route-following position without easing.
      */
     fun stepVehicle(
         key: FleetSlotKey,
@@ -838,13 +869,14 @@ internal class FleetLayout {
         if (reducedMotion) {
             val clampedF = if (nextHop.standing) 0.0 else nextHop.shareAt(tNow).coerceIn(0.0, 1.0)
             val nextSpeed = if (nextHop.standing) 0.0 else nextHop.rateAt(tNow) * nextHop.wayLenM
-            val nextPrevTrack = when {
-                s == null || !s.rec.hasHop -> null
-                sameHop(s.rec, nextHop) -> s.prevTrack
-                s.rec.to == nextHop.from && !s.rec.standing -> s.rec.track ?: s.prevTrack
-                s.rec.standing && s.rec.from == nextHop.from -> s.prevTrack ?: s.rec.behind
-                else -> null
-            }
+            val nextPrevTrack =
+                when {
+                    s == null || !s.rec.hasHop -> null
+                    sameHop(s.rec, nextHop) -> s.prevTrack
+                    s.rec.to == nextHop.from && !s.rec.standing -> s.rec.track ?: s.prevTrack
+                    s.rec.standing && s.rec.from == nextHop.from -> s.prevTrack ?: s.rec.behind
+                    else -> null
+                }
             nextHop.owner.samplePoint(nextHop, clampedF, nextPrevTrack, pointScratch, 0)
             val state = s ?: ShownState(nextHop).also { shown[key] = it }
             state.rec = nextHop
@@ -859,9 +891,10 @@ internal class FleetLayout {
             return state
         }
 
-        val dt = if (s != null && s.atMs != Long.MIN_VALUE && nowMs > s.atMs) {
-            min(1.0, (nowMs - s.atMs) / 1000.0)
-        } else 0.0
+        val dt =
+            if (s != null && s.atMs != Long.MIN_VALUE && nowMs > s.atMs) {
+                min(1.0, (nowMs - s.atMs) / 1000.0)
+            } else 0.0
 
         var rec = nextHop
         var goal = 0.0
@@ -880,8 +913,11 @@ internal class FleetLayout {
                 goalRate = nextHop.rateAt(tNow)
             }
             val prevTrack = s.rec.track
-            if (prevTrack != null && s.rec.wayPath.isNotEmpty() && nextHop.wayPath != s.rec.wayPath &&
-                prevTrack.remainingMetres(s.f) > WAY_KEEP_REMAINING_M
+            if (
+                prevTrack != null &&
+                    s.rec.wayPath.isNotEmpty() &&
+                    nextHop.wayPath != s.rec.wayPath &&
+                    prevTrack.remainingMetres(s.f) > WAY_KEEP_REMAINING_M
             ) {
                 rec = nextHop.withKeptTrack(prevTrack)
             }
@@ -940,11 +976,12 @@ internal class FleetLayout {
                     activelyMoving = f < 1.0 && (speed > 0.005 || goalRate > 0.0)
                 } else {
                     val cap = maxOf(2.0 * r, 2.0 * rec.pace * len, 1.0)
-                    var want = if (err >= 0.0) {
-                        min(cap, max(r + err / GLIDE_S, sqrt(2.0 * SHOWN_BRAKE * err)))
-                    } else {
-                        max(0.0, r + err / GLIDE_S)
-                    }
+                    var want =
+                        if (err >= 0.0) {
+                            min(cap, max(r + err / GLIDE_S, sqrt(2.0 * SHOWN_BRAKE * err)))
+                        } else {
+                            max(0.0, r + err / GLIDE_S)
+                        }
                     want = min(want, sqrt(2.0 * SHOWN_BRAKE * max(0.0, len - at)))
                     if (dt > 0.0) {
                         speed += (want - speed).coerceIn(-SHOWN_ACCEL * dt, SHOWN_ACCEL * dt)
@@ -965,13 +1002,14 @@ internal class FleetLayout {
         }
 
         val clampedF = f.coerceIn(0.0, 1.0)
-        val nextPrevTrack = when {
-            s == null || !s.rec.hasHop -> null
-            s.rec === rec || sameHop(s.rec, rec) -> s.prevTrack
-            s.rec.to == rec.from && !s.rec.standing -> s.rec.track ?: s.prevTrack
-            s.rec.standing && s.rec.from == rec.from -> s.prevTrack ?: s.rec.behind
-            else -> null
-        }
+        val nextPrevTrack =
+            when {
+                s == null || !s.rec.hasHop -> null
+                s.rec === rec || sameHop(s.rec, rec) -> s.prevTrack
+                s.rec.to == rec.from && !s.rec.standing -> s.rec.track ?: s.prevTrack
+                s.rec.standing && s.rec.from == rec.from -> s.prevTrack ?: s.rec.behind
+                else -> null
+            }
 
         rec.owner.samplePoint(rec, clampedF, nextPrevTrack, pointScratch, 0)
         val state = s ?: ShownState(rec).also { shown[key] = it }
@@ -988,8 +1026,8 @@ internal class FleetLayout {
     }
 
     /**
-     * Begin a queue-spacing batch for `near` vehicles at [nowMs]. Call [addNearCandidate] for each
-     * nearby vehicle, then [solveSpacing] to update holdback distances (`backM`) without allocation.
+     * Begin a queue-spacing batch for `near` vehicles at [nowMs]. Call [addNearCandidate] for each nearby vehicle, then
+     * [solveSpacing] to update holdback distances (`backM`) without allocation.
      */
     private var batchCount = 0
     private var batchRefLat = 46.9480
@@ -1054,20 +1092,23 @@ internal class FleetLayout {
     }
 
     /**
-     * Solve same-direction same-track/platform queue spacing (`src/live-layout.ts` `VehicleLayout.place`).
-     * Results for `0 until solvedCount` are read via [solvedPieceIndex], [solvedBackMetres], and [solvedQueueMoving].
+     * Solve same-direction same-track/platform queue spacing (`src/live-layout.ts` `VehicleLayout.place`). Results for
+     * `0 until solvedCount` are read via [solvedPieceIndex], [solvedBackMetres], and [solvedQueueMoving].
      */
     var solvedCount: Int = 0
         private set
 
     fun solvedPieceIndex(i: Int): Int = itemPieceIdx[i]
+
     fun solvedBackMetres(i: Int): Double = itemSolvedBack[i]
+
     fun solvedQueueMoving(i: Int): Boolean = itemSolvedMoving[i]
 
     fun solveSpacing(nowMs: Long, reducedMotion: Boolean = false) {
-        val dt = if (lastPlaceMs != Long.MIN_VALUE && nowMs > lastPlaceMs) {
-            min(1.0, (nowMs - lastPlaceMs) / 1000.0)
-        } else 0.0
+        val dt =
+            if (lastPlaceMs != Long.MIN_VALUE && nowMs > lastPlaceMs) {
+                min(1.0, (nowMs - lastPlaceMs) / 1000.0)
+            } else 0.0
         lastPlaceMs = nowMs
 
         val n = batchCount
@@ -1202,15 +1243,17 @@ internal class FleetLayout {
             } else {
                 val gone = max(0.0, state.v * dt + existing.inset - inset)
                 val ownSpeed = if (dt > 0.0) gone / dt else state.v
-                val free = when {
-                    !r.isFinite() -> Double.POSITIVE_INFINITY
-                    r < 0.0 -> 0.0
-                    else -> itemAheadGoes[i] + sqrt(2.0 * HOLD_BRAKE * 0.8 * max(0.0, r - 0.5))
-                }
+                val free =
+                    when {
+                        !r.isFinite() -> Double.POSITIVE_INFINITY
+                        r < 0.0 -> 0.0
+                        else -> itemAheadGoes[i] + sqrt(2.0 * HOLD_BRAKE * 0.8 * max(0.0, r - 0.5))
+                    }
                 val target = min(ownSpeed + min(MOVE_UP_MPS, existing.back / GLIDE_UP_S), free)
-                var nextU = if (dt > 0.0) {
-                    max(0.0, existing.u + (target - existing.u).coerceIn(-HOLD_BRAKE * 2.0 * dt, HOLD_ACCEL * dt))
-                } else existing.u
+                var nextU =
+                    if (dt > 0.0) {
+                        max(0.0, existing.u + (target - existing.u).coerceIn(-HOLD_BRAKE * 2.0 * dt, HOLD_ACCEL * dt))
+                    } else existing.u
                 val nextBack = max(0.0, existing.back + gone - nextU * dt)
                 if (nextBack == 0.0) nextU = ownSpeed
                 existing.back = nextBack
@@ -1234,8 +1277,8 @@ internal class FleetLayout {
     }
 
     /**
-     * Sample the selected vehicle's glided, queue-adjusted position `ahead` seconds forward without
-     * mutating live frame state (`VehicleDrawing.followPoint`).
+     * Sample the selected vehicle's glided, queue-adjusted position `ahead` seconds forward without mutating live frame
+     * state (`VehicleDrawing.followPoint`).
      */
     fun sampleFollowPoint(
         key: FleetSlotKey,
@@ -1311,8 +1354,9 @@ internal class FleetLayout {
         val aTo = itemToKey[a]
         val bFrom = itemFromKey[b]
         val bTo = itemToKey[b]
-        if (aTo != NO_STOP_KEY && (aTo == bTo || aTo == bFrom) ||
-            aFrom != NO_STOP_KEY && (aFrom == bTo || aFrom == bFrom)
+        if (
+            aTo != NO_STOP_KEY && (aTo == bTo || aTo == bFrom) ||
+                aFrom != NO_STOP_KEY && (aFrom == bTo || aFrom == bFrom)
         ) {
             val shownA = itemShown[a]!!
             val shownB = itemShown[b]!!
@@ -1321,19 +1365,21 @@ internal class FleetLayout {
             var ra = Double.NaN
             var rb = Double.NaN
             for (candidate in 0..3) {
-                val stopKey = when (candidate) {
-                    0 -> aTo
-                    1 -> bTo
-                    2 -> aFrom
-                    else -> bFrom
-                }
+                val stopKey =
+                    when (candidate) {
+                        0 -> aTo
+                        1 -> bTo
+                        2 -> aFrom
+                        else -> bFrom
+                    }
                 if (stopKey == NO_STOP_KEY) continue
-                val stop = when (candidate) {
-                    0 -> shownA.rec.to
-                    1 -> shownB.rec.to
-                    2 -> shownA.rec.from
-                    else -> shownB.rec.from
-                }
+                val stop =
+                    when (candidate) {
+                        0 -> shownA.rec.to
+                        1 -> shownB.rec.to
+                        2 -> shownA.rec.from
+                        else -> shownB.rec.from
+                    }
                 val aAlong = alongFrom(shownA, insetA, stop)
                 if (!aAlong.isFinite()) continue
                 val bAlong = alongFrom(shownB, insetB, stop)
@@ -1349,15 +1395,17 @@ internal class FleetLayout {
                 val da = ra - backA
                 val db = rb - backB
                 var front = lookupOrder(keyA, keyB)
-                if (front == null ||
-                    (front == keyA && rb > ra + 2.0 && (reducedMotion || db > da + 2.0)) ||
-                    (front == keyB && ra > rb + 2.0 && (reducedMotion || da > db + 2.0))
+                if (
+                    front == null ||
+                        (front == keyA && rb > ra + 2.0 && (reducedMotion || db > da + 2.0)) ||
+                        (front == keyB && ra > rb + 2.0 && (reducedMotion || da > db + 2.0))
                 ) {
-                    front = if (abs(ra - rb) > 0.5) {
-                        if (ra > rb) keyA else keyB
-                    } else {
-                        firstAtStop(keyA, shownA, keyB, shownB)
-                    }
+                    front =
+                        if (abs(ra - rb) > 0.5) {
+                            if (ra > rb) keyA else keyB
+                        } else {
+                            firstAtStop(keyA, shownA, keyB, shownB)
+                        }
                     storeOrder(keyA, keyB, front)
                 }
                 val frontIdx: Int
@@ -1393,15 +1441,17 @@ internal class FleetLayout {
         val keyB = itemKeys[b]!!
         val drawnAlong = along - backB + backA
         var front = lookupOrder(keyA, keyB)
-        if (front == null ||
-            (front == keyA && along > 2.0 && (reducedMotion || drawnAlong > 2.0)) ||
-            (front == keyB && along < -2.0 && (reducedMotion || drawnAlong < -2.0))
+        if (
+            front == null ||
+                (front == keyA && along > 2.0 && (reducedMotion || drawnAlong > 2.0)) ||
+                (front == keyB && along < -2.0 && (reducedMotion || drawnAlong < -2.0))
         ) {
-            front = if (abs(along) > 0.5) {
-                if (along > 0.0) keyB else keyA
-            } else {
-                firstAtStop(keyA, itemShown[a]!!, keyB, itemShown[b]!!)
-            }
+            front =
+                if (abs(along) > 0.5) {
+                    if (along > 0.0) keyB else keyA
+                } else {
+                    firstAtStop(keyA, itemShown[a]!!, keyB, itemShown[b]!!)
+                }
             storeOrder(keyA, keyB, front)
         }
         val frontIdx: Int
@@ -1486,8 +1536,7 @@ internal class FleetLayout {
         return false
     }
 
-    private fun packCell(cx: Int, cy: Int): Long =
-        (cx.toLong() shl 32) or (cy.toLong() and 0xffffffffL)
+    private fun packCell(cx: Int, cy: Int): Long = (cx.toLong() shl 32) or (cy.toLong() and 0xffffffffL)
 
     private fun hashCell(cellKey: Long): Int {
         val mixed = cellKey xor (cellKey ushr 33)

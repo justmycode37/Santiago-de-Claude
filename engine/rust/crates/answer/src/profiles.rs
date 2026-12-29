@@ -15,10 +15,18 @@ pub fn lookup(table: &Table, a: StationIdx, b: StationIdx, date: time::Date, aim
 }
 
 #[derive(Default, serde::Serialize, serde::Deserialize)]
-pub struct Profiles { pub hop: Table, pub dwell: Table, /// When they were read: other times, another number.
-    #[serde(skip)] pub version: u64 }
-impl Profiles {
-    pub fn hop(&self, a: StationIdx, b: StationIdx, date: time::Date, aimed: Option<i64>) -> Option<i64> { lookup(&self.hop, a, b, date, aimed) }
-    pub fn dwell(&self, a: StationIdx, b: StationIdx, date: time::Date, aimed: Option<i64>) -> Option<i64> { lookup(&self.dwell, a, b, date, aimed) }
+pub struct Profiles {
+    pub hop: Table,
+    pub dwell: Table,
+    /// When they were read: other times, another number.
+    #[serde(skip)]
+    pub version: u64,
 }
-
+impl Profiles {
+    pub fn hop(&self, a: StationIdx, b: StationIdx, date: time::Date, aimed: Option<i64>) -> Option<i64> {
+        lookup(&self.hop, a, b, date, aimed)
+    }
+    pub fn dwell(&self, a: StationIdx, b: StationIdx, date: time::Date, aimed: Option<i64>) -> Option<i64> {
+        lookup(&self.dwell, a, b, date, aimed)
+    }
+}

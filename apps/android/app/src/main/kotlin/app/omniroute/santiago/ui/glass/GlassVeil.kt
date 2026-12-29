@@ -64,10 +64,12 @@ internal var onVeilPainterCreated: (() -> Unit)? = null
 internal class GlassFade(initial: Float) {
     var value by mutableFloatStateOf(initial)
         private set
+
     private var goal = initial
     private var job: Job? = null
 
-    val running: Boolean get() = job?.isActive == true
+    val running: Boolean
+        get() = job?.isActive == true
 
     fun snap(to: Float) {
         job?.cancel()
@@ -86,16 +88,17 @@ internal class GlassFade(initial: Float) {
             snap(to)
             return
         }
-        job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val start = withFrameNanos { it }
-            var t = 0f
-            while (t < 1f) {
-                t = withFrameNanos { ((it - start) / nanos).coerceIn(0f, 1f) }
-                // Rising: most of the cover comes at once, for the text on it. Clearing: soft at both ends.
-                val eased = if (to > from) 1f - (1f - t) * (1f - t) else glassSmoothstep(0f, 1f, t)
-                value = if (t >= 1f) to else from + (to - from) * eased
+        job =
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                val start = withFrameNanos { it }
+                var t = 0f
+                while (t < 1f) {
+                    t = withFrameNanos { ((it - start) / nanos).coerceIn(0f, 1f) }
+                    // Rising: most of the cover comes at once, for the text on it. Clearing: soft at both ends.
+                    val eased = if (to > from) 1f - (1f - t) * (1f - t) else glassSmoothstep(0f, 1f, t)
+                    value = if (t >= 1f) to else from + (to - from) * eased
+                }
             }
-        }
     }
 }
 
@@ -107,9 +110,9 @@ internal fun veilReach(size: Size, density: Float, spec: LiquidGlassSurfaceSpec)
 }
 
 /**
- * The matched frosted look of one surface at one size: what a surface shows while the map draws no glass under it,
- * and what fades out over the glass once it does. [spec] is the look over the map, [dense] the one over opaque UI,
- * where sharp text would show through. Both share their light, so they differ only in body and shadow.
+ * The matched frosted look of one surface at one size: what a surface shows while the map draws no glass under it, and
+ * what fades out over the glass once it does. [spec] is the look over the map, [dense] the one over opaque UI, where
+ * sharp text would show through. Both share their light, so they differ only in body and shadow.
  *
  * The edge is the map's own ([VeilEdge]): where a veil meets live glass, or fades over it, the outline runs on.
  * Everything fades by its paint's alpha: no layer, and one body fill, whatever the level.
@@ -154,9 +157,10 @@ internal class GlassVeilPainter(
     /** Everything this painter may touch, shadows included. */
     val reach: Rect = veilReach(size, density, spec)
 
-    private fun shadow(alpha: Float, blur: Dp, offsetY: Dp) = with(px) {
-        buildAnalyticalShadow(w, h, corner, alpha, blur.toPx(), offsetY.toPx())
-    }
+    private fun shadow(alpha: Float, blur: Dp, offsetY: Dp) =
+        with(px) {
+            buildAnalyticalShadow(w, h, corner, alpha, blur.toPx(), offsetY.toPx())
+        }
 
     /** Base, tint and sheen in one vertical gradient, so the body is a single fill. */
     private fun bodyBrush(look: LiquidGlassSurfaceSpec): Brush {
@@ -182,32 +186,38 @@ internal class GlassVeilPainter(
      * [level] is how much of the veil stands over what is below (1: all of it), [thickness] how far it is the [dense]
      * look, [shadow] whether the surface needs a shadow of its own (the map's glass brings one).
      */
-    fun draw(scope: DrawScope, level: Float, thickness: Float, shadow: Boolean, press: Float) = with(scope) {
-        if (w <= 0f || h <= 0f) return@with
-        val thick = thickness.coerceIn(0f, 1f)
-        if (shadow) {
-            clipPath(outline, ClipOp.Difference) {
-                drawAnalyticalShadow(drop, mix(spec.shadowAlpha, dense.shadowAlpha, thick) / max(dropAlpha, 1e-4f))
-                drawAnalyticalShadow(contact, mix(spec.contactAlpha, dense.contactAlpha, thick) / max(contactAlpha, 1e-4f))
+    fun draw(scope: DrawScope, level: Float, thickness: Float, shadow: Boolean, press: Float) =
+        with(scope) {
+            if (w <= 0f || h <= 0f) return@with
+            val thick = thickness.coerceIn(0f, 1f)
+            if (shadow) {
+                clipPath(outline, ClipOp.Difference) {
+                    drawAnalyticalShadow(drop, mix(spec.shadowAlpha, dense.shadowAlpha, thick) / max(dropAlpha, 1e-4f))
+                    drawAnalyticalShadow(
+                        contact,
+                        mix(spec.contactAlpha, dense.contactAlpha, thick) / max(contactAlpha, 1e-4f),
+                    )
+                }
             }
+            val a = level.coerceIn(0f, 1f)
+            if (a <= VEIL_GONE) return@with
+            val round = CornerRadius(corner)
+            if (thick < 1f) drawRoundRect(body, cornerRadius = round, alpha = a)
+            if (thick > 0f) drawRoundRect(denseBody, cornerRadius = round, alpha = a * thick)
+            if (press > 0.001f) {
+                drawRoundRect(spec.pressColor, cornerRadius = round, alpha = a * press)
+            }
+            edge.draw(this, a)
+            if (press > 0.001f) edge.drawOutermost(this, Color.White, a * press * 0.14f)
         }
-        val a = level.coerceIn(0f, 1f)
-        if (a <= VEIL_GONE) return@with
-        val round = CornerRadius(corner)
-        if (thick < 1f) drawRoundRect(body, cornerRadius = round, alpha = a)
-        if (thick > 0f) drawRoundRect(denseBody, cornerRadius = round, alpha = a * thick)
-        if (press > 0.001f) {
-            drawRoundRect(spec.pressColor, cornerRadius = round, alpha = a * press)
-        }
-        edge.draw(this, a)
-        if (press > 0.001f) edge.drawOutermost(this, Color.White, a * press * 0.14f)
-    }
 }
 
 /** A veil this thin changes no pixel by a full step. */
 internal const val VEIL_GONE = 0.002f
 
-/** The body colour at [y] (0 top, 1 bottom), with the sheen falling off over [throughSheen] (0..1) as the map's does. */
+/**
+ * The body colour at [y] (0 top, 1 bottom), with the sheen falling off over [throughSheen] (0..1) as the map's does.
+ */
 internal fun LiquidGlassSurfaceSpec.bodyAt(y: Float, throughSheen: Float): Color {
     val dim = 1f - throughSheen.coerceIn(0f, 1f)
     val tint = tintColor.copy(alpha = mix(tintTopAlpha, tintBottomAlpha, y.coerceIn(0f, 1f)))
@@ -216,20 +226,22 @@ internal fun LiquidGlassSurfaceSpec.bodyAt(y: Float, throughSheen: Float): Color
 }
 
 /** The 135° five-stop specular rim of the spec at [scale]. */
-internal fun specularRimBrush(scale: Float, end: Offset): Brush = Brush.linearGradient(
-    *Array(LiquidGlassTokens.RimStops.size) { i ->
-        LiquidGlassTokens.RimStops[i] to Color.White.copy(alpha = (LiquidGlassTokens.RimAlphas[i] * scale).coerceIn(0f, 1f))
-    },
-    start = Offset.Zero,
-    end = end,
-)
+internal fun specularRimBrush(scale: Float, end: Offset): Brush =
+    Brush.linearGradient(
+        *Array(LiquidGlassTokens.RimStops.size) { i ->
+            LiquidGlassTokens.RimStops[i] to
+                Color.White.copy(alpha = (LiquidGlassTokens.RimAlphas[i] * scale).coerceIn(0f, 1f))
+        },
+        start = Offset.Zero,
+        end = end,
+    )
 
 internal fun mix(from: Float, to: Float, t: Float) = from + (to - from) * t
 
 /**
- * The light zone of the map's glass at one pixel, number for number as GlassShaders.COMPOSITE_FRAGMENT draws it
- * (`if (e > 0.0)`): [u] px in from the outline, [sweep] where on the outline (1.41 at the corner nearest the light),
- * [ndl] the normal against the light. The colour there is darkened by [darken] (times [SHADE_TINT]), lit by the caustic
+ * The light zone of the map's glass at one pixel, number for number as GlassShaders.COMPOSITE_FRAGMENT draws it (`if
+ * (e > 0.0)`): [u] px in from the outline, [sweep] where on the outline (1.41 at the corner nearest the light), [ndl]
+ * the normal against the light. The colour there is darkened by [darken] (times [SHADE_TINT]), lit by the caustic
  * [pool] (times its flare), then mixed towards white by [glint]. The map's reflection in the edge is left out: over a
  * flat backdrop it is nothing.
  */
@@ -240,15 +252,19 @@ internal class GlassEdgeLight(private val m: GlassMaterial, density: Float) {
     val zone = m.glowWidth * density
     var darken = 0f
         private set
+
     var glint = 0f
         private set
+
     var pool = 0f
         private set
 
     fun at(u: Float, sweep: Float, ndl: Float) {
         val e = 1f - (u / max(zone, 1e-3f)).coerceIn(0f, 1f)
         if (e <= 0f) {
-            darken = 0f; glint = 0f; pool = 0f
+            darken = 0f
+            glint = 0f
+            pool = 0f
             return
         }
         val e2 = e * e
@@ -270,7 +286,9 @@ internal class GlassEdgeLight(private val m: GlassMaterial, density: Float) {
     }
 }
 
-/** Whether the veil's edge is drawn by [GlassEdgeShader]. The tests turn it off to look at the strokes of older phones. */
+/**
+ * Whether the veil's edge is drawn by [GlassEdgeShader]. The tests turn it off to look at the strokes of older phones.
+ */
 internal var veilEdgeShader = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
 /** The edge of a veil: the same light as the map's glass has in its edge ([GlassEdgeLight]). */
@@ -315,34 +333,50 @@ private class GlassEdgeShader(
     private val underTop: Color,
     private val underBottom: Color,
 ) : VeilEdge {
-    private val strokes by lazy(LazyThreadSafetyMode.NONE) {
-        GlassVeilEdge(w, h, corner, density, glass, underTop, underBottom)
-    }
+    private val strokes by
+        lazy(LazyThreadSafetyMode.NONE) {
+            GlassVeilEdge(w, h, corner, density, glass, underTop, underBottom)
+        }
     private val zone = min(max(glass.glowWidth * density, 1e-3f), max(min(w, h) * 0.5f, 1e-3f))
     private val stroke = Stroke(zone)
     private val hairline = Stroke(min((if (glass.light) 0.7f else 0.55f) * density, zone))
     private val normalRadius =
         min(max(corner, min(glass.bevel * density, min(w, h) * 0.45f)), max(min(w, h) * 0.5f, 1f))
     private val bottomLuma = 0.2126f * underBottom.red + 0.7152f * underBottom.green + 0.0722f * underBottom.blue
-    private val flare = (if (bottomLuma <= 0.04045f) bottomLuma / 12.92f else ((bottomLuma + 0.055f) / 1.055f).pow(2.4f))
-        .let { 0.55f + 0.9f * (it / (it + 0.02f) - 0.4f).coerceIn(0f, 1.5f) }
+    private val flare =
+        (if (bottomLuma <= 0.04045f) bottomLuma / 12.92f else ((bottomLuma + 0.055f) / 1.055f).pow(2.4f)).let {
+            0.55f + 0.9f * (it / (it + 0.02f) - 0.4f).coerceIn(0f, 1.5f)
+        }
 
     override fun draw(scope: DrawScope, alpha: Float) {
         if (w <= 0f || h <= 0f) return
         if (!scope.drawContext.canvas.nativeCanvas.isHardwareAccelerated) return strokes.draw(scope, alpha)
-        val shader = program ?: RuntimeShader(SOURCE).also { program = it; brush = ShaderBrush(it) }
+        val shader =
+            program
+                ?: RuntimeShader(SOURCE).also {
+                    program = it
+                    brush = ShaderBrush(it)
+                }
         shader.setFloatUniform("uHalf", max(w * 0.5f, 1f), max(h * 0.5f, 1f))
         shader.setFloatUniform("uRadii", corner, normalRadius)
         shader.setFloatUniform("uRim", glass.rimLit, glass.rimBack, glass.rimBase, glass.rimFocus)
         shader.setFloatUniform(
             "uLine",
-            max(glass.rimWidth * density, 1e-3f), max(2.5f * glass.hairline * density, 1e-3f),
-            max(glass.glowWidth * density, 1e-3f), glass.edgeAlpha,
+            max(glass.rimWidth * density, 1e-3f),
+            max(2.5f * glass.hairline * density, 1e-3f),
+            max(glass.glowWidth * density, 1e-3f),
+            glass.edgeAlpha,
         )
         shader.setFloatUniform("uGlow", glass.innerShadow, glass.glow * flare, bottomLuma)
         val g = 1f - GlassEdgeLight.SHADE_TINT[1]
         val b = 1f - GlassEdgeLight.SHADE_TINT[2]
-        shader.setFloatUniform("uSlate", underTop.green * g, underTop.blue * b, underBottom.green * g, underBottom.blue * b)
+        shader.setFloatUniform(
+            "uSlate",
+            underTop.green * g,
+            underTop.blue * b,
+            underBottom.green * g,
+            underBottom.blue * b,
+        )
         // (corners tighter than the zone cannot be stroked from the middle of it)
         if (corner >= zone * 0.5f) {
             scope.strokeInside(w, h, corner, brush!!, alpha, stroke)
@@ -359,7 +393,8 @@ private class GlassEdgeShader(
         var program: RuntimeShader? = null
         var brush: ShaderBrush? = null
 
-        const val SOURCE = """
+        const val SOURCE =
+            """
 uniform float2 uHalf;   // half the surface's size (px)
 uniform float2 uRadii;  // the outline's corner, the normal's corner
 uniform float4 uRim;    // lit, back, base, focus
@@ -411,7 +446,8 @@ half4 main(float2 at) {
  *
  * Along straight edges the light follows the shader's sweep, a linear gradient on the diagonal. In the four corner
  * squares it follows the normal with a cached sweep gradient translated to each corner's centre, avoiding per-resize
- * rebuilds and nested ComposeShaders. Phones from Android 13 on draw all of it in one stroke instead ([GlassEdgeShader]).
+ * rebuilds and nested ComposeShaders. Phones from Android 13 on draw all of it in one stroke instead
+ * ([GlassEdgeShader]).
  */
 private class GlassVeilEdge(
     private val w: Float,
@@ -432,17 +468,29 @@ private class GlassVeilEdge(
             if (t.bands > 0) {
                 table = t
                 val end = specularDiagonalEnd(w, h)
-                diagonals = Array(t.bands) { b ->
-                    ShaderBrush(LinearGradient(0f, 0f, end.x, end.y, t.linearColors[b], SWEEP_POSITIONS, TileMode.CLAMP))
-                }
-                corners = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && corner >= 0.5f && t.bands > FIRST_CORNER_BAND) {
-                    val hsx = max(w * 0.5f, 1f)
-                    val hsy = max(h * 0.5f, 1f)
-                    val normalRadius = min(max(corner, min(glass.bevel * density, min(w, h) * 0.45f)), min(hsx, hsy))
-                    t.cornersFor(corner, normalRadius, (corner / hsx).coerceIn(0f, 1f), (corner / hsy).coerceIn(0f, 1f))
-                } else {
-                    null
-                }
+                diagonals =
+                    Array(t.bands) { b ->
+                        ShaderBrush(
+                            LinearGradient(0f, 0f, end.x, end.y, t.linearColors[b], SWEEP_POSITIONS, TileMode.CLAMP),
+                        )
+                    }
+                corners =
+                    if (
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && corner >= 0.5f && t.bands > FIRST_CORNER_BAND
+                    ) {
+                        val hsx = max(w * 0.5f, 1f)
+                        val hsy = max(h * 0.5f, 1f)
+                        val normalRadius =
+                            min(max(corner, min(glass.bevel * density, min(w, h) * 0.45f)), min(hsx, hsy))
+                        t.cornersFor(
+                            corner,
+                            normalRadius,
+                            (corner / hsx).coerceIn(0f, 1f),
+                            (corner / hsy).coerceIn(0f, 1f),
+                        )
+                    } else {
+                        null
+                    }
             } else {
                 table = null
                 diagonals = null
@@ -464,7 +512,8 @@ private class GlassVeilEdge(
             for (b in 0 until bands) drawBand(scope, t, b, diag[b], alpha)
             return
         }
-        // Bands before FIRST_CORNER_BAND (the innermost, widest band) stay on the plain diagonal over the whole outline.
+        // Bands before FIRST_CORNER_BAND (the innermost, widest band) stay on the plain diagonal over the whole
+        // outline.
         for (b in 0 until FIRST_CORNER_BAND) drawBand(scope, t, b, diag[b], alpha)
 
         // Snap every joint to a whole surface pixel so Skia uses integer non-AA clipping and partitions pixels
@@ -681,8 +730,9 @@ private class GlassVeilEdge(
                         val d0 = 0.45f * sb + cb
                         val d1 = 0.55f * sb
                         val shaded = bottomLuma * (1f - (d0 + HALF_SQRT2 * d1))
-                        val caustic = (t * poolBase[k] * bottomFlare * (0.35f + 0.65f * shaded) / max(1f - shaded, 1e-3f))
-                            .coerceIn(0f, 1f)
+                        val caustic =
+                            (t * poolBase[k] * bottomFlare * (0.35f + 0.65f * shaded) / max(1f - shaded, 1e-3f))
+                                .coerceIn(0f, 1f)
                         val gBack = (line * (glass.rimBase + glBack) + 0.30f * glBack * e3).coerceIn(0f, 1f)
                         val mixed = 1f - (1f - caustic) * (1f - gBack)
                         sumBackM += mixed
@@ -755,35 +805,37 @@ private class GlassVeilEdge(
             val invHsy = ry * invC
             val nrDiff = normalRadius - corner
             val stops = Array(cornerBands) { IntArray(CORNER_STOPS) }
-            val brushes = Array(4) { k ->
-                val sx = CORNER_SX[k]
-                val sy = CORNER_SY[k]
-                val baseIdx = k * CORNER_STOPS
-                for (i in 0 until CORNER_STOPS) {
-                    val ca = CORNER_COS[baseIdx + i]
-                    val sa = CORNER_SIN[baseIdx + i]
-                    for (b in 0 until bands) {
-                        val reach = max(corner - depths[b], 0f)
-                        val dx = ca * reach
-                        val dy = sa * reach
-                        val xNorm = sx * (1f - rx) + dx * invHsx
-                        val yNorm = sy * (1f - ry) + dy * invHsy
-                        val sweep = -HALF_SQRT2 * (xNorm + yNorm)
-                        val qx = nrDiff + sx * dx
-                        val qy = nrDiff + sy * dy
-                        val ndl = when {
-                            qx > 0f && qy > 0f -> -HALF_SQRT2 * (qx * sx + qy * sy) / sqrt(qx * qx + qy * qy)
-                            qx > qy -> -HALF_SQRT2 * sx
-                            else -> -HALF_SQRT2 * sy
+            val brushes =
+                Array(4) { k ->
+                    val sx = CORNER_SX[k]
+                    val sy = CORNER_SY[k]
+                    val baseIdx = k * CORNER_STOPS
+                    for (i in 0 until CORNER_STOPS) {
+                        val ca = CORNER_COS[baseIdx + i]
+                        val sa = CORNER_SIN[baseIdx + i]
+                        for (b in 0 until bands) {
+                            val reach = max(corner - depths[b], 0f)
+                            val dx = ca * reach
+                            val dy = sa * reach
+                            val xNorm = sx * (1f - rx) + dx * invHsx
+                            val yNorm = sy * (1f - ry) + dy * invHsy
+                            val sweep = -HALF_SQRT2 * (xNorm + yNorm)
+                            val qx = nrDiff + sx * dx
+                            val qy = nrDiff + sy * dy
+                            val ndl =
+                                when {
+                                    qx > 0f && qy > 0f -> -HALF_SQRT2 * (qx * sx + qy * sy) / sqrt(qx * qx + qy * qy)
+                                    qx > qy -> -HALF_SQRT2 * sx
+                                    else -> -HALF_SQRT2 * sy
+                                }
+                            val height = (yNorm * 0.5f + 0.5f).coerceIn(0f, 1f)
+                            evalBand(b, sweep, ndl, height)
                         }
-                        val height = (yNorm * 0.5f + 0.5f).coerceIn(0f, 1f)
-                        evalBand(b, sweep, ndl, height)
+                        compose()
+                        for (b in FIRST_CORNER_BAND until bands) stops[b - FIRST_CORNER_BAND][i] = composed[b]
                     }
-                    compose()
-                    for (b in FIRST_CORNER_BAND until bands) stops[b - FIRST_CORNER_BAND][i] = composed[b]
+                    Array(cornerBands) { cb -> ShaderBrush(quadrant(k, stops[cb])) }
                 }
-                Array(cornerBands) { cb -> ShaderBrush(quadrant(k, stops[cb])) }
-            }
             return CornerSet(ck, nk, rxk, ryk, brushes)
         }
 
@@ -854,7 +906,9 @@ private class GlassVeilEdge(
                     c1 = if (abs(off1 - o1 * ratio) < 0.5f / 255f) 0f else -1f
                     c2 = if (abs(off2 - o2 * ratio) < 0.5f / 255f) 0f else -1f
                 }
-                if (c0 < -1e-3f || c0 > 1f + 1e-3f || c1 < -1e-3f || c1 > 1f + 1e-3f || c2 < -1e-3f || c2 > 1f + 1e-3f) {
+                if (
+                    c0 < -1e-3f || c0 > 1f + 1e-3f || c1 < -1e-3f || c1 > 1f + 1e-3f || c2 < -1e-3f || c2 > 1f + 1e-3f
+                ) {
                     exact = false
                 }
                 if (!exact) {
@@ -867,13 +921,14 @@ private class GlassVeilEdge(
                     val t0 = ur * sb + off0
                     val t1 = ug * sb + off1
                     val t2 = ub * sb + off2
-                    a = max(
+                    a =
                         max(
-                            if (t0 > x0) (t0 - x0) / max(1f - x0, 1e-4f) else (x0 - t0) / max(x0, 1e-4f),
-                            if (t1 > x1) (t1 - x1) / max(1f - x1, 1e-4f) else (x1 - t1) / max(x1, 1e-4f),
-                        ),
-                        if (t2 > x2) (t2 - x2) / max(1f - x2, 1e-4f) else (x2 - t2) / max(x2, 1e-4f),
-                    )
+                            max(
+                                if (t0 > x0) (t0 - x0) / max(1f - x0, 1e-4f) else (x0 - t0) / max(x0, 1e-4f),
+                                if (t1 > x1) (t1 - x1) / max(1f - x1, 1e-4f) else (x1 - t1) / max(x1, 1e-4f),
+                            ),
+                            if (t2 > x2) (t2 - x2) / max(1f - x2, 1e-4f) else (x2 - t2) / max(x2, 1e-4f),
+                        )
                     if (a > 1e-6f) {
                         val invA = 1f / a
                         val keep = 1f - a
@@ -881,7 +936,9 @@ private class GlassVeilEdge(
                         c1 = (t1 - x1 * keep) * invA
                         c2 = (t2 - x2 * keep) * invA
                     } else {
-                        c0 = 0f; c1 = 0f; c2 = 0f
+                        c0 = 0f
+                        c1 = 0f
+                        c2 = 0f
                     }
                 }
                 a = a.coerceIn(0f, 1f)
@@ -952,11 +1009,12 @@ private class GlassVeilEdge(
                 val botArgb = underBottom.toArgb()
                 for (i in 0 until count) {
                     val entry = cache[i]!!
-                    if (entry.density == density &&
-                        entry.bandCap == cap &&
-                        entry.underTopArgb == topArgb &&
-                        entry.underBottomArgb == botArgb &&
-                        (entry.glass === glass || entry.glass == glass)
+                    if (
+                        entry.density == density &&
+                            entry.bandCap == cap &&
+                            entry.underTopArgb == topArgb &&
+                            entry.underBottomArgb == botArgb &&
+                            (entry.glass === glass || entry.glass == glass)
                     ) {
                         if (i > 0) {
                             System.arraycopy(cache, 0, cache, 1, i)
@@ -965,19 +1023,20 @@ private class GlassVeilEdge(
                         return entry
                     }
                 }
-                val created = EdgeTable(
-                    glass = glass,
-                    density = density,
-                    bandCap = cap,
-                    underTopArgb = topArgb,
-                    underBottomArgb = botArgb,
-                    underTopR = underTop.red,
-                    underTopG = underTop.green,
-                    underTopB = underTop.blue,
-                    underBotR = underBottom.red,
-                    underBotG = underBottom.green,
-                    underBotB = underBottom.blue,
-                )
+                val created =
+                    EdgeTable(
+                        glass = glass,
+                        density = density,
+                        bandCap = cap,
+                        underTopArgb = topArgb,
+                        underBottomArgb = botArgb,
+                        underTopR = underTop.red,
+                        underTopG = underTop.green,
+                        underTopB = underTop.blue,
+                        underBotR = underBottom.red,
+                        underBotG = underBottom.green,
+                        underBotB = underBottom.blue,
+                    )
                 val move = min(count, TABLE_CACHE_SIZE - 1)
                 if (move > 0) System.arraycopy(cache, 0, cache, 1, move)
                 cache[0] = created
@@ -992,56 +1051,68 @@ private class GlassVeilEdge(
         const val HALF_SQRT2 = 0.70710678f
         const val SWEEP_STOPS = 25
         const val CORNER_STOPS = 13
-        /** Every band uses corner sweeps in the four corner squares (band 0's caustic and glow differ by 4-7 levels on the diagonal). */
+        /**
+         * Every band uses corner sweeps in the four corner squares (band 0's caustic and glow differ by 4-7 levels on
+         * the diagonal).
+         */
         const val FIRST_CORNER_BAND = 0
-        /** Band edges in dp from the outline, widest first: night glass has its light in the outermost rows, day glass its shade. */
+        /**
+         * Band edges in dp from the outline, widest first: night glass has its light in the outermost rows, day glass
+         * its shade.
+         */
         val NIGHT_BANDS = floatArrayOf(6f, 2.8f, 1.3f, 0.9f, 0.55f)
         val DAY_BANDS = floatArrayOf(6f, 3f, 1.8f, 1.1f, 0.7f)
-        /** Where each corner's quarter turn starts, clockwise from the right: top left, top right, bottom right, bottom left. */
+        /**
+         * Where each corner's quarter turn starts, clockwise from the right: top left, top right, bottom right, bottom
+         * left.
+         */
         val CORNERS = floatArrayOf(180f, 270f, 0f, 90f)
         val CORNER_SX = floatArrayOf(-1f, 1f, 1f, -1f)
         val CORNER_SY = floatArrayOf(-1f, -1f, 1f, 1f)
 
         val SWEEP_POSITIONS = FloatArray(SWEEP_STOPS) { it / (SWEEP_STOPS - 1f) }
-        val CORNER_COS = FloatArray(4 * CORNER_STOPS) { idx ->
-            val k = idx / CORNER_STOPS
-            val i = idx % CORNER_STOPS
-            cos(Math.toRadians(CORNERS[k] + 90.0 * i / (CORNER_STOPS - 1))).toFloat()
-        }
-        val CORNER_SIN = FloatArray(4 * CORNER_STOPS) { idx ->
-            val k = idx / CORNER_STOPS
-            val i = idx % CORNER_STOPS
-            sin(Math.toRadians(CORNERS[k] + 90.0 * i / (CORNER_STOPS - 1))).toFloat()
-        }
-        val QUADRANT_POSITIONS: Array<FloatArray> = Array(4) { k ->
-            val n = CORNER_STOPS
-            val from = CORNERS[k] / 360f
-            val to = (CORNERS[k] + 90f) / 360f
-            val pos = FloatArray(n + 2)
-            when (k) {
-                0 -> {
-                    pos[0] = 0f
-                    for (i in 0 until n) pos[1 + i] = from + (to - from) * i / (n - 1f)
-                    pos[n + 1] = 1f
-                }
-                1 -> {
-                    pos[0] = 0f
-                    pos[1] = 0.25f
-                    for (i in 0 until n) pos[2 + i] = from + (to - from) * i / (n - 1f)
-                }
-                2 -> {
-                    for (i in 0 until n) pos[i] = from + (to - from) * i / (n - 1f)
-                    pos[n] = 0.75f
-                    pos[n + 1] = 1f
-                }
-                else -> {
-                    pos[0] = 0f
-                    for (i in 0 until n) pos[1 + i] = from + (to - from) * i / (n - 1f)
-                    pos[n + 1] = 1f
-                }
+        val CORNER_COS =
+            FloatArray(4 * CORNER_STOPS) { idx ->
+                val k = idx / CORNER_STOPS
+                val i = idx % CORNER_STOPS
+                cos(Math.toRadians(CORNERS[k] + 90.0 * i / (CORNER_STOPS - 1))).toFloat()
             }
-            pos
-        }
+        val CORNER_SIN =
+            FloatArray(4 * CORNER_STOPS) { idx ->
+                val k = idx / CORNER_STOPS
+                val i = idx % CORNER_STOPS
+                sin(Math.toRadians(CORNERS[k] + 90.0 * i / (CORNER_STOPS - 1))).toFloat()
+            }
+        val QUADRANT_POSITIONS: Array<FloatArray> =
+            Array(4) { k ->
+                val n = CORNER_STOPS
+                val from = CORNERS[k] / 360f
+                val to = (CORNERS[k] + 90f) / 360f
+                val pos = FloatArray(n + 2)
+                when (k) {
+                    0 -> {
+                        pos[0] = 0f
+                        for (i in 0 until n) pos[1 + i] = from + (to - from) * i / (n - 1f)
+                        pos[n + 1] = 1f
+                    }
+                    1 -> {
+                        pos[0] = 0f
+                        pos[1] = 0.25f
+                        for (i in 0 until n) pos[2 + i] = from + (to - from) * i / (n - 1f)
+                    }
+                    2 -> {
+                        for (i in 0 until n) pos[i] = from + (to - from) * i / (n - 1f)
+                        pos[n] = 0.75f
+                        pos[n + 1] = 1f
+                    }
+                    else -> {
+                        pos[0] = 0f
+                        for (i in 0 until n) pos[1 + i] = from + (to - from) * i / (n - 1f)
+                        pos[n + 1] = 1f
+                    }
+                }
+                pos
+            }
 
         fun argb(r: Float, g: Float, b: Float, a: Float): Int {
             val ai = (a * 255f + 0.5f).toInt()
@@ -1057,8 +1128,8 @@ private class GlassVeilEdge(
 
 /**
  * Where a surface of [w] x [h] px with [corner] px corners splits into corner squares and straight pieces: left, right,
- * top and bottom cut. Whole pixels, so the pieces share no pixel: on a fractional cut (30 dp at density 2.625 is
- * 78.75 px) both covered that column in part, and with anti-aliased clips it showed as a line across the edge.
+ * top and bottom cut. Whole pixels, so the pieces share no pixel: on a fractional cut (30 dp at density 2.625 is 78.75
+ * px) both covered that column in part, and with anti-aliased clips it showed as a line across the edge.
  */
 internal fun veilJointCuts(w: Float, h: Float, corner: Float): FloatArray {
     val left = ceil(corner).coerceAtMost(floor(w * 0.5f))

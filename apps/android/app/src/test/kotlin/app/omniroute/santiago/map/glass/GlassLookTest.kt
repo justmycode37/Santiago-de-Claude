@@ -37,7 +37,8 @@ class GlassLookTest {
     fun theFocusOfAPressAsksForAFrameOnlyWhileItShows() {
         val root = Any()
         val entry = GlassEntry(root)
-        fun style(press: Float, x: Float, y: Float, kind: GlassKind = GlassKind.BAR) = entry.style(kind, 30f, 2f, press, x, y)
+        fun style(press: Float, x: Float, y: Float, kind: GlassKind = GlassKind.BAR) =
+            entry.style(kind, 30f, 2f, press, x, y)
         // At rest the finger's last place means nothing.
         assertTrue(entry.style(GlassKind.BAR, 30f, 2f, 0f))
         assertFalse(style(0f, 0.2f, 0.9f))
@@ -68,12 +69,13 @@ class GlassLookTest {
     @Test
     fun onlyLiveGlassIsVeiledAndTheVeilNeverOutlastsIt() {
         val registry = GlassRegistry()
-        val map = GlassRegistry.Listener { }
+        val map = GlassRegistry.Listener {}
         registry.attach(map)
-        fun surface() = GlassEntry(Any()).also {
-            it.place(0f, 0f, 100f, 40f)
-            registry.register(it)
-        }
+        fun surface() =
+            GlassEntry(Any()).also {
+                it.place(0f, 0f, 100f, 40f)
+                registry.register(it)
+            }
         val one = surface()
         val two = surface()
         val ids = setOf(one.id)

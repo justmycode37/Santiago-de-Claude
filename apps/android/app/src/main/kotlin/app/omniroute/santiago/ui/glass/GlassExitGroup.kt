@@ -11,17 +11,17 @@ import androidx.compose.runtime.setValue
  * next frame comes many UI frames after the one without the controls: they would leave empty glass behind.
  *
  * Remember a group where it outlives the controls and provide it around them ([LocalGlassExitGroup]); every surface
- * registered below belongs to it. While the controls are gone and [pending] is true, show a still picture of them.
- * Main thread only.
+ * registered below belongs to it. While the controls are gone and [pending] is true, show a still picture of them. Main
+ * thread only.
  */
 @Stable
 internal class GlassExitGroup {
     private val shown = HashSet<Long>()
 
     /**
-     * Whether the map shows glass of the group or may still do so: from the moment GL can draw one of its surfaces
-     * (so already in the composition that removes them) until one UI frame after the map swapped a frame without any
-     * of them. False while no map draws glass: switched off, paused, without a style, failed or gone. Compose state.
+     * Whether the map shows glass of the group or may still do so: from the moment GL can draw one of its surfaces (so
+     * already in the composition that removes them) until one UI frame after the map swapped a frame without any of
+     * them. False while no map draws glass: switched off, paused, without a style, failed or gone. Compose state.
      */
     var pending by mutableStateOf(false)
         private set

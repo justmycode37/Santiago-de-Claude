@@ -53,7 +53,8 @@ struct PageTabs: View {
         return Image(symbol: isOn ? p.filledSymbol : p.symbol)
             .font(.system(size: 21, weight: .medium))
             .contentTransition(still ? .identity : .symbolEffect(.replace.offUp.wholeSymbol, options: .speed(2)))
-            .foregroundStyle(isOn ? AnyShapeStyle(.primary) : isOnPhoto && scheme == .dark ? AnyShapeStyle(.primary.opacity(EdgeReach.quiet)) : AnyShapeStyle(.secondary))
+            .foregroundStyle(isOn ? AnyShapeStyle(.primary) : isOnPhoto && scheme == .dark ?
+                AnyShapeStyle(.primary.opacity(EdgeReach.quiet)) : AnyShapeStyle(.secondary))
             .scaleEffect(isHeld && isOn && !still ? 1.18 : 1) // (what is under the lens is larger)
             .animation(.snappy(duration: 0.2), value: isHeld)
             .animation(.snappy(duration: 0.2), value: isOn)
@@ -90,7 +91,8 @@ struct PageTabs: View {
     }
 
     private func slot(_ p: AppPage) -> (left: CGFloat, right: CGFloat) {
-        let i = AppPage.allCases.firstIndex(of: p) ?? 0, n = direction == .rightToLeft ? AppPage.allCases.count - 1 - i : i
+        let i = AppPage.allCases.firstIndex(of: p) ?? 0,
+            n = direction == .rightToLeft ? AppPage.allCases.count - 1 - i : i
         let left = CGFloat(n) * (Self.slot.width + Self.gap)
         return (left, left + Self.slot.width)
     }
@@ -130,7 +132,9 @@ struct PageTabs: View {
         settle(on: p)
     }
 
-    private func middle(_ p: AppPage) -> CGFloat { slot(p).left + Self.slot.width / 2 }
+    private func middle(_ p: AppPage) -> CGFloat {
+        slot(p).left + Self.slot.width / 2
+    }
 }
 
 extension AppPage {

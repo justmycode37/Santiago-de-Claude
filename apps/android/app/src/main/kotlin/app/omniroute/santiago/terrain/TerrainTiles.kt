@@ -7,23 +7,31 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.yield
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.yield
 
 /**
- * The public tile sets the viewer reads. URLs carry nothing but z/x/y: no keys, cookies or
- * coordinates of the user. These are the hosts docs/external-services.md already lists.
+ * The public tile sets the viewer reads. URLs carry nothing but z/x/y: no keys, cookies or coordinates of the user.
+ * These are the hosts docs/external-services.md already lists.
  */
 internal enum class TerrainLayer(val maxZoom: Int, val maxBytes: Int, private val template: String) {
     /** Mapterhorn Terrarium WebP, 512 px; swissALTI3D inside Switzerland. Fetched to zoom 13 like the web app. */
     ELEVATION(13, 1_500_000, "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp"),
 
     /** swisstopo's national map (WMTS, EPSG:3857, 256 px JPEG). */
-    MAP(18, 600_000, "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg"),
+    MAP(
+        18,
+        600_000,
+        "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg",
+    ),
 
     /** swissTLM map for 3D. Leaves roofs and text to the meshes and projected labels. */
-    RELIEF(18, 600_000, "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swisstlm3d-karte-farbe.3d/default/current/3857/{z}/{x}/{y}.jpeg"),
+    RELIEF(
+        18,
+        600_000,
+        "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swisstlm3d-karte-farbe.3d/default/current/3857/{z}/{x}/{y}.jpeg",
+    ),
 
     /** swisstopo's SWISSIMAGE orthophoto (WMTS, EPSG:3857, 256 px JPEG). */
     PHOTO(18, 600_000, "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg");
@@ -35,30 +43,34 @@ internal enum class TerrainLayer(val maxZoom: Int, val maxBytes: Int, private va
 }
 
 internal data class TileKey(val layer: TerrainLayer, val tile: TileXY) {
-    val url get() = layer.url(tile)
+    val url
+        get() = layer.url(tile)
 }
 
 /** What a fetch can say: the bytes, a definite "no tile here" (outside coverage), or an exception to retry. */
 internal sealed interface Fetched {
     class Bytes(val data: ByteArray) : Fetched
+
     data object Absent : Fetched
 }
 
-/** Outside the 3D map's coverage the ordinary printed map can still supply a ground tile.
- * Do not duplicate traffic on transient failures or replace missing photos or heights. */
+/**
+ * Outside the 3D map's coverage the ordinary printed map can still supply a ground tile. Do not duplicate traffic on
+ * transient failures or replace missing photos or heights.
+ */
 internal suspend fun fetchBaseTile(key: TileKey, read: suspend (TileKey) -> Fetched): Fetched {
     val tile = read(key)
-    return if (tile === Fetched.Absent && key.layer == TerrainLayer.RELIEF)
-        read(key.copy(layer = TerrainLayer.MAP)) else tile
+    return if (tile === Fetched.Absent && key.layer == TerrainLayer.RELIEF) read(key.copy(layer = TerrainLayer.MAP))
+    else tile
 }
 
 internal data class TileStatus(val ready: Int, val loading: Int, val failed: Int, val absent: Int)
 
 /**
- * Loads tiles with at most [parallel] downloads at a time. A tile no longer wanted is cancelled;
- * a failed download is retried with growing pauses ([backoff]) up to [attempts] times, then held
- * as failed until [retryFailed]. Decoded tiles live in an LRU of [capacity] entries; [onEvict]
- * releases one (a bitmap is recycled there). Thread-safe; all state is guarded by this object.
+ * Loads tiles with at most [parallel] downloads at a time. A tile no longer wanted is cancelled; a failed download is
+ * retried with growing pauses ([backoff]) up to [attempts] times, then held as failed until [retryFailed]. Decoded
+ * tiles live in an LRU of [capacity] entries; [onEvict] releases one (a bitmap is recycled there). Thread-safe; all
+ * state is guarded by this object.
  */
 internal class TileLoader<T : Any>(
     private val scope: CoroutineScope,
@@ -103,21 +115,29 @@ internal class TileLoader<T : Any>(
         var attempt = 0
         try {
             while (true) {
-                val result = try {
-                    gate.withPermit {
-                        // Only admission runs on the rendering thread. The scope's workers
-                        // perform all network calls and decoding, including cache hits.
-                        yield()
-                        fetch(key)
+                val result =
+                    try {
+                        gate.withPermit {
+                            // Only admission runs on the rendering thread. The scope's workers
+                            // perform all network calls and decoding, including cache hits.
+                            yield()
+                            fetch(key)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    null
-                }
                 when (result) {
                     is Fetched.Bytes -> {
-                        val value = try { decode(key, result.data) } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+                        val value =
+                            try {
+                                decode(key, result.data)
+                            } catch (_: Exception) {
+                                null
+                            } catch (_: OutOfMemoryError) {
+                                null
+                            }
                         finish(key, owner, value)
                         return
                     }
@@ -132,7 +152,10 @@ internal class TileLoader<T : Any>(
                     }
                     null -> {
                         attempt++
-                        if (attempt >= attempts) { finish(key, owner, null); return }
+                        if (attempt >= attempts) {
+                            finish(key, owner, null)
+                            return
+                        }
                         delay(backoff(attempt))
                     }
                 }
@@ -180,7 +203,9 @@ internal class TileLoader<T : Any>(
     fun take(key: TileKey): T? = synchronized(this) { ready.remove(key) }
 
     fun isAbsent(key: TileKey) = synchronized(this) { key in absent }
+
     fun isFailed(key: TileKey) = synchronized(this) { key in failed }
+
     fun isLoading(key: TileKey) = synchronized(this) { key in jobs }
 
     fun status() = synchronized(this) { TileStatus(ready.size, jobs.size, failed.size, absent.size) }
@@ -192,10 +217,11 @@ internal class TileLoader<T : Any>(
 
     /** Shrinks the cache, e.g. on memory pressure. */
     fun resize(newCapacity: Int) {
-        val evicted = synchronized(this) {
-            capacity = newCapacity.coerceAtLeast(1)
-            trim()
-        }
+        val evicted =
+            synchronized(this) {
+                capacity = newCapacity.coerceAtLeast(1)
+                trim()
+            }
         evicted.forEach(onEvict)
     }
 

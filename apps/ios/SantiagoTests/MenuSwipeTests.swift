@@ -7,8 +7,12 @@ final class MenuSwipeTests: XCTestCase {
     /// A finger at a place that goes a way, as the recognizer sees it when it decides.
     private final class Finger: UIPanGestureRecognizer {
         var at = CGPoint.zero, speed = CGPoint.zero
-        override func location(in view: UIView?) -> CGPoint { at }
-        override func velocity(in view: UIView?) -> CGPoint { speed }
+        override func location(in view: UIView?) -> CGPoint {
+            at
+        }
+        override func velocity(in view: UIView?) -> CGPoint {
+            speed
+        }
     }
 
     private let menu = MenuState(), page = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 800)), finger = Finger()
@@ -100,7 +104,9 @@ final class MenuSwipeTests: XCTestCase {
         XCTAssertEqual(new.x, 0)
     }
 
-    func testTheTabsKeepTheFinger() { XCTAssertFalse(begins(100, 760, 300)) }
+    func testTheTabsKeepTheFinger() {
+        XCTAssertFalse(begins(100, 760, 300))
+    }
 
     func testOpenItGoesBackOutFromAnywhere() {
         menu.open()

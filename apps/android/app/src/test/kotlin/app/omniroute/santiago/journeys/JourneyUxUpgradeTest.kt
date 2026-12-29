@@ -45,12 +45,12 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
-import app.omniroute.santiago.kante.asRef
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.ui.LocalReducedMotion
 import app.omniroute.santiago.ui.SantiagoTheme
 import app.omniroute.santiago.ui.replanJourneyPreservingConstraints
 import com.google.protobuf.MessageLite
+import java.util.concurrent.CopyOnWriteArrayList
 import kante.v1.AlertKind
 import kante.v1.AlertSeverity
 import kante.v1.Journey
@@ -69,7 +69,6 @@ import kante.v1.Walk
 import kante.v1.WalkKind
 import kante.v1.WalkStep
 import kante.v1.WalkStepKind
-import santiago.android.v1.SessionSnapshot
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -91,7 +90,6 @@ import org.robolectric.Shadows
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.util.concurrent.CopyOnWriteArrayList
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w360dp-h800dp-mdpi")
@@ -121,25 +119,26 @@ class JourneyUxUpgradeTest {
         aimedArr: Int? = arr,
         live: Boolean = false,
         skipped: Boolean = false,
-    ): StopCall = StopCall.newBuilder()
-        .setQuay(
-            Quay.newBuilder()
-                .setStationName(station)
-                .setStationId("st:${station.lowercase()}")
-                .setId("ch:1:sloid:${station.lowercase()}:$seq")
-                .setLabel(platform),
-        )
-        .setSeq(seq)
-        .setLive(live)
-        .setSkipped(skipped)
-        .apply {
-            if (plannedPlatform.isNotEmpty()) setPlannedLabel(plannedPlatform)
-            if (dep != null) setDep(dep)
-            if (aimedDep != null) setAimedDep(aimedDep)
-            if (arr != null) setArr(arr)
-            if (aimedArr != null) setAimedArr(aimedArr)
-        }
-        .build()
+    ): StopCall =
+        StopCall.newBuilder()
+            .setQuay(
+                Quay.newBuilder()
+                    .setStationName(station)
+                    .setStationId("st:${station.lowercase()}")
+                    .setId("ch:1:sloid:${station.lowercase()}:$seq")
+                    .setLabel(platform),
+            )
+            .setSeq(seq)
+            .setLive(live)
+            .setSkipped(skipped)
+            .apply {
+                if (plannedPlatform.isNotEmpty()) setPlannedLabel(plannedPlatform)
+                if (dep != null) setDep(dep)
+                if (aimedDep != null) setAimedDep(aimedDep)
+                if (arr != null) setArr(arr)
+                if (aimedArr != null) setAimedArr(aimedArr)
+            }
+            .build()
 
     private fun railRide(
         id: String,
@@ -155,37 +154,42 @@ class JourneyUxUpgradeTest {
         delayMin: Int = 0,
         cancelled: Boolean = false,
         intermediate: List<StopCall> = emptyList(),
-    ): Leg = Leg.newBuilder().setRide(
-        RideLeg.newBuilder()
-            .setTripId(id)
-            .setServiceDate("20261221")
-            .setLine(testLine(Mode.MODE_RAIL, category, name, "SBB"))
-            .setHeadsign(to)
-            .setCancelled(cancelled)
-            .setFrom(
-                stopCall(
-                    station = from,
-                    seq = 1,
-                    platform = fromPlatform,
-                    plannedPlatform = plannedFromPlatform,
-                    dep = dep,
-                    aimedDep = dep - delayMin * 60,
-                    live = delayMin != 0,
-                ),
+    ): Leg =
+        Leg.newBuilder()
+            .setRide(
+                RideLeg.newBuilder()
+                    .setTripId(id)
+                    .setServiceDate("20261221")
+                    .setLine(testLine(Mode.MODE_RAIL, category, name, "SBB"))
+                    .setHeadsign(to)
+                    .setCancelled(cancelled)
+                    .setFrom(
+                        stopCall(
+                            station = from,
+                            seq = 1,
+                            platform = fromPlatform,
+                            plannedPlatform = plannedFromPlatform,
+                            dep = dep,
+                            aimedDep = dep - delayMin * 60,
+                            live = delayMin != 0,
+                        ),
+                    )
+                    .addAllIntermediate(intermediate)
+                    .setTo(stopCall(station = to, seq = 10, platform = toPlatform, arr = arr, aimedArr = arr)),
             )
-            .addAllIntermediate(intermediate)
-            .setTo(stopCall(station = to, seq = 10, platform = toPlatform, arr = arr, aimedArr = arr)),
-    ).build()
+            .build()
 
     private fun walkLeg(dep: Int, durationS: Int, kind: WalkKind = WalkKind.WALK_KIND_TRANSFER): Leg =
-        Leg.newBuilder().setWalk(
-            Walk.newBuilder()
-                .setDep(dep)
-                .setArr(dep + durationS)
-                .setDurationS(durationS)
-                .setDistanceM(durationS)
-                .setKind(kind),
-        ).build()
+        Leg.newBuilder()
+            .setWalk(
+                Walk.newBuilder()
+                    .setDep(dep)
+                    .setArr(dep + durationS)
+                    .setDurationS(durationS)
+                    .setDistanceM(durationS)
+                    .setKind(kind),
+            )
+            .build()
 
     private fun assertFullTextNotTruncated(text: String) {
         val node = ui.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
@@ -208,12 +212,14 @@ class JourneyUxUpgradeTest {
     fun cannotStartReasonAndViableAlternativeRespectUserConstraints() {
         val now = T.toLong()
         val cancelled = trip("cancelled", ride("c1", 600, 1800) { setCancelled(true) })
-        val computedMissed = trip(
-            "missed-walk",
-            ride("m1", 600, 1200),
-            walk(1200, 300),
-            ride("m2", 1320, 2100), // 120 s gap < 300 s walk -> spare = -180 s
-        )
+        val computedMissed =
+            trip(
+                    "missed-walk",
+                    ride("m1", 600, 1200),
+                    walk(1200, 300),
+                    ride("m2", 1320, 2100), // 120 s gap < 300 s walk -> spare = -180 s
+                )
+                .changesSaid(stand = false)
         val ended = trip("ended", ride("e1", -1200, -300))
         val pastDeparture = trip("departed", ride("d1", -120, 1200))
         val longWalkOption = trip("long-walk", ride("lw1", 720, 1900), alert = AlertKind.ALERT_KIND_LONG_WALK)
@@ -267,41 +273,44 @@ class JourneyUxUpgradeTest {
     @Config(qualifiers = "w360dp-h800dp-mdpi")
     fun severeDisruptionNoticeNeverTruncatesAndFutureLiveDelayShowsAt360dp() {
         val now = EngineClock.nowS().toInt()
-        val severeText =
-            "Rail replacement buses operate between Olten and Aarau until 18:30; allow 15 minutes extra."
-        val disruptedRide = railRide(
-            id = "ic-disrupt",
-            category = "IC",
-            name = "1",
-            from = "Bern",
-            to = "Zürich HB",
-            dep = now + 900,
-            arr = now + 4500,
-            fromPlatform = "43/44",
-            plannedFromPlatform = "12",
-            delayMin = 4,
-        )
-        val disrupted = trip("severe-1", disruptedRide).toBuilder()
-            .addAlerts(
-                JourneyAlert.newBuilder()
-                    .setKind(AlertKind.ALERT_KIND_OTHER)
-                    .setSeverity(AlertSeverity.ALERT_SEVERITY_SEVERE)
-                    .setText(severeText),
+        val severeText = "Rail replacement buses operate between Olten and Aarau until 18:30; allow 15 minutes extra."
+        val disruptedRide =
+            railRide(
+                id = "ic-disrupt",
+                category = "IC",
+                name = "1",
+                from = "Bern",
+                to = "Zürich HB",
+                dep = now + 900,
+                arr = now + 4500,
+                fromPlatform = "43/44",
+                plannedFromPlatform = "12",
+                delayMin = 4,
             )
-            .build()
+        val disrupted =
+            trip("severe-1", disruptedRide)
+                .toBuilder()
+                .addAlerts(
+                    JourneyAlert.newBuilder()
+                        .setKind(AlertKind.ALERT_KIND_OTHER)
+                        .setSeverity(AlertSeverity.ALERT_SEVERITY_SEVERE)
+                        .setText(severeText),
+                )
+                .build()
 
         // Departs > 90 minutes from now (so countdown message is empty), yet already carries a live +8 min delay
-        val laterDelayedRide = railRide(
-            id = "ic-later",
-            category = "IC",
-            name = "8",
-            from = "Bern",
-            to = "Zürich HB",
-            dep = now + 5400,
-            arr = now + 9000,
-            fromPlatform = "6",
-            delayMin = 8,
-        )
+        val laterDelayedRide =
+            railRide(
+                id = "ic-later",
+                category = "IC",
+                name = "8",
+                from = "Bern",
+                to = "Zürich HB",
+                dep = now + 5400,
+                arr = now + 9000,
+                fromPlatform = "6",
+                delayMin = 8,
+            )
         val laterDelayed = trip("later-delay", laterDelayedRide)
         val plan = offer(disrupted, laterDelayed)
 
@@ -376,24 +385,39 @@ class JourneyUxUpgradeTest {
     @Config(qualifiers = "w360dp-h640dp-mdpi")
     fun cancelledMissedAndEndedDetailsOfferWorkingAlternativeAndReplan() {
         val now = EngineClock.nowS().toInt()
-        val cancelledJourney = trip(
-            "j-cancelled",
-            railRide("c1", "IC", "1", "Bern", "Zürich HB", now + 600, now + 4200, cancelled = true),
-        )
-        val alternativeJourney = trip(
-            "j-alt",
-            railRide("a1", "IC", "8", "Bern", "Zürich HB", now + 1200, now + 4800, fromPlatform = "5"),
-        )
-        val missedJourney = trip(
-            "j-missed",
-            railRide("m1", "IR", "16", "Bern", "Olten", now + 600, now + 2400, fromPlatform = "4", toPlatform = "7"),
-            walkLeg(now + 2400, 300),
-            railRide("m2", "IC", "5", "Olten", "Zürich HB", now + 2520, now + 4200, fromPlatform = "2"),
-        )
-        val endedJourney = trip(
-            "j-ended",
-            railRide("e1", "IC", "1", "Bern", "Zürich HB", now - 4200, now - 600),
-        )
+        val cancelledJourney =
+            trip(
+                "j-cancelled",
+                railRide("c1", "IC", "1", "Bern", "Zürich HB", now + 600, now + 4200, cancelled = true),
+            )
+        val alternativeJourney =
+            trip(
+                "j-alt",
+                railRide("a1", "IC", "8", "Bern", "Zürich HB", now + 1200, now + 4800, fromPlatform = "5"),
+            )
+        val missedJourney =
+            trip(
+                    "j-missed",
+                    railRide(
+                        "m1",
+                        "IR",
+                        "16",
+                        "Bern",
+                        "Olten",
+                        now + 600,
+                        now + 2400,
+                        fromPlatform = "4",
+                        toPlatform = "7",
+                    ),
+                    walkLeg(now + 2400, 300),
+                    railRide("m2", "IC", "5", "Olten", "Zürich HB", now + 2520, now + 4200, fromPlatform = "2"),
+                )
+                .changesSaid(stand = false)
+        val endedJourney =
+            trip(
+                "j-ended",
+                railRide("e1", "IC", "1", "Bern", "Zürich HB", now - 4200, now - 600),
+            )
 
         var pickedAlt: Journey? = null
         var replanned = 0
@@ -406,15 +430,16 @@ class JourneyUxUpgradeTest {
                         JourneyDetails(
                             journey = cancelledJourney,
                             onBack = {},
-                            actions = JourneyActions(
-                                onFollow = {},
-                                onShare = {},
-                                onSave = {},
-                                onMore = {},
-                                alternative = alternativeJourney,
-                                onSelectAlternative = { pickedAlt = it },
-                                onReplan = { replanned++ },
-                            ),
+                            actions =
+                                JourneyActions(
+                                    onFollow = {},
+                                    onShare = {},
+                                    onSave = {},
+                                    onMore = {},
+                                    alternative = alternativeJourney,
+                                    onSelectAlternative = { pickedAlt = it },
+                                    onReplan = { replanned++ },
+                                ),
                             from = "Bern",
                             to = "Zürich HB",
                             modifier = Modifier.fillMaxSize(),
@@ -424,7 +449,7 @@ class JourneyUxUpgradeTest {
             }
         }
         ui.waitForIdle()
-        ui.onNodeWithText("A ride on this journey is cancelled.").assertIsDisplayed()
+        ui.onAllNodesWithText("Cancelled").onFirst().assertIsDisplayed()
         ui.onNodeWithText("Next available connection").assertIsDisplayed()
         ui.onNodeWithText("Start").assertDoesNotExist()
         ui.onAllNodesWithText("Replan").onFirst().assertIsDisplayed().performClick()
@@ -442,10 +467,11 @@ class JourneyUxUpgradeTest {
                         JourneyDetails(
                             journey = missedJourney,
                             onBack = {},
-                            actions = JourneyActions(
-                                onFollow = {},
-                                onReplan = { replanned++ },
-                            ),
+                            actions =
+                                JourneyActions(
+                                    onFollow = {},
+                                    onReplan = { replanned++ },
+                                ),
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -453,8 +479,7 @@ class JourneyUxUpgradeTest {
             }
         }
         ui.waitForIdle()
-        ui.onNodeWithText("Missed").assertIsDisplayed()
-        ui.onNodeWithText("Not enough time to change.").assertIsDisplayed()
+        assertFullTextNotTruncated("Not enough time to change at Olten · IC 5 leaves " + swissTime(now + 2520))
         ui.onNodeWithText("Start").assertDoesNotExist()
         ui.onAllNodesWithText("Replan").onFirst().performClick()
         assertEquals(2, replanned)
@@ -467,10 +492,11 @@ class JourneyUxUpgradeTest {
                         JourneyDetails(
                             journey = endedJourney,
                             onBack = {},
-                            actions = JourneyActions(
-                                onFollow = {},
-                                onReplan = { replanned++ },
-                            ),
+                            actions =
+                                JourneyActions(
+                                    onFollow = {},
+                                    onReplan = { replanned++ },
+                                ),
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -504,37 +530,63 @@ class JourneyUxUpgradeTest {
     @Test
     fun replanPreservesAccessibilityAndRoutingConstraintsThroughPlanner() {
         val requests = CopyOnWriteArrayList<PlanRequest>()
-        val bern = Place.newBuilder().setName("Bern").setId("st:Parentch:1:sloid:7000")
-            .setPos(coord(46.9487, 7.4392)).setKind(PlaceKind.PLACE_KIND_STATION).build()
-        val zurich = Place.newBuilder().setName("Zürich HB").setId("st:Parentch:1:sloid:3000")
-            .setPos(coord(47.3782, 8.5402)).setKind(PlaceKind.PLACE_KIND_STATION).build()
-        val now = EngineClock.nowS().toInt()
-        val freshReply = PlanResponse.newBuilder()
-            .setFrom(bern)
-            .setTo(zurich)
-            .addJourneys(trip("fresh-1", railRide("f1", "IC", "1", "Bern", "Zürich HB", now + 900, now + 4500)))
-            .build()
-
-        val client = KanteClient(http = OkHttpClient.Builder().addInterceptor { chain ->
-            val req = chain.request()
-            val body: MessageLite = when (req.url.pathSegments.last()) {
-                "Plan" -> {
-                    val b = Buffer()
-                    req.body!!.writeTo(b)
-                    b.skip(5)
-                    requests += PlanRequest.parseFrom(b.readByteArray())
-                    freshReply
-                }
-                else -> throw java.io.IOException("Unexpected RPC")
-            }
-            val frame = Buffer()
-            frame.writeByte(0).writeInt(body.toByteArray().size).write(body.toByteArray())
-            frame.writeByte(128).writeInt("grpc-status: 0\r\n".length).write("grpc-status: 0\r\n".toByteArray())
-            Response.Builder().request(req).protocol(Protocol.HTTP_2).code(200).message("OK")
-                .header("Content-Type", "application/grpc-web+proto")
-                .body(frame.readByteArray().toResponseBody())
+        val bern =
+            Place.newBuilder()
+                .setName("Bern")
+                .setId("st:Parentch:1:sloid:7000")
+                .setPos(coord(46.9487, 7.4392))
+                .setKind(PlaceKind.PLACE_KIND_STATION)
                 .build()
-        }.build())
+        val zurich =
+            Place.newBuilder()
+                .setName("Zürich HB")
+                .setId("st:Parentch:1:sloid:3000")
+                .setPos(coord(47.3782, 8.5402))
+                .setKind(PlaceKind.PLACE_KIND_STATION)
+                .build()
+        val now = EngineClock.nowS().toInt()
+        val freshReply =
+            PlanResponse.newBuilder()
+                .setFrom(bern)
+                .setTo(zurich)
+                .addJourneys(trip("fresh-1", railRide("f1", "IC", "1", "Bern", "Zürich HB", now + 900, now + 4500)))
+                .build()
+                .chosen()
+
+        val client =
+            KanteClient(
+                http =
+                    OkHttpClient.Builder()
+                        .addInterceptor { chain ->
+                            val req = chain.request()
+                            val body: MessageLite =
+                                when (req.url.pathSegments.last()) {
+                                    "Plan" -> {
+                                        val b = Buffer()
+                                        req.body!!.writeTo(b)
+                                        b.skip(5)
+                                        requests += PlanRequest.parseFrom(b.readByteArray())
+                                        freshReply
+                                    }
+                                    else -> throw java.io.IOException("Unexpected RPC")
+                                }
+                            val frame = Buffer()
+                            frame.writeByte(0).writeInt(body.toByteArray().size).write(body.toByteArray())
+                            frame
+                                .writeByte(128)
+                                .writeInt("grpc-status: 0\r\n".length)
+                                .write("grpc-status: 0\r\n".toByteArray())
+                            Response.Builder()
+                                .request(req)
+                                .protocol(Protocol.HTTP_2)
+                                .code(200)
+                                .message("OK")
+                                .header("Content-Type", "application/grpc-web+proto")
+                                .body(frame.readByteArray().toResponseBody())
+                                .build()
+                        }
+                        .build(),
+            )
 
         val model = Planner(host.get().application, client)
         model.ready = true
@@ -575,10 +627,11 @@ class JourneyUxUpgradeTest {
         // unsafe expectation here was `time >= futureDep + 60`).
         val futureDep = now + 7200
         val askedAt = futureDep - 1800
-        val futureCancelled = trip(
-            "future-cancelled",
-            railRide("fc1", "IC", "1", "Bern", "Zürich HB", futureDep, futureDep + 3600, cancelled = true),
-        )
+        val futureCancelled =
+            trip(
+                "future-cancelled",
+                railRide("fc1", "IC", "1", "Bern", "Zürich HB", futureDep, futureDep + 3600, cancelled = true),
+            )
         model.time = askedAt
         model.arriveBy = false
         model.plan = offer(futureCancelled)
@@ -607,10 +660,11 @@ class JourneyUxUpgradeTest {
     @Config(qualifiers = "w360dp-h800dp-mdpi")
     fun moreSheetDisplaysRouteConstraintsActionsAndOptionsAt360dpLargeTextDarkRtl() {
         val now = EngineClock.nowS().toInt()
-        val journey = trip(
-            "more-trip",
-            railRide("ic1", "IC", "1", "Bern", "Zürich HB", now + 900, now + 4500),
-        )
+        val journey =
+            trip(
+                "more-trip",
+                railRide("ic1", "IC", "1", "Bern", "Zürich HB", now + 900, now + 4500),
+            )
         var dismissed = 0
         var savedClicks = 0
         var optionsClicks = 0
@@ -674,31 +728,33 @@ class JourneyUxUpgradeTest {
     fun rideBlockLiveTagAndCrossPlatformTransferStayReadableAt360dpLargeTextReducedMotion() {
         val now = EngineClock.nowS().toInt()
         val midStop = stopCall("Aarau", seq = 5, arr = now + 2100, dep = now + 2160)
-        val firstLeg = railRide(
-            id = "ic-airport",
-            category = "IC",
-            name = "8",
-            from = "Zürich Flughafen",
-            to = "Olten",
-            dep = now + 900,
-            arr = now + 3000,
-            fromPlatform = "43/44",
-            toPlatform = "4",
-            plannedFromPlatform = "12",
-            delayMin = 4,
-            intermediate = listOf(midStop),
-        )
-        val secondLeg = railRide(
-            id = "ir-bern",
-            category = "IR",
-            name = "16",
-            from = "Olten",
-            to = "Bern",
-            dep = now + 3420,
-            arr = now + 5100,
-            fromPlatform = "9",
-            toPlatform = "6",
-        )
+        val firstLeg =
+            railRide(
+                id = "ic-airport",
+                category = "IC",
+                name = "8",
+                from = "Zürich Flughafen",
+                to = "Olten",
+                dep = now + 900,
+                arr = now + 3000,
+                fromPlatform = "43/44",
+                toPlatform = "4",
+                plannedFromPlatform = "12",
+                delayMin = 4,
+                intermediate = listOf(midStop),
+            )
+        val secondLeg =
+            railRide(
+                id = "ir-bern",
+                category = "IR",
+                name = "16",
+                from = "Olten",
+                to = "Bern",
+                dep = now + 3420,
+                arr = now + 5100,
+                fromPlatform = "9",
+                toPlatform = "6",
+            )
         val journey = trip("readability-1", firstLeg, walkLeg(now + 3000, 180), secondLeg)
 
         host.get().setContent {
@@ -715,12 +771,13 @@ class JourneyUxUpgradeTest {
                             JourneyDetails(
                                 journey = journey,
                                 onBack = {},
-                                actions = JourneyActions(
-                                    onFollow = {},
-                                    onTrain = {},
-                                    onFollowVehicle = {},
-                                    onStation = {},
-                                ),
+                                actions =
+                                    JourneyActions(
+                                        onFollow = {},
+                                        onTrain = {},
+                                        onFollowVehicle = {},
+                                        onStation = {},
+                                    ),
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -731,26 +788,27 @@ class JourneyUxUpgradeTest {
         ui.waitForIdle()
 
         assertFullTextNotTruncated("Zürich Flughafen")
-        val stationBounds = ui.onNodeWithText("Zürich Flughafen", useUnmergedTree = true)
-            .assertIsDisplayed()
-            .fetchSemanticsNode()
-            .boundsInRoot
+        val stationBounds =
+            ui.onNodeWithText("Zürich Flughafen", useUnmergedTree = true)
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
         assertTrue(
             "Station name ($stationBounds) must stay inside 360dp viewport",
             stationBounds.left >= -1f && stationBounds.right <= 361f,
         )
-        val changedPlatNodes = ui.onAllNodesWithContentDescription("Platform 43/44, changed from 12", useUnmergedTree = true)
+        val changedPlatNodes =
+            ui.onAllNodesWithContentDescription("Platform 43/44, changed from 12", useUnmergedTree = true)
         changedPlatNodes.assertCountEquals(2)
-        val boardPlatBounds = changedPlatNodes[1]
-            .assertIsDisplayed()
-            .fetchSemanticsNode()
-            .boundsInRoot
+        val boardPlatBounds = changedPlatNodes[1].assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue(
             "Changed platform badge ($boardPlatBounds) must stay inside 360dp viewport",
             boardPlatBounds.left >= -1f && boardPlatBounds.right <= 361f,
         )
-        val overlapsX = stationBounds.left < boardPlatBounds.right - 0.5f && boardPlatBounds.left < stationBounds.right - 0.5f
-        val overlapsY = stationBounds.top < boardPlatBounds.bottom - 0.5f && boardPlatBounds.top < stationBounds.bottom - 0.5f
+        val overlapsX =
+            stationBounds.left < boardPlatBounds.right - 0.5f && boardPlatBounds.left < stationBounds.right - 0.5f
+        val overlapsY =
+            stationBounds.top < boardPlatBounds.bottom - 0.5f && boardPlatBounds.top < stationBounds.bottom - 0.5f
         assertFalse(
             "Station name ($stationBounds) and wrapped platform badge ($boardPlatBounds) must not overlap",
             overlapsX && overlapsY,
@@ -768,47 +826,74 @@ class JourneyUxUpgradeTest {
     }
 
     @Test
-    fun replanSafetyGuardsHealthyTripsDetachedStackLoadingAndSenderTiming() {
+    fun replanSafetyGuardsHealthyTripsDetachedStackAndLoading() {
         val requests = CopyOnWriteArrayList<PlanRequest>()
-        val bern = Place.newBuilder().setName("Bern").setId("st:Parentch:1:sloid:7000")
-            .setPos(coord(46.9487, 7.4392)).setKind(PlaceKind.PLACE_KIND_STATION).build()
-        val zurich = Place.newBuilder().setName("Zürich HB").setId("st:Parentch:1:sloid:3000")
-            .setPos(coord(47.3782, 8.5402)).setKind(PlaceKind.PLACE_KIND_STATION).build()
+        val bern =
+            Place.newBuilder()
+                .setName("Bern")
+                .setId("st:Parentch:1:sloid:7000")
+                .setPos(coord(46.9487, 7.4392))
+                .setKind(PlaceKind.PLACE_KIND_STATION)
+                .build()
+        val zurich =
+            Place.newBuilder()
+                .setName("Zürich HB")
+                .setId("st:Parentch:1:sloid:3000")
+                .setPos(coord(47.3782, 8.5402))
+                .setKind(PlaceKind.PLACE_KIND_STATION)
+                .build()
         val now = EngineClock.nowS().toInt()
         val futureDep = now + 7200
         val healthy = trip("healthy-1", railRide("h1", "IC", "1", "Bern", "Zürich HB", futureDep, futureDep + 3600))
-        val cancelled = trip(
-            "cancel-arr",
-            railRide("c1", "IC", "8", "Bern", "Zürich HB", futureDep, futureDep + 3600, cancelled = true),
-        )
-        val reply = PlanResponse.newBuilder()
-            .setFrom(bern)
-            .setTo(zurich)
-            .setEarlier("earlier-cursor")
-            .addJourneys(healthy)
-            .addJourneys(cancelled)
-            .build()
-
-        val client = KanteClient(http = OkHttpClient.Builder().addInterceptor { chain ->
-            val req = chain.request()
-            val body: MessageLite = when (req.url.pathSegments.last()) {
-                "Plan" -> {
-                    val b = Buffer()
-                    req.body!!.writeTo(b)
-                    b.skip(5)
-                    requests += PlanRequest.parseFrom(b.readByteArray())
-                    reply
-                }
-                else -> throw java.io.IOException("Unexpected RPC")
-            }
-            val frame = Buffer()
-            frame.writeByte(0).writeInt(body.toByteArray().size).write(body.toByteArray())
-            frame.writeByte(128).writeInt("grpc-status: 0\r\n".length).write("grpc-status: 0\r\n".toByteArray())
-            Response.Builder().request(req).protocol(Protocol.HTTP_2).code(200).message("OK")
-                .header("Content-Type", "application/grpc-web+proto")
-                .body(frame.readByteArray().toResponseBody())
+        val cancelled =
+            trip(
+                "cancel-arr",
+                railRide("c1", "IC", "8", "Bern", "Zürich HB", futureDep, futureDep + 3600, cancelled = true),
+            )
+        val reply =
+            PlanResponse.newBuilder()
+                .setFrom(bern)
+                .setTo(zurich)
+                .setEarlier("earlier-cursor")
+                .addJourneys(healthy)
+                .addJourneys(cancelled)
                 .build()
-        }.build())
+                .chosen()
+
+        val client =
+            KanteClient(
+                http =
+                    OkHttpClient.Builder()
+                        .addInterceptor { chain ->
+                            val req = chain.request()
+                            val body: MessageLite =
+                                when (req.url.pathSegments.last()) {
+                                    "Plan" -> {
+                                        val b = Buffer()
+                                        req.body!!.writeTo(b)
+                                        b.skip(5)
+                                        requests += PlanRequest.parseFrom(b.readByteArray())
+                                        reply
+                                    }
+                                    else -> throw java.io.IOException("Unexpected RPC")
+                                }
+                            val frame = Buffer()
+                            frame.writeByte(0).writeInt(body.toByteArray().size).write(body.toByteArray())
+                            frame
+                                .writeByte(128)
+                                .writeInt("grpc-status: 0\r\n".length)
+                                .write("grpc-status: 0\r\n".toByteArray())
+                            Response.Builder()
+                                .request(req)
+                                .protocol(Protocol.HTTP_2)
+                                .code(200)
+                                .message("OK")
+                                .header("Content-Type", "application/grpc-web+proto")
+                                .body(frame.readByteArray().toResponseBody())
+                                .build()
+                        }
+                        .build(),
+            )
 
         val model = Planner(host.get().application, client)
         model.ready = true
@@ -888,31 +973,7 @@ class JourneyUxUpgradeTest {
         assertEquals("", requests.last().page)
         assertTrue(requests.last().arriveBy)
 
-        // 5. Disrupted arrive-by from a shared link (senderTiming=true) replans with user options, not sender's page cursor
-        val senderReq = PlanRequest.newBuilder().setTo(zurich.asRef()).setTime(arriveTarget).setArriveBy(true).build()
-        val snapshot = SessionSnapshot.newBuilder()
-            .setPlan(reply)
-            .setSelection(1)
-            .setOrigin(bern)
-            .setDestination(zurich)
-            .setTime(arriveTarget)
-            .setArriveBy(true)
-            .setRequest(senderReq)
-            .setSenderTiming(true)
-            .build()
-        model.stack.clear()
-        model.restoreTask(snapshot, listOf(Panel.Results, Panel.Details))
-        val countBeforeSender = requests.size
-        replanJourneyPreservingConstraints(model, cancelled, bern, zurich, nowSec = now)
-        ui.waitUntil(12_000) {
-            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-            requests.size > countBeforeSender && !model.loading
-        }
-        assertEquals("", requests.last().page)
-        assertTrue(requests.last().arriveBy)
-        assertEquals(Stairs.STAIRS_NEVER, requests.last().options.stairs)
-
-        // 6. Disrupted arrive-by directly over Results pops to Results and pages earlier cursor
+        // 5. Disrupted arrive-by directly over Results pops to Results and pages earlier cursor
         model.time = arriveTarget
         model.arriveBy = true
         model.plan = reply
@@ -936,38 +997,43 @@ class JourneyUxUpgradeTest {
     fun midSheet411dpDetailsShowsBoardingStepAndResultsInlinesEarlierControl() {
         val now = EngineClock.nowS().toInt()
         val walkStart = now + 22 * 60 + 30
-        val access = Leg.newBuilder().setWalk(
-            Walk.newBuilder()
-                .setDep(walkStart)
-                .setArr(walkStart + 240)
-                .setDurationS(240)
-                .setDistanceM(297)
-                .setKind(WalkKind.WALK_KIND_ACCESS)
-                .apply {
-                    for (step in 1..9) {
-                        addSteps(
-                            WalkStep.newBuilder()
-                                .setText("Walk step $step")
-                                .setDistM(33)
-                                .setKind(WalkStepKind.WALK_STEP_KIND_WALK),
-                        )
-                    }
-                },
-        ).build()
-        val ic1 = railRide(
-            id = "ic1-mid",
-            category = "IC",
-            name = "1",
-            from = "Bern",
-            to = "Zürich HB",
-            dep = walkStart + 240,
-            arr = walkStart + 3900,
-            fromPlatform = "8",
-            delayMin = 1,
-        )
+        val access =
+            Leg.newBuilder()
+                .setWalk(
+                    Walk.newBuilder()
+                        .setDep(walkStart)
+                        .setArr(walkStart + 240)
+                        .setDurationS(240)
+                        .setDistanceM(297)
+                        .setKind(WalkKind.WALK_KIND_ACCESS)
+                        .apply {
+                            for (step in 1..9) {
+                                addSteps(
+                                    WalkStep.newBuilder()
+                                        .setText("Walk step $step")
+                                        .setDistM(33)
+                                        .setKind(WalkStepKind.WALK_STEP_KIND_WALK),
+                                )
+                            }
+                        },
+                )
+                .build()
+        val ic1 =
+            railRide(
+                id = "ic1-mid",
+                category = "IC",
+                name = "1",
+                from = "Bern",
+                to = "Zürich HB",
+                dep = walkStart + 240,
+                arr = walkStart + 3900,
+                fromPlatform = "8",
+                delayMin = 1,
+            )
         val journey = trip("mid-411", access, ic1)
 
-        // 1. JourneyDetails at 411x393dp mid-sheet keeps header, actions & fare pinned while exposing the IC 1 boarding step
+        // 1. JourneyDetails at 411x393dp mid-sheet keeps header, actions & fare pinned while exposing the IC 1 boarding
+        // step
         host.get().setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
                 SantiagoTheme(language = "en", dark = true) {
@@ -975,19 +1041,20 @@ class JourneyUxUpgradeTest {
                         JourneyDetails(
                             journey = journey,
                             onBack = {},
-                            actions = JourneyActions(
-                                onFollow = {},
-                                onAr = {},
-                                onTickets = {},
-                                onShare = {},
-                                onSave = {},
-                                onMore = {},
-                                onReminder = {},
-                                onStation = {},
-                                onTrain = {},
-                                onLeg = {},
-                                onStep = { _, _ -> },
-                            ),
+                            actions =
+                                JourneyActions(
+                                    onFollow = {},
+                                    onAr = {},
+                                    onTickets = {},
+                                    onShare = {},
+                                    onSave = {},
+                                    onMore = {},
+                                    onReminder = {},
+                                    onStation = {},
+                                    onTrain = {},
+                                    onLeg = {},
+                                    onStep = { _, _ -> },
+                                ),
                             from = "Bern",
                             to = "Zürich HB",
                             onClose = {},
@@ -1010,11 +1077,22 @@ class JourneyUxUpgradeTest {
         ui.waitForIdle()
 
         val startBounds = ui.onNodeWithText("Start").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val fareBounds = ui.onNodeWithText("CHF 28", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("Pinned fare ($fareBounds) must sit below Start ($startBounds)", fareBounds.top >= startBounds.bottom - 1f)
+        val fareBounds =
+            ui.onNodeWithText("CHF 28", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Pinned fare ($fareBounds) must sit below Start ($startBounds)",
+            fareBounds.top >= startBounds.bottom - 1f,
+        )
 
-        val walkTitle = ui.onNodeWithText("Walk to Platform 8", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("Walk title ($walkTitle) must be unclipped above footer ($startBounds)", walkTitle.bottom <= startBounds.top)
+        val walkTitle =
+            ui.onNodeWithText("Walk to Platform 8", useUnmergedTree = true)
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
+        assertTrue(
+            "Walk title ($walkTitle) must be unclipped above footer ($startBounds)",
+            walkTitle.bottom <= startBounds.top,
+        )
 
         val boardingStops = ui.onAllNodesWithText("Bern", useUnmergedTree = true)
         boardingStops.assertCountEquals(2)
@@ -1031,7 +1109,8 @@ class JourneyUxUpgradeTest {
             boardPlat.bottom <= startBounds.top,
         )
 
-        // 2. JourneyResults at 411x400dp inlines Earlier beside Journeys/Close with >= 48dp touch height and no duplicate
+        // 2. JourneyResults at 411x400dp inlines Earlier beside Journeys/Close with >= 48dp touch height and no
+        // duplicate
         val plan = offer(journey).toBuilder().setEarlier("e1").build()
         var pagedCursor: String? = null
         host.get().setContent {
@@ -1162,7 +1241,12 @@ class JourneyUxUpgradeTest {
                                     hasMeta = true,
                                     titleContent = {
                                         Column {
-                                            Text(title, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                title,
+                                                fontSize = 16.sp,
+                                                lineHeight = 20.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
                                             if (hasPlatformPair) {
                                                 FlowRow(
                                                     modifier = Modifier.padding(top = 4.dp),
@@ -1171,8 +1255,17 @@ class JourneyUxUpgradeTest {
                                                     itemVerticalAlignment = Alignment.CenterVertically,
                                                 ) {
                                                     PlatformBadge(arrCall, long = false, fontSize = 13.sp)
-                                                    Icon(KIcons.Go, contentDescription = null, modifier = Modifier.size(13.dp))
-                                                    PlatformBadge(depShiftCall, long = false, bold = true, fontSize = 13.sp)
+                                                    Icon(
+                                                        KIcons.Go,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(13.dp),
+                                                    )
+                                                    PlatformBadge(
+                                                        depShiftCall,
+                                                        long = false,
+                                                        bold = true,
+                                                        fontSize = 13.sp,
+                                                    )
                                                 }
                                             }
                                         }
@@ -1196,12 +1289,21 @@ class JourneyUxUpgradeTest {
             ui.waitForIdle()
         }
 
-        // 1. 411dp walk content width at 1.0x (411 - 32 - 60 - 16 - 13 = 290dp): Tier 1 places 3D view beside title + 297 m
+        // 1. 411dp walk content width at 1.0x (411 - 32 - 60 - 16 - 13 = 290dp): Tier 1 places 3D view beside title +
+        // 297 m
         render(widthDp = 290, fontScale = 1f, rtl = false, meta = "297 m")
-        val title1 = ui.onNodeWithText("Walk to Platform 8", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val meta1 = ui.onNodeWithText("297 m", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val title1 =
+            ui.onNodeWithText("Walk to Platform 8", useUnmergedTree = true)
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
+        val meta1 =
+            ui.onNodeWithText("297 m", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val chip1 = ui.onNodeWithText("3D view").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("Tier 1 chip ($chip1) must share row with title ($title1)", chip1.top < title1.bottom && title1.top < chip1.bottom)
+        assertTrue(
+            "Tier 1 chip ($chip1) must share row with title ($title1)",
+            chip1.top < title1.bottom && title1.top < chip1.bottom,
+        )
         assertTrue("Tier 1 chip ($chip1) must not overlap title ($title1)", chip1.left >= title1.right - 0.5f)
         assertTrue("Tier 1 chip ($chip1) must not overlap meta ($meta1)", chip1.left >= meta1.right - 0.5f)
         assertTrue("Compact 3D chip must keep >= 48dp touch height ($chip1)", chip1.height >= 47.5f)
@@ -1211,10 +1313,18 @@ class JourneyUxUpgradeTest {
         // 2. 411dp walk content width at 1.3x (timelineTimeWidth scales to 78dp -> 411 - 32 - 78 - 16 - 13 = 272dp):
         //    Tier 2 puts title full-width and 297 m inline with 3D view while preserving >= 48dp target
         render(widthDp = 272, fontScale = 1.3f, rtl = false, meta = "297 m")
-        val title2 = ui.onNodeWithText("Walk to Platform 8", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val meta2 = ui.onNodeWithText("297 m", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val title2 =
+            ui.onNodeWithText("Walk to Platform 8", useUnmergedTree = true)
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
+        val meta2 =
+            ui.onNodeWithText("297 m", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val chip2 = ui.onNodeWithText("3D view").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("Tier 2 meta ($meta2) must share row with 3D chip ($chip2)", chip2.top < meta2.bottom && meta2.top < chip2.bottom)
+        assertTrue(
+            "Tier 2 meta ($meta2) must share row with 3D chip ($chip2)",
+            chip2.top < meta2.bottom && meta2.top < chip2.bottom,
+        )
         assertTrue("Tier 2 chip ($chip2) must not overlap meta ($meta2)", chip2.left >= meta2.right - 0.5f)
         assertTrue("Tier 2 row sits below full-width title ($title2 vs $chip2)", chip2.top >= title2.bottom - 1f)
         assertTrue("Tier 2 3D chip must keep >= 48dp touch height ($chip2)", chip2.height >= 47.5f)
@@ -1224,14 +1334,16 @@ class JourneyUxUpgradeTest {
         //    Tier 3 wraps chip cleanly below meta without overlap
         val longMeta = "297 m · 12 steps up · Lift"
         render(widthDp = 216, fontScale = 1.3f, rtl = true, meta = longMeta)
-        val meta3 = ui.onNodeWithText(longMeta, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val meta3 =
+            ui.onNodeWithText(longMeta, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val chip3 = ui.onNodeWithText("3D view").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue("Tier 3 chip ($chip3) must wrap cleanly below long meta ($meta3)", chip3.top >= meta3.bottom - 0.5f)
         assertTrue("In RTL Tier 3, chip ($chip3) aligns toward the right edge", chip3.right > 180f)
         assertTrue("Tier 3 3D chip must keep >= 48dp touch height ($chip3)", chip3.height >= 47.5f)
         assertTrue("Tier 3 3D chip ($chip3) must stay within 216dp", chip3.left >= -0.5f && chip3.right <= 216.5f)
 
-        // 4. Platform-shift transfer with timer meta keeps full-width platform pair and readable 3D chip across 411dp and 360dp 1.3x
+        // 4. Platform-shift transfer with timer meta keeps full-width platform pair and readable 3D chip across 411dp
+        // and 360dp 1.3x
         val transferMeta = "180 m · 4 min to spare"
         render(
             widthDp = 290,
@@ -1241,15 +1353,29 @@ class JourneyUxUpgradeTest {
             meta = transferMeta,
             hasPlatformPair = true,
         )
-        val shiftPlat4a = ui.onNodeWithContentDescription("Platform 43/44, changed from 12", useUnmergedTree = true)
-            .assertIsDisplayed()
-            .fetchSemanticsNode()
-            .boundsInRoot
-        val meta4a = ui.onNodeWithText(transferMeta, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val shiftPlat4a =
+            ui.onNodeWithContentDescription("Platform 43/44, changed from 12", useUnmergedTree = true)
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
+        val meta4a =
+            ui.onNodeWithText(transferMeta, useUnmergedTree = true)
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
         val chip4a = ui.onNodeWithText("3D view").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("Platform-shift Tier 2 chip ($chip4a) must sit below platform pair ($shiftPlat4a)", chip4a.top >= shiftPlat4a.bottom - 0.5f)
-        assertTrue("Platform-shift Tier 2 meta ($meta4a) shares row with 3D chip ($chip4a)", chip4a.top < meta4a.bottom && meta4a.top < chip4a.bottom)
-        assertTrue("Platform-shift Tier 2 chip ($chip4a) must not overlap timer meta ($meta4a)", chip4a.left >= meta4a.right - 0.5f)
+        assertTrue(
+            "Platform-shift Tier 2 chip ($chip4a) must sit below platform pair ($shiftPlat4a)",
+            chip4a.top >= shiftPlat4a.bottom - 0.5f,
+        )
+        assertTrue(
+            "Platform-shift Tier 2 meta ($meta4a) shares row with 3D chip ($chip4a)",
+            chip4a.top < meta4a.bottom && meta4a.top < chip4a.bottom,
+        )
+        assertTrue(
+            "Platform-shift Tier 2 chip ($chip4a) must not overlap timer meta ($meta4a)",
+            chip4a.left >= meta4a.right - 0.5f,
+        )
         assertTrue("Platform-shift Tier 2 3D chip must keep >= 48dp touch height ($chip4a)", chip4a.height >= 47.5f)
 
         render(
@@ -1260,15 +1386,26 @@ class JourneyUxUpgradeTest {
             meta = transferMeta,
             hasPlatformPair = true,
         )
-        val shiftPlat4b = ui.onNodeWithContentDescription("Platform 43/44, changed from 12", useUnmergedTree = true)
-            .assertIsDisplayed()
-            .fetchSemanticsNode()
-            .boundsInRoot
-        val meta4b = ui.onNodeWithText(transferMeta, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val shiftPlat4b =
+            ui.onNodeWithContentDescription("Platform 43/44, changed from 12", useUnmergedTree = true)
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
+        val meta4b =
+            ui.onNodeWithText(transferMeta, useUnmergedTree = true)
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
         val chip4b = ui.onNodeWithText("3D view").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue("Platform-shift badge ($shiftPlat4b) must stay inside 221dp", shiftPlat4b.right <= 221.5f)
-        assertTrue("Platform-shift timer ($meta4b) must sit below shifted platform badge ($shiftPlat4b)", meta4b.top >= shiftPlat4b.bottom - 0.5f)
-        assertTrue("Platform-shift Tier 3 chip ($chip4b) must wrap cleanly below timer meta ($meta4b)", chip4b.top >= meta4b.bottom - 0.5f)
+        assertTrue(
+            "Platform-shift timer ($meta4b) must sit below shifted platform badge ($shiftPlat4b)",
+            meta4b.top >= shiftPlat4b.bottom - 0.5f,
+        )
+        assertTrue(
+            "Platform-shift Tier 3 chip ($chip4b) must wrap cleanly below timer meta ($meta4b)",
+            chip4b.top >= meta4b.bottom - 0.5f,
+        )
         assertTrue("Platform-shift Tier 3 3D chip must keep >= 48dp touch height ($chip4b)", chip4b.height >= 47.5f)
         assertTrue("Platform-shift Tier 3 3D chip ($chip4b) must stay inside 221dp", chip4b.right <= 221.5f)
     }

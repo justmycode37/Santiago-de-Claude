@@ -2,12 +2,13 @@ package app.omniroute.santiago.i18n
 
 /**
  * Offline German (Swiss spelling), French and Italian text for stops, departures, trains, journeys, live trip
- * following, stations (floors, platforms, step-by-step walks) and sign matching.
- * Format and rules: see [NativeStringsCore].
+ * following, stations (floors, platforms, step-by-step walks) and sign matching. Format and rules: see
+ * [NativeStringsCore].
  */
 internal object NativeStringsTransit {
     /** Search, stops, vehicles, departures, journeys and trip following. */
-    const val TRIPS: String = """
+    const val TRIPS: String =
+        """
 # Search and places
 3D stations when tilted || 3D-Bahnhöfe bei geneigter Karte || Gares en 3D lors de l’inclinaison || Stazioni 3D con la mappa inclinata
 Choose on map || Auf der Karte wählen || Choisir sur la carte || Scegli sulla mappa
@@ -121,6 +122,12 @@ Live || Echtzeit || En direct || In tempo reale
 Looks like you are on || Du bist wohl in || Vous semblez être dans || Sembra che tu sia su
 Looks like you are on another vehicle. || Du bist wohl in einem anderen Fahrzeug. || Vous semblez être dans un autre véhicule. || Sembra che tu sia su un altro veicolo.
 Next stop || Nächster Halt || Prochain arrêt || Prossima fermata
+Not enough time to change at {1} || Zu wenig Zeit zum Umsteigen in {1} || Pas assez de temps pour changer à {1} || Tempo insufficiente per cambiare a {1}
+{1} leaves {2} || {1} fährt um {2} || {1} part à {2} || {1} parte alle {2}
+{1} no longer stops at {2} || {1} hält nicht mehr in {2} || {1} ne s’arrête plus à {2} || {1} non ferma più a {2}
+Board the section for {1}. Train splits at {2}. || Nehmen Sie den Zugteil nach {1}. Zugteilung in {2}. || Montez dans la partie du train pour {1}. Le train se sépare à {2}. || Salire sulla sezione del treno per {1}. Il treno si divide a {2}.
+Stay in the section for {1}. Train splits at {2}. || Bleiben Sie im Zugteil nach {1}. Zugteilung in {2}. || Restez dans la partie du train pour {1}. Le train se sépare à {2}. || Restare nella sezione del treno per {1}. Il treno si divide a {2}.
+Stay {1} || Aufenthalt {1} || Arrêt {1} || Sosta {1}
 Not enough time to change. || Zu wenig Zeit zum Umsteigen. || Pas assez de temps pour changer. || Tempo insufficiente per il cambio.
 Platform changed || Abfahrtsort geändert || Changement de voie ou de quai || Binario o corsia cambiati
 Recenter || Zentrieren || Recentrer || Ricentra
@@ -173,8 +180,12 @@ near the way there || nahe am Weg dorthin || près du chemin pour y aller || vic
 platform || Gleis || voie || binario
 """
 
-    /** Newer trip, formation and indoor-position strings, plus French gaps in `shared/i18n/fr.json` (German and Italian match the web files). */
-    const val RECENT: String = """
+    /**
+     * Newer trip, formation and indoor-position strings, plus French gaps in `shared/i18n/fr.json` (German and Italian
+     * match the web files).
+     */
+    const val RECENT: String =
+        """
 # Formation, 3D platform, indoor position
 Schematic walls || Schematische Wände || Murs schématiques || Pareti schematiche
 Show details || Details anzeigen || Afficher les détails || Mostra dettagli
@@ -190,6 +201,8 @@ or || oder || ou || o
 , then || , dann || , puis || , poi
 arrive || Ankunft || arrivée || arrivo
 # Fares
+2nd class · {1} with Half Fare || 2. Klasse · {1} mit Halbtax || 2e classe · {1} avec demi-tarif || 2a classe · {1} con metà-prezzo
+GA || GA || AG || AG
 Friends Day Pass for Youth (CHF {1} per group, shared equally) || Freunde-Tageskarte für Jugendliche (CHF {1} pro Gruppe, gleichmässig aufgeteilt) || Carte journalière Amis pour jeunes (CHF {1} par groupe, partagé à parts égales) || Carta giornaliera Amici per giovani (CHF {1} per gruppo, divisi in parti uguali)
 # French gaps (web files have de and it)
 Not on its way yet: due to start at || Noch nicht unterwegs: Abfahrt planmässig um || Pas encore en route : départ prévu à || Non ancora in viaggio: partenza prevista alle
@@ -200,6 +213,11 @@ On platform || Auf Gleis || Sur la voie || Sul binario
 places || Orte || lieux || luoghi
 There is time for a flatter way: || Es ist Zeit für einen flacheren Weg: || Il y a le temps d’un chemin plus plat : || C’è tempo per un percorso più piano:
 {1} escalators || {1} Rolltreppen || {1} escalators || {1} scale mobili
+escalator || Rolltreppe || escalator || scala mobile
+down to level {1} || hinunter auf Ebene {1} || descendre au niveau {1} || scendere al livello {1}
+up to level {1} || hinauf auf Ebene {1} || monter au niveau {1} || salire al livello {1}
+down to street level || hinunter auf Strassenniveau || descendre au niveau de la rue || scendere al livello stradale
+up to street level || hinauf auf Strassenniveau || monter au niveau de la rue || salire al livello stradale
 on foot || zu Fuss || à pied || a piedi
 lifts || Lifte || ascenseurs || ascensori
 from || ab || de || da
@@ -217,8 +235,6 @@ Location and trip notifications are off. Guidance uses the timetable. || Standor
 Location is off. Guidance uses the timetable. || Der Standort ist ausgeschaltet. Die Navigation folgt dem Fahrplan. || La localisation est désactivée. Le guidage suit l’horaire. || La posizione è disattivata. La navigazione segue l’orario.
 Android is blocking trip notifications. || Android blockiert die Reisemeldungen. || Android bloque les notifications de trajet. || Android blocca le notifiche di viaggio.
 Stop guidance || Navigation beenden || Arrêter le guidage || Termina la navigazione
-Timed with the sender’s settings. Your walks and changes may take longer. || Mit den Einstellungen des Absenders berechnet. Deine Fusswege und Umstiege können länger dauern. || Calculé avec les réglages de l’expéditeur. Vos trajets à pied et correspondances peuvent être plus longs. || Calcolato con le impostazioni del mittente. I tuoi percorsi a piedi e i cambi potrebbero richiedere più tempo.
-Plan with my settings || Mit meinen Einstellungen planen || Planifier avec mes réglages || Pianifica con le mie impostazioni
 Save rides you confirm on this device for fare suggestions. || Bestätigte Fahrten für Tarifvorschläge auf diesem Gerät speichern. || Enregistrez sur cet appareil les trajets que vous confirmez pour obtenir des suggestions de tarifs. || Salva su questo dispositivo le corse confermate per i suggerimenti tariffari.
 Could not save this trip on this device || Diese Reise konnte auf diesem Gerät nicht gespeichert werden || Impossible d’enregistrer ce trajet sur cet appareil || Impossibile salvare questo viaggio su questo dispositivo
 Enter a price in CHF, such as {1}. || Preis in CHF eingeben, zum Beispiel {1}. || Saisissez un prix en CHF, par exemple {1}. || Inserisci un prezzo in CHF, ad esempio {1}.
@@ -246,7 +262,8 @@ Only the text you typed is sent to swisstopo (geo.admin.ch). Not your location, 
 """
 
     /** Vehicle explorer, coach position on the platform, departure reminders and walk alerts. */
-    const val VEHICLES: String = """
+    const val VEHICLES: String =
+        """
 # Vehicle explorer
 Trip details || Fahrtdetails || Détails du trajet || Dettagli della corsa
 Show line || Linie anzeigen || Afficher la ligne || Mostra la linea

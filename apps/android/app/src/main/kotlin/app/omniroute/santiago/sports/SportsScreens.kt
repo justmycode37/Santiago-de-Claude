@@ -96,9 +96,8 @@ internal fun SportsHeaderBar(
 
     Column(Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = if (onBack != null) 6.dp else 16.dp, end = 6.dp, bottom = 4.dp),
+            modifier =
+                Modifier.fillMaxWidth().padding(start = if (onBack != null) 6.dp else 16.dp, end = 6.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -113,10 +112,8 @@ internal fun SportsHeaderBar(
                 SportsTileGlyph(leadingGlyph, palette.userBlue)
             }
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(vertical = 2.dp)
-                    .semantics(mergeDescendants = true) { heading() },
+                modifier =
+                    Modifier.weight(1f).padding(vertical = 2.dp).semantics(mergeDescendants = true) { heading() },
             ) {
                 Text(
                     text = title,
@@ -195,9 +192,10 @@ internal fun AreasScreen(
 ) {
     val palette = rememberSportsPalette()
     val reduced = isReducedMotion
-    val ranked = remember(c.areas, c.query, centerLon, centerLat, view) {
-        rankAreas(c.areas, c.query, centerLon, centerLat, view)
-    }
+    val ranked =
+        remember(c.areas, c.query, centerLon, centerLat, view) {
+            rankAreas(c.areas, c.query, centerLon, centerLat, view)
+        }
     val bike = c.sport == Sport.BIKE
     Column(modifier) {
         SportsHeaderBar(
@@ -217,65 +215,71 @@ internal fun AreasScreen(
         when (c.indexState) {
             Load.LOADING -> Loading(tr("Loading areas…"))
             Load.FAILED -> Failure(tr("The areas are not in this app’s files."), c::retryIndex)
-            Load.READY -> LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(bottom = 12.dp),
-            ) {
-                item(key = "areas-header") {
-                    SportsSectionHeader(
-                        tr(if (c.query.isBlank()) "In view first, then nearest" else "Best match first") + " · ${ranked.size}",
-                    )
-                }
-                if (ranked.isEmpty()) {
-                    item(key = "areas-empty") { Empty(tr("No area matches.")) }
-                }
-                items(ranked, key = { it.info.id }) { r ->
-                    val others = r.info.name.substringAfter('/', "").replace("/", ", ")
-                    val where = when {
-                        r.inView -> tr("In view")
-                        r.distanceM == 0.0 -> tr("Around the map’s centre")
-                        else -> SportsText.distance(r.distanceM) + " " + tr("away")
+            Load.READY ->
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(bottom = 12.dp),
+                ) {
+                    item(key = "areas-header") {
+                        SportsSectionHeader(
+                            tr(if (c.query.isBlank()) "In view first, then nearest" else "Best match first") +
+                                " · ${ranked.size}",
+                        )
                     }
-                    val interaction = remember { MutableInteractionSource() }
-                    val pressed by interaction.collectIsPressedAsState()
-                    val rowBg by animateColorAsState(
-                        targetValue = if (pressed) palette.tonal else Color.Transparent,
-                        animationSpec = SantiagoMotion.easeTween(110, reduced),
-                        label = "areaRowBg",
-                    )
-                    Column(Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 56.dp)
-                                .background(rowBg)
-                                .clickable(
-                                    role = Role.Button,
-                                    interactionSource = interaction,
-                                    indication = null,
-                                ) { c.openArea(r.info) }
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            TwoLines(
-                                title = r.info.shortName,
-                                subtitle = listOf(others, where).filter { it.isNotEmpty() }.joinToString(" · "),
-                                modifier = Modifier.weight(1f),
+                    if (ranked.isEmpty()) {
+                        item(key = "areas-empty") { Empty(tr("No area matches.")) }
+                    }
+                    items(ranked, key = { it.info.id }) { r ->
+                        val others = r.info.name.substringAfter('/', "").replace("/", ", ")
+                        val where =
+                            when {
+                                r.inView -> tr("In view")
+                                r.distanceM == 0.0 -> tr("Around the map’s centre")
+                                else -> SportsText.distance(r.distanceM) + " " + tr("away")
+                            }
+                        val interaction = remember { MutableInteractionSource() }
+                        val pressed by interaction.collectIsPressedAsState()
+                        val rowBg by
+                            animateColorAsState(
+                                targetValue = if (pressed) palette.tonal else Color.Transparent,
+                                animationSpec = SantiagoMotion.easeTween(110, reduced),
+                                label = "areaRowBg",
                             )
-                            SportsGlyphIcon(
-                                path = SportsGlyphs.Right,
-                                tint = palette.barSecondary,
-                                modifier = Modifier.size(16.dp),
-                                stroke = 2.1f,
-                                mirrorInRtl = true,
-                            )
+                        Column(Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier =
+                                    Modifier.fillMaxWidth()
+                                        .defaultMinSize(minHeight = 56.dp)
+                                        .background(rowBg)
+                                        .clickable(
+                                            role = Role.Button,
+                                            interactionSource = interaction,
+                                            indication = null,
+                                        ) {
+                                            c.openArea(r.info)
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                TwoLines(
+                                    title = r.info.shortName,
+                                    subtitle = listOf(others, where).filter { it.isNotEmpty() }.joinToString(" · "),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                SportsGlyphIcon(
+                                    path = SportsGlyphs.Right,
+                                    tint = palette.barSecondary,
+                                    modifier = Modifier.size(16.dp),
+                                    stroke = 2.1f,
+                                    mirrorInRtl = true,
+                                )
+                            }
+                            SportsHairline(startIndent = 16.dp)
                         }
-                        SportsHairline(startIndent = 16.dp)
                     }
+                    item(key = "areas-attr") { Attribution(c, false) }
                 }
-                item(key = "areas-attr") { Attribution(c, false) }
-            }
         }
     }
 }
@@ -300,10 +304,14 @@ internal fun AreaScreen(
     viewing?.let { (m, xy) -> PisteMapViewer(m, xy, onLink) { viewing = null } }
     val bike = c.sport == Sport.BIKE
     Column(modifier) {
-        val stats = if (area == null) "" else listOf(
-            "${area.lifts.size} " + tr(if (area.lifts.size == 1) "mountain lift" else "mountain lifts"),
-            SportsText.distance(area.gradedKm * 1000) + " " + tr(if (bike) "of trails" else "of runs"),
-        ).joinToString(" · ")
+        val stats =
+            if (area == null) ""
+            else
+                listOf(
+                        "${area.lifts.size} " + tr(if (area.lifts.size == 1) "mountain lift" else "mountain lifts"),
+                        SportsText.distance(area.gradedKm * 1000) + " " + tr(if (bike) "of trails" else "of runs"),
+                    )
+                    .joinToString(" · ")
         SportsHeaderBar(
             title = info.shortName,
             subtitle = stats,
@@ -315,9 +323,7 @@ internal fun AreaScreen(
         )
         if (area != null || c.pisteMap.isNotEmpty()) {
             FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -335,7 +341,8 @@ internal fun AreaScreen(
                         glyphPath = SportsGlyphs.Map,
                         onClick = {
                             val m = c.pisteMapToShow()
-                            if (m != null && m.first.placed) viewing = m else onLink(m?.first?.url ?: c.pisteMap.first())
+                            if (m != null && m.first.placed) viewing = m
+                            else onLink(m?.first?.url ?: c.pisteMap.first())
                         },
                         primary = false,
                     )
@@ -363,11 +370,12 @@ private fun AreaContent(c: SportsController, area: Area, onDirections: (Endpoint
         }
     }
 
-    val tabSegments = listOf(
-        SportsSegment(AreaTab.RUNS, tr(if (sport == Sport.SKI) "Runs" else "Trails") + " ${area.tracks.size}"),
-        SportsSegment(AreaTab.LIFTS, tr("Lifts") + " ${area.lifts.size}"),
-        SportsSegment(AreaTab.PLACES, tr("Places") + " ${area.spots.size}"),
-    )
+    val tabSegments =
+        listOf(
+            SportsSegment(AreaTab.RUNS, tr(if (sport == Sport.SKI) "Runs" else "Trails") + " ${area.tracks.size}"),
+            SportsSegment(AreaTab.LIFTS, tr("Lifts") + " ${area.lifts.size}"),
+            SportsSegment(AreaTab.PLACES, tr("Places") + " ${area.spots.size}"),
+        )
     SportsSegmentedBar(
         segments = tabSegments,
         selectedValue = c.tab,
@@ -395,16 +403,27 @@ private fun AreaContent(c: SportsController, area: Area, onDirections: (Endpoint
         }
     }
 
-    val shown = remember(area, c.tab, c.grades, c.inQuery, c.roads) {
-        val q = SportsText.fold(c.inQuery).split(' ').filter { it.isNotEmpty() }
-        when (c.tab) {
-            AreaTab.RUNS -> filterTracks(area, c.grades, c.inQuery, c.roads)
-            AreaTab.LIFTS -> area.lifts.indices.filter { i -> val n = SportsText.fold(area.lifts[i].name); q.all { it in n } }
-                .sortedBy { SportsText.fold(area.lifts[it].name.ifEmpty { "~" }) }
-            AreaTab.PLACES -> area.spots.indices.filter { i -> val n = SportsText.fold(area.spots[i].name); q.all { it in n } }
-                .sortedBy { SportsText.fold(area.spots[it].name.ifEmpty { "~" }) }
+    val shown =
+        remember(area, c.tab, c.grades, c.inQuery, c.roads) {
+            val q = SportsText.fold(c.inQuery).split(' ').filter { it.isNotEmpty() }
+            when (c.tab) {
+                AreaTab.RUNS -> filterTracks(area, c.grades, c.inQuery, c.roads)
+                AreaTab.LIFTS ->
+                    area.lifts.indices
+                        .filter { i ->
+                            val n = SportsText.fold(area.lifts[i].name)
+                            q.all { it in n }
+                        }
+                        .sortedBy { SportsText.fold(area.lifts[it].name.ifEmpty { "~" }) }
+                AreaTab.PLACES ->
+                    area.spots.indices
+                        .filter { i ->
+                            val n = SportsText.fold(area.spots[i].name)
+                            q.all { it in n }
+                        }
+                        .sortedBy { SportsText.fold(area.spots[it].name.ifEmpty { "~" }) }
+            }
         }
-    }
 
     var lastPicked by remember { mutableStateOf(c.picked) }
     if (c.picked != null) lastPicked = c.picked
@@ -433,11 +452,11 @@ private fun AreaContent(c: SportsController, area: Area, onDirections: (Endpoint
                 if (sport == Sport.BIKE) {
                     item(key = "roads-toggle") {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .toggleable(value = c.roads, role = Role.Switch, onValueChange = { c.roads = it })
-                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .toggleable(value = c.roads, role = Role.Switch, onValueChange = { c.roads = it })
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -457,26 +476,29 @@ private fun AreaContent(c: SportsController, area: Area, onDirections: (Endpoint
                 items(shown, key = { "t$it" }) { i ->
                     val t = area.tracks[i]
                     val drop = descentM(t)
-                    val sub = listOfNotNull(
-                        tr(SportsText.gradeName(sport, t.grade)),
-                        SportsText.distance(t.line.lengthM()),
-                        drop?.takeIf { it >= 10 }?.let { "↓ ${it.roundToInt()} m" },
-                    ).joinToString(" · ")
+                    val sub =
+                        listOfNotNull(
+                                tr(SportsText.gradeName(sport, t.grade)),
+                                SportsText.distance(t.line.lengthM()),
+                                drop?.takeIf { it >= 10 }?.let { "↓ ${it.roundToInt()} m" },
+                            )
+                            .joinToString(" · ")
                     val selectedRow = c.picked == Pick(PickType.TRACK, i)
-                    val bg by animateColorAsState(
-                        targetValue = if (selectedRow) palette.optionSelectedBg else Color.Transparent,
-                        animationSpec = SantiagoMotion.easeTween(160, reduced),
-                        label = "trackRowBg",
-                    )
+                    val bg by
+                        animateColorAsState(
+                            targetValue = if (selectedRow) palette.optionSelectedBg else Color.Transparent,
+                            animationSpec = SantiagoMotion.easeTween(160, reduced),
+                            label = "trackRowBg",
+                        )
                     Column(Modifier.fillMaxWidth()) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 52.dp)
-                                .background(bg)
-                                .clickable(role = Role.Button) { c.pick(Pick(PickType.TRACK, i)) }
-                                .semantics { selected = selectedRow }
-                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .defaultMinSize(minHeight = 52.dp)
+                                    .background(bg)
+                                    .clickable(role = Role.Button) { c.pick(Pick(PickType.TRACK, i)) }
+                                    .semantics { selected = selectedRow }
+                                    .padding(horizontal = 16.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -502,28 +524,33 @@ private fun AreaContent(c: SportsController, area: Area, onDirections: (Endpoint
                     val l = area.lifts[i]
                     val ride = if (l.seconds > 0) l.seconds.toDouble() else l.line.lengthM() / 4.5
                     val closed = c.liftStatusOn && c.status?.open?.getOrNull(i) == false
-                    val busy = if (c.liftStatusOn && c.status != null && sport == Sport.SKI) liftBusyLine(area, i, c.status) else null
-                    val sub = listOfNotNull(
-                        tr(SportsText.liftKind(l.kind)),
-                        SportsText.distance(l.line.lengthM()),
-                        trDuration(ride),
-                        if (l.unconfirmed) tr("Bikes: check with the operator") else null,
-                    ).joinToString(" · ")
+                    val busy =
+                        if (c.liftStatusOn && c.status != null && sport == Sport.SKI) liftBusyLine(area, i, c.status)
+                        else null
+                    val sub =
+                        listOfNotNull(
+                                tr(SportsText.liftKind(l.kind)),
+                                SportsText.distance(l.line.lengthM()),
+                                trDuration(ride),
+                                if (l.unconfirmed) tr("Bikes: check with the operator") else null,
+                            )
+                            .joinToString(" · ")
                     val selectedRow = c.picked == Pick(PickType.LIFT, i)
-                    val bg by animateColorAsState(
-                        targetValue = if (selectedRow) palette.optionSelectedBg else Color.Transparent,
-                        animationSpec = SantiagoMotion.easeTween(160, reduced),
-                        label = "liftRowBg",
-                    )
+                    val bg by
+                        animateColorAsState(
+                            targetValue = if (selectedRow) palette.optionSelectedBg else Color.Transparent,
+                            animationSpec = SantiagoMotion.easeTween(160, reduced),
+                            label = "liftRowBg",
+                        )
                     Column(Modifier.fillMaxWidth()) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 52.dp)
-                                .background(bg)
-                                .clickable(role = Role.Button) { c.pick(Pick(PickType.LIFT, i)) }
-                                .semantics { selected = selectedRow }
-                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .defaultMinSize(minHeight = 52.dp)
+                                    .background(bg)
+                                    .clickable(role = Role.Button) { c.pick(Pick(PickType.LIFT, i)) }
+                                    .semantics { selected = selectedRow }
+                                    .padding(horizontal = 16.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -548,20 +575,21 @@ private fun AreaContent(c: SportsController, area: Area, onDirections: (Endpoint
                 items(shown, key = { "s$it" }) { i ->
                     val s = area.spots[i]
                     val selectedRow = c.picked == Pick(PickType.SPOT, i)
-                    val bg by animateColorAsState(
-                        targetValue = if (selectedRow) palette.optionSelectedBg else Color.Transparent,
-                        animationSpec = SantiagoMotion.easeTween(160, reduced),
-                        label = "spotRowBg",
-                    )
+                    val bg by
+                        animateColorAsState(
+                            targetValue = if (selectedRow) palette.optionSelectedBg else Color.Transparent,
+                            animationSpec = SantiagoMotion.easeTween(160, reduced),
+                            label = "spotRowBg",
+                        )
                     Column(Modifier.fillMaxWidth()) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 52.dp)
-                                .background(bg)
-                                .clickable(role = Role.Button) { c.pick(Pick(PickType.SPOT, i)) }
-                                .semantics { selected = selectedRow }
-                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .defaultMinSize(minHeight = 52.dp)
+                                    .background(bg)
+                                    .clickable(role = Role.Button) { c.pick(Pick(PickType.SPOT, i)) }
+                                    .semantics { selected = selectedRow }
+                                    .padding(horizontal = 16.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -607,9 +635,13 @@ private fun LiftStatusRow(c: SportsController) {
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .toggleable(value = c.liftStatusOn, role = Role.Switch, onValueChange = { c.setLiftStatus(it) }),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .toggleable(
+                            value = c.liftStatusOn,
+                            role = Role.Switch,
+                            onValueChange = { c.setLiftStatus(it) },
+                        ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -623,7 +655,10 @@ private fun LiftStatusRow(c: SportsController) {
                         color = palette.barText,
                     )
                     Text(
-                        text = tr("Which lifts are open, from infosnow via LiftRadar. Waits are our estimate: no resort publishes its queues."),
+                        text =
+                            tr(
+                                "Which lifts are open, from infosnow via LiftRadar. Waits are our estimate: no resort publishes its queues.",
+                            ),
                         fontSize = 12.5.sp,
                         lineHeight = 17.sp,
                         color = palette.barSecondary,
@@ -673,47 +708,56 @@ private fun SelectionCard(c: SportsController, area: Area, p: Pick, onDirections
     val palette = rememberSportsPalette()
     val dark = palette.isDark
     val sport = c.sport
-    val details = when (p.type) {
-        PickType.TRACK -> area.tracks.getOrNull(p.index)?.let { t ->
-            val drop = descentM(t)
-            Triple(
-                t.label.ifEmpty { tr(SportsText.gradeName(sport, t.grade)) },
-                listOfNotNull(
-                    tr(SportsText.gradeName(sport, t.grade)) + " · " + tr(SportsText.gradeHint(sport, t.grade)),
-                    SportsText.distance(t.line.lengthM()),
-                    drop?.takeIf { it >= 10 }?.let { "↓ ${it.roundToInt()} m" },
-                ).joinToString(" · "),
-                SportsColors.grade(sport, t.grade, dark) to dotStyleForTrack(sport, t.grade),
-            )
-        }
-        PickType.LIFT -> area.lifts.getOrNull(p.index)?.let { l ->
-            val closed = c.liftStatusOn && c.status?.open?.getOrNull(p.index) == false
-            val busy = if (c.liftStatusOn && sport == Sport.SKI && c.status != null) "\n" + liftBusyLine(area, p.index, c.status) else ""
-            Triple(
-                l.name.ifEmpty { tr(SportsText.liftKind(l.kind)) },
-                listOfNotNull(
-                    tr(SportsText.liftKind(l.kind)),
-                    SportsText.distance(l.line.lengthM()),
-                    if (l.unconfirmed) tr("Bikes: check with the operator") else null,
-                ).joinToString(" · ") + busy,
-                (if (closed) SportsColors.ROUTE_OTHER else SportsColors.lift(dark)) to SportsDotStyle.LIFT,
-            )
-        }
-        PickType.SPOT -> area.spots.getOrNull(p.index)?.let { s ->
-            Triple(
-                s.name.ifEmpty { tr(SportsText.spotKind(s.kind)) },
-                tr(SportsText.spotKind(s.kind)),
-                (if (SportsText.isBikeService(s.kind)) "#0f8b8d" else "#FF7241") to SportsDotStyle.CIRCLE,
-            )
-        }
-    } ?: return
+    val details =
+        when (p.type) {
+            PickType.TRACK ->
+                area.tracks.getOrNull(p.index)?.let { t ->
+                    val drop = descentM(t)
+                    Triple(
+                        t.label.ifEmpty { tr(SportsText.gradeName(sport, t.grade)) },
+                        listOfNotNull(
+                                tr(SportsText.gradeName(sport, t.grade)) +
+                                    " · " +
+                                    tr(SportsText.gradeHint(sport, t.grade)),
+                                SportsText.distance(t.line.lengthM()),
+                                drop?.takeIf { it >= 10 }?.let { "↓ ${it.roundToInt()} m" },
+                            )
+                            .joinToString(" · "),
+                        SportsColors.grade(sport, t.grade, dark) to dotStyleForTrack(sport, t.grade),
+                    )
+                }
+            PickType.LIFT ->
+                area.lifts.getOrNull(p.index)?.let { l ->
+                    val closed = c.liftStatusOn && c.status?.open?.getOrNull(p.index) == false
+                    val busy =
+                        if (c.liftStatusOn && sport == Sport.SKI && c.status != null)
+                            "\n" + liftBusyLine(area, p.index, c.status)
+                        else ""
+                    Triple(
+                        l.name.ifEmpty { tr(SportsText.liftKind(l.kind)) },
+                        listOfNotNull(
+                                tr(SportsText.liftKind(l.kind)),
+                                SportsText.distance(l.line.lengthM()),
+                                if (l.unconfirmed) tr("Bikes: check with the operator") else null,
+                            )
+                            .joinToString(" · ") + busy,
+                        (if (closed) SportsColors.ROUTE_OTHER else SportsColors.lift(dark)) to SportsDotStyle.LIFT,
+                    )
+                }
+            PickType.SPOT ->
+                area.spots.getOrNull(p.index)?.let { s ->
+                    Triple(
+                        s.name.ifEmpty { tr(SportsText.spotKind(s.kind)) },
+                        tr(SportsText.spotKind(s.kind)),
+                        (if (SportsText.isBikeService(s.kind)) "#0f8b8d" else "#FF7241") to SportsDotStyle.CIRCLE,
+                    )
+                }
+        } ?: return
     val (title, sub, dotSpec) = details
 
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .testTag("sports-selection-card"),
+        modifier =
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).testTag("sports-selection-card"),
         shape = RoundedCornerShape(16.dp),
         color = palette.cardBg,
         border = BorderStroke(0.5.dp, palette.hair),
@@ -791,14 +835,16 @@ internal fun RouteScreen(
     var lastPicking by remember { mutableStateOf(c.picking) }
     if (c.picking != null) lastPicking = c.picking
 
-    val routeHeading = c.end?.let { if (it.you) tr(it.title) else it.title }
-        ?: tr(if (sport == Sport.SKI) "Way on skis" else "Way by bike")
-    val routeSubtitle = if (c.end != null && c.start != null) {
-        val fromName = if (c.start!!.you) tr(c.start!!.title) else c.start!!.title
-        "${tr("from")} $fromName"
-    } else {
-        (c.routedIn ?: c.open)?.shortName.orEmpty()
-    }
+    val routeHeading =
+        c.end?.let { if (it.you) tr(it.title) else it.title }
+            ?: tr(if (sport == Sport.SKI) "Way on skis" else "Way by bike")
+    val routeSubtitle =
+        if (c.end != null && c.start != null) {
+            val fromName = if (c.start!!.you) tr(c.start!!.title) else c.start!!.title
+            "${tr("from")} $fromName"
+        } else {
+            (c.routedIn ?: c.open)?.shortName.orEmpty()
+        }
 
     Column(modifier) {
         SportsHeaderBar(
@@ -826,17 +872,21 @@ internal fun RouteScreen(
                     val side = lastPicking
                     if (side != null) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 6.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(palette.bannerBg)
-                                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(palette.bannerBg)
+                                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = tr(if (side == Side.START) "Tap the map to set the start." else "Tap the map to set the end."),
+                                text =
+                                    tr(
+                                        if (side == Side.START) "Tap the map to set the start."
+                                        else "Tap the map to set the end.",
+                                    ),
                                 modifier = Modifier.weight(1f),
                                 fontSize = 13.5.sp,
                                 lineHeight = 18.sp,
@@ -958,11 +1008,11 @@ private fun EndpointRow(c: SportsController, side: Side, onChoose: () -> Unit) {
     val picking = c.picking == side
     val fontScale = LocalDensity.current.fontScale
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-            .clickable(role = Role.Button, onClick = onChoose)
-            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .clickable(role = Role.Button, onClick = onChoose)
+                .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SportsEndpointMarker(isStart = side == Side.START)
@@ -975,7 +1025,9 @@ private fun EndpointRow(c: SportsController, side: Side, onChoose: () -> Unit) {
                 color = palette.barSecondary,
             )
             Text(
-                text = if (picking) tr("Tap the map…") else e?.let { if (it.you) tr(it.title) else it.title } ?: tr("Not set"),
+                text =
+                    if (picking) tr("Tap the map…")
+                    else e?.let { if (it.you) tr(it.title) else it.title } ?: tr("Not set"),
                 fontSize = 15.sp,
                 lineHeight = 20.sp,
                 fontWeight = FontWeight.Medium,
@@ -1020,8 +1072,8 @@ private fun EndpointRow(c: SportsController, side: Side, onChoose: () -> Unit) {
 }
 
 /**
- * Web `.ski-options` / `.mtb-options` responsive grid of route cards: dot + bold duration on top,
- * kind + lifts below, animated `1.5dp` `--user-blue` border and tinted background when chosen.
+ * Web `.ski-options` / `.mtb-options` responsive grid of route cards: dot + bold duration on top, kind + lifts below,
+ * animated `1.5dp` `--user-blue` border and tinted background when chosen.
  */
 @Composable
 private fun RouteOptionsGrid(
@@ -1033,11 +1085,12 @@ private fun RouteOptionsGrid(
 ) {
     val fontScale = maxOf(LocalConfiguration.current.fontScale, LocalDensity.current.fontScale)
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val cols = when {
-            fontScale >= 1.35f || maxWidth < 290.dp -> 1
-            options.size <= 2 || maxWidth < 340.dp -> minOf(options.size, 2)
-            else -> minOf(options.size, 3)
-        }
+        val cols =
+            when {
+                fontScale >= 1.35f || maxWidth < 290.dp -> 1
+                options.size <= 2 || maxWidth < 340.dp -> minOf(options.size, 2)
+                else -> minOf(options.size, 3)
+            }
         val rows = options.indices.chunked(cols)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (rowIndices in rows) {
@@ -1074,53 +1127,60 @@ private fun RouteOptionCard(
     val palette = rememberSportsPalette()
     val reduced = isReducedMotion
     val interaction = remember { MutableInteractionSource() }
-    val scale by animateFloatAsState(
-        targetValue = rememberPressScale(interaction, 0.97f),
-        animationSpec = SantiagoMotion.springTween(180, reduced),
-        label = "routeCardScale",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (isSelected) palette.userBlue else palette.hair,
-        animationSpec = SantiagoMotion.easeTween(180, reduced),
-        label = "routeCardBorder",
-    )
-    val bgColor by animateColorAsState(
-        targetValue = if (isSelected) palette.optionSelectedBg else Color.Transparent,
-        animationSpec = SantiagoMotion.easeTween(180, reduced),
-        label = "routeCardBg",
-    )
-    val (dotHex, dotStyle) = remember(sport, route, palette.isDark) {
-        routeDotSpec(sport, route, palette.isDark)
-    }
+    val scale by
+        animateFloatAsState(
+            targetValue = rememberPressScale(interaction, 0.97f),
+            animationSpec = SantiagoMotion.springTween(180, reduced),
+            label = "routeCardScale",
+        )
+    val borderColor by
+        animateColorAsState(
+            targetValue = if (isSelected) palette.userBlue else palette.hair,
+            animationSpec = SantiagoMotion.easeTween(180, reduced),
+            label = "routeCardBorder",
+        )
+    val bgColor by
+        animateColorAsState(
+            targetValue = if (isSelected) palette.optionSelectedBg else Color.Transparent,
+            animationSpec = SantiagoMotion.easeTween(180, reduced),
+            label = "routeCardBg",
+        )
+    val (dotHex, dotStyle) =
+        remember(sport, route, palette.isDark) {
+            routeDotSpec(sport, route, palette.isDark)
+        }
     val hasTracks = route.legs.any { it.kind == LegKind.TRACK }
-    val kindLabel = if (sport == Sport.BIKE && hasTracks && route.hardest > 0) {
-        tr("Up to S{1}").replace("{1}", route.hardest.toString())
-    } else {
-        tr(routeKindKey(sport, route))
-    }
+    val kindLabel =
+        if (sport == Sport.BIKE && hasTracks && route.hardest > 0) {
+            tr("Up to S{1}").replace("{1}", route.hardest.toString())
+        } else {
+            tr(routeKindKey(sport, route))
+        }
     val lifts = route.liftCount
-    val kindSubtitle = if (lifts > 0 && hasTracks) {
-        "$kindLabel · $lifts ${tr(if (lifts == 1) "mountain lift" else "mountain lifts")}"
-    } else {
-        kindLabel
-    }
+    val kindSubtitle =
+        if (lifts > 0 && hasTracks) {
+            "$kindLabel · $lifts ${tr(if (lifts == 1) "mountain lift" else "mountain lifts")}"
+        } else {
+            kindLabel
+        }
     val durationText = trDuration(route.s)
 
     Column(
-        modifier = modifier
-            .scale(scale)
-            .heightIn(min = 58.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(bgColor)
-            .border(1.5.dp, borderColor, RoundedCornerShape(14.dp))
-            .clickable(
-                role = Role.RadioButton,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .semantics(mergeDescendants = true) { selected = isSelected }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+        modifier =
+            modifier
+                .scale(scale)
+                .heightIn(min = 58.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(bgColor)
+                .border(1.5.dp, borderColor, RoundedCornerShape(14.dp))
+                .clickable(
+                    role = Role.RadioButton,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .semantics(mergeDescendants = true) { selected = isSelected }
+                .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
     ) {
         Row(
@@ -1200,7 +1260,9 @@ private fun SpeedSegmentedRow(c: SportsController) {
                     add(SportsSegment(-1, lbl, "$lbl, ${kmhText(mine)}"))
                 }
             }
-            val active = if (mineOn) -1 else SkiRouter.SPEEDS.indices.minByOrNull { kotlin.math.abs(SkiRouter.SPEEDS[it] - c.skiKmh) } ?: 1
+            val active =
+                if (mineOn) -1
+                else SkiRouter.SPEEDS.indices.minByOrNull { kotlin.math.abs(SkiRouter.SPEEDS[it] - c.skiKmh) } ?: 1
             SportsSegmentedBar(
                 segments = segments,
                 selectedValue = active,
@@ -1224,7 +1286,9 @@ private fun SpeedSegmentedRow(c: SportsController) {
                     add(SportsSegment(i, lbl, "$lbl, ${kmhText(p.kmh)} · ${p.climb.roundToInt()} m/h"))
                 }
                 if (mine != null) {
-                    val (kmh, climb) = c.bikeSpeedInUse.takeIf { mineOn } ?: (mine to (c.speed?.climb ?: mine * MtbRouter.CLIMB_PER_KMH))
+                    val (kmh, climb) =
+                        c.bikeSpeedInUse.takeIf { mineOn }
+                            ?: (mine to (c.speed?.climb ?: mine * MtbRouter.CLIMB_PER_KMH))
                     val lbl = tr("Mine")
                     add(SportsSegment(-1, lbl, "$lbl, ${kmhText(kmh)} · ${climb.roundToInt()} m/h"))
                 }
@@ -1262,10 +1326,10 @@ private fun MeasureRow(c: SportsController) {
         color = palette.cardBg,
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .toggleable(value = sp.tracking, role = Role.Switch, onValueChange = { sp.setTracking(it) })
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .toggleable(value = sp.tracking, role = Role.Switch, onValueChange = { sp.setTracking(it) })
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1279,10 +1343,12 @@ private fun MeasureRow(c: SportsController) {
                     color = palette.barText,
                 )
                 Text(
-                    text = tr(
-                        if (!sp.tracking) "From this device’s location, kept on it: a sum per day and kind of run, no track. “Mine” comes once you have skied or ridden enough."
-                        else "Measuring. “Mine” comes after about 10 minutes on the move.",
-                    ),
+                    text =
+                        tr(
+                            if (!sp.tracking)
+                                "From this device’s location, kept on it: a sum per day and kind of run, no track. “Mine” comes once you have skied or ridden enough."
+                            else "Measuring. “Mine” comes after about 10 minutes on the move.",
+                        ),
                     fontSize = 12.5.sp,
                     lineHeight = 17.sp,
                     color = palette.barSecondary,
@@ -1307,22 +1373,23 @@ private fun StepsDisclosure(
     val legs = remember(route) { routeVisibleLegs(route) }
     val countLabel = tr(if (legs.size == 1) "{1} step" else "{1} steps").replace("{1}", legs.size.toString())
     val stateLabel = tr(if (open) "Expanded" else "Collapsed")
-    val chevronAngle by animateFloatAsState(
-        targetValue = if (open) 90f else 0f,
-        animationSpec = SantiagoMotion.springTween(220, reduced),
-        label = "stepsChevron",
-    )
+    val chevronAngle by
+        animateFloatAsState(
+            targetValue = if (open) 90f else 0f,
+            animationSpec = SantiagoMotion.springTween(220, reduced),
+            label = "stepsChevron",
+        )
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 44.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(role = Role.Button, onClick = onToggle)
-                .semantics { stateDescription = stateLabel }
-                .testTag("sports-steps-toggle")
-                .padding(vertical = 8.dp),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(role = Role.Button, onClick = onToggle)
+                    .semantics { stateDescription = stateLabel }
+                    .testTag("sports-steps-toggle")
+                    .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -1347,10 +1414,13 @@ private fun StepsDisclosure(
                     StepRow(sport, leg)
                 }
                 Text(
-                    text = tr(
-                        if (sport == Sport.SKI) "Times are at your speed on an easy run; harder runs are slower, lifts count a wait."
-                        else "Times are at your speed and climbing rate; steeper trails are slower, lifts count 4 minutes to load the bike.",
-                    ) + if (liftStatusOn) " " + tr("Closed lifts are left out; waits are estimates.") else "",
+                    text =
+                        tr(
+                            if (sport == Sport.SKI)
+                                "Times are at your speed on an easy run; harder runs are slower, lifts count a wait."
+                            else
+                                "Times are at your speed and climbing rate; steeper trails are slower, lifts count 4 minutes to load the bike.",
+                        ) + if (liftStatusOn) " " + tr("Closed lifts are left out; waits are estimates.") else "",
                     modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
                     fontSize = 12.5.sp,
                     lineHeight = 17.sp,
@@ -1366,24 +1436,27 @@ private fun StepRow(sport: Sport, leg: Leg) {
     val palette = rememberSportsPalette()
     val dark = palette.isDark
     val fontScale = LocalDensity.current.fontScale
-    val (dotHex, dotStyle) = when (leg.kind) {
-        LegKind.TRACK -> SportsColors.grade(sport, leg.grade, dark) to dotStyleForTrack(sport, leg.grade)
-        LegKind.LIFT -> SportsColors.lift(dark) to SportsDotStyle.LIFT
-        LegKind.WALK -> SportsColors.other() to SportsDotStyle.WALK
-    }
-    val kindName = when (leg.kind) {
-        LegKind.LIFT -> tr(SportsText.liftKind(leg.what.orEmpty()))
-        LegKind.WALK -> tr(if (sport == Sport.BIKE) "Push the bike" else "Walk or sidestep")
-        LegKind.TRACK -> tr(SportsText.gradeName(sport, leg.grade))
-    }
+    val (dotHex, dotStyle) =
+        when (leg.kind) {
+            LegKind.TRACK -> SportsColors.grade(sport, leg.grade, dark) to dotStyleForTrack(sport, leg.grade)
+            LegKind.LIFT -> SportsColors.lift(dark) to SportsDotStyle.LIFT
+            LegKind.WALK -> SportsColors.other() to SportsDotStyle.WALK
+        }
+    val kindName =
+        when (leg.kind) {
+            LegKind.LIFT -> tr(SportsText.liftKind(leg.what.orEmpty()))
+            LegKind.WALK -> tr(if (sport == Sport.BIKE) "Push the bike" else "Walk or sidestep")
+            LegKind.TRACK -> tr(SportsText.gradeName(sport, leg.grade))
+        }
     val primary = leg.name.ifEmpty { kindName }
     val secondary = if (leg.name.isNotEmpty() && leg.kind != LegKind.WALK) kindName else ""
     val dur = trDuration(leg.s)
-    val trailing = if (sport == Sport.BIKE && leg.kind == LegKind.TRACK && leg.up >= 10) {
-        "↑ ${leg.up.roundToInt()} m · $dur"
-    } else {
-        dur
-    }
+    val trailing =
+        if (sport == Sport.BIKE && leg.kind == LegKind.TRACK && leg.up >= 10) {
+            "↑ ${leg.up.roundToInt()} m · $dur"
+        } else {
+            dur
+        }
 
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
@@ -1430,12 +1503,23 @@ private fun PlacePicker(c: SportsController, side: Side, onDismiss: () -> Unit) 
     val palette = rememberSportsPalette()
     val dark = palette.isDark
     var q by remember { mutableStateOf("") }
-    val hits = remember(area, q) {
-        if (q.isBlank()) {
-            (area.spots.indices.filter { area.spots[it].name.isNotEmpty() }.take(30).map { Hit(Pick(PickType.SPOT, it), area.spots[it].name, SportsText.spotKind(area.spots[it].kind)) } +
-                area.lifts.indices.filter { area.lifts[it].name.isNotEmpty() }.take(30).map { Hit(Pick(PickType.LIFT, it), area.lifts[it].name, SportsText.liftKind(area.lifts[it].kind)) })
-        } else searchArea(area, q)
-    }
+    val hits =
+        remember(area, q) {
+            if (q.isBlank()) {
+                (area.spots.indices
+                    .filter { area.spots[it].name.isNotEmpty() }
+                    .take(30)
+                    .map {
+                        Hit(Pick(PickType.SPOT, it), area.spots[it].name, SportsText.spotKind(area.spots[it].kind))
+                    } +
+                    area.lifts.indices
+                        .filter { area.lifts[it].name.isNotEmpty() }
+                        .take(30)
+                        .map {
+                            Hit(Pick(PickType.LIFT, it), area.lifts[it].name, SportsText.liftKind(area.lifts[it].kind))
+                        })
+            } else searchArea(area, q)
+        }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = palette.sheetBg,
@@ -1451,25 +1535,30 @@ private fun PlacePicker(c: SportsController, side: Side, onDismiss: () -> Unit) 
                 SearchField(q, { q = it }, tr("Search by name"))
                 LazyColumn(Modifier.heightIn(max = 320.dp)) {
                     items(hits, key = { "${it.pick.type}${it.pick.index}" }) { h ->
-                        val (hex, style) = when (h.pick.type) {
-                            PickType.TRACK -> area.tracks.getOrNull(h.pick.index)?.let {
-                                SportsColors.grade(area.sport, it.grade, dark) to dotStyleForTrack(area.sport, it.grade)
-                            } ?: (SportsColors.other() to SportsDotStyle.CIRCLE)
-                            PickType.LIFT -> SportsColors.lift(dark) to SportsDotStyle.LIFT
-                            PickType.SPOT -> area.spots.getOrNull(h.pick.index)?.let {
-                                (if (SportsText.isBikeService(it.kind)) "#0f8b8d" else "#FF7241") to SportsDotStyle.CIRCLE
-                            } ?: ("#FF7241" to SportsDotStyle.CIRCLE)
-                        }
+                        val (hex, style) =
+                            when (h.pick.type) {
+                                PickType.TRACK ->
+                                    area.tracks.getOrNull(h.pick.index)?.let {
+                                        SportsColors.grade(area.sport, it.grade, dark) to
+                                            dotStyleForTrack(area.sport, it.grade)
+                                    } ?: (SportsColors.other() to SportsDotStyle.CIRCLE)
+                                PickType.LIFT -> SportsColors.lift(dark) to SportsDotStyle.LIFT
+                                PickType.SPOT ->
+                                    area.spots.getOrNull(h.pick.index)?.let {
+                                        (if (SportsText.isBikeService(it.kind)) "#0f8b8d" else "#FF7241") to
+                                            SportsDotStyle.CIRCLE
+                                    } ?: ("#FF7241" to SportsDotStyle.CIRCLE)
+                            }
                         Column(Modifier.fillMaxWidth()) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .clickable(role = Role.Button) {
-                                        c.setEndpoint(side, c.endpoint(h.pick, side == Side.START))
-                                        onDismiss()
-                                    }
-                                    .padding(vertical = 8.dp),
+                                modifier =
+                                    Modifier.fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clickable(role = Role.Button) {
+                                            c.setEndpoint(side, c.endpoint(h.pick, side == Side.START))
+                                            onDismiss()
+                                        }
+                                        .padding(vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {

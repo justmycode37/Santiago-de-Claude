@@ -5,7 +5,8 @@ struct AcknowledgementsScreen: View {
     var body: some View {
         GroupedList {
             Section("Data and photos") { ForEach(Acknowledgement.data, content: row) }
-            Section { ForEach(Acknowledgement.software, content: row) } header: { Text("Software and models") } footer: {
+            Section { ForEach(Acknowledgement.software, content: row) } header: { Text("Software and models")
+            } footer: {
                 Text("The texts and pictures of events belong to their organisers, piste maps to the ski areas.")
             }
         }
@@ -49,10 +50,17 @@ struct AcknowledgementScreen: View {
                                     Text(verbatim: p.title).foregroundStyle(.primary)
                                     Text(verbatim: p.author).font(.subheadline).foregroundStyle(.secondary)
                                 }
-                                .multilineTextAlignment(.leading).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                                .multilineTextAlignment(.leading).frame(
+                                    maxWidth: .infinity,
+                                    minHeight: 44,
+                                    alignment: .leading
+                                ).contentShape(Rectangle())
                             }
                             if let terms = p.terms {
-                                Link(destination: terms) { Text(verbatim: p.licence).font(.subheadline).frame(minHeight: 44).contentShape(Rectangle()) }
+                                Link(destination: terms) {
+                                    Text(verbatim: p.licence).font(.subheadline).frame(minHeight: 44)
+                                        .contentShape(Rectangle())
+                                }
                             } else { Text(verbatim: p.licence).font(.subheadline).foregroundStyle(.secondary) }
                         }
                         .buttonStyle(.borderless)

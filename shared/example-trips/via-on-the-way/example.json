@@ -190,20 +190,6 @@
       ]
     }
   },
-  "differs": [
-    {
-      "app": "android",
-      "at": "opened.steps.5.lasts",
-      "shows": "< 1 min",
-      "known": "android-under-a-minute"
-    },
-    {
-      "app": "android",
-      "at": "opened.steps.2.leave.via",
-      "shows": null,
-      "known": "android-no-via"
-    }
-  ],
   "own": {
     "android": {
       "trips.0.gap": "≥ 5 min",

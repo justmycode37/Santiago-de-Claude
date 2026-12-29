@@ -8,9 +8,9 @@ import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
- * The composite shader's maths on the CPU, line for line, so its legibility and shape can be checked without a GPU:
- * the lens and the glass where content stands. The light zone at the edge is not mirrored here.
- * Colours are linear light unless a name says sRGB.
+ * The composite shader's maths on the CPU, line for line, so its legibility and shape can be checked without a GPU: the
+ * lens and the glass where content stands. The light zone at the edge is not mirrored here. Colours are linear light
+ * unless a name says sRGB.
  */
 internal object GlassOptics {
     const val LR = 0.2126f
@@ -58,11 +58,14 @@ internal object GlassOptics {
         val qy = abs(py) - by + r
         if (qx > 0f && qy > 0f) {
             val l = sqrt(qx * qx + qy * qy)
-            n[0] = qx / l * sx; n[1] = qy / l * sy
+            n[0] = qx / l * sx
+            n[1] = qy / l * sy
         } else if (qx > qy) {
-            n[0] = sx; n[1] = 0f
+            n[0] = sx
+            n[1] = 0f
         } else {
-            n[0] = 0f; n[1] = sy
+            n[0] = 0f
+            n[1] = sy
         }
         val mx = max(qx, 0f)
         val my = max(qy, 0f)
@@ -73,19 +76,22 @@ internal object GlassOptics {
     fun lensRead(u: Float, bevel: Float, refraction: Float, curve: Float): Float =
         if (u < bevel) u + refraction * (1f - u / bevel).pow(curve) else u
 
-    /** The narrowest colour fringe the shader reads, in physical pixels: below, red and blue stand on the green read. */
+    /**
+     * The narrowest colour fringe the shader reads, in physical pixels: below, red and blue stand on the green read.
+     */
     const val FRINGE_FROM = 0.2f
 
     /**
-     * The bend (px) over which a fringe then grows from nothing to its full width, per unit of its share of the bend:
-     * 3 px at the designed depth of a bar. A stronger fringe comes with a steeper lens and needs the longer way.
+     * The bend (px) over which a fringe then grows from nothing to its full width, per unit of its share of the bend: 3
+     * px at the designed depth of a bar. A stronger fringe comes with a steeper lens and needs the longer way.
      */
     const val FRINGE_GROWTH = 250f
 
     /**
-     * How far the red and blue reads stand off the green one, along the edge's normal, where the lens bends by [bend] px
-     * (the shader's `spread`). It has no step: one would throw those reads back and show the same map line twice. While it
-     * grows it steepens the lens by [FRINGE_FROM] / ([FRINGE_GROWTH] * share) at most, little enough never to fold it.
+     * How far the red and blue reads stand off the green one, along the edge's normal, where the lens bends by [bend]
+     * px (the shader's `spread`). It has no step: one would throw those reads back and show the same map line twice.
+     * While it grows it steepens the lens by [FRINGE_FROM] / ([FRINGE_GROWTH] * share) at most, little enough never to
+     * fold it.
      */
     fun fringe(bend: Float, dispersion: Float): Float {
         val share = dispersion * GlassMaterial.DISPERSION_SPREAD
@@ -112,7 +118,9 @@ internal object GlassOptics {
         return m.edgeSharp * if (m.sheet) e * e else e
     }
 
-    /** The crisp share under a press ([touch]) where it was [sharp] at rest: half the way to [GlassMaterial.pressSharp]. */
+    /**
+     * The crisp share under a press ([touch]) where it was [sharp] at rest: half the way to [GlassMaterial.pressSharp].
+     */
     fun pressSharp(sharp: Float, m: GlassMaterial, touch: Float): Float = sharp + (m.pressSharp - sharp) * 0.5f * touch
 
     /** The most a press on night glass brightens a dark neighbourhood, as a share: nothing once it is toned. */
@@ -122,15 +130,17 @@ internal object GlassOptics {
     const val PRESS_DETAIL = 0.6f
 
     /**
-     * What a press ([lift] = its touch) multiplies a pixel of a night bar or pill by, ahead of the peak limit: [l0] is the
-     * pixel's luminance, [lm] its surroundings', [gain] the local toning. Always positive and rising with [l0].
+     * What a press ([lift] = its touch) multiplies a pixel of a night bar or pill by, ahead of the peak limit: [l0] is
+     * the pixel's luminance, [lm] its surroundings', [gain] the local toning. Always positive and rising with [l0].
      */
     fun pressLift(l0: Float, lm: Float, gain: Float, m: GlassMaterial, lift: Float): Float {
         val room = max(1f - lm * gain / m.lumLimit, 0f)
         return 1f + lift * (PRESS_ROOM * room * room + PRESS_DETAIL * (l0 - lm) / (l0 + lm + 1e-4f))
     }
 
-    /** The share of the press light the edge shows where the press is [touch] (night bars and pills: [lift] = [touch]). */
+    /**
+     * The share of the press light the edge shows where the press is [touch] (night bars and pills: [lift] = [touch]).
+     */
     fun edgePress(touch: Float, lift: Float): Float = touch + lift * (1f - touch)
 
     /**
@@ -147,10 +157,18 @@ internal object GlassOptics {
     /**
      * The glass from the content's inset inwards (past the light zone): a backdrop pixel of linear colour [rgb] whose
      * surroundings have the linear luminance [lm]. Saturation, [high] (broad highlight and press), the local gain with
-     * the detail it gives back, the press's [lift] (night bars and pills), the pixel limit, then the glass's own colour at
-     * [sweep]. Returns sRGB into [out].
+     * the detail it gives back, the press's [lift] (night bars and pills), the pixel limit, then the glass's own colour
+     * at [sweep]. Returns sRGB into [out].
      */
-    fun interiorSrgb(rgb: FloatArray, lm: Float, m: GlassMaterial, high: Float, sweep: Float, out: FloatArray, lift: Float = 0f) {
+    fun interiorSrgb(
+        rgb: FloatArray,
+        lm: Float,
+        m: GlassMaterial,
+        high: Float,
+        sweep: Float,
+        out: FloatArray,
+        lift: Float = 0f,
+    ) {
         val l0 = luma(rgb[0], rgb[1], rgb[2])
         val c = FloatArray(3) { max(l0 + (rgb[it] - l0) * m.saturation, 0f) }
         if (!m.light) {
@@ -166,7 +184,10 @@ internal object GlassOptics {
             val back = 1f + m.detail * (1f - gain)
             val k = FloatArray(3) { max(im + (1f - toSrgb(c[it]) - im) * back, 0f) * gain * (1f - high) }
             val peak = limitGain(luma(k[0], k[1], k[2]), 1f - m.lumPeak, m.lumPeakKnee)
-            for (i in 0..2) { val raw = toSrgb(c[i]); out[i] = raw + (1f - k[i] * peak - raw) * m.tone }
+            for (i in 0..2) {
+                val raw = toSrgb(c[i])
+                out[i] = raw + (1f - k[i] * peak - raw) * m.tone
+            }
         }
         val lean = floatArrayOf(0.012f, 0.002f, -0.014f)
         for (i in 0..2) {

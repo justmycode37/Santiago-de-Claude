@@ -8,21 +8,66 @@ private const val MAX_VERTICES = 4 * 13
 
 /** Cross-sections from vehicle-3d.ts. Each pair is width from the centre and height as fractions. */
 private val tiny = doubleArrayOf(-0.5, 0.0, -0.5, 0.8, 0.0, 1.0, 0.5, 0.8, 0.5, 0.0)
-private val coarse = doubleArrayOf(
-    -0.47, 0.0, -0.5, 0.45, -0.46, 0.84, -0.28, 0.99,
-    0.28, 0.99, 0.46, 0.84, 0.5, 0.45, 0.47, 0.0,
-)
-private val fine = doubleArrayOf(
-    -0.46, 0.0, -0.5, 0.12, -0.5, 0.45, -0.47, 0.8, -0.41, 0.91, -0.27, 0.98,
-    0.0, 1.0, 0.27, 0.98, 0.41, 0.91, 0.47, 0.8, 0.5, 0.45, 0.5, 0.12, 0.46, 0.0,
-)
+private val coarse =
+    doubleArrayOf(
+        -0.47,
+        0.0,
+        -0.5,
+        0.45,
+        -0.46,
+        0.84,
+        -0.28,
+        0.99,
+        0.28,
+        0.99,
+        0.46,
+        0.84,
+        0.5,
+        0.45,
+        0.47,
+        0.0,
+    )
+private val fine =
+    doubleArrayOf(
+        -0.46,
+        0.0,
+        -0.5,
+        0.12,
+        -0.5,
+        0.45,
+        -0.47,
+        0.8,
+        -0.41,
+        0.91,
+        -0.27,
+        0.98,
+        0.0,
+        1.0,
+        0.27,
+        0.98,
+        0.41,
+        0.91,
+        0.47,
+        0.8,
+        0.5,
+        0.45,
+        0.5,
+        0.12,
+        0.46,
+        0.0,
+    )
 
 internal class VehicleFace(val indices: IntArray, val edges: IntArray, val glass: Boolean)
 
 /** Topology is shared by all coaches of a given detail and cab arrangement. */
 internal class VehicleHull(val detail: Int, val rear: Boolean, val front: Boolean) {
     val rings = 2 + (if (rear) 1 else 0) + (if (front) 1 else 0)
-    val section = when (detail) { 0 -> tiny; 1 -> coarse; else -> fine }
+    val section =
+        when (detail) {
+            0 -> tiny
+            1 -> coarse
+            else -> fine
+        }
     val stride = section.size / 2
     val faces = ArrayList<VehicleFace>()
     val edges: IntArray
@@ -36,21 +81,23 @@ internal class VehicleHull(val detail: Int, val rear: Boolean, val front: Boolea
                 val a = indices[i]
                 val b = indices[(i + 1) % indices.size]
                 val key = min(a, b) * MAX_VERTICES + max(a, b)
-                edgeIds[i] = address.getOrPut(key) {
-                    pairs.add(a)
-                    pairs.add(b)
-                    pairs.size / 2 - 1
-                }
+                edgeIds[i] =
+                    address.getOrPut(key) {
+                        pairs.add(a)
+                        pairs.add(b)
+                        pairs.size / 2 - 1
+                    }
             }
             faces.add(VehicleFace(indices, edgeIds, glass))
         }
         for (ring in 0 until rings - 1) for (i in 0 until stride - 1) {
             val a = ring * stride + i
-            val glass = when (detail) {
-                1 -> i == 1 || i == 5
-                2 -> i == 2 || i == 9
-                else -> false
-            }
+            val glass =
+                when (detail) {
+                    1 -> i == 1 || i == 5
+                    2 -> i == 2 || i == 9
+                    else -> false
+                }
             face(intArrayOf(a, a + stride, a + stride + 1, a + 1), glass)
         }
         face(IntArray(stride) { it }, false)
@@ -72,7 +119,9 @@ internal class VehicleHull(val detail: Int, val rear: Boolean, val front: Boolea
     }
 }
 
-/** Move a colour towards black (factor <= 1) or white (factor > 1), matching apps/web/src/app/live-vehicles.ts shade(). */
+/**
+ * Move a colour towards black (factor <= 1) or white (factor > 1), matching apps/web/src/app/live-vehicles.ts shade().
+ */
 internal fun shadeVehicle(rgb: Int, factor: Float): Int {
     fun channel(shift: Int): Int {
         val c = (rgb ushr shift) and 255

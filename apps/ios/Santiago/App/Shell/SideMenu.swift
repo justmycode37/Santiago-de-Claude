@@ -14,15 +14,31 @@ struct SideMenu: View {
         if menu.isActive {
             ZStack {
                 Group {
-                    Group { if isOpaque { Palette.sheet.ignoresSafeArea().modifier(MenuFade(menu: menu)) } else if !MenuPart.blur.isLeftOut { MenuBackdrop(menu: menu) } else { Color.clear } }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                        .onTapGesture { menu.close() }
-                        .accessibilityHidden(true)
-                    if !MenuPart.list.isLeftOut { SideMenuList(menu: menu, foot: foot).modifier(MenuFade(menu: menu, slides: true)) }
+                    Group {
+                        if isOpaque { Palette.sheet.ignoresSafeArea().modifier(MenuFade(menu: menu)) }
+                        else if !MenuPart.blur.isLeftOut { MenuBackdrop(menu: menu) } else { Color.clear }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture { menu.close() }
+                    .accessibilityHidden(true)
+                    if !MenuPart.list.isLeftOut { SideMenuList(menu: menu, foot: foot).modifier(MenuFade(
+                        menu: menu,
+                        slides: true
+                    )) }
                 }
                 .modifier(OnPhoto())
-                if !MenuPart.foot.isLeftOut { VStack { Spacer(minLength: 0); SideMenuFoot(menu: menu).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 } }.modifier(MenuFade(menu: menu, from: 0.5)) }
+                if !MenuPart.foot
+                    .isLeftOut
+                {
+                    VStack {
+                        Spacer(minLength: 0); SideMenuFoot(menu: menu)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 }
+                    }.modifier(MenuFade(
+                        menu: menu,
+                        from: 0.5
+                    ))
+                }
             }
             .allowsHitTesting(menu.isOpen)
             .accessibilityHidden(!menu.isOpen)
@@ -51,25 +67,44 @@ private struct SideMenuList: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 // (for VoiceOver, over the first line: a tap beside the words does it for everyone else)
-                Color.clear.frame(height: 44).padding(.top, -43).accessibilityElement().accessibilityLabel("Close").accessibilityAddTraits(.isButton).accessibilityAction { menu.close() }
+                Color.clear.frame(height: 44).padding(.top, -43).accessibilityElement().accessibilityLabel("Close")
+                    .accessibilityAddTraits(.isButton).accessibilityAction { menu.close() }
                     .accessibilityFocused($isFocused)
-                    .onChange(of: menu.isOpen, initial: true) { _, isOpen in if isOpen { Task { isFocused = true } } } // (once the menu is there for VoiceOver)
+                    .onChange(of: menu.isOpen, initial: true) { _, isOpen in
+                        if isOpen { Task { isFocused = true } }
+                    } // (once the menu is there for VoiceOver)
                 ForEach(AppPage.allCases) { p in
                     MenuRow(p.title, symbol: p.symbol, isLarge: true, menu: menu) { menu.close(); app.show(p) }
                         .accessibilityAddTraits(app.page == p ? .isSelected : [])
                 }
-                Text("More").font(.subheadline.weight(.medium)).foregroundStyle(isOnPhoto ? .primary : .secondary) // (grey is too weak over snow)
-                    .modifier(MenuWords(name: "More", menu: menu)).padding(.top, 24).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
-                MenuRow("Stations in 3D", symbol: "cube.transparent", menu: menu) { menu.close(); with(.station3D) { app.open(.stations3D) } }
-                if Self.hasCamera { MenuRow("AR camera", symbol: "camera.viewfinder", menu: menu) { menu.close(); with(.ar) { app.arContext = nil; app.showAR = true } } }
+                Text("More").font(.subheadline.weight(.medium))
+                    .foregroundStyle(isOnPhoto ? .primary : .secondary) // (grey is too weak over snow)
+                    .modifier(MenuWords(name: "More", menu: menu)).padding(.top, 24).padding(.bottom, 4)
+                    .accessibilityAddTraits(.isHeader)
+                MenuRow("Stations in 3D", symbol: "cube.transparent", menu: menu) {
+                    menu.close(); with(.station3D) { app.open(.stations3D) }
+                }
+                if Self
+                    .hasCamera
+                {
+                    MenuRow("AR camera", symbol: "camera.viewfinder", menu: menu) {
+                        menu.close(); with(.ar) { app.arContext = nil; app.showAR = true }
+                    }
+                }
                 MenuRow("Follow a train", symbol: "tram", menu: menu) { menu.close(); followATrain() }
                 MenuRow("Saved places", symbol: "star", menu: menu) { menu.close(); search.page = .saved }
                 MenuRow("Events", symbol: "calendar", menu: menu) { menu.close(); with(.events) { app.open(.events) } }
                 if let here = outdoors.mapHere { // (of the slopes you are on)
-                    MenuRow("Piste map", symbol: "map", menu: menu) { menu.close(); outdoors.open(here.map, of: here.area, openURL) }
-                        .accessibilityHint(here.map.isPicture ? Text(verbatim: "") : Text("Opens in the browser"))
+                    MenuRow("Piste map", symbol: "map", menu: menu) { menu.close(); outdoors.open(
+                        here.map,
+                        of: here.area,
+                        openURL
+                    ) }
+                    .accessibilityHint(here.map.isPicture ? Text(verbatim: "") : Text("Opens in the browser"))
                 }
-                MenuRow("Add-ons", symbol: "puzzlepiece.extension", menu: menu) { menu.close(); app.openSettings(at: .addons) }
+                MenuRow("Add-ons", symbol: "puzzlepiece.extension", menu: menu) {
+                    menu.close(); app.openSettings(at: .addons)
+                }
             }
             .padding(.horizontal, 26)
             .padding(.top, 38)
@@ -82,7 +117,10 @@ private struct SideMenuList: View {
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .softEdges()
-        .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: max(1, foot - Self.clear)) } // (what floats at the foot)
+        .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: max(
+            1,
+            foot - Self.clear
+        )) } // (what floats at the foot)
     }
 
     /// The effect goes a little beyond its bar.
@@ -91,9 +129,9 @@ private struct SideMenuList: View {
     /// (what the phone cannot do is not in the menu; the simulator shows it for the pictures)
     private static let hasCamera: Bool = {
         #if targetEnvironment(simulator)
-        true
+            true
         #else
-        AVCaptureDevice.default(for: .video) != nil
+            AVCaptureDevice.default(for: .video) != nil
         #endif
     }()
 
@@ -120,7 +158,13 @@ struct MenuRow: View {
     let action: () -> Void
     @ScaledMetric(relativeTo: .body) private var scale = 1.0
 
-    init(_ title: LocalizedStringKey, symbol: String, isLarge: Bool = false, menu: MenuState, action: @escaping () -> Void) {
+    init(
+        _ title: LocalizedStringKey,
+        symbol: String,
+        isLarge: Bool = false,
+        menu: MenuState,
+        action: @escaping () -> Void
+    ) {
         (self.title, self.symbol, self.isLarge, self.menu, self.action) = (title, symbol, isLarge, menu, action)
     }
 
@@ -128,11 +172,15 @@ struct MenuRow: View {
         Button(action: action) {
             HStack(spacing: 16) {
                 // (from a certain size on only the word grows: it needs the width)
-                Image(symbol: symbol).font(isLarge ? .title3.weight(.medium) : .body).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                Image(symbol: symbol).font(isLarge ? .title3.weight(.medium) : .body)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                     .frame(width: min(28 * scale, 42)).accessibilityHidden(true)
                 Text(title).font(isLarge ? .title3.weight(.semibold) : .body)
             }
-            .modifier(MenuWords(name: isLarge ? "page " + symbol : symbol, menu: menu)) // (the piste map has the symbol of the page Map)
+            .modifier(MenuWords(
+                name: isLarge ? "page " + symbol : symbol,
+                menu: menu
+            )) // (the piste map has the symbol of the page Map)
             .frame(maxWidth: .infinity, minHeight: (isLarge ? 50 : 44) * max(1, scale * 0.8), alignment: .leading)
             .contentShape(Rectangle())
         }
@@ -168,7 +216,12 @@ private struct SideMenuFoot: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack { newTrip.lineLimit(1).fixedSize(); Spacer(minLength: 12); tools }
-            VStack(alignment: .leading, spacing: 10) { newTrip.labelStyle(.titleOnly).lineLimit(1).minimumScaleFactor(0.5); tools } // (large text, a narrow iPhone: as large as there is room on one line)
+            VStack(alignment: .leading, spacing: 10) {
+                newTrip.labelStyle(.titleOnly).lineLimit(1)
+                    .minimumScaleFactor(
+                        0.5
+                    ); tools
+            } // (large text, a narrow iPhone: as large as there is room on one line)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
@@ -177,7 +230,12 @@ private struct SideMenuFoot: View {
     }
 
     private var newTrip: some View {
-        Button { menu.close(); app.newTrip() } label: { Label("New trip", systemImage: "plus").fontWeight(.semibold).padding(.horizontal, 6) }.mainButton()
+        Button { menu.close(); app.newTrip() } label: {
+            Label("New trip", systemImage: "plus").fontWeight(.semibold).padding(
+                .horizontal,
+                6
+            )
+        }.mainButton()
     }
 
     private var tools: some View {
@@ -187,6 +245,7 @@ private struct SideMenuFoot: View {
             button("gearshape", "Settings") { menu.close(); app.openSettings() }
         }
         .padding(.horizontal, 6)
+        .contrastEdge(Capsule())
         .glassEffect(.regular.interactive(), in: .capsule)
     }
 
@@ -198,7 +257,10 @@ private struct SideMenuFoot: View {
             Button("Dark", systemImage: "moon") { Haptics.play(.select); set("dark") }
             Button("Same as the iPhone", systemImage: "iphone") { Haptics.play(.select); set("system") }
         } label: {
-            Image(systemName: isDark ? "sun.max" : "moon").font(.system(size: symbol, weight: .medium)).frame(width: room.width, height: room.height).contentShape(Rectangle())
+            Image(systemName: isDark ? "sun.max" : "moon").font(.system(size: symbol, weight: .medium)).frame(
+                width: room.width,
+                height: room.height
+            ).contentShape(Rectangle())
                 .contentTransition(still ? .opacity : .symbolEffect(.replace))
         } primaryAction: { Haptics.play(.toggle(isDark)); set(isDark ? "light" : "dark") }
             .foregroundStyle(.primary)
@@ -206,10 +268,15 @@ private struct SideMenuFoot: View {
     }
 
     /// (the whole app fades to it: `WindowLook`)
-    private func set(_ look: String) { app.settings.settings.appearance = look }
+    private func set(_ look: String) {
+        app.settings.settings.appearance = look
+    }
 
     private func button(_ name: String, _ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: name).font(.system(size: symbol, weight: .medium)).frame(width: room.width, height: room.height).contentShape(Rectangle()) }
+        Button(action: action) { Image(systemName: name).font(.system(size: symbol, weight: .medium)).frame(
+            width: room.width,
+            height: room.height
+        ).contentShape(Rectangle()) }
             .buttonStyle(PressFade())
             .accessibilityLabel(label)
     }

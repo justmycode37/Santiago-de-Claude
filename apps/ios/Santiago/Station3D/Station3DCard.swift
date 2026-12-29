@@ -34,30 +34,40 @@ struct Station3DCard: View {
                 .padding(.bottom, 14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { (guide, lowest) = ($0, $0) }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: {
+                    (guide, lowest) = ($0, $0)
+                }
         }
         .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea(edges: .bottom)
-        .onGeometryChange(for: [CGFloat].self) { [$0.size.height, $0.safeAreaInsets.bottom] } action: { height = $0[0] + $0[1]; safeBottom = $0[1] }
+        .onGeometryChange(for: [CGFloat].self) { [$0.size.height, $0.safeAreaInsets.bottom] } action: {
+            height = $0[0] + $0[1]; safeBottom = $0[1]
+        }
         .presentationDetents([.height(low), .half, .large], selection: Binding(
             get: { rest.detent(low: low) },
             set: { d in
                 let to: Station3DRest = d == .large ? .large : d == .half ? .half : .low
                 if to != rest { Haptics.answer(.snap) }
                 rest = to
-            }))
+            }
+        ))
         .presentationBackgroundInteraction(.enabled(upThrough: low > screen * 0.45 ? .height(low) : .half))
         .presentationContentInteraction(.resizes)
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled()
         .onChange(of: store.state.step) { _, i in
-            if let i, let r = store.route, r.steps.indices.contains(i) { AccessibilityNotification.Announcement(r.steps[i].text).post() }
+            if let i, let r = store.route,
+               r.steps.indices.contains(i) { AccessibilityNotification.Announcement(r.steps[i].text).post() }
         }
     }
 
     @ViewBuilder private var content: some View {
         if let r = store.route {
-            if store.state.firstPerson { Note("First person, at true heights. The walls are drawn from the edges of the floors: schematic.") }
+            if store.state
+                .firstPerson
+            {
+                Note("First person, at true heights. The walls are drawn from the edges of the floors: schematic.")
+            }
             if let n = StationSay.notice(r) { Notice(text: n).padding(.bottom, 8) }
         }
         if !store.rides.isEmpty {
@@ -76,13 +86,20 @@ struct Station3DCard: View {
             Station3DPicker(store: store) { rest = .low }
         }
         if let note = store.model?.layoutNote { Note(note) }
-        if !store.sources.isEmpty { Text(line: store.sources).font(.caption2).foregroundStyle(Palette.small).padding(.top, 14) }
+        if !store.sources.isEmpty { Text(line: store.sources).font(.caption2).foregroundStyle(Palette.small).padding(
+            .top,
+            14
+        ) }
     }
 
     private struct Note: View {
         let text: Text
-        init(_ s: LocalizedStringKey) { text = Text(s) }
-        init(_ s: String) { text = Text(line: s) }
+        init(_ s: LocalizedStringKey) {
+            text = Text(s)
+        }
+        init(_ s: String) {
+            text = Text(line: s)
+        }
         var body: some View { text.font(.footnote).foregroundStyle(.secondary).padding(.vertical, 6) }
     }
 }
@@ -115,25 +132,47 @@ private struct Station3DGuide: View {
         } else if let r = store.route { whole(r) } else if store.picks { find } else { nothing }
     }
 
-    private func title(_ t: Text) -> some View { t.font(.title2.bold()).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader) }
-    private func sub(_ t: Text) -> some View { t.font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+    private func title(_ t: Text) -> some View {
+        t.font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+    private func sub(_ t: Text) -> some View {
+        t.font(.subheadline).foregroundStyle(.secondary).fixedSize(
+            horizontal: false,
+            vertical: true
+        )
+    }
 
-    private var start: some View { BarButton("Start", prominent: true) { Haptics.play(.select); store.controller?.go(to: 0) } }
+    private var start: some View {
+        BarButton("Start", prominent: true) { Haptics.play(.select); store.controller?.go(to: 0) }
+    }
     private var play: some View {
-        BarIcon(store.state.playing ? "pause.fill" : "play.fill", label: store.state.playing ? "Pause the play-through" : "Play the way through") { Haptics.play(.select); store.play() }
+        BarIcon(
+            store.state.playing ? "pause.fill" : "play.fill",
+            label: store.state.playing ? "Pause the play-through" : "Play the way through"
+        ) { Haptics.play(.select); store.play() }
     }
 
     private func whole(_ r: StationRouter.Route) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            title(Text(StationSay.title(r, station: store.title, layout: store.isLayout, picked: store.picked?.said, label: store.request.to?.label)))
+            title(Text(StationSay.title(
+                r,
+                station: store.title,
+                layout: store.isLayout,
+                picked: store.picked?.said,
+                label: store.request.to?.label
+            )))
             lead
             let changes = StationSay.changesOfFloor(r, in: store.model?.levels ?? [])
             if !changes.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 18) {
                         ForEach(Array(changes.enumerated()), id: \.offset) { _, s in
-                            Label { Text(StationSay.change(s, in: store.model?.levels ?? [])) } icon: { StepGlyph(name: StationSay.symbol(s), size: glyph) }
-                                .font(.subheadline).foregroundStyle(.secondary).labelStyle(.titleAndIcon)
+                            Label { Text(StationSay.change(s, in: store.model?.levels ?? [])) } icon: { StepGlyph(
+                                name: StationSay.symbol(s),
+                                size: glyph
+                            ) }
+                            .font(.subheadline).foregroundStyle(.secondary).labelStyle(.titleAndIcon)
                         }
                     }
                 }
@@ -161,14 +200,25 @@ private struct Station3DGuide: View {
                 StepSign(step: s, size: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(s.text).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
-                    Text(line: StationSay.step(i, of: r, in: store.model?.levels ?? [])).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
-                    if last { lead.padding(.top, 2) } else { Text("Then: \(r.steps[i + 1].text)").font(.footnote).foregroundStyle(.secondary).lineLimit(type.isAccessibilitySize ? 2 : 1).padding(.top, 2) }
+                    Text(line: StationSay.step(i, of: r, in: store.model?.levels ?? [])).font(.subheadline)
+                        .foregroundStyle(.secondary).monospacedDigit()
+                    if last { lead.padding(.top, 2) }
+                    else {
+                        Text("Then: \(r.steps[i + 1].text)").font(.footnote).foregroundStyle(.secondary)
+                            .lineLimit(type.isAccessibilitySize ? 2 : 1).padding(
+                                .top,
+                                2
+                            )
+                    }
                 }
             }
             .accessibilityElement(children: .combine)
             HStack(spacing: 10) {
-                BarIcon("chevron.backward", label: "Previous step") { Haptics.play(.select); store.controller?.previous() }
-                if last { BarButton("Done", prominent: true, action: done) } else { BarButton("Next", prominent: true) { Haptics.play(.select); store.controller?.next() } }
+                BarIcon("chevron.backward", label: "Previous step") {
+                    Haptics.play(.select); store.controller?.previous()
+                }
+                if last { BarButton("Done", prominent: true, action: done) }
+                else { BarButton("Next", prominent: true) { Haptics.play(.select); store.controller?.next() } }
                 if !last || store.state.playing { play }
             }
         }
@@ -183,7 +233,13 @@ private struct Station3DGuide: View {
                     Spacer()
                 }
                 Menu {
-                    Picker("From", selection: Binding(get: { store.start?.id ?? "" }, set: { Haptics.play(.select); store.choose(start: $0) })) {
+                    Picker(
+                        "From",
+                        selection: Binding(
+                            get: { store.start?.id ?? "" },
+                            set: { Haptics.play(.select); store.choose(start: $0) }
+                        )
+                    ) {
                         ForEach(store.starts) { Text($0.name).tag($0.id) }
                     }
                 } label: {
@@ -199,7 +255,10 @@ private struct Station3DGuide: View {
             .padding(.horizontal, 14)
             .frame(minHeight: 44)
             .background(.fill.tertiary, in: Capsule())
-            if let n = store.pickNote { Text(n).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            if let n = store.pickNote { Text(n).font(.subheadline).foregroundStyle(.secondary).fixedSize(
+                horizontal: false,
+                vertical: true
+            ) }
         }
     }
 
@@ -207,7 +266,9 @@ private struct Station3DGuide: View {
         VStack(alignment: .leading, spacing: 4) {
             if store.isLayout {
                 title(Text(store.title))
-                sub(store.hasJourneyWalk ? Text("No mapped walking path is available for this part of the journey.") : Text("Station layout"))
+                sub(store
+                    .hasJourneyWalk ? Text("No mapped walking path is available for this part of the journey.") :
+                    Text("Station layout"))
             } else if store.request.from != nil, store.request.to != nil {
                 title(Text("No way found inside the station for this walk."))
                 sub(Text("Its steps are in the journey."))
@@ -221,7 +282,9 @@ private struct BarButton: View {
     let title: LocalizedStringKey
     var prominent = false
     let action: () -> Void
-    init(_ title: LocalizedStringKey, prominent: Bool = false, action: @escaping () -> Void) { self.title = title; self.prominent = prominent; self.action = action }
+    init(_ title: LocalizedStringKey, prominent: Bool = false, action: @escaping () -> Void) {
+        self.title = title; self.prominent = prominent; self.action = action
+    }
 
     var body: some View {
         Button(action: action) {
@@ -240,11 +303,14 @@ private struct BarIcon: View {
     let symbol: String
     let label: LocalizedStringKey
     let action: () -> Void
-    init(_ symbol: String, label: LocalizedStringKey, action: @escaping () -> Void) { self.symbol = symbol; self.label = label; self.action = action }
+    init(_ symbol: String, label: LocalizedStringKey, action: @escaping () -> Void) {
+        self.symbol = symbol; self.label = label; self.action = action
+    }
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 18, weight: .medium)).contentTransition(.symbolEffect(.replace))
+            Image(systemName: symbol).font(.system(size: 18, weight: .medium))
+                .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(Palette.accentInk)
                 .frame(width: 48, height: 48)
                 .background(.fill.tertiary, in: Circle())
@@ -263,7 +329,12 @@ private struct StepSign: View {
     let isOn: Bool
     @ScaledMetric private var size: CGFloat
 
-    init(step: StationRouter.Step, size: CGFloat, isOn: Bool = false) { self.step = step; self.isOn = isOn; _size = ScaledMetric(wrappedValue: size, relativeTo: .headline) }
+    init(step: StationRouter.Step, size: CGFloat, isOn: Bool = false) {
+        self.step = step; self.isOn = isOn; _size = ScaledMetric(
+            wrappedValue: size,
+            relativeTo: .headline
+        )
+    }
 
     var body: some View {
         let size = min(size, 44)
@@ -326,9 +397,17 @@ struct FlowRow: Layout {
         }
         return (frames, CGSize(width: widest, height: y + line))
     }
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { rows(proposal.width ?? .infinity, subviews).size }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        rows(
+            proposal.width ?? .infinity,
+            subviews
+        ).size
+    }
     func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (v, f) in zip(subviews, rows(b.width, subviews).frames) { v.place(at: CGPoint(x: b.minX + f.minX, y: b.minY + f.minY), proposal: .init(f.size)) }
+        for (v, f) in zip(subviews, rows(b.width, subviews).frames) { v.place(
+            at: CGPoint(x: b.minX + f.minX, y: b.minY + f.minY),
+            proposal: .init(f.size)
+        ) }
     }
 }
 
@@ -342,10 +421,17 @@ private struct Station3DPicker: View {
         let groups = store.choices?.goals(from: store.start?.id) ?? []
         VStack(alignment: .leading, spacing: 4) {
             ForEach(groups) { g in
-                Text(g.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 12).accessibilityAddTraits(.isHeader)
+                Text(g.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 12)
+                    .accessibilityAddTraits(.isHeader)
                 FlowRow(spacing: 8) {
                     ForEach(g.goals) { goal in
-                        Button { Haptics.play(.select); Task { await store.go(to: goal); if store.route != nil { chosen() } else { Haptics.play(.warning) } } } label: {
+                        Button {
+                            Haptics
+                                .play(.select); Task {
+                                    await store.go(to: goal); if store.route != nil { chosen() }
+                                    else { Haptics.play(.warning) }
+                                }
+                        } label: {
                             Text(line: goal.title).frame(minWidth: 20)
                         }
                         .buttonStyle(.chip())

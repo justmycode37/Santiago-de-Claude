@@ -8,7 +8,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GlassContractTest {
-    @Test fun aRegionIsOpaqueAndUnpressedByDefault() {
+    @Test
+    fun aRegionIsOpaqueAndUnpressedByDefault() {
         val r = GlassRegion(1f, 2f, 3f, 4f, 1.5f, 2.75f, GlassKind.PILL)
         assertEquals(1f, r.alpha, 0f)
         assertEquals(0f, r.press, 0f)
@@ -17,7 +18,8 @@ class GlassContractTest {
         assertEquals(listOf(GlassKind.BAR, GlassKind.CARD, GlassKind.PILL), GlassKind.values().toList())
     }
 
-    @Test fun theSignalReportsOncePerChange() {
+    @Test
+    fun theSignalReportsOncePerChange() {
         val seen = ArrayList<Boolean>()
         val signal = GlassLiveSignal { seen.add(it) }
         assertTrue(signal.report(false)) // the first value always goes out
@@ -29,17 +31,26 @@ class GlassContractTest {
         assertEquals(listOf(false, true, false), seen)
     }
 
-    @Test fun aThrowingCallbackStaysInside() {
+    @Test
+    fun aThrowingCallbackStaysInside() {
         val signal = GlassLiveSignal { throw IllegalStateException("ui gone") }
         signal.report(true)
         signal.report(false)
         assertEquals(2, signal.callbackFailures)
     }
 
-    @Test fun noRegionsMeansNoWorkAndNoCallback() {
+    @Test
+    fun noRegionsMeansNoWorkAndNoCallback() {
         var calls = 0
         val seen = ArrayList<Boolean>()
-        val renderer: MapLayerRenderer = GlassRenderer({ calls++; emptyList() }, { seen.add(it) })
+        val renderer: MapLayerRenderer =
+            GlassRenderer(
+                {
+                    calls++
+                    emptyList()
+                },
+                { seen.add(it) },
+            )
         renderer.contextCreated()
         repeat(3) { renderer.render(MapLayerFrame()) }
         assertEquals(3, calls)
@@ -48,12 +59,20 @@ class GlassContractTest {
         assertEquals(listOf(false), seen)
     }
 
-    @Test fun aGlFailureNeverLeavesTheRendererAndFallsBackOnce() {
+    @Test
+    fun aGlFailureNeverLeavesTheRendererAndFallsBackOnce() {
         // On the plain JVM every GL call throws, as a broken driver might: the renderer must swallow it.
         var calls = 0
         val seen = ArrayList<Boolean>()
         val region = GlassRegion(10f, 10f, 200f, 100f, 50f, 2f, GlassKind.BAR)
-        val renderer = GlassRenderer({ calls++; listOf(region) }, { seen.add(it) })
+        val renderer =
+            GlassRenderer(
+                {
+                    calls++
+                    listOf(region)
+                },
+                { seen.add(it) },
+            )
         renderer.contextCreated()
         renderer.render(MapLayerFrame())
         renderer.render(MapLayerFrame())
@@ -68,7 +87,8 @@ class GlassContractTest {
         assertEquals(listOf(false), seen)
     }
 
-    @Test fun everyFrameThatReadRegionsSaysWhatItDrew() {
+    @Test
+    fun everyFrameThatReadRegionsSaysWhatItDrew() {
         val drawn = ArrayList<Long>()
         var failures = 0
         var list = emptyList<GlassRegion>()
@@ -93,21 +113,25 @@ class GlassContractTest {
         assertEquals(1, failures)
     }
 
-    @Test fun aThrowingCallbackNeverLeavesTheRenderThread() {
+    @Test
+    fun aThrowingCallbackNeverLeavesTheRenderThread() {
         val renderer = GlassRenderer({ emptyList() }, {}, onDrawn = { throw IllegalStateException("main gone") })
         renderer.contextCreated()
         renderer.render(MapLayerFrame())
-        val failing = GlassRenderer(
-            { listOf(GlassRegion(10f, 10f, 200f, 100f, 50f, 2f, GlassKind.BAR)) }, {},
-            onFailure = { throw IllegalStateException("main gone") },
-        )
+        val failing =
+            GlassRenderer(
+                { listOf(GlassRegion(10f, 10f, 200f, 100f, 50f, 2f, GlassKind.BAR)) },
+                {},
+                onFailure = { throw IllegalStateException("main gone") },
+            )
         failing.contextCreated()
         failing.render(MapLayerFrame())
         failing.trim()
         failing.render(MapLayerFrame())
     }
 
-    @Test fun theCaptureMatchesAMultisampledFramebufferOrGivesUp() {
+    @Test
+    fun theCaptureMatchesAMultisampledFramebufferOrGivesUp() {
         val rgba8 = 0x8058
         val rgb8 = 0x8051
         val rgb565 = 0x8D62
@@ -122,7 +146,8 @@ class GlassContractTest {
         assertTrue(glassCaptureFormats(true, 16, 16, 16, 16).isEmpty())
     }
 
-    @Test fun theShaderToningMatchesTheCpuNearBlack() {
+    @Test
+    fun theShaderToningMatchesTheCpuNearBlack() {
         val f = GlassShaders.COMPOSITE_FRAGMENT
         // The gain is the limit's own factor: 1 below the knee, as GlassOptics.limitGain, not limit(l) / max(l, eps).
         assertTrue(f.contains("float limitGain(float l, float cap, float knee)"))
@@ -133,11 +158,16 @@ class GlassContractTest {
         // Colour is clamped before it is premultiplied by coverage and fade.
         assertTrue(f.indexOf("acc = clamp(acc + dither, 0.0, 1.0);") in 0 until f.indexOf("outc = vec4(acc * cov"))
         for (lum in floatArrayOf(0f, 1e-6f, 5e-5f, 9e-5f)) {
-            assertEquals(1f, GlassOptics.limitGain(lum, GlassMaterial.DARK_BAR.lumLimit, GlassMaterial.DARK_BAR.lumKnee), 0f)
+            assertEquals(
+                1f,
+                GlassOptics.limitGain(lum, GlassMaterial.DARK_BAR.lumLimit, GlassMaterial.DARK_BAR.lumKnee),
+                0f,
+            )
         }
     }
 
-    @Test fun aThrowingSnapshotIsAFailureToo() {
+    @Test
+    fun aThrowingSnapshotIsAFailureToo() {
         val seen = ArrayList<Boolean>()
         val renderer = GlassRenderer({ throw ConcurrentModificationException() }, { seen.add(it) })
         renderer.contextCreated()
@@ -145,12 +175,21 @@ class GlassContractTest {
         assertEquals(listOf(false), seen)
     }
 
-    @Test fun theShadersDeclareEveryUniformTheRendererLooksUp() {
+    @Test
+    fun theShadersDeclareEveryUniformTheRendererLooksUp() {
         val composite = GlassShaders.VERTEX + GlassShaders.COMPOSITE_FRAGMENT
         val shadow = GlassShaders.RING_VERTEX + GlassShaders.SHADOW_FRAGMENT
         val blur = GlassShaders.BLUR_VERTEX + GlassShaders.BLUR_FRAGMENT
-        assertTrue(GlassShaders.COMPOSITE_FRAGMENT.contains("uniform vec4 ${GlassShaders.COMPOSITE_DATA}[${GlassPlan.COMPOSITE}];"))
-        assertTrue(GlassShaders.SHADOW_FRAGMENT.contains("uniform vec4 ${GlassShaders.COMPOSITE_DATA}[${GlassPlan.COMPOSITE}];"))
+        assertTrue(
+            GlassShaders.COMPOSITE_FRAGMENT.contains(
+                "uniform vec4 ${GlassShaders.COMPOSITE_DATA}[${GlassPlan.COMPOSITE}];",
+            ),
+        )
+        assertTrue(
+            GlassShaders.SHADOW_FRAGMENT.contains(
+                "uniform vec4 ${GlassShaders.COMPOSITE_DATA}[${GlassPlan.COMPOSITE}];",
+            ),
+        )
         assertTrue(GlassShaders.VERTEX.contains("uniform vec4 ${GlassShaders.QUAD_UNIFORM};"))
         assertTrue(GlassShaders.RING_VERTEX.contains("uniform vec4 ${GlassShaders.RING_OUTER};"))
         assertTrue(GlassShaders.RING_VERTEX.contains("uniform vec4 ${GlassShaders.RING_INNER};"))
@@ -159,20 +198,34 @@ class GlassContractTest {
             if (idx == GlassPlan.V_QUAD) {
                 assertTrue(name, GlassShaders.VERTEX.contains("uniform vec4 $name;"))
             } else {
-                assertTrue(name, Regex("#define\\s+$name\\s+${GlassShaders.COMPOSITE_DATA}\\[$idx\\]").containsMatchIn(GlassShaders.COMPOSITE_FRAGMENT))
+                assertTrue(
+                    name,
+                    Regex("#define\\s+$name\\s+${GlassShaders.COMPOSITE_DATA}\\[$idx\\]")
+                        .containsMatchIn(GlassShaders.COMPOSITE_FRAGMENT),
+                )
             }
         }
-        for (name in GlassShaders.COMPOSITE_OTHERS) assertTrue(name, Regex("uniform (?:(?:lowp|mediump|highp) )?\\w+ $name;").containsMatchIn(composite))
+        for (name in GlassShaders.COMPOSITE_OTHERS) assertTrue(
+            name,
+            Regex("uniform (?:(?:lowp|mediump|highp) )?\\w+ $name;").containsMatchIn(composite),
+        )
         assertTrue(GlassShaders.BLUR_VERTEX.contains("uniform vec4 ${GlassShaders.BLUR_PASS}[${GlassPlan.BLUR}];"))
         assertTrue(GlassShaders.BLUR_FRAGMENT.contains("uniform vec4 ${GlassShaders.BLUR_PASS}[${GlassPlan.BLUR}];"))
         for ((idx, name) in GlassShaders.BLUR_VECTORS.withIndex()) {
             if (idx == GlassPlan.P_QUAD) {
                 assertTrue(name, GlassShaders.BLUR_VERTEX.contains("${GlassShaders.BLUR_PASS}[$idx]"))
             } else {
-                assertTrue(name, Regex("#define\\s+$name\\s+${GlassShaders.BLUR_PASS}\\[$idx\\]").containsMatchIn(GlassShaders.BLUR_FRAGMENT))
+                assertTrue(
+                    name,
+                    Regex("#define\\s+$name\\s+${GlassShaders.BLUR_PASS}\\[$idx\\]")
+                        .containsMatchIn(GlassShaders.BLUR_FRAGMENT),
+                )
             }
         }
-        for (name in GlassShaders.BLUR_OTHERS) assertTrue(name, Regex("uniform (?:(?:lowp|mediump|highp) )?\\w+ $name[;\\[]").containsMatchIn(blur))
+        for (name in GlassShaders.BLUR_OTHERS) assertTrue(
+            name,
+            Regex("uniform (?:(?:lowp|mediump|highp) )?\\w+ $name[;\\[]").containsMatchIn(blur),
+        )
         // ES 3.00 defaults sampler2D to lowp; linear sRGB8_ALPHA8 blur reads need mediump to avoid dark-tone banding.
         assertTrue(Regex("uniform mediump sampler2D uSrc;").containsMatchIn(GlassShaders.BLUR_FRAGMENT))
         assertTrue(Regex("uniform mediump sampler2D uBlurred;").containsMatchIn(GlassShaders.COMPOSITE_FRAGMENT))
@@ -186,7 +239,11 @@ class GlassContractTest {
         for (name in GlassShaders.PRE_OTHERS) assertTrue(name, Regex("uniform \\w+ $name;").containsMatchIn(pre))
         assertEquals(listOf("uQuad", "uBox"), GlassShaders.PRE_VECTORS)
         // The pre-downsample reads exact texels, decodes each, and stays inside the captured box.
-        assertTrue(GlassShaders.PRE_FRAGMENT.contains("linear(texelFetch(uSrc, clamp(base + ivec2(x, y), uBox.xy, uBox.zw), 0).rgb)"))
+        assertTrue(
+            GlassShaders.PRE_FRAGMENT.contains(
+                "linear(texelFetch(uSrc, clamp(base + ivec2(x, y), uBox.xy, uBox.zw), 0).rgb)",
+            ),
+        )
         // Shadow and surface partition exact gl_FragCoord pixels cleanly at d == 0.5; shadow needs no boxNormal.
         val comp = GlassShaders.COMPOSITE_FRAGMENT
         assertTrue(comp.contains("float d = sdDist(p - vec2(0.0, off), b, r);"))
@@ -197,15 +254,22 @@ class GlassContractTest {
         assertEquals(GlassPlan.SHADOW_TAIL_SIGMAS, 3.5f, 0f)
         // A centre-less (half-phase) lane reads no centre texel.
         assertTrue(GlassShaders.BLUR_FRAGMENT.contains("uCenter > 0.0 ?"))
-        for (source in listOf(
-            GlassShaders.VERTEX, GlassShaders.RING_VERTEX, GlassShaders.BLUR_VERTEX,
-            GlassShaders.SHADOW_FRAGMENT, GlassShaders.BLUR_FRAGMENT, GlassShaders.COMPOSITE_FRAGMENT, GlassShaders.PRE_FRAGMENT,
-        )) {
+        for (source in
+            listOf(
+                GlassShaders.VERTEX,
+                GlassShaders.RING_VERTEX,
+                GlassShaders.BLUR_VERTEX,
+                GlassShaders.SHADOW_FRAGMENT,
+                GlassShaders.BLUR_FRAGMENT,
+                GlassShaders.COMPOSITE_FRAGMENT,
+                GlassShaders.PRE_FRAGMENT,
+            )) {
             assertTrue(source.startsWith("#version 300 es\n"))
         }
     }
 
-    @Test fun thePlansVectorOrderIsTheShadersUniformOrder() {
+    @Test
+    fun thePlansVectorOrderIsTheShadersUniformOrder() {
         assertEquals(GlassPlan.COMPOSITE, GlassShaders.COMPOSITE_VECTORS.size)
         assertEquals(GlassPlan.BLUR, GlassShaders.BLUR_VECTORS.size)
         val v = GlassShaders.COMPOSITE_VECTORS
@@ -262,23 +326,40 @@ class GlassContractTest {
         var onDelete: (texture: Int, framebuffer: Int) -> Unit = { _, _ -> }
 
         override fun readViewport(out: IntArray) {
-            out[0] = 0; out[1] = 0; out[2] = vpW; out[3] = vpH
+            out[0] = 0
+            out[1] = 0
+            out[2] = vpW
+            out[3] = vpH
         }
 
         override fun readDrawFramebuffer(): Int = drawFb
+
         override fun integer(name: Int): Int = 0
+
         override fun glError(): Int {
             errorQueries++
             return if (errors.isEmpty()) 0 else errors.removeAt(0)
         }
 
         override fun buildObjects() = Unit
+
         override fun save() = Unit
+
         override fun restore() = Unit
-        override fun capture() { captures++ }
+
+        override fun capture() {
+            captures++
+        }
+
         override fun passState() = Unit
-        override fun blur() { blurs++ }
-        override fun composite() { composites++ }
+
+        override fun blur() {
+            blurs++
+        }
+
+        override fun composite() {
+            composites++
+        }
 
         override fun texture(format: Int, w: Int, h: Int): Int {
             val id = nextTexture++
@@ -302,7 +383,8 @@ class GlassContractTest {
         }
     }
 
-    @Test fun withheldGlassKeepsItsTargetsUntilATrimOrTheHoldEnds() {
+    @Test
+    fun withheldGlassKeepsItsTargetsUntilATrimOrTheHoldEnds() {
         val dp = 2.625f
         val pill = GlassRegion(24f, 40f, 360f, 46f * dp, 23f * dp, dp, GlassKind.PILL)
         var list = listOf(pill)
@@ -343,7 +425,8 @@ class GlassContractTest {
         assertEquals(renderer.createdTextures.sorted(), renderer.deletedTextures.sorted())
     }
 
-    @Test fun lazyTargetAllocationDrainsStaleErrorsWithoutQueryingSteadyFrames() {
+    @Test
+    fun lazyTargetAllocationDrainsStaleErrorsWithoutQueryingSteadyFrames() {
         val dp = 2.625f
         val pill = GlassRegion(24f, 40f, 360f, 46f * dp, 23f * dp, dp, GlassKind.PILL)
         val card = GlassRegion(24f, 40f, 960f, 180f * dp, 22f * dp, dp, GlassKind.CARD)
@@ -353,13 +436,14 @@ class GlassContractTest {
         val live = ArrayList<Boolean>()
         val drawn = ArrayList<Long>()
         var failures = 0
-        val renderer = FakeGlGlassRenderer(
-            regions = { list },
-            onLive = { live += it },
-            style = { currentStyle },
-            onDrawn = { drawn += it },
-            onFailure = { failures++ },
-        )
+        val renderer =
+            FakeGlGlassRenderer(
+                regions = { list },
+                onLive = { live += it },
+                style = { currentStyle },
+                onDrawn = { drawn += it },
+                onFailure = { failures++ },
+            )
         renderer.contextCreated()
 
         // Frame 1 (PILL): drains stale MapLibre error before build/allocation and goes live.
@@ -378,7 +462,8 @@ class GlassContractTest {
         assertEquals(listOf(0x0500), renderer.errors)
         assertEquals(1L, drawn.last())
 
-        // Frame 3 (PILL -> CARD while verify == false): drains stale MapLibre error before lazy lane 1 / small / capture alloc.
+        // Frame 3 (PILL -> CARD while verify == false): drains stale MapLibre error before lazy lane 1 / small /
+        // capture alloc.
         list = listOf(card)
         renderer.render(MapLayerFrame())
         assertEquals(0, failures)
@@ -407,7 +492,8 @@ class GlassContractTest {
         renderer.render(MapLayerFrame())
         assertEquals(0, renderer.errorQueries)
 
-        // Frame 7 (lane step/pre change LIVE -> CLEAR_DARK while verify == false): drains stale error before replacing lane 0.
+        // Frame 7 (lane step/pre change LIVE -> CLEAR_DARK while verify == false): drains stale error before replacing
+        // lane 0.
         list = listOf(pill)
         currentStyle = GlassStyle.CLEAR_DARK
         renderer.render(MapLayerFrame())
@@ -417,7 +503,8 @@ class GlassContractTest {
         assertTrue(renderer.errors.isEmpty())
     }
 
-    @Test fun lazyTargetAllocationDoesNotMaskErrorsFromFirstAllocation() {
+    @Test
+    fun lazyTargetAllocationDoesNotMaskErrorsFromFirstAllocation() {
         val dp = 2.625f
         val pill = GlassRegion(24f, 40f, 360f, 46f * dp, 23f * dp, dp, GlassKind.PILL)
         val card = GlassRegion(24f, 40f, 960f, 180f * dp, 22f * dp, dp, GlassKind.CARD)
@@ -425,18 +512,20 @@ class GlassContractTest {
         val live = ArrayList<Boolean>()
         val drawn = ArrayList<Long>()
         var failures = 0
-        val renderer = FakeGlGlassRenderer(
-            regions = { list },
-            onLive = { live += it },
-            style = { GlassStyle.LIVE },
-            onDrawn = { drawn += it },
-            onFailure = { failures++ },
-        )
+        val renderer =
+            FakeGlGlassRenderer(
+                regions = { list },
+                onLive = { live += it },
+                style = { GlassStyle.LIVE },
+                onDrawn = { drawn += it },
+                onFailure = { failures++ },
+            )
         renderer.contextCreated()
         renderer.render(MapLayerFrame())
         assertEquals(listOf(true), live)
 
-        // Stale MapLibre error queued before frame 2, then the FIRST new allocation (capture growth) produces GL_OUT_OF_MEMORY
+        // Stale MapLibre error queued before frame 2, then the FIRST new allocation (capture growth) produces
+        // GL_OUT_OF_MEMORY
         // while subsequent allocations (small x4, lane 1 tmp/frost) also run in the same ensureTargets() call.
         renderer.errors += 0x0500
         var injected = false
@@ -454,7 +543,8 @@ class GlassContractTest {
         assertEquals(0L, drawn.last())
     }
 
-    @Test fun storedTargetIdsAreClearedBeforeDeleteAndNewTextureIsFreedOnFramebufferFailure() {
+    @Test
+    fun storedTargetIdsAreClearedBeforeDeleteAndNewTextureIsFreedOnFramebufferFailure() {
         val dp = 2.625f
         val pill = GlassRegion(24f, 40f, 360f, 46f * dp, 23f * dp, dp, GlassKind.PILL)
         val bigCard = GlassRegion(24f, 40f, 960f, 1600f, 22f * dp, dp, GlassKind.CARD)
@@ -482,16 +572,18 @@ class GlassContractTest {
         assertEquals(rendererA.createdFramebuffers.toSet(), attemptedFbA.toSet())
         assertEquals(attemptedFbA.size, attemptedFbA.toSet().size)
 
-        // Case B: lane replacement allocates a new texture whose framebuffer fails; old IDs are deleted once and new texture is freed.
+        // Case B: lane replacement allocates a new texture whose framebuffer fails; old IDs are deleted once and new
+        // texture is freed.
         var listB = listOf(pill, bigCard)
         var styleB = GlassStyle.LIVE
         var failuresB = 0
-        val rendererB = FakeGlGlassRenderer(
-            regions = { listB },
-            onLive = {},
-            style = { styleB },
-            onFailure = { failuresB++ },
-        )
+        val rendererB =
+            FakeGlGlassRenderer(
+                regions = { listB },
+                onLive = {},
+                style = { styleB },
+                onFailure = { failuresB++ },
+            )
         rendererB.contextCreated()
         rendererB.render(MapLayerFrame()) // populates capture, small x2/x4, lane 0 and lane 1
         val preFailureTextures = rendererB.createdTextures.size
@@ -510,7 +602,8 @@ class GlassContractTest {
     private fun rectsOverlap(ax0: Int, ay0: Int, ax1: Int, ay1: Int, bx0: Int, by0: Int, bx1: Int, by1: Int): Boolean =
         ax0 < bx1 && ax1 > bx0 && ay0 < by1 && ay1 > by0
 
-    @Test fun replayBackdropReuseCoversDirtyTransitionsMovementInvalidationAndOverlap() {
+    @Test
+    fun replayBackdropReuseCoversDirtyTransitionsMovementInvalidationAndOverlap() {
         val dp = 2.625f
         val bar = GlassRegion(24f, 2100f, 1032f, 150f, 75f, dp, GlassKind.BAR)
         val pill = GlassRegion(24f, 60f, 400f, 110f, 55f, dp, GlassKind.PILL)
@@ -520,12 +613,20 @@ class GlassContractTest {
         renderer.contextCreated()
 
         var touchCalls = 0
-        var markerX0 = 0; var markerY0 = 0; var markerX1 = 0; var markerY1 = 0
+        var markerX0 = 0
+        var markerY0 = 0
+        var markerX1 = 0
+        var markerY1 = 0
         val touch = GlassBackdropTouch { x0, y0, x1, y1 ->
             touchCalls++
             markerX1 > markerX0 && rectsOverlap(x0, y0, x1, y1, markerX0, markerY0, markerX1, markerY1)
         }
-        fun resetCounts() { renderer.captures = 0; renderer.blurs = 0; renderer.composites = 0; touchCalls = 0 }
+        fun resetCounts() {
+            renderer.captures = 0
+            renderer.blurs = 0
+            renderer.composites = 0
+            touchCalls = 0
+        }
 
         // 1. First replay frame of copy 1: captures & blurs; queries touched at most once per planned region.
         renderer.hintReplay(copy = 1, markersMoved = true, touched = touch)
@@ -547,7 +648,10 @@ class GlassContractTest {
 
         // 3. Marker moves far from both surfaces (middle of screen): clean -> skips capture & blur.
         resetCounts()
-        markerX0 = 400; markerY0 = 1100; markerX1 = 460; markerY1 = 1160
+        markerX0 = 400
+        markerY0 = 1100
+        markerX1 = 460
+        markerY1 = 1160
         renderer.hintReplay(copy = 1, markersMoved = true, touched = touch)
         renderer.render(MapLayerFrame())
         assertEquals(0, renderer.captures)
@@ -557,7 +661,10 @@ class GlassContractTest {
 
         // 4. Marker enters bottom bar (GL y around 150..300): recaptures & reblurs.
         resetCounts()
-        markerX0 = 300; markerY0 = 180; markerX1 = 360; markerY1 = 240
+        markerX0 = 300
+        markerY0 = 180
+        markerX1 = 360
+        markerY1 = 240
         renderer.hintReplay(copy = 1, markersMoved = true, touched = touch)
         renderer.render(MapLayerFrame())
         assertEquals(1, renderer.captures)
@@ -577,7 +684,10 @@ class GlassContractTest {
 
         // 6. Marker leaves bottom bar (dirty last frame -> clean now): recaptures ONCE to clear old marker!
         resetCounts()
-        markerX0 = 0; markerY0 = 0; markerX1 = 0; markerY1 = 0
+        markerX0 = 0
+        markerY0 = 0
+        markerX1 = 0
+        markerY1 = 0
         renderer.hintReplay(copy = 1, markersMoved = true, touched = touch)
         renderer.render(MapLayerFrame())
         assertEquals(1, renderer.captures)
@@ -644,7 +754,8 @@ class GlassContractTest {
         assertEquals(1, renderer.blurs)
         assertEquals(1, renderer.composites)
 
-        // 12. Overlapping thumb lens inside bar's existing capture: reuses cleanly; when lens sticks above bar, recaptures.
+        // 12. Overlapping thumb lens inside bar's existing capture: reuses cleanly; when lens sticks above bar,
+        // recaptures.
         style = GlassStyle.LIVE
         list = listOf(bar)
         renderer.hintReplay(copy = 1, markersMoved = false, touched = touch)

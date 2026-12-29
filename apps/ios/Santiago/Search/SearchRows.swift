@@ -7,7 +7,9 @@ struct SearchIconView: View {
     @ScaledMetric(relativeTo: .body) private var scale = 1.0
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    static func width(_ size: CGFloat, _ scale: CGFloat) -> CGFloat { size * min(max(scale, 1), 1.5) }
+    static func width(_ size: CGFloat, _ scale: CGFloat) -> CGFloat {
+        size * min(max(scale, 1), 1.5)
+    }
 
     var body: some View {
         let d = Self.width(size, scale)
@@ -30,11 +32,17 @@ extension View {
     }
 
     /// A row of a grouped list: a `RowLabel` brings its own space above and below.
-    func groupedRow() -> some View { listRowInsets(EdgeInsets(top: 1, leading: 16, bottom: 1, trailing: 16)) }
+    func groupedRow() -> some View {
+        listRowInsets(EdgeInsets(top: 1, leading: 16, bottom: 1, trailing: 16))
+    }
 
     /// A list in the sheet: plain, on the sheet's own glass.
     func sheetList(hasHead: Bool = false) -> some View {
-        listStyle(.plain).scrollContentBackground(.hidden).environment(\.defaultMinListRowHeight, 1).contentMargins(.bottom, 24, for: .scrollContent).cardEdges(head: hasHead)
+        listStyle(.plain).scrollContentBackground(.hidden).environment(\.defaultMinListRowHeight, 1).contentMargins(
+            .bottom,
+            24,
+            for: .scrollContent
+        ).cardEdges(head: hasHead)
     }
 }
 
@@ -57,34 +65,51 @@ struct RowLabel: View {
             // (with a link the row's button lies behind this: a tap on anything but the link goes through to it)
             SearchIconView(icon: icon).allowsHitTesting(link == nil)
             VStack(alignment: .leading, spacing: 2) {
-                title.font(.body.weight(.semibold)).foregroundStyle(.primary).lineLimit(typeSize.isAccessibilitySize ? 4 : 2).allowsHitTesting(link == nil)
+                title.font(.body.weight(.semibold)).foregroundStyle(.primary)
+                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 2).allowsHitTesting(link == nil)
                 if let link {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 0) {
-                            Group { grey; if !subtitle.isEmpty { Text(verbatim: " · ").foregroundStyle(.secondary) } }.allowsHitTesting(false)
+                            Group { grey; if !subtitle.isEmpty { Text(verbatim: " · ").foregroundStyle(.secondary) } }
+                                .allowsHitTesting(false)
                             button(link)
                         }
                         VStack(alignment: .leading, spacing: 2) { grey.allowsHitTesting(false); button(link) }
                     }
                     .font(.subheadline)
                 } else if !subtitle.isEmpty {
-                    grey.font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? 6 : photo == nil ? lines : 2) // (a photo leaves little room)
+                    grey.font(.subheadline)
+                        .lineLimit(typeSize
+                            .isAccessibilitySize ? 6 : photo == nil ? lines : 2) // (a photo leaves little room)
                 }
-                if let open { OpenText.text(open.text, isOpen: open.isOpen, stacked: typeSize.isAccessibilitySize).font(.subheadline).foregroundStyle(.secondary).allowsHitTesting(link == nil) }
+                if let open {
+                    OpenText.text(open.text, isOpen: open.isOpen, stacked: typeSize.isAccessibilitySize)
+                        .font(.subheadline).foregroundStyle(.secondary).allowsHitTesting(link == nil)
+                }
             }
             .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
-            if let photo, !typeSize.isAccessibilitySize { PlaceThumbnail(url: photo, isLogo: photoIsLogo, size: 44).allowsHitTesting(link == nil) }
+            if let photo,
+               !typeSize
+                   .isAccessibilitySize
+            {
+                PlaceThumbnail(url: photo, isLogo: photoIsLogo, size: 44).allowsHitTesting(link == nil)
+            }
         }
         .padding(.vertical, 9)
         .frame(minHeight: 58)
         .accessibilityElement(children: .combine)
     }
 
-    private var grey: some View { PartsText(SearchWords.line(subtitle, stacked: typeSize.isAccessibilitySize)).foregroundStyle(.secondary) }
+    private var grey: some View {
+        PartsText(SearchWords.line(subtitle, stacked: typeSize.isAccessibilitySize)).foregroundStyle(.secondary)
+    }
 
     private func button(_ link: (title: LocalizedStringKey, action: () -> Void)) -> some View {
-        Button(action: link.action) { Text(link.title).fontWeight(.medium).foregroundStyle(Palette.accentInk).contentShape(Rectangle().inset(by: -12)) }.buttonStyle(.words)
+        Button(action: link.action) {
+            Text(link.title).fontWeight(.medium).foregroundStyle(Palette.accentInk)
+                .contentShape(Rectangle().inset(by: -12))
+        }.buttonStyle(.words)
     }
 }
 
@@ -138,13 +163,19 @@ struct FoundRow: View {
                     // (the row's own button lies behind it, so that "Departures" is one beside it and not one inside another)
                     RowLabel(result, link: ("Departures", { search.openDepartures(place) }))
                         .accessibilityHidden(true)
-                        .background { Button { search.pick(result) } label: { Color.clear }.buttonStyle(.row).accessibilityLabel(Text(verbatim: spoken)).accessibilityInputLabels([result.title]).modifier(said(role)) }
+                        .background {
+                            Button { search.pick(result) } label: { Color.clear }.buttonStyle(.row)
+                                .accessibilityLabel(Text(verbatim: spoken)).accessibilityInputLabels([result.title])
+                                .modifier(said(role))
+                        }
                 } else {
-                    Button { search.pick(result) } label: { RowLabel(result) }.buttonStyle(.row).accessibilityInputLabels([result.title]).modifier(said(role))
+                    Button { search.pick(result) } label: { RowLabel(result) }.buttonStyle(.row)
+                        .accessibilityInputLabels([result.title]).modifier(said(role))
                 }
             }
             if !isPlain, !typeSize.isAccessibilitySize {
-                StarButton(place: place, role: role).accessibilityHidden(true) // (an action of the row; the menu fills its name in)
+                StarButton(place: place, role: role)
+                    .accessibilityHidden(true) // (an action of the row; the menu fills its name in)
             }
         }
         .padding(.trailing, isPlain ? 0 : -10)
@@ -152,9 +183,16 @@ struct FoundRow: View {
         .modifier(PlaceSwipes(place: place, isOn: !isPlain))
     }
 
-    private var spoken: String { [result.title, SearchWords.line(result.subtitle)].filter { !$0.isEmpty }.joined(separator: ", ") }
+    private var spoken: String {
+        [result.title, SearchWords.line(result.subtitle)].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
 
-    private func said(_ role: SavedRole?) -> some ViewModifier { Said(role: role, actions: isPlain ? nil : PlaceActions(place: place, fill: { search.fill(result) })) }
+    private func said(_ role: SavedRole?) -> some ViewModifier {
+        Said(
+            role: role,
+            actions: isPlain ? nil : PlaceActions(place: place, fill: { search.fill(result) })
+        )
+    }
 
     /// What VoiceOver says of the row beyond its words, and what it can do there.
     private struct Said: ViewModifier {
@@ -162,7 +200,8 @@ struct FoundRow: View {
         let actions: PlaceActions?
 
         func body(content: Content) -> some View {
-            content.accessibilityValue(role.map { Text($0.word) } ?? Text(verbatim: "")).accessibilityActions { if let actions { actions } }
+            content.accessibilityValue(role.map { Text($0.word) } ?? Text(verbatim: ""))
+                .accessibilityActions { if let actions { actions } }
         }
     }
 }
@@ -176,12 +215,19 @@ struct StarButton: View {
     var body: some View {
         switch role {
         case .home, .work:
-            RowIconButton(symbol: role == .home ? AppSymbol.houseFilled : "briefcase.fill", label: role == .home ? Text("Saved as Home") : Text("Saved as Work"),
-                          tint: AnyShapeStyle(Palette.accentInk)) {}
+            RowIconButton(
+                symbol: role == .home ? AppSymbol.houseFilled : "briefcase.fill",
+                label: role == .home ? Text("Saved as Home") : Text("Saved as Work"),
+                tint: AnyShapeStyle(Palette.accentInk)
+            ) {}
                 .disabled(true)
         case .fav, nil:
-            RowIconButton(symbol: role == nil ? "star" : "star.fill", label: role == nil ? Text("Save this place") : Text("Remove from saved places"),
-                          tint: role == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.accentInk)) { search.toggleStar(place) }
+            RowIconButton(symbol: role == nil ? "star" : "star.fill",
+                          label: role == nil ? Text("Save this place") : Text("Remove from saved places"),
+                          tint: role == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.accentInk))
+            {
+                search.toggleStar(place)
+            }
         }
     }
 }
@@ -202,7 +248,8 @@ struct PlaceActions: View {
         } else if role == .fav {
             Button("Remove from saved places", systemImage: "star.slash") { search.toggleStar(place) }
         }
-        if role != .home { Button { search.setRole(.home, place) } label: { Label("Set as Home", symbol: AppSymbol.house) } }
+        if role !=
+            .home { Button { search.setRole(.home, place) } label: { Label("Set as Home", symbol: AppSymbol.house) } }
         if role != .work { Button("Set as Work", systemImage: "briefcase") { search.setRole(.work, place) } }
         if let fill { Button("Fill in the search box", systemImage: "arrow.up.left", action: fill) }
     }
@@ -218,12 +265,19 @@ struct PlaceSwipes: ViewModifier {
         let role = search.role(of: place)
         content
             .swipeActions(edge: .leading) {
-                if isOn { Button("Directions", systemImage: AppSymbol.directions) { search.plan(to: place) }.tint(Palette.accentGround) }
+                if isOn {
+                    Button("Directions", systemImage: AppSymbol.directions) { search.plan(to: place) }
+                        .tint(Palette.accentGround)
+                }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 if isOn, role == nil || role == .fav {
-                    Button(role == nil ? "Save" : "Remove", systemImage: role == nil ? "star.fill" : "star.slash.fill") { search.toggleStar(place) }
-                        .tint(role == nil ? Palette.accentGround : Palette.alertGround)
+                    Button(role == nil ? "Save" : "Remove",
+                           systemImage: role == nil ? "star.fill" : "star.slash.fill")
+                    {
+                        search.toggleStar(place)
+                    }
+                    .tint(role == nil ? Palette.accentGround : Palette.alertGround)
                 }
             }
     }

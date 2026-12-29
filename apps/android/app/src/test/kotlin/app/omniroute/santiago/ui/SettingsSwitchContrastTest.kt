@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -29,7 +30,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import kotlin.math.abs
 
 private const val SWITCH_TAG = "switch-under-test"
 
@@ -37,8 +37,7 @@ private const val SWITCH_TAG = "switch-under-test"
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w360dp-h780dp-mdpi")
 class SettingsSwitchContrastTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
 
@@ -84,7 +83,11 @@ class SettingsSwitchContrastTest {
             SantiagoTheme("en", dark) {
                 Box(Modifier.background(santiagoColors.settingsCard)) {
                     key(dark, checked) {
-                        SantiagoSwitch(checked = checked, onCheckedChange = null, modifier = Modifier.testTag(SWITCH_TAG))
+                        SantiagoSwitch(
+                            checked = checked,
+                            onCheckedChange = null,
+                            modifier = Modifier.testTag(SWITCH_TAG),
+                        )
                     }
                 }
             }
@@ -156,7 +159,8 @@ class SettingsSwitchContrastTest {
     }
 
     private fun assertPixel(expected: Color, actual: Color) {
-        val off = maxOf(abs(expected.red - actual.red), abs(expected.green - actual.green), abs(expected.blue - actual.blue))
+        val off =
+            maxOf(abs(expected.red - actual.red), abs(expected.green - actual.green), abs(expected.blue - actual.blue))
         assertTrue("expected $expected, drew $actual", off <= 4f / 255f)
     }
 }

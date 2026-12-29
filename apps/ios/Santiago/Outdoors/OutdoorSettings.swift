@@ -11,29 +11,43 @@ struct OutdoorSettings: View {
         let store = outdoors.store(sport), recorder = store.recorder
         Section {
             if let lifts = store.lifts {
-                SettingToggle(title: "Lift busyness", note: "Which lifts are open, and about how long the wait is (an estimate).", symbol: "clock",
-                              isOn: Binding(get: { lifts.isOn }, set: { store.setLiftStates($0) }))
+                SettingToggle(
+                    title: "Lift busyness",
+                    note: "Which lifts are open, and about how long the wait is (an estimate).",
+                    symbol: "clock",
+                    isOn: Binding(get: { lifts.isOn }, set: { store.setLiftStates($0) })
+                )
             }
             SettingToggle(title: sport == .ski ? "Track my skiing speed" : "Track my riding speed",
                           note: sport == .ski ? "In a ski area, your location measures how fast you ski on each kind of run, also with your iPhone locked if you open Santiago as you start. Kept only on this device."
-                              : "In a bike area, your location measures how fast you ride down each grade of trail and how fast you climb, also with your iPhone locked if you open Santiago as you start. Kept only on this device.",
+                              :
+                              "In a bike area, your location measures how fast you ride down each grade of trail and how fast you climb, also with your iPhone locked if you open Santiago as you start. Kept only on this device.",
                           symbol: "speedometer", isOn: Binding(get: { recorder.isOn }, set: { recorder.isOn = $0 }))
             if let stats = recorder.stats { SportStatsTable(sport: sport, stats: stats) }
             if let mine = recorder.mine { Text(mine.note(sport)).font(.footnote).foregroundStyle(.secondary) }
             if !recorder.history.isEmpty {
-                Button(sport == .ski ? "Delete my ski history" : "Delete my bike history", role: .destructive) { asksToDelete = true }
-                    .confirmationDialog(Text(sport == .ski ? "Delete the skiing speeds measured on this device?" : "Delete the riding speeds measured on this device?"),
-                                        isPresented: $asksToDelete, titleVisibility: .visible) {
-                        Button("Delete", role: .destructive) {
-                            store.deleteHistory()
-                            deleted = true
-                        }
+                Button(sport == .ski ? "Delete my ski history" : "Delete my bike history", role: .destructive) {
+                    asksToDelete = true
+                }
+                .confirmationDialog(
+                    Text(sport == .ski ? "Delete the skiing speeds measured on this device?" :
+                        "Delete the riding speeds measured on this device?"),
+                    isPresented: $asksToDelete,
+                    titleVisibility: .visible
+                ) {
+                    Button("Delete", role: .destructive) {
+                        store.deleteHistory()
+                        deleted = true
                     }
+                }
             } else if deleted {
-                Text(sport == .ski ? "Ski history deleted." : "Bike history deleted.").font(.footnote).foregroundStyle(.secondary)
+                Text(sport == .ski ? "Ski history deleted." : "Bike history deleted.").font(.footnote)
+                    .foregroundStyle(.secondary)
             }
         } header: { Text("Settings") } footer: {
-            Text("Turning it off keeps what was measured. Removed and added back, the add-on tracks again: turn it off first.")
+            Text(
+                "Turning it off keeps what was measured. Removed and added back, the add-on tracks again: turn it off first."
+            )
         }
     }
 }
@@ -47,7 +61,8 @@ struct SportStatsTable: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(sport == .ski ? "Average and top speed" : "Average and top speed downhill, and climbing").font(.footnote).foregroundStyle(.secondary)
+            Text(sport == .ski ? "Average and top speed" : "Average and top speed downhill, and climbing")
+                .font(.footnote).foregroundStyle(.secondary)
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
                 GridRow {
                     Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])

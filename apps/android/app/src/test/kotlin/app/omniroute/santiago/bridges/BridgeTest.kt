@@ -1,5 +1,10 @@
 package app.omniroute.santiago.bridges
 
+import java.io.File
+import java.io.IOException
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -10,36 +15,41 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-import java.io.File
-import java.io.IOException
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.cos
 
 /** The measured bridges (the repository's real bridges/ files), their decks and shapes. */
 class BridgeTest {
     /** The repository's bridges/ (built by tools/build_bridges.py), found from wherever the tests run. */
-    private val data: File? = generateSequence(File(System.getProperty("user.dir") ?: ".").absoluteFile) { it.parentFile }
-        .map { File(it, "data/bridges") }.firstOrNull { File(it, "index.json").isFile }
+    private val data: File? =
+        generateSequence(File(System.getProperty("user.dir") ?: ".").absoluteFile) { it.parentFile }
+            .map { File(it, "data/bridges") }
+            .firstOrNull { File(it, "index.json").isFile }
 
-    private fun real(name: String): ByteArray { assumeTrue("bridges/ not found", data != null); return File(data, name).readBytes() }
-
-    private fun files(reads: MutableList<String> = ArrayList(), fail: Set<String> = emptySet()) = BridgeFiles { name, max ->
-        reads += name
-        if (name in fail) throw IOException("down")
-        val f = File(data, name)
-        if (f.isFile) BridgeSource.readBounded(f.inputStream(), max) else null
+    private fun real(name: String): ByteArray {
+        assumeTrue("bridges/ not found", data != null)
+        return File(data, name).readBytes()
     }
+
+    private fun files(reads: MutableList<String> = ArrayList(), fail: Set<String> = emptySet()) =
+        BridgeFiles { name, max ->
+            reads += name
+            if (name in fail) throw IOException("down")
+            val f = File(data, name)
+            if (f.isFile) BridgeSource.readBounded(f.inputStream(), max) else null
+        }
 
     /** A flat local frame in metres round a point (stretch 1), so heights and lengths read as metres. */
     private class Flat(val lon0: Double, val lat0: Double) : BridgeFrame {
         val kx = cos(lat0 * PI / 180) * M_PER_DEG
+
         override fun x(lon: Double) = (lon - lon0) * kx
+
         override fun y(lat: Double) = (lat - lat0) * M_PER_DEG
+
         override fun stretch(lat: Double) = 1.0
     }
 
-    @Test fun readsTheRealIndexAndATile() {
+    @Test
+    fun readsTheRealIndexAndATile() {
         val index = BridgeCodec.index(real("index.json"))!!
         assertEquals(1004, index.size)
         assertTrue("2145-1433" in index)
@@ -57,7 +67,8 @@ class BridgeTest {
         assertTrue(b.length in 14.0..16.0)
     }
 
-    @Test fun everyRealTileReads() {
+    @Test
+    fun everyRealTileReads() {
         val index = BridgeCodec.index(real("index.json"))!!
         var bridges = 0
         val structures = HashMap<BridgeStructure?, Int>()
@@ -77,7 +88,8 @@ class BridgeTest {
         assertTrue((structures[BridgeStructure.ARCH] ?: 0) > 200)
     }
 
-    @Test fun malformedInputReadsSafely() {
+    @Test
+    fun malformedInputReadsSafely() {
         assertNull(BridgeCodec.tile(null))
         assertNull(BridgeCodec.tile("not json".toByteArray()))
         assertNull(BridgeCodec.tile("[1,2]".toByteArray()))
@@ -85,16 +97,21 @@ class BridgeTest {
         assertNull(BridgeCodec.index("""{"z":14,"tiles":["1-2"]}""".toByteArray()))
         assertEquals(setOf("1-2"), BridgeCodec.index("""{"z":12,"tiles":["1-2","../x",3]}""".toByteArray()))
         // bad bridges skipped, the good one kept
-        val t = BridgeCodec.tile(("""{"bridges":[{"i":1,"c":"rail","p":[8000000,47000000,4000]},""" +
-            """{"i":2,"c":"rail","p":[8000000,47000000,"x",1,1,1]},{"i":3,"p":[8000000,47000000,4000,100,0,0]},""" +
-            """{"i":4,"c":"road","p":[999000000,47000000,4000,100,0,0]},{"i":5,"c":"road","p":[8000000,47000000,4000,0,0,0]},""" +
-            """{"i":6,"c":"road","s":"pontoon","p":[8000000,47000000,4000,100,0,5]}]}""").toByteArray())!!
+        val t =
+            BridgeCodec.tile(
+                ("""{"bridges":[{"i":1,"c":"rail","p":[8000000,47000000,4000]},""" +
+                        """{"i":2,"c":"rail","p":[8000000,47000000,"x",1,1,1]},{"i":3,"p":[8000000,47000000,4000,100,0,0]},""" +
+                        """{"i":4,"c":"road","p":[999000000,47000000,4000,100,0,0]},{"i":5,"c":"road","p":[8000000,47000000,4000,0,0,0]},""" +
+                        """{"i":6,"c":"road","s":"pontoon","p":[8000000,47000000,4000,100,0,5]}]}""")
+                    .toByteArray(),
+            )!!
         assertEquals(listOf(6), t.map { it.id })
         assertNull(t[0].structure)
         assertEquals(400.5, t[0].deck[1], 1e-9)
     }
 
-    @Test fun shapesAsTheWeb() {
+    @Test
+    fun shapesAsTheWeb() {
         assertEquals(listOf(0.0, 20.0, 40.0), BridgeShapes.nodesOf(doubleArrayOf(0.0, 40.0), 20.0).toList())
         assertEquals(2, BridgeShapes.nodesOf(doubleArrayOf(0.0, 10.0), 20.0, 2).size - 1)
         assertNull(BridgeShapes.archRise(20.0, 1.5))
@@ -107,11 +124,16 @@ class BridgeTest {
         assertEquals(top, BridgeShapes.cableZ(100.0, 500.0, towers, top), 1e-9)
     }
 
-    @Test fun deckSitsOnSolidEndsAndNeverUnderTheGround() {
+    @Test
+    fun deckSitsOnSolidEndsAndNeverUnderTheGround() {
         val b = BridgeCodec.tile(real("12-2145-1433.json"))!!.first { it.id == -45145 } // a real railway arch bridge
         // ground 1 m under the deck at both ends: solid there, set on the ground
-        val endA = b.deck[0] - 1; val endB = b.deck.last() - 1
-        val p = BridgeMeshes.profile(b) { lon, _ -> if (abs(lon - b.lon[0]) < 1e-7) endA else if (abs(lon - b.lon.last()) < 1e-7) endB else 380.0 }
+        val endA = b.deck[0] - 1
+        val endB = b.deck.last() - 1
+        val p =
+            BridgeMeshes.profile(b) { lon, _ ->
+                if (abs(lon - b.lon[0]) < 1e-7) endA else if (abs(lon - b.lon.last()) < 1e-7) endB else 380.0
+            }
         assertTrue(p.solidA && p.solidB)
         assertEquals(endA + 0.5, p.at(0.0), 1e-6) // (the floor's 0.5 m over it)
         // the ground 40 m off the deck at the ends: neither end solid, the measured heights kept
@@ -127,7 +149,8 @@ class BridgeTest {
         assertEquals(b.deck[0], none.at(0.0), 1e-9)
     }
 
-    @Test fun meshesRealBridgesOfEachKind() {
+    @Test
+    fun meshesRealBridgesOfEachKind() {
         val zurich = BridgeCodec.tile(real("12-2145-1433.json"))!!
         val geneva = BridgeCodec.tile(real("12-2117-1453.json"))!!
         val arch = zurich.first { it.id == -45145 }
@@ -145,21 +168,38 @@ class BridgeTest {
             // the piers and walls stand down into the ground
             assertTrue(zs.min() < b.deck.min() - 25)
         }
-        val s = BridgeMeshes.build(suspension, { _, _ -> suspension.deck.min() - 25 }, Flat(suspension.lon[0], suspension.lat[0]))!!
+        val s =
+            BridgeMeshes.build(
+                suspension,
+                { _, _ -> suspension.deck.min() - 25 },
+                Flat(suspension.lon[0], suspension.lat[0]),
+            )!!
         assertTrue("a suspension bridge has its cables", s.lineVertices > 0)
         val a = BridgeMeshes.build(arch, { _, _ -> arch.deck.min() - 25 }, Flat(arch.lon[0], arch.lat[0]))!!
-        val b = BridgeMeshes.build(BridgeCodec.tile(real("12-2145-1433.json"))!!.first { it.id == -45145 }.let {
-            RealBridge(it.id, it.cls, null, it.lon, it.lat, it.deck, it.along) }, { _, _ -> arch.deck.min() - 25 }, Flat(arch.lon[0], arch.lat[0]))!!
+        val b =
+            BridgeMeshes.build(
+                BridgeCodec.tile(real("12-2145-1433.json"))!!.first { it.id == -45145 }
+                    .let {
+                        RealBridge(it.id, it.cls, null, it.lon, it.lat, it.deck, it.along)
+                    },
+                { _, _ -> arch.deck.min() - 25 },
+                Flat(arch.lon[0], arch.lat[0]),
+            )!!
         assertTrue("arches add to the beam bridge's shape", a.triangleVertices > b.triangleVertices)
         // the deck's top faces up
         assertTrue(a.triangles[5] > 0.9f)
         // no ground at all: still drawn at the measured heights, marked to build again, no piers
         val bare = BridgeMeshes.build(beam, { _, _ -> null }, Flat(beam.lon[0], beam.lat[0]))!!
         assertTrue(bare.partial)
-        assertEquals(beam.deck.min() - 1.5, (0 until bare.triangleVertices).minOf { bare.triangles[it * 6 + 2] }.toDouble(), 1e-3)
+        assertEquals(
+            beam.deck.min() - 1.5,
+            (0 until bare.triangleVertices).minOf { bare.triangles[it * 6 + 2] }.toDouble(),
+            1e-3,
+        )
     }
 
-    @Test fun sourceLoadsEachTileOnceWithinItsBounds() = runBlocking {
+    @Test
+    fun sourceLoadsEachTileOnceWithinItsBounds() = runBlocking {
         assumeTrue(data != null)
         val reads = ArrayList<String>()
         val source = BridgeSource(files(reads), maxTiles = 4)
@@ -183,7 +223,8 @@ class BridgeTest {
         assertEquals(1, reads.count { it == "index.json" })
     }
 
-    @Test fun aFailedTileWaitsBeforeItIsTriedAgain() = runBlocking {
+    @Test
+    fun aFailedTileWaitsBeforeItIsTriedAgain() = runBlocking {
         assumeTrue(data != null)
         var clock = 0L
         val reads = ArrayList<String>()
@@ -193,11 +234,13 @@ class BridgeTest {
         clock = 10_000
         assertTrue(source.tile("2145-1433").isEmpty())
         assertEquals(1, reads.count { it == "12-2145-1433.json" })
-        fail.clear(); clock = 31_000
+        fail.clear()
+        clock = 31_000
         assertEquals(334, source.tile("2145-1433").size)
     }
 
-    @Test fun cancelledBeforeItStartsReadsNothing() {
+    @Test
+    fun cancelledBeforeItStartsReadsNothing() {
         assumeTrue(data != null)
         val reads = ArrayList<String>()
         val source = BridgeSource(files(reads))
@@ -207,7 +250,8 @@ class BridgeTest {
         assertTrue(reads.none { it.startsWith("12-") })
     }
 
-    @Test fun sceneMeshesWithinItsBudget() = runBlocking {
+    @Test
+    fun sceneMeshesWithinItsBudget() = runBlocking {
         assumeTrue(data != null)
         val scene = BridgeScene(BridgeSource(files()))
         val frame = Flat(8.515, 47.39)

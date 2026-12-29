@@ -19,7 +19,9 @@ final class OperatorTexts {
     @ObservationIgnored private var coming: [Key: Task<Void, Never>] = [:]
     @ObservationIgnored private let translator: Translator
 
-    init(translator: @escaping Translator = OperatorTexts.onDevice) { self.translator = translator }
+    init(translator: @escaping Translator = OperatorTexts.onDevice) {
+        self.translator = translator
+    }
 
     /// The operators write in the languages of the country, or in English. (Off the main actor: the first time the system loads what it knows of them.)
     @concurrent nonisolated static func language(of text: String) async -> NLLanguage? {
@@ -31,13 +33,21 @@ final class OperatorTexts {
 
     /// (by its whole tag: Chinese is written in two ways)
     private static var target: Locale.Language { Locale.Language(identifier: AppText.language.tag) }
-    private func key(_ text: String) -> Key { Key(text: text, to: AppText.language.tag) }
+    private func key(_ text: String) -> Key {
+        Key(text: text, to: AppText.language.tag)
+    }
 
     /// The translation once there is one, else as it was written.
-    func shown(_ text: String) -> String { if case .translated(let t) = known[key(text)] { t } else { text } }
-    func isTranslated(_ text: String) -> Bool { shown(text) != text }
+    func shown(_ text: String) -> String {
+        if case .translated(let t) = known[key(text)] { t } else { text }
+    }
+    func isTranslated(_ text: String) -> Bool {
+        shown(text) != text
+    }
     /// In another language, which the iPhone would have to fetch.
-    func needsLanguages(_ text: String) -> Bool { if case .needsLanguages = known[key(text)] { true } else { false } }
+    func needsLanguages(_ text: String) -> Bool {
+        if case .needsLanguages = known[key(text)] { true } else { false }
+    }
 
     func translate(_ text: String) async {
         let key = key(text), to = Self.target
@@ -54,7 +64,8 @@ final class OperatorTexts {
         await task.value
     }
     private func state(of text: String, in to: Locale.Language) async -> State {
-        guard let from = await Self.language(of: text), from.rawValue != to.languageCode?.identifier else { return .asWritten }
+        guard let from = await Self.language(of: text),
+              from.rawValue != to.languageCode?.identifier else { return .asWritten }
         return switch await translator(text, Locale.Language(identifier: from.rawValue), to) {
         case .some(.some(let t)): .translated(t)
         case .some(.none): .needsLanguages
@@ -63,13 +74,16 @@ final class OperatorTexts {
     }
 
     #if DEBUG
-    /// As if the iPhone had translated it (scenes: a simulator has no languages to translate with).
-    func pretend(_ text: String, says: String) { known[key(text)] = .translated(says) }
+        /// As if the iPhone had translated it (scenes: a simulator has no languages to translate with).
+        func pretend(_ text: String, says: String) {
+            known[key(text)] = .translated(says)
+        }
     #endif
 
     static func onDevice(_ text: String, _ from: Locale.Language, _ to: Locale.Language) async -> String?? {
         switch await LanguageAvailability().status(from: from, to: to) {
-        case .installed: return .some(try? await TranslationSession(installedSource: from, target: to).translate(text).targetText)
+        case .installed: return .some(try? await TranslationSession(installedSource: from, target: to).translate(text)
+                .targetText)
         case .supported: return .some(nil)
         default: return nil
         }
@@ -100,7 +114,8 @@ struct OperatorText: View {
 
     private func small(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Palette.accentInk).frame(minHeight: 44).contentShape(Rectangle())
+            Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Palette.accentInk).frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.words)
         .padding(.vertical, -6) // (a finger's height, without the room for it)

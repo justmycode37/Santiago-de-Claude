@@ -45,15 +45,14 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Real touch sequences on the bottom bar with a paused clock, in both material modes. The panel's
- * progress is read back from where its layer is actually drawn, not from internal state.
+ * Real touch sequences on the bottom bar with a paused clock, in both material modes. The panel's progress is read back
+ * from where its layer is actually drawn, not from internal state.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BarGestureMotionTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -131,14 +130,14 @@ class BarGestureMotionTest {
         satellite = tab("Satellite").center
         maps = tab("Maps").center
         settings = tab("Settings").center
-        panelRest = ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top - 10f
+        panelRest =
+            ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top - 10f
         ui.mainClock.autoAdvance = false
     }
 
     private fun inBothModes(body: (glass: Boolean) -> Unit) = listOf(false, true).forEach(body)
 
-    private fun tab(label: String): Rect =
-        ui.onNodeWithContentDescription(label).fetchSemanticsNode().boundsInRoot
+    private fun tab(label: String): Rect = ui.onNodeWithContentDescription(label).fetchSemanticsNode().boundsInRoot
 
     private fun frame() {
         Snapshot.sendApplyNotifications()
@@ -188,10 +187,11 @@ class BarGestureMotionTest {
         frame()
     }
 
-    private fun frames(count: Int, read: () -> Float = ::progress): List<Float> = (1..count).map {
-        frame()
-        read()
-    }
+    private fun frames(count: Int, read: () -> Float = ::progress): List<Float> =
+        (1..count).map {
+            frame()
+            read()
+        }
 
     private fun assertNoJump(what: String, start: Float, values: List<Float>, limit: Float) {
         var last = start
@@ -232,7 +232,10 @@ class BarGestureMotionTest {
         lift()
         assertTrue(topics)
         val atRelease = progress()
-        assertTrue("Release must not drop the panel: ${pulled.last()} -> $atRelease", atRelease >= pulled.last() - 0.002f)
+        assertTrue(
+            "Release must not drop the panel: ${pulled.last()} -> $atRelease",
+            atRelease >= pulled.last() - 0.002f,
+        )
         val opening = frames(40)
         assertRises("Opening", atRelease, opening)
         assertNoJump("Opening", atRelease, opening, 0.2f)
@@ -324,10 +327,11 @@ class BarGestureMotionTest {
         assertEquals(0.42f, sliding.last(), 0.02f)
 
         val reveals = mutableListOf<Float>()
-        val pulled = glide(finger + up(60f), steps = 20) {
-            reveals += peek.reveal
-            progress()
-        }
+        val pulled =
+            glide(finger + up(60f), steps = 20) {
+                reveals += peek.reveal
+                progress()
+            }
         assertRises("Pull", 0f, pulled)
         assertFalls("Settings", sliding.last(), reveals)
         assertNoJump("Settings", sliding.last(), reveals, 0.08f)
@@ -387,7 +391,10 @@ class BarGestureMotionTest {
     fun settingsCaughtWhileOpeningOrClosingContinuesUnderTheFinger() = inBothModes { glass ->
         mount(glass)
         // Tap Settings, then catch the page mid-way with a drag that starts on Maps.
-        ui.onRoot().performTouchInput { down(settings); up() }
+        ui.onRoot().performTouchInput {
+            down(settings)
+            up()
+        }
         frames(5)
         val opening = peek.reveal
         assertTrue("$opening", opening in 0.1f..0.95f)
@@ -436,15 +443,24 @@ class BarGestureMotionTest {
     @Test
     fun tapsDuringOpeningAndClosingTurnThePanelAroundInPlace() = inBothModes { glass ->
         mount(glass)
-        ui.onRoot().performTouchInput { down(maps); up() }
+        ui.onRoot().performTouchInput {
+            down(maps)
+            up()
+        }
         frames(5)
         val opening = progress()
         assertTrue("$opening", opening in 0.05f..0.95f)
-        ui.onRoot().performTouchInput { down(maps); up() }
+        ui.onRoot().performTouchInput {
+            down(maps)
+            up()
+        }
         val closing = frames(5)
         assertFalse(topics)
         assertNoJump("Tap to close", opening, closing, 0.3f)
-        ui.onRoot().performTouchInput { down(maps); up() }
+        ui.onRoot().performTouchInput {
+            down(maps)
+            up()
+        }
         val reopening = frames(40)
         assertTrue(topics)
         assertNoJump("Tap to reopen", closing.last(), reopening, 0.3f)
@@ -580,11 +596,16 @@ class BarGestureMotionTest {
         ui.waitForIdle()
         maps = tab("Maps").center
         settings = tab("Settings").center
-        panelRest = ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top - 10f
+        panelRest =
+            ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top - 10f
         ui.mainClock.autoAdvance = false
 
-        fun page() = ui.onAllNodesWithTag(SETTINGS_PEEK_TAG, useUnmergedTree = true).fetchSemanticsNodes()
-            .singleOrNull()?.positionInRoot?.x ?: 412f
+        fun page() =
+            ui.onAllNodesWithTag(SETTINGS_PEEK_TAG, useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .singleOrNull()
+                ?.positionInRoot
+                ?.x ?: 412f
 
         press(settings)
         val sliding = glide(maps, steps = 14, read = ::page)
@@ -619,7 +640,10 @@ class BarGestureMotionTest {
             settle()
             assertTrue(topics)
         }
-        ui.onRoot().performTouchInput { down(maps); up() }
+        ui.onRoot().performTouchInput {
+            down(maps)
+            up()
+        }
         settle()
         assertFalse(topics)
         assertFalse(panelShown())

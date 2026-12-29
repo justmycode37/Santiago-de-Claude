@@ -1,16 +1,17 @@
 package app.omniroute.santiago.journeys
 
-import kante.v1.Line
-import kante.v1.Mode
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import kante.v1.Line
+import kante.v1.Mode
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /** Badge background, text, then the line on a light and a dark ground, as #RRGGBB. */
 data class LineColors(val bg: String, val fg: String, val line: String, val dline: String)
 
-private val longDistance = setOf("IC", "ICE", "ICN", "EC", "IR", "RJ", "RJX", "TGV", "NJ", "EN", "PE", "GEX", "BEX", "VAE", "EXT")
+private val longDistance =
+    setOf("IC", "ICE", "ICN", "EC", "IR", "RJ", "RJX", "TGV", "NJ", "EN", "PE", "GEX", "BEX", "VAE", "EXT")
 private val fastRegional = setOf("RE", "IRE", "RB", "TER")
 private val railway = longDistance + fastRegional + setOf("S", "SN", "R")
 private val tram = setOf("T", "TRAM", "M")
@@ -26,15 +27,21 @@ private val numbered = Regex("[A-Za-z0-9]")
 private fun lineParts(line: Line): Pair<String, String> {
     val category = line.category.uppercase(Locale.ROOT)
     val name = line.name.trim()
-    val fallback = when (line.mode) {
-        Mode.MODE_RAIL, Mode.MODE_RACK -> if (category !in railway) "R" else null
-        Mode.MODE_TRAM, Mode.MODE_METRO -> if (category !in tram) "T" else null
-        Mode.MODE_BOAT -> if (category !in boat) "BAT" else null
-        Mode.MODE_CABLEWAY, Mode.MODE_FUNICULAR, Mode.MODE_LIFT -> if (category !in cable) "FUN" else null
-        else -> if (category in railway || category in tram || category in boat || category in cable) "B" else null
-    }
-    val number = if (fallback == null && name.startsWith(category, ignoreCase = true))
-        name.drop(category.length).trim() else name
+    val fallback =
+        when (line.mode) {
+            Mode.MODE_RAIL,
+            Mode.MODE_RACK -> if (category !in railway) "R" else null
+            Mode.MODE_TRAM,
+            Mode.MODE_METRO -> if (category !in tram) "T" else null
+            Mode.MODE_BOAT -> if (category !in boat) "BAT" else null
+            Mode.MODE_CABLEWAY,
+            Mode.MODE_FUNICULAR,
+            Mode.MODE_LIFT -> if (category !in cable) "FUN" else null
+            else -> if (category in railway || category in tram || category in boat || category in cable) "B" else null
+        }
+    val number =
+        if (fallback == null && name.startsWith(category, ignoreCase = true)) name.drop(category.length).trim()
+        else name
     return (fallback ?: category) to number
 }
 
@@ -54,7 +61,9 @@ private const val INK = 0x14161a
 private const val NIGHT = 0x16191e
 
 private fun Int.channel(shift: Int) = (this shr shift) and 255
+
 private fun Int.hex() = "#" + toString(16).padStart(6, '0').uppercase(Locale.ROOT)
+
 private fun Int.luminance(): Double {
     fun linear(shift: Int): Double {
         val x = channel(shift) / 255.0
@@ -87,14 +96,18 @@ private fun onGround(bg: Int, fg: Int, ground: Int, to: Int, enough: Double, tar
 }
 
 internal fun colorsOf(bg: Int, text: Int? = null): LineColors {
-    val fg = when {
-        text != null && contrast(bg, text) >= 3 -> text
-        contrast(bg, WHITE) >= 3 -> WHITE
-        else -> INK
-    }
-    return LineColors(bg.hex(), fg.hex(),
+    val fg =
+        when {
+            text != null && contrast(bg, text) >= 3 -> text
+            contrast(bg, WHITE) >= 3 -> WHITE
+            else -> INK
+        }
+    return LineColors(
+        bg.hex(),
+        fg.hex(),
         onGround(bg, fg, WHITE, INK, 1.25, 1.45).hex(),
-        onGround(bg, fg, NIGHT, 0xf2f3f5, 2.0, 2.6).hex())
+        onGround(bg, fg, NIGHT, 0xf2f3f5, 2.0, 2.6).hex(),
+    )
 }
 
 private val sbb = colorsOf(0xEB0000)
@@ -110,12 +123,16 @@ internal fun colorsFor(line: Line, headsign: String, table: Map<String, Map<Stri
     val entries = table[line.operator.trim().lowercase(Locale.ROOT)] ?: return fallback
     fun entry(ref: String) = entries[ref.replace(spaces, "").uppercase(Locale.ROOT).replace(leadingZero, "")]
     val candidate = if (long || !hasNumber) null else entry(category + name) ?: entry(name)
-    val matched = if (candidate != null && '@' in candidate) {
-        val ends = headsign.split(" | ")
-        candidate.split('|').firstOrNull { row ->
-            row.substringAfter('@').split(';').any { it in ends }
-        }?.substringBefore('@')
-    } else candidate
+    val matched =
+        if (candidate != null && '@' in candidate) {
+            val ends = headsign.split(" | ")
+            candidate
+                .split('|')
+                .firstOrNull { row ->
+                    row.substringAfter('@').split(';').any { it in ends }
+                }
+                ?.substringBefore('@')
+        } else candidate
     val color = matched ?: entries["*"] ?: return fallback
     return known.getOrPut(color) {
         val bg = color.substringBefore(' ').toIntOrNull(16) ?: return fallback
@@ -123,5 +140,4 @@ internal fun colorsFor(line: Line, headsign: String, table: Map<String, Map<Stri
     }
 }
 
-fun lineColors(line: Line, headsign: String = ""): LineColors =
-    colorsFor(line, headsign, JourneyData.colors)
+fun lineColors(line: Line, headsign: String = ""): LineColors = colorsFor(line, headsign, JourneyData.colors)

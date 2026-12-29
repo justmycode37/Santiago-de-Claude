@@ -10,14 +10,13 @@ service Engine {
   rpc Reach(ReachRequest) returns (ReachResponse);
   rpc Departures(DeparturesRequest) returns (DeparturesResponse);
   rpc GetTrip(TripRequest) returns (Trip);
+  rpc Refresh(RefreshRequest) returns (RefreshResponse);
   rpc GetFormation(FormationRequest) returns (Formation);
   rpc Vehicles(VehiclesRequest) returns (VehiclesResponse);
   rpc StreamVehicles(StreamVehiclesRequest) returns (stream VehiclesResponse);
   rpc Due(DueRequest) returns (DueResponse);
   rpc Identify(IdentifyRequest) returns (IdentifyResponse);
   rpc Match(MatchRequest) returns (MatchResponse);
-  rpc SaveShare(SharedJourney) returns (SaveShareResponse);
-  rpc GetShare(GetShareRequest) returns (SharedJourney);
 }
 message Coord {
   sfixed32 lat_e7 = 1;
@@ -98,7 +97,9 @@ message SearchResponse {
   repeated Place results = 1;
 }
 message ReverseRequest {
+  // A point, or in its place a station "st:…".
   Coord pos = 1;
+  optional string station = 2;
 }
 enum Compass {
   COMPASS_UNSPECIFIED = 0;
@@ -293,6 +294,7 @@ message DeparturesResponse {
   repeated QuayDepartures top_ups = 5;
 }
 message TripRequest {
+  // A trip_id and its service_date. Or one ride as Wanted.rides names it, without a date: the trip it is by the timetable of now (from_seq, to_seq).
   string id = 1;
   string date = 2;
   optional uint32 t = 3;
@@ -314,6 +316,64 @@ message Trip {
   LiveInfo live_info = 14;
   Position position = 15;
   bool extra = 16;
+  // Asked for by a ride: StopCall.seq of the stops one gets on and off at.
+  optional uint32 from_seq = 17;
+  optional uint32 to_seq = 18;
+}
+// Journeys got from Plan, or put together in an app from such ones, and still open or saved, with the live times of now (feature "refresh"): every trip in them once, as GetTrip answers it, and what
+// each journey says by them. Says nothing of the traveller: no place, no way, no walk the phone has measured.
+message RefreshRequest {
+  repeated HeldJourney journeys = 1;
+  optional uint32 t = 2;
+}
+message HeldJourney {
+  // As they came with the journey. Of a vehicle one takes in place of the one planned: its trip and stops, but dep and arr are still those planned.
+  repeated HeldLeg legs = 1;
+  // The last the app has, from Plan, then from each answer. The stays asked for are in it, and what is known of a ride there is no news of.
+  // Not set: a journey the app has put together itself. Nothing is said of it yet, a delay known is in its times, and how long one wants to stay anywhere is not known.
+  JourneySaid said = 2;
+}
+message HeldLeg {
+  oneof kind {
+    HeldRide ride = 1;
+    HeldWalk walk = 2;
+  }
+}
+message HeldRide {
+  string trip_id = 1;
+  string service_date = 2;
+  // StopCall.seq of the stops one gets on and off at.
+  uint32 from_seq = 3;
+  uint32 to_seq = 4;
+  // from.dep and to.arr as they came with the journey, always: the walks before and after move by how far these have moved.
+  optional uint32 dep = 5;
+  optional uint32 arr = 6;
+  // As they came with the journey too. onboard: it was planned from on board (PlanRequest.onboard), not that the phone has noticed it now.
+  bool stay_on_board = 7;
+  bool onboard = 8;
+  // Once the trip has been asked for again: from.dep and to.arr as known last, and when that was. A ride that was over then is not asked for again.
+  optional uint32 last_dep = 9;
+  optional uint32 last_arr = 10;
+  optional uint32 last_at = 11;
+  // Cancelled as known last, from the plan or since: this trip itself, not the ride of several trips it is part of (SaidRide.cancelled).
+  bool cancelled = 12;
+}
+message HeldWalk {
+  WalkKind kind = 1;
+  uint32 dep = 2;
+  int32 duration_s = 3;
+  uint32 distance_m = 4;
+  // It ends at a door.
+  bool door = 5;
+}
+message RefreshResponse {
+  // Those there is news of. Not in it: a ride that is over, a trip that is unknown by now, and one with only the timetable left where a delay was known.
+  // For these what is known last stands, on the screen and in said.
+  repeated Trip trips = 1;
+  // One for each journey asked for, in their order. With leave 0 and nothing in it: not a journey.
+  repeated JourneySaid said = 2;
+  // false: there is no live data at all at the moment.
+  bool realtime = 3;
 }
 message FormationRequest {
   string evu = 1;
@@ -395,6 +455,8 @@ message Vehicle {
   optional float heading = 18;
   Onward onward = 19;
   HopWay behind = 20;
+  // The forecast, where dep is later than that because a train leaves some time after its timetabled one.
+  optional uint32 forecast_dep = 21;
 }
 message Onward {
   uint32 next_seq = 1;
@@ -402,6 +464,8 @@ message Onward {
   uint32 dep = 3;
   uint32 arr = 4;
   HopWay way = 5;
+  // As in Vehicle.
+  optional uint32 forecast_dep = 6;
 }
 message DueRequest {
   oneof at {
@@ -597,20 +661,19 @@ message PlanRequest {
 message Choose {
   // Prefer less time outside, and look for ways that ride closer to the door too (docs/less-outside.md).
   bool less_outside = 1;
-  // The options are those of whoever sent the journey: only what they find, no second search.
-  bool as_sent = 2;
-  // The journey to find again. It is the best one if it is found.
+  reserved 2;
+  // The journey to show again. If its rides still run it is there, whatever else would be found, and is the best one.
   Wanted wanted = 3;
   // With page: the choice of the answer before, as it came. The new one is of both together.
   Choice shown = 4;
-  // On board: the call you are at or were at last. Journeys that get off no later than there are left out.
+  // On board: the call you are at or were at last. Only the best way on is wanted, and none that gets off no later than there.
   optional uint32 after_seq = 5;
 }
 message Wanted {
-  // "trip_id|service_date|from.seq|to.seq" of each ride, joined by spaces, or the short hash of that in a link. Empty: the walk.
+  // Of each ride "station|departure|station|line", joined by spaces: from.quay.station_id, from.aimed_dep, to.quay.station_id and line.name (or its category),
+  // without spaces, or what a link has of it ("~17"). They stay the same with a new timetable, as a trip_id does not (docs/shared-trips.md). Empty: the walk.
   string rides = 1;
-  // The rides that matter, when the ones to and from them may be others.
-  optional string core = 2;
+  reserved 2;
 }
 message Choice {
   // What to show, in this order: the journeys of this answer and, with page, those of the answers before it.
@@ -619,6 +682,17 @@ message Choice {
   optional string best = 2;
   // The id of the wanted one, if it was found.
   optional string wanted = 3;
+  // What is no longer as it was in the wanted one, to be told in any case: rides that run at another time by now, or no more.
+  repeated WantedChange changes = 4;
+}
+message WantedChange {
+  // Where one gets on, and when it left there.
+  string stop = 1;
+  uint32 dep = 2;
+  // Not set: it does not run any more.
+  optional uint32 dep_now = 3;
+  // It is of another line by now, at the same minute.
+  optional string line_now = 4;
 }
 // A journey, as far as choosing among it and those of the next page needs it.
 message Offer {
@@ -662,6 +736,65 @@ message Journey {
   repeated JourneyAlert alerts = 9;
   // To a request with choose.
   Outside outside = 10;
+  // What the journey says, by the times it was answered with (feature "said").
+  JourneySaid said = 11;
+}
+// Facts, no words, and every time as it is shown: written once here, the same in every app (docs/journeys.md, "What a journey says").
+message JourneySaid {
+  // When to set out: Journey.dep, by the live times.
+  uint32 leave = 1;
+  // With a walk before the first ride that is worth a word (not some steps along the platform): when to be at its end. Whoever measures that walk anew
+  // sets out so much before.
+  optional uint32 be_there = 2;
+  // To the full minute where a walk after a ride ends the journey.
+  uint32 arrive = 3;
+  // With a walk at the end after a ride: when it begins. Whoever measures that walk anew arrives so much after.
+  optional uint32 free_at = 4;
+  // Of the first departure, where it is worth a word in a list: minutes late, less than 0 for early. Not set where a ride is cancelled, nor on board.
+  optional int32 late_min = 5;
+  // Those you board: staying on board for the next trip is one ride.
+  repeated SaidRide rides = 6;
+  // From each ride to the next: one less than rides.
+  repeated SaidChange changes = 7;
+  // To the first ride, where one walks to a place to stay at before it: from being there (be_there), so its walk is the one on from the place.
+  SaidChange first = 8;
+  // How long one asked to stay where the walk at the end begins, at a place on the way.
+  uint32 stay_s = 9;
+}
+message SaidRide {
+  // Its legs in Journey.legs, first and last.
+  uint32 first_leg = 1;
+  uint32 last_leg = 2;
+  bool cancelled = 3;
+  SaidStop board = 4;
+  SaidStop alight = 5;
+}
+message SaidStop {
+  // The ride runs, but no longer stops here.
+  bool left_out = 1;
+  // Only with a forecast. 0: on time. Less than 0: early.
+  optional int32 late_min = 2;
+  // It stops at another platform than planned: which it was. Another sector of the same platform is none.
+  optional string moved_from = 3;
+}
+message SaidChange {
+  ChangeLevel level = 1;
+  // What is left after the walk and the stay. Not set, as all the times here: a time is not known.
+  optional int32 spare_s = 2;
+  // For whoever measures the walk anew, from getting off to the next platform and by way of a place both walks together: longer than so many seconds it is
+  // tight, and too long for the change.
+  // Too long is not set where the change was planned so and still stands: a longer walk of our own then makes it tight at most.
+  // It does not hold for a walk from somewhere else than where the ride before stops.
+  optional int32 tight_over_s = 3;
+  optional int32 missed_over_s = 4;
+  // How long one asked to stay on the way: no time for the change.
+  uint32 stay_s = 5;
+}
+enum ChangeLevel {
+  CHANGE_LEVEL_UNSPECIFIED = 0;
+  CHANGE_LEVEL_OK = 1;
+  CHANGE_LEVEL_TIGHT = 2;
+  CHANGE_LEVEL_MISSED = 3;
 }
 message Outside {
   // In the open or under a roof only.
@@ -963,34 +1096,4 @@ message Counts {
   uint32 doors = 5;
   uint32 register_doors = 6;
   uint32 sloped_edges = 7;
-}
-enum TimeMode {
-  TIME_MODE_UNSPECIFIED = 0;
-  TIME_MODE_DEPART = 1;
-  TIME_MODE_ARRIVE = 2;
-}
-message SharedJourney {
-  ShareEnd from = 1;
-  ShareEnd to = 2;
-  TimeMode mode = 3;
-  uint32 at = 4;
-  string rides = 5;
-  string description = 6;
-  PlanOptions options = 7;
-  optional string core = 8;
-  ShareEnd via = 9;
-  uint32 via_stay_s = 10;
-}
-message ShareEnd {
-  string title = 1;
-  optional string subtitle = 2;
-  Coord pos = 3;
-  optional string kante_id = 4;
-}
-message SaveShareResponse {
-  string id = 1;
-  string app = 2;
-}
-message GetShareRequest {
-  string id = 1;
 }

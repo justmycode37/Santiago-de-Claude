@@ -19,7 +19,7 @@ const SWITZERLAND = { west: 5.9, south: 45.7, east: 10.6, north: 47.9 };
 function runScript(file, globals) {
   const context = vm.createContext({ window: {} });
   vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: file, timeout: 10_000 });
-  return Object.fromEntries(globals.map(name => [name, context.window[name] || []]));
+  return Object.fromEntries(globals.map((name) => [name, context.window[name] || []]));
 }
 
 const text = (value, field, event) => {
@@ -33,8 +33,11 @@ function normalise(event) {
   if (!id) throw new Error('community: an event has no id: ' + JSON.stringify(event).slice(0, 120));
   if (!CATEGORIES.includes(event.cat)) throw new Error(`community: ${id}: unknown category ${event.cat}`);
   const c = event.coordinates;
-  if (!Array.isArray(c) || c.length !== 2 || !(c[0] > SWITZERLAND.west && c[0] < SWITZERLAND.east
-    && c[1] > SWITZERLAND.south && c[1] < SWITZERLAND.north)) {
+  if (
+    !Array.isArray(c) ||
+    c.length !== 2 ||
+    !(c[0] > SWITZERLAND.west && c[0] < SWITZERLAND.east && c[1] > SWITZERLAND.south && c[1] < SWITZERLAND.north)
+  ) {
     throw new Error(`community: ${id}: coordinates ${JSON.stringify(c)} are not in Switzerland`);
   }
   for (const field of ['title', 'venue', 'when', 'about', 'audience', 'url', 'city']) {
@@ -42,8 +45,18 @@ function normalise(event) {
   }
   if (!Array.isArray(event.tags)) throw new Error(`community: ${id}: tags is not a list`);
   const out = {
-    id, cat: event.cat, title: event.title, lon: c[0], lat: c[1], city: event.city, venue: event.venue,
-    when: event.when, about: event.about, audience: event.audience, tags: event.tags, url: event.url,
+    id,
+    cat: event.cat,
+    title: event.title,
+    lon: c[0],
+    lat: c[1],
+    city: event.city,
+    venue: event.venue,
+    when: event.when,
+    about: event.about,
+    audience: event.audience,
+    tags: event.tags,
+    url: event.url,
   };
   for (const field of ['through', 'cost', 'attendance', 'image', 'imageSource']) {
     const value = text(event[field], field, id);
@@ -67,17 +80,23 @@ function copyIfMissing(from, to) {
  * @returns {{ events: number, withImage: number, copiedImages: number, missingImages: string[], file: string, bytes: number }}
  */
 export function bundleCommunity(root, assets) {
-  if (!path.isAbsolute(root) || !path.isAbsolute(assets)) throw new Error('community: root and assets must be absolute paths');
+  if (!path.isAbsolute(root) || !path.isAbsolute(assets))
+    throw new Error('community: root and assets must be absolute paths');
   const data = {
     ...runScript(path.join(root, 'data/events/swiss-workshops.js'), ['SWISS_WORKSHOPS', 'SWISS_EVENT_SERIES']),
     ...runScript(path.join(root, 'data/events/bern-events.js'), ['BERN_EVENTS']),
     ...runScript(path.join(root, 'data/events/community-programmes.js'), ['COMMUNITY_PROGRAMMES']),
   };
   // an event that takes place several times: each session with the rest of the series is one event
-  const sessions = data.SWISS_EVENT_SERIES.flatMap(({ sessions: list, ...series }) => list.map(session => ({ ...series, ...session })));
+  const sessions = data.SWISS_EVENT_SERIES.flatMap(({ sessions: list, ...series }) =>
+    list.map((session) => ({ ...series, ...session })),
+  );
   const all = [
     ...webValue(root, 'apps/web/src/extensions/events/index.ts', 'listings'),
-    ...data.SWISS_WORKSHOPS, ...sessions, ...data.COMMUNITY_PROGRAMMES, ...data.BERN_EVENTS,
+    ...data.SWISS_WORKSHOPS,
+    ...sessions,
+    ...data.COMMUNITY_PROGRAMMES,
+    ...data.BERN_EVENTS,
   ];
   const seen = new Set();
   const events = [];
@@ -94,9 +113,15 @@ export function bundleCommunity(root, assets) {
   const missing = [];
   for (const event of events) {
     if (!event.image) continue;
-    if (/^[a-z][a-z0-9+.-]*:/i.test(event.image)) { delete event.image; continue; } // an address: never loaded on the device
+    if (/^[a-z][a-z0-9+.-]*:/i.test(event.image)) {
+      delete event.image;
+      continue;
+    } // an address: never loaded on the device
     if (copyIfMissing(path.join(root, 'data', event.image), path.join(pub, event.image))) copied++;
-    if (!fs.existsSync(path.join(pub, event.image))) { missing.push(event.image); delete event.image; }
+    if (!fs.existsSync(path.join(pub, event.image))) {
+      missing.push(event.image);
+      delete event.image;
+    }
   }
   // the tiles the place layers read (normally already there with the rest of dist/)
   copyIfMissing(path.join(root, 'data/map-places'), path.join(pub, 'map-places'));
@@ -106,8 +131,12 @@ export function bundleCommunity(root, assets) {
   const json = JSON.stringify({ version: 1, events });
   fs.writeFileSync(file, json);
   return {
-    events: events.length, withImage: events.filter(e => e.image).length, copiedImages: copied,
-    missingImages: missing, file, bytes: Buffer.byteLength(json),
+    events: events.length,
+    withImage: events.filter((e) => e.image).length,
+    copiedImages: copied,
+    missingImages: missing,
+    file,
+    bytes: Buffer.byteLength(json),
   };
 }
 

@@ -16,7 +16,8 @@ nonisolated struct NowOption: Hashable, Codable, Sendable {
     var late = 0
     var changes = 0
 
-    struct Line: Hashable, Codable, Sendable { var category: String; var number: String; var `operator`: String; var to: String }
+    struct Line: Hashable, Codable,
+        Sendable { var category: String; var number: String; var `operator`: String; var to: String }
 
     /// Platform 7, bay T. The word is looked up where it is shown: an answer is kept, and the language can change meanwhile.
     struct Quay: Hashable, Codable, Sendable {
@@ -48,7 +49,10 @@ nonisolated struct NowOption: Hashable, Codable, Sendable {
 
     /// The one to take now: of those that can still be reached the first to arrive, and of two that arrive together the later start.
     static func next(_ all: [NowOption], now: Double) -> NowOption? {
-        all.map { $0.seen(at: now) }.filter { $0.leave >= now - grace }.min { ($0.arrive, -$0.leave) < ($1.arrive, -$1.leave) }
+        all.map { $0.seen(at: now) }.filter { $0.leave >= now - grace }.min { ($0.arrive, -$0.leave) < (
+            $1.arrive,
+            -$1.leave
+        ) }
     }
 
     /// Whole minutes until it is time to leave, rounded down: nobody is told a minute they do not have. Counted to the minute it is in, so
@@ -86,16 +90,21 @@ nonisolated struct NowOption: Hashable, Codable, Sendable {
 nonisolated extension NowOption {
     /// A journey of the engine; nil for one that cannot be made (cancelled, a stop that is left out, a change that is missed).
     init?(_ t: JourneyTimeline) {
-        guard !t.journey.missedConnection, !t.rides.contains(where: { $0.trouble() != nil }), !t.isBroken(now: t.start) else { return nil }
+        guard t.journey.canBeMade, !t.isBroken(now: t.start) else { return nil }
         let first = t.rides.first
         leave = t.steps.first?.kind == .walk ? t.start : first?.from.live(arrival: false) ?? t.start
         arrive = t.end
         guard let first else { return }
-        line = Line(category: first.line.category, number: first.line.number, operator: first.line.operator, to: first.line.to)
+        line = Line(
+            category: first.line.category,
+            number: first.line.number,
+            operator: first.line.operator,
+            to: first.line.to
+        )
         (stop, dep) = (first.from.stopName, first.from.live(arrival: false))
         let q = QuayInfo(first, arrival: false)
         if !q.label.isEmpty { quay = Quay(kind: q.kind, label: q.label, planned: q.planned) }
-        late = max(0, first.from.lateMinutes(arrival: false))
+        late = max(0, t.journey.saidLate)
         changes = t.rides.count - 1
     }
 }

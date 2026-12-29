@@ -31,6 +31,7 @@ internal class StationLayer(
             field = value
             value?.onStationsOff = { trim() }
         }
+
     private var enabled = false
     private var hasRoute = false
     private var animatorsOn = true
@@ -78,28 +79,32 @@ internal class StationLayer(
         lastBox = box
         job?.cancel()
         job = scope.launch {
-            val source = files ?: run {
-                val platforms = platformIndex(context.applicationContext)
-                if (platforms == null) {
-                    lastBox = null
-                    return@launch
-                }
-                withContext(reader) {
-                    StationAssets.open(context.applicationContext.assets, platforms)
-                }.also { files = it }
-            }
+            val source =
+                files
+                    ?: run {
+                        val platforms = platformIndex(context.applicationContext)
+                        if (platforms == null) {
+                            lastBox = null
+                            return@launch
+                        }
+                        withContext(reader) {
+                                StationAssets.open(context.applicationContext.assets, platforms)
+                            }
+                            .also { files = it }
+                    }
             // One reader prevents overlapping large JSON parses during successive camera moves.
             val near = withContext(reader) { source.nearest(center, box) }
             if (keys == near) return@launch
             val next = ArrayList<StationEntry>(near.size)
             for (key in near) {
                 if (key !in cache) {
-                    val item = withContext(reader) {
-                        val geometry = source.load(key)
-                        ensureActive()
-                        // (laid out for the GPU here, off the render thread)
-                        geometry?.let(::StationEntry)?.also { it.buffers() }
-                    }
+                    val item =
+                        withContext(reader) {
+                            val geometry = source.load(key)
+                            ensureActive()
+                            // (laid out for the GPU here, off the render thread)
+                            geometry?.let(::StationEntry)?.also { it.buffers() }
+                        }
                     cache[key] = item
                     if (cache.size > MAX_CACHE) {
                         val evicted = cache.entries.first().key
@@ -110,24 +115,27 @@ internal class StationLayer(
                 cache[key]?.let { next.add(it) }
             }
             val currentCamera = map?.cameraPosition
-            val visibleNow = currentCamera != null && currentCamera.zoom >= StationScene.DRAW_ZOOM &&
-                currentCamera.tilt > StationScene.FLAT_TILT
+            val visibleNow =
+                currentCamera != null &&
+                    currentCamera.zoom >= StationScene.DRAW_ZOOM &&
+                    currentCamera.tilt > StationScene.FLAT_TILT
             val now = if (visibleNow && animatorsOn) SystemClock.uptimeMillis().coerceAtLeast(1L) else 0L
             val arrivals = ArrayList<StationShown>(next.size)
             for (entry in next) {
                 val key = entry.mesh.key
                 val recorded = arrivedAt[key]
-                val stamp = when {
-                    recorded == null -> {
-                        arrivedAt[key] = now
-                        now
+                val stamp =
+                    when {
+                        recorded == null -> {
+                            arrivedAt[key] = now
+                            now
+                        }
+                        recorded > 0L && now > 0L && now - recorded >= STATION_ARRIVAL_MS -> {
+                            arrivedAt[key] = 0L
+                            0L
+                        }
+                        else -> recorded
                     }
-                    recorded > 0L && now > 0L && now - recorded >= STATION_ARRIVAL_MS -> {
-                        arrivedAt[key] = 0L
-                        0L
-                    }
-                    else -> recorded
-                }
                 arrivals.add(StationShown(entry, stamp))
             }
             keys = near

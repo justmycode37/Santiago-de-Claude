@@ -18,7 +18,10 @@ struct ScanCard: View {
                 .onGeometryChange(for: Double.self, of: { $0.size.height }) { height = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .containerRelativeFrame(.vertical, alignment: .bottom) { h, _ in min(height, h * (typeSize.isAccessibilitySize ? 0.62 : 0.5)) }
+        .containerRelativeFrame(.vertical, alignment: .bottom) { h, _ in min(
+            height,
+            h * (typeSize.isAccessibilitySize ? 0.62 : 0.5)
+        ) }
         .clipShape(.rect(cornerRadius: 30, style: .continuous))
         .glassEffect(.overPicture, in: .rect(cornerRadius: 30))
         .animation(still ? nil : .snappy, value: height)
@@ -34,11 +37,17 @@ struct ScanCard: View {
             VStack(alignment: .leading, spacing: 14) {
                 head
                 if !sheet.chips.isEmpty { chips }
-                if !sheet.lines.isEmpty { VStack(spacing: 8) { ForEach(sheet.lines, id: \.self) { LineView(line: $0) } } }
+                if !sheet.lines
+                    .isEmpty { VStack(spacing: 8) { ForEach(sheet.lines, id: \.self) { LineView(line: $0) } } }
                 departures
                 if let uic = sheet.uic {
-                    Button { open(uic, sheet.edge) } label: { Label("Show on map", systemImage: "map").frame(maxWidth: .infinity).padding(.vertical, 3) }
-                        .mainButton()
+                    Button { open(uic, sheet.edge) } label: {
+                        Label("Show on map", systemImage: "map").frame(maxWidth: .infinity).padding(
+                            .vertical,
+                            3
+                        )
+                    }
+                    .mainButton()
                 }
                 if let p = sheet.photo { PhotoCredit(photo: p) }
                 if !sheet.others.isEmpty { others }
@@ -80,8 +89,17 @@ struct ScanCard: View {
                 HStack(spacing: 10) {
                     Text(SwissTime.clock(d.time)).fontWeight(.semibold).monospacedDigit()
                     LineBadge(d.line, compact: true)
-                    Text(d.to).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).frame(maxWidth: .infinity, alignment: .leading)
-                    if d.late > 0 { Text(verbatim: SwissTime.shortDelay(d.late, mark: "′")).fontWeight(.semibold).foregroundStyle(Palette.alert).accessibilityLabel("\(d.late) minutes late") }
+                    Text(d.to).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).frame(
+                        maxWidth: .infinity,
+                        alignment: .leading
+                    )
+                    if d
+                        .late >
+                        0
+                    {
+                        Text(verbatim: SwissTime.shortDelay(d.late, mark: "′")).fontWeight(.semibold)
+                            .foregroundStyle(Palette.alert).accessibilityLabel("\(d.late) minutes late")
+                    }
                 }
                 .font(.subheadline)
                 .padding(.vertical, 8)
@@ -104,7 +122,8 @@ struct ScanCard: View {
                         Image(systemName: o.mode.symbol).foregroundStyle(.secondary).rowSymbol(width: 24)
                         Text(o.name).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
                         if let m = o.metres { Text("\(m) m").foregroundStyle(.secondary).monospacedDigit() }
-                        Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                        Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary).accessibilityHidden(true)
                     }
                     .font(.subheadline)
                     .frame(minHeight: 46)
@@ -120,10 +139,13 @@ struct ScanCard: View {
         let tone: ScanSheet.Tone
 
         var body: some View {
-            Label(text, systemImage: tone == .good ? "checkmark" : tone == .warning ? "exclamationmark.triangle" : "location")
-                .labelStyle(.titleAndIcon)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(tone == .good ? Palette.live : tone == .warning ? Palette.alert : .secondary)
+            Label(
+                text,
+                systemImage: tone == .good ? "checkmark" : tone == .warning ? "exclamationmark.triangle" : "location"
+            )
+            .labelStyle(.titleAndIcon)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(tone == .good ? Palette.live : tone == .warning ? Palette.alert : .secondary)
         }
     }
 
@@ -141,13 +163,21 @@ struct ScanCard: View {
 
         var body: some View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: symbol).foregroundStyle(line.kind == .warning ? Palette.alert : line.good ? Palette.live : .secondary).rowSymbol(width: 20)
-                Text(line.text).foregroundStyle(line.kind == .unsure ? .secondary : .primary).frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: symbol)
+                    .foregroundStyle(line.kind == .warning ? Palette.alert : line.good ? Palette.live : .secondary)
+                    .rowSymbol(width: 20)
+                Text(line.text).foregroundStyle(line.kind == .unsure ? .secondary : .primary).frame(
+                    maxWidth: .infinity,
+                    alignment: .leading
+                )
             }
             .font(.subheadline)
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(.white.opacity(line.kind == .route || line.kind == .warning ? 0.16 : 0.08), in: .rect(cornerRadius: 14, style: .continuous))
+            .background(
+                .white.opacity(line.kind == .route || line.kind == .warning ? 0.16 : 0.08),
+                in: .rect(cornerRadius: 14, style: .continuous)
+            )
         }
     }
 
@@ -166,8 +196,14 @@ struct ScanCard: View {
                         .clipShape(.rect(cornerRadius: 8, style: .continuous))
                         .accessibilityHidden(true)
                 }
-                Text(photo.credit).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-                if linked { Image(systemName: "arrow.up.forward").font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true) }
+                Text(photo.credit).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading).frame(
+                    maxWidth: .infinity,
+                    alignment: .leading
+                )
+                if linked {
+                    Image(systemName: "arrow.up.forward").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
             }
             .frame(minHeight: 44)
         }

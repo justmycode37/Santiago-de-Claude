@@ -50,9 +50,17 @@ struct WorldSoftness {
     /// - Parameter part: the share of the picture that is drawn into
     init(clip c: simd_float4x4, part: SIMD2<Float>, size: SIMD2<Float>, focal: Float, blend: Float, taps: Int) {
         // (x and y on the screen and the depth along the view are three rows of `clip`: their inverse leads back)
-        let rows = simd_float3x3(rows: [SIMD3(c.columns.0.x, c.columns.1.x, c.columns.2.x), SIMD3(c.columns.0.y, c.columns.1.y, c.columns.2.y), SIMD3(c.columns.0.w, c.columns.1.w, c.columns.2.w)])
+        let rows = simd_float3x3(rows: [
+            SIMD3(c.columns.0.x, c.columns.1.x, c.columns.2.x),
+            SIMD3(c.columns.0.y, c.columns.1.y, c.columns.2.y),
+            SIMD3(c.columns.0.w, c.columns.1.w, c.columns.2.w)
+        ])
         let back = rows.inverse
-        (from, right, down) = (SIMD4(back * SIMD3(-1, 1, 1), 0), SIMD4(back.columns.0 * 2 / part.x, 0), SIMD4(back.columns.1 * -2 / part.y, 0))
+        (from, right, down) = (
+            SIMD4(back * SIMD3(-1, 1, 1), 0),
+            SIMD4(back.columns.0 * 2 / part.x, 0),
+            SIMD4(back.columns.1 * -2 / part.y, 0)
+        )
         (self.size, near, self.focal, self.blend, self.taps) = (size, c.columns.3.z, focal, blend, Int32(taps))
     }
 }

@@ -6,9 +6,13 @@ final class HapticTouchTests: XCTestCase {
     /// (in the folder of the tests: only in the simulator may the app write there)
     private let file = FileManager.default.temporaryDirectory.appending(path: "haptics-\(UUID().uuidString).txt")
 
-    private var felt: [String] { ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) }
+    private var felt: [String] {
+        ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+    }
 
-    override func setUp() { executionTimeAllowance = 360 }
+    override func setUp() {
+        executionTimeAllowance = 360
+    }
 
     @MainActor private func open(_ scene: String) throws {
         continueAfterFailure = false
@@ -28,7 +32,10 @@ final class HapticTouchTests: XCTestCase {
 
     /// The sheet's upper edge is pulled to a height of the screen (0 is its top), and all has come to rest.
     @MainActor private func pull(to y: CGFloat) {
-        let grabber = app.buttons["Sheet Grabber"].firstMatch, edge = grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let grabber = app.buttons["Sheet Grabber"].firstMatch, edge = grabber.coordinate(withNormalizedOffset: CGVector(
+            dx: 0.5,
+            dy: 0.5
+        ))
         edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)))
         rest(of: grabber)
     }
@@ -66,7 +73,7 @@ final class HapticTouchTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["Where to?"].firstMatch.waitForExistence(timeout: 20))
         sleep(5) // (the map comes and lies still)
         let at = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
-        for n in 1...2 {
+        for n in 1 ... 2 {
             at.doubleTap()
             feels(Array(repeating: "snap", count: n))
         }
@@ -75,7 +82,8 @@ final class HapticTouchTests: XCTestCase {
     /// While a trip is followed the lowest height grows and shrinks with what to do now: nothing is felt of that.
     @MainActor func testAFollowedTripsSheetIsSilentByItself() throws {
         try open("tracking-walk")
-        guard app.buttons["End following"].firstMatch.waitForExistence(timeout: 25) else { throw XCTSkip("no engine to plan the trip") }
+        guard app.buttons["End following"].firstMatch.waitForExistence(timeout: 25)
+        else { throw XCTSkip("no engine to plan the trip") }
         // (the seconds are for what is not to come)
         func snaps(_ n: Int, for seconds: UInt32) {
             _ = until { felt.count { $0 == "snap" } >= n }

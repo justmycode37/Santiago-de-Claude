@@ -20,12 +20,12 @@ trap 'rm -rf "$tmp"' EXIT
 # shellcheck disable=SC1090
 source <(sed -n \
   '/^lost_features()/,/^}/p; /^features_kept()/,/^}/p; /^attempt_write()/,/^}/p; /^end_attempt()/p;
-   /^recover_attempt()/,/^}/p; /^roll_back()/,/^}/p; /^link_shares()/,/^}/p; /^pack_release()/,/^}/p; /^unpack_release()/,/^}/p' \
+   /^recover_attempt()/,/^}/p; /^healthy()/,/^}/p; /^meta_field()/p; /^roll_back()/,/^}/p; /^pack_release()/,/^}/p; /^unpack_release()/,/^}/p' \
   deploy/deploy.sh)
 # shellcheck disable=SC1090
 source <(sed -n '/^cannot_cut()/,/^}/p; /^border()/,/^}/p' engine/scripts/fetch-data.sh)
 declare -F lost_features features_kept attempt_write end_attempt recover_attempt \
-  roll_back link_shares pack_release unpack_release cannot_cut border >/dev/null
+  roll_back pack_release unpack_release cannot_cut border >/dev/null
 
 # --- has_fetch, which decides what is fetched before a build, looks at the repository's own script
 source <(sed -n '/^has_fetch()/p' deploy/deploy.sh)
@@ -109,7 +109,36 @@ echo old >"$ROOT/state/lost-features"
 kept
 check "  clears prior refusal state" [ ! -e "$ROOT/state/lost-features" ]
 
-# --- recover_attempt / roll_back / link_shares
+# --- healthy
+mkdir -p "$ROOT/releases/now"
+ln -sfn "$ROOT/releases/now" "$ROOT/current" 2>/dev/null || true
+if [[ -L $ROOT/current ]]; then
+  PORT=1
+  echo abc >"$ROOT/current/COMMIT"
+  # shellcheck disable=SC2329
+  {
+    sleep() { :; }
+    systemctl() { echo 3; }
+    meta() { printf '%s\n' trips=5 "valid_from=$from" valid_to=2099-12-31 "commit=$runs"; }
+    engine_search() { echo results=1; }
+    curl() { [[ $* == *release.json ]] && echo "$manifest" || [[ $* == */client/0a1b/base.bin ]]; }
+  }
+  is_healthy() {
+    from=${1:-2020-01-01} runs=${2:-abc} manifest=${3-'{"format":2,"release":"0a1b","trips":"ff"}'}
+    healthy
+  }
+  check "healthy: the new release, its timetable and files" is_healthy
+  check "not healthy: another release answers" eval '! is_healthy "" def'
+  check "not healthy: its timetable has not begun" eval '! is_healthy 2099-01-01'
+  check "not healthy: no list of files" eval '! is_healthy "" "" ""'
+  check "not healthy: the list names files that are not there" eval '! is_healthy "" "" "{\"release\":\"0a1c\"}"'
+  unset -f sleep systemctl meta engine_search curl
+  rm -rf "$ROOT/current" "$ROOT/releases/now"
+else
+  echo "skip  healthy: no symlinks here"
+fi
+
+# --- recover_attempt / roll_back
 if ln -s "$tmp" "$tmp/symlink" 2>/dev/null && [[ -L $tmp/symlink ]]; then
   healthy_now=1
   # shellcheck disable=SC2329
@@ -162,7 +191,7 @@ if ln -s "$tmp" "$tmp/symlink" 2>/dev/null && [[ -L $tmp/symlink ]]; then
   run_rec aaaaaaa1 1 switch "$new_rel"
   check "killed after switch, healthy: stays, tree recorded, marker gone" \
     [ "$(cur_rel)" == "$new_rel" -a -d "$new_rel" -a "$(cat "$ROOT/state/tree")" == tree-of-aaaaaaa1 \
-      -a "$retry" == 0 -a ! -e "$ROOT/state/attempt" ]
+    -a "$retry" == 0 -a ! -e "$ROOT/state/attempt" ]
   chk_log "  restarted engine" "systemctl --user restart kante-engine.service"
 
   healthy_now=0
@@ -185,7 +214,7 @@ if ln -s "$tmp" "$tmp/symlink" 2>/dev/null && [[ -L $tmp/symlink ]]; then
   recover aaaaaaa1
   check "killed after switch of first release, unhealthy: stays, COMMIT & tree dropped" \
     [ "$(cur_rel)" == "$new_rel" -a -d "$new_rel" -a ! -e "$ROOT/state/attempt" \
-      -a ! -e "$new_rel/COMMIT" -a ! -e "$ROOT/state/tree" ]
+    -a ! -e "$new_rel/COMMIT" -a ! -e "$ROOT/state/tree" ]
 
   # --- roll_back
   : >"$tmp/log"
@@ -206,29 +235,6 @@ if ln -s "$tmp" "$tmp/symlink" 2>/dev/null && [[ -L $tmp/symlink ]]; then
   check "roll_back prev gone: kept" [ "$(cur_rel)" == "$new_rel" -a -d "$new_rel" ]
   healthy_now=1
 
-  # --- link_shares
-  rm -rf "$ROOT/shares" "$new_rel"
-  mkdir -p "$new_rel/data/shares/ab"
-  echo old >"$new_rel/data/shares/ab/old.json"
-  ln -sfn "$new_rel" "$ROOT/current"
-  # shellcheck disable=SC2329
-  cp() {
-    command cp "$@" && if [[ ! -e $tmp/wrote ]]; then
-      : >"$tmp/wrote"
-      echo late >"$new_rel/data/shares/ab/late.json"
-    fi
-  }
-  link_shares
-  unset -f cp
-  check "link_shares: moved, linked, old+late kept, no temp dirs" \
-    [ -L "$new_rel/data/shares" -a "$(readlink "$new_rel/data/shares")" == "$ROOT/shares" \
-      -a "$(cat "$ROOT/shares/ab/old.json")" == old -a "$(cat "$ROOT/shares/ab/late.json" 2>/dev/null)" == late \
-      -a -z "$(find "$new_rel/data" -mindepth 1 -maxdepth 1 -name '.shares.*')" ]
-  mkdir -p "$new_rel/data/.shares.cut/shares/cd"
-  echo stranded >"$new_rel/data/.shares.cut/shares/cd/stranded.json"
-  link_shares
-  check "link_shares stranded move: merged and cleaned" \
-    [ "$(cat "$ROOT/shares/cd/stranded.json" 2>/dev/null)" == stranded -a ! -e "$new_rel/data/.shares.cut" ]
   unset -f systemctl healthy
 else
   echo "skip  recover_attempt: no symlinks here"
@@ -255,7 +261,7 @@ if command -v xz >/dev/null && ln -s "$tmp" "$tmp/symlink2" 2>/dev/null && [[ -L
   pack_release "$prel"
   check "prior release packed, smaller, keeps mtime" \
     [ -f "$built/a.bin.xz" -a -f "$built/b.bin.xz" -a ! -e "$built/a.bin" -a ! -e "$built/b.bin" \
-      -a "$(stat -c %s "$built/b.bin.xz")" -lt 5000 -a "$(stamp "$built/a.bin.xz")" == "$stamp_a" ]
+    -a "$(stat -c %s "$built/b.bin.xz")" -lt 5000 -a "$(stamp "$built/a.bin.xz")" == "$stamp_a" ]
   cp "$built/b.bin.xz" "$tmp/b.xz"
   unpack_release "$prel"
   check "unpacked identically with ns mtime and clean dir" eval \
@@ -288,11 +294,11 @@ fi
 # --- config.env & dataset
 mkdir -p "$tmp/cfg"
 echo KANTE_GTFS_AHEAD_DAYS=7 >"$tmp/cfg/config.env"
-line=$(grep -m1 '\. "$ROOT/config.env"' deploy/deploy.sh)
+line=$(awk '/-f \$ROOT\/config.env/ { on = 1 } on { print } on && /(^|[ ;])fi$/ { exit }' deploy/deploy.sh)
 check "deploy/deploy.sh exports what config.env sets" \
   [ "$(ROOT=$tmp/cfg bash -c "$line"'; bash -c "echo \${KANTE_GTFS_AHEAD_DAYS:-}"')" == 7 ]
 echo KANTE_GTFS_DATASET=timetable-2030-gtfs2020 >"$tmp/cfg/config.env"
-line=$(grep -m1 '^want=' deploy/deploy.sh)
+line=$(awk '/^ *want=.*KANTE_GTFS_DATASET/ { on = 1 } on { print } on && /}$/ { exit }' deploy/deploy.sh)
 check "deploy.sh --refresh-data wants the dataset config.env names" \
   [ "$(KANTE_GTFS_DATASET=timetable-2030-gtfs2020 bash -c "repo=.; $line"'; echo "$want"')" == timetable-2030-gtfs2020 ]
 

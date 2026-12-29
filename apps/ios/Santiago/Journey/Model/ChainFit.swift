@@ -12,10 +12,10 @@ nonisolated enum LineBreaks {
         var out: [Range<Int>] = [], used = 0.0
         for (i, w) in widths.enumerated() {
             if let last = out.last, used + spacing + w <= width + slack {
-                out[out.count - 1] = last.lowerBound..<(i + 1)
+                out[out.count - 1] = last.lowerBound ..< (i + 1)
                 used += spacing + w
             } else {
-                out.append(i..<(i + 1))
+                out.append(i ..< (i + 1))
                 used = w
             }
         }

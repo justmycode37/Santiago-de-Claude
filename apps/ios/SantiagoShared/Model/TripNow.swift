@@ -86,7 +86,12 @@ nonisolated struct TripNow: Codable, Hashable, Sendable {
     func onPhone(ahead: Double) -> TripNow {
         guard ahead != 0 else { return self }
         var n = self
-        (n.until, n.start, n.end, n.asOf) = (until?.addingTimeInterval(-ahead), start.addingTimeInterval(-ahead), end.addingTimeInterval(-ahead), asOf?.addingTimeInterval(-ahead))
+        (n.until, n.start, n.end, n.asOf) = (
+            until?.addingTimeInterval(-ahead),
+            start.addingTimeInterval(-ahead),
+            end.addingTimeInterval(-ahead),
+            asOf?.addingTimeInterval(-ahead)
+        )
         return n
     }
 
@@ -106,7 +111,12 @@ nonisolated struct TripNow: Codable, Hashable, Sendable {
 
     /// (From one look at the time: a range that ends before it begins ends the extension.)
     func left(now: Date) -> Left {
-        if let until, until > now, until.timeIntervalSince(now) < Self.countsS { return until.timeIntervalSince(now) < Self.secondsS ? .seconds(now...until) : .minutes(now...until) }
+        if let until, until > now,
+           until.timeIntervalSince(now) < Self
+               .countsS
+        {
+            return until.timeIntervalSince(now) < Self.secondsS ? .seconds(now ... until) : .minutes(now ... until)
+        }
         return untilText.map { .time($0) } ?? .none
     }
 
@@ -142,7 +152,15 @@ nonisolated extension TripNow.Badge {
     ///   - word: "Train" in the app's language, where whoever asks speaks another one
     init(_ line: ShownLine, label: String? = nil, word: String? = nil) {
         let c = LineColors.color(for: line)
-        self.init(label: label ?? line.label, symbol: line.mode.symbol, word: word ?? line.mode.word, background: c.bg, foreground: c.fg, edge: c.darkEdge, lightEdge: c.edge)
+        self.init(
+            label: label ?? line.label,
+            symbol: line.mode.symbol,
+            word: word ?? line.mode.word,
+            background: c.bg,
+            foreground: c.fg,
+            edge: c.darkEdge,
+            lightEdge: c.edge
+        )
     }
 }
 
@@ -165,5 +183,7 @@ nonisolated struct TripNowWords: Codable, Hashable, Sendable {
     var otherWay: String?
 
     /// A line of parts ("200 m · Platform 7") in the order of their language.
-    func line(_ s: String) -> String { LineOrder.line(s, isRightToLeft: isRightToLeft == true) }
+    func line(_ s: String) -> String {
+        LineOrder.line(s, isRightToLeft: isRightToLeft == true)
+    }
 }

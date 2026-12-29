@@ -7,7 +7,9 @@ final class TourUITests: XCTestCase {
     private var skip: XCUIElement { app.buttons["Skip"] }
     private var next: XCUIElement { app.buttons["tour-next"] }
 
-    override func setUp() { (executionTimeAllowance, continueAfterFailure) = (240, false) }
+    override func setUp() {
+        (executionTimeAllowance, continueAfterFailure) = (240, false)
+    }
 
     /// - Parameter scene: nil: as somebody opens it, with nothing asked of it
     @MainActor private func open(_ scene: String?, _ arguments: [String]) {
@@ -34,18 +36,33 @@ final class TourUITests: XCTestCase {
         // (nothing saved, whatever another test has left: with Home and Work known the tour has no "Where are you often?")
         open("tour", ["-santiago.onboarded", "NO", "-santiago.saved-places.v1", "none"])
         XCTAssertTrue(next.waitForExistence(timeout: 30))
-        for title in ["Say where to.", "Know when to leave.", "One step at a time.", "Never miss your stop.", "You have arrived.", "Where are you often?", "How do you walk?", "Do you have a travelcard?",
-                      "Light or dark?", "Start from where you are."] {
+        for title in [
+            "Say where to.",
+            "Know when to leave.",
+            "One step at a time.",
+            "Never miss your stop.",
+            "You have arrived.",
+            "Where are you often?",
+            "How do you walk?",
+            "Do you have a travelcard?",
+            "Light or dark?",
+            "Start from where you are."
+        ] {
             next.tap()
-            let head = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
-            XCTAssertTrue(until { head.exists && head.isHittable || app.frame.contains(head.exists ? head.frame : .infinite) }, title)
+            let head = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title))
+                .firstMatch
+            XCTAssertTrue(
+                until { head.exists && head.isHittable || app.frame.contains(head.exists ? head.frame : .infinite) },
+                title
+            )
         }
         XCTAssertFalse(skip.exists, "the page that asks has no way round the question")
         next.tap()
         let answer = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
         XCTAssertTrue(answer.waitForExistence(timeout: 20))
         answer.tap()
-        XCTAssertTrue(app.textFields["Destination: search places, food, shops and addresses"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.textFields["Destination: search places, food, shops and addresses"]
+            .waitForExistence(timeout: 30))
     }
 
     /// "Where do you live?" on the first start: the spot they stand on becomes Home, and the tour does not ask for the location once more at its end.
@@ -68,8 +85,12 @@ final class TourUITests: XCTestCase {
         XCTAssertTrue(until { !home.label.contains("Add") }, home.label)
         for title in ["How do you walk?", "Do you have a travelcard?", "Light or dark?"] {
             next.tap()
-            let head = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
-            XCTAssertTrue(until { head.exists && head.isHittable || app.frame.contains(head.exists ? head.frame : .infinite) }, title)
+            let head = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title))
+                .firstMatch
+            XCTAssertTrue(
+                until { head.exists && head.isHittable || app.frame.contains(head.exists ? head.frame : .infinite) },
+                title
+            )
         }
         XCTAssertTrue(until { self.next.label == "Where to?" }, "that was the last page")
     }
@@ -87,7 +108,10 @@ final class TourUITests: XCTestCase {
     /// On board the message to get off comes by itself, in the words the app sends, and the way out stays where it can be tapped.
     @MainActor func testTheMessageToGetOffComesDown() {
         open("tour-page:ride", ["-santiago.onboarded", "YES"])
-        let message = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Next stop: Zürich HB")).firstMatch
+        let message = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label BEGINSWITH %@",
+            "Next stop: Zürich HB"
+        )).firstMatch
         XCTAssertTrue(message.waitForExistence(timeout: 30))
         XCTAssertTrue(until { self.skip.isHittable && self.skip.frame.minY >= message.frame.maxY - 1 })
         skip.tap()
@@ -120,7 +144,19 @@ final class TourUITests: XCTestCase {
     /// What VoiceOver says and reaches on each page: everything has a name, and nothing that can be tapped is too small.
     @MainActor func testEachPageCanBeUsedWithVoiceOver() throws {
         continueAfterFailure = true
-        for page in ["hello", "search", "leave", "walk", "ride", "arrived", "places", "pace", "ticket", "look", "location"] {
+        for page in [
+            "hello",
+            "search",
+            "leave",
+            "walk",
+            "ride",
+            "arrived",
+            "places",
+            "pace",
+            "ticket",
+            "look",
+            "location"
+        ] {
             open("tour-page:" + page, ["-santiago.onboarded", "YES"])
             XCTAssertTrue(next.waitForExistence(timeout: 30), page)
             var found: [String] = []

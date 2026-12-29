@@ -98,43 +98,52 @@ internal fun tokenizeWords(text: String): List<String> {
 // ---------- What was typed ----------
 
 /** "closest", "nächste", "le plus proche", "near me", "in der Nähe", "qui vicino" … (folded, no accents). */
-private val NEAR_START = Regex(
-    "^(?:(?:find|show|where is|where are|wo ist|wo sind|wo gibt es|ou est|ou sont|dove|dov'e|cerca)\\s+)?" +
-        "(?:(?:the|a|an|some|any|der|die|das|ein|eine|einen|le|la|les|un|une|des|il|lo|gli|uno|una)\\s+)?" +
-        "(?:closest|nearest|next|nachste[rsn]?|naheste[rsn]?|plus proche|piu vicin[oaie])\\s+",
-)
+private val NEAR_START =
+    Regex(
+        "^(?:(?:find|show|where is|where are|wo ist|wo sind|wo gibt es|ou est|ou sont|dove|dov'e|cerca)\\s+)?" +
+            "(?:(?:the|a|an|some|any|der|die|das|ein|eine|einen|le|la|les|un|une|des|il|lo|gli|uno|una)\\s+)?" +
+            "(?:closest|nearest|next|nachste[rsn]?|naheste[rsn]?|plus proche|piu vicin[oaie])\\s+",
+    )
 private val ARTICLE_START = Regex("^(?:the|a|an|some|any|ein|eine|einen|un|une|des|uno|una)\\s+")
-private val NEAR_END = Regex(
-    "\\s+(?:near me|near here|nearby|around me|around here|close by|close to me|" +
-        "in der nahe|in meiner nahe|hier in der nahe|in der umgebung|um mich|hier|" +
-        "pres de moi|pres d'ici|a proximite|autour de moi|le plus proche|la plus proche|les plus proches|" +
-        "vicino a me|qui vicino|nelle vicinanze|piu vicin[oaie]|vicino)$",
-)
+private val NEAR_END =
+    Regex(
+        "\\s+(?:near me|near here|nearby|around me|around here|close by|close to me|" +
+            "in der nahe|in meiner nahe|hier in der nahe|in der umgebung|um mich|hier|" +
+            "pres de moi|pres d'ici|a proximite|autour de moi|le plus proche|la plus proche|les plus proches|" +
+            "vicino a me|qui vicino|nelle vicinanze|piu vicin[oaie]|vicino)$",
+    )
 
 /** "open now" in English, German, French and Italian (apps/web/src/places.ts OPEN_NOW). */
-private val OPEN_NOW = Regex(
-    "(?:^|\\s)(?:open now|opened now|open right now|jetzt offen|jetzt geoffnet|offen jetzt|geoffnet jetzt|" +
-        "ouvert maintenant|ouvert en ce moment|aperto ora|aperto adesso)(?=\\s|$)|\\s(?:geoffnet|offen|ouvert|aperto)$",
-)
+private val OPEN_NOW =
+    Regex(
+        "(?:^|\\s)(?:open now|opened now|open right now|jetzt offen|jetzt geoffnet|offen jetzt|geoffnet jetzt|" +
+            "ouvert maintenant|ouvert en ce moment|aperto ora|aperto adesso)(?=\\s|$)|\\s(?:geoffnet|offen|ouvert|aperto)$",
+    )
 
 /** Words that say a stop is meant: the engine wants every word in the name, so they go, and its stops lead. */
-private val STOP_WORDS = Regex(
-    "\\b(?:bus ?stop|tram ?stop|train ?station|railway station|bushaltestelle|tramhaltestelle|haltestelle|" +
-        "arret|arret de bus|fermata|stop|station)\\b",
-)
+private val STOP_WORDS =
+    Regex(
+        "\\b(?:bus ?stop|tram ?stop|train ?station|railway station|bushaltestelle|tramhaltestelle|haltestelle|" +
+            "arret|arret de bus|fermata|stop|station)\\b",
+    )
 /** A platform or stop edge at the end: "Bern Gleis 7", "Lausanne voie 70", "Zytglogge Kante B". */
-private val PLATFORM_WORDS = Regex(
-    "^(.+?)[\\s,]+(?:(?:train|tram|bus)\\s+)?(?:gleis|gl\\.?|track|platform|plattform|quai|voie|v\\.|binario|bin\\.|kante|perron|bay|steig)\\s*(\\d{1,2}[a-z]?|[a-z])$",
-)
+private val PLATFORM_WORDS =
+    Regex(
+        "^(.+?)[\\s,]+(?:(?:train|tram|bus)\\s+)?(?:gleis|gl\\.?|track|platform|plattform|quai|voie|v\\.|binario|bin\\.|kante|perron|bay|steig)\\s*(\\d{1,2}[a-z]?|[a-z])$",
+    )
 /** A Swiss postcode with its town at the end, "…, 8001 Zürich", or alone. */
 private val POSTCODE = Regex("(?:^|[\\s,])([1-9]\\d{3})(?:\\s+(\\p{L}[\\p{L} .'-]*))?$")
-/** A house number after the street: "12", "12a", "12 bis", "7-9", "29,31", "12/14". Not a number and a word
- * ("Rue du 1 Mai", "Route 12 Sud"). */
-private val HOUSE_NUMBER = Regex("^(.*\\S)\\s+(\\d+(?:\\s?(?:bis|ter|quater)|[a-z])?(?:\\s*[./,-]\\s*\\d*[a-z]?)*)$", RegexOption.IGNORE_CASE)
-private val STREET_WORD = Regex(
-    "(?:strasse|str\\.?|gasse|weg|platz|allee|rain|ring|halde|matte|rue|avenue|av\\.|chemin|ch\\.|route|rte|place|boulevard|bd|quai|" +
-        "via|viale|piazza|vicolo|corso|contrada)\\b",
-)
+/**
+ * A house number after the street: "12", "12a", "12 bis", "7-9", "29,31", "12/14". Not a number and a word ("Rue du 1
+ * Mai", "Route 12 Sud").
+ */
+private val HOUSE_NUMBER =
+    Regex("^(.*\\S)\\s+(\\d+(?:\\s?(?:bis|ter|quater)|[a-z])?(?:\\s*[./,-]\\s*\\d*[a-z]?)*)$", RegexOption.IGNORE_CASE)
+private val STREET_WORD =
+    Regex(
+        "(?:strasse|str\\.?|gasse|weg|platz|allee|rain|ring|halde|matte|rue|avenue|av\\.|chemin|ch\\.|route|rte|place|boulevard|bd|quai|" +
+            "via|viale|piazza|vicolo|corso|contrada)\\b",
+    )
 
 internal data class QueryIntent(
     /** What the engine is asked: the text without near words and stop words, commas made spaces. */
@@ -156,8 +165,10 @@ internal data class QueryIntent(
 internal fun splitOpenNow(text: String): Pair<String, Boolean> {
     val f = foldFast(text)
     val match = OPEN_NOW.find(f) ?: return text to false
-    val rest = (f.substring(0, match.range.first) + " " + f.substring(match.range.last + 1))
-        .replace(WHITESPACE_RUN, " ").trim()
+    val rest =
+        (f.substring(0, match.range.first) + " " + f.substring(match.range.last + 1))
+            .replace(WHITESPACE_RUN, " ")
+            .trim()
     return if (rest.isNotEmpty()) rest to true else text to false
 }
 
@@ -182,11 +193,15 @@ internal fun parseQuery(raw: String): QueryIntent {
     if (stop) text = foldedText.replace(STOP_WORDS, " ").replace(WHITESPACE_RUN, " ").trim()
     val currentFolded = if (stop) text else foldedText
     val platform = PLATFORM_WORDS.matchEntire(currentFolded)
-    val postcode = POSTCODE.find(text)?.takeIf { it.range.first > 0 || it.groupValues[2].isNotBlank() || text.length == 4 }
+    val postcode =
+        POSTCODE.find(text)?.takeIf { it.range.first > 0 || it.groupValues[2].isNotBlank() || text.length == 4 }
     val street = HOUSE_NUMBER.matchEntire(text.replace(POSTCODE, "").replace(TRAILING_COMMA_SPACE, ""))
-    val house = street?.takeIf { platform == null }
-        ?.takeIf { it.groupValues[1].length >= 3 && HAS_LETTER_RE.containsMatchIn(it.groupValues[1]) }
-        ?.groupValues?.get(2)
+    val house =
+        street
+            ?.takeIf { platform == null }
+            ?.takeIf { it.groupValues[1].length >= 3 && HAS_LETTER_RE.containsMatchIn(it.groupValues[1]) }
+            ?.groupValues
+            ?.get(2)
     return QueryIntent(
         text = text.replace(COMMA_SPACE, " ").trim(),
         near = near,
@@ -206,65 +221,180 @@ internal fun looksLikeAddress(text: String): Boolean {
 
 // ---------- Categories ----------
 
-/** More words for the bundled categories (categories.json), in the four Swiss languages and English, folded.
- * Keyed by the category's label. The bundled words stay; these only add to them. */
-private val EXTRA_WORDS: Map<String, List<String>> = mapOf(
-    "Restaurants" to listOf("restaurante", "trattoria", "osteria", "brasserie", "beizli", "wirtschaft", "gasthaus",
-        "gasthof", "pizzeria", "pizza", "eating", "ristoranti"),
-    "Food" to listOf("something to eat", "etwas essen", "zum essen", "da mangiare", "a manger", "nourriture"),
-    "Fast food" to listOf("burger", "kebab", "döner", "doner", "take-away", "imbissbude"),
-    "Cafés" to listOf("café", "caffe", "caffè", "bar caffe", "coffee shop", "kaffi", "cafe bar", "salon de the"),
-    "Bars" to listOf("kneipe", "beiz", "brasserie", "birreria", "cocktail", "cocktails", "wine bar", "weinbar"),
-    "Bakeries" to listOf("baker", "backer", "beck", "patisserie", "konditorei", "panificio", "croissant", "gipfeli"),
-    "Ice cream" to listOf("glacé", "glace", "gelati", "glaces", "eisdiele"),
-    "Supermarkets" to listOf("migros", "coop", "denner", "aldi", "lidl", "spar", "volg", "food shop", "lebensmittelladen",
-        "alimentari", "alimentation", "grocery store"),
-    "Kiosks" to listOf("kiosque", "chiosco", "edicola", "zeitungen", "newsagent", "k kiosk"),
-    "Pharmacies" to listOf("apotheken", "pharmacies", "farmacie", "drogerien", "droguerie", "medikamente", "medicine"),
-    "Hospitals" to listOf("spitaler", "notaufnahme", "pronto soccorso", "a&e", "urgence"),
-    "Doctors" to listOf("arzte", "hausarzt", "medecins", "medici", "physician", "permanence", "walk-in"),
-    "Dentists" to listOf("zahnarzte", "zahnklinik", "dentistes", "dentisti"),
-    "Toilets" to listOf("wcs", "toilettes", "bagno", "bagni", "servizi", "klo", "loo", "washroom", "restroom",
-        "toiletten", "public toilet", "public toilets", "offentliches wc", "offentliche toilette", "offentliche toiletten",
-        "toilettes publiques", "wc pubblico", "bagni pubblici"),
-    "Drinking water" to listOf("water", "wasser", "eau potable", "fontana", "acqua potabile", "fountains"),
-    "Cash machines" to listOf("cash machines", "geldautomaten", "distributeur", "bancomats", "bankomat", "money"),
-    "Banks" to listOf("banken", "banques", "banche"),
-    "Post offices" to listOf("post offices", "postamt", "postfilialen", "la poste", "ufficio postale", "bureau de poste"),
-    "Town halls & migration offices" to listOf("municipio", "hotel de ville",
-        "commune", "permesso", "permis de sejour", "aufenthaltsbewilligung", "migration"),
-    "Police" to listOf("polizeiposten", "posto di polizia", "polizeistelle"),
-    "Hotels" to listOf("hotels", "hôtel", "alberghi", "pension", "jugendherberge", "auberge", "ostello", "motel",
-        "sleep", "ubernachten", "dormir", "dormire"),
-    "Museums" to listOf("musees", "musei", "ausstellung", "exhibition", "exposition", "mostra"),
-    "Sights" to listOf("sehenswurdigkeiten", "curiosites", "attrazioni", "monument", "denkmal", "landmark", "landmarks",
-        "aussichtspunkt", "point de vue"),
-    "Parks" to listOf("parks", "parchi", "jardin", "giardino", "stadtpark", "grun", "grunflache"),
-    "Playgrounds" to listOf("spielplatze", "parco giochi", "aire de jeux", "kids", "kinder"),
-    "Libraries" to listOf("bibliotheken", "bibliotheques", "biblioteche", "stadtbibliothek", "bucherei"),
-    "Gyms" to listOf("fitnessstudio", "salle de sport", "palestra", "workout", "crossfit"),
-    "Swimming" to listOf("swim", "schwimmen", "nager", "nuotare", "piscines"),
-    "Cinemas" to listOf("cinema", "cinemas", "cine", "kinos", "film", "films"),
-    "Theatres" to listOf("theatre", "theater", "teatro", "theatres", "oper", "opera", "concerts", "konzerte", "concerto"),
-    "Schools" to listOf("schulen", "ecoles", "scuole", "schulhaus"),
-    "Universities" to listOf("universitaten", "universites", "universita", "eth", "epfl", "fachhochschule", "campus"),
-    "Churches" to listOf("kirchen", "eglises", "chiese", "kathedrale", "cathedrale", "cattedrale", "kapelle",
-        "chapelle", "cappella", "mosquee", "moschea", "sinagoga"),
-    "Hairdressers" to listOf("coiffeuse", "parrucchiere", "barbiere", "friseursalon", "salon de coiffure", "haare"),
-    "Laundry" to listOf("lavanderia", "wascherei", "pressing", "chemische reinigung", "dry cleaning"),
-    "Parking" to listOf("parkhauser", "parking lot", "parcheggio", "stationnement", "park and ride", "p+r"),
-    "Charging stations" to listOf("charger", "e-auto laden", "ricarica", "borne de recharge", "supercharger"),
-    "Petrol stations" to listOf("benzin", "diesel", "essence", "benzina", "distributore", "station-service", "gas"),
-    "Bike rental" to listOf("bike", "bikes", "bicycle", "velos", "fahrrad", "fahrradverleih", "location de velos",
-        "noleggio bici", "bike share", "donkey republic"),
-).mapValues { (_, words) -> words.map(::foldFast) }
+/**
+ * More words for the bundled categories (categories.json), in the four Swiss languages and English, folded. Keyed by
+ * the category's label. The bundled words stay; these only add to them.
+ */
+private val EXTRA_WORDS: Map<String, List<String>> =
+    mapOf(
+            "Restaurants" to
+                listOf(
+                    "restaurante",
+                    "trattoria",
+                    "osteria",
+                    "brasserie",
+                    "beizli",
+                    "wirtschaft",
+                    "gasthaus",
+                    "gasthof",
+                    "pizzeria",
+                    "pizza",
+                    "eating",
+                    "ristoranti",
+                ),
+            "Food" to listOf("something to eat", "etwas essen", "zum essen", "da mangiare", "a manger", "nourriture"),
+            "Fast food" to listOf("burger", "kebab", "döner", "doner", "take-away", "imbissbude"),
+            "Cafés" to
+                listOf("café", "caffe", "caffè", "bar caffe", "coffee shop", "kaffi", "cafe bar", "salon de the"),
+            "Bars" to listOf("kneipe", "beiz", "brasserie", "birreria", "cocktail", "cocktails", "wine bar", "weinbar"),
+            "Bakeries" to
+                listOf("baker", "backer", "beck", "patisserie", "konditorei", "panificio", "croissant", "gipfeli"),
+            "Ice cream" to listOf("glacé", "glace", "gelati", "glaces", "eisdiele"),
+            "Supermarkets" to
+                listOf(
+                    "migros",
+                    "coop",
+                    "denner",
+                    "aldi",
+                    "lidl",
+                    "spar",
+                    "volg",
+                    "food shop",
+                    "lebensmittelladen",
+                    "alimentari",
+                    "alimentation",
+                    "grocery store",
+                ),
+            "Kiosks" to listOf("kiosque", "chiosco", "edicola", "zeitungen", "newsagent", "k kiosk"),
+            "Pharmacies" to
+                listOf("apotheken", "pharmacies", "farmacie", "drogerien", "droguerie", "medikamente", "medicine"),
+            "Hospitals" to listOf("spitaler", "notaufnahme", "pronto soccorso", "a&e", "urgence"),
+            "Doctors" to listOf("arzte", "hausarzt", "medecins", "medici", "physician", "permanence", "walk-in"),
+            "Dentists" to listOf("zahnarzte", "zahnklinik", "dentistes", "dentisti"),
+            "Toilets" to
+                listOf(
+                    "wcs",
+                    "toilettes",
+                    "bagno",
+                    "bagni",
+                    "servizi",
+                    "klo",
+                    "loo",
+                    "washroom",
+                    "restroom",
+                    "toiletten",
+                    "public toilet",
+                    "public toilets",
+                    "offentliches wc",
+                    "offentliche toilette",
+                    "offentliche toiletten",
+                    "toilettes publiques",
+                    "wc pubblico",
+                    "bagni pubblici",
+                ),
+            "Drinking water" to listOf("water", "wasser", "eau potable", "fontana", "acqua potabile", "fountains"),
+            "Cash machines" to
+                listOf("cash machines", "geldautomaten", "distributeur", "bancomats", "bankomat", "money"),
+            "Banks" to listOf("banken", "banques", "banche"),
+            "Post offices" to
+                listOf("post offices", "postamt", "postfilialen", "la poste", "ufficio postale", "bureau de poste"),
+            "Town halls & migration offices" to
+                listOf(
+                    "municipio",
+                    "hotel de ville",
+                    "commune",
+                    "permesso",
+                    "permis de sejour",
+                    "aufenthaltsbewilligung",
+                    "migration",
+                ),
+            "Police" to listOf("polizeiposten", "posto di polizia", "polizeistelle"),
+            "Hotels" to
+                listOf(
+                    "hotels",
+                    "hôtel",
+                    "alberghi",
+                    "pension",
+                    "jugendherberge",
+                    "auberge",
+                    "ostello",
+                    "motel",
+                    "sleep",
+                    "ubernachten",
+                    "dormir",
+                    "dormire",
+                ),
+            "Museums" to listOf("musees", "musei", "ausstellung", "exhibition", "exposition", "mostra"),
+            "Sights" to
+                listOf(
+                    "sehenswurdigkeiten",
+                    "curiosites",
+                    "attrazioni",
+                    "monument",
+                    "denkmal",
+                    "landmark",
+                    "landmarks",
+                    "aussichtspunkt",
+                    "point de vue",
+                ),
+            "Parks" to listOf("parks", "parchi", "jardin", "giardino", "stadtpark", "grun", "grunflache"),
+            "Playgrounds" to listOf("spielplatze", "parco giochi", "aire de jeux", "kids", "kinder"),
+            "Libraries" to listOf("bibliotheken", "bibliotheques", "biblioteche", "stadtbibliothek", "bucherei"),
+            "Gyms" to listOf("fitnessstudio", "salle de sport", "palestra", "workout", "crossfit"),
+            "Swimming" to listOf("swim", "schwimmen", "nager", "nuotare", "piscines"),
+            "Cinemas" to listOf("cinema", "cinemas", "cine", "kinos", "film", "films"),
+            "Theatres" to
+                listOf("theatre", "theater", "teatro", "theatres", "oper", "opera", "concerts", "konzerte", "concerto"),
+            "Schools" to listOf("schulen", "ecoles", "scuole", "schulhaus"),
+            "Universities" to
+                listOf("universitaten", "universites", "universita", "eth", "epfl", "fachhochschule", "campus"),
+            "Churches" to
+                listOf(
+                    "kirchen",
+                    "eglises",
+                    "chiese",
+                    "kathedrale",
+                    "cathedrale",
+                    "cattedrale",
+                    "kapelle",
+                    "chapelle",
+                    "cappella",
+                    "mosquee",
+                    "moschea",
+                    "sinagoga",
+                ),
+            "Hairdressers" to
+                listOf("coiffeuse", "parrucchiere", "barbiere", "friseursalon", "salon de coiffure", "haare"),
+            "Laundry" to listOf("lavanderia", "wascherei", "pressing", "chemische reinigung", "dry cleaning"),
+            "Parking" to listOf("parkhauser", "parking lot", "parcheggio", "stationnement", "park and ride", "p+r"),
+            "Charging stations" to listOf("charger", "e-auto laden", "ricarica", "borne de recharge", "supercharger"),
+            "Petrol stations" to
+                listOf("benzin", "diesel", "essence", "benzina", "distributore", "station-service", "gas"),
+            "Bike rental" to
+                listOf(
+                    "bike",
+                    "bikes",
+                    "bicycle",
+                    "velos",
+                    "fahrrad",
+                    "fahrradverleih",
+                    "location de velos",
+                    "noleggio bici",
+                    "bike share",
+                    "donkey republic",
+                ),
+        )
+        .mapValues { (_, words) -> words.map(::foldFast) }
 
 /** Singular and plural forms, roughly ("apotheken" → "apotheke", "pharmacies" → "pharmacy", "museums" → "museum"). */
 private fun forms(word: String): Set<String> = buildSet {
     add(word)
     if (word.length > 4) {
         if (word.endsWith("ies")) add(word.dropLast(3) + "y")
-        if (word.endsWith("en")) { add(word.dropLast(1)); add(word.dropLast(2)) }
+        if (word.endsWith("en")) {
+            add(word.dropLast(1))
+            add(word.dropLast(2))
+        }
         if (word.endsWith("s")) add(word.dropLast(1))
         if (word.endsWith("e") || word.endsWith("i")) add(word.dropLast(1))
     }
@@ -275,35 +405,39 @@ internal fun stemPhrase(word: String): String {
     return word.split(' ').joinToString(" ", transform = ::stemSingle)
 }
 
-private fun stemSingle(w: String): String = when {
-    w.length > 4 && w.endsWith("ies") -> w.dropLast(3) + "y"
-    w.length > 3 && w.endsWith("s") && !w.endsWith("ss") -> w.dropLast(1)
-    else -> w
-}
+private fun stemSingle(w: String): String =
+    when {
+        w.length > 4 && w.endsWith("ies") -> w.dropLast(3) + "y"
+        w.length > 3 && w.endsWith("s") && !w.endsWith("ss") -> w.dropLast(1)
+        else -> w
+    }
 
 /** Precomputed normalized tables per [Category] so typing and cold-open never re-fold or re-allocate word lists. */
 internal class CategoryIndex(category: Category) {
     val foldedLabel: String = foldFast(category.label)
     val allWords: List<String> = category.words.map(::foldFast) + EXTRA_WORDS[category.label].orEmpty()
     val wordSet: Set<String> = HashSet<String>(allWords.size + 1).apply { addAll(allWords) }
-    val matchForms: Set<String> = HashSet<String>((allWords.size + 1) * 2).apply {
-        add(foldedLabel)
-        for (w in allWords) addAll(forms(w))
-    }
-    val stemmedNames: Set<String> = HashSet<String>(allWords.size + 1).apply {
-        for (w in allWords) add(stemPhrase(w))
-        add(stemPhrase(foldedLabel))
-    }
+    val matchForms: Set<String> =
+        HashSet<String>((allWords.size + 1) * 2).apply {
+            add(foldedLabel)
+            for (w in allWords) addAll(forms(w))
+        }
+    val stemmedNames: Set<String> =
+        HashSet<String>(allWords.size + 1).apply {
+            for (w in allWords) add(stemPhrase(w))
+            add(stemPhrase(foldedLabel))
+        }
     val asksCustomer: Boolean = stemmedNames.any { it.contains("customer") }
 }
 
 private val categoryIndices = ConcurrentHashMap<Category, CategoryIndex>(64)
 
 internal fun Category.index(): CategoryIndex =
-    categoryIndices[this] ?: CategoryIndex(this).also {
-        if (categoryIndices.size > 256) categoryIndices.clear()
-        categoryIndices[this] = it
-    }
+    categoryIndices[this]
+        ?: CategoryIndex(this).also {
+            if (categoryIndices.size > 256) categoryIndices.clear()
+            categoryIndices[this] = it
+        }
 
 /** All words of a category, bundled and extra. */
 internal fun Category.allWords(): List<String> = index().allWords
@@ -315,8 +449,10 @@ private fun Category.matches(q: String): Boolean {
     return forms(q).any { it in idx.matchForms }
 }
 
-/** A category named by the whole text (without "near me", "closest", "open now" and the like), in any of the languages.
- * A brand that is also a category word ("migros") only counts with a near word: "Migros" alone is searched by name. */
+/**
+ * A category named by the whole text (without "near me", "closest", "open now" and the like), in any of the languages.
+ * A brand that is also a category word ("migros") only counts with a near word: "Migros" alone is searched by name.
+ */
 internal fun matchCategory(categories: List<Category>, text: String): Category? {
     val (withoutOpen, _) = splitOpenNow(text)
     val (q, near) = stripNear(withoutOpen)
@@ -327,22 +463,45 @@ internal fun matchCategory(categories: List<Category>, text: String): Category? 
 }
 
 /** Shop names that are also category words: searched by name unless "near me" / "closest" goes with them. */
-private val BRANDS = setOf("migros", "coop", "denner", "aldi", "lidl", "spar", "volg", "publibike", "postomat", "bancomat", "eth", "epfl")
+private val BRANDS =
+    setOf(
+        "migros",
+        "coop",
+        "denner",
+        "aldi",
+        "lidl",
+        "spar",
+        "volg",
+        "publibike",
+        "postomat",
+        "bancomat",
+        "eth",
+        "epfl",
+    )
 
-/** Categories a text being typed may be the start of ("apoth" → Pharmacies), for the suggestion row; a full match first. */
+/**
+ * Categories a text being typed may be the start of ("apoth" → Pharmacies), for the suggestion row; a full match first.
+ */
 internal fun suggestCategories(categories: List<Category>, text: String, limit: Int = 2): List<Category> {
     val (withoutOpen, _) = splitOpenNow(text)
     val (q, _) = stripNear(withoutOpen)
     if (q.length < 3) return emptyList()
     val exact = categories.filter { it.matches(q) }
-    val prefix = if (q.length < 4) emptyList() else categories.filter { c ->
-        val idx = c.index()
-        c !in exact && (idx.foldedLabel.startsWith(q) || idx.allWords.any { it.length > q.length && it.startsWith(q) })
-    }
+    val prefix =
+        if (q.length < 4) emptyList()
+        else
+            categories.filter { c ->
+                val idx = c.index()
+                c !in exact &&
+                    (idx.foldedLabel.startsWith(q) || idx.allWords.any { it.length > q.length && it.startsWith(q) })
+            }
     return (exact + prefix).filterNot { q in BRANDS && it in prefix }.distinct().take(limit)
 }
 
-private val IN_PLACE = Regex("^(.+?)\\s+(?:in der nahe von|in|near|around|bei|beim|nahe|pres de|vers|a cote de|vicino a|presso)\\s+(.{2,})$")
+private val IN_PLACE =
+    Regex(
+        "^(.+?)\\s+(?:in der nahe von|in|near|around|bei|beim|nahe|pres de|vers|a cote de|vicino a|presso)\\s+(.{2,})$",
+    )
 
 /** "restaurants in Bern", "Apotheke beim Bahnhof", "café près de la gare": a category and where to look. */
 internal fun categoryInPlace(categories: List<Category>, text: String): Pair<Category, String>? {
@@ -380,9 +539,9 @@ private val SETTLEMENT = Regex("^(City|Town|Village|Hamlet|Suburb|Quarter|Neighb
 private val NON_DEST_ICONS = setOf("city", "village", "mountain", "water", "nature", "postcode")
 
 /**
- * Whether a result is a destination place whose card opens on tap and which "See N places on the map" shows
- * (web search.ts isPlaceResult()): POIs such as restaurants, pharmacies, shops, toilets, museums and parks —
- * not stations, addresses, coordinates, settlements, postcodes, mountains or lakes.
+ * Whether a result is a destination place whose card opens on tap and which "See N places on the map" shows (web
+ * search.ts isPlaceResult()): POIs such as restaurants, pharmacies, shops, toilets, museums and parks — not stations,
+ * addresses, coordinates, settlements, postcodes, mountains or lakes.
  */
 internal fun isPlaceDestination(place: Place): Boolean {
     if (place.isStation || place.kind != PlaceKind.PLACE_KIND_POI) return false
@@ -413,24 +572,25 @@ private fun isToiletPlace(place: Place): Boolean {
 }
 
 /**
- * Whether two results represent the same physical place, including across sources
- * (Kante `poi:`/`st:`/`addr:`, bundled `pl:`, swisstopo `swisstopo:`, or blank IDs).
- * Distinct non-blank IDs from the same non-station source stay distinct (e.g. separate OSM toilets).
+ * Whether two results represent the same physical place, including across sources (Kante `poi:`/`st:`/`addr:`, bundled
+ * `pl:`, swisstopo `swisstopo:`, or blank IDs). Distinct non-blank IDs from the same non-station source stay distinct
+ * (e.g. separate OSM toilets).
  */
 internal fun sameSearchPlace(a: Place, b: Place): Boolean {
     if (samePlace(a, b)) return true
     if (!a.hasPos() || !b.hasPos()) return false
-    val sameSource = a.id.isNotBlank() && b.id.isNotBlank() &&
-        a.id.substringBefore(':') == b.id.substringBefore(':') &&
-        !(a.isStation && b.isStation)
+    val sameSource =
+        a.id.isNotBlank() &&
+            b.id.isNotBlank() &&
+            a.id.substringBefore(':') == b.id.substringBefore(':') &&
+            !(a.isStation && b.isStation)
     if (sameSource) return false
     val dist = metres(a.pos, b.pos)
     // A station can span several platforms. At street scale that same radius
     // would hide separate facilities, or even a different house number.
     if (a.isStation || b.isStation)
         return a.isStation && b.isStation && dist < 150 && foldFast(a.name) == foldFast(b.name)
-    if (isToiletPlace(a) || isToiletPlace(b))
-        return dist < 5 && isToiletPlace(a) && isToiletPlace(b)
+    if (isToiletPlace(a) || isToiletPlace(b)) return dist < 5 && isToiletPlace(a) && isToiletPlace(b)
     if (a.kind == PlaceKind.PLACE_KIND_ADDRESS || b.kind == PlaceKind.PLACE_KIND_ADDRESS)
         return dist < 30 && foldFast(a.name) == foldFast(b.name)
     return dist < 10 && foldFast(a.name) == foldFast(b.name)
@@ -461,11 +621,14 @@ internal fun nameFit(name: String, text: String): Int {
  * One list from the engine's answer (and the offline stops): the engine's own order leads, with
  * - stops first when a stop was asked for ("bus stop …"), and the station named exactly what was typed on top;
  * - the address with the house number typed before the street's other numbers;
- * - a small pull towards where you are (GPS only, never the map centre), as on the web: nothing moves more than one place.
- * A list of a kind of place (`nearestFirst`) is nearest first already and stays as it is.
+ * - a small pull towards where you are (GPS only, never the map centre), as on the web: nothing moves more than one
+ *   place. A list of a kind of place (`nearestFirst`) is nearest first already and stays as it is.
  */
 internal fun rankResults(
-    text: String, places: List<Place>, here: Coord?, nearestFirst: Boolean = false,
+    text: String,
+    places: List<Place>,
+    here: Coord?,
+    nearestFirst: Boolean = false,
 ): List<Place> {
     val list = onceEach(distinctPlaces(places))
     if (nearestFirst || list.size < 2) return list
@@ -496,8 +659,10 @@ internal fun rankResults(
 
 private val DIGITS = Regex("\\d+")
 
-/** What ↖ puts in the box for a suggestion (web search-fill.ts fillText()): an address without its house number while
- * no number of your own is typed yet, ready for the one you want; else the whole name. Always with a space after it. */
+/**
+ * What ↖ puts in the box for a suggestion (web search-fill.ts fillText()): an address without its house number while no
+ * number of your own is typed yet, ready for the one you want; else the whole name. Always with a space after it.
+ */
 internal fun fillText(title: String, address: Boolean, typed: String): String {
     val name = title.replace(WHITESPACE_RUN, " ").trim()
     if (name.isEmpty()) return typed
@@ -524,8 +689,10 @@ internal fun onStreet(text: String, street: String): Boolean {
     return st.isNotEmpty() && t.length >= st.length && t.substring(0, st.length).equals(st, ignoreCase = true)
 }
 
-/** After ↖ put a street from `place` in the box, a house number alone after it is searched in that town
- * ("Bahnhofstrasse 10" → "Bahnhofstrasse 10 8001 Zürich"): else another town's street of that name may lead. */
+/**
+ * After ↖ put a street from `place` in the box, a house number alone after it is searched in that town ("Bahnhofstrasse
+ * 10" → "Bahnhofstrasse 10 8001 Zürich"): else another town's street of that name may lead.
+ */
 internal fun withPlace(text: String, street: String, place: String): String {
     val t = text.replace(WHITESPACE_RUN, " ").trim()
     val st = street.replace(WHITESPACE_RUN, " ").trim()
@@ -548,43 +715,61 @@ internal fun typedMatch(name: String, text: String): Boolean {
     return matchesTokens(name, words)
 }
 
-private val ROLE_WORDS = mapOf(
-    "home" to listOf("home", "zuhause", "zu hause", "daheim", "heim", "maison", "chez moi", "casa"),
-    "work" to listOf("work", "arbeit", "buro", "geschaft", "office", "travail", "bureau", "lavoro", "ufficio"),
-)
+private val ROLE_WORDS =
+    mapOf(
+        "home" to listOf("home", "zuhause", "zu hause", "daheim", "heim", "maison", "chez moi", "casa"),
+        "work" to listOf("work", "arbeit", "buro", "geschaft", "office", "travail", "bureau", "lavoro", "ufficio"),
+    )
 
-/** Saved places the text matches: by the name you gave it, its own name, or "home" / "work" in any language. Home and
- * Work first. Matched here on the device: a saved label never goes into a request. */
+/**
+ * Saved places the text matches: by the name you gave it, its own name, or "home" / "work" in any language. Home and
+ * Work first. Matched here on the device: a saved label never goes into a request.
+ */
 internal fun savedMatches(places: List<SavedPlace>, text: String, limit: Int = 3): List<SavedPlace> {
     if (places.isEmpty()) return emptyList()
     val q = foldFast(text)
     if (q.isEmpty()) return emptyList()
     val tokens = tokenizeWords(q)
-    return places.filter { p ->
-        matchesTokens(p.label, tokens) || matchesTokens(p.place.name, tokens) ||
-            (q.length >= 2 && ROLE_WORDS[p.role].orEmpty().any { it.startsWith(q) })
-    }.sortedBy { if (it.role == "fav") 1 else 0 }.take(limit)
+    return places
+        .filter { p ->
+            matchesTokens(p.label, tokens) ||
+                matchesTokens(p.place.name, tokens) ||
+                (q.length >= 2 && ROLE_WORDS[p.role].orEmpty().any { it.startsWith(q) })
+        }
+        .sortedBy { if (it.role == "fav") 1 else 0 }
+        .take(limit)
 }
 
-/** History entries the text matches (places and categories, not trips), not those saved or among the results already. */
+/**
+ * History entries the text matches (places and categories, not trips), not those saved or among the results already.
+ */
 internal fun recentMatches(
-    recents: List<Recent>, text: String, results: List<Place>, saved: List<SavedPlace>, now: Long, limit: Int = 2,
+    recents: List<Recent>,
+    text: String,
+    results: List<Place>,
+    saved: List<SavedPlace>,
+    now: Long,
+    limit: Int = 2,
 ): List<Recent> {
     if (recents.isEmpty()) return emptyList()
     val q = foldFast(text)
     if (q.length < 2) return emptyList()
     val tokens = tokenizeWords(q)
     if (tokens.isEmpty()) return emptyList()
-    return recents.asSequence()
+    return recents
+        .asSequence()
         .filter { it.origin == null }
         .filter { r ->
             val to = r.destination
-            if (to != null) matchesTokens(to.name, tokens) && results.none { sameSearchPlace(it, to) } &&
-                saved.none { sameSearchPlace(it.place, to) }
+            if (to != null)
+                matchesTokens(to.name, tokens) &&
+                    results.none { sameSearchPlace(it, to) } &&
+                    saved.none { sameSearchPlace(it.place, to) }
             else r.category != null && matchesTokens(r.label, tokens)
         }
         .sortedByDescending { it.weight(now) }
-        .take(limit).toList()
+        .take(limit)
+        .toList()
 }
 
 /** The engine's results without the places shown above them as saved places. */
@@ -599,23 +784,31 @@ private const val FAME_FROM = 50
 private const val FAME_HALF = 15.0
 private const val UNNAMED_M = 250.0
 
-/** An engine place without its own name, called by its kind ("Toilets", "Cash machine (UBS)"): web places.ts UNNAMED_M. */
+/**
+ * An engine place without its own name, called by its kind ("Toilets", "Cash machine (UBS)"): web places.ts UNNAMED_M.
+ */
 private fun isUnnamedKindPlace(place: Place): Boolean {
     val cat = place.category
     return cat.isNotEmpty() && (place.name == cat || place.name.startsWith("$cat ("))
 }
 
-/** A list of a kind of place, nearest first, a well-known one counting as nearer (web search-places.ts fameKey()):
- * each FAME_HALF points of prominence over FAME_FROM halve its distance; unnamed kind entries count slightly farther.
- * The engine's order breaks ties. */
+/**
+ * A list of a kind of place, nearest first, a well-known one counting as nearer (web search-places.ts fameKey()): each
+ * FAME_HALF points of prominence over FAME_FROM halve its distance; unnamed kind entries count slightly farther. The
+ * engine's order breaks ties.
+ */
 internal fun bestFirst(places: List<Place>): List<Place> {
     if (places.size <= 1) return places
-    return places.withIndex().sortedWith(
-        compareBy<IndexedValue<Place>> { (_, p) ->
-            val baseDist = if (p.hasDistM()) p.distM.toDouble() else Double.MAX_VALUE / 4
-            val d = baseDist + if (isUnnamedKindPlace(p)) UNNAMED_M else 0.0
-            val fame = if (p.hasProminence()) (p.prominence - FAME_FROM).coerceAtLeast(0) else 0
-            if (fame == 0) d else d / 2.0.pow(fame / FAME_HALF)
-        }.thenBy { it.index },
-    ).map { it.value }
+    return places
+        .withIndex()
+        .sortedWith(
+            compareBy<IndexedValue<Place>> { (_, p) ->
+                    val baseDist = if (p.hasDistM()) p.distM.toDouble() else Double.MAX_VALUE / 4
+                    val d = baseDist + if (isUnnamedKindPlace(p)) UNNAMED_M else 0.0
+                    val fame = if (p.hasProminence()) (p.prominence - FAME_FROM).coerceAtLeast(0) else 0
+                    if (fame == 0) d else d / 2.0.pow(fame / FAME_HALF)
+                }
+                .thenBy { it.index },
+        )
+        .map { it.value }
 }

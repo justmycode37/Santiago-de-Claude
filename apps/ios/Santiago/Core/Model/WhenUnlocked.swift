@@ -4,14 +4,18 @@ import Observation
 /// Several storages that are opened together: the app's own and the app group's. One that is not itself again keeps all of them shut.
 nonisolated struct AllUnlocked: KeptLock {
     let locks: [any KeptLock]
-    init(_ locks: [any KeptLock]) { self.locks = locks }
+    init(_ locks: [any KeptLock]) {
+        self.locks = locks
+    }
 
     var state: KeptState {
         let states = locks.map(\.state)
         return states.contains(.locked) ? .locked : states.contains(.empty) ? .empty : .open
     }
     var isReal: Bool { locks.allSatisfy(\.isReal) }
-    func leave() { for l in locks { l.leave() } }
+    func leave() {
+        for l in locks { l.leave() }
+    }
 }
 
 /// Makes what reads the device's storage: at once as a rule, and where iOS started the app before the first unlock after a restart, as soon
@@ -39,7 +43,13 @@ final class WhenUnlocked<Value> {
     /// - Parameters:
     ///   - atOnce: a second look later than this says nothing of how it was at the beginning: the process may have slept meanwhile
     ///   - isUnlocked: whether the iPhone is unlocked now; nil: it is, but the app is not in front. Not asked before the app runs.
-    init(_ lock: any KeptLock, every: Duration = .milliseconds(200), atOnce: Duration = .seconds(1), isUnlocked: @escaping () -> Bool? = { nil }, make: @escaping () -> Value) {
+    init(
+        _ lock: any KeptLock,
+        every: Duration = .milliseconds(200),
+        atOnce: Duration = .seconds(1),
+        isUnlocked: @escaping () -> Bool? = { nil },
+        make: @escaping () -> Value
+    ) {
         (self.lock, self.every, self.atOnce, self.isUnlocked, self.make) = (lock, every, atOnce, isUnlocked, make)
         look(isFirst: true)
         guard value == nil else { return }
@@ -48,12 +58,16 @@ final class WhenUnlocked<Value> {
             while self?.isMissing() == true { try? await Task.sleep(for: every) }
         }
     }
+    // (written out: Swift 6.3.3 crashes when it optimises the one it makes by itself)
+    nonisolated deinit {}
     private func isMissing() -> Bool {
         look()
         return value == nil
     }
 
-    func look() { look(isFirst: false) }
+    func look() {
+        look(isFirst: false)
+    }
     private func look(isFirst: Bool) {
         guard value == nil else { return }
         switch lock.state {

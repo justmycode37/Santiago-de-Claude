@@ -18,29 +18,93 @@ nonisolated struct MapCamera: Sendable, Equatable {
     var projection: simd_double4x4
 
     static func == (a: Self, b: Self) -> Bool {
-        a.middle.latitude == b.middle.latitude && a.middle.longitude == b.middle.longitude && a.zoom == b.zoom && a.pitch == b.pitch
+        a.middle.latitude == b.middle.latitude && a.middle.longitude == b.middle.longitude && a.zoom == b.zoom && a
+            .pitch == b.pitch
             && a.bearing == b.bearing && a.size == b.size && a.projection == b.projection
     }
 
     /// The camera MapLibre makes of the same numbers, without one: for tests.
-    init(middle: CLLocationCoordinate2D, zoom: Double, pitch: Double, bearing: Double, fieldOfView: Double = MapCamera.view, size: CGSize) {
-        (self.middle, self.zoom, self.pitch, self.bearing, self.fieldOfView, self.size) = (middle, zoom, pitch, bearing, fieldOfView, size)
+    init(
+        middle: CLLocationCoordinate2D,
+        zoom: Double,
+        pitch: Double,
+        bearing: Double,
+        fieldOfView: Double = MapCamera.view,
+        size: CGSize
+    ) {
+        (self.middle, self.zoom, self.pitch, self.bearing, self.fieldOfView, self.size) = (
+            middle,
+            zoom,
+            pitch,
+            bearing,
+            fieldOfView,
+            size
+        )
         let f = 1 / tan(fieldOfView * .pi / 360), away = Double(size.height) / 2 * f, world = 512 * pow(2, zoom)
         let near = 1.0, far = away * 100, at = LocalFrame(middle)
-        let lens = simd_double4x4(SIMD4(f * Double(size.height / size.width), 0, 0, 0), SIMD4(0, -f, 0, 0), SIMD4(0, 0, (far + near) / (near - far), -1), SIMD4(0, 0, 2 * far * near / (near - far), 0))
-        func turn(_ degrees: Double, _ axis: SIMD3<Double>) -> simd_double4x4 { simd_double4x4(simd_quatd(angle: degrees * .pi / 180, axis: axis)) }
-        func move(_ x: Double, _ y: Double, _ z: Double) -> simd_double4x4 { simd_double4x4(SIMD4(1, 0, 0, 0), SIMD4(0, 1, 0, 0), SIMD4(0, 0, 1, 0), SIMD4(x, y, z, 1)) }
-        projection = lens * move(0, 0, -away) * turn(pitch, SIMD3(1, 0, 0)) * turn(-bearing, SIMD3(0, 0, 1)) * move(-at.x * world, -at.y * world, 0)
+        let lens = simd_double4x4(
+            SIMD4(f * Double(size.height / size.width), 0, 0, 0),
+            SIMD4(0, -f, 0, 0),
+            SIMD4(0, 0, (far + near) / (near - far), -1),
+            SIMD4(0, 0, 2 * far * near / (near - far), 0)
+        )
+        func turn(_ degrees: Double, _ axis: SIMD3<Double>) -> simd_double4x4 {
+            simd_double4x4(simd_quatd(
+                angle: degrees * .pi / 180,
+                axis: axis
+            ))
+        }
+        func move(_ x: Double, _ y: Double, _ z: Double) -> simd_double4x4 {
+            simd_double4x4(
+                SIMD4(1, 0, 0, 0),
+                SIMD4(0, 1, 0, 0),
+                SIMD4(0, 0, 1, 0),
+                SIMD4(x, y, z, 1)
+            )
+        }
+        projection = lens * move(0, 0, -away) * turn(pitch, SIMD3(1, 0, 0)) * turn(-bearing, SIMD3(0, 0, 1)) * move(
+            -at.x * world,
+            -at.y * world,
+            0
+        )
             * simd_double4x4(diagonal: SIMD4(1, 1, Self.pointsPerMetre(middle.latitude, zoom), 1))
     }
 
-    init(middle: CLLocationCoordinate2D, zoom: Double, pitch: Double, bearing: Double, fieldOfView: Double, size: CGSize, projection: simd_double4x4) {
-        (self.middle, self.zoom, self.pitch, self.bearing, self.fieldOfView, self.size, self.projection) = (middle, zoom, pitch, bearing, fieldOfView, size, projection)
+    init(
+        middle: CLLocationCoordinate2D,
+        zoom: Double,
+        pitch: Double,
+        bearing: Double,
+        fieldOfView: Double,
+        size: CGSize,
+        projection: simd_double4x4
+    ) {
+        (self.middle, self.zoom, self.pitch, self.bearing, self.fieldOfView, self.size, self.projection) = (
+            middle,
+            zoom,
+            pitch,
+            bearing,
+            fieldOfView,
+            size,
+            projection
+        )
     }
 
     /// Metres from the eye to the middle of the map.
-    static func away(_ c: MapCamera) -> Double { Double(c.size.height) / 2 / tan(c.fieldOfView * .pi / 360) / pointsPerMetre(c.middle.latitude, c.zoom) }
-    static func pointsPerMetre(_ latitude: Double, _ zoom: Double) -> Double { 512 * pow(2, zoom) / (LocalFrame.equatorM * cos(latitude * .pi / 180)) }
+    static func away(_ c: MapCamera) -> Double {
+        Double(c.size.height) / 2 / tan(c.fieldOfView * .pi / 360) /
+            pointsPerMetre(
+                c.middle.latitude,
+                c.zoom
+            )
+    }
+    static func pointsPerMetre(_ latitude: Double,
+                               _ zoom: Double) -> Double
+    {
+        512 * pow(2, zoom) / (
+            LocalFrame.equatorM * cos(latitude * .pi / 180)
+        )
+    }
 }
 
 /// One frame of the world: where the camera is and what it sees.
@@ -88,22 +152,45 @@ nonisolated struct WorldFrame: Sendable {
     ///   - shift: how high above the sea the map's plane is
     ///   - raised: how much higher than the map has it the eye is
     ///   - rise: nil: as the tilt says
-    init(_ camera: MapCamera, anchor: LocalFrame, shift: Double, raised: Double = 0, rise: Double? = nil, scale: Double = 3, time: Double = 0, step: Double = 0) {
+    init(
+        _ camera: MapCamera,
+        anchor: LocalFrame,
+        shift: Double,
+        raised: Double = 0,
+        rise: Double? = nil,
+        scale: Double = 3,
+        time: Double = 0,
+        step: Double = 0
+    ) {
         self.anchor = anchor
         self.shift = shift
         self.rise = rise ?? Self.rise(pitch: camera.pitch)
         let world = 512 * pow(2, camera.zoom), points = world * anchor.metre
-        let m = camera.projection * simd_double4x4(SIMD4(points, 0, 0, 0), SIMD4(0, -points, 0, 0), SIMD4(0, 0, 1, 0), SIMD4(anchor.x * world, anchor.y * world, 0, 1))
-        func row(_ i: Int) -> SIMD4<Double> { SIMD4(m[0][i], m[1][i], m[2][i], m[3][i]) }
+        let m = camera.projection * simd_double4x4(
+            SIMD4(points, 0, 0, 0),
+            SIMD4(0, -points, 0, 0),
+            SIMD4(0, 0, 1, 0),
+            SIMD4(anchor.x * world, anchor.y * world, 0, 1)
+        )
+        func row(_ i: Int) -> SIMD4<Double> {
+            SIMD4(m[0][i], m[1][i], m[2][i], m[3][i])
+        }
         // The eye is where everything meets: x, y and w are all 0 there. (So whatever the map does to its view, edges set
         // aside for a sheet for one, is in it.) w is how far in front of the eye something is, in points: in metres from here on.
         let x = row(0) / points, y = row(1) / points, w = row(3) / points
-        func xyz(_ v: SIMD4<Double>) -> SIMD3<Double> { SIMD3(v.x, v.y, v.z) }
+        func xyz(_ v: SIMD4<Double>) -> SIMD3<Double> {
+            SIMD3(v.x, v.y, v.z)
+        }
         rows = (xyz(x), xyz(y), xyz(w))
         let from = simd_double3x3(rows: [rows.x, rows.y, rows.w]).inverse * SIMD3(-x.w, -y.w, -w.w)
         eye = SIMD3(from.x, from.y, from.z + raised)
         look = simd_normalize(rows.w)
-        clip = simd_float4x4(rows: [SIMD4(SIMD3<Float>(rows.x), 0), SIMD4(SIMD3<Float>(rows.y), 0), SIMD4(0, 0, 0, Float(Self.near)), SIMD4(SIMD3<Float>(rows.w), 0)])
+        clip = simd_float4x4(rows: [
+            SIMD4(SIMD3<Float>(rows.x), 0),
+            SIMD4(SIMD3<Float>(rows.y), 0),
+            SIMD4(0, 0, 0, Float(Self.near)),
+            SIMD4(SIMD3<Float>(rows.w), 0)
+        ])
         middle = camera.middle
         (zoom, pitch, bearing, size, self.scale) = (camera.zoom, camera.pitch, camera.bearing, camera.size, scale)
         focal = Double(camera.size.height) / 2 / tan(camera.fieldOfView * .pi / 360)
@@ -115,7 +202,11 @@ nonisolated struct WorldFrame: Sendable {
     /// How something measured in metres round `f`, its heights counted from `height` above the sea, gets to the eye.
     func place(_ f: LocalFrame, height: Double = 0) -> WorldPlace {
         let at = SIMD2(f.x - anchor.x, anchor.y - f.y) / anchor.metre
-        return WorldPlace(offset: SIMD3<Float>(SIMD3(at.x, at.y, (height - shift) * order) - eye), scale: Float(f.metre / anchor.metre), rise: Float(order))
+        return WorldPlace(
+            offset: SIMD3<Float>(SIMD3(at.x, at.y, (height - shift) * order) - eye),
+            scale: Float(f.metre / anchor.metre),
+            rise: Float(order)
+        )
     }
 
     // MARK: On the screen
@@ -125,25 +216,43 @@ nonisolated struct WorldFrame: Sendable {
         return SIMD3(m.x, m.y, up(height))
     }
     /// A height above the sea in the world.
-    func up(_ height: Double) -> Double { (height - shift) * rise }
+    func up(_ height: Double) -> Double {
+        (height - shift) * rise
+    }
     /// Where the eye is, and how high above the sea; nil: the map lies as good as flat.
-    var eyePlace: (place: CLLocationCoordinate2D, height: Double)? { rise > 0.01 ? (anchor.place(SIMD2(eye.x, eye.y)), shift + eye.z / rise) : nil }
+    var eyePlace: (place: CLLocationCoordinate2D, height: Double)? { rise > 0.01 ? (
+        anchor.place(SIMD2(eye.x, eye.y)),
+        shift + eye.z / rise
+    ) : nil }
 
     /// Points from the top left; nil behind the camera.
     func point(_ p: SIMD3<Double>) -> CGPoint? {
         let d = p - eye, w = simd_dot(rows.w, d)
         guard w > Self.near else { return nil }
-        return CGPoint(x: (simd_dot(rows.x, d) / w + 1) / 2 * Double(size.width), y: (1 - simd_dot(rows.y, d) / w) / 2 * Double(size.height))
+        return CGPoint(
+            x: (simd_dot(rows.x, d) / w + 1) / 2 * Double(size.width),
+            y: (1 - simd_dot(rows.y, d) / w) / 2 * Double(size.height)
+        )
     }
 
     /// Points one metre at `p` is wide.
-    func points(at p: SIMD3<Double>) -> Double { focal / max(Self.near, simd_dot(rows.w, p - eye)) }
+    func points(at p: SIMD3<Double>) -> Double {
+        focal / max(Self.near, simd_dot(rows.w, p - eye))
+    }
 
     /// Whether a box may be on the screen: it is not when all of it is beyond one of the edges.
     func sees(low: SIMD3<Double>, high: SIMD3<Double>) -> Bool {
         let c = (low + high) / 2 - eye, h = (high - low) / 2
-        @inline(__always) func inside(_ n: SIMD3<Double>, _ d: Double) -> Bool { simd_dot(n, c) + simd_dot(simd_abs(n), h) > d }
-        return inside(rows.w, Self.near) && inside(rows.w + rows.x, 0) && inside(rows.w - rows.x, 0) && inside(rows.w + rows.y, 0) && inside(rows.w - rows.y, 0)
+        @inline(__always) func inside(_ n: SIMD3<Double>, _ d: Double) -> Bool {
+            simd_dot(n, c) + simd_dot(
+                simd_abs(n),
+                h
+            ) > d
+        }
+        return inside(rows.w, Self.near) && inside(rows.w + rows.x, 0) && inside(rows.w - rows.x, 0) && inside(
+            rows.w + rows.y,
+            0
+        ) && inside(rows.w - rows.y, 0)
     }
 
     /// The ray from the eye through a point of the screen.
@@ -154,7 +263,9 @@ nonisolated struct WorldFrame: Sendable {
 
     /// Where the ray through a point of the screen meets the land; nil: the sky, or land that is not known.
     /// - Parameter land: its height above the sea
-    func meet(_ p: CGPoint, reach: Double = 60_000, land: (CLLocationCoordinate2D) -> Double?) -> (place: CLLocationCoordinate2D, height: Double)? {
+    func meet(_ p: CGPoint, reach: Double = 60_000,
+              land: (CLLocationCoordinate2D) -> Double?) -> (place: CLLocationCoordinate2D, height: Double)?
+    {
         let d = ray(p)
         /// How far above the land the ray is, `t` metres along.
         func above(_ t: Double) -> (gap: Double, place: CLLocationCoordinate2D, height: Double)? {
@@ -213,7 +324,9 @@ nonisolated private struct WorldRider {
     /// Metres a second no climb is faster than, not even a cable car's: more is another height at once.
     private static let fastest = 12.0
 
-    init(from shift: Double, to height: Double) { goal = height; easing.left.x = shift - height }
+    init(from shift: Double, to height: Double) {
+        goal = height; easing.left.x = shift - height
+    }
 
     /// How far it still is from there, metres.
     var left: Double { abs(easing.left.x) }
@@ -241,13 +354,22 @@ nonisolated struct WorldAnchor: Sendable {
     private(set) var shift = 0.0, raised = 0.0
     private var known = false, place = CLLocationCoordinate2D()
     /// `from`: nil: nobody saw the world when it began.
-    private var flight: (from: Double?, to: Double, over: CLLocationCoordinate2D?, began: Double, takes: Double, evenly: Bool)?
+    private var flight: (
+        from: Double?,
+        to: Double,
+        over: CLLocationCoordinate2D?,
+        began: Double,
+        takes: Double,
+        evenly: Bool
+    )?
     private var due: Rest?
     /// How much of its height the world has, 0…1, besides what the tilt says: it grows out of a flat map that lies tilted already.
     var grown = 1.0
     /// For films made frame by frame: the plane stands at this height whatever the land does, and the eye is where it was put.
     var fixed: Double?
-    private func rise(_ c: MapCamera) -> Double { grown * WorldFrame.rise(pitch: c.pitch) }
+    private func rise(_ c: MapCamera) -> Double {
+        grown * WorldFrame.rise(pitch: c.pitch)
+    }
     /// What the camera goes along with, frame by frame.
     private(set) var lead = WorldLead.none
     private var rider: WorldRider?
@@ -276,7 +398,14 @@ nonisolated struct WorldAnchor: Sendable {
     ///   - isShown: the world is seen. Else the plane is where it ends from the start (it may have been left kilometres higher or lower), and
     ///     goes along with what becomes known of the land there
     ///   - place: where it ends; evenly: where that stands which it follows, and the plane stays with the land there
-    mutating func fly(to height: Double, at time: Double, takes: Double, evenly: Bool = false, isShown: Bool = true, over place: CLLocationCoordinate2D? = nil) {
+    mutating func fly(
+        to height: Double,
+        at time: Double,
+        takes: Double,
+        evenly: Bool = false,
+        isShown: Bool = true,
+        over place: CLLocationCoordinate2D? = nil
+    ) {
         (rider, stand) = (nil, evenly ? place : nil)
         guard takes > 0 else { (shift, flight, due, isLoose, known) = (height, nil, nil, true, true); return }
         let isSeen = isShown && known
@@ -284,7 +413,9 @@ nonisolated struct WorldAnchor: Sendable {
         if !isSeen { (shift, due, known) = (height, nil, true) }
     }
     /// It goes somewhere, and how high the land is there is not known yet: the plane follows as that comes.
-    mutating func lose() { (flight, due, stand, isLoose) = (nil, nil, nil, true) }
+    mutating func lose() {
+        (flight, due, stand, isLoose) = (nil, nil, nil, true)
+    }
 
     /// The camera goes along with something in each frame, or (`none`) with nothing any more: then the plane stays where it is until `rest`.
     mutating func follow(_ l: WorldLead) {
@@ -297,31 +428,48 @@ nonisolated struct WorldAnchor: Sendable {
     }
 
     /// Nobody sees the world for a while: what it goes along with is somewhere else after that, and the plane is there with the next height that is known.
-    mutating func leap() { leaps = lead != .none }
+    mutating func leap() {
+        leaps = lead != .none
+    }
 
     /// Where the plane is, or is on its way to.
     var plane: Double { if case .at(let h) = lead { h } else { flight?.to ?? shift } }
 
     /// The flight was broken off: the plane stays where it is. `rest` puts it right once the finger is off.
-    mutating func stop() { stand = nil; if flight != nil { (flight, isLoose) = (nil, false) } }
+    mutating func stop() {
+        stand = nil; if flight != nil { (flight, isLoose) = (nil, false) }
+    }
 
     /// - Parameter land: the height of the land at a place, metres above the sea; nil where it is not known yet
     /// - Parameter isClear: whether the land in the middle is known finely enough. Coarse land is off by hundreds of metres: from there the
     ///   plane follows as finer land comes, and only then it stands still
     /// - Parameter isShown: the world is seen: the plane does not jump then
     /// - Returns: the frame, and whether the plane is where it should be: otherwise another one has to follow
-    mutating func frame(for camera: MapCamera, scale: Double, time: Double, step: Double, isClear: Bool = true, isShown: Bool = true, land: (CLLocationCoordinate2D) -> Double?) -> (WorldFrame, settled: Bool) {
+    mutating func frame(
+        for camera: MapCamera,
+        scale: Double,
+        time: Double,
+        step: Double,
+        isClear: Bool = true,
+        isShown: Bool = true,
+        land: (CLLocationCoordinate2D) -> Double?
+    ) -> (WorldFrame, settled: Bool) {
         var at = frame ?? LocalFrame(camera.middle)
         if simd_length(at.metres(camera.middle)) > Self.reach { at = LocalFrame(camera.middle) }
         frame = at
-        if let fixed { return (WorldFrame(camera, anchor: at, shift: fixed, rise: 1, scale: scale, time: time, step: step), true) }
+        if let fixed { return (
+            WorldFrame(camera, anchor: at, shift: fixed, rise: 1, scale: scale, time: time, step: step),
+            true
+        ) }
         if let d = due {
             // (the map has gone where `rest` said: the plane goes with it, in the same frame)
-            if abs(d.latitude - camera.middle.latitude) < 1e-7, abs(d.longitude - camera.middle.longitude) < 1e-7 { shift = d.shift; due = nil }
+            if abs(d.latitude - camera.middle.latitude) < 1e-7,
+               abs(d.longitude - camera.middle.longitude) < 1e-7 { shift = d.shift; due = nil }
         }
         var stray = 0.0
         // As long as the world is flat nobody sees the plane move: it goes along. So it does with a leap to another place.
-        let isFlat = WorldFrame.rise(pitch: camera.pitch) == 0, leapt = known && flight == nil && simd_length(LocalFrame(place).metres(camera.middle)) > 20_000
+        let isFlat = WorldFrame.rise(pitch: camera.pitch) == 0,
+            leapt = known && flight == nil && simd_length(LocalFrame(place).metres(camera.middle)) > 20_000
         if let f = flight {
             let t = min(1, max(0, (time - f.began) / f.takes))
             if let from = f.from { shift = from + (f.to - from) * (f.evenly ? t : t * t * (3 - 2 * t)) } else {
@@ -333,28 +481,46 @@ nonisolated struct WorldAnchor: Sendable {
             let goal: Double? = switch lead { case .at(let h): h; case .land: land(camera.middle); default: nil }
             if let goal, goal.isFinite {
                 // (nobody saw where it was: it is there at once)
-                if isFlat || leapt || leaps || !known || !isShown || step == 0 || step >= 1 { (shift, known, rider, leaps) = (goal, true, WorldRider(from: goal, to: goal), false) } else {
+                if isFlat || leapt || leaps || !known || !isShown || step == 0 || step >= 1 { (
+                    shift,
+                    known,
+                    rider,
+                    leaps
+                ) = (goal, true, WorldRider(from: goal, to: goal), false) } else {
                     var r = rider ?? WorldRider(from: shift, to: goal)
                     shift = r.step(to: goal, min(step, 0.1))
                     rider = r
                     // (while the camera moves the next frame comes by itself)
-                    if place.latitude == camera.middle.latitude, place.longitude == camera.middle.longitude { stray = r.left }
+                    if place.latitude == camera.middle.latitude,
+                       place.longitude == camera.middle.longitude { stray = r.left }
                 }
                 isLoose = false
             }
         } else if let h = land(stand ?? camera.middle) {
             if isFlat { stand = nil }
             if leapt || !known || !isShown { isLoose = true }
-            if isFlat || leapt || !known || !isShown { (shift, known) = (h, true) } else if isLoose { shift += (h - shift) * (1 - exp(-min(step, 0.1) / 0.1)) }
+            if isFlat || leapt || !known || !isShown { (shift, known) = (h, true) }
+            else if isLoose { shift += (h - shift) * (1 - exp(-min(
+                step,
+                0.1
+            ) / 0.1)) }
             stray = isLoose ? abs(h - shift) : 0
             if isClear, stray < 0.05 { isLoose = false }
         }
         place = camera.middle
         // The last resort, softly: out of the way of land that comes near, and back down more slowly; never inside it.
-        let under = Self.under(WorldFrame(camera, anchor: at, shift: shift, rise: rise(camera)), land: land), room = Self.clearance * 0.8
-        raised = max(under - room, raised + (under - raised) * (1 - exp(-min(step, 0.1) / (under > raised ? 0.08 : 0.4))))
+        let under = Self.under(WorldFrame(camera, anchor: at, shift: shift, rise: rise(camera)), land: land),
+            room = Self.clearance * 0.8
+        raised = max(
+            under - room,
+            raised + (under - raised) * (1 - exp(-min(step, 0.1) / (under > raised ? 0.08 : 0.4)))
+        )
         if under == 0, raised < 0.05 { raised = 0 }
-        return (WorldFrame(camera, anchor: at, shift: shift, raised: raised, rise: rise(camera), scale: scale, time: time, step: step), flight == nil && stray < 0.05 && abs(raised - under) < 0.05)
+        return (
+            WorldFrame(camera, anchor: at, shift: shift, raised: raised, rise: rise(camera), scale: scale, time: time,
+                       step: step),
+            flight == nil && stray < 0.05 && abs(raised - under) < 0.05
+        )
     }
 
     /// How far the eye would be inside the land with some room: only where `highest(…)` was not enough.
@@ -367,7 +533,8 @@ nonisolated struct WorldAnchor: Sendable {
     /// plane go with it, so that the picture stays the same to the pixel. The caller moves the map there without an animation.
     /// - Returns: nil: it is right as it is, or the middle is sky
     mutating func rest(_ camera: MapCamera, land: (CLLocationCoordinate2D) -> Double?) -> Rest? {
-        guard let at = frame, flight == nil, lead == .none, stand == nil, !isLoose, grown == 1, camera.pitch > WorldFrame.flat else { return nil }
+        guard let at = frame, flight == nil, lead == .none, stand == nil, !isLoose, grown == 1,
+              camera.pitch > WorldFrame.flat else { return nil }
         let f = WorldFrame(camera, anchor: at, shift: shift)
         // (the middle of the map, wherever on the screen edges set aside put it)
         guard let p = f.point(SIMD3(at.metres(camera.middle), 0)), let hit = f.meet(p, land: land) else { return nil }
@@ -385,7 +552,8 @@ nonisolated struct WorldAnchor: Sendable {
     func highest(_ camera: MapCamera, most: Double = 60, land: (CLLocationCoordinate2D) -> Double?) -> Double {
         guard let at = frame else { return most }
         let middle = at.metres(camera.middle), b = camera.bearing * .pi / 180
-        let away = Double(camera.size.height) / 2 / tan(camera.fieldOfView * .pi / 360) / (512 * pow(2, camera.zoom) * at.metre)
+        let away = Double(camera.size.height) / 2 / tan(camera.fieldOfView * .pi / 360) /
+            (512 * pow(2, camera.zoom) * at.metre)
         func clears(_ pitch: Double) -> Bool {
             let p = pitch * .pi / 180, back = away * sin(p)
             guard let h = land(at.place(SIMD2(middle.x - sin(b) * back, middle.y - cos(b) * back))) else { return true }
@@ -406,24 +574,41 @@ nonisolated struct WorldAnchor: Sendable {
     ///   - view: degrees it sees of them
     ///   - plane: how high above the sea that stands which it looks at, metres
     ///   - pace: where that goes, metres a second to the east and to the north: what comes in the next seconds counts already
-    static func back(_ shot: MapShot, height: Double, view: Double = MapCamera.view, plane: Double, pace: SIMD2<Double> = .zero, land: (CLLocationCoordinate2D) -> Double?) -> Double {
-        let p = shot.pitch * .pi / 180, b = shot.heading * .pi / 180, rise = WorldFrame.rise(pitch: shot.pitch), at = LocalFrame(shot.center)
+    static func back(
+        _ shot: MapShot,
+        height: Double,
+        view: Double = MapCamera.view,
+        plane: Double,
+        pace: SIMD2<Double> = .zero,
+        land: (CLLocationCoordinate2D) -> Double?
+    ) -> Double {
+        let p = shot.pitch * .pi / 180, b = shot.heading * .pi / 180, rise = WorldFrame.rise(pitch: shot.pitch),
+            at = LocalFrame(shot.center)
         guard rise > 0, height > 0, view > 0, plane.isFinite, shot.zoom.isFinite else { return 0 }
         // (what stands still will be nowhere else; and the map goes no further away than it can)
-        let times = simd_length_squared(pace) < 0.25 ? [0] : coming, most = min(furthest, max(0, shot.zoom - MapZoom.min))
+        let times = simd_length_squared(pace) < 0.25 ? [0] : coming, most = min(
+            furthest,
+            max(0, shot.zoom - MapZoom.min)
+        )
         // (what the map really sees of its height; `MapZoom.distance` counts with less, as the web app does)
-        let away = height / 2 / tan(view * .pi / 360) * MapZoom.metresPerPoint(zoom: shot.zoom, latitude: shot.center.latitude)
+        let away = height / 2 / tan(view * .pi / 360) * MapZoom.metresPerPoint(
+            zoom: shot.zoom,
+            latitude: shot.center.latitude
+        )
         func clears(_ steps: Double) -> Bool {
             let far = away * pow(2, steps), up = far * cos(p), eye = SIMD2(-sin(b), -cos(b)) * far * sin(p)
             // (near the ground, less: from there the houses are looked at from between them)
             let room = max(clearance, min(roomBehind, up / 4))
-            return times.allSatisfy { t in land(at.place(eye + pace * t)).map { !$0.isFinite || up >= ($0 - plane + room) * rise } ?? true }
+            return times
+                .allSatisfy { t in
+                    land(at.place(eye + pace * t)).map { !$0.isFinite || up >= ($0 - plane + room) * rise } ?? true
+                }
         }
         guard !clears(0) else { return 0 }
         var out = 0.25
         while out < most, !clears(out) { out += 0.25 }
         var low = out - 0.25
-        for _ in 0..<4 { let m = (low + out) / 2; if clears(m) { out = m } else { low = m } }
+        for _ in 0 ..< 4 { let m = (low + out) / 2; if clears(m) { out = m } else { low = m } }
         return min(out, most)
     }
     /// Seconds from now at which the land under the eye is looked at.

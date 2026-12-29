@@ -61,14 +61,23 @@ final class LiveGpsFilterTests: XCTestCase {
     }
 
     func testSpeedFromThePhoneWinsElseTheFixesLine() {
-        XCTAssertEqual(GpsFilter.speedOf([fix(acc: 5, t: 0), fix(east: 10, acc: 5, t: 1, speed: 3.4)]) ?? -1, 3.4, accuracy: 1e-9)
+        XCTAssertEqual(
+            GpsFilter.speedOf([fix(acc: 5, t: 0), fix(east: 10, acc: 5, t: 1, speed: 3.4)]) ?? -1,
+            3.4,
+            accuracy: 1e-9
+        )
         // 4 fixes over 6 s, 10 m east every 2 s: 5 m/s, less what their scatter alone could make of it
-        let run = (0..<4).map { fix(east: Double($0) * 10, acc: 3, t: Double($0) * 2) }
+        let run = (0 ..< 4).map { fix(east: Double($0) * 10, acc: 3, t: Double($0) * 2) }
         let v = GpsFilter.speedOf(run) ?? -1
         XCTAssertGreaterThan(v, 4)
         XCTAssertLessThanOrEqual(v, 5.01)
         // standing, with scatter that is within the accuracy: no speed
-        let still = [fix(east: 2, acc: 15, t: 0), fix(east: -3, acc: 15, t: 2), fix(east: 1, acc: 15, t: 4), fix(east: -1, acc: 15, t: 6)]
+        let still = [
+            fix(east: 2, acc: 15, t: 0),
+            fix(east: -3, acc: 15, t: 2),
+            fix(east: 1, acc: 15, t: 4),
+            fix(east: -1, acc: 15, t: 6)
+        ]
         XCTAssertLessThan(GpsFilter.speedOf(still) ?? 99, 0.5)
         XCTAssertNil(GpsFilter.speedOf([fix(acc: 5, t: 0)]))
     }
@@ -96,12 +105,20 @@ final class LiveGpsFilterTests: XCTestCase {
     }
 
     func testAlongALine() {
-        let line = LiveLine([bern, LiveGeo.offset(bern, east: 0, north: 1000), LiveGeo.offset(bern, east: 1000, north: 1000)])
+        let line = LiveLine([
+            bern,
+            LiveGeo.offset(bern, east: 0, north: 1000),
+            LiveGeo.offset(bern, east: 1000, north: 1000)
+        ])
         XCTAssertEqual(line.lengthKm, 2, accuracy: 0.01)
         let p = line.project(LiveGeo.offset(bern, east: 30, north: 500))!
         XCTAssertEqual(p.km, 0.5, accuracy: 0.01)
         XCTAssertEqual(p.d, 30, accuracy: 1)
-        XCTAssertEqual(LiveGeo.distM(line.point(atKm: 1.5)!, LiveGeo.offset(bern, east: 500, north: 1000)), 0, accuracy: 2)
+        XCTAssertEqual(
+            LiveGeo.distM(line.point(atKm: 1.5)!, LiveGeo.offset(bern, east: 500, north: 1000)),
+            0,
+            accuracy: 2
+        )
         // only from a km on (a line that passes the same place twice)
         XCTAssertGreaterThanOrEqual(line.project(bern, from: 1.2)!.km, 1.2)
     }
@@ -127,7 +144,7 @@ final class LiveEngineClockTests: XCTestCase {
 
 final class LiveStreamWatchTests: XCTestCase {
     func testWhatFailedIsSoonAskedAgain() {
-        XCTAssertEqual((0...6).map { StreamWatch.pause(afterFails: $0, usual: 15) }, [15, 2, 4, 8, 15, 15, 15])
+        XCTAssertEqual((0 ... 6).map { StreamWatch.pause(afterFails: $0, usual: 15) }, [15, 2, 4, 8, 15, 15, 15])
         XCTAssertEqual([1, 5, 6, 1_000].map { StreamWatch.pause(afterFails: $0, usual: 60) }, [2, 32, 60, 60])
     }
 
@@ -136,8 +153,35 @@ final class LiveStreamWatchTests: XCTestCase {
         XCTAssertFalse(StreamWatch.stalled(lastStream: nil, started: start, now: start.addingTimeInterval(30)))
         // (no stream answer: the polls' answers are not passed in, so 41 s on it is stalled)
         XCTAssertTrue(StreamWatch.stalled(lastStream: nil, started: start, now: start.addingTimeInterval(41)))
-        XCTAssertFalse(StreamWatch.stalled(lastStream: start.addingTimeInterval(30), started: start, now: start.addingTimeInterval(60)))
-        XCTAssertTrue(StreamWatch.stalled(lastStream: start.addingTimeInterval(30), started: start, now: start.addingTimeInterval(71)))
+        XCTAssertFalse(StreamWatch.stalled(
+            lastStream: start.addingTimeInterval(30),
+            started: start,
+            now: start.addingTimeInterval(60)
+        ))
+        XCTAssertTrue(StreamWatch.stalled(
+            lastStream: start.addingTimeInterval(30),
+            started: start,
+            now: start.addingTimeInterval(71)
+        ))
+    }
+
+    func testWhileAStreamSaysNothingTheyArePolled() {
+        let start = Date(timeIntervalSince1970: 1000)
+        func isLate(_ stream: Double?, _ answer: Double?, after s: Double) -> Bool {
+            StreamWatch.isLate(
+                lastStream: stream.map(start.addingTimeInterval),
+                lastAnswer: answer.map(start.addingTimeInterval),
+                started: start,
+                now: start.addingTimeInterval(s)
+            )
+        }
+        XCTAssertFalse(isLate(nil, nil, after: 4), "a slow engine is not asked twice at once")
+        XCTAssertTrue(isLate(nil, nil, after: 7))
+        XCTAssertTrue(isLate(-5, nil, after: 7), "that was an earlier stream's")
+        XCTAssertFalse(isLate(1, 1, after: 20))
+        // (of the same area it is known where all are)
+        XCTAssertFalse(isLate(-5, -5, after: 7))
+        XCTAssertTrue(isLate(-5, -5, after: 14))
     }
 
     func testAnAnswerOfAnEarlierStreamDoesNotCountForANewOne() {

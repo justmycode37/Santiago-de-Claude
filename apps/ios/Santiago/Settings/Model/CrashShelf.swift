@@ -28,14 +28,19 @@ nonisolated struct CrashShelf: Sendable {
         values.isExcludedFromBackup = true
         try? folder.setResourceValues(values)
         let seconds = min(max(at.timeIntervalSince1970, 0), 9_999_999_999)
-        try? json.write(to: folder.appending(path: String(format: "%010.0f-%@-%d.json", seconds, kind.rawValue, json.count)), options: .atomic)
-        for k in Kind.allCases { for old in files(k).dropFirst(k.most) { try? FileManager.default.removeItem(at: old) } }
+        try? json.write(
+            to: folder.appending(path: String(format: "%010.0f-%@-%d.json", seconds, kind.rawValue, json.count)),
+            options: .atomic
+        )
+        for k in Kind
+            .allCases { for old in files(k).dropFirst(k.most) { try? FileManager.default.removeItem(at: old) } }
     }
 
     /// The newest first.
     func files(_ kind: Kind) -> [URL] {
         ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
-            .filter { $0.lastPathComponent.contains("-\(kind.rawValue)-") }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+            .filter { $0.lastPathComponent.contains("-\(kind.rawValue)-") }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
 
     /// The app has ended as it should not have. (That it stood still once is no reason to offer a report.)
@@ -45,7 +50,12 @@ nonisolated struct CrashShelf: Sendable {
     /// - Parameter lines: what the app knows itself
     func report(_ lines: [String]) throws -> Data {
         var all: [String: Any] = ["app": lines]
-        for k in Kind.allCases { all[k.rawValue] = files(k).compactMap { (try? Data(contentsOf: $0)).flatMap { try? JSONSerialization.jsonObject(with: $0) } } }
+        for k in Kind
+            .allCases
+        {
+            all[k.rawValue] = files(k)
+                .compactMap { (try? Data(contentsOf: $0)).flatMap { try? JSONSerialization.jsonObject(with: $0) } }
+        }
         return try JSONSerialization.data(withJSONObject: all, options: [.prettyPrinted, .sortedKeys])
     }
 
@@ -53,7 +63,10 @@ nonisolated struct CrashShelf: Sendable {
     static func isUnusual(_ ends: Data) -> Bool {
         let usual: Set = ["cumulativeNormalAppExitCount", "cumulativeMemoryPressureExitCount"]
         func counts(_ v: Any) -> Bool {
-            (v as? [String: Any])?.contains { key, v in !usual.contains(key) && ((v as? NSNumber).map { $0.doubleValue > 0 } ?? counts(v)) } ?? false
+            (v as? [String: Any])?
+                .contains { key, v in
+                    !usual.contains(key) && ((v as? NSNumber).map { $0.doubleValue > 0 } ?? counts(v))
+                } ?? false
         }
         return (try? JSONSerialization.jsonObject(with: ends)).map(counts) ?? false
     }
