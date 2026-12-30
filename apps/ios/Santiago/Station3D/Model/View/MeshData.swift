@@ -209,12 +209,23 @@ nonisolated struct MeshData: Sendable {
     /// A flat area; `up` its side seen.
     mutating func area(_ rings: [[V3]], up: Bool = true, _ colour: Colour, uvScale: Float = 0) {
         guard let outer = rings.first, outer.count > 2 else { return }
-        let flat = rings.map { $0.map { SIMD2(Double($0.x), Double(-$0.z)) } }, all = rings.flatMap { $0 },
-            o = UInt32(positions.count)
+        let flat = rings.map { $0.map { SIMD2(Double($0.x), Double(-$0.z)) } }
         let n = V3(0, up ? 1 : -1, 0)
-        for p in all { point(p, n, colour, SIMD2(p.x, p.z) * uvScale) }
-        for t in Triangulation
-            .triangles(flat) { indices += (up ? [t.0, t.1, t.2] : [t.0, t.2, t.1]).map { UInt32($0) + o } }
+        let corners = Triangulation.triangles(flat)
+        var vertices: [SIMD2<Double>: UInt32] = [:]
+        for i in stride(from: 0, to: corners.count, by: 3) {
+            for j in (up ? [0, 1, 2] : [0, 2, 1]) {
+                let xy = corners[i + j]
+                if let vertex = vertices[xy] {
+                    indices.append(vertex)
+                } else {
+                    let vertex = UInt32(positions.count), p = V3(Float(xy.x), outer[0].y, -Float(xy.y))
+                    vertices[xy] = vertex
+                    point(p, n, colour, SIMD2(p.x, p.z) * uvScale)
+                    indices.append(vertex)
+                }
+            }
+        }
     }
 }
 

@@ -64,9 +64,6 @@ pub(super) fn openings(plan: &Plan, low: f64, high: f64, floor: bool) -> Vec<Hol
 pub(super) struct Crossings(Vec<Hole>);
 
 impl Crossings {
-    pub(super) fn new(cuts: Vec<Hole>) -> Self {
-        Self(cuts)
-    }
     pub(super) fn of(plan: &Plan, lv: &Level, height: f64) -> Self {
         let mut cuts = vec![];
         let low = lv.z - 0.5;

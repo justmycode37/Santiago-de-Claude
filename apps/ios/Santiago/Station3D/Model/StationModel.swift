@@ -548,12 +548,7 @@ nonisolated enum Station3D {
 
         /// Platform refs ("7", "12") of the train platforms, sorted.
         var platformRefs: [String] {
-            let refs = Set(stops.filter { $0.isTrain && !$0.ref.isEmpty }.map(\.ref))
-            return refs.sorted { a, b in
-                let ka = StationRouter.platformKey(a), kb = StationRouter.platformKey(b)
-                if let ia = Int(ka), let ib = Int(kb), ia != ib { return ia < ib }
-                return a.localizedStandardCompare(b) == .orderedAscending
-            }
+            Station.refs(stops.filter(\.isTrain).map(\.ref))
         }
     }
 
@@ -714,7 +709,7 @@ nonisolated extension [Station3D.Level] {
     }
     /// The step ends on another floor than it begins on.
     func changes(in s: StationRouter.Step) -> Bool {
-        floor(of: s.level) != floor(of: s.toLevel)
+        StationRouter.markers([s], in: self)?[0].levelChange ?? false
     }
 }
 

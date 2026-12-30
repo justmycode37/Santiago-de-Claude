@@ -1,5 +1,6 @@
 // Pure swissBUILDINGS3D 3D Tiles addressing, b3dm/glTF parsing, ECEF->ENU projection, and mesh welding.
-import { clamp, EQUATOR_M, mercX, mercY, type LngLat } from './geo.ts';
+import { sceneBatch } from './rules-door.ts';
+import { EQUATOR_M, mercX, mercY, type LngLat } from './geo.ts';
 export const BUILDINGS_BASE = 'https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/';
 export const LEAF_LEVEL: Record<string, number> = { sb3_0: 11, sb2_0: 9 },
   PART_BUILDINGS = 960,
@@ -10,28 +11,7 @@ const RAD = Math.PI / 180,
   DEG_M = A * RAD,
   F = 1 / 298.257223563,
   E2 = F * (2 - F),
-  FOOT_ABOVE = 0.3,
-  UPRIGHT = 0.2,
-  WALL_OVER = 2.5,
   utf8 = new TextDecoder();
-const NOT_ON_GROUND = new Set([
-  'Offenes Gebaeude',
-  'Flugdach',
-  'Verbindungsbrücke',
-  'Verbindungsbruecke',
-  'Bruecke gedeckt',
-  'Brücke gedeckt',
-]);
-const WAYS = [
-  [1, 0],
-  [1, 1],
-  [0, 1],
-  [-1, 1],
-  [-1, 0],
-  [-1, -1],
-  [0, -1],
-  [1, -1],
-];
 export interface Dataset {
   base: string;
   name: string;
@@ -116,14 +96,6 @@ export interface BuildingTile {
   triangles: number;
   top: number;
 }
-type Building = {
-  ids: number[];
-  tris: number[];
-  lo: [number, number, number];
-  hi: [number, number, number];
-  sx: number;
-  sy: number;
-};
 const gridOf = (ds: Dataset, [w, s, e, n] = ds.region, cells = 2 ** ds.level) => ({
   w: w / RAD,
   s: s / RAD,
@@ -178,18 +150,19 @@ export const boxDistance = (b: { west: number; south: number; east: number; nort
     Math.max(b.south - at[1], 0, at[1] - b.north) * DEG_M,
   );
 export function cellsAround(datasets: Dataset[], at: LngLat, radius: number): Cell[] {
-  const out: Cell[] = [],
-    kx = DEG_M * Math.cos(at[1] * RAD);
+  const parts: ArrayBufferView[] = [
+    new Uint32Array([0, datasets.length]),
+    new Float64Array([...at, radius]),
+    new Uint32Array([0]),
+  ];
   for (const ds of datasets) {
     const { w, s, dx, dy, cells } = gridOf(ds);
-    const x0 = Math.max(0, Math.floor((at[0] - radius / kx - w) / dx)),
-      x1 = Math.min(cells - 1, Math.floor((at[0] + radius / kx - w) / dx));
-    const y0 = Math.max(0, Math.floor((at[1] - radius / DEG_M - s) / dy)),
-      y1 = Math.min(cells - 1, Math.floor((at[1] + radius / DEG_M - s) / dy));
-    for (let x = x0; x <= x1; x++)
-      for (let y = y0; y <= y1; y++) ((c) => boxDistance(c, at) <= radius && out.push(c))(cell(ds, x, y));
+    parts.push(new Float64Array([w, s, dx, dy]), new Uint32Array([cells]));
   }
-  return out;
+  const result = new Uint32Array(sceneBatch(12, parts));
+  return Array.from({ length: result[0] }, (_, i) =>
+    cell(datasets[result[i * 3 + 1]], result[i * 3 + 2], result[i * 3 + 3]),
+  );
 }
 export function cellsUnder(datasets: Dataset[], holder: Cell, middles: readonly ArrayLike<number>[]): Set<string> {
   const out = new Set<string>();
@@ -387,206 +360,58 @@ export const buildingKey = (gmlId: unknown): number =>
   ((m) => (m ? parseInt(m[1] + m[2], 16) : 0))(
     typeof gmlId === 'string' ? /^(?:ID_)?\{?([0-9A-Fa-f]{8})-([0-9A-Fa-f]{4})/.exec(gmlId) : null,
   );
-const cornerKey = (x: number, y: number, z: number) =>
-  Math.abs(x) < 4096 && Math.abs(y) < 4096 ? ((x + 4096) * 8192 + (y + 4096)) * 65536 + (z + 32768) : -1;
 export function tileMesh(tile: B3dm, prims: DracoPrimitive[], decoded: DecodedMesh[], origin: LngLat): BuildingTile {
-  const enu = enuFrame(origin),
-    count = decoded.reduce((n, d) => n + d.positions.length / 3, 0);
-  const xyz = new Float64Array(count * 3),
-    batchOf = new Int32Array(count),
-    buildings = new Map<number, Building>(),
-    [rx, ry, rz] = tile.rtc;
-  let base = 0;
-  prims.forEach((prim, k) => {
-    const { positions, indices, batchIds } = decoded[k],
-      m = prim.matrix,
-      n = positions.length / 3;
-    for (let i = 0; i < n; i++) {
-      const x = positions[i * 3],
-        y = positions[i * 3 + 1],
-        z = positions[i * 3 + 2],
-        vi = base + i,
-        at = vi * 3;
-      enu(
-        m[0] * x + m[4] * y + m[8] * z + m[12] + rx,
-        -(m[2] * x + m[6] * y + m[10] * z + m[14]) + ry,
-        m[1] * x + m[5] * y + m[9] * z + m[13] + rz,
-        xyz,
-        at,
-      );
-      xyz[at + 2] += (xyz[at] * xyz[at] + xyz[at + 1] * xyz[at + 1]) / (2 * A);
-      const id = (batchOf[vi] = batchIds ? Math.round(batchIds[i]) : 0);
-      const b =
-        buildings.get(id) ??
-        buildings
-          .set(id, {
-            ids: [],
-            tris: [],
-            lo: [Infinity, Infinity, Infinity],
-            hi: [-Infinity, -Infinity, -Infinity],
-            sx: 0,
-            sy: 0,
-          })
-          .get(id)!;
-      b.ids.push(vi);
-      [b.sx, b.sy] = [b.sx + xyz[at], b.sy + xyz[at + 1]];
-      for (let c = 0; c < 3; c++) [b.lo[c], b.hi[c]] = [Math.min(b.lo[c], xyz[at + c]), Math.max(b.hi[c], xyz[at + c])];
-    }
-    for (let i = 0; i < indices.length; i += 3)
-      buildings
-        .get(batchOf[indices[i] + base])!
-        .tris.push(indices[i] + base, indices[i + 1] + base, indices[i + 2] + base);
-    base += n;
-  });
-  const footOf = feet(tile.batch, buildings),
-    order = [...buildings.keys()].sort((a, b) => a - b),
-    parts: BuildingPart[] = [];
-  const fresh = () => ({
-    pos: [] as number[],
-    idx: [] as number[],
-    centers: [] as number[],
-    lowest: [] as number[],
-    heights: [] as number[],
-    keys: [] as number[],
-    weld: new Map<number, number>(),
-  });
-  let top = 0,
-    cur = fresh();
-  const flush = () => (
-    cur.idx.length &&
-      parts.push({
-        positions: new Int16Array(cur.pos),
-        indices: new Uint16Array(cur.idx),
-        centers: new Float32Array(cur.centers),
-        lowest: new Float32Array(cur.lowest),
-        heights: new Float32Array(cur.heights),
-        keys: new Float64Array(cur.keys),
-      }),
-    (cur = fresh())
-  );
-  const q = (v: number) => clamp(Math.round(v * 10), -32767, 32767);
-  for (const id of order) {
-    const b = buildings.get(id)!;
-    if (!b.tris.length || b.ids.length >= 65536) continue;
-    if (cur.centers.length / 2 >= PART_BUILDINGS || cur.pos.length / 4 + b.ids.length >= 65536) flush();
-    const index = cur.centers.length / 2,
-      foot = footOf(id),
-      h = Math.max(0, b.hi[2] - foot);
-    const feetOf =
-      NOT_ON_GROUND.has(tile.batch.OBJEKTART?.[id] as string) || foot < b.lo[2] - 0.01
-        ? null
-        : wallFeet(b.tris, xyz, foot, q);
-    cur.centers.push((b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2);
-    cur.lowest.push(...footPoints(xyz, b));
-    cur.heights.push(h);
-    cur.keys.push(buildingKey(tile.batch['gml:id']?.[id]));
-    top = Math.max(top, h);
-    const corner = (i: number) => {
-      const x = q(xyz[i * 3]),
-        y = q(xyz[i * 3 + 1]),
-        z = q(xyz[i * 3 + 2] - foot),
-        ck = cornerKey(x, y, z);
-      const w = index + (z <= FOOT_ABOVE * 10 || feetOf?.has(ck) ? FOOT : 0),
-        key = ck >= 0 ? ck * 2048 + w : -1 - i;
-      return cur.weld.get(key) ?? ((at) => (cur.weld.set(key, at), cur.pos.push(x, y, z, w), at))(cur.pos.length / 4);
-    };
-    const seen = new Set<number>();
-    for (let t = 0; t < b.tris.length; t += 3) {
-      const a = corner(b.tris[t]),
-        c = corner(b.tris[t + 1]),
-        d = corner(b.tris[t + 2]);
-      if (a === c || c === d || a === d) continue;
-      const [l, m, n] = [a, c, d].sort((u, v) => u - v),
-        key = (l * 65536 + m) * 65536 + n;
-      if (!seen.has(key)) seen.add(key) && cur.idx.push(a, c, d);
-    }
-  }
-  flush();
-  return { parts, buildings: order.length, triangles: parts.reduce((n, p) => n + p.indices.length / 3, 0), top };
-}
-function wallFeet(list: number[], xyz: Float64Array, foot: number, q: (v: number) => number): Set<number> {
-  const zRange = new Map<number, [number, number]>(),
-    flat: { corners: [number, number][]; a: number; b: number; c: number }[] = [];
-  const across: [number, number, number, number, number, number, number][] = [];
-  for (let t = 0; t < list.length; t += 3) {
-    const a = list[t] * 3,
-      b = list[t + 1] * 3,
-      c = list[t + 2] * 3;
-    const ux = xyz[b] - xyz[a],
-      uy = xyz[b + 1] - xyz[a + 1],
-      uz = xyz[b + 2] - xyz[a + 2],
-      vx = xyz[c] - xyz[a],
-      vy = xyz[c + 1] - xyz[a + 1],
-      vz = xyz[c + 2] - xyz[a + 2];
-    const nz = ux * vy - uy * vx,
-      l = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, nz);
-    if (l < 1e-9) continue;
-    const corners: [number, number][] = [];
-    for (const i of [a, b, c]) {
-      const z = q(xyz[i + 2] - foot),
-        at = cornerKey(q(xyz[i]), q(xyz[i + 1]), 0);
-      if (at < 0) continue;
-      corners.push([at, z]);
-      const r = zRange.get(at) ?? zRange.set(at, [z, z]).get(at)!;
-      [r[0], r[1]] = [Math.min(r[0], z), Math.max(r[1], z)];
-    }
-    if (Math.abs(nz) / l >= UPRIGHT) flat.push({ corners, a, b, c });
-    if (Math.abs(nz) / l > 0.01)
-      across.push([
-        a,
-        b,
-        c,
-        Math.min(xyz[a], xyz[b], xyz[c]),
-        Math.max(xyz[a], xyz[b], xyz[c]),
-        Math.min(xyz[a + 1], xyz[b + 1], xyz[c + 1]),
-        Math.max(xyz[a + 1], xyz[b + 1], xyz[c + 1]),
-      ]);
-  }
-  const covered = (a: number, b: number, c: number) =>
-    (([px, py, pz]) =>
-      across.some(([i, j, k, x0, x1, y0, y1]) => {
-        const d =
-          px < x0 || px > x1 || py < y0 || py > y1
-            ? 0
-            : (xyz[j + 1] - xyz[k + 1]) * (xyz[i] - xyz[k]) + (xyz[k] - xyz[j]) * (xyz[i + 1] - xyz[k + 1]);
-        if (Math.abs(d) < 1e-12) return false;
-        const l1 = ((xyz[j + 1] - xyz[k + 1]) * (px - xyz[k]) + (xyz[k] - xyz[j]) * (py - xyz[k + 1])) / d;
-        const l2 = ((xyz[k + 1] - xyz[i + 1]) * (px - xyz[k]) + (xyz[i] - xyz[k]) * (py - xyz[k + 1])) / d;
-        return (
-          l1 >= 0 &&
-          l2 >= 0 &&
-          l1 + l2 <= 1 &&
-          l1 * xyz[i + 2] + l2 * xyz[j + 2] + (1 - l1 - l2) * xyz[k + 2] > pz + 0.05
-        );
-      }))([0, 1, 2].map((o) => 0.3141 * xyz[a + o] + 0.3359 * xyz[b + o] + 0.35 * xyz[c + o]));
-  const isFoot = ([at, z]: [number, number], r = zRange.get(at)!) => r[0] === z && r[1] - z >= WALL_OVER * 10,
-    out = new Set<number>(),
-    roofed = new Set<number>();
-  for (const { corners, a, b, c } of flat)
-    if (!(corners.length === 3 && corners.every((k) => isFoot(k)) && covered(a, b, c)))
-      for (const [at, z] of corners) roofed.add(at + z);
-  for (const [at, [z, hi]] of zRange) if (hi - z >= WALL_OVER * 10 && !roofed.has(at + z)) out.add(at + z);
-  return out;
-}
-function footPoints(xyz: Float64Array, b: Building): number[] {
-  const best = WAYS.map(() => -1),
-    far = WAYS.map(() => -Infinity),
-    out: number[] = [],
-    seen = new Set<string>();
-  for (const i of b.ids)
-    if (xyz[i * 3 + 2] <= b.lo[2] + FOOT_ABOVE)
-      WAYS.forEach(([dx, dy], k) =>
-        ((d) => {
-          if (d > far[k]) [far[k], best[k]] = [d, i];
-        })(xyz[i * 3] * dx + xyz[i * 3 + 1] * dy),
-      );
-  for (const i of best)
-    ((x, y, k) => (out.push(...(seen.has(k) ? [out[0], out[1]] : [x, y])), seen.add(k)))(
-      xyz[i * 3],
-      xyz[i * 3 + 1],
-      `${xyz[i * 3]},${xyz[i * 3 + 1]}`,
+  const input: ArrayBufferView[] = [
+    new Uint32Array([1]),
+    new Float64Array([...origin, ...tile.rtc]),
+    new Uint32Array([prims.length]),
+  ];
+  prims.forEach(({ matrix }, k) => {
+    const { positions, indices, batchIds } = decoded[k];
+    input.push(
+      matrix,
+      new Uint32Array([positions.length / 3, indices.length, batchIds?.length ?? 0]),
+      positions,
+      indices,
     );
-  return out;
+    if (batchIds) input.push(batchIds);
+  });
+  const { GELAENDEPUNKT, DACH_MAX, OBJEKTART } = tile.batch;
+  input.push(
+    new TextEncoder().encode(
+      JSON.stringify({
+        GELAENDEPUNKT,
+        DACH_MAX,
+        OBJEKTART,
+        keys: tile.batch['gml:id']?.map(buildingKey),
+      }),
+    ),
+  );
+  const bytes = sceneBatch(6, input),
+    view = new DataView(bytes);
+  let at = 0;
+  const count = () => view.getUint32((at += 4) - 4, true);
+  const take = (n: number) => bytes.slice(at, (at += n));
+  const buildings = count(),
+    length = count(),
+    top = view.getFloat64(at, true);
+  at += 8;
+  let triangles = 0;
+  const parts = Array.from({ length }, () => {
+    const points = count(),
+      corners = count(),
+      houses = count();
+    triangles += corners / 3;
+    return {
+      positions: new Int16Array(take(points * 8)),
+      indices: new Uint16Array(take(corners * 2)),
+      centers: new Float32Array(take(houses * 8)),
+      lowest: new Float32Array(take(houses * FOOT_POINTS * 8)),
+      heights: new Float32Array(take(houses * 4)),
+      keys: new Float64Array(take(houses * 8)),
+    };
+  });
+  return { parts, buildings, triangles, top };
 }
 export function footGround(lowest: ArrayLike<number>, b: number, ground: (x: number, y: number) => number): number {
   const at = b * FOOT_POINTS * 2,
@@ -597,28 +422,6 @@ export function footGround(lowest: ArrayLike<number>, b: number, ground: (x: num
     if (lowest[at + k] !== x0 || lowest[at + k + 1] !== y0)
       low = Math.min(low, ground(lowest[at + k], lowest[at + k + 1]));
   return low;
-}
-function feet(batch: Record<string, unknown[]>, buildings: Map<number, Building>): (id: number) => number {
-  const attr = (name: string, id: number, v = Number(batch[name]?.[id] ?? NaN)) =>
-    Number.isFinite(v) && v > 0 ? v : null;
-  const grounds = [...buildings].flatMap(([id, b]) =>
-    ((g) => (g !== null ? [{ x: b.sx / b.ids.length, y: b.sy / b.ids.length, g }] : []))(attr('GELAENDEPUNKT', id)),
-  );
-  return (id) => {
-    const b = buildings.get(id)!,
-      top = attr('DACH_MAX', id),
-      bx = b.sx / b.ids.length,
-      by = b.sy / b.ids.length;
-    const g =
-      attr('GELAENDEPUNKT', id) ??
-      grounds.reduce<{ d: number; g: number | null }>(
-        (m, o) => ((d) => (d < m.d ? { d, g: o.g } : m))(Math.hypot(o.x - bx, o.y - by)),
-        { d: Infinity, g: null },
-      ).g;
-    return ((cl) => (cl > FOOT_ABOVE ? b.lo[2] - Math.min(cl, 40) : b.lo[2]))(
-      top !== null && g !== null ? top - (b.hi[2] - b.lo[2]) - g : 0,
-    );
-  };
 }
 export const tileBytes = (t: BuildingTile) =>
   t.parts.reduce((n, p) => n + p.positions.byteLength + p.indices.byteLength, 0);

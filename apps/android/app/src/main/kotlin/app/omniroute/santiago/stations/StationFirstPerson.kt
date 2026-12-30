@@ -336,31 +336,16 @@ object StationFirstPerson {
      * distance from where you are, in whole metres. Null after the last one.
      */
     fun cueAhead(route: StationRouter.Route, along: Double): StationCue? {
-        for ((i, s) in route.steps.withIndex()) {
-            val start = route.distanceOfStep(i)
-            if (start < along - 0.5) continue
-            val changes = s.kind != StationRouter.StepKind.WALK && s.kind != StationRouter.StepKind.ARRIVE
-            val turns = s.kind == StationRouter.StepKind.WALK && s.turn != null && s.turn != StationRouter.Turn.STRAIGHT
-            if (changes || turns || s.kind == StationRouter.StepKind.ARRIVE) {
-                if (i == 0 && !changes) continue
-                return StationCue(i, max(0, Math.round(start - along).toInt()), s.kind, s.turn, s.dir, s.toLevel)
-            }
-        }
-        return null
+        val i = route.markers.indexOfFirst { it.cueUntil != null && along <= it.cueUntil }
+        if (i < 0) return null
+        val s = route.steps[i]
+        val metres = Math.round(route.distanceOfStep(i) - along).toInt()
+        return StationCue(i, metres, s.kind, s.turn, s.dir, s.toLevel)
     }
 
-    /**
-     * The step under way at [along] metres: the last that starts at or before it (the arrival only at the very end).
-     */
-    fun stepAt(r: StationRouter.Route, along: Double): Int {
-        var s = 0
-        val end = r.dists.lastOrNull() ?: 0.0
-        for (i in r.steps.indices) {
-            if (r.steps[i].kind == StationRouter.StepKind.ARRIVE && along < end - 0.01) continue
-            if (r.distanceOfStep(i) <= along + 1e-6) s = i
-        }
-        return s
-    }
+    /** At a lift the last step at the same distance takes over. */
+    fun stepAt(r: StationRouter.Route, along: Double): Int =
+        r.markers.indexOfLast { it.begin <= along }.coerceAtLeast(0)
 
     /** The signed turn at a corner of the way, degrees (positive: left), from the plan headings before and after. */
     fun turnDegrees(before: Double, after: Double): Double = Math.toDegrees(wrap(after - before))
@@ -493,6 +478,8 @@ private constructor(
             val rawY = rawYList.toDoubleArray()
             val lArr = lList.toDoubleArray()
             val walkArr = BooleanArray(N) { walkList[it] }
+            // A second local smoothing pass could cut through a stairwell that Rust just went around.
+            if (route.isLaid) return StationFirstPersonWay(arch, route, alongArr, rawX, rawY, lArr, walkArr)
             val lvSnap = DoubleArray(N) { arch.snap(lArr[it]) }
 
             fun sameWalkFloor(i: Int, j: Int) = walkArr[i] && walkArr[j] && lvSnap[i] == lvSnap[j]

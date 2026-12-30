@@ -100,14 +100,13 @@ internal data class StationAtmosphere(
 
 /**
  * Draws a [StationScene] with OpenGL ES 2.0, lit in linear light with a hemisphere light, key sun, cool shadow fill,
- * Fresnel glass grazing highlights, and smooth distance-attenuated unlit lines: floors as stencil fills (wells stay
- * open, first person's floors and ceilings with their openings for stairs), the rest as lit triangles in two passes
- * (opaque, then translucent without depth writes), from above the outlines, rails and handrails as lines, the way on
- * top with a faint x-ray where the building hides it, and the walker. At eye height ([StationCamera.firstPerson]) it
- * draws first person's dress instead of the low walls and blocks seen from above; the shader gives its floors tiles,
- * its walls panels, its ceilings light strips and its shops their fronts with distance-adaptive anti-aliasing. Meshes
- * arrive from any thread through the volatile fields; GPU buffers are (re)made on the GL thread, also after the context
- * was lost.
+ * Fresnel glass grazing highlights, and smooth distance-attenuated unlit lines: floors and ceilings arrive as triangles
+ * with their wells and stair openings already cut. The renderer draws lit triangles in two passes (opaque, then
+ * translucent without depth writes), from above the outlines, rails and handrails as lines, the way on top with a faint
+ * x-ray where the building hides it, and the walker. At eye height ([StationCamera.firstPerson]) it draws first
+ * person's dress instead of the low walls and blocks seen from above; the shader gives its floors tiles, its walls
+ * panels, its ceilings light strips and its shops their fronts with distance-adaptive anti-aliasing. Meshes arrive from
+ * any thread through the volatile fields; GPU buffers are (re)made on the GL thread, also after the context was lost.
  */
 internal class StationRenderer : GLSurfaceView.Renderer {
     @Volatile
@@ -290,10 +289,8 @@ internal class StationRenderer : GLSurfaceView.Renderer {
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
             GLES20.glViewport(0, 0, width, height)
             GLES20.glClearColor(atmo.bgR, atmo.bgG, atmo.bgB, 1f)
-            GLES20.glClearStencil(0)
-            GLES20.glStencilMask(0xFF)
             GLES20.glDepthMask(true)
-            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT or GLES20.GL_STENCIL_BUFFER_BIT)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
             return
         }
         val useFbo =
@@ -308,10 +305,8 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         try {
             GLES20.glViewport(0, 0, width, height)
             GLES20.glClearColor(atmo.bgR, atmo.bgG, atmo.bgB, 1f)
-            GLES20.glClearStencil(0)
-            GLES20.glStencilMask(0xFF)
             GLES20.glDepthMask(true)
-            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT or GLES20.GL_STENCIL_BUFFER_BIT)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
             upload()
             // First person stands inside the full enclosure (wells, atria and stairs connect floors): floor cutaway is
             // off there.
@@ -558,12 +553,7 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
     }
 
-    /**
-     * The stencil fills of this view whose floor is in focus (opaque) or below it (faint); those above are lifted away.
-     * Bit 0 of the stencil marks the polygon (even-odd), bit 1 its openings; the cover paints where only bit 0 is set
-     * and clears both as it goes (with a fast stencil scrub whenever x-ray or ceiling culling can discard cover
-     * fragments).
-     */
+    /** Upper floors are lifted away and floors below focus are translucent. */
     private fun drawFills(
         f: StationFrame,
         translucent: Boolean,
@@ -573,59 +563,21 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         eyeY: Float,
     ) {
         if (fills.isEmpty() || !bind(fillBuf)) return
-        GLES20.glEnable(GLES20.GL_STENCIL_TEST)
+        GLES20.glUniform1f(uPass, 4f)
         val skip = if (pov) Fill.OVERHEAD else Fill.FIRST_PERSON
-        val xr = f.xray
-        val hasXray = !pov && xr != null && xr.size >= 3 && f.xrayRadius > 0f
         for (fl in fills) {
             if (fl.mode == skip || fl.alpha < 0.004f) continue
             if ((fl.mat == StationMat.CEIL || fl.underside) && eyeY > fl.y * f.stretch + 0.01f) continue
             if (fl.levelLo > focusHi + 0.01f) continue
             val faint = fl.levelHi < focusLo - 0.01f || fl.alpha < 0.985f
             if (faint != translucent) continue
-            // mark the polygon (even-odd) in the stencil, and its openings (uPass = 3: stencil-only fragment shader)
-            GLES20.glUniform1f(uPass, 3f)
-            GLES20.glColorMask(false, false, false, false)
-            GLES20.glDepthMask(false)
-            GLES20.glDisable(GLES20.GL_DEPTH_TEST)
-            GLES20.glStencilMask(0x01)
-            GLES20.glStencilFunc(GLES20.GL_ALWAYS, 0, 0xFF)
-            GLES20.glStencilOp(GLES20.GL_KEEP, GLES20.GL_KEEP, GLES20.GL_INVERT)
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, fl.fanFirst, fl.fanCount)
-            if (fl.holeCount > 0) {
-                GLES20.glStencilMask(0x02)
-                GLES20.glStencilFunc(GLES20.GL_ALWAYS, 0x02, 0xFF)
-                GLES20.glStencilOp(GLES20.GL_KEEP, GLES20.GL_KEEP, GLES20.GL_REPLACE)
-                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, fl.holeFirst, fl.holeCount)
-            }
-            // paint the cover where it is marked (and not opened), and clear the marks as it goes
-            GLES20.glUniform1f(uPass, 4f)
-            GLES20.glStencilMask(0xFF)
-            GLES20.glColorMask(true, true, true, true)
-            GLES20.glDepthMask(!translucent)
-            GLES20.glEnable(GLES20.GL_DEPTH_TEST)
-            GLES20.glStencilFunc(GLES20.GL_EQUAL, 0x01, 0x03)
-            GLES20.glStencilOp(GLES20.GL_ZERO, GLES20.GL_ZERO, GLES20.GL_ZERO)
             if (fl.pushedBack) {
                 GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
                 GLES20.glPolygonOffset(1.5f, 2f)
             }
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, fl.coverFirst, 6)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, fl.first, fl.count)
             if (fl.pushedBack) GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
-            if ((hasXray && fl.y * f.stretch > xr[1] + 1.5f) || fl.mat == StationMat.CEIL) {
-                GLES20.glUniform1f(uPass, 3f)
-                GLES20.glColorMask(false, false, false, false)
-                GLES20.glDepthMask(false)
-                GLES20.glDisable(GLES20.GL_DEPTH_TEST)
-                GLES20.glStencilFunc(GLES20.GL_NOTEQUAL, 0, 0xFF)
-                GLES20.glStencilOp(GLES20.GL_ZERO, GLES20.GL_ZERO, GLES20.GL_ZERO)
-                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, fl.coverFirst, 6)
-            }
         }
-        GLES20.glDisable(GLES20.GL_STENCIL_TEST)
-        GLES20.glColorMask(true, true, true, true)
-        GLES20.glDepthMask(!translucent)
-        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
     }
 
@@ -834,9 +786,8 @@ void main() {
          * encoded back to sRGB. Lit from the side it is seen from. The materials ([StationMat]) dress first person's
          * surfaces from their world position, so no textures are needed.
          *
-         * `uPass`: 0 = opaque geometry, 1 = translucent geometry, 2 = visible route/markers, 3 = stencil-only fill
-         * mark/scrub, 4 = stencil fill cover (with x-ray hole), 5 = occluded route x-ray core (front faces of core/caps
-         * only).
+         * `uPass`: 0 = opaque geometry, 1 = translucent geometry, 2 = visible route/markers, 4 = floor (with x-ray
+         * hole), 5 = occluded route x-ray core (front faces of core/caps only).
          */
         internal const val FRAGMENT =
             """
@@ -863,7 +814,6 @@ varying float vMat;
 varying float vAux;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main() {
-  if (uPass > 2.5 && uPass < 3.5) { gl_FragColor = vec4(1.0); return; }
   vec3 toEye = uEye - vWorld;
   float dist = length(toEye);
   float a = vCol.a * uAlpha;
@@ -1043,7 +993,7 @@ void main() {
     }
 }
 
-/** An EGL config with depth and stencil, 4×/2× multisampled with safe fallback via [StationGlSetup]. */
+/** An EGL config with depth, 4×/2× multisampled with safe fallback via [StationGlSetup]. */
 internal class StationConfigChooser(
     private val targetSamples: Int = StationGlSetup.DEFAULT_MSAA_SAMPLES,
 ) : GLSurfaceView.EGLConfigChooser {

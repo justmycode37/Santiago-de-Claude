@@ -5,7 +5,7 @@ fn area(face: &Face) -> f64 {
     face.triangles
         .chunks_exact(6)
         .map(|t| {
-            let a = ((t[2] - t[0]) * (t[5] - t[1]) - (t[3] - t[1]) * (t[4] - t[0])) as f64 * 0.5;
+            let a = ((t[2] - t[0]) * (t[5] - t[1]) - (t[3] - t[1]) * (t[4] - t[0])) * 0.5;
             assert!(a >= 0.);
             a
         })
@@ -58,7 +58,7 @@ fn connected_stairs_and_lifts_cut_different_surfaces() {
     });
     plan.lifts.push([5., 5., -5., 0.]);
     let floor = openings(&plan, -2.7, -0.05, true);
-    assert_eq!(floor.len(), 2);
+    assert_eq!(floor.len(), 1); // The short second span is inside the landing trim.
     assert!(floor.iter().all(|c| (c[4] - 1.62).abs() < 1e-8));
     assert!(floor[0][2] < 35.);
     let ceiling = openings(&plan, -4., -1., false);
@@ -86,4 +86,24 @@ fn route_and_measured_doors_open_halls_without_displacing_stacked_shops() {
     assert_eq!(rows[0]["fronts"].as_array().unwrap().len(), 1);
     assert_eq!(rows[1]["fronts"][0]["i"], 4);
     assert_eq!(rows[1]["fronts"][0]["line"][0][1], -0.04);
+    let mut map = request;
+    map["architecture"]["plan"]["wallsOnly"] = json!(true);
+    let reply: Value = serde_json::from_str(&crate::answer(&map.to_string())).unwrap();
+    assert_eq!(reply["is"][0]["walls"], rows[0]["walls"]);
+    assert_eq!(reply["is"][0]["fronts"], json!([]));
+}
+
+#[test]
+fn standalone_polygon_preserves_survey_precision_and_accepts_many_openings() {
+    let ring = vec![[0., 0.], [201.123456789, 0.], [201.123456789, 20.], [0., 20.]];
+    let face = Question::Polygon(vec![ring.clone()]).answer();
+    assert!(face["triangles"].as_array().unwrap().contains(&json!(201.123456789)));
+    let openings: Vec<_> = (0..80)
+        .map(|i| {
+            let x = 1. + 2.5 * i as f64;
+            [x, -1., x, 10., 0.5]
+        })
+        .collect();
+    let cut = Face::new(&[ring], &openings, true);
+    assert!((area(&cut) - (201.123456789 * 20. - 80. * 10.25)).abs() < 1e-5);
 }

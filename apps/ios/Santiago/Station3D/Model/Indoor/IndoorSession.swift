@@ -11,7 +11,7 @@ actor IndoorSession {
     typealias Fix = StationFollower.Fix
     struct GPS: Sendable { var xy: Station3D.XY; var accuracy: Double; var course: Double?; var at: Double }
 
-    static let farM = 300.0, signRepeatS = 15.0, gpsFreshS = 60.0, longGapS = 3.0, worstCompass = 60.0
+    static let farM = 300.0, gpsFreshS = 60.0, longGapS = 3.0, worstCompass = 60.0
 
     private let model: Station3D.Model
     private let graph: IndoorModel
@@ -23,18 +23,22 @@ actor IndoorSession {
     private(set) var live = false
     /// You are far from the station: your position is shown as the phone has it.
     private(set) var away = false
+    private var closed = false
     private var fromKey: String?
     /// A sign or they themselves have said where they are.
     private var isTold = false
     /// They were somewhere known when it began: at a platform, on a walk, or as they or a sign said. The air pressure tells only how far up or down one is from there.
     private var isPlaced = false
+    private let history = Sight()
     private var seenSigns: [String: Double] = [:]
+    private var pendingSigns: [(text: String, at: Double)] = []
+    private var farAt: Double?
     private var changed = false, tickedAt = 0.0, heardAt: Double?, movedAt: Double?
 
     init(
         _ model: Station3D.Model,
         day: String? = nil,
-        options: IndoorFilter.Options = .init(baroSigma: 0.7, stairsStep: 0.36)
+        options: IndoorFilter.Options = .init()
     ) {
         self.model = model
         graph = IndoorModel(model, day: day)
@@ -44,17 +48,32 @@ actor IndoorSession {
         away = graph.levels.isEmpty
     }
 
+    /// A retained station keeps its session until navigation actually ends.
+    func close() {
+        closed = true
+        filter.close()
+        pendingSigns.removeAll()
+        seenSigns.removeAll()
+        gps = nil
+        live = false
+        changed = false
+    }
+
     // MARK: - What the sensors say
 
     func gps(latitude: Double, longitude: Double, accuracy: Double, course: Double?, at taken: Double, now: Double) {
+        guard !closed, taken <= now, gps.map({ taken >= $0.at }) ?? true else { return }
         heard(now)
         let xy = model.toLocal(.init(latitude: latitude, longitude: longitude)), acc = accuracy > 0 ? accuracy : 30
         gps = GPS(xy: xy, accuracy: acc, course: course.flatMap { $0 >= 0 ? $0 : nil }, at: taken)
         changed = true
-        away = graph.levels.isEmpty || graph.outside(xy) - max(0, accuracy) > Self.farM
-        if away { return }
-        filter.gps(t: now, x: xy.x, y: xy.y, accuracy: acc)
-        if now - taken < Self.gpsFreshS { live = true }
+        let outside = graph.outside(xy)
+        away = graph.levels.isEmpty || outside - max(0, accuracy) > Self.farM
+        if !away {
+            filter.gps(t: now, x: xy.x, y: xy.y, accuracy: acc)
+            if now - taken < Self.gpsFreshS { live = true }
+        }
+        admitSigns(fix: .init(at: taken, accuracy: accuracy, outside: outside), now: now)
     }
 
     func compass(_ deg: Double, accuracy: Double?, now: Double) {
@@ -99,19 +118,39 @@ actor IndoorSession {
         changed = true
     }
 
+    /// Before this station opened the camera could have been anywhere. Wait for a suitable fix.
+    func enqueueSign(_ text: String, at: Double, now: Double) {
+        pendingSigns.append((text, at))
+        admitSigns(fix: nil, now: now)
+    }
+
+    private func admitSigns(fix: Sight.SignFix?, now: Double) {
+        guard let answer = history.pendingSigns(times: pendingSigns.map { $0.at }, now: now, fix: fix, far: farAt)
+        else { pendingSigns = []; return }
+        farAt = answer.far
+        let held = pendingSigns
+        pendingSigns = answer.keep.map { held[$0] }
+        for i in answer.take {
+            let entry = held[i]
+            sign(entry.text, now: now, readAt: entry.at, weight: answer.weight)
+        }
+    }
+
     /// A sign read by the camera. Nil: the same one as a moment ago.
     @discardableResult
-    func sign(_ text: String, now: Double) -> SignLocator.Match? {
-        let key = SignLocator.normal(text)
-        seenSigns = seenSigns.filter { now - $0.value <= Self.signRepeatS }
-        guard seenSigns[key] == nil else { return nil }
-        seenSigns[key] = now
-        let m = signs.match(text)
+    func sign(_ text: String, now: Double, readAt: Double? = nil, weight: Double? = nil) -> SignLocator.Match? {
+        guard let m = signs.match(text),
+              !history.repeatSign(m.reading.text, at: readAt ?? now, now: now, seen: &seenSigns) else { return nil }
         if graph.levels.isEmpty { return m }
-        if !m.observations
-            .isEmpty
-        {
-            SignLocator.apply(m, to: filter, t: now); live = true; changed = true; isTold = true; isPlaced = true
+        if !m.observations.isEmpty, !closed {
+            if let weight {
+                for o in m.observations { filter.landmark(t: now, o.candidates, strength: o.strength * weight) }
+            } else {
+                SignLocator.apply(m, to: filter, t: now)
+                guard filter.initialised else { return m }
+                live = true; isTold = true; isPlaced = true
+            }
+            changed = true
         }
         return m
     }
@@ -129,13 +168,13 @@ actor IndoorSession {
     }
     /// You say where you are.
     func here(level: Double, xy: Station3D.XY? = nil, within: Double = 15) {
-        guard !graph.levels.isEmpty else { return }
-        filter.prior(
+        guard !closed, !graph.levels.isEmpty else { return }
+        guard filter.prior(
             li: graph.index(ofLevel: level) ?? graph.floor(of: level),
             x: xy?.x,
             y: xy?.y,
             r: xy == nil ? 60 : within
-        )
+        ) != nil else { return }
         live = true; changed = true; isTold = true; isPlaced = true
     }
 
@@ -168,20 +207,20 @@ actor IndoorSession {
         within: Double? = nil,
         unless isSure: Bool = true
     ) {
-        if away || graph.levels.isEmpty || key == fromKey { return }
-        (fromKey, isPlaced) = (key, true)
+        if closed || away || graph.levels.isEmpty || key == fromKey { return }
         let li = graph.floor(of: level)
-        if isSure, let e = filter.last, e.confident, e.li != li || hypot(e.x - x, e.y - y) > 80 { return }
-        if let within {
-            filter.prior(li: li, x: x, y: y, r: max(Self.offM, 2 * within))
-            changed = true
+        if isSure, let e = filter.last, e.confident, e.li != li || hypot(e.x - x, e.y - y) > 80 {
+            (fromKey, isPlaced) = (key, true)
             return
         }
-        // (who got off a train may be anywhere along it)
-        let on = graph.platform(x, y, li: li)
-        if on.isEmpty { filter.prior(li: li, x: x, y: y, r: 60) }
-        else { filter.prior(on: on, li: li, x: x, y: y, r: 60) }
-        changed = true
+        if let within {
+            filter.prior(li: li, x: x, y: y, r: max(Self.offM, 2 * within))
+        } else {
+            // (who got off a train may be anywhere along it)
+            filter.prior(on: graph.platform(x, y, li: li), li: li, x: x, y: y, r: 60)
+        }
+        guard filter.initialised else { return }
+        (fromKey, isPlaced, changed) = (key, true, true)
     }
 
     /// The clock goes on; where it stood still (the app was away), you may have walked on.
@@ -196,9 +235,11 @@ actor IndoorSession {
     /// Where to draw you, if that has changed since it was last asked.
     func news(now: Double) -> Fix? {
         heard(now)
-        guard changed else { return nil }
+        guard !closed, changed else { return nil }
         changed = false
-        if away, let gps { return Fix(xy: gps.xy, accuracy: gps.accuracy, heading: gps.course) }
+        if let gps, away || (!filter.available && now - gps.at < Self.gpsFreshS) {
+            return Fix(xy: gps.xy, accuracy: gps.accuracy, heading: gps.course)
+        }
         guard live, let e = filter.last else { return nil }
         return Fix(
             xy: .init(e.x, e.y),

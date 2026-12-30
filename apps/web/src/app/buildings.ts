@@ -1,4 +1,5 @@
 // WebGL2 custom layer streaming swissBUILDINGS3D 3.0 cells with route see-through mask (docs/map-terrain.md)
+import { rulesUrl, rulesNow, loadRules } from '../rules.ts';
 import * as maplibregl from 'maplibre-gl';
 import { CHECK_STYLES, map } from './map.ts';
 import { drawnLand, drawnLandVersion, orderButModels, overDraped, ramp } from './terrain.ts';
@@ -241,6 +242,7 @@ const loadOnce = (
     .catch((e: unknown) => ((slot.at = Date.now() + retryMs), onErr?.(), console.warn(`Buildings in 3D: ${label}`, e)))
     .finally(() => (slot.p = null)));
 const draco = () => ({
+  rules: rulesUrl(),
   js: new URL(__DRACO_JS__!, document.baseURI).href,
   wasm: new URL(__DRACO_WASM__!, document.baseURI).href,
 });
@@ -445,6 +447,10 @@ function pick() {
     () => window.setTimeout(pick, RETRY_MS + 50),
   );
   if (!S.datasets) return;
+  if (!rulesNow()) {
+    void loadRules().then(pick, retryLater);
+    return;
+  }
   const t0 = performance.now(),
     at = centerLL(),
     r = radius(),

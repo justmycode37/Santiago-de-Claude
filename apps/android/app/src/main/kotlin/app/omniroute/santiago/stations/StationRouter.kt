@@ -322,8 +322,7 @@ object StationRouter {
         return out.sortedBy { it.prio }.map { it.area }
     }
 
-    internal fun platformRefs(area: Station3D.Area): List<String> =
-        StationIdentity.refs(area.refs)
+    internal fun platformRefs(area: Station3D.Area): List<String> = StationIdentity.refs(area.refs)
 
     // MARK: Endpoints
 

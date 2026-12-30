@@ -63,133 +63,55 @@ nonisolated struct BuildingMesh: Sendable {
     static let foot = 0.3
     /// Walls go on this far under the ground, metres: the land is drawn a little higher or lower than it is.
     static let below = 12.0
-    private static let earth = 6_378_137.0
-    private static let most = 2000
 
     // MARK: Made from a file
-
-    /// A corner further from the middle than this is a broken number: metres. The largest cell is 9 km wide.
-    private static let furthest = 100_000.0
 
     /// - Parameter origin: the middle of the cell
     /// - Returns: nil: there is no building in it. One that is damaged throws.
     /// - Parameter hung: houses of which walls hang over a river (`hung`)
     init?(_ file: BuildingFile, origin: CLLocationCoordinate2D, hung: Set<UInt32> = BuildingMesh.hung) throws {
-        // Every corner in metres round the cell's middle, its height above the sea.
-        let frame = EarthFrame(origin), middle = file.middle
-        var totalVerts = 0, totalCorners = 0
+        var batch = SceneBatch(6)
+        batch.add(UInt32(0))
+        batch.add(origin.longitude)
+        batch.add(origin.latitude)
+        batch.add(file.middle.x)
+        batch.add(file.middle.y)
+        batch.add(file.middle.z)
+        batch.add(UInt32(file.meshes.count))
         for m in file.meshes {
-            totalVerts += m.mesh.positions.count / 3
-            totalCorners += m.mesh.corners.count
+            batch.add(m.transform.columns.0)
+            batch.add(m.transform.columns.1)
+            batch.add(m.transform.columns.2)
+            batch.add(m.transform.columns.3)
+            batch.add(UInt32(m.mesh.positions.count / 3))
+            batch.add(UInt32(m.mesh.corners.count))
+            batch.add(UInt32(m.mesh.batches.count))
+            batch.append(m.mesh.positions)
+            batch.append(m.mesh.corners)
+            batch.append(m.mesh.batches)
         }
-        var xyz: [SIMD3<Double>] = []
-        var corners: [Int32] = []
-        var owners: [Int32] = []
-        xyz.reserveCapacity(totalVerts)
-        corners.reserveCapacity(totalCorners)
-        owners.reserveCapacity(totalCorners / 3)
-
-        let inv2Earth = 0.5 / Self.earth
-        var maxOwner: Int32 = -1, minOwner: Int32 = .max
-        var lowest = Double.infinity
-
-        for m in file.meshes {
-            let base = Int32(xyz.count)
-            let t = m.transform
-            // Pre-combine EarthFrame basis * glTF Y-up->ECEF swap * node transform once per mesh!
-            let c0 = frame.rotate(SIMD3(t.columns.0.x, -t.columns.0.z, t.columns.0.y))
-            let c1 = frame.rotate(SIMD3(t.columns.1.x, -t.columns.1.z, t.columns.1.y))
-            let c2 = frame.rotate(SIMD3(t.columns.2.x, -t.columns.2.z, t.columns.2.y))
-            let c3 = frame.local(SIMD3(t.columns.3.x, -t.columns.3.z, t.columns.3.y) + middle)
-
-            let posCount = m.mesh.positions.count
-            try m.mesh.positions.withUnsafeBufferPointer { posP in
-                var i = 0
-                while i + 2 < posCount {
-                    let x = Double(posP[i]), y = Double(posP[i + 1]), z = Double(posP[i + 2])
-                    var p = c0 * x + c1 * y + c2 * z + c3
-                    guard abs(p.x) < Self.furthest && abs(p.y) < Self.furthest && abs(p.z) < Self.furthest else {
-                        throw BuildingFile.Failure.damaged
-                    }
-                    p.z += (p.x * p.x + p.y * p.y) * inv2Earth
-                    xyz.append(p)
-                    i += 3
-                }
-            }
-            let cCount = m.mesh.corners.count
-            let hasBatches = !m.mesh.batches.isEmpty
-            m.mesh.corners.withUnsafeBufferPointer { corP in
-                m.mesh.batches.withUnsafeBufferPointer { batP in
-                    var c = 0
-                    while c + 2 < cCount {
-                        let c0i = corP[c] &+ base, c1i = corP[c + 1] &+ base, c2i = corP[c + 2] &+ base
-                        corners.append(c0i); corners.append(c1i); corners.append(c2i)
-                        let o: Int32 = hasBatches ? batP[c] : 0
-                        owners.append(o)
-                        if o > maxOwner { maxOwner = o }
-                        if o < minOwner { minOwner = o }
-                        c += 3
-                    }
-                }
-            }
+        batch.append(try JSONEncoder().encode(file.table))
+        guard batch.prepare() else { throw BuildingFile.Failure.damaged }
+        let totalVerts = Int(batch.read() as UInt32), faces = Int(batch.read() as UInt32)
+        let totalCorners = faces * 3, count = Int(batch.read() as UInt32)
+        guard count > 0 else { return nil }
+        head = Head(level: batch.read(), low: .infinity, high: -.infinity, reach: .zero)
+        let xyz: [SIMD3<Double>] = batch.array(totalVerts)
+        let xyzQ: [SIMD3<Int32>] = batch.array(totalVerts)
+        let corners: [Int32] = batch.array(totalCorners)
+        let starts = (batch.array(count + 1) as [UInt32]).map { Int($0) }
+        let attributes = (0 ..< count).map { _ in
+            let kind: UInt32 = batch.read(), key: UInt64 = batch.read()
+            let top: Double = batch.read(), ground: Double = batch.read()
+            return (kind: kind, key: key, top: top.isNaN ? nil : top, ground: ground.isNaN ? nil : ground)
         }
-        // The triangles of each building together.
-        let count = Int(maxOwner) + 1
-        guard count > 0, count <= 65_536, minOwner >= 0 else { return nil }
-        var starts = [Int](repeating: 0, count: count + 1)
-        owners.withUnsafeBufferPointer { owP in
-            for i in 0 ..< owP.count { starts[Int(owP[i]) + 1] += 1 }
-        }
-        for i in 0 ..< count { starts[i + 1] += starts[i] }
-        var sorted = [Int32](repeating: 0, count: owners.count)
-        var at = starts
-        owners.withUnsafeBufferPointer { owP in
-            sorted.withUnsafeMutableBufferPointer { sP in
-                for t in 0 ..< owP.count {
-                    let o = Int(owP[t])
-                    sP[at[o]] = Int32(t)
-                    at[o] += 1
-                }
-            }
-        }
-
-        xyz.withUnsafeBufferPointer { xp in
-            corners.withUnsafeBufferPointer { cp in
-                for i in 0 ..< cp.count {
-                    let z = xp[Int(cp[i])].z
-                    if z < lowest { lowest = z }
-                }
-            }
-        }
-        // (some files have a building far under the land by mistake)
-        lowest = max(-100, lowest)
-        let lvl = (lowest - Self.below).rounded(.down)
-        head = Head(level: lvl, low: .infinity, high: -.infinity, reach: .zero)
-
-        // Pre-quantize each vertex to 0.1 m integer grid ONCE (instead of 6x per triangle!).
-        let xyzCount = xyz.count
-        let xyzQ = [SIMD3<Int32>](unsafeUninitializedCapacity: xyzCount) { dst, used in
-            let d = dst.baseAddress!
-            xyz.withUnsafeBufferPointer { xp in
-                let xP = xp.baseAddress!
-                for i in 0 ..< xyzCount {
-                    let p = xP[i]
-                    d[i] = SIMD3(
-                        Int32(max(-32_767.0, min(32_767.0, (p.x * 10).rounded()))),
-                        Int32(max(-32_767.0, min(32_767.0, (p.y * 10).rounded()))),
-                        Int32(max(-32_767.0, min(32_767.0, ((p.z - lvl) * 10).rounded())))
-                    )
-                }
-            }
-            used = xyzCount
-        }
+        let sorted: [Int32] = batch.array(faces)
 
         let roofs = xyz.withUnsafeBufferPointer { xp in
             corners.withUnsafeBufferPointer { cp in
                 BuildingRoofs(xyz: xp, corners: cp)
             }
         }
-        let grounds = Self.grounds(file.table, count, starts, sorted, corners, xyz)
         var build = Builder(level: head.level, hung: hung)
         vertices.reserveCapacity(min(65_536, totalVerts * 2))
         indices.reserveCapacity(totalCorners * 2)
@@ -197,7 +119,6 @@ nonisolated struct BuildingMesh: Sendable {
         keys.reserveCapacity(count)
         middles.reserveCapacity(count)
 
-        let topArr = file.table.top, kindArr = file.table.kind, nameArr = file.table.name
         xyz.withUnsafeBufferPointer { xp in
             xyzQ.withUnsafeBufferPointer { xqp in
                 corners.withUnsafeBufferPointer { cp in
@@ -205,19 +126,15 @@ nonisolated struct BuildingMesh: Sendable {
                         roofs.withPointer { roofsPtr in
                             for b in 0 ..< count {
                                 let s0 = starts[b], s1 = starts[b + 1]
-                                guard s0 < s1 else { continue }
-                                let kind = b < kindArr.count ? kindArr[b] : nil
-                                let isCanopy = kind.map { Self.canopies.contains($0) } ?? false
-                                let isBridge = kind.map { Self.bridges.contains($0) } ?? false
-                                let top = b < topArr.count ? topArr[b] : nil
-                                let keyVal = Self.key(b < nameArr.count ? nameArr[b] : nil)
+                                let a = attributes[b]
                                 let triCount = s1 - s0
                                 // (one that is too large to be looked at closely is a block)
                                 build.add(
                                     xyz: xp.baseAddress!, xyzQ: xqp.baseAddress!, corners: cp.baseAddress!,
                                     sorted: sp.baseAddress! + s0, triCount: triCount,
                                     under: triCount * 3 < 60_000 ? roofs : nil, roofsPtr: roofsPtr,
-                                    key: keyVal, isBridge: isBridge, isCanopy: isCanopy, top: top, ground: grounds(b),
+                                    key: a.key, isBridge: a.kind == 2, isCanopy: a.kind == 1, top: a.top,
+                                    ground: a.ground,
                                     into: &self
                                 )
                             }
@@ -245,14 +162,6 @@ nonisolated struct BuildingMesh: Sendable {
         head.high = Float(highZ) / 10
     }
 
-    /// Roofs on posts, and covered bridges, of a river or between two houses: they do not reach the ground.
-    private static let canopies: Set<String> = ["Offenes Gebaeude", "Flugdach"]
-    private static let bridges: Set<String> = [
-        "Verbindungsbrücke",
-        "Verbindungsbruecke",
-        "Bruecke gedeckt",
-        "Brücke gedeckt"
-    ]
     /// Covered bridges that swisstopo has as ordinary houses, together with the mill or the houses at their ends, by the first eight digits of their numbers. They are not on slopes: a wall that ends high over the lowest corner hangs over the
     /// water there, and stays as it is. The lowest corners go into the ground as every house's do. (Counted against the height of the land: 22 such corners, 1.7 to 10 m over it. Two more such bridges, in Thun and at 47.4374, 7.5275, have none.)
     static let hung: Set<UInt32> = [
@@ -264,76 +173,9 @@ nonisolated struct BuildingMesh: Sendable {
         0xFFE549D1, // Luzern, the museum at the Spreuerbrücke with that bridge's roof and chapel
     ]
 
-    /// The first 48 bits of "ID_XXXXXXXX-XXXX-…"; 0: none. Zero-allocation UTF-8 hex scan.
     static func key(_ name: String?) -> UInt64 {
         guard let name else { return 0 }
-        var s = name
-        return s.withUTF8 { buf in
-            let n = buf.count
-            var i = 0
-            if n >= 3 && buf[0] == 0x49 && buf[1] == 0x44 && buf[2] == 0x5f { i = 3 } // "ID_"
-            if i < n && buf[i] == 0x7b { i += 1 } // "{"
-            // Need 8 hex + '-' + 4 hex = 13 chars
-            guard i + 13 <= n, buf[i + 8] == 0x2d else { return 0 }
-            // Verify there is either end or another '-' after >=4 hex chars, matching `split(separator: "-", maxSplits: 2)`
-            @inline(__always) func hex(_ b: UInt8) -> UInt64 {
-                if b >= 0x30 && b <= 0x39 { return UInt64(b - 0x30) }
-                if b >= 0x41 && b <= 0x46 { return UInt64(b - 0x41 + 10) }
-                if b >= 0x61 && b <= 0x66 { return UInt64(b - 0x61 + 10) }
-                return 0xff
-            }
-            var a: UInt64 = 0
-            for k in 0 ..< 8 {
-                let d = hex(buf[i + k])
-                if d == 0xff { return 0 }
-                a = (a << 4) | d
-            }
-            var b: UInt64 = 0
-            for k in 0 ..< 4 {
-                let d = hex(buf[i + 9 + k])
-                if d == 0xff { return 0 }
-                b = (b << 4) | d
-            }
-            return (a << 16) | b
-        }
-    }
-
-    /// The ground at each building as the table has it: its own, or the nearest known.
-    private static func grounds(
-        _ table: BuildingFile.Table,
-        _ count: Int,
-        _ starts: [Int],
-        _ sorted: [Int32],
-        _ corners: [Int32],
-        _ xyz: [SIMD3<Double>]
-    ) -> (Int) -> Double? {
-        let gArr = table.ground
-        var allKnown = gArr.count >= count
-        if allKnown {
-            for b in 0 ..< count where starts[b] < starts[b + 1] && gArr[b] == nil { allKnown = false; break }
-        }
-        if allKnown { return { b in gArr[b] } }
-
-        func middle(_ b: Int) -> SIMD2<Double>? {
-            guard starts[b] < starts[b + 1] else { return nil }
-            let p = xyz[Int(corners[Int(sorted[starts[b]]) * 3])]
-            return SIMD2(p.x, p.y)
-        }
-        var known: [(at: SIMD2<Double>, ground: Double)] = []
-        known.reserveCapacity(gArr.count)
-        for b in 0 ..< min(count, gArr.count) {
-            if let g = gArr[b], let m = middle(b) { known.append((m, g)) }
-        }
-        return { b in
-            if b < gArr.count, let g = gArr[b] { return g }
-            guard !known.isEmpty, let m = middle(b) else { return nil }
-            var bestG = known[0].ground, bestD = simd_length_squared(known[0].at - m)
-            for i in 1 ..< known.count {
-                let d = simd_length_squared(known[i].at - m)
-                if d < bestD { bestD = d; bestG = known[i].ground }
-            }
-            return bestG
-        }
+        return Rules.ask(.scene, ["building-key": name]) ?? 0
     }
 
     // MARK: On the disk
@@ -345,31 +187,6 @@ nonisolated struct BuildingMesh: Sendable {
     }
     /// The blocks of the blob.
     enum Block: Int { case head, parts, vertices, indices, infos, keys, middles }
-}
-
-/// From the earth's own coordinates to metres round a place, x and y as the map has them there, z above the ellipsoid.
-nonisolated struct EarthFrame: Sendable {
-    private let origin: SIMD3<Double>, east: SIMD3<Double>, north: SIMD3<Double>, up: SIMD3<Double>
-    private static let a = 6_378_137.0, e2 = (1 / 298.257223563) * (2 - 1 / 298.257223563)
-
-    init(_ p: CLLocationCoordinate2D) {
-        let l = p.longitude * .pi / 180, b = p.latitude * .pi / 180, s = sin(b), w = 1 - Self.e2 * s * s,
-            n = Self.a / w.squareRoot()
-        origin = SIMD3(n * cos(b) * cos(l), n * cos(b) * sin(l), n * (1 - Self.e2) * s)
-        // (the map takes the earth for a ball: a metre is a little more or less of it here)
-        east = SIMD3(-sin(l), cos(l), 0) * w.squareRoot()
-        north = SIMD3(-s * cos(l), -s * sin(l), cos(b)) * (w * w.squareRoot() / (1 - Self.e2))
-        up = SIMD3(cos(b) * cos(l), cos(b) * sin(l), s)
-    }
-
-    @inline(__always) func rotate(_ v: SIMD3<Double>) -> SIMD3<Double> {
-        SIMD3(simd_dot(east, v), simd_dot(north, v), simd_dot(up, v))
-    }
-
-    @inline(__always) func local(_ p: SIMD3<Double>) -> SIMD3<Double> {
-        let d = p - origin
-        return SIMD3(simd_dot(east, d), simd_dot(north, d), simd_dot(up, d))
-    }
 }
 
 /// Deduplicates `BuildingVertex`es using the shared generation-stamped `FlatMap`.

@@ -1,5 +1,8 @@
 package app.omniroute.santiago.terrain
 
+import app.omniroute.santiago.kante.Scene
+import app.omniroute.santiago.kante.Scene.floats
+import app.omniroute.santiago.kante.Scene.write
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan
@@ -187,16 +190,6 @@ internal class DemTile(val tile: TileXY, val size: Int, val heights: FloatArray)
 
 /** Mapterhorn's Terrarium encoding: height = R·256 + G + B/256 − 32768 metres. */
 internal object Terrarium {
-    const val MIN_HEIGHT = -11_500.0
-    const val MAX_HEIGHT = 9_000.0
-
-    fun height(argb: Int): Double {
-        val r = (argb ushr 16) and 0xff
-        val g = (argb ushr 8) and 0xff
-        val b = argb and 0xff
-        return r * 256.0 + g + b / 256.0 - 32_768.0
-    }
-
     /**
      * Decodes [width]×[height] ARGB pixels into a [DemTile] with at most [maxSize]² samples, box averaging when it
      * shrinks. A tile with any transparent pixel or impossible height is refused rather than patched, so the viewer
@@ -204,22 +197,15 @@ internal object Terrarium {
      */
     fun decode(tile: TileXY, pixels: IntArray, width: Int, height: Int, maxSize: Int): DemTile {
         require(width == height && width >= 2 && pixels.size >= width * height) { "Elevation tile is not square" }
-        var size = width
-        while (size > maxSize && size % 2 == 0) size /= 2
-        val factor = width / size
-        val out = FloatArray(size * size)
-        for (row in 0 until size) for (col in 0 until size) {
-            var sum = 0.0
-            for (dy in 0 until factor) for (dx in 0 until factor) {
-                val p = pixels[(row * factor + dy) * width + col * factor + dx]
-                require((p ushr 24) == 0xff) { "Elevation tile has missing pixels" }
-                val h = height(p)
-                require(h in MIN_HEIGHT..MAX_HEIGHT) { "Elevation out of range" }
-                sum += h
+        val result =
+            Scene.batch(13, 8 + width * height * 4) {
+                putInt(width)
+                putInt(maxSize)
+                write(if (pixels.size == width * height) pixels else pixels.copyOf(width * height))
             }
-            out[row * size + col] = (sum / (factor * factor)).toFloat()
-        }
-        return DemTile(tile, size, out)
+        requireNotNull(result) { "Elevation tile has missing pixels or heights out of range" }
+        val size = result.int
+        return DemTile(tile, size, result.floats(size * size))
     }
 }
 

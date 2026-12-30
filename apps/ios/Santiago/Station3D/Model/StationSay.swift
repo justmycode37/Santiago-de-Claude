@@ -13,7 +13,8 @@ nonisolated enum StationSay {
     }
 
     static func changesOfFloor(_ r: Route, in levels: [Station3D.Level]) -> [Step] {
-        r.steps.filter { $0.kind != .walk && $0.kind != .arrive && levels.changes(in: $0) }
+        guard let markers = StationRouter.markers(r.steps, in: levels) else { return [] }
+        return r.steps.indices.compactMap { markers[$0].changes ? r.steps[$0] : nil }
     }
     /// "240 m · 4 min · 2 changes of floor".
     static func summary(_ r: Route, in levels: [Station3D.Level], layout: Bool) -> String {

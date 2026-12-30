@@ -27,9 +27,9 @@ internal data class StationEglTraits(
 /**
  * Station-specific OpenGL ES 2.0 surface and MSAA configuration helper.
  *
- * Ranks all stencil-capable ES 2.0 window configs across 4× MSAA, 2× MSAA, Tegra CSAA and non-MSAA fallbacks, keeping
- * 24-bit depth and 8-bit stencil priority so large multi-level stations stay free of Z-fighting while smoothing fine
- * architectural lines wherever the device or emulator supports multisampling.
+ * Ranks ES 2.0 window configs across 4× MSAA, 2× MSAA, Tegra CSAA and non-MSAA fallbacks, keeping 24-bit depth priority
+ * so large multi-level stations stay free of Z-fighting while smoothing fine architectural lines wherever the device or
+ * emulator supports multisampling.
  */
 internal object StationGlSetup {
     const val DEFAULT_MSAA_SAMPLES = 4
@@ -88,8 +88,6 @@ internal object StationGlSetup {
                         8,
                         EGL10.EGL_DEPTH_SIZE,
                         16,
-                        EGL10.EGL_STENCIL_SIZE,
-                        8,
                         EGL10.EGL_RENDERABLE_TYPE,
                         EGL_OPENGL_ES2_BIT,
                         EGL10.EGL_SURFACE_TYPE,
@@ -114,8 +112,6 @@ internal object StationGlSetup {
                     8,
                     EGL10.EGL_DEPTH_SIZE,
                     16,
-                    EGL10.EGL_STENCIL_SIZE,
-                    8,
                     EGL10.EGL_RENDERABLE_TYPE,
                     EGL_OPENGL_ES2_BIT,
                     EGL10.EGL_SURFACE_TYPE,
@@ -138,8 +134,6 @@ internal object StationGlSetup {
                 8,
                 EGL10.EGL_DEPTH_SIZE,
                 16,
-                EGL10.EGL_STENCIL_SIZE,
-                8,
                 EGL10.EGL_RENDERABLE_TYPE,
                 EGL_OPENGL_ES2_BIT,
                 EGL10.EGL_SURFACE_TYPE,
@@ -151,8 +145,6 @@ internal object StationGlSetup {
             intArrayOf(
                 EGL10.EGL_DEPTH_SIZE,
                 16,
-                EGL10.EGL_STENCIL_SIZE,
-                8,
                 EGL10.EGL_RENDERABLE_TYPE,
                 EGL_OPENGL_ES2_BIT,
                 EGL10.EGL_NONE,
@@ -162,14 +154,14 @@ internal object StationGlSetup {
 
     /**
      * Selects the best index from [candidates] for [targetSamples], or null when none meet the minimum depth (>=16) and
-     * stencil (>=8) requirements for station stencil-fill rendering.
+     * colour requirements.
      */
     fun selectBestIndex(candidates: List<StationEglTraits>, targetSamples: Int): Int? {
         if (candidates.isEmpty()) return null
         val eligible =
             candidates.indices.filter { i ->
                 val c = candidates[i]
-                c.stencil >= 8 && c.depth >= 16 && c.red >= 5 && c.green >= 6 && c.blue >= 5
+                c.depth >= 16 && c.red >= 5 && c.green >= 6 && c.blue >= 5
             }
         if (eligible.isEmpty()) return null
         val windowFiltered =
@@ -226,7 +218,7 @@ internal object StationGlSetup {
                 0 -> 5L
                 else -> 20L
             }
-        if (c.stencil != 8) p += 10L
+        if (c.stencil > 0) p += 10L
         return p
     }
 
@@ -263,7 +255,7 @@ internal object StationGlSetup {
         }
         val best = selectBestIndex(traits, targetSamples)
         if (best != null) return configs[best]
-        throw IllegalArgumentException("No EGL config with depth and stencil")
+        throw IllegalArgumentException("No EGL config with depth")
     }
 
     private fun readTraits(egl: EGL10, display: EGLDisplay, cfg: EGLConfig) =

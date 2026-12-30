@@ -398,14 +398,15 @@ internal class StationViewState(
         pause()
         frameOnTrain = false
         frameWhole = false
-        val m = loaded?.model
+        val l = loaded
         val a = from
         val b = to
         generation++
         val gen = generation
         routeJob?.cancel()
-        if (m == null || a == null || b == null) {
+        if (l == null || a == null || b == null) {
             route = null
+            hereTracker.reset()
             povWay = null
             povWayKey = null
             timeline = null
@@ -420,22 +421,22 @@ internal class StationViewState(
         routing = true
         routeError = null
         val p = prefs
-        val l = loaded
+        val m = l.model
         routeJob = scope.launch {
             val (r, st, pw) =
                 withContext(Dispatchers.Default) {
-                    val r = routeBetween(m, a, b, p)
+                    val r = routeBetween(l, a, b, p)
                     val st =
                         if (a is StationPoint.Platform && a.sector == null && r != null) {
-                            runCatching { StationRouter.sectorTimes(m, endpoint(m, a, true), endpoint(m, b, true), p) }
+                            runCatching { l.walking.rules.sectors(endpoint(m, a, true), endpoint(m, b, true), p) }
                                 .getOrNull()
                                 ?: runCatching {
-                                    StationRouter.sectorTimes(m, endpoint(m, a, false), endpoint(m, b, false), p)
+                                    l.walking.rules.sectors(endpoint(m, a, false), endpoint(m, b, false), p)
                                 }
                                     .getOrNull()
                         } else null
                     val pw =
-                        if (r != null && !r.same && l != null) {
+                        if (r != null && !r.same) {
                             StationFirstPersonWay.build(StationArch(l.solid, m, r), r)
                         } else null
                     Triple(r, st, pw)
@@ -443,8 +444,9 @@ internal class StationViewState(
             if (gen != generation) return@launch
             routing = false
             route = r
+            hereTracker.reset()
             povWay = pw
-            povWayKey = if (l != null && r != null) l to r else null
+            povWayKey = r?.let { l to it }
             sectorTimes = st?.takeIf { it.sectors.size > 1 }
             timeline = r?.let { StationTimeline(it) }
             step = null
@@ -768,12 +770,15 @@ internal class StationViewState(
          * complex).
          */
         fun routeBetween(
-            m: Station3D.Model,
+            station: StationCatalog.Loaded,
             a: StationPoint,
             b: StationPoint,
             p: StationRouter.Prefs,
-        ): StationRouter.Route? =
-            StationRouter.route(m, endpoint(m, a, true), endpoint(m, b, true), p)
-                ?: StationRouter.route(m, endpoint(m, a, false), endpoint(m, b, false), p)
+        ): StationRouter.Route? {
+            val m = station.model
+            fun find(withUic: Boolean) =
+                station.walking.rules.route(endpoint(m, a, withUic), endpoint(m, b, withUic), p)
+            return find(true) ?: find(false)
+        }
     }
 }

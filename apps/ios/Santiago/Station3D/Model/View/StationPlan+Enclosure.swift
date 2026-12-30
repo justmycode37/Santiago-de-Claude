@@ -3,133 +3,93 @@ import Foundation
 /// First person: the walls of the floors with gaps where one walks through, how high the ceilings hang, and which wall
 /// stands between two places.
 nonisolated extension StationPlan {
-    private struct Crossing { var a: XY; var b: XY; var gap: Double }
     static let railing = -2
 
-    /// The floor above most of this one, if any: what its ceiling hangs from.
+    struct Face: Decodable, Sendable {
+        let triangles: [Float]
+        let sides: [Float]
+    }
+
+    struct Storey: Decodable, Sendable {
+        struct Shop: Decodable, Sendable { let i: Int, lines: [[XY]] }
+        struct Front: Decodable, Sendable { let i: Int, line: [XY] }
+        let id: Double, over: Double?, height: Double, thickness: Double
+        let walls: [[XY]]
+        let shops: [Shop], fronts: [Front]
+        let overview: [Face], floors: [Face], ceilings: [Face], fills: [Face]
+    }
+
+    private struct Envelope: Encodable {
+        struct Slab: Encodable { let rings: [[XY]], z: Double, hidden: Bool }
+        struct Room: Encodable { let i: Int, ring: [XY] }
+        struct Pin: Encodable { let i: Int, at: XY }
+        struct Passage: Encodable { let pts: [SIMD3<Double>], width: Double, ramp: Bool, hidden: Bool }
+        struct Floor: Encodable {
+            let id: Double, z: Double, track: Bool, hidden: Bool
+            let slabs: [Slab]
+            var rooms: [Room] = []
+            var walls: [[XY]] = [], measured: [[XY]] = [], tracks: [[XY]] = [], fills: [[XY]] = []
+            var pins: [Pin] = []
+        }
+        let detail: Bool, overview: Bool, wallsOnly: Bool
+        var levels: [Floor] = []
+        var nodes: [SIMD4<Double>] = [], links: [[Int]] = [], route: [SIMD4<Double>] = []
+        var connectors: [Passage] = [], lifts: [SIMD4<Double>] = []
+    }
+
+    /// Only geometry and indices go to the shared renderer. Names, materials and colours stay here.
+    func envelope(wallsOnly: Bool) -> [Storey]? {
+        func node(_ p: XYL) -> SIMD4<Double> {
+            SIMD4(p.x, p.y, p.level, z(p.level))
+        }
+        var request = Envelope(detail: firstPerson, overview: !firstPerson, wallsOnly: wallsOnly)
+        request.route = route?.points.map(node) ?? []
+        for level in levels {
+            let id = level.id
+            let surfaces = slabs(at: id).map { Envelope.Slab(rings: $0.rings, z: $0.z, hidden: !lineIn($0.rings[0])) }
+            var floor = Envelope.Floor(id: id, z: level.z, track: trackLevels.contains(id),
+                                       hidden: !onLevel(id), slabs: surfaces)
+            for (i, room) in solid.rooms.enumerated() where room.level == id && lineIn(room.ring) {
+                floor.rooms.append(.init(i: i, ring: room.ring))
+            }
+            if firstPerson {
+                floor.walls = solid.walls.filter {
+                    $0.level == id && ($0.kind == "wall" || (id >= 0 && $0.kind == "edge")) && lineIn($0.line)
+                }.map(\.line)
+                floor.measured = (solid.inside?.walls ?? []).filter { $0.level == id && lineIn($0.line) }.map(\.line)
+                floor.fills = (solid.inside?.fills ?? []).filter { $0.level == id && lineIn($0.ring) }.map(\.ring)
+                floor.tracks = solid.tracks.filter { trackLevel($0) == id }.map(\.line)
+                for (i, pin) in solid.pins.enumerated() where pin.level == id && isShown(XY(pin.x, pin.y)) {
+                    floor.pins.append(.init(i: i, at: XY(pin.x, pin.y)))
+                }
+            }
+            request.levels.append(floor)
+        }
+        if firstPerson {
+            let nodes = model.graph.nodes
+            request.nodes = nodes.map(node)
+            request.links = model.graph.edges.filter {
+                !$0.inferred && nodes.indices.contains($0.a) && nodes.indices.contains($0.b)
+            }.map { [$0.a, $0.b] }
+            for c in solid.connectors {
+                if c.kind == "elevator" {
+                    if let p = c.xy, isShown(p), let low = c.zs.min(), let high = c.zs.max() {
+                        request.lifts.append(SIMD4(p.x, p.y, low, high))
+                    }
+                } else {
+                    let hidden = !c.pts.contains { isShown(XY($0.x, $0.y)) }
+                    request.connectors.append(.init(pts: c.pts, width: c.width, ramp: c.kind == "ramp", hidden: hidden))
+                }
+            }
+        }
+        return Rules.ask(.architecture, ["plan": request])
+    }
+
     func levelOver(_ id: Double) -> Station3D.Level? {
-        if let known = overLevels[id] { return known }
-        var pts: [XY] = []
-        for s in shownSlabs(at: id) {
-            let r = s.rings[0], b = Plane.Box(r), step = max(4, ((b.x1 - b.x0) * (b.y1 - b.y0) / 60).squareRoot())
-            for x in stride(from: b.x0 + step / 2, to: b.x1, by: step) {
-                for y in stride(from: b.y0 + step / 2, to: b.y1, by: step)
-                    where Plane.isInside(XY(x, y), r)
-                { pts.append(XY(
-                    x,
-                    y
-                )) }
-            }
-        }
-        let found = pts.isEmpty ? nil : levels.drop { $0.id <= id }.first { up in
-            let over = slabs(at: up.id)
-            return Double(pts.count { p in over.contains { Plane.isInside(p, $0.rings[0]) } }) >= max(
-                1,
-                Double(pts.count) / 6
-            )
-        }
-        overLevels[id] = .some(found)
-        return found
+        architecture[id]?.over.flatMap { level($0) }
     }
-
-    func roomHeight(_ level: Double) -> Double {
-        guard let lv = self.level(level.rounded()) ?? self.level(level), let up = levelOver(lv.id) else { return min(
-            Self.roomMax,
-            2.4
-        ) }
-        let room = (up.z - lv.z) * stretch - slabThickness(up.id) - 0.05
-        return min(Self.roomMax, room > 0.5 ? room : 2.4)
-    }
-
-    /// The ways, stairs and escalators through a floor's height band: walls open where they pass.
-    private func crossings(_ lv: Station3D.Level, height h: Double) -> [Crossing] {
-        var out: [Crossing] = []
-        let z0 = lv.z - 0.5, z1 = lv.z + h / stretch
-        func clip(_ a: XY, _ za: Double, _ b: XY, _ zb: Double, _ gap: Double) {
-            var t0 = 0.0, t1 = 1.0
-            if abs(zb - za) > 1e-6 {
-                let ta = (z0 - za) / (zb - za), tb = (z1 - za) / (zb - za)
-                (t0, t1) = (max(0, min(ta, tb)), min(1, max(ta, tb)))
-            } else if za < z0 || za > z1 { return }
-            if t1 > t0 { out.append(Crossing(a: a + (b - a) * t0, b: a + (b - a) * t1, gap: gap)) }
-        }
-        let N = model.graph.nodes
-        for e in model.graph.edges where !e.inferred && N.indices.contains(e.a) && N.indices.contains(e.b) {
-            let a = N[e.a], c = N[e.b], da = a.level - lv.id, dc = c.level - lv.id
-            if abs(da) <= 1.2 || abs(dc) <= 1.2 || da * dc <= 0 { clip(a.xy, z(a.level), c.xy, z(c.level), Self.doorM) }
-        }
-        if let pts = route?.points { for (a, b) in zip(pts, pts.dropFirst()) { clip(
-            a.xy,
-            z(a.level),
-            b.xy,
-            z(b.level),
-            2.2
-        ) } }
-        for c in solid.connectors where c.kind != "elevator" {
-            let gap = max(Self.doorM, (c.width == 0 ? 1.5 : c.width) + 0.8)
-            for (a, b) in zip(c.pts, c.pts.dropFirst()) { clip(XY(a.x, a.y), a.z, XY(b.x, b.y), b.z, gap) }
-        }
-        return out
-    }
-
-    /// The lines with a gap wherever a crossing passes.
-    private func withDoors(_ lines: [[XY]], _ cross: [Crossing]) -> [[XY]] {
-        let grid = SegmentGrid(cell: 8)
-        for (i, c) in cross.enumerated() { grid.add(c.a, c.b, tag: i) }
-        var out: [[XY]] = []
-        for line in lines {
-            for s in line.indices.dropLast() {
-                let a = line[s], b = line[s + 1], d = b - a, L = Plane.length(a, b)
-                if L < 0.05 { continue }
-                var cut: [(Double, Double)] = []
-                grid.first(from: a, to: b) { seg in
-                    let c = cross[seg.tag], e = c.b - c.a, den = d.x * e.y - d.y * e.x, el = hypot(e.x, e.y)
-                    if el < 1e-6 { return false }
-                    func off(_ p: XY) -> Double {
-                        abs((p.x - a.x) * d.y - (p.y - a.y) * d.x)
-                    }
-                    func at(_ p: XY) -> Double {
-                        ((p.x - a.x) * d.x + (p.y - a.y) * d.y) / (L * L)
-                    }
-                    if abs(den) / (L * el) < 0.17 {
-                        if min(off(c.a), off(c.b)) / L > 0.4 { return false }
-                        let s0 = at(c.a), s1 = at(c.b)
-                        if max(s0, s1) >= -0.02 && min(s0, s1) <= 1.02 { cut.append((
-                            min(s0, s1) - 0.5 / L,
-                            max(s0, s1) + 0.5 / L
-                        )) }
-                        return false
-                    }
-                    let t = ((c.a.x - a.x) * e.y - (c.a.y - a.y) * e.x) / den,
-                        u = ((c.a.x - a.x) * d.y - (c.a.y - a.y) * d.x) / den
-                    if t < -0.5 / L || t > 1 + 0.5 / L || u < -0.05 || u > 1.05 { return false }
-                    let half = min(c.gap / 2 / max(abs(den) / (L * el), 0.35), 4) / L
-                    cut.append((t - half, t + half))
-                    return false
-                }
-                cut.sort { $0.0 < $1.0 }
-                var gaps: [(Double, Double)] = []
-                for c in cut {
-                    if let last = gaps.last,
-                       c.0 - last.1 < 1.2 / L { gaps[gaps.count - 1].1 = max(last.1, c.1) } else { gaps.append(c) }
-                }
-                var t0 = 0.0, cutBefore = s == 0
-                func piece(_ u0: Double, _ u1: Double, _ cutAfter: Bool) {
-                    if u1 - u0 > 0.02 / L &&
-                        !((u1 - u0) * L < 1 && cutBefore && cutAfter && !gaps.isEmpty)
-                    { out.append([
-                        a + d * u0,
-                        a + d * u1
-                    ]) }
-                }
-                for (c0, c1) in gaps where t0 < 1 {
-                    if c0 > t0 { piece(t0, min(c0, 1), true) }
-                    (t0, cutBefore) = (max(t0, c1), true)
-                }
-                if t0 < 1 { piece(t0, 1, s + 2 == line.count) }
-            }
-        }
-        return out.filter { Plane.length($0[0], $0[1]) > 0.05 }
+    func roomHeight(_ id: Double) -> Double {
+        architecture[id]!.height
     }
 
     /// Pieces of a line, about 2 m each, for which a test holds; `offset` metres to its left.
@@ -168,21 +128,11 @@ nonisolated extension StationPlan {
     func enclose() {
         let av = solid.inside
         for lv in levels where onLevel(lv.id) {
-            var lines = shownWalls("wall").filter { $0.level == lv.id }.map(\.line)
-            if lv.id < 0 {
-                let measured = (av?.walls ?? []).filter { $0.level == lv.id && lineIn($0.line) }.map(\.line),
-                    known = Self.grid(measured)
-                lines += measured + edgeRuns(lv.id) { !(known.isNear($0, within: 1.8) || tracks(on: lv.id).isNear(
-                    $0,
-                    within: 4.5
-                )) }
-            } else { lines += shownWalls("edge").filter { $0.level == lv.id }.map(\.line) }
-            let open = withDoors(lines, crossings(lv, height: roomHeight(lv.id)))
+            let open = architecture[lv.id]!.walls
             let pillars = (av?.pillars ?? []).filter { $0.level == lv.id && lineIn($0.ring) }
                 .map { Plane.loop($0.ring) }
             let keepOff = shownWalls("rail").filter { $0.level == lv.id }.map(\.line) + liftBoxes(z: lv.z, r: 0.95)
             let shops = blocks.filter { solid.rooms[$0].level == lv.id }
-            openWalls[lv.id] = open
             walls[lv.id] = Self.grid(open + pillars + keepOff + shops.map { Plane.loop(solid.rooms[$0].ring) },
                                      tags: open.map { _ in -1 } + pillars.map { _ in -1 } + keepOff
                                          .map { _ in Self.railing } + shops)

@@ -4,22 +4,32 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Deserialize;
 use serde_json::Value;
 
-mod terrain;
-mod buildings;
 mod bridge;
+mod buildings;
+mod land;
+mod terrain;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Question {
     Buffer(String),
+    BuildingKey(String),
+    MeshSize { zoom: f64 },
+    Drape { zoom: f64, position: [f64; 2], bearing: f64, sources: Vec<[f64; 3]> },
 }
 
 impl Question {
     pub fn answer(self) -> Value {
         match self {
-            Self::Buffer(data) => STANDARD.decode(data).ok()
+            Self::BuildingKey(id) => Value::from(buildings::key(&id)),
+            Self::MeshSize { zoom } => Value::from(if zoom >= 15. { 16 } else { 32 }),
+            Self::Drape { zoom, position, bearing, sources } => terrain::drape(zoom, position, bearing, sources),
+            Self::Buffer(data) => STANDARD
+                .decode(data)
+                .ok()
                 .and_then(|data| prepare(&data))
-                .map(|out| Value::String(STANDARD.encode(out))).unwrap_or_default(),
+                .map(|out| Value::String(STANDARD.encode(out)))
+                .unwrap_or_default(),
         }
     }
 }
@@ -39,6 +49,12 @@ pub(super) fn prepare(bytes: &[u8]) -> Option<Vec<u8>> {
         9 => bridge::mesh(&mut input, &mut out)?,
         10 => bridge::stand(&mut input, &mut out)?,
         11 => bridge::shape(&mut input, &mut out)?,
+        12 => buildings::cells(&mut input, &mut out)?,
+        13 => terrain::terrarium(&mut input, &mut out)?,
+        14 => bridge::deck_index(&mut input, &mut out)?,
+        15 => bridge::survey(&mut input, &mut out)?,
+        16 => bridge::profile(&mut input, &mut out)?,
+        17 => land::prepare(&mut input, &mut out)?,
         _ => return None,
     }
     input.0.is_empty().then_some(out.0)
@@ -60,7 +76,7 @@ macro_rules! numbers {
         }
     };
 }
-numbers!(u16,u32,i32,f32,f64);
+numbers!(u16, u32, i32, f32, f64);
 
 impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> Option<&'a [u8]> {
@@ -72,10 +88,17 @@ impl<'a> Reader<'a> {
         let n = self.u32()? as usize;
         (n <= max).then_some(n)
     }
-    fn finite(&mut self) -> Option<f64> { self.f64().filter(|v| v.is_finite()) }
+    fn finite(&mut self) -> Option<f64> {
+        self.f64().filter(|v| v.is_finite())
+    }
     fn doubles<const N: usize>(&mut self) -> Option<[f64; N]> {
         let mut values = [0.; N];
-        for v in &mut values { *v = self.finite()?; }
+        for v in &mut values {
+            *v = self.finite()?;
+        }
         Some(values)
     }
 }
+
+#[cfg(test)]
+mod tests;

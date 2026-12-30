@@ -728,6 +728,6 @@ nonisolated struct LandSource: TileSource {
         k.level > Self.inside ? nil : LandOverview.app?.tile(k)
     }
     func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
-        try LandMesh(QuantizedMesh(data), key).blob()
+        try LandMesh(data, key).blob()
     }
 }

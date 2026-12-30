@@ -389,8 +389,12 @@ fn even(run: &mut Line, step: f64) {
     for (a, b) in spans {
         let lo = interpolate(&own, &run.cum, a);
         let hi = interpolate(&own, &run.cum, b);
-        for i in own.partition_point(|&x| x <= a)..own.partition_point(|&x| x < b) {
-            run.cum[i] = lo + (hi - lo) * fraction(a, b, own[i]);
+        let start = own.partition_point(|&x| x <= a);
+        for (out, &x) in run.cum[start..].iter_mut().zip(&own[start..]) {
+            if x >= b {
+                break;
+            }
+            *out = lo + (hi - lo) * fraction(a, b, x);
         }
     }
 }

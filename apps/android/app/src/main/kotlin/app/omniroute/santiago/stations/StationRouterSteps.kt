@@ -50,15 +50,14 @@ internal data class StationMarker(val begin: Double, val cueUntil: Double?, val 
 
 /** One set of markers per walk, reused by every frame of the preview. */
 internal fun StationRouter.Route.previewMarkers(): List<StationMarker> {
-    val input =
-        steps.array {
-            JSONObject()
-                .put("kind", it.kind.id)
-                .put("turn", it.turn?.id)
-                .put("at", dists[it.from])
-                .put("level", it.level)
-                .put("toLevel", it.toLevel)
-        }
+    val input = steps.array {
+        JSONObject()
+            .put("kind", it.kind.id)
+            .put("turn", it.turn?.id)
+            .put("at", dists[it.from])
+            .put("level", it.level)
+            .put("toLevel", it.toLevel)
+    }
     val query = JSONObject().put("steps", input).put("floors", JSONArray(floors))
     val cues = Rules.ask(RuleName.STATION_STEPS, JSONObject().put("cues", query)) as JSONArray
     return List(cues.length()) {

@@ -50,7 +50,8 @@ nonisolated extension StationRouter {
     }
 
     enum StepKind: String, Decodable, Sendable { case walk, stairs, escalator, ramp, elevator, arrive }
-    enum Turn: String, Decodable, Sendable { case left, right, bearLeft = "bear-left", bearRight = "bear-right", straight, around }
+    enum Turn: String, Decodable,
+        Sendable { case left, right, bearLeft = "bear-left", bearRight = "bear-right", straight, around }
     enum Relaxed: String, Decodable, Sendable { case wheelchair, stepFree, noEscalators }
 
     struct Step: Hashable, Sendable {

@@ -23,7 +23,8 @@ internal sealed interface VehicleLevelSight {
 }
 
 /** The model stays in Rust. Only the sampled renderer positions and the current cut are sent while drawing. */
-internal class LevelRails private constructor(
+internal class LevelRails
+private constructor(
     private val model: Station3D.Model,
     private val open: () -> Long?,
 ) {

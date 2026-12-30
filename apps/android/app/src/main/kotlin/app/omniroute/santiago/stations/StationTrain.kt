@@ -1,10 +1,13 @@
 package app.omniroute.santiago.stations
 
+import app.omniroute.santiago.board.formationRule
+import app.omniroute.santiago.kante.StationIdentity
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Where a train stands at a platform of a station model (the web app's train-layout.ts, `layoutTrain` without its
@@ -24,10 +27,7 @@ object StationTrain {
         RESTAURANT,
         SLEEPER,
         LUGGAGE,
-        OTHER;
-
-        val canDrive: Boolean
-            get() = this == COACH || this == LOCO || this == OTHER
+        OTHER,
     }
 
     /** A coach as the formation gives it (board's BoardingCoach, without the board package). */
@@ -43,15 +43,7 @@ object StationTrain {
         val lengthM: Double = 0.0,
         val declassed: Boolean = false,
         val family: Boolean = false,
-    ) {
-        val effectiveLengthM: Double
-            get() =
-                when {
-                    lengthM.isFinite() && lengthM in 8.0..40.0 -> lengthM
-                    kind == CoachKind.LOCO -> LOCO_M
-                    else -> COACH_M
-                }
-    }
+    )
 
     data class Sector(val name: String, val s0: Double, val s1: Double, val a: XY, val b: XY, val mid: XY)
 
@@ -93,114 +85,8 @@ object StationTrain {
     /** A usual coach (IC2000 26.8 m, EW IV 26.4 m) and mainline locomotive (Re 460 18.5 m). */
     const val COACH_M = 26.5
     const val LOCO_M = 18.5
-    private const val ONE_SECTOR_M = 50.0
-    private const val TRACK_NEAR_M = 14.0
 
     private fun len(a: XY) = hypot(a.x, a.y)
-
-    private class Near(val q: XY, val d: Double, val end: Boolean)
-
-    private fun nearestOn(line: List<XY>, p: XY): Near {
-        var best = Near(line[0], Double.POSITIVE_INFINITY, false)
-        val n = line.size - 1
-        for (i in 0 until n) {
-            val a = line[i]
-            val ab = line[i + 1] - a
-            val l2 = (ab.x * ab.x + ab.y * ab.y).takeIf { it > 0 } ?: 1e-9
-            val raw = ((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / l2
-            val t = raw.coerceIn(0.0, 1.0)
-            val q = a + ab * t
-            val d = len(p - q)
-            if (d < best.d) best = Near(q, d, (i == 0 && raw < 0) || (i == n - 1 && raw > 1))
-        }
-        return best
-    }
-
-    private class Sec(val name: String, val s0: Double, val s1: Double)
-
-    private class Edge(val pts: List<XY>, val secs: List<Sec>)
-
-    private fun dedupe(pts: List<XY>) = pts.filterIndexed { i, p -> i == 0 || len(p - pts[i - 1]) > 0.05 }
-
-    /** The platform edge as a polyline with its sectors along it (s = metres from its first point). */
-    private fun edgeOf(model: Station3D.Model, key: String): Edge? {
-        val pk = StationRouter::platformKey
-        val spans = model.sectorSpans.filter { pk(it.ref) == key }
-        if (spans.isNotEmpty()) {
-            val rest = spans.toMutableList()
-            fun isStart(s: Station3D.SectorSpan) = rest.none { o -> o !== s && len(o.b - s.a) < 1 }
-            val chain = ArrayList<Station3D.SectorSpan>()
-            var cur: Station3D.SectorSpan? = rest.firstOrNull { isStart(it) } ?: rest.first()
-            while (cur != null) {
-                chain.add(cur)
-                rest.remove(cur)
-                val end = cur.b
-                cur = rest.firstOrNull { len(it.a - end) < 1 }
-            }
-            chain.addAll(rest)
-            val pts = ArrayList<XY>()
-            val secs = ArrayList<Sec>()
-            var s = 0.0
-            for (sp in chain) {
-                val line = sp.line?.takeIf { it.size >= 2 } ?: listOf(sp.a, sp.b)
-                if (pts.isNotEmpty()) s += len(line[0] - pts.last())
-                val s0 = s
-                line.forEachIndexed { i, p ->
-                    if (i > 0) s += len(p - line[i - 1])
-                    pts.add(p)
-                }
-                secs.add(Sec(sp.name, s0, s))
-            }
-            val d = dedupe(pts)
-            return if (d.size >= 2) Edge(d, secs) else null
-        }
-        val marks = model.sectors.filter { pk(it.ref) == key && it.xy != null }
-        if (marks.isEmpty()) return null
-        if (marks.size == 1) {
-            val m = marks[0]
-            val xy = m.xy!!
-            val t = nearestTrack(model, key, xy) ?: return null
-            val d = trackDir(t.second, t.first.q)
-            return Edge(
-                listOf(xy - d * (ONE_SECTOR_M / 2), xy + d * (ONE_SECTOR_M / 2)),
-                listOf(Sec(m.name, 0.0, ONE_SECTOR_M)),
-            )
-        }
-        var mid = XY.ZERO
-        for (m in marks) mid += m.xy!!
-        mid = mid * (1.0 / marks.size)
-        val end = marks.maxBy { len(it.xy!! - mid) }
-        val order = marks.sortedBy { len(it.xy!! - end.xy!!) }
-        val c = order.map { it.xy!! }
-        val g0 = (c[0] - c[1]) * 0.5
-        val g1 = (c.last() - c[c.size - 2]) * 0.5
-        val pts = listOf(c[0] + g0) + c + listOf(c.last() + g1)
-        val acc = DoubleArray(pts.size)
-        for (i in 1 until pts.size) acc[i] = acc[i - 1] + len(pts[i] - pts[i - 1])
-        val last = order.size - 1
-        val secs = order.mapIndexed { i, m ->
-            Sec(
-                m.name,
-                if (i == 0) acc[0] else (acc[i] + acc[i + 1]) / 2,
-                if (i == last) acc[i + 2] else (acc[i + 1] + acc[i + 2]) / 2,
-            )
-        }
-        return Edge(pts, secs)
-    }
-
-    private fun trackDir(line: List<XY>, q: XY): XY {
-        var best = 0
-        var bd = Double.POSITIVE_INFINITY
-        for (i in 0 until line.size - 1) {
-            val d = nearestOn(listOf(line[i], line[i + 1]), q).d
-            if (d < bd) {
-                bd = d
-                best = i
-            }
-        }
-        val d = line[best + 1] - line[best]
-        return d * (1.0 / (len(d).takeIf { it > 0 } ?: 1.0))
-    }
 
     /**
      * Snaps [level] to a real floor of [model] when levels are listed, so train visibility and floor chips always
@@ -208,50 +94,6 @@ object StationTrain {
      */
     fun realFloor(model: Station3D.Model, level: Double): Double =
         model.levels.minByOrNull { abs(it.id - level) }?.id ?: level
-
-    private fun tracksOf(
-        model: Station3D.Model,
-        key: String,
-        level: Double?,
-    ): Pair<List<Station3D.Track>, List<Station3D.Track>> {
-        val all =
-            model.tracks.filter {
-                it.line.size >= 2 &&
-                    it.kind != "tram" &&
-                    (level == null || abs(realFloor(model, it.level) - level) < 0.51)
-            }
-        return Pair(all.filter { it.ref != null && StationRouter.platformKey(it.ref) == key }, all)
-    }
-
-    private fun nearestTrack(model: Station3D.Model, key: String, p: XY): Pair<Near, List<XY>>? {
-        fun pick(ts: List<Station3D.Track>, within: Double): Pair<Near, List<XY>>? {
-            var best: Pair<Near, List<XY>>? = null
-            for (t in ts) {
-                val n = nearestOn(t.line, p)
-                if (n.d < within && (best == null || n.d < best.first.d)) best = Pair(n, t.line)
-            }
-            return best
-        }
-        val (tagged, all) = tracksOf(model, key, null)
-        return pick(tagged, TRACK_NEAR_M * 2) ?: pick(all, TRACK_NEAR_M)
-    }
-
-    private fun platformTracks(model: Station3D.Model, key: String, level: Double, e: List<XY>): List<List<XY>> {
-        val (tagged, all) = tracksOf(model, key, level)
-        val mid = e[e.size / 2]
-        val own = tagged.filter { t -> e.any { nearestOn(t.line, it).d < TRACK_NEAR_M * 2 } }
-        if (own.isNotEmpty()) return own.map { it.line }
-        var best: Station3D.Track? = null
-        var bd = TRACK_NEAR_M
-        for (t in all) {
-            val d = min(e.minOf { nearestOn(t.line, it).d }, nearestOn(t.line, mid).d)
-            if (d < bd) {
-                bd = d
-                best = t
-            }
-        }
-        return best?.let { listOf(it.line) } ?: emptyList()
-    }
 
     /** True when the model has sectors for this platform, so a train can be placed there. */
     fun hasSectors(model: Station3D.Model, ref: String): Boolean {
@@ -262,133 +104,91 @@ object StationTrain {
 
     /** The platform's sector names in the model, in order along it. */
     fun sectorNames(model: Station3D.Model, ref: String): List<String> =
-        edgeOf(model, StationRouter.platformKey(ref))?.secs?.map { it.name }?.filter { it.isNotEmpty() }.orEmpty()
+        layout(model, ref, null, emptyList())?.sectors?.map { it.name }?.filter { it.isNotEmpty() }.orEmpty()
 
-    /**
-     * The train at platform [ref]: [coaches] front to back with their sectors (null or empty: none known), else
-     * [sectors], the stretch the timetable gives the train ("A", "B", "C"). Null when the model has no sectors there. A
-     * layout without cars: the sectors are known but not where the train stands.
-     */
+    private fun XY.json() = JSONArray().put(x).put(y)
+
+    private fun JSONObject.xy(field: String) = getJSONArray(field).let { XY(it.getDouble(0), it.getDouble(1)) }
+
+    /** The renderer retains its coach data and snaps the returned positions to the model's floor controls. */
     fun layout(model: Station3D.Model, ref: String, coaches: List<Coach>?, sectors: List<String>): Layout? {
         val key = StationRouter.platformKey(ref)
-        val edge = edgeOf(model, key) ?: return null
-        val stop = model.stops.firstOrNull { it.isTrain && StationRouter.platformKey(it.ref) == key }
+        fun here(name: String?) = StationRouter.platformKey(name) == key
+        val stop = model.stops.firstOrNull { it.isTrain && here(it.ref) }
         val level = realFloor(model, stop?.level ?: 0.0)
-        val e = edge.pts
-        val acc = DoubleArray(e.size)
-        for (i in 1 until e.size) acc[i] = acc[i - 1] + len(e[i] - e[i - 1])
-        val lines = platformTracks(model, key, level, e)
-        val narrow =
-            lines.isNotEmpty() &&
-                tracksOf(model, key, level).second.any { it.kind == "narrow_gauge" && it.line in lines }
-        fun normal(i: Int): XY {
-            val d = e[min(e.size - 1, i + 1)] - e[max(0, i - 1)]
-            val l = len(d).takeIf { it > 0 } ?: 1.0
-            return XY(-d.y / l, d.x / l)
-        }
-        val offs: List<XY?> = e.mapIndexed { i, p ->
-            var best: Near? = null
-            for (l in lines) {
-                val n = nearestOn(l, p)
-                if (best == null || n.d < best.d) best = n
-            }
-            if (best == null || best.end || best.d > TRACK_NEAR_M * 2) null
-            else {
-                val n = normal(i)
-                val k = (best.q.x - p.x) * n.x + (best.q.y - p.y) * n.y
-                n * k
-            }
-        }
-        val found = offs.filterNotNull()
-        var mean = XY.ZERO
-        for (f in found) mean += f
-        if (found.isNotEmpty()) mean = mean * (1.0 / found.size)
-        val off = offs.map { it ?: mean }
-        fun seg(s: Double): Int {
-            var i = 0
-            while (i < e.size - 2 && acc[i + 1] < s) i++
-            return i
-        }
-        fun at(s: Double): XY {
-            val i = seg(s)
-            val l = (acc[i + 1] - acc[i]).takeIf { it > 0 } ?: 1.0
-            val t = (s - acc[i]) / l
-            return e[i] + (e[i + 1] - e[i]) * t + off[i] + (off[i + 1] - off[i]) * t.coerceIn(0.0, 1.0)
-        }
-        fun dir(s: Double): XY {
-            val i = seg(s)
-            val d = e[i + 1] - e[i]
-            return d * (1.0 / (len(d).takeIf { it > 0 } ?: 1.0))
-        }
-        val side = if (len(mean) > 0.3) mean * (-1.0 / len(mean)) else dir(acc.last() / 2).let { XY(-it.y, it.x) }
-        val byName = edge.secs.associateBy { sectorKey(it.name) }
-        val secs = edge.secs.map { Sector(it.name, it.s0, it.s1, at(it.s0), at(it.s1), at((it.s0 + it.s1) / 2)) }
-        val lo = edge.secs.minOf { it.s0 }
-        val hi = edge.secs.maxOf { it.s1 }
-        fun span(names: List<String>): Pair<Double, Double>? {
-            val ss = names.mapNotNull { byName[sectorKey(it)] }
-            return if (ss.isEmpty()) null else Pair(ss.minOf { it.s0 }, ss.maxOf { it.s1 })
-        }
-        val list = coaches.orEmpty()
-        val target = list.map { span(it.sectors) }
-        var cars = ArrayList<Car>()
-        if (list.isNotEmpty() && target.any { it != null }) {
-            val lens = DoubleArray(list.size) { list[it].effectiveLengthM }
-            val u0 = DoubleArray(list.size)
-            var total = 0.0
-            for (i in list.indices) {
-                u0[i] = total
-                total += lens[i]
-            }
-            val pairs =
-                list.indices.mapNotNull { i ->
-                    target[i]?.let { Pair(u0[i] + lens[i] / 2, (it.first + it.second) / 2) }
+        val spans =
+            model.sectorSpans
+                .filter { here(it.ref) }
+                .map { span ->
+                    JSONObject()
+                        .put("name", span.name)
+                        .put("a", span.a.json())
+                        .put("b", span.b.json())
+                        .put("line", span.line?.let { line -> JSONArray(line.map { it.json() }) })
                 }
-            val mu = pairs.sumOf { it.first } / pairs.size
-            val mc = pairs.sumOf { it.second } / pairs.size
-            val cov = pairs.sumOf { (it.first - mu) * (it.second - mc) }
-            val sgn = if (cov < 0) -1.0 else 1.0
-            var s0 = pairs.sumOf { it.second - sgn * it.first } / pairs.size
-            val a = min(s0, s0 + sgn * total)
-            val b = max(s0, s0 + sgn * total)
-            if (total <= hi - lo) {
-                if (a < lo) s0 += lo - a else if (b > hi) s0 -= b - hi
-            }
-            list.forEachIndexed { i, c ->
-                val p = s0 + sgn * u0[i]
-                val q = s0 + sgn * (u0[i] + lens[i])
-                cars.add(Car(c, i, min(p, q), max(p, q), at(min(p, q)), at(max(p, q)), false, false))
-            }
-        } else {
-            val st = span(sectors)
-            if (st != null) {
-                val n = max(2, ((st.second - st.first) / COACH_M).roundToInt())
-                val l = (st.second - st.first) / n
-                for (i in 0 until n) {
-                    val p = st.first + i * l
-                    cars.add(Car(null, -1, p, p + l, at(p), at(p + l), false, false))
+        val marks =
+            model.sectors
+                .filter { here(it.ref) && it.xy != null }
+                .map {
+                    JSONObject().put("name", it.name).put("xy", it.xy!!.json())
                 }
+        val tracks =
+            model.tracks.map { t ->
+                JSONObject()
+                    .put("line", JSONArray(t.line.map { it.json() }))
+                    .put("kind", t.kind)
+                    .put("level", realFloor(model, t.level))
+                    .put("tagged", t.ref != null && here(t.ref))
             }
-        }
-        cars.sortBy { it.s0 }
-        for (i in cars.indices) {
-            if (cars[i].coach?.kind == CoachKind.LOCO) cars[i] = cars[i].copy(noseA = true, noseB = true)
-        }
-        if (cars.size >= 2) {
-            val first = cars[0]
-            if (first.coach == null || first.coach.kind.canDrive) cars[0] = first.copy(noseA = true)
-            val last = cars[cars.size - 1]
-            if (last.coach == null || last.coach.kind.canDrive) cars[cars.size - 1] = last.copy(noseB = true)
-        } else if (cars.size == 1) {
-            val only = cars[0]
-            val c = only.coach
-            when {
-                c == null || c.kind == CoachKind.LOCO || (c.kind.canDrive && c.number == null) ->
-                    cars[0] = only.copy(noseA = true, noseB = true)
-                c.kind.canDrive -> cars[0] = only.copy(noseA = true)
+        val input =
+            coaches.orEmpty().map { c ->
+                JSONObject()
+                    .put("kind", c.kind.name.lowercase())
+                    .put("number", c.number)
+                    .put("sectors", JSONArray(c.sectors))
+                    .put("len", c.lengthM.takeIf { it.isFinite() })
             }
-        }
-        return Layout(ref, level, secs, cars, side, found.isEmpty(), narrow)
+        val request =
+            JSONObject()
+                .put("level", level)
+                .put("spans", JSONArray(spans))
+                .put("marks", JSONArray(marks))
+                .put("tracks", JSONArray(tracks))
+                .put("coaches", JSONArray(input))
+                .put("sectors", JSONArray(sectors))
+        val result = formationRule("layout", request) as? JSONObject ?: return null
+        val placed = result.getJSONArray("sectors")
+        val names =
+            List(placed.length()) { i ->
+                val s = placed.getJSONObject(i)
+                Sector(s.getString("name"), s.getDouble("s0"), s.getDouble("s1"), s.xy("a"), s.xy("b"), s.xy("mid"))
+            }
+        val vehicles = result.getJSONArray("cars")
+        val cars =
+            List(vehicles.length()) { i ->
+                val car = vehicles.getJSONObject(i)
+                val idx = car.getInt("idx")
+                val coach = coaches?.getOrNull(idx)
+                Car(
+                    coach,
+                    if (coach == null) -1 else idx,
+                    car.getDouble("s0"),
+                    car.getDouble("s1"),
+                    car.xy("a"),
+                    car.xy("b"),
+                    car.getBoolean("cabA"),
+                    car.getBoolean("cabB"),
+                )
+            }
+        return Layout(
+            ref,
+            level,
+            names,
+            cars,
+            result.xy("side"),
+            result.getBoolean("guessed"),
+            result.getBoolean("narrow"),
+        )
     }
 
     /**
@@ -450,16 +250,7 @@ object StationTrain {
      * is not of that form. Formations and models spell the same sector differently; a guess at a different sector never
      * comes of it (a name that is not one letter or letters keeps its digits).
      */
-    fun sectorKey(name: String): String {
-        var n = name.trim().uppercase()
-        for (w in listOf("SEKTOR", "SECTOR", "SECTEUR", "SETTORE", "SEC.", "SEKT.")) if (n.startsWith(w)) {
-            n = n.removePrefix(w).trim()
-            break
-        }
-        val m = Regex("^[0-9]+\\s*([A-Z]{1,2})$").matchEntire(n)
-        if (m != null) n = m.groupValues[1]
-        return n
-    }
+    fun sectorKey(name: String): String = StationIdentity.sectorKey(name)
 
     /** Whether a coach's sectors include [sector] (by [sectorKey]). */
     fun coachIn(c: Coach, sector: String): Boolean = sectorKey(sector).let { k -> c.sectors.any { sectorKey(it) == k } }
@@ -679,9 +470,5 @@ object StationTrain {
     }
 
     /** Whether [a] and [b] name the same platform ("7", "Gleis 7", "7A-D"). */
-    fun samePlatform(a: String?, b: String?): Boolean =
-        a != null &&
-            b != null &&
-            StationRouter.platformKey(a).isNotEmpty() &&
-            StationRouter.platformKey(a) == StationRouter.platformKey(b)
+    fun samePlatform(a: String?, b: String?): Boolean = StationIdentity.same(a, b)
 }

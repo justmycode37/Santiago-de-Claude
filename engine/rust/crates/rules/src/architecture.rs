@@ -5,7 +5,7 @@ mod surfaces;
 #[cfg(test)]
 mod tests;
 
-use openings::{Crossings, openings};
+use openings::{openings, Crossings};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use surfaces::Face;
@@ -22,14 +22,14 @@ const SLAB: f64 = 0.4;
 #[serde(rename_all = "camelCase")]
 pub(super) enum Question {
     Plan(Plan),
-    Doors { lines: Vec<Line>, crossings: Vec<Hole> },
+    Polygon(Vec<Line>),
 }
 
 impl Question {
     pub(super) fn answer(self) -> Value {
         match self {
             Self::Plan(p) => serde_json::to_value(p.build()),
-            Self::Doors { lines, crossings } => serde_json::to_value(Crossings::new(crossings).cut(&lines)),
+            Self::Polygon(rings) => serde_json::to_value(Face::new(&rings, &[], true)),
         }
         .expect("finite station geometry")
     }
@@ -44,6 +44,10 @@ pub(super) struct Plan {
     route: Vec<Node>,
     connectors: Vec<Connector>,
     lifts: Vec<[f64; 4]>, // x,y,lowest z,highest z
+    /// A level map uses its own scale, materials and floor heights. It needs the same
+    /// passages as first person without calculating the 3D ceiling and stair meshes.
+    #[serde(rename = "wallsOnly")]
+    walls_only: bool,
     detail: bool,
     overview: bool,
 }
@@ -152,7 +156,11 @@ fn bounds(r: &[Point]) -> [f64; 4] {
 
 impl Level {
     fn thickness(&self) -> f64 {
-        if self.track { 1.2 } else { SLAB }
+        if self.track {
+            1.2
+        } else {
+            SLAB
+        }
     }
     fn shown(&self) -> impl Iterator<Item = &Slab> {
         self.slabs.iter().filter(|s| !s.hidden)
@@ -304,6 +312,10 @@ impl Plan {
         let height = if gap > 0.5 { gap.min(ROOM_MAX) } else { 2.4 };
         let thickness = lv.thickness();
         let mut out = Storey { id: lv.id, over: over.map(|l| l.id), height, thickness, ..Storey::default() };
+        if self.walls_only {
+            out.walls = lv.walls(&Crossings::of(self, lv, height));
+            return out;
+        }
         if self.overview {
             out.overview = lv.shown().map(|s| Face::new(&s.rings, &[], true)).collect();
         }

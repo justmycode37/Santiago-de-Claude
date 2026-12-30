@@ -60,13 +60,12 @@ nonisolated enum StationLabels {
     static func changesFloor(_ s: Step,
                              in levels: [Station3D.Level]) -> Bool
     {
-        !StationPlan.isWalk(s.kind) && levels.changes(in: s)
+        StationRouter.markers([s], in: levels)?[0].changes ?? false
     }
     /// The change of floor to announce: the step itself, or the next one.
     static func manoeuvre(_ route: StationRouter.Route, step: Int, in levels: [Station3D.Level]) -> Int? {
         guard route.steps.indices.contains(step) else { return nil }
-        if !StationPlan.isWalk(route.steps[step].kind) { return step }
-        return route.steps.indices.dropFirst(step + 1).first { changesFloor(route.steps[$0], in: levels) }
+        return StationRouter.markers(route.steps, in: levels)?[step].next
     }
     static func facility(_ kind: String) -> (String, String) {
         switch kind {
@@ -171,9 +170,10 @@ nonisolated enum StationLabels {
     /// The changes of floor on the way, the next one with how far it is.
     static func steps(_ plan: StationPlan, step: Int?, along: Double?) -> [StationLabel] {
         guard let route = plan.route, !route.same else { return [] }
-        let next = step.flatMap { manoeuvre(route, step: $0, in: plan.levels) }
+        guard let markers = StationRouter.markers(route.steps, in: plan.levels) else { return [] }
+        let next = step.flatMap { markers[$0].next }
         return route.steps.enumerated().compactMap { i, s in
-            guard i == next || changesFloor(s, in: plan.levels) else { return nil }
+            guard i == next || markers[i].changes else { return nil }
             let p = route.points[s.from], z = plan.z(p.level), room = plan.firstPerson ? plan.room(
                 at: p.xy,
                 plan.level(ofHeight: z)
@@ -202,16 +202,10 @@ nonisolated enum StationLabels {
                 99
             )
             let ahead = i > step ? max(0, route.dists[s.from] - (along ?? route.dists[route.steps[step].from])) : 0
-            if ahead >
-                4
-            {
-                l
-                    .before =
-                    String(
-                        localized: "In \(ahead < 100 ? max(5, Int((ahead / 5).rounded()) * 5) : Int((ahead / 10).rounded()) * 10) m"
-                    )
+            if let metres = StationRouter.beacon(ahead) {
+                l.before = String(localized: "In \(metres) m")
             }
-            if plan.levels.changes(in: s) { l.after = levelName(s.toLevel, plan.levels) }
+            if markers[i].changes { l.after = levelName(s.toLevel, plan.levels) }
             return l
         }
     }

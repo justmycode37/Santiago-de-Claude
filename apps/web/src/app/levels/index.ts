@@ -1,5 +1,6 @@
 // The levels of the station the map is near: which there are, which one it shows, and whether somebody chose that; after the iPhone's MapLevels.swift and LevelsMapLayer.swift.
 // Loaded once the map comes near enough to the ground for it to matter (places.ts); a station's model only at that station. See docs/station-levels-web.md.
+import { rulesUrl } from '../../rules.ts';
 import { announce } from '../../announce.ts';
 import { lengthKm } from '../../geo.ts';
 import { hasSolid, readySolid } from '../../station3d.ts';
@@ -97,7 +98,7 @@ function sceneFrom(key: string, urls: string[]): Promise<Scene | null> {
   }
   return new Promise((done, failed) => {
     waiting.set(++asked, { key, done, failed });
-    worker!.postMessage({ id: asked, key, urls } satisfies LevelsAsk);
+    worker!.postMessage({ id: asked, key, urls, rules: rulesUrl() } satisfies LevelsAsk);
   });
 }
 async function bring(key: string) {

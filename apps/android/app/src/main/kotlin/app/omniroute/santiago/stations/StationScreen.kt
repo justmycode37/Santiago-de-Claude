@@ -324,8 +324,13 @@ fun StationScreen(
         val r = state.route
         val hadScene = state.scene != null
         state.scene =
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                StationGeometry.build(l.solid, l.model, palette, state.buildings, r)
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    StationGeometry.build(l.solid, l.model, palette, state.buildings, r)
+                }
+            } catch (_: StationGeometryUnavailable) {
+                state.loadError = "The 3D view could not be loaded."
+                return@LaunchedEffect
             }
         if (!hadScene && r == null) state.frameTick++
     }

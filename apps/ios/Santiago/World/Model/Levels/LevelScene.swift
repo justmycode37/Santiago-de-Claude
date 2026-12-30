@@ -94,7 +94,7 @@ nonisolated struct LevelScene: Sendable {
 
     /// The level of a platform: "41", "41/42", "7 AB".
     func platform(_ label: String) -> Double? {
-        platforms[label] ?? platforms[String(label.prefix { $0.isNumber })]
+        platforms[label] ?? platforms[StationRouter.platformKey(label)]
     }
     /// The level a ride is boarded or left at. A train's is that of its platform; is that not known, the one its walk has there, or that of all its trains. Any other's is that of the stop nearest to it, if one of its
     /// kind is there: on a bridge over the platforms, or the street in front of the doors. (They have a "1" and a "2" as well.)

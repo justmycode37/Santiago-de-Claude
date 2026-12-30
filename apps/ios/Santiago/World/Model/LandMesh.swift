@@ -49,108 +49,54 @@ nonisolated struct LandMesh: Sendable {
     /// The points that are a quay's (`LandCut`), by their numbers, in order: those of its face, and the level land and water beside that. A tile without a quay has none, and nothing of them on the disk.
     var quays: [UInt32] = []
 
-    init(_ mesh: QuantizedMesh, _ key: TileKey) {
-        let n = mesh.u.count, rect = LandGrid.rect(key)
-        let count = Double(1 << Int(key.level)), south = Double(key.y) / count * 180 - 90,
-            west = Double(key.x) / count * 180 - 180, degrees = 180 / count
-        let low = mesh.low, range = max(0.01, mesh.high - mesh.low)
-        // The points' rows are even in degrees; on the map they are not. (Exact at 65 rows, between them the curve through three.)
-        let steps = 64
-        let rows = (0 ... steps)
-            .map {
-                (LocalFrame.y(south + degrees * Double($0) / Double(steps)) - rect.north) / rect
-                    .height * Double(Self.full)
-            }
-        // The earth's axes, east and north. (One pair is enough for a tile, but at the coarsest levels.)
-        func axes(_ lon: Double, _ lat: Double) -> (SIMD3<Float>, SIMD3<Float>) {
-            let (o, a) = (lon * .pi / 180, lat * .pi / 180)
-            return (
-                SIMD3(Float(-sin(o)), Float(cos(o)), 0),
-                SIMD3(Float(-sin(a) * cos(o)), Float(-sin(a) * sin(o)), Float(cos(a)))
-            )
-        }
-        let middle = axes(west + degrees / 2, south + degrees / 2)
-        var points: [Point] = []
-        points.reserveCapacity(n + 1024)
-        let ups = mesh.normals
-        for i in 0 ..< n {
-            let t = Double(mesh.v[i]) / Double(Self.full) * Double(steps), k = min(Int(t), steps - 1), f = t - Double(k)
-            let bend = k + 2 <= steps ? (rows[k + 2] - 2 * rows[k + 1] + rows[k]) / 2 :
-                (rows[k + 1] - 2 * rows[k] + rows[k - 1]) / 2
-            let y = rows[k] + (rows[k + 1] - rows[k]) * f + bend * f * (f - 1)
-            var lean = SIMD2<Float>.zero
-            if !ups.isEmpty {
-                let (e, o) = key.level > 8 ? middle : axes(
-                    west + degrees * Double(mesh.u[i]) / 32767,
-                    south + degrees * Double(mesh.v[i]) / 32767
-                )
-                lean = SIMD2(simd_dot(ups[i], e), simd_dot(ups[i], o))
-            }
-            points.append(Point(
-                x: mesh.u[i],
-                y: UInt16(max(0, min(32767, y.rounded()))),
-                h: UInt16((Float(mesh.h[i]) / 32767 * 65535).rounded()),
-                lean: Point.lean(lean)
-            ))
-        }
-
-        if !ups.isEmpty, key.level >= 10 {
-            let metre = LocalFrame(CLLocationCoordinate2D(latitude: south + degrees / 2, longitude: west + degrees / 2))
-                .metre
-            Self.calm(&points, mesh.triangles, range: range, wide: rect.width / metre, tall: rect.height / metre)
-        }
-
-        self.init(low: low, range: range, points, mesh.triangles)
+    /// Decode, project, classify the relief, group by visible part and build the skirt in one pass through Rust.
+    init(_ data: Data, _ key: TileKey) throws {
+        var batch = SceneBatch(17)
+        batch.add(UInt32(0))
+        batch.add(key.level)
+        batch.add(key.x)
+        batch.add(key.y)
+        batch.append(data)
+        try self.init(&batch)
     }
 
-    /// Of the surface's points and triangles: sorts them into parts and hangs the skirt round it.
-    init(low: Float, range: Float, _ points: [Point], _ corners: [UInt32]) {
-        // Each triangle goes to the part its middle is in, the parts one after the other.
-        let t = corners.count / 3, cell = 3 * 32768 / Self.side
-        var home = [UInt8](repeating: 0, count: t), sizes = [Int](repeating: 0, count: 16)
-        for i in 0 ..< t {
-            let (a, b, c) = (
-                points[Int(corners[i * 3])],
-                points[Int(corners[i * 3 + 1])],
-                points[Int(corners[i * 3 + 2])]
-            )
-            let p = (Int(a.y) + Int(b.y) + Int(c.y)) / cell * Self.side + (Int(a.x) + Int(b.x) + Int(c.x)) / cell
-            home[i] = UInt8(p)
-            sizes[p] += 1
-        }
-        var at = [Int](repeating: 0, count: 16), parts = [Part](repeating: Part(), count: 17)
-        for p in 0 ..< 16 { at[p] = p == 0 ? 0 : at[p - 1] + sizes[p - 1]; parts[p] = Part(
-            first: UInt32(at[p] * 3),
-            count: UInt32(sizes[p] * 3),
-            west: 32767,
-            north: 32767,
-            east: 0,
-            south: 0,
-            low: .infinity,
-            high: -.infinity
-        ) }
-        var triangles = [UInt32](repeating: 0, count: t * 3)
-        let toMetres = range / 65535
-        for i in 0 ..< t {
-            let p = Int(home[i]), o = at[p] * 3
-            at[p] += 1
-            for k in 0 ..< 3 {
-                let v = corners[i * 3 + k], q = points[Int(v)], h = low + Float(q.h) * toMetres
-                triangles[o + k] = v
-                parts[p].west = min(parts[p].west, Float(q.x)); parts[p].east = max(parts[p].east, Float(q.x))
-                parts[p].north = min(parts[p].north, Float(q.y)); parts[p].south = max(parts[p].south, Float(q.y))
-                parts[p].low = min(parts[p].low, h); parts[p].high = max(parts[p].high, h)
-            }
-        }
-        self.init(low: low, range: range, points, triangles, parts: parts)
+    init(_ mesh: QuantizedMesh, _ key: TileKey) throws {
+        try self.init(mesh.source, key)
     }
 
-    /// Of a surface that is sorted: hangs the skirt round it. Behind the triangles of the parts may be others, which are not drawn.
-    /// - Parameters:
-    ///   - parts: 17; the last, the skirt, is set here
-    ///   - tubes: x and y as of the points: over them the skirt ends at their ceiling, or it would be a wall across a tunnel that goes on in the next tile
-    ///   - lid: `lids`, with points of its own
-    ///   - quays: which of the surface's points are a quay's, in order
+    private init(_ batch: inout SceneBatch) throws {
+        guard batch.prepare() else { throw QuantizedMesh.Failure.damaged }
+        low = batch.read()
+        range = batch.read()
+        let n = Int(batch.read() as UInt32)
+        let count = Int(batch.read() as UInt32)
+        let shores = Int(batch.read() as UInt32)
+        parts = batch.array(17)
+        points = batch.array(n)
+        triangles = batch.array(count)
+        quays = batch.array(shores)
+    }
+
+    private static func surface(
+        _ mode: UInt32, _ low: Float, _ range: Float, _ points: [Point], _ corners: [UInt32]
+    ) -> SceneBatch {
+        var batch = SceneBatch(17)
+        batch.add(mode)
+        batch.add(low)
+        batch.add(range)
+        batch.add(UInt32(points.count))
+        batch.append(points)
+        batch.add(UInt32(corners.count))
+        batch.append(corners)
+        return batch
+    }
+
+    init(low: Float, range: Float, _ points: [Point], _ corners: [UInt32]) throws {
+        var batch = Self.surface(1, low, range, points, corners)
+        try self.init(&batch)
+    }
+
+    /// A cut surface has its own draw order, tunnel ceilings, hidden lids and quays.
     init(
         low: Float,
         range: Float,
@@ -160,425 +106,43 @@ nonisolated struct LandMesh: Sendable {
         tubes: [LandTube] = [],
         lid: (points: [Point], triangles: [UInt32]) = ([], []),
         quays some: [UInt32] = []
-    ) {
-        var points = surface, triangles = sorted, parts = own, lines = [[Int]](repeating: [], count: 4), quays = some
-        let isQuay = Set(some)
-        surface.withUnsafeBufferPointer { p in
-            var i = 0
-            while i < p.count {
-                let (x, y) = (p[i].x, p[i].y)
-                if y == 0 { lines[0].append(i) } else if y == 32767 { lines[1].append(i) }
-                if x == 0 { lines[2].append(i) } else if x == 32767 { lines[3].append(i) }
-                i += 1
-            }
+    ) throws {
+        var batch = Self.surface(2, low, range, surface, sorted)
+        batch.append(Array(own.prefix(16)))
+        batch.add(UInt32(some.count))
+        batch.append(some)
+        batch.add(UInt32(tubes.count))
+        for tube in tubes {
+            batch.add(tube.top)
+            batch.add(tube.from)
+            batch.add(tube.slope)
+            batch.add(UInt32(tube.ring.count))
+            batch.append(tube.ring)
         }
-        // The skirt: the points of each edge once more, hanging (how deep, the frame says), and two triangles between two of them.
-        let first = triangles.count
-        for edge in 0 ..< 4 {
-            let line = lines[edge].sorted { edge < 2 ? points[$0].x < points[$1].x : points[$0].y < points[$1].y }
-            guard line.count > 1 else { continue }
-            let from = points.count
-            for i in line {
-                var p = points[i]
-                p.x |= Self.hang
-                if !isQuay.isEmpty, isQuay.contains(UInt32(i)) { quays.append(UInt32(points.count)) }
-                points.append(p)
-            }
-            let gaps = Self.gaps(tubes, edge)
-            for i in 0 ..< line.count - 1 {
-                let (a, b, c, d) = (UInt32(line[i]), UInt32(line[i + 1]), UInt32(from + i), UInt32(from + i + 1))
-                if !gaps.isEmpty {
-                    let (p, q) = (points[line[i]], points[line[i + 1]]), u = Double(edge < 2 ? p.x : p.y),
-                        v = Double(edge < 2 ? q.x : q.y), here = gaps.filter { $0.from < v && $0.to > u }
-                    if !here.isEmpty {
-                        // In pieces, over the tubes and beside them, each with points of its own: always one of the edge, and then what hangs from that.
-                        let ends = ([u, v] + here.flatMap { [$0.from, $0.to] }.filter { $0 > u && $0 < v }).sorted()
-                        for (s, t) in zip(ends, ends.dropFirst()) where t - s >= 1 {
-                            let over = here.filter { $0.from < (s + t) / 2 && $0.to > (s + t) / 2 }
-                            func ceiling(_ at: Double) -> Double? {
-                                over
-                                    .map { ($0.top(at) - Double(low)) / Double(range) * 65535 }.max()
-                            }
-                            // (where the land goes up through the ceiling, at the step behind a front, it hangs from there on only: from the step's foot on it was a strip across the opening)
-                            var some = [s, t]
-                            if let a = ceiling(s), let b = ceiling(t), case let (c, d) = (
-                                Double(p.h) + (Double(q.h) - Double(p.h)) * (s - u) / (v - u) - a,
-                                Double(p.h) + (Double(q.h) - Double(p.h)) * (t - u) / (v - u) - b
-                            ), c * d < 0 {
-                                some.insert(s + (t - s) * c / (c - d), at: 1)
-                            }
-                            for (s, t) in zip(some, some.dropFirst()) {
-                                let n = UInt32(points.count)
-                                for at in [s, t] {
-                                    let m = Self.between(p, q, (at - u) / (v - u))
-                                    points.append(m)
-                                    guard let top = ceiling(at) else { points.append(Point(
-                                        x: m.x | Self.hang,
-                                        y: m.y,
-                                        h: m.h,
-                                        lean: m.lean
-                                    )); continue }
-                                    points.append(Point(
-                                        x: m.x,
-                                        y: m.y,
-                                        h: UInt16(max(0, min(Double(m.h), top.rounded()))),
-                                        lean: m.lean
-                                    ))
-                                }
-                                triangles += [n, n + 1, n + 2, n + 2, n + 1, n + 3]
-                            }
-                        }
-                        continue
-                    }
-                }
-                triangles += [a, c, b, b, c, d]
-            }
-        }
-        parts[16] = Part(
-            first: UInt32(first),
-            count: UInt32(triangles.count - first),
-            west: 0,
-            north: 0,
-            east: Self.full,
-            south: Self.full,
-            low: low,
-            high: low + range
-        )
-        let own = UInt32(points.count)
-        points += lid.points
-        triangles += lid.triangles.map { $0 + own }
-        (self.low, self.range, self.points, self.triangles, self.parts, self.quays) = (
-            low,
-            range,
-            points,
-            triangles,
-            parts,
-            quays
-        )
-    }
-    /// Where a tube lies under an edge of the tile: from where to where along that, and how high its ceiling is there.
-    private struct Gap {
-        var from: Double, to: Double, tops: (Double, Double)
-        func top(_ at: Double) -> Double {
-            tops.0 + (tops.1 - tops.0) * (at - from) / max(1e-9, to - from)
-        }
-    }
-    /// Those of an edge (north, south, west, east).
-    private static func gaps(_ tubes: [LandTube], _ edge: Int) -> [Gap] {
-        let at = edge % 2 == 0 ? 0 : Double(full), (along, across) = edge < 2 ? (0, 1) : (1, 0)
-        func place(_ v: Double) -> SIMD2<Double> {
-            edge < 2 ? SIMD2(v, at) : SIMD2(at, v)
-        }
-        return tubes.flatMap { tube -> [Gap] in
-            let ring = tube.ring, hits = ring.indices.compactMap { i -> Double? in
-                let a = ring[i], b = ring[(i + 1) % ring.count]
-                return (a[across] > at) == (b[across] > at) ? nil : a[along] + (b[along] - a[along]) * (
-                    at - a[across]
-                ) /
-                    (b[across] - a[across])
-            }.sorted()
-            // (a ring with a corner that is nowhere hangs over no edge)
-            return hits.allSatisfy(\.isFinite) ? stride(from: 0, to: hits.count - 1, by: 2).map { Gap(
-                from: hits[$0],
-                to: hits[$0 + 1],
-                tops: (tube.top(at: place(hits[$0])), tube.top(at: place(hits[$0 + 1])))
-            ) } : []
-        }.filter { $0.tops.0.isFinite && $0.tops.1.isFinite }
-    }
-    private static func between(_ p: Point, _ q: Point, _ t: Double) -> Point {
-        func mix(_ a: Double, _ b: Double) -> Double {
-            (a + (b - a) * t).rounded()
-        }
-        return Point(
-            x: UInt16(mix(Double(p.x), Double(q.x))),
-            y: UInt16(mix(Double(p.y), Double(q.y))),
-            h: UInt16(mix(Double(p.h), Double(q.h))),
-            lean: Point.lean(
-                (SIMD2<Float>(p.lean) + (SIMD2<Float>(q.lean) - SIMD2<Float>(p.lean)) * Float(t)) / 127,
-                wall: Int(mix(Double(p.wall), Double(q.wall)))
-            )
-        )
+        batch.add(UInt32(lid.points.count))
+        batch.append(lid.points)
+        batch.add(UInt32(lid.triangles.count))
+        batch.append(lid.triangles)
+        try self.init(&batch)
     }
 
-    /// The ways up on walls, evened out. There swisstopo's points stand in a zigzag of the wall's upper and its lower edge, and each looks another way: drawn so, a cliff
-    /// is a comb. So where the land is steeper than 50° the way up is that of its heights, smoothed over some 8 m. Less steep land takes a good half of it near by, so that
-    /// ridges and edges are rounded by the light and slopes are quiet. Short, low slopes in otherwise even land (quays, ramps, dams of up to some 5 m) have next to no light of
-    /// their own: they are a few rough triangles, and drew bright streaks along every river in a town. The shape stays as it is. Points at the tile's edge go by those along that edge alone (`Walls.even`), which the neighbour has too.
-    ///
-    /// Near by it also says what is a wall (`Point.wall`): there the ground's picture, which is from above, is not drawn. That is land with more height within 2.5 m to each side than the slope round it gives, from 1.6 m on. The upper edge is
-    /// none of it, or the street there would have the zigzag that edge has in swisstopo's mesh.
     static func calm(_ points: inout [Point], _ triangles: [UInt32], range: Float, wide: Double, tall: Double) {
-        let side = 96, n = side + 1, isNear = max(wide, tall) / Double(side) < 7
-        guard Double(range) > (isNear ? 1.5 : min(wide, tall) / 40) else { return }
-        let step = full / Float(side), scale = range / 65535
-        // The heights on an even grid…
-        var field = [Float](repeating: .nan, count: n * n)
-        field.withUnsafeMutableBufferPointer { f in points.withUnsafeBufferPointer { p in
-            for t in stride(from: 0, to: triangles.count - 2, by: 3) {
-                let (a, b, c) = (p[Int(triangles[t])], p[Int(triangles[t + 1])], p[Int(triangles[t + 2])])
-                let (ax, ay, bx, by, cx, cy) = (
-                    Float(a.x) / step,
-                    Float(a.y) / step,
-                    Float(b.x) / step,
-                    Float(b.y) / step,
-                    Float(c.x) / step,
-                    Float(c.y) / step
-                )
-                let area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
-                guard abs(area) > 1e-9 else { continue }
-                let x0 = Int(min(ax, bx, cx).rounded(.up)), x1 = Int(max(ax, bx, cx).rounded(.down)), y0 = Int(min(
-                    ay,
-                    by,
-                    cy
-                ).rounded(.up)), y1 = Int(max(ay, by, cy).rounded(.down))
-                guard x0 <= x1, y0 <= y1 else { continue }
-                for y in y0 ... y1 { for x in x0 ... x1 {
-                    let (u, v) = (Float(x), Float(y))
-                    let j = ((u - ax) * (cy - ay) - (cx - ax) * (v - ay)) / area,
-                        k = ((bx - ax) * (v - ay) - (u - ax) * (by - ay)) / area
-                    if j >= -1e-3, k >= -1e-3,
-                       j + k <=
-                       1.002 { f[y * n + x] = (Float(a.h) * (1 - j - k) + Float(b.h) * j + Float(c.h) * k) * scale }
-                } }
-            }
-        } }
-        for i in 1 ..< n * n where field[i].isNaN { field[i] = field[i - 1] }
-        guard !field[0].isNaN else { return }
-        let heights = isNear ? field : []
-        // …smoothed, twice each way…
-        let (dx, dy) = (Float(wide) / Float(side), Float(tall) / Float(side))
-        func smooth(_ field: inout [Float], _ stride: Int, _ across: Int, _ cell: Float, _ metres: Float) {
-            let reach = max(1, min(8, Int((metres / cell).rounded())))
-            var line = [Float](repeating: 0, count: n)
-            for l in 0 ..< n { for _ in 0 ..< 2 {
-                for i in 0 ..< n {
-                    var sum: Float = 0
-                    for d in -reach ... reach { sum += field[l * across + max(0, min(n - 1, i + d)) * stride] }
-                    line[i] = sum / Float(2 * reach + 1)
-                }
-                for i in 0 ..< n { field[l * across + i * stride] = line[i] }
-            } }
-        }
-        // (near by also how high the land is within some 25 m of a place, and its lie there without what is small)
-        var height = [Float](), even = [Float]()
-        if isNear {
-            var (low, high) = (field, field)
-            func spread(_ stride: Int, _ across: Int, _ cell: Float) {
-                let reach = max(1, min(16, Int((25 / cell).rounded())))
-                var (a, b) = ([Float](repeating: 0, count: n), [Float](repeating: 0, count: n))
-                for l in 0 ..< n {
-                    for i in 0 ..< n {
-                        var (x, y) = (Float.infinity, -Float.infinity)
-                        for j in Swift.stride(from: max(0, i - reach), through: min(n - 1, i + reach), by: 2) { x = min(
-                            x,
-                            low[l * across + j * stride]
-                        ); y = max(y, high[l * across + j * stride]) }
-                        (a[i], b[i]) = (x, y)
-                    }
-                    for i in 0 ..< n { low[l * across + i * stride] = a[i]; high[l * across + i * stride] = b[i] }
-                }
-            }
-            spread(1, n, dx)
-            spread(n, 1, dy)
-            height = zip(low, high).map { $1 - $0 }
-        }
-        smooth(&field, 1, n, dx, 6)
-        smooth(&field, n, 1, dy, 6)
-        if isNear {
-            even = field
-            smooth(&even, 1, n, dx, 20)
-            smooth(&even, n, 1, dy, 20)
-        }
-        // (from afar a cell is a whole flank: there the relief stays as crisp as it was measured)
-        let soft = 0.6 * max(0, min(1, (12 - max(dx, dy)) / 8))
-        // …and how they lean there.
-        func slope(_ field: [Float], _ x: Int, _ y: Int) -> SIMD2<Float> {
-            let (w, e, o, s) = (max(0, x - 1), min(side, x + 1), max(0, y - 1), min(side, y + 1))
-            return SIMD2(
-                (field[y * n + e] - field[y * n + w]) / (Float(e - w) * dx),
-                (field[o * n + x] - field[s * n + x]) / (Float(s - o) * dy)
-            )
-        }
-        // (for walls also the land smoothed over some 2 m, and how far round a place they are looked for)
-        let hasWalls = isNear && height.contains { $0 > Walls.from }, round = max(2.5, dx, dy)
-        var crisp = hasWalls ? heights : []
-        if hasWalls { smooth(&crisp, 1, n, dx, 1); smooth(&crisp, n, 1, dy, 1) }
-        /// Of a place in cells, as high as that, with the slope round it, and its own.
-        func wall(_ u: Float, _ v: Float, _ own: Float, _ g: SIMD2<Float>, _ steep: Float) -> Int {
-            var (low, high) = (own, own)
-            for y in max(0, Int((v - round / dy).rounded(.up))) ... min(side, Int(v + round / dy)) {
-                let away = (Float(y) - v) * dy, wide = max(0, round * round - away * away).squareRoot() / dx,
-                    from = max(
-                        0,
-                        Int((u - wide).rounded(.up))
-                    ), to = min(side, Int(u + wide))
-                if from <=
-                    to { for x in from ... to { let h = heights[y * n + x]; low = min(low, h); high = max(high, h) } }
-            }
-            return Walls.share(high - low, given: 2 * round * min(3, simd_length(g)), below: high - own, steep: steep)
-        }
-        for i in points.indices where points[i].x > 0 && points[i].x < 32767 && points[i].y > 0 && points[i].y < 32767 {
-            let (u, v) = (Float(points[i].x) / step, Float(points[i].y) / step), x = min(side - 1, Int(u)), y = min(
-                side - 1,
-                Int(v)
-            ), (fx, fy) = (u - Float(x), v - Float(y))
-            func lie(_ f: [Float]) -> SIMD2<Float> {
-                (slope(f, x, y) * (1 - fx) + slope(f, x + 1, y) * fx) * (1 - fy) +
-                    (slope(
-                        f,
-                        x,
-                        y + 1
-                    ) * (1 - fx) + slope(f, x + 1, y + 1) * fx) * fy
-            }
-            var g = lie(field), way = SIMD2<Float>(points[i].lean) / 127, part = 0
-            if hasWalls, height[y * n + x] > Walls.from, case let steep = simd_length(lie(crisp)),
-               steep > Walls.steep
-            { part = wall(
-                u,
-                v,
-                Float(points[i].h) * scale,
-                g,
-                steep
-            ) }
-            if isNear {
-                let k = max(0, min(1, (10 - height[y * n + x]) / 5))
-                if k > 0 {
-                    g += (lie(even) - g) * k
-                    way = way * (1 - k) - g / (1 + simd_length_squared(g)).squareRoot() * k
-                }
-            }
-            let up = 1 / (1 + simd_length_squared(g)).squareRoot(), t = max(0, min(1, (0.643 - up) / 0.18)), s = max(
-                0,
-                min(1, (0.998 - up) / 0.03)
-            ), much = max(t * t * (3 - 2 * t), soft * s)
-            if much > 0 { way = way * (1 - much) - g * up * much }
-            let l = simd_length(way)
-            points[i].lean = Point.lean(l > 1 ? way / l : way, wall: part)
-        }
-        guard isNear else { return }
-        // The points at the tile's edges go by the heights along that edge alone, which the neighbour has too; and what lies in a corner, in four tiles, is no wall.
-        for edge in 0 ..< 4 {
-            let line = points.indices
-                .filter { edge < 2 ? points[$0].y == (edge == 0 ? 0 : 32767) : points[$0].x == (edge == 2 ? 0 : 32767) }
-                .map { (
-                    i: $0,
-                    at: Float(edge < 2 ? points[$0].x : points[$0].y) / full,
-                    height: Float(points[$0].h) * scale
-                ) }.sorted { $0.at < $1.at }
-            let long = Float(edge < 2 ? wide : tall), ways = Walls.even(
-                line.map { ($0.at, SIMD2<Float>(points[$0.i].lean) / 127) },
-                long
-            )
-            for ((p, wall), way) in zip(zip(line, Walls.along(line.map { ($0.at, $0.height) }, long)), ways)
-                where p.at > 0 && p.at < 1
-            { points[p.i].lean = Point.lean(
-                way,
-                wall: wall
-            ) }
-        }
+        var batch = surface(3, 0, range, points, triangles)
+        batch.add(wide)
+        batch.add(tall)
+        if batch.prepare() { points = batch.array(points.count) }
     }
 
-    /// How much of a wall a place is a part of, by the land round it.
     nonisolated enum Walls {
-        /// Metres a wall is higher than the slope it stands in, at least; and from where on it is one in full.
-        static let from: Float = 1.6, full: Float = 3
-        /// Metres down for each metre at least (32°).
-        static let steep: Float = 0.62
-
-        static func ease(_ a: Float, _ b: Float, _ x: Float) -> Float {
-            let t = max(
-                0,
-                min(1, (x - a) / (b - a))
-            ); return t * t * (3 - 2 * t)
-        }
-
-        /// - Parameters:
-        ///   - drop: metres from the lowest to the highest place within 2.5 m
-        ///   - given: how many of them the slope round it gives anyway (of a cliff not all, or it would be none)
-        ///   - below: how far the place itself is below the highest: the upper edge is no part of the wall
-        ///   - steep: metres down for each metre there, over some 2 m
-        /// - Returns: thirds
-        static func share(_ drop: Float, given: Float, below: Float, steep: Float) -> Int {
-            drop <= from ? 0 : Int((ease(from, full, drop - given) * ease(0.05, 0.25, below / drop) * (1 - ease(
-                0.55,
-                0.85,
-                1 / (1 + steep * steep).squareRoot()
-            )) * 3).rounded())
-        }
-
-        /// The ways up along one edge of a tile, `long` metres, in order. On a cliff each goes by those within 6 m of it, the nearer the more: a single ledge between two rocks was a light notch there, one above the other as if the
-        /// rock had a crack from tile to tile, while beside the edge all is even. What is less steep than 50° there keeps its own.
         static func even(_ line: [(at: Float, way: SIMD2<Float>)], _ long: Float) -> [SIMD2<Float>] {
-            let reach = 6 / max(1, long)
-            var first = 0
-            return line.indices.map { i in
-                while line[i].at - line[first].at > reach { first += 1 }
-                var sum = SIMD2<Float>.zero, all: Float = 0, j = first
-                while j < line.count, line[j].at - line[i].at < reach {
-                    // (each stands for the stretch to half way to the next ones, however close they are)
-                    let share = (1 - abs(line[j].at - line[i].at) / reach) *
-                        (line[min(line.count - 1, j + 1)].at - line[max(
-                            0,
-                            j - 1
-                        )].at)
-                    sum += line[j].way * share
-                    all += share
-                    j += 1
-                }
-                guard all > 0 else { return line[i].way }
-                let way = sum / all, up = max(0, 1 - simd_length_squared(way)).squareRoot(), t = max(
-                    0,
-                    min(1, (0.643 - up) / 0.18)
-                )
-                return line[i].way + (way - line[i].way) * (t * t * (3 - 2 * t))
+            var batch = SceneBatch(17)
+            batch.add(UInt32(4))
+            batch.add(long)
+            for p in line {
+                batch.add(p.at)
+                batch.add(p.way)
             }
-        }
-
-        /// How much of a wall the places along one edge of a tile are, `long` metres, in order.
-        static func along(_ line: [(at: Float, height: Float)], _ long: Float) -> [Int] {
-            let none = [Int](repeating: 0, count: line.count), count = 192, step = long / Float(count)
-            guard line.count > 1, let low = line.map(\.height).min(), let high = line.map(\.height).max(),
-                  high - low > from else { return none }
-            var even: [Float] = [], k = 0
-            for i in 0 ... count {
-                let t = Float(i) / Float(count)
-                while k < line.count - 2, line[k + 1].at < t { k += 1 }
-                let (a, b) = (line[k], line[k + 1])
-                even.append(a.height + (b.height - a.height) * max(0, min(1, (t - a.at) / max(1e-9, b.at - a.at))))
-            }
-            func window(_ i: Int, _ reach: Int) -> ClosedRange<Int> {
-                max(0, i - reach) ... min(count, i + reach)
-            }
-            func cells(_ metres: Float) -> Int {
-                max(1, Int((metres / step).rounded()))
-            }
-            /// Metres up for each metre, of the heights smoothed over so many to each side.
-            func slope(_ i: Int, _ reach: Int) -> Float {
-                func mean(_ i: Int) -> Float {
-                    var sum: Float = 0; for j in i - reach ... i + reach
-                    { sum += even[max(
-                        0,
-                        min(count, j)
-                    )] }; return sum / Float(2 * reach + 1)
-                }
-                let (a, b) = (max(0, i - 1), min(count, i + 1))
-                return (mean(b) - mean(a)) / (Float(b - a) * step)
-            }
-            let reach = cells(2.5)
-            return line.map { p in
-                let t = max(0, min(1, p.at)) * Float(count), i = min(count - 1, Int(t)), f = t - Float(i)
-                func between(_ v: (Int) -> Float) -> Float {
-                    v(i) * (1 - f) + v(i + 1) * f
-                }
-                let top = between { even[window($0, reach)].max()! },
-                    drop = top - between { even[window($0, reach)].min()! }
-                return share(
-                    drop,
-                    given: 2 * Float(reach) * step * min(3, abs(between { slope($0, cells(6)) })),
-                    below: top - p.height,
-                    steep: abs(between { slope($0, cells(1)) })
-                )
-            }
+            return batch.prepare() ? batch.array(line.count) : []
         }
     }
 
@@ -695,34 +259,19 @@ nonisolated final class LandSheet: Sendable {
 
     /// The grid of some of a tile's triangles; nil: it would have too many entries.
     private static func net(_ blob: TileBlob, _ short: Bool, _ some: Range<Int>) -> Net? {
-        let side = max(4, min(64, Int(Double(some.count).squareRoot() / 3)))
-        var entries = 0
-        func each(isFirst: Bool = false, _ body: (Int, Int) -> Void) {
-            blob.read(2, as: LandMesh.Point.self) { p in
-                Self.read(blob, short) { corner in
-                    for i in some {
-                        let (a, b, c) = (p[corner(i * 3)], p[corner(i * 3 + 1)], p[corner(i * 3 + 2)])
-                        let x0 = (Int(min(a.x, b.x, c.x)) * side) >> 15, x1 = (Int(max(a.x, b.x, c.x)) * side) >> 15
-                        let y0 = (Int(min(a.y, b.y, c.y)) * side) >> 15, y1 = (Int(max(a.y, b.y, c.y)) * side) >> 15
-                        if isFirst {
-                            entries += (x1 - x0 + 1) * (y1 - y0 + 1)
-                            if entries > Self.most { return }
-                        }
-                        for y in min(y0, side - 1) ... min(y1, side - 1) { for x in min(x0, side - 1) ... min(
-                            x1,
-                            side - 1
-                        ) { body(y * side + x, i) } }
-                    }
-                }
-            }
+        var batch = SceneBatch(4)
+        batch.add(UInt32(blob.size(2) / MemoryLayout<LandMesh.Point>.stride))
+        batch.add(UInt32(some.lowerBound))
+        batch.add(UInt32(some.count))
+        batch.add(UInt32(short ? 1 : 0))
+        blob.read(2, as: LandMesh.Point.self) { batch.append($0) }
+        let bytes = short ? 6 : 12
+        blob.read(3, as: UInt8.self) {
+            batch.append(UnsafeBufferPointer(rebasing: $0[(some.lowerBound * bytes) ..< (some.upperBound * bytes)]))
         }
-        var starts = [UInt32](repeating: 0, count: side * side + 1)
-        each(isFirst: true) { s, _ in starts[s + 1] += 1 }
-        guard entries <= Self.most else { return nil }
-        for i in 0 ..< side * side { starts[i + 1] += starts[i] }
-        var at = starts, touching = [UInt32](repeating: 0, count: Int(starts[side * side]))
-        each { s, i in touching[Int(at[s])] = UInt32(i); at[s] += 1 }
-        return Net(squares: side, starts: starts, touching: touching)
+        guard batch.prepare() else { return nil }
+        let side = Int(batch.read() as UInt32), count = Int(batch.read() as UInt32)
+        return Net(squares: side, starts: batch.array(side * side + 1), touching: batch.array(count))
     }
 
     /// Bytes of its own, beside the file's: the grids'.

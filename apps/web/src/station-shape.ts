@@ -13,24 +13,48 @@ interface Beside {
   onmessageerror: (() => void) | null;
 }
 declare const Worker: (new (url: URL) => Beside) | undefined;
-/** `segs`: of which of the route's segments each piece of the line is. */
+/** Each drawing piece names its graph segment. Each graph point names its drawing point. */
 export interface StationShape {
   pts: XYL[];
   segs: number[];
+  starts: number[];
+  dists: number[];
 }
-/** What one can walk on, and what stands in the way: from the drawn station, so that a way lies on the floors one sees. */
-export const floorOf = (s: StationSolid): StationFloor => ({
+
+/** Send just the geometry. Rust selects barriers and matches track heights to levels. */
+export const walkSolid = (s: StationSolid) => ({
+  levels: s.levels.map(({ id, z }) => ({ id, z })),
   slabs: s.slabs.map(({ level, rings }) => ({ level, rings })),
-  blocks: [...s.rooms, ...(s.av?.pillars ?? [])].map(({ level, ring }) => ({ level, ring })),
-  walls: [...s.walls.filter((w) => w.kind === 'wall' || w.kind === 'rail'), ...(s.av?.walls ?? [])].map(
-    ({ level, line }) => ({ level, line }),
-  ),
-  // (rails in a square; those of a platform lie in their bed, where no floor is)
-  tracks: s.tracks.flatMap((t) => {
-    const on = s.levels.find((l) => Math.abs(l.z - t.z) < 0.3);
-    return on ? [{ level: on.id, line: t.line }] : [];
-  }),
+  rooms: s.rooms.map(({ level, ring }) => ({ level, ring })),
+  walls: s.walls.map(({ level, line, kind }) => ({ level, line, kind })),
+  tracks: s.tracks.map(({ z, line }) => ({ z, line })),
+  av: {
+    pillars: (s.av?.pillars ?? []).map(({ level, ring }) => ({ level, ring })),
+    walls: (s.av?.walls ?? []).map(({ level, line }) => ({ level, line })),
+  },
 });
+
+// Reject invalid worker replies before caching a drawing for subsequent routes.
+function validShape({ pts, segs, starts, dists }: StationShape, graph: number[]) {
+  return (
+    Array.isArray(pts) &&
+    Array.isArray(segs) &&
+    Array.isArray(starts) &&
+    Array.isArray(dists) &&
+    pts.length > 1 &&
+    pts.length === segs.length + 1 &&
+    pts.length === dists.length &&
+    pts.every((p) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite)) &&
+    Array.isArray(graph) &&
+    starts.length === graph.length &&
+    starts[0] === 0 &&
+    starts.at(-1) === segs.length &&
+    starts.every((k, i) => Number.isInteger(k) && (!i || k > starts[i - 1]) && dists[k] === graph[i]) &&
+    segs.every((s, k) => Number.isInteger(s) && starts[s] <= k && k < starts[s + 1]) &&
+    dists[0] === 0 &&
+    dists.every((d, i) => Number.isFinite(d) && (!i || d >= dists[i - 1]))
+  );
+}
 
 /** Nothing asked for so long (ms): the worker goes, and its memory with it. */
 const REST = 60_000;
@@ -74,7 +98,8 @@ export async function askShape(of: object, model: () => object, query: object): 
     // (it keeps the last four stations)
     if (a?.expired) a = await post({ station, query, load: model() });
     if (!a?.reply) sent.delete(station);
-    return (a?.reply as { route?: { shape?: StationShape } } | undefined)?.route?.shape ?? null;
+    const route = (a?.reply as { route?: { shape?: StationShape; dists: number[] } } | undefined)?.route;
+    return route?.shape && validShape(route.shape, route.dists) ? route.shape : null;
   } catch {
     return null;
   }

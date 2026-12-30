@@ -2,15 +2,15 @@
 //! connector independently, so overlapping openings never fill each other in.
 use super::*;
 use lyon_tessellation::{
-    BuffersBuilder, FillOptions, FillTessellator, FillVertex, VertexBuffers, math::point, path::Path,
+    math::point, path::Path, BuffersBuilder, FillOptions, FillTessellator, FillVertex, VertexBuffers,
 };
 
 /// Packed XY triples (counterclockwise) and oriented, clipped edges for vertical fascias.
 /// A contiguous float array keeps the JSON adapters from allocating a class per vertex.
 #[derive(Serialize, Default)]
 pub(super) struct Face {
-    pub(super) triangles: Vec<f32>,
-    pub(super) sides: Vec<f32>,
+    pub(super) triangles: Vec<f64>,
+    pub(super) sides: Vec<f64>,
 }
 
 struct Cut {
@@ -96,14 +96,19 @@ impl Face {
         let bbox = bounds(outer);
         let cuts = holes.iter().copied().map(Cut::new).filter(|c| c.touches(bbox)).collect::<Vec<_>>();
         let mut path = Path::builder();
+        let mut source = Vec::new();
         let mut face = Self::default();
         for (i, ring) in rings.iter().enumerate().filter(|(_, r)| r.len() >= 3) {
             let local = |p: Point| point(p[0] as f32, p[1] as f32);
-            path.begin(local(ring[0]));
+            source.extend_from_slice(ring);
+            let first = path.begin(local(ring[0]));
+            debug_assert_eq!(first.to_usize(), source.len() - ring.len());
             for &p in &ring[1..] {
                 path.line_to(local(p));
             }
             path.close();
+            // A closed Lyon subpath repeats its first endpoint before the next ring.
+            source.push(ring[0]);
             if !sides {
                 continue;
             }
@@ -117,7 +122,7 @@ impl Face {
                 for (s, t) in gaps.into_iter().chain([(1., 1.)]) {
                     if (s - start) * len(d) > 1e-5 {
                         for p in [add(a, d, start), add(a, d, s)] {
-                            face.sides.extend(p.map(|n| n as f32))
+                            face.sides.extend(p)
                         }
                     }
                     start = start.max(t);
@@ -126,11 +131,17 @@ impl Face {
         }
         let mut mesh: VertexBuffers<Point, u32> = VertexBuffers::new();
         let mut tess = FillTessellator::new();
-        let mut output = BuffersBuilder::new(&mut mesh, |v: FillVertex| [v.position().x as f64, v.position().y as f64]);
-        if tess.tessellate_path(&path.build(), &FillOptions::default(), &mut output).is_err() {
+        // Preserve measured coordinates exactly. Only an intersection introduced by the
+        // tessellator has no corresponding input point.
+        let mut output = BuffersBuilder::new(&mut mesh, |v: FillVertex| {
+            v.as_endpoint_id()
+                .map_or_else(|| [v.position().x as f64, v.position().y as f64], |id| source[id.to_usize()])
+        });
+        let path = path.build();
+        if tess.tessellate_with_ids(path.id_iter(), &path, None, &FillOptions::default(), &mut output).is_err() {
             return Self::default();
         }
-        for t in mesh.indices.chunks_exact(3) {
+        for t in mesh.indices.as_chunks::<3>().0 {
             let p = [mesh.vertices[t[0] as usize], mesh.vertices[t[1] as usize], mesh.vertices[t[2] as usize]];
             let box_ = bounds(&p);
             let mut relevant = cuts.iter().filter(|cut| cut.touches(box_)).peekable();
@@ -161,7 +172,7 @@ impl Face {
             return;
         }
         for p in if area > 0. { [a, b, c] } else { [a, c, b] } {
-            self.triangles.extend(p.map(|n| n as f32))
+            self.triangles.extend(p)
         }
     }
 }

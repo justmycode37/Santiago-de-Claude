@@ -1,3 +1,4 @@
+import { signMatches } from './station-identity.ts';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -23,7 +24,11 @@ import type { TrainCoach, TrainCrowd } from './train-formation.ts';
 import { lookIs13 } from './shell/look.ts';
 import { STATION_COLOURS, neutral, type StationColours } from './station3d-colours.ts';
 import { inRing, lineDist, segDist, SegmentGrid, segT } from './geom2d.ts';
-import { inSegBox, withDoors, type Crossing } from './station-walls.ts';
+import { stationArchitecture, stationPolygon, type StationFace } from './station-architecture.ts';
+import { loadRules } from './rules.ts';
+const inSegBox = (W: SegmentGrid, ax: number, ay: number, bx: number, by: number, fn: (i: number) => boolean | void) =>
+  W.inBox(Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by), fn);
+
 const {
   Box3,
   BoxGeometry,
@@ -36,7 +41,6 @@ const {
   CylinderGeometry,
   DirectionalLight,
   DoubleSide,
-  ExtrudeGeometry,
   Float32BufferAttribute,
   Fog,
   Frustum,
@@ -56,15 +60,12 @@ const {
   RingGeometry,
   Scene,
   ShaderMaterial,
-  Shape,
-  ShapeGeometry,
   SphereGeometry,
   Texture,
   Triangle,
   TubeGeometry,
   UniformsLib,
   UniformsUtils,
-  Vector2,
   Vector3,
   Vector4,
   WebGLRenderer,
@@ -263,12 +264,6 @@ interface Surfaces {
   ceilGlow: Tex;
   bed: Tex;
   shop: Record<ShopKind, { map: Tex; glow: Tex }>;
-}
-interface Holes {
-  holes: V4[];
-  r2: number[];
-  n: number;
-  box: V4;
 }
 interface SmoothWay {
   along: number[];
@@ -499,6 +494,7 @@ export async function open(opts: SolidOptions) {
     model0 = window.STATION3D?.[key],
     solid0 = window.STATION3D_SOLID?.[key];
   if (!model0 || !solid0) throw new Error('no model for ' + key);
+  const ask = await loadRules();
   const model = model0,
     solid = solid0,
     av = solid.av || null,
@@ -608,20 +604,6 @@ export async function open(opts: SolidOptions) {
             ' if (i >= uN) break; if (vCY > uSegY[i]) { vec2 a = uSeg[i].xy, ab = uSeg[i].zw - a, p = vWP.xz;' +
             ' if (length(p - a - ab * clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0)) < uSegR[i]) discard; } }',
         );
-  const holed = <M extends Mat>(mat: M, h: Holes): M =>
-    !h.n
-      ? mat
-      : patchShader(
-          mat,
-          'sx-holes',
-          { uHole: { value: h.holes }, uHoleR2: { value: h.r2 }, uHoleN: { value: h.n }, uHoleBox: { value: h.box } },
-          '',
-          'vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;',
-          ` uniform vec4 uHole[${HOLES}]; uniform float uHoleR2[${HOLES}]; uniform int uHoleN; uniform vec4 uHoleBox;`,
-          `vec2 p = vWP.xz;\nif (p.x > uHoleBox.x && p.y > uHoleBox.y && p.x < uHoleBox.z && p.y < uHoleBox.w) for (int i = 0; i < ${HOLES}; i++) {` +
-            ' if (i >= uHoleN) break; vec2 a = uHole[i].xy, ab = uHole[i].zw - a, d = p - a - ab * clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);' +
-            ' if (dot(d, d) < uHoleR2[i]) discard; }',
-        );
   const levelColour = (id: number, P: SolidPalette) => {
     const i = levels.findIndex((l) => l.id === id),
       top = levels.findIndex((l) => l.id === 0);
@@ -631,20 +613,39 @@ export async function open(opts: SolidOptions) {
     );
   };
   // Geometry & procedural canvas textures
-  const makeShape = (ring: XY[], holes: XY[][] = []) => {
-    const pts = (r: XY[]) => r.map(([x, y]) => new Vector2(x - cx, y - cy)),
-      sh = new Shape(pts(ring));
-    holes.forEach((h) => sh.holes.push(new THREE.Path(pts(h))));
-    return sh;
-  };
   const prism = (ring: XY[], y0: number, depth: number, holes: XY[][] = []) =>
-    flatX(new ExtrudeGeometry(makeShape(ring, holes), { depth, bevelEnabled: false, curveSegments: 1 })).translate(
-      0,
-      y0,
-      0,
-    );
+    surface(stationPolygon(ask, [ring, ...holes]), y0 + depth, depth);
   const flatShape = (ring: XY[], y0: number, holes: XY[][] = []) =>
-    flatX(new ShapeGeometry(makeShape(ring, holes))).translate(0, y0, 0);
+    surface(stationPolygon(ask, [ring, ...holes]), y0, 0);
+  // Rust supplies XY triangles, including the wells and connector openings.
+  // Three uses X/Z on the horizontal plane with north along negative Z.
+  function surface({ triangles: t, sides: s }: StationFace, y: number, depth: number) {
+    const pos: number[] = [],
+      uv: number[] = [];
+    const point = (x: number, north: number, h: number, u = x - cx, v = north - cy) => {
+      pos.push(x - cx, h, cy - north);
+      uv.push(u, v);
+    };
+    for (let i = 0; i < t.length; i += 6) {
+      for (const j of [i, i + 2, i + 4]) point(t[j], t[j + 1], y);
+      if (depth) for (const j of [i + 4, i + 2, i]) point(t[j], t[j + 1], y - depth);
+    }
+    if (depth)
+      for (let i = 0; i < s.length; i += 4) {
+        const x = s[i],
+          a = s[i + 1],
+          u = s[i + 2],
+          b = s[i + 3],
+          len = Math.hypot(u - x, b - a);
+        point(x, a, y - depth, 0, 0);
+        point(u, b, y - depth, len, 0);
+        point(u, b, y, len, depth);
+        point(x, a, y - depth, 0, 0);
+        point(u, b, y, len, depth);
+        point(x, a, y, 0, depth);
+      }
+    return bufGeo(pos, uv);
+  }
   function strip(lines: { line: XY[]; z: number }[], h: number, lift = 0, uvLen = 1) {
     const pos: number[] = [],
       uv: number[] = [];
@@ -888,23 +889,17 @@ export async function open(opts: SolidOptions) {
   // Focus culling & spatial indexes
   const FOCUS_M = 40,
     AROUND_M = 130,
-    ROOM_MAX = 3.4,
-    DOOR_M = 1.8,
-    TRACK_SLAB = 1.2,
     WCELL = 6,
     KEEP_OFF = -2,
-    TRACK_CEIL = 4.1,
-    AV_BAND = 1.8,
-    HOLES = 64;
+    TRACK_CEIL = 4.1;
   let showAll = false,
     focus: { levels: Set<number>; box: Box4; around: Box4 } | null = null;
   const shared: { outline: THREE.LineBasicMaterial | null } = { outline: null };
   let blocks: number[] = [],
     fronted = new Set<StationSolidPin>(),
-    closing: Set<Mat> | null = null,
-    trackLevels: Set<number> | null = null;
-  let overCache = new Map<number, StationLevel | null>(),
-    idxCache = new Map<string, WallIdx>(),
+    closing: Set<Mat> | null = null;
+  let architecture: ReturnType<typeof stationArchitecture>;
+  let idxCache = new Map<string, WallIdx>(),
     boxCache = new Map<number, { ring: XY[]; box: Box4 }[]>();
   let wallIndex = new Map<number, WallIdx>(),
     tunnelSides: { line: XY[]; z: number; h: number }[] = [];
@@ -936,12 +931,6 @@ export async function open(opts: SolidOptions) {
     slabsAt = (lv: number) => solid.slabs.filter((s) => s.level === lv);
   const slabsIn = (lv: number) => solid.slabs.filter((s) => s.level === lv && lineIn(s.rings[0]));
   const tracksIn = () => solid.tracks.filter((t) => !(focus && (!onLevel(trackLevel(t)) || !lineIn(t.line))));
-  const slabT = (level: number) =>
-    !pov
-      ? SLAB_T
-      : (trackLevels ||= new Set(solid.tracks.filter((t) => t.kind !== 'tram').map(trackLevel))).has(level)
-        ? TRACK_SLAB
-        : SLAB_T;
   const segList = (g: WallIdx | undefined) => (g ? Array.from({ length: g.size }, (_, i) => g.seg(i)) : []);
   const indexWalls = (lines: XY[][], owners?: number[]) => {
     const grid = new SegmentGrid(WCELL);
@@ -1045,7 +1034,20 @@ export async function open(opts: SolidOptions) {
     slabsIn(level).flatMap((s) => sampleRuns(s.rings[0], true, (x, y) => near(x, y)));
   // Architecture build
   function build() {
-    [stale, overCache, idxCache, boxCache] = [false, new Map(), new Map(), new Map()];
+    [stale, idxCache, boxCache] = [false, new Map(), new Map()];
+    architecture = stationArchitecture(
+      ask,
+      model,
+      solid,
+      route?.points ?? [],
+      pov ? 'firstPerson' : 'overview',
+      zOf,
+      trackLevel,
+      onLevel,
+      lineIn,
+      inBox,
+    );
+    blocks = Array.from(architecture.values()).flatMap((lv) => lv.shops.map((s) => s.i));
     buildN++;
     dropGroup(world);
     world = new Group();
@@ -1058,21 +1060,14 @@ export async function open(opts: SolidOptions) {
     [hemi.intensity, sun.intensity] = [pov ? 2.3 : 2.2, pov ? 0.55 : 1.4];
     shared.outline?.dispose();
     shared.outline = lineMat({ color: P.outline, transparent: true, opacity: 0.35 });
-    const byLevel = new Map<number, Geo[]>();
-    for (const s of solid.slabs)
-      if (onLevel(s.level) && lineIn(s.rings[0]))
-        pushMap(byLevel, s.level, prism(s.rings[0], s.z * S - slabT(s.level), slabT(s.level), s.rings.slice(1)));
-    for (const [lv, gs] of byLevel) {
+    for (const [lv, floor] of architecture) {
+      const shown = slabsIn(lv);
+      if (!shown.length) continue;
+      const gs = (pov ? floor.floors : floor.overview).map((face, i) =>
+        surface(face, shown[i].z * S, pov ? floor.thickness : SLAB_T),
+      );
       if (pov) {
-        const z = levelById.get(lv)?.z ?? 0;
-        addMesh(
-          world,
-          merged(gs),
-          holed(
-            lambert({ color: P.povFloor, map: surfaces().floor }),
-            connectorHoles(z - slabT(lv) - 2.3, z - 0.05, false, true),
-          ),
-        ).userData.level = lv;
+        addMesh(world, merged(gs), lambert({ color: P.povFloor, map: surfaces().floor })).userData.level = lv;
       } else {
         const g = merged(gs),
           top = levelColour(lv, P),
@@ -1087,11 +1082,6 @@ export async function open(opts: SolidOptions) {
     }
     const wallLines = (k: StationSolidWall['kind']) =>
       solid.walls.filter((w) => w.kind === k && onLevel(w.level) && lineIn(w.line));
-    blocks = pov
-      ? solid.rooms
-          .map((r, i) => (onLevel(r.level) && lineIn(r.ring) && !routeThrough(r) ? i : -1))
-          .filter((i) => i >= 0)
-      : [];
     if (!pov) {
       wallIndex.clear();
       addMesh(world, strip(wallLines('wall'), WALL_H), cutaway(lambert({ color: P.wall, side: DoubleSide })));
@@ -1179,100 +1169,10 @@ export async function open(opts: SolidOptions) {
       drawRoute();
     }
   }
-  const routeThrough = (r: StationSolidRoom) =>
-    !!route &&
-    route.points.some((p, i) => {
-      if (Math.round(p[2]) !== r.level) return false;
-      const q = route!.points[i + 1];
-      return (
-        inRing(p[0], p[1], r.ring) ||
-        (!!q &&
-          Math.round(q[2]) === r.level &&
-          r.ring.some((a, k) =>
-            crosses(
-              p[0],
-              p[1],
-              q[0],
-              q[1],
-              a[0],
-              a[1],
-              r.ring[(k + 1) % r.ring.length][0],
-              r.ring[(k + 1) % r.ring.length][1],
-            ),
-          ))
-      );
-    });
   const roomAt = (x: number, y: number, level: number) =>
     blocks.find((i) => solid.rooms[i].level === level && inRing(x, y, solid.rooms[i].ring)) ?? -1;
   // First-person enclosure, ceilings, shops & tracks
-  function levelOver(level: number): StationLevel | null {
-    if (overCache.has(level)) return overCache.get(level)!;
-    const i = levels.findIndex((l) => l.id === level),
-      pts: XY[] = [];
-    for (const s of slabsIn(level)) {
-      const r = s.rings[0],
-        [x0, y0, x1, y1] = boxOf(r),
-        step = Math.max(4, Math.sqrt(((x1 - x0) * (y1 - y0)) / 60));
-      for (let x = x0 + step / 2; x < x1; x += step)
-        for (let y = y0 + step / 2; y < y1; y += step) if (inRing(x, y, r)) pts.push([x, y]);
-    }
-    const found = pts.length
-      ? (levels.slice(i + 1).find((upLv) => {
-          const up = slabsAt(upLv.id);
-          return pts.filter(([x, y]) => up.some((s) => inRing(x, y, s.rings[0]))).length >= Math.max(1, pts.length / 6);
-        }) ?? null)
-      : null;
-    return overCache.set(level, found).get(level)!;
-  }
-  const roomHeight = (level: number) => {
-    const lv = levelById.get(Math.round(level)),
-      up = lv ? levelOver(lv.id) : null;
-    const room = up && lv ? (up.z - lv.z) * S - slabT(up.id) - 0.05 : ROOM_MAX;
-    return Math.min(ROOM_MAX, room > 0.5 ? room : 2.4);
-  };
-  function crossings(level: number, h: number): Crossing[] {
-    const out: Crossing[] = [],
-      lv = levelById.get(level);
-    if (!lv) return out;
-    const z0 = lv.z - 0.5,
-      z1 = lv.z + h / S;
-    const clip = (ax: number, ay: number, za: number, bx: number, by: number, zb: number, gap: number) => {
-      let t0 = 0,
-        t1 = 1;
-      if (Math.abs(zb - za) > 1e-6) {
-        const ta = (z0 - za) / (zb - za),
-          tb = (z1 - za) / (zb - za);
-        [t0, t1] = [Math.max(0, Math.min(ta, tb)), Math.min(1, Math.max(ta, tb))];
-      } else if (za < z0 || za > z1) return;
-      if (t1 > t0) out.push([ax + (bx - ax) * t0, ay + (by - ay) * t0, ax + (bx - ax) * t1, ay + (by - ay) * t1, gap]);
-    };
-    const N = model.graph.nodes;
-    for (const e of model.graph.edges)
-      if (!e.inferred) {
-        const a = N[e.a],
-          c = N[e.b];
-        if (Math.abs(a[2] - level) <= 1.2 || Math.abs(c[2] - level) <= 1.2 || (a[2] - level) * (c[2] - level) <= 0)
-          clip(a[0], a[1], zOf(a[2]), c[0], c[1], zOf(c[2]), DOOR_M);
-      }
-    if (route)
-      for (let k = 0; k + 1 < route.points.length; k++)
-        clip(
-          route.points[k][0],
-          route.points[k][1],
-          zOf(route.points[k][2]),
-          route.points[k + 1][0],
-          route.points[k + 1][1],
-          zOf(route.points[k + 1][2]),
-          2.2,
-        );
-    for (const c of solid.connectors)
-      if (c.kind !== 'elevator') {
-        const gap = Math.max(DOOR_M, (c.width || 1.5) + 0.8);
-        for (let k = 0; k + 1 < c.pts.length; k++)
-          clip(c.pts[k][0], c.pts[k][1], c.pts[k][2], c.pts[k + 1][0], c.pts[k + 1][1], c.pts[k + 1][2], gap);
-      }
-    return out;
-  }
+  const roomHeight = (level: number) => architecture.get(level)!.height;
   function clearOfWalls(x: number, y: number, level: number, d: number): XY {
     const W = wallIndex.get(Math.round(level));
     if (!W) return [x, y];
@@ -1322,24 +1222,7 @@ export async function open(opts: SolidOptions) {
       rideXY = routeLifts().map((r) => r.xy);
     for (const lv of levels)
       if (onLevel(lv.id)) {
-        const lines: XY[][] = wallLines('wall')
-          .filter((w) => w.level === lv.id)
-          .map((w) => w.line);
-        if (lv.id < 0) {
-          const measured = (av?.walls || []).filter((w) => w.level === lv.id && lineIn(w.line)).map((w) => w.line),
-            mIdx = indexWalls(measured);
-          lines.push(
-            ...measured,
-            ...edgeRuns(lv.id, (x, y) => !(nearIdx(mIdx, x, y, AV_BAND) || nearIdx(tracksOn(lv.id), x, y, 4.5))),
-          );
-        } else
-          lines.push(
-            ...wallLines('edge')
-              .filter((w) => w.level === lv.id)
-              .map((w) => w.line),
-          );
-        const h = roomHeight(lv.id),
-          openWalls = withDoors(lines, crossings(lv.id, h));
+        const { height: h, walls: openWalls } = architecture.get(lv.id)!;
         const pillarRings = (av?.pillars || []).filter((p) => p.level === lv.id && lineIn(p.ring)).map((p) => p.ring);
         const keepOff = wallLines('rail')
           .filter((w) => w.level === lv.id)
@@ -1381,47 +1264,30 @@ export async function open(opts: SolidOptions) {
     const S2 = surfaces(),
       byKind = new Map<ShopKind, Geo[]>(),
       caps: Geo[] = [];
-    for (const i of blocks) {
-      const r = solid.rooms[i],
-        h = roomHeight(r.level);
-      pushMap(byKind, r.kind, strip([{ line: ringLoop(r.ring), z: r.z }], h - 0.02, 0.02, 2.0));
-      caps.push(flatShape(r.ring, r.z * S + h));
+    for (const level of architecture.values()) {
+      for (const shop of level.shops) {
+        const r = solid.rooms[shop.i];
+        if (shop.lines.length)
+          pushMap(
+            byKind,
+            r.kind,
+            strip(
+              shop.lines.map((line) => ({ line, z: r.z })),
+              level.height - 0.02,
+              0.02,
+              2,
+            ),
+          );
+        caps.push(flatShape(r.ring, r.z * S + level.height));
+      }
     }
     fronted = new Set();
-    const taken = new Map<string, [number, number][]>();
-    for (const p of solid.pins) {
-      if (!keep(p.level, p.x, p.y) || roomAt(p.x, p.y, p.level) >= 0) continue;
-      const W = wallIndex.get(p.level),
-        lv = levelById.get(p.level);
-      if (!W || !lv) continue;
-      let best = 5,
-        bi = -1;
-      W.near(p.x, p.y, best, (i) => {
-        const d = W.tags[i] === -1 ? W.dist(i, p.x, p.y) : Infinity;
-        if (d < best) [best, bi] = [d, i];
-      });
-      if (bi < 0) continue;
-      const [ax, ay, bx, by] = W.seg(bi),
-        dx = bx - ax,
-        dy = by - ay,
-        L = Math.hypot(dx, dy);
-      if (L < 1.5) continue;
-      const t = clamp(((p.x - ax) * dx + (p.y - ay) * dy) / L, 0, L),
-        t0 = Math.max(0, t - 2),
-        t1 = Math.min(L, t + 2),
-        k = `${ax},${ay},${bx},${by}`;
-      if (t1 - t0 < 1.5 || (taken.get(k) || []).some(([u0, u1]) => Math.min(u1, t1) - Math.max(u0, t0) > 0.5)) continue;
-      pushMap(taken, k, [t0, t1]);
-      const side = Math.sign(dx * (p.y - ay) - dy * (p.x - ax)) || 1,
-        nx = (-dy / L) * side * 0.04,
-        ny = (dx / L) * side * 0.04;
-      const seg: XY[] = [
-        [ax + (dx * t0) / L + nx, ay + (dy * t0) / L + ny],
-        [ax + (dx * t1) / L + nx, ay + (dy * t1) / L + ny],
-      ];
-      pushMap(byKind, p.kind, strip([{ line: seg, z: lv.z }], roomHeight(lv.id) - 0.02, 0.02, 2.0));
-      fronted.add(p);
-    }
+    for (const level of architecture.values())
+      for (const { i, line } of level.fronts) {
+        const p = solid.pins[i];
+        pushMap(byKind, p.kind, strip([{ line, z: levelById.get(level.id)!.z }], level.height - 0.02, 0.02, 2));
+        fronted.add(p);
+      }
     for (const [k, gs] of byKind)
       addMerged(
         world!,
@@ -1575,7 +1441,8 @@ export async function open(opts: SolidOptions) {
       can: Geo[] = [];
     const lvOf = (x: { level: number; ring: XY[] }) =>
       onLevel(x.level) && lineIn(x.ring) ? levelById.get(x.level) : null;
-    for (const f of a.fills) ((lv) => lv && pushMap(fills, f.level, prism(f.ring, lv.z * S - SLAB_T, SLAB_T)))(lvOf(f));
+    for (const [lv, level] of architecture)
+      for (const face of level.fills) pushMap(fills, lv, surface(face, levelById.get(lv)!.z * S, SLAB_T));
     for (const [lv, gs] of fills) addMerged(world!, gs, lambert({ color: levelColour(lv, P) }));
     for (const p of a.pillars)
       ((lv) =>
@@ -1587,57 +1454,6 @@ export async function open(opts: SolidOptions) {
     for (const k of a.canopies) if (onLevel(k.level) && lineIn(k.ring)) can.push(prism(k.ring, k.top * S, 0.3));
     addMerged(world!, can, lambert({ color: P.povCeil }));
   }
-  function connectorHoles(z0: number, z1: number, lifts: boolean, trimTop: boolean): Holes {
-    const holes: V4[] = [],
-      radii: number[] = [];
-    const addHole = (x0: number, y0: number, x1: number, y1: number, r: number) => {
-      holes.push(v4(x0 - cx, -(y0 - cy), x1 - cx, -(y1 - cy)));
-      radii.push(r);
-    };
-    for (const c of solid.connectors) {
-      if (c.kind === 'elevator') {
-        if (lifts && Math.min(...c.zs) < z1 && Math.max(...c.zs) > z0 && inBox(c.xy[0], c.xy[1]))
-          addHole(c.xy[0], c.xy[1], c.xy[0], c.xy[1], 1.6);
-        continue;
-      }
-      if (!c.pts.some(([x, y]) => inBox(x, y))) continue;
-      const r = (c.width || 1.5) / 2 + (trimTop ? 0.35 : 0.6);
-      for (let k = 0; k + 1 < c.pts.length; k++) {
-        let [x0, y0, za] = c.pts[k],
-          [x1, y1, zb] = c.pts[k + 1];
-        if (Math.max(za, zb) < z0 || Math.min(za, zb) > z1 || Math.abs(zb - za) < 0.05) continue;
-        if (za > zb) [x0, y0, za, x1, y1, zb] = [x1, y1, zb, x0, y0, za];
-        const t0 = Math.max(0, (z0 - za) / (zb - za)),
-          t1 = Math.min(1, (z1 - za) / (zb - za));
-        let ax = x0 + (x1 - x0) * t0,
-          ay = y0 + (y1 - y0) * t0,
-          bx = x0 + (x1 - x0) * t1,
-          by = y0 + (y1 - y0) * t1;
-        if (trimTop && zb <= z1 + 0.3) {
-          const L = Math.hypot(bx - ax, by - ay);
-          if (L <= r) continue;
-          [bx, by] = [bx - ((bx - ax) / L) * r, by - ((by - ay) / L) * r];
-        }
-        addHole(ax, ay, bx, by, r);
-      }
-    }
-    if (holes.length > HOLES && route) {
-      const order = holes
-        .map((v, i) => [i, nearRoute(v.x + cx, -v.y + cy)] as const)
-        .sort((a, b2) => a[1] - b2[1])
-        .slice(0, HOLES)
-        .map((x) => x[0]);
-      holes.splice(0, holes.length, ...order.map((i) => holes[i]));
-      radii.splice(0, radii.length, ...order.map((i) => radii[i]));
-    }
-    const n = Math.min(HOLES, holes.length),
-      box = v4(Infinity, Infinity, -Infinity, -Infinity);
-    for (let i = 0; i < n; i++) expandBox4(box, holes[i].x, holes[i].y, holes[i].z, holes[i].w, radii[i]);
-    const r2 = radii.slice(0, n).map((x) => x * x);
-    while (holes.length < HOLES) holes.push(v4());
-    while (r2.length < HOLES) r2.push(0);
-    return { holes: holes.slice(0, HOLES), r2, n, box };
-  }
   const ceilingMat = (P: SolidPalette) =>
     lambert({
       color: P.povCeil,
@@ -1648,21 +1464,8 @@ export async function open(opts: SolidOptions) {
       side: THREE.BackSide,
     });
   function ceiling(P: SolidPalette, lv: StationLevel, h: number) {
-    const gs: Geo[] = [],
-      above = levelOver(lv.id),
-      wells = above ? slabsAt(above.id).flatMap((s) => s.rings.slice(1)) : [];
-    const addRing = (ring: XY[]) =>
-      gs.push(
-        flatShape(
-          ring,
-          lv.z * S + h,
-          wells.filter((w) => w.every(([x, y]) => inRing(x, y, ring))),
-        ),
-      );
-    slabsIn(lv.id).forEach((s) => addRing(s.rings[0]));
-    (av?.fills || []).filter((f) => f.level === lv.id && lineIn(f.ring)).forEach((f) => addRing(f.ring));
-    if (gs.length)
-      addMerged(world!, gs, holed(ceilingMat(P), connectorHoles(lv.z + h / S - 2.4, lv.z + h / S + 0.6, true, false)));
+    const gs = architecture.get(lv.id)!.ceilings.map((face) => surface(face, lv.z * S + h, 0));
+    if (gs.length) addMerged(world!, gs, ceilingMat(P));
   }
   const freeGroup = (g: Obj) => {
     const mats = new Set<Mat>();
@@ -1979,7 +1782,7 @@ export async function open(opts: SolidOptions) {
     cachedIdx('o' + level, () => {
       const lines: XY[][] = [
         ...slabsIn(level).flatMap((sl) => sl.rings.map(ringLoop)),
-        ...solid.rooms.filter((r) => r.level === level && !routeThrough(r)).map((r) => ringLoop(r.ring)),
+        ...solid.rooms.filter((r, i) => r.level === level && blocks.includes(i)).map((r) => ringLoop(r.ring)),
         ...solid.walls.filter((w) => w.level === level && (w.kind === 'wall' || w.kind === 'rail')).map((w) => w.line),
         ...(av
           ? av.walls
@@ -2021,7 +1824,7 @@ export async function open(opts: SolidOptions) {
         .set(level, {
           floors: slabsAt(level).map((sl) => ({ ring: sl.rings[0], holes: sl.rings.slice(1), b: boxOf(sl.rings[0]) })),
           shops: solid.rooms
-            .filter((r) => r.level === level && !routeThrough(r))
+            .filter((r, i) => r.level === level && blocks.includes(i))
             .map((r) => ({ ring: r.ring, holes: [], b: boxOf(r.ring) })),
         })
         .get(level)!;
@@ -2924,7 +2727,6 @@ export async function open(opts: SolidOptions) {
           : Math.round(s.toLevel) < Math.round(s.level)
             ? '↓'
             : '';
-  const floorChange = (s: StationRouteStep) => !isWalk(s.kind) && Math.round(s.toLevel) !== Math.round(s.level);
   const levelName = (l: number) => {
     const lv = levelById.get(l) || levelById.get(Math.sign(l) * Math.round(Math.abs(l)));
     return lv ? `${levelExact(lv.id)}${lv.name ? ' ' + lv.name : ''}` : levelExact(l);
@@ -2941,12 +2743,6 @@ export async function open(opts: SolidOptions) {
   };
   const nearRoute = (x: number, y: number) =>
     route && route.points.length > 1 ? lineDist(x, y, route.points) : Infinity;
-  const manoeuvre = () => {
-    if (!route || stepIdx < 0) return -1;
-    if (!isWalk(route.steps[stepIdx].kind)) return stepIdx;
-    for (let k = stepIdx + 1; k < route.steps.length; k++) if (floorChange(route.steps[k])) return k;
-    return -1;
-  };
   const stepTop = (i: number) =>
     Math.max(...route!.points.slice(route!.steps[i].from, route!.steps[i].to + 1).map((p) => zOf(p[2]) * S + ROUTE_Y));
   const aheadOf = (i: number) => {
@@ -2959,14 +2755,13 @@ export async function open(opts: SolidOptions) {
   };
   const beaconHtml = (i: number) => {
     const s = route!.steps[i],
-      ahead = aheadOf(i);
+      metres = StationRoute.beacon(aheadOf(i));
     return (
-      (ahead > 4
-        ? `<em>In ${ahead < 100 ? Math.max(5, Math.round(ahead / 5) * 5) : Math.round(ahead / 10) * 10} m</em> `
-        : '') +
-      `<b>${escHtml(kindName(s.kind))} ${arrowOf(s)}</b>${Math.round(s.toLevel) !== Math.round(s.level) ? ' ' + escHtml(levelName(s.toLevel)) : ''}`
+      (metres != null ? `<em>In ${metres} m</em> ` : '') +
+      `<b>${escHtml(kindName(s.kind))} ${arrowOf(s)}</b>${markers[i].changes ? ' ' + escHtml(levelName(s.toLevel)) : ''}`
     );
   };
+  let markers: ReturnType<typeof StationRoute.markers> = [];
   const refreshBeacon = () => {
     if (labelsDirty || !beacon || beacon.step == null) return;
     const html = beaconHtml(beacon.step);
@@ -3005,7 +2800,7 @@ export async function open(opts: SolidOptions) {
       for (const l of solid.labels) {
         if (!keep(levelOfZ(l.z), l.x, l.y)) continue;
         if (l.kind === 'platform') {
-          const sel = l.text === opts.platformRef;
+          const sel = signMatches(l.text, opts.platformRef);
           add(
             l.text,
             l.x,
@@ -3049,10 +2844,11 @@ export async function open(opts: SolidOptions) {
     }
     into = stepLabels;
     if (route) {
+      markers = StationRoute.markers(model, route);
       const pts = route.points,
-        man = manoeuvre();
+        man = markers[stepIdx]?.next ?? -1;
       route.steps.forEach((s, i) => {
-        if (i === man || !floorChange(s)) return;
+        if (i === man || !markers[i].changes) return;
         const p = pts[s.from];
         add(
           `${kindName(s.kind)} ${arrowOf(s)} ${levelExact(s.toLevel)}`,
@@ -3381,9 +3177,6 @@ export async function open(opts: SolidOptions) {
     parts.forEach(([geo, m], k) => addMesh(g, geo.translate(0, 0.05 * k, 0), m, 12 + k));
     return g;
   }
-  const MANUAL_MS = 20e3,
-    ON_WAY_M = 25,
-    MAX_ACC = 40;
   let user: SolidUserState = { visible: false, follow: false },
     you: Grp | null = null,
     accDisc: THREE.Mesh | null = null,
@@ -3414,38 +3207,26 @@ export async function open(opts: SolidOptions) {
       syncUser();
     };
     if (!u || (!u.xy && !u.ll)) return hideUser({ visible: false, follow: following });
-    const xy = u.xy || SR.toLocal(model, u.ll!),
-      acc = Math.max(1, u.accuracy != null && isFinite(u.accuracy) ? u.accuracy : 25);
-    const bx = Math.max(b[0] - xy[0], 0, xy[0] - b[2]),
-      by = Math.max(b[1] - xy[1], 0, xy[1] - b[3]);
-    if (Math.hypot(bx, by) > 150)
-      return hideUser({ visible: false, outside: true, far: Math.hypot(xy[0] - cx, xy[1] - cy), follow: following });
-    const sn =
-      route && !route.same
-        ? SR.snap(model, route, xy, {
-            ...(snapPrev
-              ? { along: snapPrev.along, index: snapPrev.index, t: snapPrev.t, progress: snapPrev.progress }
-              : {}),
-            ...(u.levelSure && u.level != null ? { level: u.level } : {}),
-          })
-        : null;
-    const sameFloor =
-      !sn ||
-      !(u.levelSure && u.level != null) ||
-      Math.abs(sn.point[2] - u.level) < 0.6 ||
-      !isWalk(route!.steps[sn.step]?.kind ?? 'walk');
-    const onWay = !!sn && sameFloor && acc <= MAX_ACC && sn.dist <= Math.max(10, Math.min(acc, ON_WAY_M));
+    const xy = u.xy || SR.toLocal(model, u.ll!);
+    const fix = SR.follow(route && !route.same ? route : null, xy, {
+      bbox: b,
+      accuracy: u.accuracy,
+      level: u.levelSure ? u.level : null,
+      hint: snapPrev,
+      current: stepIdx,
+      candidate: cand,
+      seen: candN,
+      manualAgo: (now - manualAt) / 1000,
+      playing: isPlaying(),
+    });
+    if (fix.away != null) return hideUser({ visible: false, outside: true, far: fix.away, follow: following });
+    const { snap: sn, accuracy: acc, onWay } = fix;
     const level =
       u.level ?? (onWay ? sn!.point[2] : (user.level ?? (route && stepIdx >= 0 ? route.steps[stepIdx].level : 0)));
     if (onWay) [snapPrev, onWayAt, here] = [sn, now, playing ? here : sn!.along];
     else if (!playing) here = null;
-    if (onWay && !isPlaying() && now - manualAt > MANUAL_MS) {
-      const st = sn!.step;
-      if (st !== stepIdx) {
-        [candN, cand] = [st === cand ? candN + 1 : 1, st];
-        if (candN >= 2 || (st > stepIdx && sn!.along - route!.dists[route!.steps[st].from] > 3)) cue(st);
-      } else candN = 0;
-    }
+    [cand, candN] = [fix.candidate, fix.seen];
+    if (fix.turn != null) cue(fix.turn);
     user = {
       visible: true,
       x: xy[0],
@@ -4083,15 +3864,8 @@ export async function open(opts: SolidOptions) {
       glass = glassBase(P);
     sc.fog = new Fog(P.bg, 16, FOG_FAR);
     sc.add(new HemisphereLight(0xffffff, 0xd6d0c6, 2.3), new DirectionalLight(0xffffff, 0.55));
-    const holes: Holes = {
-      holes: Array.from({ length: HOLES }, () => v4()),
-      r2: new Array(HOLES).fill(0),
-      n: 1,
-      box: v4(),
-    };
     warmMats = [
-      holed(lambert({ color: P.povFloor, map: S2.floor }), holes),
-      holed(ceilingMat(P), holes),
+      lambert({ color: P.povFloor, map: S2.floor }),
       ceilingMat(P),
       lambert({ color: P.povWall, map: S2.wall, side: DoubleSide }),
       lambert({ map: S2.shop.shop.map, emissive: 0xffffff, emissiveMap: S2.shop.shop.glow, side: DoubleSide }),

@@ -24,18 +24,17 @@ nonisolated final class StationPlan: @unchecked Sendable {
     let focus: Focus?
 
     static let stretched = 2.2
-    static let focusM = 40.0, aroundM = 130.0, slabT = 0.4, trackSlabT = 1.2, roomMax = 3.4, doorM = 1.8, clearM = 0.65
+    static let focusM = 40.0, aroundM = 130.0, slabT = 0.4, clearM = 0.65
 
     // caches
     private var grids: [String: SegmentGrid] = [:]
     private var slabBoxes: [Double: [(slab: Solid.Slab, box: Plane.Box)]] = [:]
     private var floorsOn: [Int: (floors: [Solid.Slab], shops: [Solid.Room])] = [:]
-    var overLevels: [Double: Station3D.Level?] = [:]
+    private(set) var architecture: [Double: Storey] = [:]
     private let bedLevels: [Int: Double]
     private(set) var trackLevels: Set<Double> = []
     /// First person: the walls with their doorways, on each floor, and an index of them (tag: the room, -1 a wall, -2 a railing).
     var walls: [Double: SegmentGrid] = [:]
-    var openWalls: [Double: [[XY]]] = [:]
     /// First person: the shops drawn as closed blocks (indices of rooms).
     private(set) var blocks: [Int] = []
     private(set) var smooth: SmoothWay?
@@ -45,7 +44,8 @@ nonisolated final class StationPlan: @unchecked Sendable {
         solid: Solid,
         route: StationRouter.Route?,
         showAll: Bool = false,
-        firstPerson: Bool = false
+        firstPerson: Bool = false,
+        wallsOnly: Bool = false
     ) {
         self.model = model
         self.solid = solid
@@ -72,13 +72,11 @@ nonisolated final class StationPlan: @unchecked Sendable {
             focus = Focus(levels: lv, box: box.grown(Self.focusM), around: box.grown(Self.aroundM))
         } else { focus = nil }
         trackLevels = Set(solid.tracks.filter { $0.kind != "tram" }.map(trackLevel))
-        if firstPerson {
-            blocks = solid.rooms.indices
-                .filter {
-                    onLevel(solid.rooms[$0].level) && lineIn(solid.rooms[$0].ring) && !leadsThrough(solid.rooms[$0])
-                }
-            enclose()
-        }
+        guard let envelope = envelope(wallsOnly: wallsOnly) else { return }
+        architecture = Dictionary(uniqueKeysWithValues: envelope.map { ($0.id, $0) })
+        if wallsOnly { return }
+        blocks = envelope.flatMap { $0.shops.map(\.i) }
+        if firstPerson { enclose() }
         smooth = makeSmooth()
     }
 
@@ -102,11 +100,6 @@ nonisolated final class StationPlan: @unchecked Sendable {
     func trackLevel(_ t: Solid.Track) -> Double {
         t.kind == "tram" ? level(ofHeight: t.z) : railLevel(t.z)
     }
-    func slabThickness(_ level: Double) -> Double {
-        firstPerson && trackLevels.contains(level) ? Self.trackSlabT : Self
-            .slabT
-    }
-
     // MARK: - What is shown
 
     func isShown(_ p: XY) -> Bool {
@@ -132,17 +125,8 @@ nonisolated final class StationPlan: @unchecked Sendable {
     }
     var shownTracks: [Solid.Track] { solid.tracks.filter { onLevel(trackLevel($0)) && lineIn($0.line) } }
 
-    /// The way leads through this room (a shop with two doors, a hall): it stays open.
-    func leadsThrough(_ r: Solid.Room) -> Bool {
-        guard let route else { return false }
-        let level = Int(r.level.rounded()), ring = Plane.loop(r.ring)
-        for (i, p) in route.points.enumerated() where Int(p.level.rounded()) == level {
-            if Plane.isInside(p.xy, r.ring) { return true }
-            guard i + 1 < route.points.count, Int(route.points[i + 1].level.rounded()) == level else { continue }
-            if zip(ring, ring.dropFirst())
-                .contains(where: { Plane.crosses(p.xy, route.points[i + 1].xy, $0, $1) }) { return true }
-        }
-        return false
+    func closedRooms(_ id: Double) -> [Solid.Room] {
+        blocks.filter { solid.rooms[$0].level == id }.map { solid.rooms[$0] }
     }
     func room(at p: XY, _ level: Double) -> Int? {
         blocks.first { solid.rooms[$0].level == level && Plane.isInside(
@@ -213,7 +197,7 @@ nonisolated final class StationPlan: @unchecked Sendable {
         grid("o\(level)") {
             let id = Double(level), own = slabs(at: id)
             var lines = shownSlabs(at: id).flatMap { $0.rings.map(Plane.loop) }
-            lines += solid.rooms.filter { $0.level == id && !leadsThrough($0) }.map { Plane.loop($0.ring) }
+            lines += closedRooms(id).map { Plane.loop($0.ring) }
             lines += solid.walls.filter { $0.level == id && ($0.kind == "wall" || $0.kind == "rail") }.map(\.line)
             if let av = solid.inside {
                 lines += av.walls.filter { $0.level == id }.map(\.line) + av.pillars.filter { $0.level == id }
@@ -243,7 +227,7 @@ nonisolated final class StationPlan: @unchecked Sendable {
     func isWalkable(_ level: Int, _ p: XY) -> Bool {
         if floorsOn[level] == nil {
             let id = Double(level)
-            floorsOn[level] = (slabs(at: id), solid.rooms.filter { $0.level == id && !leadsThrough($0) })
+            floorsOn[level] = (slabs(at: id), closedRooms(id))
         }
         let c = floorsOn[level]!
         return c.floors.contains { s in Plane.isInside(p, s.rings[0]) && !s.rings.dropFirst().contains { Plane.isInside(

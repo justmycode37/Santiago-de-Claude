@@ -12,9 +12,6 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** An opening cut out of a floor or a ceiling: the segment a→b (a point for a lift) widened by r. */
-internal class Capsule(val ax: Double, val ay: Double, val bx: Double, val by: Double, val r: Double)
-
 /**
  * Segments in a grid of square cells (as the web's `SegmentGrid` in geom2d.ts): each segment is visited once per query,
  * with its tag. Not re-entrant (a visit that queries the same grid again spoils the outer query's once-each).
@@ -242,10 +239,7 @@ internal class StationArch(
             for (f in solid.av?.fills.orEmpty()) {
                 if (snap(f.level) == lv && f.ring.size >= 3) floors.add(WalkableSlab(BoxedRing(f.ring), emptyList()))
             }
-            val rooms = ArrayList<Pair<Int, BoxedRing>>()
-            for ((ri, r) in solid.rooms.withIndex()) {
-                if (snap(r.level) == lv && r.ring.size >= 3 && !routeThrough(r)) rooms.add(ri to BoxedRing(r.ring))
-            }
+            val rooms = storey(lv).shops.map { (i, _) -> i to BoxedRing(solid.rooms[i].ring) }
             val pillars =
                 solid.av
                     ?.pillars
@@ -282,43 +276,11 @@ internal class StationArch(
             }
     }
 
-    private val openWallsCache = HashMap<Double, List<List<XY>>>()
+    private val storeys by lazy { envelope() }
 
-    /** First-person schematic & measured walls on [level], with doorways cut where paths and connectors cross them. */
-    fun openWallsOn(level: Double): List<List<XY>> =
-        openWallsCache.getOrPut(Station3D.normZero(level)) {
-            val lv = Station3D.normZero(level)
-            val av = solid.av
-            val lines = ArrayList<List<XY>>()
-            for (w in solid.walls) if (w.kind == "wall" && snap(w.level) == lv && w.line.size >= 2) lines.add(w.line)
-            if (lv < 0) {
-                val measured = av?.walls.orEmpty().filter { snap(it.level) == lv && it.line.size >= 2 }.map { it.line }
-                lines.addAll(measured)
-                val mIdx = SegGrid(6.0).also { g -> measured.forEach { g.addLine(it) } }
-                val tr = tracksOn(lv)
-                for (s in slabs[lv].orEmpty()) {
-                    val pts = split2m(s.rings[0])
-                    var run = ArrayList<XY>()
-                    for (k in 0..pts.size) {
-                        val p = pts[k % pts.size]
-                        val q = pts[(k + 1) % pts.size]
-                        val mx = (p.x + q.x) / 2
-                        val my = (p.y + q.y) / 2
-                        if (k < pts.size && !(mIdx.within(mx, my, AV_BAND) || tr.within(mx, my, 4.5))) {
-                            if (run.isEmpty()) run.add(p)
-                            run.add(q)
-                        } else if (run.isNotEmpty()) {
-                            lines.add(run)
-                            run = ArrayList()
-                        }
-                    }
-                }
-            } else {
-                for (w in solid.walls) if (w.kind == "edge" && snap(w.level) == lv && w.line.size >= 2)
-                    lines.add(w.line)
-            }
-            withDoors(lines, crossings(lv))
-        }
+    fun storey(level: Double) = storeys.getValue(snap(level))
+
+    fun openWallsOn(level: Double) = storey(level).walls
 
     private val povObstaclesCache = HashMap<Double, SegGrid>()
 
@@ -475,224 +437,11 @@ internal class StationArch(
         }
     }
 
-    // MARK: levels over levels
+    fun levelOver(level: Double): Station3D.Level? = storey(level).over?.let { id -> levels.first { it.id == id } }
 
-    private val overCache = HashMap<Double, Station3D.Level?>()
+    fun slabT(level: Double) = storey(level).thickness
 
-    /**
-     * The level whose floors are over this one's: the first higher level that covers a sixth of its floors. Not merely
-     * the next in the table: Zürich's −4 (Museumstrasse) is 1.8 m above −5 (Löwenstrasse), elsewhere.
-     */
-    fun levelOver(level: Double): Station3D.Level? {
-        val lv = Station3D.normZero(level)
-        if (overCache.containsKey(lv)) return overCache[lv]
-        val i = levels.indexOfFirst { abs(it.id - lv) < 1e-6 }
-        val pts = ArrayList<XY>()
-        for (b in outlines[lv].orEmpty()) {
-            val step = max(4.0, sqrt((b.x1 - b.x0) * (b.y1 - b.y0) / 60))
-            var x = b.x0 + step / 2
-            while (x < b.x1) {
-                var y = b.y0 + step / 2
-                while (y < b.y1) {
-                    if (inRing(x, y, b.ring)) pts.add(XY(x, y))
-                    y += step
-                }
-                x += step
-            }
-        }
-        var found: Station3D.Level? = null
-        if (i >= 0 && pts.isNotEmpty())
-            for (k in i + 1 until levels.size) {
-                val up = outlines[levels[k].id].orEmpty()
-                val n = pts.count { p -> up.any { it.contains(p.x, p.y) } }
-                if (n >= max(1, pts.size / 6)) {
-                    found = levels[k]
-                    break
-                }
-            }
-        overCache[lv] = found
-        return found
-    }
-
-    /**
-     * How thick a floor is in first person: one with tracks reaches below their bed (no gap under a platform's edge).
-     */
-    fun slabT(level: Double) = if (Station3D.normZero(level) in trackLevels) TRACK_SLAB else SLAB_T
-
-    /** How high a room on this level is (first person): to the underside of the floor above, at most 3.4 m. */
-    fun roomHeight(level: Double): Double {
-        val lv =
-            levels.firstOrNull { abs(it.id - level) < 1e-6 }
-                ?: levels.firstOrNull { it.id == Math.round(level).toDouble() }
-                ?: levels.minByOrNull { abs(it.id - level) }
-                ?: return ROOM_MAX
-        val up = levelOver(lv.id)
-        val room = if (up != null) up.z - lv.z - slabT(up.id) - 0.05 else ROOM_MAX
-        return min(ROOM_MAX, if (room > 0.5) room else 2.4)
-    }
-
-    // MARK: openings in walls
-
-    private val crossCache = HashMap<Double, List<DoubleArray>>()
-
-    /**
-     * What may pass through a wall on this level (pieces ax, ay, bx, by, gap): the walking graph's measured paths
-     * (never synthetic builder links, which are no evidence of a doorway), the active route when given, and the stairs,
-     * escalators and ramps, where they are within the wall's height.
-     */
-    fun crossings(level: Double): List<DoubleArray> =
-        crossCache.getOrPut(Station3D.normZero(level)) {
-            val lvId = Station3D.normZero(level)
-            val out = ArrayList<DoubleArray>()
-            val lvZ = levels.firstOrNull { abs(it.id - lvId) < 1e-6 }?.z ?: return@getOrPut out
-            val h = roomHeight(lvId)
-            val z0 = lvZ - 0.5
-            val z1 = lvZ + h
-            fun clip(ax: Double, ay: Double, za: Double, bx: Double, by: Double, zb: Double, gap: Double) {
-                var t0 = 0.0
-                var t1 = 1.0
-                if (abs(zb - za) > 1e-6) {
-                    val ta = (z0 - za) / (zb - za)
-                    val tb = (z1 - za) / (zb - za)
-                    t0 = max(0.0, min(ta, tb))
-                    t1 = min(1.0, max(ta, tb))
-                } else if (za < z0 || za > z1) return
-                if (t1 <= t0) return
-                out.add(
-                    doubleArrayOf(
-                        ax + (bx - ax) * t0,
-                        ay + (by - ay) * t0,
-                        ax + (bx - ax) * t1,
-                        ay + (by - ay) * t1,
-                        gap,
-                    ),
-                )
-            }
-            val n = model.graph.nodes
-            for (e in model.graph.edges) {
-                if (e.inferred) continue // a link the builder made up is no evidence of a doorway
-                val a = n.getOrNull(e.a) ?: continue
-                val c = n.getOrNull(e.b) ?: continue
-                if (abs(a.level - lvId) > 1.2 && abs(c.level - lvId) > 1.2 && (a.level - lvId) * (c.level - lvId) > 0)
-                    continue
-                clip(a.x, a.y, model.z(a.level), c.x, c.y, model.z(c.level), DOOR_M)
-            }
-            if (route != null) {
-                val pts = route.points
-                for (k in 0 until pts.size - 1) {
-                    val a = pts[k]
-                    val b = pts[k + 1]
-                    clip(a.x, a.y, model.z(a.level), b.x, b.y, model.z(b.level), 2.2)
-                }
-            }
-            for (c in solid.connectors) {
-                if (c.kind == "elevator") continue
-                val gap = max(DOOR_M, c.width + 0.8)
-                for (k in 0 until c.pts.size - 1) clip(
-                    c.pts[k].x,
-                    c.pts[k].y,
-                    c.pts[k].z,
-                    c.pts[k + 1].x,
-                    c.pts[k + 1].y,
-                    c.pts[k + 1].z,
-                    gap,
-                )
-            }
-            out
-        }
-
-    /** Does [route] run through this room (a point inside it, or a segment crossing its outline on that level)? */
-    fun routeThrough(r: StationSolid.Room): Boolean {
-        val rt = route ?: return false
-        val ring = r.ring
-        if (ring.size < 3) return false
-        val lv = snap(r.level)
-        val pts = rt.points
-        for (i in pts.indices) {
-            if (snap(pts[i].level) != lv) continue
-            if (inRing(pts[i].x, pts[i].y, ring)) return true
-            val q = pts.getOrNull(i + 1)
-            if (q != null && snap(q.level) == lv) {
-                for (k in ring.indices) {
-                    val a = ring[k]
-                    val b = ring[(k + 1) % ring.size]
-                    if (segmentsCross(pts[i].x, pts[i].y, q.x, q.y, a.x, a.y, b.x, b.y)) return true
-                }
-            }
-        }
-        return false
-    }
-
-    /** The wall lines with openings cut where something crosses them (as the web's withDoors): two-point pieces. */
-    fun withDoors(lines: List<List<XY>>, cross: List<DoubleArray>): List<List<XY>> {
-        val grid = SegGrid(8.0)
-        for ((i, c) in cross.withIndex()) grid.add(c[0], c[1], c[2], c[3], i)
-        val out = ArrayList<List<XY>>()
-        for (line in lines) for (s in 0 until line.size - 1) {
-            val ax = line[s].x
-            val ay = line[s].y
-            val bx = line[s + 1].x
-            val by = line[s + 1].y
-            val dx = bx - ax
-            val dy = by - ay
-            val L = hypot(dx, dy)
-            if (L < 0.05 || !L.isFinite()) continue
-            val cut = ArrayList<DoubleArray>()
-            grid.inBox(min(ax, bx), min(ay, by), max(ax, bx), max(ay, by)) { i ->
-                val c = cross[i]
-                val ex = c[2] - c[0]
-                val ey = c[3] - c[1]
-                val den = dx * ey - dy * ex
-                val el = hypot(ex, ey)
-                if (el < 1e-6) return@inBox false
-                if (abs(den) / (L * el) < 0.17) {
-                    // (nearly) along the wall: where it runs within 0.4 m of it, the wall is open (the floor's edge is
-                    // wrong there)
-                    val off0 = abs((c[0] - ax) * dy - (c[1] - ay) * dx) / L
-                    val off1 = abs((c[2] - ax) * dy - (c[3] - ay) * dx) / L
-                    if (min(off0, off1) > 0.4) return@inBox false
-                    val s0 = ((c[0] - ax) * dx + (c[1] - ay) * dy) / (L * L)
-                    val s1 = ((c[2] - ax) * dx + (c[3] - ay) * dy) / (L * L)
-                    if (max(s0, s1) < -0.02 || min(s0, s1) > 1.02) return@inBox false
-                    cut.add(doubleArrayOf(min(s0, s1) - 0.5 / L, max(s0, s1) + 0.5 / L))
-                    return@inBox false
-                }
-                val t = ((c[0] - ax) * ey - (c[1] - ay) * ex) / den
-                val u = ((c[0] - ax) * dy - (c[1] - ay) * dx) / den
-                if (t < -0.5 / L || t > 1 + 0.5 / L || u < -0.05 || u > 1.05) return@inBox false
-                // the opening is as wide as the gap across the path, wider where the path crosses at a slant
-                val sin = abs(den) / (L * el)
-                val half = min(c[4] / 2 / max(sin, 0.35), 4.0) / L
-                cut.add(doubleArrayOf(t - half, t + half))
-                false
-            }
-            cut.sortBy { it[0] }
-            // openings less than 1.2 m apart are one; what stands between two openings and is under 1 m long goes (a
-            // blade)
-            val open = ArrayList<DoubleArray>()
-            for (c in cut) {
-                val last = open.lastOrNull()
-                if (last != null && c[0] - last[1] < 1.2 / L) last[1] = max(last[1], c[1])
-                else open.add(doubleArrayOf(c[0], c[1]))
-            }
-            val lineEnd1 = s + 2 == line.size
-            var t0 = 0.0
-            var cutBefore = s == 0
-            fun piece(u0: Double, u1: Double, cutAfter: Boolean) {
-                if (u1 - u0 <= 0.02 / L) return
-                if ((u1 - u0) * L < 1.0 && cutBefore && cutAfter && open.isNotEmpty()) return
-                out.add(listOf(XY(ax + dx * u0, ay + dy * u0), XY(ax + dx * u1, ay + dy * u1)))
-            }
-            for (o in open) {
-                if (t0 >= 1) break
-                if (o[0] > t0) piece(t0, min(o[0], 1.0), true)
-                t0 = max(t0, o[1])
-                cutBefore = true
-            }
-            if (t0 < 1) piece(t0, 1.0, lineEnd1)
-        }
-        return out.filter { hypot(it[1].x - it[0].x, it[1].y - it[0].y) > 0.05 }
-    }
+    fun roomHeight(level: Double) = storey(level).height
 
     /** The pieces (at most 2 m) of a level's floor outlines where [near] holds at their middle, joined into runs. */
     fun edgeRuns(level: Double, near: (Double, Double) -> Boolean): List<List<XY>> {
@@ -726,135 +475,6 @@ internal class StationArch(
             for (j in 0 until n) pts.add(XY(p.x + (q.x - p.x) * j / n, p.y + (q.y - p.y) * j / n))
         }
         return pts
-    }
-
-    // MARK: openings in floors and ceilings
-
-    /**
-     * Openings for what passes through a floor or a ceiling in the band of heights z0 → z1: every stair, escalator and
-     * ramp (and lift, for a ceiling) that crosses it. trimTop: the opening ends before the upper end of the piece, so
-     * it stops at the step you get off on (a floor you walk on).
-     */
-    fun connectorHoles(z0: Double, z1: Double, lifts: Boolean, trimTop: Boolean): List<Capsule> {
-        val out = ArrayList<Capsule>()
-        for (c in solid.connectors) {
-            if (c.kind == "elevator") {
-                val xy = c.xy ?: continue
-                if (lifts && c.zs.isNotEmpty() && c.zs.min() < z1 && c.zs.max() > z0)
-                    out.add(Capsule(xy.x, xy.y, xy.x, xy.y, 1.6))
-                continue
-            }
-            val r = c.width / 2 + if (trimTop) (if (c.kind == "ramp") 0.12 else 0.35) else 0.6
-            for (k in 0 until c.pts.size - 1) {
-                var p = c.pts[k]
-                var q = c.pts[k + 1]
-                if (max(p.z, q.z) < z0 || min(p.z, q.z) > z1 || abs(q.z - p.z) < 0.05) continue
-                if (p.z > q.z) {
-                    val t = p
-                    p = q
-                    q = t
-                } // from low to high
-                val t0 = max(0.0, (z0 - p.z) / (q.z - p.z))
-                val t1 = min(1.0, (z1 - p.z) / (q.z - p.z))
-                val ax = p.x + (q.x - p.x) * t0
-                val ay = p.y + (q.y - p.y) * t0
-                var bx = p.x + (q.x - p.x) * t1
-                var by = p.y + (q.y - p.y) * t1
-                if (trimTop && q.z <= z1 + 0.3) {
-                    val l = hypot(bx - ax, by - ay)
-                    if (l <= r) continue
-                    bx -= (bx - ax) / l * r
-                    by -= (by - ay) / l * r
-                }
-                out.add(Capsule(ax, ay, bx, by, r))
-            }
-        }
-        return out
-    }
-
-    /**
-     * Cuts intervals inside any [Capsule] out of a ring or polyline (so vertical slab fascias open for descending
-     * stairs).
-     */
-    fun withoutCapsules(line: List<XY>, holes: List<Capsule>, closed: Boolean = true): List<List<XY>> {
-        if (line.size < 2) return emptyList()
-        if (holes.isEmpty()) return if (closed && line.size >= 3) listOf(line + line[0]) else listOf(line)
-        val out = ArrayList<List<XY>>()
-        val segCount = if (closed) line.size else line.size - 1
-        for (s in 0 until segCount) {
-            val p = line[s]
-            val q = line[(s + 1) % line.size]
-            val dx = q.x - p.x
-            val dy = q.y - p.y
-            val l2 = dx * dx + dy * dy
-            val L = sqrt(l2)
-            if (L < 0.03 || !L.isFinite()) continue
-            val sx0 = min(p.x, q.x)
-            val sx1 = max(p.x, q.x)
-            val sy0 = min(p.y, q.y)
-            val sy1 = max(p.y, q.y)
-            val cuts = ArrayList<DoubleArray>()
-            for (c in holes) {
-                if (
-                    max(c.ax, c.bx) + c.r < sx0 ||
-                        min(c.ax, c.bx) - c.r > sx1 ||
-                        max(c.ay, c.by) + c.r < sy0 ||
-                        min(c.ay, c.by) - c.r > sy1
-                )
-                    continue
-                fun distAt(u: Double) = segDist(p.x + dx * u, p.y + dy * u, c.ax, c.ay, c.bx, c.by)
-                val uA = (((c.ax - p.x) * dx + (c.ay - p.y) * dy) / l2).coerceIn(0.0, 1.0)
-                val uB = (((c.bx - p.x) * dx + (c.by - p.y) * dy) / l2).coerceIn(0.0, 1.0)
-                val ex = c.bx - c.ax
-                val ey = c.by - c.ay
-                val den = dx * ey - dy * ex
-                val uX = if (abs(den) > 1e-9) (((c.ax - p.x) * ey - (c.ay - p.y) * ex) / den).coerceIn(0.0, 1.0) else uA
-                var uMin = 0.0
-                var dMin = distAt(0.0)
-                for (cand in doubleArrayOf(1.0, uA, uB, uX)) {
-                    val dc = distAt(cand)
-                    if (dc < dMin) {
-                        dMin = dc
-                        uMin = cand
-                    }
-                }
-                if (dMin >= c.r - 1e-4) continue
-                var u0 = 0.0
-                if (distAt(0.0) > c.r) {
-                    var lo = 0.0
-                    var hi = uMin
-                    repeat(14) {
-                        val mid = (lo + hi) * 0.5
-                        if (distAt(mid) > c.r) lo = mid else hi = mid
-                    }
-                    u0 = hi
-                }
-                var u1 = 1.0
-                if (distAt(1.0) > c.r) {
-                    var lo = uMin
-                    var hi = 1.0
-                    repeat(14) {
-                        val mid = (lo + hi) * 0.5
-                        if (distAt(mid) > c.r) hi = mid else lo = mid
-                    }
-                    u1 = lo
-                }
-                if (u1 > u0 + 1e-4) cuts.add(doubleArrayOf(u0, u1))
-            }
-            if (cuts.isEmpty()) {
-                out.add(listOf(p, q))
-                continue
-            }
-            cuts.sortBy { it[0] }
-            var t = 0.0
-            for (c in cuts) {
-                if (c[0] > t + 0.03 / L)
-                    out.add(listOf(XY(p.x + dx * t, p.y + dy * t), XY(p.x + dx * c[0], p.y + dy * c[0])))
-                t = max(t, c[1])
-            }
-            if (1.0 > t + 0.03 / L) out.add(listOf(XY(p.x + dx * t, p.y + dy * t), q))
-        }
-        return out
     }
 
     /** Is (x, y) on a floor at height z (metres), give or take a metre? Between floors: yes (not an end to land). */
@@ -989,12 +609,7 @@ internal class StationArch(
     }
 
     companion object {
-        const val ROOM_MAX = 3.4
-        const val DOOR_M = 1.8
         const val SLAB_T = 0.4
-        const val TRACK_SLAB = 1.2
-        /** A schematic edge this near a measured wall gives way to it. */
-        const val AV_BAND = 1.8
         /** Below ground, the ceiling over the tracks: a double-deck coach fits. */
         const val TRACK_CEIL = 4.1
         const val WALL_TAG = -1
@@ -1014,13 +629,10 @@ internal object StationFirstPersonDress {
     fun build(A: StationArch, C: StationPalette, m: MeshBuilder, fb: FillBuilder) {
         val solid = A.solid
         val av = solid.av
-        val wallIdx = HashMap<Double, SegGrid>()
-        // walls, and their index (for the shop fronts of shops mapped as points)
         m.material(StationMat.PLAIN)
         for (lv in A.levels) {
             val h = A.roomHeight(lv.id)
             val open = A.openWallsOn(lv.id)
-            wallIdx[lv.id] = A.povObstaclesOn(lv.id)
             m.levels(lv.id)
             m.color(C.povWall, 1f)
             m.material(StationMat.WALL, h)
@@ -1028,47 +640,25 @@ internal object StationFirstPersonDress {
             for (line in open) m.wall(line, lv.z, lv.z + h)
             m.auxBase = Double.NaN
             m.material(StationMat.PLAIN)
-            if (lv.id < 0) ceiling(A, C, m, fb, lv, h)
+            for (ceiling in A.storey(lv.id).ceilings) {
+                fb.addFace(
+                    ceiling,
+                    lv.z + h,
+                    lv.id,
+                    C.povCeil,
+                    pushedBack = false,
+                    mode = Fill.FIRST_PERSON,
+                    mat = StationMat.CEIL,
+                )
+            }
         }
         // the floors underfoot: stone, open where a stair or an escalator passes under them within head height;
         // floors above the lowest level also close their soffit at s.z - t so ramps and stairs never see hollow tile
         // bottoms.
         val minLv = A.levels.minOfOrNull { it.id } ?: 0.0
-        for ((lv, ss) in A.slabs) for (s in ss) {
-            val t = A.slabT(lv)
-            val holes = A.connectorHoles(s.z - t - 2.3, s.z - 0.05, lifts = false, trimTop = true)
-            fb.add(
-                s.rings,
-                s.z,
-                lv,
-                C.povFloor,
-                pushedBack = true,
-                mode = Fill.FIRST_PERSON,
-                mat = StationMat.FLOOR,
-                holes = holes,
-            )
-            if (lv > minLv) {
-                fb.add(
-                    s.rings,
-                    s.z - t,
-                    lv,
-                    scale(C.povFloor, 0.72),
-                    pushedBack = true,
-                    mode = Fill.FIRST_PERSON,
-                    mat = StationMat.CONCRETE,
-                    holes = holes,
-                    underside = true,
-                )
-            }
-            m.levels(lv)
-            m.color(scale(C.povFloor, 0.78), 1f)
-            m.material(StationMat.PLAIN, t)
-            m.auxBase = s.z - t
-            for (r in s.rings) if (r.size >= 3) {
-                for (piece in A.withoutCapsules(r, holes, closed = true)) m.wall(piece, s.z - t, s.z)
-            }
-            m.auxBase = Double.NaN
-            m.material(StationMat.PLAIN)
+        for ((lv, ss) in A.slabs) for ((i, s) in ss.withIndex()) {
+            val storey = A.storey(lv)
+            slab(storey.floors[i], s.z, lv, storey.thickness, lv > minLv, C, m, fb)
         }
         // railings round the wells: glass balustrade at true height with a steel top handrail
         for (w in solid.walls) if (w.kind == "rail" && w.line.size >= 2) {
@@ -1086,7 +676,7 @@ internal object StationFirstPersonDress {
                 }
             }
         }
-        val (fronted, drawnRooms) = shopFronts(A, C, m, wallIdx)
+        val fronted = shopFronts(A, C, m)
         // shops and services mapped as points without a front: a stick and a coloured head (only where a real floor
         // stands under them)
         val hasSlabs = A.slabs.isNotEmpty()
@@ -1099,13 +689,7 @@ internal object StationFirstPersonDress {
                     av?.fills.orEmpty().none { A.snap(it.level) == lv && inRing(p.x, p.y, it.ring) }
             )
                 continue
-            if (
-                drawnRooms.any { ri ->
-                    val r = solid.rooms[ri]
-                    A.snap(r.level) == lv && inRing(p.x, p.y, r.ring)
-                }
-            )
-                continue
+            if (A.roomAt(p.x, p.y, lv) >= 0) continue
             m.levels(lv)
             StationGeometry.pin(m, p.x, p.y, p.z, StationGeometry.pinColor(p.kind), 1.0)
         }
@@ -1116,153 +700,64 @@ internal object StationFirstPersonDress {
         m.auxBase = Double.NaN
     }
 
-    /**
-     * Below ground: a ceiling at the room's height, open over the wells of the floor above and over every stair,
-     * escalator, ramp and lift that passes through it; seen from below only (the shader).
-     */
-    private fun ceiling(
-        A: StationArch,
+    private fun slab(
+        face: StationFace,
+        z: Double,
+        level: Double,
+        thickness: Double,
+        soffit: Boolean,
         C: StationPalette,
         m: MeshBuilder,
         fb: FillBuilder,
-        lv: Station3D.Level,
-        h: Double,
     ) {
-        val above = A.levelOver(lv.id)
-        val wells =
-            if (above != null) A.slabs[above.id].orEmpty().flatMap { it.rings.drop(1) }.filter { it.size >= 3 }
-            else emptyList()
-        val zc = lv.z + h
-        val holes = A.connectorHoles(zc - 2.4, zc + 0.6, lifts = true, trimTop = false)
-        val rings = ArrayList<List<XY>>()
-        A.slabs[lv.id].orEmpty().forEach { rings.add(it.rings[0]) }
-        A.solid.av
-            ?.fills
-            .orEmpty()
-            .filter { A.snap(it.level) == lv.id && it.ring.size >= 3 }
-            .forEach { rings.add(it.ring) }
-        for (r in rings) {
-            val b = BoxedRing(r)
-            val inner = wells.filter { w -> w.all { inRing(it.x, it.y, r) } }
-            val mine = holes.filter { c ->
-                max(c.ax, c.bx) + c.r >= b.x0 &&
-                    min(c.ax, c.bx) - c.r <= b.x1 &&
-                    max(c.ay, c.by) + c.r >= b.y0 &&
-                    min(c.ay, c.by) - c.r <= b.y1
-            }
-            if (inner.isEmpty() && mine.isEmpty() && r.size <= 400) {
-                m.levels(lv.id)
-                m.color(C.povCeil, 1f)
-                m.material(StationMat.CEIL)
-                m.flatDown(r, zc)
-                m.material(StationMat.PLAIN)
-            } else {
-                fb.add(
-                    listOf(r) + inner,
-                    zc,
-                    lv.id,
-                    C.povCeil,
-                    pushedBack = false,
-                    mode = Fill.FIRST_PERSON,
-                    mat = StationMat.CEIL,
-                    holes = mine,
-                )
-            }
+        fb.addFace(face, z, level, C.povFloor, true, Fill.FIRST_PERSON, StationMat.FLOOR)
+        if (soffit) {
+            fb.addFace(
+                face,
+                z - thickness,
+                level,
+                scale(C.povFloor, 0.72),
+                true,
+                Fill.FIRST_PERSON,
+                StationMat.CONCRETE,
+                underside = true,
+            )
         }
+        m.levels(level)
+        m.color(scale(C.povFloor, 0.78), 1f)
+        m.material(StationMat.PLAIN, thickness)
+        m.auxBase = z - thickness
+        face.walls { m.wall(it, z - thickness, z) }
+        m.auxBase = Double.NaN
+        m.material(StationMat.PLAIN)
     }
 
-    /**
-     * Shops as fronts to the ceiling in the colours of their kind: a room all round its outline (open where a path
-     * enters it), a shop mapped only as a point (all of Zürich's ShopVille) as a front 4 m wide on the wall nearest it,
-     * if one is within 5 m. → (pins that got a front, room indices drawn).
-     */
-    private fun shopFronts(
-        A: StationArch,
-        C: StationPalette,
-        m: MeshBuilder,
-        walls: Map<Double, SegGrid>,
-    ): Pair<Set<Int>, List<Int>> {
-        val solid = A.solid
-        val drawnRooms = ArrayList<Int>()
-        for ((ri, r) in solid.rooms.withIndex()) {
-            if (r.ring.size < 3 || A.routeThrough(r)) continue
-            drawnRooms.add(ri)
-            val lv = A.snap(r.level)
-            val h = A.roomHeight(lv)
-            val topH = max(0.4, h - 0.02)
-            val ring = r.ring + r.ring[0]
-            val pieces = A.withDoors(listOf(ring), A.crossings(lv))
-            m.levels(lv)
-            m.color(fascia(r.kind), 1f)
-            m.material(if (r.kind == "room") StationMat.SHOP_SOLID else StationMat.SHOP, topH)
-            m.auxBase = r.z
-            for (p in pieces) m.wall(p, r.z, r.z + topH)
-            m.auxBase = Double.NaN
-            m.material(StationMat.PLAIN)
-            m.color(C.povCeil, 1f)
-            m.flatDown(r.ring, r.z + topH)
-        }
+    private fun shopFronts(A: StationArch, C: StationPalette, m: MeshBuilder): Set<Int> {
         val fronted = HashSet<Int>()
-        val taken = HashMap<Pair<Double, Int>, MutableList<DoubleArray>>()
-        for ((pi, p) in solid.pins.withIndex()) {
-            val lv = A.snap(p.level)
-            if (
-                drawnRooms.any { ri ->
-                    val r = solid.rooms[ri]
-                    A.snap(r.level) == lv && inRing(p.x, p.y, r.ring)
-                }
-            )
-                continue
-            val W = walls[lv] ?: continue
-            val lvZ = A.levelZ(lv)
-            var best = 5.0
-            var bi = -1
-            W.near(p.x, p.y, best) { i ->
-                if (W.tag(i) == StationArch.WALL_TAG) {
-                    val d = W.dist(i, p.x, p.y)
-                    if (d < best) {
-                        best = d
-                        bi = i
-                    }
-                }
-                false
+        for (lv in A.levels) {
+            val level = A.storey(lv.id)
+            val h = level.height - 0.02
+            m.levels(lv.id)
+            fun wall(kind: String, z: Double, lines: List<List<XY>>) {
+                m.color(fascia(kind), 1f)
+                m.material(if (kind == "room") StationMat.SHOP_SOLID else StationMat.SHOP, h)
+                m.auxBase = z
+                for (line in lines) m.wall(line, z, z + h)
+                m.auxBase = Double.NaN
+                m.material(StationMat.PLAIN)
             }
-            if (bi < 0) continue
-            val ax = W.ax(bi)
-            val ay = W.ay(bi)
-            val dx = W.bx(bi) - ax
-            val dy = W.by(bi) - ay
-            val L = hypot(dx, dy)
-            if (L < 1.5) continue
-            val t = (((p.x - ax) * dx + (p.y - ay) * dy) / L).coerceIn(0.0, L)
-            val t0 = max(0.0, t - 2)
-            val t1 = min(L, t + 2)
-            if (t1 - t0 < 1.5) continue
-            val occ = taken.getOrPut(lv to bi) { ArrayList() }
-            if (occ.any { min(it[1], t1) - max(it[0], t0) > 0.5 }) continue
-            occ.add(doubleArrayOf(t0, t1))
-            // on the pin's side of the wall, 4 cm off it
-            val side = Math.signum(dx * (p.y - ay) - dy * (p.x - ax)).let { if (it == 0.0) 1.0 else it }
-            val nx = -dy / L * side * 0.04
-            val ny = dx / L * side * 0.04
-            val h = max(0.4, A.roomHeight(lv) - 0.02)
-            m.levels(lv)
-            m.color(fascia(p.kind), 1f)
-            m.material(StationMat.SHOP, h)
-            m.auxBase = lvZ
-            m.wall(
-                listOf(
-                    XY(ax + dx * t0 / L + nx, ay + dy * t0 / L + ny),
-                    XY(ax + dx * t1 / L + nx, ay + dy * t1 / L + ny),
-                ),
-                lvZ,
-                lvZ + h,
-            )
-            m.auxBase = Double.NaN
-            m.material(StationMat.PLAIN)
-            fronted.add(pi)
+            for ((i, lines) in level.shops) {
+                val r = A.solid.rooms[i]
+                wall(r.kind, r.z, lines)
+                m.color(C.povCeil, 1f)
+                m.flatDown(r.ring, r.z + h)
+            }
+            for ((i, line) in level.fronts) {
+                wall(A.solid.pins[i].kind, lv.z, listOf(line))
+                fronted.add(i)
+            }
         }
-        return fronted to drawnRooms
+        return fronted
     }
 
     private fun fascia(kind: String): Int =
@@ -1395,41 +890,8 @@ internal object StationFirstPersonDress {
      */
     private fun surveyed(A: StationArch, C: StationPalette, m: MeshBuilder, fb: FillBuilder, av: StationSolid.Av) {
         val minLv = A.levels.minOfOrNull { it.id } ?: 0.0
-        for (f in av.fills) {
-            if (f.ring.size < 3) continue
-            val lv = A.snap(f.level)
-            val z = A.levelZ(lv)
-            val holes = A.connectorHoles(z - StationArch.SLAB_T - 2.3, z - 0.05, lifts = false, trimTop = true)
-            fb.add(
-                listOf(f.ring),
-                z,
-                lv,
-                C.povFloor,
-                pushedBack = true,
-                mode = Fill.FIRST_PERSON,
-                mat = StationMat.FLOOR,
-                holes = holes,
-            )
-            if (lv > minLv) {
-                fb.add(
-                    listOf(f.ring),
-                    z - StationArch.SLAB_T,
-                    lv,
-                    scale(C.povFloor, 0.72),
-                    pushedBack = true,
-                    mode = Fill.FIRST_PERSON,
-                    mat = StationMat.CONCRETE,
-                    holes = holes,
-                    underside = true,
-                )
-            }
-            m.levels(lv)
-            m.color(scale(C.povFloor, 0.78), 1f)
-            m.material(StationMat.PLAIN, StationArch.SLAB_T)
-            m.auxBase = z - StationArch.SLAB_T
-            for (piece in A.withoutCapsules(f.ring, holes, closed = true)) m.wall(piece, z - StationArch.SLAB_T, z)
-            m.auxBase = Double.NaN
-            m.material(StationMat.PLAIN)
+        for (lv in A.levels) for (face in A.storey(lv.id).fills) {
+            slab(face, lv.z, lv.id, StationArch.SLAB_T, lv.id > minLv, C, m, fb)
         }
         for (p in av.pillars) {
             if (p.ring.size < 3) continue

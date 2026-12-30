@@ -10,7 +10,8 @@ nonisolated extension StationRouter {
                       isDrawn: Bool = true) -> Route?
     {
         let what = isDrawn && model.floor != nil ? "walk" : "route"
-        guard let r = ask(prepare(model), what, from, to, prefs: prefs, directions: true)?.directions else { return nil }
+        guard let r = ask(prepare(model), what, from, to, prefs: prefs, directions: true)?.directions
+        else { return nil }
         return Route(
             points: r.points, nodes: r.nodes, length: r.length, seconds: r.seconds,
             steps: r.steps.map(\.step), dists: r.dists, edges: r.edges,
@@ -18,7 +19,8 @@ nonisolated extension StationRouter {
             isLaid: r.laid, graph: r.graph.map { ($0.point, $0.index) }, same: r.same,
             relaxed: r.relaxed, closed: r.closed, incomplete: r.incomplete,
             throughClosed: r.throughClosed, blocked: r.blocked,
-            fromAssumed: r.fromAssumed, toAssumed: r.toAssumed, notice: AppText.language == .english ? r.notice : r.notice.map { _ in
+            fromAssumed: r.fromAssumed, toAssumed: r.toAssumed,
+            notice: AppText.language == .english ? r.notice : r.notice.map { _ in
                 r.said.map(\.localized).joined(separator: " ")
             },
             fromStop: r.fromStop.map { model.stops[$0] }, toStop: r.toStop.map { model.stops[$0] },

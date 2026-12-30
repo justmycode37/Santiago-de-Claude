@@ -1,5 +1,6 @@
 package app.omniroute.santiago.stations
 
+import app.omniroute.santiago.kante.StationIdentity
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -229,15 +230,7 @@ object Station3D {
 
         /** Platform refs ("7", "12") of the train platforms, sorted. */
         val platformRefs: List<String> by lazy {
-            stops
-                .filter { it.isTrain && it.ref.isNotEmpty() }
-                .map { it.ref }
-                .toSet()
-                .sortedWith { a, b ->
-                    val ia = StationRouter.platformKey(a).toIntOrNull()
-                    val ib = StationRouter.platformKey(b).toIntOrNull()
-                    if (ia != null && ib != null && ia != ib) ia.compareTo(ib) else naturalCompare(a, b)
-                }
+            StationIdentity.refs(stops.filter { it.isTrain }.map { it.ref })
         }
     }
 
@@ -479,33 +472,4 @@ object Station3D {
     internal fun normZero(d: Double): Double = if (d == 0.0) 0.0 else d
 
     private fun fmtNum(d: Double): String = if (d == Math.floor(d)) d.toLong().toString() else d.toString()
-}
-
-/** "Platform 2" before "Platform 10"; digits compare as numbers, the rest case-insensitively. */
-internal fun naturalCompare(a: String, b: String): Int {
-    var i = 0
-    var j = 0
-    while (i < a.length && j < b.length) {
-        val ca = a[i]
-        val cb = b[j]
-        if (ca.isDigit() && cb.isDigit()) {
-            var ei = i
-            while (ei < a.length && a[ei].isDigit()) ei++
-            var ej = j
-            while (ej < b.length && b[ej].isDigit()) ej++
-            val na = a.substring(i, ei).trimStart('0')
-            val nb = b.substring(j, ej).trimStart('0')
-            if (na.length != nb.length) return na.length - nb.length
-            val c = na.compareTo(nb)
-            if (c != 0) return c
-            i = ei
-            j = ej
-        } else {
-            val c = ca.lowercaseChar().compareTo(cb.lowercaseChar())
-            if (c != 0) return c
-            i++
-            j++
-        }
-    }
-    return (a.length - i) - (b.length - j)
 }

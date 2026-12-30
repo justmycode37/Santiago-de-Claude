@@ -2,9 +2,9 @@ package app.omniroute.santiago.map.levels
 
 import app.omniroute.santiago.map.StationFrame
 import app.omniroute.santiago.stations.Station3D
-import app.omniroute.santiago.stations.StationGeometry
 import app.omniroute.santiago.stations.StationSolid
 import app.omniroute.santiago.stations.XY
+import app.omniroute.santiago.stations.stationPolygon
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -84,6 +84,7 @@ internal class LevelFloorMesh(
             frame: StationFrame,
             model: Station3D.Model,
             solidData: StationSolid,
+            openWalls: List<List<XY>>,
             field: LevelField,
             offeredFloorIds: List<Double>,
         ): LevelFloorMesh {
@@ -146,19 +147,13 @@ internal class LevelFloorMesh(
                 useAoUv: Boolean = true,
             ) {
                 if (outer.size < 3) return
-                val bridged = if (holes.isEmpty()) outer else StationGeometry.bridgeHoles(outer, holes)
-                val tris = StationGeometry.triangulate(bridged)
-                var i = 0
-                while (i + 2 < tris.size) {
-                    val a = bridged[tris[i]]
-                    val b = bridged[tris[i + 1]]
-                    val c = bridged[tris[i + 2]]
-                    for (p in arrayOf(a, b, c)) {
-                        val u = if (useAoUv) p.x.toFloat() else 0f
-                        val v = if (useAoUv) p.y.toFloat() else 0f
-                        emitVert(dst, p.x, p.y, pz, 0f, 0f, 1f, u, v, kind, shade)
-                    }
-                    i += 3
+                val tris = stationPolygon(outer, holes).triangles
+                for (i in tris.indices step 2) {
+                    val x = tris[i]
+                    val y = tris[i + 1]
+                    val u = if (useAoUv) x else 0f
+                    val v = if (useAoUv) y else 0f
+                    emitVert(dst, x.toDouble(), y.toDouble(), pz, 0f, 0f, 1f, u, v, kind, shade)
                 }
             }
 
@@ -472,17 +467,14 @@ internal class LevelFloorMesh(
             }
 
             // 6. Low walls, kerbs, railings, AV walls, rooms, and pillars.
+            for (line in openWalls) emitWallRibbon(solidBuf, line, baseZ, baseZ + WALL_H, 0.24, KIND_WALL, 1f)
             for (wall in solidData.walls) {
                 if (abs(wall.level - levelId) > 0.05 || wall.line.size < 2) continue
                 when (wall.kind) {
-                    "wall" -> emitWallRibbon(solidBuf, wall.line, baseZ, baseZ + WALL_H, 0.24, KIND_WALL, 1f)
-                    "edge" -> emitWallRibbon(solidBuf, wall.line, baseZ, baseZ + KERB_H, 0.16, KIND_WALL, 0.85f)
+                    "edge" ->
+                        if (levelId < 0)
+                            emitWallRibbon(solidBuf, wall.line, baseZ, baseZ + KERB_H, 0.16, KIND_WALL, 0.85f)
                     "rail" -> emitWallRibbon(glassBuf, wall.line, baseZ, baseZ + RAIL_H, 0.06, KIND_LIFT, 0.9f)
-                }
-            }
-            solidData.av?.walls?.forEach { avWall ->
-                if (abs(avWall.level - levelId) < 0.05 && avWall.line.size >= 2) {
-                    emitWallRibbon(solidBuf, avWall.line, baseZ, baseZ + WALL_H, 0.26, KIND_WALL, 0.95f)
                 }
             }
             for (room in solidData.rooms) {

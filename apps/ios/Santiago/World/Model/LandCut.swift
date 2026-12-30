@@ -784,7 +784,7 @@ private nonisolated struct Cutter: ~Copyable {
     }
 
     /// The tile with what was cut. What is new lies in the triangles that were there: it goes where those were, so nothing is sorted anew, and the parts' boxes stay, too.
-    func mesh(_ m: LandMesh, _ bare: [LandTube]) -> LandMesh {
+    func mesh(_ m: LandMesh, _ bare: [LandTube]) throws -> LandMesh {
         let n = m.points.firstIndex { $0.x & LandMesh.hang != 0 } ?? m.points.count, old = (
             low: Double(m.low),
             range: Double(m.range)
@@ -893,7 +893,7 @@ private nonisolated struct Cutter: ~Copyable {
             }
             filled = at
         }
-        return LandMesh(
+        return try LandMesh(
             low: Float(low),
             range: Float(range),
             points,

@@ -76,23 +76,28 @@ nonisolated extension Station3D {
 }
 
 nonisolated extension Station3D {
-    /// What one can walk on, and what stands in the way (`crates/ways/src/floor.rs`): from the drawn station, so that a way lies on the floors one sees.
+    /// Only the geometry used by the router. Rust selects barriers and matches track heights to levels.
     struct Floor: Encodable, Sendable {
+        struct Level: Encodable, Sendable { var id: Double, z: Double }
         struct Slab: Encodable, Sendable { var level: Double, rings: [[XY]] }
         struct Block: Encodable, Sendable { var level: Double, ring: [XY] }
-        struct Line: Encodable, Sendable { var level: Double, line: [XY] }
-        var slabs: [Slab], blocks: [Block], walls: [Line], tracks: [Line]
+        struct Wall: Encodable, Sendable { var level: Double, line: [XY], kind: String? }
+        struct Track: Encodable, Sendable { var z: Double, line: [XY] }
+        struct Inside: Encodable, Sendable { var pillars: [Block], walls: [Wall] }
+
+        let levels: [Level], slabs: [Slab], rooms: [Block], walls: [Wall], tracks: [Track], av: Inside?
 
         init(_ s: Solid) {
+            levels = s.levels.map { .init(id: $0.id, z: $0.z) }
             slabs = s.slabs.map { .init(level: $0.level, rings: $0.rings) }
-            blocks = s.rooms.map { .init(level: $0.level, ring: $0.ring) }
-                + (s.inside?.pillars ?? []).map { .init(level: $0.level, ring: $0.ring) }
-            walls = s.walls.filter { $0.kind == "wall" || $0.kind == "rail" }
-                .map { .init(level: $0.level, line: $0.line) }
-                + (s.inside?.walls ?? []).map { .init(level: $0.level, line: $0.line) }
-            // (rails in a square; those of a platform lie in their bed, where no floor is)
-            tracks = s.tracks.compactMap { t in
-                s.levels.first { abs($0.z - t.z) < 0.3 }.map { .init(level: $0.id, line: t.line) }
+            rooms = s.rooms.map { .init(level: $0.level, ring: $0.ring) }
+            walls = s.walls.map { .init(level: $0.level, line: $0.line, kind: $0.kind) }
+            tracks = s.tracks.map { .init(z: $0.z, line: $0.line) }
+            av = s.inside.map { inside in
+                Inside(
+                    pillars: inside.pillars.map { .init(level: $0.level, ring: $0.ring) },
+                    walls: inside.walls.map { .init(level: $0.level, line: $0.line, kind: nil) }
+                )
             }
         }
     }

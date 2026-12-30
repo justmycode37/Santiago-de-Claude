@@ -1,13 +1,10 @@
 import Foundation
 
-/// A station's walking graph as the indoor position uses it (indoorloc.ts `ModelImpl`): edges in flat arrays, a grid to
-/// find those near a place, heights of the floors, and the landmarks signs are matched with.
+/// The open station's walking graph, floors and landmarks in local metres for the Rust position filter.
 nonisolated final class IndoorModel: Sendable {
     typealias XY = Station3D.XY
     enum Kind: UInt8, Sendable { case walk, stairs, escalator, elevator, ramp }
     struct Place: Sendable { var e: Int; var s: Double }
-    struct Hit: Sendable { var e: Int; var s: Double; var d: Double }
-    struct Point { var x: Double; var y: Double; var z: Double; var li: Int }
     struct Landmark: Sendable {
         enum Kind: String, Sendable { case platform, sector, exit, passage, shop, amenity, prop }
         var li: Int
@@ -23,14 +20,9 @@ nonisolated final class IndoorModel: Sendable {
     let levels: [(id: Double, h: Double, sh: Double)]
     let x: [Double], y: [Double], z: [Double], li: [Int]
     let ea: [Int], eb: [Int], ek: [Kind], oneway: [Bool], indoor: [Bool], elen: [Double], ebear: [Double]
-    /// The edges that leave a node, with the way along them.
-    let out: [[(e: Int, d: Double)]]
     let landmarks: [Landmark]
     /// Which edge of the model each is.
     private let edges: [Int]
-    private struct Cell: Hashable { var li: Int, x: Int, y: Int }
-    private let grid: [Cell: [Int]]
-    private static let cell = 10.0
 
     init(_ m: Station3D.Model, day: String? = nil) {
         raw = m
@@ -48,9 +40,8 @@ nonisolated final class IndoorModel: Sendable {
             return !(e.closed?.active(on: today) ?? false) && nodes.indices.contains(e.a) && nodes.indices.contains(e.b)
         }
         let edges = self.edges.map { m.graph.edges[$0] }
-        var out = [[(e: Int, d: Double)]](repeating: [], count: nodes.count), grid: [Cell: [Int]] = [:]
         var ek: [Kind] = [], elen: [Double] = [], ebear: [Double] = []
-        for (e, E) in edges.enumerated() {
+        for E in edges {
             let a = E.a, c = E.b, dx = x[c] - x[a], dy = y[c] - y[a]
             let k: Kind = switch E
                 .kind
@@ -63,33 +54,10 @@ nonisolated final class IndoorModel: Sendable {
                 k == .elevator ? 0.05 : hypot(E.len ?? hypot(dx, dy), k == .stairs || k == .ramp ? z[c] - z[a] : 0)
             ))
             ebear.append((atan2(dx, dy) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360))
-            out[a].append((e, 1))
-            if !E.oneway { out[c].append((e, -1)) }
-            Self.cells(
-                li[a] == li[c] ? [li[a]] : [li[a], li[c]],
-                min(x[a], x[c]),
-                max(x[a], x[c]),
-                min(y[a], y[c]),
-                max(y[a], y[c])
-            ) { grid[$0, default: []].append(e) }
         }
-        self.x = x; self.y = y; self.z = z; self.li = li; self.ek = ek; self.elen = elen; self.ebear = ebear; self
-            .out = out; self.grid = grid
+        self.x = x; self.y = y; self.z = z; self.li = li; self.ek = ek; self.elen = elen; self.ebear = ebear
         ea = edges.map(\.a); eb = edges.map(\.b); oneway = edges.map(\.oneway); indoor = edges.map { !$0.outdoor }
         landmarks = Self.landmarks(of: m, levels, today)
-    }
-
-    private static func cells(
-        _ lis: [Int],
-        _ x0: Double,
-        _ x1: Double,
-        _ y0: Double,
-        _ y1: Double,
-        _ fn: (Cell) -> Void
-    ) {
-        let gx = Int((x0 / cell).rounded(.down)) ... Int((x1 / cell).rounded(.down)),
-            gy = Int((y0 / cell).rounded(.down)) ... Int((y1 / cell).rounded(.down))
-        for l in lis { for i in gx { for j in gy { fn(Cell(li: l, x: i, y: j)) } } }
     }
 
     private static func height(_ level: Double, _ L: [(id: Double, h: Double, sh: Double)]) -> Double {
@@ -119,8 +87,19 @@ nonisolated final class IndoorModel: Sendable {
         func refs(_ e: Int) -> [String]? {
             self.li[ea[e]] == li && self.li[eb[e]] == li ? g.platKeys[edges[e]] : nil
         }
-        guard let on = near(px, py, li: li, r: Self.beside).first(where: { refs($0.e) != nil }).flatMap({ refs($0.e) })
-        else { return [] }
+        // This is a one-time query of the station router's platform labels. The particle
+        // filter owns the walking graph index used for the frequent sensor updates.
+        var nearest: [String]?, best = Double.infinity
+        for e in ea.indices {
+            guard let keys = refs(e) else { continue }
+            let a = ea[e], b = eb[e]
+            let distance = StationRouter.segDist(px, py, XY(x[a], y[a]), XY(x[b], y[b]))
+            if distance <= Self.beside, distance < best {
+                best = distance
+                nearest = keys
+            }
+        }
+        guard let on = nearest else { return [] }
         return ea.indices.filter { refs($0).map { !Set($0).isDisjoint(with: on) } == true }.flatMap { e in
             let n = max(1, Int(elen[e].rounded()))
             return (0 ..< n).map { Place(e: e, s: elen[e] * (Double($0) + 0.5) / Double(n)) }
@@ -128,42 +107,6 @@ nonisolated final class IndoorModel: Sendable {
     }
     /// So near a platform's ways (m) a place is on it.
     private static let beside = 6.0
-
-    func at(_ e: Int, _ s: Double) -> Point {
-        let a = ea[e], c = eb[e], t = min(1, max(0, s / elen[e]))
-        return Point(
-            x: x[a] + (x[c] - x[a]) * t,
-            y: y[a] + (y[c] - y[a]) * t,
-            z: z[a] + (z[c] - z[a]) * t,
-            li: t < 0.5 ? li[a] : li[c]
-        )
-    }
-
-    private func project(_ e: Int, _ px: Double, _ py: Double) -> (d: Double, s: Double) {
-        let a = ea[e], c = eb[e], dx = x[c] - x[a], dy = y[c] - y[a], l2 = dx * dx + dy * dy
-        let t = l2 != 0 ? min(1, max(0, ((px - x[a]) * dx + (py - y[a]) * dy) / l2)) : 0
-        return (hypot(x[a] + dx * t - px, y[a] + dy * t - py), t * elen[e])
-    }
-
-    /// The edges within `r` metres of a place, the nearest first; `li` nil: on any floor.
-    func near(_ px: Double, _ py: Double, li: Int?, r: Double) -> [Hit] {
-        var out: [Hit] = [], seen = Set<Int>()
-        Self.cells(li.map { [$0] } ?? Array(levels.indices), px - r, px + r, py - r, py + r) { c in
-            for e in grid[c] ?? [] where seen.insert(e).inserted {
-                let p = project(e, px, py)
-                if p.d <= r { out.append(Hit(e: e, s: p.s, d: p.d)) }
-            }
-        }
-        return out.enumerated().sorted { ($0.element.d, $0.offset) < ($1.element.d, $1.offset) }.map(\.element)
-    }
-
-    func nearest(_ px: Double, _ py: Double, li: Int, r: Double) -> Hit? {
-        for rr in [5, 15, r] {
-            if let hit = near(px, py, li: li, r: rr)
-                .first(where: { self.li[ea[$0.e]] == li || self.li[eb[$0.e]] == li }) { return hit }
-        }
-        return nil
-    }
 
     /// Metres outside the station's extent.
     func outside(_ p: XY) -> Double {

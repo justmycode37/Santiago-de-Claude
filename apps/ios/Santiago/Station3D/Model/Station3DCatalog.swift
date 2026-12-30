@@ -35,15 +35,14 @@ nonisolated enum Station3DCatalog {
             self.lists = lists
             keys = Set(lists.uics.values)
             layouts = Set(lists.layouts)
-            var names = Dictionary(
+            names = Dictionary(
                 lists.models.map { (Station3DCatalog.fold($0.name), $0.key) },
                 uniquingKeysWith: { a, _ in a }
             )
-            for (name, key) in Station3DCatalog.aliases where lists.uics.values.contains(key) { names[name] = key }
-            self.names = names
         }
         func key(named name: String) -> String? {
-            names[Station3DCatalog.fold(name)]
+            guard let model = Station.model(name) else { return nil }
+            return names[model.folded] ?? model.keys.first(where: keys.contains)
         }
     }
 
@@ -88,32 +87,8 @@ nonisolated enum Station3DCatalog {
 
     static var entries: [Entry] { index.lists.models }
 
-    /// Other names the big stations go by (folded: lower case, no accents), for look-ups by name.
-    private static let aliases: [String: String] = [
-        "bern bahnhof": "bern", "berne": "bern", "bern hb": "bern", "bern hbf": "bern",
-        "europaplatz": "europaplatz", "bern europaplatz bahnhof": "europaplatz", "wankdorf": "wankdorf",
-        "bern wankdorf bahnhof": "wankdorf",
-        "bern brunnen westside bahnhof": "bruennen", "brunnen westside": "bruennen", "bumpliz nord": "buempliz-nord",
-        "zurich": "zurich", "zurich hauptbahnhof": "zurich", "zurich bahnhofquai hb": "zurich",
-        "zurich bahnhofplatz hb": "zurich",
-        "zurich bahnhofstrasse hb": "zurich", "basel": "basel", "basel bahnhof sbb": "basel", "lucerne": "luzern",
-        "luzern bahnhof": "luzern",
-        "lausanne gare": "lausanne", "geneva": "geneve", "genf": "geneve", "geneve gare cornavin": "geneve",
-        "geneve cornavin": "geneve", "ginevra": "geneve",
-    ]
-
-    /// "st:Parentch:1:sloid:7000" → "8507000"; a UIC number stays as it is; anything else nil.
     static func uic(of stationID: String) -> String? {
-        let s = stationID.trimmingCharacters(in: .whitespaces)
-        if let r = s.range(of: #"sloid:(\d{1,5})$"#, options: .regularExpression),
-           let n = Int(s[r].dropFirst("sloid:".count))
-        {
-            return String(8_500_000 + n)
-        }
-        if s.count == 7, s.allSatisfy(\.isNumber) { return s }
-        // "8507000:0:7" style ids: the station part
-        if let r = s.range(of: #"^85\d{5}"#, options: .regularExpression) { return String(s[r]) }
-        return nil
+        Station.uic(of: stationID)
     }
 
     /// The model's key for a station id, UIC number, model key or name; nil when the station has no model.
@@ -145,9 +120,7 @@ nonisolated enum Station3DCatalog {
     }
 
     static func fold(_ s: String) -> String {
-        s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en"))
-            .replacingOccurrences(of: #"[^a-z0-9]+"#, with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespaces)
+        Station.model(s)?.folded ?? s
     }
 
     // MARK: - The lists
