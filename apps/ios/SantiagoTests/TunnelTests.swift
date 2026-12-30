@@ -885,7 +885,8 @@ struct TunnelTests {
     }
 
     /// Each square with anything in it comes: its fronts with land of level 14, its galleries and underpasses with land of level 15, for which that opens. Also where there is nothing but a gallery.
-    @MainActor @Test func everySquareCanBeShown() throws {
+    @MainActor @Test(.disabled(if: ProcessInfo.processInfo.environment["SANTIAGO_SKIP_EXHAUSTIVE"] == "1"))
+    func everySquareCanBeShown() throws {
         let index = try #require(Self.whole)
         var alone = 0, others = 0
         for (k, c) in index.cells {
@@ -4425,9 +4426,12 @@ struct TunnelTests {
     }
 
     /// `TUNNEL_LOOK`: "name light|dark latitude,longitude,zoom,pitch,bearing", one after a semicolon: the real places, as the app draws them, into the folder `TUNNEL_SHOTS`.
-    @MainActor @Test func pictures() async throws {
+    @MainActor @Test(.enabled(if: ProcessInfo.processInfo
+            .environment["TUNNEL_LOOK"] != nil)) func pictures() async throws
+    {
         let environment = ProcessInfo.processInfo.environment
-        guard let list = environment["TUNNEL_LOOK"], let folder = environment["TUNNEL_SHOTS"] else { return }
+        let list = try #require(environment["TUNNEL_LOOK"])
+        let folder = try #require(environment["TUNNEL_SHOTS"])
         let resources = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources")
         GroundDrawing.folder = resources.appending(path: "Data/Map")
         let feed = TileFeed(folder: URL.cachesDirectory.appending(path: "santiago-tunnels/world")), part = TunnelPart()

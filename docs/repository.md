@@ -47,7 +47,7 @@ The public site and hosted engine follow `main`. Installed apps depend on stable
 Keep fixtures for old versions when those formats change.
 
 `npm run check` verifies the layout, TypeScript and shared data. Run `npm test` for web,
-`cargo test --workspace --locked` in `engine/rust` for Rust and `./gradlew :app:testDebugUnitTest`
+`cargo test --workspace --locked --features kante-rules/bindings` in `engine/rust` for Rust and the generated contracts, and `./gradlew :app:testDebugUnitTest`
 in `apps/android` for Android after [setup](../apps/android/README.md).
 The [iOS tests](../apps/ios/docs/architecture.md#working-on-it) run on macOS.
 

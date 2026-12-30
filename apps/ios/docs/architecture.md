@@ -117,7 +117,14 @@ scripts/mac-tests.sh                 # before a merge, if you have a Mac: the pu
 scripts/mac-tests.sh main            # after it: finish the full set, including the slower checks
 ```
 
-GitHub runs the iPhone tests on macOS for pull requests that affect the app or shared engine.
+GitHub builds one simulator test bundle for all jobs on the same commit. [The test selector](../scripts/ci-tests.py)
+runs seven common interactions plus the affected screens on pull requests. SwiftPM covers the logic suites once.
+The simulator also exercises native integrations, platform-specific code and selected Rust bindings.
+Map and engine changes include the exhaustive geometry tests.
+
+The nightly run at 02:23 UTC and a manual iOS run with `only=all` include both full test hosts and all enabled UI tests.
+Changes to the test selection or workflow and an unavailable diff also trigger full coverage.
+The tour and one sheet gesture still require the separate Mac run.
 
 On a Mac, `mac-tests.sh` runs the suite. It takes one commit at
 a time, fetched from GitHub, and ends with `PASSED`, `FAILED` or `STOPPED` and the reason. `mac-tests.sh status` shows the line.

@@ -12,8 +12,11 @@ struct BridgeLookTests {
     private static let environment = ProcessInfo.processInfo.environment
 
     /// `BRIDGE_LOOK`: a file with "name light|dark latitude,longitude,zoom,tilt,direction", one a line; the pictures go into the folder `BRIDGE_SHOTS`. `BRIDGE_BARE`: without houses, stations and trees; if it is `trees`, only without those.
-    @Test @MainActor func pictures() async throws {
-        guard let list = Self.environment["BRIDGE_LOOK"], let folder = Self.environment["BRIDGE_SHOTS"] else { return }
+    @Test(.enabled(if: ProcessInfo.processInfo
+            .environment["BRIDGE_LOOK"] != nil)) @MainActor func pictures() async throws
+    {
+        let list = try #require(Self.environment["BRIDGE_LOOK"])
+        let folder = try #require(Self.environment["BRIDGE_SHOTS"])
         let resources = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources"),
             bare = Self.environment["BRIDGE_BARE"], isBare = bare != nil && bare != "trees"
         GroundDrawing.folder = resources.appending(path: "Data/Map")

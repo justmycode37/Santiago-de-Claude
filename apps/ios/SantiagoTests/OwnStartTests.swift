@@ -261,8 +261,8 @@ struct OwnStartTests {
     }
 
     /// A recorded ride gone through again (`RIDE_LOG=<file>`), with the dot as the map has it: when each vehicle was known, how far the dot was from it then, and each time it went back.
-    @Test func aRecordingGivenByHand() throws {
-        guard let path = ProcessInfo.processInfo.environment["RIDE_LOG"] else { return }
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["RIDE_LOG"] != nil)) func aRecordingGivenByHand() throws {
+        let path = try #require(ProcessInfo.processInfo.environment["RIDE_LOG"])
         let all = RideLog.read(try Data(contentsOf: URL(filePath: path))), began = all.first?.t ?? 0
         var tracker = OwnTracker(), stands = RideLog.Stands(), t = began, id: String?, backs = 0, most = 0.0
         var glide: (from: CLLocationCoordinate2D, to: CLLocationCoordinate2D, at: Double)?, dot: CLLocationCoordinate2D?

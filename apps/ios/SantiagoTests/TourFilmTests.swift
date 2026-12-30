@@ -110,8 +110,9 @@ struct TourFilmTests {
                                          stations: StationPart, set: FilmSetPart
     }
 
-    @Test @MainActor func film() async throws {
-        guard let path = Self.environment["TOUR_FILM"], let folder = Self.environment["TOUR_FILM_OUT"] else { return }
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["TOUR_FILM"] != nil)) @MainActor func film() async throws {
+        let path = try #require(Self.environment["TOUR_FILM"])
+        let folder = try #require(Self.environment["TOUR_FILM_OUT"])
         try RulesDoor.open()
         setvbuf(stdout, nil, _IOLBF, 0)
         let file = URL(fileURLWithPath: path), waits = Self.environment["TOUR_FILM_WAITS"] != nil

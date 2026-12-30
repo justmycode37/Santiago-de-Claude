@@ -4255,7 +4255,8 @@ struct BridgeTests {
     }
 
     /// In all of Switzerland no joint takes away what lies under the middle of a deck.
-    @Test func noJointLeavesAHole() throws {
+    @Test(.disabled(if: ProcessInfo.processInfo.environment["SANTIAGO_SKIP_EXHAUSTIVE"] == "1"))
+    func noJointLeavesAHole() throws {
         let i = try #require(Self.whole), (asked, holes, lanes) = Self.holes(in: i),
             known = i.led.values.reduce(0) { $0 + ($1.lanes.x > 0 ? 1 : 0) + ($1.lanes.y > 0 ? 1 : 0) }
         // (of the 64 ends of slip roads that turn square onto a carriageway: what is drawn there is what the index says)

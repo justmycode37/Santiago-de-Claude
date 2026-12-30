@@ -222,8 +222,8 @@ struct RideLogTests {
 
     // MARK: One's own
 
-    @Test func aRecordingGivenByHand() throws {
-        guard let path = ProcessInfo.processInfo.environment["RIDE_LOG"] else { return }
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["RIDE_LOG"] != nil)) func aRecordingGivenByHand() throws {
+        let path = try #require(ProcessInfo.processInfo.environment["RIDE_LOG"])
         let all = RideLog.read(try Data(contentsOf: URL(filePath: path)))
         let began = all.first?.t ?? 0
         var last: RideLog.Said?

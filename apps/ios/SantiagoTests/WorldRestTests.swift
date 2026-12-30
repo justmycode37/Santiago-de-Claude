@@ -184,7 +184,8 @@ import Testing
     }
 
     /// Bridges that are not in the picture give their memory back, those in it stay; all of them when nobody sees the world. Each comes again when it is looked at.
-    @Test func bridgesGiveTheirMemoryBack() async throws {
+    @Test(.disabled(if: ProcessInfo.processInfo.environment["SANTIAGO_SKIP_EXHAUSTIVE"] == "1"))
+    func bridgesGiveTheirMemoryBack() async throws {
         guard MTLCreateSystemDefaultDevice() != nil else { return }
         // Two bridges 3 km apart, on flat land with a tile on every level down to the 12th.
         let line = BridgeTests.across.line, file = try BridgeTests.file([
