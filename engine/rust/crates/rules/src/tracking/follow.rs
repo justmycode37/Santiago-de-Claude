@@ -1,6 +1,8 @@
 //! One transition per sensor update, refresh or clock tick. The caller keeps the
 //! opaque state in RAM. Only geometry has a cache token. Repeating an input after
 //! eviction therefore cannot count a fix twice or consume an outstanding request.
+mod alerts;
+mod onward;
 mod platforms;
 mod display;
 mod walking;
@@ -13,7 +15,7 @@ use std::collections::{BTreeMap,BTreeSet};
 
 #[derive(Deserialize)]
 #[serde(rename_all="camelCase")]
-pub(super) struct Input {
+pub(crate) struct Input {
     id: Option<u64>,
     layout: Option<Vec<Step>>,
     state: Option<String>,
@@ -21,6 +23,8 @@ pub(super) struct Input {
     version: i64,
     steps: Vec<Live>,
     planned: Option<f64>,
+    pace: Option<f64>,
+    strayed: Option<Reading>,
     end: Option<f64>,
     destination: Option<Place>,
     #[serde(default)]
@@ -34,6 +38,7 @@ pub(super) struct Input {
     restore: Option<Restore>,
     // A station observation or the position on a newly accepted walk.
     anchor: Option<Position>,
+    probe: Option<Position>,
     changed_from: Option<usize>,
     // Only enabled by a host with a local walking engine.
     reroute: Option<Walk>,
@@ -45,11 +50,14 @@ struct Live {
     t0: Option<f64>,
     t1: Option<f64>,
     walk_ms: Option<f64>,
+    walk_rate: Option<f64>,
+    unavailable: bool,
     vehicle_km: Option<f64>,
     measured: bool,
     forecast: bool,
     onboard: bool,
     through: bool,
+    sequences:Vec<Vec<(i64,usize)>>,
     cancelled: bool,
     skip_from: bool,
     skip_to: bool,
@@ -75,13 +83,13 @@ struct Live {
     calls: Vec<Call>,
 }
 #[derive(Deserialize)]
-struct Call { at:Option<f64>, #[serde(default)] skipped:bool }
+struct Call { at:Option<f64>,dep:Option<f64>, #[serde(default)] skipped:bool }
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all="camelCase")]
 struct Vehicle {
     carried_on:Option<usize>, under_way:Option<usize>, watched:bool,
     got_off:Option<usize>, off_at:Option<f64>, early:Option<usize>, early_at:Option<f64>,
-    detected:bool
+    standing:Option<usize>, detected:bool
 }
 #[derive(Deserialize)]
 #[serde(rename_all="camelCase")]
@@ -138,6 +146,7 @@ struct Memory {
     gone:Option<usize>,
     left_at:Option<f64>,
     reported:Option<usize>,
+    last_seen:Option<(usize,f64,f64)>,
     passed:Option<usize>,
     off_at:Option<f64>,
 }
@@ -176,7 +185,13 @@ impl Input {
         if m.track.is_some_and(|t| t.snap.i>=layout.len()) {return Value::Null}
         let mut effects=Effects::default();
         trip.observe(&mut m,&mut effects);
-        trip.follow(&mut m,&mut effects);
+        if let Some(p)=self.probe.filter(|p|p.i<layout.len()){
+            let mut t=trip.at(p.i,p.km_in);
+            t.missed=trip.missed(&m,t.snap);
+            m.track=Some(t);
+        }else{ trip.follow(&mut m,&mut effects); }
+        if effects.last_seen.is_some(){m.last_seen=effects.last_seen;}
+        if let Some(i)=self.vehicle.carried_on.filter(|&i|trip.ride(i)){m.riding.insert(i);}
         let view=trip.display(&mut m);
         json!({"id":id, "state":serde_json::to_string(&m).unwrap(), "track":m.track, "permanent":m.permanent,
             "riding":m.riding,"rolling":m.rolling,"early":m.early,"gone":m.gone,"reported":m.reported,
@@ -215,7 +230,7 @@ impl<'a> Trip<'a>{
         !t.counts.off && !t.arrived && self.input.steps[s.i].indoor && self.layout[s.i].below(s.km_in)
     }
     fn usable(&self,m:&Memory)->bool {
-        self.input.fix.is_some_and(|f|self.age()<90_000. && f.raw.acc<400. || self.age()<900_000. && m.track.is_some_and(|t|{
+        self.input.fix.is_some_and(|f|self.age()<f64::from(super::FRESH_FIX_MS) && f.raw.acc<f64::from(super::USABLE_FIX_M) || self.age()<900_000. && m.track.is_some_and(|t|{
             let i=t.snap.i;
             (self.below(t) && !self.departed(i) || self.inside(i)) && self.input.vehicle.under_way!=Some(i+1) && m.passed.is_none_or(|k|k<i)
         }))
@@ -226,7 +241,8 @@ impl<'a> Trip<'a>{
     }
     fn arrival(&self,d:f64,cost:f64)->Track {
         let i=self.layout.len()-1;
-        let mut t=self.at(i,self.layout[i].length());
+        let mut t=self.at(i,0.);
+        t.snap.km=self.total;
         t.snap.d=d;
         t.snap.cost=cost;
         t.arrived=true;
@@ -254,6 +270,10 @@ impl<'a> Trip<'a>{
         else if v.early_at.is_some() && v.early_at!=m.early_at {
             m.early=v.early.filter(|&i|self.ride(i));
             m.early_at=v.early_at;
+        }
+        if m.passed.is_some() && m.passed==v.carried_on && v.got_off.is_none() {
+            m.passed=None;
+            m.off_at=None;
         }
         if let Some(i)=v.got_off.filter(|&i|self.ride(i) && m.passed.is_none_or(|p|p<i) && !m.permanent && m.track.is_none_or(|t|t.snap.i<=i)){
             m.passed=Some(i);
@@ -362,9 +382,10 @@ impl<'a> Trip<'a>{
         }else{t.missed=self.missed(m,s);}
         if arrived || self.age()<=20_000. && raw.acc<=150. {
             m.reported=t.missed;
+            let was=m.gone;
             m.gone=t.missed.filter(|&i|self.input.steps[i].measured || self.still_gone(m,i) ||
                 self.input.steps[i].t0.is_some_and(|at|self.now()>=at+480_000.));
-            if m.gone.is_none() || m.left_at.is_none() || !m.gone.is_some_and(|i|self.still_gone(m,i)){
+            if m.gone!=was || m.left_at.is_none() || !m.gone.is_some_and(|i|self.still_gone(m,i)){
                 m.left_at=m.gone.and_then(|i|self.input.steps[i].t0);
             }
         }

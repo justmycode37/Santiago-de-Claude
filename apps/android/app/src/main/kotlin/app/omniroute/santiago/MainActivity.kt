@@ -28,11 +28,9 @@ import app.omniroute.santiago.camera.cameraRotationSensor
 import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.incoming.SharedFields
 import app.omniroute.santiago.incoming.appFragment
+import app.omniroute.santiago.incoming.approvedLink
 import app.omniroute.santiago.incoming.bounded
 import app.omniroute.santiago.incoming.embeddedJourney
-import app.omniroute.santiago.incoming.isJourney
-import app.omniroute.santiago.incoming.panelLink
-import app.omniroute.santiago.incoming.sharedInApprovedLink
 import app.omniroute.santiago.kante.EngineInFront
 import app.omniroute.santiago.live.EngineReady
 import app.omniroute.santiago.map.BaseMap
@@ -81,9 +79,9 @@ class MainActivity : ComponentActivity() {
             model.sheetFraction,
         )
 
-    private fun positionMode(following: Boolean): PositionMode {
+    private fun positionDemand(following: Boolean): Pair<PositionMode,Boolean> {
         val fix = model.fix
-        return foregroundPositionMode(
+        return positionSubscription(
             panel = model.panel,
             ready = model.ready,
             following = following,
@@ -101,29 +99,12 @@ class MainActivity : ComponentActivity() {
             bounds = model.bounds,
             terrainOpen = model.terrainOpen,
             sheetCoversMap = sheetCoversMap(),
+            faceForward = model.faceForward,
+            cameraHasSensor = cameraHasSensor,
         )
     }
 
     private val cameraHasSensor by lazy { cameraRotationSensor(getSystemService(SensorManager::class.java)) != null }
-
-    private fun positionDemand(following: Boolean): Pair<PositionMode, Boolean> {
-        val mode = positionMode(following)
-        val fix = model.fix
-        val compass =
-            needsForegroundCompass(
-                panel = model.panel,
-                mode = mode,
-                hasFix = fix != null,
-                fixPoint = fix?.point,
-                bounds = model.bounds,
-                lockPosition = model.lockPosition,
-                faceForward = model.faceForward,
-                terrainOpen = model.terrainOpen,
-                sheetCoversMap = sheetCoversMap(),
-                cameraHasSensor = cameraHasSensor,
-            )
-        return mode to compass
-    }
 
     private fun listenForLocation(following: Boolean = Follow.state.value != null) {
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
@@ -167,7 +148,7 @@ class MainActivity : ComponentActivity() {
         Follow.client = model.client
         Follow.restore(this, startService = false)
         lifecycleScope.launch { observePositionDemand() }
-        model.client.sides?.let { sides -> lifecycleScope.launch { EngineReady(model, sides).run(this@MainActivity) } }
+        model.client.local?.let { local -> lifecycleScope.launch { EngineReady(model, local).run(this@MainActivity) } }
         // Run initialization before setContent so cold starts finish synchronously (no spinner frame)
         // and the first composition already sees the saved theme, language, and any incoming link.
         lifecycleScope.launch {
@@ -264,22 +245,8 @@ class MainActivity : ComponentActivity() {
             }
             combine(
                     Follow.state.map { it != null }.distinctUntilChanged(),
-                    snapshotFlow {
-                        listOf(
-                            positionMode(false),
-                            model.panel,
-                            model.fix?.point,
-                            model.bounds,
-                            model.lockPosition,
-                            model.faceForward,
-                            model.terrainOpen,
-                            model.sheetFraction >= 0.90f,
-                            model.explorer.active,
-                        )
-                    },
-                ) { following, _ ->
-                    positionDemand(following)
-                }
+                    snapshotFlow { positionDemand(false) to positionDemand(true) },
+                ) { following, demand -> if (following) demand.second else demand.first }
                 .distinctUntilChanged()
                 .collect { (mode, compass) ->
                     if (mode != PositionMode.OFF) {
@@ -365,24 +332,21 @@ class MainActivity : ComponentActivity() {
                 source.data?.scheme.equals("geo", ignoreCase = true) -> SharedFields(text = text.bounded(4000))
                 else -> null
             }
-        val hash =
-            if (sent == null) appFragment(text) ?: return
-            else sent.text?.let(::embeddedJourney) ?: sent.title?.let(::embeddedJourney).orEmpty()
-        val uri = Uri.parse("https://localhost/?$hash")
-        val go = uri.getQueryParameter("go")
-        val screen = panelLink(hash)
-        val place = sent ?: sharedInApprovedLink(text)
-        // A shared journey bypasses the intro for this launch. Opening a link is
-        // not an answer to the first-visit questions.
+        val link = if (sent == null) approvedLink(text) else null
+        val journey =
+            if (sent != null) sent.text?.let(::embeddedJourney) ?: sent.title?.let(::embeddedJourney)
+            else link?.takeIf { it.kind == "journey" }?.id
+        val place = sent ?: link?.fields
+        val hash = if (sent == null) appFragment(text) ?: return else journey.orEmpty()
+        // Opening an address bypasses the intro for this launch only.
         if (model.panel == Panel.Intro && hash.isNotBlank()) model.stack.removeAt(model.stack.lastIndex)
         when {
-            screen != null -> model.openPanelLink(screen)
-            isJourney(hash) -> model.openLink(hash)
-            go == "home" || go == "work" || go == "recent" -> model.launchShortcut(go, uri.getQueryParameter("id"))
-            go == "board" -> uri.getQueryParameter("id")?.let(model::station)
-            go == "departures" -> model.launchDepartures()
+            link?.panel != null -> model.openPanelLink(link.panel)
+            journey != null -> model.openLink(journey)
+            link != null && link.kind in setOf("home", "work", "recent") -> model.launchShortcut(link.kind, link.id)
+            link?.kind == "board" -> link.id?.let(model::station)
+            link?.kind == "departures" -> model.launchDepartures()
             place != null -> model.openPlace(place, source.action == Intent.ACTION_SEND)
-            go == "share" -> model.tell("No place found in what was shared.")
             hash.isNotEmpty() -> model.tell("This link is unavailable")
         }
     }

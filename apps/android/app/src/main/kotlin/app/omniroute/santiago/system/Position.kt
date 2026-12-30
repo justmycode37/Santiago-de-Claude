@@ -16,7 +16,9 @@ import android.view.Surface
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import app.omniroute.santiago.PositionMode
+import app.omniroute.santiago.kante.AppWire
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.kante.StartupPolicy
 import app.omniroute.santiago.storage.metres
 import kante.v1.Coord
 import kotlin.math.abs
@@ -32,7 +34,7 @@ internal data class Fix(
         get() = (SystemClock.elapsedRealtime() - elapsed).coerceAtLeast(0L)
 
     val current
-        get() = ageMillis < 120_000L
+        get() = ageMillis < StartupPolicy.positionFreshMs
 }
 
 internal fun Context.hasLocation(): Boolean =
@@ -58,24 +60,16 @@ private fun Location.toMapFix(): Fix? {
         .takeIf { it.current }
 }
 
-/** Newer, and good enough to stand in for [old]: a much coarser fix only once nothing better came for 12 s. */
-internal fun Fix.follows(old: Fix?): Boolean {
-    if (old == null) return true
-    val gap = elapsed - old.elapsed
-    if (gap < 0 || (gap == 0L && accuracy >= old.accuracy)) return false
-    return gap >= 12_000L || !muchCoarserThan(old)
-}
+private fun Fix.observation(old: Fix) = AppWire.observation(
+    AppWire.Observation(
+        gapMs = (elapsed - old.elapsed).toDouble(), accuracy = accuracy.toDouble(),
+        oldAccuracy = old.accuracy.toDouble(), distance = metres(old.point, point).toDouble()
+    )
+)
 
-/** Whether the dot moves to this fix. */
-internal fun Fix.preferTo(old: Fix?): Boolean {
-    if (!follows(old)) return false
-    if (old == null || !muchCoarserThan(old)) return true
-    // A much coarser fix (e.g. a BALANCED sample while the dot was off-screen) must not jump an
-    // accurate recent GPS fix unless the new position actually moved outside its uncertainty circle.
-    return elapsed - old.elapsed >= 90_000L || metres(old.point, point) > accuracy + old.accuracy
-}
+internal fun Fix.follows(old: Fix?): Boolean = old == null || observation(old).follows
 
-private fun Fix.muchCoarserThan(old: Fix) = accuracy > old.accuracy * 2 + 30
+internal fun Fix.preferTo(old: Fix?): Boolean = old == null || observation(old).display
 
 /**
  * UI position source. The foreground service owns its fixes when following. Don't depend on Play services, and accept

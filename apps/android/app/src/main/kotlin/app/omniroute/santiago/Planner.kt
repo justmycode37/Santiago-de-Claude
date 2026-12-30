@@ -18,13 +18,16 @@ import app.omniroute.santiago.indoor.RecentStationSigns
 import app.omniroute.santiago.journeys.FlexiblePlanningUnavailable
 import app.omniroute.santiago.journeys.JoinPreview
 import app.omniroute.santiago.journeys.JourneyData
+import app.omniroute.santiago.journeys.JourneyQuery
+import app.omniroute.santiago.journeys.PlanFlow
 import app.omniroute.santiago.journeys.closeJoinPreview
 import app.omniroute.santiago.journeys.lists
-import app.omniroute.santiago.journeys.mergeJourneyPage
-import app.omniroute.santiago.journeys.planJourneys
-import app.omniroute.santiago.journeys.preferredJourney
+import app.omniroute.santiago.journeys.needsMap
+import app.omniroute.santiago.journeys.pageDirection
+import app.omniroute.santiago.journeys.planDecision
+import app.omniroute.santiago.journeys.planRequest
 import app.omniroute.santiago.journeys.publicOriginRef
-import app.omniroute.santiago.journeys.sameAs
+import app.omniroute.santiago.journeys.recordSelection
 import app.omniroute.santiago.journeys.sameGuidedRoute
 import app.omniroute.santiago.journeys.stationIdOnly
 import app.omniroute.santiago.journeys.swissTime
@@ -32,7 +35,6 @@ import app.omniroute.santiago.kante.*
 import app.omniroute.santiago.live.PlanLive
 import app.omniroute.santiago.live.networkAvailability
 import app.omniroute.santiago.live.runLocalVehicleLoop
-import app.omniroute.santiago.live.runVehicleFeedLoop
 import app.omniroute.santiago.map.*
 import app.omniroute.santiago.places.withinBoardRange
 import app.omniroute.santiago.search.*
@@ -56,6 +58,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import org.json.JSONObject
 import santiago.android.v1.SessionSnapshot
@@ -166,6 +169,14 @@ internal class PanelStack : AbstractMutableList<Panel>(), RandomAccess {
         visits.add(index, Visit(element, initial))
     }
 
+    fun renderVisits(indices: List<Int>, next: Panel?) {
+        // Open and Back preserve relative order and append at most one new view.
+        val newId = size
+        val kept = indices.toSet()
+        for (i in lastIndex downTo 0) if (i !in kept) removeAt(i)
+        if (newId in kept) add(checkNotNull(next))
+    }
+
     override fun set(index: Int, element: Panel): Panel {
         val prior = visits[index]
         visits[index] = Visit(element, prior.fraction)
@@ -211,7 +222,10 @@ internal sealed interface Effect {
 
     data class Follow(val journey: Journey, val from: Place, val to: Place) : Effect
 
-    /** [publicTrip]: both its ends and what is on the way were picked as public stops, so the server may be asked. */
+    /**
+     * [publicTrip]: both its ends and what is on the way were picked as public stops, so the engine may load public
+     * data files.
+     */
     data class Reminder(val trip: SharedTrip, val journey: Journey, val publicTrip: Boolean = false) : Effect
 }
 
@@ -248,11 +262,11 @@ internal class Planner
 @JvmOverloads
 constructor(
     app: Application,
-    val client: KanteClient = KanteClient(sides = OwnEngine.of(app)),
+    val client: KanteClient = KanteClient(local = OwnEngine.of(app)),
 ) : AndroidViewModel(app) {
     val storage = NativeStorage(app)
     val settings = Settings(storage, app)
-    val library = Library(storage)
+    val library = Library(storage) { settings.prefs.searchHistory }
     private val taskStore = TaskStore(app)
     val taskKey
         get() = taskStore.key
@@ -443,7 +457,17 @@ constructor(
 
     var live by mutableStateOf<VehiclesResponse?>(null)
     var liveError by mutableStateOf(false)
-    var query by mutableStateOf("")
+    private var searchText by mutableStateOf("")
+    var query: String
+        get() = searchText
+        set(value) {
+            if (value == searchText) return
+            // Invalidate before Compose can schedule the replacement, including A → B → A edits.
+            searchRun++
+            searchBusy = false
+            searchText = value
+        }
+
     var category by mutableStateOf<Category?>(null)
         private set
 
@@ -506,7 +530,7 @@ constructor(
     private var inRouteSession = false
     private var routeAutoFitCameraId: Long? = null
     private var routeAutoFitExplorerSession: Long? = null
-    private var planJob: Job? = null
+    private var linkPlanJob: Job? = null
     private var pinJob: Job? = null
     private var linkJob: Job? = null
     private var nearestBoardJob by mutableStateOf<Job?>(null)
@@ -515,7 +539,10 @@ constructor(
 
     private var locateTimeout: Job? = null
     private var lastRequest: PlanRequest? = null
-    private var publicRequest by mutableStateOf(false)
+    private var planFlow by mutableStateOf(PlanFlow())
+    private val publicRequest
+        get() = planFlow.publicTrip
+
     val request
         get() = lastRequest
 
@@ -627,8 +654,7 @@ constructor(
         lastShared?.rides?.let(saved::setWantedRides)
         lastCustom?.let(saved::setCustomOptions)
         if (result != null && selected != null) {
-            val index = result.journeysList.indexOfFirst { it.sameAs(selected) }
-            if (index >= 0 || result.hasWalkOnly() && result.walkOnly.sameAs(selected)) {
+            result.recordSelection(selected)?.let { index ->
                 saved.setPlan(result).setSelection(index).setFreshAtMs(lastRefreshMs)
                 (connection?.second ?: plannedFrom)?.let(saved::setPlannedFrom)
                 (connection?.third ?: plannedTo)?.let(saved::setPlannedTo)
@@ -713,13 +739,22 @@ constructor(
                     state.arriveBy,
                 )
             else null
-        if (state.hasPlan() && state.hasSelection()) {
+        var allowed = state.publicRequest && publicEnds && vias.all(::publicVia)
+        if (allowed && state.hasRequest()) {
+            allowed =
+                JourneyQuery(
+                        state.request,
+                        wanted = lastShared?.rides,
+                        cacheOnly = false,
+                        source = planSource,
+                    )
+                    .publicTrip
+        }
+        if (!state.hasPlan() || !state.hasSelection()) planFlow.cancel()
+        else {
             val result = state.plan
-            val selection =
-                if (state.selection == -1 && result.hasWalkOnly()) result.walkOnly
-                else result.journeysList.getOrNull(state.selection)
+            val selection = planFlow.restoreSelection(result, state.selection, state.publicRequest, allowed)
             if (selection != null) {
-                publicRequest = state.publicRequest && publicEnds && vias.all(::publicVia)
                 setSchedule(result, state.freshAtMs)
                 active = selection
                 plannedFrom = if (state.hasPlannedFrom()) state.plannedFrom else result.from
@@ -763,44 +798,20 @@ constructor(
     }
 
     fun push(next: Panel) {
-        if (next == Panel.Time) tappedTime = null
         cancelNearestBoard()
         terrainOpen = false
         explorer.close()
-        if (next is Panel.Addon && next.id in setOf("events", "places") && panel !is Panel.Explore)
-            settings.toggleOverlays(true)
-        if (next == Panel.Settings) settings.ensureCommunityApplied(getApplication())
-        if (
-            next == Panel.Results ||
-                next == Panel.Details ||
-                next is Panel.Board ||
-                next is Panel.TripInfo ||
-                next == Panel.Nearby ||
-                next == Panel.Now ||
-                next == Panel.Onboard ||
-                next == Panel.FollowRide
-        ) {
-            JourneyData.ensureColors()
-        }
         val top = panel
-        // A widget resolves its stop from the offline catalogue, while a board already
-        // on screen may use the engine's richer Place message for the same station.
-        if (
+        // Widget and timetable place objects can differ for the same station.
+        val sameBoard =
             next is Panel.Board &&
                 top is Panel.Board &&
                 next.platform == top.platform &&
                 next.localOnly == top.localOnly &&
                 (samePlace(top.station, next.station) ||
                     (uicOf(next.station.id) != null && uicOf(next.station.id) == uicOf(top.station.id)))
-        )
-            return
-        if (top != next) {
-            if (next == Panel.FollowRide) {
-                clearRouteReturnState()
-                stack.removeAll { it == Panel.FollowRide }
-            }
-            stack.add(next)
-        }
+        val event = AppWire.Event.Open(AppWire.Card(stack.size, next.screen), duplicate = top == next || sameBoard)
+        applyNavigation(stack.transition(event, next))
     }
 
     /** The live guidance, with the map moving along. */
@@ -819,40 +830,44 @@ constructor(
     private fun pop(choosingStart: Boolean = false): Boolean {
         cancelNearestBoard()
         if (explorer.back()) return true
-        if (pinTarget != null || waitingFor != null) {
-            if (pinTarget != null) {
-                pinTarget = null
-                pinRole = null
-            } else {
-                waitingFor = null
-                locateTimeout?.cancel()
-            }
-            if (panel == null) returnToOuting()
-            return true
-        }
-        val old = panel ?: return false
-        if (old == Panel.Details && joinPreview != null && stack.getOrNull(stack.lastIndex - 1) != Panel.FollowRide) {
-            closeJoinPreview()
-            return true
-        }
-        if (old == Panel.Intro) settings.completeIntro()
-        stack.removeAt(stack.lastIndex)
-        if (old.overMap) {
-            if (old == Panel.Time) tappedTime = null
-            return true
-        }
-        when (old) {
-            Panel.Results -> {
-                plannedTo?.let { if (getApplication<Application>().forgetDeparture(it.name)) reminderRevision++ }
-                clearResult()
-                if (hikePins != null) {
-                    hikePins = null
-                    trails = emptyList()
+        val event =
+            AppWire.Event.Back(
+                pin = pinTarget != null,
+                waiting = waitingFor != null,
+                preview = joinPreview != null,
+                choosingStart = choosingStart,
+            )
+        return applyNavigation(stack.transition(event))
+    }
+
+    private fun applyNavigation(change: AppWire.Update): Boolean {
+        for (effect in change.effects) {
+            when (effect) {
+                AppWire.Effect.RESET_TIME -> tappedTime = null
+                AppWire.Effect.ENABLE_OVERLAYS -> settings.toggleOverlays(true)
+                AppWire.Effect.APPLY_COMMUNITY -> settings.ensureCommunityApplied(getApplication())
+                AppWire.Effect.LOAD_COLOURS -> JourneyData.ensureColors()
+                AppWire.Effect.DISCARD_VIEWPORT -> clearRouteReturnState()
+                AppWire.Effect.CANCEL_PIN -> {
+                    pinTarget = null
+                    pinRole = null
                 }
-            }
-            Panel.Details -> {
-                highlightedLeg = null
-                if ((panel as? Panel.Addon)?.sportsTrip != null) {
+                AppWire.Effect.CANCEL_LOCATION -> {
+                    waitingFor = null
+                    locateTimeout?.cancel()
+                }
+                AppWire.Effect.CLOSE_PREVIEW -> closeJoinPreview()
+                AppWire.Effect.END_INTRO -> settings.completeIntro()
+                AppWire.Effect.CLEAR_RESULTS -> {
+                    plannedTo?.let { if (getApplication<Application>().forgetDeparture(it.name)) reminderRevision++ }
+                    clearResult()
+                    if (hikePins != null) {
+                        hikePins = null
+                        trails = emptyList()
+                    }
+                }
+                AppWire.Effect.CLEAR_HIGHLIGHT -> highlightedLeg = null
+                AppWire.Effect.RESTORE_CONNECTION -> {
                     previousConnection?.let { (selected, a, b) ->
                         active = selected
                         plannedFrom = a
@@ -860,54 +875,53 @@ constructor(
                     }
                     previousConnection = null
                 }
+                AppWire.Effect.CLEAR_SERVICE -> trip = null
+                AppWire.Effect.SAVE_COMMUNITY -> settings.captureCommunitySettings(getApplication())
+                AppWire.Effect.CLEAR_ADDON -> {
+                    trails = emptyList()
+                    pins = emptyList()
+                    tapped = null
+                    hikePins = null
+                }
+                AppWire.Effect.CLEAR_SEARCH -> {
+                    searchReply = null
+                    pins = emptyList()
+                }
+                AppWire.Effect.CLEAR_PLACE -> {
+                    pinJob?.cancel()
+                    pins = emptyList()
+                }
+                AppWire.Effect.RETURN_OUTING -> if (returnToOuting()) return true
+                AppWire.Effect.SHOW_MATCHES -> pins = searchReply?.items.orEmpty()
+                AppWire.Effect.SHOW_PIN -> pins = listOf((panel as Panel.Info).place)
+                AppWire.Effect.FIT_ROUTE -> moveRouteFit()
+                AppWire.Effect.FIT_BOARD -> move((panel as Panel.Board).station.pos, maxOf(zoom, 15.5))
+                AppWire.Effect.FOLLOW -> moveAlong()
+                AppWire.Effect.RESTORE_VIEWPORT -> {
+                    if (
+                        active == null &&
+                            trip == null &&
+                            pins.isEmpty() &&
+                            trails.isEmpty() &&
+                            hikePins == null &&
+                            canRestoreRouteViewport()
+                    ) {
+                        restoreRouteReturnViewport()
+                    } else clearRouteReturnState()
+                }
+                AppWire.Effect.REFRESH_PREFERENCES -> refreshChangedPreferences()
+                // A single Compose stack covers the map. There is no separate map tab to reveal.
+                AppWire.Effect.FREE_MAP,
+                AppWire.Effect.DISMISS_SEARCH -> Unit
+                AppWire.Effect.CLEAR_ADDRESS,
+                AppWire.Effect.DROP_PAGE,
+                AppWire.Effect.OPEN_PAGE,
+                AppWire.Effect.FREE_MAP_LIST,
+                AppWire.Effect.RAISE_SHEET,
+                AppWire.Effect.CLOSE_TRIP -> Unit
             }
-            is Panel.TripInfo -> trip = null
-            is Panel.Addon -> {
-                if (old.id == "events" || old.id == "places") settings.captureCommunitySettings(getApplication())
-                trails = emptyList()
-                pins = emptyList()
-                tapped = null
-                hikePins = null
-            }
-            is Panel.Search -> {
-                searchReply = null
-                pins = emptyList()
-            }
-            is Panel.Info -> {
-                pinJob?.cancel()
-                pins = emptyList()
-            }
-            else -> Unit
         }
-        if (
-            !choosingStart &&
-                (old == Panel.Results || old is Panel.Search && old.start && panel == null) &&
-                returnToOuting()
-        )
-            return true
-        if (panel is Panel.Search) pins = searchReply?.items.orEmpty()
-        (panel as? Panel.Info)?.let { pins = listOf(it.place) }
-        if (old is Panel.TripInfo || old == Panel.Details || old is Panel.Board) {
-            if (panel == Panel.Results || panel == Panel.Details) moveRouteFit()
-            else if (panel is Panel.Board) move((panel as Panel.Board).station.pos, maxOf(zoom, 15.5))
-        }
-        if (panel == Panel.FollowRide && old == Panel.Results) moveAlong()
-        if (
-            (old == Panel.Results || old is Panel.TripInfo) &&
-                panel == null &&
-                active == null &&
-                trip == null &&
-                pins.isEmpty() &&
-                trails.isEmpty() &&
-                hikePins == null &&
-                canRestoreRouteViewport()
-        ) {
-            restoreRouteReturnViewport()
-        } else if (stack.none { isRouteFitPanel(it) }) {
-            clearRouteReturnState()
-        }
-        if (old == Panel.Settings || panel == Panel.Results || panel == Panel.Details) refreshChangedPreferences()
-        return true
+        return change.handled
     }
 
     private fun refreshChangedPreferences() {
@@ -947,8 +961,8 @@ constructor(
             recentSigns.clear()
             clearSigns?.cancel()
         }
-        planJob?.cancel()
-        planJob = null
+        linkPlanJob?.cancel()
+        linkPlanJob = null
         highlightedLeg = null
         loading = false
         loadingTimetable = false
@@ -962,7 +976,7 @@ constructor(
         plannedFrom = null
         plannedTo = null
         lastRequest = null
-        publicRequest = false
+        planFlow.cancel()
         travelOptions = null
         plannedPreferences = null
         previousConnection = null
@@ -1017,7 +1031,7 @@ constructor(
             journey.viaList.all(::publicVia) &&
             plan?.let { journey in it.journeysList || it.hasWalkOnly() && it.walkOnly == journey } == true
 
-    /** A bell for the journey on show is refreshed as this journey is: with the server only if it came from there. */
+    /** A bell for the journey on show is refreshed as this journey is: with the original file access policy. */
     val publicReminder: Boolean
         get() = joinPreview == null && previousConnection == null && active?.let(::publicSelection) == true
 
@@ -1081,7 +1095,7 @@ constructor(
         routeSince = networkReturns
         plannedFrom = trip.from
         plannedTo = trip.to
-        publicRequest = trip.publicTrip && publicEnds && trip.request.viaList.all(::publicVia)
+        planFlow.restore(trip.result, trip.publicTrip && publicEnds && trip.request.viaList.all(::publicVia))
         lastRequest = trip.request
         travelOptions = trip.request.options
         plannedPreferences = routingPreferences()
@@ -1429,6 +1443,9 @@ constructor(
         waitingFor = null
         locateTimeout?.cancel()
         if (panel is Panel.Search) stack.removeAt(stack.lastIndex)
+        searchRun++
+        answered = null
+        SearchFill.clear()
         query = text.take(200)
         frameNextSearch = false
         category = null
@@ -1446,7 +1463,6 @@ constructor(
         pins = emptyList()
         push(Panel.Search(start, role))
         ensureCategories()
-        if (settings.prefs.searchHistory) library.prepareRecents(viewModelScope)
     }
 
     fun showCategory(c: Category) {
@@ -1495,14 +1511,16 @@ constructor(
     suspend fun performSearch() {
         val run = ++searchRun
         val inputs = searchInputs()
+        fun reply() = searchResponse(run, searchRun, inputs, searchInputs())
         val again = searchAgain != searchedAgain && answered == inputs
         searchedAgain = searchAgain
         searchSince = networkReturns
         val text = query.trim()
+        val fill = SearchFill.snapshot(text)
         if (categories.isEmpty() && (category != null || text.isNotBlank())) {
             ensureCategories().join()
             currentCoroutineContext().ensureActive()
-            if (run != searchRun || searchInputs() != inputs) return
+            if (reply()?.getBoolean("accept") != true) return
         }
         val cat = category ?: matchCategory(categories, text)
         if (!again) answered = null
@@ -1512,20 +1530,27 @@ constructor(
             searchReply = if (cat == null) searchReply?.narrowed(text, searchArea) else null
             pins = searchReply?.items.orEmpty()
         }
-        searchBusy = cat != null || text.isNotBlank()
-        if (!searchBusy) return
+        val plan = searchPlan(text, category != null)
+        searchBusy = plan?.getBoolean("active") == true
+        if (!searchBusy || plan == null) {
+            searchReply = null
+            pins = emptyList()
+            return
+        }
         try {
-            if (category == null) delay(180)
+            delay(plan.getLong("delay"))
+            if (reply()?.getBoolean("accept") != true) return
             val result =
                 lookup(
                     client,
                     getApplication(),
-                    if (category == null && cat != null) "" else text,
+                    text,
                     searchNear ?: center,
                     cat,
                     searchArea,
                     here = fix?.takeIf { it.current }?.point,
                     categories = categories,
+                    fill = fill,
                     // Only a view chosen by hand can leave the phone. A search keeps its
                     // original centre even after the map follows a fix or a selected pin.
                     publicMap =
@@ -1541,14 +1566,14 @@ constructor(
                 )
             currentCoroutineContext().ensureActive()
             // The page can change before the frame which cancels this request.
-            if (run != searchRun || searchInputs() != inputs) return
+            if (reply()?.getBoolean("accept") != true) return
             searchReply = result
             answered = inputs
             pins = result.items
             frameSearchOnce(result.items)
             // A cancelled lookup can finish after its successor has started.
         } finally {
-            if (run == searchRun) searchBusy = false
+            if (reply()?.getBoolean("owner") == true) searchBusy = false
         }
     }
 
@@ -1564,7 +1589,7 @@ constructor(
         get() =
             searchBusy && answered == null ||
                 stack.any { it is Panel.Search } &&
-                    (category != null || query.isNotBlank()) &&
+                    (searchPlan(query, category != null)?.getBoolean("active") == true) &&
                     (searchReply == null || searchInputs() != answered)
 
     /** [searchReply] for the text on screen now. Until its own is here, one to an older text counts where it fits. */
@@ -1630,6 +1655,7 @@ constructor(
     }
 
     fun startFromHistory(saved: Recent) {
+        if (!settings.prefs.searchHistory) return
         saved.category?.let { key ->
             ensureCategories()
             val match = categories.find { it.id == key || it.label == saved.label }
@@ -1929,9 +1955,14 @@ constructor(
     fun isSharedJourney(journey: Journey): Boolean = lastShared?.rides?.let { it == ridesOf(journey) } == true
 
     /** The last [route] once more, with the shared trip or the options it was for; or the last link. */
-    fun routeAgain() = lastLink?.let(::openLink) ?: route(lastShared, lastCustom)
+    fun routeAgain() = lastLink?.let(::openLink) ?: planRoute(lastShared, lastCustom, retry = lastRequest != null)
 
-    fun route(shared: SharedTrip? = null, custom: PlanOptions? = null) {
+    private val planSource: PlanSource
+        get() = if (lastShared == null) PlanSource.DIRECTORY else PlanSource.LINK
+
+    fun route(shared: SharedTrip? = null, custom: PlanOptions? = null) = planRoute(shared, custom, retry = false)
+
+    private fun planRoute(shared: SharedTrip?, custom: PlanOptions?, retry: Boolean) {
         val to =
             destination
                 ?: run {
@@ -1943,45 +1974,40 @@ constructor(
         if (from == null && ride == null) {
             // Only a viewport the passenger actually moved can stand in for a missing
             // fix. Do not start a trip from the launch view, a region or the destination.
-            val fallback = center.takeIf {
-                mapChosen && zoom >= 11.0 && to.hasPos() && metres(it, to.pos) >= 200.0
-            }
+            val facts = JSONObject().put("mapChosen", mapChosen).put("zoom", zoom)
+            if (to.hasPos()) facts.put("distanceM", metres(center, to.pos))
+            val launch = planDecision("launch", facts) as? JSONObject
+            val fallback = center.takeIf { launch?.getBoolean("mapStart") == true }
             locate(Locate.PlanStart(fallback))
             return
         }
-        val cacheOnly = ride != null || !publicEnds
+        val cacheOnly = ride != null || !publicEnds || retry && !publicRequest
         val prefs = routePreferences
         val options = custom ?: prefs.options()
         val request =
-            PlanRequest.newBuilder()
-                .apply {
-                    if (ride != null) setOnboard(ride)
-                    else
-                        setFrom(
-                            if (cacheOnly) requireNotNull(from).asOriginRef()
-                            else requireNotNull(from).publicOriginRef(),
-                        )
-                    setTo(if (cacheOnly) to.asRef() else to.asRef().stationIdOnly())
-                    setOptions(options)
-                    if (ride == null) addAllVia(viasTo(to))
-                    this@Planner.time?.let { setTime(it).setArriveBy(this@Planner.arriveBy) }
-                    if (ride == null && shared == null) {
-                        setChoose(
-                            kante.v1.Choose.newBuilder()
-                                .setWindowS(if (this@Planner.time == null) 0 else this@Planner.windowS)
-                                .setLessWalking(prefs.lessWalking)
-                                .setLessOutside(prefs.lessOutside)
-                                .setFlatter(prefs.avoidHills)
-                                .setFewerChanges(prefs.fewerChanges)
-                                .setStrictWalk(true),
-                        )
-                    }
+            planRequest(
+                from,
+                to,
+                ride,
+                if (ride == null) viasTo(to) else emptyList(),
+                options,
+                prefs,
+                time,
+                arriveBy,
+                windowS,
+                directory = !cacheOnly,
+                wanted = shared?.rides,
+            )
+                ?: run {
+                    planError = NOT_REACHED
+                    return
                 }
-                .build()
         // A later location fix or a change of options can trigger another plan to the same trailhead.
         val hike = hikePins?.takeIf { it.includes(to) }
         val routeLines = trails
+        val owner = planFlow.continuing()
         clearForPlan(to.takeIf { shared == null })
+        planFlow = owner
         lastShared = shared
         lastCustom = custom
         routeSince = networkReturns
@@ -1995,37 +2021,36 @@ constructor(
         if (getApplication<Application>().forgetDeparture(to.name, otherDestinations = true)) reminderRevision++
         travelOptions = options
         plannedPreferences = routingPreferences()
-        publicRequest = !cacheOnly
+        val query = JourneyQuery(request, prefs.lessOutside, shared?.rides, cacheOnly = cacheOnly, source = planSource)
         lastRequest = request
         showResults(Follow.state.value != null)
+        val ticket =
+            owner.begin(retry, query.publicTrip, resetList = true)
+                ?: run {
+                    planError = NOT_REACHED
+                    return
+                }
         if (time != null) refreshCoverage()
         loading = true
-        val local = if (cacheOnly) client.sides?.local else null
+        val local = client.local
         loadingTimetable =
             local != null &&
                 local.state.value != LocalEngine.State.Open &&
                 local.closedReason.value == LocalEngine.ClosedReason.None
         if (settings.prefs.searchHistory && from != null && ride == null && shared == null) library.remember(to, from)
-        planJob = viewModelScope.launch {
+        owner.work = viewModelScope.launch {
             try {
-                suspend fun ask() =
-                    client.planJourneys(
-                        request,
-                        prefs.lessOutside,
-                        shared?.rides,
-                        context = getApplication(),
-                        cacheOnly = cacheOnly,
-                    )
+                suspend fun ask() = query.ask(client, getApplication(), ticket.remote)
                 val result = local?.whenReady(onWait = { loadingTimetable = true }) { ask() } ?: ask()
-                val chosen =
-                    (result.journeysList + listOfNotNull(result.walkOnly.takeIf { result.hasWalkOnly() })).find {
-                        result.choice.hasWanted() && it.id == result.choice.wanted
-                    }
                 ensureActive()
+                val rows = owner.complete(ticket, result, arriveBy = request.arriveBy) ?: return@launch
+                if (query.leftOut)
+                    tell("A via stop is too close to the start or destination. Planned without it this time.")
+                val chosen = rows.shared
                 if (shared != null) tellChanges(shared, chosen, result)
                 plannedFrom = from ?: result.from
-                setSchedule(result)
-                val pick = chosen ?: preferredJourney(result, arriveBy)
+                setSchedule(rows.plan)
+                val pick = rows.selected
                 active = pick
                 if (pick == null) {
                     planError =
@@ -2039,7 +2064,8 @@ constructor(
                 }
             } catch (e: IOException) {
                 ensureActive()
-                routeOpened = client.sides?.local?.opened?.value ?: 0
+                if (!owner.finish(ticket)) return@launch
+                routeOpened = client.local?.opened?.value ?: 0
                 planError = e.readable()
             } finally {
                 if (isActive) {
@@ -2059,42 +2085,50 @@ constructor(
     fun page(cursor: String) {
         val current = plan ?: return
         val request = lastRequest ?: return
-        if (cursor.isEmpty() || loading) return
-        val cacheOnly = !publicRequest || !publicEnds || !request.viaList.all(::publicVia)
+        val earlier = current.pageDirection(cursor) ?: return
+        val query =
+            JourneyQuery(
+                request.toBuilder().setPage(cursor).build(),
+                cacheOnly = !publicRequest || !publicEnds || !request.viaList.all(::publicVia),
+                source = planSource,
+                lessOutside = routePreferences.lessOutside,
+                shown = current.choice,
+                wanted = lastShared?.rides,
+            )
+        val owner = planFlow
+        val ticket = owner.page(earlier, query.publicTrip) ?: return
+        if (!ticket.remote) liveReader = planReader()
         loading = true
-        planJob = viewModelScope.launch {
+        owner.work = viewModelScope.launch {
             try {
-                val next =
-                    client.planJourneys(
-                        request.toBuilder().setPage(cursor).build(),
-                        cacheOnly = cacheOnly,
-                        lessOutside = routePreferences.lessOutside,
-                        shown = current.choice,
-                        context = getApplication(),
-                    )
+                val next = query.ask(client, getApplication(), ticket.remote)
                 ensureActive()
-                val earlier = cursor == current.earlier
-                var merged = mergeJourneyPage(current, next, earlier, active)
-                if (merged.journeysList.all { j -> current.journeysList.any { it.sameAs(j) } }) {
-                    withTimeoutOrNull(1_500) { refreshCoverage()?.join() }
-                    ensureActive()
-                    coverage.boundary(current, merged, earlier)?.let { day ->
-                        val result = merged.toBuilder()
-                        if (earlier) result.clearEarlier() else result.clearLater()
-                        merged = result.build()
-                        val pattern =
-                            if (earlier) "No earlier journeys. The timetable starts on {1}."
-                            else "No later journeys. The timetable ends on {1}."
-                        tell(AppLocalization.format(pattern, day.toString()))
-                    }
+                val page =
+                    owner.complete(
+                        ticket,
+                        next,
+                        current,
+                        request.arriveBy,
+                        selection = { active },
+                        coverage = {
+                            withTimeoutOrNull(1_500) { refreshCoverage()?.join() }
+                            ensureActive()
+                            coverage
+                        },
+                    ) ?: return@launch
+                if (query.leftOut)
+                    tell("A via stop is too close to the start or destination. Planned without it this time.")
+                setSchedule(page.plan)
+                active = page.selected
+                page.boundary?.let { day ->
+                    val pattern =
+                        if (earlier) "No earlier journeys. The timetable starts on {1}."
+                        else "No later journeys. The timetable ends on {1}."
+                    tell(AppLocalization.format(pattern, day))
                 }
-                ensureActive()
-                publicRequest = !cacheOnly
-                setSchedule(merged)
-                active = plan?.journeysList?.firstOrNull { it.sameAs(active) } ?: active
             } catch (e: IOException) {
                 ensureActive()
-                tell(e.readable())
+                if (owner.finish(ticket)) tell(e.readable())
             } finally {
                 if (isActive) loading = false
             }
@@ -2116,10 +2150,20 @@ constructor(
         liveStaleAt = null
     }
 
+    private fun restrictPlan() {
+        if (!publicRequest) return
+        planFlow.revoke()
+        liveReader = planReader()
+    }
+
     private fun planReader(): PlanLive {
         val remote = publicRequest
-        return PlanLive(if (remote) client::refresh else client::cachedRefresh) { trip, options ->
-            refineTransfers(getApplication(), trip, options, client.takeIf { remote })
+        val owner = planFlow
+        fun canRefresh() = remote && owner === planFlow && owner.publicTrip
+        return PlanLive({ batch -> if (canRefresh()) client.refresh(batch) else client.cachedRefresh(batch) }) {
+            trip,
+            options ->
+            refineTransfers(getApplication(), trip, options, client.takeIf { canRefresh() })
         }
     }
 
@@ -2131,15 +2175,18 @@ constructor(
         val selected = active ?: return true
         if (joinPreview != null) return true
         if (previousConnection != null && !publicSportsTrip) return true
-        if (publicRequest && previousConnection == null && !publicSelection(selected)) {
-            publicRequest = false
+        if (publicRequest && previousConnection == null && !publicSelection(selected)) restrictPlan()
+        if (publicRequest && !planFlow.refresh(allowed = true)) {
+            // A replacement is in progress, or the rules bridge is no longer available.
+            if (publicRequest) return true
             liveReader = planReader()
         }
         val reader = liveReader ?: return true
         val rows = plan
         val visible = panel
         if (loading || visible != Panel.Results && visible != Panel.Details) return true
-        if (publicSelection(selected) && askWithMap()) return true
+        if (askWithMap()) return true
+        if (reader !== liveReader) return true
         val result =
             reader.update(
                 rows,
@@ -2187,30 +2234,48 @@ constructor(
 
     /**
      * A trip known by its rides may have been told without the map, its walks guessed
-     * (docs/shared-trips.md#without-the-map). Until the server answers it is asked for again, quietly: the page stays
-     * where it is and gets the real walks, and what else there is to choose from. True once it has them.
+     * (docs/shared-trips.md#without-the-map). Retry quietly until the map files are available. the page stays where it
+     * is and gets the real walks, and what else there is to choose from. True once it has them.
      */
     private suspend fun askWithMap(): Boolean {
         val rows = plan ?: return false
         val old = active ?: return false
         val request = lastRequest ?: return false
-        val isGuessed = old.legsList.any { it.hasWalk() && it.walk.approximate }
-        if (rows.realtime || !isGuessed || !rows.choice.hasWanted() || rows.choice.wanted != old.id) return false
-        val result =
-            try {
-                client.planJourneys(request, routePreferences.lessOutside, ridesOf(old), context = getApplication())
-            } catch (_: IOException) {
-                return false
+        if (!rows.needsMap(old)) return false
+        val query =
+            JourneyQuery(
+                request,
+                routePreferences.lessOutside,
+                ridesOf(old),
+                cacheOnly = !publicSelection(old) || lastShared == null,
+                source = PlanSource.LINK,
+            )
+        val owner = planFlow
+        val hadGrant = owner.publicTrip
+        val ticket = owner.begin(retry = true, allowed = query.publicTrip) ?: return false
+        if (hadGrant && !ticket.remote) liveReader = planReader()
+        var settled = false
+        try {
+            val result = coroutineScope {
+                val ask = async { query.ask(client, getApplication(), ticket.remote) }
+                owner.work = ask
+                ask.await()
             }
-        currentCoroutineContext().ensureActive()
-        if (rows !== plan || old !== active || loading || !result.realtime) return false
-        val found =
-            result.journeysList.find { result.choice.hasWanted() && it.id == result.choice.wanted } ?: return false
-        lastShared = lastShared?.copy(rides = ridesOf(found))
-        setSchedule(result)
-        highlightedLeg = null
-        active = found
-        return true
+            currentCoroutineContext().ensureActive()
+            if (rows !== plan || old !== active || loading) return false
+            val replacement = owner.complete(ticket, result, requireLive = true)
+            settled = true
+            val found = replacement?.shared ?: return false
+            lastShared = lastShared?.copy(rides = ridesOf(found))
+            setSchedule(replacement.plan)
+            highlightedLeg = null
+            active = found
+            return true
+        } catch (_: IOException) {
+            return false
+        } finally {
+            if (!settled) owner.finish(ticket)
+        }
     }
 
     fun mountainConnection(trip: SportsTripRequest, journey: Journey) {
@@ -2354,7 +2419,7 @@ constructor(
         showResults(Follow.state.value != null)
         loading = true
         // (not at once: an older link needs no answer, and its plan would be there before this job)
-        planJob =
+        linkPlanJob =
             viewModelScope.launch(Dispatchers.Main) {
                 try {
                     val trip = client.sharedTrip(said)
@@ -2395,8 +2460,7 @@ constructor(
             linkJob = null
             when (resolved) {
                 is Incoming.Destination ->
-                    if (resolved.place.pos.inSwitzerland()) choose(resolved.place)
-                    else tell("Pins can only be placed in Switzerland.")
+                    if (resolved.inside) choose(resolved.place) else tell("Pins can only be placed in Switzerland.")
                 is Incoming.Query -> search(false, resolved.text)
                 null -> tell("No place found in what was shared.")
             }
@@ -2487,19 +2551,11 @@ constructor(
             return
         }
         val query = VehiclesRequest.newBuilder().setBbox(box).build()
-        if (localOnly) {
-            runLocalVehicleLoop(
-                online = networkAvailability(getApplication()),
-                poll = { client.cachedVehicles(query, liveOnly = true) },
-                onSnapshot = { live = it },
-                onError = { liveError = it },
-            )
-            return
-        }
-        runVehicleFeedLoop(
+        runLocalVehicleLoop(
             online = networkAvailability(getApplication()),
-            stream = { client.streamVehicles(StreamVehiclesRequest.newBuilder().setBbox(box).build()) },
+            publicView = !localOnly,
             poll = { client.vehicles(query) },
+            cached = { client.cachedVehicles(query, liveOnly = true) },
             onSnapshot = { live = it },
             onError = { liveError = it },
         )

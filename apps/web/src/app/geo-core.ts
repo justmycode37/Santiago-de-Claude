@@ -110,7 +110,7 @@ export const fixAge = () => (geoS.lastFixAt ? Date.now() - geoS.lastFixAt : Infi
 export const fixTime = () => geoS.lastFixAt;
 export const hereNow = (): LngLat | null => (geoS.simulating || fixAge() < FRESH_MS ? userLngLat : null);
 export const hereLately = (): LngLat | null => hereNow() || (!geoS.outside && fixAge() < YOU_MS ? userLngLat : null);
-export const gpsOn = () => !!userLngLat && fixAge() < FRESH_MS && (geoS.taken ? geoS.taken.acc : userAccuracy) < 400;
+export const gpsOn = () => !!userLngLat && fixAge() < STARTUP.trackingFreshMs && (geoS.taken ? geoS.taken.acc : userAccuracy) < STARTUP.trackingAccuracyM;
 export const recentFixList = () => geoS.fixLog.slice();
 export const isOutside = () => geoS.outside;
 export const fixComing = () =>

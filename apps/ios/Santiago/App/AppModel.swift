@@ -31,12 +31,22 @@ enum SheetRoute: Hashable {
     /// The stations that can be looked at in 3D.
     case stations3D
 
-    /// Only makes sense with the map under it: it opens on the Map page, whichever is on show.
-    var needsMap: Bool {
+    var screen: AppWire.Screen {
         switch self {
-        case .tracking, .vehicle, .line: return true
-        case .outdoor(let r): return r != .hikes && !isSkiDay
-        default: return false
+        case .journeys: return .results
+        case .journeyDetail: return .details
+        case .tracking: return .follow
+        case .vehicle, .line: return .mapOnly
+        case .outdoor(.skiDay): return .outing
+        case .outdoor(.hikes): return .addon
+        case .outdoor: return .mapOnly
+        case .departures: return .board
+        case .place: return .place
+        case .events, .event, .languageCourses: return .community
+        case .explore: return .explore
+        case .station3D, .station3DWalk: return .station
+        case .stations3D: return .stations
+        case .addons, .suggestion: return .other
         }
     }
 
@@ -168,7 +178,7 @@ final class AppModel {
         self.stations = stations
         self.location = location
         self.kante = kante
-        engine = EngineStanding(kante.sides?.local)
+        engine = EngineStanding(kante.local)
         let is3D = map.startAgain(settings.settings.map3d) // (before the map is made)
         if is3D != settings.settings.map3d { settings.settings.map3d = is3D }
         // (until there is a `MapPage` to say so)
@@ -220,29 +230,33 @@ final class AppModel {
         case .station3DWalk(let request): return station3D = request
         default: break
         }
+        navigate { .open(card: $0(route)) }
+    }
+
+    private func navigate(_ event: ((SheetRoute) -> AppWire.Card) -> AppWire.Event) {
         let hadNone = mapPath.isEmpty
-        page = paths.open(route, needsMap: route.needsMap, on: page)
-        if page == .map { freeMap(ofList: false) }
-        if page == .map, hadNone || detent == .peek { detent = .half }
-        searching = false
+        var next = paths
+        let reply = next.dispatch(on: page, origin: tripCameFrom, kind: { $0.screen }, event: event)
+        if reply.effects.contains(.closeTrip) { journeys.close() }
+        paths = next
+        page = reply.state.page
+        tripCameFrom = reply.state.origin
+        for effect in reply.effects {
+            switch effect {
+            case .freeMap:
+                freeMap(ofList: false)
+                if hadNone || detent == .peek { detent = .half }
+            case .freeMapList: freeMap(ofList: true)
+            case .raiseSheet: detent = .half
+            case .dismissSearch: searching = false
+            default: break
+            }
+        }
     }
 
-    /// A page is chosen: what was open on it is there again; chosen once more, its first screen.
-    func show(_ to: AppPage) {
-        if page == to { popToRoot() }
-        page = to
-        searching = false
-    }
+    func show(_ to: AppPage) { navigate { _ in .select(target: to) } }
 
-    /// "Show on map": the trip that is open goes on over the map.
-    func showOnMap() {
-        let before = page
-        freeMap(ofList: true)
-        paths.moveToMap(from: before)
-        if before != .map, mapPath.contains(where: \.isTrip) { tripCameFrom = before }
-        page = .map
-        detent = .half
-    }
+    func showOnMap() { navigate { _ in .toMap } }
 
     /// Something else takes the map: a tap on it is no longer Home or Work, and with `ofList` the search's list goes from under it.
     func freeMap(ofList: Bool) {
@@ -257,30 +271,18 @@ final class AppModel {
     }
 
     /// The trip over the map is closed: one that came from a page goes on there, any other is over.
-    func closeTrip() {
-        guard let back = tripCameFrom else {
-            journeys.close()
-            return paths[.map] = []
-        }
-        var now = paths
-        now.moveFromMap(to: back) { !$0.needsMap }
-        paths = now
-        page = back
-    }
+    func closeTrip() { navigate { _ in .returnTrip } }
 
     /// The trip may move the map: its list or one of its journeys is on top of the map's sheet. What is opened over them (the guide, a vehicle, a
     /// board, a place) has the map to itself, however they change below it.
     var tripHasMap: Bool { page == .map && showsTrip }
 
     /// (a trip that was open there is over with it, unless it is being followed: `journeyLinks`)
-    func popToRoot() {
-        path.removeAll()
-    }
+    func popToRoot() { navigate { _ in .root } }
 
     /// What had made way for a tap on the map lies over it again, under what was opened since; its trip still goes back to its page.
     func putBack(_ routes: [SheetRoute], tripFrom page: AppPage?) {
-        paths[.map] = routes.filter { !mapPath.contains($0) } + mapPath
-        if tripCameFrom == nil, mapPath.contains(where: \.isTrip) { tripCameFrom = page }
+        navigate { .restore(cards: routes.map($0), origin: page) }
     }
 
     /// The trip over the map has made way for a tap on it that sets one of its places: it comes back (`SearchStore.pickOnMap`).
@@ -401,17 +403,12 @@ extension AppModel {
     /// The journeys of a link or a saved trip: on the page that waits for them, else on the one on show. What they were opened from (Ski day)
     /// stays under them.
     func showJourneys(_ routes: [SheetRoute]) {
-        let at = path.contains(.journeys) ? page : AppPage.allCases.first { paths[$0].contains(.journeys) } ?? page
-        let under = paths[at].prefix { $0 != .journeys }
-        paths[at] = (under.last?.isSkiDay == true ? Array(under) : []) + routes
+        navigate { .journeys(cards: routes.map($0)) }
     }
 
-    /// The guide of the trip that is under way.
     func showGuide(_ id: String) {
-        if let i = mapPath
-            .lastIndex(of: .tracking(id))
-        { Haptics.answer(.open); paths[.map].removeSubrange((i + 1)...); page = .map
-        } else { open(.tracking(id)) }
+        Haptics.answer(.open)
+        navigate { .guide(card: $0(.tracking(id))) }
     }
 
     /// A trip from the start: both ends to choose.

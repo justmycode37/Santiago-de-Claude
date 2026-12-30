@@ -1,5 +1,10 @@
 //! Local trip following. Times are milliseconds, along-track positions km and distances metres.
+pub(crate) const FRESH_FIX_MS: u32 = 90_000;
+pub(crate) const USABLE_FIX_M: u32 = 400;
+
 mod follow;
+mod indoor;
+mod stops;
 mod projection;
 mod station;
 mod travel;
@@ -10,6 +15,8 @@ use serde_json::{json, Value};
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) enum Question {
+    Locate(Box<indoor::Query>),
+    Stops(stops::Query),
     Follow(Box<follow::Input>),
     Snap(projection::Request),
     Height(Box<station::Height>),
@@ -27,6 +34,8 @@ pub(super) enum Question {
 impl Question {
     pub(super) fn answer(self) -> Value {
         match self {
+            Self::Locate(q) => q.answer(),
+            Self::Stops(q) => q.sync(),
             Self::Follow(q) => q.advance(),
             Self::Snap(q) => q.answer(),
             Self::Height(q) => q.update(),
