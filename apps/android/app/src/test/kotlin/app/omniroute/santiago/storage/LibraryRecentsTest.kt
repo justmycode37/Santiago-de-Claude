@@ -204,7 +204,7 @@ class LibraryRecentsTest {
     }
 
     @Test
-    fun failedReadsBlockEditsAndPreserveTheOriginalFile() {
+    fun whatIsNoRecordIsDiscardedAndBlocksNoEdit() {
         val db = NativeStorage(app)
         val saved = "saved-places-v1"
         val library = Library(db)
@@ -220,17 +220,18 @@ class LibraryRecentsTest {
             db[key] = raw
             db[saved] = raw
             library.load()
+            assertTrue(library.places.isEmpty() && library.recents.isEmpty())
             library.category("wc", "Public toilets")
-            assertFalse(library.savePlace(place("Bern"), "home"))
-            assertEquals(raw, db[key])
-            assertEquals(raw, db[saved])
+            assertTrue(library.savePlace(place("Bern"), "home"))
+            val restarted = Library(NativeStorage(app)).apply { load() }
+            assertEquals("wc", restarted.recents.single().category)
+            assertEquals("Bern", restarted.places.single().place.name)
         }
         val prefs = app.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE)
         prefs.edit().putInt(key, 42).putInt(saved, 42).commit()
-        library.category("wc", "Public toilets")
-        assertFalse(library.savePlace(place("Bern"), "home"))
-        assertEquals(42, prefs.getInt(key, 0))
-        assertEquals(42, prefs.getInt(saved, 0))
+        library.load()
+        assertTrue(library.places.isEmpty() && library.recents.isEmpty())
+        assertTrue(library.savePlace(place("Bern"), "home"))
         library.clear()
         assertNull(db[key])
         library.category("water", "Water")

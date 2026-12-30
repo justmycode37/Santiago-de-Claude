@@ -37,7 +37,7 @@ Run `npm run shared` after changing a contract. The [boundary check](../tools/ch
 
 ## Why the rewrite is difficult
 
-The baseline at `9f50fd122` contained 469,459 lines across the three client source trees, excluding generated directories. That includes UI, data and comments. The rewrite reuses the existing routing algorithms, data builders and rendering systems. Retired server requests have no compatibility route. Readers operate on current records. An unreadable saved item may be hidden but is preserved on disk. Editing a damaged container can fail. In particular, Android trips without a save time cannot be listed as current bookmarks.
+The baseline at `9f50fd122` contained 469,459 lines across the three client source trees, excluding generated directories. That includes UI, data and comments. The rewrite reuses the existing routing algorithms, data builders and rendering systems. Retired server requests have no compatibility route. Readers operate on current records. Saved places and search history that are not in the current format are discarded: they are not shown, and the next change writes the list without them. An unreadable saved journey may be hidden but is preserved on disk, and editing its damaged container can fail. In particular, Android trips without a save time cannot be listed as current bookmarks.
 
 A single journey can outlive the screen, lose its network, resume from a saved snapshot, receive a late platform change and trigger an OS alarm. Only a matching request ID may settle an outstanding planner operation. A fresh network connection cannot grant permission to send a saved location. A previous walk cannot justify an exact transfer margin after its endpoints move.
 

@@ -206,7 +206,7 @@ internal class Library(
         book("cleanup", now)
     }
 
-    // Only a missing SharedPreferences key starts an empty list. Rust supplies the complete edit.
+    // Rust supplies the complete edit, without what the file holds that is no sound record.
     private fun <T> placeList(
         key: String,
         domain: String,
@@ -214,7 +214,7 @@ internal class Library(
         input: JSONObject,
         display: (JSONObject) -> T,
     ): Pair<List<T>, JSONObject>? = runCatching {
-        input.put("raw", storage.readString(key) ?: JSONObject.NULL).put("op", op)
+        input.put("raw", storage[key] ?: JSONObject.NULL).put("op", op)
         val result = placeRule(domain, input) as? JSONObject ?: return null
         val data = result.getJSONArray("items")
         val rows = (0 until data.length()).map { display(data.getJSONObject(it)) }
