@@ -1,5 +1,8 @@
 package app.omniroute.santiago.fares
 
+import app.omniroute.santiago.kante.RuleName
+import app.omniroute.santiago.kante.Rules
+import app.omniroute.santiago.kante.StationIdentity
 import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
@@ -29,9 +32,6 @@ private val SWISS_TIME_UNDERSCORE: DateTimeFormatter =
 
 private val COMPACT_TZ_OFFSET = Regex("([+-]\\d{2})(\\d{2})$")
 private val DATE_ONLY = Regex("^\\d{4}-\\d{2}-\\d{2}$")
-private val SWISS_SLOID_STATION = Regex("^st:(?:Parent)?ch:1:sloid:(\\d{1,5})$")
-private val SWISS_SLOID_QUAY = Regex("^(?:st:)?(?:Parent)?ch:1:sloid:(\\d{1,5})(?::.*)?$")
-private val SEVEN_DIGIT_UIC = Regex("^0*(\\d{7})$")
 private val COORD_PAIR_PATTERN = Regex("[-+]?\\d{1,2}\\.\\d{3,}\\s*[,;/\\s]\\s*[-+]?\\d{1,3}\\.\\d{3,}")
 private val DMS_COORD_PATTERN = Regex("\\d{1,3}\\s*°\\s*\\d{1,2}")
 
@@ -63,17 +63,8 @@ data class PricingProfile(
     val allUnder25: Boolean? = null,
     val seniorEligibility: Boolean? = null,
     val saver: SaverQuotes? = null,
-) {
-    /** Null: they have not said. */
-    val card: Travelcard?
-        get() =
-            when {
-                hasGA == true -> Travelcard.GA
-                hasHalfFare == null -> null
-                hasHalfFare -> Travelcard.HALF_FARE
-                else -> Travelcard.NONE
-            }
-}
+    val card: Travelcard? = null,
+)
 
 data class FareRideSummary(
     val line: String,
@@ -116,7 +107,8 @@ data class SavedPricingTrip(
     val fare: Double? = null,
     val halfFare: Double? = null,
     val sections: List<FareSectionSpec> = emptyList(),
-    val dummy: Boolean = false,
+    val price: Double? = null,
+    val estimated: Boolean = false,
 )
 
 data class RouteSavedFare(
@@ -200,27 +192,11 @@ internal fun stopStationName(call: StopCall?): String? {
     return sanitizeStationLabel(call.quay.stationName)
 }
 
-internal fun stopUic(stationId: String?, sloid: String? = null): String? {
-    val id = stationId?.trim().orEmpty()
-    SWISS_SLOID_STATION.matchEntire(id)?.let {
-        return (8_500_000 + it.groupValues[1].toInt()).toString()
-    }
-    SEVEN_DIGIT_UIC.matchEntire(id)?.let {
-        return it.groupValues[1]
-    }
-    val fallbackSloid = sloid?.trim().orEmpty()
-    SWISS_SLOID_QUAY.matchEntire(fallbackSloid)?.let {
-        return (8_500_000 + it.groupValues[1].toInt()).toString()
-    }
-    SWISS_SLOID_QUAY.matchEntire(id)?.let {
-        return (8_500_000 + it.groupValues[1].toInt()).toString()
-    }
-    return null
-}
+internal fun stopUic(stationId: String?, sloid: String? = null): String? = StationIdentity.uic(stationId, sloid)
 
 internal fun stopUic(call: StopCall?): String? {
     if (call == null || !call.hasQuay()) return null
-    return stopUic(call.quay.stationId, call.quay.sloid.ifEmpty { call.quay.id })
+    return StationIdentity.uic(call.quay.stationId, call.quay.sloid, call.quay.id)
 }
 
 private val longDistanceCategories =
@@ -303,59 +279,28 @@ internal fun StopCall.timetabledArrSec(): Long? =
         else -> null
     }
 
-internal fun buildCanonicalTripId(
-    from: String,
-    to: String,
-    departureIso: String,
-    rides: List<FareRideSummary>,
-): String? {
-    val cleanFrom = sanitizeStationLabel(from) ?: return null
-    val cleanTo = sanitizeStationLabel(to) ?: return null
-    val depMillis = parseIsoInstantMillis(departureIso) ?: return null
-    if (rides.isEmpty()) return null
-    val ridesArray = JSONArray()
-    for (ride in rides) {
-        val rideDep = ride.departureIso?.let { parseIsoInstantMillis(it)?.let(::toCanonicalIsoUtc) ?: it }
-        ridesArray.put(
-            JSONArray().put(ride.line).put(ride.from).put(ride.to).put(rideDep ?: JSONObject.NULL),
-        )
-    }
-    return JSONArray().put(cleanFrom).put(cleanTo).put(toCanonicalIsoUtc(depMillis)).put(ridesArray).toString()
-}
-
-internal fun canonicalizeSavedTripId(savedId: String): String {
-    return runCatching {
-            val parsed = JSONArray(savedId)
-            if (parsed.length() < 4) return savedId
-            val from = parsed.optString(0)
-            val to = parsed.optString(1)
-            val depMillis = parseIsoInstantMillis(parsed.optString(2)) ?: return savedId
-            val rawRides = parsed.optJSONArray(3) ?: return savedId
-            if (rawRides.length() == 0) return savedId
-            val normalizedRides = JSONArray()
-            for (i in 0 until rawRides.length()) {
-                val item = rawRides.optJSONArray(i)
-                if (item == null) {
-                    normalizedRides.put(rawRides.get(i))
-                } else {
-                    val copy = JSONArray()
-                    for (k in 0 until item.length()) {
-                        if (k == 3 && !item.isNull(3)) {
-                            val rawTime = item.optString(3)
-                            val instant = parseIsoInstantMillis(rawTime)?.let(::toCanonicalIsoUtc) ?: rawTime
-                            copy.put(instant)
-                        } else {
-                            copy.put(item.get(k))
-                        }
-                    }
-                    normalizedRides.put(copy)
+private fun fareSubject(from: String, to: String, departure: String, rides: List<FareRideSummary>): JSONObject =
+    JSONObject()
+        .put("from", from)
+        .put("to", to)
+        .put("departure", departure)
+        .put(
+            "rides",
+            JSONArray().apply {
+                for (ride in rides) {
+                    put(
+                        JSONArray()
+                            .put(ride.line)
+                            .put(ride.from)
+                            .put(ride.to)
+                            .put(ride.departureIso ?: JSONObject.NULL),
+                    )
                 }
-            }
-            if (from.isBlank() || to.isBlank()) return savedId
-            JSONArray().put(from).put(to).put(toCanonicalIsoUtc(depMillis)).put(normalizedRides).toString()
-        }
-        .getOrDefault(savedId)
-}
+            },
+        )
+
+internal fun ExtractedJourneyTrip.subject(): JSONObject =
+    fareSubject(from, to, departureIso, rides).put("sections", sectionsJson(sections))
 
 internal fun buildSbbTicketUrl(firstCall: StopCall, lastCall: StopCall, depSec: Long): String? {
     val uicA = stopUic(firstCall) ?: return null
@@ -410,7 +355,6 @@ internal fun extractJourneyTrip(
     val arrSec = lastCall.timetabledArrSec() ?: journey.arr.toLong().takeIf { it >= depSec } ?: depSec
 
     val depIso = toCanonicalIsoUtc(depSec * 1000L)
-    val date = swissDateKey(depSec * 1000L)
 
     val rides = groupedRides.map { group ->
         val first = group.first()
@@ -426,7 +370,8 @@ internal fun extractJourneyTrip(
         )
     }
 
-    val tripId = buildCanonicalTripId(originStation, destinationStation, depIso, rides) ?: return null
+    val subject = fareSubject(originStation, destinationStation, depIso, rides)
+    val identity = Rules.ask(RuleName.FARES, JSONObject().put("identify", subject)) as? JSONObject ?: return null
 
     val flatLegs = groupedRides.flatten()
     val sections = mutableListOf<FareSectionSpec>()
@@ -456,10 +401,10 @@ internal fun extractJourneyTrip(
     val headline = "${swissHm(depSec)} – ${swissHm(arrSec)} · $lineChain"
 
     return ExtractedJourneyTrip(
-        id = tripId,
+        id = identity.getString("id"),
         from = originStation,
         to = destinationStation,
-        date = date,
+        date = identity.getString("date"),
         departureEpochSec = depSec,
         departureIso = depIso,
         rides = rides,

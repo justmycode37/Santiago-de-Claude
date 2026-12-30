@@ -1,7 +1,9 @@
-//! Saved journeys. Only compact identities and times cross the door. The caller keeps the
-//! original v1 records, including any platform-specific plans, cards and live data.
+//! Saved journeys. One set of rules owns bookmark identity, admission, expiry,
+//! updates and restoration. A bookmark survives a missing local snapshot.
+mod book;
+mod snapshot;
 use kante_share::{End, Via};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 pub(super) const LIMIT: usize = 20;
@@ -10,12 +12,16 @@ pub(super) const GRACE: f64 = 7200.0;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Question {
-    Same([Identity; 2]),
+    Same(Box<[Identity; 2]>),
     Over { arr: f64, now: f64 },
-    Plan(Plan),
+    Book(book::Book),
+    Decode(Value),
+    Draft(Draft),
+    Layout(snapshot::Layout),
+    Snapshot(snapshot::Snapshot),
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct Identity {
     rides: Option<String>,
     from: End,
@@ -52,8 +58,7 @@ impl Identity {
         fn positioned(end: &End) -> bool {
             end.lat.is_some_and(|v| v.abs() <= 90.0) && end.lon.is_some_and(|v| v.abs() <= 180.0)
         }
-        self.rides.as_deref().is_some_and(|s| !s.is_empty() && s.split(' ').all(|r| r.starts_with("st:")))
-            && positioned(&self.from)
+        positioned(&self.from)
             && positioned(&self.to)
             && self.via.len() <= 3
             && self.via.iter().all(|v| positioned(&v.end))
@@ -61,7 +66,7 @@ impl Identity {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Row {
     id: String,
     trip: Identity,
@@ -78,6 +83,7 @@ impl Row {
             && self.dep <= self.arr
             && self.arr <= i64::from(u32::MAX)
             && (1..8_640_000_000_000_000).contains(&self.t)
+            && self.trip.rides.as_deref().is_some_and(|s| !s.is_empty() && s.split(' ').all(|r| r.starts_with("st:")))
             && self.trip.valid()
     }
     fn expired(&self, now: Option<f64>) -> bool {
@@ -85,127 +91,80 @@ impl Row {
     }
 }
 
+fn visible(items: &[Row], now: Option<f64>) -> Vec<usize> {
+    let mut kept: Vec<usize> = Vec::new();
+    for (i, row) in items.iter().enumerate() {
+        if !row.expired(now) && !kept.iter().any(|&j| items[j].id == row.id || items[j].trip.same(&row.trip)) {
+            kept.push(i);
+        }
+    }
+    kept.sort_by_key(|&i| (items[i].dep, items[i].t));
+    kept.truncate(LIMIT);
+    kept
+}
+
+/// A saved journey from a live fix must start at a public stop, even if we
+/// cannot identify one. In that case there is no safe bookmark to write.
 #[derive(Deserialize)]
-pub struct Plan {
-    items: Vec<Row>,
-    /// Unix seconds. Absent when working on an already selected list.
-    now: Option<f64>,
-    #[serde(flatten)]
-    action: Action,
+#[serde(rename_all = "camelCase")]
+pub struct Draft {
+    start_title: String,
+    at: u32,
+    arrive_by: bool,
+    dep: u32,
+    arr: u32,
+    board: Option<Board>,
 }
-
 #[derive(Deserialize)]
-#[serde(tag = "op", rename_all = "camelCase")]
-enum Action {
-    List,
-    Find {
-        trip: Identity,
-    },
-    Insert {
-        item: Row,
-    },
-    Extend {
-        id: String,
-        arr: i64,
-    },
-    Renew {
-        trip: Identity,
-        replacement: Identity,
-        dep: i64,
-        arr: i64,
-    },
-    Remove {
-        id: String,
-    },
-    /// On cold start, leave another day for a clock correction. Never compact or reorder on disk here.
-    Cleanup {
-        wall: f64,
-    },
+struct Board {
+    dep: u32,
+    planned: Option<u32>,
+    lat: f64,
+    lon: f64,
+    title: String,
+}
+fn private_start(title: &str) -> bool {
+    matches!(title, "Your location" | "My location" | "Map centre")
 }
 
-#[derive(Default, Serialize)]
-struct Decision {
-    /// Original indices in display order. An inserted item has index items.len().
-    order: Vec<usize>,
-    /// Original index for a lookup, conflicting insert, or update.
-    index: Option<usize>,
-    changed: bool,
-}
-
-impl Plan {
-    fn decide(self) -> Decision {
-        let Self { mut items, now, action } = self;
-        let mut result = Decision::default();
-        if let Action::Cleanup { wall } = action {
-            let cutoff = now.map(|s| s.min(wall) - 86_400.0);
-            result.order = (0..items.len()).filter(|&i| !items[i].expired(cutoff)).collect();
-            result.changed = result.order.len() != items.len();
-            return result;
-        }
-
-        // The first readable copy owns the bookmark, even when a duplicate departs earlier.
-        let mut kept: Vec<usize> = Vec::new();
-        for (i, row) in items.iter().enumerate() {
-            if row.valid()
-                && !row.expired(now)
-                && !kept.iter().any(|&j| items[j].id == row.id || items[j].trip.same(&row.trip))
-            {
-                kept.push(i);
+impl Draft {
+    fn decide(self) -> Option<Value> {
+        let mut at = self.at;
+        let mut dep = self.dep;
+        let private_start = private_start(&self.start_title);
+        if private_start {
+            let board = self.board?;
+            if board.lat.abs() > 90. || board.lon.abs() > 180. || board.title.trim().is_empty() {
+                return None;
+            }
+            dep = board.dep;
+            if !self.arrive_by {
+                at = board.planned.unwrap_or(dep).checked_sub(60)?
             }
         }
-        let by_departure = |i: &usize| (items[*i].dep, items[*i].t);
-        kept.sort_by_key(by_departure);
-        kept.truncate(LIMIT);
-
-        match action {
-            Action::Find { trip } => {
-                result.index = kept.iter().copied().find(|&i| items[i].trip.same(&trip));
-            }
-            Action::Insert { item } => {
-                result.index = kept.iter().copied().find(|&i| items[i].id == item.id || items[i].trip.same(&item.trip));
-                if result.index.is_none() && kept.len() < LIMIT && item.valid() && !item.expired(now) {
-                    kept.push(items.len());
-                    items.push(item);
-                    result.changed = true;
-                }
-            }
-            Action::Extend { id, arr } => {
-                result.index = kept.iter().copied().find(|&i| items[i].id == id);
-                result.changed = result.index.is_some_and(|i| arr > items[i].arr && arr <= i64::from(u32::MAX));
-            }
-            Action::Renew { trip, replacement, dep, arr } => {
-                if let Some(i) = kept.iter().copied().find(|&i| items[i].trip.same(&trip)) {
-                    let renewed = Row { id: items[i].id.clone(), t: items[i].t, trip: replacement, dep, arr };
-                    if renewed.valid()
-                        && !renewed.expired(now)
-                        && !kept.iter().any(|&j| i != j && items[j].trip.same(&renewed.trip))
-                    {
-                        items[i] = renewed;
-                        result.index = Some(i);
-                        result.changed = true;
-                    }
-                }
-            }
-            Action::Remove { id } => {
-                result.changed = items.iter().any(|row| row.id == id);
-                kept.retain(|&i| items[i].id != id);
-            }
-            Action::List | Action::Cleanup { .. } => {}
-        }
-        if result.changed {
-            kept.sort_by_key(|&i| (items[i].dep, items[i].t));
-        }
-        result.order = kept;
-        result
+        (dep > 0 && self.arr >= dep).then(|| json!({"at":at,"dep":dep,"arr":self.arr,"station":private_start}))
     }
 }
 
 impl Question {
     pub fn answer(self) -> Value {
         match self {
-            Self::Same([a, b]) => json!(a.same(&b)),
+            Self::Same(pair) => json!(pair[0].same(&pair[1])),
             Self::Over { arr, now } => json!(arr + GRACE <= now),
-            Self::Plan(plan) => json!(plan.decide()),
+            Self::Book(book) => {
+                let reading = book.reading();
+                book.answer().unwrap_or_else(|| {
+                    if reading {
+                        json!({"changed":false,"status":"damaged","empty":false,"items":[],"records":[],"ids":[]})
+                    } else {
+                        Value::Null
+                    }
+                })
+            }
+            Self::Decode(trip) => book::decode(trip).unwrap_or(Value::Null),
+            Self::Draft(draft) => draft.decide().unwrap_or(Value::Null),
+            Self::Layout(layout) => layout.answer().unwrap_or(Value::Null),
+            Self::Snapshot(snapshot) => snapshot.answer().unwrap_or(Value::Null),
         }
     }
 }
@@ -219,20 +178,11 @@ mod tests {
             "to":{"id":"st:b","lat":47.0,"lon":8.0}})
     }
 
-    fn row(n: usize) -> Value {
-        json!({"id":n.to_string(),"trip":trip(n),"dep":100+n,"arr":200+n,"t":1000+n})
-    }
-
     fn ask(q: Value) -> Value {
         let wire = crate::answer(&json!({"saved-trips":q}).to_string());
         let response = serde_json::from_str::<Value>(&wire).unwrap();
         assert!(response["wrong"].is_null(), "{wire}");
         response["is"].clone()
-    }
-
-    fn plan(items: &[Value], mut op: Value) -> Value {
-        op["items"] = json!(items);
-        ask(json!({"plan":op}))
     }
 
     #[test]
@@ -266,72 +216,167 @@ mod tests {
     }
 
     #[test]
-    fn only_current_rows_are_accepted_and_the_first_readable_copy_wins() {
-        let mut legacy = row(1);
-        legacy.as_object_mut().unwrap().remove("t");
-        let mut copy = row(0);
-        copy["trip"] = trip(1);
-        let mut collision = row(2);
-        collision["id"] = json!("1");
-        let mut invalid = row(3);
-        invalid["arr"] = json!(-1);
-        let mut tied = row(4);
-        tied["dep"] = json!(101);
-        assert!(serde_json::from_value::<Row>(legacy).is_err());
-        let mut saved = row(1);
-        saved["t"] = json!(1);
-        let rows = [invalid, tied, saved, copy, collision, row(3)];
-        assert_eq!(plan(&rows, json!({"op":"list"}))["order"], json!([2, 1, 5]));
-        assert_eq!(plan(&rows, json!({"op":"find","trip":trip(1)}))["index"], 2);
-        assert_eq!(plan(&rows, json!({"op":"remove","id":"1"}))["order"], json!([1, 5]));
+    fn private_bookmarks_use_only_the_boarding_stop_and_its_planned_time() {
+        let mut d = json!({"startTitle":"Your location","arriveBy":false,"at":80,"dep":100,"arr":555});
+        assert!(ask(json!({"draft":d})).is_null());
+        d["board"] = json!({"lat":47.,"lon":8.,"title":"Bern","dep":200,"planned":180});
+        assert_eq!(ask(json!({"draft":d})), json!({"dep":200,"arr":555,"at":120,"station":true}));
+        d["arriveBy"] = json!(true);
+        assert_eq!(ask(json!({"draft":d}))["at"], 80);
+        d["startTitle"] = json!("Bern");
+        assert_eq!(ask(json!({"draft":d}))["dep"], 100);
+    }
+}
+
+#[cfg(test)]
+mod persistence {
+    use super::*;
+
+    fn ask(q: Value) -> Value {
+        let wire = crate::answer(&json!({"saved-trips":q}).to_string());
+        let response = serde_json::from_str::<Value>(&wire).unwrap();
+        assert!(response["wrong"].is_null(), "{wire}");
+        response["is"].clone()
     }
 
-    #[test]
-    fn a_full_book_never_evicts_an_existing_save_to_make_room() {
-        let rows: Vec<_> = (1..=20).map(row).collect();
-        let mut insert = json!({"op":"insert","item":row(0)});
-        assert_eq!(plan(&rows, insert.clone())["changed"], false);
-        insert["item"] = row(1);
-        assert_eq!(plan(&rows, insert)["index"], 0);
-        let ok = plan(&rows, json!({"op":"insert","item":row(21),"now":7401}));
-        assert_eq!(ok["changed"], true);
-        assert_eq!(ok["order"], json!((1..=20).collect::<Vec<_>>()));
-    }
-
-    #[test]
-    fn a_late_arrival_only_extends_an_existing_bookmark() {
-        let rows = [row(1)];
-        for (arr, now, changed) in
-            [(201, 1, false), (300, 7401, false), (300, 7400, true), (4_294_967_296i64, 1, false)]
-        {
-            let q = json!({"op":"extend","arr":arr,"id":"1","now":now});
-            assert_eq!(plan(&rows, q)["changed"], changed);
+    fn row(format: &str, n: usize, dep: u32) -> Value {
+        let mut j = json!({"at":dep,"rides":format!("st:a|{n}|st:b|IC"),"description":"IC 1"});
+        if format == "ios" {
+            j["from"] = json!({"title":"Bern","latitude":46.9,"longitude":7.4,"kanteID":"st:a"});
+            j["to"] = json!({"title":"Olten","latitude":47.3,"longitude":7.9,"kanteID":"st:b"});
+            j["arriveBy"] = json!(false);
+        } else {
+            j["from"] = json!({"title":"Bern","lngLat":[7.4,46.9],"kanteId":"st:a"});
+            j["to"] = json!({"title":"Olten","lngLat":[7.9,47.3],"kanteId":"st:b"});
+            j["mode"] = json!("dep");
         }
-        assert_eq!(ask(json!({"over":{"arr":201,"now":7401}})), true);
-        assert_eq!(ask(json!({"over":{"arr":201,"now":7400.99}})), false);
+        json!({"id":n.to_string(),"dep":dep,"arr":dep+60,"j":j,"t":1000+n})
+    }
+
+    fn edit(format: &str, items: Value, now: u32, mut action: Value) -> Value {
+        action["format"] = json!(format);
+        action["now"] = json!(now);
+        action["raw"] = Value::String(json!({"v":1,"items":items}).to_string());
+        ask(json!({"book":action}))
+    }
+    fn disk(answer: &Value) -> Value {
+        serde_json::from_str::<Value>(answer["raw"].as_str().unwrap()).unwrap()["items"].clone()
     }
 
     #[test]
-    fn cleanup_is_conservative_when_clocks_disagree_and_never_sorts_storage() {
-        let rows = [row(3), row(1), row(2)];
-        let cutoff = 7401 + 86400;
-        for (now, wall) in [(cutoff - 1, cutoff), (cutoff, cutoff - 1)] {
-            assert_eq!(plan(&rows, json!({"op":"cleanup","now":now,"wall":wall}))["changed"], false);
+    fn host_formats_have_identical_order_admission_time_and_undo() {
+        for f in ["web", "ios", "android"] {
+            let a = row(f, 1, 200);
+            let b = row(f, 2, 100);
+            let raw = json!([a, b, b]);
+            let list = edit(f, raw.clone(), 100, json!({"op":"list"}));
+            assert_eq!(list["items"], json!([b, a]));
+            let duplicate = edit(f, raw.clone(), 100, json!({"op":"insert","item":b}));
+            assert_eq!(duplicate["status"], "duplicate");
+            assert!(duplicate["raw"].is_null());
+            let removed = edit(f, raw.clone(), 100, json!({"op":"remove","id":"2"}));
+            assert_eq!(disk(&removed), json!([a]));
+            let restored = edit(f, disk(&removed), 100, json!({"op":"restore","item":b}));
+            assert_eq!(disk(&restored), json!([a, b]));
+            assert_eq!(edit(f, disk(&restored), 100, json!({"op":"restore","item":b}))["status"], "present");
+            assert_eq!(edit(f, disk(&restored), 7360, json!({"op":"list"}))["items"], json!([a]));
+            assert_eq!(edit(f, json!([a]), 7360, json!({"op":"restore","item":b}))["status"], "over");
+            let mut conflict = b.clone();
+            conflict["id"] = json!("1");
+            assert_eq!(edit(f, json!([a]), 100, json!({"op":"restore","item":conflict}))["status"], "collision");
+            let full = (1..=20).map(|i| row(f, i, 500)).collect::<Vec<_>>();
+            assert_eq!(edit(f, json!(full), 100, json!({"op":"insert","item":row(f,21,100)}))["status"], "full");
         }
-        assert_eq!(plan(&rows, json!({"op":"cleanup","now":cutoff,"wall":cutoff}))["order"], json!([0, 2]));
     }
 
     #[test]
-    fn renewal_keeps_the_original_slot_and_rejects_collisions_or_invalid_replacements() {
-        let rows = [row(1), row(2)];
-        let mut renewal = json!({"op":"renew","trip":trip(2),"replacement":trip(3),"dep":90,"arr":199});
-        let updated = plan(&rows, renewal.clone());
-        assert_eq!(updated["index"], 1);
-        assert_eq!(updated["order"], json!([1, 0]));
-        renewal["replacement"] = trip(1);
-        assert_eq!(plan(&rows, renewal.clone())["changed"], false);
-        renewal["replacement"] = trip(3);
-        renewal["dep"] = json!(200);
-        assert_eq!(plan(&rows, renewal)["changed"], false);
+    fn unsupported_files_do_not_allow_writes_and_unknown_rows_are_preserved() {
+        for raw in ["", "{", r#"{"v":2,"items":[]}"#, r#"{"v":1,"items":{}}"#, r#"{"v":1,"items":[],"extra":1}"#] {
+            let mut q = json!({"format":"web","op":"insert","raw":raw,"now":100,"item":row("web",1,100)});
+            assert!(ask(json!({"book":q})).is_null());
+            q["op"] = json!("read");
+            assert_eq!(ask(json!({"book":q}))["status"], "damaged");
+        }
+        let early = row("web", 1, 100);
+        let late = row("web", 2, 180000);
+        let raw = json!([early,{"id":"bad","x":1},late]);
+        let edited = edit("web", raw.clone(), 172800, json!({"op":"extend","id":"2","arr":181000}));
+        assert_eq!(disk(&edited)[0], early);
+        assert_eq!(disk(&edited)[1], raw[1]);
+        assert_eq!(disk(&edited)[2]["arr"], 181000);
+        assert_eq!(edit("web", raw.clone(), 172800, json!({"op":"cleanup","wall":100}))["changed"], false);
+        assert_eq!(edit("web", raw.clone(), 100, json!({"op":"cleanup","wall":172800}))["changed"], false);
+        let cleaned = edit("web", raw.clone(), 172800, json!({"op":"cleanup","wall":172800}));
+        assert_eq!(disk(&cleaned), json!([raw[1], late]));
+        assert_eq!(cleaned["ids"], json!(["bad", "2"]));
+        let removed = edit("web", raw.clone(), 172800, json!({"op":"remove","id":"2"}));
+        assert_eq!(disk(&removed), json!([early, raw[1]]));
+    }
+
+    #[test]
+    fn update_owns_only_the_original_record_and_never_shortens_it() {
+        let mut old = row("web", 1, 100);
+        old["snapshot"] = json!("old");
+        let mut new = old.clone();
+        new["arr"] = json!(150);
+        new["snapshot"] = json!("new");
+        let action = json!({"op":"update","before":old,"item":new});
+        let reply = edit("web", json!([old]), 100, action.clone());
+        assert_eq!(reply["selected"]["arr"], 160);
+        assert_eq!(reply["selected"]["snapshot"], "new");
+        for items in [json!([]), disk(&reply), json!([row("web", 2, 100)])] {
+            assert!(edit("web", items, 100, action.clone()).is_null())
+        }
+        let next = row("web", 2, 200);
+        let renew = json!({"op":"renew","trip":old["j"],"replacement":next["j"],"dep":200,"arr":260});
+        let changed = edit("web", json!([old]), 100, renew.clone());
+        assert_eq!(changed["selected"]["id"], old["id"]);
+        assert_eq!(changed["selected"]["t"], old["t"]);
+        assert!(changed["selected"]["snapshot"].is_null());
+        assert!(edit("web", json!([old, next]), 100, renew).is_null());
+    }
+
+    #[test]
+    fn only_matching_card_layouts_resume_and_private_plans_drop_access_geometry() {
+        let mut q = json!({"legs":[null,["IC","20261230"],null,["S","20261230"]],
+            "held":[false,true,false,true],"ranges":[[1,1],[3,3]],"savedDep":200,"dep":100,"boarding":200});
+        let compact = ask(json!({"layout":q}));
+        assert_eq!(compact["skip"], 0);
+        assert_eq!(compact["flags"], 2);
+        q["flags"] = json!(3);
+        q["full"] = json!(true);
+        let full = ask(json!({"layout":q}));
+        assert_eq!(full["skip"], 1);
+        assert_eq!(full["ranges"], json!([[0, 0], [2, 2]]));
+        assert_eq!(full["live"], true);
+        for (k, bad) in [
+            ("identity", json!(["old", "new"])),
+            ("ranges", json!([[0, 1]])),
+            ("ranges", json!([[1, 5]])),
+            ("held", json!([true, false, false, true])),
+            ("flags", json!(4)),
+        ] {
+            let mut wrong = q.clone();
+            wrong[k] = bad;
+            assert!(ask(json!({"layout":wrong})).is_null());
+        }
+    }
+
+    #[test]
+    fn projection_removes_position_and_unrelated_calls_and_suppresses_unchanged_writes() {
+        let mut plan = json!({"dep":100,"arr":200,"station":true,"legs":[
+            {"kind":{"case":"walk","value":{"dep":100,"from":{"lat":47.0},"geometry":"private"}}},
+            {"kind":{"case":"ride","value":{"tripId":"IC","serviceDate":"20261230","line":{"name":"IC","geometry":"private"},
+                "from":{"seq":1,"dep":120,"quay":{"stationName":"Bern","pos":"private"}},"to":{"seq":3,"arr":200},
+                "known":{"at":100,"trip":{"calls":[{"seq":1,"dep":125},{"seq":2,"quay":{"stationName":"private"}},{"seq":3,"arr":204}]}}}}}]});
+        let snapshot = ask(json!({"snapshot":{"write":{"plan":plan}}}));
+        assert!(!snapshot.as_str().unwrap().contains("private"));
+        let restored = ask(json!({"snapshot":{"read":snapshot}}));
+        assert_eq!(restored["legs"][1]["kind"]["value"]["known"]["trip"]["calls"].as_array().unwrap().len(), 2);
+        plan["legs"][1]["kind"]["value"]["known"]["at"] = json!(101);
+        assert_eq!(ask(json!({"snapshot":{"write":{"plan":plan,"previous":snapshot}}})), snapshot);
+        plan["legs"][1]["kind"]["value"]["tripId"] = json!("");
+        assert!(ask(json!({"snapshot":{"read":plan.to_string()}})).is_null());
+        assert!(ask(json!({"snapshot":{"read":"bad"}})).is_null());
     }
 }

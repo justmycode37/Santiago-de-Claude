@@ -1,11 +1,7 @@
 package app.omniroute.santiago.fares
 
-import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.network.SharedHttp
 import java.io.IOException
-import java.time.Instant
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kante.v1.Journey
 import kotlin.coroutines.resume
@@ -19,11 +15,10 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import org.json.JSONObject
 
 private const val DEFAULT_FARE_API = "https://transport.opendata.ch/v1/"
 private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
-private val SWISS_DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT).withZone(SWISS_ZONE)
-private val SWISS_TIME_FMT = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT).withZone(SWISS_ZONE)
 
 /**
  * Optional, strictly user-triggered public station-pair fare lookup matching `quoteTicket` in
@@ -60,27 +55,15 @@ internal class PublicFareLookup(
     }
 
     suspend fun lookupSections(sections: List<FareSectionSpec>): TicketFare? {
-        // (without the shared rules nobody could read the answer)
-        if (sections.isEmpty() || !Rules.isThere) return null
         val matchedConnection = matchConnection(sections) ?: return null
         return quoteConnection(matchedConnection)
     }
 
     private suspend fun matchConnection(sections: List<FareSectionSpec>): String? {
-        val first = sections.first()
-        val last = sections.last()
-        val depInstant = Instant.ofEpochSecond(first.departureEpochSec)
-
-        val url =
-            base
-                .newBuilder()
-                .addPathSegment("connections")
-                .addQueryParameter("from", first.fromStationId)
-                .addQueryParameter("to", last.toStationId)
-                .addQueryParameter("date", SWISS_DATE_FMT.format(depInstant))
-                .addQueryParameter("time", SWISS_TIME_FMT.format(depInstant))
-                .addQueryParameter("limit", "5")
-                .build()
+        val query = askFares("lookup", JSONObject().put("rides", sectionsJson(sections))) ?: return null
+        val builder = base.newBuilder().addPathSegment("connections")
+        for (key in listOf("from", "to", "date", "time", "limit")) builder.addQueryParameter(key, query.getString(key))
+        val url = builder.build()
 
         val request = Request.Builder().url(url).header("Accept", "application/json").get().build()
 

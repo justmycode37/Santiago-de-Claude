@@ -1,7 +1,6 @@
 import { h, kBtn } from '../../app/sheet.ts';
 import { fareWords } from '../../app/fare-words.ts';
-import { ticketAmount } from '../../app/journey-actions.ts';
-import { fareAdvice, fareShown, type FareWay, type Ticket } from '../../fare-rules.ts';
+import { fareAdvice, fareEntry, fareShown, type FareWay, type Ticket } from '../../fare-rules.ts';
 import { PRICING_HISTORY, keepTripsWhen, type TicketFare } from '../../pricing-history.ts';
 import { SETTINGS } from '../../settings.ts';
 import { loadRules, rulesNow } from '../../rules.ts';
@@ -90,7 +89,7 @@ const numField = (label: string, name: string, value: number | null | undefined,
       step: String(step),
       inputMode: step === 1 ? 'numeric' : 'decimal',
       ...(max !== undefined ? { max: String(max) } : {}),
-      ...(Number.isFinite(value) ? { value: String(value) } : {}),
+      ...(value != null ? { value: String(value) } : {}),
     }),
   );
 const farePair = (names: [string, string], vals: [number | null | undefined, number | null | undefined], min: number) =>
@@ -352,8 +351,8 @@ export function openSuggestions({
       age: numeric(values.age),
       months: numeric(values.months) ?? 1,
       groupSize: numeric(values.groupSize) ?? 1,
-      allUnder25: !youth.hidden && values.allUnder25.checked,
-      seniorEligibility: senior.hidden || seniorChoice.value === '' ? undefined : seniorChoice.value === 'true',
+      allUnder25: values.allUnder25.checked,
+      seniorEligibility: seniorChoice.value === '' ? undefined : seniorChoice.value === 'true',
       saver: { full: numeric(values.saverFull), half: numeric(values.saverHalf) },
       covered: values.covered.checked,
       hasHalfFare: values.hasHalfFare.checked,
@@ -460,14 +459,14 @@ function tripForm(
     detail = h('p', 'ticket-fare-context');
   function showFare() {
     const saved = PRICING_HISTORY.findConfirmed(trip),
-      reduced = PRICING_HISTORY.profile().hasHalfFare === true;
+      suggested = fareEntry(saved, quote, false, {}, false, false),
+      reduced = PRICING_HISTORY.card() === 'half-fare';
     submit.textContent = saved ? 'Save fares' : 'Confirm trip';
     for (const [input, field] of [
       [fare, 'fare'],
       [halfFare, 'halfFare'],
     ] as const) {
-      const v = saved ? saved[field] : quote?.[field];
-      if (!edited.has(input)) input.value = ticketAmount(v) ? v.toFixed(2) : '';
+      if (!edited.has(input)) input.value = suggested?.[field]?.toFixed(2) ?? '';
     }
     [fullField.hidden, fare.disabled, reducedField.hidden, halfFare.disabled] = [reduced, reduced, !reduced, !reduced];
     const shown = fareShown(quote, trip.from, trip.to),
@@ -518,17 +517,24 @@ function tripForm(
     if (submit.disabled) return;
     submit.disabled = true;
     try {
-      const saved = PRICING_HISTORY.findConfirmed(trip),
-        needsQuote = !saved && !quote && [fare, halfFare].some((i) => !i.value && !edited.has(i));
-      if (needsQuote) status.textContent = 'Checking the fare…';
-      const result = needsQuote ? await pendingQuote : quote;
-      const amt = (i: HTMLInputElement, f: keyof TicketFare) =>
-        i.value || edited.has(i) || saved ? i.valueAsNumber : result?.[f];
-      const outcome = PRICING_HISTORY.confirm({
-        ...trip,
-        fare: amt(fare, 'fare'),
-        halfFare: amt(halfFare, 'halfFare'),
-      });
+      const saved = PRICING_HISTORY.findConfirmed(trip);
+      const entry = (offer: TicketFare | null, pending: boolean) =>
+        fareEntry(
+          saved,
+          offer,
+          pending,
+          { fare: fare.valueAsNumber, halfFare: halfFare.valueAsNumber },
+          edited.has(fare),
+          edited.has(halfFare),
+        );
+      let prices = entry(quote, !quote);
+      if (prices?.wait) {
+        status.textContent = 'Checking the fare…';
+        prices = entry(await pendingQuote, false);
+      }
+      const outcome = prices
+        ? PRICING_HISTORY.confirm({ ...trip, fare: prices.fare, halfFare: prices.halfFare })
+        : 'unavailable';
       status.textContent = SAVE_MSG[outcome];
       if (outcome !== 'unavailable') {
         edited.clear();

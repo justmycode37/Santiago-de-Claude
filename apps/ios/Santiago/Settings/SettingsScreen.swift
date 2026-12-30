@@ -397,9 +397,7 @@ struct SettingsScreen: View {
 
     private func reset() {
         Haptics.play(.success)
-        var fresh = Settings()
-        fresh.language = store.settings.language // (a choice of its own)
-        withAnimation { store.settings = fresh }
+        withAnimation { store.reset() }
         fares.setTravelcard(nil)
         if fares
             .hasDummy { fares.setDummy(false) } // developer mode goes off, and its dummy trips with it (settings.ts)

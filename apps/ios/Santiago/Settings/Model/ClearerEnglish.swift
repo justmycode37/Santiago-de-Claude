@@ -55,7 +55,6 @@ nonisolated enum ClearerEnglish {
         "Track live": "Live tracking",
         // the train
         "Coach order couldn’t be loaded": "The train’s carriages couldn’t be shown",
-        "Coach order is published about {1} hours before the train starts": "The positions of the train carriages are published about {1} hours before the train starts",
         "Coach order · Sectors unknown": "Positions of the train carriages · Sectors unknown",
         "Loading coach order…": "Loading the positions of the train carriages…",
         "No coach order is published for this train": "The positions of the carriages are not published for this train",

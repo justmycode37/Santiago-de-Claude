@@ -121,7 +121,7 @@ extension Acknowledgement {
                   page("bak.admin.ch", "https://www.bak.admin.ch/isos")
               ]),
         .init(name: "Opendata.ch",
-              use: "Ticket prices, and train details that our server does not have.",
+              use: "Ticket prices.",
               notice: "transport.opendata.ch",
               pages: [page("transport.opendata.ch", "https://transport.opendata.ch/")]),
         .init(name: "LiftRadar, infosnow",

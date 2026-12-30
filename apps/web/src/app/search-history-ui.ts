@@ -16,6 +16,7 @@ import { choose, chooseTrip, openPlaceResult, startHere } from './trip-ends.ts';
 import { categoryForText, categoryFromHistory, enterCategory, type SearchCategory } from './categories.ts';
 import { settingRole, typedSavedRows } from './saved-places-ui.ts';
 import { loadRules, rulesNow } from '../rules.ts';
+import { selection } from '../search-intent.ts';
 import { suggestions } from '../search-rank.ts';
 import { SAVED_PLACES, notSaved } from '../saved-places.ts';
 import { journey, searchState, type JourneyDest } from './state.ts';
@@ -26,7 +27,6 @@ import {
   recent,
   record,
   remove,
-  samePlace,
   type HistoryEntry,
   type HistoryFilter,
   type HistoryPlace,
@@ -69,7 +69,7 @@ const asResult = (p: HistoryPlace): SearchResult => ({
   ...(p.kanteId && { kanteId: p.kanteId }),
 });
 export const rememberTrip = () =>
-  ((from, to) => void (from && to && !samePlace(from, to) && record({ k: 'j', from, to })))(
+  ((from, to) => void (from && to && record({ k: 'j', from, to })))(
     searchState.tripStart && historyPlace(searchState.tripStart),
     journey.dest && historyPlace(journey.dest),
   );
@@ -85,10 +85,19 @@ export const rememberCategory = (c: SearchCategory) =>
   );
 function open(e: HistoryEntry, field: TripField) {
   if (!isOn() || !historyList().some((x) => x.id === e.id)) return render();
-  if (e.k === 'p')
-    return ((r) => (field === 'to' && isPlaceResult(r) && !settingRole() ? openPlaceResult(r) : choose(r, field)))(
-      asResult(e.p),
-    );
+  if (e.k === 'p') {
+    const r = asResult(e.p);
+    const action = selection({
+      field,
+      assigning: !!settingRole(),
+      first: true,
+      place: isPlaceResult(r),
+      tap: true,
+    })?.action;
+    if (action === 'card') return openPlaceResult(r);
+    if (action === 'choose') return choose(r, field);
+    return;
+  }
   if (e.k === 'j') return chooseTrip(asResult(e.from), asResult(e.to));
   const c = categoryFromHistory(e.key, e.label, e.query);
   c ? enterCategory(c) : (remove(e.id), render());
@@ -196,7 +205,6 @@ function typedEntries(field: TripField) {
     allowed(e) && !(e.k === 'c' && e.key === named?.key) && !(e.k === 'j' && searchState.tripStart);
   const saved = settingRole() ? [] : SAVED_PLACES.list();
   const recent = isOn() ? historyList().filter(filter) : [];
-  if (!saved.length && !recent.length) return { saved: [], recent: [] };
   // A single letter shows personal suggestions before the full search starts.
   if (text.length === 1 && !rulesNow()) {
     const id = searchState.reqId;
@@ -214,28 +222,31 @@ function typedEntries(field: TripField) {
       () => {},
     );
   }
+  if (!saved.length && !recent.length) return { saved: [], recent: [] };
   return suggestions(text, searchState.results, saved, recent);
 }
-let typedTop: { open: () => void; field: TripField; li: HTMLElement } | null = null;
+let typedTop: { text: string; open: () => void; field: TripField; li: HTMLElement } | null = null;
 export function renderTypedHistory(): boolean {
   const field = searchState.field;
   typedTop = null;
   if (field === 'via') return false;
-  const rows = typedEntries(field);
+  const rows = typedEntries(field),
+    text = inputs[field].value.trim();
   for (const s of typedSavedRows(field, rows.saved))
-    (typedTop ||= { open: s.open, field, li: s.li }), list.appendChild(s.li);
+    (typedTop ||= { text, open: s.open, field, li: s.li }), list.appendChild(s.li);
   for (const e of rows.recent)
-    ((li) => ((typedTop ||= { open: () => open(e, field), field, li }), list.appendChild(li)))(
+    ((li) => ((typedTop ||= { text, open: () => open(e, field), field, li }), list.appendChild(li)))(
       row(e, field, CLOCK_ICON, true),
     );
   return !!typedTop;
 }
-export const pickTypedHistory = (): boolean =>
+export const pickTypedHistory = (open = true): boolean =>
   !!typedTop &&
   typedTop.li.isConnected &&
   list.classList.contains('open') &&
   typedTop.field === searchState.field &&
-  (typedTop.open(), true);
+  typedTop.text === inputs[typedTop.field].value.trim() &&
+  (!open || (typedTop.open(), true));
 export const historyResult = asResult;
 export const openRecent = (id: string): boolean =>
   ((e) =>

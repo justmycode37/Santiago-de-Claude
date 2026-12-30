@@ -163,7 +163,7 @@
         @State private var result = ""
 
         private var metres: Double {
-            zip(points, points.dropFirst()).reduce(0) { $0 + PaceTracker.distance($1.0, $1.1) }
+            zip(points, points.dropFirst()).reduce(0) { $0 + LiveGeo.distM($1.0, $1.1) }
         }
 
         private var status: String {

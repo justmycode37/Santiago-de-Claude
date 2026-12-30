@@ -25,7 +25,7 @@ enum PrivacyNotice {
         .init(name: "Wikimedia", domains: ["commons.wikimedia.org", "upload.wikimedia.org", "thumb.wikimedia.org"],
               gets: "Holds the photos of places and stops, and part of those in Explore, which are loaded as they are shown. It gets which photos you load, and in Explore that tells what is suggested near you. A few places’ photos are on another website that OpenStreetMap names, and that website then gets the same."),
         .init(name: "Opendata.ch", domains: ["transport.opendata.ch"],
-              gets: "Gets the stations and times of a journey you open, for its ticket price. Where our server does not know a train’s coaches, it also gets which train you look at and the day; where it does not know how full the train is, your boarding station and departure time."),
+              gets: "For ticket prices, it receives stations and times for journeys you plan between public stops."),
         .init(name: "Google Translate", domains: ["translate.googleapis.com"],
               gets: "Only when you choose a language other than English, German, French or Italian: the language, and the app’s own texts, all of them at once. Never a place, a name, an address or what you type: those are filled in on your iPhone."),
         .init(
@@ -45,26 +45,6 @@ enum PrivacyNotice {
         ),
     ]
 
-    /// Asked only when the server does not answer.
-    static let fallbacks: [PrivacyHost] = [
-        .init(
-            name: "Photon (Komoot)",
-            domains: ["photon.komoot.io"],
-            gets: "What you search. Only if you have moved the map yourself and the app does not know where you are, also the middle of the map to about 100 m, or a point you tap to about 1 m."
-        ),
-        .init(name: "swisstopo", domains: ["api3.geo.admin.ch"], gets: "What you search."),
-        .init(
-            name: "OpenStreetMap",
-            domains: ["api.openstreetmap.org"],
-            gets: "Which places are in your results, for their opening hours."
-        ),
-        .init(
-            name: "Wikidata",
-            domains: ["www.wikidata.org"],
-            gets: "Which places are in your results, for their photos."
-        ),
-    ]
-
     /// Websites that open only when you tap a link to them, or whoever you share a place with does.
     static let links = [
         "www.sbb.ch", "www.openstreetmap.org", "maps.apple.com", "api.panoramax.xyz", "www.mapillary.com",
@@ -74,6 +54,6 @@ enum PrivacyNotice {
         "translate.google.com",
         "creativecommons.org", "github.com", "maplibre.org", "www.geocat.ch", "geodienste.ch", "www.bak.admin.ch",
         "www.bav.admin.ch",
-        "de.wikipedia.org", "fr.wikipedia.org",
+        "de.wikipedia.org", "fr.wikipedia.org", "www.wikidata.org",
     ]
 }

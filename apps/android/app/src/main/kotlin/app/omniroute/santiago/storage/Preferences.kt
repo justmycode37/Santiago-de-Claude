@@ -9,26 +9,18 @@ import app.omniroute.santiago.community.CommunityLayers
 import app.omniroute.santiago.community.EventFilters
 import app.omniroute.santiago.community.communityGroupKeys
 import app.omniroute.santiago.fares.FareHistoryStore
+import app.omniroute.santiago.kante.RuleName
+import app.omniroute.santiago.kante.Rules
+import app.omniroute.santiago.kante.StartupPolicy
 import app.omniroute.santiago.kante.coord
 import kante.v1.Coord
-import kante.v1.Hills
-import kante.v1.Mode
 import kante.v1.PlanOptions
-import kante.v1.Stairs
-import kotlin.math.abs
 import kotlin.math.round
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal val transportModes =
-    linkedMapOf(
-        "train" to listOf(Mode.MODE_RAIL, Mode.MODE_RACK),
-        "tram" to listOf(Mode.MODE_TRAM, Mode.MODE_METRO),
-        "bus" to listOf(Mode.MODE_BUS, Mode.MODE_ON_DEMAND, Mode.MODE_OTHER),
-        "ship" to listOf(Mode.MODE_BOAT),
-        "cableway" to listOf(Mode.MODE_CABLEWAY, Mode.MODE_FUNICULAR, Mode.MODE_LIFT),
-    )
-internal val paces = listOf(3.0, 4.0, 4.7, 5.5, 6.5)
+internal val transportModes = StartupPolicy.modes.toSet()
+internal val paces = StartupPolicy.paces
 internal val addonNames =
     linkedMapOf(
         "station-3d" to "3D stations",
@@ -41,40 +33,66 @@ internal val addonNames =
         "mtb" to "Mountain biking",
     )
 
+private fun resolve(saved: JSONObject?, reset: String? = null, layers: List<String>? = null): JSONObject {
+    val request = JSONObject().put("saved", saved ?: JSONObject.NULL).put("reset", reset)
+    if (layers != null) request.put("layers", JSONArray(layers))
+    return checkNotNull(Rules.ask(RuleName.PREFERENCES, request) as? JSONObject) {
+        "Preferences require the local Rust client"
+    }
+}
+
+// Absence means first use. Pass an unreadable record to Rust as null so it cannot grant consent.
+private fun NativeStorage.savedSettings(): JSONObject? = runCatching {
+    readString("app-settings")?.let { JSONObject(it) } ?: JSONObject()
+}
+    .getOrNull()
+
+internal fun NativeStorage.keepsSearches() = resolve(savedSettings()).getJSONObject("saved").getBoolean("searchHistory")
+
 internal data class Preferences(
-    val walkKmh: Double = 4.7,
-    val stepFree: Boolean = false,
-    val wheelchair: Boolean = false,
-    val fewerStairs: Boolean = false,
-    val noEscalators: Boolean = false,
-    val autoSpeed: Boolean = false,
-    val avoidHills: Boolean = false,
-    val ignoreHills: Boolean = false,
-    val flatterChanges: Boolean = true,
-    val extraChangeMin: Int = 0,
-    val maxWalkMin: Int = 20,
-    val lessWalking: Boolean = false,
-    val fewerChanges: Boolean = false,
-    val lessOutside: Boolean = false,
-    val modes: Set<String> = transportModes.keys,
-    val liveVehicles: Boolean = false,
-    val twoFingerTurn: Boolean = true,
-    val alternativeSettings: Boolean = false,
-    val stations3dMap: Boolean = true,
-    val buildings3d: Boolean = true,
-    val firstPerson: Boolean = false,
-    val alightBuzz: Boolean = true,
-    val tripNotice: Boolean = true,
-    val searchHistory: Boolean = true,
-    val fareTracking: Boolean = false,
-    val newcomer: Boolean = false,
-    val lowVision: Boolean = false,
-    val freeFood: Boolean = false,
-    val women: Boolean = false,
-    val adaptiveSport: Boolean = false,
+    val walkKmh: Double = StartupPolicy.Defaults.walkKmh,
+    val stepFree: Boolean = StartupPolicy.Defaults.stepFree,
+    val wheelchair: Boolean = StartupPolicy.Defaults.wheelchair,
+    val fewerStairs: Boolean = StartupPolicy.Defaults.fewerStairs,
+    val noEscalators: Boolean = StartupPolicy.Defaults.noEscalators,
+    val autoSpeed: Boolean = StartupPolicy.Defaults.autoSpeed,
+    val avoidHills: Boolean = StartupPolicy.Defaults.avoidHills,
+    val ignoreHills: Boolean = StartupPolicy.Defaults.ignoreHills,
+    val flatterChanges: Boolean = StartupPolicy.Defaults.flatterChanges,
+    val extraChangeMin: Int = StartupPolicy.Defaults.extraChangeMin,
+    val maxWalkMin: Int = StartupPolicy.Defaults.maxWalkMin,
+    val lessWalking: Boolean = StartupPolicy.Defaults.lessWalking,
+    val fewerChanges: Boolean = StartupPolicy.Defaults.fewerChanges,
+    val lessOutside: Boolean = StartupPolicy.Defaults.lessOutside,
+    val modes: Set<String> = transportModes,
+    val liveVehicles: Boolean = StartupPolicy.Defaults.liveVehicles,
+    val twoFingerTurn: Boolean = StartupPolicy.Defaults.twoFingerTurn,
+    val alternativeSettings: Boolean = StartupPolicy.Defaults.alternativeSettings,
+    val stations3dMap: Boolean = StartupPolicy.Defaults.stations3dMap,
+    val buildings3d: Boolean = StartupPolicy.Defaults.buildings3d,
+    val firstPerson: Boolean = StartupPolicy.Defaults.firstPerson,
+    val alightBuzz: Boolean = StartupPolicy.Defaults.alightBuzz,
+    val tripNotice: Boolean = StartupPolicy.Defaults.tripNotice,
+    val searchHistory: Boolean = StartupPolicy.Defaults.searchHistory,
+    val fareTracking: Boolean = StartupPolicy.Defaults.fareTracking,
+    val newcomer: Boolean = StartupPolicy.Defaults.newcomer,
+    val lowVision: Boolean = StartupPolicy.Defaults.lowVision,
+    val freeFood: Boolean = StartupPolicy.Defaults.freeFood,
+    val women: Boolean = StartupPolicy.Defaults.women,
+    val adaptiveSport: Boolean = StartupPolicy.Defaults.adaptiveSport,
 ) {
+    // The settings value is immutable. Repeated Compose reads and request construction share one Rust answer.
+    @Volatile private var answer: JSONObject? = null
+    private val resolved: JSONObject
+        get() = answer ?: resolve(encode()).also { answer = it }
+
     val needsStepFree
-        get() = stepFree || wheelchair
+        get() = resolved.getJSONObject("effective").getBoolean("stepFree")
+
+    val paceIndex
+        get() = resolved.getInt("paceIndex")
+
+    fun resettingTravel(): Preferences = fromAnswer(resolve(encode(), reset = "travel"))
 
     // Route priorities can change for one trip. Accessibility and limits always follow Settings.
     fun withPriorities(other: Preferences) =
@@ -86,33 +104,24 @@ internal data class Preferences(
             ignoreHills = other.ignoreHills,
         )
 
-    // Match apps/web/src/engine-journey.ts. A transfer with a lift, or at a slower
-    // walking speed, needs at least a minute in hand in addition to the walk.
-    fun options(): PlanOptions =
-        PlanOptions.newBuilder()
+    fun options(): PlanOptions {
+        val plan = resolved.getJSONObject("options")
+        return PlanOptions.newBuilder()
             .apply {
-                walkSpeed = (round(walkKmh / 3.6 * 1000) / 1000).toFloat()
-                stairs =
-                    when {
-                        needsStepFree -> Stairs.STAIRS_NEVER
-                        fewerStairs -> Stairs.STAIRS_AVOID
-                        else -> Stairs.STAIRS_OK
-                    }
-                escalators = !(noEscalators || needsStepFree)
-                wheelchair = this@Preferences.wheelchair
-                hills =
-                    when {
-                        avoidHills -> Hills.HILLS_AVOID
-                        ignoreHills -> Hills.HILLS_IGNORE
-                        else -> Hills.HILLS_NORMAL
-                    }
-                flatterChanges = avoidHills || (this@Preferences.flatterChanges && !ignoreHills)
-                transferMarginS = maxOf(extraChangeMin * 60, if (needsStepFree || walkKmh < 4.7) 60 else 0)
-                maxWalkMin = this@Preferences.maxWalkMin.toFloat()
-                if (this@Preferences.modes != transportModes.keys)
-                    addAllModes(this@Preferences.modes.flatMap { transportModes[it].orEmpty() })
+                walkSpeed = plan.getDouble("walkSpeed").toFloat()
+                stairsValue = plan.getInt("stairs")
+                escalators = plan.getBoolean("escalators")
+                wheelchair = plan.getBoolean("wheelchair")
+                hillsValue = plan.getInt("hills")
+                flatterChanges = plan.getBoolean("flatterChanges")
+                transferMarginS = plan.getInt("transferMarginS")
+                maxWalkMin = plan.getInt("maxWalkMin").toFloat()
+                plan.optJSONArray("modes")?.let { modes ->
+                    for (i in 0 until modes.length()) addModesValue(modes.getInt(i))
+                }
             }
             .build()
+    }
 
     fun encode(onTopOf: JSONObject = JSONObject()): JSONObject = onTopOf.apply {
         put("walkKmh", walkKmh).put("stepFree", stepFree).put("wheelchair", wheelchair)
@@ -120,7 +129,7 @@ internal data class Preferences(
         put("lessWalking", lessWalking).put("fewerChanges", fewerChanges)
         put("avoidHills", avoidHills).put("ignoreHills", ignoreHills).put("flatterChanges", flatterChanges)
         put("extraChangeMin", extraChangeMin).put("maxWalkMin", maxWalkMin).put("lessOutside", lessOutside)
-        put("modes", if (modes == transportModes.keys) JSONObject.NULL else JSONArray(modes))
+        put("modes", if (modes == transportModes) JSONObject.NULL else JSONArray(modes))
         put("liveVehicles", liveVehicles)
             .put("twoFingerTurn", twoFingerTurn)
             .put("alternativeSettings", alternativeSettings)
@@ -131,49 +140,46 @@ internal data class Preferences(
     }
 
     companion object {
-        fun read(json: JSONObject): Preferences =
-            with(json) {
-                val speed = optDouble("walkKmh", 4.7).takeIf { it.isFinite() && it > 0 } ?: 4.7
-                val changes = optInt("extraChangeMin").takeIf { it in 0..15 } ?: 0
-                val selected = optJSONArray("modes")
+        fun read(json: JSONObject): Preferences = fromAnswer(resolve(json))
+
+        fun fromAnswer(answer: JSONObject): Preferences =
+            with(answer.getJSONObject("saved")) {
                 Preferences(
-                    walkKmh = paces.minBy { abs(it - speed) },
-                    stepFree = optBoolean("stepFree"),
-                    wheelchair = optBoolean("wheelchair"),
-                    fewerStairs = optBoolean("fewerStairs"),
-                    noEscalators = optBoolean("noEscalators"),
-                    autoSpeed = optBoolean("autoSpeed"),
-                    avoidHills = optBoolean("avoidHills"),
-                    ignoreHills = optBoolean("ignoreHills") && !optBoolean("avoidHills"),
-                    flatterChanges = optBoolean("flatterChanges", true),
-                    extraChangeMin = changes,
-                    maxWalkMin = optInt("maxWalkMin").takeIf { it in 5..60 } ?: 20,
-                    lessWalking = optBoolean("lessWalking"),
-                    fewerChanges = optBoolean("fewerChanges"),
-                    lessOutside = optBoolean("lessOutside"),
-                    modes =
-                        selected
-                            ?.let { a ->
-                                (0 until a.length()).map { a.optString(it) }.intersect(transportModes.keys)
-                            }
-                            .orEmpty()
-                            .ifEmpty { transportModes.keys },
-                    liveVehicles = optBoolean("liveVehicles"),
-                    twoFingerTurn = optBoolean("twoFingerTurn", true),
-                    alternativeSettings = optBoolean("alternativeSettings"),
-                    stations3dMap = optBoolean("stations3dMap", true),
-                    buildings3d = optBoolean("buildings3d", true),
-                    firstPerson = optBoolean("firstPerson"),
-                    alightBuzz = optBoolean("alightBuzz", true),
-                    tripNotice = optBoolean("tripNotice", true),
-                    searchHistory = optBoolean("searchHistory", true),
-                    fareTracking = optBoolean("fareTracking"),
-                    newcomer = optBoolean("newcomer"),
-                    lowVision = optBoolean("lowVision"),
-                    freeFood = optBoolean("freeFood"),
-                    women = optBoolean("women"),
-                    adaptiveSport = optBoolean("adaptiveSport"),
-                )
+                        walkKmh = getDouble("walkKmh"),
+                        stepFree = getBoolean("stepFree"),
+                        wheelchair = getBoolean("wheelchair"),
+                        fewerStairs = getBoolean("fewerStairs"),
+                        noEscalators = getBoolean("noEscalators"),
+                        autoSpeed = getBoolean("autoSpeed"),
+                        avoidHills = getBoolean("avoidHills"),
+                        ignoreHills = getBoolean("ignoreHills"),
+                        flatterChanges = getBoolean("flatterChanges"),
+                        extraChangeMin = getInt("extraChangeMin"),
+                        maxWalkMin = getInt("maxWalkMin"),
+                        lessWalking = getBoolean("lessWalking"),
+                        fewerChanges = getBoolean("fewerChanges"),
+                        lessOutside = getBoolean("lessOutside"),
+                        modes =
+                            optJSONArray("modes")?.let { a ->
+                                (0 until a.length()).mapTo(linkedSetOf()) { a.getString(it) }
+                            } ?: transportModes,
+                        liveVehicles = getBoolean("liveVehicles"),
+                        twoFingerTurn = getBoolean("twoFingerTurn"),
+                        alternativeSettings = getBoolean("alternativeSettings"),
+                        stations3dMap = getBoolean("stations3dMap"),
+                        buildings3d = getBoolean("buildings3d"),
+                        firstPerson = getBoolean("firstPerson"),
+                        alightBuzz = getBoolean("alightBuzz"),
+                        tripNotice = getBoolean("tripNotice"),
+                        searchHistory = getBoolean("searchHistory"),
+                        fareTracking = getBoolean("fareTracking"),
+                        newcomer = getBoolean("newcomer"),
+                        lowVision = getBoolean("lowVision"),
+                        freeFood = getBoolean("freeFood"),
+                        women = getBoolean("women"),
+                        adaptiveSport = getBoolean("adaptiveSport"),
+                    )
+                    .also { it.answer = answer }
             }
     }
 }
@@ -213,13 +219,14 @@ internal class Settings(private val storage: NativeStorage, context: Context? = 
         get() = storage["timeMode"] == "arr"
 
     fun load() {
-        prefs = Preferences.read(storage.json("app-settings"))
+        val answer = resolve(storage.savedSettings()?.put("appearance", storage["theme"]))
+        prefs = Preferences.fromAnswer(answer)
         overlays = storage["eventsOn"] == "1"
-        liquidGlassState.value = storage[NATIVE_LIQUID_GLASS_KEY].let { it == "1" || it == "true" }
+        liquidGlassState.value = storage[NATIVE_LIQUID_GLASS_KEY] == "1"
         savedGlassAppearance.value = GlassAppearance.decode(storage[NATIVE_GLASS_APPEARANCE_KEY])
         previewedGlassAppearance.value = null
         language = storage["app-language"]?.takeIf { it.length in 2..16 } ?: "en"
-        theme = storage["theme"]?.takeIf { it == "light" || it == "dark" } ?: "system"
+        theme = answer.getJSONObject("saved").getString("appearance")
         onboarded = storage["onboarding"] == "done"
         val switches = storage.json("app-extensions").optJSONObject("on") ?: JSONObject()
         addons = switches.keys().asSequence().associateWith { switches.optBoolean(it) }
@@ -243,13 +250,10 @@ internal class Settings(private val storage: NativeStorage, context: Context? = 
     /** Restore hidden layers and broad filters while retaining the event kinds selected in the layer picker. */
     fun applyCommunitySettings(context: Context) {
         val engine = CommunityEngine.of(context).settings
-        val hidden = storage.json("app-settings").optJSONArray("mapHidden")
-        val layers =
-            if (hidden == null) CommunityLayers.FIRST
-            else {
-                val keys = (0 until hidden.length()).mapTo(mutableSetOf()) { hidden.optString(it) }
-                CommunityLayers(communityGroupKeys().toSet() - keys)
-            }
+        val groups = communityGroupKeys()
+        val hidden = resolve(storage.savedSettings(), layers = groups).getJSONObject("saved").getJSONArray("mapHidden")
+        val keys = (0 until hidden.length()).mapTo(mutableSetOf()) { hidden.getString(it) }
+        val layers = CommunityLayers(groups.toSet() - keys)
         if (!engine.hasLoadedOrSetLayers || layers != engine.layersFlow.value) engine.setLayers(layers)
         syncCommunityFilters(context)
         communityApplied = true
@@ -293,22 +297,18 @@ internal class Settings(private val storage: NativeStorage, context: Context? = 
             } else prefs
         val layers = if (engine.hasLoadedOrSetLayers) engine.layersFlow.value else engine.layers()
         val old = storage.json("app-settings")
-        val hidden = communityGroupKeys() - layers.on
-        val prior = old.optJSONArray("mapHidden")
-        val defaults = communityGroupKeys() - CommunityLayers.FIRST.on
-        if (
-            updated == prefs &&
-                (if (prior == null) defaults == hidden else prior.toString() == JSONArray(hidden).toString())
-        )
-            return
+        val groups = communityGroupKeys()
+        val hidden = JSONArray(groups - layers.on)
+        val prior = resolve(old, layers = groups).getJSONObject("saved").getJSONArray("mapHidden")
+        if (updated == prefs && prior.toString() == hidden.toString()) return
         prefs = updated
-        storage["app-settings"] = updated.encode(old).put("mapHidden", JSONArray(hidden)).toString()
+        storage["app-settings"] = updated.encode(old).put("mapHidden", hidden).toString()
     }
 
     fun update(next: Preferences) {
         val before = prefs
-        prefs = next
-        storage["app-settings"] = next.encode(storage.json("app-settings")).toString()
+        prefs = Preferences.read(next.encode())
+        storage["app-settings"] = prefs.encode(storage.json("app-settings")).toString()
         if (
             before.newcomer != next.newcomer ||
                 before.lowVision != next.lowVision ||
@@ -367,10 +367,13 @@ internal class Settings(private val storage: NativeStorage, context: Context? = 
     }
 
     fun reset() {
-        prefs = Preferences()
-        storage["app-settings"] = prefs.encode(JSONObject()).toString()
+        val saved = storage.savedSettings()
+        if (!prefs.searchHistory) saved?.put("searchHistory", false)
+        val answer = resolve(saved, reset = "all")
+        prefs = Preferences.fromAnswer(answer)
+        storage["app-settings"] = prefs.encode().toString()
         rememberTimeMode(false)
-        chooseTheme("system")
+        chooseTheme(answer.getJSONObject("saved").getString("appearance"))
         setLiquidGlass(false)
         resetGlassAppearance()
         application?.let { app ->

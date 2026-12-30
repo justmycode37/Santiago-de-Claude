@@ -185,7 +185,12 @@ fn read<T: serde::de::DeserializeOwned>(raw: Value) -> Option<Vec<T>> {
 fn reply<T: Serialize>(items: &[T], edit: bool) -> Option<Value> {
     let mut result = json!({"items":items});
     if edit {
-        result["raw"] = Value::String(serde_json::to_string(&Store { v: 1, items }).ok()?);
+        // An edit always carries the storage operation. Null removes an empty file.
+        result["raw"] = if items.is_empty() {
+            Value::Null
+        } else {
+            Value::String(serde_json::to_string(&Store { v: 1, items }).ok()?)
+        };
     }
     Some(result)
 }
@@ -730,6 +735,8 @@ mod tests {
         let raw = first["raw"].as_str().unwrap();
         assert_eq!(serde_json::from_str::<Value>(raw).unwrap(), json!({"v":1,"items":first["items"]}));
         assert_eq!(ask(json!({"saved":{"raw":raw,"op":"list"}})), json!({"items":first["items"]}));
+        let removed = ask(json!({"saved":{"raw":raw,"op":"remove","id":"a"}}));
+        assert_eq!(removed, json!({"items":[],"raw":null}));
         for raw in
             ["", "{", "null", "[]", "{}", r#"{"items":[]}"#, r#"{"v":2,"items":[]}"#, r#"{"v":1,"items":[],"extra":1}"#]
         {
@@ -851,6 +858,7 @@ mod tests {
         let removed = change("history", &rows, json!({"op":"forget","p":p}));
         assert_eq!(removed["gone"], rows);
         assert_eq!(removed["items"], json!([]));
+        assert_eq!(removed.get("raw"), Some(&Value::Null));
         let new = record(&json!([]), "again", &plain, 901300);
         let restored = change("history", &new, json!({"op":"restore","gone":rows,"enabled":true}));
         assert_eq!(restored["items"].as_array().unwrap().len(), 2);

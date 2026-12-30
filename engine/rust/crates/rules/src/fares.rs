@@ -104,6 +104,17 @@ mod tests {
     }
 
     #[test]
+    fn the_form_and_confirmation_use_the_same_fares() {
+        let mut entry = json!({"fields":{},"editedFull":false,"editedHalf":false,"pending":false,
+            "quote":{"fare":40,"halfFare":20}});
+        assert_eq!(ask(json!({"entry":entry})), json!({"wait":false,"fare":40.0,"halfFare":20.0}));
+        entry["saved"] = json!({"fare":30});
+        assert_eq!(ask(json!({"entry":entry})), json!({"wait":false,"fare":30.0,"halfFare":null}));
+        entry["editedFull"] = json!(true);
+        assert!(ask(json!({"entry":entry}))["fare"].is_null());
+    }
+
+    #[test]
     fn migrate_once_and_preserve_manual_prices_on_restart() {
         let at = "2026-03-30T00:32:00+0200";
         let rides = json!([["IC 8", "Bern", "Zürich HB", at]]);
@@ -158,6 +169,9 @@ mod tests {
         assert_eq!(reply["writes"], json!([]));
         assert_eq!(reply["trips"][0]["estimated"], true);
         assert_eq!(reply["trips"][0]["price"], 5.53);
+        let find = ask(json!({"ledger":{"trips":raw.to_string(),"profile":profile.to_string(),
+            "keeping":true,"action":{"op":"find","id":"a"}}}));
+        assert_eq!(find["found"], reply["trips"][0]);
         assert!(reply["trips"][0]["halfFare"].is_null());
         assert_eq!(reply["profile"]["months"], 3);
         assert!(reply["profile"]["saver"]["full"].is_null());

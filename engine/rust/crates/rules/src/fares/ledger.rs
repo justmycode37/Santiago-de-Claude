@@ -292,7 +292,7 @@ impl Request {
         let (mut profile, bad_profile) = read_profile(self.profile.as_deref());
         let mut undo = self.undo;
         let mut removed = None;
-        let mut found = None;
+        let mut find = None;
         let mut outcome = "saved";
         let (mut trips, mut prefs, mut clear) = (false, false, false);
         let keeping = self.keeping;
@@ -313,7 +313,7 @@ impl Request {
                 }
                 prefs = true;
             }
-            Action::Find { id } if keeping => found = rows.iter().find(|r| r["id"] == id).cloned(),
+            Action::Find { id } if keeping => find = Some(id),
             Action::Confirm { trip, prices, preserve } if keeping => {
                 let Some(mut row) = trip.identify() else { return Value::Null };
                 if let Some(old) = rows.iter_mut().find(|r| r["id"] == row["id"]) {
@@ -395,6 +395,7 @@ impl Request {
             row["price"] = json!(price);
             row["estimated"] = json!(estimated);
         }
+        let found = find.and_then(|id| rows.iter().find(|r| r["id"] == id));
         let has_dummy = rows.iter().any(|r| r["dummy"] == true);
         json!({"trips":rows,"profile":data,"card":profile.card(),"outcome":outcome,"hasDummy":has_dummy,
             "found":found,"undo":undo,"removed":removed,"writes":writes,

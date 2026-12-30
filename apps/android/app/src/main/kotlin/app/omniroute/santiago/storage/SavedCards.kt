@@ -3,6 +3,8 @@ package app.omniroute.santiago.storage
 import android.content.Context
 import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.held
+import app.omniroute.santiago.kante.RuleName
+import app.omniroute.santiago.kante.Rules
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -19,6 +21,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
 internal data class SavedCard(
     val journey: Journey,
@@ -27,10 +31,27 @@ internal data class SavedCard(
     val fromBoarding: Boolean = false,
 )
 
-/** Only bookmarkFor can move the start from an access walk to the first boarding. Remember it before times move. */
-internal fun SavedTrip.snapshot(journey: Journey, at: Int): SavedCard {
+/** Only native protobuf decoding and encoding stay here. Rust admits the layout and chooses card flags. */
+private fun Journey.layout(input: JSONObject): JSONObject? {
+    val legs = JSONArray()
+    for (leg in legsList) {
+        when {
+            leg.hasWalk() -> legs.put(JSONObject.NULL)
+            leg.hasRide() -> legs.put(JSONArray(listOf(leg.ride.tripId, leg.ride.serviceDate)))
+            else -> return null
+        }
+    }
+    input.put("legs", legs)
+        .put("held", JSONArray(held.legsList.map { it.hasRide() }))
+        .put("ranges", JSONArray(said.ridesList.map { JSONArray(listOf(it.firstLeg, it.lastLeg)) }))
+    return Rules.ask(RuleName.SAVED_TRIPS, JSONObject().put("layout", input)) as? JSONObject
+}
+
+internal fun SavedTrip.snapshot(journey: Journey, at: Int): SavedCard? {
     val boarding = journey.legsList.firstOrNull { it.hasRide() }?.ride?.from?.departure
-    return SavedCard(journey, at, fromBoarding = dep != journey.dep && dep == boarding)
+    val request = JSONObject().put("dep", journey.dep).put("savedDep", dep).put("boarding", boarding)
+    val layout = journey.held().layout(request) ?: return null
+    return SavedCard(journey, at, fromBoarding = layout.getBoolean("board"))
 }
 
 /** Keep the engine's original walks and the calls needed for live updates. A walk may start at a private GPS fix. */
@@ -80,8 +101,8 @@ internal class SavedCards(app: Context) {
         return File(directory, saved.id)
     }
 
-    fun keep(trips: List<SavedTrip>) = saves.launch {
-        directory.listFiles()?.forEach { file -> if (trips.none { it.id == file.name }) file.delete() }
+    fun keep(ids: List<String>) = saves.launch {
+        directory.listFiles()?.forEach { file -> if (file.name !in ids) file.delete() }
     }
 
     fun write(saved: SavedTrip, card: SavedCard?) = saves.launch {
@@ -90,15 +111,17 @@ internal class SavedCards(app: Context) {
             file.delete()
             return@launch
         }
+        val compact = card.journey.forCard()
+        val layout =
+            compact.layout(JSONObject().put("board", card.fromBoarding).put("live", card.live)) ?: return@launch
         directory.mkdirs()
         val pending = File(directory, "${saved.id}.new")
         try {
             DataOutputStream(pending.outputStream().buffered()).use { out ->
                 out.writeUTF(saved.trip.rides.orEmpty())
                 out.writeInt(card.at)
-                // Older cards wrote a boolean here. Keep the low bit for live times.
-                out.writeByte((if (card.live) 1 else 0) or (if (card.fromBoarding) 2 else 0))
-                card.journey.forCard().writeTo(out)
+                out.writeByte(layout.getInt("flags"))
+                compact.writeTo(out)
             }
             Files.move(pending.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
         } catch (_: IOException) {
@@ -112,13 +135,13 @@ internal class SavedCards(app: Context) {
                 file(saved)?.inputStream()?.use { stream ->
                     val input = DataInputStream(stream)
                     // Renewal keeps the ID. An interrupted save could leave the old timetable on disk.
-                    if (input.readUTF() != saved.trip.rides) return@use null
+                    val identity = JSONArray(listOf(input.readUTF(), saved.trip.rides))
                     val at = input.readInt()
                     val flags = input.readUnsignedByte()
                     val journey = Journey.parseFrom(input)
-                    val rides = journey.legsList.count { it.hasRide() }
-                    if (rides == 0 || rides != journey.held.legsList.count { it.hasRide() }) null
-                    else SavedCard(journey, at, live = flags and 1 != 0, fromBoarding = flags and 2 != 0)
+                    val layout =
+                        journey.layout(JSONObject().put("flags", flags).put("identity", identity)) ?: return@use null
+                    SavedCard(journey, at, live = layout.getBoolean("live"), fromBoarding = layout.getBoolean("board"))
                 }
             } catch (_: IOException) {
                 null

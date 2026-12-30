@@ -8,12 +8,11 @@ import { followSystem, onThemeChange, setTheme, themeChoice } from './theme.ts';
 import { resetKeys } from './store.ts';
 import { mk } from './dom.ts';
 import {
-  DEFAULTS,
+  settingsReset,
   LAYER_KEYS,
   MODES,
   SPEED_PRESETS,
   STEPPERS,
-  nearestPreset,
   type FlagKey,
   type Settings,
   type StepperKey,
@@ -23,6 +22,7 @@ import type { SettingsChangedBy } from './settings.ts';
 
 export interface SettingsHost {
   state: () => Settings;
+  paceIndex: () => number;
   effective: () => Settings;
   pull: () => void;
   update: (patch: Partial<Settings>, by?: SettingsChangedBy) => void;
@@ -172,7 +172,7 @@ export function mountSettingsUI(host: SettingsHost) {
       'keydown',
       (e: KeyboardEvent) => {
         host.pull();
-        const to = SPEED_KEYS(nearestPreset(host.state().walkKmh))[e.key];
+        const to = SPEED_KEYS(host.paceIndex())[e.key];
         if (to !== undefined)
           e.preventDefault(), host.update({ walkKmh: SPEED_PRESETS[Math.min(LAST, Math.max(0, to))].kmh });
       },
@@ -241,7 +241,7 @@ export function mountSettingsUI(host: SettingsHost) {
       eff = host.effective(),
       on = state.modes || MODES,
       available = overlayGroups(),
-      speed = nearestPreset(state.walkKmh);
+      speed = host.paceIndex();
     if (S.isOpen) syncMapBar();
     document.documentElement.classList.toggle('dev-mode', state.devOptions);
     accessChoice.value = state.wheelchair
@@ -321,15 +321,13 @@ export function mountSettingsUI(host: SettingsHost) {
       host.pull();
       const hidden = host.state().mapHidden.filter((k) => k !== t.dataset.layer);
       if (!t.checked) hidden.push(t.dataset.layer as MapGroupKey);
-      return host.update({ mapHidden: LAYER_KEYS.filter((k) => hidden.includes(k)) });
+      return host.update({ mapHidden: hidden });
     }
     if (t.dataset.mode) {
       host.pull();
       const cur = new Set(host.state().modes || MODES);
       cur[t.checked ? 'add' : 'delete'](t.dataset.mode as TransportMode);
-      return cur.size
-        ? host.update({ modes: cur.size === MODES.length ? null : MODES.filter((m) => cur.has(m)) })
-        : render();
+      return cur.size ? host.update({ modes: [...cur] }) : render();
     }
   });
   page.addEventListener('click', (e) => {
@@ -361,7 +359,8 @@ export function mountSettingsUI(host: SettingsHost) {
       if (PRICING_HISTORY.hasDummy()) PRICING_HISTORY.setDummy(false);
       resetKeys();
       followSystem();
-      host.update({ ...DEFAULTS });
+      host.pull();
+      host.update(settingsReset(host.state()));
       PRICING_HISTORY.keepingChanged();
     }
   });

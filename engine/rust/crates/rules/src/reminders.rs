@@ -9,7 +9,7 @@ const MOVE: f64 = 30.0;
 const SNOOZE: f64 = 300.0;
 const WARN: f64 = 1800.0;
 const SOONER: f64 = 300.0;
-const HOME_METRES: f64 = 500.0;
+pub(super) const HOME_METRES: f64 = 500.0;
 const RIDING_MPS: f64 = 5.0;
 
 #[derive(Deserialize)]
@@ -50,6 +50,11 @@ pub enum Question {
     Boarding {
         rides: String,
     },
+    TripId {
+        destination: String,
+        departure: i64,
+        ride: Option<(String, String)>,
+    },
     Limits {},
 }
 
@@ -80,16 +85,26 @@ impl Question {
                         || alerts.iter().any(|leg| if leg.is_some() { *leg == first } else { cancelled.is_empty() })
                 )
             }
-            Self::Boarding { rides } => {
-                // Exclude the alighting stop and later transfers from the departure identity.
-                let parts: Vec<_> = rides.split(' ').next().unwrap_or_default().split('|').collect();
-                match parts.as_slice() {
-                    [station, dep, _, line] => json!(format!("{station}@{dep}@{line}")),
-                    _ => Value::Null,
+            Self::Boarding { rides } => json!(boarding(&rides)),
+            Self::TripId { destination, departure, ride } => match ride {
+                Some((key, stop)) => {
+                    // Keep legacy keys intact so a restored notification still opens its journey.
+                    let id = boarding(&key).unwrap_or(key);
+                    json!(format!("{destination}|{id}|{stop}"))
                 }
-            }
+                None => json!(format!("{destination}|{departure}|")),
+            },
             Self::Limits {} => json!({"lead": LEAD, "snooze": SNOOZE, "move": MOVE}),
         }
+    }
+}
+
+/// Exclude the alighting stop and later transfers from the departure identity.
+fn boarding(rides: &str) -> Option<String> {
+    let parts: Vec<_> = rides.split(' ').next()?.split('|').collect();
+    match parts.as_slice() {
+        [station, dep, _, line] => Some(format!("{station}@{dep}@{line}")),
+        _ => None,
     }
 }
 
@@ -408,6 +423,10 @@ mod tests {
             assert_eq!(ask(json!({"boarding":{"rides":rides}})), "st:1@123@S1");
         }
         assert!(ask(json!({"boarding":{"rides":""}})).is_null());
+        let id = |ride: Value| ask(json!({"tripId":{"destination":"Biel","departure":123,"ride":ride}}));
+        assert_eq!(id(json!(["st:1|123|st:2|S1", "Bern"])), "Biel|st:1@123@S1|Bern");
+        assert_eq!(id(json!(["legacy", "Bern"])), "Biel|legacy|Bern");
+        assert_eq!(id(Value::Null), "Biel|123|");
         let mut request = json!({"event":"offer","at":300,"now":120});
         assert_eq!(decide(request.clone())["offer"], false);
         request["now"] = json!(119.99);
@@ -517,6 +536,19 @@ mod tests {
         assert_eq!(fixed["comes"], 400.0);
         assert_eq!(fixed["moving"], false);
         assert_eq!(fixed["waiting"], true);
+    }
+
+    #[test]
+    fn snooze_always_supplies_an_alarm_and_delivered_boardings_never_move() {
+        for previous in [Value::Null, json!({"at":900,"same":true}), json!({"at":900,"same":false})] {
+            let d = decide(json!({"event":"snooze","now":100,"previous":previous}));
+            assert_eq!(d["fire"], 100. + SNOOZE);
+            assert!(matches!(d["update"].as_str(), Some("snooze" | "snoozeBeside")));
+        }
+        let d = decide(json!({"event":"sync","boardingOnly":true,"now":100,"at":900,"off":true,
+            "previous":{"at":800,"delivered":true,"same":true}}));
+        assert_eq!(d["orders"], json!([]));
+        assert_eq!(d["update"], "keep");
     }
 
     #[test]

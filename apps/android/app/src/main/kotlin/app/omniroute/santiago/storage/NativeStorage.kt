@@ -29,9 +29,12 @@ internal class NativeStorage(context: Context) {
     val cards = SavedCards(context.applicationContext)
     private val prefs = context.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE)
 
+    /** A type mismatch must stop a read-modify-write instead of starting a new file. */
+    fun readString(key: String): String? = prefs.getString(key, null)
+
     operator fun get(key: String): String? =
         try {
-            prefs.getString(key, null)
+            readString(key)
         } catch (_: ClassCastException) {
             null
         }
