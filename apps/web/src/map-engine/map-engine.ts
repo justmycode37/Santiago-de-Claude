@@ -75,24 +75,22 @@ export class MapEngine {
       this.workers.push(w);
     }
     await this.start();
-    if (!this.ended) this.seen.observe(this.box);
   }
 
   private tell(w: Worker, ask: WorkerAsk, move: Transferable[] = []): void {
     w.postMessage(ask, move);
   }
 
+  /** (of the canvas, not of the box: MapLibre's has no height, its canvases lie on the element around it) */
   private get size(): [number, number, number] {
-    return [this.box.clientWidth || 1, this.box.clientHeight || 1, Math.min(devicePixelRatio || 1, SHARPEST)];
+    const { clientWidth, clientHeight } = this.canvas;
+    return [clientWidth || 1, clientHeight || 1, Math.min(devicePixelRatio || 1, SHARPEST)];
   }
 
   /** On a new canvas: at the beginning, and when the browser has taken the graphics chip away. */
   private async start(): Promise<void> {
-    const [w, h, ratio] = this.size;
-    const make = () =>
-      Object.assign(document.createElement('canvas'), { width: Math.round(w * ratio), height: Math.round(h * ratio) });
-    const canvas = make(),
-      upper = this.how.between && make();
+    const canvas = document.createElement('canvas'),
+      upper = this.how.between && document.createElement('canvas');
     this.canvas?.remove();
     this.upper?.remove();
     [this.canvas, this.upper] = [canvas, upper];
@@ -103,6 +101,8 @@ export class MapEngine {
       upper.style.pointerEvents = 'none';
       this.how.between?.after(upper);
     }
+    const [w, h, ratio] = this.size;
+    for (const c of [canvas, upper]) if (c) [c.width, c.height] = [Math.round(w * ratio), Math.round(h * ratio)];
     const style = this.style;
     const map = await this.program!.WebMap.start(canvas, upper, style, new Float64Array(this.view), w, h, ratio);
     if (this.ended || this.canvas !== canvas) return map.free();
@@ -124,6 +124,8 @@ export class MapEngine {
         this.start().catch((e: unknown) => this.how.onFail?.(e));
       });
     map.calm(matchMedia('(prefers-reduced-motion: reduce)').matches);
+    this.seen.disconnect();
+    this.seen.observe(canvas);
     this.wake();
   }
 
