@@ -1,5 +1,6 @@
 //! Local v1 saved places and search history. Hosts supply the clock, fresh ids and localized
-//! display text, and commit only successful edits. Never edit a partially decoded store.
+//! display text, and commit only successful edits. What a file holds that is not a sound record of
+//! today's format is discarded: it is not shown, and the next edit writes the file without it.
 use crate::geo::{dist_m, Place as Point};
 use crate::search_intent::{fold, words};
 use serde::{Deserialize, Serialize};
@@ -166,7 +167,6 @@ fn text(v: &Value, max: usize) -> Option<String> {
     v.as_str().filter(|s| !s.trim().is_empty() && s.chars().count() <= max).map(str::to_owned)
 }
 
-// A missing key is sent as JSON null. Empty, unreadable and unsupported files are never new lists.
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Store<T> {
@@ -174,12 +174,21 @@ struct Store<T> {
     items: T,
 }
 
-fn read<T: serde::de::DeserializeOwned>(raw: Value) -> Option<Vec<T>> {
-    if raw.is_null() {
-        return Some(vec![]);
+/// The sound records of a file, in its order. A missing key is sent as JSON null.
+fn read<T: serde::de::DeserializeOwned>(raw: &Value, fits: impl Fn(&[T], &T) -> bool) -> Vec<T> {
+    let store = raw.as_str().and_then(|s| serde_json::from_str::<Store<Vec<Value>>>(s).ok()).filter(|s| s.v == 1);
+    let mut items = vec![];
+    for item in store.into_iter().flat_map(|s| s.items) {
+        if let Some(item) = serde_json::from_value(item).ok().filter(|item| fits(&items, item)) {
+            items.push(item);
+        }
     }
-    let store: Store<Vec<T>> = serde_json::from_str(raw.as_str()?).ok()?;
-    (store.v == 1).then_some(store.items)
+    items
+}
+
+/// Whether every record fits those before it.
+fn sound<T>(items: &[T], fits: impl Fn(&[T], &T) -> bool) -> bool {
+    items.iter().enumerate().all(|(i, item)| fits(&items[..i], item))
 }
 
 fn reply<T: Serialize>(items: &[T], edit: bool) -> Option<Value> {
@@ -380,23 +389,15 @@ fn sort_saved(items: &mut [Saved]) {
     });
 }
 
-fn valid_saved(items: &[Saved]) -> bool {
+fn saved_fits(before: &[Saved], e: &Saved) -> bool {
     // Up to two more stars may reappear from underneath Home and Work.
-    items.len() <= MAX_FAVS + 4
-        && items.iter().filter(|e| e.role == Role::Fav).count() <= MAX_FAVS + 2
-        && items.iter().enumerate().all(|(i, e)| {
-            e.valid()
-                && !items[..i]
-                    .iter()
-                    .any(|x| x.id == e.id || (e.role != Role::Fav && x.role == e.role) || x.p.kept(&e.p))
-        })
+    e.valid()
+        && (e.role != Role::Fav || before.iter().filter(|x| x.role == Role::Fav).count() < MAX_FAVS + 2)
+        && !before.iter().any(|x| x.id == e.id || (e.role != Role::Fav && x.role == e.role) || x.p.kept(&e.p))
 }
 
 fn saved(raw: Value, names: &Names, op: SavedOp) -> Option<Value> {
-    let mut items = read::<Saved>(raw)?;
-    if !valid_saved(&items) {
-        return None;
-    }
+    let mut items = read(&raw, saved_fits);
     sort_saved(&mut items);
     let full = |items: &[Saved]| items.iter().filter(|e| e.role == Role::Fav).count() >= MAX_FAVS;
     let find = |items: &[Saved], p: &Place, here: bool| {
@@ -481,7 +482,7 @@ fn saved(raw: Value, names: &Names, op: SavedOp) -> Option<Value> {
             items.push(e);
         }
     }
-    if !valid_saved(&items) {
+    if !sound(&items, saved_fits) {
         return None;
     }
     sort_saved(&mut items);
@@ -570,18 +571,16 @@ fn score(t: f64, s: f64, now: f64) -> f64 {
     s * (-(now - t).max(0.) / HALF_LIFE).exp2()
 }
 
-fn valid_history(items: &[Entry]) -> bool {
+fn history_fits(before: &[Entry], e: &Entry) -> bool {
     // Stored identity never depends on this session's display language.
     let kept = Names::new();
-    items.len() <= MAX_HISTORY
-        && items.iter().enumerate().all(|(i, e)| {
-            valid_text(&e.id, 40)
-                && e.t > 0.
-                && e.s > 0.
-                && e.s <= 1000.
-                && e.item.valid(&kept)
-                && !items[..i].iter().any(|x| x.id == e.id || x.item.same(&e.item, &kept))
-        })
+    before.len() < MAX_HISTORY
+        && valid_text(&e.id, 40)
+        && e.t > 0.
+        && e.s > 0.
+        && e.s <= 1000.
+        && e.item.valid(&kept)
+        && !before.iter().any(|x| x.id == e.id || x.item.same(&e.item, &kept))
 }
 
 fn retain_history(items: &mut Vec<Entry>, now: f64) {
@@ -596,10 +595,7 @@ fn retain_history(items: &mut Vec<Entry>, now: f64) {
 }
 
 fn history(raw: Value, enabled: bool, names: &Names, op: HistoryOp) -> Option<Value> {
-    let mut items = read::<Entry>(raw)?;
-    if !valid_history(&items) {
-        return None;
-    }
+    let mut items = read(&raw, history_fits);
     items.sort_by(|a, b| b.t.total_cmp(&a.t));
     let kept = Names::new();
     let edit = !matches!(op, HistoryOp::List);
@@ -668,7 +664,7 @@ fn history(raw: Value, enabled: bool, names: &Names, op: HistoryOp) -> Option<Va
             items.sort_by(|a, b| b.t.total_cmp(&a.t));
         }
     }
-    if edit && !valid_history(&items) {
+    if edit && !sound(&items, history_fits) {
         return None;
     }
     let mut result = reply(&items, edit)?;
@@ -710,7 +706,7 @@ mod tests {
     }
 
     #[test]
-    fn normalize_new_places_and_reject_unreadable_stores() {
+    fn normalize_new_places_and_discard_what_is_no_record() {
         let apple = json!({"title":"Café", "ll":[7.45123456,46.947654321], "kind":"cafe","origin":"place",
             "sub":" Café · 120 m · ★ 4.5 · OPEN  now · 1,2 km · Closed · Bärenplatz ", "kanteId":"pl:1",
             "ownName":{"kind":{"word":"Café"}}});
@@ -740,8 +736,10 @@ mod tests {
         for raw in
             ["", "{", "null", "[]", "{}", r#"{"items":[]}"#, r#"{"v":2,"items":[]}"#, r#"{"v":1,"items":[],"extra":1}"#]
         {
-            assert!(ask(json!({"saved":{"op":"save","raw":raw,"p":p,"role":"home","id":"a","now":1}})).is_null());
-            assert!(ask(json!({"history":{"op":"remove","raw":raw,"id":"a"}})).is_null());
+            assert_eq!(ask(json!({"saved":{"op":"list","raw":raw}})), json!({"items":[]}));
+            assert_eq!(ask(json!({"saved":{"op":"save","raw":raw,"p":p,"role":"fav","id":"a","now":1}})), first);
+            let emptied = ask(json!({"history":{"op":"remove","raw":raw,"id":"a"}}));
+            assert_eq!(emptied, json!({"items":[],"gone":[],"replaced":false,"raw":null}));
         }
         let good = &first["items"][0];
         for bad in [
@@ -749,12 +747,18 @@ mod tests {
             good.clone(),
             json!({"id":"z","role":"work","p":p,"t":-1}),
             json!({"id":"z","role":"work","p":{"title":"Home","ll":[7.,46.]},"t":1}),
+            // Up to build 19.1 the iPhone app kept `lat`, `lon` and `kanteID`.
+            json!({"id":"z","role":"work","t":1,"p":{"title":"Home","sub":"","kind":"station","origin":"kante",
+                "lat":46.,"lon":7.,"kanteID":"st:1"}}),
             json!({"id":"z","role":"work","p":place("Home",8.)}),
             json!({"id":"z","role":"fav","p":place("Home",8.),"t":1,"icon":"??"}),
         ] {
-            let rows = json!([good, bad]);
-            assert!(change("saved", &rows, json!({"op":"list"})).is_null());
-            assert!(change("saved", &rows, json!({"op":"remove","id":"a"})).is_null());
+            for rows in [json!([good, bad]), json!([bad, good])] {
+                assert_eq!(change("saved", &rows, json!({"op":"list"})), json!([good]), "{bad}");
+                let more = save(&rows, "new", "home", &place("New", 9.), 2);
+                assert_eq!(more.as_array().unwrap().len(), 2, "{bad}");
+                assert_eq!(more[1], *good);
+            }
         }
         for field in ["kind", "origin", "sub", "ll"] {
             let mut sparse = p.clone();
@@ -871,8 +875,8 @@ mod tests {
     }
 
     #[test]
-    fn history_requires_complete_unique_rows_before_any_edit() {
-        let good = json!({"k":"c","id":"a","t":5,"s":2,"key":"wc","label":"Toilets","query":"wc"});
+    fn history_discards_incomplete_and_repeated_rows() {
+        let good = json!({"k":"c","id":"a","t":5.,"s":2.,"key":"wc","label":"Toilets","query":"wc"});
         for bad in [
             Value::Null,
             good.clone(),
@@ -882,9 +886,12 @@ mod tests {
             json!({"k":"p","id":"b","t":1,"s":1,"p":{"title":"Bern","ll":[7.,46.],"kanteId":"st:1"}}),
             json!({"k":"c","id":"b","t":1,"s":1,"key":"water","label":"Water","unknown":1}),
         ] {
-            let rows = json!([good, bad]);
-            assert!(change("history", &rows, json!({"op":"list"})).is_null());
-            assert!(record(&rows, "new", &json!({"k":"c","key":"bar","label":"Bar"}), 10).is_null());
+            for rows in [json!([good, bad]), json!([bad, good])] {
+                assert_eq!(change("history", &rows, json!({"op":"list"}))["items"], json!([good]), "{bad}");
+                let more = record(&rows, "new", &json!({"k":"c","key":"bar","label":"Bar"}), 10);
+                assert_eq!(more.as_array().unwrap().len(), 2, "{bad}");
+                assert_eq!(more[1], good);
+            }
         }
         let rows = json!([good]);
         assert_eq!(ask(json!({"select":{"rows":rows,"now":10,"limit":2}})), json!([0]));

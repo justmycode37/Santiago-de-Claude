@@ -199,17 +199,12 @@ nonisolated enum HistoryRules {
     }
 }
 
-/// Rust owns the entire file. Only an absent key can be encoded as a new, empty store.
+/// Rust owns the entire file, and discards what is no sound record. What is not even text counts as no file.
 nonisolated enum PlaceFile: Encodable, Equatable, Sendable {
-    case missing, unreadable, text(String)
+    case missing, text(String)
 
     init(_ defaults: UserDefaults, key: String) {
-        guard let value = defaults.object(forKey: key) else { self = .missing; return }
-        guard let data = value as? Data, let raw = String(data: data, encoding: .utf8) else {
-            self = .unreadable
-            return
-        }
-        self = .text(raw)
+        self = defaults.data(forKey: key).flatMap { String(data: $0, encoding: .utf8) }.map(Self.text) ?? .missing
     }
 
     func encode(to encoder: Encoder) throws {
@@ -217,7 +212,6 @@ nonisolated enum PlaceFile: Encodable, Equatable, Sendable {
         switch self {
         case .missing: try c.encodeNil()
         case .text(let raw): try c.encode(raw)
-        case .unreadable: throw CocoaError(.fileReadCorruptFile)
         }
     }
 
@@ -226,7 +220,6 @@ nonisolated enum PlaceFile: Encodable, Equatable, Sendable {
         switch self {
         case .missing: defaults.removeObject(forKey: key)
         case .text(let raw): defaults.set(Data(raw.utf8), forKey: key)
-        case .unreadable: return false
         }
         return true
     }
