@@ -72,7 +72,7 @@ const GLATTAL = 'Verkehrsbetriebe Glattal',
   SBB = 'Schweizerische Bundesbahnen SBB';
 
 group('Ride detection');
-await testAsync('one local batch keeps fix and trip indices and uses the original clock for confirmation', async () => {
+await testAsync('one local batch keeps fix and trip indices', async () => {
   withRules();
   const rules = await loadRules();
   const calls: string[] = [];
@@ -83,8 +83,7 @@ await testAsync('one local batch keeps fix and trip indices and uses the origina
   const t = 1_800_000_000,
     north = (km: number): LngLat => [7.4, 46.95 + km / 111.195],
     fixes = [0, 10, 20, 30, 40, 50, 60].map((s) => ({ t: (t + s) * 1000, ll: north(s / 100), acc: 5 })),
-    now = fixes.at(-1)!.t,
-    fixAt = now + 300_000;
+    now = fixes.at(-1)!.t;
   const trip = (key: string, dep: number): RideCandidate => ({
     key,
     path: [north(0), north(1)],
@@ -94,13 +93,10 @@ await testAsync('one local batch keeps fix and trip indices and uses the origina
     ],
   });
   const cands = [{ ...trip('later', t + 600), planned: true }, trip('now', t)];
-  const found = RIDE_DETECT.detect(ask, fixes.toReversed(), now, cands, {
-    fixAt,
-    seen: { key: 'now', at: fixAt - 20_000, n: 1 },
-  });
+  const found = RIDE_DETECT.detect(ask, fixes.toReversed(), now, cands);
   eq(calls, ['ride']);
   eq(found?.win, fixes);
-  assert(found?.sure && found.decision.kind === 'ride' && found.decision.index === 1);
+  assert(found?.decision.kind === 'ride' && found.decision.index === 1);
   eq(RIDE_DETECT.rank(ask, fixes, cands, now, north(2))?.ranked[0]?.index, 1);
   eq(RIDE_DETECT.snapshot(ask, fixes, cands[1], now)?.match.nextSeq, 7);
   eq(calls, ['ride', 'ride', 'ride']);

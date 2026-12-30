@@ -9,7 +9,7 @@ pub(super) struct Candidate {
     pub planned: bool,
     #[serde(default)]
     live: bool,
-    path: Vec<Point>,
+    pub path: Vec<Point>,
     stops: Vec<Stop>,
 }
 
@@ -33,8 +33,8 @@ pub(super) struct Match<'a> {
     pub key: &'a str,
     pub score: f64,
     board_seq: i32,
-    last_seq: i32,
-    next_seq: Option<i32>,
+    pub last_seq: i32,
+    pub next_seq: Option<i32>,
     km: f64,
 }
 

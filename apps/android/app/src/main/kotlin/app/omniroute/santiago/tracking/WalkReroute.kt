@@ -2,9 +2,7 @@ package app.omniroute.santiago.tracking
 
 import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
-import app.omniroute.santiago.transfers.walkLimit
 import kante.v1.Walk
-import kante.v1.WalkKind
 import kotlin.math.max
 import kotlin.math.roundToLong
 import org.json.JSONArray
@@ -63,7 +61,7 @@ internal class WalkRerouter {
     /** The request to send now, if any (it is then in flight). */
     fun takeAsk(): Ask? = pending.also { pending = null }
 
-    fun input() = JSONObject().put("state", state)
+    fun input(marginS: Int) = JSONObject().put("state", state).put("marginS", marginS)
 
     fun accept(
         decision: JSONObject?,
@@ -72,22 +70,27 @@ internal class WalkRerouter {
         fix: Fix?,
         raw: Fix?,
         now: Long,
-        marginS: Int,
     ) {
-        val step = track?.let { m.steps[it.snap.i] } as? FootStep
-        if (decision == null || fix == null || raw == null || step == null) return reset()
-        accuracy = max(raw.acc, fix.acc)
+        if (decision == null) return reset()
         state = decision.getString("state")
         asking = decision.getBoolean("asking")
         if (!asking) pending = null
-        if (!decision.isNull("fromKm")) {
-            pending = ask(m, step, decision.getLong("id"), decision.getDouble("fromKm"), fix, now, marginS)
-        }
+        if (raw != null && fix != null) accuracy = max(raw.acc, fix.acc)
+        val budget = decision.optJSONObject("budget") ?: return
+        val step = track?.let { m.steps[it.snap.i] } as? FootStep ?: return reset()
+        if (fix == null) return reset()
+        pending =
+            ask(
+                step,
+                decision.getLong("id"),
+                decision.getDouble("fromKm"),
+                fix,
+                now,
+                if (budget.isNull("limitS")) null else budget.getInt("limitS"),
+            )
     }
 
-    private fun ask(m: TripModel, st: FootStep, id: Long, fromKm: Double, fix: Fix, now: Long, marginS: Int): Ask {
-        val next = st.nextRide?.let { m.steps[it] as? RideStep }
-        val dep = next?.t0
+    private fun ask(st: FootStep, id: Long, fromKm: Double, fix: Fix, now: Long, limit: Int?): Ask {
         val heading = if ((fix.speed ?: 0f) >= 0.5f) fix.bearing?.toDouble() else null
         val to = st.walk.to
         return Ask(
@@ -98,14 +101,7 @@ internal class WalkRerouter {
             heading = heading,
             to = if (to.hasPos()) to.pos.ll() else st.line.last(),
             toQuay = to.quay.id.takeIf { to.hasQuay() && it.isNotEmpty() },
-            limitS =
-                walkLimit(
-                    now / 1000.0,
-                    dep?.div(1000.0),
-                    st.walk.kind == WalkKind.WALK_KIND_TRANSFER,
-                    marginS,
-                    finalWalk = st.final,
-                ),
+            limitS = limit,
             at = now,
             run = run,
             id = id,
@@ -123,35 +119,29 @@ internal class WalkRerouter {
         refused: Boolean = false,
     ): Reroute? {
         if (a.run != run) return null
-        val reply = JSONObject().put("id", a.id)
-        fun settle(result: String): Boolean {
-            val event = JSONObject().put("reply", reply.put("result", result))
-            return decide(a.step, m.version, now, event)?.getBoolean("take") == true
-        }
         val st = m.steps.getOrNull(a.step) as? FootStep
-        if (
-            st == null ||
-                st.walk !== a.walk ||
-                (track != null && (track.snap.i != a.step || track.arrived || track.missed != null))
-        ) {
-            settle("drop")
-            return null
-        }
-        val line = w?.let { decodeLL(it.geometry) }.orEmpty()
-        if (w == null || w.approximate || line.size < 2 || w.approxStart > 0) {
-            settle(if (w != null || refused) "refused" else "down")
-            return null
-        }
-        if (track == null || fix == null) {
-            settle("drop")
-            return null
-        }
-        val near = checkNotNull(Geo.projectOnto(line, Geo.cumKm(line), fix.ll))
-        val walked = cut(st.line, st.cum, a.fromKm).distinctConsecutive()
-        val km = Geo.lengthKm(walked) + Geo.distKm(walked.last(), line.first()) + near.km
-        val acc = max(accuracy, fix.acc).takeIf { it.isFinite() } ?: 0.0
-        reply.put("at", fix.t).put("acc", acc).put("d", near.d).put("km", km)
-        if (!settle("way")) return null
+        val line = w?.let { decodeLL(it.geometry) }
+        val walked = st?.let { cut(it.line, it.cum, a.fromKm).distinctConsecutive() }.orEmpty()
+        val gap = if (walked.isNotEmpty() && !line.isNullOrEmpty()) Geo.distKm(walked.last(), line.first()) else 0.0
+        fun point(p: LL) = JSONArray().put(p.lat).put(p.lon)
+        val answer =
+            JSONObject()
+                .put("id", a.id)
+                .put("current", track?.snap?.i)
+                .put("superseded", st?.walk !== a.walk)
+                .put("arrived", track?.arrived == true)
+                .put("missed", track?.missed != null)
+                .put("refused", refused)
+                .put("approximate", w?.approximate == true)
+                .put("start", w?.approxStart)
+                .put("line", line?.let { JSONArray(it.map(::point)) })
+                .put("point", fix?.ll?.let(::point))
+                .put("at", fix?.t)
+                .put("acc", fix?.let { max(accuracy, it.acc).takeIf(Double::isFinite) })
+                .put("doneKm", Geo.lengthKm(walked) + gap)
+        val out = decide(a.step, m.version, now, JSONObject().put("answer", answer))
+        val anchor = out?.optJSONObject("anchor") ?: return null
+        if (line == null || fix == null) return null
         val piece =
             JSONObject()
                 .put("km", Geo.lengthKm(line))
@@ -161,8 +151,8 @@ internal class WalkRerouter {
             JSONObject()
                 .put("pieces", JSONArray().put(piece))
                 .put("pace", 1.3)
-                .put("doneKm", km - near.km)
-                .put("onKm", near.km)
+                .put("doneKm", Geo.lengthKm(walked) + gap)
+                .put("onKm", anchor.getDouble("onKm"))
                 .put("now", now)
                 .put("fixAt", fix.t)
         val times = trackingRule("walk", timing) as? JSONObject ?: return null

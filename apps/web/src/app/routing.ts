@@ -524,7 +524,7 @@ export function endJourney(keepPlan?: boolean) {
     steps: [],
   });
   for (const fn of [vehUpdate, refreshOverlays]) fn();
-  tracking.track = tracking.sure = null;
+  tracking.track = null;
   Object.assign(sheet, { focus: null, msg: '', retry: false, headKey: '', y: window.innerHeight });
   for (const m of [nowMarker, vehMarker, destMarker, pinMenu, ...(!keep ? [startMarker] : [])]) m.remove();
   closeTimeSheet();

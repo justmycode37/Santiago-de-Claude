@@ -30,8 +30,8 @@ export interface WalkDecision {
   state: string;
   id: number;
   fromKm: number | null;
-  hold: boolean;
-  take: boolean;
+  anchor: { d: number; onKm: number; kmIn: number } | null;
+  budget: { time: number; limitS: number | null } | null;
 }
 interface Run {
   steps: typeof journey.steps;
@@ -65,6 +65,7 @@ const etaKey = (st: FootStep) =>
   `${Math.floor(st.reroute!.eta / 60000)}|${st.type === 'change' ? spareOf(st).level : ''}`;
 export function walkInput() {
   return {
+    marginS: (SETTINGS.prefs?.().extraChangeMin || 0) * 60,
     state:
       run?.steps === journey.steps && run.lines === run.st.lines && run.rev === run.st.walkRev ? run.state : undefined,
   };
@@ -79,7 +80,10 @@ export function applyWalk(
     const walk = journey.steps[eta.step];
     if (walk.type === 'walk' || walk.type === 'change') followEta(walk, eta.at);
   }
-  if (!t) return;
+  if (!t) {
+    if (run && decision) run.state = decision.state;
+    return;
+  }
   if (!decision || !st || (st.type !== 'walk' && st.type !== 'change') || !userLngLat) {
     run = undefined;
     return;
@@ -87,15 +91,12 @@ export function applyWalk(
   if (!run || run.steps !== journey.steps || run.st !== st || run.lines !== st.lines || run.rev !== st.walkRev)
     run = { steps: journey.steps, st, lines: st.lines, rev: st.walkRev };
   run.state = decision.state;
-  if (decision.fromKm != null) ask(run, decision.id, decision.fromKm, userLngLat);
+  if (decision.budget && decision.fromKm != null) ask(run, decision.id, decision.fromKm, userLngLat, decision.budget);
 }
-function ask(walk: Run, id: number, fromKm: number, p: LngLat) {
+function ask(walk: Run, id: number, fromKm: number, p: LngLat, budget: NonNullable<WalkDecision['budget']>) {
   const { st } = walk;
-  const now = nowMs(),
-    goal = walkGoal(st, st.lines.at(-1)!.at(-1)!),
-    to = lastEnd(st),
-    budget = rerouteAsk(st, now);
-  if (!budget) return;
+  const goal = walkGoal(st, st.lines.at(-1)!.at(-1)!),
+    to = lastEnd(st);
   const { time, limitS } = budget;
   const deg = walkCourse(fixTime());
   const body: KanteAsk<typeof WalkRequestSchema> = {
@@ -127,41 +128,31 @@ function settle(walk: Run, id: number, fromKm: number, w?: Walk, err?: unknown) 
   const { st } = walk,
     i = journey.steps.indexOf(st),
     t = tracking.track;
-  if (
-    i < 0 ||
-    walk.steps !== journey.steps ||
-    st.lines !== walk.lines ||
-    (t && t.i !== i) ||
-    t?.arrived ||
-    t?.missed ||
-    tracking.arrivedAt === journey.steps
-  ) {
-    run = undefined;
-    return scheduleProgress();
-  }
-  if (st.walkRev !== walk.rev) {
-    // A newer request for the same line supersedes this answer. Keep fixes measured on that line.
-    walk.rev = st.walkRev;
-    decide(walk, i, { reply: { id, result: 'drop' } });
-    return scheduleProgress();
-  }
+  if (i < 0 || walk.steps !== journey.steps) return;
   const r = w && KanteJourney.routed(w);
-  if (!r || r.approx || r.noPath || (r.approxTo ?? 0) > 0) {
-    const result = w || KANTE.failure(err) === 'refused' ? 'refused' : 'down';
-    decide(walk, i, { reply: { id, result } });
-    return scheduleProgress();
-  }
-  if (!t || !userLngLat) {
-    decide(walk, i, { reply: { id, result: 'drop' } });
-    return scheduleProgress();
-  }
-  const near = nearestOnLine(r.coords, userLngLat),
-    walked = cutPieces(st, fromKm),
-    left = walked.at(-1)?.coords.at(-1) || st.lines[0][0];
-  if (distKm(left, r.coords[0]) > 0.001) walked.push({ coords: [left, r.coords[0]], guess: true });
-  const kmIn = walked.reduce((km, pc) => km + lengthKm(pc.coords), near.km);
-  const reply = { id, result: 'way', at: toNow(fixTime()), acc: gpsAcc(), d: near.d, km: kmIn };
-  if (!decide(walk, i, { reply })?.take) return scheduleProgress();
+  const walked = cutPieces(st, fromKm),
+    left = walked.at(-1)?.coords.at(-1) || st.lines[0]?.[0],
+    first = r?.coords[0];
+  if (left && first && distKm(left, first) > 0.001) walked.push({ coords: [left, first], guess: true });
+  const answer = {
+    id,
+    current: t?.i,
+    superseded: st.walkRev !== walk.rev || st.lines !== walk.lines,
+    arrived: !!t?.arrived || tracking.arrivedAt === journey.steps,
+    missed: !!t?.missed,
+    refused: !w && KANTE.failure(err) === 'refused',
+    approximate: !!r?.approx || !!r?.noPath,
+    start: r?.approxTo,
+    line: w ? (r?.coords.map(([lon, lat]) => [lat, lon]) ?? []) : undefined,
+    point: userLngLat && [userLngLat[1], userLngLat[0]],
+    at: toNow(fixTime()),
+    acc: gpsAcc(),
+    doneKm: walked.reduce((km, pc) => km + lengthKm(pc.coords), 0),
+  };
+  walk.rev = st.walkRev;
+  const near = decide(walk, i, { answer })?.anchor;
+  if (!near || !r || !t) return scheduleProgress();
+  const { kmIn } = near;
   Object.assign(st, {
     walked,
     lines: [r.coords],
@@ -186,7 +177,7 @@ function settle(walk: Run, id: number, fromKm: number, w?: Walk, err?: unknown) 
     offCount: 0,
     off: false,
   } as TrackState;
-  rerouteTimes(st, near.km);
+  rerouteTimes(st, near.onKm);
   if (sheet.focus?.step === i) sheet.focus = null;
   journey.routeKey = '';
   queueSheet(true);

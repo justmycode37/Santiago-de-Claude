@@ -71,11 +71,7 @@ nonisolated struct TripFollower: Sendable {
     private(set) var arrivedForGood = false
     /// The rides a position has shown them on.
     private(set) var riding: Set<Int> = []
-    /// The last position good enough to tell, where it had them off the way or where their ride has left without them (`mayRide`). Only here, never kept
-    /// on the device.
-    private(set) var strayed: LiveFix?
-    /// And the last such one on the way.
-    private(set) var lastOnWay: LiveFix?
+    var strayed: Bool { view?.onward.strayed != nil }
 
     // MARK: The position
 
@@ -275,18 +271,18 @@ nonisolated struct TripFollower: Sendable {
         var t0: Double?, t1: Double?, walkMs: Double?, vehicleKm: Double?
         var measured = false, forecast = false, onboard = false
         var cancelled = false, skipFrom = false, skipTo = false
-        var routed = false, finalWalk = false, indoor = false, climbs = false, locked = false
+        var change = false, routed = false, finalWalk = false, indoor = false, climbs = false, locked = false
         var next: Int?, via: Int?, key: String?
         var from: [Double]?, to: [Double]?, own: [Double]?, others: [[Double]] = []
         var arrivalKey: String?, departureKey: String?
         var got = false, seen: Double?, rate: Double?, eta: Double?
         var calls: [Call] = [], sequences: [[[Int]]] = []
     }
-    private struct WalkState: Encodable { var state: String? }
+    private struct WalkState: Encodable { var state: String?, marginS: Int }
     private struct Input: Encodable {
         var id: UInt64?, layout: [TripLayout.Geometry]?, state: String?
         var now: Double, version: Int, steps: [Step], planned: Double, end: Double
-        var destination: [Double]?, startsElsewhere: Bool, pace: Double, strayed: SensorFix?
+        var destination: [Double]?, startsElsewhere: Bool, pace: Double
         var fix: Reading?, recent: [SensorFix], vehicle: Vehicle, station: Station?, restore: Restore?
         var anchor: StepPlace?, reroute: WalkState
     }
@@ -300,11 +296,15 @@ nonisolated struct TripFollower: Sendable {
         struct Ride: Decodable, Sendable {
             var step: Int, leg: Int, stop: Int, lastSeq: Int, nextSeq: Int, runs: Bool
         }
-        var aboard: Ride?, last: [Int?]?
+        struct Location: Decodable, Sendable {
+            var ll: [Double]
+            var coordinate: CLLocationCoordinate2D { .init(latitude: ll[0], longitude: ll[1]) }
+        }
+        var aboard: Ride?, last: [Int?]?, restart: Location?, strayed: Location?, sure: StepPlace?
     }
     struct View: Decodable, Sendable {
         struct StationFix: Decodable, Sendable { var point: [Double], accuracy: Double, speed: Double? }
-        var station: Int?, stationFix: StationFix?, live: Bool
+        var station: Int?, stationFix: StationFix?, live: Bool, watch: Bool
         var onward: Onward
         var exits: [Exit], gps: Bool
         var progress: StepPlace?, clock: Timed?, share: Double, dot: [Double]?
@@ -314,7 +314,7 @@ nonisolated struct TripFollower: Sendable {
     private struct Effects: Decodable {
         var stationWalk: [Double]?
         var seenFrom: Int?, reached: [[Double]], lastSeen: [Double]?
-        var strayed: Bool?, onWay: Bool, unseen: Bool, walk: WalkReroute.Decision?, eta: Eta?
+        var unseen: Bool, walk: WalkReroute.Decision?, eta: Eta?
         struct Eta: Decodable { var step: Int, at: Double }
     }
     private struct Output: Decodable {
@@ -356,6 +356,7 @@ nonisolated struct TripFollower: Sendable {
             }
         } else {
             row.walkMs = st.kind == .change ? Double(st.minutes) * 60_000 : nil
+            row.change = st.kind == .change
             row.routed = st.routed
             row.indoor = st.isStations
             row.finalWalk = st.kind == .walk && st.isFinal
@@ -391,9 +392,12 @@ nonisolated struct TripFollower: Sendable {
                       steps: trip.steps.indices.map { liveStep($0, now: now) },
                       planned: Double(trip.journey.dep) * 1000, end: trip.end * 1000,
                       destination: destination.map(Self.point), startsElsewhere: startsElsewhere,
-                      pace: options.paceMps, strayed: strayed.map(SensorFix.init),
+                      pace: options.paceMps,
                       fix: fix, recent: recent.map(SensorFix.init), vehicle: v, station: station,
-                      restore: restored, anchor: anchor, reroute: WalkState(state: reroute.state))
+                      restore: restored, anchor: anchor, reroute: WalkState(
+                          state: reroute.state,
+                          marginS: Int(options.extraMin * 60)
+                      ))
         if layoutID != nil, let out = Rules.ask(.tracking, ["follow": q], as: Output.self) { return out }
         q.layout = layout.geometry(trip)
         return Rules.ask(.tracking, ["follow": q])
@@ -438,6 +442,7 @@ nonisolated struct TripFollower: Sendable {
         (memory, layoutID, view, viewAt) = (out.state, out.id, out.view, now)
         anchor = nil
         track = t
+        reroute.state = out.effects.walk?.state
         lastSeen = (i, t.kmIn, now)
         stationMatch = .init(step: i, at: now, goal: update.goal, isThere: isThere,
                              isElsewhere: isElsewhere, level: level, walked: (walked[0], walked[1] / 1000))
@@ -467,8 +472,6 @@ nonisolated struct TripFollower: Sendable {
         boarding = BoardingPlace(ride: out.boarding.ride.flatMap(rideNumber),
                                  fits: out.boarding.fits.flatMap(rideNumber),
                                  other: out.boarding.other.flatMap(rideNumber))
-        if let away = e.strayed { strayed = away ? taken : nil }
-        if e.onWay { lastOnWay = taken }
         if let last = e.lastSeen { lastSeen = (Int(last[0]), last[1], last[2] / 1000) }
         for item in e.reached {
             let i = Int(item[0]), st = trip.steps[i]
@@ -612,8 +615,8 @@ nonisolated struct TripFollower: Sendable {
 
     /// Where GPS last had them surely on the way.
     func surePlace(now: Double) -> (place: StepPlace?, here: CLLocationCoordinate2D?) {
-        guard hasPosition(now: now), let t = track else { return (nil, nil) }
-        return (t.off || t.offCount > 0 ? t.lastOn ?? StepPlace(i: 0, kmIn: 0) : t.snap.place, position)
+        guard let place = trackingView(now: now)?.onward.sure else { return (nil, nil) }
+        return (place, position)
     }
     /// A via may be behind them (the first, or the one after the first `been`): they are asked before a new plan leaves it out. `onBoard`:
     /// planning on from a vehicle, a place that is no stop counts as soon as they got there.

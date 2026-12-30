@@ -24,8 +24,8 @@ internal class FollowRouting(val options: PlanOptions) {
 
     // Automatic requests carry a fix, a search area derived from it or the person's destination.
     // A cache miss must propagate to the caller's existing retry policy without a server attempt.
-    suspend fun nearby(client: KanteClient, here: LL, speed: Double, heading: Double?, limit: Int): NearbyTrips.Picked {
-        val box = NearbyTrips.boxAround(here, NearbyTrips.halfFor(speed))
+    suspend fun nearby(client: KanteClient, here: LL, half: Double, heading: Double?, limit: Int): NearbyTrips.Picked {
+        val box = NearbyTrips.boxAround(here, half)
         val vehicles = client.cachedVehicles(VehiclesRequest.newBuilder().setBbox(box).build())
         return NearbyTrips.picks(here, heading, vehicles.vehiclesList, limit)
     }

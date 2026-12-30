@@ -1,3 +1,5 @@
+import { RIDE_DETECT } from './app/ride-detect.ts';
+import { rideFacts, runFacts } from './app/ride-facts.ts';
 import { splitPlatform } from './station-identity.ts';
 import { routed, walkParts } from './engine-walk.ts';
 import { KANTE, type KanteAsk, type KanteError, type KanteTimeQuery } from './engine.ts';
@@ -205,22 +207,12 @@ function take(
  *  that one's calls, times and way. null: it is none (or the same one, or you stay seated while it goes on as another trip). */
 function legOn(ride: JourneyRide, trip: Trip): RideLeg | null {
   const was = ride.legs[0],
-    station = (c: StopCall) => c.quay?.stationId || '',
-    want = ride.stops.filter((c) => !c.skipped).map(station),
+    facts = rideFacts(ride),
+    rules = rulesNow(),
+    a = rules && RIDE_DETECT.watch(rules, 0, { kind: 'equivalent', rides: [facts], run: runFacts(trip) })?.replace?.[1],
     calls = trip.calls.filter((c) => !c.skipped);
-  if (
-    ride.legs.length !== 1 ||
-    trip.cancelled ||
-    (trip.tripId === was.tripId && trip.serviceDate === was.serviceDate) ||
-    want.includes('') ||
-    (['mode', 'category', 'name'] as const).some((k) => trip.line?.[k] !== was.line?.[k])
-  )
-    return null;
-  const a = calls.findIndex(
-    (_, i) => i + want.length <= calls.length && want.every((s, k) => station(calls[i + k]) === s),
-  );
   // (`from`: none, all of the leg is cut out of the trip; the other ways and changes are of the vehicle you are not on)
-  return a < 0
+  return a == null
     ? null
     : rideFrom(
         {
@@ -236,7 +228,7 @@ function legOn(ride: JourneyRide, trip: Trip): RideLeg | null {
           otherWays: [],
           changeStops: [],
           from: undefined,
-          to: calls[a + want.length - 1],
+          to: calls[a + facts.stations.length - 1],
         },
         trip,
         calls[a].seq,
@@ -461,7 +453,7 @@ export async function ask(
   signal?: AbortSignal,
 ): Promise<PlanResponse | null> {
   if (!KANTE) throw Object.assign(new Error('engine.js not loaded'), { reason: 'off' });
-  if (!rulesNow()) await loadRules();
+  await loadRules();
   let query = body;
   while (!current || current()) {
     let res;

@@ -19,6 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FollowRoutingTest {
+    @get:org.junit.Rule val rules = app.omniroute.santiago.kante.SharedRules.use()
     private val now = (TestTrips.T + 640) * 1000
     private val options =
         PlanOptions.newBuilder()

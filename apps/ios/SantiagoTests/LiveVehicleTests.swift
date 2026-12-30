@@ -136,10 +136,6 @@ final class LiveVehicleTests: XCTestCase {
         let crowd = (0 ..< 8).map { vehicle("v\($0)", at(-500, Double($0)), at(500, Double($0))) }
         XCTAssertTrue(NearVehicles.pick(crowd, near: at(0, 0), heading: 90).crowded)
         XCTAssertEqual(ids(NearVehicles.pick(crowd, near: at(0, 0), heading: 90)).count, 6)
-        XCTAssertEqual(
-            [NearVehicles.half(speed: 0), NearVehicles.half(speed: 10), NearVehicles.half(speed: 60)],
-            [900, 1200, 3000]
-        )
     }
 
     func testTheNearestOfALineThatComesTheirWay() throws {

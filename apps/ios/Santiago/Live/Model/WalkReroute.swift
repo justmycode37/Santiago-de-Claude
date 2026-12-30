@@ -6,9 +6,10 @@ nonisolated struct WalkReroute: Sendable {
     var state: String?
     private(set) var run = 0
 
-    struct Reply: Encodable {
-        var id: Int, result: String
-        var at: Double?, acc: Double?, d: Double?, km: Double?
+    struct Answer: Encodable {
+        var id: Int, current: Int?, superseded: Bool, arrived: Bool, missed: Bool, refused: Bool
+        var approximate: Bool, start: Int?, line: [[Double]]?, point: [Double]?
+        var at: Double, acc: Double?, doneKm: Double
     }
 
     private struct Question<Event: Encodable>: Encodable {
@@ -16,7 +17,9 @@ nonisolated struct WalkReroute: Sendable {
     }
 
     struct Decision: Decodable {
-        var state: String, hold: Bool, id: Int, fromKm: Double?, take: Bool
+        struct Anchor: Decodable { var d: Double, kmIn: Double, onKm: Double }
+        struct Budget: Decodable { var time: UInt32, limitS: Float? }
+        var state: String, id: Int, fromKm: Double?, anchor: Anchor?, budget: Budget?
     }
 
     mutating func reset() {
@@ -57,17 +60,16 @@ nonisolated extension TripFollower {
 
     /// The shared follower has already requested a walk and chosen the split point.
     mutating func walkRequest(_ decision: WalkReroute.Decision?, step: Int?, now: Double) -> WalkAsk? {
-        guard let decision else {
-            if step != nil { reroute.reset() }
-            return nil
-        }
+        guard let decision else { return nil }
         reroute.state = decision.state
-        guard let km = decision.fromKm, let i = step, let p = position else { return nil }
+        guard let km = decision.fromKm, let budget = decision.budget, let i = step, let p = position else { return nil }
         guard var r = trip.walkRequest(i, options: options.plan) else { reroute.reset(); return nil }
         r.from = .init()
         r.from.pos = Kante_V1_Coord(p)
         if let deg = course.walkCourse(fixAt: fixAt) { r.from.heading = Float(deg.rounded()) }
-        guard rerouteLimit(&r, trip.steps[i], now: now) else { reroute.reset(); return nil }
+        r.time = budget.time
+        r.clearLimitS()
+        if let limit = budget.limitS { r.limitS = limit }
         return WalkAsk(step: i, run: reroute.run, id: decision.id, stationAt: stationMatch?.at,
                        from: p, fromKm: km, request: r)
     }
@@ -75,13 +77,12 @@ nonisolated extension TripFollower {
     private struct Window: Encodable {
         var nowS: Double, departureS: Double?, change: Bool, finalWalk: Bool, marginS: Double
     }
-    private struct Budget: Decodable { var time: UInt32, limitS: Float? }
 
     /// A walk from where the traveller is, with the time remaining before boarding.
     private func rerouteLimit(_ r: inout Kante_V1_WalkRequest, _ st: JourneyStep, now: Double) -> Bool {
         let q = Window(nowS: now, departureS: st.nextRide.flatMap { trip.rides[$0].from.live(arrival: false) },
                        change: st.kind == .change, finalWalk: st.isFinal, marginS: Double(options.extraMin * 60))
-        guard let budget = Rules.ask(.ways, ["reroute": q], as: Budget.self) else { return false }
+        guard let budget = Rules.ask(.ways, ["reroute": q], as: WalkReroute.Decision.Budget.self) else { return false }
         r.time = budget.time
         r.clearLimitS()
         if let limit = budget.limitS { r.limitS = limit }
@@ -93,37 +94,29 @@ nonisolated extension TripFollower {
     mutating func answered(_ ask: WalkAsk, walk w: Kante_V1_Walk?, refused: Bool = false, now: Double) -> Bool {
         let i = ask.step
         guard ask.run == reroute.run else { return false }
-        var reply = WalkReroute.Reply(id: ask.id, result: "drop")
-        guard trip.steps.indices.contains(i), !arrivedForGood,
-              track.map({ $0.i == i && !$0.arrived && $0.missed == nil }) ?? true
-        else {
-            _ = reroute.decide(["reply": reply], step: i, version: version, now: now)
-            return false
-        }
-        guard var w, !w.approximate, let parts = WalkParts(w), !parts.approximate, (parts.approxTo ?? 0) == 0 else {
-            reply.result = w != nil || refused ? "refused" : "down"
-            _ = reroute.decide(["reply": reply], step: i, version: version, now: now)
-            return false
-        }
-        guard let t = track, let here = position, stationMatch?.step != i || stationMatch?.at == ask.stationAt,
-              let near = LiveGeo.project(here, onto: parts.coordinates, LiveGeo.cumKm(parts.coordinates))
-        else {
-            _ = reroute.decide(["reply": reply], step: i, version: version, now: now)
-            return false
-        }
-        let line = parts.coordinates
-        let st = trip.steps[i]
+        guard trip.steps.indices.contains(i) else { return false }
+        let st = trip.steps[i], parts = w.flatMap { WalkParts($0) }
+        let line = parts?.coordinates ?? []
         var behind = walkedPieces(i, upTo: ask.fromKm)
-        if let left = behind.last?.coordinates.last ?? st.lines.first?.first,
-           LiveGeo.distKm(left, line[0]) > 0.001
-        { behind.append(WalkedPiece(
-            coordinates: [left, line[0]],
-            guess: true
-        )) }
+        if let left = behind.last?.coordinates.last ?? st.lines.first?.first, let start = line.first,
+           LiveGeo.distKm(left, start) > 0.001
+        {
+            behind.append(WalkedPiece(coordinates: [left, start], guess: true))
+        }
         behind = WalkedPiece.withoutLoops(behind)
-        let kmIn = behind.reduce(near.km) { $0 + $1.lengthKm }
-        reply = WalkReroute.Reply(id: ask.id, result: "way", at: fixAt, acc: rawAccuracy, d: near.d, km: kmIn)
-        guard reroute.decide(["reply": reply], step: i, version: version, now: now)?.take == true else { return false }
+        let answer = WalkReroute.Answer(
+            id: ask.id, current: track?.i, superseded: stationMatch?.step == i && stationMatch?.at != ask.stationAt,
+            arrived: arrivedForGood || track?.arrived == true, missed: track?.missed != nil, refused: refused,
+            approximate: w?.approximate == true || parts?.approximate == true, start: parts?.approxTo,
+            line: w == nil ? nil : line.map { [$0.latitude, $0.longitude] }, point: position.map { [
+                $0.latitude,
+                $0.longitude
+            ] },
+            at: fixAt, acc: rawAccuracy.isFinite ? rawAccuracy : nil, doneKm: behind.reduce(0) { $0 + $1.lengthKm }
+        )
+        guard let near = reroute.decide(["answer": answer], step: i, version: version, now: now)?.anchor,
+              var w, let parts, let t = track else { return false }
+        let kmIn = near.kmIn
         walked[i] = behind
         if !w.to.hasQuay, let old = st.walks.last?.to, old.hasQuay { w.to = old }
         (trip.steps[i].lines, trip.steps[i].walks, trip.steps[i].parts, trip.steps[i].routed) = (
@@ -142,7 +135,7 @@ nonisolated extension TripFollower {
         track!.snap = TripSnap(cost: t.snap.cost, d: near.d, i: i, kmIn: kmIn, km: layout.km0[i] + kmIn)
         (track!.version, track!.offCount, track!.off, track!.aside) = (version, 0, false, 0)
         reanchor()
-        rerouteTimes(i, onKm: near.km, now: now)
+        rerouteTimes(i, onKm: near.onKm, now: now)
         return true
     }
 

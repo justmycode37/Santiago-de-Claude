@@ -350,7 +350,7 @@ final class TrackingStore {
     /// none has come all the while the app was in front. (The answer to a notification comes before the app is.)
     private func newPosition(_ isMine: () -> Bool) async {
         guard let from = isHidden ? .now : seenFrom else { return }
-        while isMine(), let f = follower, f.strayed != nil || f.startAgain(now: now) != nil, !gpsOff,
+        while isMine(), let f = follower, f.strayed || f.startAgain(now: now) != nil, !gpsOff,
               !f.hasPosition(now: now), .now < from + Self.wake { try? await Task.sleep(for: .milliseconds(100)) }
     }
 
@@ -1128,9 +1128,10 @@ final class TrackingStore {
     private func planOffer(_ p: RideWatch.Proposal, _ own: FollowedTrip) {
         run("offer") { [weak self] isMine in
             guard let self else { return }
-            let offer = try? await planOn(p, own)
+            var offer: JourneyStore.OnboardOffer?, isDown = false
+            do { offer = try await planOn(p, own) } catch { isDown = (error as? KanteError)?.reason != .refused }
             guard isMine(), let f = follower else { return }
-            ride.planned(p, offer?.journey, on: f, now: now)
+            ride.planned(p, offer?.journey, isDown: isDown, on: f, now: now)
             showOffer()
         }
     }
@@ -1154,7 +1155,7 @@ final class TrackingStore {
             around: l.center,
             half: l.half
         ).proto }), isMine() else {
-            if isMine() { ride.looked(nil, now: now) }
+            if isMine() { ride.looked(nil, now: now, id: l.id) }
             return
         }
         let picks = NearVehicles.pick(around.vehicles, near: l.center, heading: l.heading), at = now
@@ -1165,7 +1166,7 @@ final class TrackingStore {
         guard isMine() else { return }
         for (k, t) in got { if let t { near[k.key] = .init(trip: t, at: now) } }
         let trips = picks.vehicles.compactMap { near[$0.tripKey] }
-        ride.looked((trips, picks.crowded, picks.vehicles.count - trips.count), now: now)
+        ride.looked((trips, picks.crowded, picks.vehicles.count - trips.count), now: now, id: l.id)
     }
 
     /// "No, keep the route".
@@ -1175,20 +1176,20 @@ final class TrackingStore {
 
     /// "Update route": plans on from the vehicle they are on.
     func takeOffer() {
-        guard let o = ride.take(), follower != nil else { return }
+        guard let o = ride.take(now: now), follower != nil else { return }
         showOffer()
         askVias(onBoard: true) { [weak self] been in self?.take(o, been: been) }
     }
     private func take(_ o: RideWatch.Offer, been: Int) {
-        guard follower != nil, let own, !ride.isTaking else { return }
+        guard follower != nil, let own, let refresh = ride.refresh(o, now: now) else { return }
         let wasReplanning = isReplanning
-        (ride.isTaking, isReplanning) = (true, false)
+        isReplanning = false
         let engine = engine, next = own.after(been)
         findWay { [weak self] isMine in
             // (the journeys "Replan" has asked for must not come on top of this one)
             if wasReplanning { await self?.app.journeys.settled() }
             guard isMine() else { return }
-            var p = o.proposal
+            var p = refresh
             if let fresh = try? await engine
                 .cachedLiveTrip(.with { $0.id = p.trip.tripID; $0.date = p.trip.serviceDate }),
                let self
@@ -1199,8 +1200,8 @@ final class TrackingStore {
             var offer: JourneyStore.OnboardOffer?, isDown = false
             do { offer = try await self?.planOn(p, next) } catch { isDown = (error as? KanteError)?.reason != .refused }
             guard isMine(), let self, let f = follower else { return }
-            ride.isTaking = false
-            guard let offer, RideWatch.isSensible(offer.journey, p.match, trip: p.key, on: f, now: now) else {
+            guard let install = ride.planned(p, offer?.journey, isDown: isDown, on: f, now: now) else { return }
+            guard install, let offer else {
                 app.journeys.say(
                     isDown ? RideOfferText.failed : RideOfferText
                         .tooLate((offer?.journey.rides.first?.line ?? ShownLine(
@@ -1226,7 +1227,8 @@ final class TrackingStore {
     }
     private func replan(been: Int) {
         guard follower != nil, let own, !isReplanning else { return }
-        (isReplanning, ride.isTaking) = (true, false)
+        isReplanning = true
+        ride.cancel()
         findWay { [weak self] isMine in
             await self?.newPosition(isMine)
             guard isMine(), let self, let f = follower else { return }
@@ -1322,7 +1324,8 @@ final class TrackingStore {
     }
     private func goOn(by vias: [JourneyVia], without gone: [String]) {
         guard follower != nil, let changed = own?.by(vias), !isReplanning else { return }
-        (isReplanning, ride.isTaking) = (true, false)
+        isReplanning = true
+        ride.cancel()
         findWay { [weak self] isMine in
             await self?.newPosition(isMine)
             guard isMine(), let self, let f = follower else { return }

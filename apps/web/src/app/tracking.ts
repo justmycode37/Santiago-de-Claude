@@ -295,6 +295,7 @@ function liveStep(st: JourneyStep, now: number, i: number) {
   return {
     ...base,
     walkMs: st.type === 'change' ? st.walkMin * 60000 : null,
+    change: st.type === 'change',
     finalWalk: st.type === 'walk' && !!st.final,
     routed: isRoutedFoot(st),
     indoor: !!st._modelDrawn,
@@ -313,6 +314,7 @@ function liveStep(st: JourneyStep, now: number, i: number) {
 }
 
 interface View {
+  watch: boolean;
   gps: boolean;
   live: boolean;
   cameraAboard: boolean;
@@ -324,6 +326,9 @@ interface View {
   onward: {
     aboard: { step: number; leg: number; stop: number; lastSeq: number; nextSeq: number; runs: boolean } | null;
     last: [number, number | null] | null;
+    restart: Reading | null;
+    strayed: Reading | null;
+    sure: TripPlace | null;
   };
   exits: {
     i: number;
@@ -352,7 +357,6 @@ interface FollowResult {
   effects: {
     seenFrom: number | null;
     reached: [number, number][];
-    strayed: boolean | null;
     walk: WalkDecision | null;
     eta: { step: number; at: number } | null;
   };
@@ -401,7 +405,6 @@ function transition(now: number, probe?: TripPlace): FollowResult | null {
     startsElsewhere: !!(searchState.tripStart || journey.origin?.query),
     destination: destMarker._map ? latLon(destMarker.getLngLat().toArray()) : null,
     pace: (SETTINGS.prefs().walkKmh || 4.7) / 3.6,
-    strayed: strayed() && reading(strayed()!),
     fix,
     recent: recentFixList().map(reading),
     vehicle: {
@@ -483,16 +486,6 @@ function trackOnce() {
     if (end) st.got = { at, ll: end };
   }
   if (e.seenFrom != null) for (const st of journey.steps.slice(e.seenFrom)) if (gotAt(st) == null) st.seen = now;
-  if (e.strayed != null && userLngLat) {
-    const seen = takenFix();
-    tracking.sure = {
-      steps: journey.steps,
-      ll: seen?.ll ?? userLngLat,
-      acc: seen?.acc ?? userAccuracy,
-      t: fixTime(),
-      astray: e.strayed,
-    };
-  }
   applyWalk(e.walk, e.eta, tracking.track);
   if (tracking.track && !tracking.track.off && !tracking.track.missed && tracking.track.i !== tracking.autoStep) {
     tracking.autoStep = tracking.track.i;
@@ -519,8 +512,7 @@ export function aboardNow(now = nowMs(), continuing = false): Aboard | null {
   const st = journey.steps[x.step] as JourneyRideStep;
   return { leg: st.s.legs[x.leg], last: st.s.stops[st.stopIdx[x.stop]], lastSeq: x.lastSeq, nextSeq: x.nextSeq };
 }
-const lastSure = () => (tracking.sure?.steps === journey.steps ? tracking.sure : null);
-export const strayed = () => ((at) => (at?.astray ? at : null))(lastSure());
+export const strayed = () => session()?.view.onward.strayed ?? null;
 /** The rides a good position has shown you on, or past. */
 const wasOn = (st: JourneyRideStep) => ridden.has(st.s) || st.s.legs[0].onboard;
 export const wasOnRide = wasOn;
@@ -535,8 +527,12 @@ export const fromStop = (stop: StopCall): JourneyOrigin => ({ ll: ll(stop.quay?.
 /** Where another way begins without GPS: at that stop, else where a good position last had you on this trip. */
 export function startAgain(now = nowMs()): JourneyOrigin | null {
   const stop = gotOffAt(now),
-    at = gpsOn() ? null : lastSure();
-  return stop ? fromStop(stop) : at && { ll: at.ll, label: 'Your location', you: true, at: at.t };
+    at = trackingView(now)?.onward.restart;
+  return stop
+    ? fromStop(stop)
+    : at
+      ? { ll: [at.ll[1], at.ll[0]], label: 'Your location', you: true, at: at.t - toNow(0) }
+      : null;
 }
 export const sayViaLeftOut = () =>
   void (
@@ -597,7 +593,14 @@ export function askViasDone(
 export const gpsPlace = () =>
   ((t) => ({
     t,
-    p: !t ? null : t.off || t.offCount ? (t.lastOn ?? { i: 0, kmIn: 0 }) : t,
+    // A newly anchored walk can already have a track before the next transition.
+    p: !t
+      ? null
+      : session()?.track === t
+        ? session()!.view.onward.sure
+        : t.off || t.offCount
+          ? (t.lastOn ?? { i: 0, kmIn: 0 })
+          : t,
     here: t ? userLngLat : null,
   }))(userLngLat && gpsOn() ? tracking.track : null);
 if (tracking?.hooks) Object.assign(tracking.hooks, { gpsPlace, journeyProgress });

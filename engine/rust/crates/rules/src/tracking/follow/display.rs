@@ -215,7 +215,7 @@ impl Trip<'_> {
         let due = exit && st.t1.map_or(gps, |at| at > self.now() && (gps || at - self.now() <= 120_000.));
         let scanning =
             aboard && (gps || st.onboard || st.through || st.t0.is_some_and(|at| self.now() > at + 120_000.));
-        json!({"station":station,"stationFix":station_fix,"position":position,"cameraAboard":scanning,"legEnd":leg_end,"due":due,"live":self.live,"onward":self.onward(m,progress),"exits":self.exits(m),"i":i,"kmIn":km,"progress":progress,"clock":clock,"share":share,"fraction":if arrived || ended{1.}else{fraction},
+        json!({"station":station,"stationFix":station_fix,"position":position,"cameraAboard":scanning,"legEnd":leg_end,"due":due,"live":self.live,"watch": self.live && self.usable(m) && !t.is_some_and(|t|t.arrived) && (!self.input.starts_elsewhere || t.is_some_and(|t|t.counts.on_route)), "onward":self.onward(m,progress),"exits":self.exits(m),"i":i,"kmIn":km,"progress":progress,"clock":clock,"share":share,"fraction":if arrived || ended{1.}else{fraction},
             "below":t.is_some_and(|t|self.below(t)), "gps":gps,"usable":self.usable(m),"dot":dot,"arrived":arrived,"ended":ended,"upcoming":upcoming,
             "boarded":boarded,"aboard":aboard,"waiting":wait,"ahead":ahead,"getOffNext":exit,"canAlert":can_alert,
             "missed":missed,"off":off,"notices":notices,"keptMissed":self.kept_missed(m),
