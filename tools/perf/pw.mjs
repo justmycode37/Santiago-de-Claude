@@ -62,6 +62,11 @@ export const cacheWrite = (base, meta, bin) => {
   fs.writeFileSync(base + '.bin', bin);
   fs.writeFileSync(base + '.json', JSON.stringify(meta));
 };
+export function recorded(cache, method, url, body) {
+  const base = cache + sha1(`${method} ${url} ${sha1(body)}`);
+  const hit = cacheRead(base);
+  return hit && { ...hit, base };
+}
 export const cli = (argv = process.argv.slice(2), has = (f) => argv.includes(f)) => ({
   args: argv,
   has,
@@ -140,6 +145,31 @@ export async function openPhone(
   );
   return ctx;
 }
+// Installed in the benchmark document. Keep only local method names and timings.
+export function measureEngine() {
+  const calls = (window.__engineCalls = []);
+  window.Worker = class extends window.Worker {
+    #pending = new Map();
+    constructor(...args) {
+      super(...args);
+      this.addEventListener('message', ({ data }) => {
+        if (data?.type !== 'answer') return;
+        const call = this.#pending.get(data.id);
+        if (call) call.responseEnd = performance.now();
+        this.#pending.delete(data.id);
+      });
+    }
+    postMessage(data, ...args) {
+      if (data?.type === 'ask' && typeof data.method === 'string') {
+        const call = { method: data.method.replace(/^Cached/, ''), startTime: performance.now(), responseEnd: null };
+        calls.push(call);
+        this.#pending.set(data.id, call);
+      } else if (data?.type === 'abort') this.#pending.delete(data.id);
+      super.postMessage(data, ...args);
+    }
+  };
+}
+
 export async function openPage(
   browser,
   {

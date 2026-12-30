@@ -11,7 +11,7 @@ import {
   TripSchema,
 } from '../../apps/web/src/gen/kante/v1/engine_pb.js';
 import type { PlanRequest, PlanResponse, RefreshResponse, Trip } from '../../apps/web/src/kante-api.ts';
-import { APP_URL, ROOT, SRC_URL, loadMod, nothing } from '../../apps/web/tests/test-util.mts';
+import { APP_URL, ROOT, SRC_URL, loadMod, nothing, withRules } from '../../apps/web/tests/test-util.mts';
 import { type FEl, type FNode, setupTranslateDom } from '../../apps/web/tests/test_translate_sweep.mts';
 import { installSheetMocks } from '../../apps/web/tests/test_translate_names.mts';
 
@@ -36,16 +36,6 @@ export interface Example {
   later?: { now: string; live: object[] };
   open?: number | 'walk';
   shows?: Shown;
-  differs?: Difference[];
-  own?: Own;
-}
-/** What only one app has, by its place: "trips.0.gap": "8 min" (known-differences.json, "*"). */
-export type Own = Partial<Record<Difference['app'], Record<string, unknown>>>;
-export interface Difference {
-  app: 'web' | 'ios' | 'android';
-  at: string;
-  shows: unknown;
-  known: string;
 }
 export type Shown = Record<string, unknown>;
 export const names = () =>
@@ -94,11 +84,13 @@ export function stored(name: string): Stored {
 }
 
 // ---- The website, without a page ----
+withRules();
+await (await loadMod('rules.ts', SRC_URL)).loadRules();
 const { body, el } = setupTranslateDom();
 (globalThis as unknown as { location: object }).location = { href: 'https://app.test/', search: '', hash: '' };
 let clock = Date.now();
 Date.now = () => clock;
-const { DEFAULTS } = await loadMod('settings-store.ts', SRC_URL),
+const { DEFAULTS, resolveSettings } = await loadMod('settings-store.ts', SRC_URL),
   prefs: Record<string, unknown> = { ...DEFAULTS };
 const UI = await loadMod('line-ui.ts');
 const marker = { remove: nothing, setLngLat: nothing, _map: null };
@@ -183,7 +175,9 @@ const { journeyEl } = installSheetMocks(body, el, {
       plan: (q: object) => plan(create(PlanRequestSchema, q)),
     },
   },
-  '../settings.ts': { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } },
+  '../settings.ts': {
+    SETTINGS: { prefs: () => prefs, routing: () => resolveSettings(prefs).options, journey: () => ({}) },
+  },
   '../station3d.ts': {
     Station3D: { loadData: () => Promise.resolve({}), preload: nothing, setUser: nothing },
     indoor: { nav: null },
@@ -252,8 +246,8 @@ const viaOf = (vias: End[] | undefined) =>
 export async function plans(x: Example, answer: (q: PlanRequest) => Promise<PlanResponse>): Promise<Options | null> {
   clock = seconds(x.now) * 1000;
   Object.keys(prefs).forEach((k) => delete prefs[k]);
-  Object.assign(prefs, DEFAULTS, x.settings);
-  if (prefs.stepFree) Object.assign(prefs, { fewerStairs: true, noEscalators: true }); // (apps/web/src/settings.ts: effective)
+  const settings = resolveSettings(x.settings ?? {});
+  Object.assign(prefs, settings.saved, settings.effective);
   plan = answer;
   const t = x.arrive ?? x.leave;
   return J.plans(
@@ -326,7 +320,8 @@ const plat = (e: FEl | null | undefined) => {
   const is = spaced(p),
     short = m![1].replace(/^Platform /, 'Pl. ');
   if (is !== m![1] && is !== short) throw new Error(`a platform is written "${is}" and said "${said}"`);
-  return { platform: m![1], was: m![2] };
+  const sectors = text(p.querySelector('.plat-sectors'));
+  return { platform: sectors ? m![1].slice(0, -sectors.length - 1) : m![1], sectors, was: m![2] };
 };
 const chain = (e: FEl) =>
   e
@@ -341,13 +336,15 @@ const chain = (e: FEl) =>
 
 function rowOf(c: Conn, day: string | null) {
   const r = ROW.connectionRow(c, clock),
-    times = text(r.querySelector('.jt-times')).split(' – '),
+    times = text(r.querySelector('.jt-times')?.children[0]).split(' – '),
     words = r.querySelector('.jt-words'),
-    [changes, board] = [text(words?.children[0]), text(words?.children[1])];
+    [changes, board] = [text(words?.children[0]), text(words?.querySelector('.jt-board'))];
   const flags = r.querySelectorAll('.jt-flag');
   const row = some({
     day,
     says: text(r.querySelector('.jt-state')),
+    nights: text(r.querySelector('.jt-nights')),
+    gap: text(r.querySelector('.jt-gap')),
     leaves: times[0],
     arrives: times[1],
     lasts: text(r.querySelector('.jt-dur')),
@@ -358,7 +355,8 @@ function rowOf(c: Conn, day: string | null) {
     late: late(r.querySelector('.jt-more')),
     trouble: text(flags.find((f) => /No longer/.test(text(f)))),
     flag: text(flags.find((f) => / connection$/.test(text(f)))),
-    alert: text(r.querySelector('.jt-note')),
+    alert: text(r.querySelector('.jt-alert')),
+    notes: r.querySelectorAll('.jt-warning').map(text),
   });
   allRead(r);
   return row;
@@ -494,9 +492,11 @@ function opened(x: Example, c: Conn, steps: object[], options: Options) {
   SC.renderSheet();
   const times = journeyEl.querySelector('.jhead-times'),
     act = journeyEl.querySelector('.jhead-act'),
-    [leaves, arrives] = text(times?.children[0]).split(' – '),
+    [leaves, arrives] = text(times?.querySelector('.jhead-clock')).split(' – '),
     [lasts, ...changes] = text(times?.children[1]).split(' · ');
   const is = some({
+    day: text(journeyEl.querySelector('.jhead-day')),
+    nights: text(times?.querySelector('.jhead-nights')),
     leaves,
     arrives,
     lasts,
@@ -520,7 +520,7 @@ function opened(x: Example, c: Conn, steps: object[], options: Options) {
   return is;
 }
 /** What the website shows of it: the list, what is offered first, and that trip opened. */
-export async function shown(x: Example, s: Stored): Promise<Shown> {
+export async function shown(x: Example, s: Stored, renderBeforeNews = false): Promise<Shown> {
   const same = (a: PlanRequest, b: PlanRequest) =>
     Buffer.from(toBinary(PlanRequestSchema, a)).equals(Buffer.from(toBinary(PlanRequestSchema, b)));
   const o = await plans(x, async (q) => {
@@ -536,6 +536,16 @@ export async function shown(x: Example, s: Stored): Promise<Shown> {
   const which = x.open ?? (o.best === o.walk ? 'walk' : o.list.indexOf(o.best) + 1),
     c = which === 'walk' ? o.walk : o.list[(which as number) - 1];
   if (!c) throw new Error(`there is no trip ${which} to open`);
+  Object.assign(S.journey, {
+    conn: null,
+    steps: [],
+    list: true,
+    options: o,
+    dest: { title: x.to.name, lngLat: lngLat(x.to), kanteId: x.to.id },
+    from: x.from.name,
+    via: viaOf(x.via),
+  });
+  if (renderBeforeNews) rowOf(c, null);
   const steps = JS.buildSteps(c, x.to.name);
   JS.applyLiveTimes(steps);
   if (x.later) {
@@ -550,15 +560,6 @@ export async function shown(x: Example, s: Stored): Promise<Shown> {
     J.requay(steps, nothing);
     JS.applyLiveTimes(steps);
   }
-  Object.assign(S.journey, {
-    conn: null,
-    steps: [],
-    list: true,
-    options: o,
-    dest: { title: x.to.name, lngLat: lngLat(x.to), kanteId: x.to.id },
-    from: x.from.name,
-    via: viaOf(x.via),
-  });
   let last = 'Today';
   const trips = o.list.map((c) => {
     const day = JS.dayLabel(c.t0),
@@ -578,116 +579,6 @@ export async function shown(x: Example, s: Stored): Promise<Shown> {
     first: o.best === o.walk ? 'on foot' : o.list.indexOf(o.best) + 1,
     opened: { trip: which, ...opened(x, c, steps, o) },
   };
-}
-/** What one app shows otherwise in every example: `shows` null, it leaves it out; "*", it has something of its own there, which stands in the example's "own";
- *  else its words for the other apps' (null: left out of a list). */
-export interface Always {
-  app: Difference['app'];
-  at: string;
-  shows: null | '*' | Record<string, string | null>;
-}
-/** The differences between the apps that are known: which, and which app is right. */
-export const knownOnes = (): Record<string, { what: string; right: string; always?: Always[] }> =>
-  JSON.parse(fs.readFileSync(path.join(FOLDER, 'known-differences.json'), 'utf8'));
-/** Puts what `change` makes of what is there (null: nothing) wherever `keys` lead, "*" for all of a list. */
-function put(o: Shown | unknown[] | undefined, [key, ...rest]: string[], change: (was: unknown) => unknown): void {
-  if (!o || typeof o !== 'object') return;
-  const at = o as Shown;
-  for (const k of key === '*' ? Object.keys(o) : [key]) {
-    if (rest.length) {
-      put(at[k] as Shown, rest, change);
-      continue;
-    }
-    const now = change(at[k]);
-    if (now != null) at[k] = now;
-    else delete at[k];
-  }
-  if (Array.isArray(o) && key === '*' && !rest.length) o.splice(0, o.length, ...o.filter((v) => v !== undefined));
-}
-/** Each rule as `known()` counts it in `used`: the test says which are out of date. */
-export const rulesOf = (app: Difference['app']) =>
-  Object.entries(knownOnes()).flatMap(([id, one]) =>
-    (one.always ?? [])
-      .filter((r) => r.app === app)
-      .flatMap((r) =>
-        r.shows === '*'
-          ? [`${r.at} *`]
-          : r.shows === null
-            ? [`${id} ${r.at}`]
-            : Object.keys(r.shows).map((w) => `${id} ${r.at} ${w}`),
-      ),
-  );
-/** The places that hold something of one app's own ("*"). */
-export const ownPlaces = (app: Difference['app']) =>
-  Object.values(knownOnes()).flatMap((one) =>
-    (one.always ?? []).filter((r) => r.app === app && r.shows === '*').map((r) => r.at),
-  );
-export const fits = (place: string, rule: string) =>
-  new RegExp(
-    `^${rule
-      .split('.')
-      .map((k) => (k === '*' ? '\\d+' : k))
-      .join('\\.')}$`,
-  ).test(place);
-function always(shows: Shown, app: Difference['app'], used?: Set<string>): void {
-  for (const [id, one] of Object.entries(knownOnes()))
-    for (const r of one.always ?? [])
-      if (r.app === app)
-        put(shows, r.at.split('.'), (was) => {
-          if (r.shows === '*') return was;
-          if (was === undefined) return undefined;
-          if (r.shows === null) {
-            used?.add(`${id} ${r.at}`);
-            return null;
-          }
-          if (!((was as string) in r.shows)) return was;
-          used?.add(`${id} ${r.at} ${was}`);
-          return r.shows[was as string];
-        });
-}
-/** What `app` is known to show of it: "shows" with that app's own "differs" put in. Throws where one of them says nothing (any more). */
-export function known(x: Example, app: Difference['app'], used?: Set<string>): Shown {
-  const out = structuredClone(x.shows ?? {}),
-    done = new Set<string>();
-  always(out, app, used);
-  for (const d of x.differs ?? []) {
-    if (!['web', 'ios', 'android'].includes(d.app))
-      throw new Error(`"differs" names an app that does not exist: ${d.app}`);
-    if (!knownOnes()[d.known])
-      throw new Error(`"differs" at ${d.at} (${d.app}): ${d.known} is not in known-differences.json`);
-    if (done.has(`${d.app} ${d.at}`)) throw new Error(`"differs" has ${d.at} (${d.app}) twice`);
-    done.add(`${d.app} ${d.at}`);
-    if (d.app !== app) continue;
-    const keys = d.at.split('.'),
-      last = keys.pop()!,
-      there = keys.reduce<Shown | undefined>((o, k) => o?.[k] as Shown | undefined, out);
-    if (!there || typeof there !== 'object')
-      throw new Error(`"differs" at ${d.at} (${d.app}): there is no such thing in "shows"`);
-    if (JSON.stringify(there[last] ?? null) === JSON.stringify(d.shows))
-      throw new Error(`"differs" at ${d.at} (${d.app}) is the same as "shows"`);
-    if (d.shows === null && Array.isArray(there))
-      throw new Error(`"differs" at ${d.at} (${d.app}): name the whole list where one of it is missing`);
-    if (d.shows === null) delete there[last];
-    else there[last] = d.shows;
-  }
-  for (const [one, own] of Object.entries(x.own ?? {}) as [Difference['app'], Shown][])
-    for (const [place, v] of Object.entries(own)) {
-      const rule = ownPlaces(one).find((r) => fits(place, r)),
-        keys = place.split('.'),
-        last = keys.pop()!,
-        there =
-          (one === app ? out : x.shows) &&
-          keys.reduce<Shown | undefined>((o, k) => o?.[k] as Shown | undefined, one === app ? out : x.shows);
-      if (!rule) throw new Error(`"own" has ${place} (${one}), and known-differences.json has no "*" there`);
-      if (!there || last in there)
-        throw new Error(
-          `"own" at ${place} (${one}): ${there ? 'every app shows something there' : 'there is no such thing in "shows"'}`,
-        );
-      if (one !== app) continue;
-      there[last] = v;
-      used?.add(`${rule} *`);
-    }
-  return out;
 }
 /** Of `time`, for a file: "2027-01-12 07:55". */
 export const written = (ms: number) => ((p) => `${p.date} ${p.time}`)(swissParts(ms));

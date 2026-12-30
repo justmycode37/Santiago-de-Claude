@@ -17,7 +17,7 @@ import zlib from 'node:zlib';
 import {
   CHROME_EXE,
   ENGINE,
-  cacheRead,
+  recorded,
   cacheWrite,
   cli,
   kb,
@@ -50,7 +50,6 @@ const HOSTS = [
   'api3.geo.admin.ch',
   'tiles.mapterhorn.com',
   ENGINE.hostname,
-  'photon.komoot.io',
   'other.invalid',
 ];
 const TYPES = {
@@ -134,63 +133,6 @@ function probe({ clock, look }) {
 // ---- The servers, and the network before them -----------------------------------------------------------------------
 const gz = new Map(),
   zipped = (key, body) => gz.get(key) ?? gz.set(key, zlib.gzipSync(body, { level: 9 })).get(key);
-/** The fields of a protobuf message, `null` if it is not one: [number and type, value (varint) or bytes]. */
-function fieldsOf(b) {
-  const out = [],
-    varint = () => {
-      let v = 0,
-        m = 1,
-        c;
-      do {
-        if (at >= b.length) return NaN;
-        v += ((c = b[at++]) & 127) * m;
-        m *= 128;
-      } while (c > 127);
-      return v;
-    };
-  let at = 0;
-  while (at < b.length) {
-    const key = varint(),
-      type = key % 8,
-      size = type === 0 ? 0 : type === 1 ? 8 : type === 5 ? 4 : type === 2 ? varint() : NaN,
-      value = type === 0 ? varint() : b.subarray(at, (at += size));
-    if (Number.isNaN(size) || Number.isNaN(value) || key < 8 || at > b.length) return null;
-    out.push([key, value]);
-  }
-  return out;
-}
-const message = (b) => (b.length >= 5 && b[0] === 0 && b.readUInt32BE(1) === b.length - 5 ? b.subarray(5) : b);
-/** How far apart two requests are that differ in their times and places only, else Infinity. */
-function apart(a, b) {
-  if (a.equals(b)) return 0;
-  const x = fieldsOf(a),
-    y = fieldsOf(b);
-  if (!x || !y || x.length !== y.length) return a.length === b.length ? 1e6 : Infinity;
-  return x.reduce(
-    (sum, [key, v], i) =>
-      key !== y[i][0]
-        ? Infinity
-        : typeof v !== 'number'
-          ? sum + apart(v, y[i][1])
-          : sum + Math.min(1e5, Math.abs(v - y[i][1])),
-    0,
-  );
-}
-const posts = new Map();
-function recorded(method, url, body) {
-  const base = CACHE + sha1(`${method} ${url} ${sha1(body)}`),
-    own = cacheRead(base);
-  if (own || method !== 'POST') return own && { ...own, base };
-  let best = null,
-    least = Infinity;
-  for (const p of posts.get(url) ?? []) {
-    const d = apart(message(p.body), message(body));
-    if (d < least) [least, best] = [d, p];
-  }
-  return best && least < Infinity ? { ...cacheRead(best.base), base: best.base } : null;
-}
-const keepPost = (url, base, body64) =>
-  (posts.get(url) ?? posts.set(url, []).get(url)).push({ base, body: Buffer.from(body64, 'base64') });
 async function record(method, url, headers, body) {
   const base = CACHE + sha1(`${method} ${url} ${sha1(body)}`),
     t0 = performance.now(),
@@ -215,11 +157,9 @@ async function record(method, url, headers, body) {
         status: r.status,
         headers: stripHeaders(Object.fromEntries(r.headers), ['connection']),
         zip: r.headers.has('content-encoding'),
-        ...(method === 'POST' && { body64: body.toString('base64') }),
       },
       got,
     );
-    if (method === 'POST') keepPost(url, base, body.toString('base64'));
   } catch (e) {
     console.error('not recorded:', url.slice(0, 120), String(e.message));
   }
@@ -320,7 +260,7 @@ async function servers(dir) {
         ? end(200, { ...head, 'content-encoding': 'gzip', vary: 'accept-encoding' }, zipped(file, raw))
         : end(200, head, raw);
     }
-    let m = recorded(method, url, body);
+    let m = recorded(CACHE, method, url, body);
     if (!m) {
       entry.miss = true;
       await record(
@@ -329,7 +269,8 @@ async function servers(dir) {
         Object.fromEntries(Object.entries(req.headers).filter(([k]) => !k.startsWith(':'))),
         body,
       );
-      if (!(m = recorded(method, url, body))) return end(504, { 'access-control-allow-origin': '*' }, Buffer.alloc(0));
+      if (!(m = recorded(CACHE, method, url, body)))
+        return end(504, { 'access-control-allow-origin': '*' }, Buffer.alloc(0));
     } else await wait(method === 'POST' ? m.ms : THINK_MS);
     const raw = fs.readFileSync(m.base + '.bin'),
       h = {
@@ -583,11 +524,6 @@ else {
     most = Number(opt('--max-load', 14)),
     shots = opt('--shots');
   fs.mkdirSync(CACHE, { recursive: true });
-  for (const f of fs.readdirSync(CACHE))
-    if (f.endsWith('.json')) {
-      const m = JSON.parse(fs.readFileSync(CACHE + f, 'utf8'));
-      if (m.body64 != null) keepPost(m.url, CACHE + f.slice(0, -5), m.body64);
-    }
   const chrome = await servers(dir);
   for (const size of opt('--sizes', 'phone,desktop').split(','))
     for (let id = 0; id < runs; id++)

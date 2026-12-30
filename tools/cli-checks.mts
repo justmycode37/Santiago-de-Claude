@@ -15,12 +15,8 @@ import { KANTE_LIVE, VehicleLayout, mergeAnswer, tramStopMark, type LayoutVehicl
 import { makeClock } from '../apps/web/src/now.ts';
 import { loadModels, readRegion, type OcrImage, type OcrRuntime } from '../apps/web/src/ppocr.ts';
 import { fromSwiss } from '../apps/web/src/swiss-time.ts';
-import {
-  parseFormation,
-  parseTripFormation,
-  type TrainCoach,
-  type TripFormationStop,
-} from '../apps/web/src/train-formation.ts';
+import { parseFormation, type TrainCoach } from '../apps/web/src/train-formation.ts';
+import { parseTripFormation, type TripFormationStop } from './formation-reference.mts';
 import { MODELS_CACHE, fetchModels } from '../apps/web/scripts/models.mts';
 import { ENGINE_URL, ensure, groupBy, inc, kanteClient, opt, pool, runCmd, sleep } from './lib.mts';
 
@@ -416,6 +412,8 @@ async function vehicleReplay(args: string[]) {
     );
 }
 async function formationParity(args: string[]) {
+  withRules();
+  await loadRules();
   interface Train {
     evu: string;
     operator: string;

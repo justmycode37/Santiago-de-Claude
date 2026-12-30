@@ -2,7 +2,6 @@
 //   npm run examples -- make [--engine "path/to/kante serve --data path/to/data"] [example…]
 //   npm run examples -- draft [example…]     what the website shows of the stored answers; written down only where an example has no "shows" yet
 //   npm run examples -- accept <example…>    writes down what the website shows now as what every app must show; read the change first (draft)
-//   npm run examples -- own [example…]       writes down what only Android says ("*" in known-differences.json), from what its test last showed (apps/android/app/build/example-trips)
 //   npm run examples -- place "Thun" …       a place as an example has it
 import { realFetch, realTimeout } from './real.mts';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -27,10 +26,7 @@ import {
   FOLDER,
   asHeld,
   differences,
-  fits,
-  known,
   names,
-  ownPlaces,
   plans,
   read,
   refusal,
@@ -74,7 +70,10 @@ const freePort = () =>
     });
   });
 let running: ChildProcess | null = null;
+let current: Client | undefined;
 const stop = async () => {
+  current?.close();
+  current = undefined;
   const p = running;
   running = null;
   if (p && p.exitCode == null)
@@ -104,7 +103,7 @@ async function start(siri: string, trips: number): Promise<Client> {
   p.on('error', (e) => {
     log += e.message;
   });
-  const k = kanteClient(`http://127.0.0.1:${port}`, undefined, realFetch);
+  const k = (current = kanteClient(`http://127.0.0.1:${port}`, undefined, realFetch));
   for (let n = 0; n < 240; n++) {
     if (p.exitCode != null || /ENOENT/.test(log)) break;
     if (!/listening on/.test(log)) {
@@ -384,36 +383,10 @@ async function draft(todo: string[], accept = false) {
       console.log(
         `${name}: written down${x.shows ? '' : ' for the first time'}. Read it: is this what every app must show?`,
       );
-    } else say(`${name}: another thing than its "shows" (shows | now)`, differences(known(x, 'web'), got));
-  }
-}
-function own(todo: string[]) {
-  for (const name of todo) {
-    const file = path.join(ROOT, 'apps/android', 'app', 'build', 'example-trips', `${name}.json`),
-      x = read(name),
-      own: Record<string, unknown> = {};
-    if (!fs.existsSync(file)) {
-      console.log(`${name}: Android's test has shown nothing of it`);
-      continue;
-    }
-    const walk = (v: unknown, at: string): void => {
-      if (v && typeof v === 'object')
-        for (const [k, below] of Object.entries(v)) {
-          const place = at ? `${at}.${k}` : k;
-          if (ownPlaces('android').some((r) => fits(place, r))) own[place] = below;
-          else walk(below, place);
-        }
-    };
-    walk(JSON.parse(fs.readFileSync(file, 'utf8')), '');
-    const { own: was, ...rest } = x,
-      others = Object.fromEntries(Object.entries(was ?? {}).filter(([app]) => app !== 'android')),
-      now = { ...others, ...(Object.keys(own).length && { android: own }) };
-    say(`${name} (before | now)`, differences(was?.android ?? {}, own));
-    write(name, Object.keys(now).length ? { ...rest, own: now } : rest);
+    } else say(`${name}: another thing than its "shows" (shows | now)`, differences(x.shows, got));
   }
 }
 if (what === 'make') await make();
-else if (what === 'own') own(only());
 else if (what === 'draft') await draft(only());
 else if (what === 'accept') {
   if (!args.length) throw new Error('which examples?');
@@ -423,6 +396,6 @@ else if (what === 'accept') {
   for (const a of args)
     for (const p of (await k.search({ q: a, limit: 4 })).results)
       console.log(JSON.stringify({ name: p.name, at: [p.pos!.latE7 / 1e7, p.pos!.lonE7 / 1e7], id: p.id }));
-} else throw new Error('make, draft, accept, own or place? (see the top of this file)');
+} else throw new Error('make, draft, accept or place? (see the top of this file)');
 await stop();
 realTimeout(() => process.exit(), 200); // (at once, Node on Windows trips over connections still closing)

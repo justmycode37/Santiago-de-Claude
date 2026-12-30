@@ -615,7 +615,7 @@ async function cmdPlaces(argv) {
     ],
     results = [];
   const replay = makeRouteReplay(REPLAY_CACHE, {
-    abortRe: /photon|kante|googleapis|api3\.geo\.admin|SearchServer/,
+    abortRe: /googleapis|api3\.geo\.admin/,
     nonGet: 'abort',
   });
   await runBrowser({ fallbackExe: true }, async (browser) => {
