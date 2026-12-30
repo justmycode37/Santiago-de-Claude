@@ -197,7 +197,7 @@ internal fun PrivacyScreen(model: Planner, modifier: Modifier = Modifier) {
                     Group {
                         PrivacyParagraph(
                             phrase(
-                                "Your device requests data files and version information from {1} through Tailscale. Your searches, routes and map views are processed on this device.",
+                                "Your device requests data files and version information from {1} through Cloudflare. Your searches, routes and map views are processed on this device.",
                                 PrivacyNotice.serverHost,
                             ),
                         )
@@ -224,7 +224,7 @@ internal fun PrivacyScreen(model: Planner, modifier: Modifier = Modifier) {
                     }
                     GroupFootnote(
                         tr(
-                            "The server stores none of these requests. Tailscale may keep its own records of the connections.",
+                            "The server stores none of these requests. Cloudflare may keep its own records of the connections.",
                         ),
                     )
                 }
