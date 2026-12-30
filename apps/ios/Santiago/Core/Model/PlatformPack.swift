@@ -139,7 +139,7 @@ nonisolated final class PlatformPack: Sendable {
         self.uics = uics; self.first = first; self.x = x; self.y = y; self.names = names; self.bearing = bearing; self
             .cells = cells
         refNames = head.refs
-        #if !SANTIAGO_SHARE && (canImport(KanteEngine) || os(macOS) || os(Linux))
+        #if !SANTIAGO_SHARE && !SANTIAGO_WIDGETS
             refKeys = head.refs.map(Self.platformKey)
         #else
             // App extensions read stop names and positions only.
@@ -192,7 +192,7 @@ nonisolated final class PlatformPack: Sendable {
         return nil
     }
 
-    #if !SANTIAGO_SHARE && (canImport(KanteEngine) || os(macOS) || os(Linux))
+    #if !SANTIAGO_SHARE && !SANTIAGO_WIDGETS
         func stop(id: String) -> PlatformStop? {
             Self.uic(id).flatMap(stop(uic:))
         }

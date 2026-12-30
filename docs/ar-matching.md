@@ -133,8 +133,8 @@ the last time it may be used. Otherwise `reason` explains why no match can be sh
 A call costs next to nothing beside reading the text, which takes 50 ms and more (`cargo run --release -p kante-sight --example speed`). On the website, through
 WebAssembly, on a desktop: a sign 0.1 ms (at most 27), a display 0.1 ms (at most 15); making the country's 27,000 stops ready 100 ms, once.
 
-**In the apps' tests**, which run on a computer without the engine's library, the same code answers through a pipe: `cargo build -p kante-rules --example door` makes a program that
-takes a question as a line and gives the answer as a line. An app that is built without the library, or runs on a phone with 32 bits, has no matching: its camera then names nothing.
+Host tests call the same rules through a pipe. Build the executable with `cargo build -p kante-rules --example door`.
+It reads one request per line. Every supported phone build includes the Rust library.
 
-The compass, how long a sign stays valid and which stop is likely without a sign stay with the app.
-The parser for signs inside stations (`signloc.ts`: sectors, exits, arrows) belongs to indoor positioning and is not in here.
+Rust retains sign evidence and chooses the most likely stop. The platform supplies frames, compass readings and position samples.
+Indoor sign interpretation uses the shared [sign matcher](../engine/rust/crates/rules/src/sign_match.rs).

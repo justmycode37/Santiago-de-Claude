@@ -44,7 +44,7 @@ nonisolated enum EngineTask {
     case ended
 }
 
-#if canImport(KanteEngine) // (the logic's tests on the Mac go without)
+#if os(iOS) // (the logic's tests on the Mac go without)
     import KanteEngine
 
     nonisolated final class EngineLibrary: EngineSession {
@@ -140,14 +140,6 @@ nonisolated enum EngineTask {
             data.withUnsafeBytes { body($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
         }
     }
-#elseif os(iOS)
-    #if DEBUG
-        #warning(
-            "Missing KanteEngine. No on-device planning, prices or camera recognition. Run apps/ios/scripts/build-engine.sh."
-        )
-    #else
-        #error("Release requires KanteEngine for this destination. Run apps/ios/scripts/build-engine.sh.")
-    #endif
 #endif
 
 /// Whether a phone has the memory for it. Measured: docs/engine.md.
@@ -177,7 +169,7 @@ nonisolated enum EngineRoom {
 extension LocalEngine {
     /// A linked app starts a local session on every supported phone. Tests inject their own.
     nonisolated static func own(of server: URL) -> LocalEngine? {
-        #if canImport(KanteEngine)
+        #if os(iOS)
             #if DEBUG
                 guard NSClassFromString("XCTestCase") == nil else { return nil }
             #endif

@@ -242,7 +242,7 @@ case "$cmd" in
     }
     xcrun simctl terminate "$id" $bundle 2>/dev/null
     saved=$(python3 -c 'import json
-at = lambda role, title, lat, lon: {"id": role, "role": role, "t": 1, "p": {"title": title, "sub": "Bern", "kind": "address", "origin": "address", "lat": lat, "lon": lon}}
+at = lambda role, title, lat, lon: {"id": role, "role": role, "t": 1, "p": {"title": title, "sub": "Bern", "kind": "address", "origin": "address", "ll": [lon, lat]}}
 print(json.dumps({"v": 1, "items": [at("home", "Länggassstrasse 12", 46.9527, 7.4325), at("work", "Bundesplatz 3", 46.9466, 7.4441)]}).encode().hex())')
     gone=0 n=0
     for loc in 46.9490,7.4390 46.9490,7.4390 46.9490,7.4390 46.9490,7.4390 46.9490,7.4390 46.0000,7.9900; do

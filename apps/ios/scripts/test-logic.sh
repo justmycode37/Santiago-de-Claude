@@ -69,7 +69,7 @@ log="$work/test.log"
 ok=0
 # Those that draw the world or wait for its tiles run one by one, in a process of their own beside the others. They live on the main thread: all at once each of them only waits for the
 # others, against its own clock (measured: `bridgesGiveTheirMemoryBack` 173 s among 234 others, 7 s alone), and what is too slow then is no fault of the app.
-# `LocalEngine` measures who answers first, the app or the server, in tenths of a second: among 779 others it lost against its own clock.
+# LocalEngine cancellation and file timeout tests also need predictable scheduling.
 # (a suite is asked for by its own name too, without a test's after it: skipped there, all of its tests are)
 one='(Bridge|Cableway|FlatSight|GroundPages|GroundShelf|LocalEngine|OutsideBoard|Station|Traffic|TrafficModels|Tunnel|VehicleRoster|World(Ahead|Behind|Door|Line|Load|Names|Render|Rest|Tile))Tests(/|$)'
 # (xctests <log>: a run in which nothing matches says no number)

@@ -67,6 +67,7 @@ private struct OutsideTeller: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @State private var isAttached = false
+    @Environment(\.scenePhase) private var scene
 
     /// (the day of a journey is written in the app's language)
     private struct Journeys: Equatable { var saved: [SavedJourney]; var language: String }
@@ -78,7 +79,6 @@ private struct OutsideTeller: View {
         let state = OutsideState(
             words: .own,
             share: .own,
-            engine: app.kante.baseURL?.absoluteString ?? "",
             places: search.saved.list.map { OutsidePlace($0) },
             isRightToLeft: AppText.language.isRightToLeft
         )
@@ -97,6 +97,10 @@ private struct OutsideTeller: View {
             .onAppear {
                 search.attach(app) // (whether searches are remembered is known from then on)
                 isAttached = true
+            }
+            .task(id: scene == .active && app.engine.stand == .ready) {
+                guard scene == .active, app.engine.stand == .ready else { return }
+                await refreshWidgets()
             }
             .task(id: news) {
                 guard let news else { return }
@@ -126,6 +130,38 @@ private struct OutsideTeller: View {
             }
     }
 
+    /// The extension cannot host the timetable. It renders snapshots updated here
+    /// while the app is active, and keeps their original timestamps between visits.
+    private func refreshWidgets() async {
+        let store = OutsideStore.shared, client = app.kante
+        while !Task.isCancelled, store.isOpen {
+            let widgets = (try? await WidgetCenter.shared.currentConfigurations()) ?? []
+            if widgets.contains(where: { $0.kind == OutsideKind.departures }) {
+                var changed = false
+                for stop in store.widgetStops {
+                    guard let old = store.board(of: stop.uic) else { continue }
+                    let now = Date.now.addingTimeInterval(store.clockError)
+                    if let at = old.at, now.timeIntervalSince(at) < 60 { continue }
+                    let answer = await OutsideBoard.load(stop, client: client)
+                    guard !Task.isCancelled, store.board(of: stop.uic) == old else { continue }
+                    store.keep(old.after(answer, now: now), of: stop.uic)
+                    changed = true
+                }
+                if changed { WidgetCenter.shared.reloadTimelines(ofKind: OutsideKind.departures) }
+            }
+            if widgets.contains(where: { $0.kind == OutsideKind.nextTrip }) {
+                let now = Date.now.timeIntervalSince1970 + store.clockError
+                let heard = store.heard
+                let updated = await OutsideTrip.ask(store, now: now) { key in
+                    do { return try await client.cachedTrip(.with { $0.id = key }) }
+                    catch let e as KanteError where e.code == KanteError.notFound { return nil }
+                }
+                if heard != updated { WidgetCenter.shared.reloadTimelines(ofKind: OutsideKind.nextTrip) }
+            }
+            try? await Task.sleep(for: .seconds(60))
+        }
+    }
+
     private func tell(_ state: OutsideState) {
         let old = OutsideStore.shared.told
         guard OutsideStore.shared.tell(state) else { return }
@@ -134,7 +170,7 @@ private struct OutsideTeller: View {
             old?.places.first { $0.id == id }?.detail == state.places.first { $0.id == id }?.detail
         }
         if old != nil { OutsideStore.shared.tell(ways: OutsideStore.shared.ways.filter { isSame($0.key) }) }
-        if old?.words != state.words || old?.engine != state.engine || old?.isRightToLeft != state.isRightToLeft {
+        if old?.words != state.words || old?.isRightToLeft != state.isRightToLeft {
             WidgetCenter.shared.reloadAllTimelines()
             ControlCenter.shared.reloadAllControls()
         } else { WidgetCenter.shared.reloadTimelines(ofKind: OutsideKind.places) }
@@ -190,7 +226,7 @@ extension OutsideStop {
         self.init(uic: String(n), name: place.name)
         if stations.isEmpty { return nil }
     }
-    /// The one whose board was opened, which the widgets ask for later by themselves. (Not one that is only listed as near.)
+    /// The one whose board was opened. Only an explicit selection is eligible for a widget snapshot.
     init?(opened route: SheetRoute) {
         guard case .departures(let place) = route, !place.isNearest else { return nil }
         self.init(place)

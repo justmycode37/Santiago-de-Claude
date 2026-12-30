@@ -203,7 +203,7 @@ test_one() { # the commit $sha of $branch: writes $result, whose last line is th
   if [ "$branch" = main ] && covered=$(verified_quick); then
     say "reusing the build, logic and simulator checks from $(basename "$(dirname "$covered")" | cut -c1-9)"
   fi
-  # (without the engine's library the app is built without an engine of its own, and what goes on round it is not even compiled)
+  # The simulator app and extensions link the Rust library.
   for s in engine $([ "$branch" = main ] && echo logic memory app || echo quick); do
     if [ -n "$covered" ] && { [ "$s" = engine ] || [ "$s" = logic ]; }; then continue; fi
     case $s in

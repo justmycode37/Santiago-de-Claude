@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		ACBD8B77F975F641993DFCD2 /* KanteEngine in Frameworks */ = {isa = PBXBuildFile; productRef = DF513AA87AA7CF7A724F8E89 /* KanteEngine */; };
+		12B1723512A49D485329D651 /* RuleName.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F45196BF831C3B220B30FA6 /* RuleName.swift */; };
+		9145287A57BA9D5F8DB159BC /* Rules.swift in Sources */ = {isa = PBXBuildFile; fileRef = D76139DB823513DE9D516C83 /* Rules.swift */; };
 		A83702820E153D75866C0681 /* RuleName.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F45196BF831C3B220B30FA6 /* RuleName.swift */; };
 		B2A9198E386251817291357A /* KanteEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 8474B94809FBCD8349B6CCCB /* KanteEngine */; };
 		087A99FAA7DA8838E19934AD /* KanteEngine in Frameworks */ = {isa = PBXBuildFile; productRef = AB32088C3F8CF85ECFCF2BF6 /* KanteEngine */; };
@@ -24,7 +27,6 @@
 		9C25E9CE3B0820697EDE9094 /* platforms.bin in Resources */ = {isa = PBXBuildFile; fileRef = 22B74E4815649A47A21FCF64 /* platforms.bin */; };
 		B79BB78B57BA37348721CDEC /* SwiftProtobuf in Frameworks */ = {isa = PBXBuildFile; productRef = 02D8639F720BFF389203BB59 /* SwiftProtobuf */; };
 		BFC15BCDA9410FAB7230ECAE /* Palette.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFB53E497B78145FC230AF3D /* Palette.swift */; };
-		D48D89B7A7C3FA5BF841057D /* journey-line-colors.json in Resources */ = {isa = PBXBuildFile; fileRef = 95AABA1E59007BFE45D06BA0 /* journey-line-colors.json */; };
 		E8726766ED5254272BD537F4 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 986E25776D50C0DA52010C9F /* Assets.xcassets */; };
 		EFB947217F7EEB67F0756139 /* MapLibre in Frameworks */ = {isa = PBXBuildFile; productRef = 1A7FBA33995D1F1CF0AD1F52 /* MapLibre */; };
 		F06BE7381EE5F193D29817A8 /* Palette.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFB53E497B78145FC230AF3D /* Palette.swift */; };
@@ -88,7 +90,6 @@
 		79E6020D492D1A25E532DEA5 /* LineColors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LineColors.swift; path = Santiago/Journey/Model/LineColors.swift; sourceTree = "<group>"; };
 		8B1B952F3631D0D457FC33C8 /* SantiagoWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SantiagoWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		93B3268710D4C042ECCE75B6 /* SharedPlace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SharedPlace.swift; path = Santiago/Search/Model/SharedPlace.swift; sourceTree = "<group>"; };
-		95AABA1E59007BFE45D06BA0 /* journey-line-colors.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "journey-line-colors.json"; path = "Santiago/Resources/Data/Journey/journey-line-colors.json"; sourceTree = "<group>"; };
 		986E25776D50C0DA52010C9F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Assets.xcassets; path = Santiago/Resources/Assets.xcassets; sourceTree = "<group>"; };
 		ABDA1801C1CA31B4D3006362 /* Santiago.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Santiago.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AC152FAF868CA14758D39599 /* AppSymbol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppSymbol.swift; path = Santiago/App/Model/AppSymbol.swift; sourceTree = "<group>"; };
@@ -214,6 +215,14 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		4EFAF4E724B8EA5C3F076B01 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				ACBD8B77F975F641993DFCD2 /* KanteEngine in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		E8AAAA89B0F97ED2CA191D86 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -252,7 +261,6 @@
 			children = (
 				AC152FAF868CA14758D39599 /* AppSymbol.swift */,
 				986E25776D50C0DA52010C9F /* Assets.xcassets */,
-				95AABA1E59007BFE45D06BA0 /* journey-line-colors.json */,
 				79E6020D492D1A25E532DEA5 /* LineColors.swift */,
 				CFB53E497B78145FC230AF3D /* Palette.swift */,
 				3CF1337D4E80BC8219AB117F /* PlatformPack.swift */,
@@ -395,6 +403,7 @@
 			buildConfigurationList = E0561797FA5C8733571C14A3 /* Build configuration list for PBXNativeTarget "SantiagoWidgets" */;
 			buildPhases = (
 				910C6FE172273FA0F0DE35AA /* Sources */,
+				4EFAF4E724B8EA5C3F076B01 /* Frameworks */,
 				8F8E62A04408A6AEC2286923 /* Resources */,
 			);
 			buildRules = (
@@ -407,6 +416,7 @@
 			);
 			name = SantiagoWidgets;
 			packageProductDependencies = (
+				DF513AA87AA7CF7A724F8E89 /* KanteEngine */,
 			);
 			productName = SantiagoWidgets;
 			productReference = 8B1B952F3631D0D457FC33C8 /* SantiagoWidgets.appex */;
@@ -499,7 +509,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				E8726766ED5254272BD537F4 /* Assets.xcassets in Resources */,
-				D48D89B7A7C3FA5BF841057D /* journey-line-colors.json in Resources */,
 				9C25E9CE3B0820697EDE9094 /* platforms.bin in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -542,6 +551,8 @@
 			files = (
 				0D018DE1F0BEFAF6A90F24EC /* AppSymbol.swift in Sources */,
 				7352108029673F764A606E7C /* LineColors.swift in Sources */,
+				12B1723512A49D485329D651 /* RuleName.swift in Sources */,
+				9145287A57BA9D5F8DB159BC /* Rules.swift in Sources */,
 				F06BE7381EE5F193D29817A8 /* Palette.swift in Sources */,
 				890831213CC5C23E209E4AD6 /* PlatformPack.swift in Sources */,
 				6F8E0C87CA0B7FC413636C0B /* Symbols.swift in Sources */,
@@ -644,6 +655,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.omniroute.santiago.widgets;
 				PRODUCT_NAME = SantiagoWidgets;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) SANTIAGO_WIDGETS";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
@@ -663,6 +675,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.omniroute.santiago.widgets;
 				PRODUCT_NAME = SantiagoWidgets;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) SANTIAGO_WIDGETS";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
@@ -1003,6 +1016,10 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		DF513AA87AA7CF7A724F8E89 /* KanteEngine */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = KanteEngine;
+		};
 		8474B94809FBCD8349B6CCCB /* KanteEngine */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = KanteEngine;

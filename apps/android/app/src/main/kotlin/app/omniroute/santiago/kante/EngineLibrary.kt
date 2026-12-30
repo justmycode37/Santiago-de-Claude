@@ -142,8 +142,7 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
             12L -> EngineTask.Log(text())
             14L -> EngineTask.Paths(LocalEngine.Paths.entries[code.toInt()])
             ENDED -> EngineTask.Ended
-            // (what a newer engine says besides is nothing to stop for)
-            else -> EngineTask.More
+            else -> error("Unknown local engine task $kind")
         }
     }
 
@@ -164,12 +163,11 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
 
         /** Plain JVM tests install the shared Rust executable instead of loading Android JNI. */
         val isThere by lazy {
-            try {
+            if (System.getProperty("santiago.rulesDoor") != null) {
+                false
+            } else {
                 System.loadLibrary("kanteengine")
                 true
-            } catch (_: UnsatisfiedLinkError) {
-                // This probe also runs before Android services are available, including on a plain JVM.
-                false
             }
         }
 

@@ -14,11 +14,6 @@ nonisolated struct OutsideStop: Codable, Hashable, Sendable {
         s.count == 7 && s.allSatisfy { $0.isASCII && $0.isNumber }
     }
 
-    /// How the engine may know it: a stop that is not part of a larger station has its id without "Parent".
-    var stations: [String] {
-        guard let n = Int(uic), n > 8_500_000, n < 8_600_000 else { return [] }
-        return ["st:Parentch:1:sloid:\(n - 8_500_000)", "st:ch:1:sloid:\(n - 8_500_000)"]
-    }
     var link: OutsideLink { .board(uic) }
 }
 
@@ -43,15 +38,13 @@ nonisolated struct OutsidePlace: Codable, Hashable, Identifiable, Sendable {
 nonisolated struct OutsideState: Codable, Equatable, Sendable {
     var words: OutsideWords
     var share: ShareWords
-    /// The engine's address; empty where it is switched off.
-    var engine: String
     /// The saved places: Home, Work, then the starred ones in their order.
     var places: [OutsidePlace]
     /// The app's language is written from right to left.
     var isRightToLeft = false
 
     /// Before the app was ever opened: the texts in the phone's language, and nothing saved.
-    static var none: OutsideState { OutsideState(words: .own, share: .own, engine: OwnServer.address, places: []) }
+    static var none: OutsideState { OutsideState(words: .own, share: .own, places: []) }
 }
 
 /// What an earlier version of the app wrote is still read after an update: a text it did not have comes in the phone's language until the app
@@ -62,7 +55,6 @@ nonisolated extension OutsideState {
         self.init(
             words: Self.filled(.own, try? c.decode([String: String].self, forKey: .words)),
             share: Self.filled(.own, try? c.decode([String: String].self, forKey: .share)),
-            engine: (try? c.decode(String.self, forKey: .engine)) ?? OwnServer.address,
             places: (try? c.decode([OutsidePlace].self, forKey: .places)) ?? [],
             isRightToLeft: (try? c.decode(Bool.self, forKey: .isRightToLeft)) ?? false
         )
@@ -175,6 +167,15 @@ nonisolated struct OutsideStore: @unchecked Sendable {
     /// (all boards in one value, as the first builds had them: two widgets that wrote at once lost one)
     private static let oldBoards = "outside.boards.v1"
     private var boardKeys: [String] { defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix(Key.board) } }
+    /// Stops explicitly requested by a departure widget. Discover them without sharing a server address.
+    var widgetStops: [OutsideStop] {
+        guard isOpen else { return [] }
+        return boardKeys.compactMap { key in
+            let uic = String(key.dropFirst(Key.board.count))
+            return OutsideStop.isNumber(uic) ? OutsideStop(uic: uic, name: "") : nil
+        }
+    }
+
     func board(of uic: String) -> KeptBoard? {
         read(Key.board + uic)
     }

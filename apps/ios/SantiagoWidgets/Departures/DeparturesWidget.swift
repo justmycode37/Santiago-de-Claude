@@ -92,7 +92,7 @@ struct DeparturesTimeline: AppIntentTimelineProvider {
         if context
             .isPreview { return sample(.now) } // (the gallery; a widget that is placed never shows made-up trains)
         guard OutsideStore.shared.isOpen else { return locked }
-        let board: KeptBoard? = if let stop = stop(settings) { await board(of: stop, error: error) } else { nil }
+        let board: KeptBoard? = if let stop = stop(settings) { board(of: stop, error: error) } else { nil }
         return entry(settings, board, OutsideStore.shared.state, moment(error))
     }
 
@@ -109,7 +109,7 @@ struct DeparturesTimeline: AppIntentTimelineProvider {
                 policy: .after(.now.addingTimeInterval(6 * 3600))
             )
         }
-        let made = await board(of: stop, error: error).pictures(phone: .now, error: error)
+        let made = board(of: stop, error: error).pictures(phone: .now, error: error)
         // (more of them only while they are few: an extension has 30 MB)
         let turns = made.board.turns(
             between: made.pictures.map(\.now),
@@ -121,16 +121,13 @@ struct DeparturesTimeline: AppIntentTimelineProvider {
         return Timeline(entries: all.map { entry(settings, made.board, state, $0) }, policy: .after(made.ask))
     }
 
-    /// The stop's board now. Several widgets of one stop share an ask of the last half a minute.
-    private func board(of stop: OutsideStop, error: Double) async -> KeptBoard {
-        let store = OutsideStore.shared, now = Date.now.addingTimeInterval(error), kept = store.board(of: stop.uic)
-        if let kept, kept.fails == 0, let at = kept.at, abs(now.timeIntervalSince(at)) < 30 { return kept }
-        let board = (kept ?? KeptBoard(tried: now)).after(
-            await OutsideBoard.load(stop, engine: store.state.engine),
-            now: .now.addingTimeInterval(error)
-        )
-        store.keep(board, of: stop.uic)
-        return board
+    /// A configured stop registers an empty board until the app can supply its first snapshot.
+    private func board(of stop: OutsideStop, error: Double) -> KeptBoard {
+        let store = OutsideStore.shared
+        if let board = store.board(of: stop.uic) { return board }
+        let pending = KeptBoard(tried: Date.now.addingTimeInterval(error), fails: 1)
+        store.keep(pending, of: stop.uic)
+        return pending
     }
 }
 

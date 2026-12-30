@@ -4,8 +4,7 @@ Santiago uses SwiftUI and MapLibre with swisstopo maps. The shared Rust engine r
 
 Open `Santiago.xcodeproj` in Xcode 26 and run the **Santiago** scheme (iOS 26 or later). The project is generated from
 `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`xcodegen` in this folder); source folders are
-synced, so new files in `Santiago/` need no project change. Run `scripts/build-engine.sh` before building a release.
-Debug builds warn when [the engine](docs/engine.md) is missing.
+synced, so new files in `Santiago/` need no project change. Run `scripts/build-engine.sh` before resolving the Xcode project. The app and both extensions require [the Rust library](docs/engine.md) in every configuration.
 
 | Folder | What it is |
 |---|---|

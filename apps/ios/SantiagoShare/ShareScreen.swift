@@ -30,7 +30,7 @@ final class ShareModel {
         shared = s
         guard let p = SharedPlace(s) else { phase = .nothing; return }
         if let at = p.at {
-            guard at.inSwitzerland else { phase = .abroad; return }
+            guard p.inside else { phase = .abroad; return }
             let spot = String(format: "%.4f, %.4f", at.lat, at.lon)
             phase = .place(title: p.name ?? spot, detail: p.name == nil ? nil : spot, isSearch: false)
         } else {
