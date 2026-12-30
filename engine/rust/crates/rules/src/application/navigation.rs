@@ -17,6 +17,7 @@ const PAGES: [Page; 3] = [Page::Now, Page::Map, Page::Explore];
 enum Screen {
     #[default]
     Other,
+    Options, Saved, Language, Privacy, Addons, Fares, Ar,
     Results,
     Details,
     Follow,
@@ -49,7 +50,7 @@ impl Screen {
         matches!(self, Follow | MapOnly)
     }
     fn over_map(self) -> bool {
-        matches!(self, Time | Station)
+        matches!(self, Time | Station | Ar)
     }
     fn needs_colours(self) -> bool {
         matches!(self, Results | Details | Board | Service | Nearby | Now | Onboard | Follow)
@@ -207,7 +208,7 @@ impl Transition {
                             }
                         }
                         Service => effects.push("clearService"),
-                        Addon | Community | Outing => {
+                        Addon | Community | Outing | Fares => {
                             if old == Community {
                                 effects.push("saveCommunity");
                             }

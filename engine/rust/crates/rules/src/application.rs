@@ -4,6 +4,7 @@
 //! the boundary. A snapshot belongs to one window, never to the process.
 mod history;
 mod navigation;
+mod position;
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -14,6 +15,8 @@ pub(super) enum Question {
     Transition(navigation::Transition),
     History(history::Request),
     Arrival(history::Arrival),
+    Location(position::Demand),
+    Observation(position::Observation),
 }
 
 impl Question {
@@ -22,6 +25,8 @@ impl Question {
             Self::Transition(t) => t.run(),
             Self::History(h) => h.plan(),
             Self::Arrival(h) => h.arrive(),
+            Self::Location(demand) => demand.plan(),
+            Self::Observation(fix) => fix.accept(),
         }
     }
 }

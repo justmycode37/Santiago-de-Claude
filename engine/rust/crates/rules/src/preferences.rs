@@ -242,6 +242,9 @@ pub fn startup_policy() -> Value {
         "paces":PACES,
         "sessions":super::transport::startup_sessions(),
         "indoorRetentionMs":super::indoor::RETENTION_MS,
+        "positionFreshMs":120_000, "positionWaitMs":5_000, "positionChainMs":2_000,
+        "roughPositionM":500, "replanDistanceM":100, "keepPlanDistanceM":1000,
+        "settleMs":30_000, "settleM":30, "rideFixM":15, "rideFixS":10, "coarseFixM":500, "coarseFixS":60,
     })
 }
 

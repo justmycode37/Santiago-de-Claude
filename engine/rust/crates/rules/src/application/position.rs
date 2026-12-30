@@ -1,0 +1,152 @@
+//! Sensor subscription is a resource owned by the application. Native hosts
+//! advertise available consumers and apply the resulting platform settings.
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+#[derive(Clone, Copy, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+enum Tracking {
+    #[default]
+    Off,
+    Coarse,
+    Ride,
+    Precise,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Demand {
+    tracking: Tracking,
+    needs: Vec<String>,
+    foreground: bool,
+    settled: bool,
+    // A host with one sheet covering the map supplies its visible screen.
+    screen: Option<String>,
+    ready: bool,
+    locating: bool,
+    measuring: bool,
+    picking: bool,
+    category: bool,
+    locked: bool,
+    facing: bool,
+    has_fix: bool,
+    offscreen: bool,
+    covered: bool,
+    camera_sensor: bool,
+}
+
+impl Demand {
+    pub(super) fn plan(self) -> Value {
+        use Tracking::*;
+        let has = |name: &str| self.needs.iter().any(|s| s == name);
+        let screen = self.screen.as_deref();
+        let camera = has("camera") || matches!(screen, Some("station" | "ar"));
+        let recording = has("record");
+        let resting = has("recordAtRest");
+        let tracking = self.tracking;
+        let background = tracking != Off || recording || resting;
+        let tracking_now = tracking == Precise || self.locating;
+        let active = self.measuring || matches!(screen, Some("nearby" | "onboard")) || camera;
+        let available = match screen {
+            Some(
+                "settings" | "addons" | "language" | "privacy" | "onboarding" | "options" | "explore" | "saved"
+                | "fares",
+            ) => false,
+            Some("search" | "start") => self.category,
+            _ => true,
+        };
+        let enabled = if self.foreground {
+            tracking_now || screen.is_none() || self.ready && (self.picking || self.measuring || available)
+        } else {
+            background
+        };
+        let visible = !self.covered && (!self.offscreen || self.locked || self.facing);
+        let compass = enabled
+            && self.foreground
+            && if camera { !self.camera_sensor } else { has("compass") || self.has_fix && visible };
+        let precise = active
+            || has("map")
+            || has("way")
+            || has("measure")
+            || self.locked
+            || self.picking
+            || self.category
+            || screen == Some("now")
+            || (screen.is_some() && !self.offscreen && !self.covered);
+        let (accuracy, spacing, filter) = match tracking {
+            _ if !enabled => ("best", None, None),
+            Ride => ("tenMetres", Some("ride"), None),
+            _ if recording || tracking_now => ("best", None, None),
+            Coarse if !resting => ("hundredMetres", Some("coarse"), None),
+            _ if !self.foreground => ("hundredMetres", None, None),
+            _ if !self.settled || precise => ("best", None, None),
+            _ if has("vehicle") => ("tenMetres", None, None),
+            _ => ("hundredMetres", None, Some(25)),
+        };
+        let mode = if !enabled {
+            "off"
+        } else if tracking_now || active {
+            "fast"
+        } else if accuracy == "best" {
+            "auto"
+        } else {
+            "balanced"
+        };
+        json!({"runs":enabled,"mode":mode,"background":background,"compass":compass,"accuracy":accuracy,"spacing":spacing,"filterM":filter})
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Observation {
+    gap_ms: f64,
+    old_accuracy: f64,
+    accuracy: f64,
+    distance: f64,
+}
+
+impl Observation {
+    pub(super) fn accept(self) -> Value {
+        let coarser = self.accuracy > self.old_accuracy * 2. + 30.;
+        let follows = (self.gap_ms > 0. || self.gap_ms == 0. && self.accuracy < self.old_accuracy)
+            && (self.gap_ms >= 12_000. || !coarser);
+        let display =
+            follows && (!coarser || self.gap_ms >= 90_000. || self.distance > self.accuracy + self.old_accuracy);
+        json!({"follows":follows,"display":display})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn plan(q: Value) -> Value {
+        serde_json::from_value::<Demand>(q).unwrap().plan()
+    }
+    #[test]
+    fn no_background_gps_without_live_consumer() {
+        assert_eq!(plan(json!({"needs":["map","compass"]}))["runs"], false);
+        let ride = plan(json!({"tracking":"ride","needs":["record","compass"]}));
+        assert_eq!(ride["spacing"], "ride");
+        assert_eq!(ride["compass"], false);
+        assert_eq!(ride["background"], true);
+        assert_eq!(plan(json!({"tracking":"coarse","needs":["recordAtRest"]}))["spacing"], Value::Null);
+    }
+    #[test]
+    fn foreground_demand_prioritizes_a_pending_request() {
+        let mut q = json!({"foreground":true,"screen":"settings","ready":true,"settled":true});
+        assert_eq!(plan(q.clone())["mode"], "off");
+        q["locating"] = json!(true);
+        assert_eq!(plan(q)["mode"], "fast");
+        assert_eq!(
+            plan(json!({"foreground":true,"screen":"map","ready":true,"settled":true,"offscreen":true}))["mode"],
+            "balanced"
+        );
+    }
+    #[test]
+    fn coarse_samples_can_reach_the_tracker_without_moving_the_marker() {
+        let fix = |gap_ms, distance| Observation { gap_ms, old_accuracy: 5., accuracy: 100., distance }.accept();
+        assert_eq!(fix(11999., 500.)["follows"], false);
+        assert_eq!(fix(12000., 50.), json!({"follows":true,"display":false}));
+        assert_eq!(fix(12000., 106.)["display"], true);
+    }
+}

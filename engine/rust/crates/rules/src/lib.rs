@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 mod application;
+mod architecture;
 mod board;
 mod boarding;
 mod explore;
@@ -55,6 +56,7 @@ mod web;
 #[serde(rename_all = "kebab-case")]
 enum Question {
     Application(Box<application::Question>),
+    Architecture(Box<architecture::Question>),
     Board(board::Question),
     Boarding(boarding::Question),
     Explore(explore::Question),
@@ -108,6 +110,7 @@ pub fn answer_bytes(question: &[u8]) -> Vec<u8> {
 pub fn answer(question: &str) -> String {
     let said = match serde_json::from_str(question) {
         Ok(Question::Application(q)) => Ok(q.answer()),
+        Ok(Question::Architecture(q)) => Ok(q.answer()),
         Ok(Question::Board(q)) => Ok(q.answer()),
         Ok(Question::Boarding(q)) => Ok(json(q.next())),
         Ok(Question::Explore(q)) => Ok(json(q.choose())),

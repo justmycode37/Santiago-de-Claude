@@ -1,5 +1,6 @@
 // Pure Geolocation state, GPS filtering, and permission recovery (MapLibre-free).
 // location.ts attaches map markers, accuracy halo, and heading beam on top once MapLibre loads.
+import { STARTUP } from '../startup-policy.ts';
 import { showToast } from '../toast.ts';
 import { YOU_MS, journey } from './state.ts';
 import { SLOTS } from '../extensions/slots.ts';
@@ -40,9 +41,9 @@ const filter = new GpsFilter(),
   fixListeners = new Set<FixListener>();
 export let userLngLat: LngLat | null = null,
   userAccuracy = 0;
-const FRESH_MS = 90000,
-  WAIT_MS = 5000,
-  CHAIN_MS = 2000;
+const FRESH_MS = STARTUP.positionFreshMs,
+  WAIT_MS: number = STARTUP.positionWaitMs,
+  CHAIN_MS = STARTUP.positionChainMs;
 let hooks: GeoMapHooks | null = null,
   geoCoreStarted = false;
 
