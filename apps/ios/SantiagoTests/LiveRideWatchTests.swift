@@ -153,16 +153,16 @@ final class LiveRideWatchTests: XCTestCase {
 
     func testAnAcceptedOfferIsPlannedAfreshAndTakenOnce() throws {
         var m = town(), w = RideWatch()
-        let onward = onward(arrives: dep + 900)
-        _ = ride(&m, &w, to: 45, found: [other()], journey: onward)
+        let way = onward(arrives: dep + 900)
+        _ = ride(&m, &w, to: 45, found: [other()], journey: way)
         let now = dep + 90, o = try XCTUnwrap(w.take(now: now))
         XCTAssertNil(w.offer)
         XCTAssertNil(w.take(now: now))
         let fresh = try XCTUnwrap(w.refresh(o, now: now))
         XCTAssertNil(w.refresh(o, now: now))
-        XCTAssertNil(w.planned(o.proposal, onward, on: m.f, now: now), "an earlier answer")
-        XCTAssertEqual(w.planned(fresh, onward, on: m.f, now: now), true)
-        XCTAssertNil(w.planned(fresh, onward, on: m.f, now: now))
+        XCTAssertNil(w.planned(o.proposal, way, on: m.f, now: now), "an earlier answer")
+        XCTAssertEqual(w.planned(fresh, way, on: m.f, now: now), true)
+        XCTAssertNil(w.planned(fresh, way, on: m.f, now: now))
     }
 
     func testTheFixesFromBeforeTheTripDoNotCount() {

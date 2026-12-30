@@ -10,6 +10,7 @@ The three apps share a Rust query engine and application rules. Native apps link
 | [Incoming links](../engine/rust/crates/rules/src/incoming.rs) and [identity](../engine/rust/crates/rules/src/identity.rs) | Parsed actions, canonical station and platform keys, labels and sectors | URL handoff, permission prompts and translated strings |
 | [Planning](../engine/rust/crates/rules/src/plan_flow.rs) | Request construction, retry, restore, pagination, cancellation, response reconciliation and loss of file permissions | User selections, source evidence, opaque cursors, cancellation handles, storage and rendering |
 | [Live journeys](../engine/rust/crates/rules/src/live.rs) | Due legs, retry delays, reminder intervals, stale notices and which changes to announce | Clock samples, connection state, timers, trip objects and localized speech |
+| [Following](../engine/rust/crates/rules/src/tracking/follow.rs), [walk rerouting](../engine/rust/crates/rules/src/guidance.rs) and [other vehicles](../engine/rust/crates/rules/src/ride/watch.rs) | Fix history that matters (last place on the way, or off it), when to look around, reroute or plan on, retry delays, which reply still counts, offers and when they lapse, the vehicle that replaces a planned one | Fixes in order, facts of the trips and journeys, the opaque state, local queries, storage of the trip itself, wording |
 | [Query session](../engine/rust/crates/client/src/session.rs) | Release activation, private file restrictions, search stages, live data freshness, estimates and memory pressure | Timers, cancellation, file IO and resource limits |
 | [Journey](../engine/rust/crates/rules/src/journey.rs) and [station changes](../engine/rust/crates/rules/src/ways/transfer.rs) | Plan answers, row warnings, countdowns, next stop, platform replacement, path selection and access evidence | Protobuf rows, selected graph revision, map drawing, translations and screen reader output |
 | [Board](../engine/rust/crates/rules/src/board.rs) and [formation](../engine/rust/crates/rules/src/formation.rs) | Departure order, cancellation memory, refresh timing, six-row pages, expiry, coach placement, doors and transfer ranking | Board and formation transport, train and platform drawing, widgets |
@@ -25,6 +26,18 @@ The three apps share a Rust query engine and application rules. Native apps link
 | [Outdoor trips](../engine/rust/crates/rules/src/trails.rs) and [Explore](../engine/rust/crates/rules/src/explore.rs) | Profiles, network construction, lift availability, travel times, grade limits, graph search, opening hours, holiday uncertainty, daylight and visit ranking | Area data, local GPX reading, location and map overlays |
 
 The [Rust registry](../engine/rust/crates/rules/src/lib.rs), [transport policy](../engine/rust/crates/rules/src/transport.rs) and [preferences](../engine/rust/crates/rules/src/preferences.rs) supply names, local-only method lists, deadlines and defaults. Run `node tools/shared.mts` to regenerate the clients. `npm run check` fails on stale output.
+
+### Following on another platform
+
+A host keeps two opaque states per journey followed, the follower's and the ride watch's, and drops both with the journey.
+
+1. Send each fix, or none, to `tracking.follow`. Draw its view and carry out its effects. `walk.budget` asks for a walk. Return the reply as `answer` with its ID, whatever came of it. An `anchor` means the walk is to be drawn.
+2. Send the same fixes to `ride.watch` as `observe`, with the rides planned and the trips last found. `look` asks for the vehicles in a box, which `ride.pick` narrows down to the trips to read. `plan` asks for the way on from a trip. `replace` puts that trip in place of a planned ride.
+3. Return `looked` and `planned` with the ID given. Show an offer only while `offer` names it.
+4. When it is accepted send `take`. `switch` installs the journey offered. Otherwise ask what must be asked, send `refresh`, plan again and return that as `planned`. Then `switch` installs it and `rejected` says that it no longer helps.
+5. Send `dismiss`, `replan`, `routing`, `clock`, `cancel` or `suspend` when that happens. A host that stops its lookups without an answer must send `suspend`.
+
+All of these queries, and what is asked again after a failure, stay on the device.
 
 ### Crossing the boundary
 
