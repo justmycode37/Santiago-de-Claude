@@ -10,6 +10,8 @@ nonisolated struct TransitPin: Encodable, Equatable, Sendable {
     var name = "", spoken = ""
     /// Of shared/map-glyphs.json.
     var glyph = ""
+    /// Words for what it is, the last one in the app's language: a name that only says that gives way to others.
+    var kinds: [String] = []
     var selected = false, movable = false
     /// So many events are there.
     var count = 0
@@ -113,6 +115,7 @@ final class TransitLayer: MapLayer {
         surface?.engine.transit("search", search.mapPins.map { r in
             var pin = TransitPin(r.id, r.coordinate.pair, name: r.title)
             (pin.glyph, pin.selected) = (PlaceGlyph.name(ofSymbol: r.icon.symbol), r.id == open)
+            pin.kinds = r.category.map { [$0, OwnName.kind(word: $0).shown] } ?? []
             return pin
         })
         surface?.host.marksChanged()
@@ -123,6 +126,7 @@ final class TransitLayer: MapLayer {
         surface?.engine.transit("places", places.shown.map { p in
             var pin = TransitPin(p.id, p.coordinate.pair, name: p.title)
             (pin.glyph, pin.selected) = (p.category.glyph, p.id == open)
+            pin.kinds = [p.category.label, OwnName.kind(word: p.category.label).shown]
             return pin
         })
         surface?.engine.transit("events", events.venues.map { v in
@@ -148,7 +152,7 @@ final class TransitLayer: MapLayer {
     // MARK: What is under a finger
 
     func hits(at point: CGPoint) -> [MapHit<String>] {
-        guard let mark = surface?.mark(at: point), let rank = mark.rank else { return [] }
+        guard let mark = surface?.mark(at: point), let rank = self.rank(of: mark) else { return [] }
         known[mark.key] = mark
         return [MapHit(
             rank: rank,
@@ -162,6 +166,21 @@ final class TransitLayer: MapLayer {
         let all = surface?.engineMarks() ?? []
         known = Dictionary(all.map { ($0.key, $0) }) { a, _ in a }
         return all
+    }
+
+    /// What a tap on it means next to others; nil: it cannot be tapped.
+    private func rank(of mark: MapMark) -> MapTapRank? {
+        mark.kind == .endpoint ? end(at: mark).map { _ in .pin } : mark.rank
+    }
+    /// The place of the trip a pin stands for. (Beside a followed journey the planner may have another trip's by now.)
+    private func end(at mark: MapMark) -> AppPlace? {
+        let place = switch mark.id {
+        case "start": app.journeys.plannedFrom
+        case "end": app.journeys.plannedTo
+        default: nil as AppPlace?
+        }
+        guard let place, GuidanceMath.distance(place.coordinate, mark.coordinate) < 25 else { return nil }
+        return place
     }
 
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {
@@ -184,7 +203,10 @@ final class TransitLayer: MapLayer {
         case .event:
             if let v = events.venues.first(where: { $0.id == mark.id }) { app.open(.event(v.first.id)) }
         case .zoom: surface?.host.nearer(coordinate)
-        case .endpoint, .change: break
+        case .endpoint:
+            guard let p = end(at: mark) else { return }
+            if p.kind == .stop { open(p) } else { app.open(.place(p)) }
+        case .change: break
         }
     }
 
@@ -196,12 +218,13 @@ final class TransitLayer: MapLayer {
             // (a ride's first stop and its board are two of one key)
             var key = m.key
             while now[key] != nil { key += "+" }
-            guard let said = said(m) else { return nil }
+            guard !m.spoken.isEmpty else { return nil }
+            let isTappable = self.rank(of: m) != nil
             let e = elements[key] ?? SpokenMark(accessibilityContainer: container)
-            (e.mark, e.host, e.accessibilityLabel) = (m, surface?.host, said)
-            e.accessibilityTraits = m.rank == nil ? .staticText : .button
+            (e.mark, e.host, e.accessibilityLabel) = (m, surface?.host, m.spoken)
+            e.accessibilityTraits = isTappable ? .button : .staticText
             e.activate = { [weak self] in
-                guard let self, let surface, m.rank != nil else { return false }
+                guard let self, let surface, isTappable else { return false }
                 known[m.key] = m
                 surface.host.activated(m.key, of: surface, at: m.coordinate)
                 return true
@@ -211,12 +234,6 @@ final class TransitLayer: MapLayer {
         }
         elements = now
         return all
-    }
-    private func said(_ m: MapMark) -> String? {
-        guard m.kind == .stop, !m.platform.isEmpty,
-              let mode = Int(m.id).flatMap({ stops?.pack?.stop(uic: $0) })?.mode
-        else { return m.spoken.isEmpty ? nil : m.spoken }
-        return "\(m.name), \(mode.noun) \(m.platform)"
     }
 
     private final class SpokenMark: UIAccessibilityElement {
@@ -277,7 +294,7 @@ nonisolated struct MapMark: Decodable, Equatable, Sendable {
     private static func box(_ r: [Double]) -> CGRect {
         CGRect(x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1])
     }
-    /// What a tap on it means next to others; nil: it cannot be tapped.
+    /// What a tap on it means next to others; nil: by itself it cannot be tapped.
     var rank: MapTapRank? {
         switch kind {
         case .stop, .call, .zoom: .stop

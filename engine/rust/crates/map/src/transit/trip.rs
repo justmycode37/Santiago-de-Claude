@@ -244,6 +244,10 @@ impl<'de> Deserialize<'de> for Told {
     }
 }
 impl Told {
+    /// One vehicle's way, and not a journey.
+    pub(super) fn is_trip(&self) -> bool {
+        matches!(self, Self::Whole(Whole { trip: Some(_), .. }))
+    }
     /// The legs of the map, and what of them the host may override is left as it is.
     pub(super) fn legs(self) -> Vec<Leg> {
         let mut legs = match self {
