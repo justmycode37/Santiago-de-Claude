@@ -1,5 +1,9 @@
 #if DEBUG
     import CoreLocation
+    import UIKit
+    #if canImport(KanteEngine)
+        import KanteEngine
+    #endif
 
     /// The map's scenes for `scripts/dev.sh shot` (App/DebugScene.swift).
     enum MapScenes {
@@ -7,6 +11,18 @@
         private static let zurich = CLLocationCoordinate2D(latitude: 47.3770, longitude: 8.5405)
 
         static let all: [String: DebugScene.Run] = [
+            // the map's engine alone (docs/map-engine.md): map-engine, or map-engine:dark
+            "map-engine": { _, style in
+                #if canImport(KanteEngine)
+                    let bern = KanteMapView(lon: 7.4474, lat: 46.948, zoom: 14, bearing: 0, pitch: 0)
+                    let map = MapEngineView(style: (style == "dark" ? MapStyle.dark : .light).json, look: bern)
+                    let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+                    guard let window = scene?.windows.first else { return }
+                    map.frame = window.bounds
+                    map.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                    window.addSubview(map)
+                #endif
+            },
             // map-bern, or map-bern:lat,lon,zoom[,pitch,heading]
             "map-bern": { app, at in
                 app.detent = .peek

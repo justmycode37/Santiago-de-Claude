@@ -19,6 +19,7 @@ kante-ways = { path = "crates/ways" }
 kante-walk = { path = "crates/walk" }
 kante-link = { path = "crates/link" }
 kante-line = { path = "crates/line" }
+kante-map = { path = "crates/map" }
 kante-search = { path = "crates/search" }
 kante-elevation = { path = "crates/elevation" }
 kante-rt = { path = "crates/rt" }
@@ -48,6 +49,11 @@ ureq = "3"
 # The engine is built once per release on the host that runs it (deploy/deploy.sh) and then answers every request:
 # one codegen unit and whole-program LTO let the optimizer inline across crates (raptor, walk, link, search), for a
 # faster engine at the price of a slower build. Line tables stay in (debug = 1) for profiling.
+# wgpu 31.0.1 ends the app in the iPhone's simulator as it opens the graphics chip (gfx-rs/wgpu#11504). Mended in this commit of
+# its own; to be taken out with the next release that has it (31.0.2).
+[patch.crates-io]
+wgpu = { git = "https://github.com/gfx-rs/wgpu", rev = "041e89aec1b949a283e8568d9f0b9d20d3a7e82e" }
+
 [profile.release]
 opt-level = 3
 debug = 1
@@ -64,3 +70,11 @@ panic = "abort"
 
 [profile.dev]
 opt-level = 1
+
+# The map for the website (crates/map), loaded before the first picture: small, but its inner loops are to be fast.
+[profile.map]
+inherits = "release"
+opt-level = "s"
+debug = false
+strip = true
+panic = "abort"

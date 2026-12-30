@@ -1,4 +1,9 @@
 module KanteEngine {
   header "kante_engine.h"
+  header "kante_map.h"
+  // (what the map's engine calls: a static library cannot say it itself)
+  link framework "CoreGraphics"
+  link framework "Metal"
+  link framework "QuartzCore"
   export *
 }

@@ -79,6 +79,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     sourceSets.main.assets.srcDir generatedAssets.get().asFile
+    // The styles of the ground, for the map's engine alone (map/MapEngineActivity.kt).
+    sourceSets.debug.assets.srcDir '../../ios/Santiago/Resources/Data/Map'
     packaging {
         // Keep native libraries compressed for direct APK distribution.
         jniLibs.useLegacyPackaging = true
