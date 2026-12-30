@@ -80,7 +80,10 @@ class MapEngineView(
             val (w, h) = width / density to height / density
             if (map == 0L) {
                 map = MapEngineLibrary.open(surface, w, h, density, style, look.numbers())
-                if (map == 0L) { post { onFailure() }; return@wait }
+                if (map == 0L) {
+                    post { onFailure() }
+                    return@wait
+                }
                 MapEngineLibrary.calm(map, isCalm)
                 pending.forEach { (channel, json) -> MapEngineLibrary.update(map, channel, json.encodeToByteArray()) }
                 pending.clear()

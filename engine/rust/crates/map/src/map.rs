@@ -135,6 +135,8 @@ pub struct Map {
     names: Names,
     /// When the signs were last chosen, for which camera, and whether something has changed since.
     chosen: Option<(f64, Camera)>,
+    /// Names are on their way in or out.
+    fades: bool,
     signs_changed: bool,
     quads: Vec<Quad>,
     asks: Vec<Ask>,
@@ -200,6 +202,7 @@ impl Map {
             reserved: vec![],
             names: Names::default(),
             chosen: None,
+            fades: false,
             signs_changed: false,
             quads: vec![],
             asks: vec![],
@@ -865,9 +868,9 @@ impl Map {
         let wanted: Vec<Range> = self.letters.wanted.iter().cloned().collect();
         wanted.into_iter().for_each(|r| self.need(Need::Letters(r)));
         self.quads.clear();
-        let fades = self.names.draw(eye, &self.sprite, self.ratio, self.now, &mut self.quads);
+        self.fades = self.names.draw(eye, &self.sprite, self.ratio, self.now, &mut self.quads);
         // (chosen for a camera that has moved on: once more when it is due)
-        fades || self.signs_changed || self.chosen.is_none_or(|(_, c)| c != *camera)
+        self.fades || self.signs_changed || self.chosen.is_none_or(|(_, c)| c != *camera)
     }
 
     fn forget_old(&mut self) {
@@ -889,6 +892,7 @@ impl Map {
             && self.jobs.is_empty()
             && self.built.is_empty()
             && !self.signs_changed
+            && !self.fades
             && !self.stale
             && self.tiles.values().all(|s| matches!(s, Slot::Here(_)))
     }
