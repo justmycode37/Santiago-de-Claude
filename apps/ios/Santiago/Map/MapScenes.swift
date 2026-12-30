@@ -1,6 +1,9 @@
 #if DEBUG
     import CoreLocation
     import UIKit
+    #if canImport(KanteEngine)
+        import KanteEngine
+    #endif
 
     /// The map's scenes for `scripts/dev.sh shot` (App/DebugScene.swift).
     enum MapScenes {

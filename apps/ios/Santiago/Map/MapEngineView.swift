@@ -46,13 +46,13 @@
         override func layoutSubviews() {
             super.layoutSubviews()
             guard bounds.width > 0, bounds.height > 0, window != nil, !hasFailed else { return }
-            let ratio = traitCollection.displayScale, layer = layer as! CAMetalLayer
-            layer.contentsScale = ratio
+            let ratio = traitCollection.displayScale, surface = layer as! CAMetalLayer
+            surface.contentsScale = ratio
             if let map {
                 kante_map_resize(map, bounds.width, bounds.height, ratio)
             } else {
                 map = kante_map_new(
-                    Unmanaged.passUnretained(layer).toOpaque(),
+                    Unmanaged.passUnretained(surface).toOpaque(),
                     bounds.width,
                     bounds.height,
                     ratio,
@@ -63,7 +63,7 @@
                 kante_map_calm(map, UIAccessibility.isReduceMotionEnabled)
             }
             // (now, not with the next frame: until then the old picture would be stretched)
-            frame(at: CACurrentMediaTime())
+            step(to: CACurrentMediaTime())
         }
 
         override func didMoveToWindow() {
@@ -74,7 +74,7 @@
                 return
             }
             // (weak: a link keeps its target)
-            let l = CADisplayLink(target: Beat { [weak self] in self?.frame(at: $0) }, selector: #selector(Beat.fire))
+            let l = CADisplayLink(target: Beat { [weak self] in self?.step(to: $0) }, selector: #selector(Beat.fire))
             l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
             l.add(to: .main, forMode: .common)
             link = l
