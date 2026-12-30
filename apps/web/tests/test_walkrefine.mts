@@ -8,6 +8,7 @@ import { foregroundPlan } from '../src/plan-flow.ts';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import type { KanteFloorChange } from '../src/engine.ts';
 import {
+  LiveState,
   QuayPrecision,
   Stairs,
   coord,
@@ -1418,7 +1419,8 @@ await testAsync(
       page.refresh = async () => {
         asked++;
         if (down) throw new Error('down');
-        const trips = [{ tripId: 't2', serviceDate: '2026-11-23', calls: calls(late) }];
+        const liveInfo = { state: LiveState.PREDICTED },
+          trips = [{ tripId: 't2', serviceDate: '2026-11-23', calls: calls(late), liveInfo }];
         return create(RefreshResponseSchema, { trips, realtime: true });
       };
       eq([await poll(-20), LE.liveStale(Tms(-20))], [1, null], 'riding, on time');

@@ -1,8 +1,11 @@
-import type { Position, StopCall } from './kante-api.ts';
+import { LiveState, type LiveInfo, type Position, type StopCall } from './kante-api.ts';
 import type * as LiveWire from './live-wire.ts';
 
 export const liveArr = (c: StopCall | null | undefined) => (c ? (c.arr ?? c.dep ?? null) : null);
 export const liveDep = (c: StopCall | null | undefined) => (c ? (c.dep ?? c.arr ?? null) : null);
+export const isLive = (info: LiveInfo | null | undefined) =>
+  !!info && (info.state === LiveState.OBSERVED || info.state === LiveState.PREDICTED);
+export const isLiveTrip = (trip: { liveInfo?: LiveInfo | null }) => isLive(trip.liveInfo);
 /** The position of a trip, and its calls, as the shared rules take them. `stops`: which of a ride's stops has that number. */
 export const enginePosition = (p: Position): LiveWire.Position => ({
   state: p.state,

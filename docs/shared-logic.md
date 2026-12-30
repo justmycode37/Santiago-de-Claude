@@ -36,7 +36,20 @@ A host keeps two opaque states per journey followed, the follower's and the ride
 2. Send the same fixes to `ride.watch` as `observe`, with the rides planned and the trips last found. `look` asks for the vehicles in a box, which `ride.pick` narrows down to the trips to read. `plan` asks for the way on from a trip. `replace` puts that trip in place of a planned ride.
 3. Return `looked` and `planned` with the ID given. Show an offer only while `offer` names it.
 4. When it is accepted send `take`. `switch` installs the journey offered. Otherwise ask what must be asked, send `refresh`, plan again and return that as `planned`. Then `switch` installs it and `rejected` says that it no longer helps.
-5. Send `dismiss`, `replan`, `routing`, `clock`, `cancel` or `suspend` when that happens. A host that stops its lookups without an answer must send `suspend`.
+5. Tell the ride watch what happens to it:
+
+   | Event | When |
+   | --- | --- |
+   | `dismiss` | The offer is declined. That vehicle is left alone for the rest of the trip. |
+   | `replan` | The trip goes on by another journey to the same place. What was declined stays so. |
+   | `cancel` | Another way is being planned, so a plan under way must not come on top of it. |
+   | `routing` | The settings plans are made with changed. Offers and failures from before no longer count. |
+   | `clock` | The app's clock was put right. Fixes and offers judged by the old one no longer count. |
+   | `suspend` | Lookups stop without an answer, as the app goes out of sight or its service ends. An offer already accepted goes on. |
+
+6. On `routing` and `clock`, also drop the walk being asked for and the `reroute` state. On `clock`, start the follower's state anew with `restore`, which carries over the rides known, and move the moments the host keeps by the same amount.
+
+`observe` is `active` only while the follower's view says `watch`. That needs `startsElsewhere`: whether the start was picked instead of being where the traveller is.
 
 All of these queries, and what is asked again after a failure, stay on the device.
 

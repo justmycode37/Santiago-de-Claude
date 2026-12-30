@@ -24,7 +24,7 @@ import {
   type JourneyStep,
 } from './journey-steps.ts';
 export { stopKms };
-import { isLiveTrip, rideTrip } from './live-engine.ts';
+import { rideTrip } from './live-engine.ts';
 import { vehShowsTrip } from './live-vehicles.ts';
 import { MODE_NAME } from './sheet.ts';
 import { goToStep } from './pill.ts';
@@ -52,7 +52,7 @@ import { SETTINGS } from '../settings.ts';
 import { viasOf } from '../shared-journey.ts';
 import { applyWalk, resetWalk, walkInput, type WalkDecision } from './walk-reroute.ts';
 import { KANTE_LIVE } from '../live.ts';
-import { enginePosition, passings } from '../live-position.ts';
+import { enginePosition, isLiveTrip, passings } from '../live-position.ts';
 import * as LiveWire from '../live-wire.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 import { engineNow, nowMs, toNow } from '../now.ts';
