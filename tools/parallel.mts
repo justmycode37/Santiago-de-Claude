@@ -35,6 +35,7 @@ const jobs: Job[] =
           args: [path.join(ROOT, 'node_modules/typescript/bin/tsc'), '-p', p],
         })),
         { name: 'the copies of the shared data', args: ['tools/shared.mts', '--check'] },
+        { name: 'handwritten Rust boundary', args: ['tools/check-rust-boundary.mts'] },
         { name: 'where the files are', args: ['tools/check-layout.mts'] },
       ]
     : what === 'test'
