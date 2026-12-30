@@ -1,6 +1,6 @@
 //! The map: what it needs, what it has, and what of it is drawn in a frame. It knows neither the network nor the clock
 //! nor threads: the host brings files and time, and runs its jobs where it likes.
-use crate::build::{make, Built, Run, Sign, SignKind, What};
+use crate::build::{make, Built, House, Run, Sign, SignKind, What};
 use crate::camera::{Camera, TileId};
 use crate::gpu::{Aerial, Cell, Draw, Frame, Gpu, Ground, Picture, Tile, TileMesh, CELL};
 use crate::land::{self, Eye, Heights, Land, Shade};
@@ -48,14 +48,15 @@ enum Need {
     Letters(Range),
 }
 
-enum Slot {
+pub(crate) enum Slot {
     /// The files so far, one for each source.
     Loading(Vec<Option<Option<Vec<u8>>>>),
     Building,
     Here(Box<Ready>),
 }
 
-struct Ready {
+pub(crate) struct Ready {
+    houses: Vec<House>,
     mesh: Option<TileMesh>,
     runs: Vec<Run>,
     signs: Vec<Sign>,
@@ -78,7 +79,7 @@ impl Job {
     }
 }
 
-type Tiles = FxHashMap<TileId, Slot>;
+pub(crate) type Tiles = FxHashMap<TileId, Slot>;
 /// When each was last seen. (`None`: there is none, and there will be none.)
 type Photos = FxHashMap<TileId, (u64, Option<wgpu::BindGroup>)>;
 
@@ -470,7 +471,7 @@ impl Map {
         }
         let mesh = (!built.indices.is_empty()).then(|| self.gpu.mesh(&built.vertices, &built.indices));
         let kinds = built.sign_kinds.into_iter().map(Arc::new).collect();
-        let ready = Ready { mesh, runs: built.runs, signs: built.signs, kinds, used: self.frame };
+        let ready = Ready { houses: built.houses, mesh, runs: built.runs, signs: built.signs, kinds, used: self.frame };
         self.tiles.insert(id, Slot::Here(Box::new(ready)));
         self.signs_changed = true;
     }
@@ -586,6 +587,7 @@ impl Map {
         self.scene.below.clear();
         self.scene.quads.clear();
         self.scene.taken.clear();
+        self.scene.names.clear();
         for &[lon, lat, l, t, r, b] in &self.obstacles {
             if let Some((at, _)) = eye.spot(crate::mercator(lon, lat)) {
                 self.scene.taken.push([at.x + l, at.y + t, at.x + r, at.y + b]);
@@ -601,6 +603,7 @@ impl Map {
                 ratio: self.ratio,
                 now: self.now,
                 dark: self.style.ground[1] < 0.5,
+                tiles: &self.tiles,
                 scene: &mut self.scene,
                 letters: &mut self.letters,
             };
@@ -912,6 +915,22 @@ fn shown(tiles: &Tiles, wanted: &[TileId]) -> Vec<(TileId, TileId)> {
         }
     }
     out
+}
+
+/// Whether a house stands at a place; `None`: the tile there has not come yet. A style without houses has none.
+pub(crate) fn is_house(tiles: &Tiles, p: DVec2) -> Option<bool> {
+    let deepest = tiles.keys().map(|t| t.z).max()?;
+    let side = f64::from(deepest).exp2();
+    let at = (p * side).max(DVec2::ZERO).as_uvec2();
+    let mut t = TileId { z: deepest, x: at.x, y: at.y };
+    loop {
+        if let Some(Slot::Here(r)) = tiles.get(&t) {
+            let (low, side) = t.square();
+            let spot = ((p - low) / side * f64::from(EXTENT)).as_vec2().into();
+            return Some(r.houses.iter().any(|h| h.holds(spot)));
+        }
+        t = t.parent()?;
+    }
 }
 
 /// The same of a cell of the land, which can be a part of the deepest tile there is.

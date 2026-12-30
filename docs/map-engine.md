@@ -66,7 +66,7 @@ Android and the web's introduction leave it off: what is drawn over the ground t
 
 What the app puts on the map is a `Layer` ([`layers.rs`](../engine/rust/crates/map/src/layers.rs)). It gets its data as JSON through `update(channel, json)`, draws with a `Frame` and answers `hit(channel, x, y)`. A channel is the layer's name, with a part after a point if it likes: `transit.route`. Layers outlive a change of style, and hosts keep the last of each channel for when the graphics chip was lost.
 
-In a frame, `frame.see(place)` is where a place is on the screen (none behind a hill), `frame.height(place)` its metres over the camera's plane, and `frame.eye` a copy of what knows both. `frame.reserve` keeps the map's names off a spot.
+In a frame, `frame.see(place)` is where a place is on the screen (none behind a hill), `frame.height(place)` its metres over the camera's plane, and `frame.eye` a copy of what knows both. `frame.reserve` keeps the map's names off a spot. `frame.reserve_name` does so for a name, and `frame.names()` gives those of the layers before to the next one. `frame.is_house(place)` says whether something is under a building.
 
 These channels are the engine's own:
 
