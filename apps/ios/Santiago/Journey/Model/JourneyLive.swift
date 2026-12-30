@@ -247,35 +247,11 @@ nonisolated extension JourneyTimeline {
 
     // MARK: The vias' stays
 
-    private func rodePast(_ i: Int, _ p: StepPlace?) -> Bool {
-        guard let p, p.i > i, steps.indices.contains(p.i) else { return false }
-        return steps[(i + 1) ..< p.i].contains { $0.kind == .ride } || (steps[p.i].kind == .ride && movedOff(
-            p.i,
-            kmIn: p.kmIn
-        ))
-    }
-
-    /// Whether a via (the first, or the one of number `n`) and its stay are behind the traveller, and since when they are there; nil where the
-    /// journey does not go through it.
     func viaNow(_ n: Int? = nil, place p: StepPlace?, here: CLLocationCoordinate2D? = nil,
                 now: Double) -> (behind: Bool, since: Double?)?
     {
-        guard let via = via.flatMap({ $0.numbered(n ?? $0.number) }), let v = spot(via.number) else { return nil }
-        let a = viaArrival(via.number, place: p, now: now)
-        let by = a.flatMap { a in a.ends ? steps[a.i] : a.i > 0 ? steps[a.i - 1] : nil },
-            at = a.flatMap { $0.t < now ? $0.t : nil }
-        if let at, now >= at + Double(via.stayS) { return (true, at) }
-        let st = steps[v.i]
-        if v.walk == nil, let k = v.stop, k > 0, k < rides[st.ride!].stops.count - 1 {
-            guard let p else { return (false, at) }
-            return (p.i > v.i || (p.i == v.i && !(stopKms(v.i)[k] > p.kmIn + 0.03)), at)
-        }
-        let on = v.walk == .to ? v.i + 1 : v.walk != nil || v.stop == 0 ? v.i : v.i + 1
-        let well = via.place.station != nil ? 300.0 : 100
-        let left = here.flatMap { h in by?.got.map { GuidanceMath.distance(h, $0.coordinate) >= well } } ?? false
-        let past = at != nil && p != nil && p!.i >= on && steps.indices.contains(on) && steps[on]
-            .kind != .ride && (p!.i > on || left)
-        return (rodePast(on - 1, p) || past, at)
+        guard let n = n ?? via?.number, let spot = visit(n, place: p, here: here, now: now) else { return nil }
+        return (spot.behind, spot.since)
     }
 
     /// Where the traveller is, from the part of the journey (`Journey.parts`) they are on.
@@ -305,9 +281,9 @@ nonisolated extension JourneyTimeline {
     /// begun; nil once all are behind. (One the journey does not go through any more is still to come.)
     func viaAhead(place p: StepPlace?, here: CLLocationCoordinate2D? = nil, now: Double) -> JourneyVia? {
         for var v in via?.all ?? [] {
-            let s = viaNow(v.number, place: p, here: here, now: now)
+            let s = visit(v.number, place: p, here: here, now: now)
             if s?.behind == true { continue }
-            if let at = s?.since { v.stayS = Int(max(0, Double(v.stayS) - (now - at))) }
+            if let s { v.stayS = Int(s.remaining) }
             return v
         }
         return nil

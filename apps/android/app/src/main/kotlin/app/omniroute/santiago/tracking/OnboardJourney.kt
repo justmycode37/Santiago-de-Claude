@@ -1,6 +1,6 @@
 package app.omniroute.santiago.tracking
 
-import app.omniroute.santiago.kante.decodePath
+import app.omniroute.santiago.journeys.along
 import app.omniroute.santiago.transfers.encodePath
 import kante.v1.Journey
 import kante.v1.PlanResponse
@@ -52,23 +52,6 @@ internal object OnboardJourney {
                 .clearPathAt()
                 .clearStraightHops()
         if (line.size >= 2) rebased.setBearing(Geo.bearingDeg(line[0].ll(), line[1].ll()).toFloat())
-        if (trip.path.isNotEmpty() && trip.pathAtCount == trip.callsCount) {
-            val path = runCatching { decodePath(trip.path) }.getOrNull().orEmpty()
-            val at = trip.pathAtList.subList(from, to + 1)
-            val first = at.first()
-            val last = at.last()
-            if (
-                first in path.indices &&
-                    last in path.indices &&
-                    last > first &&
-                    at.zipWithNext().all { (a, b) -> a <= b }
-            ) {
-                rebased
-                    .setPath(encodePath(path.subList(first, last + 1)))
-                    .addAllPathAt(at.map { it - first })
-                    .addAllStraightHops(trip.straightHopsList.filter { it in from until to }.map { it - from })
-            }
-        }
-        return rebased
+        return rebased.along(trip, calls.first(), calls.last())
     }
 }

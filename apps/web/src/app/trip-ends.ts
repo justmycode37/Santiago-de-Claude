@@ -45,7 +45,7 @@ import {
   type JourneyOrigin,
   type JourneyVia,
 } from './state.ts';
-import { viaHost } from './via-host.ts';
+import { viaVisit } from './via-host.ts';
 import { MAX_VIAS, chainVias, sameEnds, sharedQuery, viasKept, viasOf, type SharedJourney } from '../shared-journey.ts';
 import { LAYERS } from '../layers.ts';
 import { followLayer, planLayer, viaDropped } from './journey-nav.ts';
@@ -451,7 +451,10 @@ export function syncViaPins() {
     ends = [searchState.tripStart, journey.dest],
     steps = journey.conn && !journey.conn.viaLeftOut ? journey.steps : [];
   viaMarkers.forEach((m, i) =>
-    setMarker(m, vias[i] && !viaHost(steps, vias[i]) && !ends.some((e) => sameEnds(e, vias[i])) ? vias[i] : null),
+    setMarker(
+      m,
+      vias[i] && !viaVisit(steps, vias[i])?.host && !ends.some((e) => sameEnds(e, vias[i])) ? vias[i] : null,
+    ),
   );
 }
 /** A via picked in the field or on the map: in place of the one in the field, or after those there are (`more`: after them anyway). */

@@ -13,6 +13,7 @@ pub fn application_schema() -> Value {
     schema["feed"] = vehicle_feed::schema();
     schema["live"] = live::schema();
     schema["join"] = join::schema();
+    schema["timeline"] = timeline::schema();
     schema
 }
 
@@ -56,6 +57,7 @@ mod sign_match;
 mod ski_day;
 mod slope;
 mod station_steps;
+mod timeline;
 mod tracking;
 mod trails;
 pub mod transport;
@@ -107,6 +109,7 @@ enum Question {
     SkiDay(ski_day::Question),
     Slope(slope::Question),
     StationSteps(station_steps::Question),
+    Timeline(timeline::Question),
     Tracking(tracking::Question),
     Trails(trails::Question),
     VehicleFeed(vehicle_feed::Question),
@@ -163,6 +166,7 @@ pub fn answer(question: &str) -> String {
         Ok(Question::SkiDay(q)) => Ok(q.answer()),
         Ok(Question::Slope(q)) => Ok(q.answer()),
         Ok(Question::StationSteps(q)) => Ok(q.answer()),
+        Ok(Question::Timeline(q)) => Ok(q.answer()),
         Ok(Question::Tracking(q)) => Ok(q.answer()),
         Ok(Question::Trails(q)) => Ok(q.answer()),
         Ok(Question::VehicleFeed(q)) => Ok(q.answer()),

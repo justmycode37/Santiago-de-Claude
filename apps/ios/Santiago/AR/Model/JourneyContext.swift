@@ -11,27 +11,24 @@ nonisolated extension ARGuidanceContext {
         var lastWalkDoor: Kante_V1_Coord?
         // the way of the walk since the last ride
         var way: [Point] = []
-        for leg in journey.legs {
-            switch leg.kind {
-            case .ride(let r)?:
-                lastWalkEnd = nil
-                lastWalkDoor = nil
-                defer { way = [] }
-                if r.stayOnBoard, var prev = rides.popLast() {
-                    prev.stopsBetween += [prev.alightStopName] + r.intermediate.map(Self.stopName)
-                    prev.calls += Self.calls(r)
-                    prev.alightStopName = Self.stopName(r.to)
-                    prev.alightStopID = r.to.quay.stationID.nilIfEmpty
-                    prev.alightLatitude = r.to.quay.pos.coordinate.latitude
-                    prev.alightLongitude = r.to.quay.pos.coordinate.longitude
-                    prev.arrival = r.to.hasArr ? Date(kante: r.to.arr) : prev.arrival
-                    rides.append(prev)
-                } else {
-                    var ride = Self.ride(r)
-                    ride.approach = way
-                    rides.append(ride)
+        for part in Journey(journey).parts {
+            switch part {
+            case .ride(let group):
+                (lastWalkEnd, lastWalkDoor) = (nil, nil)
+                var ride = Self.ride(group.legs[0])
+                ride.approach = way
+                for r in group.legs.dropFirst() {
+                    ride.stopsBetween += [ride.alightStopName] + r.intermediate.map(Self.stopName)
+                    ride.calls += Self.calls(r)
+                    ride.alightStopName = Self.stopName(r.to)
+                    ride.alightStopID = r.to.quay.stationID.nilIfEmpty
+                    ride.alightLatitude = r.to.quay.pos.coordinate.latitude
+                    ride.alightLongitude = r.to.quay.pos.coordinate.longitude
+                    ride.arrival = r.to.hasArr ? Date(kante: r.to.arr) : ride.arrival
                 }
-            case .walk(let w)?:
+                rides.append(ride)
+                way = []
+            case .walk(let w):
                 lastWalkEnd = w.to
                 // (a straight line where no way was found is no way)
                 way = w.approximate ? [] : Polyline.decode(w.geometry).map { Point(
@@ -39,8 +36,6 @@ nonisolated extension ARGuidanceContext {
                     longitude: $0.longitude
                 ) }
                 lastWalkDoor = w.hasDoor && !w.door.pos.isZero ? w.door.pos : nil
-            case nil:
-                break
             }
         }
         let upcoming = rides.filter { r in r.arrival.map { $0 > now } ?? true }

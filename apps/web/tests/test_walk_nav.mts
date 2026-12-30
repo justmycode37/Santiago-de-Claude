@@ -1655,7 +1655,16 @@ await testAsync(
 
     // Via place (TO_VIA / FROM_VIA), viaSpareOf, liveParts & replan
     const pv = [
-      { type: 'ride', s: { line: {}, legs: [], stops: [call('st:a'), call('st:b')] }, t0: T, t1: T + 20 * MIN },
+      {
+        type: 'ride',
+        s: { line: {}, legs: [], stops: [call('st:a'), call('st:b')] },
+        t0: T,
+        t1: T + 20 * MIN,
+        path: [at(0, -1000), at(0, 0)],
+        stops: [at(0, -1000), at(0, 0)],
+        stopIdx: [0, 1],
+        pathIdx: [0, 1],
+      },
       {
         type: 'walk',
         via: 'to',
@@ -1744,7 +1753,7 @@ await testAsync(
     JS.applyLiveTimes(tv);
     eq([tv[2].t0, tv[2].t1, tv[3].time], [T + 55 * MIN, T + 60 * MIN, T + 60 * MIN]);
 
-    const r1 = { from: { dep: T / 1000 }, to: { arr: T / 1000 + 1200 }, legs: [] };
+    const r1 = { from: { dep: T / 1000 }, to: { arr: T / 1000 + 1200 }, line: { name: 'S2' }, legs: [], stops: [] };
     const r2 = {
       from: { dep: T / 1000 + 62 * 60, quay: { stationName: 'Zytglogge' } },
       to: { arr: T / 1000 + 90 * 60 },
@@ -1752,8 +1761,9 @@ await testAsync(
       legs: [],
       stops: [],
     };
+    const undrawn = { path: [], stops: [], stopIdx: [], pathIdx: [] };
     const on = [
-      { type: 'ride', s: r1, path: [] },
+      { type: 'ride', s: r1, ...undrawn },
       { type: 'walk', via: 'to', from: r1, walkS: 300, min: 5 },
       {
         type: 'walk',
@@ -1764,7 +1774,7 @@ await testAsync(
         t1: T + 60 * MIN,
         engineWalks: [{ arr: T / 1000 + 3600 }],
       },
-      { type: 'ride', s: r2, path: [] },
+      { type: 'ride', s: r2, ...undrawn },
       { type: 'arrive' },
     ] as Record<string, unknown>[];
     on[2].nextRide = on[3];
@@ -1836,18 +1846,19 @@ await testAsync(
 
     // Boarded right at via place (ride, walk:to, ride) & missedRide
     S.journey.via = { ...PIN_VIA, stayS: 300 };
-    const a1 = { from: { dep: T / 1000 }, to: { arr: T / 1000 + 600 }, legs: [] };
+    const a1 = { from: { dep: T / 1000 }, to: { arr: T / 1000 + 600 }, line: { name: 'S2' }, legs: [], stops: [] };
     const a2 = {
       from: { dep: T / 1000 + 1200, quay: { stationName: 'Bahnhof' } },
       to: { arr: T / 1000 + 2400 },
       line: { name: 'S1' },
       legs: [] as object[],
+      stops: [],
       live: [],
     };
     const direct = [
-      { type: 'ride', s: a1, path: [] },
+      { type: 'ride', s: a1, ...undrawn },
       { type: 'walk', via: 'to', from: a1, walkS: 120, min: 2 },
-      { type: 'ride', s: a2, path: [] },
+      { type: 'ride', s: a2, ...undrawn },
       { type: 'arrive' },
     ] as Record<string, unknown>[];
     JS.applyLiveTimes(direct);
@@ -1895,7 +1906,7 @@ await testAsync(
     Object.assign(S.journey, {
       dest: { title: 'Kunsthaus', lngLat: PIN },
       steps: pv.map((st) =>
-        st.type === 'ride' ? { ...st, path: [] } : st.via === 'to' ? { ...st, lines: [[at(0, -250), at(0, 0)]] } : st,
+        st.type === 'ride' ? { ...st, ...undrawn } : st.via === 'to' ? { ...st, lines: [[at(0, -250), at(0, 0)]] } : st,
       ),
     });
     S.searchState.tripStart = S.tracking.track = null;

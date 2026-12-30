@@ -5,10 +5,13 @@ import Foundation
 nonisolated extension JourneyPlanning {
     /// The ride `leg` of `trip`, boarded at the call `seq` instead; as it is where the trip does not have it so.
     static func ride(_ leg: Kante_V1_RideLeg, of trip: Kante_V1_Trip, from seq: UInt32) -> Kante_V1_RideLeg {
-        let calls = trip.calls
-        guard seq != leg.from.seq, let a = calls.firstIndex(where: { $0.seq == seq }),
-              let z = calls.firstIndex(where: { $0.seq == leg.to.seq }), z > a else { return leg }
-        let own = Array(calls[a ... z]), line = own.filter { $0.quay.hasPos }.map(\.quay.pos.coordinate)
+        let way = Polyline.decode(trip.path)
+        guard seq != leg.from.seq, let cut = TimelineWire.cut(.init(
+            calls: trip.calls.map(\.seq), from: seq, pathAt: trip.pathAt.map(Int.init), points: way.count,
+            straightHops: trip.straightHops.map(Int.init), to: leg.to.seq
+        )) else { return leg }
+        let own = Array(trip.calls[cut.first ... cut.last]),
+            line = own.filter { $0.quay.hasPos }.map(\.quay.pos.coordinate)
         var out = leg
         out.from = own[0]
         out.intermediate = Array(own.dropFirst().dropLast())
@@ -17,13 +20,10 @@ nonisolated extension JourneyPlanning {
         out.path = ""
         out.pathAt = []
         out.straightHops = []
-        if trip.pathAt.count == calls.count, trip.pathAt[z] > trip.pathAt[a] {
-            let way = Polyline.decode(trip.path), lo = trip.pathAt[a], hi = trip.pathAt[z]
-            if Int(hi) < way.count, trip.pathAt[a ... z].allSatisfy({ $0 >= lo && $0 <= hi }) {
-                out.path = Polyline.encode(Array(way[Int(lo) ... Int(hi)]))
-                out.pathAt = trip.pathAt[a ... z].map { $0 - lo }
-                out.straightHops = trip.straightHops.filter { $0 >= a && $0 < z }.map { $0 - UInt32(a) }
-            }
+        if let track = cut.track {
+            out.path = Polyline.encode(Array(way[track.first ... track.last]))
+            out.pathAt = track.pathAt.map(UInt32.init)
+            out.straightHops = track.straightHops.map(UInt32.init)
         }
         if line.count > 1 { out.bearing = Float(bearing(line[0], line[1]).rounded()) }
         return out

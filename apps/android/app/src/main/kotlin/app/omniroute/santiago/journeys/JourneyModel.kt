@@ -15,7 +15,6 @@ import kante.v1.RideLeg
 import kante.v1.SaidChange
 import kante.v1.StopCall
 import kante.v1.Walk
-import kante.v1.WalkKind
 import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
@@ -162,7 +161,9 @@ internal sealed interface Part {
     data class Ride(
         override val index: Int,
         val legs: List<RideLeg>,
-        val via: Stopover? = null,
+        val vias: List<Stopover> = emptyList(),
+        val transferStay: Double = 0.0,
+        val stops: List<StopCall> = legs.displayCalls(),
         val change: SaidChange? = null,
     ) : Part {
         val first
@@ -177,81 +178,11 @@ internal sealed interface Part {
         val cancelled
             get() = legs.any { it.cancelled }
 
-        /**
-         * One stop at the join (of a cancelled train all its stops: it leaves each of them out), with its arrival on
-         * one service and departure on the next.
-         */
-        fun intermediate(): List<StopCall> = buildList {
-            legs.forEachIndexed { i, leg ->
-                if (i > 0) {
-                    val end = legs[i - 1].to
-                    val stop = leg.from.toBuilder().clearArr().clearAimedArr()
-                    if (end.hasArr()) stop.setArr(end.arr)
-                    if (end.hasAimedArr()) stop.setAimedArr(end.aimedArr)
-                    if (!stop.skipped || cancelled) add(stop.build())
-                }
-                for (stop in leg.intermediateList) if (!stop.skipped || cancelled) add(stop)
-            }
-        }
-    }
-}
+        val via
+            get() = vias.firstOrNull()
 
-internal fun Journey.parts(): List<Part> =
-    withVias(
-        buildList {
-            var i = 0
-            var changes = -1
-            val said = saidChanges()
-            while (i < legsCount) {
-                val index = i
-                val leg = getLegs(i++)
-                if (leg.hasRide()) {
-                    val rides = mutableListOf(leg.ride)
-                    while (i < legsCount && getLegs(i).hasRide() && getLegs(i).ride.stayOnBoard) {
-                        rides.add(getLegs(i++).ride)
-                    }
-                    add(Part.Ride(index, rides, change = said.getOrNull(changes++)))
-                } else if (leg.hasWalk()) {
-                    val w = leg.walk
-                    if (
-                        w.kind != WalkKind.WALK_KIND_TRANSFER ||
-                            w.distanceM > 0 ||
-                            w.durationS > 0 ||
-                            w.stepsCount > 0 ||
-                            w.directionsUnavailable
-                    ) {
-                        val heldWalk = held.legsList.getOrNull(index)?.walk
-                        add(Part.Foot(index, w, hasHeld() && heldWalk?.durationS != w.durationS))
-                    }
-                }
-            }
-        },
-    )
-
-/** Notes on the rides where the trip goes through what it was asked to, one after the other. */
-private fun Journey.withVias(parts: List<Part>): List<Part> {
-    if (viaCount == 0) return parts
-    val out = parts.toMutableList()
-    var from = 0
-    for (v in viaList) {
-        val station = v.place.id
-        fun StopCall.isThere() = station.startsWith("st:") && !skipped && quay.stationId == station
-        for (i in from..out.lastIndex) {
-            val ride = out[i] as? Part.Ride ?: continue
-            val walks = out.drop(i + 1).takeWhile { it is Part.Foot }
-            val next = out.getOrNull(i + 1 + walks.size) as? Part.Ride
-            val isAtEnd =
-                ride.to.isThere() ||
-                    next?.from?.isThere() == true ||
-                    walks.any { (it as Part.Foot).walk.kind == WalkKind.WALK_KIND_TO_VIA }
-            val passing = if (isAtEnd) null else ride.intermediate().find { it.isThere() } ?: continue
-            val stop = passing ?: ride.to.takeIf { it.isThere() } ?: next?.from?.takeIf { it.isThere() }
-            out[i] = ride.copy(via = Stopover(stop?.quay?.stationName ?: v.place.name, v.stayS, passing))
-            from = i + 1
-            break
-        }
+        fun intermediate(): List<StopCall> = stops.drop(1).dropLast(1)
     }
-    return out
 }
 
 /** A train that is split on the way: the part to be in goes to [destination]. */
@@ -306,31 +237,4 @@ internal data class Transfer(
 
     val key
         get() = walks.firstOrNull()?.index ?: after.index
-}
-
-internal fun transfers(parts: List<Part>): List<Transfer> = buildList {
-    var previous: Part.Ride? = null
-    val walks = mutableListOf<Part.Foot>()
-    for (part in parts) {
-        when (part) {
-            is Part.Foot -> if (previous != null) walks.add(part)
-            is Part.Ride -> {
-                val last = previous
-                val arr = last?.to?.arrival
-                val dep = part.from.departure
-                if (last != null && arr != null && dep != null) {
-                    val stay =
-                        part.change?.stayS?.takeIf { it > 0 } ?: last.via?.takeIf { it.passing == null }?.stayS ?: 0
-                    val gap = dep - arr - stay
-                    val measured = part.change?.takeIf { it.hasStationWalk() }?.stationWalk
-                    val duration =
-                        if (measured != null && walks.none { it.measuredHere }) measured.durationS
-                        else walks.sumOf { it.walk.durationS }
-                    add(Transfer(last, part, gap, gap - duration, walks.toList(), stay))
-                }
-                previous = part
-                walks.clear()
-            }
-        }
-    }
 }

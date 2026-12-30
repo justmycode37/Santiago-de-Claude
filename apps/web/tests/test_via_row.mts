@@ -115,7 +115,7 @@ const S: { journey: Record<string, unknown> } = await loadMod('state.ts');
 const JS: { buildSteps(c: object, title: string): object[] } = await loadMod('journey-steps.ts');
 const SH: { openStops: Set<unknown> } = await loadMod('sheet.ts');
 const SC: { renderSheet(): void } = await loadMod('sheet-content.ts');
-const V: { sameStation(a: End, b: End): boolean; placeNames(p: End[]): string[] } = await loadMod('via-host.ts');
+const V: { placeNames(p: End[]): string[] } = await loadMod('via-host.ts');
 
 const T = Math.floor(Date.now() / 60000) * 60 + 1800;
 const quay = (id: string, p: LngLat, name: string, label = '', station = id) =>
@@ -372,7 +372,7 @@ test('its main stop, the forecourt and the trams beside it; no other stop, no to
     ['Lugano', 'Lugano, Stazione'],
     ['Zürich Stadelhofen', 'Zürich, Bahnhof Stadelhofen'],
   ])
-    eq(V.sameStation(p(a), p(b, 200)), true, `${a} / ${b}`);
+    deepEq(V.placeNames([p(a), p(b, 200)]), [a], `${a} / ${b}`);
   for (const [a, b, m] of [
     ['Zürich HB', 'Zürich, Löwenplatz', 100],
     ['Bern', 'Bern, Bärenplatz', 250],
@@ -380,8 +380,8 @@ test('its main stop, the forecourt and the trams beside it; no other stop, no to
     ['Zürich HB', 'Zürich Stadelhofen', 100],
     ['Basel SBB', 'Basel Bad Bf', 100],
   ] as const)
-    eq(V.sameStation(p(a), p(b, m)), false, `${a} / ${b}`);
-  eq(V.sameStation(p('Olten'), p('Olten', 100, '')), false, 'the town');
+    deepEq(V.placeNames([p(a), p(b, m)]), [a, b], `${a} / ${b}`);
+  eq(V.placeNames([p('Olten'), p('Olten', 100, '')]).length, 2, 'the town');
   deepEq(V.placeNames([p('Thun'), p('Zürich HB'), p('Zürich, Bahnhofquai/HB', 150)]), ['Thun', 'Zürich HB']);
   deepEq(V.placeNames([p('Thun'), p('Zürich HB'), p('Thun')]), ['Thun', 'Zürich HB', 'Thun']);
 });

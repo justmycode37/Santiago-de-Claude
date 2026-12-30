@@ -31,7 +31,6 @@ export const rememberWhen = (on: () => boolean | undefined) => {
 };
 export const isOn = () => enabled() === true;
 export const nextId = (now: number) => `${now.toString(36)}${(seq++ % 1296).toString(36).padStart(2, '0')}`;
-export const wordsOf = (s: string) => normalized<string[]>({ words: s });
 export function placeRule<T>(question: object): T | null {
   try {
     return rulesNow()?.<T | null>('place-store', question) ?? null;

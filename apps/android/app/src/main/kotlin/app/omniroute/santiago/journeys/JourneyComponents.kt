@@ -805,7 +805,7 @@ internal fun PartChain(
                         large = false,
                         showIcon = showChainModeIcon(part.first.line, label),
                     )
-                    part.via?.let { via ->
+                    part.vias.forEach { via ->
                         Icon(KIcons.Right, contentDescription = null, modifier = Modifier.size(12.dp), tint = kj.ink3)
                         val spoken = tr("Via") + " " + via.name
                         Text(
