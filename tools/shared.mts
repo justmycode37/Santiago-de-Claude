@@ -1,6 +1,6 @@
 // The data the apps share is kept once; the copies an app needs in a form of its own are written from it here:
 // node tools/shared.mts (after changing any of `from`), or --check: fails if a copy is not what its source makes. See docs/development.md.
-import { renderWorkflow } from './workflow-bindings.mts';
+import { renderWorkflow, workflows } from './workflow-bindings.mts';
 import { renderApplication, renderModels } from './application-bindings.mts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -220,23 +220,6 @@ function renderStartup() {
   }
   return [ts, [...swift, '}'], [...kt, '}']].map((lines) => header + lines.join('\n') + '\n');
 }
-
-const workflows = [
-  ['planner', 'plan-flow', 'Plan'],
-  ['join', 'join', 'Join'],
-  ['live', 'live', 'Live'],
-  ['identity', 'identity', 'Identity'],
-  ['feed', 'vehicle-feed', 'Feed'],
-].map(([schema, rule, name]) => ({
-  schema,
-  rule,
-  namespace: name + 'Wire',
-  files: [
-    'apps/web/src/' + name.toLowerCase() + '-wire.ts',
-    'apps/ios/Santiago/Kante/' + name + 'Wire.swift',
-    'apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/' + name + 'Wire.kt',
-  ],
-}));
 
 const COPIES: Copy[] = [
   {

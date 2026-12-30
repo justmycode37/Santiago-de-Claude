@@ -77,6 +77,8 @@ jobs:
           workspaces: engine/rust
       - name: Tests
         run: cargo test --workspace --locked
+      - name: Generated workflow contracts
+        run: cargo test -p kante-rules --features bindings --locked
       - name: Clippy
         run: cargo clippy --workspace --locked
       # (what the camera saw is matched inside every app, and so are the small rules, also where the engine itself does not run)

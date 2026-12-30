@@ -80,9 +80,9 @@ internal object JoinWire {
         fun write(): JSONObject = JSONObject()
             .put("at", at)
             .put("dep", dep)
-            .put("mine", JSONArray(mine.map { it }))
+            .put("mine", JSONArray(mine))
             .put("now", now)
-            .put("theirs", JSONArray(theirs.map { it }))
+            .put("theirs", JSONArray(theirs))
             .put("until", until)
     }
     data class Leg(

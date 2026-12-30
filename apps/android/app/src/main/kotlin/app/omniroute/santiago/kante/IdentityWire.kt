@@ -45,9 +45,9 @@ internal object IdentityWire {
     fun model(input: String): Model? = Rules.ask(RuleName.IDENTITY, JSONObject().put("model", input))?.let { Model.read(it as JSONObject) }
     fun platform(input: String): Platform? = Rules.ask(RuleName.IDENTITY, JSONObject().put("platform", input))?.let { Platform.read(it as JSONObject) }
     fun quay(input: Pair<String, String>): Quay? = Rules.ask(RuleName.IDENTITY, JSONObject().put("quay", JSONArray(input.toList())))?.let { Quay.read(it as JSONObject) }
-    fun refs(input: List<String>): List<String>? = Rules.ask(RuleName.IDENTITY, JSONObject().put("refs", JSONArray(input.map { it })))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> a.get(i) as String } } }
+    fun refs(input: List<String>): List<String>? = Rules.ask(RuleName.IDENTITY, JSONObject().put("refs", JSONArray(input)))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> a.get(i) as String } } }
     fun same(input: Pair<String, String>): Boolean? = Rules.ask(RuleName.IDENTITY, JSONObject().put("same", JSONArray(input.toList())))?.let { it as Boolean }
     fun stationIds(input: String): List<String>? = Rules.ask(RuleName.IDENTITY, JSONObject().put("stationIds", input))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> a.get(i) as String } } }
     fun ticket(input: String): String? = Rules.ask(RuleName.IDENTITY, JSONObject().put("ticket", input))?.let { it as String }
-    fun uic(input: List<String>): String? = Rules.ask(RuleName.IDENTITY, JSONObject().put("uic", JSONArray(input.map { it })))?.let { it as String }
+    fun uic(input: List<String>): String? = Rules.ask(RuleName.IDENTITY, JSONObject().put("uic", JSONArray(input)))?.let { it as String }
 }

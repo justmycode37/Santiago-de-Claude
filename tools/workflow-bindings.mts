@@ -1,5 +1,22 @@
-// Generate the planner transport directly from the Rust request and reply schemas.
+// Generate workflow clients directly from the Rust request and reply schemas.
 // Fail on shapes the codecs cannot express. Optional values retain their wire nullability.
+export const workflows = [
+  ['planner', 'plan-flow', 'Plan'],
+  ['join', 'join', 'Join'],
+  ['live', 'live', 'Live'],
+  ['identity', 'identity', 'Identity'],
+  ['feed', 'vehicle-feed', 'Feed'],
+].map(([schema, rule, name]) => ({
+  schema,
+  rule,
+  namespace: name + 'Wire',
+  files: [
+    'apps/web/src/' + name.toLowerCase() + '-wire.ts',
+    'apps/ios/Santiago/Kante/' + name + 'Wire.swift',
+    'apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/' + name + 'Wire.kt',
+  ],
+}));
+
 type Schema = {
   title?: string;
   type?: string | string[];
@@ -34,6 +51,8 @@ function type(s: Schema, h: Host): string {
   if (name) return name;
   if (s.items) {
     const t = type(s.items, h);
+    if ((s.minItems != null || s.maxItems != null) && !(s.minItems === 2 && s.maxItems === 2))
+      throw new Error('Unsupported fixed length or bounded collection ' + JSON.stringify(s));
     if (s.minItems === 2 && s.maxItems === 2)
       return h === 'kt'
         ? 'Pair<' + t + ', ' + t + '>'
@@ -79,6 +98,7 @@ function kotlinCodec(s: Schema, v: string, encode: boolean, defs: Record<string,
       kotlinCodec(inner, 'it', encode, defs) +
       ' }'
     );
+  if (s.items && encode && s.items.type === 'string') return 'JSONArray(' + v + ')';
   if (s.items)
     return encode
       ? 'JSONArray(' + v + '.map { ' + kotlinCodec(s.items, 'it', true, defs) + ' })'
@@ -169,7 +189,7 @@ function model(name: string, s: Schema, h: Host, defs: Record<string, Schema>, o
     );
   return `data class ${name}(\n        ${params.join(',\n        ')}\n    ) {\n        ${methods.join('\n        ')}\n    }`;
 }
-export function renderWorkflow(b: Bundle, rule = 'plan-flow', namespace = 'PlanWire') {
+export function renderWorkflow(b: Bundle, rule: string, namespace: string) {
   const inputs = new Set<string>();
   const defs: Record<string, Schema> = {};
   const outputs = new Set<string>();

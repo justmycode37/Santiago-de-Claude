@@ -1,6 +1,7 @@
 // Handwritten JSON adapters may shrink. New questions belong in the generated clients.
 // Run with --shrink after deleting adapters to lower their per-file limits.
 import assert from 'node:assert/strict';
+import { workflows } from './workflow-bindings.mts';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,16 +17,9 @@ const swift = 'apps/ios/Santiago/Kante/';
 // These exact outputs are rebuilt and byte-checked by tools/shared.mts. A source
 // comment, directory name or naming convention alone cannot exempt a new file.
 const generated = new Set([
-  web + 'plan-wire.ts',
-  web + 'join-wire.ts',
-  web + 'live-wire.ts',
-  web + 'feed-wire.ts',
-  web + 'identity-wire.ts',
-  ...[swift, kotlin].flatMap((dir) =>
-    ['FeedWire', 'IdentityWire', 'LiveWire', 'JoinWire', 'PlanWire', 'AppWire', 'RuleName'].map(
-      (n) => dir + n + (dir === swift ? '.swift' : '.kt'),
-    ),
-  ),
+  ...workflows.flatMap((w) => w.files),
+  swift + 'AppWire.swift', swift + 'RuleName.swift',
+  kotlin + 'AppWire.kt', kotlin + 'RuleName.kt',
 ]);
 function production(file: string) {
   return (
@@ -213,7 +207,10 @@ function check() {
     );
     process.exitCode = 1;
   } else if (process.argv[2] === '--shrink') fs.writeFileSync(manifest, text);
-  else if (text !== before) console.log('Lower the remaining caps with node tools/check-rust-boundary.mts --shrink');
+  else if (text !== before) {
+    console.error('Lower the remaining caps with node tools/check-rust-boundary.mts --shrink');
+    process.exitCode = 1;
+  }
 }
 
 // Exercise the same scanner and TypeScript compiler as the check. Keep test
