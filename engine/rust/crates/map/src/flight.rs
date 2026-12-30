@@ -182,4 +182,47 @@ mod tests {
         to.covered = [0., 0., 0., 420.];
         assert_eq!(way(&from, &to, How::Reveals, 6., false), Way::Glides(REVEAL));
     }
+
+    /// A phone with a search bar, buttons at its end and a sheet half up.
+    fn phone(lon: f64, lat: f64, zoom: f64) -> Camera {
+        Camera { size: DVec2::new(360., 800.), covered: [32., 140., 84., 360.], ..at(lon, lat, zoom) }
+    }
+
+    #[test]
+    fn what_changes_nothing_on_the_ground_glides_however_much_it_is() {
+        let from = phone(7.4474, 46.948, 6.);
+        let suits = |to: &Camera| way(&from, to, How::Suits, 6., false);
+        assert_eq!(suits(&Camera { zoom: 18., ..from }), Way::Glides(SHORT));
+        assert_eq!(suits(&Camera { bearing: 135., ..from }), Way::Glides(SHORT));
+        assert_eq!(suits(&Camera { pitch: 45., ..from }), Way::Glides(SHORT));
+        assert_eq!(suits(&Camera { covered: [32., 140., 84., 480.], ..from }), Way::Glides(SHORT));
+        assert_eq!(suits(&Camera { bearing: 360., ..from }), Way::Stays);
+        let near = phone(7.4474, 46.948, 18.);
+        assert_eq!(way(&near, &from, How::Suits, 6., false), Way::Glides(SHORT));
+    }
+
+    #[test]
+    fn across_town_it_flies_the_longer_the_further_and_to_another_town_it_jumps() {
+        let from = phone(7.4474, 46.948, 16.);
+        let suits = |from: &Camera, lon, lat, zoom| way(from, &phone(lon, lat, zoom), How::Suits, 6., false);
+        assert_eq!(suits(&from, 7.448, 46.949, 16.), Way::Glides(SHORT));
+        let Way::Flies(near) = suits(&from, 7.4565, 46.9595, 16.) else { panic!("over a quarter") };
+        let Way::Flies(far) = suits(&from, 7.4775, 46.9685, 16.) else { panic!("over the town") };
+        assert!(SHORT < near && near < far && far <= LONGEST, "{near} {far}");
+        assert!(matches!(suits(&phone(7.4474, 46.948, 13.), 7.4, 46.92, 16.2), Way::Flies(s) if s > 1.2));
+        assert_eq!(suits(&from, 8.5417, 47.3769, 16.), Way::AtOnce);
+        assert_eq!(suits(&phone(6.1432, 46.2044, 6.), 9.3767, 47.4245, 16.2), Way::AtOnce);
+    }
+
+    #[test]
+    fn what_is_revealed_is_flown_to_across_town_and_jumped_to_in_another() {
+        let from = phone(7.4474, 46.948, 15.5);
+        let reveals = |lon, lat| way(&from, &phone(lon, lat, 15.5), How::Reveals, 6., false);
+        assert_eq!(reveals(7.4474, 46.948), Way::Stays);
+        // (under the sheet, then under the buttons)
+        assert_eq!(reveals(7.4474, 46.9425), Way::Glides(REVEAL));
+        assert_eq!(reveals(7.4527, 46.948), Way::Glides(REVEAL));
+        assert!(matches!(reveals(7.465, 46.968), Way::Flies(s) if s > REVEAL && s <= LONGEST));
+        assert_eq!(reveals(6.1432, 46.2044), Way::AtOnce);
+    }
 }

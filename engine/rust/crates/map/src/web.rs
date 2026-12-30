@@ -176,11 +176,15 @@ impl WebMap {
     /// - `covered`: left, top, right, bottom there; empty: as now.
     /// - `how`: 0 at once, 1 straight there in `seconds`, 2 in a flight of so many at most (0: the usual), 3 as suits the
     ///   way, 4 the same, but only if its middle is not seen already
+    /// - `x`, `y`: the place is seen so many points from the middle
     /// - Returns: seconds it takes
-    pub fn travel(&mut self, camera: &[f64], covered: &[f64], how: u8, seconds: f64) -> f64 {
+    pub fn travel(&mut self, camera: &[f64], covered: &[f64], how: u8, seconds: f64, x: f64, y: f64) -> f64 {
         let m = &mut self.map;
         let mut to = lay(&m.camera, camera, |z| m.touch.lies(z));
         to.covered = edges(covered).unwrap_or(to.covered);
+        if (x, y) != (0., 0.) {
+            to.hold(to.middle, to.centre() + DVec2::new(x, y));
+        }
         let how = match how {
             1 => How::Glide(seconds),
             2 => How::Fly(seconds),
@@ -239,8 +243,13 @@ impl WebMap {
         self.at().misses(places.as_chunks().0, edges(free).unwrap_or_default())
     }
     /// The view that shows all places between the edges, no nearer than `nearest`; none without places.
-    pub fn fit(&self, places: &[f64], free: &[f64], nearest: f64, bearing: f64) -> Option<Vec<f64>> {
-        self.at().fit(places.as_chunks().0, edges(free).unwrap_or_default(), nearest, bearing).map(Vec::from)
+    /// - `covered`: what covers the edges there; empty: as now
+    pub fn fit(&self, places: &[f64], free: &[f64], covered: &[f64], nearest: f64, bearing: f64) -> Option<Vec<f64>> {
+        let mut now = self.at();
+        if let Some(covered) = edges(covered) {
+            [now.left, now.top, now.right, now.bottom] = covered;
+        }
+        now.fit(places.as_chunks().0, edges(free).unwrap_or_default(), nearest, bearing).map(Vec::from)
     }
 
     pub fn tilt(&mut self, on: bool) {

@@ -1,6 +1,7 @@
 // The map's engine on a canvas (docs/map-engine.md). All that is decided about the map is decided in Rust; here it gets what only the page has:
 // the canvas, fingers, files from the network, a worker, and the time of the next frame.
-import type { Fingers, Program, TileJob, View, WebMap, WorkerAnswer, WorkerAsk } from './program.ts';
+import { HELD, HOW, MOVES, NOW, WHOLE } from './program.ts';
+import type { Edges, Fingers, Program, TileJob, View, WebMap, WorkerAnswer, WorkerAsk } from './program.ts';
 
 export interface EngineOptions {
   /** The program's script and its WebAssembly (engine/client/build-map.sh), and the worker's script. */
@@ -20,14 +21,18 @@ export interface EngineOptions {
   onInput?(event: Event): void;
   onFingers?(event: Fingers): void;
   /** A frame is drawn. - `goesOn`: another one follows by itself */
-  onFrame?(view: View, goesOn: boolean): void;
-  /** The graphics chip cannot draw the map. */
+  onFrame?(goesOn: boolean): void;
+  /** The map cannot be drawn. What can be tried again is, and `onFrame` comes when it is there after all. */
   onFail?(reason: unknown): void;
 }
 
 const WORKERS = 2;
 /** The sharpest picture a frame is drawn for: more pixels are not seen, and warm the phone. */
 const SHARPEST = 3;
+/** So often in a minute the graphics chip may be taken away before that is no accident any more. */
+const LOSSES = 3;
+const CALM = '(prefers-reduced-motion: reduce)';
+const NONE = new Float64Array();
 
 export class MapEngine {
   private readonly box: HTMLElement;
@@ -41,6 +46,12 @@ export class MapEngine {
   private stamp = 0;
   private listeners = new AbortController();
   private view: View;
+  private edges: Edges = [0, 0, 0, 0];
+  private at: Float64Array | undefined;
+  private alarm = 0;
+  private losses: number[] = [];
+  private hasFailed = false;
+  private readonly ends = new AbortController();
   private readonly workers: { it: Worker; busy: boolean; target?: WebMap }[] = [];
   private readonly loads = new Map<number, AbortController>();
   private readonly down = new Map<number, HTMLElement | null>();
@@ -55,7 +66,35 @@ export class MapEngine {
     this.style = how.style;
     this.view = how.view;
     this.seen = new ResizeObserver(() => this.resize());
-    this.begin().catch((e: unknown) => how.onFail?.(e));
+    void this.open();
+    matchMedia(CALM).addEventListener?.('change', () => this.beCalm(), { signal: this.ends.signal });
+  }
+
+  /** The program is a file like others: it may not come now. */
+  private async open(wait = 2000): Promise<void> {
+    try {
+      await this.begin();
+    } catch (e) {
+      if (this.ended) return;
+      this.fail(e);
+      if (this.program) return; // (it is there, and this device cannot run it)
+      const again = () => {
+        clearTimeout(timer);
+        removeEventListener('online', again);
+        if (!this.ended) void this.open(Math.min(wait * 2, 60000));
+      };
+      const timer = setTimeout(again, wait);
+      addEventListener('online', again, { signal: this.ends.signal });
+    }
+  }
+  private fail(e: unknown): void {
+    const isNew = !this.hasFailed;
+    this.hasFailed = true;
+    if (isNew) this.how.onFail?.(e);
+  }
+  private beCalm(): void {
+    this.map?.calm(matchMedia(CALM).matches);
+    this.wake();
   }
 
   private async begin(): Promise<void> {
@@ -111,22 +150,31 @@ export class MapEngine {
     for (const [channel, json] of this.streams) map.update(channel, json);
     if (this.tilted !== undefined) {
       map.tilt(this.tilted);
-      this.view[4] = map.lies(this.view[2]);
+      this.view[4] = NaN;
     }
-    map.go(new Float64Array(this.view), 0);
+    map.travel(new Float64Array(this.view), new Float64Array(this.edges), HOW.atOnce, 0, 0, 0);
+    this.see();
     if (this.how.input !== false) this.listen(this.how.input ?? canvas);
     if (this.how.input !== undefined) canvas.style.pointerEvents = 'none';
     for (const c of [canvas, upper])
       c?.addEventListener('webglcontextlost', (event) => {
         event.preventDefault();
-        if (this.canvas !== canvas || this.ended) return;
-        this.stop();
-        this.start().catch((e: unknown) => this.how.onFail?.(e));
+        if (this.canvas === canvas) this.lost(event);
       });
-    map.calm(matchMedia('(prefers-reduced-motion: reduce)').matches);
+    this.beCalm();
     this.seen.disconnect();
     this.seen.observe(canvas);
     this.wake();
+  }
+
+  /** Begins again on a new canvas, with all it was told. */
+  private lost(why: unknown): void {
+    if (this.ended || !this.map) return;
+    this.stop();
+    const now = performance.now();
+    this.losses = [...this.losses.filter((t) => now - t < 60000), now];
+    if (this.losses.length > LOSSES) return this.fail(why);
+    this.start().catch((e: unknown) => this.fail(e));
   }
 
   private listen(on: HTMLElement): void {
@@ -200,8 +248,15 @@ export class MapEngine {
     this.frame = 0;
     const map = this.map;
     if (!map) return;
-    const goesOn = map.frame(at / 1000);
-    this.view = [...map.camera()] as View;
+    clearTimeout(this.alarm);
+    let goesOn: boolean;
+    try {
+      goesOn = map.frame(at / 1000);
+    } catch (e) {
+      return this.lost(e);
+    }
+    this.hasFailed = false;
+    const due = this.see()[NOW.due];
     for (const a of map.asks()) this.load(a.id, a.address);
     this.build();
     for (const e of map.events()) {
@@ -209,7 +264,15 @@ export class MapEngine {
       this.how.onFingers?.(e);
     }
     if (goesOn) this.wake();
-    this.how.onFrame?.(this.view, goesOn);
+    // (nothing moves, but a file is to be asked for again, or the camera goes back to what it follows)
+    else if (due > 0) this.alarm = window.setTimeout(() => this.wake(), Math.max(0, due * 1000 - at) + 1);
+    this.how.onFrame?.(goesOn);
+  }
+  private see(): Float64Array {
+    const at = (this.at = this.map!.now());
+    this.view = [...at.subarray(0, 5)] as View;
+    this.edges = [...at.subarray(NOW.covered, NOW.covered + 4)] as Edges;
+    return at;
   }
 
   private load(id: number, address?: string): void {
@@ -227,8 +290,6 @@ export class MapEngine {
       map?.answer(id, file, failed);
       this.build();
       this.wake();
-      // (it is asked for again some seconds later, which a map at rest would not notice)
-      if (failed) setTimeout(() => this.wake(), 2100);
     };
     fetch(address, { signal: stop.signal })
       .then(async (r) => {
@@ -281,11 +342,52 @@ export class MapEngine {
     this.wake();
   }
 
-  /** @param takes seconds; 0: at once */
-  go(view: View, takes = 0): void {
-    this.view = view;
-    this.map?.go(new Float64Array(view), takes);
+  /**
+   * Goes there (`HOW`), and ends what it did before. NaN: as it is; as a pitch: as it was chosen to lie at that zoom.
+   * Before the program is there it begins there: then all of it has to be numbers.
+   * @param aside the place is seen so many px from the middle
+   * @returns seconds it takes
+   */
+  travel(view: View, covered?: Edges, how: number = HOW.atOnce, seconds = 0, aside: [number, number] = [0, 0]): number {
+    if (!this.map) {
+      this.view = view;
+      this.edges = covered ?? this.edges;
+      return 0;
+    }
+    const edges = covered ? new Float64Array(covered) : NONE,
+      takes = this.map.travel(new Float64Array(view), edges, how, seconds, ...aside);
+    this.see();
     this.wake();
+    return takes;
+  }
+  /** Goes along with a place, to be told again as that moves on; none: no more. - `seconds`: until it is there, about */
+  follow(to: { at: [number, number]; zoom?: number; bearing?: number; covered: Edges; seconds: number } | null): void {
+    const { at = [NaN, NaN], zoom = NaN, bearing = NaN, covered = [], seconds = 0 } = to ?? {};
+    this.map?.follow(...(at as [number, number]), zoom, bearing, new Float64Array(covered), seconds);
+    this.wake();
+  }
+  /** Something else covers the edges, and the picture stays where it is. */
+  recentre(covered: Edges): void {
+    this.map?.recentre(new Float64Array(covered));
+    this.wake();
+  }
+  /** The view that shows all places between the edges, no nearer than `nearest`. */
+  fit(places: number[], free: Edges, covered: Edges, nearest: number, bearing: number): View | undefined {
+    const [p, f, c] = [places, free, covered].map((n) => new Float64Array(n)),
+      to = this.map?.fit(p, f, c, nearest, bearing);
+    return to && ([...to] as View);
+  }
+  /** The view and what covers it, after the last frame or as it was put since; none while it is not there. */
+  get look(): { view: View; covered: Edges } | undefined {
+    return this.map && { view: this.view, covered: this.edges };
+  }
+  /** The camera goes on by itself, or a hand has it. */
+  get moves(): boolean {
+    return !!this.map && ((this.at?.[NOW.flags] ?? 0) & (MOVES | HELD)) !== 0;
+  }
+  /** It cannot be drawn, for now or on this device. */
+  get failed(): boolean {
+    return this.hasFailed;
   }
 
   /** Whether the map lies tilted from near. */
@@ -301,10 +403,10 @@ export class MapEngine {
 
   /** All that is in sight is drawn as it stays. */
   get covered(): boolean {
-    return !!this.map?.whole();
+    return !!this.map && this.at?.[NOW.state] === WHOLE;
   }
   get isWhole(): boolean {
-    return !!this.map?.whole() && !this.frame;
+    return this.covered && !this.frame;
   }
   /** The uppermost canvas of the map. */
   get top(): HTMLElement {
@@ -312,7 +414,7 @@ export class MapEngine {
   }
   /** Metres above the sea of the ground the camera turns about; 0 while the map is flat. */
   get elevation(): number {
-    return this.map?.elevation() ?? 0;
+    return this.map ? (this.at?.[NOW.elevation] ?? 0) : 0;
   }
   /** For measuring: tiles, looks, signs, quads. */
   get numbers(): number[] {
@@ -332,6 +434,7 @@ export class MapEngine {
     this.listeners.abort();
     this.down.clear();
     cancelAnimationFrame(this.frame);
+    clearTimeout(this.alarm);
     this.frame = 0;
     for (const l of this.loads.values()) l.abort();
     this.loads.clear();
@@ -341,6 +444,7 @@ export class MapEngine {
 
   remove(): void {
     this.ended = true;
+    this.ends.abort();
     this.stop();
     this.seen.disconnect();
     for (const w of this.workers) w.it.terminate();
