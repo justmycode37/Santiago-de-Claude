@@ -24,8 +24,8 @@ impl Question {
     pub(super) fn answer(self) -> Value {
         match self {
             Self::Transition(t) => t.run(),
-            Self::History(h) => h.plan(),
-            Self::Arrival(h) => h.arrive(),
+            Self::History(h) => crate::json(h.plan()),
+            Self::Arrival(h) => crate::json(h.arrive()),
             Self::Location(demand) => demand.plan(),
             Self::Observation(fix) => fix.accept(),
         }
@@ -46,6 +46,17 @@ mod tests {
         let mut reply = ask(json!({"transition":{"state":state,"event":event}}));
         *state = reply["state"].take();
         reply["effects"].take()
+    }
+
+    #[test]
+    fn back_can_be_intercepted_only_when_revealing_an_existing_ancestor() {
+        for (want, under) in [(json!(["map"]), true), (json!(["new"]), false)] {
+            assert_eq!(
+                ask(json!({"arrival":{"current":["map","card"], "want":want,
+                    "forward":-1,"wasFlat":false,"flat":false}})),
+                json!({"kind":"close","close":if under {1} else {2},"under":under})
+            );
+        }
     }
 
     #[test]
@@ -104,7 +115,7 @@ mod tests {
     fn invalid_or_removed_visits_cannot_be_reopened_by_forward() {
         assert_eq!(
             ask(json!({"arrival":{"current":["p"],"want":["p","a"],"forward":1,"wasFlat":true,"flat":false}})),
-            json!({"kind":"stale","n":1})
+            json!({"kind":"stale","n":1,"under":false})
         );
         assert_eq!(
             ask(
@@ -120,6 +131,8 @@ pub(super) fn schema() -> Value {
     // The response types below are also the types serialized by the reducers.
     serde_json::json!({
         "input": schemars::schema_for!(Question),
+        "history": schemars::schema_for!(history::HistoryEffect),
+        "arrival": schemars::schema_for!(history::ArrivalEffect),
         "transition": schemars::schema_for!(navigation::Update),
         "location": schemars::schema_for!(position::Subscription),
         "observation": schemars::schema_for!(position::Acceptance),

@@ -1,4 +1,3 @@
-import type { Update } from '../types/application.d.ts';
 import { dispatch } from '../application.ts';
 // The three pages of the new look and which one is on show. They only show and hide: the map under them is one map, made once.
 import { LAYERS } from '../layers.ts';
@@ -67,7 +66,7 @@ export const stepsAside = (fn: () => boolean) => {
 export function go(next: Page) {
   const top = LAYERS.top(),
     covered = !!top && (isBusy(document.body, top, currentSize()) || (next !== page && top !== 'page'));
-  const { state, effects } = dispatch<Update>({
+  const { state, effects } = dispatch({
     transition: { state: { page }, event: { type: 'select', target: next, covered, following: aside() } },
   });
   for (const effect of effects) {

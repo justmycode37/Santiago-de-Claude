@@ -1,3 +1,4 @@
+import type { ArrivalEffect } from './types/application.d.ts';
 import { dispatch } from './application.ts';
 export interface LayerEntry {
   k: string;
@@ -15,11 +16,7 @@ export interface HistoryMark {
 }
 export type HistoryOp =
   { op: 'back'; n: number } | { op: 'replace'; mark: HistoryMark } | { op: 'push'; mark: HistoryMark };
-export type Arrival =
-  | { kind: 'close'; close: number }
-  | { kind: 'reopen'; open: LayerEntry[] }
-  | { kind: 'stale'; n: number }
-  | { kind: 'same' };
+export type Arrival = Exclude<ArrivalEffect, { kind: 'reopen' }> | { kind: 'reopen'; open: LayerEntry[] };
 export interface LayerPart {
   d?: unknown;
   h?: string;
@@ -43,20 +40,14 @@ export interface Layer {
   isOpen(): boolean;
 }
 export type AddressLayers = { k: string; part: LayerPart }[];
-export function sharedDepth(a: readonly LayerEntry[], b: readonly LayerEntry[]): number {
-  let i = 0;
-  while (i < a.length && i < b.length && a[i].id === b[i].id) i++;
-  return i;
-}
 const sameEntry = (a: LayerEntry, b: LayerEntry) =>
   a.id === b.id && a.k === b.k && JSON.stringify([a.d, a.q, a.h]) === JSON.stringify([b.d, b.q, b.h]);
-type HistoryEffect = { op: 'back'; n: number } | { op: 'replace' | 'push'; pos: number; floor: number; depth: number };
 const visitId = (entry: LayerEntry) => entry.id;
 export function planHistory(at: HistoryMark, want: readonly LayerEntry[], first = 0): HistoryOp[] {
   // The host alone knows whether two structured-clone payloads are equal.
   let equal = 0;
   while (equal < Math.min(at.layers.length, want.length) && sameEntry(at.layers[equal], want[equal])) equal++;
-  const ops = dispatch<HistoryEffect[]>({
+  const ops = dispatch({
     history: {
       pos: at.pos,
       floor: at.floor,
@@ -83,7 +74,7 @@ export function planHistory(at: HistoryMark, want: readonly LayerEntry[], first 
   );
 }
 export function arrive(onScreen: readonly LayerEntry[], wasAt: HistoryMark | null, to: HistoryMark): Arrival {
-  const effect = dispatch<Exclude<Arrival, { kind: 'reopen' }> | { kind: 'reopen'; from: number }>({
+  const effect = dispatch({
     arrival: {
       current: onScreen.map(visitId),
       want: to.layers.map(visitId),
@@ -291,9 +282,9 @@ function onPop(ev: PopStateEvent) {
     write('replace', { pos: S.at.pos + 1, floor: S.stack.length, layers: S.stack.slice() });
     return listeners.forEach((fn) => fn());
   }
-  const under = sharedDepth(S.stack, s.layers) === s.layers.length && S.stack.length > s.layers.length;
-  if (under && kinds.get(S.stack.at(-1)!.k)?.back?.()) return ((S.at = s), sync());
-  const a = arrive(S.stack, S.at, (S.at = s));
+  const a = arrive(S.stack, S.at, s);
+  if ('under' in a && a.under && kinds.get(S.stack.at(-1)!.k)?.back?.()) return ((S.at = s), sync());
+  S.at = s;
   if (a.kind === 'stale') return goBack(a.n);
   if (a.kind === 'close') closeTo(S.stack.length - a.close);
   if (a.kind === 'reopen' || (a.kind === 'close' && S.stack.length < s.layers.length))

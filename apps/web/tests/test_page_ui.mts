@@ -12,7 +12,6 @@ import {
   isMark,
   markIn,
   planHistory,
-  sharedDepth,
   type HistoryMark,
   type LayerEntry,
 } from '../src/layers.ts';
@@ -725,3 +724,10 @@ test('the kept picture of the map: what is not one is not read; where it goes wh
 });
 
 finish('page_ui');
+
+// Independent check of the browser stack after applying Rust effects.
+function sharedDepth(a: readonly LayerEntry[], b: readonly LayerEntry[]): number {
+  let i = 0;
+  while (i < a.length && i < b.length && a[i].id === b[i].id) i++;
+  return i;
+}

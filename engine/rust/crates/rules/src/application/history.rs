@@ -1,7 +1,25 @@
 //! History is an asynchronous effect. Return depths into the desired stack,
 //! never round-trip browser structured-clone payloads through JSON.
-use serde::Deserialize;
-use serde_json::{json, Value};
+use serde::{Deserialize, Serialize};
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+pub(super) enum HistoryEffect {
+    Back { n: i64 },
+    Replace { pos: i64, floor: usize, depth: usize },
+    Push { pos: i64, floor: usize, depth: usize },
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(super) enum ArrivalEffect {
+    Same,
+    Stale { n: i64, under: bool },
+    Reopen { from: usize },
+    Close { close: usize, under: bool },
+}
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
@@ -19,7 +37,7 @@ fn common(a: &[String], b: &[String]) -> usize {
     a.iter().zip(b).take_while(|(a, b)| a == b).count()
 }
 impl Request {
-    pub(super) fn plan(self) -> Value {
+    pub(super) fn plan(self) -> Vec<HistoryEffect> {
         let Self { pos, floor, flat, first, current, want, equal } = self;
         let first = first.min(want.len());
         let shared = common(&current, &want);
@@ -27,9 +45,9 @@ impl Request {
         let mut ops = vec![];
         let (mut at, have, base) = if reset {
             if pos > 0 {
-                return json!([{"op":"back","n":pos}]);
+                return vec![HistoryEffect::Back { n: pos }];
             }
-            ops.push(json!({"op":"replace","pos":0,"floor":first,"depth":first}));
+            ops.push(HistoryEffect::Replace { pos: 0, floor: first, depth: first });
             (0, first, first)
         } else {
             let mut back = current.len().saturating_sub(shared.max(floor));
@@ -41,18 +59,18 @@ impl Request {
             let base = floor.min(shared);
             let at = pos - back as i64;
             if back > 0 {
-                ops.push(json!({"op":"back","n":back}));
+                ops.push(HistoryEffect::Back { n: back as i64 });
             }
             if current.len() - back != have || equal < have || floor != base {
-                ops.push(json!({"op":"replace","pos":at,"floor":base,"depth":have}));
+                ops.push(HistoryEffect::Replace { pos: at, floor: base, depth: have });
             }
             (at, have, base)
         };
         for depth in have + 1..=want.len() {
             at += 1;
-            ops.push(json!({"op":"push","pos":at,"floor":base,"depth":depth}));
+            ops.push(HistoryEffect::Push { pos: at, floor: base, depth });
         }
-        Value::Array(ops)
+        ops
     }
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -66,22 +84,23 @@ pub(crate) struct Arrival {
     flat: bool,
 }
 impl Arrival {
-    pub(super) fn arrive(self) -> Value {
+    pub(super) fn arrive(self) -> ArrivalEffect {
         let shared = common(&self.current, &self.want);
-        let stale = json!({"kind":"stale","n":self.forward});
+        let under = shared == self.want.len() && shared < self.current.len();
+        let stale = ArrivalEffect::Stale { n: self.forward, under };
         if self.was_flat && !self.flat && self.forward > 0 {
             return stale;
         }
         if shared == self.current.len() {
             if shared == self.want.len() {
-                json!({"kind":"same"})
+                ArrivalEffect::Same
             } else {
-                json!({"kind":"reopen","from":shared})
+                ArrivalEffect::Reopen { from: shared }
             }
         } else if shared != self.want.len() && self.forward > 0 {
             stale
         } else {
-            json!({"kind":"close","close":self.current.len()-shared})
+            ArrivalEffect::Close { close: self.current.len() - shared, under }
         }
     }
 }

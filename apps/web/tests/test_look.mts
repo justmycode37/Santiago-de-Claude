@@ -6,12 +6,14 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { inlineScript, makeScripts, published } from '../scripts/build.mts';
 import { LOOK_FILES, LOOK_STYLES } from '../src/sw/names.ts';
-import { DEFAULT_LOOK, readLook, vehiclesFor } from '../src/shell/look.ts';
+import { settingsCopy } from '../src/settings-store.ts';
+import { useBackend } from '../src/store.ts';
+import { DEFAULT_LOOK, readLook } from '../src/shell/look.ts';
 import { contentLeft, foldsAtFirst, isBusy, pageOf, shownPage, sideOf, sizeOf, spaceOf } from '../src/shell/pages.ts';
 import { stillHtml } from '../src/shell/still.ts';
 import { BESIDE, COLUMN, ICONS, STEP, parts, reaches, share } from '../src/shell/menu-veil.ts';
 import { LEAVE, REST, sideOver } from '../src/shell/side-over.ts';
-import { ROOT, assert, deepEq, eq, finish, group, memStorage, test, testAsync } from './test-util.mts';
+import { ROOT, assert, deepEq, eq, finish, group, memStorage, test, testAsync, withRules } from './test-util.mts';
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 group('The switch');
@@ -89,21 +91,29 @@ test("the browser's bars have the page's own colour from the first moment, light
     pages,
   );
 });
-test('the live vehicles: on for who is new, as they were for who has settings, and back with the old look', () => {
-  deepEq(vehiclesFor(true, null, false, false), { keep: 'on', show: true }, 'new');
-  deepEq(vehiclesFor(true, null, false, true), { keep: 'own' }, 'has settings: left alone');
-  deepEq(vehiclesFor(true, null, true, true), { keep: 'own' });
-  deepEq(
-    [vehiclesFor(true, 'on', false, true), vehiclesFor(true, 'own', false, true)],
-    [{}, {}],
-    'switched off in the new look: stays off',
-  );
-  deepEq(vehiclesFor(false, 'on', true, true), { keep: null, show: false });
-  deepEq(
-    [vehiclesFor(false, 'on', false, true), vehiclesFor(false, 'own', true, true)],
-    [{ keep: null }, { keep: null }],
-  );
-  deepEq(vehiclesFor(false, null, true, true), {});
+withRules();
+await (await import('../src/rules.ts')).loadRules();
+test('both looks share the first-use vehicle choice and preserve explicit switches', () => {
+  const db = memStorage();
+  useBackend(db);
+  try {
+    const first = settingsCopy();
+    assert(first.get().liveVehicles && !first.get().autoSpeed && !first.get().fareTracking);
+    eq(db.getItem('app-settings'), null);
+    for (const chosen of [false, true]) {
+      first.set({ liveVehicles: chosen });
+      const saved = db.getItem('app-settings');
+      for (const look of ['old', '13']) {
+        eq(readLook('?look=' + look, null).on, look === '13');
+        eq(settingsCopy().get().liveVehicles, chosen);
+        eq(db.getItem('app-settings'), saved);
+      }
+    }
+    db.setItem('app-settings', JSON.stringify({ liveVehicles: 'true' }));
+    assert(!settingsCopy().get().liveVehicles);
+  } finally {
+    useBackend(undefined);
+  }
 });
 test('its styles are written into the page where they belong, before anything is drawn, and only with the switch', () => {
   const css = inlineScript(true, 'src/inline/look-css.ts', STYLES);
@@ -155,7 +165,7 @@ test('its styles are written into the page where they belong, before anything is
 await testAsync(
   'the release names them by content, and lists for the service worker what a start without a connection needs',
   async () => {
-    const made = await makeScripts(true, false),
+    const made = await makeScripts(true, false, process.env.SANTIAGO_TEST_WASM),
       page = String(made.find((m) => m.file === 'index.html')!.content),
       names = made.map((m) => m.file),
       listed = JSON.parse(LOOK_FILES.exec(page)![1]) as string[];
@@ -250,7 +260,9 @@ test('shell.css: each rule needs the switch, and the colours are in the first bl
 });
 
 group('The first picture, before the app runs');
-const RELEASE = String((await makeScripts(true, false)).find((m) => m.file === 'index.html')!.content),
+const RELEASE = String(
+    (await makeScripts(true, false, process.env.SANTIAGO_TEST_WASM)).find((m) => m.file === 'index.html')!.content,
+  ),
   STILL = RELEASE.split('<script>')
     .map((x) => x.split('</script>')[0])
     .find((x) => x.includes('look-still'))!;

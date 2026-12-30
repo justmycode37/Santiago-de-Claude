@@ -27,6 +27,14 @@ export type Subscription = { accuracy: Accuracy; background: boolean; compass: b
 export type Acceptance = { display: boolean; follows: boolean };
 export type Effect = "applyCommunity" | "cancelLocation" | "cancelPin" | "clearAddon" | "clearAddress" | "clearHighlight" | "clearPlace" | "clearResults" | "clearSearch" | "clearService" | "closePreview" | "closeTrip" | "discardViewport" | "dismissSearch" | "dropPage" | "enableOverlays" | "endIntro" | "fitBoard" | "fitRoute" | "follow" | "freeMap" | "freeMapList" | "loadColours" | "openPage" | "raiseSheet" | "refreshPreferences" | "resetTime" | "restoreConnection" | "restoreViewport" | "returnOuting" | "saveCommunity" | "showMatches" | "showPin";
 export type Update = { effects: ReadonlyArray<Effect>; handled: boolean; state: State };
+export type HistoryEffect = { n: number; op: "back" }
+    | { depth: number; floor: number; op: "replace"; pos: number }
+    | { depth: number; floor: number; op: "push"; pos: number };
+export type ArrivalEffect = { kind: "same" }
+    | { kind: "stale"; n: number; under: boolean }
+    | { from: number; kind: "reopen" }
+    | { close: number; kind: "close"; under: boolean };
+export type Reply<Q extends Question> = Q extends { arrival: unknown } ? ArrivalEffect : Q extends { history: unknown } ? HistoryEffect[] : Q extends { location: unknown } ? Subscription : Q extends { observation: unknown } ? Acceptance : Q extends { transition: unknown } ? Update : never;
 export type Question = { transition: Transition }
     | { history: Request }
     | { arrival: Arrival }
