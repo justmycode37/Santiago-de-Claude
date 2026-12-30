@@ -270,13 +270,14 @@ private fun ViaText(text: String) {
 @Composable
 private fun stayText(via: Stopover): String = if (via.stayS > 0) " · " + phrase("Stay {1}", duration(via.stayS)) else ""
 
-/** Beside the stop to get off at that the trip was asked to go through. */
+/** Beside the stop to get on ([boarding]) or off at: what the trip was asked to go through there. */
 @Composable
-private fun ViaNotice(part: Part.Ride) {
+private fun ViaNotice(part: Part.Ride, boarding: Boolean) {
+    val here = if (boarding) part.from else part.to
     part.vias
-        .filter { it.passing == null }
+        .filter { it.passing == null && it.before == boarding }
         .forEach {
-            ViaText(tr("Via") + (if (it.name == part.to.quay.stationName) "" else " " + it.name) + stayText(it))
+            ViaText(tr("Via") + (if (it.name == here.quay.stationName) "" else " " + it.name) + stayText(it))
         }
 }
 
@@ -330,6 +331,7 @@ private fun BoardStopRow(
                         textDecoration = nameDecoration,
                     )
                     SkippedNotice(part, call)
+                    ViaNotice(part, boarding = true)
                 }
                 PlatformBadge(
                     call = call,
@@ -373,6 +375,7 @@ private fun BoardStopRow(
                         textDecoration = nameDecoration,
                     )
                     SkippedNotice(part, call)
+                    ViaNotice(part, boarding = true)
                 }
             }
             if (!onboard && call.quay.label.isNotBlank()) {
@@ -434,7 +437,7 @@ private fun AlightStopRow(
                             textDecoration = nameDecoration,
                         )
                         SkippedNotice(part, call)
-                        ViaNotice(part)
+                        ViaNotice(part, boarding = false)
                     }
                     PlatformBadge(
                         call = call,
@@ -463,7 +466,7 @@ private fun AlightStopRow(
                     textDecoration = nameDecoration,
                 )
                 SkippedNotice(part, call)
-                ViaNotice(part)
+                ViaNotice(part, boarding = false)
             }
             if (call.quay.label.isNotBlank()) {
                 PlatformBadge(
@@ -1062,7 +1065,7 @@ internal fun Part.Ride.sections(): List<Part.Ride> = buildList {
             section.copy(
                 vias =
                     vias.filter { v ->
-                        if (v.passing == null) n == legs.size
+                        if (v.passing == null) if (v.before) start == 0 else n == legs.size
                         else
                             (section.intermediate() + section.to).any {
                                 it.quay.stationId == v.passing.quay.stationId
@@ -1240,7 +1243,7 @@ private fun RideSection(
                     ViaText(
                         tr("Via") + " " + via.name + " · " + swissTime(via.passing.arrival ?: via.passing.departure),
                     )
-                else if (afterLadder != null) ViaText(tr("Via") + " " + via.name + stayText(via))
+                else if (afterLadder != null && !via.before) ViaText(tr("Via") + " " + via.name + stayText(via))
             }
             if (part.from.hasOccupancy() && !strip) {
                 OccupancySummary(part.from.occupancy)

@@ -860,7 +860,7 @@ private fun JourneyOption(
     val parts = remember(journey) { journey.parts() }
     val rides = remember(parts) { parts.filterIsInstance<Part.Ride>() }
     val first = rides.firstOrNull()
-    val changes = remember(parts) { transfers(parts) }
+    val changes = remember(journey) { journey.transfers() }
     val outside = remember(journey, lessOutside) { journeyExposure(journey, lessOutside) }
     val longWalkLegs =
         remember(journey) {

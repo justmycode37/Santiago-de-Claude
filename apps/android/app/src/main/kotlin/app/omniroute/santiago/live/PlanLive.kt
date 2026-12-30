@@ -2,10 +2,10 @@ package app.omniroute.santiago.live
 
 import app.omniroute.santiago.journeys.arrival
 import app.omniroute.santiago.journeys.asHeld
+import app.omniroute.santiago.journeys.course
 import app.omniroute.santiago.journeys.rideKey
 import app.omniroute.santiago.journeys.sameAs
 import app.omniroute.santiago.journeys.saying
-import app.omniroute.santiago.journeys.schedule
 import app.omniroute.santiago.kante.JoinWire
 import app.omniroute.santiago.kante.LiveWire
 import app.omniroute.santiago.kante.StartupPolicy
@@ -164,7 +164,7 @@ internal class PlanLive(
  * never for a cancelled one.
  */
 internal fun Journey.withFirstWalkMoved(): Journey {
-    val time = schedule().firstOrNull()?.takeIf { it.moveFirst } ?: return this
+    val time = course()?.legs?.firstOrNull()?.takeIf { it.moveFirst } ?: return this
     val walk = getLegs(0).walk
     val moved = walk.toBuilder().setDep(time.start.toLong().toInt()).setArr(time.finish.toLong().toInt())
     if (walk.hasSlackS() && time.slack != null) moved.slackS = time.slack.toInt()
@@ -186,7 +186,7 @@ internal fun Journey.retimeWalks(options: PlanOptions, refreshed: Set<String>): 
     val out = toBuilder()
     var begin = dep
     var end = arr
-    for ((i, time) in schedule(options.transferMarginS).withIndex()) {
+    for ((i, time) in course(options.transferMarginS)?.legs.orEmpty().withIndex()) {
         if (!time.retime) continue
         val leg = getLegs(i)
         val timed = leg.walk.toBuilder().setDep(time.start.toLong().toInt()).setArr(time.finish.toLong().toInt())

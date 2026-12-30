@@ -161,7 +161,7 @@ class StationTransfersTest {
     /** docs/journeys.md, "Tight or missed": the measured walk takes 50 s. */
     @Test
     fun someSecondsTooShortOnlyByTheMeasuredWalkIsTight() = runBlocking {
-        fun Journey.change() = transfers(parts()).single()
+        fun Journey.change() = transfers().single()
         fun Journey.kinds() = alertsList.map { it.kind }
         fun said(stands: Boolean) = change(gap = 40, seconds = 35, stands = stands)
         val tight = stations.refine(said(stands = true), plain)
@@ -192,7 +192,7 @@ class StationTransfersTest {
         assertEquals(line.first(), line[1]) // same XY, distinct floors
         assertEquals(-1f, w.getLevels(1).level)
         assertEquals(-.5f, w.getLevels(5).level)
-        assertEquals(40, transfers(result.parts()).single().spare)
+        assertEquals(40, result.transfers().single().spare)
         assertEquals(-20, w.slackS)
         assertFalse(result.missed)
         assertEquals(AlertKind.ALERT_KIND_TIGHT_CHANGE, result.alertsList.single().kind)
@@ -265,7 +265,7 @@ class StationTransfersTest {
         val input = offer(missed, other).toBuilder().setChoice(choice).setEarlier("back").setLater("next").build()
         val rows = stations.refine(input, stepFree)
         assertTrue(rows.getJourneys(0).missed)
-        assertEquals(-27, transfers(rows.getJourneys(0).parts()).single().spare)
+        assertEquals(-27, rows.getJourneys(0).transfers().single().spare)
         assertEquals(other, preferredJourney(rows))
         assertEquals("back" to "next", rows.earlier to rows.later)
     }
@@ -337,7 +337,7 @@ class StationTransfersTest {
         assertFalse(path.stepFree || path.hasSlackS() || path.hasOfficialMinS() || path.hasNetwork())
         assertEquals(0, path.levelsCount)
         assertEquals(PLATFORM_CHANGED, result.alertsList.single().text)
-        assertTrue(transfers(result.parts()).single().missingPath)
+        assertTrue(result.transfers().single().missingPath)
         assertSame(result, stations.refine(result, plain))
         val restored = stations.refine(result.toBuilder().setLegs(2, departure(quay("1"))).build(), plain)
         assertEquals(

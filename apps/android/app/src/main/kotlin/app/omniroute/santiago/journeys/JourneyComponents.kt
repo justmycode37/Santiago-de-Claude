@@ -799,14 +799,12 @@ internal fun PartChain(
             when (val part = shown[i]) {
                 is Part.Ride -> {
                     val label = lineLabel(part.first.line)
-                    KjLineBadge(
-                        line = part.first.line,
-                        headsign = part.first.headsign,
-                        large = false,
-                        showIcon = showChainModeIcon(part.first.line, label),
-                    )
-                    part.vias.forEach { via ->
+                    val (before, after) = part.vias.partition { it.before }
+                    @Composable
+                    fun Next() =
                         Icon(KIcons.Right, contentDescription = null, modifier = Modifier.size(12.dp), tint = kj.ink3)
+                    @Composable
+                    fun Via(via: Stopover) {
                         val spoken = tr("Via") + " " + via.name
                         Text(
                             text = spoken,
@@ -816,6 +814,20 @@ internal fun PartChain(
                             maxLines = 1,
                             modifier = Modifier.clearAndSetSemantics { contentDescription = spoken },
                         )
+                    }
+                    for (via in before) {
+                        Via(via)
+                        Next()
+                    }
+                    KjLineBadge(
+                        line = part.first.line,
+                        headsign = part.first.headsign,
+                        large = false,
+                        showIcon = showChainModeIcon(part.first.line, label),
+                    )
+                    for (via in after) {
+                        Next()
+                        Via(via)
                     }
                 }
                 is Part.Foot -> ChainWalkChip(part.walk.durationS, over = part.index in longWalkLegs)

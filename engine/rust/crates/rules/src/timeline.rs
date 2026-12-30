@@ -4,9 +4,13 @@
 use crate::geo::{dist_km, Place};
 use serde::{Deserialize, Serialize};
 mod ends;
+mod itinerary;
+mod moved;
 mod times;
 mod vehicles;
 use ends::*;
+use itinerary::*;
+use moved::*;
 use times::*;
 pub(crate) use vehicles::same_stops;
 use vehicles::*;
@@ -22,8 +26,8 @@ pub enum Question {
     Locate(Visit),
     Connection(Box<Connection>),
     WalkTime(WalkTime),
-    Schedule(Schedule),
-    Transfers(Transfers),
+    Itinerary(Box<Itinerary>),
+    Moved(Moved),
     Observed(Observation),
     Distinct(Distinct),
     Turns(Turns),
@@ -41,9 +45,9 @@ impl Question {
             Self::Locate(q) => crate::json(q.locate()),
             Self::Connection(q) => crate::json(q.timing()),
             Self::WalkTime(q) => crate::json(q.shown()),
-            Self::Schedule(q) => crate::json(q.schedule()),
+            Self::Itinerary(q) => crate::json(q.course()),
+            Self::Moved(q) => crate::json(q.moves()),
             Self::Observed(q) => crate::json(q.end()),
-            Self::Transfers(q) => crate::json(q.transfers()),
             Self::Distinct(q) => crate::json(q.distinct()),
             Self::Turns(q) => crate::json(q.turns()),
             Self::Swap(q) => crate::json(q.swap()),
@@ -59,8 +63,8 @@ pub fn schema() -> serde_json::Value {
         "assemble":schema_for!(Assembly), "update":schema_for!(Merge),
         "layout":schema_for!(Vec<Step>), "retime":schema_for!(Vec<Time>),
         "locate":schema_for!(Option<Spot>), "connection":schema_for!(Option<Margin>),
-        "walkTime":schema_for!(f64), "schedule":schema_for!(Vec<Window>),
-        "observed":schema_for!(Option<f64>), "transfers":schema_for!(Vec<Transfer>),
+        "walkTime":schema_for!(f64), "itinerary":schema_for!(Course), "moved":schema_for!(Moves),
+        "observed":schema_for!(Option<f64>),
         "distinct":schema_for!(Vec<usize>), "turns":schema_for!(Vec<usize>),
         "swap":schema_for!(Option<Span>), "cut":schema_for!(Option<Piece>)
     }})
@@ -332,7 +336,7 @@ impl Foot {
     }
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize, Default, Clone)]
+#[derive(Serialize, Deserialize, Default, Clone)]
 #[serde(rename_all = "camelCase", default)]
 struct Point {
     lat: f64,
@@ -417,21 +421,6 @@ struct Step {
     via: Option<Side>,
     final_walk: bool,
     vias: Vec<Anchor>,
-    labels: Vec<Label>,
-}
-
-/// Compact ride lists use the same anchors as details. Each via gets one
-/// label, including when two walks meet at the same place.
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Label {
-    n: usize,
-    ride: usize,
-    stop: Option<usize>,
-    name_ride: Option<usize>,
-    name_stop: Option<usize>,
-    transfer_stay: f64,
 }
 
 impl Layout {
@@ -579,35 +568,7 @@ impl Layout {
                 }
             }
         }
-        let mut labelled = vec![false; self.vias.len()];
         for (s, anchors) in steps.iter_mut().zip(placements) {
-            if let Some(ride) = s.ride.or(s.from).or(s.next) {
-                for a in &anchors {
-                    let j = self.vias.len() - a.n;
-                    if std::mem::replace(&mut labelled[j], true) {
-                        continue;
-                    }
-                    let v = &self.vias[j];
-                    let passing = a.stop.filter(|&k| k > 0 && k + 1 < rides[ride].len());
-                    let name = a.stop.map(|k| (ride, k)).or_else(|| {
-                        let k = rides[ride].len().checked_sub(1)?;
-                        if !v.station.is_empty() && rides[ride][k].id == v.station {
-                            return Some((ride, k));
-                        }
-                        let next = s.next?;
-                        (!v.station.is_empty() && rides[next].first()?.id == v.station).then_some((next, 0))
-                    });
-                    let between = s.kind == Kind::Change || s.ride.is_none() && s.from.is_some();
-                    s.labels.push(Label {
-                        n: a.n,
-                        ride,
-                        stop: passing,
-                        name_ride: name.map(|p| p.0),
-                        name_stop: name.map(|p| p.1),
-                        transfer_stay: if between { v.stay_s } else { 0. },
-                    });
-                }
-            }
             s.vias = anchors;
         }
         steps

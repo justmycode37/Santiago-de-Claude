@@ -2,7 +2,6 @@ package app.omniroute.santiago.journeys
 
 import app.omniroute.santiago.board.formationRule
 import app.omniroute.santiago.transfers.directionsUnavailable
-import app.omniroute.santiago.transfers.measuredChange
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -12,7 +11,6 @@ import kante.v1.ChangeLevel
 import kante.v1.Journey
 import kante.v1.Mode
 import kante.v1.RideLeg
-import kante.v1.SaidChange
 import kante.v1.StopCall
 import kante.v1.Walk
 import kotlin.math.roundToInt
@@ -136,7 +134,7 @@ internal val Journey.cancelled: Boolean
 
 /** One of its changes, or the first ride where one walks to a place to stay at before it. */
 internal val Journey.missed: Boolean
-    get() = said.first.level == ChangeLevel.CHANGE_LEVEL_MISSED || transfers(parts()).any { it.missed }
+    get() = said.first.level == ChangeLevel.CHANGE_LEVEL_MISSED || transfers().any { it.missed }
 internal val Journey.longWalk: Boolean
     get() = alertsList.any { it.kind == AlertKind.ALERT_KIND_LONG_WALK }
 internal val Journey.unknownWalk: Boolean
@@ -144,9 +142,14 @@ internal val Journey.unknownWalk: Boolean
 
 /**
  * A place the trip was asked to go through, and how long to stay there. [passing]: the vehicle stops there and one
- * stays on it.
+ * stays on it. [before]: it comes before the ride it is said beside, or where that is boarded.
  */
-internal data class Stopover(val name: String, val stayS: Int, val passing: StopCall? = null)
+internal data class Stopover(
+    val name: String,
+    val stayS: Int,
+    val passing: StopCall? = null,
+    val before: Boolean = false,
+)
 
 /**
  * Groups through trains the same way as engine-journey.ts. Indices always point into the original Journey.legs,
@@ -155,16 +158,14 @@ internal data class Stopover(val name: String, val stayS: Int, val passing: Stop
 internal sealed interface Part {
     val index: Int
 
-    data class Foot(override val index: Int, val walk: Walk, val measuredHere: Boolean = false) : Part
+    data class Foot(override val index: Int, val walk: Walk) : Part
 
-    /** [via]: where this ride goes, or on the way. [change]: what the engine says of the change to it. */
+    /** [via]: where this ride goes, or on the way. */
     data class Ride(
         override val index: Int,
         val legs: List<RideLeg>,
         val vias: List<Stopover> = emptyList(),
-        val transferStay: Double = 0.0,
         val stops: List<StopCall> = legs.displayCalls(),
-        val change: SaidChange? = null,
     ) : Part {
         val first
             get() = legs.first()
@@ -216,24 +217,16 @@ internal data class Transfer(
     val walks: List<Part.Foot>,
     /** How long to stay on the way, at a via. */
     val stayS: Int = 0,
+    private val level: SpareLevel = SpareLevel.OK,
 ) {
-    fun isMissedWith(room: Int, walkS: Int): Boolean =
-        measuredChange(after.change, room, walkS, stayS, gap - room).level == SpareLevel.MISSED
-
     val officialSeconds = walks.firstNotNullOfOrNull { it.walk.officialMinS.takeIf { n -> n > 0 } }
     val missingPath = walks.any { it.walk.directionsUnavailable }
-    private val timing = if (missingPath) null else measuredChange(after.change, gap, gap - spare, stayS)
-    val missed =
-        if (missingPath) gap < 0 && isMissedWith(gap, 0) || after.change?.level == ChangeLevel.CHANGE_LEVEL_MISSED
-        else timing?.level == SpareLevel.MISSED
+    val missed
+        get() = level == SpareLevel.MISSED
 
-    fun level(marginS: Int = 0): SpareLevel {
-        if (missed) return SpareLevel.MISSED
-        if (missingPath)
-            return if (after.change?.level == ChangeLevel.CHANGE_LEVEL_TIGHT) SpareLevel.TIGHT else SpareLevel.OK
-        return if (marginS == 0) requireNotNull(timing).level
-        else measuredChange(after.change, gap, gap - spare, stayS, marginS = marginS).level
-    }
+    /** [marginS]: how long they want to have at every change. */
+    fun level(marginS: Int = 0): SpareLevel =
+        if (level == SpareLevel.OK && !missingPath && spare < marginS) SpareLevel.TIGHT else level
 
     val key
         get() = walks.firstOrNull()?.index ?: after.index

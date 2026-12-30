@@ -1833,7 +1833,7 @@ constructor(
         onLine =
             if (request.hasOnboard()) state.journey.legsList.getOrNull(state.legIndex)?.ride?.line?.name.orEmpty()
             else ""
-        destination = request.to.endpoint(state.to)
+        destination = request.to.endpoint(state.to).also { sharedVias = it to request.viaList }
         tripEnds = TripEnds(origin, destination, false)
         time = null
         windowS = 0
@@ -1958,7 +1958,7 @@ constructor(
                 from,
                 to,
                 ride,
-                if (ride == null) viasTo(to) else emptyList(),
+                viasTo(to),
                 options,
                 prefs,
                 time,

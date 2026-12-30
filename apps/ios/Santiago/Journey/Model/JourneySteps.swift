@@ -544,59 +544,53 @@ nonisolated struct JourneyTimeline: Sendable {
     /// Puts the steps to where the rides now stop: a ride whose platform moved has new ends, and the walk to or from it
     /// is a straight line until it is routed again. Returns the walks to route again; nil when nothing moved.
     mutating func requay() -> [Int]? {
-        var rewalk: [Int: (CLLocationCoordinate2D, CLLocationCoordinate2D)] = [:], moved = false
-        var renamed = Set<Int>()
-        func samePoint(_ i: Int) {
-            guard steps.indices.contains(i), steps[i].kind == .change, steps[i].reroute == nil, rewalk[i] == nil,
-                  let a = steps[i].off, let b = steps[i].on else { return }
-            rewalk[i] = (a, b)
+        func halt(_ was: PlatformPoint, _ now: PlatformPoint) -> TimelineWire.Halt {
+            .init(floor: now.level, now: now.endpoint.platform, nowAt: now.coordinate.timelinePoint,
+                  was: was.endpoint.platform, wasAt: was.coordinate.timelinePoint)
         }
+        let links = steps.map { st in
+            var link = TimelineWire.Link(kind: st.kind)
+            if let r = st.ride.map({ rides[$0] }) {
+                link.board = halt(st.depAt!, r.platform(at: 0))
+                link.alight = halt(st.arrAt!, r.platform(at: r.stops.count - 1))
+            } else if st.isFoot {
+                let change = st.kind == .change
+                link.from = (change && st.reroute == nil ? st.off : st.lines.first?.first)?.timelinePoint
+                link.to = (change ? st.on : st.end ?? st.footEnd)?.timelinePoint
+                link.walked = st.reroute != nil
+                link.unknown = st.awaitingPlatformWalk
+            }
+            return link
+        }
+        guard let moves = TimelineWire.moved(.init(steps: links)) else { return nil }
+        var moved = !moves.rides.isEmpty, again: [Int] = []
         for i in steps.indices where steps[i].kind == .ride {
-            let n = steps[i].ride!, r = rides[n], wasDep = steps[i].depAt!, wasArr = steps[i].arrAt!,
-                old = steps[i].path, stops = steps[i].stopAt.count
-            let d = r.platform(at: 0), a = r.platform(at: r.stops.count - 1)
-            let sameD = d.coordinate.isSame(as: wasDep.coordinate), sameA = a.coordinate.isSame(as: wasArr.coordinate)
-            place(&steps[i], r)
+            let old = steps[i].path, stops = steps[i].stopAt.count
+            place(&steps[i], rides[steps[i].ride!])
             if stops != steps[i].stopAt.count || old.count != steps[i].path.count || zip(old, steps[i].path)
                 .contains(where: { !$0.isSame(as: $1) }) { moved = true }
-            let departure = d.endpoint.revision(from: wasDep.endpoint)
-            let arrival = a.endpoint.revision(from: wasArr.endpoint)
-            if sameD, sameA, departure == .same, arrival == .same { continue }
-            if departure == .platform { renamed.insert(i - 1) }
-            if arrival == .platform { renamed.insert(i + 1) }
-            moved = true
-            if sameD, departure != .same { samePoint(i - 1) }
-            if sameA, arrival != .same { samePoint(i + 1) }
-            if !sameD, i > 0, steps[i - 1].isFoot {
-                let from = steps[i - 1].kind == .change && steps[i - 1].reroute == nil ? steps[i - 1].off : steps[i - 1]
-                    .lines.first?.first
-                steps[i - 1].on = d.coordinate
-                if let from { rewalk[i - 1] = (rewalk[i - 1]?.0 ?? from, d.coordinate) }
-            }
-            if !sameA {
-                let last = steps.count - 1
-                if steps[last].from == n { steps[last].end = a.coordinate }
-                if i + 1 < steps.count, steps[i + 1].isFoot {
-                    let to = steps[i + 1].kind == .change ? steps[i + 1].on : steps[i + 1].end ?? steps[i + 1].footEnd
-                    steps[i + 1].off = a.coordinate
-                    if let to, steps[i + 1].reroute == nil { rewalk[i + 1] = (a.coordinate, rewalk[i + 1]?.1 ?? to) }
-                }
-            }
         }
-        for (i, (a, b)) in rewalk {
-            let before = i > 0 ? steps[i - 1].arrAt?.level ?? 0 : 0,
-                after = i + 1 < steps.count ? steps[i + 1].depAt?.level ?? 0 : 0
-            let none = a.isSame(as: b) && before == after
-            steps[i].lines = none ? [] : [[a, b]]
+        for ride in moves.rides {
+            let i = ride.step, last = steps.count - 1
+            if ride.board, i > 0, steps[i - 1].isFoot { steps[i - 1].on = steps[i].depAt!.coordinate }
+            guard ride.alight else { continue }
+            let end = steps[i].arrAt!.coordinate
+            if steps[last].from == steps[i].ride { steps[last].end = end }
+            if i < last, steps[i + 1].isFoot { steps[i + 1].off = end }
+        }
+        for walk in moves.walks {
+            guard let a = walk.from, let b = walk.to else { continue }
+            let i = walk.step
+            steps[i].lines = walk.none ? [] : [[a, b].map { .init(latitude: $0.lat, longitude: $0.lon) }]
             steps[i].parts = nil
             steps[i].stationExit = nil
             steps[i].stationFromKm = 0
-            steps[i].awaitingPlatformWalk = !none && steps[i].kind == .change &&
-                (renamed.contains(i) || steps[i].awaitingPlatformWalk)
+            steps[i].awaitingPlatformWalk = walk.platform && steps[i].kind == .change
             (steps[i].routed, steps[i].isStations, steps[i].notice) = (false, false, nil)
-            if none { (steps[i].walkS, steps[i].estimated, steps[i].minutes) = (0, false, 0) }
+            if walk.none { (steps[i].walkS, steps[i].estimated, steps[i].minutes) = (0, false, 0) }
+            else { again.append(i) }
         }
-        return moved ? rewalk.keys.filter { !steps[$0].lines.isEmpty }.sorted() : nil
+        return moved ? again : nil
     }
 
     /// A way is a third longer than its straight line.

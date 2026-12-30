@@ -11,6 +11,7 @@ nonisolated enum TimelineWire {
         var spareS: Double? = nil
         var stationSpare: Double? = nil
         var stationWalk: Double? = nil
+        var stayS: Double = 0.0
         var tightOverS: Double? = nil
     }
     struct Call: Codable, Sendable {
@@ -48,15 +49,6 @@ nonisolated enum TimelineWire {
     }
     struct Distinct: Codable, Sendable {
         var places: [End] = []
-    }
-    struct Element: Codable, Sendable {
-        var arr: Double? = nil
-        var dep: Double? = nil
-        var durationS: Double? = nil
-        var measured: Bool = false
-        var stationWalk: Double? = nil
-        var stayS: Double = 0.0
-        var viaS: Double = 0.0
     }
     struct End: Codable, Sendable {
         var id: String = ""
@@ -106,10 +98,31 @@ nonisolated enum TimelineWire {
         var waitS: Double = 0.0
         var walkS: Double? = nil
     }
+    struct Halt: Codable, Sendable {
+        var floor: Double = 0.0
+        var now: Platform = .init()
+        var nowAt: Point? = nil
+        var was: Platform = .init()
+        var wasAt: Point? = nil
+    }
     struct Index: Codable, Sendable {
         var leg: Int
         var seq: UInt32
         var stop: Int
+    }
+    struct Itinerary: Codable, Sendable {
+        var beThere: Double? = nil
+        var changes: [Assessment] = []
+        var destination: String? = nil
+        var freeAt: Double? = nil
+        var leave: Double? = nil
+        var legs: [Stretch] = []
+        var margin: Double = 0.0
+        var now: Double? = nil
+        var origin: String? = nil
+        var place: Whereabouts? = nil
+        var setOut: Bool = false
+        var vias: [Wish] = []
     }
     enum Kind: String, Codable, Sendable { case ride, walk, change, arrive }
     struct Layout: Codable, Sendable {
@@ -122,6 +135,18 @@ nonisolated enum TimelineWire {
         var through: Bool = false
         var walk: Foot? = nil
     }
+    struct Link: Codable, Sendable {
+        var alight: Halt? = nil
+        var board: Halt? = nil
+        var from: Point? = nil
+        var kind: Kind
+        var to: Point? = nil
+        var unknown: Bool = false
+        var walked: Bool = false
+    }
+    struct Moved: Codable, Sendable {
+        var steps: [Link]
+    }
     struct Observation: Codable, Sendable {
         var got: Double? = nil
         var moved: Bool
@@ -131,31 +156,29 @@ nonisolated enum TimelineWire {
         var step: Int? = nil
         var t1: Double? = nil
     }
+    struct Offered: Codable, Sendable {
+        var arr: Double = 0.0
+        var dep: Double = 0.0
+    }
     struct Plan: Codable, Sendable {
         var arr: Double = 0.0
         var legs: [Leg] = []
+    }
+    struct Platform: Codable, Sendable {
+        var id: String = ""
+        var label: String = ""
+        var level: Double? = nil
+        var pos: Point? = nil
+        var sectors: String = ""
+        var sloid: String = ""
+        var stationId: String = ""
     }
     struct Point: Codable, Sendable {
         var lat: Double = 0.0
         var lon: Double = 0.0
     }
-    struct Schedule: Codable, Sendable {
-        var beThere: Double? = nil
-        var freeAt: Double? = nil
-        var leave: Double? = nil
-        var legs: [Segment] = []
-        var margin: Double = 0.0
-        var tracking: Bool = false
-    }
     struct Section: Codable, Sendable {
         var stops: [Station] = []
-        var walk: Foot? = nil
-    }
-    struct Segment: Codable, Sendable {
-        var arr: Double? = nil
-        var dep: Double? = nil
-        var eta: Double? = nil
-        var originalS: Double? = nil
         var walk: Foot? = nil
     }
     struct Shown: Codable, Sendable {
@@ -167,6 +190,14 @@ nonisolated enum TimelineWire {
         var id: String = ""
         var skipped: Bool = false
     }
+    struct Stretch: Codable, Sendable {
+        var alight: End? = nil
+        var board: End? = nil
+        var eta: Double? = nil
+        var leg: Leg = .init()
+        var offered: Offered? = nil
+        var stations: [String] = []
+    }
     struct Swap: Codable, Sendable {
         var calls: [Station] = []
         var cancelled: Bool = false
@@ -174,9 +205,6 @@ nonisolated enum TimelineWire {
         var stops: [Station] = []
         var trip: Vehicle = .init()
         var was: Vehicle = .init()
-    }
-    struct Transfers: Codable, Sendable {
-        var parts: [Element] = []
     }
     struct Turns: Codable, Sendable {
         var legs: [Shown] = []
@@ -221,6 +249,17 @@ nonisolated enum TimelineWire {
         var distanceM: Double = 0.0
         var durationS: Double = 0.0
     }
+    struct Whereabouts: Codable, Sendable {
+        var here: Point? = nil
+        var kmIn: Double = 0.0
+        var leg: Int = 0
+        var movedOff: Bool = false
+        var stopKm: [Double] = []
+    }
+    struct Wish: Codable, Sendable {
+        var place: End = .init()
+        var stayS: Double = 0.0
+    }
     struct Part: Codable, Sendable {
         var first: Int
         var indices: [Index]
@@ -261,19 +300,44 @@ nonisolated enum TimelineWire {
         var pathAt: [Int]
         var straightHops: [Int]
     }
-    struct Label: Codable, Sendable {
-        var n: Int
-        var nameRide: Int? = nil
-        var nameStop: Int? = nil
-        var ride: Int
+    enum Row: String, Codable, Sendable { case start, end, board, alight }
+    struct Switch: Codable, Sendable {
+        var after: Int
+        var before: Int
+        var gap: Double
+        var level: String
+        var spare: Double
+        var stayS: Double
+    }
+    struct Visited: Codable, Sendable {
+        var before: Bool
+        var behind: Bool
+        var remaining: Double
+        var ride: Int? = nil
+        var row: Row? = nil
         var stop: Int? = nil
-        var transferStay: Double
+    }
+    struct Window: Codable, Sendable {
+        var eta: Double? = nil
+        var finalWalk: Bool
+        var finish: Double
+        var missed: Bool
+        var moveFirst: Bool
+        var next: Int? = nil
+        var retime: Bool
+        var slack: Double? = nil
+        var start: Double
+        var until: Double
+    }
+    struct Course: Codable, Sendable {
+        var changes: [Switch]
+        var legs: [Window]
+        var vias: [Visited?]
     }
     struct Step: Codable, Sendable {
         var finalWalk: Bool
         var from: Int? = nil
         var kind: Kind
-        var labels: [Label]
         var minutes: Int
         var next: Int? = nil
         var nextRide: Int? = nil
@@ -287,7 +351,6 @@ nonisolated enum TimelineWire {
         var row: Row
         var step: Int
     }
-    enum Row: String, Codable, Sendable { case start, end, board, alight }
     struct Spot: Codable, Sendable {
         var after: Bool
         var arrival: Double? = nil
@@ -304,6 +367,22 @@ nonisolated enum TimelineWire {
         var stop: Int? = nil
         var walk: Side? = nil
     }
+    struct Rewalk: Codable, Sendable {
+        var from: Point? = nil
+        var none: Bool
+        var platform: Bool
+        var step: Int
+        var to: Point? = nil
+    }
+    struct Shifted: Codable, Sendable {
+        var alight: Bool
+        var board: Bool
+        var step: Int
+    }
+    struct Moves: Codable, Sendable {
+        var rides: [Shifted]
+        var walks: [Rewalk]
+    }
     struct Time: Codable, Sendable {
         var end: Double? = nil
         var onward: Int? = nil
@@ -312,27 +391,9 @@ nonisolated enum TimelineWire {
         var t1: Double? = nil
         var viaSpare: Double? = nil
     }
-    struct Window: Codable, Sendable {
-        var eta: Double? = nil
-        var finalWalk: Bool
-        var finish: Double
-        var moveFirst: Bool
-        var next: Int? = nil
-        var retime: Bool
-        var slack: Double? = nil
-        var start: Double
-        var until: Double
-    }
     struct Span: Codable, Sendable {
         var first: Int
         var last: Int
-    }
-    struct Transfer: Codable, Sendable {
-        var after: Int
-        var before: Int
-        var gap: Double
-        var spare: Double
-        var stayS: Double
     }
     struct Merge: Codable, Sendable {
         var indices: [Index]
@@ -343,13 +404,13 @@ nonisolated enum TimelineWire {
     static func connection(_ input: Connection) -> Margin? { Rules.ask(.timeline, ["connection": input]) }
     static func cut(_ input: Cut) -> Piece? { Rules.ask(.timeline, ["cut": input]) }
     static func distinct(_ input: Distinct) -> [Int]? { Rules.ask(.timeline, ["distinct": input]) }
+    static func itinerary(_ input: Itinerary) -> Course? { Rules.ask(.timeline, ["itinerary": input]) }
     static func layout(_ input: Layout) -> [Step]? { Rules.ask(.timeline, ["layout": input]) }
     static func locate(_ input: Visit) -> Spot? { Rules.ask(.timeline, ["locate": input]) }
+    static func moved(_ input: Moved) -> Moves? { Rules.ask(.timeline, ["moved": input]) }
     static func observed(_ input: Observation) -> Double? { Rules.ask(.timeline, ["observed": input]) }
     static func retime(_ input: Clock) -> [Time]? { Rules.ask(.timeline, ["retime": input]) }
-    static func schedule(_ input: Schedule) -> [Window]? { Rules.ask(.timeline, ["schedule": input]) }
     static func swap(_ input: Swap) -> Span? { Rules.ask(.timeline, ["swap": input]) }
-    static func transfers(_ input: Transfers) -> [Transfer]? { Rules.ask(.timeline, ["transfers": input]) }
     static func turns(_ input: Turns) -> [Int]? { Rules.ask(.timeline, ["turns": input]) }
     static func update(_ input: Update) -> Merge? { Rules.ask(.timeline, ["update": input]) }
     static func walkTime(_ input: WalkTime) -> Double? { Rules.ask(.timeline, ["walkTime": input]) }

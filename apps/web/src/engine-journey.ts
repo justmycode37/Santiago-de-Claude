@@ -778,97 +778,93 @@ function setWalk(st: JourneyWalkStep | JourneyChangeStep, leg: Walk) {
   else if (leg.approximate && st.lines.length === 1)
     ((r) => r && (st.walks = [{ ...r, coords: st.lines[0] }]))(routed(leg));
 }
+/** Rides whose platform has moved get new ends, and the walk to or from it is a straight line until it is routed again. */
 function requay(steps: JourneyStep[], changed: () => void) {
   const rules = rulesNow();
-  const revision = (before: JourneyPlatformAt, after: JourneyPlatformAt) => {
-    const was = before?.endpoint,
-      now = after.endpoint;
-    if (rules && was && now) return rules<'same' | 'refresh' | 'platform'>('ways', { revision: { was, now } });
-    // Invalidate a changed snapshot while the shared rules load.
-    return JSON.stringify(was) !== JSON.stringify(now) ? 'refresh' : 'same';
-  };
-  const otherPlatform = new Set<JourneyStep | undefined>();
-  const level = (x: JourneyPlatformAt | null | undefined) => x?.edge?.level || 0;
-  const rewalk = new Map<JourneyWalkStep | JourneyChangeStep, [LngLat, LngLat]>();
-  const samePoint = (w: JourneyStep | undefined) =>
-    w?.type === 'change' &&
-    !w.walked &&
-    w.points[0] &&
-    w.points[1] &&
-    !rewalk.has(w) &&
-    rewalk.set(w, [w.points[0], w.points[1]]);
-  let moved = false;
-  steps.forEach((st, i) => {
-    if (st.type !== 'ride') return;
+  if (!rules) return; // (nothing is taken over: it is looked at again)
+  const point = (p: LngLat | null | undefined) => (p ? { lat: p[1], lon: p[0] } : null),
+    platform = (e: JourneyPlatformAt['endpoint']) => ({ ...e, pos: e?.pos ? { lat: e.pos[0], lon: e.pos[1] } : null }),
+    halt = (was: JourneyPlatformAt | null | undefined, wasAt: LngLat | null | undefined, now: JourneyPlatformAt) => ({
+      was: platform(was?.endpoint),
+      now: platform(now.endpoint),
+      wasAt: point(wasAt),
+      nowAt: point(now.ll),
+      floor: now.edge?.level || 0,
+    }),
+    endsOf = (s: JourneyRide) => [at(s, 0), at(s, s.stops.length - 1)] as const;
+  const moves = Timeline.moved(rules, {
+    steps: steps.map((st) => {
+      if (st.type === 'ride') {
+        const [d, a] = endsOf(st.s);
+        return { kind: st.type, board: halt(st.depAt, st.depLL, d), alight: halt(st.arrAt, st.arrLL, a) };
+      }
+      if (st.type === 'walk') {
+        const line = st.lines.at(-1);
+        return {
+          kind: st.type,
+          from: point(st.lines[0]?.[0]),
+          to: point(st.toLL || line?.at(-1)),
+          walked: !!st.walked,
+        };
+      }
+      if (st.type !== 'change') return { kind: st.type };
+      return {
+        kind: st.type,
+        from: point(st.walked ? st.lines[0]?.[0] : st.points[0]),
+        to: point(st.points[1]),
+        walked: !!st.walked,
+        unknown: !!st.newWay && !!st.walkEst,
+      };
+    }),
+  });
+  let moved = moves.rides.length > 0;
+  for (const st of steps) {
+    if (st.type !== 'ride') continue;
     const way = st.pathIdx ? ridePath(st.s) : null,
       calls = st.s.stops,
-      was = st.stops,
-      straight = st.path === was; // (a new line, not the old one changed: `cumOf()` keeps its distances)
+      was = st.stops;
     // A stop it makes after all, or one the other vehicle leaves out: each point is of its own stop again. The ends are looked at below.
     const stops = calls.map((_, k) => (k === 0 ? was[0] : k === calls.length - 1 ? was.at(-1)! : at(st.s, k).ll));
     if (stops.length !== was.length || stops.some((p, k) => !sameLL(p, was[k]))) {
-      const pathIdx = way?.idx.map((k) => k + 1);
+      const pathIdx = way?.idx.map((k) => k + 1),
+        straight = st.path === was; // (a new line, not the old one changed: `cumOf()` keeps its distances)
       Object.assign(st, { stops, stopIdx: calls.map((_, k) => k), pathIdx, _kmFor: undefined });
       if (straight) st.path = stops;
       moved = true;
     }
     if (way && (way.path.length !== st.path.length - 2 || way.path.some((p, k) => !sameLL(p, st.path[k + 1]))))
       [st.path, st.pathIdx, moved] = [[st.path[0], ...way.path, st.path.at(-1)!], way.idx.map((k) => k + 1), true];
-    const d = at(st.s, 0),
-      a = at(st.s, st.s.stops.length - 1),
-      departure = revision(st.depAt, d),
-      arrival = revision(st.arrAt, a),
-      dep = departure !== 'same',
-      arr = arrival !== 'same';
-    if (!dep && !arr) return;
-    if (departure === 'platform') otherPlatform.add(steps[i - 1]);
-    if (arrival === 'platform') otherPlatform.add(steps[i + 1]);
-    const sd = !dep || sameLL(d.ll, st.depLL),
-      sa = !arr || sameLL(a.ll, st.arrLL);
-    const prev = steps[i - 1],
-      next = steps[i + 1],
+  }
+  for (const { step, board, alight } of moves.rides) {
+    const st = steps[step] as Extract<JourneyStep, { type: 'ride' }>,
+      [d, a] = endsOf(st.s),
+      prev = steps[step - 1],
+      next = steps[step + 1],
       final = steps.at(-1)!;
-    moved = true;
-    if (sd && dep) samePoint(prev);
-    if (sa && arr) samePoint(next);
-    if (sd && sa) return void Object.assign(st, { depAt: d, arrAt: a });
-    if (!sd && (prev?.type === 'walk' || prev?.type === 'change')) {
-      const from = prev.walked ? prev.lines[0]?.[0] : prev.type === 'change' ? prev.points[0] : prev.lines[0]?.[0];
-      prev.type === 'change' ? (prev.points[1] = d.ll) : (prev.board = d.ll);
-      if (from) rewalk.set(prev, [(rewalk.get(prev) || [from])[0], d.ll]);
-    }
-    if (!sa) {
-      if (final.type === 'arrive' && final.from === st.s) final.end = a.ll;
-      if (next?.type === 'walk' || next?.type === 'change') {
-        const to = next.type === 'change' ? next.points[1] : next.toLL || next.lines?.at(-1)?.at(-1);
-        next.type === 'change' ? (next.points[0] = a.ll) : (next.alight = a.ll);
-        if (to && !next.walked) rewalk.set(next, [a.ll, (rewalk.get(next) || ([null, to] as [null, LngLat]))[1]]);
-      }
-    }
+    Object.assign(st, { depAt: d, arrAt: a });
+    if (!board && !alight) continue;
+    if (board && prev?.type === 'change') prev.points[1] = d.ll;
+    if (board && prev?.type === 'walk') prev.board = d.ll;
+    if (alight && next?.type === 'change') next.points[0] = a.ll;
+    if (alight && next?.type === 'walk') next.alight = a.ll;
+    if (alight && final.type === 'arrive' && final.from === st.s) final.end = a.ll;
+    const straight = st.path === st.stops;
     st.stops = [d.ll, ...st.stops.slice(1, -1), a.ll];
     st.path = straight ? st.stops : [d.ll, ...st.path.slice(1, -1), a.ll];
-    Object.assign(st, { depAt: d, depLL: d.ll, arrAt: a, arrLL: a.ll });
-  });
-  rewalk.forEach(([a, b], st) => {
-    const i = steps.indexOf(st),
-      before = steps[i - 1],
-      after = steps[i + 1];
-    const lines =
-      sameLL(a, b) &&
-      level(before?.type === 'ride' ? before.arrAt : null) === level(after?.type === 'ride' ? after.depAt : null)
-        ? []
-        : [[a, b]];
+    Object.assign(st, { depLL: d.ll, arrLL: a.ll });
+  }
+  for (const { step, from, to, none, platform } of moves.walks) {
+    const st = steps[step] as JourneyWalkStep | JourneyChangeStep;
+    if (!from || !to) continue;
+    const lines: LngLat[][] = none ? [] : [[from, to].map((p): LngLat => [p.lon, p.lat])];
     Object.assign(
       st,
       { lines, walks: undefined, floors: undefined, kanteWalk: false },
-      !lines.length ? { walkS: 0, walkEst: false, ...(st.type === 'change' ? { walkMin: 0 } : { min: 0 }) } : {},
+      none ? { walkS: 0, walkEst: false, ...(st.type === 'change' ? { walkMin: 0 } : { min: 0 }) } : {},
       // (how long the new way takes is not known until it is worked out, and stays unknown without a network)
-      st.type === 'change' && {
-        newWay: lines.length > 0 && (otherPlatform.has(st) || (!!st.newWay && !!st.walkEst)),
-        ...(lines.length && { walkEst: true }),
-      },
+      st.type === 'change' && { newWay: platform, ...(!none && { walkEst: true }) },
     );
-  });
+  }
   if (moved) changed();
 }
 /** `at`: of the walks to and from a via only these (there may be several vias). */
