@@ -19,3 +19,14 @@ chrono = { version = "0.4", default-features = false }
 # (what the camera read is handed on as it stands)
 serde_json = { workspace = true, features = ["raw_value"] }
 unicode-normalization = { version = "0.1", default-features = false }
+
+[features]
+bindings = ["dep:schemars"]
+
+[dependencies.schemars]
+version = "1.2.3"
+optional = true
+
+[[example]]
+name = "bindings"
+required-features = ["bindings"]

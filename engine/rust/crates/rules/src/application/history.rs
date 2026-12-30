@@ -3,6 +3,7 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 pub(crate) struct Request {
     pos: i64,
@@ -54,6 +55,7 @@ impl Request {
         Value::Array(ops)
     }
 }
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Arrival {

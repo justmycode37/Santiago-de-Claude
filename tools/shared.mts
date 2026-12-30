@@ -1,5 +1,6 @@
 // The data the apps share is kept once; the copies an app needs in a form of its own are written from it here:
 // node tools/shared.mts (after changing any of `from`), or --check: fails if a copy is not what its source makes. See docs/development.md.
+import { renderApplication } from './application-bindings.mts';
 import { LINE_COLOR_DATA } from '../apps/web/src/line-color-data.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -222,6 +223,24 @@ function renderStartup() {
 }
 
 const COPIES: Copy[] = [
+  {
+    from: 'kante-rules application schema',
+    to: [
+      'apps/web/src/types/application.d.ts',
+      'apps/ios/Santiago/Kante/AppWire.swift',
+      'apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/AppWire.kt',
+    ],
+    render: () =>
+      renderApplication(
+        JSON.parse(
+          execFileSync(
+            'cargo',
+            ['run', '--quiet', '--locked', '-p', 'kante-rules', '--features', 'bindings', '--example', 'bindings'],
+            { cwd: at('engine/rust'), encoding: 'utf8' },
+          ),
+        ),
+      ),
+  },
   { from: 'kante-rules startup_policy', to: STARTUP, render: renderStartup },
   { from: TRANSPORT, to: POLICIES, render: renderPolicy },
   { from: RULES, to: RULE_NAMES, render: renderRuleNames },

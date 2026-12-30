@@ -33,3 +33,6 @@ apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/EnginePolicy.kt li
 apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/StartupPolicy.kt linguist-generated=true
 apps/web/src/startup-policy.ts linguist-generated=true
 apps/ios/Santiago/Kante/StartupPolicy.swift linguist-generated=true
+apps/web/src/types/application.d.ts linguist-generated=true
+apps/ios/Santiago/Kante/AppWire.swift linguist-generated=true
+apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/AppWire.kt linguist-generated=true

@@ -1,8 +1,9 @@
 //! Sensor subscription is a resource owned by the application. Native hosts
 //! advertise available consumers and apply the resulting platform settings.
-use serde::Deserialize;
-use serde_json::{json, Value};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 enum Tracking {
@@ -13,6 +14,7 @@ enum Tracking {
     Precise,
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Demand {
@@ -33,6 +35,51 @@ pub(crate) struct Demand {
     offscreen: bool,
     covered: bool,
     camera_sensor: bool,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+enum Mode {
+    Off,
+    Auto,
+    Balanced,
+    Fast,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+enum Accuracy {
+    Best,
+    TenMetres,
+    HundredMetres,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+enum Spacing {
+    Ride,
+    Coarse,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Subscription {
+    runs: bool,
+    mode: Mode,
+    background: bool,
+    compass: bool,
+    accuracy: Accuracy,
+    spacing: Option<Spacing>,
+    filter_m: Option<u32>,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+pub(super) struct Acceptance {
+    follows: bool,
+    display: bool,
 }
 
 impl Demand {
@@ -74,28 +121,29 @@ impl Demand {
             || screen == Some("now")
             || (screen.is_some() && !self.offscreen && !self.covered);
         let (accuracy, spacing, filter) = match tracking {
-            _ if !enabled => ("best", None, None),
-            Ride => ("tenMetres", Some("ride"), None),
-            _ if recording || tracking_now => ("best", None, None),
-            Coarse if !resting => ("hundredMetres", Some("coarse"), None),
-            _ if !self.foreground => ("hundredMetres", None, None),
-            _ if !self.settled || precise => ("best", None, None),
-            _ if has("vehicle") => ("tenMetres", None, None),
-            _ => ("hundredMetres", None, Some(25)),
+            _ if !enabled => (Accuracy::Best, None, None),
+            Ride => (Accuracy::TenMetres, Some(Spacing::Ride), None),
+            _ if recording || tracking_now => (Accuracy::Best, None, None),
+            Coarse if !resting => (Accuracy::HundredMetres, Some(Spacing::Coarse), None),
+            _ if !self.foreground => (Accuracy::HundredMetres, None, None),
+            _ if !self.settled || precise => (Accuracy::Best, None, None),
+            _ if has("vehicle") => (Accuracy::TenMetres, None, None),
+            _ => (Accuracy::HundredMetres, None, Some(25)),
         };
         let mode = if !enabled {
-            "off"
+            Mode::Off
         } else if tracking_now || active {
-            "fast"
-        } else if accuracy == "best" {
-            "auto"
+            Mode::Fast
+        } else if accuracy == Accuracy::Best {
+            Mode::Auto
         } else {
-            "balanced"
+            Mode::Balanced
         };
-        json!({"runs":enabled,"mode":mode,"background":background,"compass":compass,"accuracy":accuracy,"spacing":spacing,"filterM":filter})
+        crate::json(Subscription { runs: enabled, mode, background, compass, accuracy, spacing, filter_m: filter })
     }
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Observation {
@@ -112,13 +160,14 @@ impl Observation {
             && (self.gap_ms >= 12_000. || !coarser);
         let display =
             follows && (!coarser || self.gap_ms >= 90_000. || self.distance > self.accuracy + self.old_accuracy);
-        json!({"follows":follows,"display":display})
+        crate::json(Acceptance { follows, display })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     fn plan(q: Value) -> Value {
         serde_json::from_value::<Demand>(q).unwrap().plan()
     }

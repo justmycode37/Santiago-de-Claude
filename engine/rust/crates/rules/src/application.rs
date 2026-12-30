@@ -9,6 +9,7 @@ mod position;
 use serde::Deserialize;
 use serde_json::Value;
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) enum Question {
@@ -112,4 +113,15 @@ mod tests {
             json!([{"op":"back","n":1},{"op":"replace","depth":2,"pos":2,"floor":0}])
         );
     }
+}
+
+#[cfg(feature = "bindings")]
+pub(super) fn schema() -> Value {
+    // The response types below are also the types serialized by the reducers.
+    serde_json::json!({
+        "input": schemars::schema_for!(Question),
+        "transition": schemars::schema_for!(navigation::Update),
+        "location": schemars::schema_for!(position::Subscription),
+        "observation": schemars::schema_for!(position::Acceptance),
+    })
 }

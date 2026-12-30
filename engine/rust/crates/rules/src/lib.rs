@@ -4,6 +4,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 mod application;
+
+#[cfg(feature = "bindings")]
+pub fn application_schema() -> Value {
+    application::schema()
+}
+
 mod architecture;
 mod board;
 mod boarding;

@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 enum Page {
@@ -12,12 +13,19 @@ enum Page {
 
 const PAGES: [Page; 3] = [Page::Now, Page::Map, Page::Explore];
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 enum Screen {
     #[default]
     Other,
-    Options, Saved, Language, Privacy, Addons, Fares, Ar,
+    Options,
+    Saved,
+    Language,
+    Privacy,
+    Addons,
+    Fares,
+    Ar,
     Results,
     Details,
     Follow,
@@ -57,12 +65,14 @@ impl Screen {
     }
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Serialize, Deserialize)]
 struct Card {
     id: usize,
     #[serde(default)]
     kind: Screen,
 }
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize, Serialize, Default)]
 #[serde(default)]
 struct State {
@@ -92,6 +102,7 @@ impl State {
     }
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 enum Event {
@@ -138,10 +149,58 @@ enum Event {
     },
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 pub(crate) struct Transition {
     state: State,
     event: Event,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Effect {
+    ApplyCommunity,
+    CancelLocation,
+    CancelPin,
+    ClearAddon,
+    ClearAddress,
+    ClearHighlight,
+    ClearPlace,
+    ClearResults,
+    ClearSearch,
+    ClearService,
+    ClosePreview,
+    CloseTrip,
+    DiscardViewport,
+    DismissSearch,
+    DropPage,
+    EnableOverlays,
+    EndIntro,
+    FitBoard,
+    FitRoute,
+    Follow,
+    FreeMap,
+    FreeMapList,
+    LoadColours,
+    OpenPage,
+    RaiseSheet,
+    RefreshPreferences,
+    ResetTime,
+    RestoreConnection,
+    RestoreViewport,
+    ReturnOuting,
+    SaveCommunity,
+    ShowMatches,
+    ShowPin,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+pub(super) struct Update {
+    state: State,
+    effects: Vec<Effect>,
+    handled: bool,
 }
 
 impl Transition {
@@ -156,20 +215,20 @@ impl Transition {
                     state.page = Page::Map;
                 }
                 if card.kind == Time {
-                    effects.push("resetTime");
+                    effects.push(Effect::ResetTime);
                 }
                 if card.kind == Community && state.top() != Some(Explore) {
-                    effects.push("enableOverlays");
+                    effects.push(Effect::EnableOverlays);
                 }
                 if card.kind == Settings {
-                    effects.push("applyCommunity");
+                    effects.push(Effect::ApplyCommunity);
                 }
                 if card.kind.needs_colours() {
-                    effects.push("loadColours");
+                    effects.push(Effect::LoadColours);
                 }
                 if !duplicate && !state.stack().last().is_some_and(|c| c.id == card.id) {
                     if card.kind == Follow {
-                        effects.push("discardViewport");
+                        effects.push(Effect::DiscardViewport);
                         state.stack_mut().retain(|c| c.kind != Follow);
                     }
                     if card.kind.is_trip() {
@@ -178,70 +237,70 @@ impl Transition {
                     state.stack_mut().push(card);
                 }
                 if state.page == Page::Map {
-                    effects.push("freeMap");
+                    effects.push(Effect::FreeMap);
                 }
-                effects.push("dismissSearch");
+                effects.push(Effect::DismissSearch);
             }
             Event::Back { pin, waiting, preview, choosing_start } => {
                 let old = state.top();
                 if pin || waiting {
-                    effects.push(if pin { "cancelPin" } else { "cancelLocation" });
+                    effects.push(if pin { Effect::CancelPin } else { Effect::CancelLocation });
                     if old.is_none() {
-                        effects.push("returnOuting");
+                        effects.push(Effect::ReturnOuting);
                     }
                 } else if old == Some(Details)
                     && preview
                     && state.stack().iter().rev().nth(1).map(|c| c.kind) != Some(Follow)
                 {
-                    effects.push("closePreview");
+                    effects.push(Effect::ClosePreview);
                 } else if let Some(old) = old {
                     state.stack_mut().pop();
                     let top = state.top();
                     match old {
-                        Time => effects.push("resetTime"),
-                        Onboarding => effects.push("endIntro"),
-                        Results => effects.push("clearResults"),
+                        Time => effects.push(Effect::ResetTime),
+                        Onboarding => effects.push(Effect::EndIntro),
+                        Results => effects.push(Effect::ClearResults),
                         Details => {
-                            effects.push("clearHighlight");
+                            effects.push(Effect::ClearHighlight);
                             if top == Some(Outing) {
-                                effects.push("restoreConnection");
+                                effects.push(Effect::RestoreConnection);
                             }
                         }
-                        Service => effects.push("clearService"),
+                        Service => effects.push(Effect::ClearService),
                         Addon | Community | Outing | Fares => {
                             if old == Community {
-                                effects.push("saveCommunity");
+                                effects.push(Effect::SaveCommunity);
                             }
-                            effects.push("clearAddon");
+                            effects.push(Effect::ClearAddon);
                         }
-                        Search | Start => effects.push("clearSearch"),
-                        Place => effects.push("clearPlace"),
+                        Search | Start => effects.push(Effect::ClearSearch),
+                        Place => effects.push(Effect::ClearPlace),
                         _ => {}
                     }
                     if !old.over_map() {
                         if !choosing_start && (old == Results || (old == Start && top.is_none())) {
-                            effects.push("returnOuting");
+                            effects.push(Effect::ReturnOuting);
                         }
                         match top {
-                            Some(Search | Start) => effects.push("showMatches"),
-                            Some(Place) => effects.push("showPin"),
-                            Some(Follow) if old == Results => effects.push("follow"),
+                            Some(Search | Start) => effects.push(Effect::ShowMatches),
+                            Some(Place) => effects.push(Effect::ShowPin),
+                            Some(Follow) if old == Results => effects.push(Effect::Follow),
                             _ => {}
                         }
                         if matches!(old, Service | Details | Board) {
                             match top {
-                                Some(Results | Details) => effects.push("fitRoute"),
-                                Some(Board) => effects.push("fitBoard"),
+                                Some(Results | Details) => effects.push(Effect::FitRoute),
+                                Some(Board) => effects.push(Effect::FitBoard),
                                 _ => {}
                             }
                         }
                         if matches!(old, Results | Service) && top.is_none() {
-                            effects.push("restoreViewport");
+                            effects.push(Effect::RestoreViewport);
                         } else if !state.stack().iter().any(|c| matches!(c.kind, Results | Details | Service)) {
-                            effects.push("discardViewport");
+                            effects.push(Effect::DiscardViewport);
                         }
                         if old == Settings || top.is_some_and(Screen::is_trip) {
-                            effects.push("refreshPreferences");
+                            effects.push(Effect::RefreshPreferences);
                         }
                     }
                 } else {
@@ -250,20 +309,20 @@ impl Transition {
             }
             Event::Select { target, covered, following } => {
                 if !following && (covered || target == Page::Now) {
-                    effects.push("clearAddress");
+                    effects.push(Effect::ClearAddress);
                 }
                 if target == Page::Now {
                     if following {
-                        effects.push("dropPage");
+                        effects.push(Effect::DropPage);
                     }
                 } else {
-                    effects.push("openPage");
+                    effects.push(Effect::OpenPage);
                 }
                 if target == prior && !following {
                     state.stack_mut().clear();
                 }
                 state.page = target;
-                effects.push("dismissSearch");
+                effects.push(Effect::DismissSearch);
             }
             Event::Root => state.stack_mut().clear(),
             Event::ToMap => {
@@ -274,7 +333,7 @@ impl Transition {
                     }
                 }
                 state.page = Page::Map;
-                effects.extend(["freeMapList", "raiseSheet"]);
+                effects.extend([Effect::FreeMapList, Effect::RaiseSheet]);
             }
             Event::ReturnTrip | Event::FromMap { .. } => {
                 let target = match event {
@@ -289,7 +348,7 @@ impl Transition {
                     }
                 } else {
                     state.stacks[Page::Map as usize].clear();
-                    effects.push("closeTrip");
+                    effects.push(Effect::CloseTrip);
                 }
             }
             Event::Reconcile { previous } => {
@@ -333,13 +392,13 @@ impl Transition {
                 } else {
                     state.stack_mut().retain(|c| c.kind != Follow);
                     state.stack_mut().push(card);
-                    effects.extend(["freeMap", "dismissSearch"]);
+                    effects.extend([Effect::FreeMap, Effect::DismissSearch]);
                 }
             }
         }
         if !state.trip_at(Page::Map) {
             state.origin = None;
         }
-        json!({"state":state,"effects":effects,"handled":handled})
+        crate::json(Update { state, effects, handled })
     }
 }
