@@ -31,9 +31,13 @@ The [Rust registry](../engine/rust/crates/rules/src/lib.rs), [transport policy](
 
 A host reads a station file as text and passes it to the `station` rule with its format: `model`, `solid`, `layout` (one station of a compact pack) or `payload` (an index script). Rust strips the script assignment without evaluating it, applies defaults, checks every index and coordinate and returns one canonical JSON record. A file that fails the check is refused as a whole. The apps only map the record to their own drawing types. In Swift these are `Codable`.
 
+The record also has what every app used to work out by itself: metres over the street for each level (`heights`), the floor each track lies at (`tracks[].level`), the floors one can choose from (`offered`), the number shown for a level (`levels[].number`) and, for a measured plan without a model, the street's height above the sea (`street`).
+
+`ways.load` opens a station and returns a handle. It takes the two published files as text, a station of a compact pack (`layout` and `key`) or a record made in the app. The same content always has the same handle, valid until the app ends. Routes, sector times, entrances, closures and announcements for a day, the filter of the indoor position and the matching of signs all ask by that handle, so nothing is parsed or sent twice. A level that comes from the timetable or a sign is a number, not a floor of the model. `floors` finds the floor for a number and a place. The host supplies the day, the traveller's settings and points in the station's own metres.
+
 For a transfer the host sends what it observed at each end: the timetable platform, the mapped edge, the position and its precision, and the street point outside. Rust picks the station graph and both endpoints. Bays without a number, open doors and the point where a street joins the walkway are matched by the [loaded station](../engine/rust/crates/ways/src/access.rs). The host still asks its local engine for the street part and says it in words.
 
-A new platform needs a file reader, the generated `StationWire` client and drawing types. It does not need a parser, a table of floor numbers or endpoint rules.
+A new platform needs a file reader, the generated `StationWire` client and drawing types. It does not need a parser, a table of floor numbers, closure dates or endpoint rules. What stays in each app is reading and keeping the files, the projection between the map and the station's metres, sensors, drawing, and the geometry that snaps a live position to the walk (`StationProgress` on iOS).
 
 ### Crossing the boundary
 

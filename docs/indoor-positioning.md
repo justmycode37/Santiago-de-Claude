@@ -20,7 +20,7 @@ which drew it as a dot, was removed in November 2026, and with it its developmen
 | `station3d.ts` | Glue (`INDOORNAV`): runs the filter while a station is open in 3D, feeds `Station3D.setUser` |
 | `tools/sim_indoorloc.cts` | Simulated walks through a model with realistic sensor noise; scores and a regression check |
 
-Each open station has its own Rust session. Opening a session supplies levels, nodes and edges once. Later calls send the session ID and a reading in station-local metres and seconds. The same filter runs inside both native apps and in browser WebAssembly. Closing a session releases its graph, particles and evidence. An expired handle gives an unknown position.
+Each open station has its own Rust session. Opening a session names the station by its `ways.load` handle and the day. The filter reads levels, ways and closures from there. Later calls send the session ID and a reading in station-local metres and seconds. The same filter runs inside both native apps and in browser WebAssembly. Closing a session releases its graph, particles and evidence. An expired handle gives an unknown position.
 
 ## How it works
 
