@@ -8,10 +8,15 @@ import app.omniroute.santiago.transfers.encodePath
 import java.util.WeakHashMap
 import kante.v1.Coord
 import kante.v1.Journey
+import kante.v1.Leg
 import kante.v1.Line
+import kante.v1.PlaceRef
+import kante.v1.Quay
 import kante.v1.RideLeg
+import kante.v1.SaidChange
 import kante.v1.StopCall
 import kante.v1.Trip
+import kante.v1.Via
 import kante.v1.Walk
 
 private fun Int.seconds() = toUInt().toDouble()
@@ -173,122 +178,161 @@ internal fun Journey.on(leg: Int, trip: Trip): Journey? {
     return out.build()
 }
 
-// Protobuf journeys are immutable. Don't project the same row on every Compose read.
-private val projected = WeakHashMap<Journey, List<Part>>()
+/** What a journey says as long as neither it nor the clock moves: its parts, and the changes between its rides. */
+private class Shown(val parts: List<Part>, val transfers: List<Transfer>)
 
-internal fun Journey.parts(): List<Part> {
+// Protobuf journeys are immutable. Don't project the same row on every Compose read.
+private val projected = WeakHashMap<Journey, Shown>()
+
+private fun Journey.shown(): Shown {
     synchronized(projected) {
         projected[this]?.let {
             return it
         }
     }
-    val assembly =
-        Wire.assemble(
-            Wire.Plan(
-                arr.seconds(),
-                legsList.map {
-                    when {
-                        it.hasRide() -> it.ride.input()
-                        it.hasWalk() -> Wire.Leg(walk = it.walk.input())
-                        else -> Wire.Leg()
-                    }
-                },
-            ),
-        ) ?: return emptyList()
-    val parts =
-        assembly.parts.map { part ->
-            val i = part.first
-            if (part.ride == null) {
-                val w = getLegs(i).walk
-                Part.Foot(i, w, hasHeld() && held.legsList.getOrNull(i)?.walk?.durationS != w.durationS)
-            } else {
-                val legs = legsList.subList(i, part.last + 1).map { it.ride }
-                Part.Ride(i, legs, change = saidChanges().getOrNull(part.ride - 1), stops = legs.displayCalls(part))
-            }
-        }
-    val result = if (viaCount == 0) parts else annotate(parts)
+    val result = project()
     synchronized(projected) { projected[this] = result }
     return result
 }
 
-private fun Journey.annotate(parts: List<Part>): List<Part> {
-    val layout =
-        Wire.layout(
-            Wire.Layout(
-                parts.map { p ->
-                    when (p) {
-                        is Part.Foot -> Wire.Section(walk = p.walk.input())
-                        is Part.Ride -> Wire.Section(stops = p.stops.map { it.station() })
-                    }
-                },
-                viaList.map {
-                    Wire.Via(if (it.place.hasPos()) it.place.pos.point() else null, it.place.id, it.stayS.toDouble())
-                },
-            ),
-        ) ?: return parts
-    val rides = parts.filterIsInstance<Part.Ride>()
-    val labels = layout.flatMap { it.labels }.groupBy { rides[it.ride].index }
-    return parts.map { p ->
-        if (p !is Part.Ride) return@map p
-        val at = labels[p.index] ?: return@map p
-        p.copy(
-            transferStay = at.sumOf { it.transferStay },
-            vias =
-                at.map { label ->
-                    val via = getVia(viaCount - label.n)
-                    val call = label.nameRide?.let { rides[it].stops[requireNotNull(label.nameStop)] }
-                    Stopover(call?.quay?.stationName ?: via.place.name, via.stayS, label.stop?.let { p.stops[it] })
-                },
-        )
+internal fun Journey.parts(): List<Part> = shown().parts
+
+/** From each ride to the next, as they can be made by the times it has. */
+internal fun Journey.transfers(): List<Transfer> = shown().transfers
+
+private fun Leg.input() =
+    when {
+        hasRide() -> ride.input()
+        hasWalk() -> Wire.Leg(walk = walk.input())
+        else -> Wire.Leg()
     }
+
+private fun Journey.project(): Shown {
+    val assembly =
+        Wire.assemble(Wire.Plan(arr.seconds(), legsList.map { it.input() })) ?: return Shown(emptyList(), emptyList())
+    val course = course()
+    val vias = course?.vias.orEmpty().withIndex().filter { it.value?.ride != null }.groupBy { it.value?.ride }
+    val parts =
+        assembly.parts.mapIndexed { n, part ->
+            val i = part.first
+            if (part.ride == null) return@mapIndexed Part.Foot(i, getLegs(i).walk)
+            val ride =
+                legsList
+                    .subList(i, part.last + 1)
+                    .map { it.ride }
+                    .let { Part.Ride(i, it, stops = it.displayCalls(part)) }
+            val at = vias[n] ?: return@mapIndexed ride
+            ride.copy(vias = at.map { (j, seen) -> ride.stopover(getVia(j), requireNotNull(seen)) })
+        }
+    val transfers =
+        course?.changes.orEmpty().map { c ->
+            Transfer(
+                parts[c.before] as Part.Ride,
+                parts[c.after] as Part.Ride,
+                c.gap.toInt(),
+                c.spare.toInt(),
+                parts.subList(c.before + 1, c.after).filterIsInstance<Part.Foot>(),
+                c.stayS.toInt(),
+                SpareLevel.valueOf(c.level.uppercase()),
+            )
+        }
+    return Shown(parts, transfers)
 }
 
-internal fun transfers(parts: List<Part>): List<Transfer> {
-    val pieces = parts.map { p ->
-        when (p) {
-            is Part.Foot -> Wire.Element(durationS = p.walk.durationS.toDouble(), measured = p.measuredHere)
-            is Part.Ride ->
-                Wire.Element(
-                    arr = p.to.arrival?.seconds(),
-                    dep = p.from.departure?.seconds(),
-                    stationWalk = p.change?.takeIf { it.hasStationWalk() }?.stationWalk?.durationS?.toDouble(),
-                    stayS = p.change?.stayS?.toDouble() ?: 0.0,
-                    viaS = p.transferStay,
-                )
+private fun Part.Ride.stopover(via: Via, seen: Wire.Visited): Stopover {
+    val passing = seen.stop?.let { stops[it] }
+    val host =
+        passing
+            ?: when (seen.row) {
+                Wire.Row.BOARD -> from
+                Wire.Row.ALIGHT -> to
+                else -> null
+            }
+    return Stopover(host?.quay?.stationName ?: via.place.name, via.stayS, passing, seen.before)
+}
+
+private fun Quay.end() = Wire.End(id = stationId, point = if (hasPos()) pos.point() else null, title = stationName)
+
+private fun PlaceRef.end() = Wire.End(id = id, point = if (hasPos()) pos.point() else null, title = name)
+
+/** Which of [places] to name one after the other: not a station again right after itself, under whatever name. */
+internal fun distinct(places: List<PlaceRef>): List<Int> =
+    Wire.distinct(Wire.Distinct(places.map { it.end() })) ?: places.indices.toList()
+
+private fun SaidChange.input() =
+    Wire.Assessment(
+        level = levelValue,
+        missedOverS = if (hasMissedOverS()) missedOverS.toDouble() else null,
+        spareS = if (hasSpareS()) spareS.toDouble() else null,
+        stationSpare = if (hasStationWalk()) stationWalk.spareS.toDouble() else null,
+        stationWalk = if (hasStationWalk()) stationWalk.durationS.toDouble() else null,
+        stayS = stayS.toUInt().toDouble(),
+        tightOverS = if (hasTightOverS()) tightOverS.toDouble() else null,
+    )
+
+/** Each leg as it came with the plan. A walk put in since, to another platform, took no time then. */
+private fun Journey.stretches(etas: Map<Int, Long>): List<Wire.Stretch> {
+    val was = ArrayDeque(held.legsList)
+    return legsList.mapIndexed { i, leg ->
+        val added = leg.hasWalk() && was.firstOrNull()?.hasRide() == true
+        val old = if (added) null else was.removeFirstOrNull()
+        if (leg.hasRide())
+            Wire.Stretch(
+                alight = leg.ride.to.quay.end(),
+                board = leg.ride.from.quay.end(),
+                leg = leg.input(),
+                offered = old?.ride?.takeIf { it.hasArr() }?.let { Wire.Offered(it.arr.seconds(), it.dep.seconds()) },
+                stations = leg.ride.calls().map { it.quay.stationId },
+            )
+        else {
+            val dep = (old?.walk?.dep ?: leg.walk.dep).seconds()
+            val took = if (added) 0 else old?.walk?.durationS ?: leg.walk.durationS
+            Wire.Stretch(
+                eta = etas[i]?.div(1000.0),
+                leg = leg.input(),
+                offered = Wire.Offered(dep + took, dep),
+            )
         }
     }
-    return Wire.transfers(Wire.Transfers(pieces)).orEmpty().map { t ->
-        Transfer(
-            parts[t.before] as Part.Ride,
-            parts[t.after] as Part.Ride,
-            t.gap.toInt(),
-            t.spare.toInt(),
-            parts.subList(t.before + 1, t.after).filterIsInstance<Part.Foot>(),
-            t.stayS.toInt(),
-        )
-    }
 }
 
-/** When each walk begins and ends. [eta]: under way, where a walk routed again ends. */
-internal fun Journey.schedule(margin: Int = 0, eta: ((Int) -> Long?)? = null): List<Wire.Window> =
-    Wire.schedule(
-            Wire.Schedule(
-                tracking = eta != null,
-                leave = said.leave.seconds(),
-                beThere = if (said.hasBeThere()) said.beThere.seconds() else null,
-                freeAt = if (said.hasFreeAt()) said.freeAt.seconds() else null,
-                margin = margin.toDouble(),
-                legs =
-                    legsList.mapIndexed { i, l ->
-                        if (l.hasRide())
-                            Wire.Segment(dep = l.ride.from.departure?.seconds(), arr = l.ride.to.arrival?.seconds())
-                        else
-                            Wire.Segment(
-                                walk = l.walk.input(),
-                                eta = eta?.invoke(i)?.div(1000.0),
-                                originalS = held.legsList.getOrNull(i)?.walk?.durationS?.toDouble(),
-                            )
-                    },
-            ),
-        )
-        .orEmpty()
+/**
+ * When each walk begins and ends, what is left at each change and where each via is, by the times the journey has.
+ * [setOut]: the first walk stays where it is. [etas]: where a walk was routed again under way, when it ends (ms).
+ * [margin]: seconds to keep free at a change, in the slack only.
+ */
+internal fun Journey.course(
+    margin: Int = 0,
+    setOut: Boolean = false,
+    etas: Map<Int, Long> = emptyMap(),
+    now: Long? = null,
+    place: Wire.Whereabouts? = null,
+): Wire.Course? =
+    Wire.itinerary(
+        Wire.Itinerary(
+            beThere = if (said.hasBeThere()) said.beThere.seconds() else null,
+            changes = saidChanges().map { it.input() },
+            freeAt = if (said.hasFreeAt()) said.freeAt.seconds() else null,
+            leave = said.leave.seconds(),
+            legs = stretches(etas),
+            margin = margin.toDouble(),
+            now = now?.div(1000.0),
+            place = place,
+            setOut = setOut,
+            vias = viaList.map { Wire.Wish(it.place.end(), it.stayS.toDouble()) },
+        ),
+    )
+
+/**
+ * The places still to go through, as a new plan from here should ask for them: with what is left of a stay begun. One
+ * the journey does not go through any more is still to come.
+ */
+internal fun Journey.viasAhead(place: Wire.Whereabouts?, now: Long): List<Via> {
+    if (viaCount == 0) return emptyList()
+    val seen = course(setOut = true, now = now, place = place)?.vias ?: return viaList
+    val first = seen.indexOfFirst { it?.behind != true }
+    if (first < 0) return emptyList()
+    val next = getVia(first)
+    val left = seen[first]?.remaining?.toInt() ?: next.stayS
+    return listOf(next.toBuilder().setStayS(left).build()) + viaList.drop(first + 1)
+}

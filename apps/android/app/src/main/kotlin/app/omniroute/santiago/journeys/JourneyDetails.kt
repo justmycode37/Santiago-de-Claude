@@ -193,7 +193,7 @@ fun JourneyDetails(
     val kj = kjColors()
     val reducedMotion = reduceJourneyMotion()
     val parts = remember(journey) { journey.parts() }
-    val changes = remember(parts) { transfers(parts) }
+    val changes = remember(journey) { journey.transfers() }
     val transferAt = remember(changes) { changes.associateBy { it.key } }
     val rides = remember(parts) { parts.filterIsInstance<Part.Ride>() }
     val ridesEmpty = rides.isEmpty()

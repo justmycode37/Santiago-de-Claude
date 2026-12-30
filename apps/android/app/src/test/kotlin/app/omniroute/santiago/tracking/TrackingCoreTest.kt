@@ -1,7 +1,6 @@
 package app.omniroute.santiago.tracking
 
 import app.omniroute.santiago.journeys.changesSaid
-import app.omniroute.santiago.journeys.parts
 import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.journeys.transfers
 import app.omniroute.santiago.tracking.TestTrips.T
@@ -261,10 +260,10 @@ class DescribeTest {
             val mm = TestTrips.model(j.build().changesSaid(stands))
             assertEquals(
                 "the same as in the trip",
-                transfers(mm.journey.parts()).single().missed,
-                tooTight(mm, mm.steps[2] as FootStep),
+                mm.journey.transfers().single().missed,
+                (mm.steps[2] as FootStep).missed,
             )
-            return tooTight(mm, mm.steps[2] as FootStep)
+            return (mm.steps[2] as FootStep).missed
         }
         assertFalse(with(stay = 600, room = 700))
         assertTrue(with(stay = 600, room = 610, stands = false))
@@ -307,7 +306,7 @@ class DescribeTest {
         )
         j.addLegs(kante.v1.Leg.newBuilder().setRide(second).build())
         val mm = TestTrips.model(j.build())
-        assertTrue(tooTight(mm, mm.steps[2] as FootStep))
+        assertTrue((mm.steps[2] as FootStep).missed)
         assertTrue(FollowNotice.CHANGE_TOO_TIGHT in describe(mm, Tracker(), null, (T + 400) * 1000, Extras()).notices)
     }
 }

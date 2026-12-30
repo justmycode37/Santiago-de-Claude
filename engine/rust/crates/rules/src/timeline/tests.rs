@@ -58,7 +58,6 @@ fn ordered_vias_at_two_stops_one_change_and_a_pair_of_walks() {
     assert_eq!(steps[0]["vias"][0]["stop"], 1);
     assert_eq!(steps[0]["vias"][1]["stop"], 2);
     assert_eq!(steps[1]["kind"], "change");
-    assert_eq!(steps[1]["labels"][0]["transferStay"], 30.);
     assert_eq!(steps[3]["vias"][0]["walk"], "to");
     assert_eq!(steps[4]["vias"][0]["walk"], "from");
     assert!(steps[4]["prevRide"].is_null());
@@ -78,9 +77,6 @@ fn change_stays_and_replacement_walks_use_the_current_observations() {
     assert_eq!(t["spare"], 100.);
     input["end"] = json!(400);
     assert_eq!(ask(json!({"connection":input}))["level"], "missed");
-    let changed = ask(json!({"transfers":{"parts":[{"arr":100},{"durationS":150,"measured":true},
-        {"dep":500,"stayS":180,"stationWalk":120}]}}));
-    assert_eq!(changed[0]["spare"], 70.);
 }
 
 #[test]
@@ -109,32 +105,100 @@ fn via_keeps_its_visit_and_a_skipped_anchor_is_not_another_visit() {
     assert!(ask(json!({"locate":q})).is_null());
 }
 
+fn ride(dep: u32, arr: u32, stations: [&str; 2]) -> Value {
+    json!({"leg":{"calls":[{"seq":1,"dep":dep},{"seq":2,"arr":arr}]},"stations":stations,
+        "board":{"id":stations[0]},"alight":{"id":stations[1]}})
+}
+fn foot(kind: i32, dep: f64, took: f64) -> Value {
+    json!({"leg":{"walk":{"kind":kind,"dep":dep,"arr":dep + took,"durationS":took,"distanceM":took}}})
+}
+
 #[test]
 fn tracking_wait_is_separate_from_the_walk_and_its_reserved_margin() {
-    let mut q = json!({"leave":90,"beThere":180,"margin":30,"legs":[
-        {"walk":{"dep":100,"durationS":110}},{"dep":200,"arr":270},
-        {"walk":{"kind":2,"dep":260,"durationS":60},"eta":350.25},{"dep":380,"arr":450}]});
-    let windows = ask(json!({"schedule":q}));
-    assert_eq!(windows[0]["start"], 70.);
+    let mut walk = foot(2, 260., 60.);
+    walk["eta"] = json!(350.25);
+    let mut first = foot(1, 100., 110.);
+    first["offered"] = json!({"dep":100,"arr":190});
+    let mut q = json!({"leave":90,"margin":30,"legs":[first,ride(200, 270, ["st:a", "st:b"]),
+        foot(2, 260., 60.),ride(380, 450, ["st:b", "st:c"])]});
+    let windows = ask(json!({"itinerary":q}))["legs"].clone();
+    assert_eq!(windows[0]["start"], 70., "it was offered with 90 s, so one is there at 180");
+    assert_eq!(windows[0]["moveFirst"], true);
     assert_eq!(windows[2]["start"], 270.);
     assert_eq!(windows[2]["finish"], 330.);
     assert_eq!(windows[2]["until"], 380.);
     assert_eq!(windows[2]["slack"], 20.);
-    q["tracking"] = json!(true);
-    assert_eq!(ask(json!({"schedule":q}))[0]["start"], 100., "the first walk keeps its leave time");
+    assert_eq!(windows[2]["next"], 3);
+    q["setOut"] = json!(true);
+    q["legs"][2] = walk;
+    let windows = ask(json!({"itinerary":q}))["legs"].clone();
+    assert_eq!(windows[0]["start"], 100., "the first walk keeps its leave time");
+    assert_eq!(windows[2]["finish"], 350.25);
+    assert_eq!(windows[2]["until"], 380.);
 }
 
 #[test]
 fn the_walk_on_from_a_via_waits_for_the_stay_and_a_late_ride() {
-    let start = |arr: u32, tracking: bool| {
-        ask(json!({"schedule":{"tracking":tracking,"legs":[{"dep":10,"arr":arr},
-            {"walk":{"kind":5,"dep":100,"durationS":20}},{"walk":{"kind":6,"dep":200,"durationS":30}},
-            {"dep":300,"arr":400}]}}))[2]["start"]
-            .clone()
+    let course = |arr: u32| {
+        ask(json!({"itinerary":{"vias":[{"place":{"id":"st:x"},"stayS":60}],"legs":[ride(10, arr, ["st:a", "st:b"]),
+            foot(5, 100., 20.),foot(6, 200., 30.),ride(400, 500, ["st:c", "st:d"])]}}))
     };
-    assert_eq!(start(100, true), 200.);
-    assert_eq!(start(250, true), 250.);
-    assert_eq!(start(250, false), 200., "a late ride does not stay in the plan once it recovers");
+    let t = course(100);
+    assert_eq!(t["legs"][2]["start"], 200., "as planned");
+    assert_eq!(t["changes"][0]["spare"], 400. - 100. - 20. - 60. - 30.);
+    assert_eq!(t["changes"][0]["stayS"], 60.);
+    let late = course(300);
+    assert_eq!(late["legs"][1]["start"], 300.);
+    assert_eq!(late["legs"][2]["start"], 380.);
+    assert_eq!(late["changes"][0]["spare"], -10.);
+    assert_eq!(late["changes"][0]["level"], "missed");
+    assert_eq!(late["legs"][1]["missed"], true);
+}
+
+#[test]
+fn a_change_goes_by_what_was_measured_and_offered() {
+    let mut q = json!({"changes":[{"level":1,"spareS":40,"tightOverS":70,"missedOverS":70}],"legs":[
+        ride(0, 100, ["st:a", "st:b"]),foot(2, 100., 60.),ride(200, 300, ["st:b", "st:c"])]});
+    q["legs"][1]["offered"] = json!({"dep":100,"arr":160});
+    let change = |q: &Value| ask(json!({"itinerary":q}))["changes"][0].clone();
+    assert_eq!(change(&q)["spare"], 40.);
+    assert_eq!(change(&q)["level"], "ok");
+    q["legs"][1]["leg"]["walk"]["durationS"] = json!(120);
+    assert_eq!(change(&q)["spare"], -20.);
+    assert_eq!(change(&q)["level"], "missed");
+    // Nobody knows the new way: only the engine or a ride that has gone rules it out.
+    q["legs"][1]["leg"]["walk"]["unavailable"] = json!(true);
+    assert_eq!(change(&q)["level"], "ok");
+    q["changes"][0]["level"] = json!(3);
+    assert_eq!(change(&q)["level"], "missed");
+    // A walk put in since took no time then, and an empty one is no walk.
+    q["changes"][0] = json!({"level":1,"spareS":100});
+    q["legs"][1] = foot(2, 100., 0.);
+    assert_eq!(change(&q)["spare"], 100.);
+    q["legs"][1] = foot(2, 100., 30.);
+    q["legs"][1]["offered"] = json!({"dep":100,"arr":100});
+    assert_eq!(change(&q)["spare"], 70.);
+}
+
+#[test]
+fn each_via_of_an_itinerary_is_beside_its_ride_and_goes_by() {
+    let mut q = json!({"now":900,"vias":[{"place":{"id":"st:b"},"stayS":120},{"place":{"id":"st:d"}}],"legs":[
+        ride(0, 600, ["st:a", "st:b"]),foot(2, 600., 60.),
+        {"leg":{"calls":[{"seq":1,"dep":1000},{"seq":2,"arr":1200},{"seq":3,"arr":1400}]},
+            "stations":["st:c","st:d","st:e"]}]});
+    let vias = |q: &Value| ask(json!({"itinerary":q}))["vias"].clone();
+    let v = vias(&q);
+    assert_eq!(v[0]["ride"], 0);
+    assert_eq!(v[0]["row"], "alight");
+    assert_eq!(v[1]["ride"], 2);
+    assert_eq!(v[1]["stop"], 1);
+    q["place"] = json!({"leg":0,"stopKm":[0,5]});
+    assert_eq!(vias(&q)[0]["behind"], false, "they still sit in it");
+    q["place"] = json!({"leg":2,"stopKm":[0,4,9],"kmIn":2,"movedOff":true});
+    assert_eq!(vias(&q)[0]["behind"], true);
+    assert_eq!(vias(&q)[1]["behind"], false);
+    q["place"]["kmIn"] = json!(4.5);
+    assert_eq!(vias(&q)[1]["behind"], true);
 }
 
 fn end(title: &str, m: f64, id: &str) -> Value {
@@ -240,4 +304,45 @@ fn a_part_of_a_trip_keeps_its_path_only_where_every_stop_is_on_it() {
     assert!(ask(json!({"cut":q}))["track"].is_null());
     q["to"] = json!(1);
     assert!(ask(json!({"cut":q})).is_null());
+}
+
+#[test]
+fn a_moved_platform_leaves_its_walks_to_be_routed_again() {
+    let at = |m: f64| json!({"lat":47. + m / 111320.,"lon":8.5});
+    let halt = |was: &str, now: &str, from: f64, to: f64| json!({"was":{"label":was},"now":{"label":now},"wasAt":at(from),"nowAt":at(to)});
+    let row = |was: &str, now: &str, to: f64| {
+        json!({"steps":[{"kind":"ride","alight":halt("1", "1", 0., 0.)},
+            {"kind":"change","from":at(0.),"to":at(100.)},
+            {"kind":"ride","board":halt(was, now, 100., to),"alight":halt("5", "5", 900., 900.)},
+            {"kind":"walk","from":at(900.),"to":at(999.)},{"kind":"arrive"}]})
+    };
+    let moved = |q: Value| ask(json!({"moved":q}));
+    assert_eq!(moved(row("6", "6", 100.)), json!({"rides":[],"walks":[]}));
+    let walk = moved(row("6", "8", 150.));
+    assert_eq!(walk["rides"], json!([{"step":2,"board":true,"alight":false}]));
+    assert_eq!(walk["walks"], json!([{"step":1,"from":at(0.),"to":at(150.),"none":false,"platform":true}]));
+    let named = moved(row("6", "8", 100.));
+    assert_eq!(named["rides"][0]["board"], false, "at the same place");
+    assert_eq!(named["walks"][0]["platform"], true, "but the old directions lead to the old platform");
+    assert_eq!(moved(row("6A", "6 CD", 120.))["walks"][0]["platform"], false, "another sector");
+    let after_all = moved(row("6", "1", 0.));
+    assert_eq!(after_all["walks"][0]["none"], true);
+    assert_eq!(after_all["walks"][0]["platform"], false);
+    let mut floor = row("6", "1", 0.);
+    floor["steps"][2]["board"]["floor"] = json!(-1);
+    assert_eq!(moved(floor)["walks"][0]["none"], false);
+    // On their way already they go on from where they are.
+    let mut walked = row("6", "8", 150.);
+    walked["steps"][1]["walked"] = json!(true);
+    walked["steps"][1]["from"] = at(40.);
+    assert_eq!(moved(walked.clone())["walks"][0]["from"], at(40.));
+    walked["steps"][0]["alight"] = halt("1", "2", 0., 10.);
+    walked["steps"][2]["board"] = halt("6", "6", 100., 100.);
+    assert!(moved(walked)["walks"].as_array().unwrap().is_empty(), "the platform behind them says nothing");
+    // The walk to the first ride and the last one go by the place alone.
+    let mut last = row("6", "6", 100.);
+    last["steps"][2]["alight"] = halt("5", "7", 900., 900.);
+    assert!(moved(last.clone())["walks"].as_array().unwrap().is_empty());
+    last["steps"][2]["alight"] = halt("5", "7", 900., 950.);
+    assert_eq!(moved(last)["walks"][0]["from"], at(950.));
 }

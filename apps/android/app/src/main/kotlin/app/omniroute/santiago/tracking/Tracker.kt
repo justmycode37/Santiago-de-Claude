@@ -121,7 +121,7 @@ private fun TripModel.stepInputs(now: Long, reroutes: Map<Int, Reroute>) =
                         .put("unavailable", step.walk.directionsUnavailable)
                         .put("rate", reroutes[step.index]?.sPerM)
                         .put("eta", step.etaMs)
-                        .put("tight", step.index > 0 && step.nextRide != null && tooTight(this, step))
+                        .put("tight", step.index > 0 && step.nextRide != null && step.missed)
             }
             rows.put(row)
         }

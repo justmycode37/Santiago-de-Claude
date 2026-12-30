@@ -207,32 +207,36 @@ interface Projection {
   id: number;
   best: TripSnap | null;
 }
+/** Asks the shared rules about the whole trip. Its geometry is sent once, then goes by its number. */
+function ofTrip<T extends { id: number }>(question: 'snap' | 'follow', input: object): T | null {
+  const rules = rulesNow();
+  if (!rules) {
+    void loadRules().catch(() => {});
+    return null;
+  }
+  const lay = tripLayout(),
+    ask = (by: object) => rules<T | null>('tracking', { [question]: { ...input, ...by } }),
+    known = lay.id == null ? null : ask({ id: lay.id });
+  if (known) return known;
+  const out = ask({ layout: geometry(lay) });
+  if (out) lay.id = out.id;
+  return out;
+}
 function projectTrip(
   p: LngLat,
   reference: number,
   now: number,
   reach?: { lo: number; hi: number } | null,
 ): Projection | null {
-  const rules = rulesNow();
-  if (!rules) return null;
-  const lay = tripLayout(),
-    off = tracking.gotOff ? journey.steps.findIndex((st) => st.type === 'ride' && st.s === tracking.gotOff) : -1,
-    snap = {
-      point: [p[1], p[0]],
-      reference,
-      now,
-      reach,
-      first: off < journey.steps.length - 1 ? off + 1 : 0,
-      departures: journey.steps.map((st) => st.t0),
-    };
-  if (lay.id != null) {
-    const result = rules<Projection | null>('tracking', { snap: { ...snap, id: lay.id } });
-    if (result) return result;
-  }
-  const layout = geometry(lay);
-  const result = rules<Projection>('tracking', { snap: { ...snap, layout } });
-  lay.id = result.id;
-  return result;
+  const off = tracking.gotOff ? journey.steps.findIndex((st) => st.type === 'ride' && st.s === tracking.gotOff) : -1;
+  return ofTrip('snap', {
+    point: [p[1], p[0]],
+    reference,
+    now,
+    reach,
+    first: off < journey.steps.length - 1 ? off + 1 : 0,
+    departures: journey.steps.map((st) => st.t0),
+  });
 }
 export const snapToTrip = (
   p: LngLat,
@@ -371,13 +375,7 @@ const sessions = new WeakMap<JourneyStep[], Session>();
 const session = () => sessions.get(journey.steps);
 function transition(now: number, probe?: TripPlace): FollowResult | null {
   if (!journey.steps.length) return null;
-  const rules = rulesNow();
-  if (!rules) {
-    void loadRules().catch(() => {});
-    return null;
-  }
-  const lay = tripLayout(),
-    last = session(),
+  const last = session(),
     seen = takenFix();
   const raw =
     seen ??
@@ -395,7 +393,7 @@ function transition(now: number, probe?: TripPlace): FollowResult | null {
         (st) => st.type === 'ride' && st.s.legs.some((leg) => `${leg.tripId}|${leg.serviceDate}` === key),
       )
     : -1;
-  const follow = {
+  return ofTrip('follow', {
     now,
     version: tracking.geoVersion,
     state: last?.state,
@@ -422,14 +420,7 @@ function transition(now: number, probe?: TripPlace): FollowResult | null {
         : null,
     reroute: walkInput(),
     probe,
-  };
-  if (lay.id != null) {
-    const out = rules<FollowResult | null>('tracking', { follow: { ...follow, id: lay.id } });
-    if (out) return out;
-  }
-  const out = rules<FollowResult | null>('tracking', { follow: { ...follow, layout: geometry(lay) } });
-  if (out) lay.id = out.id;
-  return out;
+  });
 }
 const rideAt = (i: number | null) => (i == null ? null : (journey.steps[i] as JourneyRideStep));
 export function missedRide(t: TripPlace, now: number): JourneyRideStep | null {
