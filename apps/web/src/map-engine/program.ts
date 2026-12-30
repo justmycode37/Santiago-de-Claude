@@ -2,7 +2,18 @@
 
 /** Longitude, latitude, zoom, bearing, pitch. */
 export type View = [number, number, number, number, number];
-export type Fingers = ['tap', number, number] | ['taken'] | ['tilted', boolean];
+/** What covers the map at its left, top, right and bottom, px. */
+export type Edges = [number, number, number, number];
+export type Fingers =
+  | ['tap', number, number]
+  | ['taken', 'drags' | 'zooms' | 'turns' | 'tilts']
+  | ['tilted', boolean]
+  | ['starts' | 'rests' | 'released'];
+/** `travel`: at once, straight there, in a flight, as suits the way, and that only if it is not seen already. */
+export const HOW = { atOnce: 0, glides: 1, flies: 2, suits: 3, reveals: 4 } as const;
+/** Where they are in what `now` gives: the view comes first, then the size (engine/rust/crates/map/src/now.rs). */
+export const NOW = { covered: 7, elevation: 11, state: 14, flags: 15, due: 16 } as const;
+export const [WHOLE, MOVES, HELD] = [2, 1, 2];
 
 export interface TileJob {
   stamp: number;
@@ -19,6 +30,7 @@ export interface WebMap {
   hit(channel: string, x: number, y: number): string | undefined;
   resize(width: number, height: number, ratio: number): void;
   style(json: string): void;
+  /** It throws where the graphics chip is gone. */
   frame(now: number): boolean;
   asks(): { id: number; address?: string }[];
   answer(id: number, file: Uint8Array | undefined, failed: boolean): void;
@@ -34,15 +46,31 @@ export interface WebMap {
   ): void;
   pointer(kind: 0 | 1 | 2 | 3, id: number, x: number, y: number, now: number, turns: boolean): void;
   wheel(x: number, y: number, dx: number, dy: number, now: number, turns: boolean): void;
-  camera(): Float64Array;
-  /** Metres above the sea of the ground the camera turns about; 0 while the map is flat. */
-  elevation(): number;
-  go(view: Float64Array, takes: number): void;
+  /** The map after the last frame, or as it was put since. */
+  now(): Float64Array;
+  /** NaN: as it is; as a pitch: as it was chosen to lie at that zoom. - Returns: seconds it takes */
+  travel(
+    view: Float64Array,
+    covered: Float64Array,
+    how: number,
+    seconds: number,
+    /** The place is seen so many px from the middle. */
+    x: number,
+    y: number,
+  ): number;
+  follow(lon: number, lat: number, zoom: number, bearing: number, covered: Float64Array, seconds: number): void;
+  recentre(covered: Float64Array): void;
+  fit(
+    places: Float64Array,
+    free: Float64Array,
+    covered: Float64Array,
+    nearest: number,
+    bearing: number,
+  ): Float64Array | undefined;
   tilt(on: boolean): void;
   lies(zoom: number): number;
   calm(on: boolean): void;
   events(): Fingers[];
-  whole(): boolean;
   numbers(): Uint32Array;
   free(): void;
 }
