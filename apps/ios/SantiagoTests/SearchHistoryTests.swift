@@ -178,18 +178,24 @@ final class SearchHistoryTests: XCTestCase {
         XCTAssertEqual(HistoryRules.stableSubtitle("Restaurant, italian · 1.2 km · Closed"), "Restaurant, italian")
     }
 
-    func testInvalidOrReplacedFilesAreNeverOverwritten() {
+    func testAFileThatWasReplacedMeanwhileIsNotOverwritten() {
+        let d = defaults(), stale = SavedPlaces(defaults: d)
+        XCTAssertTrue(SavedPlaces(defaults: d).addFav(cafe))
+        XCTAssertFalse(stale.addFav(zurich))
+        XCTAssertEqual(SavedPlaces(defaults: d).list.map(\.p.title), [cafe.title])
+    }
+
+    func testAFileThatCannotBeReadIsDiscarded() {
         for broken in [Data("{".utf8), Data([0xff]), Data(#"{"v":2,"items":[]}"#.utf8)] {
             let d = defaults()
-            let stale = SavedPlaces(defaults: d)
             d.set(broken, forKey: SavedPlaces.key)
-            XCTAssertFalse(stale.addFav(zurich))
-            XCTAssertFalse(SavedPlaces(defaults: d).addFav(zurich))
-            XCTAssertEqual(d.data(forKey: SavedPlaces.key), broken)
+            XCTAssertEqual(SavedPlaces(defaults: d).count, 0)
+            XCTAssertTrue(SavedPlaces(defaults: d).addFav(zurich))
+            XCTAssertEqual(SavedPlaces(defaults: d).list.map(\.p.title), [zurich.title])
             d.set(broken, forKey: SearchHistory.key)
             let h = SearchHistory(defaults: d)
             h.record(place: zurich)
-            XCTAssertEqual(d.data(forKey: SearchHistory.key), broken)
+            XCTAssertEqual(SearchHistory(defaults: d).count, 1)
             var cleared = 0
             h.whenCleared = { cleared += 1 }
             h.clear()
@@ -253,15 +259,14 @@ final class SearchHistoryTests: XCTestCase {
         """
         d.set(Data(bad.utf8), forKey: SearchHistory.key)
         let h = SearchHistory(defaults: d)
-        XCTAssertTrue(h.recent(10).isEmpty)
+        XCTAssertEqual(h.recent(10).map(\.item.title), ["Good"])
         h.record(place: zurich)
-        XCTAssertEqual(d.data(forKey: SearchHistory.key), Data(bad.utf8))
+        XCTAssertEqual(Set(SearchHistory(defaults: d).recent(10).map(\.item.title)), ["Good", zurich.title])
         d.set(Data("{not json".utf8), forKey: SearchHistory.key)
         let h2 = SearchHistory(defaults: d)
         XCTAssertEqual(h2.count, 0)
         h2.record(place: place("After", (7, 46)), now: t0)
-        XCTAssertEqual(h2.count, 0)
-        XCTAssertEqual(d.data(forKey: SearchHistory.key), Data("{not json".utf8))
+        XCTAssertEqual(SearchHistory(defaults: d).recent(10).map(\.item.title), ["After"])
     }
 
     func testTheSwitch() {
@@ -599,9 +604,9 @@ final class SearchHistoryTests: XCTestCase {
         """.utf8)
         d.set(raw, forKey: SavedPlaces.key)
         let s = SavedPlaces(defaults: d)
-        XCTAssertTrue(s.list.isEmpty)
-        XCTAssertFalse(s.addFav(cafe))
-        XCTAssertEqual(d.data(forKey: SavedPlaces.key), raw)
+        XCTAssertEqual(names(s.log), "work:Wankdorf City", "without the one of the format up to build 19.1")
+        XCTAssertTrue(s.addFav(cafe))
+        XCTAssertEqual(names(SavedPlaces(defaults: d).log), "work:Wankdorf City, fav:\(cafe.title)")
     }
 
     // MARK: The timetable's offers

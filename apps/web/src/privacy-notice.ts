@@ -39,7 +39,7 @@ export const PRIVACY: PrivacyPart[] = [
     head: 'Sent to our server',
     intro: [
       'Your device runs searches, plans journeys and calculates vehicle positions. It downloads data from',
-      'Tailscale relays these requests without reading their contents.',
+      'Cloudflare carries these requests and can read their contents.',
     ],
     says: [
       'Requests for parts of the search index, map and transport network. The files requested can reveal parts of your search or the area you are looking at.',
@@ -47,7 +47,7 @@ export const PRIVACY: PrivacyPart[] = [
       'While the app is open, it loads the timetable and the delays of all Switzerland: the same files for everybody.',
       'Your IP address, as every website does.',
     ],
-    foot: 'The server stores none of these requests. Tailscale may keep its own records of the connections.',
+    foot: 'The server stores none of these requests. Cloudflare may keep its own records of the connections.',
   },
   {
     head: 'Shared journeys',

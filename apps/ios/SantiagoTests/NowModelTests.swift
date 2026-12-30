@@ -218,9 +218,12 @@ final class NowModelTests: XCTestCase {
             read.restore(old)
             XCTAssertEqual(read.list.compactMap(\.p?.title), ["Thun, Bahnhof", "Zürich HB"], "one place, one pin")
             // what is none is left out, and the others stay
+            let place = #""title":"X","sub":"","kind":"station","origin":"kante""#
             d.set(
-                Data(#"{"v":1,"items":[{"kind":"route"},{"kind":"work"},{"kind":"moon"},{"kind":"route","p":{"title":"X","sub":"","kind":"station","origin":"kante","lat":999,"lon":7}}]}"#
-                    .utf8),
+                Data("""
+                {"v":1,"items":[{"kind":"route"},{"kind":"work"},{"kind":"moon"},{"kind":"route","p":{\(place),"ll":[7,999]}},
+                 {"kind":"route","p":{\(place),"lat":46,"lon":7}}]}
+                """.utf8),
                 forKey: NowPins.key
             )
             XCTAssertEqual(NowPins.read(d).list.map(\.kind), [.work])

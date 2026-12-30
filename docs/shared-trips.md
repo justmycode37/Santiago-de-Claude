@@ -3,7 +3,7 @@
 Share makes the link on the device. It needs no upload, account or stored trip. Web, iPhone and Android use the same
 [Rust rules](../engine/rust/crates/share/src/lib.rs). A direct ride can fit in 11 characters, a trip with one change in 16.
 
-`https://samuelserver.tail41f314.ts.net:10000/j/Jsru3aQDnx5`
+`https://kante.omniroute.app/j/Jsru3aQDnx5`
 
 ## Who sees what
 

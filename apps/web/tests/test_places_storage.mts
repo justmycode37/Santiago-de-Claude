@@ -1592,8 +1592,8 @@ await testAsync('search-history, saved-places, saved-journeys & recent links', a
       null,
       7,
     ],
-    () => assert(!H.list().length && !H.record(P('After', [7, 46]), T0)),
-    () => assert(!H.list().length && !H.record(P('After', [7, 46]), T0) && !H.count(), 'corrupt H'),
+    () => assert(H.list().map(H.entryTitle).join() === 'Good' && H.record(P('After', [8, 46]), T0) && H.count() === 2),
+    () => assert(!H.list().length && H.record(P('After', [7, 46]), T0) && H.count() === 1, 'corrupt H'),
   );
   for (const key of [H.SEARCH_HISTORY.KEY.name, S.SAVED_PLACES.KEY.name]) {
     const db = fresh();
@@ -1601,8 +1601,8 @@ await testAsync('search-history, saved-places, saved-journeys & recent links', a
       key === H.SEARCH_HISTORY.KEY.name ? H.record(P('Bern', BLL), T0) : S.addFav(hp('Bern', BLL), T0);
     for (const raw of ['', '{', '{}', '{"items":[]}', '{"v":2,"items":[]}', '{"v":1,"items":[null]}']) {
       db.setItem(key, raw);
-      assert(!add());
-      eq(db.getItem(key), raw);
+      assert(add(), raw);
+      eq(JSON.parse(db.getItem(key)!).items.length, 1);
     }
     let writes = 0;
     useBackend({ getItem: boom('SecurityError'), setItem: () => writes++, removeItem: () => writes++ });
@@ -1892,8 +1892,8 @@ await testAsync('search-history, saved-places, saved-journeys & recent links', a
       null,
       7,
     ],
-    () => assert(!S.list().length && !S.addFav(CAFE, T0)),
-    () => assert(!S.list().length && !S.addFav(CAFE, T0) && !S.count(), 'corrupt S'),
+    () => assert(S.list().length === 1 && S.get('home')?.id === 'a' && S.addFav(CAFE, T0) && S.count() === 2),
+    () => assert(!S.list().length && S.addFav(CAFE, T0) && S.count() === 1, 'corrupt S'),
   );
   const J = S.SAVED_JOURNEYS,
     JT0 = Date.UTC(2026, 11, 13, 8),

@@ -23,7 +23,7 @@ final class NowSwipeTests: XCTestCase {
         XCTAssertTrue(card("Work").waitForExistence(timeout: 40))
         rest(of: card("Work"))
     }
-    private static let zurich = #"{"kind":"route","p":{"title":"Zürich HB","sub":"","kind":"station","origin":"kante","lat":47.37819,"lon":8.54020}}"#
+    private static let zurich = #"{"kind":"route","p":{"title":"Zürich HB","sub":"","kind":"station","origin":"kante","ll":[8.54020,47.37819]}}"#
 
     /// (its whole sentence begins with its name; "Home" and "Work" are other buttons' names too)
     private func card(_ name: String) -> XCUIElement {

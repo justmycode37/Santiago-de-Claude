@@ -6,7 +6,7 @@ lives in `~/kante-host`.
 | Service | What it does |
 |---|---|
 | `kante-engine.service` | The engine, on `127.0.0.1:8080` only |
-| `kante-tunnel.service` | `cloudflared`, one way to give the engine a public HTTPS address; not used on our server (`--install --no-tunnel`) |
+| `kante-tunnel.service` | `cloudflared`, gives the engine its public HTTPS address |
 | `kante-deploy.timer` | Every two minutes, runs `deploy.sh` |
 | `kante-due-archive.service` | Not enabled by `deploy.sh --install`: `systemctl --user enable --now kante-due-archive.service`. Keeps what the engine's `Due` says at the bus and tram stops of six city centres, every minute, in `~/kante-host/due-archive` (28 days), for `engine/tools/measure/ist_daten_hops.py compare`. Needs `python3-protobuf` (Debian's 3.21 will do): while it is enabled without it, every deploy logs an error that says so and exits 3. `deploy.sh` restarts it when its code changes |
 | `kante-data.timer` | Daily at 02:30 Swiss time, runs `deploy.sh --refresh-data`: new timetable (Mondays, Thursdays and when a timetable year starts; every night in the 30 days before one starts, until the engine has the next year joined), learned travel times (Mondays), the terrain model (once, and a release with it when the running one has no slopes; one the build cannot read is removed and fetched again after a week) |
@@ -14,7 +14,19 @@ lives in `~/kante-host`.
 ## Our server
 
 All three apps ask one server, at the address in [`shared/server.json`](../shared/server.json) (try `GetMeta`). It is
-the team's own, and two machines share the work:
+the team's own: one always-on Linux machine, `lapdell1`. Everything in this file runs there as the user `kante`. It
+follows `main` by itself, and builds, checks and switches to each release as described under
+[What a deploy does](#what-a-deploy-does). A Cloudflare tunnel leads from the public address to its `127.0.0.1:8080`.
+Cloudflare decrypts the requests it carries, and the apps' privacy notices say so.
+
+**When it follows `main` no longer**, look at `journalctl _SYSTEMD_USER_UNIT=kante-deploy.service`. A git command that
+was killed can leave an empty `.lock` file in `~/kante-host/repo/.git`, and every fetch after it fails. Remove it when no
+git runs there. If the checkout is so old that its folders have moved since, check out `origin/main` by hand first: the
+old script would look for the engine in its old place, and not try that commit again.
+
+## With two machines
+
+The apps do not ask this one now. A building machine and an always-on server can share the work:
 
 - **The building machine**, a Windows PC, on which everything in this file runs in WSL (Ubuntu) as the user `kante`. It
   follows `main` and builds, checks and runs each release as described below. Nothing leads to it from outside.
