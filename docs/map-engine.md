@@ -56,7 +56,7 @@ tile ──┘  areas and lines to triangles   ─→ │ one draw a tile
 | --- | --- | --- |
 | Web | [`map-engine.ts`](../apps/web/src/map-engine/map-engine.ts), [`tiles-worker.ts`](../apps/web/src/map-engine/tiles-worker.ts) | On the page's thread; two workers build the tiles |
 | Android | [`MapEngineView.kt`](../apps/android/app/src/main/kotlin/app/omniroute/santiago/map/MapEngineView.kt) | On a thread of its own; two threads of the engine build the tiles |
-| iOS | [`MapEngineView.swift`](../apps/ios/Santiago/Map/MapEngineView.swift), written but not yet compiled or run | On the main thread, through [`kante_map.h`](../apps/ios/KanteEngine/include/kante_map.h) like Android; two threads of the engine build the tiles |
+| iOS | [`MapEngineView.swift`](../apps/ios/Santiago/Map/MapEngineView.swift) | On the main thread, through [`kante_map.h`](../apps/ios/KanteEngine/include/kante_map.h) like Android; two threads of the engine build the tiles |
 
 Every host does the same: it calls `frame` when it was asked to, fetches what the engine asks for, and hands over fingers and answers. The phones have the engine in the one Rust library they link (`kante-client`).
 
@@ -70,11 +70,11 @@ cargo run -p kante-map --example picture -- ../../apps/ios/Santiago/Resources/Da
 ```
 
 `engine/client/build-map.sh` makes the browser's program. A debug build of the Android app opens the engine alone with
-`adb shell am start -n app.omniroute.santiago/.map.MapEngineActivity --es style dark --ef zoom 15`.
+`adb shell am start -n app.omniroute.santiago/.map.MapEngineActivity --es style dark --ef zoom 15`, and one of the iOS app with `scripts/dev.sh shot map-engine:dark out.png`.
 
 ## What is next
 
-1. The iOS host compiled and run on a Mac, and Android on a phone with a real GPU, with Vulkan and with OpenGL ES. So far Android has run only in the emulator.
+1. Both on real phones, Android with Vulkan and with OpenGL ES. So far they have run only in the simulator and the emulator, and nobody has moved the map on iOS yet.
 2. The apps' own layers (stops, lines, pins, position) drawn by the engine.
 3. The apps' map moves over and MapLibre goes, in one step for each app. It does not stay as a second way.
 4. Terrain, then buildings and bridges, then stations and vehicles, each in place of the three renderers that draw it today.
