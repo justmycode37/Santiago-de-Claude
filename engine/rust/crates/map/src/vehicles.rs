@@ -254,8 +254,8 @@ trait Canvas {
     fn is_hidden(&self, _: Place) -> bool {
         false
     }
-    /// What layers before this one have the first right to.
-    fn first(&self) -> Vec<Rect> {
+    /// The names that layers before this one have written.
+    fn names(&self) -> Vec<Rect> {
         vec![]
     }
     fn tri(&mut self, pts: [Vec2; 3], ink: Ink);
@@ -316,8 +316,8 @@ impl Canvas for Frame<'_> {
         let p = mercator(lon, lat);
         self.eye.has_land() && self.eye.spot(p).is_some() && self.see(p).is_none()
     }
-    fn first(&self) -> Vec<Rect> {
-        self.scene.first.clone()
+    fn names(&self) -> Vec<Rect> {
+        Frame::names(self).iter().map(|r| r.map(|v| v as f32)).collect()
     }
     fn tri(&mut self, pts: [Vec2; 3], ink: Ink) {
         self.triangle(pts.map(|p| p.to_array()), ink)
@@ -375,7 +375,7 @@ impl Vehicles {
         let mut pending = false;
         let mut bodies = vec![];
         let mut signs = vec![];
-        let mut taken = canvas.first();
+        let mut taken = canvas.names();
         taken.extend(&d.taken);
         for row in &d.rows {
             let marked = d.focus.as_ref() == Some(&row.id) || d.open.as_ref() == Some(&row.id);

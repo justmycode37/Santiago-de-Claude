@@ -22,7 +22,14 @@ final class NameRoom {
         guard now != taken else { return }
         taken = now
         let rects = now.map { t in
-            [t.at.longitude, t.at.latitude, Double(t.area.minX), Double(t.area.minY), Double(t.area.maxX), Double(t.area.maxY)]
+            [
+                t.at.longitude,
+                t.at.latitude,
+                Double(t.area.minX),
+                Double(t.area.minY),
+                Double(t.area.maxX),
+                Double(t.area.maxY)
+            ]
         }
         if let data = try? JSONEncoder().encode(rects) {
             engine.update(channel: "obstacles", json: String(decoding: data, as: UTF8.self))

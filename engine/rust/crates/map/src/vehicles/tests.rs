@@ -13,6 +13,7 @@ pub(super) struct Picture {
     /// Metres of the land, everywhere; and whether a hill stands before it.
     land: Option<f64>,
     hill: bool,
+    names: Vec<Rect>,
 }
 impl Picture {
     pub fn new(zoom: f64) -> Self {
@@ -35,6 +36,7 @@ impl Picture {
             drawn: vec![],
             land: None,
             hill: false,
+            names: vec![],
         }
     }
 }
@@ -69,6 +71,9 @@ impl Canvas for Picture {
     }
     fn is_hidden(&self, _: Place) -> bool {
         self.hill
+    }
+    fn names(&self) -> Vec<Rect> {
+        self.names.clone()
     }
     fn ask(&mut self, address: String) {
         self.asked.push(address)
@@ -198,6 +203,12 @@ fn badges_leave_station_names_free() {
     let mut pic = Picture::new(18.);
     let name = [300., 200., 340., 240.];
     assert!(layer.update(&json!({"rows":[train("a")],"taken":[name]}).to_string()));
+    layer.paint(&mut pic);
+    assert!(!overlap(layer.targets[0].badge.unwrap(), name));
+    // Also those another layer of the map writes.
+    let mut layer = Vehicles::default();
+    pic.names.push(name);
+    assert!(layer.update(&json!({"rows":[train("a")]}).to_string()));
     layer.paint(&mut pic);
     assert!(!overlap(layer.targets[0].badge.unwrap(), name));
 }

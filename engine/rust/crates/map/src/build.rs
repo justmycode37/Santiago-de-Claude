@@ -62,6 +62,31 @@ impl From<u8> for What {
     }
 }
 
+/// The plan of a house: its outlines and courtyards, in units of the tile. A roof on pillars is none.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct House {
+    low: Spot,
+    high: Spot,
+    rings: Vec<Vec<Spot>>,
+}
+impl House {
+    fn new(rings: Vec<Vec<Spot>>) -> Self {
+        let all = || rings.iter().flatten();
+        let low = all().fold([f32::MAX; 2], |a, p| [a[0].min(p[0]), a[1].min(p[1])]);
+        let high = all().fold([f32::MIN; 2], |a, p| [a[0].max(p[0]), a[1].max(p[1])]);
+        Self { low, high, rings }
+    }
+    pub fn holds(&self, [x, y]: Spot) -> bool {
+        if x < self.low[0] || y < self.low[1] || x > self.high[0] || y > self.high[1] {
+            return false;
+        }
+        let crosses =
+            |a: Spot, b: Spot| (a[1] > y) != (b[1] > y) && x < a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+        let edges = |r: &Vec<Spot>| (0..r.len()).filter(|i| crosses(r[*i], r[(i + 1) % r.len()])).count();
+        self.rings.iter().map(edges).sum::<usize>() % 2 == 1
+    }
+}
+
 #[derive(Default, Serialize, Deserialize)]
 pub struct Built {
     /// Of a photo or the land; empty: the file could not be read.
@@ -72,6 +97,8 @@ pub struct Built {
     pub indices: Vec<u32>,
     pub runs: Vec<Run>,
     pub looks: Vec<Look>,
+    /// Where houses stand, for what goes under them.
+    pub houses: Vec<House>,
     pub signs: Vec<Sign>,
     pub sign_kinds: Vec<SignKind>,
 }
@@ -142,6 +169,12 @@ pub fn build(style: &Style, id: TileId, files: &[Option<Vec<u8>>]) -> Built {
     let mut mesh = Mesh::default();
     let (mut looks, mut kinds) = (Numbers::new(), Numbers::new());
     let (mut runs, mut signs): (Vec<Run>, Vec<Sign>) = (vec![], vec![]);
+    let houses = sources.iter().flatten().filter(|l| l.name == "building").flat_map(|l| {
+        let is_house =
+            |f: &&tile::Feature| f.kind == Kind::Area && l.value(f, "class").and_then(Value::as_text) != Some("roof");
+        l.features.iter().filter(is_house).map(|f| House::new(l.shape(f)))
+    });
+    let houses = houses.collect();
     for (number, layer) in style.layers.iter().enumerate() {
         if layer.least >= high || layer.most <= low {
             continue;
@@ -261,6 +294,7 @@ pub fn build(style: &Style, id: TileId, files: &[Option<Vec<u8>>]) -> Built {
         indices: mesh.indices,
         runs,
         looks: looks.all(),
+        houses,
         signs,
         sign_kinds: kinds.all(),
     }
@@ -360,5 +394,13 @@ mod tests {
     #[test]
     fn the_middle_of_a_line() {
         assert_eq!(middle(&[[0., 0.], [2., 0.], [10., 0.]]), Some([5., 0.]));
+    }
+
+    #[test]
+    fn a_house_holds_what_is_inside_its_walls_and_not_its_courtyard() {
+        let square = |a: f32, b: f32| vec![[a, a], [b, a], [b, b], [a, b]];
+        let h = House::new(vec![square(0., 10.), square(4., 6.)]);
+        assert!(h.holds([2., 2.]) && h.holds([5., 8.]));
+        assert!(!h.holds([5., 5.]) && !h.holds([11., 5.]) && !h.holds([5., -1.]));
     }
 }
