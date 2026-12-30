@@ -124,7 +124,7 @@ The planner and Search keep one registration and one `GlassKind` through their t
 
 `GlassLayer` adds the `santiago-liquid-glass` custom layer on top of the MapLibre style. `GlassRenderer` copies the map behind each surface on the GPU without reading pixels back. `GlassGlState` puts back the GL state that MapLibre would otherwise miss.
 
-While the map stands still, `MapReplay` draws the glass again over a copy of the map. It tells the renderer what changed underneath, and a surface that nothing touched keeps its blurred backdrop. See [performance and battery](android-performance.md).
+While the map stands still, `MapReplay` draws the glass again over a copy of the map. It tells the renderer which copy that is, and a surface keeps its blurred backdrop while the copy is the same. See [performance and battery](android-performance.md).
 
 The frosted look draws the same edge as the shader, so a bar that is half live and half frosted shows no step. From Android 13 on, one stroke with a small shader of its own does that (`GlassEdgeShader` in `ui/glass/GlassVeil.kt`). Older phones, and canvases that draw into a bitmap, get nested strokes (`GlassVeilEdge`). The light zone is written down in all three places. `GlassVeilSeamTest` fails when they drift apart.
 

@@ -173,20 +173,26 @@ internal class MapSurface(
         }
     }
 
+    /** Vehicles or the Follow marker have a new picture. */
+    private fun showMoving(channel: String, json: String) {
+        engine.update(channel, json)
+        frameRate?.stepped()
+    }
+
     private val allowMeshes = Build.VERSION.SDK_INT >= 29 && !lowMemoryDevice
     private val city = if (allowMeshes) CityLayer(context) else null
     private var buildingVersion = -1
-    private val markers = MapMarkers(context, scope, update = engine::update, hit = engine::hit)
+    private val frameRate = MapFrameRate.of(engine)
+    private val markers = MapMarkers(context, scope, update = ::showMoving, hit = engine::hit)
     private val communityLayer = PlaceMarkers(context, scope)
     private val searchLayer = SearchPinsLayer(context, scope)
     // Liquid glass, the map's last layer. Inert (no renderer, no layer) until a frame brings a glass link.
     private val glass = GlassLayer().apply { onLiveRegionsChanged = { if (!released) invalidate() } }
-    // Vehicles, Follow markers and glass move over a map that stands still without MapLibre drawing it again.
+    // Glass changes over a map that stands still without MapLibre drawing it again.
     private val replay =
         MapReplay().also {
             glass.replay = it
         }
-    private val frameRate: MapFrameRate?
     private var searchQuery: List<Place>? = null
     private var searchSelection: Place? = null
     private var searchLanguage = ""
@@ -303,8 +309,6 @@ internal class MapSurface(
         addView(engine, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         viewport(initial)
         addView(mapView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        frameRate = MapFrameRate.of(mapView.renderView)
-        replay.onRequest = { markersOnly -> if (markersOnly) frameRate?.stepped() else frameRate?.busy() }
         city?.let { layer ->
             layer.onExtrusionsChanged = { if (!released) updateOverlays() }
             layer.onUnsupported = {
@@ -448,7 +452,10 @@ internal class MapSurface(
         markers.map = controller
         replay.repaintMap = controller::triggerRepaint
         replay.queue = mapView::queueEvent
-        glass.repaint = replay::glassChanged
+        glass.repaint = {
+            frameRate?.busy()
+            replay.glassChanged()
+        }
         // MapLibre's GL thread runs queued events after the swap of the frame that queued them (13.8.0 GLThread).
         glass.renderQueue = mapView::queueEvent
         if (searchQuery != null) searchLayer.onCameraIdle(controller)
@@ -634,10 +641,7 @@ internal class MapSurface(
                         searchLayer.attachStyle(loaded, frame.dark, theme == BaseMap.AERIAL)
                         markers.styleChanged()
                         replay.forget()
-                        replay.layers()?.let { (under, over) ->
-                            loaded.addLayer(under)
-                            loaded.addLayer(over)
-                        }
+                        replay.layer()?.let(loaded::addLayer)
                         // After every other layer, so the glass refracts the overlays and custom layers too.
                         glass.styleLoaded(loaded)
                         updateOverlays()
