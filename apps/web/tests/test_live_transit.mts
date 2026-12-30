@@ -1,3 +1,4 @@
+import * as Feed from '../src/feed-wire.ts';
 // Live transit tests: ride detection, live vehicle glide/layout/roads/tunnels/MVT, GPS filter, vehicle picker, single-flight fetch, line colors & alight buzz.
 import { create } from '@bufbuild/protobuf';
 import { RIDE_DETECT, type RideCandidate } from '../src/app/ride-detect.ts';
@@ -111,13 +112,12 @@ await testAsync(
   async () => {
     const rules = await loadRules();
     const select = (publicView: boolean, connected = true, active = true) =>
-      rules('vehicle-feed', { event: 'select', publicView, connected, active, current: 'poll' });
+      Feed.select(rules, { publicView, connected, active, current: 'poll' });
     deepEq(select(true), { mode: 'poll', cancel: false });
     deepEq(select(false), { mode: 'cached', cancel: true });
     deepEq(select(true, false), { mode: 'stop', cancel: true });
     deepEq(select(true, true, false), { mode: 'stop', cancel: true });
-    const poll = (ok: boolean, empty = false) =>
-      rules<{ waitMs: number }>('vehicle-feed', { event: 'poll', failures: 0, ok, empty });
+    const poll = (ok: boolean, empty = false) => Feed.poll(rules, { failures: 0, ok, empty });
     eq(poll(true).waitMs, 15000);
     assert(poll(false).waitMs < 15000 && poll(true, true).waitMs < 15000);
   },

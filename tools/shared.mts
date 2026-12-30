@@ -221,6 +221,23 @@ function renderStartup() {
   return [ts, [...swift, '}'], [...kt, '}']].map((lines) => header + lines.join('\n') + '\n');
 }
 
+const workflows = [
+  ['planner', 'plan-flow', 'Plan'],
+  ['join', 'join', 'Join'],
+  ['live', 'live', 'Live'],
+  ['identity', 'identity', 'Identity'],
+  ['feed', 'vehicle-feed', 'Feed'],
+].map(([schema, rule, name]) => ({
+  schema,
+  rule,
+  namespace: name + 'Wire',
+  files: [
+    'apps/web/src/' + name.toLowerCase() + '-wire.ts',
+    'apps/ios/Santiago/Kante/' + name + 'Wire.swift',
+    'apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/' + name + 'Wire.kt',
+  ],
+}));
+
 const COPIES: Copy[] = [
   {
     from: 'kante-rules application schema',
@@ -229,31 +246,22 @@ const COPIES: Copy[] = [
       'apps/ios/Santiago/Kante/AppWire.swift',
       'apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/AppWire.kt',
       ...RULE_NAMES,
-      'apps/web/src/plan-wire.ts',
-      'apps/ios/Santiago/Kante/PlanWire.swift',
-      'apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/PlanWire.kt',
-      'apps/web/src/join-wire.ts',
-      'apps/ios/Santiago/Kante/JoinWire.swift',
-      'apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/JoinWire.kt',
-      'apps/web/src/live-wire.ts',
-      'apps/ios/Santiago/Kante/LiveWire.swift',
-      'apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/LiveWire.kt',
+      ...workflows.flatMap((w) => w.files),
     ],
     render: () => {
-      const { models, planner, join, live, ...application } = JSON.parse(
+      const { models, ...application } = JSON.parse(
         execFileSync(
           'cargo',
           ['run', '--quiet', '--locked', '-p', 'kante-rules', '--features', 'bindings', '--example', 'bindings'],
           { cwd: at('engine/rust'), encoding: 'utf8' },
         ),
       );
-      return [
-        ...renderApplication(application),
-        ...renderModels(models, renderRuleNames()),
-        ...renderWorkflow(planner),
-        ...renderWorkflow(join, 'join', 'JoinWire'),
-        ...renderWorkflow(live, 'live', 'LiveWire'),
-      ];
+      const bindings = workflows.flatMap(({ schema, rule, namespace }) => {
+        const result = renderWorkflow(application[schema], rule, namespace);
+        delete application[schema];
+        return result;
+      });
+      return [...renderApplication(application), ...renderModels(models, renderRuleNames()), ...bindings];
     },
   },
   { from: 'kante-rules startup_policy', to: STARTUP, render: renderStartup },

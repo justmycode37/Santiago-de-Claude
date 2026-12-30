@@ -1,9 +1,10 @@
 //! Adapt the same keys used by the station graph and the planner for host lookups.
 use crate::search_intent::{fold, words};
 use kante_ways::identity::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Question {
@@ -19,17 +20,58 @@ pub enum Question {
     Model(String),
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Platform {
+    key: String,
+    num: String,
+    sectors: String,
+    sector_key: String,
+    keys: Vec<String>,
+    prefixed: bool,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+struct Quay {
+    num: String,
+    sectors: String,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+struct Model {
+    folded: String,
+    keys: Vec<String>,
+}
+
+#[cfg(feature = "bindings")]
+pub fn schema() -> Value {
+    use schemars::schema_for;
+    json!({"intent":schema_for!(Question),"actions":{
+        "platform":schema_for!(Platform),"quay":schema_for!(Quay),
+        "refs":schema_for!(Vec<String>),"changed":schema_for!(bool),"same":schema_for!(bool),
+        "uic":schema_for!(Option<String>),"stationIds":schema_for!(Vec<String>),"candidates":schema_for!(Vec<String>),
+        "ticket":schema_for!(Option<String>),"model":schema_for!(Model)
+    }})
+}
 impl Question {
     pub fn answer(self) -> Value {
         match self {
             Self::Platform(raw) => {
                 let (num, spec) = split_platform(&raw);
-                json!({"key":platform_key(&raw), "num":num, "sectors":sectors(spec), "sectorKey":sector_key(&raw), "keys":sign_keys(&raw), "prefixed":prefixed(&raw)})
+                crate::json(Platform {
+                    key: platform_key(&raw),
+                    num: num.to_owned(),
+                    sectors: sectors(spec),
+                    sector_key: sector_key(&raw),
+                    keys: sign_keys(&raw),
+                    prefixed: prefixed(&raw),
+                })
             }
             Self::Quay([label, explicit]) => {
                 let (num, embedded) = split_platform(&label);
                 let spec = if explicit.trim().is_empty() { embedded } else { &explicit };
-                json!({"num":num, "sectors":sectors(spec)})
+                crate::json(Quay { num: num.to_owned(), sectors: sectors(spec) })
             }
             Self::Refs(raw) => json!(platform_groups(&raw).into_iter().map(|(key, _)| key).collect::<Vec<_>>()),
             Self::Same([a, b]) => json!(same_platform(&a, &b)),
@@ -82,7 +124,7 @@ fn model(raw: &str) -> Value {
     {
         keys.push(bare.replace(' ', "-"));
     }
-    json!({"folded": folded, "keys": keys})
+    crate::json(Model { folded, keys })
 }
 
 #[cfg(test)]

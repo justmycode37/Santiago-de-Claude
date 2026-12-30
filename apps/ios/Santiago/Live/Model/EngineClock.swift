@@ -45,29 +45,14 @@ nonisolated final class EngineClock: @unchecked Sendable {
 }
 
 /// Both modes ask the local engine. Only a public viewport may load additional data.
-nonisolated enum VehicleFeed {
-    enum Mode: String, Codable { case stop, cached, poll }
-    struct Selection: Decodable { var mode: Mode, cancel: Bool }
-    struct Delay: Decodable { var failures: Int, waitMs: Int }
-
+nonisolated extension FeedWire {
     static func select(publicView: Bool, current: Mode) -> Selection {
-        struct Input: Encodable {
-            let event = "select", active = true, connected = true
-            var publicView: Bool, current: Mode
-        }
-        let input = Input(publicView: publicView, current: current)
-        guard let choice: Selection = Rules.ask(.vehicleFeed, input), publicView || choice.mode != .poll else {
-            return Selection(mode: .cached, cancel: current != .cached)
-        }
-        return choice
+        select(.init(active: true, connected: true, current: current, publicView: publicView))
+            ?? Selection(cancel: current != .cached, mode: .cached)
     }
 
-    static func polled(failures: Int, ok: Bool, empty: Bool) -> Delay {
-        struct Input: Encodable { let event = "poll"; var failures: Int, ok: Bool, empty: Bool }
-        let input = Input(failures: failures, ok: ok, empty: empty)
-        guard let delay: Delay = Rules.ask(.vehicleFeed, input), delay.waitMs > 0 else {
-            return Delay(failures: 0, waitMs: 15000)
-        }
-        return delay
+    static func polled(failures: UInt32, ok: Bool, empty: Bool) -> Delay {
+        poll(.init(empty: empty, failures: failures, ok: ok))
+            ?? Delay(failures: 0, waitMs: StartupPolicy.vehiclePollMs)
     }
 }

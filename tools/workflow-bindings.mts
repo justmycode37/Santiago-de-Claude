@@ -11,6 +11,8 @@ type Schema = {
   required?: string[];
   additionalProperties?: boolean | Schema;
   items?: Schema;
+  minItems?: number;
+  maxItems?: number;
   oneOf?: Schema[];
   anyOf?: Schema[];
   default?: unknown;
@@ -32,6 +34,12 @@ function type(s: Schema, h: Host): string {
   if (name) return name;
   if (s.items) {
     const t = type(s.items, h);
+    if (s.minItems === 2 && s.maxItems === 2)
+      return h === 'kt'
+        ? 'Pair<' + t + ', ' + t + '>'
+        : h === 'swift'
+          ? '(' + t + ', ' + t + ')'
+          : '[' + t + ', ' + t + ']';
     return h === 'swift' ? '[' + t + ']' : h === 'kt' ? 'List<' + t + '>' : 'Array<' + t + '>';
   }
   const map = dict(s);
@@ -228,7 +236,8 @@ export const step = (ask: Rules, input: Question) => ask<Reply>('${rule}', input
       : '') +
     calls
       .map(({ key, input, result }) => {
-        const args = `[${q(key)}: input]`;
+        const pair = input.minItems === 2 && input.maxItems === 2;
+        const args = `[${q(key)}: ${pair ? '[input.0, input.1]' : 'input'}]`;
         return `    static func ${key}(_ input: ${type(input, 'swift')}) -> ${type(optional(result) ?? result, 'swift')}? { Rules.ask(.${id}, ${stateful ? `Decision(action: ${args})` : args}) }`;
       })
       .join('\n') +
@@ -251,7 +260,9 @@ internal object ${namespace} {
       : '') +
     calls
       .map(({ key, input, result }) => {
-        const args = `JSONObject().put(${q(key)}, input.write())`;
+        const pair = input.minItems === 2 && input.maxItems === 2;
+        const body = pair ? 'JSONArray(input.toList())' : kotlinCodec(input, 'input', true, defs);
+        const args = `JSONObject().put(${q(key)}, ${body})`;
         const wire = stateful ? `JSONObject().put("event", "decide").put("action", ${args})` : args;
         const r = optional(result) ?? result;
         return `    fun ${key}(input: ${type(input, 'kt')}): ${type(r, 'kt')}? = Rules.ask(${ktRule}, ${wire})?.let { ${kotlinCodec(r, 'it', false, defs)} }`;

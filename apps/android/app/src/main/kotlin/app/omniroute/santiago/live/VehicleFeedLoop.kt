@@ -1,7 +1,7 @@
 package app.omniroute.santiago.live
 
-import app.omniroute.santiago.kante.RuleName
-import app.omniroute.santiago.kante.Rules
+import app.omniroute.santiago.kante.FeedWire
+import app.omniroute.santiago.kante.StartupPolicy
 import java.io.IOException
 import kante.v1.VehiclesResponse
 import kotlin.random.Random
@@ -12,17 +12,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
-import org.json.JSONObject
-
-private fun vehicleFeed(event: String, body: JSONObject.() -> Unit): JSONObject? =
-    (Rules.ask(RuleName.VEHICLE_FEED, JSONObject().put("event", event).apply(body)) as? JSONObject)?.takeIf {
-        // Invalid timers must never produce a busy retry loop or a new public transport.
-        when (event) {
-            "select" -> it.opt("mode") is String
-            "poll" -> it.optInt("failures", -1) >= 0 && it.optLong("waitMs") > 0
-            else -> false
-        }
-    }
 
 /**
  * Exponential backoff with symmetric jitter, capped at [maxMs]. [randomUnit] returns a value in [0.0, 1.0) so unit
@@ -60,23 +49,23 @@ internal suspend fun runLocalVehicleLoop(
             onError(true)
             return@collectLatest
         }
-        var fastTries = 0
-        var current = "stop"
+        var fastTries = 0L
+        var current = FeedWire.Mode.STOP
         while (currentCoroutineContext().isActive) {
-            val selected =
-                vehicleFeed("select") {
-                        put("active", true)
-                        put("connected", connected)
-                        put("current", current)
-                        put("publicView", publicView)
-                    }
-                    ?.optString("mode")
-            if (selected == "stop") return@collectLatest onError(true)
-            // Missing or invalid rules may never authorize a geographic file download.
-            current = if (publicView && selected == "poll") "poll" else "cached"
+            current =
+                FeedWire.select(
+                        FeedWire.Select(
+                            active = true,
+                            connected = connected,
+                            current = current,
+                            publicView = publicView,
+                        ),
+                    )
+                    ?.mode ?: FeedWire.Mode.CACHED
+            if (current == FeedWire.Mode.STOP) return@collectLatest onError(true)
             val ok =
                 try {
-                    val snapshot = if (current == "poll") poll() else cached()
+                    val snapshot = if (current == FeedWire.Mode.POLL) poll() else cached()
                     currentCoroutineContext().ensureActive()
                     onError(false)
                     if (snapshot != lastPublished) {
@@ -90,13 +79,9 @@ internal suspend fun runLocalVehicleLoop(
                     false
                 }
             val next =
-                vehicleFeed("poll") {
-                    put("ok", ok)
-                    put("empty", lastPublished?.vehiclesCount == 0)
-                    put("failures", fastTries)
-                }
-            fastTries = next?.getInt("failures") ?: 0
-            delay(next?.getLong("waitMs") ?: 15_000L)
+                FeedWire.poll(FeedWire.Poll(ok = ok, empty = lastPublished?.vehiclesCount == 0, failures = fastTries))
+            fastTries = next?.failures ?: 0L
+            delay(next?.waitMs ?: StartupPolicy.vehiclePollMs.toLong())
         }
     }
 }

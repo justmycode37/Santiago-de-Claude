@@ -71,7 +71,7 @@ final class LiveVehiclesStore {
     @ObservationIgnored private var mine: MapVehicle?
     @ObservationIgnored private var box: LiveBox?
     @ObservationIgnored private var localBox = true
-    @ObservationIgnored private var transport = VehicleFeed.Mode.stop
+    @ObservationIgnored private var transport = FeedWire.Mode.stop
     @ObservationIgnored private var mode = ""
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var tickTask: Task<Void, Never>?
@@ -311,16 +311,16 @@ final class LiveVehiclesStore {
         lastAnswer = nil
     }
 
-    private func feed(for local: Bool) -> VehicleFeed.Selection {
+    private func feed(for local: Bool) -> FeedWire.Selection {
         let publicView = !local && line == nil && watched == nil && followedKey == nil && app.publicPlaceMap
-        return VehicleFeed.select(publicView: publicView, current: transport)
+        return FeedWire.select(publicView: publicView, current: transport)
     }
 
-    private func beginFeed(_ next: VehicleFeed.Mode, _ box: LiveBox, _ id: Int) {
+    private func beginFeed(_ next: FeedWire.Mode, _ box: LiveBox, _ id: Int) {
         guard id == generation, next != .stop else { return }
         transport = next
         pollTask = Task { [weak self] in
-            var failures = 0
+            var failures: UInt32 = 0
             while !Task.isCancelled {
                 guard let self, id == generation else { return }
                 let selection = feed(for: localBox)
@@ -332,7 +332,7 @@ final class LiveVehiclesStore {
                 else { try? await kante.vehicles(request) }
                 guard id == generation, !Task.isCancelled else { return }
                 if feed(for: localBox).cancel { continue }
-                let pause = VehicleFeed.polled(
+                let pause = FeedWire.polled(
                     failures: failures,
                     ok: answer != nil,
                     empty: answer?.vehicles.isEmpty == true

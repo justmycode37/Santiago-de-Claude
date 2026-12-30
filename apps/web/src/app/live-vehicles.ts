@@ -1,3 +1,5 @@
+import * as Feed from '../feed-wire.ts';
+import { STARTUP } from '../startup-policy.ts';
 import { platformKey } from '../station-identity.ts';
 import * as maplibregl from 'maplibre-gl';
 import { Station3D, stationRouter } from '../station3d.ts';
@@ -12,7 +14,7 @@ import { cap, compassWord, levelShort, nounOf, platformOf, platformWord, splitPl
 import { h, kBadge, kBtn, kSeen, nameSpan } from './sheet.ts';
 import { journey, popup } from './state.ts';
 import { KANTE } from '../engine.ts';
-import { loadRules, rulesNow } from '../rules.ts';
+import { loadRules, rulesNow, type Rules } from '../rules.ts';
 import {
   LiveState,
   Mode,
@@ -440,24 +442,11 @@ export function vehUpdate() {
   paintLoop();
 }
 
-type FeedMode = 'stop' | 'cached' | 'poll';
-type Selection = { mode: FeedMode; cancel: boolean };
-type Pause = { waitMs: number; failures: number };
-function schedule<T>(question: object) {
-  try {
-    return rulesNow()?.<T>('vehicle-feed', question);
-  } catch {
-    return undefined;
-  }
-}
-function selectFeed(publicView: boolean, current: FeedMode = 'stop'): FeedMode {
+function selectFeed(ask: Rules, publicView: boolean, current: Feed.Mode = 'stop') {
   const active = !document.hidden,
     connected = navigator.onLine !== false,
     permitted = publicView && publicMap() && !focusKey && !lineFilter && !journeyRides() && !OWN.status?.isGoing;
-  const decision = schedule<Selection>({ event: 'select', publicView: permitted, active, connected, current });
-  if (!active || !connected || decision?.mode === 'stop') return 'stop';
-  // A missing or incompatible rules module can never permit a shard download for this view.
-  return permitted && decision?.mode === 'poll' ? 'poll' : 'cached';
+  return Feed.select(ask, { publicView: permitted, active, connected, current });
 }
 
 // One snapshot at a time. Moving the map or leaving the page invalidates pending replies.
@@ -471,19 +460,24 @@ function openFeed(bbox: BBox, publicView: boolean) {
   const tick = () =>
     void vehFetchOne(async () => {
       if (id !== vehReq) return;
-      const mode = selectFeed(publicView);
+      const ask = rulesNow() ?? (await loadRules().catch(() => null));
+      if (id !== vehReq) return;
+      if (!ask) {
+        vehPollTimer = setTimeout(tick, STARTUP.vehiclePollMs);
+        return;
+      }
+      const { mode } = selectFeed(ask, publicView);
       if (mode === 'stop') return;
-      if (!rulesNow()) void loadRules().catch(() => {});
       const data = await KANTE.vehicles(bbox, undefined, mode === 'poll').catch(() => null);
       if (id !== vehReq) return;
-      if (selectFeed(publicView, mode) !== mode) {
+      if (selectFeed(ask, publicView, mode).cancel) {
         vehPollTimer = setTimeout(tick, 0);
         return;
       }
       if (data) vehSet(data);
-      const next = schedule<Pause>({ event: 'poll', failures, ok: !!data, empty: data?.vehicles.length === 0 });
-      failures = next?.failures ?? 0;
-      if (id === vehReq) vehPollTimer = setTimeout(tick, next && next.waitMs > 0 ? next.waitMs : 15000);
+      const next = Feed.poll(ask, { failures, ok: !!data, empty: data?.vehicles.length === 0 });
+      failures = next.failures;
+      if (id === vehReq) vehPollTimer = setTimeout(tick, next.waitMs);
     }, id);
   vehPollTimer = setTimeout(tick, 0);
 }

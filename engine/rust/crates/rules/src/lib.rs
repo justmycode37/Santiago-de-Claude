@@ -9,6 +9,8 @@ mod application;
 pub fn application_schema() -> Value {
     let mut schema = application::schema();
     schema["planner"] = plan_flow::schema();
+    schema["identity"] = identity::schema();
+    schema["feed"] = vehicle_feed::schema();
     schema["live"] = live::schema();
     schema["join"] = join::schema();
     schema

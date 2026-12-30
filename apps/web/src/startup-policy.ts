@@ -133,6 +133,7 @@ export const STARTUP = {
   "settleMs": 30000,
   "trackingAccuracyM": 400,
   "trackingFreshMs": 90000,
+  "vehiclePollMs": 15000,
   "visibleLayers": [
     "events",
     "toilets",

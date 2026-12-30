@@ -152,9 +152,9 @@ final class LiveVehicleFeedTests: XCTestCase {
     }
 
     func testOnlyPublicViewsCanLoadAdditionalFiles() {
-        let start = VehicleFeed.select(publicView: true, current: .stop)
+        let start = FeedWire.select(publicView: true, current: .stop)
         XCTAssertEqual(start.mode, .poll)
-        let own = VehicleFeed.select(publicView: false, current: start.mode)
+        let own = FeedWire.select(publicView: false, current: start.mode)
         XCTAssertTrue(own.cancel)
         XCTAssertEqual(own.mode, .cached)
     }
@@ -162,22 +162,22 @@ final class LiveVehicleFeedTests: XCTestCase {
     #if !canImport(KanteEngine)
         func testLostBridgeRestrictsPollingAndCanRecover() {
             Rules.$isShut.withValue(true) {
-                let shut = VehicleFeed.select(publicView: true, current: .poll)
+                let shut = FeedWire.select(publicView: true, current: .poll)
                 XCTAssertTrue(shut.cancel)
                 XCTAssertEqual(shut.mode, .cached)
-                XCTAssertGreaterThan(VehicleFeed.polled(failures: 0, ok: false, empty: true).waitMs, 0)
+                XCTAssertGreaterThan(FeedWire.polled(failures: 0, ok: false, empty: true).waitMs, 0)
             }
-            let open = VehicleFeed.select(publicView: true, current: .cached)
+            let open = FeedWire.select(publicView: true, current: .cached)
             XCTAssertTrue(open.cancel)
             XCTAssertEqual(open.mode, .poll)
         }
     #endif
 
     func testPollingBacksOffAndResets() {
-        let first = VehicleFeed.polled(failures: 0, ok: false, empty: false)
-        let later = VehicleFeed.polled(failures: first.failures, ok: false, empty: false)
+        let first = FeedWire.polled(failures: 0, ok: false, empty: false)
+        let later = FeedWire.polled(failures: first.failures, ok: false, empty: false)
         XCTAssertGreaterThan(later.waitMs, first.waitMs)
-        let success = VehicleFeed.polled(failures: later.failures, ok: true, empty: false)
+        let success = FeedWire.polled(failures: later.failures, ok: true, empty: false)
         XCTAssertEqual(success.failures, 0)
         XCTAssertEqual(success.waitMs, 15000)
     }

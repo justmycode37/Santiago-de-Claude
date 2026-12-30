@@ -1,14 +1,18 @@
-import { rulesNow } from './rules.ts';
+import { rulesNow, type Rules } from './rules.ts';
+import * as Identity from './identity-wire.ts';
 
-type Platform = { key: string; num: string; sectors: string; keys: string[] };
-const platforms = new Map<string, Platform>();
+function read<T, R>(query: (ask: Rules, input: T) => R, input: NoInfer<T>) {
+  const ask = rulesNow();
+  return ask && query(ask, input);
+}
+const platforms = new Map<string, Identity.Platform>();
 
 // Station meshes and maps reuse the same few references. Never cache a
 // missing answer while the local rules are still loading.
 function platform(label: string) {
   const known = platforms.get(label);
   if (known) return known;
-  const answer = rulesNow()?.<Platform>('identity', { platform: label });
+  const answer = read(Identity.platform, label);
   if (answer) {
     if (platforms.size >= 512) platforms.clear();
     platforms.set(label, answer);
@@ -24,18 +28,18 @@ export function splitPlatform(p: string | null | undefined) {
   const { num, sectors } = platform(p ?? '') ?? { num: p ?? '', sectors: '' };
   return { num, sectors };
 }
-export const splitQuay = (label = '', sectors = '') =>
-  rulesNow()?.<{ num: string; sectors: string }>('identity', { quay: [label, sectors] }) ?? { num: label, sectors };
-export const samePlatform = (a: string, b: string) => rulesNow()?.<boolean>('identity', { same: [a, b] }) ?? false;
+export const splitQuay = (label = '', sectors = '') => read(Identity.quay, [label, sectors]) ?? { num: label, sectors };
+export const samePlatform = (a: string, b: string) => read(Identity.same, [a, b]) ?? false;
 export const platformGroups = (keys: string[]) =>
   rulesNow()?.<{ key: string; indices: number[] }[]>('board', { platforms: { keys } }) ?? [];
 export const platformChanged = (was?: string | null, now?: string | null) =>
-  rulesNow()?.<boolean>('identity', { changed: [was ?? '', now ?? ''] }) ?? false;
+  read(Identity.changed, [was ?? '', now ?? '']) ?? false;
 
 export const uicOf = (...ids: (string | null | undefined)[]) =>
-  rulesNow()?.<string | null>('identity', { uic: ids.filter((id) => id != null) }) ?? null;
-export const stationIdOf = (uic: string | number) =>
-  rulesNow()?.<string[]>('identity', { stationIds: String(uic) })[0] ?? null;
-export const stationCandidates = (id: string) => rulesNow()?.<string[]>('identity', { candidates: id }) ?? [id];
-export const ticketNumber = (id: string | null | undefined) =>
-  rulesNow()?.<string | null>('identity', { ticket: id ?? '' });
+  read(
+    Identity.uic,
+    ids.filter((id) => id != null),
+  ) ?? null;
+export const stationIdOf = (uic: string | number) => read(Identity.stationIds, String(uic))?.[0] ?? null;
+export const stationCandidates = (id: string) => read(Identity.candidates, id) ?? [id];
+export const ticketNumber = (id: string | null | undefined) => read(Identity.ticket, id ?? '');

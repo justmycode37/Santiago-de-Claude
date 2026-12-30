@@ -1,11 +1,14 @@
 //! Scheduling for one map feed. Hosts attest whether a viewport is public and own the
 //! cancellable I/O. No coordinates, vehicle IDs or clock timestamps cross this boundary.
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+#[cfg(any(test, feature = "bindings"))]
+use serde_json::json;
+use serde_json::Value;
 
-const POLL: u64 = 15_000;
+pub const POLL: u64 = 15_000;
 const RETRY: u64 = 2_000;
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Mode {
@@ -15,28 +18,58 @@ pub enum Mode {
     Poll,
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase", rename_all_fields = "camelCase", tag = "event", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub enum Question {
-    Select {
-        active: bool,
-        connected: bool,
-        public_view: bool,
-        #[serde(default)]
-        current: Mode,
-    },
-    Poll {
-        failures: u32,
-        ok: bool,
-        #[serde(default)]
-        empty: bool,
-    },
+    Select(Select),
+    Poll(Poll),
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Select {
+    active: bool,
+    connected: bool,
+    public_view: bool,
+    current: Mode,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Poll {
+    failures: u32,
+    ok: bool,
+    empty: bool,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+struct Selection {
+    mode: Mode,
+    cancel: bool,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Delay {
+    failures: u32,
+    wait_ms: u64,
+}
+
+#[cfg(feature = "bindings")]
+pub fn schema() -> Value {
+    use schemars::schema_for;
+    json!({"intent":schema_for!(Question),"actions":{"select":schema_for!(Selection),"poll":schema_for!(Delay)}})
 }
 
 impl Question {
     pub fn answer(self) -> Value {
         match self {
-            Self::Select { active, connected, public_view, current } => {
+            Self::Select(Select { active, connected, public_view, current }) => {
                 let mode = if !active || !connected {
                     Mode::Stop
                 } else if !public_view {
@@ -44,9 +77,9 @@ impl Question {
                 } else {
                     Mode::Poll
                 };
-                json!({"mode":mode, "cancel":current != Mode::Stop && current != mode})
+                crate::json(Selection { mode, cancel: current != Mode::Stop && current != mode })
             }
-            Self::Poll { failures, ok, empty } => {
+            Self::Poll(Poll { failures, ok, empty }) => {
                 let warming = empty && ok;
                 let failures = if ok && !warming { 0 } else { failures.saturating_add(1).min(10) };
                 let delay = if !ok {
@@ -57,7 +90,7 @@ impl Question {
                 } else {
                     POLL
                 };
-                json!({"failures":failures,"waitMs":delay})
+                crate::json(Delay { failures, wait_ms: delay })
             }
         }
     }
@@ -82,8 +115,8 @@ mod tests {
             (false, true, true, "stop"),
             (true, false, true, "stop"),
         ] {
-            let a = ask(json!({"event":"select","active":active,"connected":connected,
-                "publicView":public,"current":"poll"}));
+            let a = ask(json!({"select":{"active":active,"connected":connected,
+                "publicView":public,"current":"poll"}}));
             assert_eq!(a, json!({"mode":mode,"cancel":mode!="poll"}));
         }
     }
@@ -97,7 +130,7 @@ mod tests {
             (true, true, 3, 15000),
             (true, false, 3, 15000),
         ] {
-            let p = ask(json!({"event":"poll","ok":ok,"empty":empty,"failures":failures}));
+            let p = ask(json!({"poll":{"ok":ok,"empty":empty,"failures":failures}}));
             assert_eq!(p["waitMs"], delay);
         }
     }

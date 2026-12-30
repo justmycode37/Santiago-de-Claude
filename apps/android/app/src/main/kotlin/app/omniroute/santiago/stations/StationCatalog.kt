@@ -1,6 +1,7 @@
 package app.omniroute.santiago.stations
 
 import android.content.Context
+import app.omniroute.santiago.kante.IdentityWire
 import app.omniroute.santiago.kante.StationIdentity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -37,14 +38,13 @@ object StationCatalog {
                         return it
                     }
             }
-            val candidates = StationIdentity.model(s)?.getJSONArray("keys") ?: return null
-            return (0 until candidates.length()).map { candidates.getString(it) }.firstOrNull { it in keys }
+            return IdentityWire.model(s)?.keys?.firstOrNull { it in keys }
         }
     }
 
     fun uicOf(stationId: String): String? = StationIdentity.uic(stationId)
 
-    fun fold(s: String): String = StationIdentity.model(s)?.getString("folded") ?: s
+    fun fold(s: String): String = IdentityWire.model(s)?.folded ?: s
 
     @Volatile private var index: Index? = null
     private val indexLock = Mutex()

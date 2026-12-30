@@ -56,7 +56,7 @@ nonisolated enum TicketLink {
 
     /// A stop's UIC number as SBB wants it: seven digits (a leading 0 is dropped).
     static func sbbStopID(_ id: String) -> String? {
-        Rules.ask(.identity, ["ticket": id])
+        IdentityWire.ticket(id)
     }
 
     /// application/x-www-form-urlencoded, as URLSearchParams writes it: letters, digits and `*-._` stay, a space is

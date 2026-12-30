@@ -1,23 +1,18 @@
 package app.omniroute.santiago.kante
 
-import org.json.JSONArray
-import org.json.JSONObject
-
 /** The same sign and stop-register identities used by the station graph. */
 internal object StationIdentity {
-    private fun ask(name: String, value: Any) = Rules.ask(RuleName.IDENTITY, JSONObject().put(name, value))
-
     // Building and drawing a station asks for each of a small set of labels many times.
-    private val platforms = mutableMapOf<String, JSONObject>()
+    private val platforms = mutableMapOf<String, IdentityWire.Platform>()
 
-    private fun platform(label: String?): JSONObject? {
+    private fun platform(label: String?): IdentityWire.Platform? {
         if (label.isNullOrEmpty()) return null
         synchronized(platforms) {
             platforms[label]?.let {
                 return it
             }
         }
-        val value = ask("platform", label) as? JSONObject ?: return null
+        val value = IdentityWire.platform(label) ?: return null
         synchronized(platforms) {
             if (platforms.size >= 512) platforms.clear()
             platforms[label] = value
@@ -25,33 +20,27 @@ internal object StationIdentity {
         return value
     }
 
-    fun key(label: String?) = platform(label)?.getString("key").orEmpty()
+    fun key(label: String?) = platform(label)?.key.orEmpty()
 
-    fun sectorKey(label: String) = platform(label)?.getString("sectorKey").orEmpty()
+    fun sectorKey(label: String) = platform(label)?.sectorKey.orEmpty()
 
-    fun number(label: String) = platform(label)?.getString("num") ?: label
+    fun number(label: String) = platform(label)?.num ?: label
 
-    fun sectors(label: String, explicit: String) =
-        (ask("quay", JSONArray(listOf(label, explicit))) as? JSONObject)?.getString("sectors") ?: explicit
+    fun sectors(label: String, explicit: String) = IdentityWire.quay(label to explicit)?.sectors ?: explicit
 
-    private fun strings(values: JSONArray) = List(values.length()) { values.getString(it) }
+    fun refs(refs: List<String>) = IdentityWire.refs(refs).orEmpty()
 
-    fun refs(refs: List<String>) = (ask("refs", JSONArray(refs)) as? JSONArray)?.let(::strings).orEmpty()
+    fun signKeys(label: String) = platform(label)?.keys.orEmpty()
 
-    fun signKeys(label: String) = platform(label)?.getJSONArray("keys")?.let(::strings).orEmpty()
+    fun prefixed(label: String) = platform(label)?.prefixed == true
 
-    fun prefixed(label: String) = platform(label)?.getBoolean("prefixed") == true
+    fun same(a: String?, b: String?) = IdentityWire.same(a.orEmpty() to b.orEmpty()) == true
 
-    fun same(a: String?, b: String?) = ask("same", JSONArray(listOf(a.orEmpty(), b.orEmpty()))) == true
+    fun changed(was: String?, now: String?) = IdentityWire.changed(was.orEmpty() to now.orEmpty()) == true
 
-    fun changed(was: String?, now: String?): Boolean =
-        ask("changed", JSONArray(listOf(was.orEmpty(), now.orEmpty()))) == true
+    fun uic(vararg ids: String?) = IdentityWire.uic(ids.filterNotNull())
 
-    fun uic(vararg ids: String?) = ask("uic", JSONArray(ids.filterNotNull())) as? String
+    fun stationId(uic: String) = IdentityWire.stationIds(uic)?.firstOrNull()
 
-    fun stationId(uic: String) = (ask("stationIds", uic) as? JSONArray)?.opt(0) as? String
-
-    fun fallback(id: String) = (ask("candidates", id) as? JSONArray)?.opt(1) as? String
-
-    fun model(name: String) = ask("model", name) as? JSONObject
+    fun alternateId(id: String) = IdentityWire.candidates(id)?.getOrNull(1)
 }

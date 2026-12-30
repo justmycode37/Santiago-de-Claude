@@ -674,7 +674,7 @@ internal suspend fun fetchDeparturesWithFallback(
         throw ce
     } catch (firstError: Throwable) {
         if (classifyRpcFailure(firstError) == RpcFailureKind.NOT_FOUND) {
-            val fallbackId = StationIdentity.fallback(stationId) ?: throw firstError
+            val fallbackId = StationIdentity.alternateId(stationId) ?: throw firstError
             dataSource.departures(buildReq(fallbackId))
         } else {
             throw firstError

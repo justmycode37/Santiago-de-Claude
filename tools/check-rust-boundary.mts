@@ -19,8 +19,10 @@ const generated = new Set([
   web + 'plan-wire.ts',
   web + 'join-wire.ts',
   web + 'live-wire.ts',
+  web + 'feed-wire.ts',
+  web + 'identity-wire.ts',
   ...[swift, kotlin].flatMap((dir) =>
-    ['LiveWire', 'JoinWire', 'PlanWire', 'AppWire', 'RuleName'].map(
+    ['FeedWire', 'IdentityWire', 'LiveWire', 'JoinWire', 'PlanWire', 'AppWire', 'RuleName'].map(
       (n) => dir + n + (dir === swift ? '.swift' : '.kt'),
     ),
   ),
