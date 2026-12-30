@@ -3,9 +3,12 @@ package app.omniroute.santiago.map
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import app.omniroute.santiago.kante.RuleName
+import app.omniroute.santiago.kante.Rules
 import kante.v1.Mode
 import kotlin.math.max
 import kotlin.math.pow
+import org.json.JSONObject
 
 /**
  * Vehicle mode pictograms matching src/app/sprites.ts (VEHICLE_GLYPH & vehicleGlyph()). Every glyph lives on the web's
@@ -71,9 +74,6 @@ internal object VehicleGlyphMetrics {
     const val HEADSIGN_LINE_DP = 13.2f
     const val HEADSIGN_MAX_CHARS = 48
 
-    const val DARK_PLAIN_RIM = 0xff0b0d10.toInt()
-    const val LIGHT_PLAIN_RIM = 0xffffffff.toInt()
-    const val EXTRA_RIM_COLOR = 0xffffd34b.toInt() // WALK (#FFD34B)
     const val SHADOW_COLOR = 0x59080a0e // rgba(8,10,14,.35)
     const val SHADOW_BLUR_DP = 3f
     const val SHADOW_OFFSET_Y_DP = 1f
@@ -94,26 +94,12 @@ internal object VehicleGlyphMetrics {
     const val HEADSIGN_BUDGET_PER_FRAME = 3
     const val PILL_BUDGET_PER_FRAME = 6
 
-    private fun linearChannel(rgb: Int, shift: Int): Double {
-        val x = ((rgb ushr shift) and 255) / 255.0
-        return if (x <= 0.03928) x / 12.92 else ((x + 0.055) / 1.055).pow(2.4)
-    }
+    fun contrast(a: Int, b: Int): Double = app.omniroute.santiago.journeys.lineContrast(a, b)
 
-    private fun luminance(rgb: Int): Double =
-        0.2126 * linearChannel(rgb, 16) + 0.7152 * linearChannel(rgb, 8) + 0.0722 * linearChannel(rgb, 0)
-
-    /** WCAG 2.x lightness contrast ratio (1..21), matching apps/web/src/line-colors.ts contrast(). */
-    fun contrast(a: Int, b: Int): Double {
-        val la = luminance(a)
-        val lb = luminance(b)
-        return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
-    }
-
-    /** Rim colour from src/app/sprites.ts: yellow for extra journeys, else plain rim or fg fallback. */
     fun rimColor(bg: Int, fg: Int, extra: Boolean, dark: Boolean): Int {
-        if (extra) return EXTRA_RIM_COLOR
-        val plain = if (dark) DARK_PLAIN_RIM else LIGHT_PLAIN_RIM
-        return if (contrast(bg, plain) < 1.25) fg else plain
+        val input =
+            JSONObject().put("bg", bg and 0xffffff).put("fg", fg and 0xffffff).put("extra", extra).put("dark", dark)
+        return (Rules.ask(RuleName.LINE, JSONObject().put("rim", input)) as Number).toInt() or 0xff000000.toInt()
     }
 
     fun rimWidthDp(extra: Boolean): Float = if (extra) RIM_EXTRA_DP else RIM_NORMAL_DP

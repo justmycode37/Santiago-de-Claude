@@ -13,7 +13,7 @@ Run from the top of the repository. Raw downloads go to `data/raw/`, which git i
   ```bash
   python3 tools/build_platforms.py
   ```
-- **Line colours (`apps/web/src/line-color-data.ts`)** from OpenStreetMap, ATLAS and the timetable (see [docs/line-colours.md](../docs/line-colours.md)):
+- **Line colours (`engine/rust/crates/line/src/line-colors.json`)** from OpenStreetMap, ATLAS and the timetable (see [docs/line-colours.md](../docs/line-colours.md)):
   ```bash
   node tools/build-line-colors.mts
   ```

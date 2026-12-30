@@ -17,6 +17,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class VehicleGlyphTest {
+    @get:org.junit.Rule val lineRules = app.omniroute.santiago.kante.SharedRules.use()
+
     @Before
     fun clearCache() {
         VehicleGlyphCache.configure(lowMemory = false)
@@ -51,11 +53,11 @@ class VehicleGlyphTest {
 
         // Normal line uses white rim on light map and #0B0D10 rim on dark map.
         assertEquals(
-            VehicleGlyphMetrics.LIGHT_PLAIN_RIM,
+            0xffffffff.toInt(),
             VehicleGlyphMetrics.rimColor(red, white, extra = false, dark = false),
         )
         assertEquals(
-            VehicleGlyphMetrics.DARK_PLAIN_RIM,
+            0xff0b0d10.toInt(),
             VehicleGlyphMetrics.rimColor(red, white, extra = false, dark = true),
         )
 
@@ -66,7 +68,7 @@ class VehicleGlyphTest {
 
         // Extra journey always uses WALK yellow rim and wider 2.2 dp border.
         assertEquals(
-            VehicleGlyphMetrics.EXTRA_RIM_COLOR,
+            0xffffd34b.toInt(),
             VehicleGlyphMetrics.rimColor(red, white, extra = true, dark = true),
         )
         assertEquals(2.2f, VehicleGlyphMetrics.rimWidthDp(extra = true), 0f)

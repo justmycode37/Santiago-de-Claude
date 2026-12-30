@@ -1,5 +1,7 @@
 // Tests for via handling across replanning, history reload, GPS tracking & engine refusals (20 scenarios).
 //   node --experimental-test-module-mocks apps/web/tests/test_via_plan.mts
+import { resolveSettings } from '../src/settings-store.ts';
+import planSteps from '../../../shared/plan-flow.json' with { type: 'json' };
 import SERVER from '../../../shared/server.json' with { type: 'json' };
 import fs from 'node:fs';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
@@ -172,8 +174,14 @@ const REAL = new Set(
     'app/trip-ends.ts',
     'app/location.ts',
     'app/geo-core.ts',
+    'app/geo-watch.ts',
+    'map-style.ts',
     'app/state.ts',
     'layers.ts',
+    'application.ts',
+    'plan-flow.ts',
+    'station-identity.ts',
+    'startup-policy.ts',
     'engine-journey.ts',
     'public-points.ts',
     'ride-name.ts',
@@ -185,7 +193,6 @@ const REAL = new Set(
     'toast.ts',
     'announce.ts',
     'line-colors.ts',
-    'line-color-data.ts',
     'dom.ts',
     'app/journey-actions.ts',
     'app/ride-detect.ts',
@@ -194,6 +201,8 @@ const REAL = new Set(
     'said.ts',
     'app/via-host.ts',
     'search-history.ts',
+    'search-intent.ts',
+    'app/line-ui.ts',
     'store.ts',
     'rules.ts',
     'rules-door.ts',
@@ -308,7 +317,9 @@ const given: Record<string, Record<string, unknown>> = {
   },
   '../outside.ts': { outside: () => null },
   '../places.ts': { PlaceSearch: { reverse: async () => null } },
-  '../settings.ts': { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } },
+  '../settings.ts': {
+    SETTINGS: { prefs: () => prefs, routing: () => resolveSettings(prefs).options, journey: () => ({}) },
+  },
   '../live.ts': {
     KANTE_LIVE: {
       glide: () => null,
@@ -711,13 +722,96 @@ const choose = async (from: object, to: object, sh: object, saved = false, n = 3
   TE.chooseTrip(from, to, sh, saved);
   await settle(n);
 };
-const showDest = async (to: object, n = 2) => {
-  answer = plan([nowSec()]);
+const showDest = async (to: object, n = 2, earlier?: string) => {
+  answer = plan([nowSec()], false, STRAIGHT, earlier ? { earlier } : {});
   resetLogs(true);
   TE.showDestinationJourney(to);
   await settle(n);
 };
 const NOW0 = nowSec() + 3600;
+
+group('A delayed plan, overlapping pages and a local-only retry');
+{
+  const { PlanFlow } = await loadMod('plan-flow.ts', SRC_URL);
+  const { rulesNow } = await loadMod('rules.ts', SRC_URL);
+  {
+    const flow = new PlanFlow();
+    const old = flow.begin(true, false);
+    const current = flow.begin(false, true);
+    check(old.signal.aborted && !current.signal.aborted, 'superseding a local plan aborts only its own work');
+    check(!flow.complete(old, {}), 'late results cannot complete the replacement');
+    check(!current.remote, 'a retry cannot regain file permission');
+    flow.cancel();
+    check(current.signal.aborted && !flow.current(current), 'closing the trip stops the active request');
+  }
+  {
+    let malformed = false;
+    const flow = new PlanFlow(() => (malformed ? () => ({ accepted: true, remote: true }) : rulesNow()));
+    const first = flow.begin(true, false);
+    malformed = true;
+    flow.cancel();
+    check(!flow.publicTrip, 'an incomplete response never grants access to additional files');
+    malformed = false;
+    const next = flow.begin(false, false);
+    check(first.id === next.id && !flow.finish(first, {}), 'a late answer cannot settle a reused Rust ID');
+    check(flow.finish(next, {}) && !flow.refresh(true), 'the new private request still completes');
+  }
+  {
+    let down = false;
+    const flow = new PlanFlow(() => (down ? undefined : rulesNow()));
+    const ticket = flow.begin(true, false);
+    down = true;
+    check(!flow.finish(ticket, { later: 'l' }), 'a lost bridge cannot publish results');
+    check(!flow.page('later', true) && !flow.publicTrip, 'loss of state revokes paging permission');
+    down = false;
+    check(!flow.begin(true, true).remote, 'retry after losing state stays local');
+  }
+  {
+    const flow = new PlanFlow();
+    const loading = flow.reserve();
+    flow.cancel();
+    check(!loading(), 'a closed trip cannot dispatch after loading the rules');
+    const plan = { earlier: 'earlier', later: 'later' };
+    const tickets = new Map<string, ReturnType<typeof flow.begin>>();
+    for (const [i, { event, allowed = false, ticket, expect }] of planSteps.entries()) {
+      let outcome: string;
+      switch (event) {
+        case 'start':
+        case 'retry':
+        case 'earlier':
+        case 'later': {
+          const next =
+            event === 'start' || event === 'retry' ? flow.begin(allowed, event === 'retry') : flow.page(event, allowed);
+          if (next && ticket) tickets.set(ticket, next);
+          outcome = !next ? 'rejected' : next.remote ? 'public' : 'local';
+          break;
+        }
+        case 'success':
+        case 'failure': {
+          const prior = ticket && tickets.get(ticket);
+          if (!prior) throw new Error('Missing ticket ' + ticket);
+          outcome = flow.finish(prior, event === 'success' ? plan : undefined) ? 'accepted' : 'rejected';
+          if (outcome === 'accepted') check(!flow.finish(prior, plan), 'duplicate completion rejected');
+          break;
+        }
+        case 'refresh':
+          outcome = flow.refresh(allowed) ? 'public' : 'local';
+          break;
+        case 'restore':
+          flow.restore(plan, allowed);
+          outcome = 'accepted';
+          break;
+        case 'cancel':
+          flow.cancel();
+          outcome = 'accepted';
+          break;
+        default:
+          throw new Error(event);
+      }
+      check(outcome === expect, 'step ' + i + ' ' + event + ' expected ' + expect + ' got ' + outcome);
+    }
+  }
+}
 
 group('1-4: GPS short of via, reload/Earlier, 3 m start refusal & new destination');
 {
@@ -1073,13 +1167,12 @@ group('13-18: refusals, Earlier too, station point, valley/top, dropVia & no ans
 
   fresh();
   STATIONS.set('st:z', at(203, 0));
-  await showDest({ title: 'Bern, Zytglogge', lngLat: at(240, 0), kanteId: 'st:z' }, 3);
+  await showDest({ title: 'Bern, Zytglogge', lngLat: at(240, 0), kanteId: 'st:z' }, 3, 'e9');
   const ok14a = bodies.length === 2 && stays(bodies[0]) === '[900]' && !bodies[1].via && !!S.journey.conn;
   check(ok14a && S.journey.via?.title === 'Pin' && said.includes(LEFT), '14a. engine station point refusal');
   const o14 = S.journey.options as unknown as { request: { earlier?: string } };
   resetLogs();
   answer = plan([nowSec() - 600]);
-  o14.request.earlier = 'e9';
   await J.more(o14, 'earlier');
   check(bodies.length === 2 && stays(bodies[0]) === '[900]' && !bodies[1].via, '14b. Earlier refuses again');
 
@@ -1395,7 +1488,7 @@ group('20-23: links & shared trips');
     answer = { ...theirs, choice: { offers, ...choice } } as never;
     await openLink(link);
     const ask = bodies[0];
-    check(publicPlan, '21a. a station link can use the server');
+    check(publicPlan, '21a. a station link may load public files');
     check(
       bodies.length === 1 &&
         /^st:q\|\d+\|st:r\|~\d+$/.test(ask.choose!.wanted!.rides) &&
@@ -2689,7 +2782,7 @@ group('31: a journey opened again: asked for by its rides, once, and its own tim
   }
 }
 
-group('33: a trip told without the map is asked for again until the server answers (docs/shared-trips.md)');
+group('33: a trip told without the map is asked for again until the full route is available (docs/shared-trips.md)');
 {
   const left = fresh(null),
     trip = (isLive: boolean, others: number[] = []) => {
@@ -2710,7 +2803,7 @@ group('33: a trip told without the map is asked for again until the server answe
   resetLogs(true);
   await LIVE.livePoll();
   await settle(3);
-  check(S.journey.conn === old && bodies.length === 1, `33b. still no server: the page stays (${bodies.length})`);
+  check(S.journey.conn === old && bodies.length === 1, `33b. still no local route: the page stays (${bodies.length})`);
   answer = trip(true, [left + 600]);
   S.journey.step = 1;
   S.journey.overview = false;
@@ -2848,6 +2941,9 @@ group(
     trip = new Promise<object>((r) => (answered = r));
     st.s.legs[0].tripId = '12-plan';
     S.journey.options!.request.publicTrip = true;
+    const { foregroundPlan } = await loadMod('plan-flow.ts', SRC_URL);
+    check(!foregroundPlan.refresh(true), 'a UI flag alone cannot undo a GPS denial');
+    foregroundPlan.restore({}, true);
     refreshPublic.length = 0;
     const polled = LIVE.livePoll();
     st.s.legs[0].tripId = '12-plan-2';

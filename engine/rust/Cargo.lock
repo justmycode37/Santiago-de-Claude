@@ -927,6 +927,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kante-line"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "kante-link"
 version = "0.1.0"
 dependencies = [
@@ -986,6 +996,7 @@ dependencies = [
  "flate2",
  "form_urlencoded",
  "kante-fares",
+ "kante-line",
  "kante-share",
  "kante-sight",
  "kante-ways",
@@ -1026,6 +1037,7 @@ dependencies = [
  "kante-core",
  "kante-elevation",
  "kante-gtfs",
+ "kante-line",
  "kante-link",
  "kante-osm",
  "kante-raptor",

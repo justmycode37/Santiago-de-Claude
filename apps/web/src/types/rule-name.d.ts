@@ -16,6 +16,7 @@ export type RuleName =
   | 'indoor'
   | 'join'
   | 'journey'
+  | 'line'
   | 'motion'
   | 'now'
   | 'own'
@@ -41,3 +42,8 @@ export type RuleName =
   | 'vehicle-feed'
   | 'vehicle-map'
   | 'ways';
+
+export type LineMode = "train" | "tram" | "bus" | "boat" | "cable";
+export type Shown = { category: string; key: string; label: string; mode: LineMode; name: string; number: string };
+export type Palette = { bg: number; darkEdge?: number | null; darkLine: number; edge?: number | null; fg: number; line: number };
+export type RouteEdges = { dark?: number | null; light?: number | null };

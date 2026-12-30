@@ -131,6 +131,11 @@ pub(super) fn schema() -> Value {
     // The response types below are also the types serialized by the reducers.
     serde_json::json!({
         "input": schemars::schema_for!(Question),
+        "models": [
+            schemars::schema_for!(kante_line::Shown),
+            schemars::schema_for!(kante_line::Palette),
+            schemars::schema_for!(kante_line::RouteEdges),
+        ],
         "history": schemars::schema_for!(history::HistoryEffect),
         "arrival": schemars::schema_for!(history::ArrivalEffect),
         "transition": schemars::schema_for!(navigation::Update),

@@ -32,6 +32,7 @@ const primitives: Record<string, Record<Language, string>> = {
 };
 function type(s: Schema, lang: Language): string {
   if (nullable(s)) return type(inner(s), lang) + (lang === 'ts' ? ' | null' : '?');
+  if (lang === 'swift' && s.format === 'uint32') return 'UInt32';
   if (s.const) return JSON.stringify(s.const);
   const name = ref(s);
   if (name) return name;
@@ -57,7 +58,7 @@ function ts(name: string, s: Schema) {
     s.enum?.map((v) => JSON.stringify(v)).join(' | ') ?? s.oneOf?.map(objectType).join('\n    | ') ?? objectType(s);
   return `export type ${name} = ${content};`;
 }
-function swift(name: string, s: Schema) {
+function swift(name: string, s: Schema, outputOnly = false) {
   if (s.enum) return `enum ${name}: String, Codable, Sendable, CaseIterable { case ${s.enum.join(', ')} }`;
   if (s.oneOf) {
     const cases: string[] = [],
@@ -104,7 +105,7 @@ function swift(name: string, s: Schema) {
             : '';
     return `var ${k}: ${type(v, 'swift')}${init}`;
   });
-  return `struct ${name}: ${name === 'Transition' ? 'Encodable' : 'Codable'}, Sendable {
+  return `struct ${name}: ${name === 'Transition' ? 'Encodable' : outputOnly ? 'Decodable, Hashable' : 'Codable'}, Sendable {
         ${fields.join('\n        ')}
     }`;
 }
@@ -148,7 +149,7 @@ export function renderApplication(bundle: Record<string, Schema>): string[] {
   ];
 }
 
-function kotlin(name: string, s: Schema, defs: Record<string, Schema>): string {
+function kotlin(name: string, s: Schema, defs: Record<string, Schema>, outputOnly = false): string {
   if (s.enum)
     return `enum class ${name}(val wire: String) {
         ${s.enum.map((k) => ktCase(k) + '("' + k + '")').join(',\n        ')};
@@ -199,7 +200,7 @@ function kotlin(name: string, s: Schema, defs: Record<string, Schema>): string {
     }`;
   }
   const fields = props(s);
-  const read = ['Card', 'State', 'Update', 'Subscription', 'Acceptance'].includes(name);
+  const read = outputOnly || ['Card', 'State', 'Update', 'Subscription', 'Acceptance'].includes(name);
   const write = ['Card', 'State', 'Demand', 'Observation', 'Transition'].includes(name);
   const methods = [];
   if (write) methods.push('fun write(): JSONObject = JSONObject()' + puts(fields));
@@ -211,4 +212,28 @@ function kotlin(name: string, s: Schema, defs: Record<string, Schema>): string {
     `data class ${name}(${params(fields)})` +
     (methods.length ? ' {\n        ' + methods.join('\n        ') + '\n    }' : '')
   );
+}
+
+// Line display types are also used by the two phone extensions, which have no application state.
+export function renderModels(models: Schema[], names: string[]) {
+  const defs: Record<string, Schema> = {};
+  for (const s of models) {
+    for (const [name, model] of Object.entries({ ...s.$defs, [s.title!]: s })) {
+      if (defs[name] && JSON.stringify(defs[name]) !== JSON.stringify(model))
+        throw new Error('Conflicting shapes for ' + name);
+      defs[name] = model;
+    }
+  }
+  const fields = Object.entries(defs);
+  return [
+    names[0] + '\n' + fields.map(([n, s]) => ts(n, s)).join('\n') + '\n',
+    names[1] +
+      '\nnonisolated enum LineWire {\n    ' +
+      fields.map(([n, s]) => swift(n, s, true)).join('\n    ') +
+      '\n}\n',
+    names[2].replace('internal enum class RuleName', 'import org.json.JSONObject\n\ninternal enum class RuleName') +
+      '\ninternal object LineWire {\n    ' +
+      fields.map(([n, s]) => kotlin(n, s, defs, true)).join('\n    ') +
+      '\n}\n',
+  ];
 }

@@ -26,6 +26,7 @@ mod incoming;
 mod indoor;
 mod join;
 mod journey;
+use kante_line as line;
 mod motion;
 mod now;
 mod own;
@@ -77,6 +78,7 @@ enum Question {
     Indoor(indoor::Question),
     Join(join::Question),
     Journey(journey::Question),
+    Line(line::Question),
     Motion(motion::Question),
     Now(now::Question),
     Own(own::Question),
@@ -131,6 +133,7 @@ pub fn answer(question: &str) -> String {
         Ok(Question::Indoor(q)) => Ok(q.answer()),
         Ok(Question::Join(q)) => Ok(join::answer(q)),
         Ok(Question::Journey(q)) => Ok(q.answer()),
+        Ok(Question::Line(q)) => Ok(q.answer()),
         Ok(Question::Motion(q)) => q.answer().map_err(|e| e.to_string()),
         Ok(Question::Now(q)) => Ok(now::answer(q)),
         Ok(Question::Own(q)) => own::answer(q),

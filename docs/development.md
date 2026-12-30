@@ -506,7 +506,7 @@ checked in, never edited by hand, and `npm run check` fails when one is not what
 | Data | The one copy |
 |---|---|
 | the address of the server | `shared/server.json` |
-| line colours | `apps/web/src/line-color-data.ts` |
+| line colours | `engine/rust/crates/line/src/line-colors.json` |
 | what is over each boarding point | `engine/rust/crates/answer/src/shelter.json` (built into the engine) |
 | stops and platforms | `data/stops/platforms.js` |
 | events | `data/events/bern-events.js`, `data/events/community-programmes.js`, `data/events/swiss-workshops.js`, the list in `apps/web/src/extensions/events/index.ts` |

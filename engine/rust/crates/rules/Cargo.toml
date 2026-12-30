@@ -5,6 +5,7 @@ version.workspace = true
 
 # Only small rules that need nothing of the engine or its data: the website loads all of them as one file (README.md).
 [dependencies]
+kante-line.workspace = true
 base64 = "0.22"
 form_urlencoded = "1.2"
 regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-gencat", "unicode-perl"] }
@@ -21,7 +22,7 @@ serde_json = { workspace = true, features = ["raw_value"] }
 unicode-normalization = { version = "0.1", default-features = false }
 
 [features]
-bindings = ["dep:schemars"]
+bindings = ["dep:schemars", "kante-line/bindings"]
 
 [dependencies.schemars]
 version = "1.2.3"

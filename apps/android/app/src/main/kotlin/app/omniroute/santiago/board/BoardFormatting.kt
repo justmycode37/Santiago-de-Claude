@@ -1,5 +1,6 @@
 package app.omniroute.santiago.board
 
+import app.omniroute.santiago.journeys.shownLine
 import app.omniroute.santiago.journeys.shownMinutes
 import app.omniroute.santiago.kante.StationIdentity
 import java.time.Instant
@@ -25,13 +26,6 @@ import kotlin.math.roundToInt
 internal val SWISS_ZONE: ZoneId = ZoneId.of("Europe/Zurich")
 private val SWISS_HM_FORMATTER: DateTimeFormatter =
     DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT).withZone(SWISS_ZONE)
-
-private val LEADING_ZEROS = Regex("^0+(?=\\d)")
-private val HAS_ALNUM = Regex("[A-Za-z0-9]")
-private val RAIL_CATEGORY_RE = Regex("^(IC|ICE|ICN|IR|IRE|EC|EN|EXT|NJ|RE|R|RB|S|SN|PE|TGV|RJ|RJX|GEX|BEX|VAE|TER)$")
-private val S_PREFIX_RE = Regex("^(S|SN)$")
-private val RAIL_SPACE_PREFIX_RE = Regex("^(R|RE|IR|IC|EC|ICE)$")
-private val UNPREFIXED_ROAD_RE = Regex("^(B|T|BUS|TRAM)$")
 
 internal fun uint32ToLong(value: Int): Long = value.toUInt().toLong()
 
@@ -76,43 +70,11 @@ internal fun isPlatformChanged(currentLabel: String?, plannedLabel: String?): Bo
 internal fun uicOf(stationId: String?, sloid: String? = null, id: String? = null): String? =
     StationIdentity.uic(stationId, sloid, id)
 
-/**
- * Formats a line badge label matching Swiss conventions (`engine-departures.ts` & `journey-steps.ts`). Examples: `S7`
- * -> `"S7"`, `IC` + `61` -> `"IC 61"`, bus `"000063"` -> `"63"`, rail without line number -> `"IC 1345"` (using
- * [fallbackNumber]).
- */
-internal fun formatLineLabel(line: Line?, fallbackNumber: String? = null): String {
-    if (line == null) return fallbackNumber?.trim().orEmpty()
-    val category = line.category.trim().uppercase(Locale.ROOT)
-    val rawName = line.name.trim()
-    val isRoad = line.mode == Mode.MODE_BUS || line.mode == Mode.MODE_TRAM || line.mode == Mode.MODE_ON_DEMAND
+internal fun formatLineLabel(line: Line?, fallbackNumber: String? = null): String =
+    shownLine(line ?: Line.getDefaultInstance(), board = fallbackNumber.orEmpty()).label
 
-    val stripped =
-        if (!isRoad && category.isNotEmpty() && rawName.startsWith(category, ignoreCase = true)) {
-            rawName.drop(category.length).trim()
-        } else {
-            rawName
-        }
-    val candidate = stripped.ifEmpty { if (isRoad) "" else fallbackNumber?.trim().orEmpty() }
-    val number =
-        if (HAS_ALNUM.containsMatchIn(candidate)) {
-            candidate.replace(LEADING_ZEROS, "")
-        } else {
-            ""
-        }
-
-    if (number.isEmpty()) return category.ifEmpty { rawName }
-    if (S_PREFIX_RE.matches(category)) return "$category$number"
-    if (RAIL_SPACE_PREFIX_RE.matches(category)) return "$category $number"
-    if (UNPREFIXED_ROAD_RE.matches(category) || isRoad) return number
-    return if (category.isNotEmpty()) "$category $number" else number
-}
-
-internal fun isRailLine(line: Line?): Boolean {
-    if (line == null) return false
-    if (line.mode == Mode.MODE_RAIL || line.mode == Mode.MODE_RACK) return true
-    return line.mode == Mode.MODE_UNSPECIFIED && RAIL_CATEGORY_RE.matches(line.category.trim().uppercase(Locale.ROOT))
-}
+internal fun isRailLine(line: Line?): Boolean =
+    line != null && shownLine(line).mode == app.omniroute.santiago.kante.LineWire.LineMode.TRAIN
 
 internal fun quayNounKey(noun: QuayNoun, mode: Mode? = null): String =
     when (noun) {

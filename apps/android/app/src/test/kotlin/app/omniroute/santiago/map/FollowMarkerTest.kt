@@ -25,6 +25,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FollowMarkerTest {
+    @get:org.junit.Rule val sharedRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val walkA = coord(46.9480, 7.4380)
     private val walkB = coord(46.9488, 7.4391)
     private val railA = coord(46.9488, 7.4391)

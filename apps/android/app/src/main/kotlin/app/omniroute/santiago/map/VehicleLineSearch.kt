@@ -1,5 +1,6 @@
 package app.omniroute.santiago.map
 
+import app.omniroute.santiago.journeys.lineRequest
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
@@ -21,9 +22,6 @@ import org.json.JSONObject
 
 private fun lineRules(event: String, arg: Any) = searchIntent("lines", JSONObject().put(event, arg))
 
-private fun Line.row() =
-    JSONObject().put("key", explorerKey).put("mode", modeValue).put("category", category).put("name", name)
-
 private fun Coord.point() = JSONArray().put(lon).put(lat)
 
 internal data class VehicleLineQuery(val mode: Mode?, val category: String, val number: String) {
@@ -31,7 +29,7 @@ internal data class VehicleLineQuery(val mode: Mode?, val category: String, val 
         JSONObject().put("mode", mode?.name?.removePrefix("MODE_")?.lowercase()).put("cat", category).put("num", number)
 
     fun matches(line: Line): Boolean =
-        lineRules("matches", JSONObject().put("q", json()).put("row", line.row())) == true
+        lineRules("matches", JSONObject().put("q", json()).put("row", line.lineRequest())) == true
 }
 
 /** A bare postcode or a street with a house number never requests a vehicle window. */
@@ -56,7 +54,7 @@ internal fun nearbyLines(query: VehicleLineQuery, vehicles: List<Vehicle>, cente
             if (at == null || v.tripId.isBlank() || !v.hasLine()) JSONObject()
             else
                 v.line
-                    .row()
+                    .lineRequest()
                     .put("point", at.point())
                     .put("trip", v.tripId)
                     .put("date", v.serviceDate)

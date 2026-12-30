@@ -8,6 +8,7 @@ import app.omniroute.santiago.asPlace
 import app.omniroute.santiago.journeys.Part
 import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.parts
+import app.omniroute.santiago.journeys.shownLine
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
@@ -15,7 +16,6 @@ import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.storage.metres
-import java.text.Normalizer
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Departure
@@ -57,13 +57,8 @@ internal val Trip.key
 internal val RideLeg.key
     get() = VehicleKey(tripId, serviceDate)
 
-private val nonLetters = Regex("[^a-z0-9]")
-
-internal fun String.plainLine() = Normalizer.normalize(lowercase(), Normalizer.Form.NFD).replace(nonLetters, "")
-
-/** Same identity as vehicle-pick.ts. Operators sharing a number still run different lines. */
 internal val Line.explorerKey: String
-    get() = "$modeValue|${category.plainLine()}|${name.plainLine()}|$operator"
+    get() = shownLine(this).key
 
 internal val Vehicle.location: Coord?
     get() = point.takeIf { it.usable() } ?: from.takeIf { it.usable() }

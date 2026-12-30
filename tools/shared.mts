@@ -1,7 +1,6 @@
 // The data the apps share is kept once; the copies an app needs in a form of its own are written from it here:
 // node tools/shared.mts (after changing any of `from`), or --check: fails if a copy is not what its source makes. See docs/development.md.
-import { renderApplication } from './application-bindings.mts';
-import { LINE_COLOR_DATA } from '../apps/web/src/line-color-data.ts';
+import { renderApplication, renderModels } from './application-bindings.mts';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -57,7 +56,6 @@ nonisolated enum OwnServer {
 const PALETTE = 'apps/ios/Santiago/Design/Palette.swift',
   PLATFORMS = `${DATA}/Stops/platforms.bin`,
   SERVER = 'shared/server.json',
-  LINE_COLORS = 'engine/rust/crates/server/src/line-colors.json',
   SWIFT_SERVER = 'apps/ios/SantiagoShared/Model/OwnServer.swift';
 // The same serde enum controls dispatch and the names each host may ask for.
 // Keep this deliberately narrow. Unsupported syntax must fail generation.
@@ -229,30 +227,25 @@ const COPIES: Copy[] = [
       'apps/web/src/types/application.d.ts',
       'apps/ios/Santiago/Kante/AppWire.swift',
       'apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/AppWire.kt',
+      ...RULE_NAMES,
     ],
-    render: () =>
-      renderApplication(
-        JSON.parse(
-          execFileSync(
-            'cargo',
-            ['run', '--quiet', '--locked', '-p', 'kante-rules', '--features', 'bindings', '--example', 'bindings'],
-            { cwd: at('engine/rust'), encoding: 'utf8' },
-          ),
+    render: () => {
+      const { models, ...application } = JSON.parse(
+        execFileSync(
+          'cargo',
+          ['run', '--quiet', '--locked', '-p', 'kante-rules', '--features', 'bindings', '--example', 'bindings'],
+          { cwd: at('engine/rust'), encoding: 'utf8' },
         ),
-      ),
+      );
+      return [...renderApplication(application), ...renderModels(models, renderRuleNames())];
+    },
   },
   { from: 'kante-rules startup_policy', to: STARTUP, render: renderStartup },
   { from: TRANSPORT, to: POLICIES, render: renderPolicy },
-  { from: RULES, to: RULE_NAMES, render: renderRuleNames },
   {
-    from: 'apps/web/src/line-color-data.ts, data/stations3d/index.js',
-    to: ['line-colors', 'station3d'].map((n) => `${DATA}/Journey/journey-${n}.json`),
+    from: 'data/stations3d/index.js',
+    to: [`${DATA}/Journey/journey-station3d.json`],
     make: () => node('apps/ios/scripts/build-journey-data.mjs'),
-  },
-  {
-    from: 'apps/web/src/line-color-data.ts',
-    to: [LINE_COLORS],
-    make: () => fs.writeFileSync(at(LINE_COLORS), JSON.stringify(LINE_COLOR_DATA)),
   },
   {
     from: 'the event lists and apps/web/src/extensions/events/index.ts',

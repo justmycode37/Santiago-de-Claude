@@ -124,7 +124,7 @@ nonisolated enum AppWire {
         var accuracy: Accuracy
         var background: Bool
         var compass: Bool
-        var filterM: Int? = nil
+        var filterM: UInt32? = nil
         var mode: Mode
         var runs: Bool
         var spacing: Spacing? = nil

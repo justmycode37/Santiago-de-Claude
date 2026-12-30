@@ -5,6 +5,10 @@ import XCTest
 
 /// What today's web data and helpers add: shown categories, Zürich's trams, trains that divide, Swiss wall times.
 final class JourneyDataTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     func testALineWhoseCategorySaysAnotherModeIsShownByItsMode() {
         func label(_ name: String, _ category: String, _ mode: Kante_V1_Mode) -> String {
             ShownLine(

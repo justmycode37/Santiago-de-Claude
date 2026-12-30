@@ -2,7 +2,6 @@
 use crate::{
     card::{self, escape, Card, Stop},
     moment::now_unix,
-    pb,
     state::App,
 };
 use axum::{
@@ -12,7 +11,7 @@ use axum::{
     routing::get,
     Router,
 };
-use kante_answer::plan::restore::{line_of, Known};
+use kante_answer::plan::restore::Known;
 use kante_core::time::{fmt_date, from_unix, to_unix, weekday};
 use kante_share::{End, Ride, Trip};
 use std::sync::{Arc, LazyLock};
@@ -89,27 +88,12 @@ fn said(app: &App, trip: &Trip) -> Option<Said> {
 
 /// A ride's line as the apps write and colour it (`lineLabel` of apps/web/src/app/journey-steps.ts).
 fn ride(app: &App, k: &Known) -> card::Ride {
-    use pb::Mode as M;
     let line = app.line_badge(k.trip);
-    let name = line_of(&line).trim();
-    let category = line.category.to_uppercase();
-    let number =
-        name.get(..category.len()).filter(|c| c.eq_ignore_ascii_case(&category)).map_or(name, |c| &name[c.len()..]);
-    let number = number.trim();
-    let shown = match number.trim_start_matches('0') {
-        n if n.starts_with(|c: char| c.is_ascii_digit()) => n,
-        _ => number,
-    };
-    let label = match &*category {
-        _ if shown.is_empty() => category.clone(),
-        "" | "B" | "T" | "BUS" | "TRAM" => shown.to_owned(),
-        "S" | "SN" => format!("{category}{shown}"),
-        _ => format!("{category} {shown}"),
-    };
-    let tram = matches!(line.mode(), M::Tram | M::Metro);
+    let shown =
+        kante_line::Line { mode: line.mode, name: line.name, category: line.category, ..Default::default() }.show();
     let to = app.tt.str(app.tt.trips[k.trip as usize].headsign);
-    let color = card::color_of(&line.operator, &category, number, tram, to);
-    card::Ride { label, color }
+    let color = card::color_of(&line.operator, &shown.category, &shown.number, to);
+    card::Ride { label: shown.label, color }
 }
 
 fn page_for(app: &App, key: &str) -> Option<String> {

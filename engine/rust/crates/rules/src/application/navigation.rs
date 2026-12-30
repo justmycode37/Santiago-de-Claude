@@ -60,9 +60,6 @@ impl Screen {
     fn over_map(self) -> bool {
         matches!(self, Time | Station | Ar)
     }
-    fn needs_colours(self) -> bool {
-        matches!(self, Results | Details | Board | Service | Nearby | Now | Onboard | Follow)
-    }
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -182,7 +179,6 @@ enum Effect {
     Follow,
     FreeMap,
     FreeMapList,
-    LoadColours,
     OpenPage,
     RaiseSheet,
     RefreshPreferences,
@@ -222,9 +218,6 @@ impl Transition {
                 }
                 if card.kind == Settings {
                     effects.push(Effect::ApplyCommunity);
-                }
-                if card.kind.needs_colours() {
-                    effects.push(Effect::LoadColours);
                 }
                 if !duplicate && !state.stack().last().is_some_and(|c| c.id == card.id) {
                     if card.kind == Follow {

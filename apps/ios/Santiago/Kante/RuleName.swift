@@ -16,6 +16,7 @@ nonisolated enum RuleName: String, Sendable {
     case indoor = "indoor"
     case join = "join"
     case journey = "journey"
+    case line = "line"
     case motion = "motion"
     case now = "now"
     case own = "own"
@@ -41,4 +42,28 @@ nonisolated enum RuleName: String, Sendable {
     case vehicleFeed = "vehicle-feed"
     case vehicleMap = "vehicle-map"
     case ways = "ways"
+}
+
+nonisolated enum LineWire {
+    enum LineMode: String, Codable, Sendable, CaseIterable { case train, tram, bus, boat, cable }
+    struct Shown: Decodable, Hashable, Sendable {
+        var category: String
+        var key: String
+        var label: String
+        var mode: LineMode
+        var name: String
+        var number: String
+    }
+    struct Palette: Decodable, Hashable, Sendable {
+        var bg: UInt32
+        var darkEdge: UInt32? = nil
+        var darkLine: UInt32
+        var edge: UInt32? = nil
+        var fg: UInt32
+        var line: UInt32
+    }
+    struct RouteEdges: Decodable, Hashable, Sendable {
+        var dark: UInt32? = nil
+        var light: UInt32? = nil
+    }
 }

@@ -590,8 +590,9 @@ nonisolated struct JourneyMapParts: Sendable {
     /// The outline of a ride's line, on the light and on the dark map: a deeper (dark: lighter) tone of a colour that would not
     /// stand out on it, else none.
     static func edge(_ color: UInt32, dark: Bool) -> UInt32? {
-        let ground: UInt32 = dark ? 0x151515 : 0xFFFFFF
-        return LineColors.contrast(color, ground) >= (dark ? 2 : 3) ? nil : VehicleLook.shade(color, dark ? 1.45 : 0.72)
+        struct Route: Encodable { let color: UInt32, subtle: Bool }
+        let result: LineWire.RouteEdges = Rules.ask(.line, ["route": Route(color: color, subtle: true)])!
+        return dark ? result.dark : result.light
     }
 
     /// How strongly a part is drawn: what is behind the traveller faint, and the other steps than the one looked at fainter.

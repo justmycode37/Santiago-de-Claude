@@ -1,6 +1,7 @@
 //! The contents of the search field are local. Ask the vehicle index for
 //! a window only when the whole text can name a line.
 use super::{fold, json, Deserialize, LazyLock, Serialize, Value};
+use kante_line::{unpad, Line};
 use std::collections::{HashMap, HashSet};
 
 const LIMIT: usize = 4;
@@ -12,12 +13,6 @@ pub struct Query {
     mode: Option<String>,
     cat: String,
     num: String,
-}
-
-fn unpad(number: &str) -> &str {
-    let digits = number.bytes().take_while(u8::is_ascii_digit).count();
-    let zeros = number.bytes().take_while(|&v| v == b'0').count();
-    &number[zeros.min(digits.saturating_sub(1))..]
 }
 
 fn parse(text: &str) -> Option<Query> {
@@ -69,11 +64,8 @@ fn parse(text: &str) -> Option<Query> {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub struct Row {
-    key: String,
-    mode: i32,
-    category: String,
-    name: String,
-    number: Option<String>,
+    #[serde(flatten)]
+    line: Line,
     point: Option<[f64; 2]>,
     trip: String,
     date: String,
@@ -85,9 +77,10 @@ fn plain(text: &str) -> String {
 }
 
 impl Query {
-    fn matches(&self, line: &Row) -> bool {
+    fn matches(&self, row: &Row) -> bool {
+        let line = &row.line;
         let mode = match line.mode {
-            1 => "rail",
+            1 | 8 => "rail",
             2 | 4 => "tram",
             3 | 10 => "bus",
             5 => "boat",
@@ -96,12 +89,11 @@ impl Query {
         if self.mode.as_deref().is_some_and(|m| m != mode) {
             return false;
         }
-        let cat = plain(&line.category);
+        let shown = line.show();
+        let cat = plain(&shown.category);
         let name = plain(&line.name);
-        let explicit = line.number.as_deref().map(plain);
-        let number =
-            explicit.as_deref().unwrap_or_else(|| name.strip_prefix(&cat).filter(|s| !s.is_empty()).unwrap_or(&name));
-        let number = unpad(number);
+        let displayed = plain(&shown.number);
+        let number = unpad(if displayed.is_empty() { &name } else { &displayed });
         if self.cat.is_empty() {
             number == self.num
                 && (name == self.num
@@ -151,10 +143,11 @@ fn groups(q: &Query, [x, y]: [f64; 2], rows: &[Row]) -> Value {
     let mut ordered: Vec<(f64, Vec<usize>)> = Vec::new();
     for (i, km) in matches {
         let row = &rows[i];
-        if !row.trip.is_empty() && !seen.insert((&row.key, &row.trip, &row.date)) {
+        let key = row.line.key();
+        if !row.trip.is_empty() && !seen.insert((key.clone(), &row.trip, &row.date)) {
             continue;
         }
-        let pos = *index.entry(&row.key).or_insert_with(|| {
+        let pos = *index.entry(key).or_insert_with(|| {
             ordered.push((km, Vec::new()));
             ordered.len() - 1
         });
@@ -202,10 +195,7 @@ mod tests {
     #[test]
     fn route_matches_keep_operator_and_direction() {
         let row = |key: &str, lon, trip: &str, sign: &str| Row {
-            key: key.into(),
-            category: "T".into(),
-            mode: 2,
-            name: "9".into(),
+            line: Line { operator: key.into(), category: "T".into(), mode: 2, name: "9".into(), ..Default::default() },
             trip: trip.into(),
             sign: sign.into(),
             point: Some([lon, 47.]),
@@ -222,7 +212,10 @@ mod tests {
         assert_eq!(g[0]["indices"], json!([3]));
         assert_eq!(g[1]["indices"], json!([1, 2, 4]));
         assert_eq!(g[1]["headsigns"], json!(["Wabern", "Wankdorf"]));
-        let train = Row { category: "S".into(), name: "S9".into(), mode: 1, ..Row::default() };
+        let train = Row {
+            line: Line { category: "S".into(), name: "S9".into(), mode: 1, ..Default::default() },
+            ..Row::default()
+        };
         assert!(!parse("9").unwrap().matches(&train));
         assert!(parse("Zug 9").unwrap().matches(&train));
     }

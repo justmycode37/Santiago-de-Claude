@@ -25,8 +25,8 @@ nonisolated enum LineSearch {
 
         /// "Bus 10", "S 1", "IC 8".
         var title: String {
-            let s = LineSearch.shown(line), label = LineColors.label(category: s.category, number: s.number)
-            switch LineColors.categoryMode(s.category) {
+            let s = ShownLine(line, to: ""), label = s.label
+            switch s.mode {
             case .train: return label
             case .tram: return String(localized: "Tram \(label)")
             case .boat: return String(localized: "Boat \(label)")
@@ -68,34 +68,18 @@ nonisolated enum LineSearch {
         box(windows(p)!.boxes[i])
     }
 
-    static func query(_ text: String) -> Query? { ask("parse", text) }
-
-    /// The category and number a line is shown by: its own, or its mode's plain one where its own says another mode.
-    static func shown(_ line: Kante_V1_Line) -> (category: String, number: String) {
-        let own = line.category, says = LineColors.categoryMode(own)
-        let category: String
-        switch line.mode {
-        case .unspecified: category = own
-        case .rail: category = says == .train ? own : "R"
-        case .tram, .metro: category = says == .tram ? own : "T"
-        case .boat: category = says == .boat ? own : "BAT"
-        case .bus, .onDemand: category = says == .bus ? own : "B"
-        default: category = says == .cable ? own : "FUN"
-        }
-        var number = line.name
-        if !category.isEmpty, category == own, number.uppercased().hasPrefix(category.uppercased()) {
-            number = String(number.dropFirst(category.count)).trimmingCharacters(in: .whitespaces)
-        }
-        return (category, number.isEmpty ? line.name : number)
+    static func query(_ text: String) -> Query? {
+        ask("parse", text)
     }
 
     private struct Row: Encodable {
-        var key: String, mode: Int, category: String, number: String, name: String
+        var mode: Int, category: String, name: String, `operator`: String
         var point: [Double]?, trip: String, date: String, sign: String
         init(_ line: Kante_V1_Line, vehicle: Kante_V1_Vehicle? = nil) {
-            let shown = LineSearch.shown(line)
-            (key, mode, category, number, name) = (LineSearch.key(line), line.mode.rawValue,
-                                                   shown.category, shown.number, line.name)
+            mode = line.mode.rawValue
+            category = line.category
+            name = line.name
+            self.operator = line.operator
             trip = vehicle?.tripID ?? ""
             date = vehicle?.serviceDate ?? ""
             sign = vehicle?.headsign ?? ""
@@ -113,12 +97,7 @@ nonisolated enum LineSearch {
 
     /// What makes two vehicles run on the same line (`Group.id`).
     static func key(_ line: Kante_V1_Line) -> String {
-        [
-            String(line.mode.rawValue),
-            Folding.plain(line.category),
-            Folding.plain(line.name),
-            line.operator
-        ].joined(separator: "|")
+        LineColors.show(LineRequest(line)).key
     }
 
     /// The lines the vehicles belong to that the text names, the nearest first.

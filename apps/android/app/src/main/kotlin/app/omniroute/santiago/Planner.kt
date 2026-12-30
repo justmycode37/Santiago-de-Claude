@@ -17,7 +17,6 @@ import app.omniroute.santiago.incoming.resolveIncoming
 import app.omniroute.santiago.indoor.RecentStationSigns
 import app.omniroute.santiago.journeys.FlexiblePlanningUnavailable
 import app.omniroute.santiago.journeys.JoinPreview
-import app.omniroute.santiago.journeys.JourneyData
 import app.omniroute.santiago.journeys.JourneyQuery
 import app.omniroute.santiago.journeys.PlanFlow
 import app.omniroute.santiago.journeys.closeJoinPreview
@@ -563,12 +562,6 @@ constructor(
     private var categoriesJob: Job? = null
     private var startupSettled = false
 
-    init {
-        // Register the asset reader only; defer actual JSON parsing until after the first map frame
-        // or on-demand when Search / routing needs them.
-        JourneyData.register(app.assets)
-    }
-
     internal fun ensureCategories(): Job {
         categoriesJob?.let {
             return it
@@ -590,7 +583,6 @@ constructor(
         if (startupSettled) return
         startupSettled = true
         val app = getApplication<Application>()
-        JourneyData.ensureColors()
         ensureCategories()
         settings.ensureCommunityApplied(app)
         DeferredEmojiCompat.ensureInitialized(app)
@@ -612,8 +604,6 @@ constructor(
         }
         val state = taskStore.restore(restoreKey)
         if (state != null && settings.onboarded) {
-            // A route or board on screen again keeps the line colours it is first drawn with.
-            if (state.hasPlan() || state.pagesCount > 0) JourneyData.awaitColors()
             restoreTask(state)
         }
         if (camera == null) moveInternal(center, zoom, bearing, tilt, animate = false, markViewportKnown = false)
@@ -853,7 +843,6 @@ constructor(
                 AppWire.Effect.RESET_TIME -> tappedTime = null
                 AppWire.Effect.ENABLE_OVERLAYS -> settings.toggleOverlays(true)
                 AppWire.Effect.APPLY_COMMUNITY -> settings.ensureCommunityApplied(getApplication())
-                AppWire.Effect.LOAD_COLOURS -> JourneyData.ensureColors()
                 AppWire.Effect.DISCARD_VIEWPORT -> clearRouteReturnState()
                 AppWire.Effect.CANCEL_PIN -> {
                     pinTarget = null
