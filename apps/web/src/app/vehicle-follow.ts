@@ -1,5 +1,5 @@
 import * as maplibregl from 'maplibre-gl';
-import { dropPadding, map } from './map.ts';
+import { dropPadding, follow as goAlong, letGo, map } from './map.ts';
 import { onFollowVehicle, vehAnswered, vehFocus, vehFocusNow, vehLine, vehShown } from './live-vehicles.ts';
 import { MODE_NAME, h, kBadge, kBtn, setDetent, sheetDetent } from './sheet.ts';
 import { queueSheet } from './sheet-content.ts';
@@ -44,6 +44,9 @@ interface Followed {
   seq?: number;
 }
 type Said = (string | { name: string })[];
+/** Until it is seen in the middle, and how far ahead of it the camera, which comes a little after, is sent: ms. */
+const ARRIVES = 900,
+  AHEAD = 210;
 const OURS = { vehicleFollow: true },
   cam = {
     first: true,
@@ -96,10 +99,6 @@ const cardPadding = (p = mapPadding()) =>
   cardEl && !cardEl.hidden && cardEl.offsetHeight
     ? { ...p, top: Math.max(p.top, cardEl.offsetTop + cardEl.offsetHeight + 24) }
     : p;
-const aimAt = (p = cardPadding()) => ({
-  offset: [(p.left - p.right) / 2, (p.top - p.bottom) / 2] as [number, number],
-  padding: { top: 0, bottom: 0, left: 0, right: 0 },
-});
 const fitPts = (pts: LngLat[], maxZoom: number) =>
   map.fitBounds(
     pts.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0])),
@@ -137,6 +136,7 @@ export function stopFollowing() {
   if (!cur) return;
   const had = !!cardEl?.contains(document.activeElement),
     step = cur.step;
+  letGo();
   setFollow(null);
   if (!had || lineSess) return void (had && focusCard(cardEl));
   if (step >= 0 && journey.conn) {
@@ -469,18 +469,14 @@ function follow(p: LngLat, t: number) {
   cam.last = { ll: p, t };
   if (cam.gesture || (!cam.first && t < cam.nextAt)) return;
   const first = cam.first,
-    aim = aimAt(),
-    el = map.getContainer(),
-    ahead: LngLat = [p[0] + cam.vel[0] * 520, p[1] + cam.vel[1] * 520],
-    q = map.project(ahead);
-  [cam.first, cam.nextAt] = [false, t + (first ? 950 : 300)];
-  if (first || Math.hypot(el.clientWidth / 2 + aim.offset[0] - q.x, el.clientHeight / 2 + aim.offset[1] - q.y) >= 0.75)
-    map.easeTo(
-      first
-        ? { center: p, zoom: Math.max(map.getZoom(), 16), ...aim, duration: 900 }
-        : { center: ahead, ...aim, duration: 520, easing: (k) => k },
-      OURS,
-    );
+    ahead: LngLat = [p[0] + cam.vel[0] * AHEAD, p[1] + cam.vel[1] * AHEAD];
+  [cam.first, cam.nextAt] = [false, t + (first ? ARRIVES : 100)];
+  goAlong(
+    first
+      ? { center: p, zoom: Math.max(map.getZoom(), 16), padding: cardPadding(), seconds: ARRIVES / 1000 }
+      : { center: ahead, padding: cardPadding(), seconds: 0.5 },
+    OURS,
+  );
 }
 export function start() {
   onFollowVehicle(followVehicle);

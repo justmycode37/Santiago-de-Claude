@@ -37,8 +37,5 @@ wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
 
-[target.'cfg(any(target_os = "android", target_vendor = "apple"))'.dependencies]
-pollster = "0.4"
-
-[dev-dependencies]
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 pollster = "0.4"

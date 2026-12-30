@@ -158,15 +158,8 @@ class MapAndroidTest {
     fun cameraSurvivesAPanelAndAParcelWithoutRepeatingAnOldCommand() {
         val snapshot = Bundle().apply { putLong("command", 21L) }
         val insets = doubleArrayOf(70.0, 250.0, 70.0, 850.0)
-        val pose =
-            CameraPosition.Builder()
-                .target(LatLng(46.9488, 7.4391))
-                .zoom(17.25)
-                .tilt(47.5)
-                .bearing(123.0)
-                .padding(insets)
-                .build()
-        CameraState(snapshot).save(pose)
+        val look = MapEngineLook(lon = 7.4391, lat = 46.9488, zoom = 17.25, bearing = 123.0, pitch = 47.5)
+        CameraState(snapshot).save(look, insets)
         val parcel = Parcel.obtain()
         val restored =
             try {
@@ -177,10 +170,10 @@ class MapAndroidTest {
                 parcel.recycle()
             }
         val camera = restored.initial(1080, 1920)
-        assertEquals(pose.target, camera.target)
-        assertEquals(pose.zoom, camera.zoom, 0.0)
-        assertEquals(pose.tilt, camera.tilt, 0.0)
-        assertEquals(pose.bearing, camera.bearing, 0.0)
+        assertEquals(LatLng(look.lat, look.lon), camera.target)
+        assertEquals(look.zoom, camera.zoom, 0.0)
+        assertEquals(look.pitch, camera.tilt, 0.0)
+        assertEquals(look.bearing, camera.bearing, 0.0)
         assertArrayEquals(insets, camera.padding, 0.0001)
         assertFalse(restored.pending(MapCamera(21)))
         assertTrue(restored.pending(MapCamera(22)))

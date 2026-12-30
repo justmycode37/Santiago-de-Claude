@@ -219,6 +219,34 @@ impl<'a> Eye<'a> {
         let spot = self.spot(p)?;
         (!self.is_hidden(p)).then_some(spot)
     }
+    /// The place under a point of the screen, on the land as it is drawn; over the horizon `None`.
+    pub fn place(&self, at: DVec2) -> Option<DVec2> {
+        let c = self.camera;
+        let there = |p: DVec2| c.middle + p / c.world();
+        let back = c.clip().inverse();
+        let Some(land) = self.land else { return c.ground(&back, at, 0.).map(there) };
+        let [low, high] = land.span.unwrap_or([land.elevation; 2]).map(|h| (h - land.elevation) * self.metre);
+        // Down the line of sight, from where the highest hill could be to the lowest valley: the first ground is what is seen.
+        let (from, to) = (c.ground(&back, at, high + 1.), c.ground(&back, at, low - 1.));
+        let (Some(from), Some(to)) = (from, to) else { return c.ground(&back, at, 0.).map(there) };
+        let on = |t: f64| (from.lerp(to, t), high + 1. + (low - high - 2.) * t);
+        let is_under = |t: f64| {
+            let (p, up) = on(t);
+            self.height(there(p)) * self.metre >= up
+        };
+        const STEPS: u32 = 48;
+        let first = (1..=STEPS).map(|i| f64::from(i) / f64::from(STEPS)).find(|t| is_under(*t)).unwrap_or(1.);
+        let (mut over, mut under) = (first - 1. / f64::from(STEPS), first);
+        for _ in 0..12 {
+            let t = (over + under) / 2.;
+            if is_under(t) {
+                under = t
+            } else {
+                over = t
+            }
+        }
+        Some(there(on(under).0))
+    }
     /// Whether a hill lies before it.
     pub fn is_hidden(&self, p: DVec2) -> bool {
         let Some(land) = self.land.filter(|l| !l.tiles.is_empty()) else { return false };
@@ -331,6 +359,44 @@ mod tests {
         let p = mercator(7.45, 46.95);
         assert_eq!(eye.see(p), camera.see(&camera.clip(), p));
         assert!(!eye.has_land() && eye.height(p) == 0.);
+    }
+
+    #[test]
+    fn a_place_on_a_slope_is_found_where_it_is_seen() {
+        let camera = Camera {
+            middle: mercator(7.4474, 46.948),
+            zoom: 14.,
+            bearing: 20.,
+            pitch: 50.,
+            size: DVec2::new(390., 844.),
+            covered: [0.; 4],
+        };
+        let mut land = Land { elevation: 600., span: Some([0., 1300.]), ..Default::default() };
+        let eye = Eye::new(&camera, Some(&land));
+        // (no heights yet: as on the flat map)
+        let at = DVec2::new(100., 300.);
+        let flat = camera.place(at).unwrap();
+        assert!(eye.spot(eye.place(at).unwrap()).unwrap().0.distance(at) < 0.5);
+        assert!(eye.place(at).unwrap().distance(flat) * camera.world() < 1.);
+        let _alone = crate::gpu::tests::alone();
+        let Some(slopes) = crate::gpu::tests::gpu().map(|g| g.slopes(&vec![0; SIDE * SIDE * 4])) else { return };
+        let side = f64::from(DEEPEST).exp2();
+        let t = (camera.middle * side).as_uvec2();
+        for (x, y) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (0, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
+            let id = TileId { z: DEEPEST, x: t.x.wrapping_add_signed(x), y: t.y.wrapping_add_signed(y) };
+            // (it goes up to the north, half a metre a metre)
+            let metres = (0..SIDE * SIDE)
+                .map(|i| 600. + ((0.5 - f64::from(y)) - ((i / SIDE) as f64 + 0.5) / SIDE as f64) as f32 * 1300.)
+                .collect();
+            land.tiles.insert(id, Some(Heights::new(metres, slopes.clone(), 0)));
+        }
+        land.span = Some([-1400., 2600.]);
+        let eye = Eye::new(&camera, Some(&land));
+        for at in [at, DVec2::new(300., 700.), DVec2::new(195., 422.)] {
+            let p = eye.place(at).unwrap();
+            assert!(eye.spot(p).unwrap().0.distance(at) < 0.5, "{at}");
+        }
+        assert!(eye.place(at).unwrap().distance(flat) * camera.world() > 5.);
     }
 
     #[test]

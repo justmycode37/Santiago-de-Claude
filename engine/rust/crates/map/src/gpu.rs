@@ -703,3 +703,22 @@ fn bind_tiles(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, tiles: &wgp
         }],
     })
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// One test at a time has a graphics chip: drivers fall over while several begin and end at once.
+    pub fn alone() -> std::sync::MutexGuard<'static, ()> {
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// `None`: there is nothing to draw with on this computer, and what needs it is not tested.
+    pub fn gpu() -> Option<Gpu> {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
+        let (device, queue) = pollster::block_on(adapter.request_device(&wanted(&adapter))).ok()?;
+        Some(Gpu::new(device, queue, wgpu::TextureFormat::Rgba8Unorm))
+    }
+}

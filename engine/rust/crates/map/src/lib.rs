@@ -3,9 +3,12 @@ mod art;
 mod build;
 mod camera;
 mod dark;
-#[cfg(any(target_os = "android", target_vendor = "apple"))]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod ffi;
+mod flight;
 mod gpu;
+#[cfg(not(target_arch = "wasm32"))]
+mod host;
 mod land;
 pub mod layers;
 mod letters;
@@ -13,6 +16,7 @@ mod look;
 mod map;
 mod mesh;
 mod names;
+mod now;
 mod photo;
 mod rule;
 mod screen;
@@ -27,10 +31,12 @@ mod web;
 
 pub use build::{make, Built, What};
 pub use camera::{lon_lat, mercator, Camera, TileId};
+pub use flight::How;
 pub use gpu::{wanted, Gpu};
 pub use land::Eye;
 pub use map::{Answer, Ask, Job, Map};
+pub use now::{Now, State};
 pub use rule::Unknown;
 pub use screen::Screen;
 pub use style::Style;
-pub use touch::{Event, Tilt, Touch};
+pub use touch::{Event, Hand, Lead, Tilt, Touch};

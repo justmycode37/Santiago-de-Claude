@@ -1,5 +1,5 @@
 // Map view switching (map/satellite), transit global state, overlays, menu controls, and canvas sprites.
-import { engine, map } from './map.ts';
+import { engine, map, onFailed } from './map.ts';
 import { SATELLITE_STYLE_URL, STYLES, STYLE_URL, renderSatellite } from '../map-style.ts';
 import { fetchStyleWithTiles } from '../tilejson.ts';
 import { currentTheme, onThemeChange, pageBg, root, setTheme, themeChoice, themeMeta, type Theme } from '../theme.ts';
@@ -428,6 +428,7 @@ function groundIn(then: () => void) {
 }
 export function startMapView() {
   followPicture(() => !!S.shown);
+  onFailed(() => showToast('Map could not be loaded'));
   onThemeChange(() => applyMapTheme(true));
   showView();
   const normal = loadNormal();

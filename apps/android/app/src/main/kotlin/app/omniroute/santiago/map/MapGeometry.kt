@@ -59,6 +59,9 @@ internal class Bounds {
     val center
         get() = coord((north + south) / 2, (east + west) / 2)
 
+    val corners
+        get() = listOf(coord(south, west), coord(south, east), coord(north, west), coord(north, east))
+
     fun add(point: Coord) {
         if (!point.usable()) return
         west = min(west, point.lon)
