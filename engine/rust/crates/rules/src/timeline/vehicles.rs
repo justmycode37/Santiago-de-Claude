@@ -1,5 +1,6 @@
 //! How a ride goes on: as another line, on another vehicle, or along part of a trip.
 use super::*;
+use crate::geo::bearing;
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize, Default, Clone, PartialEq)]
@@ -96,6 +97,8 @@ pub struct Cut {
     points: usize,
     /// The calls that must be in it: one restored since the plan is only on the live trip's path.
     stops: Vec<u32>,
+    /// Where the calls are, for the direction it leaves in.
+    places: Vec<Option<Point>>,
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Serialize)]
@@ -104,6 +107,8 @@ pub(super) struct Piece {
     first: usize,
     last: usize,
     track: Option<Track>,
+    /// Which way it leaves, in whole degrees. The one of a ride from another stop says nothing here.
+    bearing: Option<f64>,
 }
 /// Points `first` to `last` of the path, with the place in them of each call.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -122,7 +127,10 @@ impl Cut {
         if last <= first {
             return None;
         }
-        Some(Piece { first, last, track: self.track(first, last) })
+        let mut places =
+            self.places.iter().take(last + 1).skip(first).flatten().map(|p| Place { lat: p.lat, lon: p.lon });
+        let bearing = places.next().zip(places.next()).map(|(a, b)| bearing(a, b).round() % 360.);
+        Some(Piece { first, last, track: self.track(first, last), bearing })
     }
     /// None without a usable path: the calls are then joined by straight lines.
     fn track(&self, first: usize, last: usize) -> Option<Track> {
@@ -148,5 +156,50 @@ impl Cut {
                 .map(|h| h - first)
                 .collect(),
         })
+    }
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize, Default, Clone, Copy)]
+#[serde(rename_all = "camelCase", default)]
+struct Passing {
+    arr: Option<f64>,
+    dep: Option<f64>,
+}
+
+/// A plan from on board `trip`. The engine lets its first ride begin at a stop still to come.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Aboard {
+    /// The trip `from` the call passed last `to` where the ride ends.
+    trip: Cut,
+    /// When it is at each of its calls, in seconds.
+    times: Vec<Passing>,
+    /// The call the engine lets the ride begin at.
+    board: u32,
+    /// The journey's own times.
+    dep: f64,
+    arr: f64,
+}
+/// The first ride goes along `ride`, and the journey sets out (and is to be left for) at `dep`.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Underway {
+    ride: Piece,
+    dep: f64,
+    duration_s: f64,
+}
+impl Aboard {
+    /// None: it begins there already, or the trip does not have that part. The plan is good as it is.
+    pub(super) fn from_last(self) -> Option<Underway> {
+        if self.trip.from >= self.board {
+            return None;
+        }
+        let ride = self.trip.cut()?;
+        let at = self.times.get(ride.first).and_then(|t| t.dep.or(t.arr));
+        let dep = at.map_or(self.dep, |t| t.min(self.dep));
+        Some(Underway { ride, dep, duration_s: (self.arr - dep).max(0.) })
     }
 }

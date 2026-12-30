@@ -107,27 +107,41 @@ internal fun List<RideLeg>.displayCalls(part: Wire.Part? = null): List<StopCall>
 internal fun Part.Ride.turns(): List<Int> =
     Wire.turns(Wire.Turns(legs.map { Wire.Shown(headsign = it.headsign, label = lineLabel(it.line)) })).orEmpty()
 
-/** Takes the part of the trip's path between two of its calls, where it has a usable one. */
-internal fun RideLeg.Builder.along(trip: Trip, from: StopCall, to: StopCall): RideLeg.Builder {
-    if (trip.path.isEmpty()) return this
-    val path = runCatching { decodePath(trip.path) }.getOrNull() ?: return this
-    val cut =
-        Wire.cut(
-            Wire.Cut(
-                calls = trip.callsList.map { it.seq.toUInt().toLong() },
-                from = from.seq.toUInt().toLong(),
-                pathAt = trip.pathAtList.map { it.toUInt().toLong() },
-                points = path.size,
-                straightHops = trip.straightHopsList.map { it.toUInt().toLong() },
-                to = to.seq.toUInt().toLong(),
-            ),
-        )
-    val track = cut?.track ?: return this
-    return setPath(encodePath(path.subList(track.first, track.last + 1)))
+/** The part of the trip to ask the shared rules for, between two of its calls. */
+internal fun Trip.part(from: Int, to: Int) =
+    Wire.Cut(
+        calls = callsList.map { it.seq.toUInt().toLong() },
+        from = from.toUInt().toLong(),
+        pathAt = pathAtList.map { it.toUInt().toLong() },
+        places = callsList.map { c -> if (c.quay.hasPos()) c.quay.pos.point() else null },
+        points = way().size,
+        straightHops = straightHopsList.map { it.toUInt().toLong() },
+        to = to.toUInt().toLong(),
+    )
+
+private fun Trip.way() = runCatching { decodePath(path) }.getOrDefault(emptyList())
+
+/** The ride along that part of [trip], with its track where it has a usable one. */
+internal fun RideLeg.along(trip: Trip, part: Wire.Piece): RideLeg.Builder {
+    val calls = trip.callsList.subList(part.first, part.last + 1)
+    return toBuilder()
+        .clearBearing()
+        .setFrom(calls.first())
+        .setTo(calls.last())
+        .clearIntermediate()
+        .addAllIntermediate(calls.subList(1, calls.lastIndex))
+        .setGeometry(encodePath(calls.mapNotNull { c -> c.quay.pos.takeIf { c.quay.hasPos() } }))
+        .clearPath()
         .clearPathAt()
-        .addAllPathAt(track.pathAt)
         .clearStraightHops()
-        .addAllStraightHops(track.straightHops)
+        .apply {
+            part.bearing?.let { setBearing(it.toFloat()) }
+            part.track?.let {
+                setPath(encodePath(trip.way().subList(it.first, it.last + 1)))
+                addAllPathAt(it.pathAt)
+                addAllStraightHops(it.straightHops)
+            }
+        }
 }
 
 private fun StopCall.station() = Wire.Station(quay.stationId, skipped)
