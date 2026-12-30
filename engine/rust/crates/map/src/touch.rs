@@ -179,6 +179,7 @@ pub struct Touch {
     events: Vec<Event>,
     /// Reduce Motion: nothing glides.
     pub calm: bool,
+    pub rotate: bool,
     /// The middle stays in here.
     bounds: [DVec2; 2],
 }
@@ -196,6 +197,7 @@ impl Default for Touch {
             last: None,
             events: vec![],
             calm: false,
+            rotate: true,
             bounds: [mercator(4.5, 48.6), mercator(12.2, 44.9)],
         }
     }
@@ -210,6 +212,23 @@ fn short(degrees: f64) -> f64 {
 }
 
 impl Touch {
+    /// Host commands, including an explicit pitch. A frame after a jump must
+    /// not start undoing the command when the spring next runs.
+    pub fn pose(&mut self, camera: &mut Camera, to: Camera, seconds: f64) {
+        if !to.is_valid() || !seconds.is_finite() {
+            return;
+        }
+        let pitch = to.pitch.clamp(0., MOST_PITCH);
+        self.tilt = (pitch > 0.).then_some(Tilt { chosen: pitch, from: to.zoom.min(Tilt::FULL) });
+        if seconds <= 0. || self.calm {
+            self.halt();
+            self.pitch = Spring::default();
+            *camera = Camera { pitch, zoom: to.zoom.clamp(LEAST_ZOOM, MOST_ZOOM), ..to };
+        } else {
+            self.go(camera, to.middle, to.zoom, to.bearing, seconds);
+        }
+    }
+
     pub fn events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.events)
     }
@@ -290,7 +309,7 @@ impl Touch {
                     self.events.push(Event::Taken);
                 } else if is_pinch {
                     if let Some(place) = camera.place((is[0] + is[1]) / 2.) {
-                        let twist = Twist::Not { turned: false };
+                        let twist = if self.rotate { Twist::Not { turned: false } } else { Twist::Never };
                         self.doing = Doing::Pinch { from: now, place, zoom: camera.zoom, twist };
                         self.events.push(Event::Taken);
                     }
@@ -542,6 +561,20 @@ mod tests {
             assert!(now < 100., "it never comes to rest");
         }
         now
+    }
+
+    #[test]
+    fn explicit_tilt_survives_the_next_frame_and_calm_jumps() {
+        let (mut t, mut c) = (Touch::default(), camera());
+        let to = Camera { pitch: 54., zoom: 13., ..c };
+        t.pose(&mut c, to, 0.);
+        assert!(!t.step(&mut c, 0.));
+        assert_eq!(c, to);
+        t.calm = true;
+        let flat = Camera { pitch: 0., ..to };
+        t.pose(&mut c, flat, 1.);
+        assert_eq!(c, flat);
+        assert!(!t.step(&mut c, 1.));
     }
 
     #[test]

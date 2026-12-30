@@ -303,12 +303,7 @@ pub unsafe extern "C" fn kante_map_go(map: *mut Handle, view: View, takes: f64) 
         with(map, (), |h| {
             let m = &mut h.map;
             let to = lay(&m.camera, view);
-            if takes <= 0. {
-                m.touch.halt();
-                m.camera = to;
-            } else {
-                m.touch.go(&m.camera, to.middle, to.zoom, to.bearing, takes);
-            }
+            m.touch.pose(&mut m.camera, to, takes);
         })
     }
 }

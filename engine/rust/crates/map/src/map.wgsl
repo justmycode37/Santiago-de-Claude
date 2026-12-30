@@ -27,6 +27,8 @@ struct Frame_std140_0
 
 @binding(4) @group(0) var smooth_0 : sampler;
 
+@binding(1) @group(1) var photo_0 : texture_2d<f32>;
+
 @binding(3) @group(0) var letters_1 : texture_2d<f32>;
 
 struct Look_0
@@ -229,15 +231,53 @@ fn groundFragment( _S11 : pixelInput_0, @builtin(position) position_1 : vec4<f32
     return _S21;
 }
 
-struct SignPixel_0
+struct PhotoPixel_0
 {
     @builtin(position) position_2 : vec4<f32>,
     @location(0) uv_0 : vec2<f32>,
+};
+
+struct vertexInput_1
+{
+    @location(0) place_5 : vec4<f32>,
+    @location(1) uv_1 : vec2<f32>,
+};
+
+@vertex
+fn photoVertex( _S22 : vertexInput_1) -> PhotoPixel_0
+{
+    var p_1 : PhotoPixel_0;
+    p_1.position_2 = _S22.place_5;
+    p_1.uv_0 = _S22.uv_1;
+    return p_1;
+}
+
+struct pixelOutput_1
+{
+    @location(0) output_1 : vec4<f32>,
+};
+
+struct pixelInput_1
+{
+    @location(0) uv_2 : vec2<f32>,
+};
+
+@fragment
+fn photoFragment( _S23 : pixelInput_1, @builtin(position) position_3 : vec4<f32>) -> pixelOutput_1
+{
+    var _S24 : pixelOutput_1 = pixelOutput_1( (textureSampleLevel((photo_0), (smooth_0), (_S23.uv_2), (0.0f))) );
+    return _S24;
+}
+
+struct SignPixel_0
+{
+    @builtin(position) position_4 : vec4<f32>,
+    @location(0) uv_3 : vec2<f32>,
     @interpolate(flat) @location(1) colour_4 : vec4<f32>,
     @interpolate(flat) @location(2) edge_0 : vec2<f32>,
 };
 
-struct vertexInput_1
+struct vertexInput_2
 {
     @location(0) middle_1 : vec2<f32>,
     @location(1) half_1 : vec2<f32>,
@@ -248,43 +288,43 @@ struct vertexInput_1
 };
 
 @vertex
-fn signVertex( _S22 : vertexInput_1, @builtin(vertex_index) corner_0 : u32) -> SignPixel_0
+fn signVertex( _S25 : vertexInput_2, @builtin(vertex_index) corner_0 : u32) -> SignPixel_0
 {
     var c_0 : vec2<f32> = vec2<f32>(f32((corner_0 & (u32(1)))), f32((corner_0 >> (u32(1)))));
-    var at_3 : vec2<f32> = (c_0 * vec2<f32>(2.0f) - vec2<f32>(1.0f)) * _S22.half_1;
-    var _S23 : f32 = at_3.x;
-    var _S24 : f32 = _S22.turn_0.x;
-    var _S25 : f32 = at_3.y;
-    var _S26 : f32 = _S22.turn_0.y;
-    var _S27 : vec2<f32> = _S22.middle_1 + vec2<f32>(_S23 * _S24 - _S25 * _S26, _S23 * _S26 + _S25 * _S24);
-    var _S28 : f32 = _S22.edge_1.x;
+    var at_3 : vec2<f32> = (c_0 * vec2<f32>(2.0f) - vec2<f32>(1.0f)) * _S25.half_1;
+    var _S26 : f32 = at_3.x;
+    var _S27 : f32 = _S25.turn_0.x;
+    var _S28 : f32 = at_3.y;
+    var _S29 : f32 = _S25.turn_0.y;
+    var _S30 : vec2<f32> = _S25.middle_1 + vec2<f32>(_S26 * _S27 - _S28 * _S29, _S26 * _S29 + _S28 * _S27);
+    var _S31 : f32 = _S25.edge_1.x;
     var at_4 : vec2<f32>;
-    if(_S28 == -2.0f)
+    if(_S31 == -2.0f)
     {
         if(corner_0 == u32(0))
         {
-            at_4 = _S22.middle_1;
+            at_4 = _S25.middle_1;
         }
         else
         {
             if(corner_0 == u32(1))
             {
-                at_4 = _S22.half_1;
+                at_4 = _S25.half_1;
             }
             else
             {
-                at_4 = _S22.turn_0;
+                at_4 = _S25.turn_0;
             }
         }
     }
     else
     {
-        at_4 = _S27;
+        at_4 = _S30;
     }
     var o_1 : SignPixel_0;
-    o_1.position_2 = vec4<f32>(at_4.x / frame_0.size_0.x * 2.0f - 1.0f, 1.0f - at_4.y / frame_0.size_0.y * 2.0f, 0.0f, 1.0f);
+    o_1.position_4 = vec4<f32>(at_4.x / frame_0.size_0.x * 2.0f - 1.0f, 1.0f - at_4.y / frame_0.size_0.y * 2.0f, 0.0f, 1.0f);
     var sheet_0 : vec2<f32>;
-    if((_S28 < 0.0f))
+    if((_S31 < 0.0f))
     {
         sheet_0 = frame_0.sprite_0;
     }
@@ -292,44 +332,44 @@ fn signVertex( _S22 : vertexInput_1, @builtin(vertex_index) corner_0 : u32) -> S
     {
         sheet_0 = frame_0.letters_0;
     }
-    o_1.uv_0 = (vec2<f32>(_S22.picture_0.xy) + c_0 * vec2<f32>(_S22.picture_0.zw)) / sheet_0;
-    o_1.colour_4 = _S22.colour_5;
-    o_1.edge_0 = _S22.edge_1;
+    o_1.uv_3 = (vec2<f32>(_S25.picture_0.xy) + c_0 * vec2<f32>(_S25.picture_0.zw)) / sheet_0;
+    o_1.colour_4 = _S25.colour_5;
+    o_1.edge_0 = _S25.edge_1;
     return o_1;
 }
 
-struct pixelOutput_1
+struct pixelOutput_2
 {
-    @location(0) output_1 : vec4<f32>,
+    @location(0) output_2 : vec4<f32>,
 };
 
-struct pixelInput_1
+struct pixelInput_2
 {
-    @location(0) uv_1 : vec2<f32>,
+    @location(0) uv_4 : vec2<f32>,
     @interpolate(flat) @location(1) colour_6 : vec4<f32>,
     @interpolate(flat) @location(2) edge_2 : vec2<f32>,
 };
 
 @fragment
-fn signFragment( _S29 : pixelInput_1, @builtin(position) position_3 : vec4<f32>) -> pixelOutput_1
+fn signFragment( _S32 : pixelInput_2, @builtin(position) position_5 : vec4<f32>) -> pixelOutput_2
 {
-    var _S30 : f32 = _S29.edge_2.x;
-    if(_S30 == -2.0f)
+    var _S33 : f32 = _S32.edge_2.x;
+    if(_S33 == -2.0f)
     {
-        var _S31 : f32 = _S29.colour_6.w;
-        var _S32 : pixelOutput_1 = pixelOutput_1( vec4<f32>(_S29.colour_6.xyz * vec3<f32>(_S31), _S31) );
-        return _S32;
+        var _S34 : f32 = _S32.colour_6.w;
+        var _S35 : pixelOutput_2 = pixelOutput_2( vec4<f32>(_S32.colour_6.xyz * vec3<f32>(_S34), _S34) );
+        return _S35;
     }
-    var picture_1 : vec4<f32> = (textureSampleLevel((sprite_1), (smooth_0), (_S29.uv_1), (0.0f)));
-    var far_1 : f32 = (textureSampleLevel((letters_1), (smooth_0), (_S29.uv_1), (0.0f))).x;
-    if((_S30 < 0.0f))
+    var picture_1 : vec4<f32> = (textureSampleLevel((sprite_1), (smooth_0), (_S32.uv_4), (0.0f)));
+    var far_1 : f32 = (textureSampleLevel((letters_1), (smooth_0), (_S32.uv_4), (0.0f))).x;
+    if((_S33 < 0.0f))
     {
-        var _S33 : pixelOutput_1 = pixelOutput_1( picture_1 * vec4<f32>(_S29.colour_6.w) );
-        return _S33;
+        var _S36 : pixelOutput_2 = pixelOutput_2( picture_1 * vec4<f32>(_S32.colour_6.w) );
+        return _S36;
     }
-    var _S34 : f32 = _S29.edge_2.y;
-    var share_2 : f32 = smoothstep(_S30 - _S34, _S30 + _S34, far_1) * _S29.colour_6.w;
-    var _S35 : pixelOutput_1 = pixelOutput_1( vec4<f32>(_S29.colour_6.xyz * vec3<f32>(share_2), share_2) );
-    return _S35;
+    var _S37 : f32 = _S32.edge_2.y;
+    var share_2 : f32 = smoothstep(_S33 - _S37, _S33 + _S37, far_1) * _S32.colour_6.w;
+    var _S38 : pixelOutput_2 = pixelOutput_2( vec4<f32>(_S32.colour_6.xyz * vec3<f32>(share_2), share_2) );
+    return _S38;
 }
 

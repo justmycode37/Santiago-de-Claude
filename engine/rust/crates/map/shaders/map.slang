@@ -177,3 +177,28 @@ float4 signFragment(SignPixel p) : SV_Target
     float share = smoothstep(p.edge.x - p.edge.y, p.edge.x + p.edge.y, far) * p.colour.a;
     return float4(p.colour.rgb * share, share);
 }
+
+// ---------- Aerial pictures ----------
+[[vk::binding(1, 1)]] Texture2D<float4> photo;
+
+struct PhotoVertex {
+    [[vk::location(0)]] float4 place : PLACE;
+    [[vk::location(1)]] float2 uv : UV;
+};
+struct PhotoPixel {
+    float4 position : SV_Position;
+    [[vk::location(0)]] float2 uv;
+};
+
+[shader("vertex")]
+PhotoPixel photoVertex(PhotoVertex v) {
+    PhotoPixel p;
+    p.position = v.place;
+    p.uv = v.uv;
+    return p;
+}
+
+[shader("fragment")]
+float4 photoFragment(PhotoPixel p) : SV_Target {
+    return photo.SampleLevel(smooth, p.uv, 0);
+}

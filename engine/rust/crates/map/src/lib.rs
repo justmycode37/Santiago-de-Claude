@@ -11,6 +11,7 @@ mod look;
 mod map;
 mod mesh;
 mod names;
+mod photo;
 mod rule;
 mod screen;
 mod sprite;
