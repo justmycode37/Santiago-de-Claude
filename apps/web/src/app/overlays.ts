@@ -416,6 +416,16 @@ function retryNormal(wait = 2000) {
   const timer = setTimeout(again, wait);
   addEventListener('online', again);
 }
+const GROUND_MS = 3000;
+/** Once the engine has drawn the ground (the overlay rests before that), or cannot get its tiles in time. */
+function groundIn(then: () => void) {
+  let timer = 0;
+  const look = () => engine.covered && end(),
+    end = () => (clearTimeout(timer), map.off('render', look), then());
+  if (engine.covered) return then();
+  timer = window.setTimeout(end, GROUND_MS);
+  map.on('render', look); // (the overlay draws once more when the ground is there: map-engine/production.ts)
+}
 export function startMapView() {
   followPicture(() => !!S.shown);
   onThemeChange(() => applyMapTheme(true));
@@ -439,7 +449,9 @@ export function startMapView() {
   const show = () => (
     S.shown ? map.triggerRepaint() : applyMapTheme(false),
     startPlatformsIfKept(),
-    map.once('idle', () => (void keepPicture(currentTheme(), S.displayView).catch(() => {}), done(true)))
+    map.once('idle', () =>
+      groundIn(() => (void keepPicture(currentTheme(), S.displayView).catch(() => {}), done(true))),
+    )
   );
   first.then(show, () => (S.shown ? show() : ((S.late = true), done(false), retryNormal())));
   attr(themeMeta, 'content', pageBg());

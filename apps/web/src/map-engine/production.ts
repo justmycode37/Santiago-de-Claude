@@ -7,7 +7,7 @@ import type { View } from './program.ts';
 declare const __MAP_SCRIPT__: string, __MAP_WASM__: string, __TILES_WORKER__: string;
 const url = (path: string) => new URL(path, document.baseURI).href;
 /** Who listens to the overlay learns by it that the map's own rules moved it (map13-camera.ts). */
-const LEADS = { lies: true };
+const LEADS = { lies: true, ground: true };
 const differs = (a: View, b: View) => a.some((v, i) => Math.abs(v - b[i]) > 1e-7);
 
 export function mountGround(map: Overlay, style: string, interactive = true, ready?: () => void) {
@@ -40,7 +40,10 @@ export function mountGround(map: Overlay, style: string, interactive = true, rea
       if (event === 'taken' && !(input instanceof WheelEvent)) map.fire('dragstart', { originalEvent: input });
     },
     onFrame(to, goesOn) {
-      if (interactive && (differs(to, view()) || Math.abs(map.getCenterElevation() - engine.elevation) > 0.05)) {
+      // (a flight of the app's takes the ground's height with it by itself, below, and would end here)
+      const flies = !leads && map.isMoving(),
+        rises = !flies && Math.abs(map.getCenterElevation() - engine.elevation) > 0.05;
+      if (interactive && (differs(to, view()) || rises)) {
         const [lng, lat, zoom, bearing, pitch] = to;
         leads = mirrors = true;
         try {
@@ -85,8 +88,9 @@ export function mountGround(map: Overlay, style: string, interactive = true, rea
   map.setTransformCameraUpdate(() => ({ elevation: engine.elevation }));
   for (const type of ['touchstart', 'touchmove'] as const)
     box.addEventListener(type, (e) => void (input = e), { capture: true, passive: true });
-  map.on('move', () => {
-    if (mirrors) return;
+  map.on('move', (e: object) => {
+    // (the overlay goes on with the movement it was given in frames of its own too)
+    if (mirrors || (leads && 'ground' in e)) return;
     [leads, moved, input] = [false, true, undefined];
     viewport();
     engine.go(view());
