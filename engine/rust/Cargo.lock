@@ -1145,12 +1145,15 @@ dependencies = [
 name = "kante-map"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bincode",
  "bytemuck",
  "earcut",
  "flate2",
  "glam",
  "js-sys",
+ "kante-line",
+ "kurbo",
  "log",
  "png",
  "pollster",

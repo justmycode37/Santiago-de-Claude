@@ -95,7 +95,7 @@ impl Camera {
     }
 
     /// The corners of the ground in sight, at most `REACH` as far as the middle.
-    fn sight(&self) -> [DVec2; 4] {
+    pub(crate) fn sight(&self) -> [DVec2; 4] {
         let back = self.clip().inverse();
         let (w, h) = (self.size.x, self.size.y);
         // The first line from the top that still meets the ground near enough.

@@ -1,0 +1,312 @@
+//! The traveller's map. Each message replaces one independently changing input.
+//! Coordinates in files and messages are longitude, latitude. Layout, picking and
+//! the pen all use logical screen points, including on high density surfaces.
+use crate::{mercator, Camera};
+use glam::{DMat4, DVec2};
+use rustc_hash::FxHashMap;
+use serde::{Deserialize, Serialize};
+
+mod paint;
+mod route;
+mod stops;
+use paint::{Icon, Mark, Rect, Scene};
+use route::{Leg, Progress, Route};
+
+type Point = [f64; 2];
+fn valid([x, y]: Point) -> bool {
+    x.abs() <= 180. && y.abs() <= 85.05113 && (x != 0. || y != 0.)
+}
+fn world([x, y]: Point) -> DVec2 {
+    mercator(x, y)
+}
+fn metres(a: Point, b: Point) -> f64 {
+    ((a[0] - b[0]) * ((a[1] + b[1]) * 0.5).to_radians().cos()).hypot(a[1] - b[1]) * 111_195.
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Pin {
+    id: String,
+    at: Point,
+    name: String,
+    glyph: String,
+    selected: bool,
+    movable: bool,
+    count: usize,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Stops {
+    mode: String,
+    open: String,
+    platform: String,
+    hidden: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Update {
+    Pack(String),
+    Stops(Stops),
+    Search(Vec<Pin>),
+    Places(Vec<Pin>),
+    Events(Vec<Pin>),
+    Endpoints(Vec<Pin>),
+    Route(Vec<Leg>),
+    Progress(Progress),
+    Location(Option<Point>),
+    Drag(Option<Pin>),
+    Press(Option<String>),
+    Reduced(bool),
+}
+
+#[derive(Default)]
+pub struct Transit {
+    stops: Vec<stops::Station>,
+    filter: Stops,
+    search: Vec<Pin>,
+    places: Vec<Pin>,
+    events: Vec<Pin>,
+    endpoints: Vec<Pin>,
+    route: Route,
+    progress: Progress,
+    location: Option<Point>,
+    drag: Option<Pin>,
+    press: Option<String>,
+    reduced: bool,
+    hits: Vec<Hit>,
+    sides: FxHashMap<String, usize>,
+    last: Option<(f64, DVec2)>,
+    selected: Option<(String, f64)>,
+    zoom: f64,
+}
+
+/// Payload of taps and screen reader actions. The identifier refers to the
+/// original record, never the current position in a re-sorted list.
+#[derive(Serialize, Default, Debug)]
+struct Hit {
+    kind: &'static str,
+    id: String,
+    at: Point,
+    name: String,
+    edge: Option<usize>,
+    platform: String,
+    movable: bool,
+    rect: Rect,
+    label: Option<Rect>,
+}
+impl Hit {
+    fn new(kind: &'static str, id: &str, at: Point, name: &str) -> Self {
+        Self { kind, id: id.into(), at, name: name.into(), ..Self::default() }
+    }
+    fn distance(&self, p: DVec2) -> f64 {
+        self.label.map_or(f64::INFINITY, |r| r.distance(p)).min(self.rect.distance(p))
+    }
+}
+
+struct View<'a> {
+    camera: &'a Camera,
+    clip: DMat4,
+    zoom: f64,
+    dark: bool,
+}
+impl View<'_> {
+    fn see(&self, p: DVec2) -> Option<DVec2> {
+        self.camera.see(&self.clip, p).map(|v| v.0)
+    }
+    fn visible(&self, p: DVec2) -> bool {
+        p.cmpge(DVec2::splat(-24.)).all() && p.cmple(self.camera.size + 24.).all()
+    }
+    fn point(&self, at: Point) -> Option<DVec2> {
+        if !valid(at) {
+            return None;
+        }
+        self.see(world(at)).filter(|&p| self.visible(p))
+    }
+    fn accent(&self) -> u32 {
+        if self.dark {
+            0x65b5ce
+        } else {
+            0x176b87
+        }
+    }
+    fn ink(&self) -> u32 {
+        if self.dark {
+            0xe5e5e5
+        } else {
+            0x444444
+        }
+    }
+    fn paper(&self) -> u32 {
+        if self.dark {
+            0x212121
+        } else {
+            0xffffff
+        }
+    }
+}
+
+impl Transit {
+    fn replace(&mut self, json: &str) -> bool {
+        let Ok(message) = serde_json::from_str(json) else { return false };
+        match message {
+            Update::Pack(data) => {
+                let Some(index) = stops::read(&data) else { return false };
+                self.stops = index;
+            }
+            Update::Stops(s) => self.filter = s,
+            Update::Search(p) => self.search = p,
+            Update::Places(p) => self.places = p,
+            Update::Events(p) => self.events = p,
+            Update::Endpoints(p) => self.endpoints = p,
+            Update::Route(legs) => self.route = Route::build(legs),
+            Update::Progress(p) => self.progress = p,
+            Update::Location(p) => self.location = p.filter(|p| valid(*p)),
+            Update::Drag(p) => self.drag = p,
+            Update::Press(p) => self.press = p,
+            Update::Reduced(b) => self.reduced = b,
+        }
+        true
+    }
+
+    fn render(&mut self, camera: &Camera, now: f64, dark: bool, pen: &mut crate::layers::Frame<'_>) -> bool {
+        // Camera settling on inclined ground can back off a few hundredths
+        // of a zoom. Only hold detail at the same place and on the way out.
+        let z = camera.zoom;
+        self.zoom = self
+            .last
+            .filter(|&(was, at)| {
+                z < was && z >= was - 0.1 && (at - camera.middle).length() * camera.world() < camera.size.length()
+            })
+            .map_or(z, |p| p.0);
+        self.last = Some((self.zoom, camera.middle));
+        let v = View { camera, clip: camera.clip(), zoom: self.zoom, dark };
+        let mut scene = Scene::new(&v);
+        self.route.draw(&v, pen, &mut scene, &self.progress, &self.endpoints);
+        stops::show(&v, &self.stops, &self.filter, !self.route.is_empty(), &mut scene);
+        let mut animating = false;
+        let mut chosen = None;
+        for (kind, pins) in
+            [("endpoint", &self.endpoints), ("search", &self.search), ("event", &self.events), ("place", &self.places)]
+        {
+            for (n, pin) in pins.iter().enumerate() {
+                let active = pin.selected || self.press.as_ref() == Some(&pin.id);
+                let drag = self.drag.as_ref().filter(|d| kind == "endpoint" && d.id == pin.id);
+                let at = drag.map_or(pin.at, |p| p.at);
+                let Some(p) = v.point(at) else { continue };
+                let mut hit = Hit::new(kind, &pin.id, at, &pin.name);
+                hit.movable = pin.movable;
+                let mut scale = 1.;
+                let (priority, icon, named) = match kind {
+                    "endpoint" => {
+                        if drag.is_none() && pin.id == "start" && self.location.is_some_and(|q| metres(q, at) <= 60.) {
+                            continue;
+                        }
+                        if pin.id.starts_with("via")
+                            && drag.is_none()
+                            && pins.iter().any(|q| matches!(q.id.as_str(), "start" | "end") && metres(q.at, at) < 25.)
+                        {
+                            continue;
+                        }
+                        (0, Icon::Pin(pin.id == "start"), drag.is_none())
+                    }
+                    "search" => {
+                        if active {
+                            let start = self.selected.as_ref().filter(|(id, _)| id == &pin.id).map_or(now, |s| s.1);
+                            chosen = Some((pin.id.clone(), start));
+                            let t = (now - start).max(0.);
+                            scale = if self.reduced || t >= 0.4 {
+                                1.22
+                            } else {
+                                animating = true;
+                                1.22 - 0.22 * (-12. * t).exp() * (19. * t).cos()
+                            };
+                        }
+                        (if active { 1 } else { 8 }, Icon::Glyph(&pin.glyph, 0, true), true)
+                    }
+                    _ => {
+                        let event = kind == "event";
+                        if !event && !active && v.zoom < 12.5 {
+                            continue;
+                        }
+                        scale = if active {
+                            1.25
+                        } else if event {
+                            1.
+                        } else {
+                            0.78 + 0.22 * ((v.zoom - 12.5) / 4.5).clamp(0., 1.)
+                        };
+                        (
+                            if active {
+                                2
+                            } else if event {
+                                9
+                            } else {
+                                10
+                            },
+                            Icon::Glyph(&pin.glyph, pin.count, false),
+                            active || v.zoom >= if event { 15. } else { 15.5 },
+                        )
+                    }
+                };
+                let mut mark = Mark::new(p, icon, priority);
+                mark.order = n;
+                mark.scale = scale;
+                mark.hit = Some(hit);
+                mark.selected = active;
+                if named {
+                    mark.label(&pin.name, if active || kind == "endpoint" { 14. } else { 12. });
+                }
+                scene.marks.push(mark);
+            }
+        }
+        self.selected = chosen;
+        self.hits = scene.draw(pen, &mut self.sides);
+        animating
+    }
+
+    fn pick(&self, p: DVec2) -> Option<String> {
+        // The accessibility tree reads exactly what the last frame showed.
+        if p == DVec2::splat(-1.) {
+            return serde_json::to_string(&self.hits).ok();
+        }
+        let mut choices = self
+            .hits
+            .iter()
+            .filter_map(|h| {
+                let d = h.distance(p);
+                (d <= if h.movable { 15. } else { 12. }).then_some((h, d, h.rect.center().distance(p)))
+            })
+            .collect::<Vec<_>>();
+        choices.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.2.total_cmp(&b.2)));
+        let &(h, d, center) = choices.first()?;
+        let ambiguous = self.zoom < 20.
+            && !h.movable
+            && d > 0.
+            && choices.iter().skip(1).any(|(other, _, distance)| {
+                (center - distance).abs() < 8. && h.rect.center().distance(other.rect.center()) > 2.
+            });
+        let mut hit = serde_json::to_value(h).ok()?;
+        hit["distance"] = d.into();
+        if ambiguous {
+            hit["kind"] = "zoom".into();
+        }
+        Some(hit.to_string())
+    }
+}
+
+impl crate::layers::Layer for Transit {
+    fn update(&mut self, json: &str) -> bool {
+        self.replace(json)
+    }
+    fn draw(&mut self, frame: &mut crate::layers::Frame<'_>) -> bool {
+        self.render(frame.camera, frame.now, frame.dark, frame)
+    }
+    fn hit(&self, p: DVec2) -> Option<String> {
+        self.pick(p)
+    }
+}
+
+#[cfg(test)]
+mod tests;

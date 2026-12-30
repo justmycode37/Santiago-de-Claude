@@ -4,6 +4,9 @@ edition.workspace = true
 version.workspace = true
 
 [dependencies]
+base64 = "0.22"
+kante-line = { path = "../line" }
+kurbo = "0.13"
 bytemuck = { version = "1", features = ["derive"] }
 bincode.workspace = true
 earcut = "0.4"

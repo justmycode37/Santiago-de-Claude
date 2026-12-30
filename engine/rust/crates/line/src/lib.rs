@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use unicode_normalization::UnicodeNormalization;
 
 mod palette;
-pub use palette::{colors, contrast, Paint, Palette, RouteEdges};
+pub use palette::{colors, contrast, route, Paint, Palette, RouteEdges};
 
 #[derive(Deserialize, Default)]
 #[serde(default)]

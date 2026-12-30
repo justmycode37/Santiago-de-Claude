@@ -77,7 +77,7 @@ pub struct RouteEdges {
 }
 
 /// The subtle map style only outlines lines that disappear into the ground.
-pub(super) fn route(color: u32, subtle: bool) -> RouteEdges {
+pub fn route(color: u32, subtle: bool) -> RouteEdges {
     if subtle {
         RouteEdges {
             light: (contrast(color, WHITE) < 3.).then(|| mix(color, 0, 0.28)),

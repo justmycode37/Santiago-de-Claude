@@ -16,7 +16,7 @@ pub trait Layer: Send {
 pub type Layers = Vec<(&'static str, Box<dyn Layer>)>;
 
 pub fn standard() -> Layers {
-    vec![]
+    vec![("transit", Box::<crate::transit::Transit>::default())]
 }
 
 /// Each independent stream can have its own snapshot, e.g. transit.route and transit.stops.

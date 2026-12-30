@@ -17,6 +17,7 @@ mod sprite;
 mod style;
 mod tile;
 mod touch;
+pub mod transit;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
