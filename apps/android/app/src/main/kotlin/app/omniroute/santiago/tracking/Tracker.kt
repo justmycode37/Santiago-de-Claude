@@ -146,8 +146,11 @@ private fun JSONObject.track(): Track {
     )
 }
 
-/** Only immutable geometry has a token. Every session keeps its own evidence in memory. */
-internal class Tracker {
+/**
+ * Only immutable geometry has a token. Every session keeps its own evidence in memory. [startsElsewhere]: the start was
+ * picked, so the trip leaves them alone until they are on its way.
+ */
+internal class Tracker(private val startsElsewhere: Boolean = true) {
     var track: Track? = null
         private set
 
@@ -157,6 +160,10 @@ internal class Tracker {
 
     var view: JSONObject? = null
         private set
+
+    /** A position tells where on the trip they are, so another vehicle than planned may be looked for. */
+    val watches: Boolean
+        get() = view?.getBoolean("watch") == true
 
     var effects: JSONObject? = null
         private set
@@ -226,7 +233,7 @@ internal class Tracker {
                 .put("version", m.version)
                 .put("changedFrom", changedFrom)
                 .put("destination", m.destination?.wire())
-                .put("startsElsewhere", true)
+                .put("startsElsewhere", startsElsewhere)
                 .put("recent", JSONArray(recent.map { it.sensorFix() }))
                 .put("vehicle", vehicle)
                 .put("reroute", rerouter?.input(marginS))

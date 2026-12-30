@@ -101,7 +101,8 @@ internal object NearbyTrips {
                 }
         }
         val stops = calls.mapIndexedNotNull { i, c ->
-            if (c.skipped) null else RideDetect.Stop(c.seq, kms[i], c.arrMs()?.div(1000), c.depMs()?.div(1000))
+            if (c.skipped) null
+            else RideDetect.Stop(c.seq, kms[i], c.arrMs()?.div(1000), c.depMs()?.div(1000), c.quay.stationId)
         }
         if (stops.size < 2) return null
         return RideDetect.Candidate(
@@ -110,6 +111,7 @@ internal object NearbyTrips {
             live = calls.any { it.live },
             path = path,
             stops = stops,
+            line = RideDetect.lineKey(trip.line),
         )
     }
 }
@@ -128,6 +130,10 @@ internal class OtherVehicleDetector {
         val proposal: Proposal? = null,
         val hit: Boolean = false,
         val look: Look? = null,
+        /**
+         * They are on the vehicle found in place of the one planned for this ride of the journey (its place in them).
+         */
+        val replace: Int? = null,
     ) {
         val moving = decision != null
         val settled = decision is RideDetect.Decision.Planned && decision.strong
@@ -168,6 +174,16 @@ internal class OtherVehicleDetector {
 
     fun routingChanged() {
         send(event("routing"))
+    }
+
+    /** Another way is planned: one still being planned from a vehicle must not come on top of it. */
+    fun superseded() {
+        send(event("cancel"))
+    }
+
+    /** The same trip goes on by another journey. What was declined stays so. */
+    fun replanned() {
+        send(event("replan"))
     }
 
     /** No lookup or plan is under way any more. */
@@ -218,11 +234,22 @@ internal class OtherVehicleDetector {
                 .put("keys", JSONArray().put(it.key))
                 .put("continues", it.continues)
                 .put("exit", it.stops.lastOrNull()?.seq ?: Int.MAX_VALUE)
+                .put("got", it.got)
+                .put("line", it.line)
+                .put("stations", JSONArray(it.stations))
         }
+        val runs =
+            if (!nearOk) emptyList()
+            else
+                near.map { c ->
+                    val calls = c.stops.map { JSONObject().put("station", it.station).put("seq", it.seq) }
+                    JSONObject().put("key", c.key).put("line", c.line).put("calls", JSONArray(calls))
+                }
         val e =
             event("observe")
                 .put("direct", true)
                 .put("rides", JSONArray(rides))
+                .put("runs", JSONArray(runs))
                 .put("active", active)
                 .put("available", available)
         val out = send(e, now, fixes, cands, nearOk && crowded) ?: return Check()
@@ -240,7 +267,7 @@ internal class OtherVehicleDetector {
                     it.getDouble("half"),
                 )
             }
-        return Check(d, proposal, out.getBoolean("hit"), look)
+        return Check(d, proposal, out.getBoolean("hit"), look, out.optJSONArray("replace")?.getInt(0))
     }
 
     companion object {

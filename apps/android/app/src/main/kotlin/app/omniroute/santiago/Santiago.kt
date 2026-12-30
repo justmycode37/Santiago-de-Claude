@@ -388,7 +388,11 @@ internal fun Santiago(
             if (current.autoSpeed && measured.isFinite())
                 settings.update(current.copy(walkKmh = Follow.presetFor(measured, current.walkKmh, paces)))
         }
-        onDispose { Follow.onSpeed = {} }
+        Follow.onRide = model::tell
+        onDispose {
+            Follow.onSpeed = {}
+            Follow.onRide = {}
+        }
     }
     BackHandler(
         enabled = model.explorer.active || model.panel != null || model.pinTarget != null || model.waitingFor != null,

@@ -2,12 +2,13 @@ package app.omniroute.santiago.tracking
 
 import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
+import kante.v1.Line
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** One on-device ride check for both guidance and nearby vehicle lookup. */
 internal object RideDetect {
-    data class Stop(val seq: Int, val km: Double, val arr: Long?, val dep: Long?) // times: unix s
+    data class Stop(val seq: Int, val km: Double, val arr: Long?, val dep: Long?, val station: String = "") // unix s
 
     data class Candidate(
         val key: String,
@@ -16,7 +17,13 @@ internal object RideDetect {
         val path: List<LL>,
         val stops: List<Stop>,
         val continues: Boolean = false,
+        val line: String = "",
+        /** Of a ride of the journey: the stations it stops at, and whether its end has been reached. */
+        val stations: List<String> = emptyList(),
+        val got: Boolean = false,
     )
+
+    fun lineKey(line: Line) = "${line.modeValue}|${line.category}|${line.name}"
 
     data class Match(
         val key: String,
@@ -98,14 +105,17 @@ internal object RideDetect {
         }
 
     /** The journey's rides as candidates. */
-    fun candidates(m: TripModel): List<Candidate> =
+    fun candidates(m: TripModel, got: Set<Int> = emptySet()): List<Candidate> =
         m.rides.map { r ->
             Candidate(
                 key = r.leg.key,
                 planned = true,
                 live = r.live != null || r.stops.any { it.live },
                 path = r.line,
-                continues = m.journey.exitIndex(r.index) != r.index,
+                continues = r.leg.stayOnBoard || m.journey.exitIndex(r.index) != r.index,
+                line = lineKey(r.leg.line),
+                stations = r.stops.filterNot { it.skipped }.map { it.quay.stationId },
+                got = r.index in got,
                 stops =
                     r.stops.mapIndexed { k, c -> Stop(c.seq, r.stopKm[k], c.arrMs()?.div(1000), c.depMs()?.div(1000)) },
             )

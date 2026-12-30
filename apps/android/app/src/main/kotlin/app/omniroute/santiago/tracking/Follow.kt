@@ -9,6 +9,7 @@ import android.util.Log
 import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.journeys.held
 import app.omniroute.santiago.journeys.lineLabel
+import app.omniroute.santiago.journeys.on
 import app.omniroute.santiago.journeys.rideKey
 import app.omniroute.santiago.journeys.saying
 import app.omniroute.santiago.kante.EngineClock
@@ -96,6 +97,9 @@ object Follow {
      * speed, as the web does at the next start.
      */
     var onSpeed: (Double) -> Unit = {}
+
+    /** Said once on screen: the followed ride goes by the times of the vehicle they are on now. */
+    var onRide: (String) -> Unit = {}
 
     /**
      * The vehicle you sit in, by this phone's own movement (docs/own-vehicle.md). The map tells it of the vehicles
@@ -304,10 +308,12 @@ object Follow {
         to: String,
         options: PlanOptions? = null,
         publicRequest: Boolean = false,
+        startsElsewhere: Boolean = true,
     ) {
         val app = context.applicationContext
         loadPrefs(app)
-        session?.close()
+        val before = session
+        before?.close()
         own.follow(null)
         FollowNotifications.cancelAlerts(app)
         val s =
@@ -320,7 +326,9 @@ object Follow {
                 arrived = false,
                 options = options,
                 publicRequest = publicRequest,
+                startsElsewhere = startsElsewhere,
             )
+        if (before?.leadsWhere(s) == true) s.goesOnFrom(before)
         session = s
         serviceFailed = false
         save(app, s)
@@ -391,6 +399,7 @@ object Follow {
                     arrived = p.getBoolean("arrived", false),
                     options = FollowRouting.decode(p.getString("options", null)),
                     publicRequest = p.getBoolean("publicRequest", false),
+                    startsElsewhere = p.getBoolean("startsElsewhere", true),
                     alarmKey = p.getString("alarmKey", null) ?: UUID.randomUUID().toString(),
                 )
             s.getOff.state = p.getString("getOff", null)
@@ -481,6 +490,7 @@ object Follow {
     fun replanRequest(): PlanRequest? {
         val s = session ?: return null
         val st = mutable.value ?: return null
+        s.supersedeProposal()
         return s.routing.replan(st, s.lastFixCoord(), EngineClock.nowMs())
     }
 
@@ -497,7 +507,7 @@ object Follow {
         val from =
             o.journey.legsList.firstOrNull { it.hasRide() }?.ride?.from?.quay?.stationName?.takeIf { it.isNotEmpty() }
                 ?: s.from
-        start(context, o.journey, from, s.to, s.routing.options)
+        start(context, o.journey, from, s.to, s.routing.options, startsElsewhere = false)
         return true
     }
 
@@ -603,6 +613,7 @@ object Follow {
             .edit()
             .putString("journey", Base64.encodeToString(s.journey.toByteArray(), Base64.NO_WRAP))
             .putBoolean("publicRequest", s.publicRequest)
+            .putBoolean("startsElsewhere", s.startsElsewhere)
             .putString("from", s.from)
             .putString("to", s.to)
             .putLong("startedAt", s.startedAt)
@@ -617,6 +628,8 @@ object Follow {
 
     /** The vehicles around you, as candidates, and when they are asked for next. */
     private class Near {
+        /** The trips [cands] are of, by key, and when each came (ms, timetable clock). */
+        var trips: Map<String, LiveTrip> = emptyMap()
         var cands: List<RideDetect.Candidate> = emptyList()
         var ok = false
         var crowded = false
@@ -631,6 +644,7 @@ object Follow {
         arrived: Boolean,
         options: PlanOptions?,
         var publicRequest: Boolean,
+        val startsElsewhere: Boolean = true,
         val alarmKey: String = UUID.randomUUID().toString(),
     ) {
         var routing = FollowRouting(options ?: routingDefaults ?: PlanOptions.getDefaultInstance())
@@ -649,7 +663,7 @@ object Follow {
         private val decode: (String) -> List<LL> = { e -> lines.getOrPut(e) { decodeLL(e) } }
         var version = 0
         var model = buildModel(journey, trips, reroutes, version, decode)
-        val tracker = Tracker().also { if (arrived) it.markArrived() }
+        val tracker = Tracker(startsElsewhere).also { if (arrived) it.markArrived() }
         val rerouter = WalkRerouter()
         private val filter = GpsFilter()
         /** The fixes as the phone gave them (what ride detection reads), and the one the tracker last took. */
@@ -672,7 +686,9 @@ object Follow {
         private var closed = false
 
         // another vehicle than planned
-        private val detector = OtherVehicleDetector()
+        private var detector = OtherVehicleDetector()
+        /** The rides whose end they have reached. */
+        private val reached = mutableSetOf<Int>()
         private val near = Near()
         private val tripCache = HashMap<String, Pair<Trip, Long>>()
         var offer: RideOffer? = null
@@ -711,6 +727,24 @@ object Follow {
             recompute(quiet = true, forceAlarms = true)
             scope.launch { EngineClock.offsetMs.collect { if (it != clockOffset) clockChanged(it) } }
             syncJobs()
+        }
+
+        /** Whether [next] is this trip still, by another journey. */
+        fun leadsWhere(next: Session): Boolean {
+            val a = model.destination ?: return false
+            val b = next.model.destination ?: return false
+            return to == next.to && Geo.distKm(a, b) < 0.1
+        }
+
+        fun goesOnFrom(before: Session) {
+            detector = before.detector.also { it.replanned() }
+        }
+
+        /** Another way is being planned. A vehicle offered already may still be taken. */
+        fun supersedeProposal() {
+            offerJob?.cancel()
+            offerJob = null
+            detector.superseded()
         }
 
         fun close() {
@@ -838,20 +872,63 @@ object Follow {
 
         // ------------------------------------------------------------ another vehicle than planned
 
-        private fun detectRide(now: Long, active: Boolean) {
+        /** True: a ride goes by another vehicle from here on. */
+        private fun detectRide(now: Long): Boolean {
+            val planned = RideDetect.candidates(model, reached)
             val effects =
                 detector.check(
                     rawFixes.toList(),
-                    RideDetect.candidates(model),
+                    planned,
                     near.cands,
                     near.ok,
                     near.crowded,
                     now,
-                    active,
+                    tracker.watches,
                     (serviceOn || visible) && !offline,
                 )
             effects.look?.let(::lookAround)
+            val replaced =
+                effects.replace?.let { n ->
+                    val found = (effects.decision as? RideDetect.Decision.Ride)?.let { near.trips[it.cand.key] }
+                    found != null && ride(model.rides[n].index, found)
+                } == true
+            // (from the vehicle they are on now, where that one took the place of the planned one)
             effects.proposal?.let { propose(it, now) }
+            return replaced
+        }
+
+        /**
+         * They are on [found] in place of the vehicle planned for the ride at [leg]. It goes by that one's times,
+         * platforms and way, and that one is asked for from here on, only on this phone: it was found by a position.
+         */
+        private fun ride(leg: Int, found: LiveTrip): Boolean {
+            val next = journey.on(leg, found.trip) ?: return false
+            val was = model.steps[leg] as RideStep
+            publicRequest = false
+            trips[next.getLegs(leg).ride.key] = found
+            journey = next
+            rebuild(geometry = true)
+            // What was said of their stop was by the times of the other one.
+            unsayGetOff(leg)
+            FollowAlarm.again(app, alarmKey, leg)
+            FollowAlarm.again(app, alarmKey, leg, TimetableAlerts.STOP_ID)
+            save(app, this)
+            liveJob?.cancel()
+            syncJobs()
+            refreshTransfers()
+            if (visible) onRide(sayRide(was, model.steps[leg] as RideStep))
+            return true
+        }
+
+        private fun sayRide(was: RideStep, now: RideStep): String {
+            val by = (now.t0 ?: 0L) - (was.t0 ?: 0L)
+            val text =
+                when {
+                    now.t0 == null || was.t0 == null || abs(by) < 30_000 -> "Looks like you are on another {1}"
+                    by > 0 -> "Looks like you are on a later {1}"
+                    else -> "Looks like you are on an earlier {1}"
+                }
+            return translate(text).replace("{1}", lineLabel(now.leg.line).ifEmpty { now.leg.line.category })
         }
 
         fun takeOffer() = offer?.takeIf { detector.take(timetableNow()) }
@@ -868,7 +945,9 @@ object Follow {
                     val picked = routing.nearby(kante(), look.center, look.half, look.heading, MAX_NEAR)
                     val got =
                         picked.picks.map { p -> async { tripOf(p.tripId, p.serviceDate) } }.awaitAll().filterNotNull()
-                    if (closed || !detector.looked(look.id, true, timetableNow())) return@launch
+                    val at = timetableNow()
+                    if (closed || !detector.looked(look.id, true, at)) return@launch
+                    near.trips = got.associate { tripKey(it.tripId, it.serviceDate) to LiveTrip(it, at) }
                     near.cands = got.mapNotNull { NearbyTrips.candidateOf(it) }
                     near.crowded = picked.crowded || near.cands.size != picked.picks.size
                     near.ok = true
@@ -905,7 +984,7 @@ object Follow {
          */
         private fun propose(p: OtherVehicleDetector.Proposal, now: Long) {
             val key = p.cand.key
-            val trip = tripCache[key]?.first
+            val trip = near.trips[key]?.trip
             val snapshot = routing
             offerJob = scope.launch {
                 var down = false
@@ -924,9 +1003,7 @@ object Follow {
                     }
                 if (closed || routing !== snapshot) return@launch
                 val at = timetableNow()
-                if (
-                    detector.planned(p.id, j, model.end, at, !tracker.arrivedForGood, down) && j != null && trip != null
-                ) {
+                if (detector.planned(p.id, j, model.end, at, tracker.watches, down) && j != null && trip != null) {
                     val nextName =
                         p.match.nextSeq?.let { sq -> trip.callsList.firstOrNull { it.seq == sq }?.quay?.stationName }
                     offer =
@@ -1276,12 +1353,17 @@ object Follow {
                 watched = own.plan != null,
             )
             val view = tracker.view ?: return
-            if (observed) detectRide(now, !tracker.arrivedForGood) else if (offer != null) detector.tick(now)
+            if (observed) {
+                if (detectRide(now)) return recompute(quiet, forceAlarms = true)
+            } else if (offer != null) detector.tick(now)
             offer = detector.held?.let { offer?.copy(heldAtMs = it) }
             gotOff = tracker.passed
             rerouter.takeAsk()?.let(::reroute)
             tracker.effects?.let { effects ->
                 if (!effects.isNull("walked")) walked += effects.getInt("walked")
+                effects.getJSONArray("reached").let { ends ->
+                    for (k in 0 until ends.length()) reached += ends.getJSONArray(k).getInt(0)
+                }
                 effects
                     .optJSONObject("eta")
                     ?.takeIf { it.getBoolean("changed") }

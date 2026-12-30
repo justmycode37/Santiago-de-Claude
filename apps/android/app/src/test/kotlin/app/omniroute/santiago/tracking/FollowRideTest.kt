@@ -1,0 +1,175 @@
+package app.omniroute.santiago.tracking
+
+import android.app.Application
+import android.content.Context
+import android.location.Location
+import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import app.omniroute.santiago.Effect
+import app.omniroute.santiago.kante.CachedPlanSession
+import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.kante.SharedRules
+import app.omniroute.santiago.kante.lat
+import app.omniroute.santiago.kante.lon
+import app.omniroute.santiago.startsElsewhere
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kante.v1.Journey
+import kante.v1.Leg
+import kante.v1.Place
+import kante.v1.PlanOptions
+import kante.v1.RideLeg
+import kante.v1.Vehicle
+import kante.v1.VehiclesResponse
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAlarmManager
+
+/** A followed trip while they sit in another vehicle of its line than planned, from the fixes to what is kept. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class FollowRideTest {
+    @get:Rule val sharedRules = SharedRules.use()
+    @get:Rule val folder = TemporaryFolder()
+
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val saved
+        get() = app.getSharedPreferences("santiago.follow", Context.MODE_PRIVATE)
+
+    private val now = System.currentTimeMillis()
+    /** The bus they are on left Alpha this long ago (s). */
+    private val dep = now / 1000 - 85
+    private val planned = FastBus.ride("trip-10", dep + 300)
+    private val ridden = FastBus.ride("trip-10b", dep)
+    private val engine = CachedPlanSession(LocalEngine.Answer.None)
+    private val said = mutableListOf<String>()
+
+    private fun journey(ride: RideLeg): Journey =
+        Journey.newBuilder()
+            .setId("test")
+            .setDep(ride.from.dep)
+            .setArr(ride.to.arr)
+            .addLegs(Leg.newBuilder().setRide(ride))
+            .build()
+
+    @Before
+    fun setUp() {
+        ShadowAlarmManager.setAutoSchedule(false)
+        val around =
+            Vehicle.newBuilder()
+                .setTripId(ridden.tripId)
+                .setServiceDate(ridden.serviceDate)
+                .setFrom(TestTrips.stopA.coord())
+                .setTo(TestTrips.stopB.coord())
+        engine.vehicles = {
+            LocalEngine.Answer.Done(VehiclesResponse.newBuilder().addVehicles(around).build().toByteArray(), true)
+        }
+        engine.trips = { LocalEngine.Answer.Done(FastBus.trip(ridden).toByteArray(), true) }
+        Follow.client = runBlocking { engine.offlineClient(folder.root) }
+        Follow.onRide = { said += it }
+        Follow.preferences(true, true, false, app, PlanOptions.getDefaultInstance())
+        Follow.setAppVisible(true)
+    }
+
+    @After
+    fun stop() {
+        Follow.stop(app)
+        Follow.setAppVisible(false)
+        Follow.client = null
+        Follow.onRide = {}
+        ShadowAlarmManager.setAutoSchedule(true)
+    }
+
+    private fun pumpUntil(what: String, ready: () -> Boolean) {
+        val main = shadowOf(Looper.getMainLooper())
+        val timer = CountDownLatch(1)
+        repeat(300) {
+            main.idle()
+            if (ready()) return
+            timer.await(10L, TimeUnit.MILLISECONDS)
+        }
+        fail("Timed out: $what")
+    }
+
+    /** The fixes of someone on the bus, so many seconds after it left, as the phone gives them. */
+    private fun ride(seconds: IntProgression) = seconds.forEach { k ->
+        val at = FastBus.at(dep, dep + k)
+        Follow.onLocation(
+            Location("gps").apply {
+                latitude = at.lat
+                longitude = at.lon
+                accuracy = 8f
+                time = (dep + k) * 1000
+            },
+        )
+    }
+
+    private val rideNow
+        get() = Follow.state.value!!.journey.getLegs(0).ride
+
+    @Test
+    fun theRideGoesByTheVehicleTheyAreOn() {
+        Follow.start(app, journey(planned), "Alpha", "Gamma", publicRequest = true, startsElsewhere = false)
+        val alarm = Follow.timetableAlerts().single().atMs
+        ride(5..66 step 5)
+        pumpUntil("the vehicles around are looked at") { "CachedGetTrip" in engine.localMethods }
+        pumpUntil("their trip is known") {
+            ride(67..84 step 1)
+            rideNow.tripId == ridden.tripId
+        }
+        assertEquals(ridden.to.arr, rideNow.to.arr)
+        assertEquals("its leg keeps its number", 0, Follow.state.value!!.legIndex)
+        assertEquals(listOf("Looks like you are on an earlier B 10"), said)
+        assertEquals(
+            "the alarm for their stop is by its times",
+            alarm - 300_000,
+            Follow.timetableAlerts().single().atMs,
+        )
+        val kept = Journey.parseFrom(android.util.Base64.decode(saved.getString("journey", null), 2))
+        assertEquals(ridden.tripId, kept.getLegs(0).ride.tripId)
+        assertFalse("found by a position: asked for on this phone only", saved.getBoolean("publicRequest", true))
+        assertTrue(engine.remoteCalls.isEmpty())
+        assertTrue("nothing to plan after it", engine.queries.isEmpty())
+    }
+
+    /** Picked elsewhere, the trip has nothing to say to someone who is not on its way yet. */
+    @Test
+    fun aTripPickedElsewhereLooksForNoVehicleBeforeTheyAreOnItsWay() {
+        val far = GpsFilter.offset(TestTrips.stopA, 0.0, 3_000.0)
+        Follow.start(app, journey(planned), "Alpha", "Gamma")
+        assertTrue(saved.getBoolean("startsElsewhere", false))
+        for (k in 5..84 step 5) Follow.onLocation(
+            Location("gps").apply {
+                val at = GpsFilter.offset(far, 8.0 * k, 0.0)
+                latitude = at.lat
+                longitude = at.lon
+                accuracy = 8f
+                time = (dep + k) * 1000
+            },
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(engine.localMethods.none { it == "CachedVehicles" })
+    }
+
+    @Test
+    fun whereATripStartsIsReadFromWhatWasPicked() {
+        val here = Place.newBuilder().setName("Your location").build()
+        val there = Place.newBuilder().setId("st:alpha").setName("Alpha").build()
+        val aboard = journey(planned.toBuilder().setOnboard(true).build())
+        assertFalse(Effect.Follow(journey(planned), here, there).startsElsewhere())
+        assertTrue(Effect.Follow(journey(planned), there, there).startsElsewhere())
+        assertFalse(Effect.Follow(aboard, there, there).startsElsewhere())
+    }
+}

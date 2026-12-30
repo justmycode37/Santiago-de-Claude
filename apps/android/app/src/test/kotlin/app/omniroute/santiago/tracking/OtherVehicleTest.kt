@@ -213,6 +213,46 @@ class OtherVehicleDetectorTest {
         assertFalse(det.check(FastBus.fixes(dep, 10, 60), planned, listOf(cand), true, false, now(dep + 125)).moving)
     }
 
+    /** The next bus of the planned line, with the same stops: nothing to ask, the ride goes by its times. */
+    @Test
+    fun anotherVehicleOfThePlannedLineTakesTheRidesPlace() {
+        val same = FastBus.candidate(FastBus.ride("trip-10b", dep))
+        fun second(rides: List<RideDetect.Candidate>): OtherVehicleDetector.Check {
+            val det = OtherVehicleDetector()
+            val first = det.check(FastBus.fixes(dep, 10, 60), rides, listOf(same), true, false, now(dep + 61))
+            assertNull(first.replace)
+            return det.check(FastBus.fixes(dep, 10, 80), rides, listOf(same), true, false, now(dep + 81))
+        }
+        val c = second(planned)
+        assertEquals(0, c.replace)
+        assertEquals("trip-10b|2027-01-15", (c.decision as RideDetect.Decision.Ride).cand.key)
+        assertNull("nothing comes after it", c.proposal)
+        val change = FastBus.planned(FastBus.ride("trip-20", dep + 900, name = "20"))
+        val before = second(planned + change)
+        assertEquals(0, before.replace)
+        assertNotNull("an earlier change may be made now", before.proposal)
+        // One whose end they have reached is behind them, one that goes on as another trip is not left for it.
+        assertNull(second(planned.map { it.copy(got = true) }).replace)
+        assertNull(second(planned.map { it.copy(continues = true) }).replace)
+    }
+
+    @Test
+    fun anotherJourneyOfTheTripKeepsWhatWasDeclinedAndNoPlanOutlivesOne() {
+        val det = OtherVehicleDetector()
+        assertTrue(offered(det))
+        det.dismiss(cand.key)
+        det.replanned()
+        det.check(FastBus.fixes(dep, 10, 90), planned, listOf(cand), true, false, now(dep + 91))
+        assertNull(
+            det.check(FastBus.fixes(dep, 10, 110), planned, listOf(cand), true, false, now(dep + 111)).proposal,
+        )
+        val asked = OtherVehicleDetector()
+        asked.check(FastBus.fixes(dep, 10, 60), planned, listOf(cand), true, false, now(dep + 61))
+        val p = asked.check(FastBus.fixes(dep, 10, 80), planned, listOf(cand), true, false, now(dep + 81)).proposal!!
+        asked.superseded()
+        assertFalse(asked.planned(p.id, onward(dep + 900), now(dep + 990), now(dep + 82), active = true, down = false))
+    }
+
     @Test
     fun resetForgetsWhatWasDeclinedButANewClockDoesNot() {
         val det = OtherVehicleDetector()

@@ -245,6 +245,10 @@ internal val Place.isStation: Boolean
 /** A live start records where you were, not a place you chose. */
 internal fun Place.isLiveStart(): Boolean = name == "Your location" && id.isBlank()
 
+/** The start was picked, and is not where they are or a vehicle they sit in. */
+internal fun Effect.Follow.startsElsewhere(): Boolean =
+    !from.isLiveStart() && journey.legsList.firstOrNull()?.takeIf { it.hasRide() }?.ride?.onboard != true
+
 internal fun Quay.asPlace(): Place =
     Place.newBuilder()
         .setId(stationId)
