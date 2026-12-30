@@ -1,6 +1,6 @@
 use super::*;
 use crate::layers::Frame;
-use kurbo::{BezPath, PathEl};
+use kurbo::{BezPath, PathEl, Shape};
 use std::sync::LazyLock;
 
 type Colour = [u8; 4];
@@ -34,38 +34,89 @@ fn plate(f: &mut Frame<'_>, p: DVec2, half: DVec2, r: f64, c: Colour) {
     }
 }
 
-type Paths = FxHashMap<String, Vec<(DVec2, DVec2)>>;
+/// A line with round ends. Its stretches share their corners, so that nothing lies twice over a see-through one.
+pub(super) fn ribbon(f: &mut Frame<'_>, points: &[(DVec2, f64)], colours: &[Colour], half: f64) {
+    let way = |i: usize| (points[i + 1].0 - points[i].0).normalize_or_zero();
+    let mut first = 0;
+    for last in 1..points.len() {
+        // (where a train turns round, or a way does, there is no shared corner)
+        if last + 1 < points.len() && way(last - 1).dot(way(last)) > -0.2 {
+            continue;
+        }
+        let side = |i: usize| {
+            let (a, b) = (way(i.max(first + 1) - 1).perp(), way(i.min(last - 1)).perp());
+            let middle = (a + b).normalize_or_zero();
+            middle * (half * points[i].1 / middle.dot(a).max(0.75))
+        };
+        for i in first..last {
+            let (a, b, m, n, c) = (points[i].0, points[i + 1].0, side(i), side(i + 1), colours[i]);
+            if c[3] > 0 {
+                f.triangle([a - m, a + m, b + n].map(xy), c);
+                f.triangle([b + n, b - n, a - m].map(xy), c);
+            }
+        }
+        for (i, d, c) in [(first, -way(first), colours[first]), (last, way(last - 1), colours[last - 1])] {
+            let (p, r) = (points[i].0, half * points[i].1);
+            let rim = |k: i32| p + r * DVec2::from_angle(f64::from(k) * std::f64::consts::FRAC_PI_6).rotate(d);
+            for k in -3..3 {
+                if c[3] > 0 {
+                    f.triangle([p, rim(k), rim(k + 1)].map(xy), c);
+                }
+            }
+        }
+        first = last;
+    }
+}
+
+/// A sign's strokes round its middle, from a drawing of 24 by 24.
+pub(super) type Art = Vec<(DVec2, DVec2)>;
+type Paths = FxHashMap<String, Art>;
 static GLYPHS: LazyLock<Paths> = LazyLock::new(|| {
     let paths: FxHashMap<String, String> =
         serde_json::from_str(include_str!("../../../../../../shared/map-glyphs.json")).unwrap();
-    paths
-        .into_iter()
-        .map(|(id, path)| {
-            let mut lines = vec![];
-            let mut first = DVec2::ZERO;
-            let mut last = first;
-            kurbo::flatten(BezPath::from_svg(&path).unwrap(), 0.35, |el| {
-                let p = match el {
-                    PathEl::MoveTo(q) => {
-                        first = DVec2::new(q.x, q.y) - 12.;
-                        last = first;
-                        return;
-                    }
-                    PathEl::LineTo(q) => DVec2::new(q.x, q.y) - 12.,
-                    PathEl::ClosePath => first,
-                    _ => return,
-                };
-                lines.push((last, p));
-                last = p;
-            });
-            (id, lines)
-        })
-        .collect()
+    paths.into_iter().map(|(id, path)| (id, strokes(&BezPath::from_svg(&path).unwrap()))).collect()
 });
-fn glyph(f: &mut Frame<'_>, p: DVec2, key: &str, r: f64, c: Colour) {
+fn strokes(path: &BezPath) -> Art {
+    let mut lines = vec![];
+    let mut first = DVec2::ZERO;
+    let mut last = first;
+    kurbo::flatten(path, 0.35, |el| {
+        let p = match el {
+            PathEl::MoveTo(q) => {
+                first = DVec2::new(q.x, q.y) - 12.;
+                last = first;
+                return;
+            }
+            PathEl::LineTo(q) => DVec2::new(q.x, q.y) - 12.,
+            PathEl::ClosePath => first,
+            _ => return,
+        };
+        lines.push((last, p));
+        last = p;
+    });
+    lines
+}
+/// A sign by its name in shared/map-glyphs.json, or as the paths and circles of an SVG.
+pub(super) fn art(key: &str) -> Art {
+    if key.contains('<') {
+        let mut lines = vec![];
+        for tag in key.split('<').skip(1) {
+            let value = |name: &str| {
+                let (_, rest) = tag.split_once(&format!(" {name}=\""))?;
+                rest.split_once('"').map(|v| v.0)
+            };
+            let number = |name| value(name).and_then(|v| v.parse::<f64>().ok());
+            if let Some(path) = value("d").and_then(|d| BezPath::from_svg(d).ok()) {
+                lines.extend(strokes(&path));
+            } else if let (Some(x), Some(y), Some(r)) = (number("cx"), number("cy"), number("r")) {
+                lines.extend(strokes(&kurbo::Circle::new((x, y), r).into_path(0.1)));
+            }
+        }
+        return lines;
+    }
     let id = key.split(['.', ':']).next().unwrap_or_default();
     let id = match id {
-        "restaurant" | "fork" | "food" => "fork",
+        "restaurant" | "food" => "fork",
         "toilet" | "toilets" => "wc",
         "water" => "drop",
         "shopping" | "shop" => "bag",
@@ -78,14 +129,22 @@ fn glyph(f: &mut Frame<'_>, p: DVec2, key: &str, r: f64, c: Colour) {
         "park" => "tree",
         _ => id,
     };
-    if let Some(lines) = GLYPHS.get(id) {
-        for &(a, b) in lines {
-            let d = (b - a).normalize_or_zero() * 0.65;
-            stroke(f, p + (a - d) * (r / 16.), p + (b + d) * (r / 16.), r / 7., c);
-        }
-    } else {
+    GLYPHS.get(id).cloned().unwrap_or_default()
+}
+fn glyph(f: &mut Frame<'_>, p: DVec2, lines: &Art, r: f64, c: Colour) {
+    if lines.is_empty() {
         disc(f, p, r * 0.32, c);
     }
+    for &(a, b) in lines {
+        let d = (b - a).normalize_or_zero() * 0.65;
+        stroke(f, p + (a - d) * (r / 16.), p + (b + d) * (r / 16.), r / 7., c);
+    }
+}
+/// The app's pin: a round head over the point it stands on.
+fn drop(f: &mut Frame<'_>, tip: DVec2, head: DVec2, r: f64, c: Colour) {
+    let side = DVec2::new(r * 0.86, r * 0.51);
+    f.triangle([head + side, head + side * DVec2::new(-1., 1.), tip].map(xy), c);
+    disc(f, head, r, c);
 }
 
 #[derive(Clone, Copy, Default, Serialize, Debug)]
@@ -116,14 +175,20 @@ impl Rect {
 }
 #[derive(Clone, Copy)]
 pub(super) enum Icon<'a> {
+    /// An end of the trip; in outline where it begins or goes past.
     Pin(bool),
-    Glyph(&'a str, usize, bool),
+    /// A place looked for.
+    Found(&'a Art),
+    /// A place of a kind that is switched on, or so many events.
+    Glyph(&'a Art, usize),
     Stop(bool, bool),
     Edge(&'a str),
     Ride(u32, bool, bool),
     Board(&'a str, &'a str),
-    Level(bool, &'a str, &'a str),
+    Level(bool, &'a str, &'a Art),
     Door,
+    /// Only a name: another mark stands there.
+    Name,
 }
 pub(super) struct Mark<'a> {
     p: DVec2,
@@ -165,7 +230,11 @@ impl<'a> Mark<'a> {
                 p.y -= 15.;
                 DVec2::new(12., 15.)
             }
-            Icon::Glyph(_, _, search) => DVec2::splat(self.scale * if search { 14. } else { 11. }),
+            Icon::Found(_) => {
+                p.y -= 19. * self.scale;
+                DVec2::new(15.2, 19.) * self.scale
+            }
+            Icon::Glyph(..) => DVec2::splat(self.scale * 11.),
             Icon::Stop(rail, named) => DVec2::splat(if rail {
                 if z >= 14. {
                     6.
@@ -191,6 +260,7 @@ impl<'a> Mark<'a> {
             }
             Icon::Level(_, s, _) => DVec2::new(text(s, 12.) / 2. + 19., 10.),
             Icon::Door => DVec2::splat(5.),
+            Icon::Name => DVec2::ZERO,
         };
         Rect::new(p, h)
     }
@@ -205,35 +275,32 @@ impl<'a> Mark<'a> {
         let white = col(0xffffff);
         let thin = col(if v.dark { 0x555555 } else { 0xcccccc });
         let text = |f: &mut Frame<'_>, p, s, size, c| f.text(xy(p), s, size, c, [0; 4], 0.);
-        if self.selected {
+        let on_accent = col(if v.dark { 0x151515 } else { 0xffffff });
+        if self.selected && !matches!(self.icon, Icon::Found(_)) {
             disc(f, p, r + 5., rgba(v.accent(), 0.28));
         }
         match self.icon {
+            Icon::Name => {}
             Icon::Pin(outline) => {
-                let q = p - DVec2::Y * 3.;
-                for (inset, c) in [(0., accent), (2., paper)] {
-                    if inset > 0. && !outline {
-                        break;
-                    }
-                    let a = DVec2::new(10. - inset, 6.);
-                    f.triangle([q + a, q + a.with_x(-a.x), self.p - DVec2::Y * inset * 1.8].map(xy), c);
-                    disc(f, q, 12. - inset, c);
-                }
-                disc(f, q, 4.5, if outline { accent } else { paper });
+                let head = p - DVec2::Y * 3.;
+                drop(f, self.p, head, 12., accent);
                 if outline {
-                    disc(f, q, 2.5, paper);
+                    drop(f, self.p - DVec2::Y * 3.6, head, 10., paper);
+                }
+                disc(f, head, 4.5, if outline { accent } else { paper });
+                if outline {
+                    disc(f, head, 2.5, paper);
                 }
             }
-            Icon::Glyph(key, count, search) => {
-                disc(f, p, r, if search { paper } else { thin });
-                disc(f, p, r - 1., if search || self.selected { accent } else { paper });
-                glyph(
-                    f,
-                    p,
-                    key,
-                    r,
-                    if search || self.selected { col(if v.dark { 0x151515 } else { 0xffffff }) } else { ink },
-                );
+            Icon::Found(art) => {
+                let head = DVec2::new(p.x, rect.0[1] + h.x);
+                drop(f, self.p, head, h.x, accent);
+                glyph(f, head, art, h.x, on_accent);
+            }
+            Icon::Glyph(art, count) => {
+                disc(f, p, r, thin);
+                disc(f, p, r - 1., if self.selected { accent } else { paper });
+                glyph(f, p, art, r, if self.selected { on_accent } else { ink });
                 if count > 1 {
                     let q = p + DVec2::new(r * 0.8, -r * 0.8);
                     disc(f, q, 7., accent);
@@ -304,7 +371,12 @@ impl<'a> Scene<'a> {
         let safe = Rect([l, t, v.camera.size.x - r, v.camera.size.y - b]);
         for mut m in self.marks {
             let rect = m.bounds(v, f);
-            if matches!(m.icon, Icon::Glyph(..)) && !m.selected && taken.iter().any(|&x| rect.meets(x)) {
+            // Places of the map give way to each other; what was looked for is there unless it lies on another.
+            let heart = Rect::new(rect.center(), rect.half() * if matches!(m.icon, Icon::Found(_)) { 0.5 } else { 1. });
+            if matches!(m.icon, Icon::Glyph(..) | Icon::Found(_))
+                && !m.selected
+                && taken.iter().any(|&x| heart.meets(x))
+            {
                 continue;
             }
             if let Some(hit) = &mut m.hit {

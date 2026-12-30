@@ -2,7 +2,7 @@
 //! only moves a cut along measured geometry. It never rebuilds the journey.
 use super::*;
 use crate::layers::Frame;
-use paint::{disc, rgba, stroke};
+use paint::{disc, rgba, ribbon, stroke};
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -28,6 +28,20 @@ struct Change {
     from: f64,
     to: f64,
     way: String,
+    #[serde(skip)]
+    art: paint::Art,
+}
+
+/// A stretch of a ride between two changes of surface and tunnel. A portal is
+/// one that was found; without it the tracks beside may just not be known.
+#[derive(Deserialize)]
+struct Rail {
+    path: Vec<Point>,
+    #[serde(default)]
+    under: bool,
+    /// At its end.
+    #[serde(default)]
+    portal: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -42,21 +56,25 @@ pub(super) struct Leg {
     approx_start: Option<usize>,
     approx_end: Option<usize>,
     levels: Vec<Option<f64>>,
+    /// Metres over the street at each point, where the floors of a station are drawn at their heights.
+    heights: Vec<f64>,
     covered: Vec<(usize, usize, bool)>,
     changes: Vec<Change>,
     door: Option<Point>,
-    // Intervals in fractions of the measured route, in travel order.
-    tunnels: Vec<[f64; 2]>,
+    rail: Vec<Rail>,
+    /// Stretches (first and last point) that a station model draws on their own floors.
+    raised: Vec<(usize, usize)>,
     done: bool,
     waiting: bool,
     detached: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Style {
     Friend,
-    Ride,
-    Tunnel,
+    /// How deep in a tunnel, 0 to 1.
+    Ride(f64),
+    Raised,
     Walk,
     Guess,
     Covered,
@@ -65,6 +83,10 @@ enum Style {
 struct Line {
     leg: Leg,
     points: Vec<DVec2>,
+    /// How high each lies, in the measure of the world.
+    high: Vec<f64>,
+    /// Dots keep their places on the ground when the camera moves or tilts.
+    along: Vec<f64>,
     km: Vec<f64>,
     style: Vec<Style>,
     stops: Vec<(f64, f64)>,
@@ -100,6 +122,49 @@ fn position(at: Point, path: &[DVec2], km: &[f64], from: f64) -> f64 {
     }
     result
 }
+/// Over the first metres behind a portal a ride turns from its full colour into the soft one of a tunnel.
+const RAMP_KM: f64 = 0.04;
+fn tunnels(rail: &[Rail]) -> (Vec<Point>, Vec<Style>) {
+    let mut path: Vec<Point> = vec![];
+    let mut style = vec![];
+    let mut add = |p, deep| {
+        if path.last().is_some_and(|q| *q != p) {
+            style.push(Style::Ride(deep));
+        } else if !path.is_empty() {
+            return;
+        }
+        path.push(p);
+    };
+    for (k, part) in rail.iter().enumerate() {
+        if !part.under || part.path.len() < 2 {
+            part.path.iter().for_each(|&p| add(p, 0.));
+            continue;
+        }
+        let (from, to) = (k > 0 && rail[k - 1].portal, part.portal);
+        let km = distances(&part.path, 0.);
+        let total = km[km.len() - 1];
+        let mut cuts = km.clone();
+        for d in (1..=8).map(|i| RAMP_KM * f64::from(i) / 8.).filter(|&d| d < total) {
+            cuts.extend(from.then_some(d));
+            cuts.extend(to.then_some(total - d));
+        }
+        cuts.sort_by(f64::total_cmp);
+        add(part.path[0], 0.);
+        let mut seg = 0;
+        for pair in cuts.windows(2).filter(|p| p[1] - p[0] > 1e-7) {
+            while seg + 2 < km.len() && km[seg + 1] < pair[1] - 1e-9 {
+                seg += 1;
+            }
+            let t = ((pair[1] - km[seg]) / (km[seg + 1] - km[seg]).max(1e-12)).min(1.);
+            let (a, b) = (DVec2::from(part.path[seg]), DVec2::from(part.path[seg + 1]));
+            let middle = (pair[0] + pair[1]) / 2.;
+            let near = if from { middle } else { f64::INFINITY }.min(if to { total - middle } else { f64::INFINITY });
+            let near = (near / RAMP_KM).min(1.);
+            add(a.lerp(b, t).to_array(), near * near * (3. - 2. * near));
+        }
+    }
+    (path, style)
+}
 fn show_at(calls: &[Call], i: usize) -> f64 {
     let last = calls.len() - 1;
     let p = calls[i].at;
@@ -119,26 +184,15 @@ fn styles(l: &Leg, km: &[f64]) -> Vec<Style> {
     if l.kind == "friend" {
         return vec![Style::Friend; last];
     }
-    if l.kind == "ride" {
-        return km
-            .windows(2)
-            .map(|p| {
-                let t = ((p[0] + p[1]) * 0.5 - km[0]) / (km[last] - km[0]).max(1e-9);
-                if l.tunnels.iter().any(|&[a, b]| t >= a && t < b) {
-                    Style::Tunnel
-                } else {
-                    Style::Ride
-                }
-            })
-            .collect();
-    }
     let start = l.approx_start.filter(|&i| i < last).unwrap_or(0);
     let end = l.approx_end.filter(|&i| i >= start && i <= last).unwrap_or(last);
     let level = |i| l.levels.get(i).copied().flatten().unwrap_or(0.);
     (0..last)
         .map(|i| {
             let cover = l.covered.iter().find(|&&(a, b, _)| a <= i && i < b);
-            if l.approx || i < start || i >= end {
+            if l.raised.iter().any(|&(a, b)| a <= i && i < b) {
+                Style::Raised
+            } else if l.approx || i < start || i >= end {
                 Style::Guess
             } else if level(i) < 0. || level(i + 1) < 0. || cover.is_some_and(|c| c.2) {
                 Style::Under
@@ -160,9 +214,14 @@ impl Route {
         let mut starts = FxHashMap::default();
         for mut leg in legs {
             leg.calls.retain(|c| valid(c.at));
+            let (rail, deep) = tunnels(&leg.rail);
+            if rail.len() > 1 {
+                leg.path = rail;
+            }
             if leg.path.len() < 2 || !leg.path.iter().copied().all(valid) {
                 leg.path = leg.calls.iter().map(|c| c.at).collect();
                 leg.approx = true;
+                leg.rail.clear();
             }
             if leg.path.len() < 2 {
                 continue;
@@ -173,7 +232,13 @@ impl Route {
                 *start = *km.last().unwrap();
             }
             let points = leg.path.iter().map(|p| world(*p)).collect::<Vec<_>>();
-            let style = styles(&leg, &km);
+            let style = if leg.kind != "ride" {
+                styles(&leg, &km)
+            } else if leg.rail.is_empty() {
+                vec![Style::Ride(0.); km.len() - 1]
+            } else {
+                deep
+            };
             let mut stops = vec![];
             let mut transfer = None;
             if let (Some(first), Some(last)) = (leg.calls.first(), leg.calls.last()) {
@@ -189,12 +254,13 @@ impl Route {
                     stops.push((from, show_at(&leg.calls, i)));
                 }
             }
+            leg.changes.iter_mut().for_each(|c| c.art = paint::art(&c.way));
             let levels = leg
                 .changes
                 .iter()
                 .map(|c| (c.to.to_string().replace('-', "−"), position(c.at, &points, &km, km[0])))
                 .collect();
-            lines.push(Line { leg, points, km, style, stops, transfer, levels });
+            lines.push(Line { leg, points, high: vec![], along: vec![], km, style, stops, transfer, levels });
         }
         // A short step from the rail to the platform edge. Longer gaps can
         // cross other tracks, so never invent a connecting walk there.
@@ -218,7 +284,37 @@ impl Route {
                 a.km.push(*a.km.last().unwrap());
             }
         }
+        lines.iter_mut().for_each(Line::measure);
         Self(lines)
+    }
+
+    #[cfg(test)]
+    pub(super) fn deep(&self, line: usize) -> Vec<f64> {
+        self.0[line].style.iter().filter_map(|s| if let Style::Ride(d) = s { Some(*d) } else { None }).collect()
+    }
+
+    /// Where a walk begins the trip.
+    pub(super) fn start(&self) -> Option<Point> {
+        self.0.iter().map(|l| &l.leg).find(|l| l.kind != "friend").filter(|l| l.kind == "walk").map(|l| l.path[0])
+    }
+    /// The end of a ride that a pin of the trip stands for: a station's may be far from the platform.
+    fn pinned(&self, l: &Leg, at: Point, pins: &[Pin]) -> bool {
+        let last = self.0.iter().all(|o| o.leg.step <= l.step);
+        pins.iter().any(|p| {
+            let far = match p.id.as_str() {
+                "start" => l.step == 0,
+                "end" => last,
+                id if id.starts_with("via") => true,
+                _ => return false,
+            };
+            metres(p.at, at) < if far { 700. } else { 150. }
+        })
+    }
+
+    #[cfg(test)]
+    pub(super) fn line(&self, line: usize) -> Vec<(f64, f64)> {
+        let l = &self.0[line];
+        l.points.iter().map(|p| p.x).zip(l.high.iter().copied()).collect()
     }
 
     pub(super) fn draw<'a>(
@@ -266,7 +362,12 @@ impl Route {
                 if v.zoom < z && !is_next {
                     continue;
                 }
-                let mut m = Mark::new(p, Icon::Ride(color, end, change && !done), if end || is_next { 4 } else { 5 });
+                let icon = if end && self.pinned(l, c.at, pins) {
+                    Icon::Name
+                } else {
+                    Icon::Ride(color, end, change && !done)
+                };
+                let mut m = Mark::new(p, icon, if end || is_next { 4 } else { 5 });
                 m.alpha = alpha * if done { 0.27 } else { 1. };
                 m.hit = Some(hit());
                 if !done
@@ -300,7 +401,7 @@ impl Route {
             if v.zoom >= 16. {
                 for (c, (label, km)) in l.changes.iter().zip(&line.levels) {
                     if let Some(p) = v.point(c.at) {
-                        let mut m = Mark::new(p, Icon::Level(c.to > c.from, label, &c.way), 4);
+                        let mut m = Mark::new(p, Icon::Level(c.to > c.from, label, &c.art), 4);
                         m.alpha = alpha * if *km <= cut { 0.27 } else { 1. };
                         scene.marks.push(m);
                     }
@@ -310,135 +411,173 @@ impl Route {
     }
 }
 
-// Clip before enumerating dots. A country-wide line at street zoom can span
-// millions of pixels even when only its final metre is on screen.
-fn clip(p: DVec2, d: DVec2, size: DVec2) -> Option<(f64, f64)> {
-    let (mut a, mut b) = (0f64, 1f64);
-    for (x, v, h) in [(p.x, d.x, size.x), (p.y, d.y, size.y)] {
-        if v.abs() < 1e-9 {
-            if x < -16. || x > h + 16. {
+/// The part of a segment over the ground in sight and before the eye. A line
+/// over the whole country spans millions of points at street level.
+fn sighted(v: &View<'_>, a: DVec2, b: DVec2) -> Option<(f64, f64)> {
+    let (mut lo, mut hi) = (0f64, 1f64);
+    let d = b - a;
+    for (x, v, l, h) in [(a.x, d.x, v.low.x, v.high.x), (a.y, d.y, v.low.y, v.high.y)] {
+        if v == 0. {
+            if x < l || x > h {
                 return None;
             }
         } else {
-            let (l, r) = ((-16. - x) / v, (h + 16. - x) / v);
-            a = a.max(l.min(r));
-            b = b.min(l.max(r));
+            let (p, q) = ((l - x) / v, (h - x) / v);
+            lo = lo.max(p.min(q));
+            hi = hi.min(p.max(q));
         }
     }
-    (a < b).then_some((a, b))
+    let before = |t| v.see(a.lerp(b, t)).is_some();
+    if lo >= hi || !(before(lo) || before(hi)) {
+        return None;
+    }
+    if before(lo) != before(hi) {
+        let front = before(lo);
+        let (mut low, mut high) = (lo, hi);
+        for _ in 0..24 {
+            let mid = (low + high) / 2.;
+            if before(mid) == front {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        (lo, hi) = if front { (lo, low) } else { (high, hi) };
+    }
+    Some((lo, hi))
+}
+
+/// A real stair goes 1.65 m along for each metre up.
+const STAIR: f64 = 1.65;
+/// Points of the screen, their nearness and the look of each stretch between them.
+#[derive(Default)]
+struct Chain {
+    points: Vec<(DVec2, f64)>,
+    looks: Vec<(f64, f64)>,
 }
 impl Line {
+    /// Lays out the heights of a walk, with its stairs no longer than they need to be, and measures the way.
+    fn measure(&mut self) {
+        let metre = 1. / (40_075_016.7 * self.leg.path[0][1].to_radians().cos());
+        if self.leg.heights.len() == self.points.len() {
+            self.high = self.leg.heights.iter().map(|h| h * metre).collect();
+            for i in (1..self.points.len()).rev() {
+                let (a, b, low, high) = (self.points[i - 1], self.points[i], self.high[i - 1], self.high[i]);
+                let half = (high - low).abs() * STAIR / 2. / a.distance(b).max(1e-12);
+                if half == 0. || half >= 0.5 {
+                    continue;
+                }
+                let (from, to, style) = (self.km[i - 1], self.km[i], self.style[i - 1]);
+                for (t, h) in [(0.5 + half, high), (0.5 - half, low)] {
+                    self.points.insert(i, a.lerp(b, t));
+                    self.high.insert(i, h);
+                    self.km.insert(i, from + (to - from) * t);
+                    self.style.insert(i, style);
+                }
+            }
+        } else {
+            self.high = vec![0.; self.points.len()];
+        }
+        self.along = vec![0.];
+        for i in 1..self.points.len() {
+            let way = self.points[i].distance(self.points[i - 1]).hypot(self.high[i] - self.high[i - 1]);
+            self.along.push(self.along[i - 1] + way);
+        }
+    }
     fn paint(&self, v: &View<'_>, f: &mut Frame<'_>, alpha: f64, cut: f64) {
         let z = ((v.zoom - 10.) / 7.).clamp(0., 1.);
-        let color = self.leg.color.unwrap_or_else(|| v.accent());
-        let edge = kante_line::route(color, true);
-        let edge = if v.dark { edge.dark } else { edge.light };
-        let mut phase = 0.;
+        let world = v.camera.world();
+        let mut chains: Vec<Chain> = vec![];
+        let mut open = false;
         let mut arrows = vec![];
         for (i, pair) in self.points.windows(2).enumerate() {
-            // A long segment may cross the near plane, with one endpoint
-            // behind the eye. Clip it to the visible ground before projecting.
-            let (a, b, from, to) = match (v.see(pair[0]), v.see(pair[1])) {
-                (Some(a), Some(b)) => (a, b, self.km[i], self.km[i + 1]),
-                (None, None) => continue,
-                _ => {
-                    let extent = v.camera.far() * 6.;
-                    let start = (pair[0] - v.camera.middle) * v.camera.world() + extent;
-                    let delta = (pair[1] - pair[0]) * v.camera.world();
-                    let Some((lo, hi)) = clip(start, delta, DVec2::splat(2. * extent)) else { continue };
-                    let mut low = lo;
-                    let mut high = hi;
-                    let point = |t| v.see(pair[0].lerp(pair[1], t));
-                    let front = point(lo).is_some();
-                    if front != point(hi).is_some() {
-                        for _ in 0..24 {
-                            let mid = (low + high) * 0.5;
-                            if point(mid).is_some() == front {
-                                low = mid;
-                            } else {
-                                high = mid;
-                            }
-                        }
-                        if front {
-                            high = low;
-                            low = lo;
-                        } else {
-                            low = high;
-                            high = hi;
-                        }
-                    }
-                    let (Some(a), Some(b)) = (point(low), point(high)) else { continue };
-                    let km = |t| self.km[i] + t * (self.km[i + 1] - self.km[i]);
-                    (a, b, km(low), km(high))
-                }
-            };
-            let d = b - a;
-            let len = d.length();
-            if len < 0.001 {
+            let style = self.style[i];
+            let start = self.along[i] * world;
+            let len = self.along[i + 1] * world - start;
+            if style == Style::Raised || len <= 0. {
+                open &= len <= 0.;
                 continue;
             }
-            let start = phase;
-            phase += len;
-            let Some((lo, hi)) = clip(a, d, v.camera.size) else { continue };
-            let style = self.style[i];
+            let Some((lo, hi)) = sighted(v, pair[0], pair[1]) else {
+                open = false;
+                continue;
+            };
+            let (low, high) = (self.high[i], self.high[i + 1]);
+            let on = |t: f64| {
+                let (p, far) = v.look_up(pair[0].lerp(pair[1], t), low + (high - low) * t)?;
+                Some((p, far.recip().clamp(0.5, 1.4)))
+            };
+            let (from, to) = (self.km[i], self.km[i + 1]);
             let at = ((cut - from) / (to - from).max(1e-12)).clamp(lo, hi);
             for (u, w, opacity) in [(lo, at, 0.27), (at, hi, 1.)] {
                 if w <= u {
                     continue;
                 }
-                let (p, q) = (a + d * u, a + d * w);
+                let (Some(a), Some(b)) = (on(u), on(w)) else {
+                    open = false;
+                    continue;
+                };
                 let strength = alpha * opacity;
-                let each = |period: f64, draw: &mut dyn FnMut(DVec2, f64)| {
+                if let Style::Ride(deep) = style {
+                    let look = (strength, deep);
+                    if !open || u > 0. && u == lo {
+                        chains.push(Chain { points: vec![a], looks: vec![] });
+                    }
+                    let chain = chains.last_mut().unwrap();
+                    // (thousands of points of a long line fall into the same few pixels)
+                    if chain.looks.last() != Some(&look) || chain.points.last().unwrap().0.distance(b.0) > 0.7 {
+                        chain.points.push(b);
+                        chain.looks.push(look);
+                    }
+                    open = w == 1. || w < hi;
+                    continue;
+                }
+                let each = |period: f64, draw: &mut dyn FnMut((DVec2, f64), f64)| {
                     let mut pos = ((start + len * u) / period - 0.5).ceil().mul_add(period, period / 2.) - start;
                     while pos < len * w {
-                        draw(a + d * (pos / len), ((len * w - pos) / len).min(period / len));
+                        if let Some(p) = on(pos / len).filter(|p| v.visible(p.0)) {
+                            draw(p, pos / len);
+                        }
                         pos += period;
                     }
                 };
-                match style {
-                    Style::Friend => {
-                        let width = 4. + 2. * z;
-                        each(3. * width, &mut |p, t| {
-                            stroke(
-                                f,
-                                p,
-                                p + d * t.min(1.6 * width / len),
-                                width,
-                                rgba(if v.dark { 0x8e8e8e } else { 0x767676 }, 1.),
-                            )
-                        });
-                    }
-                    Style::Ride | Style::Tunnel => {
-                        let opacity = strength * if style == Style::Tunnel { 0.36 } else { 1. };
-                        for (paint, width) in [(edge, 9. + 1.5 * z), (Some(color), 6.5 + 1.5 * z)] {
-                            if let Some(rgb) = paint {
-                                let c = rgba(rgb, opacity);
-                                stroke(f, p, q, width, c);
-                                disc(f, p, width / 2., c);
-                                disc(f, q, width / 2., c);
-                            }
+                if style == Style::Friend {
+                    let width = 4. + 2. * z;
+                    let c = rgba(if v.dark { 0x8e8e8e } else { 0x767676 }, 1.);
+                    each(3. * width, &mut |(p, near), t| {
+                        if let Some(q) = on((t + 1.6 * width / len).min(1.)) {
+                            stroke(f, p, q.0, width * near, c);
                         }
-                    }
-                    _ => {
-                        let width = 3.5 + 2.5 * z;
-                        let c = rgba(
-                            v.ink(),
-                            strength
-                                * match style {
-                                    Style::Guess => 0.6,
-                                    Style::Under => 0.5,
-                                    _ => 1.,
-                                },
-                        );
-                        if style == Style::Covered && v.zoom >= 15. {
-                            stroke(f, p, q, 1. + 0.5 * z, rgba(v.ink(), strength * 0.6));
-                        }
-                        each(width * 1.75, &mut |p, _| disc(f, p, width / 2., c));
-                        if v.zoom >= 15.5 && style != Style::Guess {
-                            each(70., &mut |p, _| arrows.push((p, d / len, c, strength)));
-                        }
-                    }
+                    });
+                    continue;
                 }
+                let width = 3.5 + 2.5 * z;
+                let fade = match style {
+                    Style::Guess => 0.6,
+                    Style::Under => 0.5,
+                    _ => 1.,
+                };
+                let c = rgba(v.ink(), strength * fade);
+                if style == Style::Covered && v.zoom >= 15. {
+                    stroke(f, a.0, b.0, 1. + 0.5 * z, rgba(v.ink(), strength * 0.6));
+                }
+                each(width * 1.75, &mut |(p, near), _| disc(f, p, width / 2. * near, c));
+                if v.zoom >= 15.5 && style != Style::Guess {
+                    let d = (b.0 - a.0).normalize_or_zero();
+                    each(70., &mut |(p, _), _| arrows.push((p, d, c, strength)));
+                }
+            }
+        }
+        let color = self.leg.color.unwrap_or_else(|| v.accent());
+        let edge = kante_line::route(color, true);
+        // The whole edge first: at a bend it must not lie over the colour. Deep in a tunnel there is none.
+        for (paint, width, deep) in
+            [(if v.dark { edge.dark } else { edge.light }, 9. + 1.5 * z, 1.), (Some(color), 6.5 + 1.5 * z, 0.64)]
+        {
+            let Some(rgb) = paint else { continue };
+            for chain in &chains {
+                let colours = chain.looks.iter().map(|l| rgba(rgb, l.0 * (1. - deep * l.1))).collect::<Vec<_>>();
+                ribbon(f, &chain.points, &colours, width / 2.);
             }
         }
         for (p, d, c, alpha) in arrows {

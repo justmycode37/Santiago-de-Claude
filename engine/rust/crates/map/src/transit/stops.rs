@@ -135,17 +135,13 @@ pub(super) fn show<'a>(v: &View<'_>, stations: &'a [Station], filter: &Stops, ro
     if zoom < 9. || filter.mode == "none" || (!edges && !all && filter.platform.is_empty()) {
         return;
     }
-    let corners = v.camera.sight();
-    let pad = 30. / v.camera.world();
-    let low = corners.into_iter().fold(DVec2::ONE, DVec2::min) - pad;
-    let high = corners.into_iter().fold(DVec2::ZERO, DVec2::max) + pad;
     let mut taken: Vec<(DVec2, f64)> = vec![];
     let mut shown = 0;
     for station in stations {
         if zoom < station.min {
             break;
         }
-        if station.high.cmplt(low).any() || station.low.cmpgt(high).any() {
+        if station.high.cmplt(v.low).any() || station.low.cmpgt(v.high).any() {
             continue;
         }
         let open = station.id == filter.open;

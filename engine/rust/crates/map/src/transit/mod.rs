@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 mod paint;
 mod route;
 mod stops;
-use paint::{Icon, Mark, Rect, Scene};
+use paint::{art, Art, Icon, Mark, Rect, Scene};
 use route::{Leg, Progress, Route};
 
 type Point = [f64; 2];
@@ -29,10 +29,25 @@ struct Pin {
     id: String,
     at: Point,
     name: String,
+    /// What a screen reader says of it, if more than its name.
+    spoken: String,
     glyph: String,
     selected: bool,
     movable: bool,
     count: usize,
+    #[serde(skip)]
+    art: Art,
+    #[serde(skip)]
+    place: DVec2,
+}
+/// Reads once what each frame needs of them.
+fn ready(mut pins: Vec<Pin>) -> Vec<Pin> {
+    pins.retain(|p| valid(p.at));
+    for p in &mut pins {
+        p.art = art(&p.glyph);
+        p.place = world(p.at);
+    }
+    pins
 }
 
 #[derive(Default, Deserialize)]
@@ -90,6 +105,7 @@ struct Hit {
     id: String,
     at: Point,
     name: String,
+    spoken: String,
     edge: Option<usize>,
     platform: String,
     movable: bool,
@@ -98,7 +114,7 @@ struct Hit {
 }
 impl Hit {
     fn new(kind: &'static str, id: &str, at: Point, name: &str) -> Self {
-        Self { kind, id: id.into(), at, name: name.into(), ..Self::default() }
+        Self { kind, id: id.into(), at, name: name.into(), spoken: name.into(), ..Self::default() }
     }
     fn distance(&self, p: DVec2) -> f64 {
         self.label.map_or(f64::INFINITY, |r| r.distance(p)).min(self.rect.distance(p))
@@ -110,10 +126,29 @@ struct View<'a> {
     clip: DMat4,
     zoom: f64,
     dark: bool,
+    /// The box of the ground in sight.
+    low: DVec2,
+    high: DVec2,
 }
 impl View<'_> {
+    /// On the screen, and how far away it is (1: as the middle).
+    fn look(&self, p: DVec2) -> Option<(DVec2, f64)> {
+        self.camera.see(&self.clip, p)
+    }
+    /// The same, so high over the ground, in the measure of the world. Seen from straight above all is flat.
+    fn look_up(&self, p: DVec2, high: f64) -> Option<(DVec2, f64)> {
+        let up = high * ((self.camera.pitch - 3.) / 9.).clamp(0., 1.);
+        if up == 0. {
+            return self.look(p);
+        }
+        let world = self.camera.world();
+        let at = self.clip * ((p - self.camera.middle) * world).extend(up * world).extend(1.);
+        let far = at.w / self.camera.far();
+        let on = DVec2::new(at.x, -at.y) / at.w;
+        (far > 0.02).then(|| ((on + 1.) / 2. * self.camera.size, far))
+    }
     fn see(&self, p: DVec2) -> Option<DVec2> {
-        self.camera.see(&self.clip, p).map(|v| v.0)
+        self.look(p).map(|v| v.0)
     }
     fn visible(&self, p: DVec2) -> bool {
         p.cmpge(DVec2::splat(-24.)).all() && p.cmple(self.camera.size + 24.).all()
@@ -156,14 +191,14 @@ impl Transit {
                 self.stops = index;
             }
             Update::Stops(s) => self.filter = s,
-            Update::Search(p) => self.search = p,
-            Update::Places(p) => self.places = p,
-            Update::Events(p) => self.events = p,
-            Update::Endpoints(p) => self.endpoints = p,
+            Update::Search(p) => self.search = ready(p),
+            Update::Places(p) => self.places = ready(p),
+            Update::Events(p) => self.events = ready(p),
+            Update::Endpoints(p) => self.endpoints = ready(p),
             Update::Route(legs) => self.route = Route::build(legs),
             Update::Progress(p) => self.progress = p,
             Update::Location(p) => self.location = p.filter(|p| valid(*p)),
-            Update::Drag(p) => self.drag = p,
+            Update::Drag(p) => self.drag = p.and_then(|p| ready(vec![p]).pop()),
             Update::Press(p) => self.press = p,
             Update::Reduced(b) => self.reduced = b,
         }
@@ -181,9 +216,18 @@ impl Transit {
             })
             .map_or(z, |p| p.0);
         self.last = Some((self.zoom, camera.middle));
-        let v = View { camera, clip: camera.clip(), zoom: self.zoom, dark };
+        let sight = camera.sight();
+        let pad = 30. / camera.world();
+        let low = sight.into_iter().fold(DVec2::INFINITY, DVec2::min) - pad;
+        let high = sight.into_iter().fold(DVec2::NEG_INFINITY, DVec2::max) + pad;
+        let v = View { camera, clip: camera.clip(), zoom: self.zoom, dark, low, high };
         let mut scene = Scene::new(&v);
         self.route.draw(&v, pen, &mut scene, &self.progress, &self.endpoints);
+        // (your own dot is mark enough while you stand at the start)
+        let own = |at: Point| self.location.is_some_and(|q| metres(q, at) <= 60.);
+        if let Some(at) = self.route.start().filter(|&at| !own(at) && self.endpoints.iter().all(|p| p.id != "start")) {
+            scene.marks.extend(v.point(at).map(|p| Mark::new(p, Icon::Pin(true), 0)));
+        }
         stops::show(&v, &self.stops, &self.filter, !self.route.is_empty(), &mut scene);
         let mut animating = false;
         let mut chosen = None;
@@ -194,13 +238,20 @@ impl Transit {
                 let active = pin.selected || self.press.as_ref() == Some(&pin.id);
                 let drag = self.drag.as_ref().filter(|d| kind == "endpoint" && d.id == pin.id);
                 let at = drag.map_or(pin.at, |p| p.at);
-                let Some(p) = v.point(at) else { continue };
+                let place = drag.map_or(pin.place, |p| p.place);
+                if place.cmplt(v.low).any() || place.cmpgt(v.high).any() {
+                    continue;
+                }
+                let Some(p) = v.see(place).filter(|&p| v.visible(p)) else { continue };
                 let mut hit = Hit::new(kind, &pin.id, at, &pin.name);
                 hit.movable = pin.movable;
+                if !pin.spoken.is_empty() {
+                    hit.spoken = pin.spoken.clone();
+                }
                 let mut scale = 1.;
                 let (priority, icon, named) = match kind {
                     "endpoint" => {
-                        if drag.is_none() && pin.id == "start" && self.location.is_some_and(|q| metres(q, at) <= 60.) {
+                        if drag.is_none() && pin.id == "start" && own(at) {
                             continue;
                         }
                         if pin.id.starts_with("via")
@@ -209,7 +260,7 @@ impl Transit {
                         {
                             continue;
                         }
-                        (0, Icon::Pin(pin.id == "start"), drag.is_none())
+                        (0, Icon::Pin(pin.id == "start" || pin.id.starts_with("via")), drag.is_none())
                     }
                     "search" => {
                         if active {
@@ -223,7 +274,7 @@ impl Transit {
                                 1.22 - 0.22 * (-12. * t).exp() * (19. * t).cos()
                             };
                         }
-                        (if active { 1 } else { 8 }, Icon::Glyph(&pin.glyph, 0, true), true)
+                        (if active { 1 } else { 8 }, Icon::Found(&pin.art), true)
                     }
                     _ => {
                         let event = kind == "event";
@@ -245,7 +296,7 @@ impl Transit {
                             } else {
                                 10
                             },
-                            Icon::Glyph(&pin.glyph, pin.count, false),
+                            Icon::Glyph(&pin.art, pin.count),
                             active || v.zoom >= if event { 15. } else { 15.5 },
                         )
                     }

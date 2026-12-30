@@ -106,3 +106,91 @@ fn visible_walk_work_is_bounded_at_street_level() {
     assert!((2..10000).contains(&quads));
     assert!(!again);
 }
+#[test]
+fn a_tunnel_fades_from_its_portal_and_keeps_its_length() {
+    let a = [7.43, 46.948];
+    let b = [7.44, 46.948];
+    let c = [7.45, 46.948];
+    let route = |portal: bool| {
+        let mut t = Transit::default();
+        update(
+            &mut t,
+            json!({"route":[{"kind":"ride","path":[a,b,c],"color":0xaa0000,"rail":[
+                {"path":[a,b],"portal":portal},{"path":[b,c],"under":true}]}]}),
+        );
+        t.route.deep(0)
+    };
+    // The way in has eight short steps; without a known portal it is one pale stretch.
+    assert_eq!(route(false), [0., 1.]);
+    let deep = route(true);
+    assert_eq!(deep.len(), 10);
+    assert!(deep.windows(2).all(|d| d[0] <= d[1]) && deep[1] < 0.05 && deep[9] == 1.);
+}
+#[test]
+fn a_walk_on_the_floors_of_a_station_model_is_left_to_it() {
+    let quads = |raised: Value| {
+        let mut t = Transit::default();
+        let path = json!([[7.439, 46.948], [7.44, 46.948], [7.441, 46.948]]);
+        update(&mut t, json!({"route":[{"kind":"walk","path":path,"raised":raised}]}));
+        // (else a pin marks where the trip begins)
+        update(&mut t, json!({"location":path[0]}));
+        frame(&mut t, 17., 0.).0
+    };
+    assert_eq!(quads(json!([[0, 2]])), 0);
+    assert!(quads(json!([[0, 1]])) > 0 && quads(json!([[0, 1]])) < quads(json!([])));
+}
+#[test]
+fn a_trip_pin_stands_for_the_ring_of_its_stop() {
+    let ride = |step: usize| {
+        json!({"kind":"ride","step":step,"calls":[
+            {"at":[7.438,46.948],"id":"a","name":"A"},{"at":[7.442,46.948],"id":"b","name":"B"}]})
+    };
+    let quads = |route: Value, pins: Value| {
+        let mut t = Transit::default();
+        update(&mut t, json!({"route":route}));
+        update(&mut t, json!({"endpoints":pins}));
+        // The stop keeps its name.
+        let (quads, _) = frame(&mut t, 16., 0.);
+        assert!(["a", "b"].iter().all(|id| t.hits.iter().any(|h| h.id == *id && h.label.is_some())));
+        quads
+    };
+    // Out of sight, but as far as a station reaches.
+    let far = |id: &str| json!([{"id":id,"at":[7.442,46.953]}]);
+    let all = quads(json!([ride(0)]), json!([]));
+    assert!(quads(json!([ride(0)]), far("end")) < all);
+    assert_eq!(quads(json!([ride(0), ride(1)]), far("end")), quads(json!([ride(0), ride(1)]), far("start")));
+    assert_eq!(quads(json!([ride(0)]), json!([{"id":"other","at":[7.442,46.953]}])), all);
+}
+#[test]
+fn a_sign_is_a_name_or_a_drawing() {
+    assert!(!paint::art("train").is_empty());
+    assert_eq!(paint::art("tram"), paint::art("train"));
+    assert_eq!(paint::art(r#"<path d="M4 4h4"/>"#), [(DVec2::splat(-8.), DVec2::new(-4., -8.))]);
+    assert!(paint::art(r#"<path d="M4 4h4"/><circle cx="12" cy="10" r="2.3"/>"#).len() > 6);
+    assert!(paint::art("nobody knows").is_empty());
+}
+#[test]
+fn a_stair_is_as_steep_as_a_real_one_and_flat_from_above() {
+    let mut t = Transit::default();
+    let path = json!([[7.439, 46.948], [7.44, 46.948], [7.441, 46.948]]);
+    update(&mut t, json!({"route":[{"kind":"walk","path":path,"levels":[0, -1, -1],"heights":[0, -4.5, -4.5]}]}));
+    let line = t.route.line(0);
+    assert_eq!(line.len(), 5);
+    let metre = 1. / (40_075_016.7 * 46.948f64.to_radians().cos());
+    let along = (line[2].0 - line[1].0) / metre;
+    assert!((along - 4.5 * 1.65).abs() < 0.01 && line[1].1 == 0. && (line[2].1 / metre + 4.5).abs() < 1e-6);
+    let camera = |pitch| Camera {
+        middle: world([7.44, 46.948]),
+        zoom: 18.,
+        bearing: 0.,
+        pitch,
+        size: DVec2::new(390., 800.),
+        covered: [0.; 4],
+    };
+    for (pitch, sinks) in [(0., false), (50., true)] {
+        let c = camera(pitch);
+        let v = View { clip: c.clip(), camera: &c, zoom: 18., dark: false, low: DVec2::ZERO, high: DVec2::ONE };
+        let (flat, deep) = (v.look(c.middle).unwrap().0, v.look_up(c.middle, -4.5 * metre).unwrap().0);
+        assert_eq!(deep.y > flat.y + 1., sinks);
+    }
+}
