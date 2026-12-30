@@ -9,12 +9,16 @@ use serde::{Deserialize, Serialize};
 
 mod caption;
 mod paint;
+mod rails;
 mod route;
 mod stops;
+mod trip;
 mod tunnel;
 use caption::Tier;
 use paint::{art, Art, Icon, Mark, Rect, Scene};
-use route::{Leg, Progress, Route};
+use rails::{Known, Rails};
+use route::{Ground, Leg, Progress, Route};
+use trip::{Told, Words};
 
 type Point = [f64; 2];
 fn valid([x, y]: Point) -> bool {
@@ -91,7 +95,8 @@ enum Update {
     Places(Vec<Pin>),
     Events(Vec<Pin>),
     Endpoints(Vec<Pin>),
-    Route(Vec<Leg>),
+    Route(Told),
+    Words(Words),
     Progress(Progress),
     Location(Option<Point>),
     Drag(Option<Pin>),
@@ -122,6 +127,8 @@ pub struct Transit {
     events: Vec<Pin>,
     endpoints: Vec<Pin>,
     route: Route,
+    known: Known,
+    words: Words,
     progress: Progress,
     location: Option<Point>,
     drag: Option<Pin>,
@@ -234,7 +241,12 @@ impl Transit {
             Update::Places(p) => self.places = ready(p),
             Update::Events(p) => self.events = ready(p),
             Update::Endpoints(p) => self.endpoints = ready(p),
-            Update::Route(legs) => self.route = Route::build(legs),
+            Update::Route(told) => {
+                let mut legs = told.legs();
+                self.known.of(Rails::all(), &mut legs);
+                self.route = Route::build(legs);
+            }
+            Update::Words(w) => self.words = w,
             Update::Progress(p) => self.progress = p,
             Update::Location(p) => self.location = p.filter(|p| valid(*p)),
             Update::Drag(p) => self.drag = p.and_then(|p| ready(vec![p]).pop()),
@@ -276,7 +288,9 @@ impl Transit {
         let mut scene = Scene::new(&v);
         // (its lines lie on the ground, under the names and what the host builds there)
         pen.below = true;
-        self.route.draw(&v, pen, &mut scene, &self.progress, &self.endpoints, !self.laid);
+        let ground = if self.quiet { Ground::Whole } else { Ground::Tunnels };
+        let ground = (!self.laid).then_some(ground);
+        self.route.draw(&v, pen, &mut scene, &self.progress, &self.endpoints, &self.words, ground);
         pen.below = false;
         // (your own dot is mark enough while you stand at the start)
         let own = |at: Point| self.location.is_some_and(|q| metres(q, at) <= 60.);
@@ -418,6 +432,15 @@ impl crate::layers::Layer for Transit {
     }
     fn hit(&self, p: DVec2) -> Option<String> {
         self.pick(p)
+    }
+    fn tell(&self, part: &str) -> Option<String> {
+        let rides_only = match part {
+            "lines" => false,
+            "rides" => true,
+            _ => return None,
+        };
+        let (width, lines) = self.route.open(rides_only);
+        Some(serde_json::json!({ "width": width, "lines": lines }).to_string())
     }
 }
 

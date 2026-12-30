@@ -251,7 +251,11 @@ impl Map {
     }
 
     pub fn hit(&mut self, channel: &str, at: glam::DVec2) -> Option<String> {
-        crate::layers::find(&mut self.layers, channel)?.hit(at)
+        let layer = crate::layers::find(&mut self.layers, channel)?;
+        match channel.split_once('.') {
+            Some((_, part)) => layer.tell(part),
+            None => layer.hit(at),
+        }
     }
 
     pub fn set_style(&mut self, style: &str) -> Result<(), Unknown> {

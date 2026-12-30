@@ -255,7 +255,7 @@ fun SantiagoMap(
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val description = tr("Map. Drag with two fingers to move. Pinch to zoom.")
-    val labels = SignText(tr("Platform"), tr("Bay"), tr("Pier"), tr("Stop"))
+    val labels = SignText(tr("Platform"), tr("Bay"), tr("Pier"))
     val reducedMotion = LocalReducedMotion.current
     val followText =
         FollowMarkerText(

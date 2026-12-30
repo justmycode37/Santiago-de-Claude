@@ -100,16 +100,26 @@ A host sends records, each under its own key, `transit.<key>` with `{"<key>": �
 | `stops` | `{mode, open, platform, hidden, still}`: `all`, `edges` or `none`; the open board; stations whose level is looked at; whether a whole station's mark opens nothing now |
 | `search`, `places`, `events` | `[{id, at, name, spoken, glyph, kinds, selected, count}]`; the glyphs are [`shared/map-glyphs.json`](../shared/map-glyphs.json)'s, `kinds` words for what it is ([`caption.rs`](../engine/rust/crates/map/src/transit/caption.rs) makes less of a name that only says that) |
 | `endpoints` | The trip's `start`, `end` and `via…`, `movable` or not |
-| `route` | The journey's legs (`Leg` in [`route.rs`](../engine/rust/crates/map/src/transit/route.rs)) |
+| `route` | The journey as the planner's own records ([`trip.rs`](../engine/rust/crates/map/src/transit/trip.rs)), in base 64 or as JSON; see below |
+| `words` | What the map writes and says in the app's language: `platform`, `bay`, `pier`; `stairs`, `escalator`, `lift`, `ramp`, and `up` and `down` with `{way}` and `{level}` in them, for a screen reader |
 | `progress` | `{step, km or fraction, focus}`: how far the traveller is, and which step is looked at |
 | `location` | Where they are: at the start it has no pin |
 | `drag`, `press` | What a finger holds or lies on |
-| `reduced`, `quiet` | Less motion; a journey is looked at as a whole, and the map leaves out its names |
+| `reduced`, `quiet` | Less motion; a journey is looked at as a whole: its lines have no tunnels, and the map leaves out its names |
 | `cover` | `{at, side}`: squares of the ground, in metres, where the map writes no names |
 | `avoid` | `{edges, boxes}`: how far from each side of the view, and in which boxes of it, controls lie over the map: no name is written there. It moves with a sheet while the camera stands |
 | `laid` | The host draws the journey's line on a ground of its own (the iPhone's world) |
 
-`hit('transit', x, y)` is what a finger means: its `kind` (`stop`, `call`, `search`, `place`, `event`, `endpoint`, or `zoom` where that cannot be told), `id` and more; `station` says that it is a whole station, before which a vehicle nearby may come. `hit('transit', -1, -1)` is all the last frame shows, with what a screen reader says and where. So a host is left with the records, what a tap opens, the finger that drags a pin, and its system's screen reader.
+`hit('transit', x, y)` is what a finger means: its `kind` (`stop`, `call`, `search`, `place`, `event`, `endpoint`, or `zoom` where that cannot be told), `id` and more; `station` says that it is a whole station, before which a vehicle nearby may come. `hit('transit', -1, -1)` is all the last frame shows, with what a screen reader says and where. `hit('transit.lines', 0, 0)` gives the stretches of the journey that lie open on the ground (`lines`, each `[longitude, latitude, …]`) and how wide the widest line gets (`width`), for a host that builds houses over it; `transit.rides` only those of its rides.
+
+So a host is left with the records, what a tap opens, the finger that drags a pin, and its system's screen reader.
+
+**The route** is one of two:
+
+- `{journey, friend, trip, raised}`: a whole `kante.v1.Journey` (that of a friend who joins on the way, or one vehicle's `Trip`) as the planner answered. `raised` is `[[step, [[first, last], …]], …]`: what a station model draws on its own floors. Android sends this.
+- a list of parts (`Leg` in [`route.rs`](../engine/rust/crates/map/src/transit/route.rs)), for a host that leads a ride over other tracks or a walk another way than planned: `ride` has `legs` (`RideLeg`, several where one stays on board) and `stops` as they are today, `walk` a `Walk`. What a part has of its own comes first (`path`, `color`, `door`, `levels`…). `storeys` are the station's levels with their heights. The iPhone and the web send this.
+
+The engine makes the rest of it: the way (a broken one goes straight through the stops), colour, stops and platforms, where one stays on board, levels, stairs, roofs and guessed ends, and where a ride is in a tunnel ([`rails.rs`](../engine/rust/crates/map/src/transit/rails.rs), from `shared/rail-tunnels.txt` and `shared/open-tracks.txt`; no map tile is asked). `every_app_tells_the_same_journey` in [`tests.rs`](../engine/rust/crates/map/src/transit/tests.rs) compares what it makes of three example trips in each app's form; the web's is stored in `shared/fixtures/map-routes`.
 
 On the land, lines follow it and shine through a hill before them; a walk goes up and down its stairs, and a tunnel runs as deep as a railway's would ([`tunnel.rs`](../engine/rust/crates/map/src/transit/tunnel.rs)).
 

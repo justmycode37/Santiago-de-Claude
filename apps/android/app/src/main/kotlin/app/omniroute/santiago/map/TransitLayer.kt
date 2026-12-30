@@ -2,11 +2,9 @@ package app.omniroute.santiago.map
 
 import android.content.Context
 import android.graphics.PointF
-import android.util.Base64
 import android.view.MotionEvent
 import app.omniroute.santiago.i18n.TranslationAssets
 import app.omniroute.santiago.isStation
-import app.omniroute.santiago.journeys.lineColors
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.kante.lat
@@ -17,13 +15,13 @@ import app.omniroute.santiago.openPublic
 import app.omniroute.santiago.places.kindAndAddress
 import app.omniroute.santiago.places.localizedPlaceKind
 import app.omniroute.santiago.places.localizedPlaceTitle
+import com.google.protobuf.MessageLite
 import java.io.IOException
+import java.util.Base64
 import kante.v1.Coord
-import kante.v1.CoverKind
-import kante.v1.Line
 import kante.v1.Place
 import kante.v1.PlaceKind
-import kante.v1.QuayNoun
+import kante.v1.RideLeg
 import kante.v1.StopCall
 import kotlin.math.hypot
 import kotlinx.coroutines.CoroutineScope
@@ -124,7 +122,7 @@ internal class TransitLayer(
                     withContext(Dispatchers.IO) {
                         try {
                             openPublic({ assets.open(it) }, { assets.list(it) }, ::platformPack)?.use {
-                                Base64.encodeToString(it.readBytes(), Base64.NO_WRAP)
+                                Base64.getEncoder().encodeToString(it.readBytes())
                             }
                         } catch (_: IOException) {
                             null
@@ -137,6 +135,12 @@ internal class TransitLayer(
         last = frame
         stops(frame, hidden)
         if (old?.reducedMotion != frame.reducedMotion) send("reduced", frame.reducedMotion)
+        val words = frame.route.labels
+        if (old?.route?.labels != words)
+            send(
+                "words",
+                JSONObject().put("platform", words.platform).put("bay", words.bay).put("pier", words.pier),
+            )
         if (old?.userLocation != frame.userLocation) send("location", frame.userLocation?.at())
         if (old?.route?.activeLeg != frame.route.activeLeg || old?.follow != frame.follow) {
             val follow = frame.follow?.takeIf { it.journey == frame.route.journey }
@@ -336,144 +340,45 @@ internal class TransitLayer(
     }
 }
 
-/** Copy paths, calls and surveyed floor evidence on the geometry worker. The native camera still needs bounds. */
+/** The planner's own records, which the engine reads itself. The native camera still needs bounds. */
 internal fun routeShapes(input: RouteInput): Shapes {
     val bounds = Bounds()
-    val legs = JSONArray()
     val raised = mutableListOf<StationWalk>()
-    fun path(points: List<Coord>) =
-        JSONArray(
-            points.map {
-                bounds.add(it)
-                it.at()
-            },
-        )
-    fun ride(
-        step: Int,
-        service: Line,
-        headsign: String,
-        encoded: String,
-        geometry: String,
-        calls: List<StopCall>,
-        friend: Boolean = false,
-    ) {
-        val stops = calls.filter { !it.skipped && it.quay.pos.usable() }
-        val route =
+    val route = JSONObject()
+    fun record(name: String, message: MessageLite?) {
+        if (message != null) route.put(name, Base64.getEncoder().encodeToString(message.toByteArray()))
+    }
+    fun ride(encoded: String, geometry: String, calls: List<StopCall>) {
+        val stops = calls.filter { !it.skipped }.map { it.quay.pos }
+        val way =
             sequenceOf(encoded, geometry).map { decodePath(it) }.firstOrNull { it.size >= 2 && it.all(Coord::usable) }
-        val data =
-            JSONObject()
-                .put("step", step)
-                .put("kind", if (friend) "friend" else "ride")
-                .put("path", path(route ?: stops.map { it.quay.pos }))
-        legs.put(data)
-        if (friend) return
-        data.put("color", lineColors(service, headsign).bg.removePrefix("#").toInt(16))
-        data.put(
-            "calls",
-            JSONArray(
-                stops.map { call ->
-                    val q = call.quay
-                    val noun =
-                        when (q.noun) {
-                            QuayNoun.QUAY_NOUN_TRACK -> input.labels.platform
-                            QuayNoun.QUAY_NOUN_EDGE,
-                            QuayNoun.QUAY_NOUN_BAY -> input.labels.bay
-                            QuayNoun.QUAY_NOUN_PIER -> input.labels.pier
-                            else -> input.labels.stop
-                        }
-                    JSONObject()
-                        .put("at", q.pos.at())
-                        .put("id", q.stationId)
-                        .put("name", q.stationName)
-                        .put("platform", q.label)
-                        .put("noun", noun)
-                },
-            ),
-        )
-        if (route != null && service.mode.onRails()) {
-            val parts = input.tunnels?.ride(route).orEmpty()
-            if (parts.any { it.underground })
-                data.put(
-                    "rail",
-                    JSONArray(
-                        parts.map {
-                            JSONObject()
-                                .put("path", path(it.points))
-                                .put("under", it.underground)
-                                .put("portal", it.portalAtEnd)
-                        },
-                    ),
+        (way.orEmpty() + stops).forEach(bounds::add)
+    }
+    fun ride(leg: RideLeg) = ride(leg.path, leg.geometry, listOf(leg.from) + leg.intermediateList + leg.to)
+    val trip = input.trip
+    if (trip != null) {
+        record("trip", trip)
+        ride(trip.path, trip.geometry, trip.callsList)
+    } else if (input.journey != null) {
+        record("journey", input.journey)
+        record("friend", input.friend)
+        input.friend?.legsList?.filter { it.hasRide() }?.forEach { ride(it.ride) }
+        val floors = JSONArray()
+        input.journey.legsList.forEachIndexed { i, leg ->
+            if (leg.hasRide()) ride(leg.ride)
+            if (!leg.hasWalk()) return@forEachIndexed
+            val walk = leg.walk
+            val decoded = decodePath(walk.geometry).takeIf { it.size > 1 && it.all(Coord::usable) }
+            (decoded ?: listOf(walk.from.pos, walk.to.pos)).forEach(bounds::add)
+            if (input.profiles.isEmpty() || walk.approximate || decoded == null) return@forEachIndexed
+            val walks = stationWalks(walk, decoded, 0, decoded.lastIndex, input.profiles, 1.0)
+            raised.addAll(walks)
+            if (walks.isNotEmpty())
+                floors.put(
+                    JSONArray().put(i).put(JSONArray(walks.map { JSONArray().put(it.begin).put(it.end) })),
                 )
         }
+        route.put("raised", floors)
     }
-    val trip = input.trip
-    if (trip != null) ride(0, trip.line, trip.headsign, trip.path, trip.geometry, trip.callsList)
-    else if (input.journey != null) {
-        input.friend
-            ?.legsList
-            ?.filter { it.hasRide() }
-            ?.forEach {
-                with(it.ride) { ride(0, line, headsign, path, geometry, listOf(from) + intermediateList + to, true) }
-            }
-        input.journey.legsList.forEachIndexed { i, leg ->
-            if (leg.hasRide())
-                with(leg.ride) {
-                    ride(i, line, headsign, path, geometry, listOf(from) + intermediateList + to)
-                }
-            if (leg.hasWalk())
-                with(leg.walk) {
-                    val decoded = decodePath(geometry).takeIf { it.size > 1 && it.all(Coord::usable) }
-                    val points = decoded ?: listOf(from.pos, to.pos)
-                    val data =
-                        JSONObject()
-                            .put("step", i)
-                            .put("kind", "walk")
-                            .put("path", path(points))
-                            .put("approx", approximate || decoded == null)
-                            .put("levels", JSONArray(levelsList.map { if (it.hasLevel()) it.level else null }))
-                            .put(
-                                "covered",
-                                JSONArray(
-                                    coveredList.map {
-                                        JSONArray()
-                                            .put(it.from)
-                                            .put(it.to)
-                                            .put(it.kind == CoverKind.COVER_KIND_UNDERPASS)
-                                    },
-                                ),
-                            )
-                            .put(
-                                "changes",
-                                JSONArray(
-                                    stepsList.mapNotNull {
-                                        val at = points.getOrNull(it.from) ?: return@mapNotNull null
-                                        if (!it.hasLevel() || !it.hasToLevel() || it.level == it.toLevel)
-                                            return@mapNotNull null
-                                        JSONObject()
-                                            .put("at", at.at())
-                                            .put("from", it.level)
-                                            .put("to", it.toLevel)
-                                            .put(
-                                                "way",
-                                                it.kind.name
-                                                    .removePrefix("WALK_STEP_KIND_")
-                                                    .substringBefore('_')
-                                                    .lowercase(),
-                                            )
-                                    },
-                                ),
-                            )
-                    if (hasApproxStart()) data.put("approxStart", approxStart)
-                    if (hasApproxEnd()) data.put("approxEnd", approxEnd)
-                    if (door.hasPos()) data.put("door", door.pos.at())
-                    if (input.profiles.isNotEmpty() && !approximate && decoded != null) {
-                        val walks = stationWalks(this, points, 0, points.lastIndex, input.profiles, 1.0)
-                        raised.addAll(walks)
-                        data.put("raised", JSONArray(walks.map { JSONArray().put(it.begin).put(it.end) }))
-                    }
-                    legs.put(data)
-                }
-        }
-    }
-    return Shapes(JSONObject().put("route", legs).toString(), bounds, raised)
+    return Shapes(JSONObject().put("route", route).toString(), bounds, raised)
 }

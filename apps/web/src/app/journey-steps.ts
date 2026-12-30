@@ -821,21 +821,18 @@ export const routedSpan = (
   n: number,
   a = w.approxTo != null && w.approxTo < n - 1 ? w.approxTo : 0,
 ): [number, number] => [a, w.approxFrom != null && w.approxFrom >= a ? w.approxFrom : n - 1];
-type RideParts = ReturnType<typeof import('../live-lines.ts').rideTunnelParts>;
-export const journeyRailParts = new WeakMap<LngLat[], RideParts>();
-/** The journey as the map's engine takes it: it measures, cuts, colours and names the ways itself. `heightsOf`: metres over the street of a walk's points, where floors are drawn at their heights. */
-export function routeLegs(
-  steps: JourneyStep[],
-  showTunnels = true,
-  heightsOf?: (st: JourneyStep, levels: (number | null | undefined)[]) => number[],
-) {
-  const legs: {
-    step: number;
-    kind: string;
-    path: LngLat[];
-    rail?: { path: LngLat[]; under: boolean; portal: boolean }[];
-    [key: string]: unknown;
-  }[] = [];
+/** What the map writes beside a platform. */
+export const mapWords = () => ({ platform: inWords('Platform'), bay: inWords('Bay'), pier: inWords('Pier') });
+/** A leg of the journey for the map's engine (engine/rust/crates/map/src/transit): a ride is told as the planner's own records. */
+export interface MapLeg {
+  step: number;
+  kind: 'walk' | 'ride' | 'friend';
+  path?: LngLat[];
+  [key: string]: unknown;
+}
+/** The journey as the map's engine takes it: it measures, cuts, colours and names the ways itself, and knows their tunnels. `storeysOf`: a station's levels and their metres over the street, where floors are drawn at their heights. */
+export function routeLegs(steps: JourneyStep[], storeysOf?: (st: JourneyStep) => [level: number, z: number][]) {
+  const legs: MapLeg[] = [];
   steps.forEach((st, step) => {
     for (const pc of st.walked || [])
       legs.push({ step, kind: 'walk', path: pc.coords, done: true, approx: !!pc.guess });
@@ -853,7 +850,7 @@ export function routeLegs(
         approxStart: w?.approxTo,
         approxEnd: w?.approxFrom,
         levels: w?.levels,
-        heights: w?.levels?.some((v) => v) ? heightsOf?.(st, w.levels) : undefined,
+        storeys: w?.levels?.some((v) => v) ? storeysOf?.(st) : undefined,
         door: st.final ? w?.door?.ll : undefined,
         changes: k ? undefined : changes,
         covered: w?.covered?.flatMap((c) => {
@@ -862,28 +859,34 @@ export function routeLegs(
         }),
       });
     });
-    if (st.type !== 'ride') return;
-    const parts = showTunnels ? journeyRailParts.get(st.path) : undefined;
-    legs.push({
-      step,
-      kind: 'ride',
-      path: st.path,
-      color: parseInt(lineColor(st.s.line).bg.replace('#', ''), 16),
-      rail: parts?.map((p, k) => ({ path: p.coords, under: p.under, portal: !!parts[k + 1]?.portal })),
-      calls: st.stops.map((at, i) => {
-        const c = st.s.stops[st.stopIdx[i]] ?? (i ? st.s.to : st.s.from),
-          raw = platformOf(c);
-        return {
-          at,
-          id: stopUic(c),
-          name: stopName(c),
-          platform: splitPlatform(raw === '–' ? '' : raw).num || (!i ? st.depAt?.edge?.ref : '') || '',
-          noun: inWords(platformWord(st.s.line)),
-        };
-      }),
-    });
+    if (st.type === 'ride') legs.push(rideLeg(st, step));
   });
   return legs;
+}
+function rideLeg(st: JourneyRideStep, step: number): MapLeg {
+  const first = st.s.legs[0],
+    { name, category, mode, operator } = first?.line ?? {};
+  return {
+    step,
+    kind: 'ride',
+    // (without a way of its own the engine leads it through the stops)
+    path: st.path === st.stops ? undefined : st.path,
+    color: lookIs13() ? undefined : parseInt(lineColor(st.s.line).bg.replace('#', ''), 16),
+    ride: {
+      legs: [{ line: { name, category, mode, operator }, headsign: first?.headsign, stayOnBoard: first?.stayOnBoard }],
+      stops: st.stops.map(([lon, lat], i) => {
+        const c = st.s.stops[st.stopIdx[i]] ?? (i ? st.s.to : st.s.from);
+        return {
+          quay: {
+            stationId: c.quay?.stationId,
+            stationName: stopName(c),
+            label: c.quay?.label || (!i ? st.depAt?.edge?.ref : ''),
+            pos: { lonE7: Math.round(lon * 1e7), latE7: Math.round(lat * 1e7) },
+          },
+        };
+      }),
+    },
+  };
 }
 export const footPieces = (st: JourneyStep): WalkedPiece[] =>
   (st.lines || []).flatMap((l, k) => {

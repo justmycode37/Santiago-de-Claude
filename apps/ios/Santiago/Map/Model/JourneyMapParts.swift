@@ -98,7 +98,7 @@ nonisolated struct JourneyMapParts: Sendable {
             case .ride(let r):
                 let way = ways.ride(r, step: i), color = LineColors.color(for: r.line)
                 add(way, .ride, step: i, from: 0, color, r.line.mode, isOnRope: r.mode == .cableway)
-                legs.append(TransitLeg(r, step: i, way: way.coordinates, color: color.bg))
+                legs.append(TransitLeg(r, step: i, way: way.coordinates, isLed: ways.isLed(step: i)))
             case .walk(let w):
                 if let now = rerouted[i], now.line.count > 1 { walk(now, step: i) } else { walk(
                     w,
@@ -199,23 +199,29 @@ nonisolated struct JourneyMapParts: Sendable {
             add(gone, .walk, step: i, from: 0, levels: floors)
             legs.append(TransitLeg(step: i, path: gone.coordinates, floors: floors))
         }
-        walk(w, step: i, way: Way(Array(now.line[now.behind...])), from: gone.measure.cum.last ?? 0)
+        walk(w, step: i, way: Way(Array(now.line[now.behind...])), from: gone.measure.cum.last ?? 0, isMoved: true)
     }
 
     /// - Parameters:
     ///   - way: that of the walk, as the engine has it
     ///   - start: how far into its step it begins, km
-    mutating func walk(_ w: Kante_V1_Walk, step i: Int, way: Way, from start: Double = 0) {
+    ///   - isMoved: that way is not the walk's own
+    mutating func walk(
+        _ w: Kante_V1_Walk,
+        step i: Int,
+        way: Way,
+        from start: Double = 0,
+        isMoved: Bool = false
+    ) {
         let path = way.coordinates
         guard path.count > 1 else {
             let ends = [w.from.pos.coordinate, w.to.pos.coordinate].filter { !$0.isZeroCoordinate }
             add(Way(ends), .guess, step: i, from: start)
             legs.append(TransitLeg(w, step: i, way: ends, floors: []))
-            legs[legs.count - 1].approx = true
             return
         }
         let floors = Self.levels(w, way.measure.cum)
-        legs.append(TransitLeg(w, step: i, way: path, floors: floors))
+        legs.append(TransitLeg(w, step: i, way: path, floors: floors, isMoved: isMoved))
         guard !w.approximate else { add(way, .guess, step: i, from: start); return }
         // the ends may be a guess: from the pin to the first street
         let last = path.count - 1
@@ -354,6 +360,9 @@ nonisolated struct JourneyMapParts: Sendable {
         }
         /// Those that are led.
         private var led: Set<Int> = []
+        func isLed(step: Int) -> Bool {
+            led.contains(step)
+        }
         /// A train's as it is led over the points to its platforms (`TrackWays`); nil: the engine's again. False: it was that already.
         mutating func lay(_ line: LiveLine?, _ r: JourneyRide, step: Int) -> Bool {
             fresh.remove(step)

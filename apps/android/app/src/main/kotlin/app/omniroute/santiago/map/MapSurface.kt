@@ -664,9 +664,7 @@ internal class MapSurface(
         val loaded = style ?: return
         val position = controller.cameraPosition
         val box = controller.projection.visibleRegion.latLngBounds.asBBox()
-        val trains =
-            frame.route.needsRails() ||
-                (allowMeshes && position.zoom >= 15 && frame.vehicles.any { it.line.mode.onRails() })
+        val trains = allowMeshes && position.zoom >= 15 && frame.vehicles.any { it.line.mode.onRails() }
         tunnels.update(controller, loaded, box, position.zoom, width, height, trains)
     }
 
@@ -679,13 +677,11 @@ internal class MapSurface(
         if (tracks !== railTunnels) {
             railTunnels = tracks
             markers.tunnels = tracks
-            refreshRoute()
         }
     }
 
     private fun refreshRoute() {
         var route = frame.route
-        if (railTunnels != null && route.needsRails()) route = route.copy(tunnels = railTunnels)
         if (raisedWalks && stationProfiles.isNotEmpty() && route.trip == null && route.journey != null) {
             route = route.copy(profiles = stationProfiles)
         }
