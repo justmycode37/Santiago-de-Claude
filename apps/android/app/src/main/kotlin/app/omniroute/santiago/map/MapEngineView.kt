@@ -2,8 +2,10 @@ package app.omniroute.santiago.map
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.database.ContentObserver
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
@@ -11,24 +13,57 @@ import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import app.omniroute.santiago.kante.EngineLibrary
+import app.omniroute.santiago.kante.lat
+import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.network.SharedHttp
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import kante.v1.Coord
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Request
 import okhttp3.Response
 
-/** What the map looks at. Degrees, but for the zoom. */
-data class MapEngineLook(
-    val lon: Double,
-    val lat: Double,
-    val zoom: Double,
-    val bearing: Double = 0.0,
-    val pitch: Double = 0.0,
-) {
-    internal fun numbers() = doubleArrayOf(lon, lat, zoom, bearing, pitch)
+/** What a hand does to the map. */
+enum class MapHand {
+    DRAGS,
+    ZOOMS,
+    TURNS,
+    TILTS,
+}
+
+/** How the camera gets somewhere (`kante_map_travel`). */
+enum class MapWay {
+    AT_ONCE,
+    /** Straight there, in the seconds given. */
+    GLIDES,
+    /** In a flight of so many seconds at most; 0: the usual. */
+    FLIES,
+    /** As suits the way. */
+    SUITS,
+    /** The same, but only if it is not seen already. */
+    REVEALS,
+}
+
+/** What the map says, on the main thread. */
+interface MapEngineEvents {
+    /** The map as it was drawn last: its camera has moved, or it has got further. */
+    fun onLook(now: MapNow) = Unit
+
+    /** The camera begins to move, whoever moves it, or it has come to rest, after the last [onLook] of it. */
+    fun onMotion(moving: Boolean) = Unit
+
+    /** A hand begins to move the map. */
+    fun onHand(hand: MapHand) = Unit
+
+    /** The camera went along with something ([MapEngineView.follow]), and a hand took it away. */
+    fun onReleased() = Unit
+
+    fun onTap(x: Float, y: Float) = Unit
+
+    /** With [MapState.FAILED]: why. */
+    fun onState(state: MapState, error: String?) = Unit
 }
 
 /**
@@ -40,30 +75,54 @@ data class MapEngineLook(
 class MapEngineView(
     context: Context,
     private var style: String,
-    private var look: MapEngineLook,
-    private val onGesture: () -> Unit = {},
-    private val onFailure: () -> Unit = {},
-    private val onTap: (x: Float, y: Float) -> Unit = { _, _ -> },
-    private val onLook: (MapEngineLook) -> Unit = {},
-) : SurfaceView(context), SurfaceHolder.Callback {
+    look: MapEngineLook,
+    private val events: MapEngineEvents,
+) : SurfaceView(context), SurfaceHolder.Callback2 {
     private val density = resources.displayMetrics.density.toDouble()
     private val thread = HandlerThread("map").apply { start() }
     private val draws = Handler(thread.looper)
+    private val main = Handler(Looper.getMainLooper())
+    private var closed = false
+    private val shown = HashMap<String, String?>()
+
+    /** The map after its last frame; none before the first. Main thread. */
+    var now: MapNow? = null
+        private set
 
     // ---- Of the map's thread alone ----
     private var map = 0L
     private var isDue = false
     private var visible = false
     private var active = true
-    private val pending = mutableMapOf<String, String>()
     private val calls = HashMap<Int, Call>()
     private val what = IntArray(2)
     private val place = DoubleArray(2)
-    private val numbers = DoubleArray(5)
+    private var last: MapNow? = null
     private val onFrame = Choreographer.FrameCallback { at -> frame(at / 1e9) }
+    private val alarm = Runnable { wake() }
+
+    private val calmChanged =
+        object : ContentObserver(main) {
+            override fun onChange(selfChange: Boolean) = tellCalm()
+        }
 
     init {
         holder.addCallback(this)
+        // (it has no surface yet, and keeps what it is told until then)
+        draws.post {
+            if (EngineLibrary.isThere) map = MapEngineLibrary.open(null, 1.0, 1.0, density, this.style, look.numbers())
+            if (map == 0L) main.post { if (!closed) events.onState(MapState.FAILED, "the app's library is not there") }
+        }
+        tellCalm()
+        val scale = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
+        context.contentResolver.registerContentObserver(scale, false, calmChanged)
+    }
+
+    /** Animations switched off: nothing glides, from now on. */
+    private fun tellCalm() {
+        val isCalm =
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        tell { MapEngineLibrary.calm(map, isCalm) }
     }
 
     // ---- The surface ----
@@ -72,27 +131,20 @@ class MapEngineView(
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         val surface = holder.surface
-        val isCalm =
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        // (waited for: a surface without its first picture is black)
-        wait {
+        draws.post {
             visible = true
-            val (w, h) = width / density to height / density
-            if (map == 0L) {
-                map = MapEngineLibrary.open(surface, w, h, density, style, look.numbers())
-                if (map == 0L) {
-                    post { onFailure() }
-                    return@wait
-                }
-                MapEngineLibrary.calm(map, isCalm)
-                pending.forEach { (channel, json) -> MapEngineLibrary.update(map, channel, json.encodeToByteArray()) }
-                pending.clear()
-            } else {
-                MapEngineLibrary.resize(map, w, h, density)
-                MapEngineLibrary.showOn(map, surface)
-            }
+            if (map == 0L) return@post
+            MapEngineLibrary.resize(map, width / density, height / density, density)
+            MapEngineLibrary.showOn(map, surface)
             frame(SystemClock.uptimeMillis() / 1e3)
         }
+    }
+
+    override fun surfaceRedrawNeeded(holder: SurfaceHolder) = Unit
+
+    /** The window is shown when the picture is there, and nothing waits for it on the main thread. */
+    override fun surfaceRedrawNeededAsync(holder: SurfaceHolder, drawn: Runnable) {
+        if (!draws.post(drawn)) drawn.run()
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
@@ -117,6 +169,8 @@ class MapEngineView(
 
     /** Ends it: the view shows nothing any more. */
     fun close() {
+        closed = true
+        context.contentResolver.unregisterContentObserver(calmChanged)
         draws.post {
             Choreographer.getInstance().removeFrameCallback(onFrame)
             calls.values.forEach(Call::cancel)
@@ -135,27 +189,55 @@ class MapEngineView(
         Choreographer.getInstance().postFrameCallback(onFrame)
     }
 
-    private fun frame(now: Double) {
+    private fun frame(at: Double) {
         isDue = false
         if (map == 0L || !visible || !active) return
-        val goesOn = MapEngineLibrary.frame(map, now)
+        val goesOn = MapEngineLibrary.frame(map, at)
         fetch()
-        while (true) {
-            val event = MapEngineLibrary.event(map, place)
-            if (event == 0) break
-            if (event == 2) post { onGesture() }
-            if (event == TAP) {
-                val (x, y) = (place[0] * density).toFloat() to (place[1] * density).toFloat()
-                post { onTap(x, y) }
+        val happened = events()
+        val numbers = DoubleArray(MapNow.NUMBERS)
+        MapEngineLibrary.now(map, numbers)
+        val seen = MapNow(numbers, density)
+        val before = last
+        if (seen != before || happened.isNotEmpty()) {
+            last = seen
+            val error = if (seen.state == MapState.FAILED) MapEngineLibrary.error(map) else null
+            main.post { if (!closed) say(seen, before?.state, error, happened) }
+        }
+        draws.removeCallbacks(alarm)
+        if (goesOn) wake()
+        // (nothing moves, but a file is to be asked for again, or the camera goes back to what it follows)
+        else if (seen.due > 0) draws.postDelayed(alarm, ((seen.due - at) * 1e3).toLong().coerceAtLeast(0) + 1)
+    }
+
+    private class Happened(val what: Int, val x: Double, val y: Double)
+
+    private fun events(): List<Happened> {
+        var what = MapEngineLibrary.event(map, place)
+        if (what == 0) return emptyList()
+        val all = ArrayList<Happened>(2)
+        while (what != 0) {
+            all.add(Happened(what, place[0], place[1]))
+            what = MapEngineLibrary.event(map, place)
+        }
+        return all
+    }
+
+    private fun say(seen: MapNow, before: MapState?, error: String?, happened: List<Happened>) {
+        now = seen
+        var rests = false
+        for (e in happened) {
+            when (e.what) {
+                TAP -> events.onTap((e.x * density).toFloat(), (e.y * density).toFloat())
+                HAND -> events.onHand(MapHand.entries[e.x.toInt()])
+                STARTS -> events.onMotion(true)
+                RESTS -> rests = true
+                RELEASED -> events.onReleased()
             }
         }
-        MapEngineLibrary.view(map, numbers)
-        val shown = MapEngineLook(numbers[0], numbers[1], numbers[2], numbers[3], numbers[4])
-        if (shown != look) {
-            look = shown
-            post { onLook(shown) }
-        }
-        if (goesOn) wake()
+        events.onLook(seen)
+        if (rests) events.onMotion(false)
+        if (seen.state != before) events.onState(seen.state, error)
     }
 
     // ---- Files ----
@@ -199,8 +281,6 @@ class MapEngineView(
             if (map == 0L || !calls.remove(id, call)) return@post
             MapEngineLibrary.answer(map, id, file, failed)
             wake()
-            // (it is asked for again some seconds later, which a map at rest would not notice)
-            if (failed) draws.postDelayed(::wake, TimeUnit.SECONDS.toMillis(RETRY_S))
         }
     }
 
@@ -238,18 +318,33 @@ class MapEngineView(
         }
     }
 
-    fun update(channel: String, json: String) {
-        draws.post {
-            if (map == 0L) pending[channel] = json
-            else if (MapEngineLibrary.update(map, channel, json.encodeToByteArray())) wake()
-        }
+    fun update(channel: String, json: String) = tell {
+        MapEngineLibrary.update(map, channel, json.encodeToByteArray())
     }
 
-    fun hit(channel: String, x: Float, y: Float): String? {
-        var result: ByteArray? = null
-        wait { if (map != 0L) result = MapEngineLibrary.hit(map, channel, x / density, y / density) }
-        return result?.decodeToString()
+    /**
+     * What of each layer is at a point, by the last picture: [then] gets it on the main thread, which does not wait for
+     * it. What it is told before that comes first.
+     */
+    fun pick(channels: List<String>, x: Float, y: Float, then: (Map<String, String>) -> Unit) {
+        val isPosted = draws.post {
+            val found = HashMap<String, String>()
+            if (map != 0L) for (c in channels) at(c, x / density, y / density)?.let { found[c] = it }
+            main.post { then(found) }
+        }
+        if (!isPosted) main.post { then(emptyMap()) }
     }
+
+    /** All that a layer showed when this was last called, for who asks again and again: a screen reader. */
+    fun shows(channel: String): String? {
+        draws.post {
+            val all = if (map == 0L) null else at(channel, -1.0, -1.0)
+            main.post { shown[channel] = all }
+        }
+        return shown[channel]
+    }
+
+    private fun at(channel: String, x: Double, y: Double) = MapEngineLibrary.hit(map, channel, x, y)?.decodeToString()
 
     fun running(on: Boolean) {
         draws.post {
@@ -265,21 +360,44 @@ class MapEngineView(
         wake()
     }
 
-    /** [seconds]: 0: at once. */
-    fun go(to: MapEngineLook, seconds: Double = 0.0) {
-        draws.post {
-            if (map == 0L) look = to
-            else {
-                MapEngineLibrary.go(map, to.numbers(), seconds)
-                wake()
-            }
+    // ---- The camera ----
+
+    /** Goes there. [covered]: what covers the edges there, pixels from left, top, right and bottom; null: as now. */
+    fun travel(to: MapEngineLook, covered: IntArray? = null, how: MapWay = MapWay.AT_ONCE, seconds: Double = 0.0) =
+        tell {
+            MapEngineLibrary.travel(map, to.numbers(), covered?.let(::points), how.ordinal, seconds)
         }
+
+    /** Goes along with a place, to be told again as that moves on. [seconds] until it is there, about. */
+    fun follow(at: Coord, zoom: Double, covered: IntArray, seconds: Double) = tell {
+        MapEngineLibrary.follow(map, at.lon, at.lat, zoom, points(covered), seconds)
+    }
+
+    fun letGo() = tell { MapEngineLibrary.follow(map, Double.NaN, Double.NaN, Double.NaN, null, 0.0) }
+
+    /** Something else covers the edges, and the picture stays where it is. */
+    fun recentre(covered: DoubleArray) = tell {
+        MapEngineLibrary.recentre(map, DoubleArray(4) { covered[it] / density })
+    }
+
+    /** What was in the middle is seen so many pixels from it. */
+    fun pan(dx: Float, dy: Float) = tell { MapEngineLibrary.pan(map, dx / density, dy / density, 0.0) }
+
+    /** So many steps nearer about a point. */
+    fun zoom(steps: Double, x: Float, y: Float, seconds: Double) = tell {
+        MapEngineLibrary.zoom(map, steps, x / density, y / density, seconds, SystemClock.uptimeMillis() / 1e3)
     }
 
     fun tilt(on: Boolean) = tell { MapEngineLibrary.tilt(map, on) }
 
+    private fun points(pixels: IntArray) = DoubleArray(4) { pixels[it] / density }
+
     private companion object {
         const val TAP = 1
+        const val HAND = 2
+        const val STARTS = 5
+        const val RESTS = 6
+        const val RELEASED = 7
         const val DROP = 2
         const val DOWN = 0
         const val MOVED = 1
@@ -288,6 +406,5 @@ class MapEngineView(
         const val NOTHING = 204
         const val TOO_MANY = 429
         const val SERVER_FAILS = 500
-        const val RETRY_S = 3L
     }
 }

@@ -22,8 +22,19 @@ class MapEngineActivity : Activity() {
                 this,
                 style,
                 look,
-                onTap = { x, y -> Log.i("map", "tap $x $y") },
-                onLook = { Log.d("map", "$it") },
+                object : MapEngineEvents {
+                    override fun onTap(x: Float, y: Float) {
+                        Log.i("map", "tap $x $y")
+                    }
+
+                    override fun onLook(now: MapNow) {
+                        Log.d("map", "${now.look}")
+                    }
+
+                    override fun onState(state: MapState, error: String?) {
+                        Log.i("map", "$state ${error.orEmpty()}")
+                    }
+                },
             )
         setContentView(view)
     }
