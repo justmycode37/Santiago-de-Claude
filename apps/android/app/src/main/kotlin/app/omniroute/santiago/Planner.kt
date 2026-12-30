@@ -23,7 +23,6 @@ import app.omniroute.santiago.journeys.closeJoinPreview
 import app.omniroute.santiago.journeys.lists
 import app.omniroute.santiago.journeys.needsMap
 import app.omniroute.santiago.journeys.pageDirection
-import app.omniroute.santiago.journeys.planDecision
 import app.omniroute.santiago.journeys.planRequest
 import app.omniroute.santiago.journeys.publicOriginRef
 import app.omniroute.santiago.journeys.recordSelection
@@ -1941,10 +1940,13 @@ constructor(
         if (from == null && ride == null) {
             // Only a viewport the passenger actually moved can stand in for a missing
             // fix. Do not start a trip from the launch view, a region or the destination.
-            val facts = JSONObject().put("mapChosen", mapChosen).put("zoom", zoom)
-            if (to.hasPos()) facts.put("distanceM", metres(center, to.pos))
-            val launch = planDecision("launch", facts) as? JSONObject
-            val fallback = center.takeIf { launch?.getBoolean("mapStart") == true }
+            val facts =
+                PlanWire.Launch(
+                    mapChosen = mapChosen,
+                    zoom = zoom,
+                    distanceM = if (to.hasPos()) metres(center, to.pos) else null,
+                )
+            val fallback = center.takeIf { PlanWire.launch(facts)?.mapStart == true }
             locate(Locate.PlanStart(fallback))
             return
         }

@@ -1,8 +1,8 @@
 //! Recovery keeps the traveller's constraints. A stale search underneath
 //! the open journey must never supply that journey's query or live start.
-use serde::Deserialize;
-use serde_json::{json, Value};
+use serde::{Deserialize, Serialize};
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Context {
@@ -18,8 +18,19 @@ pub(super) struct Context {
     clear_missing: bool,
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ResolvedContext {
+    available: bool,
+    reset: bool,
+    drop_onboard: bool,
+    pin: bool,
+    use_end: bool,
+}
+
 impl Context {
-    pub(super) fn resolve(self) -> Value {
+    pub(super) fn resolve(self) -> ResolvedContext {
         let available = (self.owns_query && self.has_destination) || self.has_end;
         let reset = !self.owns_query && (available || self.clear_missing);
         let drop = reset || (available && self.drop_onboard && self.onboard);
@@ -29,11 +40,17 @@ impl Context {
             && !self.started_aboard
             && self.has_start
             && !self.live_start;
-        json!({"available":available,"reset":reset,"dropOnboard":drop,"pin":pin,
-            "useEnd":available && (!self.owns_query || !self.has_destination)})
+        ResolvedContext {
+            available,
+            reset,
+            drop_onboard: drop,
+            pin,
+            use_end: available && (!self.owns_query || !self.has_destination),
+        }
     }
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Recovery {
@@ -50,6 +67,7 @@ pub(super) struct Recovery {
     alternatives: Vec<Candidate>,
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 struct Candidate {
@@ -68,18 +86,48 @@ struct Candidate {
     invalid: bool,
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize, PartialEq, Eq)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+enum Reason {
+    Ended,
+    Cancelled,
+    Missed,
+    LeftOut,
+    None,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+enum RecoveryEffect {
+    LeaveNow,
+    Earlier,
+    Route,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Recovered {
+    reason: Reason,
+    effect: RecoveryEffect,
+    drop_onboard: bool,
+    alternative: Option<usize>,
+}
+
 impl Candidate {
-    fn reason(&self, now: i64) -> &'static str {
+    fn reason(&self, now: i64) -> Reason {
         if now > self.arr.saturating_add(120) {
-            "ENDED"
+            Reason::Ended
         } else if self.cancelled {
-            "CANCELLED"
+            Reason::Cancelled
         } else if self.missed {
-            "MISSED"
+            Reason::Missed
         } else if self.left_out {
-            "LEFT_OUT"
+            Reason::LeftOut
         } else {
-            "NONE"
+            Reason::None
         }
     }
     fn time(&self, arrive_by: bool) -> i128 {
@@ -92,12 +140,12 @@ impl Candidate {
 }
 
 impl Recovery {
-    pub(super) fn resolve(self) -> Value {
+    pub(super) fn resolve(self) -> Recovered {
         let reason = self.current.reason(self.now);
-        let ended = reason == "ENDED";
-        let disrupted = reason != "NONE";
+        let ended = reason == Reason::Ended;
+        let disrupted = reason != Reason::None;
         let effect = if ended || (disrupted && !self.arrive_by && self.time.is_some_and(|at| at <= self.now)) {
-            "leaveNow"
+            RecoveryEffect::LeaveNow
         } else if disrupted
             && self.arrive_by
             && self.time.is_some()
@@ -105,12 +153,11 @@ impl Recovery {
             && !self.loading
             && self.details_over_list
         {
-            "earlier"
+            RecoveryEffect::Earlier
         } else {
-            "route"
+            RecoveryEffect::Route
         };
-        json!({"reason":reason,"effect":effect,"dropOnboard":ended || self.aboard_cancelled,
-               "alternative":self.alternative(ended)})
+        Recovered { reason, effect, drop_onboard: ended || self.aboard_cancelled, alternative: self.alternative(ended) }
     }
 
     fn alternative(&self, ended: bool) -> Option<usize> {
@@ -122,7 +169,7 @@ impl Recovery {
             .filter(|(i, c)| {
                 if c.same
                     || c.invalid
-                    || c.reason(self.now) != "NONE"
+                    || c.reason(self.now) != Reason::None
                     || (!c.aboard && c.first.unwrap_or(c.dep) < self.now.saturating_sub(45))
                 {
                     return false;

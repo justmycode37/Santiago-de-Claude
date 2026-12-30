@@ -60,9 +60,13 @@ nonisolated extension JourneyPlanning {
         on.tripID = trip.tripID
         on.serviceDate = trip.serviceDate
         let next = nextSeq.flatMap { seq in trip.calls.first { $0.seq == seq } }
-        let input = Prepare(onboard: true, nextSeq: nextSeq, nextAt: next?.expectedArr ?? next?.expectedDep,
-                            now: now.timeIntervalSince1970)
-        let recipe: Prepared? = PlanFlow.decide("prepare", input)
+        let input = PlanWire.Trip(
+            nextAt: (next?.expectedArr ?? next?.expectedDep).map(Double.init),
+            nextSeq: nextSeq,
+            now: now.timeIntervalSince1970,
+            onboard: true
+        )
+        let recipe = PlanWire.prepare(input)
         if let seq = recipe?.nextSeq { on.nextSeq = seq }
         r.onboard = on
         r.choose.afterSeq = lastSeq

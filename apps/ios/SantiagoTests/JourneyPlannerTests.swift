@@ -60,6 +60,23 @@ final class JourneyPlannerTests: XCTestCase {
         }
     }
 
+    func testReplacingAPlanCancelsOnlyPendingWorkAndIgnoresItsLateAnswer() throws {
+        var flow = PlanFlow()
+        let first = try XCTUnwrap(flow.begin(retry: false, allowed: true))
+        var cancellations = 0
+        flow.cancelWork = { cancellations += 1 }
+        let retry = try XCTUnwrap(flow.begin(retry: true, allowed: false))
+        XCTAssertEqual(cancellations, 1)
+        XCTAssertFalse(retry.remote)
+        let j = Journey(Fx.direct("next", dep: 10))
+        let rows = PlanRows(best: j.id, incoming: [.init(j)])
+        XCTAssertNil(flow.complete(first, rows))
+        flow.cancelWork = { cancellations += 1 }
+        XCTAssertEqual(flow.complete(retry, rows)?.selected, j.id)
+        flow.cancel()
+        XCTAssertEqual(cancellations, 1)
+    }
+
     // MARK: Vias
 
     func testAViaGoesAsAPlace() {
@@ -274,7 +291,7 @@ final class JourneyPlannerTests: XCTestCase {
             wanted: Journey(late).ridesKey
         )
         var first = try XCTUnwrap(found)
-        first.list = JourneyPlanning.keeping(Journey(left), in: first).list
+        first.list = try XCTUnwrap(JourneyPlanning.reconcile(first, keep: Journey(left))).list
         let next = try await e.planner.more(first, earlier: false, lessOutside: false), r = try XCTUnwrap(next)
         XCTAssertEqual(r.result.list.map(\.id), ["left", "again", "late"], "what the engine does not know of stays")
         XCTAssertEqual(r.result.best.id, "again")

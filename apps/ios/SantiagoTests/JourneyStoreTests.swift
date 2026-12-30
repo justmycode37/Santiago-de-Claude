@@ -13,9 +13,9 @@ final class JourneyStoreTests: XCTestCase {
         private var _plans: [Kante_V1_PlanRequest] = []
         private var _walks = 0
         private var _trips: [String] = []
-        private var _publicBatches: [Int] = []
-        var publicBatches: [Int] { lock.withLock { _publicBatches } }
-        var publicRefreshes: Int { publicBatches.count }
+        private var _refreshBatches: [Int] = []
+        var refreshBatches: [Int] { lock.withLock { _refreshBatches } }
+        var refreshCount: Int { refreshBatches.count }
         /// Why the engine on the phone cannot answer; nil: it can.
         var phoneFailure: KanteError?
         private var _reversed = 0
@@ -62,13 +62,9 @@ final class JourneyStoreTests: XCTestCase {
                                            let name = try self.place()
                                            return .with { ($0.name, $0.pos, $0.distM) = (name, r.pos, 4) }
                                        })
-            let refresh = engine.publicRefresh
-            engine.publicRefresh = { journeys in
-                self.lock.withLock { self._publicBatches.append(journeys.count) }
-                return try await refresh(journeys)
-            }
             let onPhone = engine.cachedRefresh
             engine.cachedRefresh = { journeys in
+                self.lock.withLock { self._refreshBatches.append(journeys.count) }
                 if let failure = self.phoneFailure { throw failure }
                 return try await onPhone(journeys)
             }
@@ -105,6 +101,7 @@ final class JourneyStoreTests: XCTestCase {
     )
 
     override func setUp() async throws {
+        try RulesDoor.open()
         defaults = UserDefaults(suiteName: suite)
         defaults.removePersistentDomain(forName: suite)
         app = AppModel(kante: KanteClient(baseURL: nil))
@@ -156,7 +153,7 @@ final class JourneyStoreTests: XCTestCase {
         return s
     }
 
-    func testAnOnboardOrPrivateRideInheritedThePublicSearchWithTheSameID() async throws {
+    func testOnboardAndPrivateRidesUseTheSameLocalRefreshAsAStationSearch() async throws {
         let j = Fx.direct("same", dep: 10)
         answer(j)
         app.from = station(bern)
@@ -164,7 +161,7 @@ final class JourneyStoreTests: XCTestCase {
         await plan()
         XCTAssertTrue(try XCTUnwrap(engine.plans.last).stationsOnly)
         await store.poll()
-        XCTAssertEqual(engine.publicRefreshes, 1)
+        XCTAssertEqual(engine.refreshCount, 1)
         store.showOnboard(.init(journey: Journey(j), via: nil))
         await store.poll()
         app.from = bern
@@ -172,7 +169,75 @@ final class JourneyStoreTests: XCTestCase {
         await plan()
         await store.poll()
         XCTAssertEqual(engine.trips, ["trip-same", "trip-same", "trip-same"])
-        XCTAssertEqual(engine.publicRefreshes, 1)
+        XCTAssertEqual(engine.refreshCount, 3)
+    }
+
+    #if !canImport(KanteEngine)
+        func testAReusedRustIDCannotSettleAnotherOperation() throws {
+            var flow = PlanFlow()
+            let first = try XCTUnwrap(flow.begin(retry: false, allowed: true))
+            Rules.$isShut.withValue(true) {
+                flow.cancel()
+                XCTAssertNil(flow.begin(retry: false, allowed: true))
+                XCTAssertNil(flow.page(earlier: true, allowed: true))
+            }
+            let next = try XCTUnwrap(flow.begin(retry: false, allowed: false))
+            XCTAssertEqual(first.id, next.id)
+            let journey = Journey(Fx.direct("a", dep: 10))
+            let result = PlanResult(list: [journey], best: journey)
+            XCTAssertFalse(flow.finish(first, result: result))
+            XCTAssertTrue(flow.finish(next, result: result))
+            XCTAssertFalse(flow.refresh(allowed: true))
+        }
+    #endif
+
+    func testARejectedPageCannotGiveASubsequentRetryOrRefreshPermission() throws {
+        let journey = Journey(Fx.direct("a", dep: 10))
+        let result = PlanResult(list: [journey], best: journey, earlier: "earlier", later: "later")
+        struct Step: Decodable {
+            let event: String
+            let allowed: Bool?
+            let ticket: String?
+            let expect: String
+        }
+        let steps = try RepoFiles.json("shared/plan-flow.json", as: [Step].self)
+        var flow = PlanFlow()
+        var tickets = [String: PlanFlow.Ticket]()
+        for (index, step) in steps.enumerated() {
+            func run() throws -> String {
+                let allowed = step.allowed == true
+                let outcome: String
+                switch step.event {
+                case "start", "retry", "earlier", "later":
+                    let ticket: PlanFlow.Ticket?
+                    if step.event == "start" || step.event == "retry" {
+                        ticket = flow.begin(retry: step.event == "retry", allowed: allowed)
+                    } else {
+                        ticket = flow.page(earlier: step.event == "earlier", allowed: allowed)
+                    }
+                    if let ticket {
+                        tickets[try XCTUnwrap(step.ticket)] = ticket
+                        outcome = ticket.remote ? "public" : "local"
+                    } else { outcome = "rejected" }
+                case "success", "failure":
+                    let ticket = try XCTUnwrap(tickets[step.ticket ?? ""])
+                    outcome = flow.finish(ticket, result: step.event == "success" ? result : nil) ? "accepted" : "rejected"
+                    if outcome == "accepted" { XCTAssertFalse(flow.finish(ticket, result: result)) }
+                case "refresh": outcome = flow.refresh(allowed: allowed) ? "public" : "local"
+                case "cancel":
+                    flow.cancel()
+                    outcome = "accepted"
+                case "restore":
+                    flow.restore(result, allowed: allowed)
+                    outcome = "accepted"
+                default:
+                    XCTFail(step.event)
+                    return "unexpected"
+                }
+                return outcome
+            }
+            XCTAssertEqual(try run(), step.expect, "step \(index) \(step.event)")
+        }
     }
 
     func testAPlanHasItsJourneysAsSteps() async {
@@ -368,7 +433,7 @@ final class JourneyStoreTests: XCTestCase {
         $0.cancelled
     ) = (r.id, r.date, true) } } }
 
-    func testPublicLeaveReminderLostLiveTimesOffPageAndMustExcludePrivateTripsOnTheSameTrain() async throws {
+    func testRemindersWaitForLocalDataAndKeepThePrivateTripSeparate() async throws {
         let j = Fx.direct("same", dep: 10)
         answer(j)
         app.from = station(bern)
@@ -386,20 +451,22 @@ final class JourneyStoreTests: XCTestCase {
         // (its engine is not open yet)
         engine.phoneFailure = KanteError(reason: .notYet)
         await ask(for: leave)
-        XCTAssertEqual(engine.publicBatches, [1], "without the private one on the same train")
-        XCTAssertEqual(store.awaited?.timeline.rides.first?.trouble(), .cancelled)
+        XCTAssertEqual(engine.refreshBatches, [1], "one local attempt without the private trip on the same train")
+        XCTAssertTrue(engine.trips.isEmpty)
+        XCTAssertNil(store.awaited?.timeline.rides.first?.trouble())
 
-        // a private one waits for the phone
+        // The persisted reminder has no public grant. It must wait as well.
         store.forgetAwaited()
         let restored = try JSONDecoder().decode(TripReminders.Leave.self, from: JSONEncoder().encode(leave))
         await ask(for: restored)
-        XCTAssertEqual(engine.trips, ["trip-same"])
-        XCTAssertEqual(engine.publicBatches, [1])
+        XCTAssertTrue(engine.trips.isEmpty)
+        XCTAssertEqual(engine.refreshCount, 2)
         engine.phoneFailure = nil
         store.forgetAwaited()
         await ask(for: restored)
-        XCTAssertEqual(engine.trips, ["trip-same", "trip-same"])
-        XCTAssertEqual(engine.publicBatches, [1])
+        XCTAssertEqual(engine.trips, ["trip-same"])
+        XCTAssertEqual(store.awaited?.timeline.rides.first?.trouble(), .cancelled)
+        XCTAssertEqual(engine.refreshCount, 3)
     }
 
     /// Nobody looks at it: the phone works it out by itself while it can.
@@ -416,7 +483,7 @@ final class JourneyStoreTests: XCTestCase {
         engine.trip = cancelled
         await ask(for: leave)
         XCTAssertEqual(store.awaited?.timeline.rides.first?.trouble(), .cancelled)
-        XCTAssertEqual(engine.publicBatches, [])
+        XCTAssertEqual(engine.refreshCount, 1)
     }
 
     /// A reminder is set for a journey that is not the chosen one, and other pages are on show.
@@ -1428,7 +1495,33 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertNotNil(store.timeline)
     }
 
+    func testReusingThePublicJourneyIDDoesNotGrantFormationAccess() async throws {
+        let api = Fx.direct("same", dep: 10)
+        answer(api)
+        app.from = station(bern)
+        app.to = station(zurich)
+        await plan()
+        let first = try XCTUnwrap(store.selected)
+        XCTAssertTrue(store.publicAccess(first).allowsFormation)
+        XCTAssertFalse(store.publicAccess(Journey(api)).allowsFormation)
+        app.from = bern
+        app.to = zurich
+        await plan()
+        XCTAssertFalse(store.publicAccess(first).allowsFormation)
+        XCTAssertFalse(store.publicAccess(try XCTUnwrap(store.selected)).allowsFormation)
+    }
+
+    func testAPrivatePlanNeverStartsAFareLookup() async {
+        answer(Fx.direct("private", dep: 10))
+        await plan()
+        engine.fetched = 0
+        await store.loadFare(store.selected!)
+        XCTAssertEqual(engine.fetched, 0)
+    }
+
     func testAFareIsAskedForOnceAPlan() async {
+        app.from = station(bern)
+        app.to = station(zurich)
         answer(Fx.direct("a", dep: 10))
         await plan()
         engine.fetched = 0
@@ -1467,6 +1560,8 @@ final class JourneyStoreTests: XCTestCase {
     /// The page is closed before the price has come: it is there when the page is opened again.
     func testAFareComesAlsoAfterAQuickLook() async throws {
         try XCTSkipUnless(Rules.isThere)
+        app.from = station(bern)
+        app.to = station(zurich)
         let gate = Gate()
         store = pricedStore {
             await gate.wait()
@@ -1486,6 +1581,8 @@ final class JourneyStoreTests: XCTestCase {
     /// A journey opened in a tunnel: the price comes once the network is back, also where the first call only fails by then.
     func testAFareComesOnceTheNetworkIsBack() async throws {
         try XCTSkipUnless(Rules.isThere)
+        app.from = station(bern)
+        app.to = station(zurich)
         let gate = Gate(), answers = engine!
         store = pricedStore {
             if answers.isOnline { return }
@@ -2181,8 +2278,8 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(saved.list(now: Date()).map(\.id), ["ic|3"])
         XCTAssertEqual(
             saved.list(now: Date(timeIntervalSinceNow: Double(-40 * hour))).map(\.id),
-            ["ic|1", "ic|2", "ic|3"],
-            "the store has them all, as it read them"
+            ["ic|2", "ic|3"],
+            "the store reflects exactly what survived cleanup"
         )
         let data = defaults.data(forKey: SavedJourneyLog.key)
         _ = SavedJourneyStore(defaults: defaults)

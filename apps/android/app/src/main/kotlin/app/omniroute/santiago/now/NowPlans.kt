@@ -187,7 +187,7 @@ internal suspend fun NowQuery.loadOutcome(
     var page = 0
     while (true) {
         val request = prior?.let { base.toBuilder().setPage(it.earlier).build() } ?: base
-        val chosen = choosing(request, lessOutside, saved?.rides, prior?.choice)
+        val chosen = choosing(request, lessOutside, saved?.rides, prior?.choice) ?: return NowLoad.Unavailable()
         // Even a normal local Plan can download map pieces specific to a private address.
         val result = askWithin(9_000) { ask("CachedPlan", chosen.toByteArray(), true) }
         if (result is LocalEngine.Answer.Refused && result.code == 5) {

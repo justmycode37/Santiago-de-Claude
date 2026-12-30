@@ -192,7 +192,7 @@ class KanteClientTest {
         val flow = PlanFlow()
         val plan = PlanResponse.newBuilder().setLater("two").build()
         val first = checkNotNull(flow.begin(retry = false, allowed = true))
-        Rules.forTests = { """{"is":{"accepted":true,"remote":true}}""" }
+        Rules.forTests = { null }
         try {
             flow.cancel()
             assertFalse(flow.publicTrip)

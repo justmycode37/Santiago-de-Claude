@@ -4,6 +4,7 @@ import android.content.Context
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.PlanSource
+import app.omniroute.santiago.kante.PlanWire
 import app.omniroute.santiago.kante.PublicPlan
 import app.omniroute.santiago.kante.asOriginRef
 import app.omniroute.santiago.storage.Preferences
@@ -24,24 +25,23 @@ import kante.v1.Wanted
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 
 internal class FlexiblePlanningUnavailable : java.io.IOException()
 
 private fun Choose.preferences() =
-    JSONObject()
-        .put("windowS", windowS)
-        .put("lessWalking", lessWalking)
-        .put("flatter", flatter)
-        .put("fewerChanges", fewerChanges)
-        .put("strictWalk", strictWalk)
+    PlanWire.Preferences(
+        windowS = windowS.toLong(),
+        lessWalking = lessWalking,
+        flatter = flatter,
+        fewerChanges = fewerChanges,
+        strictWalk = strictWalk,
+    )
 
-private fun point(id: String, positioned: Boolean) = JSONObject().put("id", id).put("positioned", positioned)
+private fun List<Via>.points() = map {
+    PlanWire.Point(id = it.place.id, positioned = it.place.hasPos(), stayS = it.stayS.toLong())
+}
 
-private fun List<Via>.points() = JSONArray(map { point(it.place.id, it.place.hasPos()).put("stayS", it.stayS) })
-
-private fun JSONObject.ref(position: Coord, original: PlaceRef = PlaceRef.getDefaultInstance()): PlaceRef =
+private fun PlanWire.Projected.ref(position: Coord, original: PlaceRef = PlaceRef.getDefaultInstance()): PlaceRef =
     // Preserve unknown fields so the privacy gate can reject unrecognized payloads.
     original
         .toBuilder()
@@ -49,9 +49,9 @@ private fun JSONObject.ref(position: Coord, original: PlaceRef = PlaceRef.getDef
         .clearPos()
         .clearId()
         .apply {
-            (opt("id") as? String)?.let { setId(it) }
-            if (getBoolean("positioned")) setPos(position)
-            setExact(getBoolean("exact"))
+            this@ref.id?.let { setId(it) }
+            if (positioned) setPos(position)
+            setExact(this@ref.exact)
         }
         .build()
 
@@ -70,21 +70,22 @@ internal fun planRequest(
     wanted: String?,
 ): PlanRequest? {
     val input =
-        JSONObject()
-            .put("from", from?.let { point(it.id, it.hasPos()) })
-            .put("to", point(to.id, to.hasPos()))
-            .put("via", vias.points())
-            .put("onboard", onboard != null)
-            .put("directory", directory)
-            .put("time", time)
-            .put("arriveBy", arriveBy)
-    val recipe = planDecision("prepare", input) as? JSONObject ?: return null
-    val request = PlanRequest.newBuilder().setOptions(options).setTo(recipe.getJSONObject("to").ref(to.pos))
+        PlanWire.Trip(
+            from = from?.let { PlanWire.Point(id = it.id, positioned = it.hasPos()) },
+            to = PlanWire.Point(id = to.id, positioned = to.hasPos()),
+            via = vias.points(),
+            onboard = onboard != null,
+            directory = directory,
+            time = time?.toLong(),
+            arriveBy = arriveBy,
+        )
+    val recipe = PlanWire.prepare(input) ?: return null
+    val request = PlanRequest.newBuilder().setOptions(options).setTo(recipe.to.ref(to.pos))
     if (onboard != null) request.setOnboard(onboard)
-    else request.setFrom(recipe.getJSONObject("from").ref(requireNotNull(from).pos))
+    else request.setFrom(requireNotNull(recipe.from).ref(requireNotNull(from).pos))
     // Keep the original vias (including local names) in the snapshot. The query adapter strips names.
     request.addAllVia(vias)
-    (recipe.opt("time") as? Number)?.let { request.setTime(it.toInt()).setArriveBy(recipe.getBoolean("arriveBy")) }
+    recipe.time?.let { request.setTime(it.toInt()).setArriveBy(recipe.arriveBy) }
     val preferences =
         Choose.newBuilder()
             .setWindowS(if (time == null) 0 else windowS)
@@ -111,7 +112,7 @@ internal class JourneyQuery(
     private val query = choosing(request, lessOutside, wanted, shown)
     private val approved =
         when {
-            cacheOnly || request.viaList.any { !it.place.id.startsWith("st:") } -> null
+            query == null || cacheOnly || request.viaList.any { !it.place.id.startsWith("st:") } -> null
             source == PlanSource.STATIONS -> PublicPlan.check(query, source)
             else -> query.forDirectory()?.let { PublicPlan.check(it, source) }
         }
@@ -125,8 +126,9 @@ internal class JourneyQuery(
 
     suspend fun ask(client: KanteClient, context: Context? = null, remote: Boolean = publicTrip): PlanResponse =
         withContext(Dispatchers.Default) {
+            val prepared = query ?: throw KanteException(14, "Journey planning is unavailable.")
             val grant = approved?.takeIf { remote }
-            var local = grant?.request ?: query.withoutLabels()
+            var local = grant?.request ?: prepared.withoutLabels()
             leftOut = false
             var answer: PlanResponse
             while (true) {
@@ -137,23 +139,24 @@ internal class JourneyQuery(
                     break
                 } catch (error: KanteException) {
                     val review =
-                        JSONObject()
-                            .put("viaCount", local.viaCount)
-                            .put("error", error.message.orEmpty())
-                            .put("refused", error.refused)
-                            .put("outside", error.code == 11)
-                    when (planDecision("review", review)) {
-                        "omitVia" -> {
+                        PlanWire.Review(
+                            viaCount = local.viaCount,
+                            error = error.message.orEmpty(),
+                            refused = error.refused,
+                            outside = error.code == 11,
+                        )
+                    when (PlanWire.review(review)) {
+                        PlanWire.ReviewDecision.OMIT_VIA -> {
                             local = local.toBuilder().clearVia().build()
                             leftOut = true
                         }
-                        "noRoute" -> return@withContext PlanResponse.getDefaultInstance()
+                        PlanWire.ReviewDecision.NO_ROUTE -> return@withContext PlanResponse.getDefaultInstance()
                         else -> throw error
                     }
                 }
             }
-            val review = JSONObject().put("preferences", query.choose.preferences()).put("ranked", answer.choice.ranked)
-            if (planDecision("review", review) != "accept") throw FlexiblePlanningUnavailable()
+            val review = PlanWire.Review(preferences = prepared.choose.preferences(), ranked = answer.choice.ranked)
+            if (PlanWire.review(review) != PlanWire.ReviewDecision.ACCEPT) throw FlexiblePlanningUnavailable()
             if (!leftOut) answer = answer.asked(request.viaList)
             context?.let { stationTransfers(it, client.takeIf { grant != null }) }?.refine(answer, request.options)
                 ?: answer
@@ -178,18 +181,19 @@ internal fun PlaceRef.stationIdOnly(): PlaceRef =
 /** Display names and the precise positions that accompany public station IDs stay on the phone. */
 private fun PlanRequest.forDirectory(): PlanRequest? {
     val input =
-        JSONObject()
-            .put("directory", true)
-            .put("from", if (hasFrom()) point(from.id, from.hasPos()).put("exact", from.exact) else null)
-            .put("to", point(to.id, to.hasPos()))
-            .put("via", viaList.points())
-    val recipe = planDecision("prepare", input) as? JSONObject ?: return null
+        PlanWire.Trip(
+            directory = true,
+            from =
+                if (hasFrom()) PlanWire.Point(id = from.id, positioned = from.hasPos(), exact = from.exact) else null,
+            to = PlanWire.Point(id = to.id, positioned = to.hasPos()),
+            via = viaList.points(),
+        )
+    val recipe = PlanWire.prepare(input) ?: return null
     val request = toBuilder()
-    if (hasFrom()) request.from = recipe.getJSONObject("from").ref(from.pos, from)
-    if (hasTo()) request.to = recipe.getJSONObject("to").ref(to.pos, to)
-    val points = recipe.getJSONArray("via")
+    recipe.from?.let { request.from = it.ref(from.pos, from) }
+    if (hasTo()) request.to = recipe.to.ref(to.pos, to)
     viaList.forEachIndexed { index, via ->
-        val ref = points.getJSONObject(index).ref(via.place.pos, via.place)
+        val ref = recipe.via[index].ref(via.place.pos, via.place)
         request.setVia(index, via.toBuilder().setPlace(ref))
     }
     return request.build()
@@ -221,28 +225,29 @@ internal fun choosing(
     lessOutside: Boolean,
     wanted: String? = null,
     shown: Choice? = null,
-): PlanRequest {
+): PlanRequest? {
     val facts =
-        JSONObject()
-            .put("preferences", request.choose.preferences())
-            .put("lessOutside", lessOutside)
-            .put("wanted", wanted ?: request.choose.wanted.rides.takeIf { request.choose.hasWanted() })
-            .put("page", request.page)
-            .put("shown", shown != null)
-            .put("onboard", request.hasOnboard())
-    val recipe = planDecision("choose", facts) as? JSONObject ?: return request
-    val prefs = recipe.getJSONObject("preferences")
+        PlanWire.Choice(
+            preferences = request.choose.preferences(),
+            lessOutside = lessOutside,
+            wanted = wanted ?: request.choose.wanted.rides.takeIf { request.choose.hasWanted() },
+            page = request.page,
+            shown = shown != null,
+            onboard = request.hasOnboard(),
+        )
+    val recipe = PlanWire.choose(facts) ?: return null
+    val prefs = recipe.preferences
     val choose =
         request.choose
             .toBuilder()
-            .setWindowS(prefs.getInt("windowS"))
-            .setLessWalking(prefs.getBoolean("lessWalking"))
-            .setFlatter(prefs.getBoolean("flatter"))
-            .setFewerChanges(prefs.getBoolean("fewerChanges"))
-            .setStrictWalk(prefs.getBoolean("strictWalk"))
-            .setLessOutside(recipe.getBoolean("lessOutside"))
-    if (recipe.getBoolean("shown") && shown != null) choose.setShown(shown)
-    (recipe.opt("wanted") as? String)?.let { choose.setWanted(Wanted.newBuilder().setRides(it)) }
+            .setWindowS(prefs.windowS.toInt())
+            .setLessWalking(prefs.lessWalking)
+            .setFlatter(prefs.flatter)
+            .setFewerChanges(prefs.fewerChanges)
+            .setStrictWalk(prefs.strictWalk)
+            .setLessOutside(recipe.lessOutside)
+    if (recipe.shown) choose.setShown(requireNotNull(shown))
+    recipe.wanted?.let { choose.setWanted(Wanted.newBuilder().setRides(it)) }
     return request.toBuilder().setChoose(choose).build()
 }
 
@@ -303,31 +308,23 @@ private fun PlanResponse.directWalk(): Journey? = walkOnly.takeIf {
     hasWalkOnly() && it.legsCount == 1 && it.getLegs(0).hasWalk() && it.runsForward()
 }
 
-internal enum class JourneyCannotStartReason {
-    NONE,
-    CANCELLED,
-    MISSED,
-    LEFT_OUT,
-    ENDED,
-}
+internal typealias JourneyCannotStartReason = PlanWire.Reason
 
-private fun Journey.recoveryFacts() =
-    JSONObject()
-        .put("dep", dep)
-        .put("arr", arr)
-        .put("cancelled", cancelled)
-        .put("missed", missed)
-        .put("leftOut", leftOut != null)
-
-internal fun Journey.recovery(now: Long, context: JSONObject = JSONObject()): JSONObject? =
-    planDecision("recover", context.put("now", now).put("current", recoveryFacts())) as? JSONObject
+internal fun Journey.recoveryFacts() =
+    PlanWire.Candidate(
+        dep = dep.toLong(),
+        arr = arr.toLong(),
+        cancelled = cancelled,
+        missed = missed,
+        leftOut = leftOut != null,
+    )
 
 internal fun journeyCannotStartReason(
     journey: Journey,
     changes: List<Transfer>,
     now: Long,
 ): JourneyCannotStartReason =
-    journey.recovery(now)?.getString("reason")?.let { JourneyCannotStartReason.valueOf(it) }
+    PlanWire.recover(PlanWire.Recovery(now = now, current = journey.recoveryFacts()))?.reason
         ?: JourneyCannotStartReason.NONE
 
 internal fun PlanResponse.lists(journey: Journey): Boolean =
@@ -351,21 +348,26 @@ internal fun findViableAlternative(
     val candidates = plan.journeysList + listOfNotNull(plan.directWalk())
     val facts = candidates.map { alt ->
         alt.recoveryFacts()
-            .put("first", alt.firstDepartureEpoch())
-            .put("same", alt.sameAs(current))
-            .put("invalid", !alt.runsForward())
-            .put("aboard", alt.legsList.firstOrNull()?.ride?.onboard == true)
-            .put("transfers", alt.transfers)
-            .put("longWalk", alt.longWalk)
-            .put("walkS", alt.durationS.takeIf { alt === plan.walkOnly })
-            .put("outsideMs", outside[alt.id])
+            .copy(
+                first = alt.firstDepartureEpoch().toLong(),
+                same = alt.sameAs(current),
+                invalid = !alt.runsForward(),
+                aboard = alt.legsList.firstOrNull()?.ride?.onboard == true,
+                transfers = alt.transfers.toLong(),
+                longWalk = alt.longWalk,
+                walkS = alt.durationS.takeIf { alt === plan.walkOnly },
+                outsideMs = outside[alt.id]?.toLong(),
+            )
     }
     val input =
-        JSONObject()
-            .put("alternatives", JSONArray(facts))
-            .put("lessOutside", lessOutside)
-            .put("arriveBy", arriveBy)
-            .put("maxWalkMin", maxWalkMin.toDouble())
-    val index = current.recovery(now, input)?.opt("alternative") as? Number ?: return null
-    return candidates[index.toInt()]
+        PlanWire.Recovery(
+            now = now,
+            current = current.recoveryFacts(),
+            alternatives = facts,
+            lessOutside = lessOutside,
+            arriveBy = arriveBy,
+            maxWalkMin = maxWalkMin.toDouble(),
+        )
+    val index = PlanWire.recover(input)?.alternative ?: return null
+    return candidates[index]
 }

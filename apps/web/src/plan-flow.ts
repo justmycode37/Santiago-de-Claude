@@ -1,36 +1,24 @@
 // The browser owns the requests, opaque cursors, and the journey objects indexed by these IDs.
 import { rulesNow } from './rules.ts';
 
-type State = { id: number; phase: string; publicTrip: boolean; earlier: boolean; later: boolean };
-type Reply = {
-  state: State;
-  accepted: boolean;
-  remote: boolean;
-  effect: string;
-  cancel?: number | null;
-  rows?: Results;
-};
-type Cursors = { earlier?: string | null; later?: string | null };
+import {
+  decide,
+  step,
+  type Action,
+  type Event,
+  type State,
+  type Reply,
+  type Results,
+  type Reconciled,
+  type Cursors,
+} from './plan-wire.ts';
+
 type Ticket = { id: number; remote: boolean; epoch: object; signal: AbortSignal };
-export function planDecision<T>(action: object): T {
+export function planDecision<A extends Action>(action: A) {
   const rules = rulesNow();
   if (!rules) throw new Error('Journey rules unavailable');
-  return rules<T>('plan-flow', { event: 'decide', action });
+  return decide(rules, action);
 }
-type Results = {
-  usable: boolean;
-  list: string[];
-  walk: string | null;
-  best: string | null;
-  shared: string | null;
-  kept: string | null;
-  cursors: Cursors;
-  useIncomingChoice: boolean;
-  selected: string | null;
-  checkBoundary: boolean;
-  boundary: string | null;
-};
-
 export class PlanFlow {
   private state?: State;
   private readonly rules: typeof rulesNow;
@@ -52,9 +40,18 @@ export class PlanFlow {
     return () => this.opening === claim;
   }
 
-  private step(event: string, allowed = false, id?: number, result?: Cursors, retry = false, results?: object) {
+  private step(
+    event: Event,
+    allowed = false,
+    id?: number,
+    result?: Partial<Cursors>,
+    retry = false,
+    results?: Results,
+  ) {
     try {
-      const reply = this.rules()?.<Reply>('plan-flow', {
+      const ask = this.rules();
+      if (!ask) throw new Error('Journey rules unavailable');
+      const reply = step(ask, {
         state: this.state,
         event,
         retry,
@@ -64,12 +61,10 @@ export class PlanFlow {
         earlier: !!result?.earlier,
         later: !!result?.later,
       });
-      if (reply?.state) {
-        if (reply.cancel != null) this.work?.abort();
-        if (reply.cancel != null || ['publish', 'fail', 'retain'].includes(reply.effect)) this.work = undefined;
-        this.state = reply.state;
-        return reply.accepted ? reply : undefined;
-      }
+      if (reply.cancel != null) this.work?.abort();
+      if (reply.release) this.work = undefined;
+      this.state = reply.state;
+      return reply.accepted ? reply : undefined;
     } catch {
       // A broken bridge invalidates the whole sequence, including outstanding callbacks.
     }
@@ -79,11 +74,11 @@ export class PlanFlow {
     return undefined;
   }
 
-  complete(ticket: Ticket, results: object): Results | 'coverage' | undefined {
+  complete(ticket: Ticket, results: Results): Reconciled | 'coverage' | undefined {
     if (ticket.epoch !== this.epoch) return;
     const reply = this.step('complete', false, ticket.id, undefined, false, results);
     if (reply?.effect === 'coverage') return 'coverage';
-    if (reply?.effect === 'publish') return reply.rows;
+    if (reply?.effect === 'publish') return reply.rows!;
   }
 
   private issue(reply?: Reply): Ticket | undefined {
@@ -106,7 +101,7 @@ export class PlanFlow {
     return ticket.epoch === this.epoch && !!this.step('current', false, ticket.id);
   }
 
-  finish(ticket: Ticket, result?: Cursors) {
+  finish(ticket: Ticket, result?: Partial<Cursors>) {
     return ticket.epoch === this.epoch && !!this.step(result ? 'success' : 'failure', false, ticket.id, result);
   }
 
@@ -118,7 +113,7 @@ export class PlanFlow {
     return this.step('refresh', allowed)?.remote === true;
   }
 
-  restore(result: Cursors, allowed: boolean) {
+  restore(result: Partial<Cursors>, allowed: boolean) {
     this.opening = undefined;
     this.step('restore', allowed, undefined, result);
   }

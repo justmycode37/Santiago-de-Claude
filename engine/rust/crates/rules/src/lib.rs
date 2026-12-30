@@ -7,7 +7,10 @@ mod application;
 
 #[cfg(feature = "bindings")]
 pub fn application_schema() -> Value {
-    application::schema()
+    let mut schema = application::schema();
+    schema["planner"] = plan_flow::schema();
+    schema["join"] = join::schema();
+    schema
 }
 
 mod architecture;

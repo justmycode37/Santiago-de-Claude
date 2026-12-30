@@ -93,68 +93,78 @@ final class JourneyPlanningTests: XCTestCase {
         return Journey(api)
     }
 
-    func testAnIdThatChangesTwiceStillLeadsToTheJourney() {
+    private func aliases(old: [Journey], known: [String: String], new: [Journey]) -> [String: String]? {
+        PlanRows(aliases: known, incoming: new.map { .init($0) }, previous: old.map { .init($0) }).answer()?.aliases
+    }
+
+    func testAnIdThatChangesTwiceStillLeadsToTheJourney() throws {
         let a = Journey(Fx.direct("old", dep: 10)), b = again("b"), c = again("c", late: 4)
-        var known = JourneyPlanning.aliases(old: [a], known: [:], new: [b])
+        var known = try XCTUnwrap(aliases(old: [a], known: [:], new: [b]))
         XCTAssertEqual(known, ["old": "b"])
-        known = JourneyPlanning.aliases(old: [b], known: known, new: [c])
+        known = try XCTUnwrap(aliases(old: [b], known: known, new: [c]))
         XCTAssertEqual(known, ["b": "c", "old": "c"], "the first id leads on to the latest")
         let other = Journey(Fx.direct("other", dep: 90))
         XCTAssertEqual(
-            JourneyPlanning.aliases(old: [c], known: known, new: [other]),
+            aliases(old: [c], known: known, new: [other]),
             [:],
             "none lead to a journey that is gone"
         )
     }
 
-    func testTheChosenWalkIsReplacedByTheWalkOfTheNewAnswerNotAddedToTheRides() {
+    func testTheChosenWalkIsReplacedByTheWalkOfTheNewAnswerNotAddedToTheRides() throws {
         let ride = Journey(Fx.direct("r", dep: 10))
         let oldWalk = Journey(Fx.journey("walk-1", [Fx.walk(.direct, dep: Fx.at(0), arr: Fx.at(20), metres: 1500)]))
         let newWalk = Journey(Fx.journey("walk-2", [Fx.walk(.direct, dep: Fx.at(1), arr: Fx.at(21), metres: 1500)]))
         let result = PlanResult(list: [ride], walk: newWalk, best: ride, earlier: nil, later: nil)
-        let (list, kept) = JourneyPlanning.keeping(oldWalk, in: result)
+        let (rows, list) = try XCTUnwrap(JourneyPlanning.reconcile(result, keep: oldWalk))
         XCTAssertEqual(list.map(\.id), ["r"])
-        XCTAssertEqual(kept?.id, "walk-2")
+        XCTAssertEqual(rows.kept, "walk-2")
         XCTAssertEqual(
-            JourneyPlanning.aliases(old: [ride, oldWalk], known: [:], new: list + [newWalk]),
+            aliases(old: [ride, oldWalk], known: [:], new: list + [newWalk]),
             ["walk-1": "walk-2"]
         )
         let none = PlanResult(list: [ride], walk: nil, best: ride, earlier: nil, later: nil)
-        let gone = JourneyPlanning.keeping(oldWalk, in: none)
+        let gone = try XCTUnwrap(JourneyPlanning.reconcile(none, keep: oldWalk))
         XCTAssertEqual(gone.list.map(\.id), ["r"])
-        XCTAssertNil(gone.kept)
+        XCTAssertNil(gone.rows.kept)
     }
 
-    func testAPageThatMakesTheChosenRidesAgainUnderANewIdReplacesItWithoutAddingItTwice() {
+    func testAPageThatMakesTheChosenRidesAgainUnderANewIdReplacesItWithoutAddingItTwice() throws {
         let old = Journey(Fx.direct("old", dep: 10)), moved = again("moved"), later = Journey(Fx.direct(
             "later",
             dep: 90
         ))
-        XCTAssertEqual(JourneyPlanning.replacements(in: [old, later], by: [moved]), ["old": "moved"])
         // the id kept as chosen is the old one: it stays as its replacement, once
         let shown = PlanResult(list: [old], walk: nil, best: old), page = Kante_V1_PlanResponse.with { r in
             r.journeys = [moved.api, later.api]
             r.choice.offers = r.journeys.map { j in .with { $0.id = j.id } }
             r.choice.best = "moved"
         }
-        let added = JourneyPlanning.adding(page, earlier: false, to: shown, leftOut: false, chosen: old).result
-        XCTAssertEqual(added.list.map(\.id), ["moved", "later"])
+        let added = try XCTUnwrap(JourneyPlanning.adding(
+            page,
+            fresh: [moved, later],
+            earlier: false,
+            to: shown,
+            chosen: old
+        ))
+        XCTAssertEqual(added.moved, ["old": "moved"])
+        XCTAssertEqual(added.result.list.map(\.id), ["moved", "later"])
     }
 
-    func testTheChosenRideThatHasLeftStaysInTheList() {
+    func testTheChosenRideThatHasLeftStaysInTheList() throws {
         let left = Journey(Fx.direct("left", dep: 10)), now = Journey(Fx.direct("now", dep: 60))
         let result = PlanResult(list: [now], walk: nil, best: now, earlier: nil, later: nil)
-        let (list, kept) = JourneyPlanning.keeping(left, in: result)
+        let (rows, list) = try XCTUnwrap(JourneyPlanning.reconcile(result, keep: left))
         XCTAssertEqual(list.map(\.id), ["left", "now"])
-        XCTAssertEqual(kept?.id, "left")
+        XCTAssertEqual(rows.kept, "left")
         XCTAssertEqual(
-            JourneyPlanning.keeping(again("moved"), in: PlanResult(
+            JourneyPlanning.reconcile(PlanResult(
                 list: [again("fresh")],
                 walk: nil,
                 best: again("fresh"),
                 earlier: nil,
                 later: nil
-            )).kept?.id,
+            ), keep: again("moved"))?.rows.kept,
             "fresh"
         )
     }

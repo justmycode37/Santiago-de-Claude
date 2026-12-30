@@ -894,7 +894,7 @@ export async function askWithMap() {
     isGone = () => req !== journey.req || conn !== journey.conn || bodyCls.contains('following');
   if (!conn || !options || !rulesNow()) return;
   if (
-    planDecision<string>({
+    planDecision({
       replan: {
         map: true,
         wanted: !!options.request?.choose?.wanted,
@@ -933,7 +933,7 @@ export function keepShown() {
     if (options?.request) {
       const snapshot =
         rulesNow() &&
-        planDecision<{ allowed: boolean }>({
+        planDecision({
           restore: {
             list: options.list.map((j) => j.id),
             walk: options.walk?.id,
@@ -1126,7 +1126,7 @@ export async function startJourney(
     centreNow = fromYou && !prevOrigin;
   const noPlace =
       !rulesNow() ||
-      !planDecision<{ mapStart: boolean }>({
+      !planDecision({
         launch: {
           zoom: map.getZoom(),
           mapChosen: !openedOnFallback || viewChosenYet(),
@@ -1252,7 +1252,7 @@ export async function startJourney(
       const day = journey.query.date || swissDate(nowMs()),
         meta = await KANTE.ready(true).catch(() => null);
       if (stale()) return;
-      const { outside: outOfRange } = planDecision<{ outside: boolean }>({
+      const { outside: outOfRange } = planDecision({
         outcome: { day, validFrom: meta?.validFrom, validTo: meta?.validTo, noRoute: true },
       });
       return showPlanFail(
@@ -1271,7 +1271,7 @@ export async function startJourney(
       gone = changes.filter((c) => c.depNow == null).map(changeText)[0];
     // (a link says no more of a line than to know it by)
     if (journey.shared && opts.shared) journey.shared = { ...journey.shared, rides: ridesOf(opts.shared) };
-    const opening = planDecision<{ selected: string | null }>({
+    const opening = planDecision({
       open: {
         linked: !!shared,
         restoring: !!restore,
@@ -1337,7 +1337,7 @@ export async function startJourney(
       ours = !days && !why && !KANTE?.failure(e);
     if (ours) console.error('Planning the journey failed:', e);
     const outcome = rulesNow()
-      ? planDecision<{ restore: boolean; retry: boolean }>({
+      ? planDecision({
           outcome: { outside: days, refusal: !!refusal, unavailable: why === 'off', back: !!back },
         })
       : { restore: !!back, retry: true };
@@ -1403,7 +1403,7 @@ function listGone() {
     return (ride && liveMs(ride.from, 'dep')) ?? c.t0;
   });
   return (
-    planDecision<string>({
+    planDecision({
       replan: {
         blocked: document.hidden || navigator.onLine === false || !!(query.date || query.time || origin?.query),
         wanted: !!journey.shared,

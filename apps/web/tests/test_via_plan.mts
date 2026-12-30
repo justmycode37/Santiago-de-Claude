@@ -180,6 +180,7 @@ const REAL = new Set(
     'layers.ts',
     'application.ts',
     'plan-flow.ts',
+    'plan-wire.ts',
     'station-identity.ts',
     'startup-policy.ts',
     'engine-journey.ts',
@@ -745,13 +746,19 @@ group('A delayed plan, overlapping pages and a local-only retry');
     check(current.signal.aborted && !flow.current(current), 'closing the trip stops the active request');
   }
   {
-    let malformed = false;
-    const flow = new PlanFlow(() => (malformed ? () => ({ accepted: true, remote: true }) : rulesNow()));
+    let interrupted = false;
+    const flow = new PlanFlow(() =>
+      interrupted
+        ? () => {
+            throw new Error('interrupted bridge');
+          }
+        : rulesNow(),
+    );
     const first = flow.begin(true, false);
-    malformed = true;
+    interrupted = true;
     flow.cancel();
-    check(!flow.publicTrip, 'an incomplete response never grants access to additional files');
-    malformed = false;
+    check(!flow.publicTrip, 'an interrupted call clears the file grant');
+    interrupted = false;
     const next = flow.begin(false, false);
     check(first.id === next.id && !flow.finish(first, {}), 'a late answer cannot settle a reused Rust ID');
     check(flow.finish(next, {}) && !flow.refresh(true), 'the new private request still completes');

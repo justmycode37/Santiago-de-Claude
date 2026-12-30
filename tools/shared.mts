@@ -1,5 +1,6 @@
 // The data the apps share is kept once; the copies an app needs in a form of its own are written from it here:
 // node tools/shared.mts (after changing any of `from`), or --check: fails if a copy is not what its source makes. See docs/development.md.
+import { renderWorkflow } from './workflow-bindings.mts';
 import { renderApplication, renderModels } from './application-bindings.mts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -228,16 +229,27 @@ const COPIES: Copy[] = [
       'apps/ios/Santiago/Kante/AppWire.swift',
       'apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/AppWire.kt',
       ...RULE_NAMES,
+      'apps/web/src/plan-wire.ts',
+      'apps/ios/Santiago/Kante/PlanWire.swift',
+      'apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/PlanWire.kt',
+      'apps/web/src/join-wire.ts',
+      'apps/ios/Santiago/Kante/JoinWire.swift',
+      'apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/JoinWire.kt',
     ],
     render: () => {
-      const { models, ...application } = JSON.parse(
+      const { models, planner, join, ...application } = JSON.parse(
         execFileSync(
           'cargo',
           ['run', '--quiet', '--locked', '-p', 'kante-rules', '--features', 'bindings', '--example', 'bindings'],
           { cwd: at('engine/rust'), encoding: 'utf8' },
         ),
       );
-      return [...renderApplication(application), ...renderModels(models, renderRuleNames())];
+      return [
+        ...renderApplication(application),
+        ...renderModels(models, renderRuleNames()),
+        ...renderWorkflow(planner),
+        ...renderWorkflow(join, 'join', 'JoinWire'),
+      ];
     },
   },
   { from: 'kante-rules startup_policy', to: STARTUP, render: renderStartup },

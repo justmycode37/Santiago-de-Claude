@@ -15,7 +15,6 @@ engine/tools/pb/** linguist-generated=true
 data/vehicles3d/*.json -text
 # The engine's stored answers of the example trips (npm run examples)
 shared/example-trips/**/*.bin binary linguist-generated=true
-apps/ios/Santiago/Kante/Generated/** linguist-generated=true
 engine/rust/crates/line/src/line-colors.json linguist-generated=true
 **/vendor/** linguist-generated=true
 # Written by programs: not formatted either (tools/format.mts)
@@ -36,3 +35,9 @@ apps/ios/Santiago/Kante/StartupPolicy.swift linguist-generated=true
 apps/web/src/types/application.d.ts linguist-generated=true
 apps/ios/Santiago/Kante/AppWire.swift linguist-generated=true
 apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/AppWire.kt linguist-generated=true
+apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/PlanWire.kt linguist-generated=true
+apps/ios/Santiago/Kante/PlanWire.swift linguist-generated=true
+apps/web/src/plan-wire.ts linguist-generated=true
+apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/JoinWire.kt linguist-generated=true
+apps/ios/Santiago/Kante/JoinWire.swift linguist-generated=true
+apps/web/src/join-wire.ts linguist-generated=true

@@ -36,7 +36,7 @@ import { viasOf, type JourneyVia } from './shared-journey.ts';
 import { nowMs, toNow } from './now.ts';
 import { fromSwiss, swissParts } from './swiss-time.ts';
 import { bearingDeg } from './geo.ts';
-import { shownCategory } from './line-colors.ts';
+import { showLine } from './line-colors.ts';
 import type { ShownLine } from './engine-departures.ts';
 export type { ShownLine };
 export type { KanteRoutedWalk, KanteStraightWalk, KanteWalkParts } from './engine-walk.ts';
@@ -133,12 +133,8 @@ function options(): RoutingOptions {
   return plan.modes ? { ...plan, modes: [...plan.modes] } : { ...plan };
 }
 export function lineOf(line: Partial<Line> | null | undefined, to: string): ShownLine {
-  const l = line || {},
-    own = (l.category || '').toUpperCase(),
-    category = shownCategory(l.mode, own),
-    name = l.name || '';
-  const number = category === own && name.toUpperCase().startsWith(own) ? name.slice(own.length).trim() : name;
-  return { name: `${category} ${number}`.trim(), category, number, operator: l.operator || '', to };
+  const { name, category, number } = showLine(line);
+  return { name, category, number, operator: line?.operator ?? '', to };
 }
 function writeCall(stop: StopCall, call: StopCall, arr: boolean, dep: boolean) {
   const old = { ...stop } as Record<string, unknown>,
@@ -364,15 +360,7 @@ const placeRef = (p: { lngLat: LngLat; kanteId?: string }): KanteAsk<typeof Plac
   pos: routeCoord(p.lngLat),
   ...(p.kanteId?.startsWith('st:') ? { id: p.kanteId } : {}),
 });
-type Point = { id?: string | null; exact: boolean; positioned: boolean; stayS: number };
-type Prepared = {
-  from: Point;
-  to: Point;
-  via: Point[];
-  time?: number | null;
-  arriveBy: boolean;
-  nextSeq?: number | null;
-};
+import type { Projected as Point } from './plan-wire.ts';
 const project = (ref: Point, ll: LngLat): KanteAsk<typeof PlaceRefSchema> => ({
   ...(ref.positioned && { pos: routeCoord(ll) }),
   ...(ref.id && { id: ref.id }),
@@ -385,7 +373,7 @@ const preferences = (c: Choose = {}) => ({
   fewerChanges: c.fewerChanges,
 });
 function choosing(c: Choose, page?: string, overridePreferences = false): Choose {
-  const recipe = planDecision<{ preferences: Choose; lessOutside: boolean; wanted: string | null; shown: boolean }>({
+  const recipe = planDecision({
     choose: {
       preferences: preferences(c),
       lessOutside: c.lessOutside,
@@ -403,7 +391,7 @@ function choosing(c: Choose, page?: string, overridePreferences = false): Choose
   };
 }
 function refusal(e: unknown, viaCount = 0) {
-  return planDecision<string>({
+  return planDecision({
     review: {
       error: (e as Error | null)?.message ?? '',
       viaCount,
@@ -441,7 +429,7 @@ export function request(
   }
   const stops = viasOf(via),
     linked = typeof from === 'string';
-  const prepared = planDecision<Prepared | null>({
+  const prepared = planDecision({
     prepare: {
       from: { id: linked ? from : undefined, positioned: !linked },
       linked,
@@ -452,7 +440,7 @@ export function request(
     },
   });
   if (!prepared) return null;
-  const start = prepared.from;
+  const start = prepared.from!;
   const body: PlanBody = {
     start: { case: 'from', value: linked ? linkStart(start.id!) : project(start, from) },
     to: project(prepared.to, dest.lngLat),
@@ -503,7 +491,7 @@ export async function ask(
     }
     if (!res) return null;
     if (
-      planDecision<string>({ review: { preferences: preferences(query.choose), ranked: !!res.choice?.ranked } }) ===
+      planDecision({ review: { preferences: preferences(query.choose), ranked: !!res.choice?.ranked } }) ===
       'unsupported'
     )
       throw new Error('This engine does not support flexible journeys yet.');
@@ -666,7 +654,7 @@ async function again(o: JourneyOptions, conn: Journey) {
 async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'later', selection?: () => Journey | null) {
   const r = o?.request;
   if (!o || !r) return false;
-  const page = planDecision<{ cursor: string } | null>({ page: { ...cursors(r), direction: dir } });
+  const page = planDecision({ page: { ...cursors(r), direction: dir } });
   if (!page) return false;
   const { cursor } = page;
   const flow = flowFor(r),
@@ -725,7 +713,7 @@ async function onboard(
   if (!base) return null;
   const next = nextSeq == null ? null : (trip.calls || []).find((c) => c.seq === nextSeq),
     nextArr = next ? (next.arr ?? next.dep ?? null) : null,
-    { nextSeq: nextCall } = planDecision<Prepared>({ prepare: { onboard: true, nextSeq, nextAt: nextArr, now: nowS } });
+    { nextSeq: nextCall } = planDecision({ prepare: { onboard: true, nextSeq, nextAt: nextArr, now: nowS } })!;
   const body: PlanBody = {
     to: base.to,
     options: base.options,

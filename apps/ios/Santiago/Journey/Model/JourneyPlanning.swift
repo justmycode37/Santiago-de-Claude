@@ -7,71 +7,35 @@ import Foundation
 
 /// The device retains protobufs, opaque cursors and task handles. A bridge failure invalidates all its old tickets.
 nonisolated struct PlanFlow {
-    private struct Decision<T: Encodable>: Encodable {
-        let event = "decide", action: [String: T]
-    }
-    static func decide<T: Decodable>(_ name: String, _ input: some Encodable) -> T? {
-        Rules.ask(.planFlow, Decision(action: [name: input]))
-    }
-    struct Launch: Encodable {
-        var sameQuery: Bool, failed: Bool, idle: Bool, loading: Bool, automatic: Bool, keep: Bool, announcing: Bool
-        var betterStart: Bool, following: Bool, missingStart: Bool, hasEnd: Bool
-    }
-    struct Start: Decodable { let plan: Bool, retry: Bool, announce: Bool }
-    struct Outcome: Encodable {
-        var day: String?, validFrom: String?, validTo: String?
-        var outside = false, refusal = false, unavailable = false, back = false, noRoute = false
-        var following = false, requireLive = false, usable = false
-        var result: Resolution? { PlanFlow.decide("outcome", self) }
-    }
-    struct Resolution: Decodable { let outside: Bool, restore: Bool, retry: Bool }
-    struct Replan: Encodable {
-        var map = false, realtime = false, wanted = false, approximate = false, selected: String?, shared: String?
-        var blocked = false, failed = false, retryable = false, departures: [Double] = [], now: Double?
-        var old = false, paged = false
-        var visible = false, following = false, aboard = false, joined = false
-        var effect: String { PlanFlow.decide("replan", self) ?? "keep" }
-    }
-    struct Open: Encodable {
-        var shared: String?, linked: Bool, restoring: Bool, refresh: Bool, missing: Bool, kept: Bool
-    }
-    struct Opening: Decodable {
-        let detail: Bool, announceChanges: Bool, renew: Bool
-    }
-    struct Snapshot: Encodable {
-        var list: [String], walk: String?, selected: String?, allowed: Bool, recorded: Bool
-    }
-    struct Restoration: Decodable {
-        let selected: String?, allowed: Bool
-    }
-    private struct State: Codable {
-        var id: UInt32, phase: String, publicTrip: Bool, earlier: Bool, later: Bool
-    }
-    private struct Input: Encodable {
-        var state: State?, event: String, id: UInt32?, allowed: Bool, earlier: Bool, later: Bool, retry: Bool, results: PlanRows?
-    }
-    private struct Output: Decodable { var state: State, accepted: Bool, remote: Bool, effect: String, cancel: UInt32?, rows: PlanRows.Answer? }
     final class Epoch: Sendable {}
     struct Ticket: Sendable {
         let id: UInt32, remote: Bool, epoch: Epoch
     }
     private var epoch = Epoch()
-    private var state: State?
+    private var state: PlanWire.State?
     var cancelWork: (() -> Void)?
     init() {}
     var publicTrip: Bool { state?.publicTrip == true }
-    var loadingMore: Bool { state?.phase == "earlier" || state?.phase == "later" }
-    var isLoadingEarlier: Bool { state?.phase == "earlier" }
+    var loadingMore: Bool { state?.phase == .earlier || state?.phase == .later }
+    var isLoadingEarlier: Bool { state?.phase == .earlier }
 
     @discardableResult private mutating func step(
-        _ event: String, ticket: Ticket? = nil, allowed: Bool = false, result: PlanResult? = nil, retry: Bool = false,
+        _ event: PlanWire.Event, ticket: Ticket? = nil, allowed: Bool = false, result: PlanResult? = nil,
+        retry: Bool = false,
         results: PlanRows? = nil
-    ) -> Output? {
+    ) -> PlanWire.Reply? {
         if let ticket, ticket.epoch !== epoch { return nil }
-        let input = Input(state: state, event: event, id: ticket?.id, allowed: allowed,
-                          earlier: result?.earlier?.isEmpty == false, later: result?.later?.isEmpty == false,
-                          retry: retry, results: results)
-        guard let out: Output = Rules.ask(.planFlow, input) else {
+        let input = PlanWire.Question(
+            allowed: allowed,
+            earlier: result?.earlier?.isEmpty == false,
+            event: event,
+            id: ticket?.id,
+            later: result?.later?.isEmpty == false,
+            results: results,
+            retry: retry,
+            state: state
+        )
+        guard let out = PlanWire.step(input) else {
             cancelWork?()
             cancelWork = nil
             state = nil
@@ -79,75 +43,68 @@ nonisolated struct PlanFlow {
             return nil
         }
         if out.cancel != nil { cancelWork?() }
-        if out.cancel != nil || out.effect == "publish" || out.effect == "fail" || out.effect == "retain" {
-            cancelWork = nil
-        }
+        if out.release { cancelWork = nil }
         state = out.state
         return out.accepted ? out : nil
     }
 
     mutating func begin(retry: Bool, allowed: Bool) -> Ticket? {
-        guard let out = step("begin", allowed: allowed, retry: retry) else { return nil }
+        guard let out = step(.begin, allowed: allowed, retry: retry) else { return nil }
         return Ticket(id: out.state.id, remote: out.remote, epoch: epoch)
     }
 
     mutating func page(earlier: Bool, allowed: Bool) -> Ticket? {
-        guard let out = step(earlier ? "earlier" : "later", allowed: allowed) else { return nil }
+        guard let out = step(earlier ? .earlier : .later, allowed: allowed) else { return nil }
         return Ticket(id: out.state.id, remote: out.remote, epoch: epoch)
     }
 
     mutating func current(_ ticket: Ticket) -> Bool {
-        step("current", ticket: ticket) != nil
+        step(.current, ticket: ticket) != nil
     }
 
     @discardableResult mutating func finish(_ ticket: Ticket, result: PlanResult?) -> Bool {
-        step(result == nil ? "failure" : "success", ticket: ticket, result: result) != nil
+        step(result == nil ? .failure : .success, ticket: ticket, result: result) != nil
     }
 
     mutating func complete(_ ticket: Ticket, _ rows: PlanRows) -> PlanRows.Answer? {
-        step("complete", ticket: ticket, results: rows)?.rows
+        step(.complete, ticket: ticket, results: rows)?.rows
     }
 
     mutating func cancel() {
-        step("cancel")
+        step(.cancel)
     }
     mutating func restore(_ result: PlanResult, allowed: Bool) {
-        step("restore", allowed: allowed, result: result)
+        step(.restore, allowed: allowed, result: result)
     }
     mutating func refresh(allowed: Bool) -> Bool {
-        step("refresh", allowed: allowed)?.remote == true
+        step(.refresh, allowed: allowed)?.remote == true
     }
 }
 
 /// Only identities and times cross the rules door. The output refers back to these same journey objects.
-nonisolated struct PlanRows: Encodable {
-    struct Row: Encodable {
-        let id: String, rides: String, dep: UInt32, walk: Bool, day: String?
-        let arr: UInt32, transfers: Int, cancelled: Bool, missed: Bool
-        init(_ j: Journey, dated: Bool = false) {
-            (id, rides, dep, walk) = (j.id, j.ridesKey, j.dep, j.isWalkOnly)
-            (arr, transfers, cancelled) = (j.arr, j.transfers, j.cancelled)
-            missed = j.alerts.contains { $0.kind == .missedConnection }
-            day = dated ? SwissTime.date(j.departure) : nil
-        }
-    }
-    struct Answer: Decodable, Sendable {
-        var list: [String], best: String?, shared: String?, walk: String?, kept: String?, selected: String?
-        var aliases: [String: String], moved: [String: String], added: Int
-        var cursors: Cursors, useIncomingChoice: Bool, usable: Bool
-    }
-    struct Cursors: Codable, Sendable { var earlier: String?, later: String? }
-    private struct Input: Encodable { let event = "reconcile", results: PlanRows }
-    var previous: [Row] = [], incoming: [Row] = [], offers: [String]?, shown: [String] = []
-    var direction: String?, best: String?, wanted: String?, previousBest: String?, previousWanted: String?
-    var selected: Row?, aboard = false, followWanted = false, aliases: [String: String] = [:]
-    var validFrom: String?, validTo: String?, requireLive = false, realtime = false
+typealias PlanRows = PlanWire.Results
 
-    var cursors = Cursors(), previousCursors = Cursors(), arriveBy = false
-
+nonisolated extension PlanWire.Results {
+    typealias Answer = PlanWire.Reconciled
     func answer() -> Answer? {
-        Rules.ask(.planFlow, Input(results: self))
+        PlanWire.reconcile(self)
     }
+}
+
+nonisolated extension PlanWire.Row {
+    init(_ j: Journey, dated: Bool = false) {
+        self.init(arr: Int(j.arr), cancelled: j.cancelled, day: dated ? SwissTime.date(j.departure) : nil,
+                  dep: Int(j.dep), id: j.id, missed: j.alerts.contains { $0.kind == .missedConnection },
+                  rides: j.ridesKey, transfers: j.transfers, walk: j.isWalkOnly)
+    }
+}
+
+nonisolated extension PlanWire.Outcome {
+    var result: PlanWire.OutcomeDecision? { PlanWire.outcome(self) }
+}
+
+nonisolated extension PlanWire.Replan {
+    var effect: PlanWire.ReplanDecision? { PlanWire.replan(self) }
 }
 
 nonisolated struct UnsupportedPreferences: Error {}
@@ -168,11 +125,18 @@ nonisolated enum JourneyPlanning {
     ) -> (rows: PlanRows.Answer, list: [Journey])? {
         let incoming = result.all
         let query = PlanRows(
-            previous: old.map { .init($0) }, incoming: incoming.map { .init($0) },
-            best: result.best.id, wanted: result.shared?.id, selected: keep.map { .init($0) },
-            aboard: aboard, followWanted: followWanted, aliases: aliases, requireLive: requireLive,
-            realtime: result.isRealtime, cursors: .init(earlier: result.earlier, later: result.later),
-            arriveBy: result.request.arriveBy
+            aboard: aboard,
+            aliases: aliases,
+            arriveBy: result.request.arriveBy,
+            best: result.best.id,
+            cursors: .init(earlier: result.earlier, later: result.later),
+            followWanted: followWanted,
+            incoming: incoming.map { .init($0) },
+            previous: old.map { .init($0) },
+            realtime: result.isRealtime,
+            requireLive: requireLive,
+            selected: keep.map { .init($0) },
+            wanted: result.shared?.id
         )
         guard let rows = decide(query) else { return nil }
         let byID = Dictionary(
@@ -214,10 +178,8 @@ nonisolated struct PlanResult: Sendable {
     }
 
     func pageRequest(earlier: Bool, lessOutside: Bool) -> Kante_V1_PlanRequest? {
-        struct Target: Encodable { var earlier: String?, later: String?, direction: String }
-        struct Page: Decodable { var cursor: String }
-        let target = Target(earlier: self.earlier, later: later, direction: earlier ? "earlier" : "later")
-        guard let next: Page = PlanFlow.decide("page", target) else { return nil }
+        let target = PlanWire.Page(direction: earlier ? .earlier : .later, earlier: self.earlier, later: later)
+        guard let next = PlanWire.page(target) else { return nil }
         let cursor = next.cursor
         var page = request
         page.page = cursor
@@ -231,30 +193,29 @@ nonisolated struct PlanResult: Sendable {
     var isSharedMissing: Bool { wanted != nil && shared == nil }
 }
 
-nonisolated extension JourneyPlanning {
-    struct Point: Encodable {
-        let id: String?, positioned = true, `public`: Bool
-        var stayS = 0
-    }
-    struct Reference: Decodable {
-        let id: String?, positioned: Bool, exact: Bool, stayS: UInt32
-        func apply(_ coordinate: CLLocationCoordinate2D) -> Kante_V1_PlaceRef {
-            .with { ref in
-                if positioned { ref.pos = Kante_V1_Coord(coordinate) }
-                if let id { ref.id = id }
-                ref.exact = exact
-            }
+nonisolated extension PlanWire.Projected {
+    func apply(_ coordinate: CLLocationCoordinate2D) -> Kante_V1_PlaceRef {
+        .with { ref in
+            if positioned { ref.pos = Kante_V1_Coord(coordinate) }
+            if let id { ref.id = id }
+            ref.exact = exact
         }
     }
-    struct Prepare: Encodable {
-        var from: Point?, to: Point?, via: [Point] = [], linked = false
-        var time: UInt32?, arriveBy = false, onboard = false
-        var nextSeq: UInt32?, nextAt: UInt32?, now: Double?
-    }
-    struct Prepared: Decodable {
-        let from: Reference?, to: Reference, via: [Reference], time: UInt32?, arriveBy: Bool, nextSeq: UInt32?
-    }
+}
 
+nonisolated extension PlanWire.Preferences {
+    init(_ c: Kante_V1_Choose) {
+        self.init(
+            fewerChanges: c.fewerChanges,
+            flatter: c.flatter,
+            lessWalking: c.lessWalking,
+            strictWalk: c.strictWalk,
+            windowS: c.windowS
+        )
+    }
+}
+
+nonisolated extension JourneyPlanning {
     static func request(from: CLLocationCoordinate2D, fromStation: String? = nil,
                         to: CLLocationCoordinate2D, toKanteID: String?, at time: Date?,
                         arriveBy: Bool,
@@ -262,13 +223,20 @@ nonisolated extension JourneyPlanning {
                         linked: Bool = false) -> Kante_V1_PlanRequest
     {
         let stops = via?.all ?? []
-        let intent = Prepare(
-            from: Point(id: fromStation, public: fromStation != nil),
-            to: Point(id: toKanteID, public: fromStation != nil),
-            via: stops.map { Point(id: $0.place.kanteID, public: $0.place.isPublicStation, stayS: $0.stayS) },
-            linked: linked, time: time?.kanteSeconds, arriveBy: arriveBy
+        let intent = PlanWire.Trip(
+            arriveBy: arriveBy,
+            from: PlanWire.Point(id: fromStation, positioned: true, public: fromStation != nil),
+            linked: linked,
+            time: time?.kanteSeconds,
+            to: PlanWire.Point(id: toKanteID, positioned: true, public: fromStation != nil),
+            via: stops.map { PlanWire.Point(
+                id: $0.place.kanteID,
+                positioned: true,
+                public: $0.place.isPublicStation,
+                stayS: $0.stayS
+            ) }
         )
-        guard let recipe: Prepared = PlanFlow.decide("prepare", intent), let start = recipe.from else { return .init() }
+        guard let recipe = PlanWire.prepare(intent), let start = recipe.from else { return .init() }
         return .with { r in
             r.from = start.apply(from)
             r.to = recipe.to.apply(to)
@@ -281,19 +249,6 @@ nonisolated extension JourneyPlanning {
         }
     }
 
-    struct Preferences: Codable {
-        let windowS: UInt32, lessWalking: Bool, flatter: Bool, fewerChanges: Bool, strictWalk: Bool
-        init(_ c: Kante_V1_Choose) {
-            windowS = c.windowS
-            lessWalking = c.lessWalking
-            flatter = c.flatter
-            fewerChanges = c.fewerChanges
-            strictWalk = c.strictWalk
-        }
-    }
-    private struct Choice: Codable {
-        let preferences: Preferences, lessOutside: Bool, wanted: String?, page: String?, shown: Bool
-    }
     static func choose(
         preferences: Kante_V1_Choose = .init(),
         lessOutside: Bool,
@@ -301,9 +256,14 @@ nonisolated extension JourneyPlanning {
         shown: Kante_V1_Choice? = nil,
         page: String? = nil
     ) -> Kante_V1_Choose {
-        let input = Choice(preferences: Preferences(preferences), lessOutside: lessOutside,
-                           wanted: wanted, page: page, shown: shown != nil)
-        guard let choice: Choice = PlanFlow.decide("choose", input) else { return .init() }
+        let input = PlanWire.Choice(
+            lessOutside: lessOutside,
+            page: page,
+            preferences: .init(preferences),
+            shown: shown != nil,
+            wanted: wanted
+        )
+        guard let choice = PlanWire.choose(input) else { return .init() }
         return .with { c in
             c.windowS = choice.preferences.windowS
             c.lessWalking = choice.preferences.lessWalking
@@ -337,10 +297,17 @@ nonisolated extension JourneyPlanning {
         let all = journeys(res, leftOut: leftOut, publicSearch: publicSearch && request.stationsOnly && wanted == nil)
         let choice = res.choice
         let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
-        func of(_ id: String) -> Journey { byID[id]! }
-        let query = PlanRows(incoming: all.map { .init($0) }, offers: choice.offers.map(\.id),
-                             best: choice.best, wanted: choice.hasWanted ? choice.wanted : nil,
-                             cursors: .init(earlier: res.earlier, later: res.later), arriveBy: request.arriveBy)
+        func of(_ id: String) -> Journey {
+            byID[id]!
+        }
+        let query = PlanRows(
+            arriveBy: request.arriveBy,
+            best: choice.best,
+            cursors: .init(earlier: res.earlier, later: res.later),
+            incoming: all.map { .init($0) },
+            offers: choice.offers.map(\.id),
+            wanted: choice.hasWanted ? choice.wanted : nil
+        )
         guard let rows = query.answer(), let best = rows.best.map(of) else { return nil }
         return PlanResult(
             list: rows.list.map(of),
@@ -376,14 +343,23 @@ nonisolated extension JourneyPlanning {
         decide: (PlanRows) -> PlanRows.Answer? = { $0.answer() }
     ) -> Page? {
         let query = PlanRows(
-            previous: old.all.map { .init($0, dated: meta != nil) }, incoming: fresh.map { .init($0) },
-            offers: page?.hasChoice == true ? page?.choice.offers.map(\.id) : nil,
-            shown: old.choice?.offers.map(\.id) ?? [],
-            direction: earlier ? "earlier" : "later", best: page?.choice.best, wanted: page?.choice.wanted,
-            previousBest: old.best.id, previousWanted: old.shared?.id, selected: chosen.map { .init($0) },
-            followWanted: missing, aliases: aliases, validFrom: meta?.validFrom, validTo: meta?.validTo,
+            aliases: aliases,
+            arriveBy: old.request.arriveBy,
+            best: page?.choice.best,
             cursors: .init(earlier: page?.earlier, later: page?.later),
-            previousCursors: .init(earlier: old.earlier, later: old.later), arriveBy: old.request.arriveBy
+            direction: earlier ? .earlier : .later,
+            followWanted: missing,
+            incoming: fresh.map { .init($0) },
+            offers: page?.hasChoice == true ? page?.choice.offers.map(\.id) : nil,
+            previous: old.all.map { .init($0, dated: meta != nil) },
+            previousBest: old.best.id,
+            previousCursors: .init(earlier: old.earlier, later: old.later),
+            previousWanted: old.shared?.id,
+            selected: chosen.map { .init($0) },
+            shown: old.choice?.offers.map(\.id) ?? [],
+            validFrom: meta?.validFrom,
+            validTo: meta?.validTo,
+            wanted: page?.choice.wanted
         )
         guard let rows = decide(query) else { return nil }
         let byID = Dictionary((old.all + fresh).map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
@@ -403,23 +379,22 @@ nonisolated struct JourneyPlanner: Sendable {
     var plan: @Sendable (Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse
     var publicSearch = true
 
-    private struct Review: Encodable {
-        var preferences: JourneyPlanning.Preferences?, ranked = false, viaCount = 0
-        var error: String?, refused = false, outside = false
-    }
-
-    private static func review(_ e: KanteError, viaCount: Int = 0) -> String? {
-        PlanFlow.decide("review", Review(viaCount: viaCount, error: e.message ?? "",
-                                         refused: e.reason == .refused, outside: e.isOutsideTimetable))
+    private static func review(_ e: KanteError, viaCount: Int = 0) -> PlanWire.ReviewDecision? {
+        PlanWire.review(PlanWire.Review(
+            error: e.message ?? "",
+            outside: e.isOutsideTimetable,
+            refused: e.reason == .refused,
+            viaCount: viaCount
+        ))
     }
     static func viaRefusal(_ e: Error) -> String? {
         guard let error = e as? KanteError else { return nil }
         switch review(error) {
-        case "viaAtEnd":
+        case .viaAtEnd:
             return String(
                 localized: "A via stop is too close to the start or destination. Remove it, or choose one further away."
             )
-        case "adjacentVias":
+        case .adjacentVias:
             return String(
                 localized: "Two via stops in a row are within walking distance of each other. Keep one of them, with a stay long enough for both."
             )
@@ -435,16 +410,16 @@ nonisolated struct JourneyPlanner: Sendable {
             do {
                 let answer = try await plan(query)
                 try Task.checkCancellation()
-                let review = Review(preferences: .init(query.choose), ranked: answer.choice.ranked)
-                let effect: String? = PlanFlow.decide("review", review)
-                guard effect == "accept" else { throw UnsupportedPreferences() }
+                let review = PlanWire.Review(preferences: .init(query.choose), ranked: answer.choice.ranked)
+                let effect = PlanWire.review(review)
+                guard effect == .accept else { throw UnsupportedPreferences() }
                 return (answer, omitted)
             } catch let e as KanteError {
                 switch Self.review(e, viaCount: query.via.count) {
-                case "omitVia":
+                case .omitVia:
                     omitted = true
                     query.via = []
-                case "noRoute": return nil
+                case .noRoute: return nil
                 default: throw e
                 }
             }

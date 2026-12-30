@@ -492,11 +492,19 @@ final class JourneyStore {
         if launch()?.plan == true { plan() }
     }
 
-    private func launch(keep: Bool = false, automatic: Bool = false) -> PlanFlow.Start? {
-        PlanFlow.decide("launch", PlanFlow.Launch(
-            sameQuery: planKey == wantedKey, failed: isFailed, idle: phase == .idle, loading: phase == .loading,
-            automatic: automatic, keep: keep, announcing: saysOutcome, betterStart: wasStartRough && !app.isStartRough,
-            following: followedID != nil, missingStart: app.origin == nil, hasEnd: app.to != nil
+    private func launch(keep: Bool = false, automatic: Bool = false) -> PlanWire.Start? {
+        PlanWire.launch(PlanWire.Launch(
+            announcing: saysOutcome,
+            automatic: automatic,
+            betterStart: wasStartRough && !app.isStartRough,
+            failed: isFailed,
+            following: followedID != nil,
+            hasEnd: app.to != nil,
+            idle: phase == .idle,
+            keep: keep,
+            loading: phase == .loading,
+            missingStart: app.origin == nil,
+            sameQuery: planKey == wantedKey
         ))
     }
 
@@ -731,9 +739,14 @@ final class JourneyStore {
         (query, via, onboardJourney, planKey, linkKey) = (k.query, named(k.via), k.onboard, k.planKey, k.linkKey)
         (shared, isSharedMissing, join, detourKey) = (k.shared, k.isSharedMissing, k.join, k.detourKey)
         if let result, k.phase == .loaded {
-            let snapshot = PlanFlow.Snapshot(list: result.list.map(\.id), walk: result.walk?.id,
-                                             selected: selected?.id, allowed: flow.publicTrip, recorded: k.publicTrip)
-            let restored: PlanFlow.Restoration? = PlanFlow.decide("restore", snapshot)
+            let snapshot = PlanWire.Snapshot(
+                allowed: flow.publicTrip,
+                list: result.list.map(\.id),
+                recorded: k.publicTrip,
+                selected: selected?.id,
+                walk: result.walk?.id
+            )
+            let restored = PlanWire.restore(snapshot)
             flow.restore(result, allowed: restored?.allowed == true)
         }
         // (what was being planned there is asked for again)
@@ -924,8 +937,13 @@ final class JourneyStore {
             settled = true
             if let id = merged?.rows.kept, lines[id] == nil { lines[id] = timelines[id] }
             if let back, out.result == nil || merged?.rows.usable == false {
-                let outcome = PlanFlow.Outcome(back: true, noRoute: true, following: back.isFollowed,
-                                               requireLive: back.requiresLivePlan, usable: merged?.rows.usable == true)
+                let outcome = PlanWire.Outcome(
+                    back: true,
+                    following: back.isFollowed,
+                    noRoute: true,
+                    requireLive: back.requiresLivePlan,
+                    usable: merged?.rows.usable == true
+                )
                 if outcome.result?.restore == true { return goBack(to: back) }
             }
             detour = planned.detour
@@ -937,8 +955,12 @@ final class JourneyStore {
                 let meta = await engine.ready()
                 guard started == generation else { return }
                 let asked = query.date ?? now(), day = SwissTime.date(asked)
-                let outcome = PlanFlow.Outcome(day: day, validFrom: meta?.validFrom, validTo: meta?.validTo,
-                                               noRoute: true)
+                let outcome = PlanWire.Outcome(
+                    day: day,
+                    noRoute: true,
+                    validFrom: meta?.validFrom,
+                    validTo: meta?.validTo
+                )
                 if outcome.result?.outside == true, let meta { fail(JourneyListModel.notCovered(
                     asked: asked,
                     validFrom: meta.validFrom,
@@ -982,9 +1004,13 @@ final class JourneyStore {
             let refusal = error is UnsupportedPreferences ?
                 String(localized: "This engine does not support flexible journeys yet.") : JourneyPlanner
                 .viaRefusal(error)
-            let outcome = PlanFlow.Outcome(outside: isOutside, refusal: refusal != nil,
-                                           unavailable: (error as? KanteError)?.canRetry == false, back: back != nil)
-                .result
+            let outcome = PlanWire.Outcome(
+                back: back != nil,
+                outside: isOutside,
+                refusal: refusal != nil,
+                unavailable: (error as? KanteError)?.canRetry == false
+            )
+            .result
             if let back, outcome?.restore == true { return goBack(to: back, because: refusal) }
             detour = planned.detour
             if isBackFromDetour(noRoute: false) { return }
@@ -1008,9 +1034,15 @@ final class JourneyStore {
         // (left before the answer came: nothing opens again)
         guard trip.wanted != nil, app.paths.everywhere.contains(.journeys) else { return }
         let changed = SharedJourney.Message.changed(r.choice?.changes ?? [])
-        let input = PlanFlow.Open(shared: r.shared?.id, linked: shared != nil, restoring: saved != nil,
-                                  refresh: isRefresh, missing: wasMissing, kept: hasKept)
-        guard let opening: PlanFlow.Opening = PlanFlow.decide("open", input) else { return }
+        let input = PlanWire.Open(
+            kept: hasKept,
+            linked: shared != nil,
+            missing: wasMissing,
+            refresh: isRefresh,
+            restoring: saved != nil,
+            shared: r.shared?.id
+        )
+        guard let opening = PlanWire.open(input) else { return }
         if opening.detail, let found = r.shared {
             app.showJourneys([.journeys, .journeyDetail(found.id)])
             if opening.renew, let saved, saved.rides != found.ridesKey, let d = draft(of: found) {
@@ -1094,12 +1126,12 @@ final class JourneyStore {
         if phase == .loading { await settled() }
         guard asked == generation else { return }
         switch replanning.effect {
-        case "retry": plan(keepSelection: false, back: nil, isAutomatic: true)
-        case "replace":
-            if await isStartKnown(), asked == generation, replanning.effect == "replace" {
+        case .retry: plan(keepSelection: false, back: nil, isAutomatic: true)
+        case .replace:
+            if await isStartKnown(), asked == generation, replanning.effect == .replace {
                 plan(keepSelection: false, back: kept, isAutomatic: true)
             }
-        case "refresh": refreshIfOld()
+        case .refresh: refreshIfOld()
         default: break
         }
     }
@@ -1118,7 +1150,7 @@ final class JourneyStore {
     private func refreshIfOld() {
         var decision = replanning
         decision.departures = []
-        guard decision.effect == "refresh", var back = kept else { return }
+        guard decision.effect == .refresh, var back = kept else { return }
         back.isQuiet = true
         plan(keepSelection: true, back: back, isAutomatic: true)
         isRefreshing = true
@@ -1137,7 +1169,7 @@ final class JourneyStore {
         await returned()
     }
     private var isHereNow: Bool { app.location.fixAge.map { $0 < 90 } ?? false }
-    private var replanning: PlanFlow.Replan {
+    private var replanning: PlanWire.Replan {
         let detail = app.paths.everywhere.contains { route in
             switch route { case .journeyDetail, .tracking: return true; default: return false }
         }
@@ -1145,10 +1177,17 @@ final class JourneyStore {
         let departures = journeys.compactMap { timelines[$0.id] }.map {
             $0.rides.first?.from.live(arrival: false) ?? Double($0.journey.dep)
         }
-        return PlanFlow.Replan(
-            wanted: shared != nil, failed: isFailed, retryable: canRetry, departures: showingNow ? departures : [],
-            now: now().timeIntervalSince1970, old: isOld, paged: isPaged,
-            visible: phase == .loaded && app.path.last == .journeys, aboard: onboardJourney != nil, joined: join != nil
+        return PlanWire.Replan(
+            aboard: onboardJourney != nil,
+            departures: showingNow ? departures : [],
+            failed: isFailed,
+            joined: join != nil,
+            now: now().timeIntervalSince1970,
+            old: isOld,
+            paged: isPaged,
+            retryable: canRetry,
+            visible: phase == .loaded && app.path.last == .journeys,
+            wanted: shared != nil
         )
     }
 
@@ -1273,12 +1312,19 @@ final class JourneyStore {
     /// again as live files and the walking map become available.
     private func askWithMap() {
         guard let r = result, let j = selected, case .journeyDetail? = app.path.last, var back = kept else { return }
-        let decision = PlanFlow.Replan(
-            map: true, realtime: r.isRealtime, wanted: r.wanted != nil,
-            approximate: j.parts.contains { $0.walk?.approximate == true }, selected: j.id, shared: r.shared?.id,
-            blocked: !isOnline, following: isFollowed(j), aboard: onboardJourney != nil, joined: join != nil
+        let decision = PlanWire.Replan(
+            aboard: onboardJourney != nil,
+            approximate: j.parts.contains { $0.walk?.approximate == true },
+            blocked: !isOnline,
+            following: isFollowed(j),
+            joined: join != nil,
+            map: true,
+            realtime: r.isRealtime,
+            selected: j.id,
+            shared: r.shared?.id,
+            wanted: r.wanted != nil
         )
-        guard decision.effect == "replaceLive" else { return }
+        guard decision.effect == .replaceLive else { return }
         (back.isQuiet, back.requiresLivePlan) = (true, true)
         plan(keepSelection: true, back: back, isAutomatic: true)
     }

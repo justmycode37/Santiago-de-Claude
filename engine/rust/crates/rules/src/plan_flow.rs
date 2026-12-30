@@ -3,9 +3,12 @@
 mod intent;
 mod recovery;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+#[cfg(any(test, feature = "bindings"))]
+use serde_json::json;
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 enum Phase {
@@ -19,6 +22,7 @@ enum Phase {
     Failed,
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct State {
@@ -29,6 +33,7 @@ struct State {
     later: bool,
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum Event {
@@ -49,10 +54,12 @@ enum Event {
     Refresh,
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Question {
     state: Option<State>,
+    #[cfg_attr(feature = "bindings", schemars(skip))]
     action: Option<Box<intent::Action>>,
     event: Event,
     #[serde(default)]
@@ -77,40 +84,89 @@ impl State {
     }
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+enum Effect {
+    Ignore,
+    PlanLocal,
+    Publish,
+    Retain,
+    Fail,
+    Clear,
+    Restrict,
+    RefreshLocal,
+    Current,
+    Coverage,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Reply {
+    state: State,
+    accepted: bool,
+    remote: bool,
+    effect: Effect,
+    cancel: Option<u32>,
+    rows: Option<Reconciled>,
+    /// Drop the previous work handle after aborting it, or after it has settled.
+    release: bool,
+}
+
 impl Question {
-    pub fn answer(mut self) -> Value {
-        if matches!(self.event, Event::Decide) {
-            return self.action.map_or(Value::Null, |action| action.effect());
+    pub fn answer(self) -> Value {
+        match self.event {
+            Event::Decide => crate::json(self.action.map(|action| action.effect())),
+            Event::Reconcile => crate::json(self.results.as_deref().map(Results::reconcile)),
+            _ => crate::json(self.transition()),
         }
-        if matches!(self.event, Event::Reconcile) {
-            return self.results.as_deref().map_or(Value::Null, Results::reconcile);
-        }
+    }
+
+    fn transition(mut self) -> Option<Reply> {
         let mut s = self.state.unwrap_or_default();
         let before = s;
         // Completion and publication are one transition. A coverage lookup
         // leaves the ticket outstanding and must come back through this gate.
-        let mut rows = Value::Null;
+        let mut rows = None;
         if matches!(self.event, Event::Complete) {
             if self.id != Some(s.id) || !s.pending() {
-                return json!({"state":s,"accepted":false,"remote":false,"effect":"ignore"});
+                return Some(Reply {
+                    state: s,
+                    accepted: false,
+                    remote: false,
+                    effect: Effect::Ignore,
+                    cancel: None,
+                    rows: None,
+                    release: false,
+                });
             }
-            let Some(mut result) = self.results.take() else { return Value::Null };
+            let mut result = self.results.take()?;
             result.direction = match s.phase {
                 Phase::Earlier => Some(Direction::Earlier),
                 Phase::Later => Some(Direction::Later),
                 _ => None,
             };
-            rows = result.reconcile();
-            if result.lookup_coverage && rows["checkBoundary"] == true {
-                return json!({"state":s,"accepted":true,"remote":false,"effect":"coverage"});
+            let reconciled = result.reconcile();
+            if result.lookup_coverage && reconciled.check_boundary {
+                return Some(Reply {
+                    state: s,
+                    accepted: true,
+                    remote: false,
+                    effect: Effect::Coverage,
+                    cancel: None,
+                    rows: None,
+                    release: false,
+                });
             }
-            self.earlier = rows["cursors"]["earlier"].is_string();
-            self.later = rows["cursors"]["later"].is_string();
-            self.event = if rows["usable"] == true && (result.direction.is_some() || rows["best"].is_string()) {
+            self.earlier = reconciled.cursors.earlier.is_some();
+            self.later = reconciled.cursors.later.is_some();
+            self.event = if reconciled.usable && (result.direction.is_some() || reconciled.best.is_some()) {
                 Event::Success
             } else {
                 Event::Failure
             };
+            rows = Some(reconciled);
         }
         let accepted = self.reduce(&mut s);
         let remote = accepted
@@ -127,19 +183,19 @@ impl Question {
                     | Event::Refresh
             );
         let effect = match self.event {
-            _ if !accepted => "ignore",
-            Event::Begin | Event::Start | Event::Retry | Event::Earlier | Event::Later => "planLocal",
-            Event::Restore | Event::Success => "publish",
-            Event::Failure if s.phase == Phase::Ready => "retain",
-            Event::Failure => "fail",
-            Event::Cancel => "clear",
-            Event::Revoke => "restrict",
-            Event::Refresh => "refreshLocal",
-            _ => "current",
+            _ if !accepted => Effect::Ignore,
+            Event::Begin | Event::Start | Event::Retry | Event::Earlier | Event::Later => Effect::PlanLocal,
+            Event::Restore | Event::Success => Effect::Publish,
+            Event::Failure if s.phase == Phase::Ready => Effect::Retain,
+            Event::Failure => Effect::Fail,
+            Event::Cancel => Effect::Clear,
+            Event::Revoke => Effect::Restrict,
+            Event::Refresh => Effect::RefreshLocal,
+            _ => Effect::Current,
         };
-        let cancel = accepted && before.pending() && s.id != before.id;
-        json!({"state": if accepted { s } else { before }, "accepted":accepted, "remote":remote,
-               "effect":effect, "cancel":cancel.then_some(before.id), "rows":rows})
+        let cancel = (accepted && before.pending() && s.id != before.id).then_some(before.id);
+        let release = cancel.is_some() || matches!(effect, Effect::Publish | Effect::Fail | Effect::Retain);
+        Some(Reply { state: if accepted { s } else { before }, accepted, remote, effect, cancel, rows, release })
     }
 
     fn reduce(&self, s: &mut State) -> bool {
@@ -212,6 +268,7 @@ impl Question {
     }
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Row {
@@ -239,6 +296,7 @@ impl Row {
     }
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 enum Direction {
@@ -246,13 +304,15 @@ enum Direction {
     Later,
 }
 
-#[derive(Default, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 struct Cursors {
     earlier: Option<String>,
     later: Option<String>,
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 struct Results {
@@ -280,8 +340,28 @@ struct Results {
     valid_to: Option<String>,
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Reconciled {
+    cursors: Cursors,
+    use_incoming_choice: bool,
+    usable: bool,
+    list: Vec<String>,
+    walk: Option<String>,
+    best: Option<String>,
+    shared: Option<String>,
+    kept: Option<String>,
+    selected: Option<String>,
+    aliases: BTreeMap<String, String>,
+    moved: BTreeMap<String, String>,
+    added: usize,
+    check_boundary: bool,
+    boundary: Option<String>,
+}
+
 impl Results {
-    fn reconcile(&self) -> Value {
+    fn reconcile(&self) -> Reconciled {
         let page = self.direction.is_some();
         let old = || self.previous.iter().filter(|r| !r.walk);
         let walk = if page { &self.previous } else { &self.incoming }.iter().find(|r| r.walk);
@@ -357,20 +437,20 @@ impl Results {
         for row in &self.previous {
             if let Some(next) = visible().find(|j| j.same(row)) {
                 if next.id != row.id {
-                    moved.insert(&row.id, &next.id);
+                    moved.insert(row.id.clone(), next.id.clone());
                 }
             }
         }
         if let (Some(row), Some(found)) = (selected, wanted) {
             if !page && row.id != found.id {
-                moved.insert(&row.id, &found.id);
+                moved.insert(row.id.clone(), found.id.clone());
             }
         }
         let mut aliases = moved.clone();
         for (id, was) in &self.aliases {
-            let target = moved.get(was).copied().unwrap_or(was);
+            let target = moved.get(was).unwrap_or(was);
             if id != target && visible().any(|j| j.id == *target) && !visible().any(|j| j.id == *id) {
-                aliases.insert(id, target);
+                aliases.insert(id.clone(), target.clone());
             }
         }
         let added = list.iter().filter(|j| !old().any(|r| j.same(r))).count();
@@ -396,28 +476,71 @@ impl Results {
                 &self.cursors
             };
             let value = if direction == Direction::Earlier { &source.earlier } else { &source.later };
-            value.as_deref().filter(|s| !s.is_empty())
+            value.as_ref().filter(|s| !s.is_empty()).cloned()
         };
-        json!({
-            "cursors":{"earlier":resolve(Direction::Earlier),"later":resolve(Direction::Later)},
-            "useIncomingChoice": self.offers.is_some(),
+        Reconciled {
+            cursors: Cursors { earlier: resolve(Direction::Earlier), later: resolve(Direction::Later) },
+            use_incoming_choice: self.offers.is_some(),
             // A map refresh cannot replace a visible itinerary with guessed walks or a different trip.
-            "usable": !self.require_live || (self.realtime && shared.is_some()),
-            "list": list.iter().map(|j| &j.id).collect::<Vec<_>>(),
-            "walk": walk.map(|j| &j.id),
-            "best": best.map(|j| &j.id),
-            "shared": shared.map(|j| &j.id),
-            "kept": kept.map(|j| &j.id),
-            "selected": kept.or(preferred).map(|j| &j.id),
-            "aliases": aliases, "moved": moved, "added": added,
-            "checkBoundary": check_boundary, "boundary": boundary,
-        })
+            usable: !self.require_live || (self.realtime && shared.is_some()),
+            list: list.iter().map(|j| j.id.clone()).collect(),
+            walk: walk.map(|j| j.id.clone()),
+            best: best.map(|j| j.id.clone()),
+            shared: shared.map(|j| j.id.clone()),
+            kept: kept.map(|j| j.id.clone()),
+            selected: kept.or(preferred).map(|j| j.id.clone()),
+            aliases,
+            moved,
+            added,
+            check_boundary,
+            boundary: boundary.cloned(),
+        }
     }
+}
+
+#[cfg(feature = "bindings")]
+pub(super) fn schema() -> Value {
+    use schemars::schema_for;
+    json!({
+        "input": schema_for!(Question),
+        "output": schema_for!(Reply),
+        "reconciled": schema_for!(Reconciled),
+        "intent": schema_for!(intent::Action),
+        "actions": {
+            "prepare": schema_for!(Option<intent::Prepared>),
+            "launch": schema_for!(intent::Start),
+            "outcome": schema_for!(intent::OutcomeDecision),
+            "page": schema_for!(Option<intent::PageRequest>),
+            "choose": schema_for!(intent::Chosen),
+            "review": schema_for!(intent::ReviewDecision),
+            "replan": schema_for!(intent::ReplanDecision),
+            "restore": schema_for!(intent::Restored),
+            "record": schema_for!(Option<i32>),
+            "open": schema_for!(intent::Opened),
+            "context": schema_for!(recovery::ResolvedContext),
+            "recover": schema_for!(recovery::Recovered),
+        },
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "bindings")]
+    #[test]
+    fn every_intent_has_a_reply_schema() {
+        let contract = schema();
+        let actions = contract["actions"].as_object().unwrap();
+        let variants = contract["intent"]["oneOf"].as_array().unwrap();
+        assert_eq!(variants.len(), actions.len());
+        for variant in variants {
+            let name = variant["required"][0].as_str().unwrap();
+            assert!(actions.contains_key(name), "missing reply for {name}");
+        }
+        assert!(contract["input"]["properties"].get("action").is_none());
+        assert_eq!(contract["output"]["properties"]["release"]["type"], "boolean");
+    }
 
     struct Trace(Value);
 
@@ -695,10 +818,12 @@ mod planner_tests {
     fn settle_claims_the_page_direction_and_coverage_never_owns_a_second_ticket() {
         let start = run(json!({"event":"begin","allowed":true}));
         assert_eq!(start["effect"], "planLocal");
+        assert_eq!(start["release"], false);
         let first = run(json!({"event":"complete","state":start["state"],"id":1,"results":{
             "incoming":[{"id":"x","dep":20}], "best":"x","cursors":{"earlier":"a","later":"b"}
         }}));
         assert_eq!(first["effect"], "publish");
+        assert_eq!(first["release"], true);
         let page = run(json!({"event":"earlier","state":first["state"]}));
         let mut finish = json!({"event":"complete","state":page["state"],"id":2,"results":{
             "previous":[{"id":"x","dep":20,"day":"2027-01-03"}], "previousBest":"x",
@@ -707,6 +832,7 @@ mod planner_tests {
         }});
         let deferred = run(finish.clone());
         assert_eq!(deferred["effect"], "coverage");
+        assert_eq!(deferred["release"], false);
         assert_eq!(deferred["state"], page["state"]);
         finish["results"]["lookupCoverage"] = json!(false);
         finish["results"]["validFrom"] = json!("2027-01-03");
@@ -715,13 +841,17 @@ mod planner_tests {
         assert_eq!(done["state"]["earlier"], false);
         let retry = run(json!({"event":"begin","state":deferred["state"],"allowed":true,"retry":true}));
         assert_eq!(retry["cancel"], 2);
+        assert_eq!(retry["release"], true);
         assert_eq!(retry["remote"], false);
         finish["state"] = retry["state"].clone();
-        assert_eq!(run(finish)["effect"], "ignore");
+        let ignored = run(finish);
+        assert_eq!(ignored["effect"], "ignore");
+        assert_eq!(ignored["release"], false);
         let stale = run(json!({"event":"complete","state":retry["state"],"id":3,"results":{
             "incoming":[{"id":"x","dep":30}],"best":"x","requireLive":true,"wanted":"x"
         }}));
         assert_eq!(stale["effect"], "retain");
+        assert_eq!(stale["release"], true);
         assert_eq!(stale["state"]["earlier"], true);
         assert_eq!(stale["state"]["later"], true);
     }
@@ -782,6 +912,18 @@ mod planner_tests {
     }
 
     #[test]
+    fn recovery_reasons_keep_their_wire_case_and_precedence() {
+        let mut current = json!({"dep":100,"arr":200,"leftOut":true,"cancelled":true,"missed":true});
+        for (key, expected) in [("cancelled", "CANCELLED"), ("missed", "MISSED"), ("leftOut", "LEFT_OUT")] {
+            let reply = decide(json!({"recover":{"current":current,"now":120}}));
+            assert_eq!(reply["reason"], expected);
+            current[key] = json!(false);
+        }
+        assert_eq!(decide(json!({"recover":{"current":current,"now":320}}))["reason"], "NONE");
+        assert_eq!(decide(json!({"recover":{"current":current,"now":321}}))["reason"], "ENDED");
+    }
+
+    #[test]
     fn alternatives_respect_outdoor_preference_and_departure_grace_for_walks() {
         let mut input = json!({"current":{"dep":100,"arr":610,"cancelled":true},"now":100,
         "maxWalkMin":20,"alternatives":[
@@ -817,6 +959,7 @@ mod planner_tests {
         assert_eq!(next["state"]["later"], false);
         let empty = run(json!({"event":"complete","state":next["state"],"id":2,"results":{}}));
         assert_eq!(empty["effect"], "fail");
+        assert_eq!(empty["release"], true);
     }
 
     #[test]

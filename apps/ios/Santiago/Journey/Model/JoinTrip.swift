@@ -77,29 +77,11 @@ nonisolated struct JoinPlanner: Sendable {
 
     // MARK: As they run now
 
-    private struct Together: Encodable, Sendable {
-        let dep, at, until, transfers, walkM: UInt32
-        let checked, runs: Bool
-    }
-    private struct Solo: Encodable {
-        let dep: UInt32
-        let ride, checked, runs: Bool
-    }
-    private struct Rank: Encodable {
-        let now: Double
-        let ways: [Together]
-        let alone: [Solo]
-    }
-    private struct Row: Decodable {
-        let way, solo: Int?
-        let offered: Bool
-        let togetherS, extraS: Double
-    }
-    private typealias Running = (way: Found, journey: Journey, times: Together)
+    private typealias Running = (way: Found, journey: Journey, times: JoinWire.Way)
 
     /// Refresh every way before asking which ones to offer. Without a live answer the parts still have their own times.
     private func running(_ asker: JoinAsker, _ found: [Found], at now: Date) async -> [Running] {
-        let batches: [[Int]] = Rules.ask(.join, ["batches": found.map { $0.api.legs.count }]) ?? []
+        let batches = JoinWire.batches(.init(legs: found.map { $0.api.legs.count })) ?? []
         return await withTaskGroup(of: (Int, [Running]).self) { group in
             for (n, indices) in batches.enumerated() {
                 group.addTask {
@@ -115,15 +97,15 @@ nonisolated struct JoinPlanner: Sendable {
                                let k = r.seqIndex[n][way.meet.seq] { way.meet = r.stops[k] }
                         }
                         let api = t.journey.api
-                        let times = Together(
-                            dep: api.hasSaid ? api.said.leave : api.dep,
+                        let times = JoinWire.Way(
                             at: Self.secs(way.meet),
-                            until: end.expectedArr ?? end.expectedDep ?? 0,
-                            transfers: api.transfers,
-                            walkM: api.walkM,
                             checked: answer
                                 .map { $0.realtime && $0.said.indices.contains(i) && $0.said[i].leave > 0 } ?? false,
-                            runs: t.journey.canBeMade
+                            dep: Int(api.hasSaid ? api.said.leave : api.dep),
+                            runs: t.journey.canBeMade,
+                            transfers: api.transfers,
+                            until: end.expectedArr ?? end.expectedDep ?? 0,
+                            walkM: api.walkM
                         )
                         return (way, t.journey, times)
                     })
@@ -148,25 +130,6 @@ nonisolated struct JoinPlanner: Sendable {
         await asker
             .get { try await JourneyPlanner(plan: plan).ask(ask)?.answer.journeys.filter(JourneyPlanning.isWhole) ?? []
             }
-    }
-
-    private struct Stop: Decodable, Sendable {
-        let ride, call: Int
-        let own, walk: Bool
-        let by: UInt32
-    }
-    private struct Access: Encodable {
-        let by: UInt32
-        let walkS: Int32
-        let maxWalkMin: Float
-    }
-    private struct Feeder: Encodable {
-        let dep, transfers: UInt32
-        let rides: [[String: Bool]]
-    }
-    private struct Change: Decodable {
-        let fits: Bool
-        let by: UInt32
     }
 
     private struct Way {
@@ -208,7 +171,7 @@ nonisolated struct JoinPlanner: Sendable {
         _ asker: JoinAsker,
         from: CLLocationCoordinate2D,
         to c: Kante_V1_StopCall,
-        stop: Stop,
+        stop: JoinWire.Stop,
         options: Kante_V1_PlanOptions
     ) async -> Way? {
         func walkTo(_ a: CLLocationCoordinate2D, quay: String? = nil) async -> Kante_V1_Walk? {
@@ -222,12 +185,10 @@ nonisolated struct JoinPlanner: Sendable {
             let ask = r
             return await asker.get { try await walk(ask) }
         }
-        if stop.walk, let w = await walkTo(from) {
-            let access = Access(by: stop.by, walkS: w.durationS, maxWalkMin: options.maxWalkMin)
-            let start: [String: UInt32]? = Rules.ask(.join, ["access": access])
-            if let dep = start?["dep"] {
-                return Way(legs: [Self.leg(w, .access, dep: dep)], walkM: w.distanceM, alerts: [])
-            }
+        if stop.walk, let w = await walkTo(from), let walkS = UInt32(exactly: w.durationS),
+           let dep = JoinWire.access(.init(by: stop.by, maxWalkMin: Double(options.maxWalkMin), walkS: walkS))?.dep
+        {
+            return Way(legs: [Self.leg(w, .access, dep: dep)], walkM: w.distanceM, alerts: [])
         }
         var by = stop.by
         for _ in 0 ..< 2 {
@@ -241,12 +202,11 @@ nonisolated struct JoinPlanner: Sendable {
             )
             guard let list = await journeys(asker, ask) else { return nil }
             let choices = list.map { j in
-                Feeder(dep: j.dep, transfers: j.transfers, rides: j.legs.compactMap { leg in
-                    leg.rideLeg.map { ["cancelled": $0.cancelled] }
-                })
+                JoinWire.Feeder(dep: j.dep, rides: j.legs.compactMap { leg in
+                    leg.rideLeg.map { JoinWire.Leg(cancelled: $0.cancelled) }
+                }, transfers: j.transfers)
             }
-            let choice: [String: Int]? = Rules.ask(.join, ["best": choices])
-            guard let index = choice?["index"] else { return nil }
+            guard let index = JoinWire.best(.init(ways: choices))?.index else { return nil }
             let best = list[index]
             guard let end = best.legs.lastIndex(where: { $0.rideLeg != nil }),
                   let last = best.legs[end].rideLeg else { return nil }
@@ -259,8 +219,8 @@ nonisolated struct JoinPlanner: Sendable {
             ) }
             guard let w = await walkTo(last.to.quay.pos.coordinate, quay: last.to.quay.id) else { return nil }
             let arr = last.to.expectedArr ?? last.to.expectedDep ?? 0
-            let change = ["by": stop.by, "arr": arr, "walkS": UInt32(clamping: w.durationS)]
-            guard let next: Change = Rules.ask(.join, ["change": change]) else { return nil }
+            let change = JoinWire.Change(arr: arr, by: stop.by, walkS: UInt32(clamping: w.durationS))
+            guard let next = JoinWire.change(change) else { return nil }
             if next.fits {
                 return Way(
                     legs: kept + [Self.leg(w, .transfer, dep: arr)],
@@ -281,27 +241,6 @@ nonisolated struct JoinPlanner: Sendable {
         options: Kante_V1_PlanOptions,
         now: Double
     ) async -> [Found] {
-        struct Call: Encodable {
-            let seq: UInt32
-            let dep: UInt32?
-            let skipped: Bool
-            let metres: Double?
-        }
-        struct Ride: Encodable {
-            let from, to: UInt32
-            let stay: Bool
-            let calls: [Call]
-        }
-        struct Calls: Encodable {
-            let now: Double
-            let marginS: Int32
-            let rides: [Ride]
-        }
-        struct Keep: Encodable {
-            let now: Double
-            let dep, at, until: UInt32
-            let theirs, mine: [String]
-        }
         let rides = friend.legs.indices.compactMap { i in friend.legs[i].rideLeg.map { (i, $0) } }
         guard let end = rides.last?.1.to else { return [] }
         let trips = await withTaskGroup(of: (Int, Kante_V1_Trip).self) { group in
@@ -315,14 +254,23 @@ nonisolated struct JoinPlanner: Sendable {
             for await x in group { out.append(x) }
             return out.sorted { $0.0 < $1.0 }.map(\.1)
         }
-        let calls = Calls(now: now, marginS: options.transferMarginS, rides: zip(rides, trips).map { pair, trip in
-            let r = pair.1
-            return Ride(from: r.from.seq, to: r.to.seq, stay: r.stayOnBoard, calls: trip.calls.map { c in
-                Call(seq: c.seq, dep: c.expectedDep, skipped: c.skipped,
-                     metres: c.quay.hasPos ? GuidanceMath.distance(from, c.quay.pos.coordinate) : nil)
-            })
-        })
-        let stops: [Stop] = Rules.ask(.join, ["calls": calls]) ?? []
+        let calls = JoinWire.Calls(
+            marginS: Int(options.transferMarginS),
+            now: now,
+            rides: zip(rides, trips).map { pair, trip in
+                let r = pair.1
+                let calls = trip.calls.map { c in
+                    JoinWire.Call(
+                        dep: c.expectedDep,
+                        metres: c.quay.hasPos ? GuidanceMath.distance(from, c.quay.pos.coordinate) : nil,
+                        seq: c.seq,
+                        skipped: c.skipped
+                    )
+                }
+                return JoinWire.Ride(calls: calls, from: r.from.seq, stay: r.stayOnBoard, to: r.to.seq)
+            }
+        )
+        let stops = JoinWire.calls(calls) ?? []
         let theirs = rides.map(\.1.tripID)
         return await withTaskGroup(of: (Int, Found?).self) { group in
             for (n, stop) in stops.enumerated() {
@@ -332,15 +280,15 @@ nonisolated struct JoinPlanner: Sendable {
                           let first = way.legs.first else { return (n, nil) }
                     let dep = first.rideLeg?.from.dep ?? first.walkLeg?.dep ?? 0
                     let meet = stop.own ? call : r.from
-                    let keep = Keep(
-                        now: now,
-                        dep: dep,
+                    let keep = JoinWire.Keep(
                         at: Self.secs(meet),
-                        until: end.expectedArr ?? end.expectedDep ?? 0,
+                        dep: dep,
+                        mine: way.legs.compactMap { $0.rideLeg?.tripID },
+                        now: now,
                         theirs: theirs,
-                        mine: way.legs.compactMap { $0.rideLeg?.tripID }
+                        until: end.expectedArr ?? end.expectedDep ?? 0
                     )
-                    guard Rules.ask(.join, ["keep": keep], as: Bool.self) == true else { return (n, nil) }
+                    guard JoinWire.keep(keep) == true else { return (n, nil) }
                     var ride = JourneyPlanning.ride(r, of: trip, from: call.seq)
                     (ride.stayOnBoard, ride.onboard, ride.otherWays) = (false, false, [])
                     ride.cancelled = ride.cancelled || trip.cancelled
@@ -398,15 +346,15 @@ nonisolated struct JoinPlanner: Sendable {
         if found.isEmpty, answer == nil, let lost = await asker.lost { throw lost }
         let ways = await running(asker, found, at: Date(timeIntervalSince1970: now))
         let solos = answer ?? []
-        let rank = Rank(now: now, ways: ways.map(\.times), alone: solos.map { j in
-            Solo(
+        let aloneRows = solos.map { j in
+            JoinWire.Solo(
+                checked: j.hasSaid,
                 dep: j.dep,
                 ride: j.legs.contains { $0.rideLeg != nil },
-                checked: j.hasSaid,
                 runs: Journey(j).canBeMade
             )
-        })
-        let rows: [Row] = Rules.ask(.join, ["rank": rank]) ?? []
+        }
+        let rows = JoinWire.rank(.init(alone: aloneRows, now: now, ways: ways.map(\.times))) ?? []
         var list: [Journey] = [], meetings: [String: Meeting] = [:]
         for row in rows {
             if let i = row.solo { list.append(Journey(solos[i])) }
@@ -421,8 +369,8 @@ nonisolated struct JoinPlanner: Sendable {
                 mineStart: Double(j.dep),
                 mineEnd: Double(j.timetabledArrival),
                 theirsStart: Double(friend.dep),
-                togetherS: row.togetherS,
-                extraS: row.extraS,
+                togetherS: Double(row.togetherS),
+                extraS: Double(row.extraS),
                 offered: row.offered,
                 isChecked: times.checked
             )

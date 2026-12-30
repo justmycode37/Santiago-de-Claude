@@ -1,12 +1,11 @@
 package app.omniroute.santiago.journeys
 
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.kante.JoinWire
 import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.NOT_READY
 import app.omniroute.santiago.kante.PATHS_NOT_READY
-import app.omniroute.santiago.kante.RuleName
-import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.asOriginRef
 import app.omniroute.santiago.kante.asRef
 import app.omniroute.santiago.kante.askWithin
@@ -25,15 +24,8 @@ import kante.v1.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import org.json.JSONArray
-import org.json.JSONObject
 
-private fun rule(name: String, value: Any) =
-    Rules.ask(RuleName.JOIN, JSONObject().put(name, value)) ?: throw IOException("Join rules unavailable")
-
-private fun fields(vararg values: Pair<String, Any?>) = JSONObject().apply { for ((k, v) in values) put(k, v) }
-
-private fun JSONArray.indices() = 0 until length()
+private fun <T : Any> T?.requiredForJoin(): T = this ?: throw IOException("Join rules unavailable")
 
 private suspend fun <T, R> Iterable<T>.inParallel(block: suspend (T) -> R): List<R> = coroutineScope {
     map { async { block(it) } }.awaitAll()
@@ -85,8 +77,8 @@ internal class JoinPlanner(
         }
     }
 
-    private suspend fun wayTo(query: PlanRequest, call: StopCall, target: JSONObject): Journey? {
-        val by = target.getInt("by")
+    private suspend fun wayTo(query: PlanRequest, call: StopCall, target: JoinWire.Stop): Journey? {
+        val by = target.by
         val quay = call.quay
         suspend fun walk(from: PlaceRef): Walk? {
             val q =
@@ -98,13 +90,17 @@ internal class JoinPlanner(
                     .build()
             return request("CachedWalk", q, Walk.parser())
         }
-        if (target.getBoolean("walk")) {
+        if (target.walk) {
             val path = walk(query.from)
             if (path != null) {
-                val input = fields("by" to by, "walkS" to path.durationS, "maxWalkMin" to query.options.maxWalkMin)
-                val access = rule("access", input) as JSONObject
-                if (access.has("dep")) {
-                    val start = access.getInt("dep")
+                val access =
+                    JoinWire.Access(
+                        by = by,
+                        walkS = path.durationS.toLong(),
+                        maxWalkMin = query.options.maxWalkMin.toDouble(),
+                    )
+                JoinWire.access(access).requiredForJoin().dep?.let { dep ->
+                    val start = dep.toInt()
                     return Journey.newBuilder()
                         .setDep(start)
                         .addLegs(path.joinLeg(WalkKind.WALK_KIND_ACCESS, start))
@@ -115,20 +111,26 @@ internal class JoinPlanner(
         val q = query.toBuilder().setTo(PlaceRef.newBuilder().setId(quay.stationId).setPos(quay.pos))
         var deadline = by
         repeat(2) {
-            val ways = plan(q.setTime(deadline).build())?.journeysList ?: return null
+            val ways = plan(q.setTime(deadline.toInt()).build())?.journeysList ?: return null
             val input = ways.map { way ->
-                val rides = way.legsList.filter { it.hasRide() }.map { fields("cancelled" to it.ride.cancelled) }
-                fields("dep" to way.dep, "transfers" to way.transfers, "rides" to JSONArray(rides))
+                JoinWire.Feeder(
+                    dep = way.dep.toLong(),
+                    transfers = way.transfers.toLong(),
+                    rides = way.legsList.filter { it.hasRide() }.map { JoinWire.Leg(cancelled = it.ride.cancelled) },
+                )
             }
-            val best = ways.getOrNull((rule("best", JSONArray(input)) as JSONObject).optInt("index", -1)) ?: return null
+            val selection = JoinWire.best(JoinWire.Best(ways = input)).requiredForJoin()
+            val best = ways[selection.index ?: return null]
             val last = best.legsList.indexOfLast { it.hasRide() }
             val end = best.getLegs(last).ride.to
             if (quay.id.isNotBlank() && end.quay.id == quay.id) return best.feeder(last, null)
             val arr = end.arrival ?: end.departure ?: return null
             val path = walk(PlaceRef.newBuilder().setPos(end.quay.pos).setQuay(end.quay.id).build()) ?: return null
-            val change = rule("change", fields("by" to by, "arr" to arr, "walkS" to path.durationS)) as JSONObject
-            if (change.getBoolean("fits")) return best.feeder(last, path.joinLeg(WalkKind.WALK_KIND_TRANSFER, arr))
-            deadline = change.getInt("by")
+            val change =
+                JoinWire.change(JoinWire.Change(by = by, arr = arr.toLong(), walkS = path.durationS.toLong()))
+                    .requiredForJoin()
+            if (change.fits) return best.feeder(last, path.joinLeg(WalkKind.WALK_KIND_TRANSFER, arr))
+            deadline = change.by
         }
         return null
     }
@@ -142,48 +144,43 @@ internal class JoinPlanner(
         val input = rides.mapIndexed { index, ride ->
             val calls =
                 trips[index]?.callsList.orEmpty().map { c ->
-                    fields(
-                        "seq" to c.seq,
-                        "dep" to c.dep.takeIf { c.hasDep() },
-                        "skipped" to c.skipped,
-                        "metres" to if (c.quay.hasPos()) metres(query.from.pos, c.quay.pos) else null,
+                    JoinWire.Call(
+                        seq = c.seq.toLong(),
+                        dep = c.dep.toLong().takeIf { c.hasDep() },
+                        skipped = c.skipped,
+                        metres = if (c.quay.hasPos()) metres(query.from.pos, c.quay.pos) else null,
                     )
                 }
-            fields(
-                "from" to ride.from.seq,
-                "to" to ride.to.seq,
-                "stay" to ride.stayOnBoard,
-                "calls" to JSONArray(calls),
+            JoinWire.Ride(
+                from = ride.from.seq.toLong(),
+                to = ride.to.seq.toLong(),
+                stay = ride.stayOnBoard,
+                calls = calls,
             )
         }
         val calls =
-            rule(
-                "calls",
-                fields("now" to now(), "marginS" to query.options.transferMarginS, "rides" to JSONArray(input)),
-            )
-                as JSONArray
-        val theirs = JSONArray(rides.map { it.tripId })
-        val until = friend.lastRideTime()
+            JoinWire.calls(JoinWire.Calls(now = now(), marginS = query.options.transferMarginS, rides = input))
+                .requiredForJoin()
+        val theirs = rides.map { it.tripId }
+        val until = friend.lastRideTime().toLong()
         return calls
-            .indices()
-            .inParallel { i ->
-                val target = calls.getJSONObject(i)
-                val r = target.getInt("ride")
-                val trip = trips[r] ?: return@inParallel null
-                val index = target.getInt("call")
+            .inParallel { target ->
+                val r = target.ride
+                val trip = requireNotNull(trips[r])
+                val index = target.call
                 val call = trip.getCalls(index)
                 val feeder = wayTo(query, call, target) ?: return@inParallel null
-                val meet = if (target.getBoolean("own")) call else rides[r].from
+                val meet = if (target.own) call else rides[r].from
                 val keep =
-                    fields(
-                        "now" to now(),
-                        "dep" to feeder.dep,
-                        "at" to (meet.departure ?: meet.arrival ?: return@inParallel null),
-                        "until" to until,
-                        "theirs" to theirs,
-                        "mine" to JSONArray(feeder.legsList.filter { it.hasRide() }.map { it.ride.tripId }),
+                    JoinWire.Keep(
+                        now = now(),
+                        dep = feeder.dep.toLong(),
+                        at = (meet.departure ?: meet.arrival ?: return@inParallel null).toLong(),
+                        until = until,
+                        theirs = theirs,
+                        mine = feeder.legsList.filter { it.hasRide() }.map { it.ride.tripId },
                     )
-                if (rule("keep", keep) != true) return@inParallel null
+                if (!JoinWire.keep(keep).requiredForJoin()) return@inParallel null
                 val journey = joinedJourney(friend, indices[r], trip, index, feeder) ?: return@inParallel null
                 Found(journey, JoinCall(rides[r].key, meet.seq))
             }
@@ -191,12 +188,11 @@ internal class JoinPlanner(
     }
 
     private suspend fun refresh(found: List<Found>, options: PlanOptions): List<JoinOption> {
-        val batches = rule("batches", JSONArray(found.map { it.journey.legsCount })) as JSONArray
+        val input = JoinWire.Batches(legs = found.map { it.journey.legsCount })
+        val batches = JoinWire.batches(input).requiredForJoin()
         return batches
-            .indices()
-            .inParallel { i ->
-                val batch = batches.getJSONArray(i)
-                val ways = batch.indices().map { found[batch.getInt(it)] }
+            .inParallel { batch ->
+                val ways = batch.map { found[it] }
                 val q = RefreshRequest.newBuilder().addAllJourneys(ways.map { it.journey.asHeld(emptyMap()) }).build()
                 val answer = request("CachedRefresh", q, RefreshResponse.parser())?.takeIf { it.realtime }
                 val trips =
@@ -216,39 +212,35 @@ internal class JoinPlanner(
     }
 
     private fun rank(ways: List<JoinOption>, alone: List<JoinOption>): List<JoinOption> {
-        fun facts(row: JoinOption) =
-            fields(
-                "dep" to row.journey.dep,
-                "ride" to row.journey.legsList.any { it.hasRide() },
-                "checked" to row.checked,
-                "runs" to row.runs,
-            )
         val together = ways.map { row ->
             val meeting = requireNotNull(row.meeting)
-            facts(row)
-                .put("at", meeting.at)
-                .put("until", meeting.until)
-                .put("transfers", row.journey.transfers)
-                .put("walkM", row.journey.walkM)
-        }
-        val rows =
-            rule(
-                "rank",
-                fields("now" to now(), "ways" to JSONArray(together), "alone" to JSONArray(alone.map(::facts))),
+            JoinWire.Way(
+                dep = row.journey.dep.toLong(),
+                at = meeting.at.toLong(),
+                until = meeting.until.toLong(),
+                transfers = row.journey.transfers.toLong(),
+                walkM = row.journey.walkM.toLong(),
+                checked = row.checked,
+                runs = row.runs,
             )
-                as JSONArray
-        return rows.indices().map { index ->
-            val row = rows.getJSONObject(index)
-            if (row.has("solo")) alone[row.getInt("solo")]
-            else {
-                val way = ways[row.getInt("way")]
-                way.copy(
-                    meeting =
-                        requireNotNull(way.meeting)
-                            .copy(togetherS = row.getInt("togetherS"), extraS = row.getInt("extraS")),
-                    offered = row.getBoolean("offered"),
-                )
+        }
+        val solo = alone.map { row ->
+            JoinWire.Solo(
+                dep = row.journey.dep.toLong(),
+                ride = row.journey.legsList.any { it.hasRide() },
+                checked = row.checked,
+                runs = row.runs,
+            )
+        }
+        val rows = JoinWire.rank(JoinWire.Rank(now = now(), ways = together, alone = solo)).requiredForJoin()
+        return rows.map { row ->
+            row.solo?.let {
+                return@map alone[it]
             }
+            val way = ways[requireNotNull(row.way)]
+            val meeting =
+                requireNotNull(way.meeting).copy(togetherS = row.togetherS.toInt(), extraS = row.extraS.toInt())
+            way.copy(meeting = meeting, offered = row.offered)
         }
     }
 
@@ -276,7 +268,8 @@ internal class JoinPlanner(
             }
             val rows = rank(together, alone?.journeysList.orEmpty().map { JoinOption(it, checked = it.hasSaid()) })
             if (rows.isNotEmpty()) return@withContext rows
-            val fromNow = choosing(query.toBuilder().clearTime().setArriveBy(false).build(), lessOutside)
+            val fromNow =
+                choosing(query.toBuilder().clearTime().setArriveBy(false).build(), lessOutside) ?: throw notThere()
             val later = plan(fromNow) ?: throw notThere()
             (later.journeysList + listOfNotNull(later.walkOnly.takeIf { later.hasWalkOnly() }))
                 .map { JoinOption(it, checked = it.hasSaid()) }
