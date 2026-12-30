@@ -1228,8 +1228,6 @@ internal open class GlassRenderer(
         blocked = false
         idleFrames = 0
         replayCopy = 0
-        replayMarkersMoved = true
-        replayTouched = null
         backdropTrimmed = false
         invalidateBackdropCache()
     }

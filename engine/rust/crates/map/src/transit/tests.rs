@@ -672,3 +672,68 @@ fn a_pin_of_a_search_answers_a_finger_on_it() {
     touched(&mut t, &c, 4., Some(DVec2::new(10., 10.)));
     assert_eq!(t.held, None);
 }
+#[test]
+fn a_host_with_a_ground_of_its_own_lays_the_same_lines() {
+    let at = |m: f64| off(m, 0.);
+    let mut t = Transit::default();
+    let laid = |t: &Transit| serde_json::from_str::<Value>(&t.tell("laid").unwrap()).unwrap();
+    assert_eq!(laid(&t)["lines"], json!([]));
+    // A friend, then a train that is lit up too little by its yellow, 5 m from the platform; the walk has a guess at
+    // its start, a roof and an underpass, and ends 20 m from the next train.
+    let way: Vec<_> = (0..7).map(|i| at(1005. + 10. * f64::from(i))).collect();
+    let route = json!([
+        {"kind":"friend","path":[at(0.), at(500.)]},
+        {"kind":"ride","step":0,"path":[at(0.), at(400.), at(1000.)],"color":0xfdc300},
+        {"kind":"walk","step":1,"path":way,"approx_start":null,"approxStart":1,"covered":[[2, 3, false], [4, 5, true]],
+            "raised":[[1, 4]]},
+        {"kind":"ride","step":2,"path":[at(1085.), at(2000.)],"color":0x344d77},
+    ]);
+    update(&mut t, json!({ "route": route }));
+    let told = laid(&t);
+    let lines = told["lines"].as_array().unwrap();
+    let said: Vec<_> = lines
+        .iter()
+        .map(|l| {
+            let looks = l["looks"].as_array().unwrap().iter();
+            let looks: Vec<_> = looks.map(|k| (k["part"].as_str().unwrap(), k["strength"].as_f64().unwrap())).collect();
+            (l["leg"].as_u64().unwrap(), l["from"].as_u64().unwrap(), l["to"].as_u64().unwrap(), looks)
+        })
+        .collect();
+    // (what a station model of the flat map would have is here, too: the host has the levels)
+    let expected = [
+        (0, 0, 1, vec![("line", 1.)]),
+        (1, 0, 2, vec![("edge", 1.), ("line", 1.)]),
+        (2, 0, 0, vec![("line", 0.6)]),
+        (2, 0, 1, vec![("line", 0.6)]),
+        (2, 1, 2, vec![("line", 1.)]),
+        (2, 2, 3, vec![("roof", 0.6), ("line", 1.)]),
+        (2, 3, 4, vec![("line", 1.)]),
+        (2, 4, 5, vec![("line", 0.5)]),
+        (2, 5, 6, vec![("line", 1.)]),
+        (3, 0, 1, vec![("line", 1.)]),
+    ];
+    assert_eq!(said, expected);
+    let join: Vec<Point> = serde_json::from_value(lines[2]["join"].clone()).unwrap();
+    assert!(metres(join[0], at(1000.)) < 1e-3 && metres(join[1], at(1005.)) < 1e-3);
+    assert!(lines.iter().filter(|l| !l["join"].is_null()).count() == 1);
+    // Yellow has an edge on the light map only.
+    let edge = &lines[1]["looks"][0];
+    assert!(edge["colors"][0].is_u64() && edge["colors"][1].is_null() && edge["width"][0] == json!([10., 9.]));
+    assert!(lines[4]["looks"][0]["dash"].is_array() && lines[1]["looks"][1]["dash"].is_null());
+    // The step that is looked at is stronger, and the friend's way stays.
+    update(&mut t, json!({"progress":{"focus":2}}));
+    let told = laid(&t);
+    let strong: Vec<_> = [0, 1, 4, 9].map(|i| told["lines"][i]["looks"][0]["strength"].as_f64().unwrap()).into();
+    assert_eq!(strong, [1., 0.4, 0.4, 1.]);
+    // What waits for its tracks is not there yet, and a tunnel is where the flat map has it.
+    let path = trip::decode("m}d`Hccas@j@oCjHaa@", 1e5);
+    let ride = |waiting: bool| {
+        json!([{"ride":{"legs":[{"line":{"name":"IC5","category":"IC","mode":1}}],"stops":[]},"path":path,
+            "waiting":waiting}])
+    };
+    update(&mut t, json!({"route":ride(true)}));
+    assert_eq!(laid(&t)["lines"], json!([]));
+    update(&mut t, json!({"route":ride(false)}));
+    let l = &laid(&t)["lines"][0];
+    assert!(!l["tunnels"].as_array().unwrap().is_empty() && l["to"] == json!(path.len() - 1), "{l}");
+}

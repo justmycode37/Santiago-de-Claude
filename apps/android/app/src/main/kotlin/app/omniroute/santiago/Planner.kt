@@ -367,9 +367,13 @@ constructor(
     var plannedFrom by mutableStateOf<Place?>(null)
     var plannedTo by mutableStateOf<Place?>(null)
     /** The places on the way of a shared journey, with the destination it was opened with: gone with another one. */
-    private var sharedVias: Pair<Place, List<Via>>? = null
+    private var sharedVias by mutableStateOf<Pair<Place, List<Via>>?>(null)
 
     private fun viasTo(to: Place) = sharedVias?.takeIf { it.first === to }?.second.orEmpty()
+
+    /** The places on the way that the next plan goes through. */
+    val askedVias: List<Via>
+        get() = destination?.let(::viasTo).orEmpty()
 
     var travelOptions by mutableStateOf<PlanOptions?>(null)
     var highlightedLeg by mutableStateOf<Int?>(null)
@@ -986,7 +990,7 @@ constructor(
         get() = tripEnds?.boundTo(origin, destination)
 
     private fun provenance() =
-        CatalogueSelection(origin, destination, destination?.let(::viasTo).orEmpty(), endpointAccess) { point ->
+        CatalogueSelection(origin, destination, askedVias, endpointAccess) { point ->
             library.places.any { samePlace(it.place, point) || point.hasPos() && it.place.pos == point.pos }
         }
 
@@ -1758,16 +1762,50 @@ constructor(
         task.start()
     }
 
-    fun dropped(point: Coord, start: Boolean? = null) {
+    /** The place of a pin that was let go there; null, and said so: no pin can stand there. */
+    private fun droppedPin(point: Coord): Place? {
         if (!point.inSwitzerland()) {
             tell("Pins can only be placed in Switzerland.")
-            return
+            return null
         }
         pinJob?.cancel()
         gesture()
         pinTarget = null
-        val pin =
-            coordinatePlace(point, "Dropped pin", "%.5f, %.5f".format(java.util.Locale.ROOT, point.lat, point.lon))
+        return coordinatePlace(
+            point,
+            "Dropped pin",
+            "%.5f, %.5f".format(java.util.Locale.ROOT, point.lat, point.lon),
+        )
+    }
+
+    /** A pin of the trip on the map was let go at another place: it is planned again, and all else about it stays. */
+    fun movePin(pin: TripPin, point: Coord) {
+        val vias = active?.viaList ?: askedVias
+        if (pin is TripPin.Via && (pin.index !in vias.indices || destination == null)) return
+        val place = droppedPin(point) ?: return
+        when (pin) {
+            TripPin.Start -> choose(place, start = true)
+            TripPin.End -> {
+                sharedVias = place to vias
+                choose(place)
+            }
+            is TripPin.Via -> {
+                val goal = destination ?: return
+                val moved = PlaceRef.newBuilder().setName(place.name).setPos(point)
+                sharedVias =
+                    goal to
+                        vias.mapIndexed { i, via ->
+                            if (i == pin.index) via.toBuilder().setPlace(moved).build() else via
+                        }
+                // (where someone put a pin is nobody else's to know)
+                tripEnds = TripEnds(origin, goal, false)
+                route()
+            }
+        }
+    }
+
+    fun dropped(point: Coord, start: Boolean? = null) {
+        val pin = droppedPin(point) ?: return
         if (start != null) {
             val role = pinRole
             pinRole = null

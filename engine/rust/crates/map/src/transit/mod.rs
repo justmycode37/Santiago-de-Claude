@@ -176,6 +176,10 @@ impl Hit {
     }
 }
 
+/// On the light map and on the dark one: a ride of no colour, and what is on foot.
+const ACCENT: [u32; 2] = [0x176b87, 0x65b5ce];
+const INK: [u32; 2] = [0x444444, 0xe5e5e5];
+
 struct View<'a> {
     camera: &'a Camera,
     eye: Eye<'a>,
@@ -209,18 +213,10 @@ impl View<'_> {
         self.see(world(at))
     }
     fn accent(&self) -> u32 {
-        if self.dark {
-            0x65b5ce
-        } else {
-            0x176b87
-        }
+        ACCENT[usize::from(self.dark)]
     }
     fn ink(&self) -> u32 {
-        if self.dark {
-            0xe5e5e5
-        } else {
-            0x444444
-        }
+        INK[usize::from(self.dark)]
     }
     fn paper(&self) -> u32 {
         if self.dark {
@@ -461,6 +457,7 @@ impl crate::layers::Layer for Transit {
             "lines" => false,
             "rides" => true,
             "quiet" => return Some(self.is_quiet().to_string()),
+            "laid" => return serde_json::to_string(&self.route.laid(&self.progress)).ok(),
             _ => return None,
         };
         let (width, lines) = self.route.open(rides_only);

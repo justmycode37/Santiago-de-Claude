@@ -177,6 +177,11 @@ final class TransitLayer: MapLayer {
         let place = switch mark.id {
         case "start": app.journeys.plannedFrom
         case "end": app.journeys.plannedTo
+        case let id where id.hasPrefix("via"):
+            // (`JourneyMapLayer.id`: which of the stops on the way it is)
+            Int(id.dropFirst(3)).flatMap { i in
+                app.journeys.vias.indices.contains(i) ? app.journeys.vias[i].place.place : nil
+            }
         default: nil as AppPlace?
         }
         guard let place, GuidanceMath.distance(place.coordinate, mark.coordinate) < 25 else { return nil }
