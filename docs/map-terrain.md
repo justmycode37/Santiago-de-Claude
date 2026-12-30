@@ -117,10 +117,6 @@ behind it.
 - **Fewer tiles when tilted:** at most 1.6 times as many as flat (MapLibre's own limit is 3;
   `setSourceTileLodParams`, for every source of a new style and for a source an add-on's overlay adds in place);
   the far ones come a zoom level coarser.
-- **No source reloads at the tilt.** The route's flat drawing of the stretches under ground (dashed line, depth
-  shading, casing, arrows) is put away while tilted. That is done by layers with fixed filters whose width (or, for
-  the arrows, a screen shift) is set to nothing: a change of a layer's filter, visibility or of a paint value read
-  from the features would make MapLibre lay the whole route out again in its worker (`journey-map.ts tiltRoute`).
 - **The local terrain, fetched ahead:** 1.5 s after the map settles somewhere new (from zoom 12; what is still waiting is dropped when it moves on), `terrain.ts`
   (`areaTiles()`) quietly fetches the terrain tiles the first tilted view of that place draws, two at a time:
   MapLibre's coarse tile (zoom 5, which it asks for at every first tilt), the 3 × 3 round the middle at the zoom it
@@ -217,7 +213,7 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing of them is shipped with t
   (the normal from screen-space derivatives, straight up for a face seen edge-on, which has none; the data's normals
   are not loaded), roofs a little darker than walls, darker towards the foot. Buildings rise in with the tilt, the
   zoom and as each cell arrives (450 ms), and sink and fade into the map's colour towards the edge of the radius. The
-  journey's x-ray (its walk and tunnels), the vehicles and the names stay on top.
+  vehicles, the names and the engine's marks stay on top.
 - **The route through them:** the journey's route (rides not underground, walks) is drawn into a half-resolution mask
   before the frame; a building's pixels over it are left out in a 4 × 4 pattern (up to 70%), so the route shows as
   through frosted glass. Only the route within 1.43 loading radii of the middle of the map goes in (as far as buildings
@@ -318,51 +314,15 @@ Not yet: a building is not cut where a tunnel's route runs under it (the route s
 the `sb2_0` leaf level is fixed in the code (a new swisstopo release could change it); the buildings do not cast
 shadows.
 
-## The x-ray layer (`apps/web/src/app/buildings.ts`)
+## The walk at its floors' heights (`engine/rust/crates/map/src/transit/route.rs`)
 
-One WebGL custom layer, over the map, the route's lines and the buildings in 3D and under the names (see the lean
-drape above), draws the journey at its real heights: the walk where it leaves the street and a ride's tunnels under
-the land (below). Each is a `LineMesh` (`apps/web/src/bridge-decks.ts`) in its own metres, at its origin and base height,
-given by `setDrawable()`.
-
-- **Lines** are quads of constant screen width with a smoothed edge. The pieces of a path carry their neighbours (the
-  point before and after), and the shader mitres each join, so a path is one continuous stroke. They are kept in the
-  order they are drawn (`LINE_ORDER`: the walk's edge first, its arrows last).
-- **Nothing is depth tested**, so what lies under ground shows through the ground and through the buildings. The
-  lines fade in between 3° and 12° of tilt.
-- **Only what shows is drawn:** a path whose box is off the screen is skipped. Nothing is allocated per frame, and the
-  matrix is computed in double precision from the map's mercator matrix into each path's own array.
-- **Out of the frames while idle.** With nothing to draw (no journey shown), or the map tilted no more than 3° and every path on the
-  GPU, the layer is hidden (`visibility: none`, `syncShown()`). MapLibre then leaves it out of the frame. MapLibre sets
-  up and resets the GL state for a custom layer every frame, even when it draws nothing (~25 ms a pan at 4x CPU
-  slowdown).
-
-Train stations used to be drawn by this layer too, as glass volumes and outlines of their own (until December 2026).
-They are now the buildings in 3D above, like every other building.
-
-## The walk at its floors' heights (`apps/web/src/app/xray.ts`)
-
-Flat, a walk through a station is drawn as before: dashed where it goes under ground, shaded and shifted by depth.
-Tilted (past 3°), each stretch of the walk that leaves the street (an underpass, an underground station's platforms,
-a footbridge, a deck) is drawn in 3D at its floors' heights, with the street point at either end, so the stairs and
-lifts show as the line going down or up:
+The map's engine draws it ([map-engine.md](map-engine.md#the-travellers-layer)), the same dots as on the flat map. Tilted (from 3°, whole at 12°), a walk goes at its floors'
+heights, over everything because it is the way to go:
 
 - **Heights:** the engine gives each point of the walk its level, and the station's model gives each level's real
-  height (between levels, as on stairs, it interpolates; outside the model, a storey is 4.5 m). The street level
-  under it is the terrain's height where the stretch leaves the street.
+  height (between levels, as on stairs, it interpolates; outside the model, a storey is 4.5 m): `heightsOf()` in `journey-map.ts`.
 - **Stairs:** a change of level is one clean straight slope, no longer than it needs to be: 1.65 m along the walk per
-  metre up or down (a real stair's 17 cm rise on 28 cm treads), centred on where the walk changes level and moved
-  inwards where the walk begins or ends too soon (`sloped()`). Its steps are drawn across the band as thin dark lines,
-  about 0.75 m apart in height, spread evenly over the whole stair even where the walk turns on it
-  (`stairTreads()`). A lift (the walk's floor change says `lift`) goes straight up or down, without steps.
-- **Arrows:** arrowheads along the level parts, spaced and sized by the flat map's own formulas (18 px apart at zoom
-  14.5 to 30 at 18; 0.6 of their size at 14.5 to full at 17), rebuilt when the zoom changes by half a level. On a
-  stair, its steps show the way.
-- **Look:** exactly the flat map's walk: the yellow band (#FFD34B) in its dark edge, as wide as there at each zoom
-  (3.5 → 8 px band, 5 → 10.5 px edge), with crisp edges (no glow), lighter yellow under ground (as its tunnel line).
-  It is drawn over everything because it is the way to go.
-- **The flat drawing** of those stretches (the dashed tunnel line, the depth shading, their casing) is hidden while
-  tilted (`journey-map.ts tiltRoute`), switched once as the map passes 3°, not every frame.
+  metre up or down (a real stair's 17 cm rise on 28 cm treads), centred on where the walk changes level (`measure()`). A sign says which way it goes and to which level.
 
 ## How deep a tunnel runs (`apps/web/src/bridge-decks.ts`)
 
@@ -378,11 +338,10 @@ The map's data says where a track is in a tunnel, not how deep. A tunnel's heigh
 
 `node apps/web/tests/test_map_geometry.mts` checks it.
 
-## A journey's rides through tunnels (`apps/web/src/app/xray.ts`)
+## A journey's rides through tunnels (`engine/rust/crates/map/src/transit/tunnel.rs`)
 
-Flat, a ride's stretch in a tunnel is dashed. Tilted, it is drawn in 3D at the tunnel's depth, in its line's colour
-in its edge, seen through the ground. The draped dashed line and its casing are put away while tilted, by their width
-only (`journey-map.ts tiltRoute`; the ride's casing has a layer of its own under ground for that).
+In a tunnel a ride's line is pale: over 40 m behind a mouth it turns from its full colour, and back before the end. Tilted, it runs at the
+tunnel's depth by the rule above, seen through the ground.
 
 - **Which stretches:** the base map's rail tracks in its tiles, from **zoom 11** (swisstopo's tiles from zoom 11
   mark tunnels; before, only from 14, so a tilted view of the Alps had none and the line ran over the mountains).
@@ -550,5 +509,5 @@ railways or paths) gets a small icon: a tunnel mouth on a round badge, light or 
 The portals are found again from the tiles the map has whenever it settles somewhere new, reading only their road
 tunnels and open railway tracks (reading every road of those classes took 0.1 s with the CPU slowed 4×, a stand-in for a phone).
 
-`node apps/web/tests/test_map_geometry.mts` checks the x-ray layer's lines (joined, in drawing order, their box), the tunnel
+`node apps/web/tests/test_map_geometry.mts` checks the tunnel
 portals and the walk's stairs.

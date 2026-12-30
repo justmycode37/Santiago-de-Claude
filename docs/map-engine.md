@@ -88,6 +88,30 @@ Where the host draws 3D things on the ground, names and marks must not go under 
 
 With one surface, 1 and 3 follow each other on it. The web and iOS have two; Android has one.
 
+### The traveller's layer
+
+[`transit/`](../engine/rust/crates/map/src/transit/mod.rs) has the stops and platforms, the pins, places and events, and the journey with its stops, boards and stairs. It decides from which zoom each of them is there, which gives way, where its name goes, how it looks and which one a finger means. It comes before the vehicles, but the pins stand over them.
+
+A host sends records, each under its own key, `transit.<key>` with `{"<key>": …}`. Each message replaces the last one of its key, so being further along costs one small message and not the journey.
+
+| Key | |
+| --- | --- |
+| `pack` | The stops of Switzerland: the app's `platforms.bin` (PLF2) in base 64 |
+| `stops` | `{mode, open, platform, hidden}`: `all`, `edges` or `none`; the open board; stations whose level is looked at |
+| `search`, `places`, `events` | `[{id, at, name, spoken, glyph, selected, count}]`; the glyphs are [`shared/map-glyphs.json`](../shared/map-glyphs.json)'s |
+| `endpoints` | The trip's `start`, `end` and `via…`, `movable` or not |
+| `route` | The journey's legs (`Leg` in [`route.rs`](../engine/rust/crates/map/src/transit/route.rs)) |
+| `progress` | `{step, km or fraction, focus}`: how far the traveller is, and which step is looked at |
+| `location` | Where they are: at the start it has no pin |
+| `drag`, `press` | What a finger holds or lies on |
+| `reduced`, `quiet` | Less motion; a journey is looked at as a whole, and the map leaves out its names |
+| `cover` | `{at, side}`: squares of the ground, in metres, where the map writes no names |
+| `laid` | The host draws the journey's line on a ground of its own (the iPhone's world) |
+
+`hit('transit', x, y)` is what a finger means: its `kind` (`stop`, `call`, `search`, `place`, `event`, `endpoint`, or `zoom` where that cannot be told), `id` and more. `hit('transit', -1, -1)` is all the last frame shows, with what a screen reader says and where. So a host is left with the records, what a tap opens, the finger that drags a pin, and its system's screen reader.
+
+On the land, lines follow it and shine through a hill before them; a walk goes up and down its stairs, and a tunnel runs as deep as a railway's would ([`tunnel.rs`](../engine/rust/crates/map/src/transit/tunnel.rs)).
+
 ### Vehicles
 
 [`vehicles.rs`](../engine/rust/crates/map/src/vehicles.rs) draws all vehicles, with their badges and signs, and the ride that is followed. It is a layer on two channels: `vehicles` has the fleet, `follow` the badge of the ride, its estimated dot and the position. A host sends a new picture when something moved, not when the camera did, and draws nothing of it itself.
