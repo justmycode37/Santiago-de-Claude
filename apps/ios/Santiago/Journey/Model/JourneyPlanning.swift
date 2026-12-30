@@ -139,11 +139,8 @@ nonisolated enum JourneyPlanning {
             wanted: result.shared?.id
         )
         guard let rows = decide(query) else { return nil }
-        let byID = Dictionary(
-            (incoming + [keep].compactMap { $0 }).map { ($0.id, $0) },
-            uniquingKeysWith: { a, _ in a }
-        )
-        return (rows, rows.list.map { byID[$0]! })
+        let all = old + incoming + [keep].compactMap { $0 }
+        return (rows, rows.sources.list.map { all[$0] })
     }
 }
 
@@ -296,10 +293,6 @@ nonisolated extension JourneyPlanning {
     ) -> PlanResult? {
         let all = journeys(res, leftOut: leftOut, publicSearch: publicSearch && request.stationsOnly && wanted == nil)
         let choice = res.choice
-        let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
-        func of(_ id: String) -> Journey {
-            byID[id]!
-        }
         let query = PlanRows(
             arriveBy: request.arriveBy,
             best: choice.best,
@@ -308,14 +301,14 @@ nonisolated extension JourneyPlanning {
             offers: choice.offers.map(\.id),
             wanted: choice.hasWanted ? choice.wanted : nil
         )
-        guard let rows = query.answer(), let best = rows.best.map(of) else { return nil }
+        guard let rows = query.answer(), let best = rows.sources.best else { return nil }
         return PlanResult(
-            list: rows.list.map(of),
-            walk: rows.walk.map(of),
-            best: best,
+            list: rows.sources.list.map { all[$0] },
+            walk: rows.sources.walk.map { all[$0] },
+            best: all[best],
             earlier: rows.cursors.earlier,
             later: rows.cursors.later,
-            shared: rows.shared.map(of),
+            shared: rows.sources.shared.map { all[$0] },
             wanted: wanted,
             request: request,
             isRealtime: res.realtime,
@@ -362,11 +355,12 @@ nonisolated extension JourneyPlanning {
             wanted: page?.choice.wanted
         )
         guard let rows = decide(query) else { return nil }
-        let byID = Dictionary((old.all + fresh).map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
+        let all = old.all + fresh + [chosen].compactMap { $0 }
         var r = old
-        r.list = rows.list.map { byID[$0]! }
-        if let id = rows.best { r.best = byID[id]! }
-        r.shared = rows.shared.map { byID[$0]! }
+        r.list = rows.sources.list.map { all[$0] }
+        r.walk = rows.sources.walk.map { all[$0] }
+        if let i = rows.sources.best { r.best = all[i] }
+        r.shared = rows.sources.shared.map { all[$0] }
         if rows.useIncomingChoice { r.choice = page?.choice }
         (r.earlier, r.later) = (rows.cursors.earlier, rows.cursors.later)
         return Page(result: r, rows: rows)

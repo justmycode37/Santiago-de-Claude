@@ -506,34 +506,45 @@ internal object PlanWire {
     data class Reconciled(
         val added: Int,
         val aliases: Map<String, String>,
-        val best: String? = null,
         val boundary: String? = null,
         val checkBoundary: Boolean,
         val cursors: Cursors,
         val kept: String? = null,
-        val list: List<String>,
         val moved: Map<String, String>,
         val selected: String? = null,
-        val shared: String? = null,
+        val sources: Sources,
         val usable: Boolean,
-        val useIncomingChoice: Boolean,
-        val walk: String? = null
+        val useIncomingChoice: Boolean
     ) {
         companion object { fun read(data: JSONObject) = Reconciled(
             added = (data.get("added") as Number).toInt(),
             aliases = (data.get("aliases") as JSONObject).let { o -> o.keys().asSequence().associateWith { o.getString(it) } },
-            best = data.get("best").takeUnless { it === JSONObject.NULL }?.let { it as String },
             boundary = data.get("boundary").takeUnless { it === JSONObject.NULL }?.let { it as String },
             checkBoundary = data.get("checkBoundary") as Boolean,
             cursors = Cursors.read(data.get("cursors") as JSONObject),
             kept = data.get("kept").takeUnless { it === JSONObject.NULL }?.let { it as String },
-            list = (data.get("list") as JSONArray).let { a -> List(a.length()) { i -> a.get(i) as String } },
             moved = (data.get("moved") as JSONObject).let { o -> o.keys().asSequence().associateWith { o.getString(it) } },
             selected = data.get("selected").takeUnless { it === JSONObject.NULL }?.let { it as String },
-            shared = data.get("shared").takeUnless { it === JSONObject.NULL }?.let { it as String },
+            sources = Sources.read(data.get("sources") as JSONObject),
             usable = data.get("usable") as Boolean,
-            useIncomingChoice = data.get("useIncomingChoice") as Boolean,
-            walk = data.get("walk").takeUnless { it === JSONObject.NULL }?.let { it as String }
+            useIncomingChoice = data.get("useIncomingChoice") as Boolean
+        ) }
+    }
+    data class Sources(
+        val best: Int? = null,
+        val kept: Int? = null,
+        val list: List<Int>,
+        val selected: Int? = null,
+        val shared: Int? = null,
+        val walk: Int? = null
+    ) {
+        companion object { fun read(data: JSONObject) = Sources(
+            best = data.get("best").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
+            kept = data.get("kept").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
+            list = (data.get("list") as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toInt() } },
+            selected = data.get("selected").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
+            shared = data.get("shared").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
+            walk = data.get("walk").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() }
         ) }
     }
     data class Reply(

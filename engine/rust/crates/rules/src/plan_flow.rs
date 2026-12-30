@@ -161,7 +161,7 @@ impl Question {
             }
             self.earlier = reconciled.cursors.earlier.is_some();
             self.later = reconciled.cursors.later.is_some();
-            self.event = if reconciled.usable && (result.direction.is_some() || reconciled.best.is_some()) {
+            self.event = if reconciled.usable && (result.direction.is_some() || reconciled.sources.best.is_some()) {
                 Event::Success
             } else {
                 Event::Failure
@@ -347,10 +347,8 @@ struct Reconciled {
     cursors: Cursors,
     use_incoming_choice: bool,
     usable: bool,
-    list: Vec<String>,
-    walk: Option<String>,
-    best: Option<String>,
-    shared: Option<String>,
+    sources: Sources,
+    // Selection IDs also key the native timelines and saved deep links.
     kept: Option<String>,
     selected: Option<String>,
     aliases: BTreeMap<String, String>,
@@ -360,79 +358,104 @@ struct Reconciled {
     boundary: Option<String>,
 }
 
+/// Offsets into the host's previous rows, then incoming rows, then the selected
+/// journey (if any). Unlike an ID, an offset identifies the exact version of a
+/// journey, including a walk kept across pages or a ride already in progress.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+struct Sources {
+    list: Vec<usize>,
+    walk: Option<usize>,
+    best: Option<usize>,
+    shared: Option<usize>,
+    kept: Option<usize>,
+    selected: Option<usize>,
+}
+
 impl Results {
     fn reconcile(&self) -> Reconciled {
         let page = self.direction.is_some();
-        let old = || self.previous.iter().filter(|r| !r.walk);
-        let walk = if page { &self.previous } else { &self.incoming }.iter().find(|r| r.walk);
-        // An incoming row has the latest times. The engine may refer to earlier pages by ID alone.
+        let all: Vec<_> = self.previous.iter().chain(&self.incoming).chain(&self.selected).collect();
+        let prev = 0..self.previous.len();
+        let next = prev.end..prev.end + self.incoming.len();
+        let selected = self.selected.as_ref().map(|_| next.end);
+        let old = || prev.clone().filter(|&i| !all[i].walk);
+        let fresh = || next.clone().filter(|&i| !all[i].walk);
+        let walk = if page { prev.clone() } else { next.clone() }.find(|&i| all[i].walk);
+
+        // An incoming ride has the latest times, but paging never replaces the original direct walk.
         let mut by_id = BTreeMap::new();
         if page {
-            by_id.extend(old().map(|r| (&r.id, r)));
+            by_id.extend(old().map(|i| (&all[i].id, i)));
         }
-        by_id.extend(self.incoming.iter().filter(|r| !r.walk).map(|r| (&r.id, r)));
-        if let Some(row) = walk {
-            by_id.insert(&row.id, row);
+        by_id.extend(fresh().map(|i| (&all[i].id, i)));
+        if let Some(i) = walk {
+            by_id.insert(&all[i].id, i);
         }
         let lookup = |id: &String| by_id.get(id).copied();
         let mut list: Vec<_> = match &self.offers {
             Some(offers) => offers.iter().filter_map(lookup).collect(),
-            None if page => old().collect(),
-            None => self.incoming.iter().filter(|r| !r.walk).collect(),
+            None if page => old().map(|i| by_id[&all[i].id]).collect(),
+            None => fresh().map(|i| by_id[&all[i].id]).collect(),
         };
+        // Repeated offers resolve to the latest version once, at their first position.
+        let mut seen = BTreeSet::new();
+        list.retain(|i| seen.insert(*i));
         let best = self.best.as_ref().and_then(lookup).or_else(|| self.previous_best.as_ref().and_then(lookup));
         // Locally refined station walks can invalidate the engine's first choice.
-        let preferred = best.and_then(|j| {
-            if !j.missed {
-                return Some(j);
+        let preferred = best.and_then(|i| {
+            if !all[i].missed {
+                return Some(i);
             }
             list.iter()
                 .copied()
-                .filter(|r| !r.missed && !r.cancelled)
-                .min_by_key(|r| {
+                .filter(|&j| !all[j].missed && !all[j].cancelled)
+                .min_by_key(|&j| {
+                    let r = all[j];
                     let time = if self.arrive_by { -i128::from(r.dep) } else { i128::from(r.arr) };
                     time + i128::from(r.transfers.max(0)) * 180
                 })
-                .or(Some(j))
+                .or(Some(i))
         });
         let shared = self.wanted.as_ref().and_then(lookup).or_else(|| self.previous_wanted.as_ref().and_then(lookup));
-        let selected = self.selected.as_ref();
         let wanted = shared.filter(|_| self.follow_wanted);
         let mut sort = false;
         if page {
             // Preserve rows kept by a previous refresh and the one on screen, even if the engine drops them.
             let shown: BTreeSet<_> = self.shown.iter().collect();
-            for row in old() {
-                if (!shown.contains(&row.id) || selected.is_some_and(|s| s.same(row)))
-                    && !list.iter().any(|j| j.same(row))
+            for i in old() {
+                let row = all[i];
+                let candidate = by_id[&row.id];
+                if (!shown.contains(&row.id) || selected.is_some_and(|s| all[s].same(row)))
+                    && !list.iter().any(|&j| all[j].same(row) || all[j].same(all[candidate]))
                 {
-                    list.push(row);
+                    list.push(candidate);
                     sort = true;
                 }
             }
         }
         let kept = wanted.or_else(|| {
-            let row = selected?;
+            let i = selected?;
             if self.aboard {
-                return Some(row);
+                return Some(i);
             }
-            if row.walk {
+            if all[i].walk {
                 return walk;
             }
-            if let Some(found) = list.iter().find(|j| j.same(row)) {
-                return Some(*found);
+            if let Some(found) = list.iter().copied().find(|&j| all[j].same(all[i])) {
+                return Some(found);
             }
             if !page {
-                list.push(row);
+                list.push(i);
                 sort = true;
             }
-            Some(row)
+            Some(i)
         });
         if sort {
-            list.sort_by_key(|j| j.dep);
+            list.sort_by_key(|&i| all[i].dep);
         }
 
-        let visible = || list.iter().copied().chain(walk);
+        let visible = || list.iter().copied().chain(walk).map(|i| all[i]);
         let mut moved = BTreeMap::new();
         for row in &self.previous {
             if let Some(next) = visible().find(|j| j.same(row)) {
@@ -441,7 +464,7 @@ impl Results {
                 }
             }
         }
-        if let (Some(row), Some(found)) = (selected, wanted) {
+        if let (Some(row), Some(found)) = (&self.selected, wanted.map(|i| all[i])) {
             if !page && row.id != found.id {
                 moved.insert(row.id.clone(), found.id.clone());
             }
@@ -453,9 +476,10 @@ impl Results {
                 aliases.insert(id.clone(), target.clone());
             }
         }
-        let added = list.iter().filter(|j| !old().any(|r| j.same(r))).count();
+        let added = list.iter().filter(|&&j| !old().any(|i| all[j].same(all[i]))).count();
         let earlier = self.direction == Some(Direction::Earlier);
-        let edge = if earlier { old().min_by_key(|r| r.dep) } else { old().max_by_key(|r| r.dep) };
+        let edge =
+            if earlier { old().min_by_key(|&i| all[i].dep) } else { old().max_by_key(|&i| all[i].dep) }.map(|i| all[i]);
         let check_boundary = page && added == 0 && edge.is_some();
         let boundary = if check_boundary {
             let day = edge.and_then(|r| r.day.as_ref());
@@ -483,12 +507,9 @@ impl Results {
             use_incoming_choice: self.offers.is_some(),
             // A map refresh cannot replace a visible itinerary with guessed walks or a different trip.
             usable: !self.require_live || (self.realtime && shared.is_some()),
-            list: list.iter().map(|j| j.id.clone()).collect(),
-            walk: walk.map(|j| j.id.clone()),
-            best: best.map(|j| j.id.clone()),
-            shared: shared.map(|j| j.id.clone()),
-            kept: kept.map(|j| j.id.clone()),
-            selected: kept.or(preferred).map(|j| j.id.clone()),
+            sources: Sources { list, walk, best, shared, kept, selected: kept.or(preferred) },
+            kept: kept.map(|i| all[i].id.clone()),
+            selected: kept.or(preferred).map(|i| all[i].id.clone()),
             aliases,
             moved,
             added,
@@ -657,10 +678,8 @@ mod tests {
                         {"id":"other-walk","dep":1,"walk":true}],
             "offers":["new","missing","later"],"best":"later","wanted":"new"
         }));
-        assert_eq!(result["list"], json!(["kept", "new", "later"]));
-        assert_eq!(result["walk"], "foot");
-        assert_eq!(result["best"], "later");
-        assert_eq!(result["shared"], "new");
+        // The retained row, replacement and later train come from the previous and incoming batches.
+        assert_eq!(result["sources"], json!({"list":[0,4,5],"walk":3,"best":5,"shared":4,"kept":4,"selected":4}));
         assert_eq!(result["selected"], "new");
         assert_eq!(result["aliases"], json!({"old":"new","original":"new"}));
         assert_eq!(result["added"], 1);
@@ -668,14 +687,28 @@ mod tests {
     }
 
     #[test]
+    fn earlier_page_uses_latest_train_but_preserves_original_walk_even_with_identical_ids() {
+        let q = json!({"direction":"earlier",
+            "previous":[{"id":"train","dep":100},{"id":"walk","walk":true,"dep":80}],
+            "incoming":[{"id":"train","dep":120},{"id":"walk","walk":true,"dep":60}],
+            "offers":["train","train"],"previousBest":"train","wanted":"walk",
+            "selected":{"id":"train","dep":100}});
+        assert_eq!(rows(q.clone())["sources"], json!({"list":[2],"walk":1,"best":2,"shared":1,"kept":2,"selected":2}));
+        let mut aboard = q;
+        aboard["aboard"] = json!(true);
+        assert_eq!(rows(aboard)["sources"]["kept"], 4);
+    }
+
+    #[test]
     fn refresh_keeps_a_departed_ride_but_replaces_a_walk_and_leaves_onboard_separate() {
         let mut q = json!({"incoming":[{"id":"next","dep":40},{"id":"walk","dep":2,"walk":true}],
                            "best":"next","selected":{"id":"left","dep":20}});
-        assert_eq!(rows(q.clone())["list"], json!(["left", "next"]));
+        assert_eq!(rows(q.clone())["sources"]["list"], json!([2, 0]));
         q["aboard"] = json!(true);
         let aboard = rows(q.clone());
         assert_eq!(aboard["selected"], "left");
-        assert_eq!(aboard["list"], json!(["next"]));
+        assert_eq!(aboard["sources"]["list"], json!([0]));
+        assert_eq!(aboard["sources"]["kept"], 2);
         q["aboard"] = json!(false);
         q["selected"] = json!({"id":"before","walk":true,"dep":1});
         q["previous"] = json!([q["selected"]]);
@@ -713,7 +746,7 @@ mod tests {
             {"id":"cancelled","dep":90,"arr":100,"cancelled":true}],
             "offers":["change","direct","cancelled","best"],"best":"best","wanted":"best"});
         let depart = rows(q.clone());
-        assert_eq!(depart["list"], json!(["change", "direct", "cancelled", "best"]));
+        assert_eq!(depart["sources"]["list"], json!([2, 1, 3, 0]));
         assert_eq!(depart["selected"], "change");
         q["arriveBy"] = json!(true);
         assert_eq!(rows(q.clone())["selected"], "direct");

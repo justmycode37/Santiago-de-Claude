@@ -134,7 +134,7 @@ internal fun PlanResponse.needsMap(journey: Journey): Boolean =
         ),
     ) == PlanWire.ReplanDecision.REPLACE_LIVE
 
-/** The native model stays on this device. Only the IDs returned by Rust index the protobufs. */
+/** The native model stays on this device. Rust returns positions in the original row batches. */
 internal data class JourneyPage(
     val plan: PlanResponse,
     val selected: Journey?,
@@ -165,10 +165,10 @@ internal fun PlanResponse.recordSelection(selected: Journey): Int? =
         ),
     )
 
-private fun PlanResponse.rows(dated: Boolean = false) = buildList {
-    journeysList.forEach { add(it.row(dated = dated)) }
-    if (hasWalkOnly()) add(walkOnly.row(walk = true))
-}
+private fun PlanResponse.allRows() = if (hasWalkOnly()) journeysList + walkOnly else journeysList
+
+private fun PlanResponse.rows(dated: Boolean = false) =
+    allRows().mapIndexed { i, j -> j.row(walk = i == journeysCount, dated = dated) }
 
 private fun PlanResponse.cursors() = PlanWire.Cursors(earlier = earlier, later = later)
 
@@ -222,23 +222,18 @@ private fun PlanResponse.materialize(
     current: PlanResponse?,
     selected: Journey?,
 ): JourneyPage {
-    val known =
-        buildMap<String, Journey> {
-            if (selected != null) put(selected.id, selected)
-            current?.journeysList?.forEach { put(it.id, it) }
-            journeysList.forEach { put(it.id, it) }
-            val source = current ?: this@materialize
-            if (source.hasWalkOnly()) put(source.walkOnly.id, source.walkOnly)
-        }
-    val result = (current ?: this).toBuilder().clearJourneys().clearEarlier().clearLater()
+    val all = current?.allRows().orEmpty() + allRows() + listOfNotNull(selected)
+    val sources = answer.sources
+    val result = (current ?: this).toBuilder().clearJourneys().clearWalkOnly().clearEarlier().clearLater()
     if (answer.useIncomingChoice) result.setChoice(choice)
-    answer.list.forEach { result.addJourneys(known.getValue(it)) }
+    sources.list.forEach { result.addJourneys(all[it]) }
+    sources.walk?.let { result.setWalkOnly(all[it]) }
     answer.cursors.earlier?.let { result.setEarlier(it) }
     answer.cursors.later?.let { result.setLater(it) }
     return JourneyPage(
         result.build(),
-        answer.selected?.let(known::getValue),
-        answer.shared?.let(known::getValue),
+        sources.selected?.let(all::get),
+        sources.shared?.let(all::get),
         answer.checkBoundary,
         answer.boundary,
     )

@@ -1243,7 +1243,7 @@ final class JourneyStore {
             ) else { throw URLError(.cannotDecodeContentData) }
             let r = page.result
             (result, isPaged) = (r, true)
-            let lines = prepared.filter { page.rows.list.contains($0.key) }
+            let lines = prepared.filter { id, _ in r.list.contains { $0.id == id } }
             timelines.merge(lines) { a, _ in a }
             if !flow.publicTrip {
                 result?.keepPrivate()

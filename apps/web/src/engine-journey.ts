@@ -574,13 +574,12 @@ async function execute(
     const old = page?.old,
       choice = res?.choice,
       fresh = (res?.journeys ?? []).map(journeyOf),
-      walk = res?.walkOnly ? journeyOf(res.walkOnly) : null;
+      walk = res?.walkOnly ? journeyOf(res.walkOnly) : null,
+      previous = [...(old?.list ?? []), ...(old?.walk ? [old.walk] : [])],
+      incoming = walk ? [...fresh, walk] : fresh;
     const evidence = {
-      incoming: [...fresh.map((j) => planRow(j)), ...(walk ? [planRow(walk, true)] : [])],
-      previous: [
-        ...(old?.list ?? []).map((j) => ({ ...planRow(j), day: swissParts(j.t0).date })),
-        ...(old?.walk ? [planRow(old.walk, true)] : []),
-      ],
+      incoming: incoming.map((j) => planRow(j, j === walk)),
+      previous: previous.map((j) => ({ ...planRow(j, j === old?.walk), day: swissParts(j.t0).date })),
       shown: old?.request.choose?.shown?.offers.map((x) => x.id),
       offers: choice?.offers.map((x) => x.id),
       best: choice?.best,
@@ -593,8 +592,9 @@ async function execute(
       cursors: cursors(res),
       previousCursors: cursors(old?.request),
     };
+    let selected: Journey | null | undefined;
     const complete = (lookupCoverage: boolean, coverage?: { validFrom?: string; validTo?: string } | null) => {
-      const selected = page?.selection?.();
+      selected = page?.selection?.();
       return flow.complete(ticket, {
         ...evidence,
         lookupCoverage,
@@ -607,23 +607,21 @@ async function execute(
     if (rows === 'coverage') rows = complete(false, await KANTE.ready().catch(() => null));
     request.publicTrip &&= flow.publicTrip;
     if (!rows || rows === 'coverage') return null;
-    const by = new Map(
-      [...(old?.list ?? []), ...fresh, old?.walk ?? walk].flatMap((j) => (j ? [[j.id, j] as const] : [])),
-    );
-    const of = (id: string | null) => (id == null ? null : by.get(id)!);
-    const best = rows.best == null ? old!.best : by.get(rows.best)!;
+    const all = [...previous, ...incoming, selected],
+      { sources } = rows,
+      of = (i: number | null) => (i == null ? null : all[i]!);
     Object.assign(request, rows.cursors);
     if (rows.useIncomingChoice) request.choose = { ...choose, shown: choice };
     const result = Object.assign(old ?? { changes: choice?.changes, realtime: res?.realtime, via, request }, {
-      list: rows.list.map((id) => by.get(id)!),
-      walk: of(rows.walk),
-      best,
-      shared: choose?.wanted ? of(rows.shared) : undefined,
+      list: sources.list.map((i) => all[i]!),
+      walk: of(sources.walk),
+      best: of(sources.best) ?? old!.best,
+      shared: choose?.wanted ? of(sources.shared) : undefined,
       earlier: !!request.earlier,
       later: !!request.later,
     });
     flows.set(result.request, flow);
-    return { options: result, selected: of(rows.kept), boundary: rows.boundary };
+    return { options: result, selected: of(sources.kept), boundary: rows.boundary };
   } catch (error) {
     if (!flow.finish(ticket)) return null;
     request.publicTrip &&= flow.publicTrip;

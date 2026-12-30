@@ -224,18 +224,23 @@ nonisolated enum PlanWire {
     struct Reconciled: Codable, Sendable {
         var added: Int
         var aliases: [String: String]
-        var best: String? = nil
         var boundary: String? = nil
         var checkBoundary: Bool
         var cursors: Cursors
         var kept: String? = nil
-        var list: [String]
         var moved: [String: String]
         var selected: String? = nil
-        var shared: String? = nil
+        var sources: Sources
         var usable: Bool
         var useIncomingChoice: Bool
-        var walk: String? = nil
+    }
+    struct Sources: Codable, Sendable {
+        var best: Int? = nil
+        var kept: Int? = nil
+        var list: [Int]
+        var selected: Int? = nil
+        var shared: Int? = nil
+        var walk: Int? = nil
     }
     struct Reply: Codable, Sendable {
         var accepted: Bool

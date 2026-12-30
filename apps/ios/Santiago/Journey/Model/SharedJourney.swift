@@ -354,7 +354,7 @@ nonisolated extension SharedJourney: Codable {
     init(from decoder: Decoder) throws {
         let s = try Self.decodeFields(decoder)
         guard let v = s.validated() else { throw DecodingError.dataCorrupted(.init(
-            codingPath: c.codingPath,
+            codingPath: decoder.codingPath,
             debugDescription: "no journey"
         )) }
         self = v
