@@ -4,7 +4,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { SRC_URL, assert, deepEq, eq, finish, group, loadMod, testAsync, withRules } from './test-util.mts';
 
-const { loadRules, rulesNow } = await loadMod('rules.ts', SRC_URL);
+const { loadRules, rulesNow, rulesReady } = await loadMod('rules.ts', SRC_URL);
 const shown = (fare: number) => ({ shown: { quote: { fare }, last: null, card: 'none' } });
 
 group('The door to the shared rules');
@@ -50,6 +50,7 @@ await testAsync(
     }
     withRules();
     assert(rulesNow() === undefined && (await loadRules()) === rulesNow());
+    eq(await rulesReady, rulesNow());
   },
 );
 await testAsync('question after question is answered, long ones too', async () => {

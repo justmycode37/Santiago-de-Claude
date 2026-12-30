@@ -5,8 +5,8 @@ import { loadRules, rulesNow } from './rules.ts';
 import { KANTE, type KanteError } from './engine.ts';
 import { nowMs } from './now.ts';
 import { delayMinutes } from './swiss-time.ts';
-import { shownCategory } from './line-colors.ts';
-import { CODE, Mode, QuayPrecision, ll, type Departure, type DeparturesResponse, type Quay } from './kante-api.ts';
+import { showLine } from './line-colors.ts';
+import { CODE, QuayPrecision, ll, type Departure, type DeparturesResponse, type Quay } from './kante-api.ts';
 export interface ShownLine {
   name: string;
   category: string;
@@ -102,22 +102,8 @@ function toBoard(st: KanteBoardStop, data: DeparturesResponse, edge?: number | n
   const order = rulesNow()?.<number[]>('board', { order: { rows, selected, now: nowMs() / 1000 } });
   return (order ?? []).map((i) => {
     const d = deps[i];
-    const line = d.line || ({} as Partial<NonNullable<Departure['line']>>),
-      own = line.category || '',
-      cat = shownCategory(line.mode, own),
-      name = line.name || '';
-    const road = line.mode === Mode.BUS || line.mode === Mode.TRAM;
-    const rest =
-      !road && cat && cat === own && name.toUpperCase().startsWith(cat.toUpperCase())
-        ? name.slice(cat.length).trim()
-        : name;
-    const shown = {
-      category: cat,
-      number: rest || (road ? '' : d.number) || '',
-      name: d.number || '',
-      operator: line.operator || '',
-      to: d.headsign || '',
-    };
+    const { category, number } = showLine(d.line, d.number ?? '');
+    const shown = { category, number, name: d.number || '', operator: d.line?.operator || '', to: d.headsign || '' };
     const late = d.live && d.aimedDep != null ? Math.max(0, delayMinutes(d.dep, d.aimedDep)) : 0;
     return {
       ...d,

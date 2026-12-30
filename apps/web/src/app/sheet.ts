@@ -17,7 +17,8 @@ import {
 } from './journey-steps.ts';
 import { h, kBtn, type HChild } from '../dom.ts';
 export { h, kBtn };
-import { platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
+import { splitQuay } from '../station-identity.ts';
+import { platformWord, splitPlatform } from './live-vehicles.ts';
 import { fitJourney, fitStep } from './pill.ts';
 import { followCamOn } from './follow-cam.ts';
 import { vehicleFollowing } from './vehicle-follow.ts';
@@ -324,11 +325,8 @@ export function quayOf(r: QuayRide, end: 'dep' | 'arr'): Quay {
   const s = r.s,
     stop = end === 'dep' ? s.from : s.to,
     at = ((end === 'dep' ? r.depAt : r.arrAt) || {}) as Partial<JourneyPlatformAt>;
-  const now = platformOf(stop),
-    plan = saidOf(s)?.[end === 'dep' ? 'board' : 'alight']?.movedFrom,
-    parsed = splitPlatform(now === '–' ? '' : now);
-  const sectors = parsed.sectors || stop.quay?.sectors || '',
-    num = stop.quay?.sectors && !parsed.sectors ? stop.quay.label : parsed.num;
+  const plan = saidOf(s)?.[end === 'dep' ? 'board' : 'alight']?.movedFrom,
+    { num, sectors } = splitQuay(stop.quay?.label, stop.quay?.sectors);
   const edge = at.edge || null,
     word = platformWord(s.line);
   return {
@@ -342,14 +340,15 @@ export function quayOf(r: QuayRide, end: 'dep' | 'arr'): Quay {
     station: stopName(stop),
   };
 }
-export const kPlat = (q: Quay | null | undefined, long?: boolean) =>
+export const kPlat = (q: Quay | null | undefined, long?: boolean, sectors?: string) =>
   q?.label
     ? h(
         'span',
         'plat' + (q.planned ? ' changed' : ''),
         attr(h('span', 'plat-noun', long ? q.word : q.short), { 'aria-hidden': 'true' }),
         attr(h('b', null, q.label), { 'aria-hidden': 'true' }),
-        kSaid(`${q.word} ${q.label}${q.planned ? `, changed from ${q.planned}` : ''}`),
+        sectors ? attr(h('span', 'plat-sectors', sectors), { 'aria-hidden': 'true' }) : null,
+        kSaid(`${q.word} ${q.label}${sectors ? ' ' + sectors : ''}${q.planned ? `, changed from ${q.planned}` : ''}`),
       )
     : null;
 export let sheetDetent: SheetDetent = 'low';

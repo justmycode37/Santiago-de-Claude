@@ -1,3 +1,4 @@
+import { incomingLink } from '../incoming.ts';
 import { mk } from '../dom.ts';
 import { SLOTS, type SlotMap, type SlotName } from './slots.ts';
 import { defineKey, textKey } from '../store.ts';
@@ -65,12 +66,11 @@ let uid = 0;
 export const attrs = <T extends Element>(el: T, map: Record<string, string | null | undefined>): T => (
   Object.entries(map).forEach(([k, v]) => (v == null ? el.removeAttribute(k) : el.setAttribute(k, v))), el
 );
-export function hashId(url: URL, prefix: string): string {
-  try {
-    return url.hash.startsWith(prefix) ? decodeURIComponent(url.hash.slice(prefix.length)) : '';
-  } catch {
-    return '';
-  }
+export function hashId(url: URL, prefix: '#hike/' | '#event/'): string {
+  const link = incomingLink(url.hash);
+  if (link?.kind === 'hike' && prefix === '#hike/') return link.id;
+  if (link?.kind === 'event' && prefix === '#event/') return link.id;
+  return '';
 }
 export function mapOn(
   ctx: ExtensionContext,

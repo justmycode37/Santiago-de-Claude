@@ -17,7 +17,7 @@ fakeModule('../now.ts', {
   toNow: (t: number) => t,
   CLOCK: { era: () => 0, nowMs: () => 0, onChange: nothing },
 });
-fakeModule('tracking.ts', { tripLayout: nothing, tripLive: () => true, wasOnRide: () => true });
+fakeModule('tracking.ts', { trackingView: nothing, tripLive: () => true });
 fakeModule('live-line.ts', { isClose: nothing, lastSpeed: nothing, waitingToBoard: nothing });
 fakeModule('live-engine.ts', { ownTimesCame: () => asked++ });
 fakeModule('ride-trouble.ts', { rideTrouble: nothing });

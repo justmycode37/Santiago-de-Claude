@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import * as BT from '../src/building-tiles.ts';
 import * as BD from '../src/bridge-decks.ts';
 import * as XG from '../src/bridge-decks.ts';
+import { loadRules } from '../src/rules.ts';
 import * as CM from '../src/compass.ts';
 import * as G from '../src/geo.ts';
 import { TWIST_DEG, ZOOM_LOCK, needDeg, turnDeg, twistStarts, type FingerVector, type Twist } from '../src/geo.ts';
@@ -20,8 +21,10 @@ import {
 } from '../src/geom2d.ts';
 import { KIND } from '../src/bridge-decks.ts';
 import { densifyPortals, runMesh, splitRun } from '../src/tunnel-ride.ts';
-import { assert, deepEq, eq, finish, group, nothing, test, testAsync, withGlobals } from './test-util.mts';
+import { assert, deepEq, eq, finish, group, nothing, test, testAsync, withGlobals, withRules } from './test-util.mts';
 
+withRules();
+await loadRules();
 const close = (a: number | null | undefined, b: number, tol = 0.01) => a != null && Math.abs(a - b) <= tol;
 const sameLL = (p: LngLat, q: LngLat) => p[0] === q[0] && p[1] === q[1];
 const slopeFns = (n: number, c: number, k: number, step: number) =>

@@ -27,21 +27,18 @@ declare global {
   }
   interface AppConfig {
     kanteUrl?: string;
-    kanteInBrowser?: boolean;
     arCaptureUrl?: string;
     appUrl?: string;
   }
   var APP_CONFIG: AppConfig | undefined;
 
   interface EarlyGeo {
-    fixes: GeolocationPosition[];
-    errors: GeolocationPositionError[];
-    on: { onFix(position: GeolocationPosition): void; onError(error: GeolocationPositionError): void } | null;
+    requested?: boolean;
     started?: boolean;
     held?: boolean;
     start(): void;
-    restart?(): void;
-    attach(onFix: (position: GeolocationPosition) => void, onError: (error: GeolocationPositionError) => void): void;
+    restart(): void;
+    sync?(restart?: boolean): void;
   }
   var EARLY_GEO: EarlyGeo;
   var scriptFailed: (src: string) => void;

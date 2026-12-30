@@ -6,10 +6,15 @@ import zlib from 'node:zlib';
 import { ll, Mode, type Coord } from '../src/kante-api.ts';
 import { KANTE_LIVE, type KanteShownVehicle, type KanteVehicleHop } from '../src/live.ts';
 import { distM } from '../src/geo.ts';
-import { decodeRailData, encodeRailTileRaw, partitionRailLines } from '../src/rail-tracks.ts';
+import { decodeRailData, encodeRailTileRaw, partitionRailLines } from '../scripts/rail-tiles.mts';
 import { RailDesk, type RailAnswer, type RailAsk } from '../src/app/rail-desk.ts';
 import { RailLay, type RailVehicle } from '../src/app/rail-lay.ts';
-import { ROOT, check, eq, finish, group, testAsync } from './test-util.mts';
+import { ROOT, check, eq, finish, group, testAsync, withRules } from './test-util.mts';
+
+import { loadRules } from '../src/rules.ts';
+
+withRules();
+await loadRules();
 
 const data = (f: string) => fs.readFileSync(path.join(ROOT, 'apps/ios/Santiago/Resources/Data/Map', f)),
   raw = decodeRailData(new Uint8Array(data('rails.bin')))!,
@@ -50,7 +55,7 @@ check(parts.has(HERE) && parts.has(BESIDE), 'the tiles are where the test thinks
 /** A page and its worker, with everything in the test's hands. */
 function setup(list = trains.slice(0, 12)) {
   const s = {
-    ...{ on: true, mayLoad: true, now: 0, tiles: [HERE], broken: new Set<string>(), pauses: 0, slow: 0 },
+    ...{ on: true, mayLoad: true, now: 0, tiles: [HERE], broken: new Set<string>(), pauses: 0 },
     ...{ asks: [] as RailAsk[], fetched: [] as string[], answers: [] as RailAnswer[], held: [] as RailAnswer[] },
     ...{ hold: false, timers: [] as { at: number; fn: () => void }[], list },
   };
@@ -71,7 +76,6 @@ function setup(list = trains.slice(0, 12)) {
       return { ok: !s.broken.has(name), arrayBuffer: async () => new Uint8Array(body).buffer as ArrayBuffer };
     },
     pause: async () => void s.pauses++,
-    now: () => (s.slow += s.pauses < 0 ? 0 : 5),
   });
   const page = new RailLay<V>({
     ...{ on: () => s.on, mayLoad: () => s.mayLoad, tiles: () => s.tiles, dirUrl: () => 'rails/', key: (v) => v.id },

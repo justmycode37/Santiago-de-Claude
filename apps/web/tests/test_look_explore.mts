@@ -69,7 +69,7 @@ import {
   type Ask,
   type Circumstances,
 } from '../src/explore/store.ts';
-import { openingHours } from '../src/explore/visit.ts';
+import { visitIntervals } from '../src/opening-hours.ts';
 import {
   away,
   dayWord,
@@ -247,9 +247,8 @@ test('visits by the opening hours', () => {
 });
 test('26 December is a holiday in some cantons, and on Christmas Eve many places are shut', () => {
   const spans = (date: string, ...values: string[]) => {
-    const items = values.map((value, index) => trip(String(index), 10, value));
-    const hours = openingHours(items, date);
-    return items.map((t) => hours['trip:' + t.id]);
+    const hours = visitIntervals(Object.fromEntries(values.entries()), new Date(date));
+    return values.map((_, i) => hours[i]);
   };
   deepEq(spans('2026-12-26', 'Mo-Su 10:00-17:00', 'Mo-Su,PH 10:00-17:00', 'Mo-Su 10:00-17:00; PH off', '24/7'), [
     undefined,

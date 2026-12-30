@@ -1,13 +1,14 @@
 // Places, opening hours, search, shared-place, time outside, store, settings, history, saved-places/journeys, shortcuts & plan-origin tests.
 import { create, fromBinary, toBinary, type DescMessage, type MessageInitShape } from '@bufbuild/protobuf';
+import { mock } from 'node:test';
 import * as PB from '../src/gen/kante/v1/engine_pb.js';
 import { PlaceKind } from '../src/gen/kante/v1/engine_api.js';
-import { StopCover } from '../src/kante-api.ts';
+import { Hills, Mode, Stairs, StopCover } from '../src/kante-api.ts';
 import { openState, parseOpeningHours, publicHoliday, todayLine, weekLines } from '../src/opening-hours.ts';
 import { swissWallDate, fromSwiss } from '../src/swiss-time.ts';
 import { fmtDist } from '../src/util.ts';
 import { publicPoint, publicRoute } from '../src/public-points.ts';
-import { sharedIn, sharedPlace, withoutShare } from '../src/shared-journey.ts';
+import { incomingLink, sharedIn, sharedPlace, withoutShare } from '../src/shared-journey.ts';
 import { outside } from '../src/outside.ts';
 import {
   changedElsewhere,
@@ -20,7 +21,8 @@ import {
   useBackend,
   type Backend,
 } from '../src/store.ts';
-import { DEFAULTS, SETTINGS_KEY, settingsCopy } from '../src/settings-store.ts';
+import { DEFAULTS, resolveSettings, settingsCopy, settingsReset } from '../src/settings-store.ts';
+import { STARTUP } from '../src/startup-policy.ts';
 import * as H from '../src/search-history.ts';
 import type { HistoryItem, HistoryPlace } from '../src/search-history.ts';
 import * as S from '../src/saved-places.ts';
@@ -53,6 +55,131 @@ const throwingStorage: Backend = {
   setItem: boom('QuotaExceeded'),
   removeItem: boom('SecurityError'),
 };
+
+withRules();
+await (await import('../src/rules.ts')).loadRules();
+test('stored choices and effective constraints round-trip across all switches and walking paces', () => {
+  for (let mask = 0; mask < 128; mask++) {
+    const bit = (n: number) => Boolean(mask & (1 << n));
+    for (const walkKmh of [...STARTUP.paces, 5.2]) {
+      const prefs = {
+        ...DEFAULTS,
+        walkKmh,
+        stepFree: bit(0),
+        wheelchair: bit(1),
+        fewerStairs: bit(2),
+        noEscalators: bit(3),
+        avoidHills: bit(4),
+        ignoreHills: bit(5),
+        flatterChanges: bit(6),
+        extraChangeMin: bit(0) ? 4 : 16,
+        maxWalkMin: bit(1) ? 30 : 70,
+        modes: bit(3) ? (['bus', 'train', 'bus'] as typeof DEFAULTS.modes) : null,
+      };
+      const resolved = resolveSettings(prefs);
+      deepEq(resolveSettings(resolved.saved), resolved, JSON.stringify(prefs));
+      eq(resolved.saved.stepFree, prefs.stepFree);
+      eq(resolved.effective.stepFree, prefs.stepFree || prefs.wheelchair);
+    }
+  }
+});
+test('Rust resolves raw accessibility switches and expands mode selections in plan order', () => {
+  const saved = { ...DEFAULTS, wheelchair: true, ignoreHills: true, walkKmh: 5.2, extraChangeMin: 16, maxWalkMin: 70 };
+  const plan = resolveSettings({ ...saved, modes: ['bus', 'train', 'bus'] })!;
+  deepEq(plan.saved.modes, ['train', 'bus']);
+  eq(STARTUP.paces[plan.paceIndex], plan.saved.walkKmh);
+  assert(!saved.noEscalators && !saved.stepFree && !saved.fewerStairs && saved.flatterChanges);
+  assert(
+    plan.effective.noEscalators &&
+      plan.effective.stepFree &&
+      plan.effective.fewerStairs &&
+      !plan.effective.flatterChanges,
+  );
+  deepEq(plan.options.modes, [Mode.RAIL, Mode.RACK, Mode.BUS, Mode.ON_DEMAND, Mode.OTHER]);
+  deepEq(resolveSettings({ ...DEFAULTS, modes: ['cableway', 'ship', 'tram'] })!.options.modes, [
+    Mode.TRAM,
+    Mode.METRO,
+    Mode.BOAT,
+    Mode.CABLEWAY,
+    Mode.FUNICULAR,
+    Mode.LIFT,
+  ]);
+  deepEq([plan.options.stairs, plan.options.escalators, plan.options.hills], [Stairs.NEVER, false, Hills.IGNORE]);
+  const avoid = resolveSettings({ ...DEFAULTS, fewerStairs: true, avoidHills: true })!.options;
+  deepEq([avoid.stairs, avoid.hills], [Stairs.AVOID, Hills.AVOID]);
+  const normal = resolveSettings(DEFAULTS)!.options;
+  deepEq([normal.stairs, normal.hills, normal.escalators], [Stairs.OK, Hills.NORMAL, true]);
+  deepEq(
+    [plan.saved.walkKmh, plan.options.walkSpeed, plan.options.transferMarginS, plan.options.maxWalkMin],
+    [5.5, 1.528, 60, 20],
+  );
+});
+test('live overlay defaults follow Rust and never override an existing switch or grant tracking', () => {
+  const db = memStorage();
+  useBackend(db);
+  try {
+    assert(settingsCopy().get().liveVehicles);
+    for (const choice of [true, false, 'true', null]) {
+      const saved = JSON.stringify({ liveVehicles: choice });
+      db.setItem('app-settings', saved);
+      const prefs = settingsCopy().get();
+      eq(prefs.liveVehicles, choice === true);
+      assert(!prefs.autoSpeed && !prefs.fareTracking);
+      eq(db.getItem('app-settings'), saved);
+    }
+  } finally {
+    useBackend(undefined);
+  }
+});
+test('failed reads cannot grant consent or replace an opt-out during an unrelated edit', () => {
+  const db = memStorage(),
+    raw = JSON.stringify({ searchHistory: false, liveVehicles: false, wheelchair: true });
+  db.setItem('app-settings', raw);
+  useBackend(db);
+  try {
+    const loaded = settingsCopy();
+    useBackend({ ...throwingStorage, setItem: db.setItem.bind(db) });
+    const fresh = settingsCopy();
+    for (const copy of [loaded, fresh]) {
+      eq(copy.pull(), null);
+      copy.set({ women: true });
+      assert(!copy.get().searchHistory && !copy.get().liveVehicles);
+      eq(db.getItem('app-settings'), raw);
+    }
+    useBackend(db);
+    fresh.pull();
+    assert(fresh.get().women && fresh.get().wheelchair && !fresh.get().searchHistory);
+  } finally {
+    useBackend(undefined);
+  }
+});
+test('settings reset keeps opt-outs and drops tracking, filters and display overrides', () => {
+  const db = memStorage();
+  useBackend(db);
+  try {
+    db.setItem(
+      'app-settings',
+      JSON.stringify({
+        searchHistory: 'false',
+        fareTracking: 'true',
+        newcomer: true,
+        women: true,
+        mapHidden: ['water', 'gone', 'water'],
+      }),
+    );
+    const copy = settingsCopy();
+    assert(!copy.get().fareTracking && !copy.get().searchHistory);
+    deepEq(copy.get().mapHidden, ['water']);
+    deepEq(copy.resolved().eventTags, ['newcomers', 'language', 'women']);
+    copy.set({ fareTracking: true, liveVehicles: false });
+    copy.set(settingsReset(copy.get()));
+    deepEq(settingsCopy().get(), { ...DEFAULTS, searchHistory: false });
+    copy.set({ searchHistory: true });
+    assert(settingsCopy().get().searchHistory);
+  } finally {
+    useBackend(undefined);
+  }
+});
 
 group('Opening hours & place search');
 test('opening hours, Swiss holidays, DST gap, weekLines & todayLine', () => {
@@ -196,7 +323,7 @@ test('opening hours, Swiss holidays, DST gap, weekLines & todayLine', () => {
   );
 });
 
-await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, open-now & distance', async () => {
+await testAsync('PlaceSearch: local search, legacy cards, open-now and distance', async () => {
   let calls: { url: string; method: string }[] = [],
     engineDown = false;
   let bijouPic: object = { image: 'https://commons.wikimedia.org/b.jpg' };
@@ -232,24 +359,6 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
     pharmacy(12, 'Pharmacy (Amavita)', 7.4479, { prominence: 5 }),
     pharmacy(16, 'Apotheke Weit', 7.4534),
   ];
-  const PHOTON = {
-    features: [
-      {
-        geometry: { coordinates: [7.447, 46.948] },
-        properties: {
-          osm_type: 'N',
-          osm_id: 1,
-          osm_key: 'amenity',
-          osm_value: 'pharmacy',
-          name: 'Apotheke Zytglogge',
-          countrycode: 'CH',
-          street: 'Kramgasse',
-          housenumber: '1',
-          city: 'Bern',
-        },
-      },
-    ],
-  };
   const frame = (f: number, b: Uint8Array) =>
     Buffer.concat([
       Buffer.from([f, b.length >>> 24, (b.length >>> 16) & 255, (b.length >>> 8) & 255, b.length & 255]),
@@ -308,7 +417,6 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
   };
   const fakeFetch = async (input: string, init: RequestInit = {}) => {
     const url = String(input),
-      okJson = (data: unknown) => ({ ok: true, status: 200, json: async () => data }),
       rpc = /\/kante\.v1\.Engine\/(\w+)$/.exec(url);
     calls.push({ url, method: init.method || 'GET' });
     if (rpc) {
@@ -324,24 +432,7 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
             { status: 200, headers },
           );
     }
-    if (url.includes('api.openstreetmap.org/api/0.6/ways')) return { ok: false, status: 404, json: async () => null };
-    if (url.includes('api.openstreetmap.org'))
-      return okJson({
-        elements: [
-          {
-            type: 'node',
-            id: 1,
-            tags: { opening_hours: 'Mo-Su,PH 08:00-20:00', phone: '+41 31 311 11 11', wheelchair: 'yes' },
-          },
-          {
-            type: 'node',
-            id: 2,
-            tags: { phone: '+41 21 803 24 41;+41 78 632 13 89', website: 'a.ch;b.ch', wikidata: 'Q5' },
-          },
-        ],
-      });
-    const wd = { entities: { Q5: { claims: { P18: [{ mainsnak: { datavalue: { value: 'Le Café.jpg' } } }] } } } };
-    return okJson(url.includes('photon.komoot.io') ? PHOTON : url.includes('wikidata.org') ? wd : {});
+    throw Error('Unexpected request ' + url);
   };
   await withGlobals(
     { window: globalThis, location: { search: '' }, localStorage: memStorage(), fetch: fakeFetch },
@@ -353,38 +444,44 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
       );
       await KANTE.ready();
       const engineCalls = () => calls.filter((c) => c.url.includes('/kante.v1.Engine/') && !c.url.endsWith('/GetMeta'));
-      const hasUrl = (sub: string) => calls.some((c) => c.url.includes(sub)),
-        run = (fn: () => Promise<any>) => ((calls = []), (searches.length = 0), fn());
+      const run = (fn: () => Promise<any>) => ((calls = []), (searches.length = 0), fn());
       const srch = (q: string, o: Record<string, unknown> = {}) =>
         run(() => PlaceSearch.search(q, { center, origin: center, publicMap: true, ...o }));
       const det = (o: Record<string, unknown>) => PlaceSearch.details(o),
         rev = (ll: LngLat) => PlaceSearch.reverse(ll);
-      // while the server does not answer: Photon, and what OpenStreetMap and Wikidata know of what it finds
+      // A miss must not disclose the category, search text or viewport to another service.
+      const original = KANTE.search;
+      KANTE.search = async (req: MessageInitShape<typeof PB.SearchRequestSchema>) => {
+        if (engineDown) throw Error('local session unavailable');
+        return engineAnswer(
+          'Search',
+          frame(0, toBinary(PB.SearchRequestSchema, create(PB.SearchRequestSchema, req))),
+        )![1];
+      };
       engineDown = true;
-      await KANTE.ready(true);
-      const a1 = await srch('apotheke', { origin }),
-        pCat =
-          calls.length > 0 &&
-          calls.every((c) => c.url.includes('photon.komoot.io')) &&
-          a1.category === 'Pharmacies' &&
-          a1.results[0]?.id === 'osm:N1' &&
-          a1.results[0].source === 'osm' &&
-          a1.results[0].kind === 'health';
-      const a2 = await srch('Zytglogge', { origin }),
-        a3 = await PlaceSearch.search('pharmacy open now', { center, origin });
-      const pNam =
-        calls[0].url.includes('photon.komoot.io/api/?') &&
-        !/[?&](lat|lon|bbox|location_bias_scale)=/.test(calls[0].url) &&
-        a2.category === null &&
-        a2.results.length === 1 &&
-        a3.openNow &&
-        a3.category === 'Pharmacies' &&
-        PlaceSearch.attribution === 'Places © OpenStreetMap contributors';
-      const osm = await run(() => det({ title: 'Apotheke Zytglogge', id: 'osm:N1', lngLat: [7.447, 46.948] }));
+      for (const q of ['apotheke', 'Zytglogge']) {
+        await srch(q, { origin }).then(
+          () => assert(false, 'expected local miss'),
+          () => {},
+        );
+        deepEq(calls, []);
+      }
+      const a3 = await PlaceSearch.search('pharmacy open now', { center, origin });
+      assert(
+        a3.openNow && a3.category === 'Pharmacies' && PlaceSearch.attribution === 'Places © OpenStreetMap contributors',
+      );
+      const osm = await run(() =>
+        det({
+          title: 'Apotheke Zytglogge',
+          id: 'osm:N1',
+          lngLat: [7.447, 46.948],
+          info: { openingHours: 'Mo-Su,PH 08:00-20:00', phone: '+41 31 311 11 11', wheelchair: 'yes' },
+        }),
+      );
       const row = await det({ title: 'Bar', info: { openingHours: 'Mo-Su 17:00-sunset', website: 'bar.ch' } });
       const pic = await det({ title: 'Kiosk', info: {}, photo: 'https://example.org/logo.png', photoIsLogo: true });
       const osmOk =
-        hasUrl('api.openstreetmap.org') &&
+        !calls.length &&
         osm.phone === '+41 31 311 11 11' &&
         osm.weekHours[0] === 'Monday: 08:00–20:00' &&
         osm.wheelchair === 'Wheelchair accessible' &&
@@ -419,55 +516,23 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
           await contacts({ title: 'Café', id: 'osm:N2', lngLat: [7.447, 46.948] }),
           await contacts({ title: 'Café', info: { phone: '+41 21 803 24 41;+41 78 632 13 89', website: 'a.ch;b.ch' } }),
         ],
-        [first, first],
+        [['', ''], first],
       );
-      const [listed] = await PlaceSearch.enrich([
-        {
-          title: 'Café',
-          subtitle: '',
-          category: '',
-          address: '',
-          kind: 'other',
-          lngLat: [7.447, 46.948],
-          origin: 'place',
-          source: 'osm',
-          id: 'osm:N2',
-          distance: null,
-        },
-      ]);
-      deepEq([listed.phone, listed.website, listed.photo.includes('Le%20Caf%C3%A9.jpg')], [...first, true]);
-      await run(() =>
-        PlaceSearch.enrich([
-          {
-            title: 'Bahnhof',
-            subtitle: '',
-            category: '',
-            address: '',
-            kind: 'other',
-            lngLat: [7.44, 46.95],
-            origin: 'place',
-            source: 'osm',
-            id: 'osm:W5',
-            distance: null,
-          },
-        ]),
-      );
-      const preEng =
-        pCat &&
-        pNam &&
-        osmOk &&
-        hasUrl('api.openstreetmap.org') &&
-        !hasUrl('overpass') &&
-        (await run(() => rev(center))) === null &&
-        calls.length === 0;
+      const legacy = await det({ title: 'Café', id: 'osm:N2', lngLat: [7.447, 46.948] });
+      deepEq([legacy.phone, legacy.website, legacy.photos, calls], ['', '', [], []]);
+      const preEng = osmOk && !calls.length && (await run(() => rev(center))) === null && !calls.length;
       engineDown = false;
       await KANTE.ready(true);
-      const a = await srch('apotheke'),
+      // Still try the engine for a category when only the local release is available.
+      const wasTimetableOnly = KANTE.timetableOnly;
+      KANTE.timetableOnly = () => true;
+      const a = await srch('apotheke').finally(() => {
+          KANTE.timetableOnly = wasTimetableOnly;
+        }),
         q = searches[0],
         best = a.results.find((r: { title: string }) => r.title === 'Apotheke Bubenberg');
       const eng1 =
-        !calls.some((c) => /photon|openstreetmap|wikidata/.test(c.url)) &&
-        engineCalls().length === 2 &&
+        !calls.length &&
         JSON.stringify(q?.tags) === '["amenity:pharmacy","shop:chemist"]' &&
         q.radiusM === 1500 &&
         q.limit === 40 &&
@@ -516,7 +581,7 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
           info: { wikidata: 'Q2', brandWikidata: 'Q3', logo: 'https://commons.wikimedia.org/logo.svg' },
         }),
       );
-      assert((await run(() => rev(center))) === null && !calls.length, 'no worker: no Reverse or Photon');
+      assert((await run(() => rev(center))) === null && !calls.length, 'no worker sends no Reverse');
       const reverse = KANTE.reverse;
       KANTE.reverse = async (pos: PB.Coord) =>
         engineAnswer(
@@ -537,30 +602,11 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
         card.photos[0].url.endsWith('logo.svg') &&
         (await run(() => rev(center)))?.title === 'Kramgasse 12' &&
         (await rev([7.45, 46.95]))?.title === 'Near Bärenpark' &&
-        !hasUrl('photon') &&
+        !calls.length &&
         (await run(() => rev([9.175, 47.66]))) === null &&
         !calls.length &&
         (await rev([7.44, 46.95]))?.title === 'Studio 2.1';
       KANTE.reverse = reverse;
-      const engineRow = (id: string, wikidata: string, photo = '') => ({
-        title: id,
-        subtitle: '',
-        category: 'Pharmacy',
-        address: '',
-        kind: 'health',
-        lngLat: center,
-        origin: 'place',
-        source: 'osm',
-        id,
-        distance: null,
-        details: true,
-        photo,
-        score: 1,
-        info: { wikidata },
-      });
-      const rows = [engineRow('poi:43', 'Q8')];
-      const noWd =
-        !PlaceSearch.wantsDetails(rows) && (await run(() => PlaceSearch.enrich(rows)))[0].photo === '' && !calls.length; // (the engine's places come with their pictures)
       const card2 = await det({
         title: 'Coop',
         id: 'poi:31',
@@ -580,7 +626,6 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
         preEng &&
           eng1 &&
           eng2 &&
-          noWd &&
           !calls.length &&
           card2.photos[0]?.logo &&
           !card3.photos.length &&
@@ -589,8 +634,8 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
             '["u0","u1","u2","n1","n2"]' &&
           PlaceSearch.matchCategory('polizeiposten') === 'Police' &&
           PlaceSearch.matchCategory('gendarmerie') === 'Police' &&
-          (await srch('apotheke', { center: [7.4, 46.9] })).results[0]?.id === 'osm:N1' &&
-          hasUrl('photon.komoot.io'),
+          (await srch('apotheke', { center: [7.4, 46.9] }).catch(() => null)) === null &&
+          !calls.length,
         'PlaceSearch suite',
       );
       engineDown = false;
@@ -602,7 +647,8 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
         ),
       );
       deepEq([cards, calls], [[''], []]);
-      const local = await srch('apotheke', { publicMap: false, via: 'photon' });
+      KANTE.search = original;
+      const local = await srch('apotheke', { publicMap: false });
       deepEq([local.category, local.results, calls], ['Pharmacies', [], []]);
       deepEq(
         [
@@ -702,7 +748,6 @@ await testAsync('a place tapped on the map: its hours in words, raw only when th
   );
 });
 
-withRules();
 await testAsync('late rules redraw the current search only, without requesting private tiles', async () => {
   const { loadRules } = await import('../src/rules.ts');
   const ask = await loadRules();
@@ -719,7 +764,14 @@ await testAsync('late rules redraw the current search only, without requesting p
   const events: Record<string, (e: object) => void> = {};
   const map = {
     getCenter: () => center,
-    getBounds: () => ({ contains: () => true, getNorthEast: () => center }),
+    getBounds: () => ({
+      contains: () => true,
+      getNorthEast: () => center,
+      getWest: () => 7.3,
+      getEast: () => 7.6,
+      getSouth: () => 46.8,
+      getNorth: () => 47,
+    }),
     on: (name: string, handler: (e: object) => void) => {
       events[name] = handler;
     },
@@ -755,6 +807,7 @@ await testAsync('late rules redraw the current search only, without requesting p
   const keep = { id: 's', p: { title: 'Cafeteria West', kind: 'cafe', ll: [7.45, 46.96] }, role: 'fav' };
   const personal: string[] = [],
     publicMaps: boolean[] = [];
+  const cold = defer<{ results: PB.Place[] }>();
   let typed = () => false;
   const render = () => {
     frames.push(state.results.map((r) => r.origin));
@@ -774,7 +827,6 @@ await testAsync('late rules redraw the current search only, without requesting p
           inField: () => true,
           isPlaceResult: () => true,
           list: { classList: { contains: () => true }, appendChild: nothing },
-          parseResult: nothing,
         },
       ],
       ['search-pins.ts', { filled: {}, render, fillButton: nothing, fillSubtitle: nothing, onTap: nothing }],
@@ -803,7 +855,16 @@ await testAsync('late rules redraw the current search only, without requesting p
         },
       ],
       ['platforms.ts', { PLATFORMS: new Map(), platformKey: nothing }],
-      ['engine.ts', { KANTE: { available: () => true, search: async () => ({ results: [] }) } }, SRC_URL],
+      [
+        'engine.ts',
+        {
+          KANTE: {
+            available: () => true,
+            search: async ({ q }: { q: string }) => (q === 'Bern' || q === 'Thun' ? cold.p : { results: [] }),
+          },
+        },
+        SRC_URL,
+      ],
       [
         'places.ts',
         {
@@ -817,6 +878,7 @@ await testAsync('late rules redraw the current search only, without requesting p
           withPlace: nothing,
           splitOpenNow: (q: string) => [q],
           onceEach: (v: unknown) => v,
+          describePlaces: (rows: PB.Place[]) => rows.map(() => ({ place: false })),
         },
         SRC_URL,
       ],
@@ -827,17 +889,22 @@ await testAsync('late rules redraw the current search only, without requesting p
           document: { hasFocus: () => true },
         },
         async () => {
-          const { search, loadPlaces, searchPlaces, combineResults, searchPlacesOnline } =
+          const { search, searchKept, loadPlaces, searchPlaces, combineResults, searchPlacesOnline } =
             await loadMod('search-places.ts');
           typed = (await loadMod('search-history-ui.ts')).renderTypedHistory;
+          eq(searchKept(input.value), false);
+          deepEq(searchPlaces(input.value), { kinds: [], names: [], toilets: false });
+          deepEq(combineResults(input.value, { results: [row] }, { kinds: [], names: [], toilets: false }), []);
           await search(input.value);
           input.value = 'cafet';
           await search(input.value);
           await loadPlaces([7, 46, 8, 47]);
           eq(downloads, []);
           eq(personal, []);
+          eq(frames, []);
+          eq(publicMaps, []);
           await release();
-          eq(frames, [['place', 'online'], ['online', 'place'], ['place']]);
+          eq(frames, [['place']]);
           eq(personal, ['cafet']);
 
           // A first letter alone does not make a full search, and still needs the rules.
@@ -865,17 +932,80 @@ await testAsync('late rules redraw the current search only, without requesting p
           events.moveend({});
           await area();
           eq(downloads, [[[7, 46, 8, 47]]]);
-          eq(publicMaps, [false, false, false, false, true, false, false]);
+          eq(publicMaps, [false, false, false, true, false, false]);
           const hit = { ...row, origin: 'kante', title: 'WC', kind: 'toilet', kanteId: 'poi:1' };
           const local = searchPlaces('toilet');
           eq(local.kinds.length, 1);
           eq(
-            combineResults('toilet', null, null, local, [hit]).map((r: { title: string }) => r.title),
+            combineResults('toilet', null, local, [hit]).map((r: { title: string }) => r.title),
             ['WC'],
           );
+
+          // A slow opening may outlast the first paint. Only the latest query may update the screen.
+          mock.timers.enable({ apis: ['setTimeout'] });
+          try {
+            input.value = 'Thun';
+            const old = search(input.value);
+            input.value = 'Bern';
+            const current = search(input.value);
+            const flush = () => new Promise((ok) => setImmediate(ok));
+            await flush();
+            mock.timers.tick(2000);
+            await flush();
+            const before = frames.length;
+            assert(!frames.at(-1)?.includes('kante'));
+            cold.res({
+              results: [
+                create(PB.PlaceSchema, {
+                  id: 'st:1',
+                  name: 'Bern',
+                  kind: PlaceKind.STATION,
+                  pos: { lonE7: 74400000, latE7: 469500000 },
+                }),
+              ],
+            });
+            await Promise.all([old, current]);
+            eq(frames.length, before + 1);
+            assert(frames.at(-1)?.includes('kante'));
+          } finally {
+            mock.timers.reset();
+          }
         },
       ),
   );
+});
+
+await testAsync('shared search keeps ambiguous platform names, map aliases and fuzzy matches', async () => {
+  await (await import('../src/rules.ts')).loadRules();
+  const { engineQuery, intent, remoteOf } = await import('../src/search-intent.ts');
+  deepEq(engineQuery('Bern 7').asks, ['Bern 7', 'Bern']);
+  deepEq(engineQuery('Lausanne voie 70').asks, ['Lausanne']);
+  eq(engineQuery('Zytglogge Kante B').platform, 'B');
+  eq(remoteOf('nächste Bäckerei'), 'Bäckerei');
+  const kinds = [
+    ['Public toilet', 'Toilets', 1],
+    ['Kiosk', 'Food', 2],
+  ];
+  deepEq(intent({ map: { text: 'closest WC', kinds } }), { cats: [0], plain: ['wc'], whole: true });
+  const narrow = { previous: 'B', text: 'Ber', names: ['Bern', 'Basel', 'Zürich'] };
+  deepEq(intent({ narrow }), { fitting: 1, keep: [0, 2] });
+});
+
+await testAsync('search ignores repeated text from another generation and waits before selecting', async () => {
+  const { beginSearch, response, selection } = await import('../src/search-intent.ts');
+  const plan = beginSearch('Bern 7', { available: true })!;
+  deepEq(plan.intent.asks, ['Bern 7', 'Bern']);
+  eq(plan.ahead, 0);
+  eq(response(3, 5, 'toBern', 'toBern')?.accept, false);
+  eq(response(5, 5, 'toBern', 'fromBern')?.accept, false);
+  eq(response(5, 5, 'toBern', null)?.accept, false);
+  eq(response(5, 5, 'toBern', 'toBern', { engine: true, pending: 0 })?.done, true);
+  const first = { field: 'to', first: true, place: true, places: 2 };
+  eq(selection({ ...first, waiting: true })?.action, 'wait');
+  eq(selection(first)?.action, 'map');
+  eq(selection({ ...first, tap: true })?.action, 'card');
+  eq(selection({ ...first, tap: true, direct: true })?.action, 'choose');
+  eq(selection({ ...first, assigning: true })?.action, 'choose');
 });
 
 await testAsync('the rules return original search rows with their metadata and actions', async () => {
@@ -900,6 +1030,18 @@ await testAsync('the rules return original search rows with their metadata and a
 });
 
 group('Shared places, search-fill, search-rank & plan-origin');
+test('published widget and add-on addresses, and one level of shared place links', () => {
+  deepEq(incomingLink('#go=board&id=8507000'), { kind: 'board', id: '8507000' });
+  deepEq(incomingLink('#go=home', '?text=Bern'), { kind: 'home' });
+  deepEq(incomingLink('#event/caf%C3%A9%2F1'), { kind: 'event', id: 'café/1' });
+  deepEq(incomingLink('#skiday/area/2027-01-16'), { kind: 'skiDay', id: 'area', day: '2027-01-16' });
+  for (const hash of ['#go=recent&id=A-B', '#go=home&x=1', '#event/%FF', '#skiday/area/2027-02-29'])
+    eq(incomingLink(hash), null);
+  deepEq(sharedPlace({ text: 'https://justmycode37.github.io/Santiago-de-Claude/#go=share&text=geo%3A47.37%2C8.54' }), {
+    at: [8.54, 47.37],
+  });
+  eq(sharedPlace({ text: 'https://example.org/#go=share&text=Bern' }), null);
+});
 await testAsync('sharedPlace, sharedIn, withoutShare, fillText, planOrigin & ownEnds', async () => {
   const t = (text: string) => ({ text }),
     u = (url: string) => ({ url }),
@@ -1245,8 +1387,8 @@ test('store keys, watching, blocked storage & two-tab settings merge', () => {
     two = settingsCopy(),
     got = (one.pull(), one.set({ walkKmh: 5.5 }), two.pull(), two.set({ wheelchair: true }), one.pull());
   const tabOk =
-    SETTINGS_KEY.get().walkKmh === 5.5 &&
-    SETTINGS_KEY.get().wheelchair &&
+    settingsCopy().get().walkKmh === 5.5 &&
+    settingsCopy().get().wheelchair &&
     got !== null &&
     Object.keys(got.patch).join() === 'wheelchair' &&
     got.before.wheelchair === false &&
@@ -1256,7 +1398,7 @@ test('store keys, watching, blocked storage & two-tab settings merge', () => {
     (one.set({ modes: ['train', 'bus'], mapHidden: [] }), two.pull() !== null) &&
     JSON.stringify(two.get().modes) === '["train","bus"]' &&
     !two.get().mapHidden.length &&
-    JSON.parse(s2.getItem('app-settings')!).walkChanges === true &&
+    Object.keys(JSON.parse(s2.getItem('app-settings')!)).length === Object.keys(DEFAULTS).length &&
     (useBackend(throwingStorage),
     two.set({ autoSpeed: true }),
     useBackend(s2),
@@ -1264,8 +1406,7 @@ test('store keys, watching, blocked storage & two-tab settings merge', () => {
     two.pull() !== null) &&
     two.get().maxWalkMin === 30 &&
     two.get().autoSpeed === true;
-  const s3 = mem(),
-    old = (s3.setItem('event-preferences', JSON.stringify(['women', 'free-food'])), settingsCopy().get());
+  const s3 = mem();
   const bef = (s3.setItem('app-settings', JSON.stringify({ extraChangeMin: 2, walkKmh: 5 })), settingsCopy().get());
   const aft = (settingsCopy().set({ alternativeSettings: true }), settingsCopy().get());
   assert(
@@ -1275,10 +1416,8 @@ test('store keys, watching, blocked storage & two-tab settings merge', () => {
       after &&
       getterOk &&
       tabOk &&
-      old.women &&
-      old.freeFood &&
-      !old.newcomer &&
-      bef.extraChangeMin === 0 &&
+      bef.extraChangeMin === 2 &&
+      aft.extraChangeMin === 2 &&
       bef.walkKmh === 4.7 &&
       !bef.women &&
       bef.alternativeSettings === false &&
@@ -1287,7 +1426,7 @@ test('store keys, watching, blocked storage & two-tab settings merge', () => {
     'store/settings',
   );
   s3.setItem('app-settings', '{not json');
-  deepEq(settingsCopy().get(), DEFAULTS);
+  deepEq(settingsCopy().get(), { ...DEFAULTS, liveVehicles: false, searchHistory: false });
 });
 
 await testAsync('search-history, saved-places, saved-journeys & recent links', async () => {
@@ -1453,9 +1592,24 @@ await testAsync('search-history, saved-places, saved-journeys & recent links', a
       null,
       7,
     ],
-    () => eq(titles(H.list()), 'Good'),
-    () => assert(!H.list().length && H.record(P('After', [7, 46]), T0) && H.count() === 1, 'corrupt H'),
+    () => assert(!H.list().length && !H.record(P('After', [7, 46]), T0)),
+    () => assert(!H.list().length && !H.record(P('After', [7, 46]), T0) && !H.count(), 'corrupt H'),
   );
+  for (const key of [H.SEARCH_HISTORY.KEY.name, S.SAVED_PLACES.KEY.name]) {
+    const db = fresh();
+    const add = () =>
+      key === H.SEARCH_HISTORY.KEY.name ? H.record(P('Bern', BLL), T0) : S.addFav(hp('Bern', BLL), T0);
+    for (const raw of ['', '{', '{}', '{"items":[]}', '{"v":2,"items":[]}', '{"v":1,"items":[null]}']) {
+      db.setItem(key, raw);
+      assert(!add());
+      eq(db.getItem(key), raw);
+    }
+    let writes = 0;
+    useBackend({ getItem: boom('SecurityError'), setItem: () => writes++, removeItem: () => writes++ });
+    assert(!add());
+    eq(writes, 0);
+  }
+  fresh();
   const KRAMGASSE = ap('Kramgasse 12', [7.4512, 46.9478], { sub: '3011 Bern' }),
     OFFICE = hp('Wankdorf City', [7.4648, 46.9681], { kanteId: 'st:8516161' });
   const CAFE = ap('Café Fédéral', [7.444, 46.9467], {
@@ -1541,6 +1695,14 @@ await testAsync('search-history, saved-places, saved-journeys & recent links', a
         names() === 'work:Zürich HB'),
     'H flags & S roles/dedup',
   );
+  fresh();
+  H.record({ k: 'p', p: ZURICH }, T0);
+  const staleUndo = H.forget(ZURICH);
+  assert(H.clear() && !staleUndo() && H.count() === 0, 'clearing history invalidates earlier removals');
+  H.record({ k: 'p', p: ZURICH }, T0);
+  const privateUndo = H.forget(ZURICH);
+  H.rememberWhen(() => false);
+  assert(!privateUndo() && H.count() === 0, 'opting out prevents history from returning');
   // a star under Home or Work: kept with its name, back once the role moves or goes
   const starred = () => (
     fresh(),
@@ -1730,8 +1892,8 @@ await testAsync('search-history, saved-places, saved-journeys & recent links', a
       null,
       7,
     ],
-    () => eq(names(), 'home:Kramgasse 12, fav:Café Fédéral'),
-    () => assert(!S.list().length && S.addFav(CAFE, T0) && S.count() === 1, 'corrupt S'),
+    () => assert(!S.list().length && !S.addFav(CAFE, T0)),
+    () => assert(!S.list().length && !S.addFav(CAFE, T0) && !S.count(), 'corrupt S'),
   );
   const J = S.SAVED_JOURNEYS,
     JT0 = Date.UTC(2026, 11, 13, 8),
@@ -1847,6 +2009,8 @@ await testAsync('search-history, saved-places, saved-journeys & recent links', a
       jadd('st:ic|3') &&
       jrides() === 'st:ic|2, st:ic|1, st:ic|3' &&
       jrides(JT0 + HOUR * 1000) === 'st:ic|1, st:ic|3' &&
+      J.remove(J.list(JT0 + HOUR * 1000)[0].id, JT0 + HOUR * 1000) &&
+      jrides(JT0) === 'st:ic|2, st:ic|3' &&
       J.gone({ arr: JS0 - S.KEEP_AFTER_S }, JT0) &&
       !J.gone({ arr: JS0 - S.KEEP_AFTER_S + 60 }, JT0));
   fresh();
@@ -1888,13 +2052,16 @@ await testAsync('search-history, saved-places, saved-journeys & recent links', a
       7,
     ],
     () => eq(jrides(), 'st:ic|1'),
-    () => assert(!J.list(JT0).length && jadd('st:ic|1') && J.count(JT0) === 1, 'corrupt J'),
+    () => assert(!J.list(JT0).length && !jadd('st:ic|1') && J.count(JT0) === 0, 'corrupt J stays untouched'),
   );
-  const OLTEN = { ...MID, stayS: 600 },
-    jViaOk =
-      (fresh(), jadd1({ ...ic1, via: OLTEN }) && JSON.stringify(J.list(JT0)[0]?.j.via) === JSON.stringify(OLTEN)) &&
-      noStore(() => !jadd('st:ic|1') && !J.list(JT0).length && jf(ic1) === null);
-  assert(jViaOk, 'saved journeys keep the via and handle unavailable storage');
+  const OLTEN = { ...MID, stayS: 600 };
+  fresh();
+  assert(jadd1({ ...ic1, via: OLTEN }));
+  deepEq(J.list(JT0)[0]?.j.via, OLTEN, 'saved journeys keep the entire via');
+  assert(
+    noStore(() => !jadd('st:ic|1') && !J.list(JT0).length && jf(ic1) === null),
+    'unavailable storage',
+  );
   assert(
     S.recentOf('#go=recent&id=m1abc00') === 'm1abc00' &&
       S.recentOf('#go=recent&id=') === null &&

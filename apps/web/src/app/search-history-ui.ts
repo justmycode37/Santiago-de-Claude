@@ -197,14 +197,8 @@ export function renderHistory(field: TripField): boolean {
   return (list.classList.add('open'), (list.scrollTop = 0), true);
 }
 function typedEntries(field: TripField) {
-  const text = inputs[field].value.trim(),
-    named = field === 'to' ? categoryForText(text) : null;
+  const text = inputs[field].value.trim();
   if (!text) return { saved: [], recent: [] };
-  const allowed = filterFor(field);
-  const filter = (e: HistoryEntry) =>
-    allowed(e) && !(e.k === 'c' && e.key === named?.key) && !(e.k === 'j' && searchState.tripStart);
-  const saved = settingRole() ? [] : SAVED_PLACES.list();
-  const recent = isOn() ? historyList().filter(filter) : [];
   // A single letter shows personal suggestions before the full search starts.
   if (text.length === 1 && !rulesNow()) {
     const id = searchState.reqId;
@@ -222,6 +216,13 @@ function typedEntries(field: TripField) {
       () => {},
     );
   }
+  if (!rulesNow()) return { saved: [], recent: [] };
+  const named = field === 'to' ? categoryForText(text) : null;
+  const allowed = filterFor(field);
+  const filter = (e: HistoryEntry) =>
+    allowed(e) && !(e.k === 'c' && e.key === named?.key) && !(e.k === 'j' && searchState.tripStart);
+  const saved = settingRole() ? [] : SAVED_PLACES.list();
+  const recent = isOn() ? historyList().filter(filter) : [];
   if (!saved.length && !recent.length) return { saved: [], recent: [] };
   return suggestions(text, searchState.results, saved, recent);
 }

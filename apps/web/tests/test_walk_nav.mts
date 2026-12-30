@@ -1,6 +1,7 @@
 // GPS walk navigation tests: off-route rerouting, coarse GPS, missed-bus gating, replan, guessed walk
 // ends (approxStart/approxEnd) with golden parity, arrival hysteresis, loops, tunnels, forecasts & walk-start.
 //   node --experimental-test-module-mocks apps/web/tests/test_walk_nav.mts   (GOLDEN=1 to print golden JSON)
+import { resolveSettings } from '../src/settings-store.ts';
 import { loadRules } from '../src/rules.ts';
 import fs from 'node:fs';
 import { clone, create, fromJson, type JsonValue, type MessageInitShape } from '@bufbuild/protobuf';
@@ -259,7 +260,11 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
       startJourney: () => replans.push(S.searchState.tripStart),
     },
   ],
-  ['../settings.ts', [], { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } }],
+  [
+    '../settings.ts',
+    [],
+    { SETTINGS: { prefs: () => prefs, routing: () => resolveSettings(prefs).options, journey: () => ({}) } },
+  ],
   [
     '../station3d.ts',
     [],
@@ -959,7 +964,10 @@ const doneLen = (stepIdx: number) =>
     ).filter((f) => f.properties.tier === 'near');
     assert(deeps[0].properties.deep! < 0.1 && deeps.at(-1)!.properties.deep === 1, 'pale from the found portal on');
     const st11 = gWalk(legG({ approxStart: 1 }));
-    S.journey.steps = [{ type: 'ride', path: [off(GG[0], -1000, 0), off(GG[0], -1000, 100)], t0: null }, st11];
+    S.journey.steps = [
+      { type: 'ride', s: { line: { category: 'S' } }, path: [off(GG[0], -1000, 0), off(GG[0], -1000, 100)], t0: null },
+      st11,
+    ];
     S.tracking.geoVersion++;
     const s11 = TR.snapToTrip(off(GG[0], 20, 2), 0, Date.now(), { lo: 0, hi: TR.tripLayout().km0[1] }) as Track;
     assert(s11.i === 1 && s11.kmIn === 0 && s11.walkedKmIn === 0, 'bounded snap on guessed start');
@@ -1143,7 +1151,10 @@ await testAsync(
     );
 
     const lost = await pendWalk(),
-      { t: lostAt } = await walkOff(NOW, 50);
+      { t: lastAccurate } = await walkOff(NOW, 50);
+    gpsAt(at(60, 50), lastAccurate + 1, 500);
+    assert(LOC.gpsOn(), 'one low-quality fix does not evict a precise one');
+    const lostAt = lastAccurate + 90;
     gpsAt(at(60, 50), lostAt + 1, 500);
     TR.trackJourney();
     assert(!S.tracking.track && asked.length === 1, 'GPS lost during the request');
@@ -1791,7 +1802,8 @@ await testAsync(
     const setGps = (p: LngLat, ms: number, tr: object | null) => {
       clock = ms;
       follow = nothing;
-      LOC.onPosition({ coords: { longitude: p[0], latitude: p[1], accuracy: 10 }, timestamp: clock });
+      // These independent journey snapshots deliberately jump backwards in time.
+      LOC.onPosition({ coords: { longitude: p[0], latitude: p[1], accuracy: 10 }, timestamp: clock, simulated: true });
       follow = () => TR.trackJourney();
       S.tracking.track = tr;
     };

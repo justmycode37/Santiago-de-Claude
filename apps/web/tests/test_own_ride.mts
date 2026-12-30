@@ -27,7 +27,6 @@ const own: { status: object | null; times: object | null; plans: unknown[] } = {
 let news = 0,
   now = T0;
 const track = (kmIn: number, more = {}) => ({ i: 0, kmIn, km: kmIn, d: 2, cost: 0, off: false, ...more });
-const seen = { acc: 8, speed: 10, ll: east(ZERO, 2000) };
 fakeModule('own-vehicle.ts', {
   OWN: {
     get status() {
@@ -40,15 +39,27 @@ fakeModule('own-vehicle.ts', {
   ownOn: true,
   ownKey: () => (own.status as { id?: string } | null)?.id ?? null,
 });
-fakeModule('tracking.ts', { tripLayout: () => ({ lens: [2, 0.3] }), tripLive: () => true, wasOnRide: () => true });
-fakeModule('live-line.ts', {
-  isClose: (_: unknown, km: number) => km > 1,
-  lastSpeed: () => 10,
-  waitingToBoard: () => false,
+fakeModule('tracking.ts', {
+  tripLive: () => true,
+  trackingView: () => ({
+    exits: journey.steps.flatMap((st: Step, i: number) =>
+      st.s
+        ? [
+            {
+              i,
+              arrives: st.t1,
+              isAhead: !tracking.track?.off && !tracking.track?.missed && tracking.gotOff !== st.s,
+              wasOn: false,
+              isThere: !!(own.status as { stands?: unknown } | null)?.stands,
+              isFar: !!tracking.track && tracking.track.kmIn < 1,
+            },
+          ]
+        : [],
+    ),
+  }),
 });
 fakeModule('live-engine.ts', { ownTimesCame: () => news++ });
 fakeModule('ride-trouble.ts', { rideTrouble: () => null });
-fakeModule('geo-core.ts', { fixAge: () => 500, takenFix: () => seen });
 fakeModule('journey-steps.ts', { stopName: () => 'Bern' });
 fakeModule('../toast.ts', { showToast: nothing });
 fakeModule('../settings.ts', { SETTINGS: { prefs: () => ({ alightBuzz: true }) } });

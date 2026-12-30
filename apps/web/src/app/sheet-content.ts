@@ -1,3 +1,5 @@
+import { samePlatform } from '../station-identity.ts';
+import { journeySummary, rowState } from './journey-clock.ts';
 import { trainSplit } from '../train-split.ts';
 import { KANTE } from '../engine.ts';
 import { KanteJourney, viaLeftOut, type Journey, type JourneyOptions, type JourneyRide } from '../engine-journey.ts';
@@ -18,7 +20,7 @@ import {
 } from './state.ts';
 import { sayViaLeftOut } from './tracking.ts';
 import { showToast } from '../toast.ts';
-import { fromSwiss, swissDate } from '../swiss-time.ts';
+import { fromSwiss } from '../swiss-time.ts';
 import { jBody, jFoot, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
 import {
   dayLabel,
@@ -53,7 +55,7 @@ import {
   type StopTime,
 } from './journey-steps.ts';
 import { viasOf } from '../shared-journey.ts';
-import { saidLate } from '../said.ts';
+import { saidChange, saidLate } from '../said.ts';
 import { viaHost, type ViaHost } from './via-host.ts';
 import { liveParts, replan, scheduleProgress, waitingToBoard } from './live-line.ts';
 import { announce, buzzAtStop, focusOn, type Said } from '../announce.ts';
@@ -62,6 +64,7 @@ import { rideTrouble } from './ride-trouble.ts';
 import {
   ACCESS,
   NEW_WAY_UNKNOWN,
+  boardingNotice,
   continuesAs,
   earlyText,
   headwayText,
@@ -286,17 +289,11 @@ const crowdLevel = (cls: string, level: TrainCrowd | null) =>
         `${cls} ${['', 'low', 'moderate', 'high'][level]}`,
       )
     : null;
-const hhmmFuture = (iso?: string | null, d = iso ? new Date(iso) : null) =>
-  d && !isNaN(+d) && +d > Date.now()
-    ? d.toLocaleTimeString('de-CH', { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit' })
-    : '';
 function showTrain(el: HTMLElement, data: TrainShown, retrying: boolean, again: () => void) {
   const coaches = data.coaches || data.unplacedCoaches,
     crowd = data.crowd,
-    failed = data.missing === 'failed',
-    pending = data.missing === 'pending';
-  const heading = data.coaches ? 'Platform sector · Coach class' : 'Coach order · Sectors unknown',
-    avail = hhmmFuture(data.availableFrom);
+    failed = data.missing === 'failed';
+  const heading = data.coaches ? 'Platform sector · Coach class' : 'Coach order · Sectors unknown';
   const retryBtn = () =>
     kBtn(
       'coach-retry',
@@ -316,13 +313,11 @@ function showTrain(el: HTMLElement, data: TrainShown, retrying: boolean, again: 
     return el.replaceChildren(capDiv('No coach order or crowding forecast is published for this train'));
   const status = coaches
     ? heading
-    : pending
-      ? `Coach order is published about 3 hours before the train starts${avail ? ` (from ${avail})` : ''}`
-      : failed
-        ? retrying
-          ? 'Loading coach order…'
-          : 'Coach order couldn’t be loaded'
-        : 'No coach order is published for this train';
+    : failed
+      ? retrying
+        ? 'Loading coach order…'
+        : 'Coach order couldn’t be loaded'
+      : 'No coach order is published for this train';
   const section = data.train.section,
     sectors = section && data.coaches ? sectionSectors(data.coaches) : [];
   el.replaceChildren(
@@ -337,7 +332,7 @@ function showTrain(el: HTMLElement, data: TrainShown, retrying: boolean, again: 
           ),
         ]
       : []),
-    capDiv(status, (failed || pending) && !retrying ? retryBtn() : null),
+    capDiv(status, failed && !retrying ? retryBtn() : null),
     ...(coaches
       ? [
           Object.assign(attrs(dv('coach-order', coaches.map(coachCell)), { role: 'list', 'aria-label': heading }), {
@@ -352,12 +347,7 @@ function showTrain(el: HTMLElement, data: TrainShown, retrying: boolean, again: 
           crowdLevel('1st', crowd.first),
           crowdLevel('2nd', crowd.second),
         )
-      : data.crowdFailed
-        ? capDiv(
-            retrying ? 'Loading crowding…' : 'Crowding couldn’t be loaded',
-            retrying || failed || pending ? null : retryBtn(),
-          )
-        : capDiv('No crowding forecast for this train'),
+      : capDiv('No crowding forecast for this train'),
   );
 }
 function boardingStrip(st: JourneyRideStep) {
@@ -390,16 +380,11 @@ function boardingStrip(st: JourneyRideStep) {
         el.replaceChildren(loading());
         ask(0, true);
       });
-      const wait = retrying
-        ? RETRY_MS[n]
-        : data.missing === 'pending' && data.availableFrom
-          ? Date.parse(data.availableFrom) + 20000 - Date.now()
-          : 0;
-      if (wait > 0 && (retrying || wait < 3 * 3600e3))
+      if (retrying)
         timer = setTimeout(() => {
           timer = null;
-          if (!stale()) el.isConnected ? ask(retrying ? n + 1 : 0) : (strip.resume = () => ask(retrying ? n + 1 : 0));
-        }, wait);
+          if (!stale()) el.isConnected ? ask(n + 1) : (strip.resume = () => ask(n + 1));
+        }, RETRY_MS[n]);
     });
   };
   ask(0);
@@ -842,16 +827,6 @@ export function walkDirections(st: JourneyStep) {
   }
   return Object.assign(st, { _dirs: out, _dirsV: tracking.geoVersion })._dirs!;
 }
-const leavePhrase = (s: number, wf: boolean) =>
-  s < -45
-    ? `Left ${kDur(-s)} ago`
-    : s < 60
-      ? wf
-        ? 'Leave now'
-        : 'Leaves now'
-      : s < 3600
-        ? `${wf ? 'Leave' : 'Leaves'} in ${kDur(Math.floor(s / 60) * 60)}`
-        : '';
 function firstAction(now: number, start: number | null) {
   const first = journey.steps[0],
     ride = rideSteps()[0];
@@ -865,12 +840,12 @@ function firstAction(now: number, start: number | null) {
   const wf = start != null || first?.type === 'walk',
     when = start ?? (first?.type === 'walk' ? first.t0 : ride ? ride.t0 : null);
   if (when == null) return { text: '', quay: ride && quayOf(ride, 'dep') };
-  const s = (when - now) / 1000,
+  const departure = rowState((when - now) / 1000, wf),
     late = ride ? lateMin(ride.s.from, 'dep') : 0,
     forecast = ride && hasForecast(ride.s.from, 'dep');
   return {
-    text: leavePhrase(s, wf),
-    gone: s < -45,
+    text: departure.text,
+    gone: departure.kind === 'gone',
     state: !forecast ? 'plain' : late > 0 ? 'late' : 'ok',
     delay: late,
     quay: ride && quayOf(ride, 'dep'),
@@ -960,6 +935,36 @@ const rowSpares = (steps: JourneyStep[]) =>
       st.type === 'change' ? spareOf(st) : viaSpareOf(steps, i),
     ),
   );
+export function rowSummary(
+  conn: Journey,
+  steps: JourneyStep[],
+  rides: JourneyRide[],
+  now: number,
+  start: number,
+  end: number,
+  missed: boolean,
+) {
+  const seconds = (ms: number | null) => (ms == null ? undefined : Math.floor(ms / 1000));
+  const info = journeySummary(now, start, end, {
+    missed,
+    sectors: rides[0]?.from.quay?.sectors,
+    changes: rides.slice(1).map((ride, i) => ({
+      arr: seconds(liveMs(rides[i].to, 'arr')),
+      dep: seconds(liveMs(ride.from, 'dep')),
+      stayS: saidChange(ride)?.stayS,
+    })),
+    longWalk: KanteJourney.longWalks(conn).size > 0,
+    changedWalk: steps.some((s) => (s.type === 'walk' || s.type === 'change') && s.newWay && s.walkEst),
+  });
+  return {
+    gap: info?.gapS ? (info.minimum ? '≥ ' : '') + kDurExact(info.gapS) : null,
+    nights: info?.nights ? '+' + info.nights : null,
+    sectors: info?.sectors,
+    warnings:
+      info?.warnings.map((warning) => (warning === 'platform' ? NEW_WAY_UNKNOWN : 'Longer than your maximum walk')) ??
+      [],
+  };
+}
 export const connBroken = (c: Journey) => rowSpares(stepsOf(c)).some((s) => s.level === 'missed');
 const spanOf = (conn: Journey, t0: number, t1: number, s = SLOTS.render('journey.span', (fn) => fn(conn))[0]) => ({
   t0: s?.start ?? t0,
@@ -1013,33 +1018,36 @@ function optionRow(conn: Journey, now: number) {
   const late = saidLate(first),
     notes = rowNotes(conn, rowSpares(steps));
   const cancelled = notes.cancelled && !aboard,
+    departure = rowState(secs, wf, {
+      cancelled,
+      aboard,
+      blocked: notes.flag === 'missed' || rides.some((r) => !!rideTrouble(r)),
+    }),
     boarding = first && !aboard && !cancelled ? liveMs(first.from, 'dep') : null;
+  const access = SETTINGS.prefs().stepFree ? boardingNotice(rides) : null;
+  const extra = rowSummary(conn, steps, rides, now, t0, span.t1, notes.flag === 'missed');
   const boardEl = boarding
     ? sp(
         'option-board',
         sp(null, 'Board'),
         fmtTime(boarding),
         late >= 2 ? kDelay(late) : null,
-        kPlat(quayOf({ s: first }, 'dep')),
+        kPlat(quayOf({ s: first }, 'dep'), false, extra.sectors),
       )
     : null;
   const row = kBtn(
-    'jrow' + ((!aboard && secs < -45) || cancelled ? ' gone' : '') + (conn === journey.conn ? ' shown' : ''),
+    'jrow' + (departure.kind === 'gone' || cancelled ? ' gone' : '') + (conn === journey.conn ? ' shown' : ''),
     null,
     () => openJourney(conn),
     sp(
       'option-times',
-      h(
-        'strong',
-        cancelled ? 'late' : '',
-        cancelled ? 'Cancelled' : (aboard ? 'On board' : leavePhrase(secs, wf)) || fmtTime(t0),
-      ),
-      bold(sm(null, 'Arrive'), ' ', fmtTime(span.t1)),
+      h('strong', cancelled ? 'late' : '', departure.text || fmtTime(t0)),
+      bold(sm(null, 'Arrive'), ' ', fmtTime(span.t1), extra.nights ? sm(null, ' ', extra.nights) : null),
     ),
     sp(
       'option-route',
       buildChain(steps, conn, Infinity, true),
-      sp('option-meta', kDur(shownSpan(t0, t1)), ' · ', changesText(rides.length)),
+      sp('option-meta', kDur(shownSpan(t0, t1)), ' · ', changesText(rides.length), extra.gap && [' · ', extra.gap]),
     ),
     ...((m) => (m ? joinRow(m) : []))(meetingOf(conn)),
     boardEl || notes.flag
@@ -1056,7 +1064,15 @@ function optionRow(conn: Journey, now: number) {
             : null,
         )
       : null,
+    ...extra.warnings.map((text) => sp('jrow-alert warning', kIcon('alert', 15), sp(null, text))),
     notes.alert ? sp('jrow-alert ' + notes.alert.severity, kIcon('alert', 15), sp('trunc', notes.alert.text)) : null,
+    access
+      ? sp(
+          'jrow-alert ' + (access.severe ? 'severe' : 'warning'),
+          kIcon('alert', 15),
+          sp(null, access.text, access.stop ? [' · ', nameSpan(access.stop)] : null),
+        )
+      : null,
     out ? sp('jrow-out', kIcon('temp', 15), out) : null,
   );
   return conn === journey.conn ? attrs(row, { 'aria-current': 'true' }) : row;
@@ -1308,33 +1324,26 @@ export async function loadMoreJourneys(dir: JourneyMoreDir) {
   if (!o || journey.more) return;
   journey.more = dir;
   renderBody();
-  const had = new Set(o.list.map((c) => c.id)),
-    left = viaLeftOut(o);
-  let failed = false;
+  const left = viaLeftOut(o);
+  let failed = false,
+    boundary: string | null = null;
   try {
-    await KanteJourney.more(o, dir);
+    const page = await KanteJourney.more(o, dir, () => journey.conn);
+    if (page && o === journey.options) {
+      boundary = page.boundary;
+      if (journey.list && page.selected && page.selected !== journey.conn) showOption(page.selected);
+    }
   } catch {
     failed = true;
   }
-  const last = o.list.at(-1),
-    meta =
-      !failed && dir === 'later' && !o.list.some((c) => !had.has(c.id)) && last
-        ? await KANTE.ready().catch(() => null)
-        : null;
-  const ends =
-    last && meta?.validTo && swissDate(last.t0) >= meta.validTo
-      ? dayLabel(fromSwiss(meta.validTo, '12:00')).replace(/^(Today|Tomorrow)$/, (w) => w.toLowerCase())
-      : null;
   if (o !== journey.options) return;
   journey.more = null;
-  if (ends) {
-    o.later = false;
-    if (o.request) o.request.later = null;
-  }
   if (!journey.list) return;
   if (failed) showToast(`${cap(dir)} journeys could not be loaded.`);
-  else if (ends) showToast(`No later journeys: the timetable ends on ${ends}.`);
-  else if (viaLeftOut(o) && !left) sayViaLeftOut();
+  else if (boundary && dir === 'later') {
+    const ends = dayLabel(fromSwiss(boundary, '12:00')).replace(/^(Today|Tomorrow)$/, (w) => w.toLowerCase());
+    showToast(`No later journeys: the timetable ends on ${ends}.`);
+  } else if (viaLeftOut(o) && !left) sayViaLeftOut();
   renderBody();
 }
 export function refreshList() {
@@ -1392,7 +1401,8 @@ function buildHead(): HTMLDivElement {
   const now = nowMs(),
     { t0: start, t1: end, own } = spanOf(journey.conn, journeyStart(), journeyEnd()),
     rides = rideSteps(),
-    following = isFollowing();
+    following = isFollowing(),
+    info = !following ? journeySummary(now, start, end, { sectors: rides[0]?.s.from.quay?.sectors }) : undefined;
   if (!following) {
     const dist = !rides.length ? walkDist(journey.steps[0]) : 0,
       summary = changesText(rides.length, dist ? `${fmtDist(dist)} on foot` : 'On foot');
@@ -1405,16 +1415,20 @@ function buildHead(): HTMLDivElement {
           : h('h2', 'trunc stop-name', journey.dest?.title || 'Journey'),
         sheetActions(),
       ),
+      ...(info?.showDay ? [dv('jhead-day', dayLabel(start))] : []),
       dv(
         'jhead-times',
-        bold(`${fmtTime(start)} – ${fmtTime(end)}`),
+        bold(
+          sp('jhead-clock', `${fmtTime(start)} – ${fmtTime(end)}`),
+          info?.nights ? sm('jhead-nights', ' +' + info.nights) : null,
+        ),
         sp(null, [kDur(shownSpan(start, end)), summary, outsideText(journey.conn)].filter(Boolean).join(' · ')),
       ),
     );
   }
   const act = dv('jhead-act'),
     lp = liveParts(now, following),
-    rideNow = rides.some((st) => st.t0 != null && now >= st.t0 && now <= st.t1!);
+    rideNow = !!lp?.onRide;
   if (lp?.alight && lp.alightKey && journey.conn)
     buzzAtStop(journey.conn, lp.alightKey, following, SETTINGS.prefs().alightBuzz);
   if (now <= end + 120000) {
@@ -1462,7 +1476,7 @@ function buildHead(): HTMLDivElement {
           ? sp(null)
           : '',
     );
-    const platform = a.quay && kPlat(a.quay, true);
+    const platform = a.quay && kPlat(a.quay, true, info?.sectors);
     if (platform) act.append(platform);
   }
   const stale = following || rideNow ? liveStale(now) : null;
@@ -1721,9 +1735,8 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
     !mins &&
     !st.lines?.length &&
     stopName(st.prev.to) === stopName(st.next.from) &&
-    pq.label &&
     pq.word === nq.word &&
-    pq.label === nq.label
+    samePlatform(pq.label, nq.label)
   )
     return h(
       'li',
@@ -2090,6 +2103,9 @@ function rideBlock(st: JourneyRideStep, i: number) {
           ),
         ...meetLine(s),
         boarding && headway ? qLine(false, 'clock', headway) : null,
+        boarding && SETTINGS.prefs().stepFree && boardingNotice([s])?.unknown
+          ? qLine(true, 'alert', 'Step-free boarding and paths can’t be guaranteed. Check with the operator.')
+          : null,
         dv('ride-sum', first.sum, liveTag),
         train || (stand && !warning) ? boardingDetails(st, i, !warning && stand, train) : null,
         !boarding ? null : rideWays(st, i, !journey.steps.slice(i + 1).some((x) => x.type === 'ride'), renderBody),
@@ -2492,7 +2508,6 @@ export {
   changesText,
   connSecs,
   joinRow,
-  leavePhrase,
   outside,
   rowConn,
   rowSpares,

@@ -87,7 +87,8 @@ export function sayLiveChanges(conn: Journey) {
     flat = (n: readonly Said[]) => n.map((p) => (typeof p === 'string' ? p : p.asIs)).join(' ');
   spokenState = result.state;
   for (const { ride, kind } of result.news) {
-    const s = rows[ride], name = rideName(s);
+    const s = rows[ride],
+      name = rideName(s);
     switch (kind) {
       case 'cancelled':
         news.push([`${name} is cancelled.`]);
@@ -101,11 +102,12 @@ export function sayLiveChanges(conn: Journey) {
         break;
       case 'timing': {
         const late = lateMin(s.from, 'dep'),
-          verb = late >= 1
-            ? `is ${late} min late, leaves`
-            : late <= -1
-              ? `leaves ${-late} min early,`
-              : 'is on time again, leaves';
+          verb =
+            late >= 1
+              ? `is ${late} min late, leaves`
+              : late <= -1
+                ? `leaves ${-late} min early,`
+                : 'is on time again, leaves';
         news.push([`${name} ${verb} at ${fmtTime(liveMs(s.from, 'dep')!)}.`]);
         break;
       }

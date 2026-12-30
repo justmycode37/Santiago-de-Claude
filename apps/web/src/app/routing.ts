@@ -408,8 +408,9 @@ function refineStep(st: FootStep, plan: StationWalkPlan | null, task: WalkTask) 
       });
     });
   if (first) return void current.done();
-  const re = st.walked ? rerouteAsk(st) : null,
-    limit = re ? re.limitS : st.type === 'change' && lines.length === 1 ? changeRoomS(st) : null;
+  const re = st.walked ? rerouteAsk(st) : null;
+  if (st.walked && !re) return void current.retry();
+  const limit = re ? re.limitS : st.type === 'change' && lines.length === 1 ? changeRoomS(st) : null;
   task(
     walkLines(st, lines, limit, re?.time),
     (res) =>

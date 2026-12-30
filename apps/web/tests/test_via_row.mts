@@ -4,10 +4,24 @@
 import { create } from '@bufbuild/protobuf';
 import { ChangeStopSchema, LegSchema, PlanResponseSchema, RideLegSchema } from '../src/gen/kante/v1/engine_pb.js';
 import { LiveState, Mode, WalkKind, coord, type Leg, type Quay } from '../src/kante-api.ts';
-import { SRC_URL, chosen, deepEq, eq, finish, group, loadMod, nothing, test, testAsync } from './test-util.mts';
+import {
+  SRC_URL,
+  chosen,
+  deepEq,
+  eq,
+  finish,
+  group,
+  loadMod,
+  nothing,
+  test,
+  testAsync,
+  withRules,
+} from './test-util.mts';
 import { setupTranslateDom, type FEl } from './test_translate_sweep.mts';
 import { installSheetMocks, mkQuay, mkWalkLeg } from './test_translate_names.mts';
 
+withRules();
+await (await import('../src/rules.ts')).loadRules();
 const { body, el } = setupTranslateDom();
 const HB: LngLat = [8.5392, 47.3779],
   at = (e: number, n: number): LngLat => [HB[0] + e / 75300, HB[1] + n / 111195];

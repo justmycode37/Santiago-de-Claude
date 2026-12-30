@@ -37,4 +37,5 @@ export const uicOf = (...ids: (string | null | undefined)[]) =>
 export const stationIdOf = (uic: string | number) =>
   rulesNow()?.<string[]>('identity', { stationIds: String(uic) })[0] ?? null;
 export const stationCandidates = (id: string) => rulesNow()?.<string[]>('identity', { candidates: id }) ?? [id];
-export const ticketNumber = (id: string | null | undefined) => rulesNow()?.<string | null>('identity', { ticket: id ?? '' });
+export const ticketNumber = (id: string | null | undefined) =>
+  rulesNow()?.<string | null>('identity', { ticket: id ?? '' });

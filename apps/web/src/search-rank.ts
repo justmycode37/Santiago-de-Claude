@@ -25,8 +25,7 @@ const place = (p: HistoryPlace) => ({
 });
 
 export function suggestions(text: string, results: SearchResult[], saved: SavedPlace[], recent: HistoryEntry[]) {
-  const ask = rulesNow();
-  if (!ask) return { saved: [], recent: [] };
+  const ask = rulesNow()!;
   const now = Date.now();
   const order = ask<Order>('ranking', {
     text,
@@ -47,8 +46,7 @@ export function combined(
   toiletSpots?: LngLat[],
 ) {
   const results = Object.values(sources).flat();
-  const ask = rulesNow();
-  if (!ask) return { results, category: label ?? null };
+  const ask = rulesNow()!;
   const hits = Object.entries(sources).flatMap(([source, rows]) =>
     rows.map((r) => ({
       ...hit(r),

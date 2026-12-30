@@ -42,16 +42,6 @@ export function lookIs13(): boolean {
 }
 /** The new look was to be shown, and its files are not there. */
 export const lookLost = () => lost || document.documentElement.dataset.lookLost !== undefined;
-/** `was`: what `look-vehicles` says, `on` when the new look switched them on itself; `shown`, `saved`: the settings, and whether there are any. */
-export function vehiclesFor(
-  look13: boolean,
-  was: string | null,
-  shown: boolean,
-  saved: boolean,
-): { keep?: string | null; show?: boolean } {
-  if (look13) return was ? {} : saved || shown ? { keep: 'own' } : { keep: 'on', show: true };
-  return was ? { keep: null, ...(was === 'on' && shown && { show: false }) } : {};
-}
 /** The layers (src/layers.ts) only one of the looks has. A tab may hold them from before the look changed. */
 export const LAYERS_OF_OLD = ['home'] as const;
 export const LAYERS_OF_13 = [

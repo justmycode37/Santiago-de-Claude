@@ -3,7 +3,7 @@
 //   node apps/web/tests/test_look_search.mts
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, WEB, assert, deepEq, eq, finish, group, test } from './test-util.mts';
+import { ROOT, WEB, assert, deepEq, eq, finish, group, test, withRules } from './test-util.mts';
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 // (these files are parts of the page: their pure functions are taken out of the source, without the page)
 const cut = async <T,>(file: string, from: RegExp, names: string, before = ''): Promise<T> => {
@@ -44,18 +44,17 @@ test('nextPick: from the field into the list at either end, and out of it into t
 });
 
 group('A connection');
-const { rowState } = await cut<{ rowState: (o: object) => { text: string; kind: string } }>(
-  'src/shell/search-row.ts',
-  /^export function rowState[\s\S]*?^}/gm,
-  '{ rowState }',
-);
+withRules();
+await (await import('../src/rules.ts')).loadRules();
+const { rowState } = await import('../src/app/journey-clock.ts');
 test('rowState: cancelled before all, then on board, then when to leave; far ahead nothing', () => {
-  const o = { cancelled: false, aboard: false, secs: 300, phrase: 'Leave in 5 min' };
-  deepEq(rowState(o), { text: 'Leave in 5 min', kind: 'soon' });
-  deepEq(rowState({ ...o, secs: -200, phrase: 'Left 3 min ago' }), { text: 'Left 3 min ago', kind: 'gone' });
-  deepEq(rowState({ ...o, secs: 7200, phrase: '' }), { text: '', kind: '' });
-  deepEq(rowState({ ...o, cancelled: true, aboard: true }), { text: 'Cancelled', kind: 'cancelled' });
-  deepEq(rowState({ ...o, aboard: true, secs: -900 }), { text: 'On board', kind: 'soon' });
+  deepEq(rowState(359, true), { text: 'Leave in 5 min', kind: 'soon' });
+  deepEq(rowState(-200, false), { text: 'Left 3 min ago', kind: 'gone' });
+  deepEq(rowState(7200, false), { text: '', kind: '' });
+  deepEq(rowState(300, false, { cancelled: true, aboard: true }), { text: 'Cancelled', kind: 'cancelled' });
+  deepEq(rowState(-900, false, { aboard: true }), { text: 'On board', kind: 'soon' });
+  deepEq(rowState(-45, false), { text: 'Leaves now', kind: 'soon' });
+  deepEq(rowState(100, true, { blocked: true }), { text: '', kind: '' });
 });
 const { pinPath } = await cut<{ pinPath: (w: number, h: number) => string }>(
   'src/shell/search-art.ts',

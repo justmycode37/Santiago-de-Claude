@@ -1,22 +1,20 @@
 import { rulesNow } from './rules.ts';
 
-// While the rules are loading keep the original input, including accents and ambiguous numbers.
+// The editor may be open before the module is ready. Only schedule work at that boundary.
+// Once a query has started, normalization and ranking always come from the same Rust instance.
 export function intent<T>(question: object): T | undefined {
   return rulesNow()?.<T>('search-intent', question);
 }
 
-export function engineQuery(text: string) {
-  return (
-    intent<{ asks: string[]; stopAsked: boolean; platform: string | null }>({ parse: text }) ?? {
-      asks: [text],
-      stopAsked: false,
-      platform: null,
-    }
-  );
+export function normalized<T>(question: object): T {
+  return rulesNow()!<T>('search-intent', question);
 }
 
-export const remoteOf = (text: string) => intent<{ text: string }>({ near: text })?.text || text;
-export const fold = (s: string | number) => intent<string>({ fold: String(s) }) ?? String(s).toLowerCase();
+export const engineQuery = (text: string) =>
+  normalized<{ asks: string[]; stopAsked: boolean; platform: string | null }>({ parse: text });
+
+export const remoteOf = (text: string) => normalized<{ text: string }>({ near: text }).text;
+export const fold = (s: string | number) => normalized<string>({ fold: String(s) });
 
 export const flow = <T>(event: object) => intent<T>({ flow: event });
 export interface SearchPlan {

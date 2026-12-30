@@ -2,6 +2,8 @@ import { STARTUP } from './startup-policy.ts';
 // Local v1 storage. All place-store questions run synchronously on this device.
 import { readRaw, textKey } from './store.ts';
 import { rulesNow } from './rules.ts';
+import { normalized } from './search-intent.ts';
+export { fold } from './search-intent.ts';
 export interface HistoryPlace {
   title: string;
   sub: string;
@@ -29,18 +31,7 @@ export const rememberWhen = (on: () => boolean | undefined) => {
 };
 export const isOn = () => enabled() === true;
 export const nextId = (now: number) => `${now.toString(36)}${(seq++ % 1296).toString(36).padStart(2, '0')}`;
-export const fold = (s: string) =>
-  s
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/ß/g, 'ss')
-    .replace(/\s+/g, ' ')
-    .trim();
-export const wordsOf = (s: string) =>
-  fold(s)
-    .split(/[^\p{L}\p{N}\p{M}]+/u)
-    .filter(Boolean); // (letters of any script, with their marks)
+export const wordsOf = (s: string) => normalized<string[]>({ words: s });
 export function placeRule<T>(question: object): T | null {
   try {
     return rulesNow()?.<T | null>('place-store', question) ?? null;

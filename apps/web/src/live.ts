@@ -1,6 +1,6 @@
 import { rulesNow } from './rules.ts';
 import { clamp, cumKm, distKm, distM, pointAtKm, segAt } from './geo.ts';
-import { shownCategory } from './line-colors.ts';
+import { showLine } from './line-colors.ts';
 import { tunnelSpot, type TunnelSpot } from './bridge-decks.ts';
 import {
   Basis,
@@ -642,13 +642,8 @@ export const KANTE_LIVE = {
           ? { text: `Hurry: ${m < 1 ? 'less than 1 min' : m + ' min'} to spare`, level: 'tight' }
           : { text: `${m} min to spare`, level: 'ok' })(leftS - walkS, Math.floor((leftS - walkS) / 60)),
   journeyLike(line: Partial<Line> | null | undefined, to?: string | null) {
-    const l = line || {},
-      own = String(l.category || ''),
-      cat = shownCategory(l.mode, own),
-      name = String(l.name || '');
-    const num =
-      cat && cat === own && name.toUpperCase().startsWith(cat.toUpperCase()) ? name.slice(cat.length).trim() : name;
-    return { category: cat, number: num || name, operator: l.operator || '', name, to: to || '' };
+    const { category, number } = showLine(line);
+    return { category, number, operator: line?.operator || '', name: line?.name || '', to: to || '' };
   },
   relayLines(budgetMs = Infinity): boolean {
     const t0 = performance.now();
@@ -760,12 +755,6 @@ export interface LineGroup<V extends Vehicle = Vehicle> {
   headsigns: string[];
   nearestKm: number;
 }
-const foldStr = (s: string) =>
-  s
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
-const plainStr = (s: string | null | undefined) => foldStr(String(s || '')).replace(/[^a-z0-9]/g, '');
 function lineRules<T>(lines: object) {
   return rulesNow()?.<T>('search-intent', { lines });
 }
@@ -773,21 +762,21 @@ export function lineQuery(text: string): LineQuery | null {
   const q = lineRules<LineQuery | null>({ parse: text });
   return q ? { mode: q.mode, cat: q.cat, num: q.num } : null;
 }
-const lineRow = (line: Line) => {
-  const { category, number } = KANTE_LIVE.journeyLike(line);
-  return { mode: line.mode, name: line.name, category, number };
-};
+const lineRow = (line: Line) => ({
+  mode: line.mode,
+  name: line.name,
+  category: line.category,
+  operator: line.operator,
+});
 export function lineMatches(q: LineQuery, line: Line): boolean {
   return lineRules<boolean>({ matches: { q, row: lineRow(line) } }) === true;
 }
-export const lineKey = (line: Partial<Line>) =>
-  [line.mode || '', plainStr(line.category), plainStr(line.name), line.operator || ''].join('|');
+export const lineKey = (line: Partial<Line>) => showLine(line).key;
 export function groupLines<V extends Vehicle>(q: LineQuery, vehicles: V[], from: LngLat): LineGroup<V>[] {
   const rows = vehicles.map((v) =>
     v?.line
       ? {
           ...lineRow(v.line),
-          key: lineKey(v.line),
           point: ll(v.point || v.from),
           sign: v.headsign,
           trip: v.tripId,

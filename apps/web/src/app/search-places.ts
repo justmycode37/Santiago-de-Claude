@@ -1,6 +1,16 @@
 import { loadRules, rulesNow } from '../rules.ts';
 import { combined, ranked } from '../search-rank.ts';
-import { beginSearch, engineQuery, flow, fold, intent, remoteOf, response, withinSearch } from '../search-intent.ts';
+import {
+  beginSearch,
+  engineQuery,
+  flow,
+  fold,
+  intent,
+  normalized,
+  remoteOf,
+  response,
+  withinSearch,
+} from '../search-intent.ts';
 import { map } from './map.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import {
@@ -38,7 +48,6 @@ import { MAP_LAYERS } from '../map-layers.ts';
 
 export { fold };
 interface PlaceSearchIndex {
-  normalized: boolean;
   names: string[];
   toilets: MapPlaceRow[];
   rows: number;
@@ -47,25 +56,19 @@ let placeIndex: PlaceSearchIndex | null = null;
 
 function mapQuery(text: string) {
   const kinds = PLACES?.cats.map(([key, , rank, label]) => [label, GROUP_BY_KEY[key].label, rank]) ?? [];
-  return (
-    intent<{ plain: string[]; cats: number[]; whole: boolean }>({ map: { text, kinds } }) ?? {
-      plain: text.toLowerCase().split(/\s+/).filter(Boolean),
-      cats: [],
-      whole: false,
-    }
-  );
+  return normalized<{ plain: string[]; cats: number[]; whole: boolean }>({ map: { text, kinds } });
 }
 
 function placeSearchIndex() {
-  if (!PLACES) return null;
-  const normalized = !!rulesNow();
-  if (!placeIndex || placeIndex.normalized !== normalized) placeIndex = { normalized, names: [], toilets: [], rows: 0 };
+  if (!PLACES || !rulesNow()) return null;
+  placeIndex ??= { names: [], toilets: [], rows: 0 };
   const items = PLACES.items;
+  if (placeIndex.rows === items.length) return placeIndex;
   const names = items.slice(placeIndex.rows).map((r) => r[3] || '');
-  const folded = names.length && intent<string[]>({ foldMany: names });
+  const folded = normalized<string[]>({ foldMany: names });
   for (let i = placeIndex.rows; i < items.length; i++) {
     const r = items[i];
-    placeIndex.names.push(folded ? folded[i - placeIndex.rows] : names[i - placeIndex.rows].toLowerCase());
+    placeIndex.names.push(folded[i - placeIndex.rows]);
     if (PLACES.cats[r[2]][0] === 'toilets') placeIndex.toilets.push(r);
   }
   placeIndex.rows = items.length;
@@ -109,16 +112,17 @@ function searchFrame() {
       gps: gpsOn() ? userLngLat : null,
       destination: searchState.field === 'to',
     },
-  });
+  })!;
 }
-export const searchOrigin = (): LngLat => searchFrame()?.point ?? map.getCenter().toArray();
+export const searchOrigin = (): LngLat => searchFrame().point;
 export function asksKind(text: string) {
-  return mapQuery(text).cats.length > 0;
+  return !!rulesNow() && mapQuery(text).cats.length > 0;
 }
 export function searchPlaces(text: string, many?: boolean): PlaceMatches {
-  const idx = placeSearchIndex(),
-    { plain, whole, cats: matches } = mapQuery(text);
-  if (!idx || !plain.length) return { kinds: [], names: [], toilets: false };
+  const idx = placeSearchIndex();
+  if (!idx) return { kinds: [], names: [], toilets: false };
+  const { plain, whole, cats: matches } = mapQuery(text);
+  if (!plain.length) return { kinds: [], names: [], toilets: false };
   // The index supplies only candidate records. Rust applies eligibility and distance limits.
   const bounds = many ? map.getBounds() : null;
   const wanted = new Set(matches);
@@ -141,9 +145,9 @@ export function searchPlaces(text: string, many?: boolean): PlaceMatches {
       kinds: PLACES!.cats.map(([group, , , label]) => [group, label]),
       rows: candidates,
     },
-  });
+  })!;
   const row = ([i, km]: Hit) => placeResult(rows[i], km);
-  return { kinds: out?.kinds.map(row) ?? [], names: out?.names.map(row) ?? [], toilets: !!out?.toilets };
+  return { kinds: out.kinds.map(row), names: out.names.map(row), toilets: out.toilets };
 }
 const ANSWER_MS = 10 * 60 * 1000,
   answers = new Map<string, { at: number; answer: Promise<unknown> }>();
@@ -166,7 +170,7 @@ const remoteFor = (text: string, field: SearchField) =>
     ? withPlace(remoteOf(text), filled.street, filled.place)
     : remoteOf(text);
 export function searchKept(text: string, field = searchState.field) {
-  return kanteAsks(remoteFor(text, field)).every(isKept);
+  return !!rulesNow() && kanteAsks(remoteFor(text, field)).every(isKept);
 }
 const MODE_WORD: Partial<Record<Mode, string>> = {
   [Mode.RAIL]: 'Train',
@@ -333,13 +337,13 @@ export async function searchKante(text: string): Promise<SearchResult[] | null> 
 // A private map may use the places already indexed, without requesting tiles for its bounds.
 export const loadPlaces = (bbox?: PlaceBbox) => (publicMap() ? loadMapPlaces(bbox) : Promise.resolve(false));
 export function searchPlacesOnline(text: string, bbox?: PlaceBbox): Promise<PlaceSearchAnswer | null> {
-  if (!PlaceSearch) return Promise.resolve(null);
+  if (!PlaceSearch || !rulesNow()) return Promise.resolve(null);
   const center = map.getCenter().toArray(),
     frame = searchFrame();
   return PlaceSearch.search(text, {
     center,
-    origin: frame?.point,
-    radiusKm: frame?.radiusKm,
+    origin: frame.point,
+    radiusKm: frame.radiusKm,
     bbox,
     publicMap: publicMap(),
   });
@@ -350,6 +354,7 @@ export function combineResults(
   local: PlaceMatches,
   kante: SearchResult[] | null = null,
 ): SearchResult[] {
+  if (!rulesNow()) return [];
   const result = combined(
     text,
     {
@@ -497,6 +502,7 @@ const listedFull = (field: SearchField, text: string) =>
   !!ahead.listFor && ahead.listFor.field === field && ahead.listFor.text === text && ahead.listFor.full;
 export function typeAhead(text: string, field: SearchField) {
   clearTimeout(ahead.timer);
+  if (!rulesNow()) return;
   Object.assign(ahead, { text, field });
   const gap = performance.now() - ahead.keyAt;
   ahead.keyAt += gap;

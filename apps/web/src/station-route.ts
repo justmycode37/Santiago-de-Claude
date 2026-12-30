@@ -380,10 +380,23 @@ function route(
   const r = ask(model, 'steps', from, to, prefs).directions;
   if (!r) return null;
   // Restore the web API's serialized field order after the JSON door.
-  const steps = r.steps.map(({ kind, from, to, level, toLevel, dir, len, seconds, text, warn, turn, place, sector }) => ({
-    kind, from, to, level, toLevel, dir, len, seconds, text,
-    ...(warn && { warn }), ...(turn && { turn }), ...(place && { place }), ...(sector && { sector }),
-  }));
+  const steps = r.steps.map(
+    ({ kind, from, to, level, toLevel, dir, len, seconds, text, warn, turn, place, sector }) => ({
+      kind,
+      from,
+      to,
+      level,
+      toLevel,
+      dir,
+      len,
+      seconds,
+      text,
+      ...(warn && { warn }),
+      ...(turn && { turn }),
+      ...(place && { place }),
+      ...(sector && { sector }),
+    }),
+  );
   const assumed = ({ xy, sector, text }: StationRouteAssumed) => ({ xy, ...(sector && { sector }), text });
   const out: StationRouteResult = {
     points: r.points,

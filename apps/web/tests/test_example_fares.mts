@@ -46,7 +46,7 @@ Object.assign(globalThis, {
   },
 });
 const { PRICING_HISTORY, keepTripsWhen } = await loadMod('pricing-history.ts', SRC_URL),
-  { connectionIn, fareAdvice, fareShown, quoteIn } = await loadMod('fare-rules.ts', SRC_URL),
+  { automaticQuote, connectionIn, fareAdvice, fareEntry, fareShown, quoteIn } = await loadMod('fare-rules.ts', SRC_URL),
   { loadRules } = await loadMod('rules.ts', SRC_URL);
 let offerOf!: (way: FareWay) => { label: string; detail: string }, fareWords!: (fare: ShownFare) => Said[];
 type Said = { cls: string | null; text: string };
@@ -58,7 +58,6 @@ const h = (_tag: string, cls: string | null, ...kids: (Said | string)[]): Said =
 await withMocks(
   [
     ['app/sheet.ts', { ...stub(['kBtn']), h }, SRC_URL],
-    ['app/journey-actions.ts', stub(['ticketAmount']), SRC_URL],
     ['settings.ts', stub(['SETTINGS']), SRC_URL],
     ['extensions/host.ts', stub(['attrs', 'navRow', 'section', 'switchRow']), SRC_URL],
   ],
@@ -83,13 +82,15 @@ test('nothing is said, and nothing fails', () => {
   eq(fareAdvice([], {}), null);
   eq(fareShown({ fare: 74 }, 'Bern', 'Thun'), null);
   eq(PRICING_HISTORY.routeFare('Bern', 'Thun'), null);
+  keep([{ id: 'mine' }]);
+  eq(PRICING_HISTORY.clear(), false);
+  eq(kept.has('pricing-trip-history-v1'), true);
 });
 withRules();
 await loadRules();
 
 group('What to buy');
-// (the website knows no GA)
-for (const x of examples.advice.filter((e) => !e.profile.hasGA))
+for (const x of examples.advice)
   test(`${x.name}: ${x.about}`, () => {
     keep(x.trips);
     PRICING_HISTORY.setProfile(x.profile);
@@ -118,16 +119,52 @@ test('nothing where no trips are kept', () => {
 });
 
 group('Which price a journey shows');
-// (the website knows no GA)
-for (const x of examples.shown.filter((e) => e.travelcard !== 'ga'))
+for (const x of examples.shown)
   test(`${x.name}: ${x.about}`, () => {
     keep(x.last ? [{ ...x.last, id: '1', from: 'Bern', to: 'Thun', departure: `${x.last.date}T12:00:00.000Z` }] : []);
-    if (x.travelcard) PRICING_HISTORY.setHalfFare(x.travelcard === 'half-fare');
+    if (x.travelcard === 'ga') PRICING_HISTORY.setProfile({ hasGA: true });
+    else if (x.travelcard) PRICING_HISTORY.setHalfFare(x.travelcard === 'half-fare');
     deepEq(
       at('2026-12-28T12:00:00Z', () => fareShown(x.quote, 'Bern', 'Thun')),
       x.is,
     );
   });
+
+group('Local fare ledger');
+test('existing records, damaged rows, pause and clear', () => {
+  const from = 'Bern',
+    to = 'Thun',
+    departure = '2026-12-28T23:15:00.000Z';
+  const rides = [['IC 8', from, to, departure]],
+    trip = { from, to, departure, rides };
+  const old = [{ id: JSON.stringify([from, to, departure, rides]), from, to, date: '2026-12-29', fare: 16 }, {}];
+  keep(old);
+  eq(PRICING_HISTORY.findConfirmed(trip)?.fare, 16);
+  eq(PRICING_HISTORY.confirm({ ...trip, fare: 16 }), 'duplicate');
+  eq(PRICING_HISTORY.confirm({ ...trip, fare: 18 }), 'updated');
+  eq(PRICING_HISTORY.list().length, 1);
+  eq(kept.get('pricing-trip-history-v1.damaged'), JSON.stringify(old));
+  const [saved] = PRICING_HISTORY.list();
+  eq(saved.date, '2026-12-29');
+  keepTripsWhen(() => false);
+  eq(PRICING_HISTORY.findConfirmed(trip), null);
+  eq(PRICING_HISTORY.confirm(trip), 'unavailable');
+  eq(PRICING_HISTORY.update(saved.id, { fare: 80 }), false);
+  eq(PRICING_HISTORY.setProfile({ age: 70 }), false);
+  eq(PRICING_HISTORY.setHalfFare(true), true);
+  eq(PRICING_HISTORY.list()[0].fare, 18);
+  eq(PRICING_HISTORY.clear(), true);
+  eq(kept.has('pricing-trip-history-v1.damaged'), false);
+  eq(kept.has('pricing-trip-history-v1'), false);
+  eq(PRICING_HISTORY.card(), 'half-fare');
+  keepTripsWhen(() => true);
+});
+test('quotes fill only untouched fields', () => {
+  const quote = { fare: 16, halfFare: 8 };
+  deepEq(fareEntry(null, null, true, {}, false, false), { wait: true, fare: null, halfFare: null });
+  deepEq(fareEntry(null, quote, false, {}, true, false), { wait: false, fare: null, halfFare: 8 });
+  deepEq(fareEntry({ fare: 20 }, quote, false, {}, false, false), { wait: false, fare: 20, halfFare: null });
+});
 
 group('In words');
 const says = (fare: ShownFare) =>
@@ -189,6 +226,29 @@ await testAsync('the connection that is this journey, and its fare', async () =>
   };
   const ride: FareRide = { from: '8507000', to: '8503000', dep: 1798455720, arr: 1798459080, category: 'IC' };
   const list = JSON.stringify({ connections: [connection] });
+  let publicPlan = false,
+    held = false,
+    current = true,
+    requests = 0;
+  const access = () => ({ publicPlan, current, held });
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => {
+      requests++;
+      current = false;
+      return new Response(list);
+    };
+    eq(await automaticQuote([ride], access), null);
+    publicPlan = true;
+    held = true;
+    eq(await automaticQuote([ride], access), null);
+    eq(requests, 0);
+    held = false;
+    eq(await automaticQuote([ride], access), null);
+    eq(requests, 1);
+  } finally {
+    globalThis.fetch = original;
+  }
   deepEq(JSON.parse(await connectionIn(list, [ride])), connection);
   eq(await connectionIn(list, [{ ...ride, category: 'IR' }]), null);
   deepEq(await quoteIn('{"currency":"CHF","fares":{"2nd":{"full":56,"halfFare":28}}}'), { fare: 56, halfFare: 28 });

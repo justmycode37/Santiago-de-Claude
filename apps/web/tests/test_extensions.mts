@@ -54,6 +54,9 @@ import {
   withRules,
 } from './test-util.mts';
 
+withRules();
+await loadRules();
+
 const relNear = (x: number, want: number, share = 0.03) => Math.abs(x / want - 1) <= share,
   dLat = 1 / 111_195,
   lonM = dLat / Math.cos((46 * Math.PI) / 180);
@@ -502,6 +505,28 @@ await testAsync('links, SLOTS render/onChange/emit/forget, and start-time.ts', a
 });
 
 group('Mountain biking (mtb)');
+test('batched search keeps parallel trails distinct and omits unreachable grades', () => {
+  const line = [
+    [0, 0, 0],
+    [0.01, 0, 0],
+  ];
+  const ways = [3, 1, 1].map((grade) => ({ line, grade, two: false }));
+  const paths = SC.sportPaths({ ways, lifts: [], from: [0, 0], to: [0.01, 0], levels: [0, 1, 3], kmh: 25 });
+  eq(paths.map((p) => p.edges.find((e) => e.f >= 0)?.f).join(), '1,1');
+  const times = SC.sportNetwork<(number | null)[]>('times', {
+    ways,
+    lifts: [],
+    starts: [
+      [0, 0],
+      [1, 1],
+    ],
+    to: [0.01, 0],
+    levels: [1],
+    kmh: 25,
+  });
+  assert(times[0] !== null && times[1] === null);
+});
+
 test('MTB speed model, smoothed heights, routing, lifts, one-way, options, mid-edge, hills, stepping stones, multi-piece lifts', () => {
   const [relaxed, steady, fast] = MTB.PRESETS.map((p): MtbPrefs => ({ ...p, max: 5 })),
     ss = MTB.segmentSeconds;
@@ -1821,17 +1846,12 @@ test('Ski router, waits, tracking, Ski down/there, piste maps, overlap & pickAre
   );
 });
 
-async function skiRules() {
-  withRules();
-  await loadRules();
-}
 function shutAt(area: SkiArea, lift: number, open: (boolean | null)[]) {
   const v = { lift, name: '', ll: area.lifts[lift].c[0], km: 1 };
   return DAY.comparison(area, [{ v, trips: [], walk: 60 }], 0, 300, 60, false).compare(open)[0].shut;
 }
 
 await testAsync('Ski day: which valley station, and which journey there', async () => {
-  await skiRules();
   const at = (time: string) => fromSwiss('2026-12-31', time);
   eq(DAY.usualDay(at('07:59')), ['2026-12-31', '09:00']);
   eq(DAY.usualDay(at('08:00')), ['2027-01-01', '09:00']);
@@ -1971,7 +1991,6 @@ await testAsync('Ski day: which valley station, and which journey there', async 
 });
 
 await testAsync('Ski day: the search finds an area by its name, however typed, and by its villages', async () => {
-  await skiRules();
   const areas = JSON.parse(fs.readFileSync('data/ski/areas.json', 'utf8')) as { id: string; n: string; b: SC.Box }[];
   const P = new Function('window', `${fs.readFileSync('data/stops/platforms.js', 'utf8')};return window.PLATFORM_DATA`)(
     {},
@@ -2240,7 +2259,6 @@ await testAsync('a ski route from where you are waits for a new position in plac
 });
 
 await testAsync('Ski busyness: lift matching, resorts, waits, freshness & TTL', async () => {
-  await skiRules();
   const theirs: RadarLift[] = [
     { name: 'P1 • Zermatt - Furi (Matterhorn-Express)', type: 'gondola', status: 'open' },
     { name: 'O1 • Zermatt - Furi (Pendelbahn)', type: 'cable_car', status: 'open' },
@@ -2539,6 +2557,10 @@ async function withEvents(
       [
         'location.ts',
         {
+          requestPosition: (...args: unknown[]) =>
+            (
+              navigator as unknown as { geolocation: { getCurrentPosition(...args: unknown[]): void } }
+            ).geolocation.getCurrentPosition(...args),
           onPosition: said('position'),
           onPositionError: said('no position'),
           inSwitzerland: ([lng]: ExtLL) => lng > 6 && lng < 10.5,
@@ -2750,6 +2772,25 @@ test('a thinned hike stays as long as its parts', () => {
     }
   }
   eq(HK.keptGapKm(line(9, 47), 0, line(3, 47)), 0);
+});
+test('only public trails may request missing elevations', () => {
+  const points: HK.HikePoint[] = [
+    [8, 47, 100],
+    [8, 47.1],
+    [8, 47.2, 150],
+  ];
+  eq(HK.fileProfile(points, true), { hs: [100, 150], measure: false });
+  eq(HK.fileProfile(points, false), { hs: [100, 150], measure: true });
+  eq(
+    HK.fileProfile(
+      [
+        [8, 47],
+        [9, 47],
+      ],
+      true,
+    ),
+    { hs: [], measure: false },
+  );
 });
 test('heights all the same are no heights', () => {
   const at = (...hs: number[]) => HK.ownHeights(hs.map((h, i): HK.HikePoint => [8, 47 + i / 1e3, h]));

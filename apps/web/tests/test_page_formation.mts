@@ -1,5 +1,6 @@
-// Train formation parsing, coach selection, door-to-door coach chaining, station layout, occupancy fallback & publication time tests.
+// Train formation parsing, coach selection, door-to-door coach chaining, station layout, occupancy and missing-data tests.
 import { loadRules } from '../src/rules.ts';
+import { parseTripFormation, type TripFormationStop } from '../../../tools/formation-reference.mts';
 import { withRules } from './test-util.mts';
 withRules();
 await loadRules();
@@ -8,21 +9,18 @@ import { create } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
 import { FormationSchema, type Formation } from '../src/gen/kante/v1/engine_pb.js';
 import {
-  coachesAt,
   coachesFor,
+  coachesAt,
   sectionSectors,
   evuOf,
   formationFor,
   loadTrain,
   parseFormation,
-  parseTripFormation,
-  publishedFrom,
   sectorList,
   type RideEnd,
   type Station3DTrain,
   type TrainCoach,
   type TrainEngine,
-  type TripFormationStop,
 } from '../src/train-formation.ts';
 import {
   FILLER,
@@ -161,7 +159,7 @@ const UB = '8507000',
   US = '8507483';
 
 group('Train formation parsing & coach selection');
-test('sectorList, evuOf, parseFormation, parseTripFormation, shortKind, coachesFor & publishedFrom', () => {
+test('sectorList, evuOf, parseFormation, parseTripFormation, shortKind & coachesFor', () => {
   for (const [s, want] of [
     ['A-D', ['A', 'B', 'C', 'D']],
     ['AB', ['A', 'B']],
@@ -454,11 +452,6 @@ test('sectorList, evuOf, parseFormation, parseTripFormation, shortKind, coachesF
   const toBasel = pf(SPLIT, 8507000, 8500010)!,
     toOlten = pf(SPLIT, 8507000, 8500218)!,
     unk = pf(SPLIT, 8507000, 8503000)!;
-  const dep = Date.parse('2026-12-11T13:08:00+01:00') / 1000;
-  const hm = (iso: string | null) =>
-    iso
-      ? new Date(iso).toLocaleTimeString('de-CH', { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit' })
-      : null;
   eq(
     [
       cs.map((c) => c.pos),
@@ -507,12 +500,6 @@ test('sectorList, evuOf, parseFormation, parseTripFormation, shortKind, coachesF
       pos(toBasel, coachesFor(toBasel, 1, false)),
       pos(toOlten, coachesFor(toOlten, 1, false)),
       coachesFor(unk, 2, false),
-      hm(publishedFrom('2026-12-11T16:08:00+0100', dep)),
-      publishedFrom('2026-12-11T10:08:00+0100', dep),
-      publishedFrom('2026-12-11T16:08:00+0100', null),
-      publishedFrom('2026-12-11T23:00:00+0100', dep),
-      publishedFrom(null, dep),
-      publishedFrom('nonsense', dep),
     ],
     [
       [1, 2, 3, 4, 5, 6],
@@ -568,12 +555,6 @@ test('sectorList, evuOf, parseFormation, parseTripFormation, shortKind, coachesF
       [6],
       [2, 6],
       { picks: [], missing: 'portion' },
-      '10:08',
-      '2026-12-11T10:08:00+0100',
-      '2026-12-11T16:08:00+0100',
-      null,
-      null,
-      null,
     ],
   );
   assert(
@@ -600,21 +581,12 @@ test('sectorList, evuOf, parseFormation, parseTripFormation, shortKind, coachesF
   );
 });
 
-await testAsync('loadTrain occupancy from engine vs transport.opendata.ch fallback', async () => {
+await testAsync('missing coaches and forecasts never trigger a request to a second service', async () => {
   const asked: string[] = [];
-  const fakeFetch = async (url: string) => (
-    asked.push(url),
-    new Response(
-      JSON.stringify({
-        stationboard: [
-          {
-            name: '20900',
-            stop: { departure: new Date(1_797_000_000e3).toISOString(), prognosis: { capacity1st: 1, capacity2nd: 3 } },
-          },
-        ],
-      }),
-    )
-  );
+  const fakeFetch = async (url: string) => {
+    asked.push(url);
+    throw Error('Unexpected request');
+  };
   await withGlobals({ fetch: fakeFetch }, async () => {
     const end = (uic: string): RideEnd => ({
       uic,
@@ -646,11 +618,10 @@ await testAsync('loadTrain occupancy from engine vs transport.opendata.ch fallba
       sectors: 'A-D',
       ...(occupancy !== undefined ? { occupancy } : {}),
     });
-    const eng = (has: string[]): TrainEngine => ({
+    const eng: TrainEngine = {
       base: '',
       formation: () => Promise.reject(new Error('none')),
-      has: (f) => has.includes(f),
-    });
+    };
     const calls: string[] = [],
       remote = {
         base: 'https://engine.test',
@@ -666,24 +637,23 @@ await testAsync('loadTrain occupancy from engine vs transport.opendata.ch fallba
     eq((await loadTrain({ ...train, occupancy }, remote)).crowd, occupancy);
     eq((await formationFor(train, remote)).formation, null);
     eq([calls, asked], [[], []]);
-    for (const [req, feats, want] of [
-      [tr('900', { first: 2, second: null }), ['occupancy'], [{ first: 2, second: null }, undefined, 0]],
-      [tr('20900', null), [], [{ first: 1, second: 3 }, 'transport.opendata.ch', 1]],
-      [
-        { ...tr('20900', null), id: 'trip-20900-tpf' },
-        ['occupancy'],
-        [{ first: 1, second: 3 }, 'transport.opendata.ch', 1],
-      ],
-    ] as const) {
-      const r = await loadTrain(req, eng([...feats]));
-      eq([r.crowd, r.crowdVia, asked.length], want);
-    }
-    await loadTrain({ ...train, publicTrip: true }, remote);
-    eq(calls, ['formation']);
-    assert(
-      asked.some((url) => url.includes('/formation?')),
-      'public trip fallback',
+    eq((await loadTrain(tr('20900', null), eng)).crowd, null);
+    eq((await loadTrain(tr('20900', occupancy), eng)).crowd, occupancy);
+    const missing = await loadTrain({ ...train, publicTrip: true }, remote);
+    eq([missing.crowd, missing.coaches, missing.missing], [null, null, 'none']);
+    const failed = await loadTrain(
+      { ...train, publicTrip: true },
+      {
+        base: remote.base,
+        formation: async () => {
+          throw Error('offline');
+        },
+      },
+      true,
     );
+    eq([failed.crowd, failed.coaches, failed.missing, failed.retry], [null, null, 'failed', true]);
+    eq(calls, ['formation']);
+    eq(asked, []);
   });
 });
 
@@ -913,17 +883,26 @@ await testAsync(
     });
     const ctx = { engine, loadModel: async (k: string) => loadModel(k), router: () => SR, cls: 2 as const, prefs: {} };
     const split = { ...ride('board', BH, BP, 'split'), section: 'Domodossola (I)', through: false };
-    const divided: TripFormationStop = {
-      station: { id: UB },
-      coaches: ['A', 'B', 'B', 'C'].map((sector, i) => ({ sector, position: i + 1, type: 'coach', classes: [2] })),
-      destinations: [
-        { fromPosition: 1, toPosition: 2, name: 'Zweisimmen' },
-        { fromPosition: 3, toPosition: 4, name: 'Domodossola' },
-      ],
-    };
-    const boarding = (stop: TripFormationStop) => coachesAt({ formation: null, tripStops: [stop] }, split).coaches!;
+    const divided = [
+      { fromPosition: 1, toPosition: 2, destination: 'Zweisimmen' },
+      { fromPosition: 3, toPosition: 4, destination: 'Domodossola' },
+    ];
+    const boarding = (goals: typeof divided) =>
+      coachesAt(
+        {
+          formation: create(FormationSchema, {
+            stops: [{ uic: UB, goals }],
+            vehicles: ['A', 'B', 'B', 'C'].map((sectors, i) => ({
+              position: i + 1,
+              seatsSecond: 1,
+              stops: [{ uic: UB, sectors }],
+            })),
+          }),
+        },
+        split,
+      ).coaches!;
     const verified = boarding(divided),
-      unknown = boarding({ ...divided, destinations: [] });
+      unknown = boarding([]);
     eq(coachesFor(verified, 2, false).picks, [2, 3]);
     eq(sectionSectors(verified), ['C'], 'omit sectors shared by both sections');
     eq(coachesFor(unknown, 2, false).missing, 'portion');

@@ -203,15 +203,15 @@ const PLATFORM_MODES: Record<PlatformModeCode, PlatformMode> = {
   s: 'boat',
   c: 'cable',
 };
-const refKeys = new Map<string, string>(),
-  keyOf = (ref: string) => refKeys.get(ref) ?? refKeys.set(ref, platformKey(ref)).get(ref)!;
 const stopOf = (pack: PlatformPack, s: number): PlatformStop => ({
   name: stopName(pack, s),
   mode: PLATFORM_MODES[stopMode(pack, s)] || 'bus',
   edges: Array.from({ length: pack.first[s + 1] - pack.first[s] }, (_, k) =>
     ((e, ref) => ({
       ref,
-      key: keyOf(ref),
+      get key() {
+        return platformKey(ref);
+      },
       bearing: pack.bearing[e] < 0 ? null : pack.bearing[e],
       recordedBearing: pack.recorded[e] === 1,
       level: pack.level.get(e) ?? null,

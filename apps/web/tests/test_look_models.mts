@@ -13,7 +13,11 @@ import { Track } from '../src/app/vehicle-track.ts';
 import { distKm } from '../src/geo.ts';
 import { HOP_PRECISION, Mode, encodePath } from '../src/kante-api.ts';
 import { KANTE_LIVE, lengthOf, makeOf, type LayoutVehicle } from '../src/live.ts';
-import { C, ROOT, assert, deepEq, eq, finish, group, near, test, testAsync, way } from './test-util.mts';
+import { C, ROOT, assert, deepEq, eq, finish, group, near, test, testAsync, way, withRules } from './test-util.mts';
+import { loadRules } from '../src/rules.ts';
+
+withRules();
+await loadRules();
 const json = <T,>(p: string) => JSON.parse(fs.readFileSync(path.join(ROOT, p), 'utf8')) as T;
 const BERN: LngLat = [7.44, 46.95],
   ZURICH: LngLat = [8.54, 47.378];
