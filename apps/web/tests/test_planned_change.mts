@@ -31,7 +31,7 @@ import { installSheetMocks, mkQuay, mkWalkLeg } from './test_translate_names.mts
 const { body, el } = setupTranslateDom();
 const HB: LngLat = [8.5392, 47.3779],
   at = (e: number, n: number): LngLat => [HB[0] + e / 75300, HB[1] + n / 111195];
-const marker = { remove: nothing, setLngLat: nothing, _map: null };
+const pin = { at: null as LngLat | null, show: nothing };
 let planned: object | null = null;
 const { journeyEl } = installSheetMocks(body, el, {
   'map.ts': {
@@ -44,8 +44,8 @@ const { journeyEl } = installSheetMocks(body, el, {
     LAST_LOCATION_KEY: { set: nothing },
   },
   'search.ts': {
-    destMarker: { ...marker, getLngLat: () => ({ toArray: () => HB }) },
-    startMarker: marker,
+    destMarker: { ...pin, at: HB },
+    startMarker: pin,
     inputs: { from: {} },
     wrap: null,
   },

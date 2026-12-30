@@ -9,6 +9,8 @@ One shared engine, and an app of its own for each platform around it.
 | `apps/android/` | The Android app, in Kotlin. [More](../apps/android/README.md) |
 | `engine/` | The journey planner all of them use, called Kante. `rust/`: its program, for the server, the browser, the iPhone and Android. `proto/`: its API, from which every app's code for it is made (`npm run proto`). `client/`: the browser's build. `scripts/`, `tools/`: its data and its checks. [More](../engine/README.md) |
 | `shared/` | What the apps share, written once |
+| `shared/map-glyphs.json` | The line drawings of the signs on the map, by name: the map's engine draws them |
+| `shared/map-overlays.json` | The style of the clear MapLibre map over the engine's surface: nothing to see, only roads and tracks that can be asked for |
 | `shared/plan-flow.json` | Ordered planner events and permitted results for the three app adapters |
 | `shared/plan-privacy.json` | The same request origins, endpoints and public dispatch expectations for the three clients |
 | `shared/search-aliases.json` | Shared search synonyms and multilingual forms |

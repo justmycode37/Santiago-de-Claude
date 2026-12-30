@@ -9,8 +9,8 @@ import { serviceUnavailable } from '../dom.ts';
 declare const __PLATFORMS__: string | undefined, __PLATFORMS_WORKER__: string | undefined;
 
 export const PLATFORMS = new PlatformIndex();
-export const DOT_CELL = 2000,
-  NEAREST_M = 1000;
+const DOT_CELL = 2000;
+export const NEAREST_M = 1000;
 export let platformDetail: Pick<PlatformData, 'sectors' | 'tramMarks'> = {};
 
 let dots: PlatformPack | null = null;
@@ -19,18 +19,18 @@ let attempt: Promise<void> | null = null,
   failures = 0,
   retryAt = 0,
   firstOver!: () => void;
-const loadedListeners = new Set<() => void>();
+let file: ArrayBuffer | null = null; // (as it came, for the engine: read once)
+const loadedListeners = new Set<(file: ArrayBuffer) => void>();
 
-export const getDots = () => dots;
 export const getPlatformFailures = () => failures;
-export const onPlatformsLoaded = (fn: () => void) => {
+export const onPlatformsLoaded = (fn: (file: ArrayBuffer) => void) => {
   loadedListeners.add(fn);
-  if (dots) fn();
+  if (file) fn(file);
 };
 
 const platformFile = () => (typeof __PLATFORMS__ === 'string' ? __PLATFORMS__ : 'platforms.bin');
 
-export function dotIndexOf(pack: PlatformPack) {
+function dotIndexOf(pack: PlatformPack) {
   if (dotIndex) return dotIndex;
   const stopOf = new Uint32Array(pack.x.length),
     cells = new Map<number, number[]>();
@@ -42,7 +42,7 @@ export function dotIndexOf(pack: PlatformPack) {
   return (dotIndex = { stopOf, cells });
 }
 
-export const eachCell = (
+const eachCell = (
   cells: Map<number, number[]>,
   gx0: number,
   gy0: number,
@@ -98,7 +98,7 @@ async function loadPlatforms(): Promise<PlatformPack | null> {
     const early = window.EARLY_PLATFORMS,
       fresh = () => steadyFetch((signal) => fetch(platformFile(), { signal }));
     window.EARLY_PLATFORMS = null;
-    const zipped = await (early ? steadyFetch(() => early).catch(fresh) : fresh());
+    const zipped = (file = await (early ? steadyFetch(() => early).catch(fresh) : fresh()));
     if (!worker || !answer) return await readHere(zipped);
     worker.postMessage(zipped);
     const a = await Promise.race([answer, new Promise<null>((r) => (late = window.setTimeout(() => r(null), 10000)))]);
@@ -136,7 +136,7 @@ export const startPlatforms = (auto = false): Promise<void> =>
           .then((pack) => {
             if (!pack) throw new Error('not readable');
             PLATFORMS.load(pack), (dots = platformDetail = pack), performance.mark('platforms-ready');
-            loadedListeners.forEach((fn) => fn());
+            loadedListeners.forEach((fn) => fn(file!));
           })
           .catch(
             (e: unknown) => (

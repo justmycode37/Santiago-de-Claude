@@ -3,8 +3,7 @@ import { rulesUrl, rulesNow, loadRules } from '../rules.ts';
 import * as maplibregl from 'maplibre-gl';
 import { CHECK_STYLES, map } from './map.ts';
 import { drawnLand, drawnLandVersion, orderButModels, overDraped, ramp } from './terrain.ts';
-import { ROUTE_FC, transitView } from './journey-map.ts';
-import { uncut } from './journey-steps.ts';
+import { ROUTE, transitView } from './journey-map.ts';
 import { followCamOn } from './follow-cam.ts';
 import { tripHere } from './tracking.ts';
 import { currentTheme } from '../theme.ts';
@@ -632,22 +631,15 @@ function syncBases(all: boolean) {
   if (left && all) arm('bases', 0, () => syncBases(true));
 }
 /** The route's lines above ground, whole. */
-const maskLines = () =>
-  ROUTE_FC.features
-    .flatMap(({ geometry: g, properties: p }) =>
-      g.type !== 'LineString' || (p.kind !== 'ride' && p.kind !== 'walk') || p.under
-        ? []
-        : [uncut.get(g.coordinates as LngLat[]) ?? (g.coordinates as LngLat[])],
-    )
-    .filter((l) => l.length);
+const maskLines = () => ROUTE.paths.filter((l) => l.length);
 /** Whether the route is still the one worked out: a redraw for how far you are makes new features of the same lines. */
 export function routeKept(s: Omit<RouteSegs, 'origin' | 'data' | 'radius'>): boolean {
-  if (s.features === ROUTE_FC.features) return true;
+  if (s.features === ROUTE.paths) return true;
   if (s.terrain !== S.terrainVersion) return false; // (the land came since: its heights are due)
   const lines = maskLines(),
     same = (a: LngLat[], b: LngLat[]) => a === b || (a.length === b.length && a.every((p, i) => p === b[i]));
   if (lines.length !== s.lines.length || !lines.every((l, i) => same(l, s.lines[i]))) return false;
-  return ((s.features = ROUTE_FC.features), true);
+  return ((s.features = ROUTE.paths), true);
 }
 export function syncRoute(at: LngLat, r: number) {
   const s = S.routeSegs,
@@ -697,7 +689,7 @@ export function syncRoute(at: LngLat, r: number) {
   S.routeSegs = {
     origin: at,
     data: new Float32Array(out),
-    features: ROUTE_FC.features,
+    features: ROUTE.paths,
     lines,
     terrain: S.terrainVersion,
     radius: r,
@@ -908,7 +900,7 @@ export function ensureLayer(
   before: string | undefined,
 ) {
   try {
-    if (!map.getSource('route')) return false;
+    if (!map.style?._loaded) return false;
     !map.getLayer(id)
       ? map.addLayer(layerSpec, before)
       : before && ((order) => order[order.indexOf(before) - 1] !== id)(orderButModels(id)) && map.moveLayer(id, before);

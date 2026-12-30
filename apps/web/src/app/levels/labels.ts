@@ -2,7 +2,7 @@
 // the land only, so these are pictures in a WebGL layer of their own. And what the map writes on the land there is out of the way as long as one looks under it.
 import { platformKey } from '../../station-identity.ts';
 import type * as maplibregl from 'maplibre-gl';
-import type { FilterSpecification, GeoJSONSource } from 'maplibre-gl';
+import type { GeoJSONSource } from 'maplibre-gl';
 import { currentTheme } from '../../theme.ts';
 import { makeBuf, program, setUniforms, type Program } from '../buildings.ts';
 import { FONT, TONES, sign13 } from '../map13-signs.ts';
@@ -10,7 +10,7 @@ import { map } from '../map.ts';
 import { PLATFORMS } from '../platform-store.ts';
 import { addMapTap, openPlatform } from '../platforms.ts';
 import type { P } from './field.ts';
-import { outside } from './filters.ts';
+import { showStops } from '../transit.ts';
 import * as pit from './pit.ts';
 import type { Scene } from './scene.ts';
 import type { Sign, SignKind } from './signs.ts';
@@ -331,13 +331,13 @@ let covered: string | null = '';
 /** Names and numbers on the land where it is open are out of the way. */
 function cover() {
   const now = pit.shown(),
-    key = openNow();
+    key = now ? `${now.scene.key}/${now.scene.floors[now.floor].field}` : '';
   try {
     const source = map.getSource<GeoJSONSource>(BLOCK),
       isThere = !!source && !!map.getLayer(BLOCK);
     if (key === covered && (isThere || !key)) return;
     if (!key && !isThere) return void (covered = '');
-    if (!map.getSource('route')) return;
+    if (!map.style?._loaded) return;
     const points: LngLat[] = [],
       field = now && pit.fieldOf(now.scene, now.floor);
     if (now && field) {
@@ -371,40 +371,18 @@ function cover() {
     covered = key;
   } catch {}
 }
-/** Stops and platform numbers lie over each other, whatever is there: they are filtered out. The map then makes the tiles they are in anew, which costs it a frame or two: after the levels have gone over, not in
- *  the middle of that. */
-const FILTERED = ['platform-dot', 'platform-ref', 'stations', 'stops_near', 'stops_far'],
-  AFTER_MS = 500;
-let planned: string | null = '',
-  timer = 0;
-const openNow = () => ((now) => (now ? `${now.scene.key}/${now.scene.floors[now.floor].field}` : ''))(pit.shown());
-function filterSoon() {
-  const key = openNow();
-  if (key === planned) return;
-  planned = key;
-  clearTimeout(timer);
-  timer = window.setTimeout(() => {
-    try {
-      const now = pit.shown(),
-        area = now && {
-          type: 'MultiPolygon' as const,
-          coordinates: now.scene.floors[now.floor].rings
-            .map((r) => r.points)
-            .filter((r) => r.length > 2)
-            .map((r) => [[...r, r[0]].map((p) => pit.placeOf(now.scene, [p[0], p[1]]))]),
-        };
-      for (const id of FILTERED)
-        if (map.getLayer(id))
-          map.setFilter(id, outside(map.getFilter(id) as FilterSpecification | undefined, area), { validate: false });
-    } catch {
-      planned = null;
-    }
-  }, AFTER_MS);
+/** The open level has signs of its own for the station's stops. */
+let own: string[] = [];
+function giveWay() {
+  const now = pit.shown()?.scene.stops ?? [];
+  if (now === own) return;
+  own = now;
+  showStops({ hidden: own });
 }
 function addLayers() {
   if (S.broken || !pit.shown()) return;
   try {
-    if (map.getSource('route') && !map.getLayer(LAYER)) map.addLayer(layer);
+    if (map.style?._loaded && !map.getLayer(LAYER)) map.addLayer(layer);
   } catch {}
 }
 
@@ -426,9 +404,9 @@ function tap(p: { x: number; y: number }) {
 }
 
 export function start() {
-  const both = () => (cover(), filterSoon(), addLayers());
+  const both = () => (cover(), giveWay(), addLayers());
   pit.onShown(both);
   map.on('styledata', both);
-  map.on('style.load', () => ((covered = planned = null), both()));
+  map.on('style.load', () => ((covered = null), both()));
   addMapTap(tap);
 }

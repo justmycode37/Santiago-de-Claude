@@ -192,7 +192,7 @@ function trailData(hk: Hike | null): GeoJSON.FeatureCollection {
 }
 function ensureLayers() {
   try {
-    if (!map.getSource('route')) return;
+    if (!map.getStyle()) return;
     if (!map.getSource(NET))
       map.addSource(NET, {
         type: 'raster',

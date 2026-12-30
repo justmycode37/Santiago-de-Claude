@@ -214,7 +214,7 @@ function replan(d: PlanData) {
   reopening(to.title);
   searchState.tripStart = d.from || null;
   setField('from', d.from ? d.from.title : '');
-  d.from ? startMarker.setLngLat(d.from.lngLat).addTo(map) : startMarker.remove();
+  startMarker.show(d.from?.lngLat);
   setVia(d.via || null, false);
   // A journey you follow is found again from where it began: from the train you are on by now it would not be.
   const here = () => d.origin?.label === 'Your location' && !wanted?.follow;
@@ -233,7 +233,7 @@ function replan(d: PlanData) {
   };
   if (d.from || hereNow() || (d.origin && !here())) return go();
   setField('to', to.title);
-  destMarker.setLngLat(to.lngLat).addTo(map);
+  destMarker.show(to.lngLat);
   setPlanOpen(true);
   map.jumpTo({ center: to.lngLat, zoom: Math.max(map.getZoom(), 13) });
   void whenLocated().then(go);

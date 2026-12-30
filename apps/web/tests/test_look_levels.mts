@@ -12,7 +12,6 @@ import { offered } from '../src/app/levels/plan.ts';
 import { levelName } from '../src/app/levels/signs.ts';
 import { STRIDE, TONES } from '../src/app/levels/mesh.ts';
 import { placesText } from '../../../tools/stations3d-places.mts';
-import { outside, without } from '../src/app/levels/filters.ts';
 import { wordsIn } from '../src/app/levels/words.ts';
 import { phrases } from '../src/phrases.ts';
 import { StationRoute, type StationRouteEndpoint } from '../src/station-route.ts';
@@ -242,27 +241,6 @@ test('what was chosen by hand on one journey is over on the next, at the same st
   eq(g.level, 0);
   g.go(play('B'));
   deepEq([g.level, g.isByHand], [-1, false]);
-});
-
-group('What the map writes itself');
-test('its filters are the same again after a level, whatever was there meanwhile', () => {
-  const area = { type: 'MultiPolygon' as const, coordinates: [[[[8, 47] as [number, number]]]] },
-    other = { type: 'MultiPolygon' as const, coordinates: [] };
-  for (const own of [
-    null,
-    ['==', ['get', 'a'], 1],
-    ['all', ['has', 'a'], ['has', 'b']],
-    ['all', ['has', 'a'], ['!', ['has', 'b']]],
-  ]) {
-    const open = outside(own as never, area);
-    assert(JSON.stringify(open).includes('within'));
-    // (the map gives back a copy: after the graphics chip has lost all, and at another level)
-    const back = JSON.parse(JSON.stringify(open));
-    deepEq(without(back), own);
-    deepEq(without(outside(back, other)), own);
-    deepEq(outside(back, null), own);
-    deepEq(JSON.stringify(outside(back, area)), JSON.stringify(open));
-  }
 });
 
 group('The names of the levels');

@@ -27,7 +27,7 @@ import { platformKey, snapTo } from '../src/util.ts';
 import { rowsOfTile, tileFile, tileFileName } from '../src/places.ts';
 import { barTargets, TARGET, type BarSpan, type BarTarget } from '../src/geom2d.ts';
 import { nearbyServices } from '../src/engine-departures.ts';
-import { rideStopLabel, stopZoom } from '../src/geo.ts';
+import { rideStopLabel } from '../src/geo.ts';
 import { NUM } from '../src/phrases.ts';
 import { PRIVACY, privacyTexts } from '../src/privacy-notice.ts';
 import { serve } from '../scripts/dev.mts';
@@ -713,7 +713,7 @@ test('external host allowlist, i18n dictionaries & bar-targets', () => {
     assert(((t) => sound(t, W) && chk(t))(barTargets(spans(ps), W)), `barTargets ${W}`);
 });
 
-test('travel UI: nearbyServices, stopZoom, rideStopLabel & snapTo', () => {
+test('travel UI: nearbyServices, rideStopLabel & snapTo', () => {
   const dep = (time: number, headsign: string, cancelled = false) => ({
     time,
     headsign,
@@ -729,16 +729,6 @@ test('travel UI: nearbyServices, stopZoom, rideStopLabel & snapTo', () => {
     dep(14, 'Fribourg'),
     dep(15, 'Neuchâtel'),
   ];
-  const tram: LngLat[] = [
-      [8.554, 47.377],
-      [8.552, 47.375],
-      [8.549, 47.377],
-    ],
-    rail: LngLat[] = [
-      [8.54, 47.378],
-      [8.05, 47.39],
-      [7.44, 46.948],
-    ];
   const pos = { low: 720, mid: 380, full: 60 };
   deepEq(
     [
@@ -747,14 +737,6 @@ test('travel UI: nearbyServices, stopZoom, rideStopLabel & snapTo', () => {
       nearbyServices(board, 16).size,
     ],
     [[10, 11, 13, 14], [12, 13, 14, 15], 0],
-  );
-  assert(
-    stopZoom(rail, 0) <= 7 &&
-      stopZoom(tram, 0) > 9 &&
-      stopZoom(tram, 1) > stopZoom(tram, 0) &&
-      stopZoom(tram, 1) <= 14 &&
-      Number.isFinite(stopZoom([tram[0], tram[0], tram[2]], 1)),
-    'stopZoom',
   );
   for (const [a, b, c, want] of [
     ['Zürich, ETH', 'Zürich, Voltastrasse', 'Zürich, Platte', 'Platte'],

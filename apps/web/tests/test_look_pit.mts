@@ -53,7 +53,7 @@ const flown: unknown[] = [],
     terrain: null,
     on: (what: string, fn: () => void) => void heard.set(what, (heard.get(what) ?? new Set()).add(fn)),
     off: (what: string, fn: () => void) => void heard.get(what)?.delete(fn),
-    getSource: () => ({}),
+    style: { _loaded: true },
     getLayersOrder: () => layers.map((l) => l.id),
     getLayer: (id: string) => layers.find((l) => l.id === id),
     addLayer(l: Layer) {

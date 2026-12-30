@@ -6,8 +6,7 @@ import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { toEcef } from '../src/building-tiles.ts';
 import { GROUND, groundStyle } from '../src/app/map13-ground.ts';
 import { CALM, HOUSES, Kept, LEAST, WINDOW, isCovered, pacer } from '../src/app/map13-pace.ts';
-import { routeLook } from '../src/app/map13-route.ts';
-import { TONES, sign13 } from '../src/app/map13-signs.ts';
+import { sign13 } from '../src/app/map13-signs.ts';
 import { areaSigns13, isStreet, placeProps13, sportLayers13, sportStrength } from '../src/app/map13-sport.ts';
 import { MAP_LAYERS } from '../src/map-layers.ts';
 import { markable, twins } from '../src/app/map13-twins.ts';
@@ -119,64 +118,8 @@ test('its stylesheet touches nothing without the switch', () => {
     for (const one of selector.split(/,(?![^(]*\))/)) assert(one.trim().startsWith(':root[data-look]'), one.trim());
 });
 
-group('A journey on the map');
-const way = (id: string, paint = {}) =>
-  ({
-    id,
-    type: 'line',
-    source: 'route',
-    paint: { 'line-opacity': 0.7, ...paint },
-    filter: ['==', ['get', 'kind'], 'walk'],
-  }) as unknown as LayerSpecification;
-test('a walk is dots of one grey, a ride keeps its colour; every layer keeps its id, place and strength', () => {
-  for (const dark of [false, true]) {
-    const layers = [
-      'route-ride-casing',
-      'route-ride-casing-under',
-      'route-ride-tunnel',
-      'route-ride',
-      'route-depth-1',
-      'route-walk-casing',
-      'route-walk',
-      'route-walk-tunnel',
-      'route-walk-arrows',
-      'route-stops',
-    ].map((id) => way(id, id === 'route-ride' ? { 'line-color': '#123456' } : {}));
-    const ids = layers.map((l) => l.id),
-      by = (id: string) =>
-        layers.find((l) => l.id === id) as LayerSpecification & {
-          paint: Record<string, unknown>;
-          layout?: Record<string, unknown>;
-          filter: unknown;
-        };
-    routeLook(layers, dark);
-    deepEq(
-      layers.map((l) => l.id),
-      ids,
-    );
-    for (const id of ['route-walk', 'route-walk-tunnel'])
-      deepEq(
-        [by(id).paint['line-color'], by(id).paint['line-dasharray'], by(id).paint['line-opacity']],
-        [TONES[dark ? 'dark' : 'light'].ink, [0.01, 1.75], 0.7],
-      );
-    eq(by('route-ride').paint['line-color'], '#123456');
-    deepEq(by('route-ride-tunnel'), way('route-ride-tunnel'), 'a tunnel is as journey-map.ts draws it, in both looks');
-    eq(by('route-walk-arrows').minzoom, 15.5);
-    deepEq(by('route-walk-casing').filter, by('route-depth-1').filter, 'neither is drawn');
-    assert(JSON.stringify(by('route-walk').filter) !== JSON.stringify(by('route-depth-1').filter));
-  }
-});
-await testAsync('ride and walk widths at zoom 10 and 17, with no edge on a walk', async () => {
-  const mocks = standIns(['src/app/journey-map.ts'], [], { 'shell/look.ts': { lookIs13: () => true } });
-  const document = { getElementById: () => null };
-  await withGlobals({ document }, () =>
-    withMocks(mocks, async () => {
-      const { W } = await loadMod('journey-map.ts');
-      deepEq(W, { edge: [9, 10.5], ride: [6.5, 8], walk: [3.5, 6], walkEdge: [0, 0] });
-    }),
-  );
-});
-test('platforms, level changes, arrows and pins render for both themes, unknown signs fall through', () => {
+group('Signs');
+test('platforms, places and vehicles render for both themes, unknown signs fall through', () => {
   const labels: string[] = [];
   const ctx = new Proxy(
     {
@@ -188,14 +131,19 @@ test('platforms, level changes, arrows and pins render for both themes, unknown 
   const document = { createElement: () => ({ getContext: () => ctx }) };
   withGlobals({ document, window: { devicePixelRatio: 2 }, Path2D: class {} }, () => {
     for (const dark of [false, true]) {
-      for (const parts of [['sg', '', '3 A–C', 'Platform', ''], ['lv', 'u', '1'], ['arr'], ['pin']]) {
+      for (const parts of [
+        ['s13', 'edge', '3'],
+        ['pl', 'train'],
+        ['area', 'ski'],
+        ['vh', '', '112233', 'ffffff', 'S1'],
+      ]) {
         const sign = sign13(parts, dark);
         assert(sign && sign.img.width > 0 && sign.img.height > 0, parts.join());
       }
       eq(sign13(['nothing'], dark), null);
     }
   });
-  deepEq(labels, ['Platform', '3 A–C', '1', 'Platform', '3 A–C', '1']);
+  deepEq(labels, ['3', 'S1', '3', 'S1']);
 });
 
 group('How the map lies');

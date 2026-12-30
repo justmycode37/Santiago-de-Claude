@@ -77,6 +77,7 @@ const map = {
   },
   triggerRepaint: nothing,
   style: {
+    _loaded: true,
     projection: { worldCoordinateHelper: {} },
     tileManagers: { src: { getRenderableIds: () => ['id'], getTileByID: () => curTile } },
   },
@@ -94,10 +95,8 @@ fakeModule('terrain.ts', {
   ramp: (v: number, a: number, b: number) => Math.min(1, Math.max(0, (v - a) / (b - a))),
 });
 fakeModule('xray.ts', { LAYER: 'xray' });
-const ROUTE_FC = { features: [] as object[] },
-  uncut = new WeakMap<object, object>();
-fakeModule('journey-map.ts', { transitView: false, ROUTE_FC });
-fakeModule('journey-steps.ts', { uncut });
+const ROUTE = { paths: [] as LngLat[][] };
+fakeModule('journey-map.ts', { transitView: false, ROUTE });
 fakeModule('follow-cam.ts', { followCamOn: () => false });
 fakeModule('tracking.ts', { tripHere: () => null });
 fakeModule('../theme.ts', { currentTheme: () => 'light' });
@@ -343,44 +342,30 @@ await testAsync(
       }),
     });
     handlers.clear();
-    map.getSource = () => undefined as unknown as object;
+    map.style._loaded = false;
     mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.parse('2026-12-10T10:00:00Z') });
     try {
       const B = await import(new URL('buildings.ts?real', APP_URL).href);
       // The route's mask is kept while you move along the same lines, and worked out again for any others
       const line = [pt(0), pt(0.5), pt(1)],
         walk = [pt(1), pt(1, 0.6)];
-      const route = (l: object[], at: number, under = false) => {
-        const [a, b] = [
-          [...l.slice(0, 1), pt(at)],
-          [pt(at), ...l.slice(1)],
-        ];
-        uncut.set(a, l).set(b, []);
-        return (ROUTE_FC.features = [a, b, walk].map((coordinates, i) => ({
-          geometry: { type: 'LineString', coordinates },
-          properties: { kind: i < 2 ? 'ride' : 'walk', under: under && i < 2 },
-        })));
-      };
+      const route = (l: LngLat[]) => void (ROUTE.paths = [[...l], walk]);
       const kept = (now: () => void, terrain = 0) => {
-        const s = { features: route(line, 0.2) as unknown, lines: [line, walk], terrain };
+        const s = { features: (route(line), ROUTE.paths) as unknown, lines: [line, walk], terrain };
         now();
         const k = B.routeKept(s);
-        assert(!k || s.features === ROUTE_FC.features, 'mask of the features now');
+        assert(!k || s.features === ROUTE.paths, 'mask of the features now');
         return k;
       };
-      eq(
-        [kept(nothing), kept(() => route(line, 0.3)), kept(() => route([...line], 0.3))],
-        [true, true, true],
-        'mask kept',
-      );
+      eq([kept(nothing), kept(() => route(line))], [true, true], 'mask kept');
       eq(
         [
-          kept(() => route([line[0], pt(0.5, 0.7), line[2]], 0.3)),
-          kept(() => route(line, 0.3, true)),
+          kept(() => route([line[0], pt(0.5, 0.7), line[2]])),
+          kept(() => void (ROUTE.paths = [walk])),
           kept(() => {
-            ROUTE_FC.features = [];
+            ROUTE.paths = [];
           }),
-          kept(() => route(line, 0.3), -1),
+          kept(() => route(line), -1),
         ],
         [false, false, false, false],
         'mask due',
@@ -388,7 +373,7 @@ await testAsync(
       let looks = 0;
       map.queryTerrainElevation = () => (looks++, 410);
       const synced = (east: number, r: number, on = line) => (
-        (looks = 0), route(on, 0.3), B.syncRoute([line[1][0] + east / 75400, line[1][1]], r), looks > 0
+        (looks = 0), route(on), B.syncRoute([line[1][0] + east / 75400, line[1][1]], r), looks > 0
       );
       eq(
         [
@@ -403,7 +388,7 @@ await testAsync(
         'worked out again when it would not reach 1.1 radii, or for other lines',
       );
       map.queryTerrainElevation = () => 410;
-      ROUTE_FC.features = [];
+      ROUTE.paths = [];
       const toggle3d = (on: boolean) => ((prefs.buildings3d = on), settingChanged({ buildings3d: on }), flush());
       const setHidden = (hidden: boolean) => (
         (doc.hidden = hidden), (listeners.get('visibilitychange') ?? []).forEach((f) => f()), flush()
@@ -532,7 +517,7 @@ await testAsync(
         {},
         { get: (_t, k) => (k === 'getShaderParameter' || k === 'isContextLost' ? () => false : () => []) },
       );
-      map.getSource = () => ({});
+      map.style._loaded = true;
       handlers.get('styledata')![0]();
       bridgeLayer!.onAdd(map, noShaders);
       await wait(100);

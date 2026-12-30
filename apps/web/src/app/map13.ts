@@ -6,8 +6,6 @@ import { map } from './map.ts';
 import * as camera from './map13-camera.ts';
 import * as credit from './map13-credit.ts';
 import * as pace from './map13-pace.ts';
-import { routeLook } from './map13-route.ts';
-import { TONES } from './map13-signs.ts';
 import * as twins from './map13-twins.ts';
 export { darkSign, groundStyle, photoStyle } from './map13-ground.ts';
 export { sign13 } from './map13-signs.ts';
@@ -96,9 +94,6 @@ const plans = () => {
 };
 /** The last touch to a style that is about to be drawn: the app's own layers in the look's colours and sizes. */
 export function finish(style: StyleSpecification, dark: boolean) {
-  const theme = dark ? 'dark' : 'light',
-    t = TONES[theme],
-    at = (z: number, a: unknown, z1: number, b: unknown) => ['interpolate', ['linear'], ['zoom'], z, a, z1, b];
   const set = (id: string, paint?: object, layout?: object) =>
     ((l) =>
       l &&
@@ -106,28 +101,4 @@ export function finish(style: StyleSpecification, dark: boolean) {
       style.layers.find((l) => l.id === id) as LayerSpecification & { paint?: object; layout?: object },
     );
   set('building_casing', { 'line-opacity': edge() });
-  routeLook(style.layers, dark);
-  // Platforms, bays and piers: those with a number on a small sheet, the others dots (the circle of a numbered one stays to be tapped, unseen)
-  const numbered = ['!=', ['get', 'ref'], ''],
-    only = (v: number) => ['case', numbered, 0, v];
-  set('platform-dot', {
-    'circle-color': t.accent,
-    'circle-radius': at(17, ['case', numbered, 7, 2.5], 19, ['case', numbered, 11, 4.5]),
-    'circle-opacity': at(17, 0, 17.4, only(1)),
-    'circle-stroke-width': 1.5,
-    'circle-stroke-color': t.sheet,
-    'circle-stroke-opacity': at(17, 0, 17.4, only(1)),
-  });
-  const ref = style.layers.find((l) => l.id === 'platform-ref');
-  if (ref)
-    Object.assign(ref, {
-      paint: { 'icon-opacity': at(17, 0, 17.4, 1) },
-      layout: {
-        'icon-image': ['concat', 's13|edge|', ['get', 'ref'], `|${theme}`],
-        'icon-size': at(17, 7 / 11, 19, 1),
-        'icon-padding': 0,
-        'icon-ignore-placement': true,
-        'icon-allow-overlap': true,
-      },
-    });
 }

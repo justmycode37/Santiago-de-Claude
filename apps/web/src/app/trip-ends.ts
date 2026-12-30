@@ -75,8 +75,6 @@ const byId = (id: string) => document.getElementById(id)!,
   bodyCls = document.body.classList,
   has = (c: string) => bodyCls.contains(c);
 const emptyQuery = (): JourneyQuery => ({ mode: 'dep', date: '', time: '' });
-const setMarker = (m: typeof startMarker, r: { lngLat: LngLat } | null) =>
-  r ? m.setLngLat(r.lngLat).addTo(map) : m.remove();
 const attr = (el: Element, k: string, v: string | null) => (v == null ? el.removeAttribute(k) : el.setAttribute(k, v));
 const on = <E extends Event = Event>(el: EventTarget, ev: string, fn: (e: E) => void, opt?: AddEventListenerOptions) =>
   el.addEventListener(ev, fn as EventListener, opt);
@@ -322,7 +320,7 @@ const refuseSame = (f: TripField): false => (
   false
 );
 const syncStartPoint = (r: JourneyDest | null) => (
-  (searchState.tripStart = r), setField('from', r ? r.title : ''), setMarker(startMarker, r)
+  (searchState.tripStart = r), setField('from', r ? r.title : ''), startMarker.show(r?.lngLat)
 );
 const finishEnd = (closeB: boolean) => (closeSearch(), closeB && closeBoard(), setPlanOpen(true), setFollowing(false));
 export function showDestinationJourney(
@@ -339,7 +337,7 @@ export function showDestinationJourney(
   if (!again) planChanged();
   journey.query = again ? again.query : shared ? sharedQuery(shared) : journey.query; // (without a trip: empty, or the time of the plan endJourney(true) kept)
   setField('to', (journey.dest = r).title);
-  setMarker(destMarker, r);
+  destMarker.show(r.lngLat);
   finishEnd(!again);
   return (startJourney(r, !!again || !first || !!quiet, again?.origin, shared, again?.restore), true);
 }
@@ -451,7 +449,7 @@ export function syncViaPins() {
     ends = [searchState.tripStart, journey.dest],
     steps = journey.conn && !journey.conn.viaLeftOut ? journey.steps : [];
   viaMarkers.forEach((m, i) =>
-    setMarker(m, vias[i] && !viaHost(steps, vias[i]) && !ends.some((e) => sameEnds(e, vias[i])) ? vias[i] : null),
+    m.show(vias[i] && !viaHost(steps, vias[i]) && !ends.some((e) => sameEnds(e, vias[i])) ? vias[i].lngLat : null),
   );
 }
 /** A via picked in the field or on the map: in place of the one in the field, or after those there are (`more`: after them anyway). */

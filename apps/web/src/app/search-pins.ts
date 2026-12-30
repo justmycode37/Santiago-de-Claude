@@ -1,7 +1,6 @@
 import { intent, selection, response } from '../search-intent.ts';
 import { likely } from './ahead.ts';
 import { publicMap } from './search-map.ts';
-import * as maplibregl from 'maplibre-gl';
 import {
   KIND,
   form,
@@ -18,6 +17,7 @@ import {
 import { blurSearch, choose, closeSearch, openPlaceResult, openPlaceSheet } from './trip-ends.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { map } from './map.ts';
+import { speakPins, transit, transitTaps } from './transit.ts';
 import { MODE_NAME, h, kBadge } from './sheet.ts';
 import { fmtDist } from '../util.ts';
 import { lineLabel, modeOf } from './journey-steps.ts';
@@ -51,8 +51,10 @@ const MAP_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5zM9 4v13.5M15 6.5V20"/></svg>';
 const M_SUB = '(?:Train|Tram|Bus|Boat|Cable car|Metro|Ferry|Funicular)';
 const GENERIC_SUB = new RegExp(`^(?:\\d+(?:[.,']\\d+)?\\s*k?m|Open\\b.*|Closed\\b.*|${M_SUB}(?:,\\s*${M_SUB})*)$`, 'i');
-const cache = new Map<string, { at: number; data: VehiclesResponse }>(),
-  placeMarkers: maplibregl.Marker[] = [];
+const cache = new Map<string, { at: number; data: VehiclesResponse }>();
+let onMap: SearchResult[] = [],
+  chosen: SearchResult | null = null,
+  pickPin: (r: SearchResult) => void = () => {};
 const composed = new WeakMap<HTMLInputElement, string>(),
   refill = new WeakMap<HTMLInputElement, { text: string; word: string; until: number }>();
 let found: { text: string; groups: LineGroup[]; box: KanteBbox | null; busy: boolean; at: number } | null = null;
@@ -78,7 +80,21 @@ const lineName = (
 const chooseLine = (g: LineGroup) => found?.box && ((box) => (closeSearch(), showLine(g, box)))(found.box);
 const optLi = (cls: string | null, onClick: () => void, ...kids: (Node | string)[]) =>
   ((li) => (onTap(li, onClick), li))(attr(h('li', cls, ...kids), 'role', 'option'));
-const removePins = () => (placeMarkers.forEach((m) => m.remove()), void (placeMarkers.length = 0));
+function sendPins() {
+  transit(
+    'search',
+    onMap.map((r, i) => ({
+      id: String(i),
+      at: r.lngLat,
+      name: r.title,
+      spoken: `${r.title}, ${r.subtitle}`,
+      glyph: (r.icon || KIND[r.kind] || KIND.other).svg,
+      selected: r === chosen,
+    })),
+  );
+  speakPins();
+}
+const removePins = () => (([onMap, chosen] = [[], null]), sendPins());
 const stopTap = (el: HTMLElement) =>
   ['touchstart', 'touchend', 'click'].forEach((ev) => el.addEventListener(ev, (e) => e.stopPropagation()));
 function pick(r: SearchResult) {
@@ -205,24 +221,15 @@ export function drawPlacePins(
   text: string,
   field: TripField,
   onPick: (r: SearchResult) => void,
-): HTMLElement[] {
-  removePins();
+): void {
   pins = { text, field };
-  return places.map((r) => {
-    const el = attr(
-      Object.assign(h('button', 'place-pin', iconBox(r.icon || KIND[r.kind] || KIND.other), h('span', null, r.title)), {
-        type: 'button',
-      }),
-      'aria-label',
-      `${r.title}, ${r.subtitle}`,
-    );
-    el.addEventListener('click', (e) => (e.stopPropagation(), onPick(r)));
-    placeMarkers.push(
-      new maplibregl.Marker({ element: el, anchor: 'top', offset: [0, -14] }).setLngLat(r.lngLat).addTo(map),
-    );
-    return el;
-  });
+  [onMap, chosen, pickPin] = [places, null, onPick];
+  sendPins();
 }
+/** The one whose card is open, or whose row the mouse is on. */
+export const choosePlacePin = (r: SearchResult | null) => ((chosen = r), sendPins());
+export const pointAtPlacePin = (r: SearchResult | null) => transit('press', r && String(onMap.indexOf(r)));
+transitTaps.search = (hit) => ((r) => r && pickPin(r))(onMap[Number(hit.id)]);
 const showFromPins = (places: SearchResult[], text: string) =>
   places.length && (drawPlacePins(places, text, 'from', (r) => choose(r, 'from')), pinsLayer.open());
 export async function showPlacesOnMap() {

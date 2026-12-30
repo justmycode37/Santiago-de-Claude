@@ -2,7 +2,7 @@ import { rulesNow } from '../rules.ts';
 import { foregroundPlan } from '../plan-flow.ts';
 import { sparesData } from '../util.ts';
 import { dropPadding } from './map.ts';
-import { lineDrawn } from './quick-line.ts';
+import { painted } from './painted.ts';
 import { refreshOverlays } from './overlays.ts';
 import { destMarker, startMarker } from './search.ts';
 import { clearPlacePins, render } from './search-pins.ts';
@@ -191,7 +191,7 @@ async function routeStationWalk(
     model = options?.request?.publicTrip
       ? await Station3D.loadData(plan.key).catch(() => null)
       : window.STATION3D?.[plan.key];
-  if (model) await lineDrawn();
+  if (model) await painted();
   if (model)
     await new Promise((done) =>
       document.hidden ? setTimeout(done, 0) : requestAnimationFrame(() => setTimeout(done, 0)),
@@ -526,7 +526,9 @@ export function endJourney(keepPlan?: boolean) {
   for (const fn of [vehUpdate, refreshOverlays]) fn();
   tracking.track = tracking.sure = null;
   Object.assign(sheet, { focus: null, msg: '', retry: false, headKey: '', y: window.innerHeight });
-  for (const m of [nowMarker, vehMarker, destMarker, pinMenu, ...(!keep ? [startMarker] : [])]) m.remove();
+  for (const m of [nowMarker, vehMarker, pinMenu]) m.remove();
+  destMarker.show(null);
+  if (!keep) startMarker.show(null);
   closeTimeSheet();
   setRoute([]);
   SLOTS.render('journey.changed', (fn) => fn());

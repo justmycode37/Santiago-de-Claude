@@ -18,7 +18,7 @@ import {
   type Program,
 } from './buildings.ts';
 import { LAYER as BRIDGES, bridgesGiveWay } from './bridge-layer.ts';
-import { LAYER as XRAY_LAYER } from './xray.ts';
+
 import { groundAt, view3D } from './vehicle-3d.ts';
 import { MeetingLayout } from './vehicle-meet.ts';
 import { level } from './map13-pace.ts';
@@ -1109,13 +1109,13 @@ const GROUND_NAMES = ['tunnel-portals', 'contour_line_pt', 'spot_elevation', 'tr
 /** The landmarks come before the bridges and houses (which move by themselves: buildings.ts, bridge-layer.ts), the vehicles after all that is solid, and after the lines seen through houses. */
 function addLayers() {
   try {
-    if (!map.getSource('route')) return;
+    if (!map.style?._loaded) return;
     const order = map.getLayersOrder(),
       solid = order.find((id) => id === BRIDGES || id === HOUSES) ?? overDraped();
     if (!map.getLayer(LANDMARKS)) map.addLayer(layers[0], solid);
     else if (solid && order.indexOf(LANDMARKS) > order.indexOf(solid)) map.moveLayer(LANDMARKS, solid);
     // (`next`: what is above the houses, the lines seen through them and the names on the ground)
-    const last = Math.max(...[XRAY_LAYER, HOUSES, BRIDGES, ...GROUND_NAMES].map((id) => order.indexOf(id))),
+    const last = Math.max(...[HOUSES, BRIDGES, ...GROUND_NAMES].map((id) => order.indexOf(id))),
       next = last < 0 ? overDraped() : order.slice(last + 1).find((id) => id !== VEHICLES);
     if (!map.getLayer(VEHICLES)) map.addLayer(layers[1], next);
     else if (order.indexOf(VEHICLES) < last || (next && order.indexOf(VEHICLES) > order.indexOf(next)))

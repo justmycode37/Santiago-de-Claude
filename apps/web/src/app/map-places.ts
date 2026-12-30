@@ -6,19 +6,21 @@ import { showDestinationJourney } from './trip-ends.ts';
 import { platformPopup } from './platforms.ts';
 import { mk } from '../dom.ts';
 import { popup } from './state.ts';
+import { transitTaps } from './transit.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import { MAP_LAYERS, type MapColorName, type MapGroupKey } from '../map-layers.ts';
+import { MAP_LAYERS, type MapGroupKey } from '../map-layers.ts';
 import { boxAround } from '../geo.ts';
 import { openState, todayLine, weekLines } from '../opening-hours.ts';
 import { firstValue, rowsOfTile, telHref, tileFileName } from '../places.ts';
 
-export interface PlaceDotProps {
-  i: number;
-  g: MapGroupKey;
-  gl: string;
-  c: MapColorName;
-  o: number;
-  n?: string;
+/** A place as the map shows it; the first of a list goes first where there is not room for all. */
+export interface PlaceMark {
+  id: string;
+  at: LngLat;
+  name: string;
+  glyph: string;
+  group: MapGroupKey;
+  order: number;
 }
 export type Box = [number, number, number, number];
 export let PLACES: MapPlaces | null = null;
@@ -46,7 +48,7 @@ let TILES: MapPlaceTile[] = [],
   updatedToast = false;
 const tileRows = new Map<string, [number, number]>(),
   tileLoading = new Map<string, Promise<boolean>>();
-const tileFeatures = new Map<string, GeoJSON.Feature<GeoJSON.Point, PlaceDotProps>[]>();
+const tileMarks = new Map<string, PlaceMark[]>();
 const boxKm = (ll: LngLat, km: number): Box => boxAround(ll, km * 1000);
 function appendEl<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string | null, ...kids: (Node | string)[]) {
   const n = mk(tag, cls);
@@ -154,29 +156,20 @@ export function prefetchPlaces(): void {
   );
 }
 export const tileLoaded = (key: string): boolean => tileRows.has(key);
-export function featuresOf(key: string): GeoJSON.Feature<GeoJSON.Point, PlaceDotProps>[] {
-  return (
-    tileFeatures.get(key) ??
-    tileFeatures
-      .set(
-        key,
-        Array.from({ length: tileRows.get(key)![1] - tileRows.get(key)![0] }, (_, k) => {
-          const i = tileRows.get(key)![0] + k,
-            [lon, lat, ci, name] = PLACES!.items[i],
-            [g, gl, rank] = PLACES!.cats[ci];
-          const properties: PlaceDotProps = {
-            i,
-            g,
-            gl,
-            c: GROUP_BY_KEY[g].color,
-            o: rank * 100 + GROUP_ORDER[g] * 2 + (name ? 0 : 1),
-            ...(name ? { n: name } : {}),
-          };
-          return { type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties };
-        }),
-      )
-      .get(key)!
-  );
+export function marksOf(key: string): PlaceMark[] {
+  const known = tileMarks.get(key);
+  if (known) return known;
+  const [first, end] = tileRows.get(key)!,
+    marks: PlaceMark[] = [];
+  for (let i = first; i < end; i++) {
+    const [lon, lat, ci, name] = PLACES!.items[i],
+      [group, glyph, rank] = PLACES!.cats[ci];
+    if (glyph === 'sign') continue;
+    const order = rank * 100 + GROUP_ORDER[group] * 2 + (name ? 0 : 1);
+    marks.push({ id: String(i), at: [lon, lat], name: name || '', glyph, group, order });
+  }
+  tileMarks.set(key, marks);
+  return marks;
 }
 SLOTS.onChange(
   'place.actions',
@@ -186,7 +179,8 @@ SLOTS.onChange(
     ([popup.req, popup.place] = [popup.req + 1, null]) &&
     platformPopup.remove(),
 );
-export function openPlace(i: number) {
+transitTaps.place = (hit) => openPlace(Number(hit.id));
+function openPlace(i: number) {
   const row = PLACES?.items[i];
   if (!row) return;
   const [lon, lat, ci, name, x = {}] = row,

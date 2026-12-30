@@ -4,7 +4,7 @@ import { loadRules, rulesNow } from '../rules.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map, transportSource } from './map.ts';
 import { overDraped } from './terrain.ts';
-import { LAYER as XRAY_LAYER } from './xray.ts';
+
 import {
   LAYER as BUILDINGS_LAYER,
   LIT,
@@ -527,13 +527,9 @@ const syncFlat = () =>
   );
 const addLayer = () =>
   safely(() => {
-    if (!map.getSource('route')) return;
+    if (!map.style?._loaded) return;
     const order = map.getLayersOrder(),
-      before = map.getLayer(BUILDINGS_LAYER)
-        ? BUILDINGS_LAYER
-        : map.getLayer(XRAY_LAYER)
-          ? XRAY_LAYER
-          : overDraped(LAYER);
+      before = map.getLayer(BUILDINGS_LAYER) ? BUILDINGS_LAYER : overDraped(LAYER);
     !map.getLayer(LAYER)
       ? map.addLayer(layer, before)
       : before && order[order.indexOf(before) - 1] !== LAYER && map.moveLayer(LAYER, before);

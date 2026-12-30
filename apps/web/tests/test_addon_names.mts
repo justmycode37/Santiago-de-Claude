@@ -60,7 +60,7 @@ const plan = async (q: { to: { pos: { lonE7: number; latE7: number } }; via?: un
     answers.find((a) => Math.hypot(a.to[0] - to[0], a.to[1] - to[1]) < 1e-6 && a.via === !!q.via?.length)?.res ?? null,
   );
 };
-const marker = { remove: nothing, setLngLat: nothing, _map: null };
+const pin = { at: null as LngLat | null, show: nothing };
 const { journeyEl } = installSheetMocks(body, el, {
   'map.ts': {
     map,
@@ -72,8 +72,8 @@ const { journeyEl } = installSheetMocks(body, el, {
     LAST_LOCATION_KEY: { set: nothing },
   },
   'search.ts': {
-    destMarker: { ...marker, getLngLat: () => ({ toArray: () => [0, 0] }) },
-    startMarker: marker,
+    destMarker: { ...pin, at: [0, 0] },
+    startMarker: pin,
     inputs: { from: {} },
     wrap: null,
   },
