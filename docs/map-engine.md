@@ -97,8 +97,8 @@ A host sends records, each under its own key, `transit.<key>` with `{"<key>": â€
 | Key | |
 | --- | --- |
 | `pack` | The stops of Switzerland: the app's `platforms.bin` (PLF2) in base 64 |
-| `stops` | `{mode, open, platform, hidden}`: `all`, `edges` or `none`; the open board; stations whose level is looked at |
-| `search`, `places`, `events` | `[{id, at, name, spoken, glyph, selected, count}]`; the glyphs are [`shared/map-glyphs.json`](../shared/map-glyphs.json)'s |
+| `stops` | `{mode, open, platform, hidden, still}`: `all`, `edges` or `none`; the open board; stations whose level is looked at; whether a whole station's mark opens nothing now |
+| `search`, `places`, `events` | `[{id, at, name, spoken, glyph, kinds, selected, count}]`; the glyphs are [`shared/map-glyphs.json`](../shared/map-glyphs.json)'s, `kinds` words for what it is ([`caption.rs`](../engine/rust/crates/map/src/transit/caption.rs) makes less of a name that only says that) |
 | `endpoints` | The trip's `start`, `end` and `viaâ€¦`, `movable` or not |
 | `route` | The journey's legs (`Leg` in [`route.rs`](../engine/rust/crates/map/src/transit/route.rs)) |
 | `progress` | `{step, km or fraction, focus}`: how far the traveller is, and which step is looked at |
@@ -106,9 +106,10 @@ A host sends records, each under its own key, `transit.<key>` with `{"<key>": â€
 | `drag`, `press` | What a finger holds or lies on |
 | `reduced`, `quiet` | Less motion; a journey is looked at as a whole, and the map leaves out its names |
 | `cover` | `{at, side}`: squares of the ground, in metres, where the map writes no names |
+| `avoid` | `{edges, boxes}`: how far from each side of the view, and in which boxes of it, controls lie over the map: no name is written there. It moves with a sheet while the camera stands |
 | `laid` | The host draws the journey's line on a ground of its own (the iPhone's world) |
 
-`hit('transit', x, y)` is what a finger means: its `kind` (`stop`, `call`, `search`, `place`, `event`, `endpoint`, or `zoom` where that cannot be told), `id` and more. `hit('transit', -1, -1)` is all the last frame shows, with what a screen reader says and where. So a host is left with the records, what a tap opens, the finger that drags a pin, and its system's screen reader.
+`hit('transit', x, y)` is what a finger means: its `kind` (`stop`, `call`, `search`, `place`, `event`, `endpoint`, or `zoom` where that cannot be told), `id` and more; `station` says that it is a whole station, before which a vehicle nearby may come. `hit('transit', -1, -1)` is all the last frame shows, with what a screen reader says and where. So a host is left with the records, what a tap opens, the finger that drags a pin, and its system's screen reader.
 
 On the land, lines follow it and shine through a hill before them; a walk goes up and down its stairs, and a tunnel runs as deep as a railway's would ([`tunnel.rs`](../engine/rust/crates/map/src/transit/tunnel.rs)).
 
